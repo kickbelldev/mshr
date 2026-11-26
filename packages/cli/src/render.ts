@@ -1,4 +1,4 @@
-import type { AgentTask, GraphState, NodeStatus, TimedEvent } from "@mshr/core";
+import { poolOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -16,8 +16,15 @@ export type WaitReason = "agent" | "failed" | "done" | "idle" | "timeout";
 /** msh wait가 지금 반환해야 하면 그 이유. */
 export function waitReason(state: GraphState, newEvents: TimedEvent[], idle: boolean): WaitReason | null {
   const statuses = [...state.nodes.values()].map((n) => n.status);
-  if (statuses.includes("ready")) return "agent";
-  if (newEvents.some((e) => e.type === "finish" && e.status === "failed")) return "failed";
+  const graph = state.graph;
+  const hostReady = [...state.nodes].some(
+    ([id, ns]) => ns.status === "ready" && graph && poolOf(graph, graph.nodes[id]!) === undefined,
+  );
+  if (hostReady) return "agent";
+  // 자동 재시도 중인 노드는 알리지 않는다.
+  if (newEvents.some((e) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed")) {
+    return "failed";
+  }
   if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached")) return "done";
   if (idle) return "idle";
   return null;

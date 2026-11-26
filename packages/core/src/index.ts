@@ -12,3 +12,18 @@ export { descendants } from "./graph.js";
 export { summarize } from "./engine.js";
 export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
 export type { RunnerSpec } from "./types.js";
+export { claimNext as claimAgentNode, describeTask, type ClaimOptions } from "./agent.js";
+export { poolOf } from "./runners.js";
+export {
+  bootPrompt,
+  loadSessions,
+  nudgeText,
+  poolWork,
+  reconcileSessions,
+  saveSessions,
+  updateSession,
+  type DispatchResult,
+  type SessionInfo,
+  type Sessions,
+} from "./sessions.js";
+export { loadAdapter, tmuxAdapter, type SpawnOptions, type TerminalAdapter } from "./terminal.js";

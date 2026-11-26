@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { sha256 } from "./hash.js";
-import { deriveState } from "./state.js";
+import { poolOf } from "./runners.js";
+import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 export interface AgentTask {
@@ -13,18 +14,40 @@ export interface AgentTask {
   note?: string;
 }
 
+export interface ClaimOptions {
+  /** 이 노드만. */
+  only?: string;
+  /** 이 풀의 노드만. 생략하면 풀이 없는(호스트 몫) 노드만. */
+  pool?: string;
+  /** claim하는 세션 이름. */
+  by?: string;
+}
+
 /** 준비된 agent 노드 하나를 claim한다. 없으면 null. */
-export function claimNext(store: Store, only?: string): AgentTask | null {
+export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
+  const { only, pool, by } = opts;
   for (let attempt = 0; attempt < 5; attempt++) {
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return null;
-    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && (!only || nid === only))?.[0];
+    const id = [...state.nodes].find(
+      ([nid, ns]) =>
+        ns.status === "ready" && (!only || nid === only) && (only || poolOf(graph, graph.nodes[nid]!) === pool),
+    )?.[0];
     if (!id) return null;
     const token = randomUUID();
-    store.append({ type: "claim", id, token });
+    store.append({ type: "claim", id, token, ...(by ? { by } : {}) });
     if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
-    const node = graph.nodes[id]!;
+    return describeTask(state, id);
+  }
+  return null;
+}
+
+/** agent 노드의 작업 내용 (claim 없이). */
+export function describeTask(state: GraphState, id: string): AgentTask | null {
+  const node = state.graph?.nodes[id];
+  if (!node || node.agent === undefined) return null;
+  {
     return {
       id,
       instruction: node.agent ?? "",
@@ -35,7 +58,6 @@ export function claimNext(store: Store, only?: string): AgentTask | null {
       }),
     };
   }
-  return null;
 }
 
 export interface CompleteOptions {
@@ -48,7 +70,8 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const state = deriveState(store.events());
   const ns = state.nodes.get(id);
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
-  if (ns.status !== "claimed" && ns.status !== "ready") throw new Error(`node ${id} is ${ns.status}, not claimed`);
+  // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
+  if (!["claimed", "ready", "failed"].includes(ns.status)) throw new Error(`node ${id} is ${ns.status}, not claimed`);
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
   const logPath = store.logPath(id);

@@ -10,11 +10,14 @@ export type Event =
   /** 수정 연산 적용. graph는 적용 결과, reset은 다시 평가할 노드(바뀐 노드와 그 하위). */
   | { type: "patch"; ops: PatchOp[]; graph: GraphSpec; reset: string[]; force?: string[]; notes?: Record<string, string> }
   /** 죽은 워커가 남긴 running 노드를 다시 대기 상태로. */
-  | { type: "requeue"; ids: string[] }
+  | { type: "requeue"; ids: string[]; notes?: Record<string, string> }
   | { type: "start"; id: string; key: string }
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
   | { type: "ready"; id: string; key: string }
-  | { type: "claim"; id: string; token: string }
+  /** by: claim한 세션 이름 (호스트면 없음). */
+  | { type: "claim"; id: string; token: string; by?: string }
+  /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). */
+  | { type: "release"; ids: string[]; reason?: string }
   | {
       type: "finish";
       id: string;
@@ -23,6 +26,8 @@ export type Event =
       outputHash?: string;
       exitCode?: number;
       summary: string;
+      /** 헤드리스 러너가 알려 준 비용(USD). */
+      costUsd?: number;
     };
 
 export type TimedEvent = Event & { ts: string };

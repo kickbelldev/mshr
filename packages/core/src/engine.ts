@@ -13,6 +13,8 @@ export interface WorkerOptions {
   concurrency?: number;
   /** 외부(msh done 등)에서 로그가 바뀌었는지 확인하는 주기(ms). */
   pollMs?: number;
+  /** 매 반복마다 호출 (세션 확인 등). */
+  onTick?: () => void;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -26,10 +28,20 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   const concurrency = opts.concurrency ?? availableParallelism();
   const pollMs = opts.pollMs ?? 200;
   const running = new Map<string, Promise<void>>();
+  /** 이 워커에서 노드별 자동 재시도 횟수. */
+  const retried = new Map<string, number>();
+  const onFail = (id: string, node: NodeSpec) => (summary: string) => {
+    const n = retried.get(id) ?? 0;
+    if (n >= (node.retries ?? 0)) return;
+    retried.set(id, n + 1);
+    const note = `Attempt ${n + 1} failed:\n${summary}`;
+    store.append({ type: "requeue", ids: [id], notes: node.agent !== undefined ? { [id]: note } : undefined });
+  };
   /** 러너별 실행 중인 agent 노드 수. run 노드는 concurrency만 본다. */
   const perRunner = new Map<string, number>();
 
   for (;;) {
+    opts.onTick?.();
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return;
@@ -73,10 +85,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           stdinFile: promptFile,
           env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id },
           agent: true,
+          onFail: onFail(id, node),
         }).finally(() => perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1));
       } else {
         store.append({ type: "start", id, key });
-        job = execCommand(store, id, node, key, { command: node.run!, env: {}, agent: false });
+        job = execCommand(store, id, node, key, { command: node.run!, env: {}, agent: false, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));
       progressed = true;
@@ -117,7 +130,11 @@ export function summarize(exitCode: number, log: string): string {
   return [`exit ${exitCode}`, ...errors, ...(errors.length > 0 && tail.length > 0 ? ["..."] : []), ...tail].join("\n");
 }
 
+const cost = (c: number | undefined) => (c === undefined ? {} : { costUsd: c });
+
 interface ExecSpec {
+  /** 실패로 끝났을 때 (자동 재시도 판단). */
+  onFail?: (summary: string) => void;
   command: string;
   env: Record<string, string>;
   /** 이 파일을 stdin으로 넘긴다. */
@@ -158,19 +175,22 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
         const outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}\n${text}`);
         let summary: string;
         let ok = exitCode === 0;
+        let costUsd: number | undefined;
         if (exec.agent) {
           const a = agentSummary(text);
           summary = exitCode === 0 ? a.summary : summarize(exitCode, text);
           ok = ok && !a.failed;
+          costUsd = a.costUsd;
         } else {
           summary = summarize(exitCode, text);
         }
         if (note) summary = `${note}\n${summary}`;
         if (ok) {
           store.cachePut(key, { outputHash, summary, exitCode }, logPath);
-          store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary });
+          store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd) });
         } else {
-          store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary });
+          store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
+          exec.onFail?.(summary);
         }
         done();
       });

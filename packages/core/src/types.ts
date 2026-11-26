@@ -22,6 +22,13 @@ export interface NodeSpec {
    * 생략하면 그래프의 runner, 그것도 없으면 host.
    */
   runner?: string;
+  /**
+   * agent 노드를 처리할 세션 풀. 그 풀에 등록된 대화형 세션(msh sessions up 또는 msh work)이 가져간다.
+   * runner와 함께 쓸 수 없다. 생략하면 그래프의 pool.
+   */
+  pool?: string;
+  /** 실패하면 자동으로 다시 실행할 횟수 (기본 0). agent 노드는 실패 요약을 피드백으로 받는다. */
+  retries?: number;
 }
 
 /** 헤드리스 에이전트 실행 방법. 프롬프트는 stdin과 MSHR_PROMPT_FILE로 전달된다. */
@@ -35,6 +42,8 @@ export interface GraphSpec {
   version: 1;
   /** agent 노드의 기본 러너. */
   runner?: string;
+  /** agent 노드의 기본 세션 풀. 노드에 runner가 있으면 그쪽이 우선. */
+  pool?: string;
   /** 러너 정의. 내장 프리셋(claude, codex)을 덮어쓸 수도 있다. */
   runners?: Record<string, RunnerSpec | string>;
   nodes: Record<string, NodeSpec>;

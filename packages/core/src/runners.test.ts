@@ -117,3 +117,54 @@ describe("rerun with a note", () => {
     expect(store.events().filter((e) => e.type === "start" && e.id === "check")).toHaveLength(2);
   });
 });
+
+describe("agentSummary", async () => {
+  const { agentSummary } = await import("./runners.js");
+  it("only treats a final FAILED: <reason> line as failure", () => {
+    expect(agentSummary("did it\nFAILED: no. all good\n").failed).toBe(false);
+    expect(agentSummary("FAILED: x happened\nbut then I fixed it\nDONE").failed).toBe(false);
+    const r = agentSummary("tried\n**FAILED: SPEC.md is missing**");
+    expect(r.failed).toBe(true);
+    expect(r.summary.split("\n")[0]).toBe("FAILED: SPEC.md is missing");
+  });
+  it("reads claude --output-format json", () => {
+    const r = agentSummary(JSON.stringify({ result: "wrote a.js\nDONE", total_cost_usd: 0.012, is_error: false }));
+    expect(r).toEqual({ summary: "wrote a.js", failed: false, costUsd: 0.012 });
+  });
+});
+
+describe("retries and overrides", () => {
+  it("retries a failing node with the failure as feedback", async () => {
+    const counter = join(root, "n");
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        runners: {
+          flaky: `cat "$MSHR_PROMPT_FILE" >> ${root}/prompts; echo x >> ${counter}; if [ $(wc -l < ${counter}) -lt 2 ]; then echo "FAILED: boom"; else echo ok; fi`,
+        },
+        nodes: { a: { agent: "do", runner: "flaky", retries: 1 } },
+      },
+    });
+    await runWorker(store, { pollMs: 20 });
+    expect(statuses()).toEqual({ a: "succeeded" });
+    expect(readFileSync(join(root, "prompts"), "utf8")).toContain("Attempt 1 failed");
+  });
+
+  it("lets msh done accept a failed agent node and unblocks downstream", async () => {
+    const { completeAgent } = await import("./agent.js");
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        runners: { no: 'echo "FAILED: unsure"' },
+        nodes: { a: { agent: "do", runner: "no" }, b: { run: "echo b", needs: ["a"] } },
+      },
+    });
+    await runWorker(store);
+    expect(statuses()).toEqual({ a: "failed", b: "blocked" });
+    completeAgent(store, "a", { summary: "checked by hand" });
+    await runWorker(store);
+    expect(statuses()).toEqual({ a: "succeeded", b: "succeeded" });
+  });
+});

@@ -24,6 +24,16 @@ import {
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
+import {
+  markSessionFree,
+  sessionAdapters,
+  sessionsDown,
+  sessionsList,
+  sessionsUp,
+  taskText,
+  throttledReconcile,
+  work,
+} from "./sessions.js";
 
 const VERSION = "0.0.0";
 
@@ -35,7 +45,7 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
-               [--runner claude|codex|host|<name>] [--cwd dir] [--timeout sec]
+               [--runner claude|codex|host|<name>] [--pool p] [--retries n] [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
@@ -46,9 +56,16 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
 Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
-  msh next [id]                claim the next agent node
+  msh next [id]                claim the next agent node meant for you (no pool)
   msh done <id> [--summary s] [--output file]
   msh fail <id> [--reason s]
+
+Sessions (long-lived interactive agents that take nodes from a pool)
+  msh sessions up --pool p [-n 2] [--agent claude|codex|"<cmd>"] [--term tmux] [--group mshr]
+  msh sessions [down [--pool p]] list or stop sessions
+  msh work --pool p --as name  wait for and claim the next task in pool p (run inside a session)
+  msh task <id>                show a claimed task again
+  msh release <id>...          put claimed nodes back in the queue
 
 Inspect
   msh status                   one-screen summary
@@ -111,6 +128,12 @@ async function main(argv: string[]): Promise<number> {
       replace: { type: "boolean" },
       runner: { type: "string" },
       note: { type: "string" },
+      pool: { type: "string" },
+      as: { type: "string" },
+      count: { type: "string", short: "n" },
+      term: { type: "string" },
+      group: { type: "string" },
+      retries: { type: "string" },
     },
   });
   const [command, ...rest] = positionals;
@@ -169,7 +192,54 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "__worker": {
-      await workerMain(requireStore());
+      const store = requireStore();
+      const ads = await sessionAdapters(store);
+      await workerMain(store, { onTick: () => throttledReconcile(store, ads) });
+      return 0;
+    }
+
+    case "work": {
+      const store = requireStore();
+      if (!values.pool || !values.as) throw new UsageError("usage: msh work --pool <pool> --as <session name>");
+      const r = await work(store, values.pool, values.as, Number(values.timeout ?? 120), () => undefined);
+      out(r.text, r.data);
+      return 0;
+    }
+
+    case "task": {
+      const r = taskText(requireStore(), needId(rest));
+      out(r.text, r.data);
+      return 0;
+    }
+
+    case "release": {
+      const store = requireStore();
+      if (rest.length === 0) needId(rest);
+      store.append({ type: "release", ids: rest, reason: "msh release" });
+      out(`released ${rest.join(", ")}`, { ok: true });
+      return 0;
+    }
+
+    case "sessions": {
+      const store = requireStore();
+      const sub = rest[0] ?? "list";
+      let r;
+      if (sub === "up") {
+        if (!values.pool) throw new UsageError("usage: msh sessions up --pool <pool> [-n 2] [--agent claude] [--term tmux]");
+        r = await sessionsUp(store, {
+          pool: values.pool,
+          count: Number(values.count ?? 2),
+          agent: values.agent ?? "claude",
+          term: values.term ?? "tmux",
+          group: values.group ?? "mshr",
+        });
+      } else if (sub === "down") {
+        r = await sessionsDown(store, values.pool);
+      } else {
+        throttledReconcile(store, await sessionAdapters(store));
+        r = sessionsList(store);
+      }
+      out(r.text, r.data);
       return 0;
     }
 
@@ -179,7 +249,9 @@ async function main(argv: string[]): Promise<number> {
       // 지난번 wait가 반환한 뒤에 생긴 실패부터 알린다 (wait 사이에 난 실패도 놓치지 않게).
       const start = readCursor(store);
       const deadline = Date.now() + timeoutMs;
+      const ads = await sessionAdapters(store);
       for (;;) {
+        throttledReconcile(store, ads);
         const events = store.events();
         const state = deriveState(events);
         const idle = workerPid(store) === null && launchable(state).length === 0;
@@ -210,6 +282,8 @@ async function main(argv: string[]): Promise<number> {
         if (values.cwd !== undefined) node.cwd = values.cwd;
         if (values.timeout !== undefined) node.timeout = Number(values.timeout);
         if (values.runner !== undefined) node.runner = values.runner;
+        if (values.pool !== undefined) node.pool = values.pool;
+        if (values.retries !== undefined) node.retries = Number(values.retries);
         if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
         ops = [{ op: values.replace ? "replace" : "add", id, node }];
       } else if (command === "rm") {
@@ -255,7 +329,7 @@ async function main(argv: string[]): Promise<number> {
 
     case "next": {
       const store = requireStore();
-      const task = claimNext(store, rest[0]);
+      const task = claimNext(store, { only: rest[0], pool: values.pool, by: values.as });
       if (!task) {
         out("no agent node is ready", { task: null });
         return 0;
@@ -267,7 +341,9 @@ async function main(argv: string[]): Promise<number> {
     case "done": {
       const store = requireStore();
       const id = needId(rest);
+      const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
       completeAgent(store, id, { summary: values.summary, outputFile: values.output });
+      markSessionFree(store, by);
       startWorker(store);
       out(`${id} done. next: msh wait`, { ok: true });
       return 0;
@@ -276,7 +352,10 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
+      const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
       failAgent(store, id, values.reason);
+      markSessionFree(store, by);
+      startWorker(store);
       out(`${id} failed`, { ok: true });
       return 0;
     }

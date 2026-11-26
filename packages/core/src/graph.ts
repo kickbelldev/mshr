@@ -42,6 +42,13 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (runner !== undefined && runner !== HOST && !(runner in PRESET_RUNNERS) && !(runner in (graph.runners ?? {}))) {
       errors.push({ node: id, message: `unknown runner: ${runner}` });
     }
+    if (node.retries !== undefined && !(Number.isInteger(node.retries) && node.retries >= 0)) {
+      errors.push({ node: id, message: "retries must be a non-negative integer" });
+    }
+    if (node.pool !== undefined && hasRun) errors.push({ node: id, message: "`pool` only applies to agent nodes" });
+    if (node.pool !== undefined && node.runner !== undefined) {
+      errors.push({ node: id, message: "use either `runner` or `pool`, not both" });
+    }
     if (node.needs !== undefined && !Array.isArray(node.needs)) {
       errors.push({ node: id, message: "needs must be a list" });
       continue;

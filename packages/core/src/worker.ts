@@ -61,6 +61,7 @@ export async function workerMain(store: Store, opts: WorkerOptions = {}): Promis
       const orphans = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
       if (orphans.length > 0) store.append({ type: "requeue", ids: orphans });
       await runWorker(store, opts);
+      opts.onTick?.();
     } finally {
       release(store);
     }

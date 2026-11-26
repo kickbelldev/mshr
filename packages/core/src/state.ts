@@ -7,8 +7,11 @@ export interface NodeState {
   outputHash?: string;
   exitCode?: number;
   summary?: string;
+  costUsd?: number;
   /** 먼저 기록된 claim의 토큰. 동시에 claim하면 이 토큰을 가진 쪽이 이긴다. */
   claimToken?: string;
+  /** claim한 세션 이름. */
+  claimedBy?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
   force?: boolean;
   /** msh rerun --note: 다음 시도의 agent 노드 프롬프트에 붙일 피드백. */
@@ -66,8 +69,19 @@ export function deriveState(events: TimedEvent[]): GraphState {
       nodes = next;
       continue;
     }
+    if (e.type === "release") {
+      for (const id of e.ids) {
+        const ns = nodes.get(id);
+        if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note });
+      }
+      continue;
+    }
     if (e.type === "requeue") {
-      for (const id of e.ids) if (nodes.has(id)) nodes.set(id, { status: "pending" });
+      for (const id of e.ids) {
+        if (!nodes.has(id)) continue;
+        const note = e.notes?.[id];
+        nodes.set(id, note ? { status: "pending", force: true, note } : { status: "pending", force: true });
+      }
       continue;
     }
     const ns = nodes.get(e.id);
@@ -80,11 +94,13 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key });
         break;
       case "claim":
-        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token });
+        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by });
         break;
       case "finish":
         // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
-        if (e.status === "cached" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status)) break;
+        // 실패한 agent 노드를 사람이나 호스트가 성공으로 덮어쓰는 것(msh done)은 허용한다.
+        const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
+        if (!override && (e.status === "cached" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
         if (e.key && ns.key && e.key !== ns.key) break;
         if (ns.stale) {
           nodes.set(e.id, requeue(undefined, ns.force === true, ns.note));
@@ -96,6 +112,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
           outputHash: e.outputHash,
           exitCode: e.exitCode,
           summary: e.summary,
+          costUsd: e.costUsd,
           finishedAt: e.ts,
         });
         break;
