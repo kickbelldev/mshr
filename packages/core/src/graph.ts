@@ -125,6 +125,8 @@ export function globsOverlap(a: string, b: string): boolean {
   return pa.startsWith(pb) || pb.startsWith(pa);
 }
 
+const ISOLATIONS = ["shared", "worktree"];
+
 function validateTeams(graph: GraphSpec): ValidationError[] {
   const errors: ValidationError[] = [];
   const teams = Object.entries(graph.teams ?? {});
@@ -133,6 +135,12 @@ function validateTeams(graph: GraphSpec): ValidationError[] {
     if (team.runner !== undefined && team.runner !== HOST && !(team.runner in PRESET_RUNNERS) && !(team.runner in (graph.runners ?? {}))) {
       errors.push({ message: `team ${name}: unknown runner ${team.runner}` });
     }
+    if (team.isolation !== undefined && !ISOLATIONS.includes(team.isolation)) {
+      errors.push({ message: `team ${name}: isolation must be shared or worktree` });
+    }
+  }
+  if (graph.org?.isolation !== undefined && !ISOLATIONS.includes(graph.org.isolation)) {
+    errors.push({ message: "org.isolation must be shared or worktree" });
   }
   for (let i = 0; i < teams.length; i++) {
     for (let j = i + 1; j < teams.length; j++) {

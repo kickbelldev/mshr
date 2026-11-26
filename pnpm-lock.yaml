@@ -23,6 +23,15 @@ importers:
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
+      '@mshr/term-cmux':
+        specifier: workspace:*
+        version: link:../term-cmux
+      '@mshr/term-herdr':
+        specifier: workspace:*
+        version: link:../term-herdr
+      '@mshr/term-orca':
+        specifier: workspace:*
+        version: link:../term-orca
       yaml:
         specifier: ^2.6.0
         version: 2.9.1
@@ -39,6 +48,24 @@ importers:
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3
+
+  packages/term-cmux:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/term-herdr:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/term-orca:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 

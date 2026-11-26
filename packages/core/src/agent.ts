@@ -72,6 +72,8 @@ export function describeTask(state: GraphState, id: string): AgentTask | null {
 export interface CompleteOptions {
   summary?: string;
   outputFile?: string;
+  /** 이 작업이 바꾼 파일을 정확히 알 때 (worktree). */
+  files?: string[];
 }
 
 /** agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다. */
@@ -93,7 +95,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
   }
   if (ns.claimedAt && node.team) {
-    const t = detectTouched(store, state, id, ns.claimedAt);
+    const t = detectTouched(store, state, id, ns.claimedAt, opts.files);
     if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
   }
 }

@@ -27,6 +27,9 @@ export interface MemberInfo {
   moveTo?: string;
   /** 화면에 사람의 입력을 기다리는 프롬프트가 보임 (권한 확인, 폴더 신뢰 등). */
   attention?: string;
+  /** isolation: worktree일 때 이 멤버의 작업 공간과, 지금 작업의 기준 커밋. */
+  worktree?: string;
+  base?: string;
 }
 
 export type Members = Record<string, MemberInfo>;
@@ -199,11 +202,13 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
   return result;
 }
 
-export function bootPrompt(name: string, team: string, roles: string[], owns: string[]): string {
+export function bootPrompt(name: string, team: string, roles: string[], owns: string[], worktree?: string): string {
   return [
     `You are "${name}", a member of team "${team}" with role(s) ${roles.join(", ")}, in a task graph run by msh.`,
     owns.length > 0 ? `Your team owns: ${owns.join(", ")}. Changes outside it are reported to the lead.` : "",
-    "Other members work in this directory at the same time.",
+    worktree
+      ? `You work in your own copy of the project (a git worktree at ${worktree}); other members do not see your edits until you finish a task with msh done, which applies them to the main tree. Do not commit, and do not edit the main project folder.`
+      : "Other members work in this directory at the same time.",
     "Write and change files with your file editing tools, never with shell heredocs, echo or sed: shell edits stop for a permission prompt that nobody may be watching. Keep shell commands simple (msh, npm, node), one command per call, with no multi-line strings and no > or quotes inside arguments. For longer text (a note, a question, a summary), write it to a file under .mshr/tmp/ with your file tool and pass --file <path> instead of the text.",
     `Loop: run \`msh work --as ${name}\`. It waits for a task meant for you and prints it.`,
     "Do only that task. Then run `msh done <id> --summary \"<one line>\"` (or `msh fail <id> --reason \"...\"`) and run msh work again.",
@@ -357,11 +362,18 @@ function changedFiles(root: string, sinceMs: number): string[] {
  * 팀 노드가 끝날 때, claim 이후 바뀐 파일 중 다른 팀 owns에 속하는 것을 찾는다.
  * 같은 시간에 일하던 다른 팀의 자기 영역 변경은 제외한다 (동시 작업을 오탐하지 않게).
  */
-export function detectTouched(store: Store, state: GraphState, id: string, claimedAt: string): TouchedRecord | null {
+export function detectTouched(
+  store: Store,
+  state: GraphState,
+  id: string,
+  claimedAt: string,
+  /** 정확히 아는 변경 파일 (worktree에서 일한 멤버). 주어지면 추정하지 않는다. */
+  known?: string[],
+): TouchedRecord | null {
   const graph = state.graph;
   const node = graph?.nodes[id];
   if (!graph || !node?.team || !graph.teams) return null;
-  const files = changedFiles(store.root, Date.parse(claimedAt) - 1000);
+  const files = known ?? changedFiles(store.root, Date.parse(claimedAt) - 1000);
   const owners = Object.entries(graph.teams).map(([name, t]) => ({ name, match: picomatch(t.owns ?? [], { dot: true }) }));
   const activeTeams = new Set<string>();
   for (const [nid, ns] of state.nodes) {
@@ -374,7 +386,8 @@ export function detectTouched(store: Store, state: GraphState, id: string, claim
   const outside: { file: string; owner: string }[] = [];
   for (const file of files) {
     const owner = owners.find((o) => o.match(file))?.name;
-    if (owner && owner !== node.team && !activeTeams.has(owner)) outside.push({ file, owner });
+    // 추정할 때는 같은 시간에 일하던 팀의 자기 영역 변경일 수 있어 뺀다. 정확히 알면 다 알린다.
+    if (owner && owner !== node.team && (known || !activeTeams.has(owner))) outside.push({ file, owner });
   }
   return { node: id, team: node.team, files, outside };
 }
@@ -387,4 +400,16 @@ export function membersActive(state: GraphState, members: Members): boolean {
     if (memberWork(state, m).ready.length > 0) return true; // 곧 가져가거나 깨워질 것
   }
   return false;
+}
+
+// ---- 작업 공간 분리 ----
+
+/** 이 팀 멤버의 작업 공간 방식. */
+export function isolationOf(graph: GraphSpec, team: string): "shared" | "worktree" {
+  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
+}
+
+/** worktree에 링크해 함께 쓸 경로. */
+export function sharePaths(graph: GraphSpec): string[] {
+  return graph.org?.share ?? ["node_modules"];
 }

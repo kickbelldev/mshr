@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   bootPrompt,
   checkHire,
@@ -11,6 +11,12 @@ import {
   loadMembers,
   memberWork,
   orgSignals,
+  ensureWorktree,
+  isGitRepo,
+  isolationOf,
+  removeWorktree,
+  sharePaths,
+  syncWorktree,
   readNotes,
   reconcileMembers,
   routeOf,
@@ -24,6 +30,15 @@ import {
   type TouchedRecord,
 } from "@mshr/core";
 import { renderTask } from "./render.js";
+import cmux from "@mshr/term-cmux";
+import herdr from "@mshr/term-herdr";
+import orca from "@mshr/term-orca";
+
+/** 함께 배포되는 어댑터. 그 밖의 이름은 @mshr/term-<name> 패키지나 모듈 경로로 불러온다. */
+const BUNDLED: Record<string, TerminalAdapter> = { cmux, herdr, orca };
+export async function adapterFor(name: string): Promise<TerminalAdapter> {
+  return BUNDLED[name] ?? loadAdapter(name);
+}
 
 /** 멤버로 띄울 대화형 에이전트. 첫 메시지(작업 루프 안내)는 $MSHR_BOOT_FILE에 있다. */
 export const MEMBER_AGENTS: Record<string, string> = {
@@ -43,7 +58,7 @@ export async function memberAdapters(store: Store): Promise<Record<string, Termi
   for (const m of Object.values(loadMembers(store))) {
     if (!m.term || adapters[m.term]) continue;
     try {
-      adapters[m.term] = await loadAdapter(m.term);
+      adapters[m.term] = await adapterFor(m.term);
     } catch {
       // 어댑터가 없음: 그 멤버는 확인/깨우기 없이 둔다
     }
@@ -92,8 +107,20 @@ export async function work(
     me = loadMembers(store)[name] ?? me;
     const task = claimAgentNode(store, { member: { name, team: me.team, roles: me.roles } });
     if (task) {
-      updateMember(store, name, { state: "busy", task: task.id });
-      return { text: `${renderTask(task)}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task } };
+      let where = "";
+      if (me.worktree) {
+        // 자기 작업 공간을 본 트리의 지금 내용으로 맞춘다. done 때 이 기준 이후 변경만 반영된다.
+        const graph = deriveState(store.events()).graph!;
+        const sync = syncWorktree(store, me.worktree, sharePaths(graph));
+        updateMember(store, name, { state: "busy", task: task.id, base: sync.base });
+        where =
+          `\nYou work in your own copy: ${me.worktree} (now matching the main tree). ` +
+          "Edit files there only; msh done applies your changes to the main tree. Do not commit." +
+          (sync.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${sync.leftover.slice(0, 10)})` : "");
+      } else {
+        updateMember(store, name, { state: "busy", task: task.id });
+      }
+      return { text: `${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task, worktree: me.worktree } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
@@ -133,24 +160,35 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
   if (!graph) throw new Error("no graph. run msh plan first");
   const members = loadMembers(store);
   checkHire(graph, members, opts.team, opts.count);
-  const adapter = await loadAdapter(opts.term);
+  const adapter = await adapterFor(opts.term);
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
   const owns = graph.teams?.[opts.team]?.owns ?? [];
+  const isolated = isolationOf(graph, opts.team) === "worktree";
+  if (isolated && !isGitRepo(store.root)) throw new Error("isolation: worktree needs a git repository");
   const names: string[] = [];
   for (let i = 1; names.length < opts.count; i++) {
     // 역할이 하나면 이름에 넣고, 여럿이면 팀과 번호만 쓴다 (이름이 역할 전부처럼 보이지 않게).
     const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
     if (members[name] && members[name]!.state !== "dead") continue;
     const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
-    writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns) + "\n");
+    const worktree = isolated ? ensureWorktree(store, name, sharePaths(graph)) : undefined;
+    writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
     const target = adapter.spawn({
       group: opts.group,
       name,
-      cwd: store.root,
+      cwd: worktree ?? store.root,
       command,
-      env: { MSHR_BOOT_FILE: bootFile, MSHR_MEMBER: name },
+      env: { MSHR_BOOT_FILE: bootFile, MSHR_MEMBER: name, MSHR_ROOT: store.root },
     });
-    updateMember(store, name, { team: opts.team, roles: opts.roles, term: adapter.name, target, group: opts.group, state: "starting" });
+    updateMember(store, name, {
+      team: opts.team,
+      roles: opts.roles,
+      term: opts.term.startsWith(".") ? resolve(opts.term) : opts.term, // 다시 불러올 수 있는 이름
+      target,
+      group: opts.group,
+      state: "starting",
+      ...(worktree ? { worktree } : {}),
+    });
     names.push(name);
   }
   return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter.attachHint(opts.group)}`, data: { members: names } };
@@ -163,11 +201,12 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
     if (opts.names.length > 0 ? !opts.names.includes(name) : opts.team ? m.team !== opts.team : false) continue;
     if (m.term && m.target && m.state !== "dead") {
       try {
-        (await loadAdapter(m.term)).close(m.target);
+        (await adapterFor(m.term)).close(m.target);
       } catch {
         // 이미 없음
       }
     }
+    if (m.worktree) removeWorktree(store, name);
     delete members[name];
     stopped.push(name);
   }

@@ -27,7 +27,9 @@ export {
   membersActive,
   memberWork,
   nudgeText,
+  isolationOf,
   orgSignals,
+  sharePaths,
   reconcileMembers,
   saveMembers,
   signalKey,
@@ -38,6 +40,27 @@ export {
   type Signal,
   type TouchedRecord,
 } from "./members.js";
-export { loadAdapter, tmuxAdapter, type SpawnOptions, type TerminalAdapter } from "./terminal.js";
+export {
+  commandLine,
+  findField,
+  loadAdapter,
+  parseJson,
+  runTool,
+  shellQuote,
+  tmuxAdapter,
+  type SpawnOptions,
+  type TerminalAdapter,
+} from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
 export { expandReviews } from "./graph.js";
+export {
+  applyWorktree,
+  ensureWorktree,
+  isGitRepo,
+  removeWorktree,
+  snapshotCommit,
+  syncWorktree,
+  worktreePath,
+  type ApplyResult,
+  type SyncResult,
+} from "./worktree.js";

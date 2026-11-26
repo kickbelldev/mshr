@@ -1,3 +1,5 @@
+import { isAbsolute, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 
 /**
@@ -77,7 +79,61 @@ export const tmuxAdapter: TerminalAdapter = {
 /** 이름으로 어댑터를 찾는다. tmux 외에는 @mshr/term-<name> 패키지를 불러온다. */
 export async function loadAdapter(name: string): Promise<TerminalAdapter> {
   if (name === "tmux") return tmuxAdapter;
-  const mod = (await import(`@mshr/term-${name}`)) as { default?: TerminalAdapter };
-  if (!mod.default) throw new Error(`@mshr/term-${name} has no default export`);
+  // 패키지 이름(@mshr/term-<name>) 또는 어댑터 모듈 파일 경로 (직접 만든 어댑터).
+  const file = name.startsWith(".") || isAbsolute(name);
+  const spec = file ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
+  const mod = (await import(spec)) as { default?: TerminalAdapter };
+  if (!mod.default) throw new Error(`${spec} has no default export`);
   return mod.default;
+}
+
+// ---- 어댑터 작성용 도우미 (@mshr/term-* 패키지가 쓴다) ----
+
+/** POSIX 셸용 작은따옴표 인용. */
+export function shellQuote(s: string): string {
+  return /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** cwd와 env를 명령줄 자체에 담는다 (env를 넘길 수 없는 터미널용). */
+export function commandLine(opts: { cwd: string; env: Record<string, string>; command: string }): string {
+  const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shellQuote(v)}`);
+  return `cd ${shellQuote(opts.cwd)} && ${env.length > 0 ? `env ${env.join(" ")} ` : ""}${opts.command}`;
+}
+
+/** 외부 CLI를 실행하고 stdout을 돌려준다. */
+export function runTool(bin: string, args: string[]): string {
+  return execFileSync(bin, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+}
+
+/** JSON 응답에서 id처럼 생긴 값을 찾는다 (응답 모양이 문서화되지 않은 도구용). keys 순서대로, 깊이 우선. */
+export function findField(value: unknown, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const found = (function walk(v: unknown): string | undefined {
+      if (Array.isArray(v)) {
+        for (const x of v) {
+          const r = walk(x);
+          if (r) return r;
+        }
+      } else if (v && typeof v === "object") {
+        const o = v as Record<string, unknown>;
+        const direct = o[key];
+        if (typeof direct === "string" || typeof direct === "number") return String(direct);
+        for (const x of Object.values(o)) {
+          const r = walk(x);
+          if (r) return r;
+        }
+      }
+      return undefined;
+    })(value);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }

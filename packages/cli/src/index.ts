@@ -29,6 +29,8 @@ import {
   readNotes,
   loadAdapter,
   updateMember,
+  applyWorktree,
+  sharePaths,
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
@@ -466,7 +468,25 @@ async function main(argv: string[]): Promise<number> {
       const summary = fileText ?? values.summary;
       const before = deriveState(store.events());
       const by = before.nodes.get(id)?.claimedBy;
-      completeAgent(store, id, { summary, outputFile: values.output });
+      const member = by ? loadMembers(store)[by] : undefined;
+      let files: string[] | undefined;
+      if (member?.worktree && member.base && before.graph) {
+        // 멤버 작업 공간의 변경을 본 트리에 반영한다. 충돌하면 노드를 실패로 두고 리드가 정한다.
+        const applied = applyWorktree(store, member.worktree, member.base, `${id}: ${summary ?? "done"}`, sharePaths(before.graph));
+        if (!applied.ok) {
+          const reason =
+            `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
+            `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`;
+          failAgent(store, id, reason);
+          freeMember(store, by);
+          startWorker(store);
+          out(`${id} failed: ${reason}`, { ok: false, reason });
+          return 1;
+        }
+        files = applied.files;
+        updateMember(store, by!, { base: undefined });
+      }
+      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}) });
       freeMember(store, by);
       await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       startWorker(store);

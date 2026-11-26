@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,5 +69,75 @@ nodes:
     expect(msh("notes", "--role", "backend")).toContain('handlers -> { status, body }\n  errors: "HttpError"');
     expect(msh("org")).toContain("role work (any team): impl-review (frontend)");
     expect(msh("org")).not.toContain("lead (unassigned)");
+  });
+  it("runs members in their own worktrees and applies their work on done", () => {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
+    run("git", "init", "-q");
+    writeFileSync(join(dir, ".gitignore"), ".mshr\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    writeFileSync(join(dir, "fake-term.mjs"), `export default { name: "fake", spawn: (o) => o.name, send() {}, read: () => "", alive: () => true, close() {}, attachHint: () => "" };\n`);
+    run("git", "add", "-A");
+    run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+teams:
+  t: { owns: ["a.txt"] }
+  u: { owns: ["b.txt"] }
+org: { isolation: worktree }
+nodes:
+  edit: { agent: "append two to a.txt", team: t, role: dev }
+  check: { run: "grep -q two a.txt", needs: [edit], inputs: ["a.txt"] }
+`,
+    );
+    const env = { ...process.env, MSHR_WORKTREES: join(dir, ".wt") };
+    const m = (cwd: string, ...args: string[]) =>
+      execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: { ...env, MSHR_ROOT: dir } });
+    m(dir, "plan");
+    m(dir, "members", "up", "--team", "t", "--role", "dev", "--agent", "true", "--term", "./fake-term.mjs");
+    const member = JSON.parse(m(dir, "members", "--json")).members ?? JSON.parse(readFileSync(join(dir, ".mshr", "members.json"), "utf8"));
+    const wt = member["t-dev-1"].worktree as string;
+    expect(wt).toContain(join(dir, ".wt"));
+    const task = JSON.parse(m(wt, "work", "--as", "t-dev-1", "--timeout", "5", "--json")).task;
+    expect(task.id).toBe("edit");
+    writeFileSync(join(wt, "a.txt"), "one\ntwo\n");
+    writeFileSync(join(wt, "b.txt"), "not my team\n");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n"); // 본 트리는 아직 그대로
+    m(wt, "done", "edit", "--summary", "added two");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    expect(readFileSync(join(dir, "b.txt"), "utf8")).toBe("not my team\n");
+    expect(m(dir, "org")).toContain("b.txt [u]");
+    expect(run("git", "log", "--oneline").trim().split("\n")).toHaveLength(1);
+    m(dir, "members", "down");
+    expect(existsSync(wt)).toBe(false);
+  });
+  it("runs headless agent nodes in their own worktrees and applies the result", () => {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
+    run("git", "init", "-q");
+    writeFileSync(join(dir, ".gitignore"), ".mshr\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    run("git", "add", "-A");
+    run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+runners:
+  fake: 'pwd > where.txt && echo two >> a.txt && echo DONE'
+runner: fake
+org: { isolation: worktree }
+nodes:
+  edit: { agent: "append two" }
+  check: { run: "grep -q two a.txt", needs: [edit], inputs: ["a.txt"] }
+`,
+    );
+    const env = { ...process.env, MSHR_WORKTREES: join(dir, ".wt") };
+    const m = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env });
+    m("plan");
+    m("run", "--foreground");
+    expect(m("status")).toContain("2 succeeded");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    expect(readFileSync(join(dir, "where.txt"), "utf8")).toContain(join(dir, ".wt"));
+    expect(existsSync(join(dir, ".wt"))).toBe(true);
+    expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
 });

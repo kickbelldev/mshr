@@ -6,6 +6,8 @@ import { cacheKey, sha256 } from "./hash.js";
 import { deriveState, depOutputs, launchable } from "./state.js";
 import type { Store } from "./store.js";
 import { readNotes } from "./notes.js";
+import { detectTouched, isolationOf, sharePaths } from "./members.js";
+import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./worktree.js";
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { join } from "node:path";
@@ -87,7 +89,15 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
           }));
         store.append({ type: "start", id, key });
+        // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
+        let worktree: ExecSpec["worktree"];
+        if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
+          const share = sharePaths(graph);
+          const path = ensureWorktree(store, `run-${id}`, share);
+          worktree = { path, base: syncWorktree(store, path, share).base, share };
+        }
         job = execCommand(store, id, node, key, {
+          worktree,
           command: runner.command,
           stdinFile: promptFile,
           env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id },
@@ -148,6 +158,8 @@ interface ExecSpec {
   stdinFile?: string;
   /** 헤드리스 에이전트 실행: 요약과 실패 판정이 다르다. */
   agent: boolean;
+  /** 이 worktree에서 실행하고, 성공하면 base 이후 변경을 본 트리에 반영한다. */
+  worktree?: { path: string; base: string; share: string[] };
 }
 
 function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
@@ -157,7 +169,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
     const stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
     const child = spawn(exec.command, {
       shell: true,
-      cwd: resolve(store.root, node.cwd ?? "."),
+      cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
       env: { ...process.env, ...node.env, ...exec.env },
       stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
       // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
@@ -192,6 +204,23 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           summary = summarize(exitCode, text);
         }
         if (note) summary = `${note}\n${summary}`;
+        if (exec.worktree) {
+          const w = exec.worktree;
+          if (ok) {
+            const applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
+            if (applied.ok) {
+              const state = deriveState(store.events());
+              const t = detectTouched(store, state, id, state.nodes.get(id)?.startedAt ?? new Date().toISOString(), applied.files);
+              if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
+            } else {
+              ok = false;
+              summary =
+                `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}\n` +
+                `kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.\n${summary}`;
+            }
+          }
+          removeWorktree(store, `run-${id}`);
+        }
         if (ok) {
           store.cachePut(key, { outputHash, summary, exitCode }, logPath);
           store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd) });

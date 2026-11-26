@@ -47,6 +47,8 @@ export interface TeamSpec {
   owns?: string[];
   /** 이 팀 노드를 대화형 멤버 대신 헤드리스 러너로 처리. */
   runner?: string;
+  /** 이 팀만 다르게: org.isolation을 덮어쓴다. */
+  isolation?: Isolation;
   description?: string;
 }
 
@@ -55,7 +57,13 @@ export interface OrgLimits {
   maxMembers?: number;
   /** 팀당 멤버 수 상한 (기본 4). */
   maxPerTeam?: number;
+  /** shared(기본): 모두 프로젝트 폴더에서 일한다. worktree: 멤버마다 git worktree에서 일하고 msh done 때 본 트리에 반영. */
+  isolation?: Isolation;
+  /** worktree에 본 트리 것을 링크해 함께 쓸 경로 (기본 ["node_modules"], 있을 때만). */
+  share?: string[];
 }
+
+export type Isolation = "shared" | "worktree";
 
 /** 헤드리스 에이전트 실행 방법. 프롬프트는 stdin과 MSHR_PROMPT_FILE로 전달된다. */
 export interface RunnerSpec {

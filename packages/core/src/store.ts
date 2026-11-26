@@ -35,6 +35,9 @@ export class Store {
 
   /** from에서 위로 올라가며 .mshr/를 찾는다. */
   static find(from: string): Store | null {
+    // worktree에서 일하는 멤버는 프로젝트 밖에 있으므로 MSHR_ROOT로 찾는다.
+    const env = process.env.MSHR_ROOT;
+    if (env && existsSync(join(env, STATE_DIR, "events.jsonl"))) return new Store(resolve(env));
     let dir = resolve(from);
     for (;;) {
       if (existsSync(join(dir, STATE_DIR, "events.jsonl"))) return new Store(dir);
