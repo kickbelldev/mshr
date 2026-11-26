@@ -28,3 +28,7 @@ pnpm install
 pnpm build
 pnpm test
 ```
+
+## 라이선스
+
+MIT
