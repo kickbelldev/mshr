@@ -154,9 +154,17 @@ nodes:
 
 멤버 관리: 터미널 어댑터로 띄운 멤버는 주기적으로 살아 있는지 확인해 죽으면 노드를 풀고, 일이 있는데 놀고 있으면 한 줄 안내를 입력해 깨운다.
 
+### 작업 공간 분리
+
+`org.isolation: worktree`(팀별로 `isolation`도 가능)면 멤버와 헤드리스 agent 노드가 각자 git worktree(프로젝트 밖 캐시 폴더)에서 일한다. 작업을 받을 때 본 트리 작업 디렉터리의 지금 내용(커밋 안 된 것 포함, 임시 인덱스로 스냅숏)으로 맞추고, 끝나면 그 기준 이후 변경만 본 트리에 `git apply`로 한 번에 반영한다. 충돌하면 아무것도 적용하지 않고 노드를 실패로 두며, 변경은 커밋으로 남겨 둔다. 사용자의 HEAD, 인덱스, 브랜치는 건드리지 않는다. 바뀐 파일을 정확히 알기 때문에 경계 신호도 추정 없이 낸다. `org.share`(기본 `node_modules`)는 worktree에 링크한다.
+
+### 여러 그래프
+
+`msh plan <file> -g <name>`으로 이름 있는 그래프를 나란히 둔다. 상태는 `.mshr/graphs/<name>/`에 따로 있고, 명령은 `msh -g <name> ...` 또는 `MSHR_GRAPH`로 고른다. 다른 파일에서 온 그래프를 덮어쓰는 plan은 `--replace` 없이는 거부한다.
+
 ### 터미널 어댑터
 
-`TerminalAdapter`(spawn, send, read, alive, close). tmux 내장. 다른 터미널은 `@mshr/term-<name>` 패키지(기본 내보내기)로 추가: cmux(macOS, CLI·소켓 API), herdr(macOS·Linux, 에이전트 상태 인식), orca(데스크톱 오케스트레이터, worktree 관리).
+`TerminalAdapter`(spawn, send, read, alive, close). tmux 내장. cmux(macOS, 실험적), herdr(macOS·Linux), orca(데스크톱)는 `@mshr/term-<name>` 패키지로 CLI와 함께 배포된다. 그 밖의 터미널은 같은 이름 규칙의 패키지나 `--term ./adapter.mjs`(기본 내보내기) 모듈로 붙인다.
 
 ## 5. 캐시
 

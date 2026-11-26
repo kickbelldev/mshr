@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -17,12 +18,30 @@ export interface CacheEntry {
 
 export const STATE_DIR = ".mshr";
 
+/** 이름 있는 그래프의 상태는 .mshr/graphs/<name>/ 에 따로 둔다 (MSHR_GRAPH 또는 msh -g). */
+export function graphName(): string | undefined {
+  const g = process.env.MSHR_GRAPH;
+  return g && g !== "main" ? g : undefined;
+}
+
+export function stateDir(root: string, name = graphName()): string {
+  return name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
+}
+
 /** 프로젝트 루트의 .mshr/ 디렉터리. 파일만 쓰고 DB는 없다. */
 export class Store {
   readonly dir: string;
+  readonly graph: string | undefined;
 
-  constructor(readonly root: string) {
-    this.dir = join(root, STATE_DIR);
+  constructor(readonly root: string, name = graphName()) {
+    this.graph = name;
+    this.dir = stateDir(root, name);
+  }
+
+  /** 이 프로젝트에 있는 이름 있는 그래프들. */
+  static graphs(root: string): string[] {
+    const dir = join(root, STATE_DIR, "graphs");
+    return existsSync(dir) ? readdirSync(dir).filter((n) => existsSync(join(dir, n, "events.jsonl"))) : [];
   }
 
   static init(root: string): Store {
@@ -37,10 +56,10 @@ export class Store {
   static find(from: string): Store | null {
     // worktree에서 일하는 멤버는 프로젝트 밖에 있으므로 MSHR_ROOT로 찾는다.
     const env = process.env.MSHR_ROOT;
-    if (env && existsSync(join(env, STATE_DIR, "events.jsonl"))) return new Store(resolve(env));
+    if (env && existsSync(join(stateDir(env), "events.jsonl"))) return new Store(resolve(env));
     let dir = resolve(from);
     for (;;) {
-      if (existsSync(join(dir, STATE_DIR, "events.jsonl"))) return new Store(dir);
+      if (existsSync(join(stateDir(dir), "events.jsonl"))) return new Store(dir);
       const parent = dirname(dir);
       if (parent === dir) return null;
       dir = parent;

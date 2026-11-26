@@ -149,7 +149,7 @@ msh wait
 
 ## 4c. Teams of interactive members (larger work)
 
-For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions (in tmux), each in one team with one or more roles. A human can watch and step into any member.
+For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`), each in one team with one or more roles. A human can watch and step into any member.
 
 Decide the shape from the size of the work:
 - small: no teams; do agent nodes yourself or use headless runners
@@ -188,7 +188,9 @@ When `msh wait` says the team setup needs a decision, read the signals and act:
 - a member needs a person (folder trust dialog, permission prompt): tell the user which member and what it asks; you cannot answer it for them
 - `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams; `msh assign <node> --lead` to take a node back
 
-Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (`tmux attach`, the hint `msh members up` prints).
+Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (the hint `msh members up` prints says where to look).
+
+Isolation: by default members share the project folder. With `org: { isolation: worktree }` (or `isolation: worktree` on one team) each member, and each headless agent node, works in its own git worktree outside the project; its changes reach the project folder only when the task finishes (`msh done`), all at once. If they conflict with what changed meanwhile, the node fails with the conflicting files and you decide (usually `msh rerun <id>`, which starts again from the current tree). `org.share` lists paths linked into each worktree (default `node_modules`).
 
 `msh wait` keeps waiting while members are working on claimed nodes, so you do not need your own polling loop. Start enough members up front for the parallel work you planned (a member started later only helps with nodes nobody has claimed yet).
 
@@ -210,5 +212,7 @@ Add `--json` to any command for machine-readable output.
 ## Notes
 
 - State lives in `.mshr/` at the project root. Add it to `.gitignore`.
-- `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then.
+- `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then. Planning a graph from a different file than the current one is refused unless you pass `--replace`.
+- Several graphs side by side (e.g. the project's build graph plus a graph for one task): `msh plan graphs/task.yaml -g task`, then `msh -g task <command>` or `export MSHR_GRAPH=task`. Each named graph has its own state, cache and members.
+- `msh <command> --help` shows just that command's usage.
 - A failed node blocks only its descendants. Independent branches keep running.

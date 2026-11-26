@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
@@ -29,12 +29,14 @@ import {
   readNotes,
   loadAdapter,
   updateMember,
+  graphName,
   applyWorktree,
   sharePaths,
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
+  adapterFor,
   memberAdapters,
   membersDown,
   membersUp,
@@ -52,7 +54,8 @@ const HELP = `msh ${VERSION}: task graph runtime for AI agents
 
 Plan
   msh init                     create .mshr/ state directory
-  msh plan [file|-]            validate and load a graph (YAML or JSON, default mshr.yaml)
+  msh plan [file|-] [--replace]   validate and load a graph (YAML or JSON, default mshr.yaml)
+  msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
@@ -75,7 +78,8 @@ Run
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
   msh assign <node> --team t [--role r] | --lead      route an agent node
-  msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"] [--term tmux]
+  msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"]
+               [--term tmux|cmux|herdr|orca|./adapter.mjs]
   msh members [down [--team t] [name...]]
   msh move <member> --team t [--role r]   (after its current node, if busy)
   msh org                      teams, members, workload and signals for the lead
@@ -90,7 +94,20 @@ Inspect
   msh show <id> [--log]        node details / raw output
   msh graph                    Mermaid flowchart with node status
 
-Most commands accept --json.`;
+Most commands accept --json. msh <command> --help shows just that command.`;
+
+/** msh <command> --help: HELP에서 그 명령 줄(과 이어지는 줄)만. */
+function helpFor(command: string): string {
+  const lines = HELP.split("\n");
+  const picked: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!new RegExp(`\\bmsh ${command}\\b`).test(line)) continue;
+    picked.push(line);
+    while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]!) && !/^\s+msh /.test(lines[i + 1]!)) picked.push(lines[++i]!);
+  }
+  return picked.length > 0 ? picked.join("\n") : HELP;
+}
 
 class UsageError extends Error {}
 
@@ -111,7 +128,17 @@ const list = (v: string | undefined): string[] =>
 
 function requireStore(): Store {
   const store = Store.find(process.cwd());
-  if (!store) throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
+  if (!store) {
+    // 이름 있는 그래프만 있을 수 있다
+    for (let dir = process.cwd(); ; dir = dirname(dir)) {
+      const names = Store.graphs(dir);
+      if (names.length > 0) {
+        throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
+      }
+      if (dirname(dir) === dir) break;
+    }
+    throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
+  }
   return store;
 }
 
@@ -158,9 +185,12 @@ async function main(argv: string[]): Promise<number> {
       group: { type: "string" },
       retries: { type: "string" },
       file: { type: "string" },
+      graph: { type: "string", short: "g" },
     },
   });
   const [command, ...rest] = positionals;
+  // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다.
+  if (values.graph) process.env.MSHR_GRAPH = values.graph;
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
   const fileText = values.file !== undefined ? readFileSync(values.file, "utf8").trim() : undefined;
   const text = (): string => fileText ?? rest.join(" ");
@@ -168,7 +198,8 @@ async function main(argv: string[]): Promise<number> {
   const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : text);
 
   if (values.version) return console.log(VERSION), 0;
-  if (values.help || !command) return console.log(HELP), 0;
+  if (!command) return console.log(HELP), 0;
+  if (values.help) return console.log(helpFor(command)), 0;
 
   switch (command) {
     case "init": {
@@ -190,7 +221,19 @@ async function main(argv: string[]): Promise<number> {
       if (workerPid(store) !== null) {
         throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
       }
-      store.append({ type: "plan", graph });
+      // 다른 파일에서 온 그래프를 말없이 덮어쓰지 않는다: 이름을 붙여 나란히 두거나 --replace.
+      const source = file === "-" ? "-" : relative(store.root, resolve(file));
+      const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
+      const prevSource = lastPlan?.type === "plan" ? (lastPlan.source ?? "mshr.yaml") : undefined;
+      if (prevSource && prevSource !== source && !values.replace) {
+        const name = basename(source).replace(/\.(ya?ml|json)$/, "");
+        throw new UsageError(
+          `this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. ` +
+            `To keep both, give this one a name: msh plan ${file} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). ` +
+            `To replace it: msh plan ${file} --replace`,
+        );
+      }
+      store.append({ type: "plan", graph, source });
       writeCursor(store, store.events().length);
       const nodes = Object.values(graph.nodes);
       const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
@@ -565,7 +608,7 @@ async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: strin
   const m = loadMembers(store)[node.askedBy];
   if (!m?.term || !m.target || m.state === "dead") return;
   try {
-    const adapter = await loadAdapter(m.term);
+    const adapter = await adapterFor(m.term);
     adapter.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
   } catch {
     // 전달 실패: msh show로 볼 수 있다
