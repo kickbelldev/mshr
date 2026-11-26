@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -136,6 +136,12 @@ function requireStore(): Store {
       const names = Store.graphs(dir);
       if (names.length > 0) {
         throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
+      }
+      if (graphName() && existsSync(join(dir, ".mshr", "events.jsonl"))) {
+        throw new UsageError(
+          `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir}; ` +
+            "this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)",
+        );
       }
       if (dirname(dir) === dir) break;
     }
@@ -474,6 +480,7 @@ async function main(argv: string[]): Promise<number> {
         ops = Array.isArray(parsed) ? parsed : parsed.ops;
         if (!Array.isArray(ops)) throw new UsageError("patch must be a list of ops");
       }
+      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy] as const);
       let result;
       try {
         result = patchGraph(store, ops);
@@ -483,6 +490,12 @@ async function main(argv: string[]): Promise<number> {
         else for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
         return 1;
       }
+      // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
+      const after = deriveState(store.events());
+      const released = claimedBefore.filter(([id]) => after.nodes.get(id)?.status !== "claimed");
+      for (const [id, by] of released) await tellReleased(store, id, by);
+      const releasedText =
+        released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
       const started = hasStarted(store.events());
       if (started) startWorker(store);
       const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
@@ -490,7 +503,7 @@ async function main(argv: string[]): Promise<number> {
       const planned = [...store.events()].reverse().find((e) => e.type === "plan");
       const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : undefined;
       const save = src ? ` (${src} no longer matches; save with: msh export ${src})` : "";
-      out(`applied ${ops.length} op(s).${reset}${removed}${save} next: ${started ? "msh wait" : "msh run"}`, {
+      out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${started ? "msh wait" : "msh run"}`, {
         ok: true,
         reset: result.reset,
         removed: result.removed,
@@ -636,6 +649,20 @@ async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: strin
     adapter.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
   } catch {
     // 전달 실패: msh show로 볼 수 있다
+  }
+}
+
+/** 멤버가 맡은 노드가 풀렸다: 하던 일을 멈추고 다시 받으라고 알린다. */
+async function tellReleased(store: Store, id: string, by: string | undefined): Promise<void> {
+  if (!by) return;
+  const m = loadMembers(store)[by];
+  if (!m) return;
+  freeMember(store, by);
+  if (!m.term || !m.target || m.state === "dead") return;
+  try {
+    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`);
+  } catch {
+    // 전달 실패: 멤버가 done 할 때 거절된다
   }
 }
 
