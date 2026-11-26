@@ -185,13 +185,14 @@ When `msh wait` says the team setup needs a decision, read the signals and act:
 - team has ready nodes but no suitable member: `msh members up --team <t> --role <r>` or `msh assign <node> --team <other>`
 - one team has a queue while members elsewhere are idle: `msh move <member> --team <t>` (applied after its current node) or `msh assign`
 - a node changed files owned by another team: review it, or reassign follow-up work to the owner
-- members with nothing left in their team: `msh move` them where work is queued, or `msh members down <name>` to save cost
 - a member needs a person (folder trust dialog, permission prompt): tell the user which member and what it asks; you cannot answer it for them
 - `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams; `msh assign <node> --lead` to take a node back
 
 Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (`tmux attach`, the hint `msh members up` prints).
 
 `msh wait` keeps waiting while members are working on claimed nodes, so you do not need your own polling loop. Start enough members up front for the parallel work you planned (a member started later only helps with nodes nobody has claimed yet).
+
+`msh org` also lists members with nothing left in their team; it does not wake `msh wait` (waiting members cost almost nothing). Move them with `msh move` if another team has more parallel work than members, and stop them all with `msh members down` at the end.
 
 Guardrails: member limits (`org.maxMembers`, default 8; `org.maxPerTeam`, default 4) and non-overlapping `owns` are enforced. Stop members with `msh members down` when done.
 

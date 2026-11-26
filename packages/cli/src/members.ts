@@ -206,7 +206,11 @@ function touchedSince(events: TimedEvent[]): TouchedRecord[] {
 /** 리드에게 아직 알리지 않은 신호. 알린 것으로 기록한다. 조건이 사라진 신호는 기록에서 지워 다시 알릴 수 있게 한다. */
 export function newSignals(store: Store, events: TimedEvent[]): Signal[] {
   const state = deriveState(events);
-  const all = orgSignals(state, loadMembers(store), touchedSince(events)).filter((s) => s.kind !== "unassigned");
+  const all = orgSignals(state, loadMembers(store), touchedSince(events)).filter(
+    // unassigned는 wait가 agent 이유로 알린다. idle-members는 msh org에만 보인다:
+    // 기다리는 멤버는 비용이 거의 없고, 옮겨서 도움이 되는 경우는 imbalance가 깨운다.
+    (s) => s.kind !== "unassigned" && s.kind !== "idle-members",
+  );
   let seen: string[] = [];
   try {
     if (existsSync(signalsPath(store))) seen = JSON.parse(readFileSync(signalsPath(store), "utf8")) as string[];
