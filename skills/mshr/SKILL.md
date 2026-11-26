@@ -177,6 +177,7 @@ Cross-team work:
 - `review: <role>` on a node adds `<id>-review`, done by a member with that role from **another** team. A failed review means: send the work back (`msh rerun <id> --note "<review findings>"`).
 - `msh note --role <r> "convention"` shares a decision with every member of that role; it is attached to their tasks.
 - Members can `msh ask --role <r> "question" --as <name> --wait`; a member with that role in another team answers, and the answer goes into the role notes.
+- For long or multi-line text (an interface description, a question, a summary), write it to a file and pass `--file <path>` to `note`, `ask`, `done` or `fail`. Shell arguments containing `>`, quotes or newlines make the member's agent stop for a permission prompt.
 
 Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
 
@@ -187,6 +188,8 @@ When `msh wait` says the team setup needs a decision, read the signals and act:
 - members with nothing left in their team: `msh move` them where work is queued, or `msh members down <name>` to save cost
 - a member needs a person (folder trust dialog, permission prompt): tell the user which member and what it asks; you cannot answer it for them
 - `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams; `msh assign <node> --lead` to take a node back
+
+Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (`tmux attach`, the hint `msh members up` prints).
 
 `msh wait` keeps waiting while members are working on claimed nodes, so you do not need your own polling loop. Start enough members up front for the parallel work you planned (a member started later only helps with nodes nobody has claimed yet).
 

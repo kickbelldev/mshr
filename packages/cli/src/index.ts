@@ -67,8 +67,8 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh done <id> [--summary s] [--output file]
-  msh fail <id> [--reason s]
+  msh done <id> [--summary s | --file f] [--output file]
+  msh fail <id> [--reason s | --file f]
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
@@ -77,7 +77,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh members [down [--team t] [name...]]
   msh move <member> --team t [--role r]   (after its current node, if busy)
   msh org                      teams, members, workload and signals for the lead
-  msh note --role r "text"     share a convention/decision with everyone in role r (msh notes --role r)
+  msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
   msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
   msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
   msh task <id>                show a node's task again
@@ -155,9 +155,13 @@ async function main(argv: string[]): Promise<number> {
       term: { type: "string" },
       group: { type: "string" },
       retries: { type: "string" },
+      file: { type: "string" },
     },
   });
   const [command, ...rest] = positionals;
+  // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
+  const fileText = values.file !== undefined ? readFileSync(values.file, "utf8").trim() : undefined;
+  const text = (): string => fileText ?? rest.join(" ");
   const json = values.json === true;
   const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : text);
 
@@ -255,7 +259,7 @@ async function main(argv: string[]): Promise<number> {
           count: Number(values.count ?? 1),
           agent: values.agent ?? "claude",
           term: values.term ?? "tmux",
-          group: values.group ?? "mshr",
+          group: values.group ?? defaultGroup(store.root),
         });
         startWorker(store);
       } else if (sub === "down") {
@@ -270,8 +274,8 @@ async function main(argv: string[]): Promise<number> {
 
     case "note": {
       const store = requireStore();
-      if (!values.role || rest.length === 0) throw new UsageError('usage: msh note --role <r> "text" [--as me]');
-      addNote(store, values.role, rest.join(" "), values.as ?? "lead");
+      if (!values.role || !text()) throw new UsageError('usage: msh note --role <r> "text"|--file f [--as me]');
+      addNote(store, values.role, text(), values.as ?? "lead");
       out(`noted for role ${values.role}`, { ok: true });
       return 0;
     }
@@ -286,7 +290,7 @@ async function main(argv: string[]): Promise<number> {
 
     case "ask": {
       const store = requireStore();
-      if (!values.role || rest.length === 0) throw new UsageError('usage: msh ask --role <r> "question" [--as me] [--wait]');
+      if (!values.role || !text()) throw new UsageError('usage: msh ask --role <r> "question"|--file f [--as me] [--wait]');
       const state = deriveState(store.events());
       if (!state.graph) throw new UsageError("no graph");
       let n = 1;
@@ -298,7 +302,7 @@ async function main(argv: string[]): Promise<number> {
           op: "add",
           id,
           node: {
-            agent: `Question from ${asker} for the ${values.role} role: ${rest.join(" ")}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
+            agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
             role: values.role,
             askedBy: asker,
           },
@@ -459,11 +463,12 @@ async function main(argv: string[]): Promise<number> {
     case "done": {
       const store = requireStore();
       const id = needId(rest);
+      const summary = fileText ?? values.summary;
       const before = deriveState(store.events());
       const by = before.nodes.get(id)?.claimedBy;
-      completeAgent(store, id, { summary: values.summary, outputFile: values.output });
+      completeAgent(store, id, { summary, outputFile: values.output });
       freeMember(store, by);
-      await deliverAnswer(store, before.graph?.nodes[id], id, values.summary ?? "done");
+      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       startWorker(store);
       out(`${id} done. next: msh wait`, { ok: true });
       return 0;
@@ -473,7 +478,7 @@ async function main(argv: string[]): Promise<number> {
       const store = requireStore();
       const id = needId(rest);
       const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
-      failAgent(store, id, values.reason);
+      failAgent(store, id, fileText ?? values.reason);
       freeMember(store, by);
       startWorker(store);
       out(`${id} failed`, { ok: true });
@@ -581,3 +586,9 @@ main(process.argv.slice(2)).then(
     process.exitCode = err instanceof UsageError ? 2 : 1;
   },
 );
+
+/** 터미널 그룹 이름: 프로젝트마다 따로 (tmux 세션 이름에 못 쓰는 . 과 : 는 바꾼다). */
+function defaultGroup(root: string): string {
+  const base = root.split(/[\\/]/).filter(Boolean).pop() ?? "project";
+  return `mshr-${base.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+}

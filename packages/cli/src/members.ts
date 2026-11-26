@@ -13,6 +13,7 @@ import {
   orgSignals,
   readNotes,
   reconcileMembers,
+  routeOf,
   saveMembers,
   signalKey,
   updateMember,
@@ -137,7 +138,8 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
   const owns = graph.teams?.[opts.team]?.owns ?? [];
   const names: string[] = [];
   for (let i = 1; names.length < opts.count; i++) {
-    const name = `${opts.team}-${opts.roles[0]}-${i}`;
+    // 역할이 하나면 이름에 넣고, 여럿이면 팀과 번호만 쓴다 (이름이 역할 전부처럼 보이지 않게).
+    const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
     if (members[name] && members[name]!.state !== "dead") continue;
     const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
     writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns) + "\n");
@@ -238,8 +240,15 @@ export function orgView(store: Store): CmdResult {
       lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
     }
   }
-  const lead = Object.entries(graph.nodes).filter(([, n]) => n.agent !== undefined && !n.team && !n.runner && !graph.runner);
-  if (lead.length > 0) lines.push(`lead: ${lead.length} unassigned agent node(s)`);
+  // 아직 끝나지 않은 노드만 센다. 역할만 정한 노드(리뷰, 질문)는 팀 바깥 일로 따로 보여 준다.
+  const open = Object.entries(graph.nodes).filter(([id]) => {
+    const st = state.nodes.get(id)?.status;
+    return st !== undefined && !["succeeded", "cached", "failed", "blocked"].includes(st);
+  });
+  const roleWork = open.filter(([, n]) => routeOf(graph, n).kind === "role").map(([id, n]) => `${id} (${n.role})`);
+  const lead = open.filter(([, n]) => routeOf(graph, n).kind === "lead").map(([id]) => id);
+  if (roleWork.length > 0) lines.push(`role work (any team): ${roleWork.join(", ")}`);
+  if (lead.length > 0) lines.push(`lead (unassigned): ${lead.join(", ")}`);
   const signals = orgSignals(state, members, touchedSince(events));
   if (signals.length > 0) lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };

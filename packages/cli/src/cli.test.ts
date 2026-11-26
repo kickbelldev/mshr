@@ -53,4 +53,21 @@ nodes:
     expect(() => msh("dep", "a", "--needs", "a")).toThrow();
     expect(json("status").nodes).toEqual({ a: { status: "pending" } });
   });
+  it("takes long text from --file and lists open role work in msh org", () => {
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+teams:
+  core: { owns: ["src/core.js"] }
+nodes:
+  impl: { agent: "write it", team: core, role: backend, review: frontend }
+`,
+    );
+    msh("plan");
+    writeFileSync(join(dir, "note.txt"), 'handlers -> { status, body }\nerrors: "HttpError"\n');
+    msh("note", "--role", "backend", "--file", "note.txt");
+    expect(msh("notes", "--role", "backend")).toContain('handlers -> { status, body }\n  errors: "HttpError"');
+    expect(msh("org")).toContain("role work (any team): impl-review (frontend)");
+    expect(msh("org")).not.toContain("lead (unassigned)");
+  });
 });
