@@ -35,7 +35,9 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (running.has(id)) continue;
       const node = graph.nodes[id]!;
       const key = cacheKey(store.root, node, depOutputs(state, id));
-      const hit = store.cacheGet(key);
+      // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
+      const cacheable = !state.nodes.get(id)?.force && (node.agent !== undefined || node.inputs !== undefined);
+      const hit = cacheable ? store.cacheGet(key) : null;
       if (hit) {
         store.restoreLog(key, id);
         store.append({ type: "finish", id, status: "cached", key, ...hit });
@@ -105,7 +107,7 @@ function execNode(store: Store, id: string, node: NodeSpec, key: string): Promis
       if (timer) clearTimeout(timer);
       log.end(() => {
         const text = readFileSync(logPath, "utf8");
-        const outputHash = sha256(`${exitCode}\n${text}`);
+        const outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}\n${text}`);
         let summary = summarize(exitCode, text);
         if (note) summary = `${note}\n${summary}`;
         if (exitCode === 0) {

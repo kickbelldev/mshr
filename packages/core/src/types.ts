@@ -11,6 +11,11 @@ export interface NodeSpec {
   env?: Record<string, string>;
   /** run 노드 제한 시간(초). */
   timeout?: number;
+  /**
+   * 출력 해시를 무엇으로 만들지. 하위 노드 캐시 키에 들어간다.
+   * log(기본): 종료 코드 + 전체 출력. exit: 종료 코드만 (실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용).
+   */
+  fingerprint?: "log" | "exit";
 }
 
 export interface GraphSpec {
@@ -34,5 +39,6 @@ export type NodeStatus =
 export type PatchOp =
   | { op: "add"; id: string; node: NodeSpec }
   | { op: "remove"; id: string }
+  | { op: "replace"; id: string; node: NodeSpec }
   | { op: "rewire"; id: string; needs: string[] }
   | { op: "rerun"; id: string };

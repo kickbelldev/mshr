@@ -1,4 +1,4 @@
-import type { GraphSpec } from "./types.js";
+import type { GraphSpec, PatchOp } from "./types.js";
 
 export type FinishStatus = "succeeded" | "failed" | "cached";
 
@@ -7,6 +7,10 @@ export type Event =
   | { type: "plan"; graph: GraphSpec }
   /** 실패/막힘/완료 상태를 지우고 그래프를 처음부터 다시 평가한다 (캐시가 성공한 노드를 건너뛴다). */
   | { type: "reset" }
+  /** 수정 연산 적용. graph는 적용 결과, reset은 다시 평가할 노드(바뀐 노드와 그 하위). */
+  | { type: "patch"; ops: PatchOp[]; graph: GraphSpec; reset: string[]; force?: string[] }
+  /** 죽은 워커가 남긴 running 노드를 다시 대기 상태로. */
+  | { type: "requeue"; ids: string[] }
   | { type: "start"; id: string; key: string }
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
   | { type: "ready"; id: string; key: string }

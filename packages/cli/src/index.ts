@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,16 +9,21 @@ import {
   completeAgent,
   deriveState,
   failAgent,
+  hasStarted,
   launchable,
+  patchGraph,
+  PatchError,
   nodeKind,
   Store,
   validateGraph,
   workerMain,
   workerPid,
   type GraphSpec,
+  type NodeSpec,
+  type PatchOp,
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
-import { renderStatus, renderTask, statusJson, waitReason } from "./render.js";
+import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 
 const VERSION = "0.0.0";
 
@@ -25,7 +31,15 @@ const HELP = `msh ${VERSION}: task graph runtime for AI agents
 
 Plan
   msh init                     create .mshr/ state directory
-  msh plan [file]              validate and load a graph (default mshr.yaml)
+  msh plan [file|-]            validate and load a graph (YAML or JSON, default mshr.yaml)
+
+Edit (applied atomically; only changed nodes and their descendants re-run)
+  msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
+               [--cwd dir] [--timeout sec] [--fingerprint exit] [--replace]
+  msh rm <id>...               remove nodes
+  msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
+  msh rerun <id>...            run again, ignoring the cache
+  msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
 
 Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
@@ -37,15 +51,26 @@ Run
 Inspect
   msh status                   one-screen summary
   msh show <id> [--log]        node details / raw output
+  msh graph                    Mermaid flowchart with node status
 
-Most commands accept --json. Not yet: add, rm, dep, patch, graph.`;
+Most commands accept --json.`;
 
 class UsageError extends Error {}
 
-function loadGraph(file: string): GraphSpec {
-  const text = readFileSync(file, "utf8");
-  return (file.endsWith(".json") ? JSON.parse(text) : parseYaml(text)) as GraphSpec;
+function readInput(file: string): string {
+  return readFileSync(file === "-" ? 0 : file, "utf8");
 }
+
+/** YAML 1.2는 JSON을 포함하므로 둘 다 같은 파서로 읽는다. */
+function loadGraph(file: string): GraphSpec {
+  return parseYaml(readInput(file)) as GraphSpec;
+}
+
+const list = (v: string | undefined): string[] =>
+  (v ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
 
 function requireStore(): Store {
   const store = Store.find(process.cwd());
@@ -75,6 +100,13 @@ async function main(argv: string[]): Promise<number> {
       output: { type: "string" },
       reason: { type: "string" },
       log: { type: "boolean" },
+      run: { type: "string" },
+      agent: { type: "string" },
+      needs: { type: "string" },
+      inputs: { type: "string", multiple: true },
+      cwd: { type: "string" },
+      fingerprint: { type: "string" },
+      replace: { type: "boolean" },
     },
   });
   const [command, ...rest] = positionals;
@@ -103,6 +135,7 @@ async function main(argv: string[]): Promise<number> {
       const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
       if (workerPid(store) !== null) throw new UsageError("a run is in progress; wait for it to finish first");
       store.append({ type: "plan", graph });
+      writeCursor(store, store.events().length);
       const nodes = Object.values(graph.nodes);
       const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
       out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). next: msh run`, {
@@ -139,7 +172,8 @@ async function main(argv: string[]): Promise<number> {
     case "wait": {
       const store = requireStore();
       const timeoutMs = Number(values.timeout ?? 60) * 1000;
-      const start = store.events().length;
+      // 지난번 wait가 반환한 뒤에 생긴 실패부터 알린다 (wait 사이에 난 실패도 놓치지 않게).
+      const start = readCursor(store);
       const deadline = Date.now() + timeoutMs;
       for (;;) {
         const events = store.events();
@@ -147,11 +181,71 @@ async function main(argv: string[]): Promise<number> {
         const idle = workerPid(store) === null && launchable(state).length === 0;
         const reason = waitReason(state, events.slice(start), idle) ?? (Date.now() >= deadline ? "timeout" : null);
         if (reason) {
+          writeCursor(store, events.length);
           out(`${reasonText(reason)}\n${renderStatus(state)}`, { reason, ...statusJson(state) });
           return 0;
         }
         await sleep(200);
       }
+    }
+
+    case "add":
+    case "rm":
+    case "dep":
+    case "rerun":
+    case "patch": {
+      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      let ops: PatchOp[];
+      if (command === "add") {
+        const id = needId(rest);
+        const node: NodeSpec = {};
+        if (values.run !== undefined) node.run = values.run;
+        if (values.agent !== undefined) node.agent = values.agent;
+        if (values.needs !== undefined) node.needs = list(values.needs);
+        if (values.inputs !== undefined) node.inputs = values.inputs;
+        if (values.cwd !== undefined) node.cwd = values.cwd;
+        if (values.timeout !== undefined) node.timeout = Number(values.timeout);
+        if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
+        ops = [{ op: values.replace ? "replace" : "add", id, node }];
+      } else if (command === "rm") {
+        if (rest.length === 0) needId(rest);
+        ops = rest.map((id) => ({ op: "remove", id }));
+      } else if (command === "dep") {
+        if (values.needs === undefined) throw new UsageError("missing --needs");
+        ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
+      } else if (command === "rerun") {
+        if (rest.length === 0) needId(rest);
+        ops = rest.map((id) => ({ op: "rerun", id }));
+      } else {
+        const parsed = parseYaml(readInput(rest[0] ?? "-")) as PatchOp[] | { ops: PatchOp[] };
+        ops = Array.isArray(parsed) ? parsed : parsed.ops;
+        if (!Array.isArray(ops)) throw new UsageError("patch must be a list of ops");
+      }
+      let result;
+      try {
+        result = patchGraph(store, ops);
+      } catch (err) {
+        if (!(err instanceof PatchError)) throw err;
+        if (json) console.log(JSON.stringify({ ok: false, errors: err.errors }));
+        else for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+        return 1;
+      }
+      const started = hasStarted(store.events());
+      if (started) startWorker(store);
+      const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
+      const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
+      out(`applied ${ops.length} op(s).${reset}${removed} next: ${started ? "msh wait" : "msh run"}`, {
+        ok: true,
+        reset: result.reset,
+        removed: result.removed,
+      });
+      return 0;
+    }
+
+    case "graph": {
+      const state = deriveState(requireStore().events());
+      out(renderMermaid(state), { graph: state.graph });
+      return 0;
     }
 
     case "next": {
@@ -220,6 +314,20 @@ async function main(argv: string[]): Promise<number> {
     default:
       throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
+}
+
+const cursorPath = (store: Store) => join(store.dir, "wait.cursor");
+
+function readCursor(store: Store): number {
+  try {
+    return Number(readFileSync(cursorPath(store), "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeCursor(store: Store, n: number): void {
+  writeFileSync(cursorPath(store), String(n));
 }
 
 function needId(rest: string[]): string {

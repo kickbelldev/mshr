@@ -37,7 +37,7 @@ describe("runWorker", () => {
   });
 
   it("skips everything on an unchanged re-run", async () => {
-    const graph: GraphSpec = { version: 1, nodes: { a: { run: "echo a" }, b: { run: "echo b", needs: ["a"] } } };
+    const graph: GraphSpec = { version: 1, nodes: { a: { run: "echo a", inputs: [] }, b: { run: "echo b", needs: ["a"], inputs: [] } } };
     plan(graph);
     await runWorker(store);
     store.append({ type: "reset" });
@@ -51,7 +51,7 @@ describe("runWorker", () => {
       version: 1,
       nodes: {
         check: { run: "test -s in.txt && echo ok", inputs: ["in.txt"] },
-        next: { run: "echo next", needs: ["check"] },
+        next: { run: "echo next", needs: ["check"], inputs: [] },
       },
     });
     await runWorker(store);
@@ -75,6 +75,14 @@ describe("runWorker", () => {
     store.append({ type: "reset" });
     await runWorker(store);
     expect(statuses()).toEqual({ cat: "succeeded", next: "succeeded" });
+  });
+
+  it("always runs run nodes that declare no inputs", async () => {
+    plan({ version: 1, nodes: { a: { run: "echo a" } } });
+    await runWorker(store);
+    store.append({ type: "reset" });
+    await runWorker(store);
+    expect(statuses()).toEqual({ a: "succeeded" });
   });
 
   it("blocks downstream of a failure and keeps independent work going", async () => {
@@ -106,9 +114,9 @@ describe("runWorker", () => {
     plan({
       version: 1,
       nodes: {
-        test: { run: "echo 3 passed" },
+        test: { run: "echo 3 passed", inputs: [] },
         review: { agent: "summarize", needs: ["test"] },
-        publish: { run: "echo publish", needs: ["review"] },
+        publish: { run: "echo publish", needs: ["review"], inputs: [] },
       },
     });
     await runWorker(store);

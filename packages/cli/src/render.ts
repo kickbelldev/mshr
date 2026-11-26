@@ -62,3 +62,28 @@ export function renderTask(task: AgentTask): string {
 
 const oneLine = (s: string) => (s.length > 60 ? `${s.slice(0, 57)}...` : s).replace(/\s+/g, " ");
 const lastLine = (s: string) => oneLine(s.split("\n").at(-1) ?? "");
+
+export function renderMermaid(state: GraphState): string {
+  if (!state.graph) return "flowchart TD";
+  const safe = (id: string) => `n_${id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  const lines = ["flowchart TD"];
+  for (const [id, node] of Object.entries(state.graph.nodes)) {
+    const status = state.nodes.get(id)?.status ?? "pending";
+    const label = `${id}<br/>${node.agent !== undefined ? "agent" : "run"} · ${status}`;
+    lines.push(`  ${safe(id)}${node.agent !== undefined ? `{{"${label}"}}` : `["${label}"]`}:::${status}`);
+  }
+  for (const [id, node] of Object.entries(state.graph.nodes)) {
+    for (const dep of node.needs ?? []) lines.push(`  ${safe(dep)} --> ${safe(id)}`);
+  }
+  lines.push(
+    "  classDef succeeded fill:#d4f7dc,stroke:#2b8a3e",
+    "  classDef cached fill:#e7f5ff,stroke:#1971c2",
+    "  classDef failed fill:#ffe3e3,stroke:#c92a2a",
+    "  classDef blocked fill:#f1f3f5,stroke:#868e96,stroke-dasharray:4",
+    "  classDef running fill:#fff3bf,stroke:#e67700",
+    "  classDef ready fill:#f3d9fa,stroke:#9c36b5",
+    "  classDef claimed fill:#f3d9fa,stroke:#9c36b5",
+    "  classDef pending fill:#fff,stroke:#adb5bd",
+  );
+  return lines.join("\n");
+}

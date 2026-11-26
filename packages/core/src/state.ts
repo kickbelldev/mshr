@@ -9,6 +9,8 @@ export interface NodeState {
   summary?: string;
   /** 먼저 기록된 claim의 토큰. 동시에 claim하면 이 토큰을 가진 쪽이 이긴다. */
   claimToken?: string;
+  /** msh rerun: 캐시를 무시하고 다시 실행. */
+  force?: boolean;
   startedAt?: string;
   finishedAt?: string;
 }
@@ -39,6 +41,23 @@ export function deriveState(events: TimedEvent[]): GraphState {
     if (!graph) continue;
     if (e.type === "reset") {
       nodes = fresh(graph);
+      continue;
+    }
+    if (e.type === "patch") {
+      graph = e.graph;
+      const next = new Map<string, NodeState>();
+      const reset = new Set(e.reset);
+      const force = new Set(e.force ?? []);
+      for (const id of Object.keys(graph.nodes)) {
+        const prev = nodes.get(id);
+        if (prev && !reset.has(id)) next.set(id, prev);
+        else next.set(id, force.has(id) ? { status: "pending", force: true } : { status: "pending" });
+      }
+      nodes = next;
+      continue;
+    }
+    if (e.type === "requeue") {
+      for (const id of e.ids) if (nodes.has(id)) nodes.set(id, { status: "pending" });
       continue;
     }
     const ns = nodes.get(e.id);
@@ -104,4 +123,14 @@ export function depOutputs(state: GraphState, id: string): Record<string, string
     out[dep] = state.nodes.get(dep)?.outputHash ?? "";
   }
   return out;
+}
+
+/** 마지막 plan 이후 msh run이 한 번이라도 있었는지. 수정 연산 뒤 워커를 자동으로 띄울지 정한다. */
+export function hasStarted(events: { type: string }[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const t = events[i]!.type;
+    if (t === "reset") return true;
+    if (t === "plan") return false;
+  }
+  return false;
 }

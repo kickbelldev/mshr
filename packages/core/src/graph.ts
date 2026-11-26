@@ -17,7 +17,11 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
   if (graph.version !== 1) {
     errors.push({ message: `unsupported version: ${String(graph.version)}` });
   }
-  const ids = Object.keys(graph.nodes ?? {});
+  if (!graph.nodes || typeof graph.nodes !== "object") {
+    errors.push({ message: "graph must have a `nodes` map" });
+    return errors;
+  }
+  const ids = Object.keys(graph.nodes);
   for (const id of ids) {
     const node = graph.nodes[id]!;
     if (!ID_PATTERN.test(id)) errors.push({ node: id, message: "invalid node id" });
@@ -25,6 +29,16 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     const hasAgent = typeof node.agent === "string";
     if (hasRun === hasAgent) {
       errors.push({ node: id, message: "node must have exactly one of `run` or `agent`" });
+    }
+    if (node.fingerprint !== undefined && node.fingerprint !== "log" && node.fingerprint !== "exit") {
+      errors.push({ node: id, message: "fingerprint must be `log` or `exit`" });
+    }
+    if (node.timeout !== undefined && !(typeof node.timeout === "number" && node.timeout > 0)) {
+      errors.push({ node: id, message: "timeout must be a positive number of seconds" });
+    }
+    if (node.needs !== undefined && !Array.isArray(node.needs)) {
+      errors.push({ node: id, message: "needs must be a list" });
+      continue;
     }
     for (const dep of node.needs ?? []) {
       if (!(dep in graph.nodes)) errors.push({ node: id, message: `unknown dependency: ${dep}` });
@@ -62,4 +76,21 @@ export function findCycle(graph: GraphSpec): string[] | null {
     if (found) return found;
   }
   return null;
+}
+
+/** 노드와 그 모든 하위 노드 id. */
+export function descendants(graph: GraphSpec, roots: Iterable<string>): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    for (const dep of node.needs ?? []) children.set(dep, [...(children.get(dep) ?? []), id]);
+  }
+  const out = new Set<string>();
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (out.has(id) || !(id in graph.nodes)) continue;
+    out.add(id);
+    stack.push(...(children.get(id) ?? []));
+  }
+  return out;
 }
