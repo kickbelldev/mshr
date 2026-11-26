@@ -1,0 +1,153 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimNext, completeAgent } from "./agent.js";
+import { runWorker } from "./engine.js";
+import { validateGraph } from "./graph.js";
+import { checkHire, loadMembers, orgSignals, reconcileMembers, updateMember } from "./members.js";
+import { patchGraph } from "./patch.js";
+import { deriveState } from "./state.js";
+import { Store } from "./store.js";
+import type { TerminalAdapter } from "./terminal.js";
+import type { GraphSpec } from "./types.js";
+
+let root: string;
+let store: Store;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "mshr-org-"));
+  store = Store.init(root);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const org: GraphSpec = {
+  version: 1,
+  teams: { checkout: { owns: ["src/checkout/**"] }, search: { owns: ["src/search/**"] } },
+  nodes: {
+    api: { agent: "cart api", team: "checkout", role: "backend" },
+    ui: { agent: "cart ui", team: "checkout", role: "frontend", needs: ["api"] },
+    idx: { agent: "search index", team: "search" },
+    plan: { agent: "decide scope" },
+  },
+};
+
+const fe = { name: "co-fe", team: "checkout", roles: ["frontend"] };
+const be = { name: "co-be", team: "checkout", roles: ["backend"] };
+
+describe("routing by team and role", () => {
+  it("gives a node only to a member of its team with the right role", async () => {
+    store.append({ type: "plan", graph: org });
+    await runWorker(store);
+    expect(claimNext(store, { member: fe })).toBeNull();
+    expect(claimNext(store, { member: be })?.id).toBe("api");
+    expect(claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } })?.id).toBe("idx");
+    // 리드는 팀이 없는 노드만
+    expect(claimNext(store)?.id).toBe("plan");
+  });
+
+  it("rejects overlapping owns, unknown teams and role without team", () => {
+    const bad: GraphSpec = {
+      version: 1,
+      teams: { a: { owns: ["src/**"] }, b: { owns: ["src/b/**"] } },
+      nodes: { x: { agent: "x", team: "zz" }, y: { agent: "y", role: "fe" } },
+    };
+    const msgs = validateGraph(bad).map((e) => e.message).join("\n");
+    expect(msgs).toContain("both own");
+    expect(msgs).toContain("unknown team");
+    expect(msgs).toContain("needs a `team`");
+  });
+
+  it("reassigning a claimed node releases it to the new team", async () => {
+    store.append({ type: "plan", graph: org });
+    await runWorker(store);
+    claimNext(store, { member: be });
+    patchGraph(store, [{ op: "assign", id: "api", team: "search", role: null }]);
+    const ns = deriveState(store.events()).nodes.get("api")!;
+    expect(ns.status).toBe("ready");
+    expect(claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } })?.id).toBe("api");
+  });
+});
+
+describe("guardrails", () => {
+  it("enforces member limits", () => {
+    const g: GraphSpec = { ...org, org: { maxMembers: 2, maxPerTeam: 1 } };
+    updateMember(store, "a", { team: "checkout", roles: ["backend"] });
+    expect(() => checkHire(g, loadMembers(store), "checkout", 1)).toThrow(/team checkout limit/);
+    expect(() => checkHire(g, loadMembers(store), "search", 2)).toThrow(/member limit/);
+    expect(() => checkHire(g, loadMembers(store), "nope", 1)).toThrow(/unknown team/);
+    checkHire(g, loadMembers(store), "search", 1);
+  });
+});
+
+describe("signals for the lead", () => {
+  it("reports teams without a suitable member and imbalance", async () => {
+    const g: GraphSpec = {
+      version: 1,
+      teams: { a: {}, b: {} },
+      nodes: { a1: { agent: "1", team: "a" }, a2: { agent: "2", team: "a" }, b1: { agent: "3", team: "b", role: "fe" } },
+    };
+    store.append({ type: "plan", graph: g });
+    await runWorker(store);
+    updateMember(store, "m-a", { team: "a", roles: ["any"] });
+    updateMember(store, "m-b", { team: "b", roles: ["be"] });
+    claimNext(store, { member: { name: "m-a", team: "a", roles: ["any"] } });
+    const kinds = orgSignals(deriveState(store.events()), loadMembers(store)).map((s) => s.kind);
+    expect(kinds).toContain("no-members"); // b1 needs fe, m-b is be
+    expect(kinds).not.toContain("imbalance"); // only 1 waiting in a
+
+    const g2: GraphSpec = { ...g, nodes: { ...g.nodes, a3: { agent: "4", team: "a" } } };
+    store.append({ type: "plan", graph: g2 });
+    await runWorker(store);
+    claimNext(store, { member: { name: "m-a", team: "a", roles: ["any"] } });
+    const signals = orgSignals(deriveState(store.events()), loadMembers(store));
+    expect(signals.find((s) => s.kind === "imbalance")).toMatchObject({ team: "a", idle: ["m-b"] });
+  });
+
+  it("detects a team node changing files owned by another team", async () => {
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    mkdirSync(join(root, "src/checkout"), { recursive: true });
+    mkdirSync(join(root, "src/search"), { recursive: true });
+    store.append({ type: "plan", graph: { ...org, nodes: { api: org.nodes.api! } } });
+    await runWorker(store);
+    claimNext(store, { member: be });
+    writeFileSync(join(root, "src/checkout/cart.js"), "x");
+    writeFileSync(join(root, "src/search/index.js"), "y");
+    completeAgent(store, "api", { summary: "done" });
+    const touched = store.events().filter((e) => e.type === "touched");
+    expect(touched).toHaveLength(1);
+    expect(touched[0]).toMatchObject({ node: "api", outside: [{ file: "src/search/index.js", owner: "search" }] });
+  });
+});
+
+describe("reconcileMembers", () => {
+  const fake = (aliveTargets: Set<string>, sent: string[]): TerminalAdapter => ({
+    name: "fake",
+    spawn: () => "t",
+    send: (t, text) => void sent.push(`${t}:${text}`),
+    read: () => "",
+    alive: (t) => aliveTargets.has(t),
+    close: () => undefined,
+    attachHint: () => "",
+  });
+
+  it("releases nodes of dead members, nudges idle ones and applies deferred moves", async () => {
+    store.append({ type: "plan", graph: org });
+    await runWorker(store);
+    updateMember(store, "co-be", { team: "checkout", roles: ["backend"], term: "fake", target: "t1", state: "busy" });
+    updateMember(store, "s1", { team: "search", roles: ["x"], term: "fake", target: "t2", state: "idle", moveTo: "checkout" });
+    claimNext(store, { member: be });
+    const members = loadMembers(store);
+    members["s1"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
+    (await import("./members.js")).saveMembers(store, members);
+
+    const sent: string[] = [];
+    const r = reconcileMembers(store, { fake: fake(new Set(["t2"]), sent) });
+    expect(r.dead).toEqual(["co-be"]);
+    expect(r.released).toEqual(["api"]);
+    expect(r.moved).toEqual(["s1"]);
+    expect(loadMembers(store)["s1"]!.team).toBe("checkout");
+    // s1은 이제 checkout(역할 x)이라 api(backend)는 못 맡는다 → 깨우지 않음
+    expect(sent).toEqual([]);
+  });
+});

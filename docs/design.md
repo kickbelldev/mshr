@@ -119,9 +119,39 @@ v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어�
 
 agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --permission-mode acceptEdits`), `codex`(`codex exec --full-auto`)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 출력 마지막 줄들이 요약이 되고, `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
 
-### 세션 풀과 터미널 어댑터 (제안)
+### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
-대화형 세션 여러 개가 같은 그래프에서 노드를 claim해 처리하는 방식. 노드에 `pool`을 붙이고, 세션은 `msh work --pool <name> --as <session>`로 작업을 받는다. claim에는 lease가 있어 세션이 죽으면 노드가 대기열로 돌아간다. 놀고 있는 세션을 깨우고 세션을 띄우는 일은 터미널 어댑터(tmux 내장, cmux·herdr·orca는 별도 패키지)가 맡는다.
+큰 작업은 조직처럼 나눈다. mshr는 판단하지 않고, 신호와 안전장치만 제공한다.
+
+| 개념 | 의미 |
+|---|---|
+| 리드 | 호스트 에이전트(또는 사람). 그래프를 짜고, 작업 규모를 보고 조직을 정하고, 노드를 배정하고, 신호에 대응한다. |
+| 팀 (수직) | 프로덕트/기능 단위. `owns`로 책임 파일 영역을 정하고, 배정된 노드를 끝까지 맡는다. 팀끼리 `owns`는 겹칠 수 없다. |
+| 역할 (수평) | frontend, backend 같은 직무. 노드의 `role`과 멤버의 역할이 맞아야 맡는다. |
+| 멤버 | 팀 하나, 역할 하나 이상을 가진 대화형 에이전트 세션. `msh work --as <name>`로 자기 노드를 받는다. |
+
+```yaml
+teams:
+  checkout: { owns: ["src/checkout/**"] }
+  search:   { owns: ["src/search/**"], runner: claude }   # 이 팀은 헤드리스로
+org: { maxMembers: 6, maxPerTeam: 2 }
+nodes:
+  cart-api: { agent: "...", team: checkout, role: backend }
+```
+
+명령: `msh team add/rm`, `msh assign <node> --team t [--role r] | --lead`, `msh members up --team t --role r [-n] [--agent cmd] [--term tmux]`, `msh members down`, `msh move <member> --team t`(작업 중이면 끝난 뒤), `msh org`, `msh work`, `msh task`, `msh release`.
+
+리드를 깨우는 신호(`msh wait`가 `org` 이유로 반환, 같은 신호는 한 번만):
+- 팀에 준비된 노드가 있는데 맡을 멤버(역할)가 없음
+- 한 팀은 대기 노드가 쌓였는데 다른 팀 멤버는 놂
+- 팀 노드가 다른 팀 `owns` 영역 파일을 바꿈 (claim 이후 바뀐 파일을 git과 수정 시각으로 찾고, 같은 시간에 일하던 팀의 자기 영역 변경은 제외)
+- 팀이 없는 agent 노드가 준비됨 (`agent` 이유)
+
+멤버 관리: 터미널 어댑터로 띄운 멤버는 주기적으로 살아 있는지 확인해 죽으면 노드를 풀고, 일이 있는데 놀고 있으면 한 줄 안내를 입력해 깨운다.
+
+### 터미널 어댑터
+
+`TerminalAdapter`(spawn, send, read, alive, close). tmux 내장. 다른 터미널은 `@mshr/term-<name>` 패키지(기본 내보내기)로 추가: cmux(macOS, CLI·소켓 API), herdr(macOS·Linux, 에이전트 상태 인식), orca(데스크톱 오케스트레이터, worktree 관리).
 
 ## 5. 캐시
 

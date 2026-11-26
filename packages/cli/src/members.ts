@@ -1,0 +1,238 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  bootPrompt,
+  checkHire,
+  claimAgentNode,
+  deriveState,
+  describeSignal,
+  describeTask,
+  loadAdapter,
+  loadMembers,
+  memberWork,
+  orgSignals,
+  reconcileMembers,
+  saveMembers,
+  signalKey,
+  updateMember,
+  type Signal,
+  type Store,
+  type TerminalAdapter,
+  type TimedEvent,
+  type TouchedRecord,
+} from "@mshr/core";
+import { renderTask } from "./render.js";
+
+/** 멤버로 띄울 대화형 에이전트. 첫 메시지(작업 루프 안내)는 $MSHR_BOOT_FILE에 있다. */
+export const MEMBER_AGENTS: Record<string, string> = {
+  claude: 'claude "$(cat "$MSHR_BOOT_FILE")"',
+  codex: 'codex "$(cat "$MSHR_BOOT_FILE")"',
+};
+
+export interface CmdResult {
+  text: string;
+  data: unknown;
+}
+
+const adapters: Record<string, TerminalAdapter> = {};
+
+/** 멤버들이 쓰는 터미널 어댑터를 불러온다. 없는 패키지는 건너뛴다. */
+export async function memberAdapters(store: Store): Promise<Record<string, TerminalAdapter>> {
+  for (const m of Object.values(loadMembers(store))) {
+    if (!m.term || adapters[m.term]) continue;
+    try {
+      adapters[m.term] = await loadAdapter(m.term);
+    } catch {
+      // 어댑터가 없음: 그 멤버는 확인/깨우기 없이 둔다
+    }
+  }
+  return adapters;
+}
+
+let last = 0;
+/** 터미널을 너무 자주 두드리지 않게 2초 간격으로만 멤버를 맞춘다. */
+export function throttledReconcile(store: Store, ads: Record<string, TerminalAdapter>): void {
+  if (Date.now() - last < 2000) return;
+  last = Date.now();
+  try {
+    reconcileMembers(store, ads);
+  } catch {
+    // 멤버 확인 실패는 실행을 막지 않는다
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** msh work: 이 멤버가 맡을 다음 노드를 기다렸다가 claim해서 보여 준다. */
+export async function work(
+  store: Store,
+  name: string,
+  reg: { team?: string; roles?: string[] },
+  timeoutSec: number,
+): Promise<CmdResult> {
+  const members = loadMembers(store);
+  if (!members[name]) {
+    const graph = deriveState(store.events()).graph;
+    if (!graph) throw new Error("no graph");
+    if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
+    checkHire(graph, members, reg.team, 1);
+  }
+  let me = updateMember(store, name, {
+    ...(reg.team ? { team: reg.team } : {}),
+    ...(reg.roles?.length ? { roles: reg.roles } : {}),
+    state: "idle",
+    task: undefined,
+  });
+  const deadline = Date.now() + timeoutSec * 1000;
+  const ads = await memberAdapters(store);
+  for (;;) {
+    throttledReconcile(store, ads);
+    me = loadMembers(store)[name] ?? me;
+    const task = claimAgentNode(store, { member: { name, team: me.team, roles: me.roles } });
+    if (task) {
+      updateMember(store, name, { state: "busy", task: task.id });
+      return { text: `${renderTask(task)}\nthen run: msh work --as ${name}`, data: { task } };
+    }
+    const { open } = memberWork(deriveState(store.events()), me);
+    if (open.length === 0 || Date.now() >= deadline) {
+      updateMember(store, name, { state: "idle" });
+      const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
+      return { text: `${why}. stop here; msh will message you when work is ready.`, data: { task: null, open: open.length } };
+    }
+    await sleep(500);
+  }
+}
+
+export function taskText(store: Store, id: string): CmdResult {
+  const task = describeTask(deriveState(store.events()), id);
+  if (!task) throw new Error(`not an agent node: ${id}`);
+  return { text: renderTask(task), data: { task } };
+}
+
+export interface UpOptions {
+  team: string;
+  roles: string[];
+  count: number;
+  agent: string;
+  term: string;
+  group: string;
+}
+
+/** msh members up: 터미널 어댑터로 대화형 멤버를 띄워 팀에 넣는다. */
+export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResult> {
+  const graph = deriveState(store.events()).graph;
+  if (!graph) throw new Error("no graph. run msh plan first");
+  const members = loadMembers(store);
+  checkHire(graph, members, opts.team, opts.count);
+  const adapter = await loadAdapter(opts.term);
+  const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
+  const owns = graph.teams?.[opts.team]?.owns ?? [];
+  const names: string[] = [];
+  for (let i = 1; names.length < opts.count; i++) {
+    const name = `${opts.team}-${opts.roles[0]}-${i}`;
+    if (members[name] && members[name]!.state !== "dead") continue;
+    const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
+    writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns) + "\n");
+    const target = adapter.spawn({
+      group: opts.group,
+      name,
+      cwd: store.root,
+      command,
+      env: { MSHR_BOOT_FILE: bootFile, MSHR_MEMBER: name },
+    });
+    updateMember(store, name, { team: opts.team, roles: opts.roles, term: adapter.name, target, group: opts.group, state: "starting" });
+    names.push(name);
+  }
+  return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter.attachHint(opts.group)}`, data: { members: names } };
+}
+
+export async function membersDown(store: Store, opts: { team?: string; names: string[] }): Promise<CmdResult> {
+  const members = loadMembers(store);
+  const stopped: string[] = [];
+  for (const [name, m] of Object.entries(members)) {
+    if (opts.names.length > 0 ? !opts.names.includes(name) : opts.team ? m.team !== opts.team : false) continue;
+    if (m.term && m.target && m.state !== "dead") {
+      try {
+        (await loadAdapter(m.term)).close(m.target);
+      } catch {
+        // 이미 없음
+      }
+    }
+    delete members[name];
+    stopped.push(name);
+  }
+  saveMembers(store, members);
+  const state = deriveState(store.events());
+  const claimed = [...state.nodes]
+    .filter(([, ns]) => ns.status === "claimed" && ns.claimedBy && stopped.includes(ns.claimedBy))
+    .map(([id]) => id);
+  if (claimed.length > 0) store.append({ type: "release", ids: claimed, reason: "members stopped" });
+  return { text: `stopped ${stopped.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped } };
+}
+
+/** msh move: 멤버를 다른 팀으로. 작업 중이면 그 노드를 끝낸 뒤 옮긴다. */
+export function moveMember(store: Store, name: string, team: string, roles?: string[]): CmdResult {
+  const state = deriveState(store.events());
+  if (!state.graph) throw new Error("no graph");
+  const members = loadMembers(store);
+  const m = members[name];
+  if (!m || m.state === "dead") throw new Error(`no such member: ${name}`);
+  checkHire(state.graph, members, team, 1, name);
+  const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimedBy === name);
+  if (busy) {
+    updateMember(store, name, { moveTo: team, ...(roles ? { roles } : {}) });
+    return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };
+  }
+  updateMember(store, name, { team, ...(roles ? { roles } : {}) });
+  return { text: `${name} moved to ${team}`, data: { deferred: false } };
+}
+
+const signalsPath = (store: Store) => join(store.dir, "signals.json");
+
+function touchedSince(events: TimedEvent[]): TouchedRecord[] {
+  return events.filter((e): e is TimedEvent & { type: "touched" } => e.type === "touched");
+}
+
+/** 리드에게 아직 알리지 않은 신호. 알린 것으로 기록한다. 조건이 사라진 신호는 기록에서 지워 다시 알릴 수 있게 한다. */
+export function newSignals(store: Store, events: TimedEvent[]): Signal[] {
+  const state = deriveState(events);
+  const all = orgSignals(state, loadMembers(store), touchedSince(events)).filter((s) => s.kind !== "unassigned");
+  let seen: string[] = [];
+  try {
+    if (existsSync(signalsPath(store))) seen = JSON.parse(readFileSync(signalsPath(store), "utf8")) as string[];
+  } catch {
+    seen = [];
+  }
+  const keys = all.map(signalKey);
+  const fresh = all.filter((s) => !seen.includes(signalKey(s)));
+  writeFileSync(signalsPath(store), JSON.stringify(keys));
+  return fresh;
+}
+
+export function orgView(store: Store): CmdResult {
+  const events = store.events();
+  const state = deriveState(events);
+  const graph = state.graph;
+  if (!graph) return { text: "no graph", data: {} };
+  const members = loadMembers(store);
+  const lines: string[] = [];
+  const teams = Object.entries(graph.teams ?? {});
+  if (teams.length === 0) lines.push("no teams (every agent node goes to the lead or a runner)");
+  for (const [name, t] of teams) {
+    const nodes = Object.entries(graph.nodes).filter(([, n]) => n.team === name);
+    const count = (s: string) => nodes.filter(([id]) => state.nodes.get(id)?.status === s).length;
+    lines.push(
+      `team ${name}${t.runner ? ` (runner ${t.runner})` : ""}  owns ${(t.owns ?? []).join(" ") || "-"}  ` +
+        `nodes: ${nodes.length} (${count("ready")} ready, ${count("claimed")} in progress, ${nodes.filter(([id]) => ["succeeded", "cached"].includes(state.nodes.get(id)?.status ?? "")).length} done)`,
+    );
+    for (const [mname, m] of Object.entries(members).filter(([, m]) => m.team === name)) {
+      const task = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === mname)?.[0];
+      lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}`.trimEnd());
+    }
+  }
+  const lead = Object.entries(graph.nodes).filter(([, n]) => n.agent !== undefined && !n.team && !n.runner && !graph.runner);
+  if (lead.length > 0) lines.push(`lead: ${lead.length} unassigned agent node(s)`);
+  const signals = orgSignals(state, members, touchedSince(events));
+  if (signals.length > 0) lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
+  return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };
+}

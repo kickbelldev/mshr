@@ -1,4 +1,4 @@
-import { poolOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -18,7 +18,7 @@ export function waitReason(state: GraphState, newEvents: TimedEvent[], idle: boo
   const statuses = [...state.nodes.values()].map((n) => n.status);
   const graph = state.graph;
   const hostReady = [...state.nodes].some(
-    ([id, ns]) => ns.status === "ready" && graph && poolOf(graph, graph.nodes[id]!) === undefined,
+    ([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]!).kind === "lead",
   );
   if (hostReady) return "agent";
   // 자동 재시도 중인 노드는 알리지 않는다.
@@ -48,7 +48,10 @@ export function renderStatus(state: GraphState): string {
     const node = state.graph!.nodes[id]!;
     let detail = "";
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
-    else if (ns.status === "ready" || ns.status === "claimed") detail = `agent: ${oneLine(node.agent ?? "")}`;
+    else if (ns.status === "ready" || ns.status === "claimed") {
+      const who = ns.claimedBy ? `${ns.claimedBy}: ` : node.team ? `team ${node.team}${node.role ? `/${node.role}` : ""}: ` : "";
+      detail = `${who}${oneLine(node.agent ?? "")}`;
+    }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
@@ -63,6 +66,7 @@ export function renderStatus(state: GraphState): string {
 
 export function renderTask(task: AgentTask): string {
   const lines = [`node: ${task.id}`, `instruction: ${task.instruction}`];
+  if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.upstream.length > 0) {
     lines.push("upstream:");

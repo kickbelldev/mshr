@@ -147,6 +147,41 @@ msh rerun impl-parser --note "test-parser failed: quoted fields with commas are 
 msh wait
 ```
 
+## 4c. Teams of interactive members (larger work)
+
+For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions (in tmux), each in one team with one or more roles. A human can watch and step into any member.
+
+Decide the shape from the size of the work:
+- small: no teams; do agent nodes yourself or use headless runners
+- large: a few teams, each owning disjoint files, 1-2 members each
+
+```yaml
+teams:
+  data: { owns: ["src/csv.js", "src/lru.js"] }
+  text: { owns: ["src/template.js"] }
+org: { maxMembers: 4, maxPerTeam: 2 }
+nodes:
+  impl-csv: { agent: "Implement src/csv.js per SPEC.md", team: data, role: dev }
+  test-csv: { run: "node --test test/csv.test.js", needs: [impl-csv], inputs: [] }
+```
+
+```sh
+msh plan && msh run
+msh members up --team data --role dev -n 1 --agent '<interactive agent command>'   # prompt is in $MSHR_BOOT_FILE
+msh org                      # teams, members, workload, signals
+msh wait                     # also returns when the org needs your decision
+```
+
+Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
+
+When `msh wait` says the team setup needs a decision, read the signals and act:
+- team has ready nodes but no suitable member: `msh members up --team <t> --role <r>` or `msh assign <node> --team <other>`
+- one team has a queue while members elsewhere are idle: `msh move <member> --team <t>` (applied after its current node) or `msh assign`
+- a node changed files owned by another team: review it, or reassign follow-up work to the owner
+- `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams; `msh assign <node> --lead` to take a node back
+
+Guardrails: member limits (`org.maxMembers`, default 8; `org.maxPerTeam`, default 4) and non-overlapping `owns` are enforced. Stop members with `msh members down` when done.
+
 ## 5. Inspect
 
 ```sh

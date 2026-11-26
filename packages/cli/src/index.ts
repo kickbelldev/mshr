@@ -21,19 +21,23 @@ import {
   type GraphSpec,
   type NodeSpec,
   type PatchOp,
+  describeSignal,
+  loadMembers,
+  updateMember,
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
-  markSessionFree,
-  sessionAdapters,
-  sessionsDown,
-  sessionsList,
-  sessionsUp,
+  memberAdapters,
+  membersDown,
+  membersUp,
+  moveMember,
+  newSignals,
+  orgView,
   taskText,
   throttledReconcile,
   work,
-} from "./sessions.js";
+} from "./members.js";
 
 const VERSION = "0.0.0";
 
@@ -45,7 +49,7 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
-               [--runner claude|codex|host|<name>] [--pool p] [--retries n] [--cwd dir] [--timeout sec]
+               [--runner claude|codex|host|<name>] [--team t] [--role r] [--retries n] [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
@@ -60,11 +64,15 @@ Run
   msh done <id> [--summary s] [--output file]
   msh fail <id> [--reason s]
 
-Sessions (long-lived interactive agents that take nodes from a pool)
-  msh sessions up --pool p [-n 2] [--agent claude|codex|"<cmd>"] [--term tmux] [--group mshr]
-  msh sessions [down [--pool p]] list or stop sessions
-  msh work --pool p --as name  wait for and claim the next task in pool p (run inside a session)
-  msh task <id>                show a claimed task again
+Org (teams own features; members are interactive agent sessions in a team, with roles)
+  msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
+  msh assign <node> --team t [--role r] | --lead      route an agent node
+  msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"] [--term tmux]
+  msh members [down [--team t] [name...]]
+  msh move <member> --team t [--role r]   (after its current node, if busy)
+  msh org                      teams, members, workload and signals for the lead
+  msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
+  msh task <id>                show a node's task again
   msh release <id>...          put claimed nodes back in the queue
 
 Inspect
@@ -128,8 +136,11 @@ async function main(argv: string[]): Promise<number> {
       replace: { type: "boolean" },
       runner: { type: "string" },
       note: { type: "string" },
-      pool: { type: "string" },
       as: { type: "string" },
+      team: { type: "string" },
+      role: { type: "string" },
+      owns: { type: "string", multiple: true },
+      lead: { type: "boolean" },
       count: { type: "string", short: "n" },
       term: { type: "string" },
       group: { type: "string" },
@@ -193,15 +204,15 @@ async function main(argv: string[]): Promise<number> {
 
     case "__worker": {
       const store = requireStore();
-      const ads = await sessionAdapters(store);
+      const ads = await memberAdapters(store);
       await workerMain(store, { onTick: () => throttledReconcile(store, ads) });
       return 0;
     }
 
     case "work": {
       const store = requireStore();
-      if (!values.pool || !values.as) throw new UsageError("usage: msh work --pool <pool> --as <session name>");
-      const r = await work(store, values.pool, values.as, Number(values.timeout ?? 120), () => undefined);
+      if (!values.as) throw new UsageError("usage: msh work --as <member> [--team t --role r]");
+      const r = await work(store, values.as, { team: values.team, roles: values.role ? list(values.role) : undefined }, Number(values.timeout ?? 120));
       out(r.text, r.data);
       return 0;
     }
@@ -220,25 +231,45 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
-    case "sessions": {
+    case "members": {
       const store = requireStore();
       const sub = rest[0] ?? "list";
       let r;
       if (sub === "up") {
-        if (!values.pool) throw new UsageError("usage: msh sessions up --pool <pool> [-n 2] [--agent claude] [--term tmux]");
-        r = await sessionsUp(store, {
-          pool: values.pool,
-          count: Number(values.count ?? 2),
+        if (!values.team || !values.role) {
+          throw new UsageError("usage: msh members up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]");
+        }
+        r = await membersUp(store, {
+          team: values.team,
+          roles: list(values.role),
+          count: Number(values.count ?? 1),
           agent: values.agent ?? "claude",
           term: values.term ?? "tmux",
           group: values.group ?? "mshr",
         });
+        startWorker(store);
       } else if (sub === "down") {
-        r = await sessionsDown(store, values.pool);
+        r = await membersDown(store, { team: values.team, names: rest.slice(1) });
       } else {
-        throttledReconcile(store, await sessionAdapters(store));
-        r = sessionsList(store);
+        throttledReconcile(store, await memberAdapters(store));
+        r = orgView(store);
       }
+      out(r.text, r.data);
+      return 0;
+    }
+
+    case "org": {
+      const store = requireStore();
+      throttledReconcile(store, await memberAdapters(store));
+      const r = orgView(store);
+      out(r.text, r.data);
+      return 0;
+    }
+
+    case "move": {
+      const store = requireStore();
+      if (!values.team) throw new UsageError("usage: msh move <member> --team <t> [--role r]");
+      const r = moveMember(store, needId(rest), values.team, values.role ? list(values.role) : undefined);
       out(r.text, r.data);
       return 0;
     }
@@ -249,16 +280,21 @@ async function main(argv: string[]): Promise<number> {
       // 지난번 wait가 반환한 뒤에 생긴 실패부터 알린다 (wait 사이에 난 실패도 놓치지 않게).
       const start = readCursor(store);
       const deadline = Date.now() + timeoutMs;
-      const ads = await sessionAdapters(store);
+      const ads = await memberAdapters(store);
       for (;;) {
         throttledReconcile(store, ads);
         const events = store.events();
         const state = deriveState(events);
         const idle = workerPid(store) === null && launchable(state).length === 0;
-        const reason = waitReason(state, events.slice(start), idle) ?? (Date.now() >= deadline ? "timeout" : null);
+        let reason: string | null = waitReason(state, events.slice(start), idle);
+        // 조직 신호는 이유가 없을 때만 본다 (같은 신호는 한 번만 알린다).
+        const signals = reason && reason !== "idle" ? [] : newSignals(store, events);
+        if (signals.length > 0) reason = "org";
+        reason ??= Date.now() >= deadline ? "timeout" : null;
         if (reason) {
           writeCursor(store, events.length);
-          out(`${reasonText(reason)}\n${renderStatus(state)}`, { reason, ...statusJson(state) });
+          const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
+          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state)}`, { reason, signals, ...statusJson(state) });
           return 0;
         }
         await sleep(200);
@@ -266,6 +302,8 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "add":
+    case "assign":
+    case "team":
     case "rm":
     case "dep":
     case "rerun":
@@ -282,10 +320,23 @@ async function main(argv: string[]): Promise<number> {
         if (values.cwd !== undefined) node.cwd = values.cwd;
         if (values.timeout !== undefined) node.timeout = Number(values.timeout);
         if (values.runner !== undefined) node.runner = values.runner;
-        if (values.pool !== undefined) node.pool = values.pool;
+        if (values.team !== undefined) node.team = values.team;
+        if (values.role !== undefined) node.role = values.role;
         if (values.retries !== undefined) node.retries = Number(values.retries);
         if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
         ops = [{ op: values.replace ? "replace" : "add", id, node }];
+      } else if (command === "assign") {
+        const id = needId(rest);
+        if (!values.team && !values.lead) throw new UsageError("usage: msh assign <node> --team <t> [--role r] | --lead");
+        ops = [{ op: "assign", id, team: values.lead ? null : values.team!, ...(values.role !== undefined ? { role: values.role || null } : {}) }];
+      } else if (command === "team") {
+        const [sub, name] = rest;
+        if (!name || (sub !== "add" && sub !== "rm")) throw new UsageError("usage: msh team add <name> [--owns glob]... [--runner r] | msh team rm <name>");
+        ops = [
+          sub === "rm"
+            ? { op: "team", name, team: null }
+            : { op: "team", name, team: { ...(values.owns ? { owns: values.owns } : {}), ...(values.runner ? { runner: values.runner } : {}) } },
+        ];
       } else if (command === "rm") {
         if (rest.length === 0) needId(rest);
         ops = rest.map((id) => ({ op: "remove", id }));
@@ -329,7 +380,7 @@ async function main(argv: string[]): Promise<number> {
 
     case "next": {
       const store = requireStore();
-      const task = claimNext(store, { only: rest[0], pool: values.pool, by: values.as });
+      const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });
         return 0;
@@ -343,7 +394,7 @@ async function main(argv: string[]): Promise<number> {
       const id = needId(rest);
       const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
       completeAgent(store, id, { summary: values.summary, outputFile: values.output });
-      markSessionFree(store, by);
+      freeMember(store, by);
       startWorker(store);
       out(`${id} done. next: msh wait`, { ok: true });
       return 0;
@@ -354,7 +405,7 @@ async function main(argv: string[]): Promise<number> {
       const id = needId(rest);
       const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
       failAgent(store, id, values.reason);
-      markSessionFree(store, by);
+      freeMember(store, by);
       startWorker(store);
       out(`${id} failed`, { ok: true });
       return 0;
@@ -414,6 +465,10 @@ function writeCursor(store: Store, n: number): void {
   writeFileSync(cursorPath(store), String(n));
 }
 
+function freeMember(store: Store, name: string | undefined): void {
+  if (name && loadMembers(store)[name]) updateMember(store, name, { state: "idle", task: undefined });
+}
+
 function needId(rest: string[]): string {
   const id = rest[0];
   if (!id) throw new UsageError("missing node id");
@@ -430,6 +485,8 @@ function reasonText(reason: string): string {
       return "all nodes finished";
     case "idle":
       return "nothing is running and nothing can start";
+    case "org":
+      return "the team setup needs a decision (see signals). check: msh org";
     default:
       return "still running (timeout). next: msh wait";
   }

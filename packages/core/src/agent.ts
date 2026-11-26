@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { sha256 } from "./hash.js";
-import { poolOf } from "./runners.js";
+import { detectTouched } from "./members.js";
+import { canTake, routeOf } from "./runners.js";
 import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
@@ -12,27 +13,32 @@ export interface AgentTask {
   upstream: { id: string; status: string; summary: string }[];
   /** msh rerun --note로 받은 피드백. */
   note?: string;
+  team?: string;
+  role?: string;
+  /** 팀이 책임지는 파일. */
+  owns?: string[];
 }
 
 export interface ClaimOptions {
   /** 이 노드만. */
   only?: string;
-  /** 이 풀의 노드만. 생략하면 풀이 없는(호스트 몫) 노드만. */
-  pool?: string;
-  /** claim하는 세션 이름. */
-  by?: string;
+  /** claim하는 멤버. 생략하면 리드(호스트): 팀이 없는 노드만. */
+  member?: { name: string; team: string; roles: string[] };
 }
 
 /** 준비된 agent 노드 하나를 claim한다. 없으면 null. */
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
-  const { only, pool, by } = opts;
+  const { only, member } = opts;
+  const by = member?.name;
   for (let attempt = 0; attempt < 5; attempt++) {
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return null;
     const id = [...state.nodes].find(
       ([nid, ns]) =>
-        ns.status === "ready" && (!only || nid === only) && (only || poolOf(graph, graph.nodes[nid]!) === pool),
+        ns.status === "ready" &&
+        (!only || nid === only) &&
+        (member ? canTake(graph, graph.nodes[nid]!, member) : only !== undefined || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
     )?.[0];
     if (!id) return null;
     const token = randomUUID();
@@ -52,6 +58,8 @@ export function describeTask(state: GraphState, id: string): AgentTask | null {
       id,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
+      ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
+      ...(node.role ? { role: node.role } : {}),
       upstream: (node.needs ?? []).map((dep) => {
         const ns = state.nodes.get(dep);
         return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };
@@ -79,6 +87,10 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const outputHash = sha256(`${summary}\n${output}`);
   if (ns.key) store.cachePut(ns.key, { outputHash, summary }, logPath);
   store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary });
+  if (ns.claimedAt && state.graph?.nodes[id]?.team) {
+    const t = detectTouched(store, state, id, ns.claimedAt);
+    if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
+  }
 }
 
 export function failAgent(store: Store, id: string, reason?: string): void {

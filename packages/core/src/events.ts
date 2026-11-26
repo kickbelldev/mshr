@@ -16,6 +16,8 @@ export type Event =
   | { type: "ready"; id: string; key: string }
   /** by: claim한 세션 이름 (호스트면 없음). */
   | { type: "claim"; id: string; token: string; by?: string }
+  /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */
+  | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
   /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). */
   | { type: "release"; ids: string[]; reason?: string }
   | {

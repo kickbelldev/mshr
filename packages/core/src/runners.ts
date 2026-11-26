@@ -12,17 +12,35 @@ export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
   codex: { command: 'codex exec --full-auto "$(cat "$MSHR_PROMPT_FILE")"' },
 };
 
-/** agent 노드의 러너 이름. host면 호스트 에이전트나 세션 풀이 처리한다. 노드의 pool은 그래프 기본 runner보다 우선한다. */
+/**
+ * agent 노드의 러너 이름. host면 사람이 붙은 쪽(팀 멤버 또는 리드)이 처리한다.
+ * 우선순위: 노드 runner > 팀 runner > (팀이 없을 때만) 그래프 기본 runner.
+ */
 export function runnerName(graph: GraphSpec, node: NodeSpec): string {
   if (node.runner) return node.runner;
-  if (node.pool) return HOST;
+  if (node.team) return graph.teams?.[node.team]?.runner ?? HOST;
   return graph.runner ?? HOST;
 }
 
-/** 헤드리스 러너가 아닌 agent 노드가 기다리는 세션 풀. 없으면 호스트 몫. */
-export function poolOf(graph: GraphSpec, node: NodeSpec): string | undefined {
-  if (node.agent === undefined || runnerName(graph, node) !== HOST) return undefined;
-  return node.pool ?? graph.pool;
+export type Route =
+  | { kind: "run" }
+  | { kind: "headless"; runner: string }
+  | { kind: "team"; team: string; role?: string }
+  | { kind: "lead" };
+
+/** 노드를 누가 처리하는가. */
+export function routeOf(graph: GraphSpec, node: NodeSpec): Route {
+  if (node.agent === undefined) return { kind: "run" };
+  const r = runnerName(graph, node);
+  if (r !== HOST) return { kind: "headless", runner: r };
+  if (node.team) return { kind: "team", team: node.team, ...(node.role ? { role: node.role } : {}) };
+  return { kind: "lead" };
+}
+
+/** 멤버가 이 노드를 맡을 수 있는가. */
+export function canTake(graph: GraphSpec, node: NodeSpec, member: { team: string; roles: string[] }): boolean {
+  const route = routeOf(graph, node);
+  return route.kind === "team" && route.team === member.team && (!route.role || member.roles.includes(route.role));
 }
 
 export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null {

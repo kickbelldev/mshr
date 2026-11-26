@@ -11,19 +11,29 @@ export { applyPatch, patchGraph, PatchError, type PatchResult } from "./patch.js
 export { descendants } from "./graph.js";
 export { summarize } from "./engine.js";
 export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
-export type { RunnerSpec } from "./types.js";
+export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, type ClaimOptions } from "./agent.js";
-export { poolOf } from "./runners.js";
+export { canTake, routeOf, type Route } from "./runners.js";
+export { globsOverlap } from "./graph.js";
 export {
   bootPrompt,
-  loadSessions,
+  checkHire,
+  DEFAULT_MAX_MEMBERS,
+  DEFAULT_MAX_PER_TEAM,
+  describeSignal,
+  detectTouched,
+  loadMembers,
+  memberWork,
   nudgeText,
-  poolWork,
-  reconcileSessions,
-  saveSessions,
-  updateSession,
-  type DispatchResult,
-  type SessionInfo,
-  type Sessions,
-} from "./sessions.js";
+  orgSignals,
+  reconcileMembers,
+  saveMembers,
+  signalKey,
+  updateMember,
+  type MemberInfo,
+  type Members,
+  type ReconcileResult,
+  type Signal,
+  type TouchedRecord,
+} from "./members.js";
 export { loadAdapter, tmuxAdapter, type SpawnOptions, type TerminalAdapter } from "./terminal.js";

@@ -45,9 +45,14 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.retries !== undefined && !(Number.isInteger(node.retries) && node.retries >= 0)) {
       errors.push({ node: id, message: "retries must be a non-negative integer" });
     }
-    if (node.pool !== undefined && hasRun) errors.push({ node: id, message: "`pool` only applies to agent nodes" });
-    if (node.pool !== undefined && node.runner !== undefined) {
-      errors.push({ node: id, message: "use either `runner` or `pool`, not both" });
+    if ((node.team !== undefined || node.role !== undefined) && hasRun) {
+      errors.push({ node: id, message: "`team` and `role` only apply to agent nodes" });
+    }
+    if (node.team !== undefined && !(node.team in (graph.teams ?? {}))) {
+      errors.push({ node: id, message: `unknown team: ${node.team}` });
+    }
+    if (node.role !== undefined && node.team === undefined) {
+      errors.push({ node: id, message: "`role` needs a `team`" });
     }
     if (node.needs !== undefined && !Array.isArray(node.needs)) {
       errors.push({ node: id, message: "needs must be a list" });
@@ -58,6 +63,7 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       if (dep === id) errors.push({ node: id, message: "node depends on itself" });
     }
   }
+  errors.push(...validateTeams(graph));
   const cycle = findCycle(graph);
   if (cycle) errors.push({ message: `cycle: ${cycle.join(" -> ")}` });
   return errors;
@@ -106,4 +112,40 @@ export function descendants(graph: GraphSpec, roots: Iterable<string>): Set<stri
     stack.push(...(children.get(id) ?? []));
   }
   return out;
+}
+
+/** glob에서 와일드카드 앞의 고정 경로. */
+function staticPrefix(glob: string): string {
+  const i = glob.search(/[*?[{]/);
+  return (i < 0 ? glob : glob.slice(0, i)).replace(/^\.\//, "");
+}
+
+/** 두 glob이 같은 파일을 가리킬 수 있는가 (보수적 근사: 고정 경로가 서로의 접두사). */
+export function globsOverlap(a: string, b: string): boolean {
+  const pa = staticPrefix(a);
+  const pb = staticPrefix(b);
+  return pa.startsWith(pb) || pb.startsWith(pa);
+}
+
+function validateTeams(graph: GraphSpec): ValidationError[] {
+  const errors: ValidationError[] = [];
+  const teams = Object.entries(graph.teams ?? {});
+  for (const [name, team] of teams) {
+    if (!ID_PATTERN.test(name)) errors.push({ message: `invalid team name: ${name}` });
+    if (team.runner !== undefined && team.runner !== HOST && !(team.runner in PRESET_RUNNERS) && !(team.runner in (graph.runners ?? {}))) {
+      errors.push({ message: `team ${name}: unknown runner ${team.runner}` });
+    }
+  }
+  for (let i = 0; i < teams.length; i++) {
+    for (let j = i + 1; j < teams.length; j++) {
+      const [na, ta] = teams[i]!;
+      const [nb, tb] = teams[j]!;
+      for (const ga of ta.owns ?? []) {
+        for (const gb of tb.owns ?? []) {
+          if (globsOverlap(ga, gb)) errors.push({ message: `teams ${na} and ${nb} both own ${ga} / ${gb}` });
+        }
+      }
+    }
+  }
+  return errors;
 }

@@ -12,6 +12,7 @@ export interface NodeState {
   claimToken?: string;
   /** claim한 세션 이름. */
   claimedBy?: string;
+  claimedAt?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
   force?: boolean;
   /** msh rerun --note: 다음 시도의 agent 노드 프롬프트에 붙일 피드백. */
@@ -69,6 +70,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
       nodes = next;
       continue;
     }
+    if (e.type === "touched") continue;
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
@@ -94,7 +96,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key });
         break;
       case "claim":
-        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by });
+        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts });
         break;
       case "finish":
         // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).

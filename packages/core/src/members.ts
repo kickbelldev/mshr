@@ -1,0 +1,306 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import picomatch from "picomatch";
+import { canTake, routeOf } from "./runners.js";
+import { deriveState, isTerminal, type GraphState } from "./state.js";
+import type { Store } from "./store.js";
+import type { TerminalAdapter } from "./terminal.js";
+import type { GraphSpec } from "./types.js";
+
+/**
+ * 멤버: 팀 하나에 소속되고 역할을 하나 이상 가진 대화형 에이전트 세션.
+ * msh work로 자기 팀·역할에 맞는 노드를 받는다. term이 있으면 msh가 띄운 세션이라
+ * 살아 있는지 확인하고, 일이 있는데 놀고 있으면 입력을 넣어 깨운다.
+ */
+export interface MemberInfo {
+  team: string;
+  roles: string[];
+  term?: string;
+  target?: string;
+  group?: string;
+  state: "starting" | "busy" | "idle" | "nudged" | "dead";
+  task?: string;
+  lastSeen: string;
+  nudgedAt?: string;
+  /** 작업 중에 이동이 요청됨: 지금 노드를 끝내면 이 팀으로 옮긴다. */
+  moveTo?: string;
+}
+
+export type Members = Record<string, MemberInfo>;
+
+export const DEFAULT_MAX_MEMBERS = 8;
+export const DEFAULT_MAX_PER_TEAM = 4;
+
+const path = (store: Store) => join(store.dir, "members.json");
+
+export function loadMembers(store: Store): Members {
+  if (!existsSync(path(store))) return {};
+  try {
+    return JSON.parse(readFileSync(path(store), "utf8")) as Members;
+  } catch {
+    return {};
+  }
+}
+
+export function saveMembers(store: Store, members: Members): void {
+  const tmp = `${path(store)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(members, null, 2) + "\n");
+  renameSync(tmp, path(store));
+}
+
+export function updateMember(store: Store, name: string, patch: Partial<MemberInfo>): MemberInfo {
+  const members = loadMembers(store);
+  const prev = members[name];
+  if (!prev && (!patch.team || !patch.roles)) throw new Error(`unknown member ${name}: give --team and --role`);
+  const next = { state: "idle", ...prev, ...patch, lastSeen: new Date().toISOString() } as MemberInfo;
+  members[name] = next;
+  saveMembers(store, members);
+  return next;
+}
+
+const alive = (m: MemberInfo) => m.state !== "dead";
+
+/** 멤버를 더 둘 수 있는지 검사한다. 안 되면 이유를 던진다. */
+export function checkHire(graph: GraphSpec, members: Members, team: string, count: number, except?: string): void {
+  if (!(team in (graph.teams ?? {}))) throw new Error(`unknown team: ${team}. add it first: msh team add ${team}`);
+  const live = Object.entries(members).filter(([n, m]) => alive(m) && n !== except);
+  const max = graph.org?.maxMembers ?? DEFAULT_MAX_MEMBERS;
+  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
+  if (live.length + count > max) throw new Error(`member limit: ${live.length}/${max} already (org.maxMembers)`);
+  const inTeam = live.filter(([, m]) => m.team === team).length;
+  if (inTeam + count > perTeam) throw new Error(`team ${team} limit: ${inTeam}/${perTeam} already (org.maxPerTeam)`);
+}
+
+/** 멤버가 지금 맡을 수 있는 준비된 노드, 그리고 팀에 아직 안 끝난 노드. */
+export function memberWork(state: GraphState, m: { team: string; roles: string[] }): { ready: string[]; open: string[] } {
+  const graph = state.graph;
+  const ready: string[] = [];
+  const open: string[] = [];
+  if (!graph) return { ready, open };
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (!canTake(graph, node, m)) continue;
+    const s = state.nodes.get(id)?.status ?? "pending";
+    if (s === "ready") ready.push(id);
+    if (!isTerminal(s)) open.push(id);
+  }
+  return { ready, open };
+}
+
+const busyWith = (state: GraphState, name: string) =>
+  [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
+
+const NUDGE_AFTER_MS = 3_000;
+const RENUDGE_MS = 60_000;
+
+export function nudgeText(name: string): string {
+  return `[msh] Work is ready for you. Run: msh work --as ${name}`;
+}
+
+export interface ReconcileResult {
+  released: string[];
+  nudged: string[];
+  dead: string[];
+  moved: string[];
+}
+
+/**
+ * 멤버 상태를 맞춘다: 죽은 멤버의 노드를 풀고, 미뤄 둔 이동을 적용하고, 일이 있는데 놀고 있는 멤버를 깨운다.
+ * adapters에 없는 터미널의 멤버는 확인하지 않는다.
+ */
+export function reconcileMembers(store: Store, adapters: Record<string, TerminalAdapter>): ReconcileResult {
+  const result: ReconcileResult = { released: [], nudged: [], dead: [], moved: [] };
+  const members = loadMembers(store);
+  if (Object.keys(members).length === 0) return result;
+  let state = deriveState(store.events());
+  const changed = new Set<string>();
+  const now = Date.now();
+
+  for (const [name, m] of Object.entries(members)) {
+    if (!alive(m) || !m.term || !m.target) continue;
+    const adapter = adapters[m.term];
+    if (!adapter || adapter.alive(m.target)) continue;
+    m.state = "dead";
+    changed.add(name);
+    result.dead.push(name);
+    const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimedBy === name).map(([id]) => id);
+    if (mine.length > 0) {
+      store.append({ type: "release", ids: mine, reason: `member ${name} is gone` });
+      result.released.push(...mine);
+      state = deriveState(store.events());
+    }
+  }
+
+  for (const [name, m] of Object.entries(members)) {
+    if (!alive(m)) continue;
+    const task = busyWith(state, name);
+    if (m.moveTo && !task) {
+      m.team = m.moveTo;
+      delete m.moveTo;
+      changed.add(name);
+      result.moved.push(name);
+    }
+    if (!m.term || !m.target || !adapters[m.term] || task) continue;
+    if (m.state === "starting" || m.state === "busy") continue;
+    if (memberWork(state, m).ready.length === 0) continue;
+    if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
+    if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS) continue;
+    adapters[m.term]!.send(m.target, nudgeText(name));
+    m.state = "nudged";
+    m.nudgedAt = new Date().toISOString();
+    changed.add(name);
+    result.nudged.push(name);
+  }
+
+  if (changed.size > 0) {
+    // 다른 프로세스가 그 사이에 쓴 멤버 정보는 덮어쓰지 않는다.
+    const latest = loadMembers(store);
+    for (const name of changed) {
+      const cur = latest[name];
+      if (!cur || cur.lastSeen === members[name]!.lastSeen) latest[name] = members[name]!;
+    }
+    saveMembers(store, latest);
+  }
+  return result;
+}
+
+export function bootPrompt(name: string, team: string, roles: string[], owns: string[]): string {
+  return [
+    `You are "${name}", a member of team "${team}" with role(s) ${roles.join(", ")}, in a task graph run by msh.`,
+    owns.length > 0 ? `Your team owns: ${owns.join(", ")}. Changes outside it are reported to the lead.` : "",
+    "Other members work in this directory at the same time.",
+    `Loop: run \`msh work --as ${name}\`. It waits for a task meant for you and prints it.`,
+    "Do only that task. Then run `msh done <id> --summary \"<at most 5 lines>\"` (or `msh fail <id> --reason \"...\"`) and run msh work again.",
+    "If msh work says there is no task yet or none left, stop and wait; msh will message you when work is ready.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+// ---- 리드에게 주는 신호 ----
+
+export type Signal =
+  | { kind: "unassigned"; nodes: string[] }
+  | { kind: "no-members"; team: string; nodes: string[]; role?: string }
+  | { kind: "imbalance"; team: string; waiting: number; idle: string[] }
+  | { kind: "boundary"; node: string; team: string; files: { file: string; owner: string }[] };
+
+/** 신호를 같은 상태로 되풀이 알리지 않기 위한 키. */
+export function signalKey(s: Signal): string {
+  switch (s.kind) {
+    case "unassigned":
+      return `unassigned:${s.nodes.join(",")}`;
+    case "no-members":
+      return `no-members:${s.team}:${s.role ?? ""}`;
+    case "imbalance":
+      return `imbalance:${s.team}`;
+    case "boundary":
+      return `boundary:${s.node}`;
+  }
+}
+
+/** 지금 리드가 판단해야 할 조직 상황. mshr는 판단하지 않고 사실만 모은다. */
+export function orgSignals(state: GraphState, members: Members, touched: TouchedRecord[] = []): Signal[] {
+  const graph = state.graph;
+  if (!graph) return [];
+  const signals: Signal[] = [];
+  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id);
+
+  const unassigned = ready.filter((id) => routeOf(graph, graph.nodes[id]!).kind === "lead");
+  if (unassigned.length > 0) signals.push({ kind: "unassigned", nodes: unassigned });
+
+  const live = Object.entries(members).filter(([, m]) => alive(m));
+  const byTeam = new Map<string, string[]>();
+  for (const id of ready) {
+    const r = routeOf(graph, graph.nodes[id]!);
+    if (r.kind === "team") byTeam.set(r.team, [...(byTeam.get(r.team) ?? []), id]);
+  }
+  for (const [team, nodes] of byTeam) {
+    const inTeam = live.filter(([, m]) => m.team === team && !m.moveTo);
+    const untakeable = nodes.filter((id) => !inTeam.some(([, m]) => canTake(graph, graph.nodes[id]!, m)));
+    if (untakeable.length > 0) {
+      const role = graph.nodes[untakeable[0]!]!.role;
+      signals.push({ kind: "no-members", team, nodes: untakeable, ...(role ? { role } : {}) });
+      continue;
+    }
+    const freeHere = inTeam.filter(([n]) => !busyWith(state, n));
+    if (nodes.length >= 2 && freeHere.length === 0) {
+      const idleElsewhere = live
+        .filter(([n, m]) => m.team !== team && !busyWith(state, n) && memberWork(state, m).ready.length === 0)
+        .map(([n]) => n);
+      if (idleElsewhere.length > 0) signals.push({ kind: "imbalance", team, waiting: nodes.length, idle: idleElsewhere });
+    }
+  }
+
+  for (const t of touched) {
+    if (t.outside.length > 0) signals.push({ kind: "boundary", node: t.node, team: t.team, files: t.outside });
+  }
+  return signals;
+}
+
+export function describeSignal(s: Signal): string {
+  switch (s.kind) {
+    case "unassigned":
+      return `unassigned nodes ready: ${s.nodes.join(", ")} (do them with msh next, or msh assign <id> --team <t>)`;
+    case "no-members":
+      return `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (msh members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or msh assign)`;
+    case "imbalance":
+      return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (msh move <member> --team ${s.team}, or msh assign)`;
+    case "boundary":
+      return `node ${s.node} (team ${s.team}) changed files owned by others: ${s.files.map((f) => `${f.file} [${f.owner}]`).join(", ")} (review, or msh assign to the owner)`;
+  }
+}
+
+// ---- 다른 팀 영역 수정 감지 ----
+
+export interface TouchedRecord {
+  node: string;
+  team: string;
+  files: string[];
+  outside: { file: string; owner: string }[];
+}
+
+function changedFiles(root: string, sinceMs: number): string[] {
+  let list: string[];
+  try {
+    list = execFileSync("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
+  } catch {
+    return []; // git 저장소가 아니면 감지하지 않는다
+  }
+  return [...new Set(list)].filter((f) => {
+    if (f.startsWith(".mshr/")) return false;
+    try {
+      return statSync(join(root, f)).mtimeMs >= sinceMs;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * 팀 노드가 끝날 때, claim 이후 바뀐 파일 중 다른 팀 owns에 속하는 것을 찾는다.
+ * 같은 시간에 일하던 다른 팀의 자기 영역 변경은 제외한다 (동시 작업을 오탐하지 않게).
+ */
+export function detectTouched(store: Store, state: GraphState, id: string, claimedAt: string): TouchedRecord | null {
+  const graph = state.graph;
+  const node = graph?.nodes[id];
+  if (!graph || !node?.team || !graph.teams) return null;
+  const files = changedFiles(store.root, Date.parse(claimedAt) - 1000);
+  const owners = Object.entries(graph.teams).map(([name, t]) => ({ name, match: picomatch(t.owns ?? [], { dot: true }) }));
+  const activeTeams = new Set<string>();
+  for (const [nid, ns] of state.nodes) {
+    const other = graph.nodes[nid];
+    if (!other?.team || other.team === node.team) continue;
+    const overlapped =
+      ns.status === "claimed" || ns.status === "running" || (ns.finishedAt !== undefined && ns.finishedAt >= claimedAt);
+    if (overlapped) activeTeams.add(other.team);
+  }
+  const outside: { file: string; owner: string }[] = [];
+  for (const file of files) {
+    const owner = owners.find((o) => o.match(file))?.name;
+    if (owner && owner !== node.team && !activeTeams.has(owner)) outside.push({ file, owner });
+  }
+  return { node: id, team: node.team, files, outside };
+}

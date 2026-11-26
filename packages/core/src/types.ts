@@ -23,12 +23,29 @@ export interface NodeSpec {
    */
   runner?: string;
   /**
-   * agent 노드를 처리할 세션 풀. 그 풀에 등록된 대화형 세션(msh sessions up 또는 msh work)이 가져간다.
-   * runner와 함께 쓸 수 없다. 생략하면 그래프의 pool.
+   * 이 노드를 맡는 팀 (수직: 프로덕트/기능 단위). 그 팀의 멤버가 처리한다.
+   * 없으면 리드(호스트 에이전트) 몫이고, 리드가 직접 하거나 msh assign으로 배정한다.
    */
-  pool?: string;
+  team?: string;
+  /** 필요한 역할 (수평: frontend, backend 같은 직무). 팀 안에서 이 역할을 가진 멤버가 맡는다. */
+  role?: string;
   /** 실패하면 자동으로 다시 실행할 횟수 (기본 0). agent 노드는 실패 요약을 피드백으로 받는다. */
   retries?: number;
+}
+
+export interface TeamSpec {
+  /** 이 팀이 책임지는 파일 glob. 팀끼리 겹칠 수 없고, 다른 팀이 건드리면 리드에게 알린다. */
+  owns?: string[];
+  /** 이 팀 노드를 대화형 멤버 대신 헤드리스 러너로 처리. */
+  runner?: string;
+  description?: string;
+}
+
+export interface OrgLimits {
+  /** 전체 멤버 수 상한 (기본 8). */
+  maxMembers?: number;
+  /** 팀당 멤버 수 상한 (기본 4). */
+  maxPerTeam?: number;
 }
 
 /** 헤드리스 에이전트 실행 방법. 프롬프트는 stdin과 MSHR_PROMPT_FILE로 전달된다. */
@@ -42,8 +59,10 @@ export interface GraphSpec {
   version: 1;
   /** agent 노드의 기본 러너. */
   runner?: string;
-  /** agent 노드의 기본 세션 풀. 노드에 runner가 있으면 그쪽이 우선. */
-  pool?: string;
+  /** 팀 정의. 멤버는 실행 중에 붙는다 (msh members up, msh work). */
+  teams?: Record<string, TeamSpec>;
+  /** 조직 안전장치. */
+  org?: OrgLimits;
   /** 러너 정의. 내장 프리셋(claude, codex)을 덮어쓸 수도 있다. */
   runners?: Record<string, RunnerSpec | string>;
   nodes: Record<string, NodeSpec>;
@@ -65,6 +84,10 @@ export type NodeStatus =
 export type PatchOp =
   | { op: "add"; id: string; node: NodeSpec }
   | { op: "remove"; id: string }
+  /** 노드의 팀/역할을 바꾼다 (결과는 그대로, 아직 안 끝난 노드의 담당만 바뀜). null이면 리드 몫으로. */
+  | { op: "assign"; id: string; team: string | null; role?: string | null }
+  /** 팀 추가/수정, null이면 삭제 (그 팀 노드는 리드 몫이 된다). */
+  | { op: "team"; name: string; team: TeamSpec | null }
   | { op: "replace"; id: string; node: NodeSpec }
   | { op: "rewire"; id: string; needs: string[] }
   /** note: 다시 실행할 agent 노드에게 줄 피드백 (예: 이전 시도가 실패한 이유). */
