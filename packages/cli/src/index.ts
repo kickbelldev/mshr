@@ -106,7 +106,8 @@ function helpFor(command: string): string {
     picked.push(line);
     while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]!) && !/^\s+msh /.test(lines[i + 1]!)) picked.push(lines[++i]!);
   }
-  return picked.length > 0 ? picked.join("\n") : HELP;
+  if (picked.length === 0) return HELP;
+  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), --json, --help"].join("\n");
 }
 
 class UsageError extends Error {}
