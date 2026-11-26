@@ -1,0 +1,14 @@
+version: 1
+nodes:
+  install:
+    run: pnpm install
+    inputs: [package.json, pnpm-lock.yaml]
+  test:
+    run: pnpm test
+    needs: [install]
+  typecheck:
+    run: pnpm typecheck
+    needs: [install]
+  review:
+    agent: 테스트와 타입 검사 결과를 보고 실패 원인을 정리해라
+    needs: [test, typecheck]

@@ -1,0 +1,17 @@
+{
+  "name": "@mshr/cli",
+  "version": "0.0.0",
+  "description": "msh: task graph runtime CLI for AI agents",
+  "type": "module",
+  "bin": { "msh": "./dist/index.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@mshr/core": "workspace:*",
+    "yaml": "^2.6.0"
+  }
+}
