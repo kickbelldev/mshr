@@ -11,6 +11,8 @@ export interface NodeState {
   claimToken?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
   force?: boolean;
+  /** msh rerun --note: 다음 시도의 agent 노드 프롬프트에 붙일 피드백. */
+  note?: string;
   /** 실행 중에 다시 평가가 요청됨. 끝나면 결과를 버리지 않고 캐시에만 남긴 뒤 pending으로 돌아간다. */
   stale?: boolean;
   startedAt?: string;
@@ -34,12 +36,10 @@ export function deriveState(events: TimedEvent[]): GraphState {
   let nodes = new Map<string, NodeState>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
-  const requeue = (prev: NodeState | undefined, force: boolean): NodeState =>
-    prev?.status === "running"
-      ? { ...prev, stale: true, force: force || prev.force }
-      : force
-        ? { status: "pending", force: true }
-        : { status: "pending" };
+  const requeue = (prev: NodeState | undefined, force: boolean, note?: string): NodeState => {
+    const extra = { ...(force ? { force: true } : {}), ...(note ? { note } : {}) };
+    return prev?.status === "running" ? { ...prev, ...extra, stale: true } : { status: "pending", ...extra };
+  };
 
   for (const e of events) {
     if (e.type === "plan") {
@@ -61,7 +61,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
       const force = new Set(e.force ?? []);
       for (const id of Object.keys(graph.nodes)) {
         const prev = nodes.get(id);
-        next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id)));
+        next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id), e.notes?.[id]));
       }
       nodes = next;
       continue;
@@ -87,7 +87,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (e.status === "cached" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status)) break;
         if (e.key && ns.key && e.key !== ns.key) break;
         if (ns.stale) {
-          nodes.set(e.id, ns.force ? { status: "pending", force: true } : { status: "pending" });
+          nodes.set(e.id, requeue(undefined, ns.force === true, ns.note));
           break;
         }
         Object.assign(ns, {

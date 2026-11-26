@@ -56,6 +56,7 @@ export function renderStatus(state: GraphState): string {
 
 export function renderTask(task: AgentTask): string {
   const lines = [`node: ${task.id}`, `instruction: ${task.instruction}`];
+  if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.upstream.length > 0) {
     lines.push("upstream:");
     for (const u of task.upstream) {

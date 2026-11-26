@@ -9,6 +9,8 @@ export interface AgentTask {
   instruction: string;
   /** 직접 의존 노드의 결과 요약. 원문은 msh show <id> --log. */
   upstream: { id: string; status: string; summary: string }[];
+  /** msh rerun --note로 받은 피드백. */
+  note?: string;
 }
 
 /** 준비된 agent 노드 하나를 claim한다. 없으면 null. */
@@ -26,6 +28,7 @@ export function claimNext(store: Store, only?: string): AgentTask | null {
     return {
       id,
       instruction: node.agent ?? "",
+      note: state.nodes.get(id)?.note,
       upstream: (node.needs ?? []).map((dep) => {
         const ns = state.nodes.get(dep);
         return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };

@@ -16,10 +16,27 @@ export interface NodeSpec {
    * log(기본): 종료 코드 + 전체 출력. exit: 종료 코드만 (실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용).
    */
   fingerprint?: "log" | "exit";
+  /**
+   * agent 노드를 누가 처리할지. 러너 이름(claude, codex 또는 그래프의 runners에 정의한 것)이면
+   * msh가 헤드리스 에이전트를 직접 띄워 병렬로 실행한다. "host"면 호스트 에이전트에게 넘긴다(msh next).
+   * 생략하면 그래프의 runner, 그것도 없으면 host.
+   */
+  runner?: string;
+}
+
+/** 헤드리스 에이전트 실행 방법. 프롬프트는 stdin과 MSHR_PROMPT_FILE로 전달된다. */
+export interface RunnerSpec {
+  command: string;
+  /** 이 러너로 동시에 실행할 노드 수 상한. 기본 3. */
+  max?: number;
 }
 
 export interface GraphSpec {
   version: 1;
+  /** agent 노드의 기본 러너. */
+  runner?: string;
+  /** 러너 정의. 내장 프리셋(claude, codex)을 덮어쓸 수도 있다. */
+  runners?: Record<string, RunnerSpec | string>;
   nodes: Record<string, NodeSpec>;
 }
 
@@ -41,4 +58,5 @@ export type PatchOp =
   | { op: "remove"; id: string }
   | { op: "replace"; id: string; node: NodeSpec }
   | { op: "rewire"; id: string; needs: string[] }
-  | { op: "rerun"; id: string };
+  /** note: 다시 실행할 agent 노드에게 줄 피드백 (예: 이전 시도가 실패한 이유). */
+  | { op: "rerun"; id: string; note?: string };

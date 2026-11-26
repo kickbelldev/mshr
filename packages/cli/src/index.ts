@@ -35,10 +35,12 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
-               [--cwd dir] [--timeout sec] [--fingerprint exit] [--replace]
+               [--runner claude|codex|host|<name>] [--cwd dir] [--timeout sec]
+               [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
-  msh rerun <id>...            run again, ignoring the cache
+  msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
+                               feedback for the retry (e.g. why the last attempt failed)
   msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
 
 Run
@@ -107,6 +109,8 @@ async function main(argv: string[]): Promise<number> {
       cwd: { type: "string" },
       fingerprint: { type: "string" },
       replace: { type: "boolean" },
+      runner: { type: "string" },
+      note: { type: "string" },
     },
   });
   const [command, ...rest] = positionals;
@@ -205,6 +209,7 @@ async function main(argv: string[]): Promise<number> {
         if (values.inputs !== undefined) node.inputs = values.inputs;
         if (values.cwd !== undefined) node.cwd = values.cwd;
         if (values.timeout !== undefined) node.timeout = Number(values.timeout);
+        if (values.runner !== undefined) node.runner = values.runner;
         if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
         ops = [{ op: values.replace ? "replace" : "add", id, node }];
       } else if (command === "rm") {
@@ -215,7 +220,7 @@ async function main(argv: string[]): Promise<number> {
         ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
       } else if (command === "rerun") {
         if (rest.length === 0) needId(rest);
-        ops = rest.map((id) => ({ op: "rerun", id }));
+        ops = rest.map((id) => ({ op: "rerun", id, ...(values.note ? { note: values.note } : {}) }));
       } else {
         const parsed = parseYaml(readInput(rest[0] ?? "-")) as PatchOp[] | { ops: PatchOp[] };
         ops = Array.isArray(parsed) ? parsed : parsed.ops;

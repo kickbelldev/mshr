@@ -10,3 +10,5 @@ export { workerMain, workerPid } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
 export { summarize } from "./engine.js";
+export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
+export type { RunnerSpec } from "./types.js";

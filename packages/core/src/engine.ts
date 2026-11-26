@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
-import { createWriteStream, readFileSync } from "node:fs";
+import { closeSync, createWriteStream, openSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { cacheKey, sha256 } from "./hash.js";
 import { deriveState, depOutputs, launchable } from "./state.js";
 import type { Store } from "./store.js";
+import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
+import { join } from "node:path";
 
 export interface WorkerOptions {
   concurrency?: number;
@@ -24,6 +26,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   const concurrency = opts.concurrency ?? availableParallelism();
   const pollMs = opts.pollMs ?? 200;
   const running = new Map<string, Promise<void>>();
+  /** 러너별 실행 중인 agent 노드 수. run 노드는 concurrency만 본다. */
+  const perRunner = new Map<string, number>();
 
   for (;;) {
     const state = deriveState(store.events());
@@ -34,7 +38,9 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     for (const id of launchable(state)) {
       if (running.has(id)) continue;
       const node = graph.nodes[id]!;
-      const key = cacheKey(store.root, node, depOutputs(state, id));
+      const rname = node.agent !== undefined ? runnerName(graph, node) : null;
+      const runner = rname ? resolveRunner(graph, rname) : null;
+      const key = cacheKey(store.root, node, depOutputs(state, id), runner?.command ?? null);
       // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
       const cacheable = !state.nodes.get(id)?.force && (node.agent !== undefined || node.inputs !== undefined);
       const hit = cacheable ? store.cacheGet(key) : null;
@@ -44,15 +50,35 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         progressed = true;
         continue;
       }
-      if (node.agent !== undefined) {
+      if (node.agent !== undefined && !runner) {
         store.append({ type: "ready", id, key });
         progressed = true;
         continue;
       }
       if (running.size >= concurrency) continue;
-      store.append({ type: "start", id, key });
-      const job = execNode(store, id, node, key).finally(() => running.delete(id));
-      running.set(id, job);
+      let job: Promise<void>;
+      if (runner && rname) {
+        const used = perRunner.get(rname) ?? 0;
+        if (used >= (runner.max ?? DEFAULT_RUNNER_MAX)) continue;
+        perRunner.set(rname, used + 1);
+        const upstream = (node.needs ?? []).map((dep) => {
+          const ns = state.nodes.get(dep);
+          return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };
+        });
+        const promptFile = join(store.runDir(id), "prompt.md");
+        writeFileSync(promptFile, buildPrompt({ id, instruction: node.agent!, upstream, note: state.nodes.get(id)?.note }));
+        store.append({ type: "start", id, key });
+        job = execCommand(store, id, node, key, {
+          command: runner.command,
+          stdinFile: promptFile,
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id },
+          agent: true,
+        }).finally(() => perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1));
+      } else {
+        store.append({ type: "start", id, key });
+        job = execCommand(store, id, node, key, { command: node.run!, env: {}, agent: false });
+      }
+      running.set(id, job.finally(() => running.delete(id)));
       progressed = true;
     }
 
@@ -91,20 +117,31 @@ export function summarize(exitCode: number, log: string): string {
   return [`exit ${exitCode}`, ...errors, ...(errors.length > 0 && tail.length > 0 ? ["..."] : []), ...tail].join("\n");
 }
 
-function execNode(store: Store, id: string, node: NodeSpec, key: string): Promise<void> {
+interface ExecSpec {
+  command: string;
+  env: Record<string, string>;
+  /** 이 파일을 stdin으로 넘긴다. */
+  stdinFile?: string;
+  /** 헤드리스 에이전트 실행: 요약과 실패 판정이 다르다. */
+  agent: boolean;
+}
+
+function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
   const logPath = store.logPath(id);
   return new Promise((done) => {
     const log = createWriteStream(logPath);
-    const child = spawn(node.run!, {
+    const stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
+    const child = spawn(exec.command, {
       shell: true,
       cwd: resolve(store.root, node.cwd ?? "."),
-      env: { ...process.env, ...node.env },
-      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...node.env, ...exec.env },
+      stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
       // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
       detached: process.platform !== "win32",
     });
-    child.stdout.pipe(log, { end: false });
-    child.stderr.pipe(log, { end: false });
+    if (stdinFd !== undefined) closeSync(stdinFd); // 자식이 복사본을 가진다
+    child.stdout!.pipe(log, { end: false });
+    child.stderr!.pipe(log, { end: false });
 
     let timedOut = false;
     const timer = node.timeout
@@ -119,9 +156,17 @@ function execNode(store: Store, id: string, node: NodeSpec, key: string): Promis
       log.end(() => {
         const text = readFileSync(logPath, "utf8");
         const outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}\n${text}`);
-        let summary = summarize(exitCode, text);
+        let summary: string;
+        let ok = exitCode === 0;
+        if (exec.agent) {
+          const a = agentSummary(text);
+          summary = exitCode === 0 ? a.summary : summarize(exitCode, text);
+          ok = ok && !a.failed;
+        } else {
+          summary = summarize(exitCode, text);
+        }
         if (note) summary = `${note}\n${summary}`;
-        if (exitCode === 0) {
+        if (ok) {
           store.cachePut(key, { outputHash, summary, exitCode }, logPath);
           store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary });
         } else {

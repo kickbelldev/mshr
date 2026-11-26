@@ -1,3 +1,4 @@
+import { HOST, PRESET_RUNNERS } from "./runners.js";
 import type { GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
@@ -35,6 +36,11 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     }
     if (node.timeout !== undefined && !(typeof node.timeout === "number" && node.timeout > 0)) {
       errors.push({ node: id, message: "timeout must be a positive number of seconds" });
+    }
+    const runner = node.runner ?? graph.runner;
+    if (node.runner !== undefined && hasRun) errors.push({ node: id, message: "`runner` only applies to agent nodes" });
+    if (runner !== undefined && runner !== HOST && !(runner in PRESET_RUNNERS) && !(runner in (graph.runners ?? {}))) {
+      errors.push({ node: id, message: `unknown runner: ${runner}` });
     }
     if (node.needs !== undefined && !Array.isArray(node.needs)) {
       errors.push({ node: id, message: "needs must be a list" });
