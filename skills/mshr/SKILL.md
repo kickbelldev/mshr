@@ -112,6 +112,41 @@ msh patch ops.json             # several ops at once: add, replace, rewire, remo
 
 `ops.json` example: `[{"op":"add","id":"fix","node":{"agent":"...","needs":["test"]}},{"op":"rewire","id":"review","needs":["fix"]}]`
 
+## 4b. Parallel agent nodes (runners)
+
+Agent nodes normally come back to you one at a time. Give them a `runner` and msh starts a headless agent for each, in parallel, while you wait:
+
+```yaml
+version: 1
+runner: claude                 # default for agent nodes; omit to keep them for yourself
+runners:                       # optional: override presets or define your own
+  claude: 'claude -p --model claude-sonnet-5-5 --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"'
+  cheap: { command: 'claude -p --model claude-haiku-5-5 --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"', max: 4 }
+nodes:
+  impl-parser: { agent: "Implement src/parser.js per SPEC.md section 2. Touch only src/parser.js." }
+  test-parser: { run: "node --test test/parser.test.js", needs: [impl-parser], inputs: ["src/parser.js", "test/parser.test.js"] }
+  impl-docs:   { agent: "Write docs/usage.md from SPEC.md.", runner: cheap }
+  review:      { agent: "Review the combined result.", runner: host, needs: [test-parser, impl-docs] }
+```
+
+- Presets: `claude` (`claude -p --permission-mode acceptEdits`, file edits only, no shell) and `codex` (`codex exec --full-auto`). `runner: host` keeps a node for you.
+- The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its last lines become the summary. A line starting `FAILED:` or a non-zero exit fails the node.
+- `max` caps concurrent nodes per runner (default 3).
+
+How to split work for runners:
+- One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.
+- Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
+- Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
+- Use a cheaper model for simple nodes.
+
+When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
+
+```sh
+msh show test-parser            # see what failed
+msh rerun impl-parser --note "test-parser failed: quoted fields with commas are split. Expected ..."
+msh wait
+```
+
 ## 5. Inspect
 
 ```sh

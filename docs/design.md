@@ -115,7 +115,13 @@ v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어�
 4. `msh done`으로 결과 요약을 남긴다. 하위 노드가 이어서 실행된다.
 5. 실패로 깨어나면 `msh show`로 원인을 보고 `msh patch`로 그래프를 고친다.
 
-v1 계획: 노드별로 `claude -p`, `codex exec` 같은 헤드리스 에이전트 CLI를 띄우는 어댑터. agent 노드도 런타임이 병렬로 돌릴 수 있게 된다.
+### 헤드리스 러너 (구현됨)
+
+agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --permission-mode acceptEdits`), `codex`(`codex exec --full-auto`)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 출력 마지막 줄들이 요약이 되고, `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+
+### 세션 풀과 터미널 어댑터 (제안)
+
+대화형 세션 여러 개가 같은 그래프에서 노드를 claim해 처리하는 방식. 노드에 `pool`을 붙이고, 세션은 `msh work --pool <name> --as <session>`로 작업을 받는다. claim에는 lease가 있어 세션이 죽으면 노드가 대기열로 돌아간다. 놀고 있는 세션을 깨우고 세션을 띄우는 일은 터미널 어댑터(tmux 내장, cmux·herdr·orca는 별도 패키지)가 맡는다.
 
 ## 5. 캐시
 
