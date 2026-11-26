@@ -33,7 +33,7 @@ import {
   applyWorktree,
   sharePaths,
 } from "@mshr/core";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -93,6 +93,7 @@ Inspect
   msh status                   one-screen summary
   msh show <id> [--log]        node details / raw output
   msh graph                    Mermaid flowchart with node status
+  msh export [file]            write the current graph (after edits) as YAML
 
 Most commands accept --json. msh <command> --help shows just that command.`;
 
@@ -196,7 +197,12 @@ async function main(argv: string[]): Promise<number> {
   const fileText = values.file !== undefined ? readFileSync(values.file, "utf8").trim() : undefined;
   const text = (): string => fileText ?? rest.join(" ");
   const json = values.json === true;
-  const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : text);
+  // 이름 있는 그래프에서는 안내 명령에도 -g를 붙인다 (그대로 복사해도 같은 그래프를 다루게).
+  const withGraph = (t: string) => {
+    const g = graphName();
+    return g ? t.replace(/\bmsh (?!-g )(?=[a-z])/g, `msh -g ${g} `) : t;
+  };
+  const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : withGraph(text));
 
   if (values.version) return console.log(VERSION), 0;
   if (!command) return console.log(HELP), 0;
@@ -238,7 +244,7 @@ async function main(argv: string[]): Promise<number> {
       writeCursor(store, store.events().length);
       const nodes = Object.values(graph.nodes);
       const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
-      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). next: msh run`, {
+      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until msh run; unchanged nodes then reuse cached results. next: msh run`, {
         ok: true,
         nodes: nodes.length,
       });
@@ -402,7 +408,7 @@ async function main(argv: string[]): Promise<number> {
         const events = store.events();
         const state = deriveState(events);
         const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store));
-        let reason: string | null = waitReason(state, events.slice(start), idle);
+        let reason: string | null = waitReason(state, events, start, idle);
         // 조직 신호는 이유가 없을 때만 본다 (같은 신호는 한 번만 알린다).
         const signals = reason && reason !== "idle" ? [] : newSignals(store, events);
         if (signals.length > 0) reason = "org";
@@ -481,11 +487,28 @@ async function main(argv: string[]): Promise<number> {
       if (started) startWorker(store);
       const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
       const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
-      out(`applied ${ops.length} op(s).${reset}${removed} next: ${started ? "msh wait" : "msh run"}`, {
+      const planned = [...store.events()].reverse().find((e) => e.type === "plan");
+      const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : undefined;
+      const save = src ? ` (${src} no longer matches; save with: msh export ${src})` : "";
+      out(`applied ${ops.length} op(s).${reset}${removed}${save} next: ${started ? "msh wait" : "msh run"}`, {
         ok: true,
         reset: result.reset,
         removed: result.removed,
       });
+      return 0;
+    }
+
+    case "export": {
+      // 편집 명령(add/dep/rm/patch)으로 바뀐 그래프를 파일로 되돌린다. 리뷰가 펼친 노드는 빼고 review 필드로 남긴다.
+      const store = requireStore();
+      const graph = deriveState(store.events()).graph;
+      if (!graph) throw new UsageError("no graph");
+      const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === undefined));
+      const yamlText = stringifyYaml({ ...graph, nodes });
+      if (rest[0]) {
+        writeFileSync(rest[0], yamlText);
+        out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
+      } else process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
       return 0;
     }
 

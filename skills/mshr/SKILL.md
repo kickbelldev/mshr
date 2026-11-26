@@ -149,7 +149,7 @@ msh wait
 
 ## 4c. Teams of interactive members (larger work)
 
-For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`), each in one team with one or more roles. A human can watch and step into any member.
+For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`; with cmux, run msh and yourself from a cmux terminal, since cmux only accepts control from processes inside it by default), each in one team with one or more roles. A human can watch and step into any member.
 
 Decide the shape from the size of the work:
 - small: no teams; do agent nodes yourself or use headless runners
@@ -215,4 +215,6 @@ Add `--json` to any command for machine-readable output.
 - `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then. Planning a graph from a different file than the current one is refused unless you pass `--replace`.
 - Several graphs side by side (e.g. the project's build graph plus a graph for one task): `msh plan graphs/task.yaml -g task`, then `msh -g task <command>` or `export MSHR_GRAPH=task`. Each named graph has its own state, cache and members.
 - `msh <command> --help` shows just that command's usage.
+- Edit commands change the loaded graph, not your YAML file. `msh export <file>` writes the current graph back when you want to keep the edits.
+- `msh wait` reports a failure once; the same node failing again with the same output does not wake it again (it still shows in `msh status`).
 - A failed node blocks only its descendants. Independent branches keep running.

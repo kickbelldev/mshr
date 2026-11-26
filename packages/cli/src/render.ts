@@ -14,7 +14,12 @@ const MARK: Record<NodeStatus, string> = {
 export type WaitReason = "agent" | "failed" | "done" | "idle" | "timeout";
 
 /** msh wait가 지금 반환해야 하면 그 이유. */
-export function waitReason(state: GraphState, newEvents: TimedEvent[], idle: boolean): WaitReason | null {
+/**
+ * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
+ * 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것은 새 소식이 아니므로 깨우지 않는다 (msh status에는 보인다).
+ */
+export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
+  const newEvents = events.slice(start);
   const statuses = [...state.nodes.values()].map((n) => n.status);
   const graph = state.graph;
   const hostReady = [...state.nodes].some(
@@ -22,7 +27,19 @@ export function waitReason(state: GraphState, newEvents: TimedEvent[], idle: boo
   );
   if (hostReady) return "agent";
   // 자동 재시도 중인 노드는 알리지 않는다.
-  if (newEvents.some((e) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed")) {
+  const repeat = (i: number): boolean => {
+    const e = events[i]!;
+    if (e.type !== "finish") return false;
+    for (let j = i - 1; j >= 0; j--) {
+      const p = events[j]!;
+      if (p.type === "finish" && p.id === e.id) return p.status === "failed" && p.outputHash === e.outputHash && p.summary === e.summary;
+    }
+    return false;
+  };
+  const freshFailure = newEvents.some(
+    (e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !repeat(start + k),
+  );
+  if (freshFailure) {
     return "failed";
   }
   if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached")) return "done";
