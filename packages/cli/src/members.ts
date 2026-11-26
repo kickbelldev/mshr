@@ -227,7 +227,7 @@ export function orgView(store: Store): CmdResult {
     );
     for (const [mname, m] of Object.entries(members).filter(([, m]) => m.team === name)) {
       const task = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === mname)?.[0];
-      lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}`.trimEnd());
+      lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
     }
   }
   const lead = Object.entries(graph.nodes).filter(([, n]) => n.agent !== undefined && !n.team && !n.runner && !graph.runner);

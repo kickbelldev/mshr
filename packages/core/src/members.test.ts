@@ -151,3 +151,28 @@ describe("reconcileMembers", () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe("attentionLine", () => {
+  it("spots prompts waiting for a person", async () => {
+    const { attentionLine } = await import("./members.js");
+    expect(attentionLine("foo\n Do you want to proceed?\n ❯ 1. Yes\n")).toBe("Do you want to proceed?");
+    expect(attentionLine("❯ \n accept edits on")).toBeUndefined();
+  });
+});
+
+describe("waiting on members", () => {
+  it("counts busy members as activity and flags members with nothing left", async () => {
+    const { membersActive } = await import("./members.js");
+    store.append({ type: "plan", graph: org });
+    await runWorker(store);
+    updateMember(store, "co-be", { team: "checkout", roles: ["backend"], state: "idle" });
+    updateMember(store, "s1", { team: "search", roles: ["x"], state: "idle" });
+    claimNext(store, { member: be });
+    claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } });
+    completeAgent(store, "idx", { summary: "ok" });
+    const state = deriveState(store.events());
+    expect(membersActive(state, loadMembers(store))).toBe(true);
+    const idle = orgSignals(state, loadMembers(store)).find((s) => s.kind === "idle-members");
+    expect(idle).toEqual({ kind: "idle-members", members: ["s1"] });
+  });
+});

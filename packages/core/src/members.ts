@@ -25,6 +25,8 @@ export interface MemberInfo {
   nudgedAt?: string;
   /** 작업 중에 이동이 요청됨: 지금 노드를 끝내면 이 팀으로 옮긴다. */
   moveTo?: string;
+  /** 화면에 사람의 입력을 기다리는 프롬프트가 보임 (권한 확인, 폴더 신뢰 등). */
+  attention?: string;
 }
 
 export type Members = Record<string, MemberInfo>;
@@ -90,7 +92,25 @@ export function memberWork(state: GraphState, m: { team: string; roles: string[]
 const busyWith = (state: GraphState, name: string) =>
   [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
 
+/** 대화형 에이전트가 사람의 확인을 기다릴 때 화면에 보이는 문구. */
+const ATTENTION_PATTERNS = [
+  /Do you want to proceed\?/i,
+  /Yes, I trust this folder/i,
+  /Do you want to (make this edit|create|allow)/i,
+  /\(y\/n\)/i,
+  /Press Enter to continue/i,
+  /Allow command\?/i,
+  /approval required/i,
+];
+
+/** 화면 마지막 부분에서 사람의 입력을 기다리는 문구를 찾는다. */
+export function attentionLine(screen: string): string | undefined {
+  const tail = screen.split("\n").filter((l) => l.trim() !== "").slice(-15);
+  return tail.find((l) => ATTENTION_PATTERNS.some((p) => p.test(l)))?.trim();
+}
+
 const NUDGE_AFTER_MS = 3_000;
+const STARTING_TOO_LONG_MS = 120_000;
 const RENUDGE_MS = 60_000;
 
 export function nudgeText(name: string): string {
@@ -132,6 +152,21 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
   }
 
   for (const [name, m] of Object.entries(members)) {
+    if (!alive(m) || !m.term || !m.target || !adapters[m.term]) continue;
+    let line: string | undefined;
+    try {
+      line = attentionLine(adapters[m.term]!.read(m.target, 60));
+    } catch {
+      line = undefined;
+    }
+    if (line !== m.attention) {
+      if (line) m.attention = line;
+      else delete m.attention;
+      changed.add(name);
+    }
+  }
+
+  for (const [name, m] of Object.entries(members)) {
     if (!alive(m)) continue;
     const task = busyWith(state, name);
     if (m.moveTo && !task) {
@@ -140,7 +175,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
       changed.add(name);
       result.moved.push(name);
     }
-    if (!m.term || !m.target || !adapters[m.term] || task) continue;
+    if (!m.term || !m.target || !adapters[m.term] || task || m.attention) continue;
     if (m.state === "starting" || m.state === "busy") continue;
     if (memberWork(state, m).ready.length === 0) continue;
     if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
@@ -183,7 +218,9 @@ export type Signal =
   | { kind: "unassigned"; nodes: string[] }
   | { kind: "no-members"; team: string; nodes: string[]; role?: string }
   | { kind: "imbalance"; team: string; waiting: number; idle: string[] }
-  | { kind: "boundary"; node: string; team: string; files: { file: string; owner: string }[] };
+  | { kind: "boundary"; node: string; team: string; files: { file: string; owner: string }[] }
+  | { kind: "attention"; member: string; line: string }
+  | { kind: "idle-members"; members: string[] };
 
 /** 신호를 같은 상태로 되풀이 알리지 않기 위한 키. */
 export function signalKey(s: Signal): string {
@@ -196,6 +233,10 @@ export function signalKey(s: Signal): string {
       return `imbalance:${s.team}`;
     case "boundary":
       return `boundary:${s.node}`;
+    case "attention":
+      return `attention:${s.member}:${s.line}`;
+    case "idle-members":
+      return `idle-members:${s.members.join(",")}`;
   }
 }
 
@@ -232,6 +273,23 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
     }
   }
 
+  const now = Date.now();
+  for (const [name, m] of live) {
+    if (m.attention) signals.push({ kind: "attention", member: name, line: m.attention });
+    else if (m.state === "starting" && now - Date.parse(m.lastSeen) > STARTING_TOO_LONG_MS) {
+      signals.push({ kind: "attention", member: name, line: "has not called msh work for over 2 minutes since it started" });
+    }
+  }
+
+  // 팀 일이 끝나 할 일이 없는 멤버 (다른 곳에 남은 일이 있을 때만: 옮기거나 내리면 된다)
+  const anyOpen = [...state.nodes].some(([id, ns]) => graph.nodes[id]?.agent !== undefined && !isTerminal(ns.status));
+  if (anyOpen) {
+    const idle = live
+      .filter(([n, m]) => m.state !== "starting" && !busyWith(state, n) && memberWork(state, m).open.length === 0)
+      .map(([n]) => n);
+    if (idle.length > 0) signals.push({ kind: "idle-members", members: idle });
+  }
+
   for (const t of touched) {
     if (t.outside.length > 0) signals.push({ kind: "boundary", node: t.node, team: t.team, files: t.outside });
   }
@@ -248,6 +306,10 @@ export function describeSignal(s: Signal): string {
       return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (msh move <member> --team ${s.team}, or msh assign)`;
     case "boundary":
       return `node ${s.node} (team ${s.team}) changed files owned by others: ${s.files.map((f) => `${f.file} [${f.owner}]`).join(", ")} (review, or msh assign to the owner)`;
+    case "attention":
+      return `member ${s.member} needs a person: ${s.line} (answer it in the member's terminal)`;
+    case "idle-members":
+      return `members with nothing left in their team: ${s.members.join(", ")} (msh move <member> --team <t> to help elsewhere, or msh members down <member>)`;
   }
 }
 
@@ -303,4 +365,14 @@ export function detectTouched(store: Store, state: GraphState, id: string, claim
     if (owner && owner !== node.team && !activeTeams.has(owner)) outside.push({ file, owner });
   }
   return { node: id, team: node.team, files, outside };
+}
+
+/** 살아 있는 멤버가 작업 중이거나 곧 일을 시작할 상태인가 (msh wait가 아직 기다려야 하는가). */
+export function membersActive(state: GraphState, members: Members): boolean {
+  for (const [name, m] of Object.entries(members)) {
+    if (!alive(m)) continue;
+    if (busyWith(state, name)) return true;
+    if (memberWork(state, m).ready.length > 0) return true; // 곧 가져가거나 깨워질 것
+  }
+  return false;
 }

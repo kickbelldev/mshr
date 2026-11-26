@@ -23,6 +23,7 @@ import {
   type PatchOp,
   describeSignal,
   loadMembers,
+  membersActive,
   updateMember,
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
@@ -285,7 +286,7 @@ async function main(argv: string[]): Promise<number> {
         throttledReconcile(store, ads);
         const events = store.events();
         const state = deriveState(events);
-        const idle = workerPid(store) === null && launchable(state).length === 0;
+        const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store));
         let reason: string | null = waitReason(state, events.slice(start), idle);
         // 조직 신호는 이유가 없을 때만 본다 (같은 신호는 한 번만 알린다).
         const signals = reason && reason !== "idle" ? [] : newSignals(store, events);

@@ -16,6 +16,7 @@ export { claimNext as claimAgentNode, describeTask, type ClaimOptions } from "./
 export { canTake, routeOf, type Route } from "./runners.js";
 export { globsOverlap } from "./graph.js";
 export {
+  attentionLine,
   bootPrompt,
   checkHire,
   DEFAULT_MAX_MEMBERS,
@@ -23,6 +24,7 @@ export {
   describeSignal,
   detectTouched,
   loadMembers,
+  membersActive,
   memberWork,
   nudgeText,
   orgSignals,
