@@ -94,6 +94,15 @@ describe("patchGraph", () => {
     expect(statuses()).toEqual({ t: "succeeded", after: "cached" });
   });
 
+  it("a patch that touches a running node re-runs it after it finishes", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "sleep 0.3; echo old" } } } });
+    const worker = runWorker(store, { pollMs: 20 });
+    await new Promise((r) => setTimeout(r, 100));
+    patchGraph(store, [{ op: "replace", id: "a", node: { run: "echo new" } }]);
+    await worker;
+    expect(deriveState(store.events()).nodes.get("a")?.summary).toContain("new");
+  });
+
   it("rerun bypasses the cache for that node", async () => {
     store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "echo a", inputs: [] } } } });
     await runWorker(store);

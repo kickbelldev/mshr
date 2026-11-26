@@ -43,7 +43,11 @@ export function renderStatus(state: GraphState): string {
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") detail = `agent: ${oneLine(node.agent ?? "")}`;
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
-    else if (ns.status === "failed" && ns.summary) detail = ns.summary.split("\n").slice(0, 3).map(oneLine).join(" | ");
+    else if (ns.status === "failed" && ns.summary) {
+      const [first = "", ...more] = ns.summary.split("\n");
+      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l)}`);
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${oneLine(first)}`, ...extra].join("\n");
+    }
     else if (ns.summary) detail = lastLine(ns.summary);
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}`.trimEnd();
   });

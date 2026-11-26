@@ -133,7 +133,9 @@ async function main(argv: string[]): Promise<number> {
         return 1;
       }
       const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
-      if (workerPid(store) !== null) throw new UsageError("a run is in progress; wait for it to finish first");
+      if (workerPid(store) !== null) {
+        throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
+      }
       store.append({ type: "plan", graph });
       writeCursor(store, store.events().length);
       const nodes = Object.values(graph.nodes);
@@ -148,10 +150,8 @@ async function main(argv: string[]): Promise<number> {
     case "run": {
       const store = requireStore();
       if (!deriveState(store.events()).graph) throw new UsageError("no graph. run `msh plan <file>` first");
-      if (workerPid(store) !== null) {
-        out("already running. next: msh wait", { ok: true, alreadyRunning: true });
-        return 0;
-      }
+      // 실행 중이어도 된다: 끝나지 않은 노드는 끝난 뒤 다시 평가되고 나머지는 바로 다시 평가된다.
+      const wasRunning = workerPid(store) !== null;
       store.append({ type: "reset" });
       if (values.foreground) {
         await workerMain(store);
@@ -159,7 +159,7 @@ async function main(argv: string[]): Promise<number> {
         out(renderStatus(state), statusJson(state));
       } else {
         startWorker(store);
-        out("started. next: msh wait", { ok: true });
+        out(wasRunning ? "re-evaluating with the current files. next: msh wait" : "started. next: msh wait", { ok: true });
       }
       return 0;
     }

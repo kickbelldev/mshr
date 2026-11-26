@@ -11,6 +11,8 @@ export interface NodeState {
   claimToken?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
   force?: boolean;
+  /** 실행 중에 다시 평가가 요청됨. 끝나면 결과를 버리지 않고 캐시에만 남긴 뒤 pending으로 돌아간다. */
+  stale?: boolean;
   startedAt?: string;
   finishedAt?: string;
 }
@@ -31,6 +33,13 @@ export function deriveState(events: TimedEvent[]): GraphState {
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
+  /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
+  const requeue = (prev: NodeState | undefined, force: boolean): NodeState =>
+    prev?.status === "running"
+      ? { ...prev, stale: true, force: force || prev.force }
+      : force
+        ? { status: "pending", force: true }
+        : { status: "pending" };
 
   for (const e of events) {
     if (e.type === "plan") {
@@ -40,7 +49,9 @@ export function deriveState(events: TimedEvent[]): GraphState {
     }
     if (!graph) continue;
     if (e.type === "reset") {
+      const prev = nodes;
       nodes = fresh(graph);
+      for (const [id, ns] of prev) if (ns.status === "running" && nodes.has(id)) nodes.set(id, requeue(ns, false));
       continue;
     }
     if (e.type === "patch") {
@@ -50,8 +61,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
       const force = new Set(e.force ?? []);
       for (const id of Object.keys(graph.nodes)) {
         const prev = nodes.get(id);
-        if (prev && !reset.has(id)) next.set(id, prev);
-        else next.set(id, force.has(id) ? { status: "pending", force: true } : { status: "pending" });
+        next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id)));
       }
       nodes = next;
       continue;
@@ -73,6 +83,13 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token });
         break;
       case "finish":
+        // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
+        if (e.status === "cached" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status)) break;
+        if (e.key && ns.key && e.key !== ns.key) break;
+        if (ns.stale) {
+          nodes.set(e.id, ns.force ? { status: "pending", force: true } : { status: "pending" });
+          break;
+        }
         Object.assign(ns, {
           status: e.status satisfies FinishStatus,
           key: e.key ?? ns.key,

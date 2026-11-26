@@ -66,7 +66,7 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
   return { graph: next, reset: [...descendants(next, live)], removed, force };
 }
 
-/** 현재 그래프에 수정 연산을 적용하고 기록한다. 실행 중인 노드를 바꾸거나 지우려 하면 거부한다. */
+/** 현재 그래프에 수정 연산을 적용하고 기록한다. 실행 중인 노드가 바뀌면 끝난 뒤 다시 평가된다. */
 export function patchGraph(store: Store, ops: PatchOp[]): PatchResult {
   const state = deriveState(store.events());
   if (!state.graph) {
@@ -76,10 +76,6 @@ export function patchGraph(store: Store, ops: PatchOp[]): PatchResult {
     return result;
   }
   const result = applyPatch(state.graph, ops);
-  const busy = [...result.reset, ...result.removed].filter((id) => state.nodes.get(id)?.status === "running");
-  if (busy.length > 0) {
-    throw new PatchError(busy.map((id) => ({ node: id, message: "is running; wait for it to finish" })));
-  }
   store.append({ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force });
   return result;
 }

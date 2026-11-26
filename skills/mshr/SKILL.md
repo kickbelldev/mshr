@@ -97,6 +97,8 @@ After you change code, just re-run. Only nodes whose inputs or upstream outputs 
 msh run && msh wait
 ```
 
+This also works while a run is still going: nodes that are running finish, then run again against the current files; everything else is re-evaluated right away.
+
 To change the graph itself, edit it in place instead of rewriting the file. Each edit is validated (no cycles, no dangling deps) and applied atomically; only the changed nodes and their descendants re-run. If a run is in progress, the edit takes effect immediately.
 
 ```sh
@@ -124,5 +126,5 @@ Add `--json` to any command for machine-readable output.
 ## Notes
 
 - State lives in `.mshr/` at the project root. Add it to `.gitignore`.
-- `msh plan` replaces the graph and cannot run while a run is in progress; use the edit commands instead.
+- `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then.
 - A failed node blocks only its descendants. Independent branches keep running.

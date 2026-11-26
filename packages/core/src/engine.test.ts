@@ -136,3 +136,19 @@ describe("runWorker", () => {
     expect(statuses()).toEqual({ test: "cached", review: "cached", publish: "cached" });
   });
 });
+
+describe("re-evaluation during a run", () => {
+  it("re-runs a node that was running when a reset arrived", async () => {
+    writeFileSync(join(root, "v.txt"), "1");
+    plan({ version: 1, nodes: { slow: { run: "sleep 0.3; cat v.txt", inputs: ["v.txt"] } } });
+    const worker = runWorker(store, { pollMs: 20 });
+    await new Promise((r) => setTimeout(r, 100));
+    writeFileSync(join(root, "v.txt"), "2");
+    store.append({ type: "reset" });
+    await worker;
+    const ns = deriveState(store.events()).nodes.get("slow")!;
+    expect(ns.status).toBe("succeeded");
+    expect(ns.summary).toContain("2");
+    expect(store.events().filter((e) => e.type === "start")).toHaveLength(2);
+  });
+});
