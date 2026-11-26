@@ -130,7 +130,7 @@ function killTree(pid: number | undefined): void {
 
 const SUMMARY_LINES = 5;
 const MAX_ERROR_LINES = 8;
-const ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback)\b|✗|×|✖/i;
+const ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback|denied)\b|not found|no such file|✗|×|✖/i;
 /** 테스트 러너가 마지막에 찍는 시간·집계 줄. 요약에 넣어도 정보가 없다. */
 const NOISE_LINE = /^#?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
 

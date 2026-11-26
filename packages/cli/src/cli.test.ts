@@ -140,4 +140,17 @@ nodes:
     expect(existsSync(join(dir, ".wt"))).toBe(true);
     expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
+  it("keeps a second graph side by side under a name instead of replacing the first", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { run: "echo a" }\n`);
+    writeFileSync(join(dir, "other.yaml"), `version: 1\nnodes:\n  b: { run: "echo b" }\n`);
+    msh("plan");
+    expect(() => msh("plan", "other.yaml")).toThrow(/msh plan other.yaml -g other/);
+    msh("plan", "other.yaml", "-g", "other");
+    msh("-g", "other", "run", "--foreground");
+    expect(msh("-g", "other", "status")).toContain("b ");
+    expect(msh("status")).toContain("a ");
+    expect(msh("status")).not.toContain("b ");
+    msh("plan", "other.yaml", "--replace");
+    expect(msh("status")).toContain("b ");
+  });
 });

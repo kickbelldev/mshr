@@ -178,7 +178,7 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
       name,
       cwd: worktree ?? store.root,
       command,
-      env: { MSHR_BOOT_FILE: bootFile, MSHR_MEMBER: name, MSHR_ROOT: store.root },
+      env: { MSHR_BOOT_FILE: bootFile, MSHR_MEMBER: name, MSHR_ROOT: store.root, ...(store.graph ? { MSHR_GRAPH: store.graph } : {}) },
     });
     updateMember(store, name, {
       team: opts.team,
