@@ -16,7 +16,7 @@ beforeEach(() => {
     `#!/bin/sh
 printf '%s\\n' "$*" >> '${log}'
 case "$1" in
-  new-split) echo "OK surface:7 pane:3 workspace:1" ;;
+  new-split) echo "OK surface:7 workspace:1" ;;
   read-screen) [ "$3" = "surface:404" ] && { echo "Error: not_found" >&2; exit 1; }; echo "hello-mshr" ;;
 esac
 `,
@@ -34,6 +34,7 @@ const calls = () => readFileSync(log, "utf8").trim().split("\n");
 describe("cmux adapter", () => {
   it("parses the surface from new-split output", () => {
     expect(parseSurface("OK surface:12 pane:4 workspace:2")).toBe("surface:12");
+    expect(parseSurface("OK surface:1000000002 (461AAD51-184F-4481-B1ED-C77E1169D5E9) workspace:1000000000 (96079B3A-4BC5-4318-B9C4-BCFF9639BBBB)")).toBe("surface:1000000002");
     expect(parseSurface("OK 3F2504E0-4F89-11D3-9A0C-0305E82C3301")).toBe("3F2504E0-4F89-11D3-9A0C-0305E82C3301");
     expect(parseSurface("OK")).toBeUndefined();
   });
@@ -42,7 +43,7 @@ describe("cmux adapter", () => {
     process.env.MSHR_CMUX_WORKSPACE = "workspace:2";
     const id = adapter.spawn({ group: "g", name: "m1", cwd: "/tmp/a b", env: { MSHR_MEMBER: "m1" }, command: "bash" });
     expect(id).toBe("surface:7");
-    expect(calls()[0]).toBe("new-split right --workspace workspace:2 --command cd '/tmp/a b' && env MSHR_MEMBER=m1 bash");
+    expect(calls()[0]).toBe("new-split right --workspace workspace:2 --focus false --command cd '/tmp/a b' && env MSHR_MEMBER=m1 sh -c bash");
   });
 
   it("sends pasted text then Enter, reads, checks alive and closes by surface", () => {

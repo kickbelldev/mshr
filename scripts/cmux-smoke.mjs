@@ -16,10 +16,13 @@ async function until(what, fn, ms = 10000) {
 
 let target;
 try {
-  target = adapter.spawn({ group: "mshr-smoke", name: "smoke", cwd: tmpdir(), env: { MSHR_SMOKE: "1" }, command: "bash" });
+  target = adapter.spawn({ group: "mshr-smoke", name: "smoke", cwd: tmpdir(), env: { MSHR_SMOKE: "1" }, command: 'echo "boot-$MSHR_SMOKE-mshr"; exec bash' });
   step(`spawn -> ${target}`);
   await until("the split to be readable", () => adapter.alive(target));
   step("alive after spawn: true");
+  // 명령 안의 $VAR가 env 적용 뒤에 풀리는지 (멤버의 "$(cat "$MSHR_BOOT_FILE")"와 같은 경우)
+  await until("boot-1-mshr on screen", () => adapter.read(target, 50).includes("boot-1-mshr"));
+  step("read: boot-1-mshr found ($VAR in the command expanded after env)");
 
   adapter.send(target, "echo hello-$MSHR_SMOKE-mshr");
   step("send: echo hello-$MSHR_SMOKE-mshr");

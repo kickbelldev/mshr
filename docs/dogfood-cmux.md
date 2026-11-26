@@ -51,3 +51,102 @@
 
 ### (환경) cmux 미설치
 - 이 Mac에 cmux가 없었다. `brew install --cask cmux`가 Claude Code 자동 모드 권한 검사에 막혀 사용자 설치를 기다렸다. mshr 문제는 아니지만, `--term cmux`를 쓸 때 `cmux`가 PATH에 없으면 msh가 어떤 메시지를 주는지는 아래에서 확인한다.
+
+## cmux 안에서 이어서 한 기록 (2026-11-27)
+
+### 10. 성공한 run 노드의 upstream 요약이 `exit 0`뿐이다
+- 명령: `msh next` (member-trial) → `smoke (succeeded): exit 0`
+- `msh status`는 같은 노드를 `SMOKE OK`로 보여 주는데, 아래 agent 노드에 넘어가는 요약은 `exit 0`이다. agent 노드가 읽는 쪽이 정보가 더 적다.
+
+### 11. 멤버 명령의 `$(cat "$MSHR_BOOT_FILE")`가 빈 문자열로 풀렸다 (제품 버그, 고침)
+- 명령: `msh members up --term cmux ... --agent 'claude ... "$(cat "$MSHR_BOOT_FILE")" ...'`
+- 멤버 split 화면: `cat: : No such file or directory`. 어댑터는 `cd X && env K=V <cmd>`를 대화형 셸에 입력하는데, 셸은 `<cmd>` 안의 `$VAR`와 `$(..)`를 `env`가 적용되기 **전에** 푼다. claude가 boot 프롬프트 없이 떴다.
+- 가짜 바이너리 단위 테스트와 smoke(`echo hello-$MSHR_SMOKE`를 자식 bash 안에서 실행)로는 잡히지 않았고, 실제 멤버를 띄워서야 드러났다.
+- 고침: core `commandLine`을 `cd X && env K=V sh -c '<cmd>'`로 바꿨다(cmux·orca 공통). `packages/core/src/terminal.test.ts`는 실제 `sh`로 `$(cat "$VAR")` 확장을 검증하고, smoke에는 `echo "boot-$MSHR_SMOKE-mshr"` 단계를 넣었다.
+- 독립 리뷰(opus): 막는 문제 없음. bash·zsh·dash에서 따옴표·`$`·백틱·여러 줄 boot 파일 확인. 남은 제약: env가 있으면 `--agent` 문자열을 `/bin/sh`가 해석하므로 bash/zsh 전용 문법(`<(..)`, `$(<f)`)은 안 된다. fish 바깥 셸에서는 작은따옴표 안의 `\\`·`\'`가 바뀔 수 있다(미검증).
+- 그래프 처리: `msh add fix-env --agent ... --needs fix-live` 다음에 `msh dep build --needs install,fix-live,fix-env`를 실행했고, build·test·typecheck·smoke가 다시 돌았다(테스트 59개, SMOKE OK).
+
+### 12. 다른 프로젝트로 옮겨 가면 `MSHR_GRAPH`가 엉뚱한 오류를 낸다
+- 명령: `export MSHR_GRAPH=cmux-adapter` 상태에서 `cd ~/dev/mshr-cmux-trial && msh members up ...`
+- 출력: `msh: no .mshr/ found. run \`msh plan <file>\` first`. 그런데 `.mshr/`는 있다. 없는 것은 이름 붙은 그래프 `cmux-adapter`다.
+- 바라는 것: `named graph "cmux-adapter" (from MSHR_GRAPH) not found in <root>`처럼 원인과 출처를 밝히는 오류.
+
+### 13. cmux 멤버의 PATH에 msh가 없다
+- 멤버의 마지막 보고: "msh wasn't on PATH, so I ran it from ~/dev/mshr/bin/msh".
+- cmux split은 cmux 앱 환경에서 새 로그인 셸로 뜨므로 lead 셸의 `PATH`(`export PATH=~/dev/mshr/bin:$PATH`)를 물려받지 않는다. 이번에는 멤버가 알아서 찾았지만, 못 찾으면 멤버 루프 전체가 멈춘다. `--allowedTools "Bash(msh:*)"`도 절대 경로 호출에는 맞지 않는다(이번에는 auto 모드라 통과).
+- 바라는 것: boot 프롬프트에 msh의 절대 경로를 적거나, 멤버 env에 `MSHR_BIN`이나 `PATH`를 넘기기. 고치지 않고 기록만 했다.
+
+### 14. 같은 신뢰 질문으로 `msh wait`가 거듭 깨어난다 (7번과 같은 계열)
+- 명령: 멤버를 다시 띄운 뒤 `msh wait --timeout 100`을 반복
+- 사람이 답할 때까지 `the team setup needs a decision (see signals)`가 세 번 연속 돌아왔다. 신호는 하나이고 내가 할 수 있는 일도 없다(사람이 답해야 한다). 처음 한 번만 알리고, 그 뒤에는 새 신호가 생기거나 상태가 바뀔 때만 깨어나면 좋겠다.
+- 좋았던 점: `msh org`가 화면을 읽고 `[waiting for a person: Yes, I trust this folder]`로 정확히 짚었다. cmux `read-screen`으로도 신뢰 질문 감지가 된다.
+
+### 15. `node --test` 노드의 요약이 `ℹ duration_ms 50.54`다
+- 명령: `msh status` (trial) → `test-slug succeeded ℹ duration_ms 50.541875`
+- 마지막 줄을 요약으로 쓰다 보니 정보가 없는 줄이 걸렸다. `ℹ pass 1` / `ℹ fail 0` 같은 줄을 고르면 좋겠다.
+
+### 16. 위쪽을 다시 돌리면 claim해 둔 agent 노드가 조용히 ready로 돌아간다
+- 명령: `msh next`(member-trial claim) → `msh add fix-env ...`, `msh dep build ...` → `msh wait` → `agent node ready`
+- 맞는 동작이지만 claim이 풀렸다는 안내가 없다. 다시 `msh next`를 불러야 했다.
+
+### 17. `msh add`/`msh dep`로 바꾼 그래프가 파일에 남지 않는다 (8번과 같음)
+- 이번에도 `fix-live`와 `fix-env`를 추가하고 build의 needs를 바꿨지만 `graphs/cmux-adapter.yaml`에는 반영되지 않았다. 파일에는 처음 계획만 남는다.
+
+### (환경) cmux 동작 메모
+- `close-surface`는 비동기다. 돌아온 직후 `list-panels`에는 그 surface가 잠깐 남아 보이지만, `read-screen`은 이미 `not_found`를 낸다.
+- 기본 `new-split`도 포커스를 옮기지 않았다(호출 전후 `identify --json`의 focused가 `surface:1000000000`로 같음). 어댑터는 `--focus false`를 명시한다.
+
+## 최종 보고
+
+### cmux 0.65.2 CLI가 실제로 돌려준 것
+| 명령 | 출력 |
+|---|---|
+| `cmux ping` | `PONG` |
+| `cmux new-split down --command "echo probe"` | `OK surface:1000000001 workspace:1000000000` |
+| `... --id-format both` | `OK surface:1000000002 (461AAD51-…) workspace:1000000000 (96079B3A-…)` |
+| `cmux list-panels` | `* surface:1000000000  terminal  [focused]  "<title>"` (한 줄에 하나, `--json` 없음) |
+| `cmux list-panels --id-format both` | `* surface:1000000000 A1215D3B-…  terminal  [focused]  "<title>"` |
+| `cmux read-screen --surface <ref> --lines 3` | 화면 텍스트, exit 0 |
+| 닫힌 surface에 `read-screen` | `Error: not_found: Surface not found for the given surface_id`, exit 1 |
+| `cmux close-surface --surface <ref> --force` | `OK surface:N workspace:N` |
+| 이미 닫힌 surface에 `close-surface` | `Error: Surface ref not found: surface:N`, exit 1 |
+| `cmux identify --json` | `caller`/`focused`에 `pane_ref`, `surface_ref`, `tab_ref`, `window_ref`, `workspace_ref`. `version: 0.65.2` |
+| `cmux capabilities` | JSON, `access_mode: cmuxOnly` |
+
+- 결론: `new-split` 출력에는 pane ref가 없고, surface가 workspace보다 앞에 온다. 첫 `surface:N`을 고르는 `parseSurface`가 맞다. ref는 앱이 실행 중인 동안 단조 증가하며 바뀌지 않으므로 `--id-format both`는 쓰지 않는다. `alive = read-screen 성공`이 맞다.
+
+### 어댑터·core 변경
+- `packages/term-cmux/src/index.ts`: `new-split`에 `--focus false`를 명시하고, 주석에 실측 출력과 닫힌 surface 오류를 적었다.
+- `packages/core/src/terminal.ts`: `commandLine`을 `cd X && env K=V sh -c '<cmd>'`로 바꿨다(11번).
+- 테스트: `packages/term-cmux/src/index.test.ts`에 실측 출력 문자열을 넣고 기대 명령줄을 갱신했다. `packages/core/src/terminal.test.ts`를 새로 만들었다. `scripts/cmux-smoke.mjs`에는 boot 확장 단계를 넣었다.
+- 그래프: `fix-live`와 `fix-env` agent 노드를 `msh add`로 추가했다. 11개 노드 모두 끝났다.
+
+### smoke
+```
+- spawn -> surface:1000000005 (두 번째 실행에서는 다음 ref)
+- alive after spawn: true
+- read: boot-1-mshr found ($VAR in the command expanded after env)
+- send: echo hello-$MSHR_SMOKE-mshr
+- read: hello-1-mshr found (env reached the split)
+- close
+- alive after close: false
+SMOKE OK
+```
+
+### member-trial (`~/dev/mshr-cmux-trial`, 팀 `text`, 역할 `dev`, 멤버 1명, claude sonnet 5.5)
+- 결과: 4/4 노드 성공(impl-slug, test-slug, impl-wrap, test-wrap). 멤버가 두 agent 노드를 차례로 받아 약 42초 만에 끝냈다. `node --test` 2/2 통과, 바뀐 파일은 `src/slug.js`와 `src/wrap.js`뿐이다.
+- `--term cmux`는 trial 폴더에서도 바로 찾아졌다. 어댑터 파일 경로를 넘길 필요가 없었다.
+- 개입: (1) 첫 기동에서 boot 프롬프트가 비는 버그(11번)를 발견해 `msh members down` 뒤 고치고 다시 띄웠다. (2) 폴더 신뢰 질문에 사람이 한 번 답했다. (3) 멤버가 PATH에 없는 msh를 절대 경로로 찾아 썼다(13번). 그 밖에 lead가 멤버에게 따로 말을 걸 일은 없었다.
+- `msh members down`이 split을 닫았다.
+
+### 마찰 순위 (영향 큰 순)
+1. **11** 멤버 명령의 변수 확장 순서 버그. 멤버가 일을 못 받는다. 고침.
+2. **13** cmux 멤버의 PATH에 msh가 없음. 멤버가 못 찾으면 루프가 멈춘다. 미수정.
+3. **12** `MSHR_GRAPH`가 남아 있을 때 오해를 부르는 `no .mshr/ found`.
+4. **7·14** 이미 알린 실패나 신호로 `msh wait`가 거듭 깨어남.
+5. **6** 이름 붙은 그래프에서 안내 명령에 `-g`가 빠짐.
+6. **8·17** 편집 명령이 그래프 파일에 반영되지 않음. plan 직후 status가 pending으로 보임.
+7. **15·10** 요약 줄 선택(`ℹ duration_ms`, upstream의 `exit 0`).
+8. **16** claim이 조용히 풀림.
+9. **4** `plan --help`에 `-g`가 없음.
+10. **5** 예전 상태를 `--replace` 없이 덮어씀(마이그레이션 때 한 번만 생김).

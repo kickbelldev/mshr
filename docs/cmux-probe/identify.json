@@ -1,0 +1,28 @@
+{
+  "app" : "cmux",
+  "app_bundle_path" : "/Applications/cmux.app",
+  "app_cli_path" : "/Applications/cmux.app/Contents/Resources/bin/cmux",
+  "app_executable_path" : "/Applications/cmux.app/Contents/MacOS/cmux",
+  "build" : "113",
+  "bundle_identifier" : "com.cmuxterm.app",
+  "caller" : {
+    "is_browser_surface" : false,
+    "pane_ref" : "pane:1000000000",
+    "surface_ref" : "surface:1000000000",
+    "surface_type" : "terminal",
+    "tab_ref" : "tab:1000000000",
+    "window_ref" : "window:1000000000",
+    "workspace_ref" : "workspace:1000000000"
+  },
+  "focused" : {
+    "is_browser_surface" : false,
+    "pane_ref" : "pane:1000000000",
+    "surface_ref" : "surface:1000000000",
+    "surface_type" : "terminal",
+    "tab_ref" : "tab:1000000000",
+    "window_ref" : "window:1000000000",
+    "workspace_ref" : "workspace:1000000000"
+  },
+  "socket_path" : "/Users/me/.local/state/cmux/cmux.sock",
+  "version" : "0.65.2"
+}

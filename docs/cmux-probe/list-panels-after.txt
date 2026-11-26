@@ -1,0 +1,1 @@
+* surface:1000000000 A1215D3B-1C03-4591-BD5F-447506D3BF14  terminal  [focused]  "cmux terminal adapter for mshr"
