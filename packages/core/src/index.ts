@@ -9,3 +9,4 @@ export { claimNext, completeAgent, failAgent, type AgentTask, type CompleteOptio
 export { workerMain, workerPid } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
+export { summarize } from "./engine.js";

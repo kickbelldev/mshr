@@ -42,6 +42,8 @@ export function renderStatus(state: GraphState): string {
     let detail = "";
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") detail = `agent: ${oneLine(node.agent ?? "")}`;
+    else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
+    else if (ns.status === "failed" && ns.summary) detail = ns.summary.split("\n").slice(0, 3).map(oneLine).join(" | ");
     else if (ns.summary) detail = lastLine(ns.summary);
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}`.trimEnd();
   });
@@ -60,7 +62,7 @@ export function renderTask(task: AgentTask): string {
   return lines.join("\n");
 }
 
-const oneLine = (s: string) => (s.length > 60 ? `${s.slice(0, 57)}...` : s).replace(/\s+/g, " ");
+const oneLine = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}...` : s).replace(/\s+/g, " ").trim();
 const lastLine = (s: string) => oneLine(s.split("\n").at(-1) ?? "");
 
 export function renderMermaid(state: GraphState): string {

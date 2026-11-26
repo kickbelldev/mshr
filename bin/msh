@@ -1,0 +1,4 @@
+#!/bin/sh
+# 저장소에서 바로 msh를 쓰기 위한 래퍼 (npm 배포 전). PATH에 이 디렉터리를 추가하면 된다.
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec node "$DIR/packages/cli/dist/index.js" "$@"

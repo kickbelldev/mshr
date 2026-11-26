@@ -1,0 +1,11 @@
+{
+  "name": "mshr",
+  "owner": { "name": "kickbelldev" },
+  "plugins": [
+    {
+      "name": "mshr",
+      "source": "./",
+      "description": "Task graph runtime skill for the msh CLI"
+    }
+  ]
+}

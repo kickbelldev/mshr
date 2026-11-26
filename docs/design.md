@@ -1,6 +1,6 @@
 # mshr 설계 (v0)
 
-작성: 2026-11-26 · 상태: 합의됨. 실행 엔진 구현됨, 수정 연산(add/rm/dep/patch)과 graph는 구현 전
+작성: 2026-11-26 · 상태: v0 MVP 구현됨
 
 mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 가져다 쓰는 **작업 그래프 런타임**이다. 에이전트 자체가 아니라, 에이전트가 셸에서 부르는 CLI(`msh`)와 그 사용법을 알려주는 스킬로 제공한다. MCP 서버는 나중에 같은 엔진 위의 얇은 래퍼로 추가한다.
 
@@ -46,10 +46,10 @@ nodes:
 | `run` | 셸 명령. 있으면 run 노드. 런타임이 실행한다. |
 | `agent` | 에이전트에게 줄 지시문. 있으면 agent 노드. `run`과 동시에 쓸 수 없다. |
 | `needs` | 의존 노드 id 목록. 모두 성공해야 준비 상태가 된다. |
-| `inputs` | 캐시 키에 들어갈 파일 glob 목록. |
+| `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. |
 | `cwd`, `env` | run 노드의 작업 디렉터리와 환경 변수. |
 | `timeout` | run 노드 제한 시간(초). |
-| `summary` | 출력 요약 방식. 기본은 종료 코드 + 마지막 몇 줄. |
+| `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. |
 
 노드 id는 `[a-z0-9][a-z0-9-_]*`. 그래프는 사이클이 없어야 한다.
 
@@ -74,9 +74,10 @@ pending → ready → running → succeeded
 | `msh add <id> --run "..." / --agent "..." [--needs a,b]` | 노드 추가 |
 | `msh rm <id>` | 노드 삭제 |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 |
-| `msh patch <ops.json>` | 여러 수정 연산을 검사 후 원자적으로 적용 |
+| `msh rerun <id>` | 캐시를 무시하고 다시 실행 |
+| `msh patch <ops.json>` | 여러 수정 연산을 검사 후 원자적으로 적용 (`-`는 stdin) |
 | `msh run` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 |
-| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 실패, 전체 완료, 타임아웃) |
+| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 타임아웃) |
 | `msh next` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
 | `msh done <id> [--summary "..."] [--output file]` | agent 노드 완료 |
 | `msh fail <id> [--reason "..."]` | agent 노드 실패 |
@@ -95,6 +96,7 @@ pending → ready → running → succeeded
   { "op": "add", "id": "fix", "node": { "agent": "실패한 테스트 고치기", "needs": ["test"] } },
   { "op": "rewire", "id": "review", "needs": ["fix", "lint"] },
   { "op": "remove", "id": "lint" },
+  { "op": "replace", "id": "build", "node": { "run": "pnpm build --strict", "needs": ["install"] } },
   { "op": "rerun", "id": "test" }
 ]
 ```
@@ -123,7 +125,8 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 
 - 키가 같은 성공 결과가 있으면 실행하지 않고 `cached`로 표시한다.
 - 상위 노드를 다시 돌렸는데 출력 해시가 같으면 하위 노드의 키도 같으므로 자연히 건너뛴다.
-- run 노드의 출력 해시는 종료 코드 + stdout/stderr 기준. 선언한 출력 파일은 v1에서.
+- run 노드의 출력 해시는 종료 코드 + stdout/stderr 기준(`fingerprint: exit`면 종료 코드만). 선언한 출력 파일은 v1에서.
+- run 노드는 `inputs`를 선언했을 때만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
 - agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다.
 
 ## 6. 상태 저장

@@ -73,11 +73,22 @@ function killTree(pid: number | undefined): void {
 }
 
 const SUMMARY_LINES = 5;
+const MAX_ERROR_LINES = 8;
+const ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback)\b|✗|×|✖/i;
+/** 테스트 러너가 마지막에 찍는 시간·집계 줄. 요약에 넣어도 정보가 없다. */
+const NOISE_LINE = /^#?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
 
-function summarize(exitCode: number, log: string): string {
-  const lines = log.split("\n").map((l) => l.trimEnd()).filter(Boolean);
-  const tail = lines.slice(-SUMMARY_LINES);
-  return [`exit ${exitCode}`, ...tail].join("\n");
+/**
+ * 성공이면 마지막 몇 줄. 실패면 오류처럼 보이는 줄을 먼저 골라 주고 마지막 몇 줄을 붙인다.
+ * 마지막 줄만으로는 실패 원인이 안 보이는 경우가 많다 (테스트 러너는 끝에 시간을 찍는다).
+ */
+export function summarize(exitCode: number, log: string): string {
+  const lines = log.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  const useful = lines.filter((l) => !NOISE_LINE.test(l.trim()));
+  if (exitCode === 0) return [`exit 0`, ...useful.slice(-SUMMARY_LINES)].join("\n");
+  const errors = [...new Set(useful.filter((l) => ERROR_LINE.test(l)).map((l) => l.trim()))].slice(0, MAX_ERROR_LINES);
+  const tail = useful.slice(-3).filter((l) => !errors.includes(l.trim()));
+  return [`exit ${exitCode}`, ...errors, ...(errors.length > 0 && tail.length > 0 ? ["..."] : []), ...tail].join("\n");
 }
 
 function execNode(store: Store, id: string, node: NodeSpec, key: string): Promise<void> {

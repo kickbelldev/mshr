@@ -1,0 +1,23 @@
+# mshr 자신을 msh로 검증하는 그래프. 사용: msh plan && msh run && msh wait
+version: 1
+nodes:
+  install:
+    run: pnpm install --frozen-lockfile
+    inputs: [package.json, pnpm-lock.yaml, packages/*/package.json]
+  build-core:
+    run: pnpm --filter @mshr/core build
+    needs: [install]
+    inputs: [packages/core/src/**, packages/core/tsconfig.json, tsconfig.base.json]
+  build-cli:
+    run: pnpm --filter @mshr/cli build
+    needs: [build-core]
+    inputs: [packages/cli/src/**, packages/cli/tsconfig.json, tsconfig.base.json]
+  typecheck:
+    run: pnpm -r typecheck
+    needs: [build-core]
+    inputs: [packages/*/src/**, packages/*/tsconfig.json, tsconfig.base.json]
+  test:
+    run: pnpm exec vitest run
+    needs: [build-cli]
+    inputs: [packages/*/src/**]
+    fingerprint: exit

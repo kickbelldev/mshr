@@ -1,62 +1,128 @@
 ---
 name: mshr
-description: Plan and run multi-step work (installs, builds, tests, checks, plus steps that need judgment) as a task graph with the msh CLI, so independent steps run in parallel and unchanged steps are skipped.
+description: Run multi-step work (installs, builds, tests, linters, codegen, plus steps that need your judgment) as a task graph with the msh CLI. Independent steps run in parallel in the background, unchanged steps are skipped via a content-hash cache, and only steps that need judgment come back to you. Use when a task has several shell steps or a check-fix-recheck loop.
 ---
 
-# mshr: 작업 그래프로 일하기
+# mshr: run work as a task graph
 
-> 초안. 지금 동작하는 명령: init, plan, run, wait, next, done, fail, status, show. 수정 연산(add, rm, dep, patch)은 아직 없다.
+`msh` executes a dependency graph for you. Shell steps (`run` nodes) are executed by msh itself, in parallel, as soon as their dependencies finish. Steps that need judgment (`agent` nodes) are handed back to you. You read short summaries, not full logs, so your context stays small.
 
-## 언제 쓰나
+Check it is installed with `msh --version`. If not, see the project README.
 
-- 서로 독립적인 셸 작업(빌드, 테스트, 린트, 생성 스크립트)이 여러 개일 때
-- 같은 검사를 수정할 때마다 반복해서 돌릴 때 (바뀐 부분만 다시 돈다)
-- 결정적 작업과 판단이 필요한 작업이 섞여 있을 때
+## When to use it
 
-명령 한두 개로 끝나는 일에는 쓰지 않는다.
+Use it when:
+- there are 3+ shell steps, some independent (build, typecheck, lint, test, codegen)
+- you will run the same checks repeatedly while fixing things (unchanged steps are skipped)
+- deterministic steps are mixed with steps that need you (review, fix, summarize)
 
-## 그래프 만들기
+Skip it for one or two commands. Just run them.
 
-`mshr.yaml`에 노드를 적는다. 판단이 필요 없는 작업은 `run`, 판단이 필요한 작업은 `agent`.
+## 1. Write the graph
+
+Pick nodes from what the project already defines: `package.json` scripts, `Makefile` targets, CI workflow steps (`.github/workflows/*.yml`), `pyproject.toml`/`tox.ini`, `Cargo.toml`. One node per command, edges only where one step needs another's output (tests need the build, lint usually needs nothing but install).
+
+Create `mshr.yaml` at the project root (or pipe JSON/YAML into `msh plan -`).
 
 ```yaml
 version: 1
 nodes:
-  install: { run: pnpm install, inputs: [package.json, pnpm-lock.yaml] }
-  test:    { run: pnpm test, needs: [install], inputs: ["src/**"] }
-  lint:    { run: pnpm lint, needs: [install] }
-  review:  { agent: 실패 원인을 정리해라, needs: [test, lint] }
+  install:
+    run: npm ci
+    inputs: [package.json, package-lock.json]
+  build:
+    run: npm run build
+    needs: [install]
+    inputs: ["src/**", tsconfig.json]
+  lint:
+    run: npm run lint
+    needs: [install]
+    inputs: ["src/**"]
+  test:
+    run: npm test
+    needs: [build]
+    inputs: ["src/**", "test/**"]
+    fingerprint: exit
+  review:
+    agent: Read the test and lint summaries and list the root causes of any failures.
+    needs: [test, lint]
 ```
 
-- 가능한 많은 일을 `run` 노드로 만든다. 런타임이 직접 병렬 실행하고 토큰을 쓰지 않는다.
-- `needs`에는 진짜 의존만 적는다. 불필요한 의존은 병렬성을 깎는다.
-- `inputs`를 적으면 파일이 안 바뀐 노드는 캐시로 건너뛴다.
+Node fields:
+- `run`: shell command, executed by msh. Or `agent`: an instruction for you. Exactly one.
+- `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
+- `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
+- `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners.
+- `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.
 
-## 실행 루프
+Prefer `run` nodes. Every step msh runs is a step you do not spend tokens on.
+
+## 2. Run and wait
 
 ```sh
-msh plan mshr.yaml
-msh run
-msh wait --timeout 60      # 에이전트가 나설 일이 생기면 반환
+msh plan            # validate and load mshr.yaml
+msh run             # start; returns immediately
+msh wait            # blocks until you are needed (default timeout 60s)
 ```
 
-`msh wait`가 반환한 이유에 따라:
+`msh wait` prints why it returned, then a one-line-per-node status:
 
-- **agent 노드 준비**: `msh next`로 작업을 받아 수행하고 `msh done <id> --summary "..."`. 서브에이전트에 맡겨도 된다. 그동안 run 노드는 계속 돈다.
-- **노드 실패**: `msh show <id> --log`로 원인을 보고, 고친 뒤 `msh patch`로 그래프를 수정하거나 재실행한다.
-- **타임아웃**: 다시 `msh wait`.
-- **전체 완료**: `msh status`로 요약을 보고 사용자에게 보고한다.
+| First line | What to do |
+|---|---|
+| `agent node ready` | `msh next`, do the work, `msh done <id> --summary "..."` |
+| `a node failed` | `msh show <id>` (summary) or `msh show <id> --log` (full output), fix, then edit the graph or `msh rerun <id>` |
+| `still running (timeout)` | call `msh wait` again |
+| `all nodes finished` | done; report to the user |
+| `nothing is running and nothing can start` | something failed earlier or an agent node is still claimed; check `msh status` |
 
-## 재계획
+Keep calling `msh wait` until it says `all nodes finished`. Use `--timeout <sec>` to fit your shell tool's limit.
 
-수정 연산(`msh add`, `msh dep`, `msh patch`)은 아직 구현 전이다. 지금은 `mshr.yaml`을 고친 뒤 다시 적재한다.
+## 3. Handle agent nodes
 
 ```sh
-msh plan mshr.yaml && msh run
+msh next                               # claims one ready agent node, prints instruction + upstream summaries
+msh done review --summary "2 failures, both from the null check in parse.ts"
+msh fail review --reason "cannot reproduce"   # if you cannot complete it
 ```
 
-`msh run`은 그래프 전체를 다시 평가하지만, 노드 정의와 입력 파일과 상위 출력이 같은 노드는 캐시로 건너뛴다. 코드를 고치고 다시 돌리면 바뀐 부분만 실행된다. 상위 노드를 다시 돌려도 출력이 같으면 하위 노드는 건너뛴다.
+Downstream nodes start as soon as you call `msh done`. Other run nodes keep running while you work. You may hand an agent node to a subagent.
 
-## 출력 다루기
+Your `--summary` becomes the node's output: downstream agent nodes see it, and if upstream results are unchanged next time, the node is skipped with the same summary.
 
-`msh status`와 `msh wait`는 요약만 준다. 원문 로그는 꼭 필요할 때만 `msh show <id> --log`로 본다. 기계적으로 처리할 땐 `--json`.
+## 4. Fix and re-run
+
+After you change code, just re-run. Only nodes whose inputs or upstream outputs changed actually execute:
+
+```sh
+msh run && msh wait
+```
+
+To change the graph itself, edit it in place instead of rewriting the file. Each edit is validated (no cycles, no dangling deps) and applied atomically; only the changed nodes and their descendants re-run. If a run is in progress, the edit takes effect immediately.
+
+```sh
+msh add fix --agent "Fix the failing parser test" --needs test
+msh add build --replace --run "npm run build -- --strict" --needs install --inputs "src/**"
+msh dep review --needs fix,lint
+msh rm lint
+msh rerun test                 # run again ignoring the cache (e.g. flaky test)
+msh patch ops.json             # several ops at once: add, replace, rewire, remove, rerun
+```
+
+`ops.json` example: `[{"op":"add","id":"fix","node":{"agent":"...","needs":["test"]}},{"op":"rewire","id":"review","needs":["fix"]}]`
+
+## 5. Inspect
+
+```sh
+msh status              # one line per node
+msh show <id>           # summary: exit code, error-looking lines for failures, last lines
+msh show <id> --log     # full output; only when the summary is not enough
+msh graph               # Mermaid flowchart
+```
+
+Add `--json` to any command for machine-readable output.
+
+## Notes
+
+- State lives in `.mshr/` at the project root. Add it to `.gitignore`.
+- `msh plan` replaces the graph and cannot run while a run is in progress; use the edit commands instead.
+- A failed node blocks only its descendants. Independent branches keep running.
