@@ -1,0 +1,58 @@
+# cmux 터미널 어댑터를 실제 cmux CLI에 맞추는 그래프.
+# 사용: msh plan graphs/cmux-adapter.yaml && msh run && msh wait
+version: 1
+nodes:
+  install:
+    run: pnpm install --frozen-lockfile
+    inputs: [package.json, pnpm-lock.yaml, packages/*/package.json]
+  probe-cli:
+    # cmux 도움말을 파일로 남긴다 (cmux가 없으면 실패한다)
+    run: >-
+      mkdir -p docs/cmux-probe &&
+      cmux --version > docs/cmux-probe/version.txt 2>&1 &&
+      cmux --help > docs/cmux-probe/help.txt 2>&1;
+      for c in new-split new-pane new-surface send send-key read-screen list-panels list-panes list-surfaces close-surface close-pane identify capabilities; do
+      echo "=== $c"; cmux help $c 2>&1 || cmux $c --help 2>&1; done > docs/cmux-probe/subcommands.txt;
+      test -s docs/cmux-probe/help.txt
+    inputs: []
+    timeout: 60
+  probe-json:
+    # 실행 중인 cmux 앱에 붙어 JSON 모양을 남긴다
+    run: >-
+      mkdir -p docs/cmux-probe &&
+      cmux ping > docs/cmux-probe/ping.txt 2>&1 &&
+      { cmux capabilities --json > docs/cmux-probe/capabilities.json 2>&1;
+      cmux identify --json > docs/cmux-probe/identify.json 2>&1;
+      cmux list-panels --json > docs/cmux-probe/list-panels.json 2>&1;
+      cmux list-panels --json --id-format uuids > docs/cmux-probe/list-panels-uuids.json 2>&1; true; }
+    inputs: []
+    timeout: 60
+  fix-adapter:
+    agent: >-
+      docs/cmux-probe/* 의 실제 cmux CLI 출력에 맞춰 packages/term-cmux/src/index.ts 를 고친다
+      (cwd/env/command로 split 만들고 id 얻기, surface에 텍스트+Enter 보내기, 화면 읽기, alive, surface 하나 닫기).
+      scripts/cmux-smoke.mjs 도 작성한다.
+    needs: [probe-cli, probe-json]
+  build:
+    run: pnpm build
+    needs: [install, fix-adapter]
+    inputs: [packages/*/src/**, packages/*/tsconfig.json, tsconfig.base.json]
+  typecheck:
+    run: pnpm -r typecheck
+    needs: [build]
+    inputs: []
+  test:
+    run: pnpm exec vitest run
+    needs: [build]
+    inputs: []
+    fingerprint: exit
+  smoke:
+    run: node scripts/cmux-smoke.mjs
+    needs: [build]
+    inputs: [scripts/cmux-smoke.mjs]
+    timeout: 90
+  member-trial:
+    agent: >-
+      ~/dev/mshr-cmux-trial 에 작은 2파일 과제를 만들고 msh members up --term cmux 로
+      대화형 claude 멤버를 띄워 msh가 끝까지 몰고 가게 한다. 결과를 docs/dogfood-cmux.md 에 적는다.
+    needs: [smoke, typecheck, test]
