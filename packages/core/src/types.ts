@@ -27,8 +27,17 @@ export interface NodeSpec {
    * 없으면 리드(호스트 에이전트) 몫이고, 리드가 직접 하거나 msh assign으로 배정한다.
    */
   team?: string;
-  /** 필요한 역할 (수평: frontend, backend 같은 직무). 팀 안에서 이 역할을 가진 멤버가 맡는다. */
+  /**
+   * 필요한 역할 (수평: frontend, backend 같은 직무). 팀이 있으면 그 팀 안에서, 팀이 없으면
+   * 어느 팀이든 이 역할을 가진 멤버가 맡는다 (여러 팀에 걸친 일, 리뷰, 질문).
+   */
   role?: string;
+  /** 이 노드가 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 노드(<id>-review)를 붙인다. */
+  review?: string;
+  /** 자동으로 붙은 리뷰 노드가 리뷰하는 노드. */
+  reviewOf?: string;
+  /** msh ask로 만든 질문 노드: 물어본 멤버(또는 lead). 답은 역할 노트에 남고 물어본 쪽에 전달된다. */
+  askedBy?: string;
   /** 실패하면 자동으로 다시 실행할 횟수 (기본 0). agent 노드는 실패 요약을 피드백으로 받는다. */
   retries?: number;
 }

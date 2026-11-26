@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { cacheKey, sha256 } from "./hash.js";
 import { deriveState, depOutputs, launchable } from "./state.js";
 import type { Store } from "./store.js";
+import { readNotes } from "./notes.js";
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { join } from "node:path";
@@ -78,7 +79,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };
         });
         const promptFile = join(store.runDir(id), "prompt.md");
-        writeFileSync(promptFile, buildPrompt({ id, instruction: node.agent!, upstream, note: state.nodes.get(id)?.note }));
+        writeFileSync(promptFile, buildPrompt({
+            id,
+            instruction: node.agent!,
+            upstream,
+            note: state.nodes.get(id)?.note,
+            roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
+          }));
         store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, {
           command: runner.command,

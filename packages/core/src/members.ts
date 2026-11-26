@@ -75,7 +75,7 @@ export function checkHire(graph: GraphSpec, members: Members, team: string, coun
 }
 
 /** 멤버가 지금 맡을 수 있는 준비된 노드, 그리고 팀에 아직 안 끝난 노드. */
-export function memberWork(state: GraphState, m: { team: string; roles: string[] }): { ready: string[]; open: string[] } {
+export function memberWork(state: GraphState, m: { name?: string; team: string; roles: string[] }): { ready: string[]; open: string[] } {
   const graph = state.graph;
   const ready: string[] = [];
   const open: string[] = [];
@@ -177,7 +177,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     }
     if (!m.term || !m.target || !adapters[m.term] || task || m.attention) continue;
     if (m.state === "starting" || m.state === "busy") continue;
-    if (memberWork(state, m).ready.length === 0) continue;
+    if (memberWork(state, { name, ...m }).ready.length === 0) continue;
     if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
     if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS) continue;
     adapters[m.term]!.send(m.target, nudgeText(name));
@@ -206,6 +206,8 @@ export function bootPrompt(name: string, team: string, roles: string[], owns: st
     "Other members work in this directory at the same time.",
     `Loop: run \`msh work --as ${name}\`. It waits for a task meant for you and prints it.`,
     "Do only that task. Then run `msh done <id> --summary \"<at most 5 lines>\"` (or `msh fail <id> --reason \"...\"`) and run msh work again.",
+    `If you need a decision from another role or team, ask: \`msh ask --role <role> "<question>" --as ${name} --wait\`.`,
+    `Record conventions or decisions others in your role must follow: \`msh note --role <role> "<text>" --as ${name}\`.`,
     "If msh work says there is no task yet or none left, stop and wait; msh will message you when work is ready.",
   ]
     .filter(Boolean)
@@ -216,7 +218,7 @@ export function bootPrompt(name: string, team: string, roles: string[], owns: st
 
 export type Signal =
   | { kind: "unassigned"; nodes: string[] }
-  | { kind: "no-members"; team: string; nodes: string[]; role?: string }
+  | { kind: "no-members"; team?: string; nodes: string[]; role?: string }
   | { kind: "imbalance"; team: string; waiting: number; idle: string[] }
   | { kind: "boundary"; node: string; team: string; files: { file: string; owner: string }[] }
   | { kind: "attention"; member: string; line: string }
@@ -228,7 +230,7 @@ export function signalKey(s: Signal): string {
     case "unassigned":
       return `unassigned:${s.nodes.join(",")}`;
     case "no-members":
-      return `no-members:${s.team}:${s.role ?? ""}`;
+      return `no-members:${s.team ?? "*"}:${s.role ?? ""}:${s.nodes.join(",")}`;
     case "imbalance":
       return `imbalance:${s.team}`;
     case "boundary":
@@ -256,9 +258,16 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
     const r = routeOf(graph, graph.nodes[id]!);
     if (r.kind === "team") byTeam.set(r.team, [...(byTeam.get(r.team) ?? []), id]);
   }
+  // 팀 없이 역할만 정한 노드 (여러 팀에 걸친 일, 리뷰, 질문): 그 역할을 가진 멤버가 아무도 없으면 알린다
+  const roleNodes = ready.filter((id) => routeOf(graph, graph.nodes[id]!).kind === "role");
+  const orphanRole = roleNodes.filter((id) => !live.some(([n, m]) => canTake(graph, graph.nodes[id]!, { name: n, ...m })));
+  if (orphanRole.length > 0) {
+    const role = graph.nodes[orphanRole[0]!]!.role;
+    signals.push({ kind: "no-members", nodes: orphanRole, ...(role ? { role } : {}) });
+  }
   for (const [team, nodes] of byTeam) {
     const inTeam = live.filter(([, m]) => m.team === team && !m.moveTo);
-    const untakeable = nodes.filter((id) => !inTeam.some(([, m]) => canTake(graph, graph.nodes[id]!, m)));
+    const untakeable = nodes.filter((id) => !inTeam.some(([n, m]) => canTake(graph, graph.nodes[id]!, { name: n, ...m })));
     if (untakeable.length > 0) {
       const role = graph.nodes[untakeable[0]!]!.role;
       signals.push({ kind: "no-members", team, nodes: untakeable, ...(role ? { role } : {}) });
@@ -301,7 +310,9 @@ export function describeSignal(s: Signal): string {
     case "unassigned":
       return `unassigned nodes ready: ${s.nodes.join(", ")} (do them with msh next, or msh assign <id> --team <t>)`;
     case "no-members":
-      return `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (msh members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or msh assign)`;
+      return s.team
+        ? `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (msh members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or msh assign)`
+        : `nodes ${s.nodes.join(", ")} need a member with role ${s.role} (from another team, for reviews) and nobody has it (msh members up / msh move --role, or msh assign <id> --lead)`;
     case "imbalance":
       return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (msh move <member> --team ${s.team}, or msh assign)`;
     case "boundary":

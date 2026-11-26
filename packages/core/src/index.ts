@@ -39,3 +39,5 @@ export {
   type TouchedRecord,
 } from "./members.js";
 export { loadAdapter, tmuxAdapter, type SpawnOptions, type TerminalAdapter } from "./terminal.js";
+export { addNote, readNotes } from "./notes.js";
+export { expandReviews } from "./graph.js";

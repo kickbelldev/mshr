@@ -50,12 +50,12 @@ describe("routing by team and role", () => {
     const bad: GraphSpec = {
       version: 1,
       teams: { a: { owns: ["src/**"] }, b: { owns: ["src/b/**"] } },
-      nodes: { x: { agent: "x", team: "zz" }, y: { agent: "y", role: "fe" } },
+      nodes: { x: { agent: "x", team: "zz" } },
     };
     const msgs = validateGraph(bad).map((e) => e.message).join("\n");
     expect(msgs).toContain("both own");
     expect(msgs).toContain("unknown team");
-    expect(msgs).toContain("needs a `team`");
+
   });
 
   it("reassigning a claimed node releases it to the new team", async () => {
@@ -174,5 +174,34 @@ describe("waiting on members", () => {
     expect(membersActive(state, loadMembers(store))).toBe(true);
     const idle = orgSignals(state, loadMembers(store)).find((s) => s.kind === "idle-members");
     expect(idle).toEqual({ kind: "idle-members", members: ["s1"] });
+  });
+});
+
+describe("cross-team work", () => {
+  it("routes role-only nodes to any team, reviews to another team, and records answers as notes", async () => {
+    const { expandReviews } = await import("./graph.js");
+    const { readNotes } = await import("./notes.js");
+    const g = expandReviews({
+      version: 1,
+      teams: { a: {}, b: {} },
+      nodes: { impl: { agent: "build it", team: "a", role: "be", review: "be" } },
+    });
+    expect(g.nodes["impl-review"]).toMatchObject({ role: "be", needs: ["impl"], reviewOf: "impl" });
+    store.append({ type: "plan", graph: g });
+    await runWorker(store);
+    const a = { name: "a-be", team: "a", roles: ["be"] };
+    const b = { name: "b-be", team: "b", roles: ["be"] };
+    claimNext(store, { member: a });
+    completeAgent(store, "impl", { summary: "built" });
+    await runWorker(store);
+    expect(claimNext(store, { member: a })).toBeNull(); // 자기 팀 작업은 리뷰 못 함
+    expect(claimNext(store, { member: b })?.id).toBe("impl-review");
+
+    patchGraph(store, [{ op: "add", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "b-be" } }]);
+    await runWorker(store);
+    expect(claimNext(store, { member: b })).toBeNull(); // 자기 질문에는 답하지 않음
+    expect(claimNext(store, { member: a })?.id).toBe("ask-1");
+    completeAgent(store, "ask-1", { summary: "{code, message}" });
+    expect(readNotes(store, "be")).toContain("{code, message}");
   });
 });

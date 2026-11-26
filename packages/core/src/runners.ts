@@ -26,6 +26,8 @@ export type Route =
   | { kind: "run" }
   | { kind: "headless"; runner: string }
   | { kind: "team"; team: string; role?: string }
+  /** 팀 없이 역할만: 어느 팀이든 그 역할의 멤버. exceptTeam의 멤버는 제외 (리뷰는 다른 팀이). */
+  | { kind: "role"; role: string; exceptTeam?: string }
   | { kind: "lead" };
 
 /** 노드를 누가 처리하는가. */
@@ -34,12 +36,15 @@ export function routeOf(graph: GraphSpec, node: NodeSpec): Route {
   const r = runnerName(graph, node);
   if (r !== HOST) return { kind: "headless", runner: r };
   if (node.team) return { kind: "team", team: node.team, ...(node.role ? { role: node.role } : {}) };
+  if (node.role) return { kind: "role", role: node.role, ...(node.reviewOf ? { exceptTeam: graph.nodes[node.reviewOf]?.team } : {}) };
   return { kind: "lead" };
 }
 
 /** 멤버가 이 노드를 맡을 수 있는가. */
-export function canTake(graph: GraphSpec, node: NodeSpec, member: { team: string; roles: string[] }): boolean {
+export function canTake(graph: GraphSpec, node: NodeSpec, member: { name?: string; team: string; roles: string[] }): boolean {
+  if (member.name && node.askedBy === member.name) return false; // 자기 질문에는 자기가 답하지 않는다
   const route = routeOf(graph, node);
+  if (route.kind === "role") return member.roles.includes(route.role) && member.team !== route.exceptTeam;
   return route.kind === "team" && route.team === member.team && (!route.role || member.roles.includes(route.role));
 }
 
@@ -55,6 +60,8 @@ export interface PromptInput {
   instruction: string;
   upstream: { id: string; status: string; summary: string }[];
   note?: string;
+  /** 역할 노트 (역할 이름 → 내용). */
+  roleNotes?: Record<string, string>;
 }
 
 export function buildPrompt(input: PromptInput): string {
@@ -71,6 +78,9 @@ export function buildPrompt(input: PromptInput): string {
     for (const u of input.upstream) lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
   }
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);
+  for (const [role, text] of Object.entries(input.roleNotes ?? {})) {
+    if (text) lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text);
+  }
   lines.push(
     "",
     "## When you finish",

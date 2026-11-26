@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { sha256 } from "./hash.js";
 import { detectTouched } from "./members.js";
+import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
@@ -87,7 +88,11 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const outputHash = sha256(`${summary}\n${output}`);
   if (ns.key) store.cachePut(ns.key, { outputHash, summary }, logPath);
   store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary });
-  if (ns.claimedAt && state.graph?.nodes[id]?.team) {
+  const node = state.graph!.nodes[id]!;
+  if (node.askedBy && node.role) {
+    addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
+  }
+  if (ns.claimedAt && node.team) {
     const t = detectTouched(store, state, id, ns.claimedAt);
     if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
   }

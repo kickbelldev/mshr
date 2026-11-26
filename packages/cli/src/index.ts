@@ -24,6 +24,10 @@ import {
   describeSignal,
   loadMembers,
   membersActive,
+  expandReviews,
+  addNote,
+  readNotes,
+  loadAdapter,
   updateMember,
 } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
@@ -50,7 +54,8 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
-               [--runner claude|codex|host|<name>] [--team t] [--role r] [--retries n] [--cwd dir] [--timeout sec]
+               [--runner claude|codex|host|<name>] [--team t] [--role r] [--review role]
+               [--retries n] [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
@@ -72,6 +77,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh members [down [--team t] [name...]]
   msh move <member> --team t [--role r]   (after its current node, if busy)
   msh org                      teams, members, workload and signals for the lead
+  msh note --role r "text"     share a convention/decision with everyone in role r (msh notes --role r)
+  msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
   msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
   msh task <id>                show a node's task again
   msh release <id>...          put claimed nodes back in the queue
@@ -142,6 +149,8 @@ async function main(argv: string[]): Promise<number> {
       role: { type: "string" },
       owns: { type: "string", multiple: true },
       lead: { type: "boolean" },
+      wait: { type: "boolean" },
+      review: { type: "string" },
       count: { type: "string", short: "n" },
       term: { type: "string" },
       group: { type: "string" },
@@ -164,7 +173,7 @@ async function main(argv: string[]): Promise<number> {
 
     case "plan": {
       const file = rest[0] ?? "mshr.yaml";
-      const graph = loadGraph(file);
+      const graph = expandReviews(loadGraph(file));
       const errors = validateGraph(graph);
       if (errors.length > 0) {
         if (json) console.log(JSON.stringify({ ok: false, errors }));
@@ -259,6 +268,62 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
+    case "note": {
+      const store = requireStore();
+      if (!values.role || rest.length === 0) throw new UsageError('usage: msh note --role <r> "text" [--as me]');
+      addNote(store, values.role, rest.join(" "), values.as ?? "lead");
+      out(`noted for role ${values.role}`, { ok: true });
+      return 0;
+    }
+
+    case "notes": {
+      const store = requireStore();
+      if (!values.role) throw new UsageError("usage: msh notes --role <r>");
+      const text = readNotes(store, values.role, 100_000);
+      out(text || `no notes for role ${values.role}`, { role: values.role, notes: text });
+      return 0;
+    }
+
+    case "ask": {
+      const store = requireStore();
+      if (!values.role || rest.length === 0) throw new UsageError('usage: msh ask --role <r> "question" [--as me] [--wait]');
+      const state = deriveState(store.events());
+      if (!state.graph) throw new UsageError("no graph");
+      let n = 1;
+      while (`ask-${n}` in state.graph.nodes) n++;
+      const id = `ask-${n}`;
+      const asker = values.as ?? "lead";
+      patchGraph(store, [
+        {
+          op: "add",
+          id,
+          node: {
+            agent: `Question from ${asker} for the ${values.role} role: ${rest.join(" ")}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
+            role: values.role,
+            askedBy: asker,
+          },
+        },
+      ]);
+      startWorker(store);
+      if (!values.wait) {
+        out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: msh show ${id}`, { id });
+        return 0;
+      }
+      const deadline = Date.now() + Number(values.timeout ?? 600) * 1000;
+      for (;;) {
+        const ns = deriveState(store.events()).nodes.get(id);
+        if (ns?.status === "succeeded" || ns?.status === "failed") {
+          out(`${id} ${ns.status}:\n${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
+          return 0;
+        }
+        if (Date.now() >= deadline) {
+          out(`no answer yet for ${id}. check later: msh show ${id}`, { id, status: ns?.status });
+          return 0;
+        }
+        await sleep(1000);
+      }
+    }
+
     case "org": {
       const store = requireStore();
       throttledReconcile(store, await memberAdapters(store));
@@ -323,6 +388,7 @@ async function main(argv: string[]): Promise<number> {
         if (values.runner !== undefined) node.runner = values.runner;
         if (values.team !== undefined) node.team = values.team;
         if (values.role !== undefined) node.role = values.role;
+        if (values.review !== undefined) node.review = values.review;
         if (values.retries !== undefined) node.retries = Number(values.retries);
         if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
         ops = [{ op: values.replace ? "replace" : "add", id, node }];
@@ -393,9 +459,11 @@ async function main(argv: string[]): Promise<number> {
     case "done": {
       const store = requireStore();
       const id = needId(rest);
-      const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
+      const before = deriveState(store.events());
+      const by = before.nodes.get(id)?.claimedBy;
       completeAgent(store, id, { summary: values.summary, outputFile: values.output });
       freeMember(store, by);
+      await deliverAnswer(store, before.graph?.nodes[id], id, values.summary ?? "done");
       startWorker(store);
       out(`${id} done. next: msh wait`, { ok: true });
       return 0;
@@ -464,6 +532,19 @@ function readCursor(store: Store): number {
 
 function writeCursor(store: Store, n: number): void {
   writeFileSync(cursorPath(store), String(n));
+}
+
+/** msh ask로 만든 질문 노드가 끝나면 물어본 멤버의 터미널에 답을 넣어 준다. */
+async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: string, answer: string): Promise<void> {
+  if (!node?.askedBy) return;
+  const m = loadMembers(store)[node.askedBy];
+  if (!m?.term || !m.target || m.state === "dead") return;
+  try {
+    const adapter = await loadAdapter(m.term);
+    adapter.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
+  } catch {
+    // 전달 실패: msh show로 볼 수 있다
+  }
 }
 
 function freeMember(store: Store, name: string | undefined): void {

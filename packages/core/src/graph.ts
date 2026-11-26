@@ -51,9 +51,7 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.team !== undefined && !(node.team in (graph.teams ?? {}))) {
       errors.push({ node: id, message: `unknown team: ${node.team}` });
     }
-    if (node.role !== undefined && node.team === undefined) {
-      errors.push({ node: id, message: "`role` needs a `team`" });
-    }
+    if (node.review !== undefined && hasRun) errors.push({ node: id, message: "`review` only applies to agent nodes" });
     if (node.needs !== undefined && !Array.isArray(node.needs)) {
       errors.push({ node: id, message: "needs must be a list" });
       continue;
@@ -148,4 +146,25 @@ function validateTeams(graph: GraphSpec): ValidationError[] {
     }
   }
   return errors;
+}
+
+/** review: <role>이 붙은 노드마다 <id>-review 노드를 추가한다 (이미 있으면 그대로). */
+export function expandReviews(graph: GraphSpec): GraphSpec {
+  const nodes = { ...graph.nodes };
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (!node.review || node.agent === undefined) continue;
+    const rid = `${id}-review`;
+    if (rid in nodes) continue;
+    nodes[rid] = {
+      agent:
+        `Review the change made by node "${id}" (${node.team ? `team ${node.team}` : "the lead"}) as a ${node.review}. ` +
+        `Its task was: ${node.agent}\n` +
+        "Look at the files it changed (git diff). If it is acceptable, finish with a short review. " +
+        "If it must change, fail this node with the concrete problems so the lead can send it back.",
+      needs: [id],
+      role: node.review,
+      reviewOf: id,
+    };
+  }
+  return { ...graph, nodes };
 }

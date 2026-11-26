@@ -1,4 +1,4 @@
-import { descendants, validateGraph, type ValidationError } from "./graph.js";
+import { descendants, expandReviews, validateGraph, type ValidationError } from "./graph.js";
 import { deriveState } from "./state.js";
 import type { Store } from "./store.js";
 import type { GraphSpec, PatchOp } from "./types.js";
@@ -87,8 +87,10 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
     }
   }
 
-  const next: GraphSpec = { ...graph, nodes, teams };
+  let next: GraphSpec = { ...graph, nodes, teams };
   if (Object.keys(teams).length === 0) delete next.teams;
+  next = expandReviews(next);
+  for (const id of Object.keys(next.nodes)) if (!(id in graph.nodes)) touched.add(id);
   errors.push(...(errors.length === 0 ? validateGraph(next) : []));
   if (errors.length > 0) throw new PatchError(errors);
 

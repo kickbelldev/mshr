@@ -11,6 +11,7 @@ import {
   loadMembers,
   memberWork,
   orgSignals,
+  readNotes,
   reconcileMembers,
   saveMembers,
   signalKey,
@@ -91,7 +92,7 @@ export async function work(
     const task = claimAgentNode(store, { member: { name, team: me.team, roles: me.roles } });
     if (task) {
       updateMember(store, name, { state: "busy", task: task.id });
-      return { text: `${renderTask(task)}\nthen run: msh work --as ${name}`, data: { task } };
+      return { text: `${renderTask(task)}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
@@ -101,6 +102,13 @@ export async function work(
     }
     await sleep(500);
   }
+}
+
+/** 멤버 역할들의 공유 노트. */
+export function roleNotesText(store: Store, roles: string[]): string {
+  const parts = roles.map((r) => [r, readNotes(store, r)] as const).filter(([, t]) => t);
+  if (parts.length === 0) return "";
+  return parts.map(([r, t]) => `\nshared notes for role ${r} (follow these):\n${t}`).join("");
 }
 
 export function taskText(store: Store, id: string): CmdResult {

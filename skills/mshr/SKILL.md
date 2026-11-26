@@ -172,6 +172,12 @@ msh org                      # teams, members, workload, signals
 msh wait                     # also returns when the org needs your decision
 ```
 
+Cross-team work:
+- A node with `role` but no `team` goes to any member with that role (work that spans teams).
+- `review: <role>` on a node adds `<id>-review`, done by a member with that role from **another** team. A failed review means: send the work back (`msh rerun <id> --note "<review findings>"`).
+- `msh note --role <r> "convention"` shares a decision with every member of that role; it is attached to their tasks.
+- Members can `msh ask --role <r> "question" --as <name> --wait`; a member with that role in another team answers, and the answer goes into the role notes.
+
 Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
 
 When `msh wait` says the team setup needs a decision, read the signals and act:
