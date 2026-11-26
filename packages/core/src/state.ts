@@ -1,0 +1,107 @@
+import type { FinishStatus, TimedEvent } from "./events.js";
+import type { GraphSpec, NodeStatus } from "./types.js";
+
+export interface NodeState {
+  status: NodeStatus;
+  key?: string;
+  outputHash?: string;
+  exitCode?: number;
+  summary?: string;
+  /** 먼저 기록된 claim의 토큰. 동시에 claim하면 이 토큰을 가진 쪽이 이긴다. */
+  claimToken?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface GraphState {
+  graph: GraphSpec | null;
+  nodes: Map<string, NodeState>;
+}
+
+const OK: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached"]);
+const TERMINAL: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "failed", "blocked"]);
+
+export const isOk = (s: NodeStatus): boolean => OK.has(s);
+export const isTerminal = (s: NodeStatus): boolean => TERMINAL.has(s);
+
+/** 이벤트 로그를 재생해 현재 노드 상태를 만든다. 마지막 plan 이후만 본다. */
+export function deriveState(events: TimedEvent[]): GraphState {
+  let graph: GraphSpec | null = null;
+  let nodes = new Map<string, NodeState>();
+  const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
+
+  for (const e of events) {
+    if (e.type === "plan") {
+      graph = e.graph;
+      nodes = fresh(graph);
+      continue;
+    }
+    if (!graph) continue;
+    if (e.type === "reset") {
+      nodes = fresh(graph);
+      continue;
+    }
+    const ns = nodes.get(e.id);
+    if (!ns) continue;
+    switch (e.type) {
+      case "start":
+        Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
+        break;
+      case "ready":
+        if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key });
+        break;
+      case "claim":
+        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token });
+        break;
+      case "finish":
+        Object.assign(ns, {
+          status: e.status satisfies FinishStatus,
+          key: e.key ?? ns.key,
+          outputHash: e.outputHash,
+          exitCode: e.exitCode,
+          summary: e.summary,
+          finishedAt: e.ts,
+        });
+        break;
+    }
+  }
+
+  if (graph) markBlocked(graph, nodes);
+  return { graph, nodes };
+}
+
+function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {
+  const memo = new Map<string, boolean>();
+  const failedUpstream = (id: string): boolean => {
+    const cached = memo.get(id);
+    if (cached !== undefined) return cached;
+    memo.set(id, false);
+    const result = (graph.nodes[id]?.needs ?? []).some((dep) => {
+      const s = nodes.get(dep)?.status;
+      return s === "failed" || failedUpstream(dep);
+    });
+    memo.set(id, result);
+    return result;
+  };
+  for (const [id, ns] of nodes) {
+    if (ns.status === "pending" && failedUpstream(id)) ns.status = "blocked";
+  }
+}
+
+/** 상위 노드가 모두 성공해서 지금 평가할 수 있는 pending 노드. */
+export function launchable(state: GraphState): string[] {
+  const { graph, nodes } = state;
+  if (!graph) return [];
+  return Object.keys(graph.nodes).filter((id) => {
+    if (nodes.get(id)?.status !== "pending") return false;
+    return (graph.nodes[id]!.needs ?? []).every((dep) => isOk(nodes.get(dep)?.status ?? "pending"));
+  });
+}
+
+export function depOutputs(state: GraphState, id: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const dep of state.graph?.nodes[id]?.needs ?? []) {
+    out[dep] = state.nodes.get(dep)?.outputHash ?? "";
+  }
+  return out;
+}

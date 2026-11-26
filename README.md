@@ -10,7 +10,20 @@ AI 에이전트(Claude Code, Codex, Cursor 등)가 쓰는 작업 그래프 런�
 - 재계획은 그래프 전체가 아니라 수정 연산(추가, 삭제, 연결 변경)으로
 - 에이전트에게는 결과 요약만 반환
 
-> 상태: 설계 단계. 아직 동작하지 않습니다. 설계는 [docs/design.md](docs/design.md).
+> 상태: 초기 개발. 실행 엔진(plan, run, wait, next, done, status, show)이 동작합니다. 수정 연산은 아직입니다. 설계는 [docs/design.md](docs/design.md).
+
+## 써 보기
+
+```sh
+pnpm install && pnpm build
+alias msh="node $PWD/packages/cli/dist/index.js"
+cd your-project
+msh plan mshr.yaml   # 예: examples/basic.yaml
+msh run
+msh wait             # agent 노드가 준비되거나 실패, 완료 시 반환
+msh next             # agent 노드 받기
+msh done review --summary "..."
+```
 
 ## 패키지
 

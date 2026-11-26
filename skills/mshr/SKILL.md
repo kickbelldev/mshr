@@ -5,7 +5,7 @@ description: Plan and run multi-step work (installs, builds, tests, checks, plus
 
 # mshr: 작업 그래프로 일하기
 
-> 초안. CLI가 구현되면서 바뀐다. 현재는 `msh plan`(검증)만 동작한다.
+> 초안. 지금 동작하는 명령: init, plan, run, wait, next, done, fail, status, show. 수정 연산(add, rm, dep, patch)은 아직 없다.
 
 ## 언제 쓰나
 
@@ -47,15 +47,15 @@ msh wait --timeout 60      # 에이전트가 나설 일이 생기면 반환
 - **타임아웃**: 다시 `msh wait`.
 - **전체 완료**: `msh status`로 요약을 보고 사용자에게 보고한다.
 
-## 재계획은 수정 연산으로
+## 재계획
 
-그래프 파일 전체를 다시 쓰지 말고 바뀐 부분만 적용한다.
+수정 연산(`msh add`, `msh dep`, `msh patch`)은 아직 구현 전이다. 지금은 `mshr.yaml`을 고친 뒤 다시 적재한다.
 
 ```sh
-msh add fix --agent "실패한 테스트 고치기" --needs test
-msh dep review --needs fix,lint
-msh patch ops.json          # 여러 연산을 한 번에
+msh plan mshr.yaml && msh run
 ```
+
+`msh run`은 그래프 전체를 다시 평가하지만, 노드 정의와 입력 파일과 상위 출력이 같은 노드는 캐시로 건너뛴다. 코드를 고치고 다시 돌리면 바뀐 부분만 실행된다. 상위 노드를 다시 돌려도 출력이 같으면 하위 노드는 건너뛴다.
 
 ## 출력 다루기
 

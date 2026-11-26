@@ -26,5 +26,8 @@
     "type": "git",
     "url": "git+https://github.com/kickbelldev/mshr.git",
     "directory": "packages/core"
+  },
+  "dependencies": {
+    "tinyglobby": "^0.2.17"
   }
 }

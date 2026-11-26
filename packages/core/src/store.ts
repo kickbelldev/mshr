@@ -1,0 +1,101 @@
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { Event, TimedEvent } from "./events.js";
+
+export interface CacheEntry {
+  outputHash: string;
+  summary: string;
+  exitCode?: number;
+}
+
+export const STATE_DIR = ".mshr";
+
+/** 프로젝트 루트의 .mshr/ 디렉터리. 파일만 쓰고 DB는 없다. */
+export class Store {
+  readonly dir: string;
+
+  constructor(readonly root: string) {
+    this.dir = join(root, STATE_DIR);
+  }
+
+  static init(root: string): Store {
+    const store = new Store(resolve(root));
+    mkdirSync(join(store.dir, "runs"), { recursive: true });
+    mkdirSync(join(store.dir, "cache"), { recursive: true });
+    if (!existsSync(store.eventsPath)) writeFileSync(store.eventsPath, "");
+    return store;
+  }
+
+  /** from에서 위로 올라가며 .mshr/를 찾는다. */
+  static find(from: string): Store | null {
+    let dir = resolve(from);
+    for (;;) {
+      if (existsSync(join(dir, STATE_DIR, "events.jsonl"))) return new Store(dir);
+      const parent = dirname(dir);
+      if (parent === dir) return null;
+      dir = parent;
+    }
+  }
+
+  get eventsPath(): string {
+    return join(this.dir, "events.jsonl");
+  }
+
+  append(event: Event): void {
+    const line = JSON.stringify({ ...event, ts: new Date().toISOString() });
+    appendFileSync(this.eventsPath, line + "\n");
+    if (event.type === "plan") {
+      writeFileSync(join(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
+    }
+  }
+
+  events(): TimedEvent[] {
+    const text = existsSync(this.eventsPath) ? readFileSync(this.eventsPath, "utf8") : "";
+    const out: TimedEvent[] = [];
+    for (const line of text.split("\n")) {
+      if (!line) continue;
+      try {
+        out.push(JSON.parse(line) as TimedEvent);
+      } catch {
+        // 쓰는 중인 마지막 줄은 무시한다.
+      }
+    }
+    return out;
+  }
+
+  runDir(id: string): string {
+    const dir = join(this.dir, "runs", id);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  logPath(id: string): string {
+    return join(this.runDir(id), "log");
+  }
+
+  cacheGet(key: string): CacheEntry | null {
+    const path = join(this.dir, "cache", `${key}.json`);
+    if (!existsSync(path)) return null;
+    return JSON.parse(readFileSync(path, "utf8")) as CacheEntry;
+  }
+
+  cachePut(key: string, entry: CacheEntry, logFrom?: string): void {
+    const base = join(this.dir, "cache", key);
+    if (logFrom && existsSync(logFrom)) copyFileSync(logFrom, `${base}.log`);
+    writeFileSync(`${base}.json`, JSON.stringify(entry) + "\n");
+  }
+
+  /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
+  restoreLog(key: string, id: string): void {
+    const from = join(this.dir, "cache", `${key}.log`);
+    if (existsSync(from)) copyFileSync(from, this.logPath(id));
+    else writeFileSync(this.logPath(id), "");
+  }
+}
