@@ -14,7 +14,21 @@ import { commandLine, runTool, type TerminalAdapter } from "@mshr/core";
 // MSHR_CMUX_DIRECTION (left|right|up|down, 기본 right).
 
 const bin = () => process.env.MSHR_CMUX_BIN ?? "cmux";
-const cmux = (args: string[]) => runTool(bin(), args);
+function cmux(args: string[]): string {
+  try {
+    return runTool(bin(), args);
+  } catch (e) {
+    const err = `${(e as { stderr?: string }).stderr ?? ""}${(e as Error).message}`;
+    // 기본 소켓 모드(cmuxOnly)에서는 cmux 밖에서 시작된 msh가 연결하지 못한다.
+    if (/access denied|액세스 거부|only processes started inside cmux|cmux 내부/i.test(err)) {
+      throw new Error(
+        "cmux refused the connection: by default only processes started inside cmux may control it. " +
+          "Run msh (and the lead agent) from a cmux terminal, or set cmux's socket mode to password and export CMUX_SOCKET_PASSWORD.",
+      );
+    }
+    throw e;
+  }
+}
 
 const SURFACE_REF = /\bsurface:\d+\b/;
 const UUID = /\b[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\b/i;

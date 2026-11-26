@@ -153,4 +153,17 @@ nodes:
     msh("plan", "other.yaml", "--replace");
     expect(msh("status")).toContain("b ");
   });
+  it("does not wake wait for the same failure again, exports edits, and adds -g to hints", () => {
+    writeFileSync(join(dir, "g.yaml"), `version: 1\nnodes:\n  bad: { run: "echo broken; exit 1" }\n  ok: { run: "echo fine" }\n`);
+    msh("plan", "g.yaml", "-g", "g");
+    msh("-g", "g", "run", "--foreground");
+    expect(json("-g", "g", "wait", "--timeout", "1").reason).toBe("failed");
+    msh("-g", "g", "run", "--foreground"); // 같은 실패가 또 난다
+    expect(json("-g", "g", "wait", "--timeout", "1").reason).not.toBe("failed");
+    const added = msh("-g", "g", "add", "extra", "--run", "echo x", "--needs", "ok");
+    expect(added).toContain("msh -g g export g.yaml");
+    msh("-g", "g", "export", "g.yaml");
+    expect(readFileSync(join(dir, "g.yaml"), "utf8")).toContain("extra:");
+    expect(msh("-g", "g", "wait", "--timeout", "1")).not.toMatch(/\bmsh (?!-g)[a-z]/);
+  });
 });
