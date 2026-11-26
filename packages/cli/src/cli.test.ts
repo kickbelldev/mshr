@@ -166,4 +166,15 @@ nodes:
     expect(readFileSync(join(dir, "g.yaml"), "utf8")).toContain("extra:");
     expect(msh("-g", "g", "wait", "--timeout", "1")).not.toMatch(/\bmsh (?!-g)[a-z]/);
   });
+  it("says when an edit releases a claimed node, and names a missing named graph", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  src: { run: "echo v1" }\n  rev: { agent: "review", needs: [src] }\n`);
+    msh("plan");
+    msh("run", "--foreground");
+    expect(json("next").task.id).toBe("rev");
+    expect(msh("rerun", "src")).toMatch(/claims released \(upstream changed\): rev/);
+    const env = { ...process.env, MSHR_GRAPH: "nope" };
+    expect(() => execFileSync(process.execPath, [CLI, "status"], { cwd: dir, encoding: "utf8", env, stdio: "pipe" })).toThrow(
+      /named graph "nope" \(from MSHR_GRAPH\) not found/,
+    );
+  });
 });

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import {
   bootPrompt,
@@ -179,7 +180,14 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
       name,
       cwd: worktree ?? store.root,
       command,
-      env: { MSHR_BOOT_FILE: bootFile, MSHR_MEMBER: name, MSHR_ROOT: store.root, ...(store.graph ? { MSHR_GRAPH: store.graph } : {}) },
+      env: {
+        MSHR_BOOT_FILE: bootFile,
+        MSHR_MEMBER: name,
+        MSHR_ROOT: store.root,
+        ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
+        // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
+        PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+      },
     });
     updateMember(store, name, {
       team: opts.team,
@@ -244,6 +252,8 @@ function touchedSince(events: TimedEvent[]): TouchedRecord[] {
 }
 
 /** 리드에게 아직 알리지 않은 신호. 알린 것으로 기록한다. 조건이 사라진 신호는 기록에서 지워 다시 알릴 수 있게 한다. */
+const SIGNAL_FORGET_MS = 10 * 60 * 1000;
+
 export function newSignals(store: Store, events: TimedEvent[]): Signal[] {
   const state = deriveState(events);
   const all = orgSignals(state, loadMembers(store), touchedSince(events)).filter(
@@ -251,15 +261,22 @@ export function newSignals(store: Store, events: TimedEvent[]): Signal[] {
     // 기다리는 멤버는 비용이 거의 없고, 옮겨서 도움이 되는 경우는 imbalance가 깨운다.
     (s) => s.kind !== "unassigned" && s.kind !== "idle-members",
   );
-  let seen: string[] = [];
+  // 알린 신호와 마지막으로 보인 시각. 화면 읽기가 흔들려 잠깐 사라졌다 다시 보이는 신호(사람이 답할 확인 창 등)는
+  // 다시 알리지 않는다. 10분 넘게 안 보였을 때만 기록에서 지운다.
+  let seen: Record<string, number> = {};
   try {
-    if (existsSync(signalsPath(store))) seen = JSON.parse(readFileSync(signalsPath(store), "utf8")) as string[];
+    if (existsSync(signalsPath(store))) {
+      const raw = JSON.parse(readFileSync(signalsPath(store), "utf8")) as unknown;
+      seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : (raw as Record<string, number>);
+    }
   } catch {
-    seen = [];
+    seen = {};
   }
-  const keys = all.map(signalKey);
-  const fresh = all.filter((s) => !seen.includes(signalKey(s)));
-  writeFileSync(signalsPath(store), JSON.stringify(keys));
+  const now = Date.now();
+  const fresh = all.filter((s) => seen[signalKey(s)] === undefined);
+  for (const s of all) seen[signalKey(s)] = now;
+  for (const [k, t] of Object.entries(seen)) if (now - t > SIGNAL_FORGET_MS) delete seen[k];
+  writeFileSync(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
 
@@ -296,4 +313,15 @@ export function orgView(store: Store): CmdResult {
   const signals = orgSignals(state, members, touchedSince(events));
   if (signals.length > 0) lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };
+}
+
+/** 지금 실행 중인 msh를 그대로 부르는 shim (.mshr/bin/msh). 멤버 PATH 맨 앞에 둔다. */
+export function mshShimDir(store: Store): string {
+  const dir = join(store.dir, "bin");
+  mkdirSync(dir, { recursive: true });
+  const cli = fileURLToPath(new URL("./index.js", import.meta.url));
+  const shim = join(dir, "msh");
+  writeFileSync(shim, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"\n`);
+  chmodSync(shim, 0o755);
+  return dir;
 }
