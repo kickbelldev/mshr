@@ -32,6 +32,9 @@ importers:
       '@mshr/term-orca':
         specifier: workspace:*
         version: link:../term-orca
+      '@mshr/term-t3code':
+        specifier: workspace:*
+        version: link:../term-t3code
       yaml:
         specifier: ^2.6.0
         version: 2.9.1
@@ -62,6 +65,12 @@ importers:
         version: link:../core
 
   packages/term-orca:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/term-t3code:
     dependencies:
       '@mshr/core':
         specifier: workspace:*

@@ -1,0 +1,2 @@
+{"error":{"hint":"see `hc ls --all`","kind":"not_found","message":"no terminal \"t3b\""}}
+exit=3

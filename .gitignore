@@ -2,3 +2,4 @@ node_modules/
 dist/
 .mshr/
 *.log
+docs/t3code-probe/repo/

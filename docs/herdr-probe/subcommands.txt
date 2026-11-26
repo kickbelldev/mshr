@@ -1,0 +1,158 @@
+=== hc run --help
+Start a program, or a template by name with its task: hc run reviewer "review src/x.rs"
+
+Usage: hc run [OPTIONS] [ARGV]...
+
+Arguments:
+  [ARGV]...  Program and arguments, or a template name and its task. With neither argv nor line: that machine's own shell
+
+Options:
+      --json               JSON output even in a terminal
+      --name <NAME>        Name, unique among live terminals: 1-32 of a-z 0-9 - _ 
+      --cwd <CWD>          Working directory (default: where hc runs; through the API, the core's; with --on, that machine's home)
+      --on <MACHINE>       Run it on another machine (see `hc machine ls`); its address is `machine/t7`
+      --label <K=V>        Labels, key=value (repeatable)
+      --parent <PARENT>    Parent terminal (default: the terminal it is started from)
+      --no-parent          No parent, even when started from a terminal
+      --no-notify          Don't type notes about it into its parent
+      --outlive-parent     Keep it running when its parent's program ends (by default it ends too)
+      --rm                 Remove it right after it exits (once a waiting parent has the exit code)
+      --keep               Replace lost programs with a shell in place, never re-run the original command
+      --bg                 Start it and come back at once (a server, several workers)
+      --timeout <TIMEOUT>  Seconds before a wait checks in, leaving it running (default: config `wait_timeout`, else 180)
+  -h, --help               Print help
+=== hc send --help
+Paste text into a terminal and press Enter (waits for a person's unfinished draft)
+
+Usage: hc send [OPTIONS] <TERMINAL> <TEXT>
+
+Arguments:
+  <TERMINAL>  The terminal: `t7`, a name, or `machine/t7`
+  <TEXT>      Pasted, then submitted with Enter
+
+Options:
+      --force              Type even if the program is blocked (it may answer its dialog)
+      --json               JSON output even in a terminal
+      --if <STATUS>        Only type if the status is exactly this [possible values: idle, working]
+      --wait               Then wait for the turn this send started
+      --timeout <TIMEOUT>  With wait: seconds before it checks in (default: config, else 180)
+  -h, --help               Print help
+=== hc keys --help
+Press named keys (enter, esc, up, ctrl+c, alt+x, f5, a...)
+
+Usage: hc keys [OPTIONS] <TERMINAL> <KEYS>...
+
+Arguments:
+  <TERMINAL>  The terminal: `t7`, a name, or `machine/t7`
+  <KEYS>...   Key names: enter, esc, tab, up, ctrl+c, alt+x, f5, a, ...
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+=== hc read --help
+Print a terminal's screen and history
+
+Usage: hc read [OPTIONS] [TERMINAL]
+
+Arguments:
+  [TERMINAL]  The terminal: `t7`, a name, or `machine/t7`
+
+Options:
+      --json           JSON output even in a terminal
+      --lines <LINES>  Lines of history above the screen [default: 0]
+  -h, --help           Print help
+=== hc kill --help
+End a terminal's program (hangup, then escalate)
+
+Usage: hc kill [OPTIONS] [TERMINAL]
+
+Arguments:
+  [TERMINAL]  The terminal: `t7`, a name, or `machine/t7`
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+=== hc rm --help
+Remove a finished terminal
+
+Usage: hc rm [OPTIONS] [TERMINAL]
+
+Arguments:
+  [TERMINAL]  The terminal: `t7`, a name, or `machine/t7`
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+=== hc get --help
+Show one terminal
+
+Usage: hc get [OPTIONS] [TERMINAL]
+
+Arguments:
+  [TERMINAL]  The terminal: `t7`, a name, or `machine/t7`
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+=== hc ls --help
+List live terminals
+
+Usage: hc ls [OPTIONS]
+
+Options:
+      --all          Include finished terminals
+      --json         JSON output even in a terminal
+      --label <K=V>  Only terminals carrying all of these labels (repeatable)
+  -h, --help         Print help
+=== hc wait --help
+Wait for your children (--children any) or one terminal; a message to you also ends it
+
+Usage: hc wait [OPTIONS] [TERMINAL]
+
+Arguments:
+  [TERMINAL]
+          The terminal; with `children`, whose children (default: the caller)
+
+Options:
+      --children <CHILDREN>
+          Wait on children instead: all = until none is working, any = next news or a message to you.
+          
+          `all`: until none of the children is working (one that hasn't reported yet counts as working). `any`: the parent's unseen news (a turn ended, it blocked, it hit an error, it exited), else the next child to stop working; for the parent itself, also a message typed into it while it worked (reason `message`). A child with a sent launch task counts as working until its turn advances past delivery, or it reports done, blocked, error, or exits. Startup idle does not complete that task in either mode. Without a launch task, idle still counts as stopped.
+          
+          [possible values: any, all]
+
+      --json
+          JSON output even in a terminal
+
+      --output <OUTPUT>
+          For programs, not agents: end when output printed after the wait started contains this text (plain text, escape sequences stripped). Blocked, error or exit end it too
+
+      --timeout <TIMEOUT>
+          Seconds before it checks in (default: config `wait_timeout`, else 180)
+
+  -h, --help
+          Print help (see a summary with '-h')
+=== hc interrupt --help
+Press the stop key and report what happened
+
+Usage: hc interrupt [OPTIONS] [TERMINAL]
+
+Arguments:
+  [TERMINAL]  The terminal: `t7`, a name, or `machine/t7`
+
+Options:
+      --json               JSON output even in a terminal
+      --timeout <TIMEOUT>  Seconds to watch for an effect (default 10)
+  -h, --help               Print help
+=== hc label --help
+Set labels (key=value; key= removes)
+
+Usage: hc label [OPTIONS] <TERMINAL> <K=V>...
+
+Arguments:
+  <TERMINAL>  The terminal: `t7`, a name, or `machine/t7`
+  <K=V>...    Labels to set, key=value; `key=` removes one
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help

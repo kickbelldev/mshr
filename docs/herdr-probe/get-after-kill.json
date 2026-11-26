@@ -1,0 +1,2 @@
+{"address":"t3b","argv":["sh","-c","cd /tmp && env MSHR_PROBE=1 bash"],"cols":200,"created_ms":1795736443141,"cwd":"/tmp","die_with_parent":false,"exit_code":null,"finished_ms":1795736445455,"identity":"ghostty","keep":false,"labels":{},"name":"mshr-probe-68016","notify":true,"parent":null,"pid":68037,"reason":"killed","reported":false,"rm":false,"rows":120,"screen":"exact","signal":1,"state":"finished","status":null,"status_ms":null,"template":null,"title":"","turn":0}
+exit=0

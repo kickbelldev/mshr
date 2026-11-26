@@ -33,9 +33,10 @@ import { renderTask } from "./render.js";
 import cmux from "@mshr/term-cmux";
 import herdr from "@mshr/term-herdr";
 import orca from "@mshr/term-orca";
+import t3code from "@mshr/term-t3code";
 
 /** 함께 배포되는 어댑터. 그 밖의 이름은 @mshr/term-<name> 패키지나 모듈 경로로 불러온다. */
-const BUNDLED: Record<string, TerminalAdapter> = { cmux, herdr, orca };
+const BUNDLED: Record<string, TerminalAdapter> = { cmux, herdr, orca, t3code };
 export async function adapterFor(name: string): Promise<TerminalAdapter> {
   return BUNDLED[name] ?? loadAdapter(name);
 }

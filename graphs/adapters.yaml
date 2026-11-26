@@ -1,0 +1,285 @@
+version: 1
+runner: sonnet
+runners:
+  sonnet:
+    command: claude -p --model claude-sonnet-5-5 --output-format json
+      --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"
+    max: 2
+org:
+  isolation: worktree
+nodes:
+  install:
+    run: pnpm install --frozen-lockfile
+    inputs:
+      - package.json
+      - pnpm-lock.yaml
+      - packages/*/package.json
+  build-core:
+    run: pnpm --filter @mshr/core build
+    needs:
+      - install
+    inputs:
+      - packages/core/src/**
+      - packages/core/tsconfig.json
+      - tsconfig.base.json
+  herdr-probe:
+    run: sh scripts/probe-herdr.sh
+    inputs:
+      - scripts/probe-herdr.sh
+    timeout: 60
+  herdr-fix:
+    agent: >
+      Rewrite packages/term-herdr/src/index.ts so the mshr terminal adapter
+      works with the herdr CLI that is actually
+
+      installed: `hc` (herdr-core 0.1.22). The old code assumes a different
+      `herdr` CLI (tab create / pane run) that
+
+      does not exist here. The real CLI's help, JSON schema and a live probe
+      (run --bg --json, send, read, get, kill,
+
+      rm, with their exact outputs) are saved in docs/herdr-probe/. Read them
+      all first; trust them over the old code.
+
+
+      Contract: packages/core/src/terminal.ts (TerminalAdapter:
+      spawn/send/read/alive/close/attachHint; helpers
+
+      commandLine, shellQuote, runTool, findField, parseJson). Look at
+      packages/term-cmux/src/index.ts and its
+
+      index.test.ts as the example of style and of a unit test with a fake
+      binary.
+
+
+      Requirements:
+
+      - bin = process.env.MSHR_HERDR_BIN ?? "hc".
+
+      - spawn: start a background terminal with a unique --name (from opts.name,
+      made valid for hc: 1-32 of a-z 0-9 - _),
+        --cwd, --no-parent (members are not children of whoever ran msh), and run the command through
+        `sh -c "<commandLine({cwd, env, command})>"` because hc run has no env option. Return the terminal address
+        from the JSON output (fall back to the name).
+      - send: paste text and press Enter (hc send does both). read(target,
+      lines): screen plus `lines` of history.
+
+      - alive: true only while the terminal is live (use `get --json` and its
+      state; false if it fails or is finished).
+
+      - close: kill it, then rm it; ignore errors if it is already gone.
+
+      - ALWAYS pass the target explicitly: hc read/kill/rm/get pick a terminal
+      on their own when it is left out,
+        and this machine runs the user's own live terminals in hc. Never touch any terminal you did not create.
+      - Top comment in Korean like the other adapters (what CLI, how members
+      map, env vars).
+
+      Add packages/term-herdr/src/index.test.ts (vitest, fake `hc` shell script
+      via MSHR_HERDR_BIN that logs argv
+
+      and prints JSON shaped like the probe outputs) covering spawn argv, send,
+      read, alive true/false, close.
+
+      Add scripts/herdr-smoke.mjs modeled on scripts/cmux-smoke.mjs (import
+      ../packages/term-herdr/dist/index.js;
+
+      spawn with command 'echo "boot-$MSHR_SMOKE-mshr"; exec bash' and env
+      {MSHR_SMOKE:"1"}, wait for boot-1-mshr,
+
+      send `echo hello-$MSHR_SMOKE-mshr`, wait for hello-1-mshr, alive, close,
+      wait until not alive, print SMOKE OK;
+
+      on failure print the screen, close, exit 1).
+
+      Touch only packages/term-herdr/** and scripts/herdr-smoke.mjs. Do not run
+      hc yourself (the smoke node does).
+
+      Finish with a short summary of what you changed and anything in the probe
+      that surprised you.
+    needs:
+      - herdr-probe
+  herdr-build:
+    run: pnpm --filter @mshr/term-herdr build
+    needs:
+      - build-core
+      - herdr-fix
+    inputs:
+      - packages/term-herdr/src/**
+      - packages/term-herdr/tsconfig.json
+  herdr-typecheck:
+    run: pnpm --filter @mshr/term-herdr typecheck
+    needs:
+      - herdr-build
+    inputs: []
+  herdr-test:
+    run: pnpm exec vitest run packages/term-herdr
+    needs:
+      - herdr-build
+    inputs: []
+    fingerprint: exit
+  herdr-smoke:
+    run: node scripts/herdr-smoke.mjs
+    needs:
+      - herdr-build
+    inputs:
+      - scripts/herdr-smoke.mjs
+    timeout: 90
+  orca-probe:
+    run: sh scripts/probe-orca.sh
+    inputs:
+      - scripts/probe-orca.sh
+    timeout: 60
+  orca-fix:
+    agent: >
+      Review and fix packages/term-orca/src/index.ts, the mshr terminal adapter
+      for Orca. Orca is NOT installed on this
+
+      Mac, so there is no live CLI; docs/orca-probe/ has availability.txt and,
+      if the fetch worked, the public CLI
+
+      reference page (cli-reference.html). Check every command and flag the
+      adapter uses (terminal create/send/read/
+
+      show/close, --json, handles) against that reference and fix what is wrong.
+      Where the reference is silent, keep
+
+      the current guess and say so in the Korean top comment.
+
+
+      Contract: packages/core/src/terminal.ts (TerminalAdapter; helpers
+      commandLine, runTool, findField, parseJson).
+
+      Example style and fake-binary unit test: packages/term-cmux/src/index.ts
+      and index.test.ts.
+
+      Add packages/term-orca/src/index.test.ts (vitest, fake `orca` shell script
+      via MSHR_ORCA_BIN that logs argv and
+
+      prints JSON like the reference describes) covering spawn argv and handle
+      parsing, send, read, alive true/false,
+
+      close. Add scripts/orca-smoke.mjs modeled on scripts/cmux-smoke.mjs
+      (import ../packages/term-orca/dist/index.js)
+
+      for later use when Orca is installed; it is not run now.
+
+      Touch only packages/term-orca/** and scripts/orca-smoke.mjs.
+
+      Finish with a short summary: what you changed, and which parts are still
+      unverified.
+    needs:
+      - orca-probe
+  orca-build:
+    run: pnpm --filter @mshr/term-orca build
+    needs:
+      - build-core
+      - orca-fix
+    inputs:
+      - packages/term-orca/src/**
+      - packages/term-orca/tsconfig.json
+  orca-typecheck:
+    run: pnpm --filter @mshr/term-orca typecheck
+    needs:
+      - orca-build
+    inputs: []
+  orca-test:
+    run: pnpm exec vitest run packages/term-orca
+    needs:
+      - orca-build
+    inputs: []
+    fingerprint: exit
+  t3-probe:
+    run: sh scripts/probe-t3code.sh
+    inputs:
+      - scripts/probe-t3code.sh
+    timeout: 180
+  t3-fix:
+    agent: >-
+      Implement packages/term-t3code/src/index.ts: an mshr "terminal" adapter
+      for T3 Code (pingdotgg/t3code), which is
+
+      not a terminal: it runs a local server (`t3`, `t3 serve`, default port
+      3773) and drives coding agents in threads.
+
+      T3 Code is NOT installed on this Mac. docs/t3code-probe/ has
+      availability.txt and the public repo's docs and CLI
+
+      sources (repo/src/docs/user/cli.md,
+      repo/src/apps/server/src/cli/thread.ts, project.ts, app.ts, invocation.ts,
+      ...).
+
+      Read them to learn the real CLI: how a thread is started in a folder with
+      an agent/provider and a first message,
+
+      how its id is returned (JSON flags), send (with or without waiting), show
+      (text, and whether it reports
+
+      running/idle/needs approval), list, and whether a thread can be
+      stopped/archived. Trust the sources over guesses.
+
+
+      Contract: packages/core/src/terminal.ts (TerminalAdapter:
+      spawn/send/read/alive/close/attachHint; helpers runTool,
+
+      findField, parseJson, shellQuote). Example style and fake-binary test:
+      packages/term-cmux/src/index.ts, index.test.ts.
+
+      Mapping (adjust to what the sources show):
+
+      - bin = process.env.MSHR_T3_BIN ?? "t3".
+
+      - spawn({name, cwd, command, env}): the member "command" is an agent
+      command line such as
+        'claude "$(cat "$MSHR_BOOT_FILE")"'; for t3, derive the provider/agent from it (claude -> Claude, codex -> Codex;
+        allow override with MSHR_T3_PROVIDER), and use the contents of the file at env.MSHR_BOOT_FILE as the first message.
+        Make sure the project/folder cwd is used (project add if the CLI requires it). Return the thread id.
+      - send = thread send; read(target, lines) = thread show as text, last
+      `lines` lines; alive = thread exists and is not
+        closed/archived; close = stop/archive if the CLI has it, else a documented no-op.
+      - env other than MSHR_BOOT_FILE cannot reach a thread the same way as a
+      shell; explain in the Korean top comment what
+        happens to the member env (MSHR_MEMBER etc.), and list every place where the terminal-shaped interface fits badly.
+      Add packages/term-t3code/src/index.test.ts (vitest, fake `t3` shell script
+      via MSHR_T3_BIN that logs argv and prints
+
+      JSON shaped like the sources say) covering spawn (boot file read, provider
+      choice, id parsing), send, read, alive
+
+      true/false, close. Add scripts/t3code-smoke.mjs modeled on
+      scripts/cmux-smoke.mjs for later (not run now).
+
+      Touch only packages/term-t3code/** and scripts/t3code-smoke.mjs.
+
+      Finish with a short summary: the real t3 commands you used, what is
+      unverified, and the interface mismatches.
+    needs:
+      - t3-probe
+  t3-build:
+    run: pnpm --filter @mshr/term-t3code build
+    needs:
+      - build-core
+      - t3-fix
+    inputs:
+      - packages/term-t3code/src/**
+      - packages/term-t3code/tsconfig.json
+  t3-typecheck:
+    run: pnpm --filter @mshr/term-t3code typecheck
+    needs:
+      - t3-build
+    inputs: []
+  t3-test:
+    run: pnpm exec vitest run packages/term-t3code
+    needs:
+      - t3-build
+    inputs: []
+    fingerprint: exit
+  cli-build:
+    run: pnpm --filter @mshr/cli build && pnpm --filter @mshr/cli typecheck
+    needs:
+      - herdr-build
+      - orca-build
+      - t3-build
+    inputs:
+      - packages/cli/src/**
+      - packages/cli/package.json

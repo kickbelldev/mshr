@@ -21,6 +21,7 @@
     "@mshr/term-cmux": "workspace:*",
     "@mshr/term-herdr": "workspace:*",
     "@mshr/term-orca": "workspace:*",
+    "@mshr/term-t3code": "workspace:*",
     "yaml": "^2.6.0"
   },
   "license": "MIT",
