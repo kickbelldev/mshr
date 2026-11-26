@@ -28,5 +28,26 @@
 - 명령: 기본 상태에 cmux 그래프가 올라가 있는 채로 `msh plan` (mshr.yaml)
 - `--replace` 없이 바로 바뀌었다. 07581c8 이전에 만들어진 상태에는 원본 파일 정보가 없어서 그런 듯하다. 이전 상태에서 넘어올 때만 생기는 일이라 영향은 작다.
 
+### 6. 실패 안내의 복사용 명령에 `-g`가 빠진다
+- 명령: `msh -g cmux-adapter show probe-json` → 마지막 줄 `full output: msh show probe-json --log`
+- `wait`의 `inspect: msh show <id> --log`, `next`의 `when finished: msh done ...`도 마찬가지다. 이름 붙은 그래프에서 이 줄을 그대로 복사하면 기본 그래프에 대고 실행된다. 나는 `export MSHR_GRAPH=cmux-adapter`로 피했다.
+- 바라는 것: 이름 붙은 그래프에서는 안내 명령에 `-g <name>`을 붙여 출력.
+
+### 7. 이미 실패한 노드가 `msh wait`를 계속 깨운다
+- 명령: `msh done fix-adapter ...` 뒤 `msh wait --timeout 240` → 바로 `a node failed`
+- probe-json은 소켓 문제로 실패한 채 두기로 했는데(그 뒤 노드는 `msh dep`으로 떼어 냄), build가 도는 동안 `wait`가 그 오래된 실패 때문에 즉시 돌아온다. 결과적으로 `wait`를 세 번 불러야 했다. 새로 생긴 실패에만 깨어나면 좋겠다.
+
+### 8. 그래프 파일과 실제 그래프가 따로 논다
+- `msh dep fix-adapter --needs probe-cli`로 바꾼 의존이 `graphs/cmux-adapter.yaml`에는 반영되지 않는다. 파일을 고쳐 다시 `msh plan`하니 캐시는 그대로 살았지만(에이전트 노드 요약 포함, 좋았다), 직후 `msh status`는 `9 pending`으로 보여서 다 날아간 줄 알았다. `msh run` 뒤에야 `cached`로 바뀌었다.
+- 바라는 것: plan 직후 status에 "캐시 있음"을 표시하거나, 편집 명령이 원본 파일도 고치는 옵션.
+
+### 9. 원인이 보이는 실패 요약 (07581c8 효과 확인)
+- smoke 실패 시 `msh wait` 출력에 `SMOKE FAILED: ...`와 cmux의 `액세스 거부됨` 줄이 바로 보였다. 3번이 고쳐진 효과다. `msh show`를 따로 열 필요가 없었다.
+
+### (환경) cmux 소켓 접근 모드
+- `cmux ping` → `Error: ERROR: 액세스 거부됨 - cmux 내부에서 시작된 프로세스만 연결할 수 있습니다`. `cmux socket-status --json`: `configured_mode: cmuxOnly`.
+- Remote Control 셸은 cmux 밖이라 split 생성·send·read가 모두 막혔다. 설정은 바꾸지 않았다. 라이브 확인은 cmux 안에서 새로 띄운 세션이 이어서 한다 (`docs/cmux-handoff.md`).
+- mshr 입장의 마찰: `msh members up --term cmux`를 cmux 밖에서 부르면 같은 오류가 나야 한다. lead가 cmux 안에서 돌아야 한다는 점을 어댑터 주석과 `attachHint`, 문서에 적어야 한다.
+
 ### (환경) cmux 미설치
 - 이 Mac에 cmux가 없었다. `brew install --cask cmux`가 Claude Code 자동 모드 권한 검사에 막혀 사용자 설치를 기다렸다. mshr 문제는 아니지만, `--term cmux`를 쓸 때 `cmux`가 PATH에 없으면 msh가 어떤 메시지를 주는지는 아래에서 확인한다.

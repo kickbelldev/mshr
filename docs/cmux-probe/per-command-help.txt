@@ -1,0 +1,121 @@
+=== new-split
+cmux new-split
+
+Usage: cmux new-split <left|right|up|down> [flags]
+
+Split the current pane in the given direction.
+
+Flags:
+  --workspace <id|ref>   Target workspace (default: $CMUX_WORKSPACE_ID)
+  --surface <id|ref>     Surface to split from (default: $CMUX_SURFACE_ID)
+  --panel <id|ref>       Alias for --surface
+  --window <id|ref|index>
+                          Window context for workspace/surface refs and indexes
+  --command <text>     Run this as the new terminal's initial command
+  --focus <true|false>   Focus the new split (default: false)
+
+Example:
+  cmux new-split right
+  cmux new-split down --workspace workspace:1
+=== send
+cmux send
+
+Usage: cmux send [flags] [--] <text>
+
+Send text to a terminal surface as keystrokes. Escape sequences: \n and \r send Enter, \t sends Tab.
+
+For large text (for example over 4 KB, or several lines going to an agent), use --paste or cmux paste. Keystrokes press Enter at every newline, which can submit each line on its own.
+
+With --paste, the text goes through the same paste path as cmux paste and Cmd+V, unchanged: escape sequences such as \n are not interpreted, and control characters such as Esc and Ctrl-C are replaced with spaces. --paste must come before the text.
+
+If an agent prompt in the target holds text someone is typing, or a question or permission dialog is open, nothing is sent and the command fails. --force sends anyway.
+
+Flags:
+  --workspace <id|ref|index>   Target workspace (default: $CMUX_WORKSPACE_ID)
+  --surface <id|ref|index>     Target surface (default: $CMUX_SURFACE_ID)
+  --window <id|ref|index>      Window context for workspace/surface refs and indexes
+  --paste                      Paste the text instead of typing it
+  --force                      Send even over a draft or into an open dialog
+
+Example:
+  cmux send "echo hello"
+  cmux send --surface surface:2 "ls -la\n"
+  cmux send --paste --surface surface:2 "$(cat notes.md)"
+=== send-key
+cmux send-key
+
+Usage: cmux send-key [flags] [--] <key>
+
+Send a key event to a terminal surface.
+
+Flags:
+  --workspace <id|ref|index>   Target workspace (default: $CMUX_WORKSPACE_ID)
+  --surface <id|ref|index>     Target surface (default: $CMUX_SURFACE_ID)
+  --window <id|ref|index>      Window context for workspace/surface refs and indexes
+  --force                      Send even into an open dialog
+
+Example:
+  cmux send-key enter
+  cmux send-key --surface surface:2 ctrl+c
+=== read-screen
+cmux read-screen
+
+Usage: cmux read-screen [flags]
+
+Read terminal text from a surface as plain text.
+
+Flags:
+  --workspace <id|ref|index>   Target workspace (default: $CMUX_WORKSPACE_ID)
+  --surface <id|ref|index>     Target surface (default: $CMUX_SURFACE_ID)
+  --window <id|ref|index>      Window context for workspace/surface refs and indexes
+  --scrollback                 Include scrollback (not just visible viewport)
+  --lines <n>                  Limit to the last n lines (implies --scrollback)
+  --selection                  Read only the active selection; cannot be combined with --scrollback or --lines
+
+Example:
+  cmux read-screen
+  cmux read-screen --surface surface:2 --scrollback --lines 200
+  cmux read-screen --surface surface:2 --selection
+=== list-panels
+cmux list-panels
+
+Usage: cmux list-panels [--workspace <id|ref|index>] [--window <id|ref|index>]
+
+List surfaces (panels) in a workspace.
+
+Flags:
+  --workspace <id|ref|index>   Workspace context (default: $CMUX_WORKSPACE_ID)
+  --window <id|ref|index>      Window context for workspace refs and indexes
+
+Example:
+  cmux list-panels
+  cmux list-panels --workspace workspace:2
+=== close-surface
+cmux close-surface
+
+Usage: cmux close-surface [flags]
+
+Close a surface. Defaults to the focused surface if none specified.
+
+Flags:
+  --surface <id|ref|index>    Surface to close (default: $CMUX_SURFACE_ID)
+  --panel <id|ref|index>      Alias for --surface
+  --workspace <id|ref|index>  Workspace context (default: $CMUX_WORKSPACE_ID)
+  --window <id|ref|index>     Window context for workspace/surface refs and indexes
+  --force                     Close even when a live process would be killed
+
+Example:
+  cmux close-surface
+  cmux close-surface --surface surface:3
+=== identify
+cmux identify
+
+Usage: cmux identify [--workspace <id|ref|index>] [--surface <id|ref|index>] [--window <id|ref|index>] [--no-caller]
+
+Print server identity and caller context details.
+
+Flags:
+  --workspace <id|ref|index>   Caller workspace context (default: $CMUX_WORKSPACE_ID)
+  --surface <id|ref|index>     Caller surface context (default: $CMUX_SURFACE_ID)
+  --window <id|ref|index>      Window context for workspace/surface refs and indexes
+  --no-caller                  Omit caller context from the request

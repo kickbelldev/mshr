@@ -1,62 +1,70 @@
-import { commandLine, findField, parseJson, runTool, type TerminalAdapter } from "@mshr/core";
+import { execFileSync } from "node:child_process";
+import { commandLine, runTool, type TerminalAdapter } from "@mshr/core";
 
-// cmux (macOS): https://cmux.com/docs/api.txt
-// 실험적: 새 패널의 id 출력, 패널 하나 닫기, 다른 패널 화면 읽기는 문서에 분명하지 않다.
-// 패널 목록을 만들기 전후로 비교해 새 패널을 찾고, 닫을 때는 Ctrl-C (\u0003) 후 exit를 보낸다.
-// 외부에서 제어하려면 cmux 소켓 접근 모드가 허용되어 있어야 한다. 바이너리 경로는 MSHR_CMUX_BIN.
+// cmux (macOS): https://cmux.com/docs, `cmux <command> --help`
+// 멤버마다 split 하나. cmux CLI 0.65.2 기준:
+// - new-split <dir> --command <text>: 새 split의 대화형 셸에 텍스트와 Enter를 넣는다. --cwd/env는 없어서
+//   명령줄 자체에 cd와 env를 담는다. 명령이 끝나도 셸은 살아 있다.
+// - 출력은 기본이 short ref (surface:N). 이 ref로 send/read-screen/close-surface를 겨눈다.
+// - send --paste: 텍스트를 그대로 붙여 넣는다 (\n 해석 없음). Enter는 send-key enter로 따로 보낸다.
+// - close-surface --force: 살아 있는 프로세스가 있어도 닫는다.
+// 소켓 접근 모드가 cmuxOnly(기본)면 cmux 안에서 시작된 프로세스만 연결된다. 밖에서 쓰려면
+// password 모드와 CMUX_SOCKET_PASSWORD가 필요하다.
+// 환경 변수: MSHR_CMUX_BIN (바이너리 경로), MSHR_CMUX_WORKSPACE (split을 만들 workspace, 기본은 cmux가 정함),
+// MSHR_CMUX_DIRECTION (left|right|up|down, 기본 right).
 
 const bin = () => process.env.MSHR_CMUX_BIN ?? "cmux";
 const cmux = (args: string[]) => runTool(bin(), args);
 
-function surfaceIds(): string[] {
-  const out = parseJson(cmux(["list-panels", "--json", "--id-format", "uuids"]));
-  const ids: string[] = [];
-  (function walk(v: unknown): void {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") {
-      const o = v as Record<string, unknown>;
-      const id = o.surface_id ?? o.id;
-      if (typeof id === "string") ids.push(id);
-      Object.values(o).forEach(walk);
-    }
-  })(out);
-  return [...new Set(ids)];
+const SURFACE_REF = /\bsurface:\d+\b/;
+const UUID = /\b[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\b/i;
+
+/** new-split 출력에서 새 surface를 찾는다. 기본 출력은 ref ("OK surface:7 ..."), UUID만 있으면 그것을 쓴다. */
+export function parseSurface(out: string): string | undefined {
+  return out.match(SURFACE_REF)?.[0] ?? out.match(UUID)?.[0];
 }
+
+const workspaceArgs = (): string[] => {
+  const ws = process.env.MSHR_CMUX_WORKSPACE;
+  return ws ? ["--workspace", ws] : [];
+};
 
 const adapter: TerminalAdapter = {
   name: "cmux",
   spawn({ name, cwd, command, env }) {
-    const before = new Set(surfaceIds());
-    const out = parseJson(cmux(["new-split", "right", "--command", commandLine({ cwd, env, command })]));
-    const created = findField(out, ["surface_id"]) ?? surfaceIds().find((id) => !before.has(id));
-    if (!created) throw new Error(`could not find the cmux surface created for ${name}`);
-    return created;
+    const direction = process.env.MSHR_CMUX_DIRECTION ?? "right";
+    const out = cmux(["new-split", direction, ...workspaceArgs(), "--command", commandLine({ cwd, env, command })]);
+    const surface = parseSurface(out);
+    if (!surface) throw new Error(`cmux new-split did not print a surface for ${name}: ${out.trim()}`);
+    return surface;
   },
   send(target, text) {
-    cmux(["send", "--surface", target, text]);
+    // --paste: 텍스트를 그대로 넣는다. 타이핑 모드는 \n을 Enter로 바꾼다.
+    cmux(["send", "--surface", target, "--paste", text]);
+    // 같은 순간에 Enter를 보내면 일부 TUI가 붙여넣기 안의 줄바꿈으로 받는다 (tmux 어댑터와 같은 이유).
+    execFileSync("sleep", ["0.3"]);
     cmux(["send-key", "--surface", target, "enter"]);
   },
-  read(target) {
-    return cmux(["read-screen", "--surface", target, "--scrollback"]);
+  read(target, lines = 200) {
+    return cmux(["read-screen", "--surface", target, "--lines", String(lines)]);
   },
   alive(target) {
     try {
-      return surfaceIds().includes(target);
+      cmux(["read-screen", "--surface", target, "--lines", "1"]);
+      return true;
     } catch {
       return false;
     }
   },
   close(target) {
     try {
-      cmux(["send", "--surface", target, "\u0003"]); // Ctrl-C (send-key 목록에 없음)
-      cmux(["send", "--surface", target, "exit"]);
-      cmux(["send-key", "--surface", target, "enter"]);
+      cmux(["close-surface", "--surface", target, "--force"]);
     } catch {
       // 이미 없음
     }
   },
   attachHint() {
-    return "look at the cmux window (members are splits)";
+    return "look at the cmux window (each member is a split)";
   },
 };
 

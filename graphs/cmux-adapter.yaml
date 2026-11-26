@@ -17,14 +17,21 @@ nodes:
     inputs: []
     timeout: 60
   probe-json:
-    # 실행 중인 cmux 앱에 붙어 JSON 모양을 남긴다
+    # 실행 중인 cmux 앱에 붙어 출력 모양을 남긴다. cmux 안의 터미널에서만 된다 (소켓 cmuxOnly).
+    # 0.65.2에는 list-panels --json이 없다: ref/UUID 출력은 --id-format both로 본다.
     run: >-
       mkdir -p docs/cmux-probe &&
       cmux ping > docs/cmux-probe/ping.txt 2>&1 &&
-      { cmux capabilities --json > docs/cmux-probe/capabilities.json 2>&1;
-      cmux identify --json > docs/cmux-probe/identify.json 2>&1;
-      cmux list-panels --json > docs/cmux-probe/list-panels.json 2>&1;
-      cmux list-panels --json --id-format uuids > docs/cmux-probe/list-panels-uuids.json 2>&1; true; }
+      { cmux identify --json > docs/cmux-probe/identify.json 2>&1;
+      cmux capabilities > docs/cmux-probe/capabilities.txt 2>&1;
+      cmux list-panels > docs/cmux-probe/list-panels.txt 2>&1;
+      cmux list-panels --id-format both > docs/cmux-probe/list-panels-both.txt 2>&1;
+      cmux tree > docs/cmux-probe/tree.txt 2>&1;
+      S=$(cmux new-split down --command "echo probe" 2>&1); echo "$S" > docs/cmux-probe/new-split.txt;
+      cmux new-split down --id-format both --command "echo probe" > docs/cmux-probe/new-split-both.txt 2>&1;
+      cmux list-panels --id-format both > docs/cmux-probe/list-panels-after.txt 2>&1;
+      for r in $(grep -o 'surface:[0-9]*' docs/cmux-probe/new-split.txt docs/cmux-probe/new-split-both.txt | cut -d: -f2- | sort -u); do
+      cmux close-surface --surface "$r" --force >> docs/cmux-probe/close.txt 2>&1; done; true; }
     inputs: []
     timeout: 60
   fix-adapter:
@@ -32,7 +39,7 @@ nodes:
       docs/cmux-probe/* 의 실제 cmux CLI 출력에 맞춰 packages/term-cmux/src/index.ts 를 고친다
       (cwd/env/command로 split 만들고 id 얻기, surface에 텍스트+Enter 보내기, 화면 읽기, alive, surface 하나 닫기).
       scripts/cmux-smoke.mjs 도 작성한다.
-    needs: [probe-cli, probe-json]
+    needs: [probe-cli]
   build:
     run: pnpm build
     needs: [install, fix-adapter]
