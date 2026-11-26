@@ -1,0 +1,241 @@
+=== t3 thread start --help
+DESCRIPTION
+  Start a thread in a project and print its id.
+
+USAGE
+  t3 thread start [flags] <project> <message>
+
+ARGUMENTS
+  project string    Project id or a path inside the project, such as .
+  message string    Message for the agent, or - to read it from stdin.
+
+FLAGS
+  --base-dir string         Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --title string            Thread title. Defaults to the message's first line.
+  --generate-title          Generate the thread's title from the message. Until it's ready, the thread shows --title or the first line.
+  --provider string         Provider instance id. Pass with --model.
+  --model string            Model slug. Defaults to the project's default model.
+  --option string           Model option as id=value (Codex: reasoningEffort=high; Claude: effort=high). Ids depend on the model. Repeat for more. Needs --provider and --model.
+  --worktree string         Run in a new git worktree based on this branch, tag, or commit, instead of the project folder.
+  --branch string           Branch name for the new worktree.
+  --output-schema string    File holding a JSON Schema. The agent must return data matching it; --wait --json prints it as `output`.
+  --wait                    Wait for the agent to finish and print its reply. Exits 1 if the run fails and 2 if it waits for an answer.
+  --json                    Print JSON instead of text.
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+=== t3 thread send --help
+DESCRIPTION
+  Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted.
+
+USAGE
+  t3 thread send [flags] <thread> <message>
+
+ARGUMENTS
+  thread string     Thread id.
+  message string    Message for the agent, or - to read it from stdin.
+
+FLAGS
+  --base-dir string         Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --output-schema string    File holding a JSON Schema. The agent must return data matching it; --wait --json prints it as `output`.
+  --wait                    Wait for the agent to finish and print its reply. Exits 1 if the run fails and 2 if it waits for an answer.
+  --json                    Print JSON instead of text.
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+=== t3 thread show --help
+DESCRIPTION
+  Show a thread's state and its latest messages.
+
+USAGE
+  t3 thread show [flags] <thread>
+
+ARGUMENTS
+  thread string    Thread id.
+
+FLAGS
+  --base-dir string     Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --messages integer    How many of the latest messages to print.
+  --json                Print JSON instead of text.
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+=== t3 thread list --help
+DESCRIPTION
+  List a project's threads, newest first.
+
+USAGE
+  t3 thread list [flags]
+
+FLAGS
+  --base-dir string    Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --project string     Project id or a path inside the project. Defaults to this directory.
+  --json               Print JSON instead of text.
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+=== t3 thread stop --help
+DESCRIPTION
+  Start, message, and read threads on the running server.
+
+USAGE
+  t3 thread <subcommand> [flags]
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+SUBCOMMANDS
+  list     List a project's threads, newest first.
+  start    Start a thread in a project and print its id.
+  send     Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted.
+  show     Show a thread's state and its latest messages.
+=== t3 thread archive --help
+DESCRIPTION
+  Start, message, and read threads on the running server.
+
+USAGE
+  t3 thread <subcommand> [flags]
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+SUBCOMMANDS
+  list     List a project's threads, newest first.
+  start    Start a thread in a project and print its id.
+  send     Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted.
+  show     Show a thread's state and its latest messages.
+=== t3 thread interrupt --help
+DESCRIPTION
+  Start, message, and read threads on the running server.
+
+USAGE
+  t3 thread <subcommand> [flags]
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+SUBCOMMANDS
+  list     List a project's threads, newest first.
+  start    Start a thread in a project and print its id.
+  send     Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted.
+  show     Show a thread's state and its latest messages.
+=== t3 project add --help
+DESCRIPTION
+  Add a project.
+
+USAGE
+  t3 project add [flags] <path>
+
+ARGUMENTS
+  path string    Workspace root to add as a project.
+
+FLAGS
+  --base-dir string    Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --title string       Optional project title.
+  --track string       A folder outside the path that the project also works in. Repositories inside the path are found on their own. Repeat for more.
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+=== t3 project list --help
+DESCRIPTION
+  Manage projects.
+
+USAGE
+  t3 project <subcommand> [flags]
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+SUBCOMMANDS
+  add       Add a project.
+  remove    Remove a project.
+  rename    Rename a project.
+=== t3 status --help
+DESCRIPTION
+  Show service setup and remote access settings.
+
+USAGE
+  t3 status [flags]
+
+FLAGS
+  --base-dir string    Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --json               Print the settings as JSON. Does not test connections.
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+
+EXAMPLES
+  # Show the settings.
+  t3 status
+
+  # Print them for scripts and agents.
+  t3 status --json
+=== t3 serve --help
+DESCRIPTION
+  Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`.
+
+USAGE
+  t3 serve [flags] [<cwd>]
+
+ARGUMENTS
+  cwd string    Working directory for provider sessions (defaults to the current directory). (optional)
+
+FLAGS
+  --mode choice                              Runtime mode. `desktop` keeps loopback defaults unless overridden. (choices: web, desktop)
+  --port integer                             Port for the HTTP/WebSocket server.
+  --host string                              Host/interface to bind (for example 127.0.0.1, 0.0.0.0, or a Tailnet IP).
+  --base-dir string                          Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME).
+  --dev-url string                           Dev web URL to proxy/redirect to (equivalent to VITE_DEV_SERVER_URL).
+  --no-browser                               Disable automatic browser opening.
+  --bootstrap-fd integer                     Read one-time bootstrap secrets from the given file descriptor.
+  --log-websocket-events, --log-ws-events    Emit server-side logs for outbound WebSocket push traffic (equivalent to T3CODE_LOG_WS_EVENTS).
+  --tailscale-serve                          Configure Tailscale Serve to expose this backend over HTTPS on the Tailnet.
+  --tailscale-serve-port integer             HTTPS port for Tailscale Serve when --tailscale-serve is enabled.
+  --lan                                      Accept connections from your local network and tailnet, not only this machine (equivalent to T3CODE_LAN).
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)

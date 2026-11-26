@@ -1,0 +1,18 @@
+{
+  "service": {
+    "supported": true,
+    "installed": false,
+    "installedVersion": null,
+    "otherBaseDir": null
+  },
+  "connect": {
+    "enabled": false,
+    "revoked": false
+  },
+  "lan": {
+    "enabled": false,
+    "inheritedDefault": false,
+    "hostOverride": null
+  }
+}
+exit=0

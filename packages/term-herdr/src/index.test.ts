@@ -57,7 +57,7 @@ describe("herdr adapter", () => {
     const id = adapter.spawn({ group: "g", name: "m1", cwd: "/tmp/a b", env: { MSHR_MEMBER: "m1" }, command: "bash" });
     expect(id).toBe("t3b");
     expect(calls()[0]).toMatch(
-      /^run --bg --json --name m1-[0-9a-f]{6} --cwd \/tmp\/a b --no-parent -- sh -c cd '\/tmp\/a b' && env MSHR_MEMBER=m1 bash$/,
+      /^run --bg --json --name m1-[0-9a-f]{6} --cwd \/tmp\/a b --no-parent -- sh -c cd '\/tmp\/a b' && env MSHR_MEMBER=m1 sh -c bash$/,
     );
   });
 

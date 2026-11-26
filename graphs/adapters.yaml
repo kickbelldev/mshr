@@ -116,7 +116,8 @@ nodes:
     run: pnpm exec vitest run packages/term-herdr
     needs:
       - herdr-build
-    inputs: []
+    inputs:
+      - packages/term-herdr/src/**
     fingerprint: exit
   herdr-smoke:
     run: node scripts/herdr-smoke.mjs
@@ -187,7 +188,8 @@ nodes:
     run: pnpm exec vitest run packages/term-orca
     needs:
       - orca-build
-    inputs: []
+    inputs:
+      - packages/term-orca/src/**
     fingerprint: exit
   t3-probe:
     run: sh scripts/probe-t3code.sh
@@ -272,7 +274,8 @@ nodes:
     run: pnpm exec vitest run packages/term-t3code
     needs:
       - t3-build
-    inputs: []
+    inputs:
+      - packages/term-t3code/src/**
     fingerprint: exit
   cli-build:
     run: pnpm --filter @mshr/cli build && pnpm --filter @mshr/cli typecheck
@@ -283,3 +286,10 @@ nodes:
     inputs:
       - packages/cli/src/**
       - packages/cli/package.json
+  orca-smoke:
+    run: node scripts/orca-smoke.mjs
+    needs:
+      - orca-build
+    inputs:
+      - scripts/orca-smoke.mjs
+    timeout: 90

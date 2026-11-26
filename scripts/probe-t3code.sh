@@ -8,7 +8,11 @@ if command -v "$T3" >/dev/null 2>&1; then
   "$T3" --version > "$out/version.txt" 2>&1
   "$T3" --help > "$out/help.txt" 2>&1
   for c in serve thread "thread start" "thread send" "thread show" "thread list" "thread stop" project "project add"; do echo "=== t3 $c --help"; "$T3" $c --help 2>&1; done > "$out/subcommands.txt"
-  echo "installed" > "$out/availability.txt"
+  for c in "thread start" "thread send" "thread show" "thread list" "thread stop" "thread archive" "thread interrupt" "project add" "project list" status serve; do echo "=== t3 $c --help"; "$T3" $c --help 2>&1; done > "$out/subcommands-detail.txt"
+  "$T3" status --json > "$out/status.json" 2>&1; echo "exit=$?" >> "$out/status.json"
+  "$T3" thread list --json > "$out/thread-list.json" 2>&1; echo "exit=$?" >> "$out/thread-list.json"
+  "$T3" project list --json > "$out/project-list.json" 2>&1; echo "exit=$?" >> "$out/project-list.json"
+  echo "installed: $("$T3" --version 2>&1)" > "$out/availability.txt"
 else
   echo "t3 not installed (which t3: none, no T3 Code app)" > "$out/availability.txt"
 fi

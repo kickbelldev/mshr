@@ -67,6 +67,8 @@ describe("t3code adapter", () => {
   });
 
   it("passes provider and model together when known, with env overrides", () => {
+    // 로그 줄이 메시지의 줄바꿈에서 나뉘지 않도록 한 줄짜리 부트 파일을 쓴다.
+    writeFileSync(boot, "Do the work.");
     const base = { group: "g", name: "m1", cwd: "/w", env: { MSHR_BOOT_FILE: boot } };
     adapter.spawn({ ...base, command: "claude --model opus" });
     process.env.MSHR_T3_PROVIDER = "codexAlt";
