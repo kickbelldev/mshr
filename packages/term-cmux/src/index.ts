@@ -5,7 +5,11 @@ import { commandLine, runTool, type TerminalAdapter } from "@mshr/core";
 // 멤버마다 split 하나. cmux CLI 0.65.2 기준:
 // - new-split <dir> --command <text>: 새 split의 대화형 셸에 텍스트와 Enter를 넣는다. --cwd/env는 없어서
 //   명령줄 자체에 cd와 env를 담는다. 명령이 끝나도 셸은 살아 있다.
-// - 출력은 기본이 short ref (surface:N). 이 ref로 send/read-screen/close-surface를 겨눈다.
+// - 출력은 기본이 short ref. 실측: "OK surface:1000000001 workspace:1000000000"
+//   (--id-format both면 "OK surface:N (UUID) workspace:N (UUID)"). ref는 앱이 켜져 있는 동안 고정이라 ref를 쓴다.
+//   이 ref로 send/read-screen/close-surface를 겨눈다.
+// - --focus false: 멤버 split이 사람이 쓰던 터미널의 포커스를 가져가지 않게 한다 (0.65.2 기본도 유지지만 명시).
+// - 닫힌 surface의 read-screen은 "Error: not_found: Surface not found ..."와 exit 1 → alive=false.
 // - send --paste: 텍스트를 그대로 붙여 넣는다 (\n 해석 없음). Enter는 send-key enter로 따로 보낸다.
 // - close-surface --force: 살아 있는 프로세스가 있어도 닫는다.
 // 소켓 접근 모드가 cmuxOnly(기본)면 cmux 안에서 시작된 프로세스만 연결된다. 밖에서 쓰려면
@@ -33,7 +37,7 @@ const adapter: TerminalAdapter = {
   name: "cmux",
   spawn({ name, cwd, command, env }) {
     const direction = process.env.MSHR_CMUX_DIRECTION ?? "right";
-    const out = cmux(["new-split", direction, ...workspaceArgs(), "--command", commandLine({ cwd, env, command })]);
+    const out = cmux(["new-split", direction, ...workspaceArgs(), "--focus", "false", "--command", commandLine({ cwd, env, command })]);
     const surface = parseSurface(out);
     if (!surface) throw new Error(`cmux new-split did not print a surface for ${name}: ${out.trim()}`);
     return surface;

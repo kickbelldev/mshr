@@ -95,9 +95,13 @@ export function shellQuote(s: string): string {
 }
 
 /** cwd와 env를 명령줄 자체에 담는다 (env를 넘길 수 없는 터미널용). */
+// 대화형 셸에 입력되는 줄이라, `env K=V cmd`로 쓰면 셸이 cmd 안의 $K나 $(..)를 env가 적용되기 전에 풀어 버린다
+// (예: "$(cat "$MSHR_BOOT_FILE")"가 빈 문자열이 된다). 그래서 변수가 있으면 cmd를 sh -c 안에서 실행한다.
+// 그러므로 --agent 문자열은 POSIX sh 문법이어야 한다 (bash/zsh 전용인 <(..), $(<f)는 안 된다).
 export function commandLine(opts: { cwd: string; env: Record<string, string>; command: string }): string {
   const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shellQuote(v)}`);
-  return `cd ${shellQuote(opts.cwd)} && ${env.length > 0 ? `env ${env.join(" ")} ` : ""}${opts.command}`;
+  const run = env.length > 0 ? `env ${env.join(" ")} sh -c ${shellQuote(opts.command)}` : opts.command;
+  return `cd ${shellQuote(opts.cwd)} && ${run}`;
 }
 
 /** 외부 CLI를 실행하고 stdout을 돌려준다. */

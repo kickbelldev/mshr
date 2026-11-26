@@ -1,0 +1,4 @@
+window window:1000000000 [current] ◀ active
+└── workspace workspace:1000000000 "cmux terminal adapter for mshr" [selected] ◀ active
+    └── pane pane:1000000000 [focused] ◀ active
+        └── surface surface:1000000000 [terminal] "cmux terminal adapter for mshr" [selected] ◀ active ◀ here tty=ttys004

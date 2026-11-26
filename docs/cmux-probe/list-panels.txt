@@ -1,0 +1,1 @@
+* surface:1000000000  terminal  [focused]  "cmux terminal adapter for mshr"
