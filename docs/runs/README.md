@@ -9,4 +9,4 @@
 | mshr-cmux-trial-default | `~/dev/mshr-cmux-trial/.mshr/` (events.jsonl, members.json는 `{}`: 멤버 정리 후) | 12 | 4 | 11-26 23:32 → 23:38 |
 | mshr-adapters-adapters | `~/dev/mshr-adapters/.mshr/graphs/adapters/events.jsonl` | 226 | 21 | 11-26 23:40 → 11-27 00:01 |
 
-비밀 정보 확인: 자격 증명·API 키·이메일은 없다. `claim` 이벤트의 `token`은 msh가 노드를 잡을 때 쓰는 로컬 UUID라 그대로 두었다. 로컬 경로(`/Users/...`, 임시 폴더)는 들어 있다.
+비밀 정보 확인: 자격 증명·API 키·이메일은 없다. `claim` 이벤트의 `token`은 msh가 노드를 잡을 때 쓰는 로컬 UUID라 그대로 두었다. 홈 폴더 경로는 `~`로 바꿨고, 임시 폴더 경로는 들어 있다.
