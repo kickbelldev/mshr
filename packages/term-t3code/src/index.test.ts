@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import adapter, { addedProjects, parseAgentCommand, parseThreadId } from "./index.js";
+import adapter, { addedProjects, bootMessage, parseAgentCommand, parseThreadId, threadStatus } from "./index.js";
 
 // 가짜 t3: 인자를 한 줄씩 기록하고, 마지막 인자가 `-`면 stdin을 "stdin<<...>>"로 기록한다.
 // th_gone은 없는 스레드(실패), th_arch는 archived, th_err는 error 상태.
@@ -65,7 +65,7 @@ describe("t3code adapter", () => {
       group: "g",
       name: "m1",
       cwd: "/tmp/a b",
-      env: { MSHR_BOOT_FILE: boot, MSHR_MEMBER: "m1" },
+      env: { MSHR_BOOT_FILE: boot },
       command: 'claude "$(cat "$MSHR_BOOT_FILE")"',
     });
     expect(id).toBe("th_1");
@@ -133,5 +133,20 @@ describe("t3code adapter", () => {
       "thread show --messages 0 --json th_arch",
       "thread show --messages 0 --json th_err",
     ]);
+  });
+
+  it("tells the thread's agent how to call msh, since the member env does not reach it", () => {
+    const msg = bootMessage({ MSHR_BOOT_FILE: boot, MSHR_ROOT: "/p/my proj", MSHR_MEMBER: "m1", PATH: "/p/my proj/.mshr/bin:/usr/bin" });
+    expect(msg).toContain("env MSHR_ROOT='/p/my proj' MSHR_MEMBER=m1 '/p/my proj/.mshr/bin/msh'");
+    expect(msg.endsWith("Do the work.\nSecond line.\n") || msg.includes("Do the work.")).toBe(true);
+  });
+
+  it("maps thread status words to session states", () => {
+    expect(threadStatus("running")).toEqual({ state: "working" });
+    expect(threadStatus("idle")).toEqual({ state: "idle" });
+    expect(threadStatus("error")).toEqual({ state: "exited" });
+    expect(threadStatus("idle", "Waiting for 1 answer.")?.state).toBe("waiting");
+    expect(threadStatus("awaiting_approval")?.state).toBe("waiting");
+    expect(threadStatus("something-new")).toBeUndefined();
   });
 });

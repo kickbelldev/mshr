@@ -15,9 +15,26 @@ export interface TerminalAdapter {
   /** 화면(스크롤백 포함 마지막 lines줄) 텍스트. */
   read(target: string, lines?: number): string;
   alive(target: string): boolean;
+  /**
+   * 선택: 세션이 지금 무엇을 하는지 터미널이나 앱이 직접 알려 줄 때 구현한다 (herdr 상태 보고, T3 Code 스레드 상태).
+   * 없거나 undefined면 msh는 alive()와 화면 읽기로 짐작한다.
+   */
+  status?(target: string): SessionStatus | undefined;
   close(target: string): void;
   /** 사람이 세션을 보려면 무엇을 하면 되는지. */
   attachHint(group: string): string;
+}
+
+/**
+ * working: 에이전트가 턴을 진행 중 (깨우지 않는다). idle: 입력을 받을 수 있다.
+ * waiting: 사람의 답(권한 승인, 질문)을 기다린다. exited: 세션이 끝났다.
+ */
+export type SessionState = "working" | "idle" | "waiting" | "exited";
+
+export interface SessionStatus {
+  state: SessionState;
+  /** waiting일 때 무엇을 기다리는지 (msh org에 보인다). */
+  detail?: string;
 }
 
 export interface SpawnOptions {

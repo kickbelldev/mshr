@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { commandLine, findField, parseJson, runTool, type TerminalAdapter } from "@mshr/core";
+import { commandLine, findField, parseJson, runTool, type SessionStatus, type TerminalAdapter } from "@mshr/core";
 
 // herdr (herdr-core 0.1.22의 `hc` CLI): `hc <command> --help`
 // 멤버마다 백그라운드 터미널 하나. hc 0.1.22 기준:
@@ -21,6 +21,24 @@ const hc = (args: string[]) => runTool(bin(), args);
 export function hcName(name: string): string {
   const base = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "mshr";
   return `${base}-${randomBytes(3).toString("hex")}`;
+}
+
+/** herdr Status 레코드를 msh 세션 상태로. blocked는 사람의 답을 기다리는 것 (kind: permission, question, auth). */
+export function herdrStatus(st: unknown): SessionStatus | undefined {
+  if (!st || typeof st !== "object") return undefined;
+  const { state, kind, msg } = st as { state?: string; kind?: string | null; msg?: string };
+  switch (state) {
+    case "working":
+      return { state: "working" };
+    case "idle":
+    case "done":
+    case "error":
+      return { state: "idle" };
+    case "blocked":
+      return { state: "waiting", detail: [kind, msg].filter(Boolean).join(": ") || "blocked" };
+    default:
+      return undefined;
+  }
 }
 
 const adapter: TerminalAdapter = {
@@ -57,6 +75,17 @@ const adapter: TerminalAdapter = {
     } catch {
       return false;
     }
+  },
+  status(target) {
+    // 프로그램이 herdr에 상태를 알려 줄 때만 (Terminal.status: idle, working, done, blocked, error). 없으면 msh가 화면으로 짐작한다.
+    let t: unknown;
+    try {
+      t = parseJson(hc(["get", "--json", target]));
+    } catch {
+      return { state: "exited" };
+    }
+    if (findField(t, ["state"]) === "finished") return { state: "exited" };
+    return herdrStatus((t as { status?: unknown } | undefined)?.status);
   },
   close(target) {
     // kill 뒤에야 rm이 된다. 이미 없거나 끝났으면 오류를 무시한다.

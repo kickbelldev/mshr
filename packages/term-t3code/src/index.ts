@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { findField, parseJson, type TerminalAdapter } from "@mshr/core";
+import { findField, parseJson, shellQuote, type SessionStatus, type TerminalAdapter } from "@mshr/core";
 
 // T3 Code (https://github.com/pingdotgg/t3code): 터미널이 아니라 로컬 서버(데스크톱 앱 또는 `t3 serve`, 기본 포트 3773)가
 // 스레드 안에서 에이전트(Claude, Codex ...)를 돌린다. 멤버 하나 = 스레드 하나. t3 v0.1.13 실측 CLI:
@@ -30,9 +30,10 @@ import { findField, parseJson, type TerminalAdapter } from "@mshr/core";
 // 3. cwd가 프로젝트로 등록된다 (git worktree도 각자 별도 프로젝트). 프로젝트가 쌓이고 어댑터는 지우지 않는다.
 // 4. send는 항상 큐잉이라 진행 중인 턴을 끊지 않는다. Esc/Ctrl-C 같은 키 입력은 없다.
 // 5. read는 화면이 아니라 상태 줄과 최근 메시지 텍스트다. 메시지 수(최대 200)로 가져온 뒤 마지막 lines줄을 자른다.
-// 6. alive는 "show가 성공하고 상태가 error/closed/archived/deleted가 아님"이다. 에이전트가 답을 끝낸 idle도 true라서 프로세스 종료를 알 수 없다.
+// 6. alive는 "show가 성공하고 상태가 error/closed/archived/deleted가 아님"이다. status()는 스레드 상태 단어를 working/idle/waiting/exited로 옮긴다
+//    (모르는 단어는 undefined라 msh가 read로 짐작한다). 실제 단어 목록은 아직 실측 전이라 넓게 맞춘다.
 // 7. close: CLI에 중지/보관이 없다 → 의도된 no-op. 스레드와 진행 중인 run은 T3 Code에서 직접 정리한다.
-// 8. 승인 요청은 read에 "Waiting for N answer(s)."로만 보이고 send로 답할 수 없다. T3 Code 화면에서 응답한다.
+// 8. 승인 요청은 "Waiting for N answer(s)."로 보이고 send로 답할 수 없다. status()가 waiting으로 알려 msh org에 뜨고, 사람은 T3 Code 화면에서 응답한다.
 // 9. attachHint: tmux attach 같은 것이 없고 T3 Code 앱에서 본다.
 
 /** 이 프로세스가 project add로 추가한 폴더 (참고용: 어댑터는 프로젝트를 지우지 않는다). */
@@ -84,12 +85,38 @@ export function modelArgs(command: string): string[] {
   return ["--provider", provider, "--model", model];
 }
 
-function bootMessage(env: Record<string, string>): string {
+/**
+ * 첫 메시지. 스레드의 에이전트는 t3 서버가 띄워서 spawn env(MSHR_ROOT, PATH 앞의 msh shim 등)를 받지 못하므로,
+ * msh를 부르는 정확한 방법을 부트 프롬프트 앞에 적는다.
+ */
+export function bootMessage(env: Record<string, string>): string {
   const file = env.MSHR_BOOT_FILE;
   if (!file) throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
   const text = readFileSync(file, "utf8");
   if (text.trim().length === 0) throw new Error(`boot file ${file} is empty`);
-  return text;
+  const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k]!)}`);
+  const shim = env.PATH?.split(":").find((d) => d.endsWith("/.mshr/bin"));
+  if (vars.length === 0 && !shim) return text;
+  const msh = shim ? shellQuote(`${shim}/msh`) : "msh";
+  return (
+    `Your shell does not have mshr's environment. Wherever these instructions say \`msh\`, run:\n` +
+    `  env ${vars.join(" ")} ${msh}\n` +
+    `(for example: env ${vars.join(" ")} ${msh} status)\n\n` +
+    text
+  );
+}
+
+/** T3 스레드 상태 단어를 msh 세션 상태로. 모르는 단어는 undefined (msh가 화면으로 짐작). */
+export function threadStatus(status: string | undefined, text = ""): SessionStatus | undefined {
+  const waiting = text.match(/Waiting for \d+ answers?\.?/i)?.[0];
+  const s = (status ?? "").toLowerCase();
+  if (/error|closed|archived|deleted/.test(s)) return { state: "exited" };
+  if (waiting || /approv|await|waiting|input|question|blocked|pending/.test(s)) {
+    return { state: "waiting", detail: `${waiting ?? status} (answer it in T3 Code)` };
+  }
+  if (/run|work|busy|stream|progress|start/.test(s)) return { state: "working" };
+  if (/idle|ready|done|complete|finish|stop/.test(s)) return { state: "idle" };
+  return undefined;
 }
 
 /** thread start 출력에서 스레드 id를 찾는다: JSON(threadId/id)이거나, JSON이 아니면 첫 토큰. */
@@ -135,6 +162,15 @@ const adapter: TerminalAdapter = {
     } catch {
       return false;
     }
+  },
+  status(target) {
+    let out: string;
+    try {
+      out = t3(["thread", "show", "--messages", "0", "--json", target]);
+    } catch {
+      return { state: "exited" };
+    }
+    return threadStatus(findField(parseJson(out), ["status"]), out);
   },
   close() {
     // t3 thread에는 stop/archive가 없다 (list, start, send, show뿐). 프로젝트 삭제는 사용자 데이터라 하지 않는다. 의도된 no-op.

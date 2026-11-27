@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import adapter, { hcName } from "./index.js";
+import adapter, { hcName, herdrStatus } from "./index.js";
 
 // 가짜 hc: 받은 인자를 한 줄씩 기록하고, probe에서 본 모양의 JSON을 출력한다.
 // t404는 없는 터미널, t9는 kill된(finished) 터미널이다.
@@ -82,5 +82,12 @@ describe("herdr adapter", () => {
   it("close ignores errors from a terminal that is already gone", () => {
     writeFileSync(join(dir, "hc"), "#!/bin/sh\nexit 3\n");
     expect(() => adapter.close("t404")).not.toThrow();
+  });
+
+  it("maps the program's reported status, and leaves it to msh when there is none", () => {
+    expect(herdrStatus(null)).toBeUndefined();
+    expect(herdrStatus({ state: "working", progress: 40 })).toEqual({ state: "working" });
+    expect(herdrStatus({ state: "done" })).toEqual({ state: "idle" });
+    expect(herdrStatus({ state: "blocked", kind: "permission", msg: "Allow Bash(rm)?" })).toEqual({ state: "waiting", detail: "permission: Allow Bash(rm)?" });
   });
 });

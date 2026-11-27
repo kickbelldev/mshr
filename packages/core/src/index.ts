@@ -48,6 +48,8 @@ export {
   runTool,
   shellQuote,
   tmuxAdapter,
+  type SessionState,
+  type SessionStatus,
   type SpawnOptions,
   type TerminalAdapter,
 } from "./terminal.js";

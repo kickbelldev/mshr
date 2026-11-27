@@ -5,7 +5,7 @@ import picomatch from "picomatch";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, isTerminal, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
-import type { TerminalAdapter } from "./terminal.js";
+import type { SessionStatus, TerminalAdapter } from "./terminal.js";
 import type { GraphSpec } from "./types.js";
 
 /**
@@ -139,10 +139,20 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
   const changed = new Set<string>();
   const now = Date.now();
 
+  /** 어댑터가 status()로 알려 준 상태. 없으면 alive()와 화면으로 짐작한다. */
+  const reported = new Map<string, SessionStatus>();
   for (const [name, m] of Object.entries(members)) {
     if (!alive(m) || !m.term || !m.target) continue;
     const adapter = adapters[m.term];
-    if (!adapter || adapter.alive(m.target)) continue;
+    if (!adapter) continue;
+    let st: SessionStatus | undefined;
+    try {
+      st = adapter.status?.(m.target);
+    } catch {
+      st = undefined;
+    }
+    if (st) reported.set(name, st);
+    if (st ? st.state !== "exited" : adapter.alive(m.target)) continue;
     m.state = "dead";
     changed.add(name);
     result.dead.push(name);
@@ -156,11 +166,15 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
 
   for (const [name, m] of Object.entries(members)) {
     if (!alive(m) || !m.term || !m.target || !adapters[m.term]) continue;
+    const st = reported.get(name);
     let line: string | undefined;
-    try {
-      line = attentionLine(adapters[m.term]!.read(m.target, 60));
-    } catch {
-      line = undefined;
+    if (st) line = st.state === "waiting" ? (st.detail ?? "waiting for an answer") : undefined;
+    else {
+      try {
+        line = attentionLine(adapters[m.term]!.read(m.target, 60));
+      } catch {
+        line = undefined;
+      }
     }
     if (line !== m.attention) {
       if (line) m.attention = line;
@@ -180,6 +194,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     }
     if (!m.term || !m.target || !adapters[m.term] || task || m.attention) continue;
     if (m.state === "starting" || m.state === "busy") continue;
+    if (reported.get(name)?.state === "working") continue; // 턴 중에 보낸 글은 끼어들거나 큐에 쌓인다
     if (memberWork(state, { name, ...m }).ready.length === 0) continue;
     if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
     if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS) continue;

@@ -10,7 +10,7 @@ import { checkHire, loadMembers, orgSignals, reconcileMembers, updateMember } fr
 import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
-import type { TerminalAdapter } from "./terminal.js";
+import type { SessionStatus, TerminalAdapter } from "./terminal.js";
 import type { GraphSpec } from "./types.js";
 
 let root: string;
@@ -148,6 +148,31 @@ describe("reconcileMembers", () => {
     expect(r.moved).toEqual(["s1"]);
     expect(loadMembers(store)["s1"]!.team).toBe("checkout");
     // s1은 이제 checkout(역할 x)이라 api(backend)는 못 맡는다 → 깨우지 않음
+    expect(sent).toEqual([]);
+  });
+
+  it("trusts an adapter's status(): exited means dead, waiting sets attention, working is not nudged", async () => {
+    store.append({ type: "plan", graph: org });
+    await runWorker(store);
+    const old = new Date(Date.now() - 10_000).toISOString();
+    updateMember(store, "a", { team: "checkout", roles: ["backend"], term: "s", target: "ta", state: "idle" });
+    updateMember(store, "b", { team: "checkout", roles: ["backend"], term: "s", target: "tb", state: "idle" });
+    updateMember(store, "c", { team: "checkout", roles: ["backend"], term: "s", target: "tc", state: "idle" });
+    const members = loadMembers(store);
+    for (const m of Object.values(members)) m.lastSeen = old;
+    (await import("./members.js")).saveMembers(store, members);
+    const states: Record<string, SessionStatus> = {
+      ta: { state: "exited" },
+      tb: { state: "waiting", detail: "permission: Allow Bash?" },
+      tc: { state: "working" },
+    };
+    const sent: string[] = [];
+    // alive()는 모두 true라고 하지만 status()가 우선한다.
+    const adapter = { ...fake(new Set(["ta", "tb", "tc"]), sent), status: (t: string) => states[t] };
+    const r = reconcileMembers(store, { s: adapter });
+    expect(r.dead).toEqual(["a"]);
+    expect(loadMembers(store)["b"]!.attention).toBe("permission: Allow Bash?");
+    expect(r.nudged).toEqual([]);
     expect(sent).toEqual([]);
   });
 });

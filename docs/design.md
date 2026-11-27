@@ -164,7 +164,9 @@ nodes:
 
 ### 터미널 어댑터
 
-`TerminalAdapter`(spawn, send, read, alive, close). tmux 내장. cmux(macOS, 실험적), herdr(macOS·Linux), orca(데스크톱)는 `@mshr/term-<name>` 패키지로 CLI와 함께 배포된다. 그 밖의 터미널은 같은 이름 규칙의 패키지나 `--term ./adapter.mjs`(기본 내보내기) 모듈로 붙인다.
+`TerminalAdapter`(spawn, send, read, alive, close, 선택적으로 status). tmux 내장. cmux(macOS, 실험적), herdr(macOS·Linux), orca(데스크톱), T3 Code(스레드)는 `@mshr/term-<name>` 패키지로 CLI와 함께 배포된다. 그 밖의 터미널은 같은 이름 규칙의 패키지나 `--term ./adapter.mjs`(기본 내보내기) 모듈로 붙인다.
+
+`status()`는 터미널이나 앱이 세션 상태를 직접 알려 줄 때만 구현한다: working(턴 진행 중, 깨우지 않음), idle, waiting(사람의 답을 기다림, `msh org`에 보임), exited(죽은 멤버로 처리). herdr는 프로그램이 보고한 상태, T3 Code는 스레드 상태를 쓴다. 없거나 undefined면 msh는 alive()와 화면 끝의 프롬프트로 짐작한다.
 
 ## 5. 캐시
 
