@@ -293,3 +293,10 @@ nodes:
     inputs:
       - scripts/orca-smoke.mjs
     timeout: 90
+  t3-smoke:
+    run: node scripts/t3code-smoke.mjs
+    needs:
+      - t3-build
+    inputs:
+      - scripts/t3code-smoke.mjs
+    timeout: 300
