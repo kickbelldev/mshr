@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import adapter, { addedProjects, bootMessage, parseAgentCommand, parseThreadId, threadStatus } from "./index.js";
 
 // 가짜 t3: 인자를 한 줄씩 기록하고, 마지막 인자가 `-`면 stdin을 "stdin<<...>>"로 기록한다.
-// th_gone은 없는 스레드(실패), th_arch는 archived, th_err는 error 상태.
+// th_gone은 없는 스레드(실패), th_arch는 archived, th_err는 마지막 run이 failed (그래도 메시지를 받으니 살아 있다).
 let dir: string;
 let log: string;
 let boot: string;
@@ -28,8 +28,8 @@ case "$1 $2" in
   "thread show")
     case "$*" in
       *th_gone*) echo "Thread th_gone not found." >&2; exit 1 ;;
-      *th_arch*) echo '{"thread":{"threadId":"th_arch","status":"archived"},"messages":[]}' ;;
-      *th_err*) echo '{"thread":{"threadId":"th_err","status":"error"},"messages":[]}' ;;
+      *th_arch*) echo '{"thread":{"threadId":"th_arch","status":"completed","archived":true},"messages":[]}' ;;
+      *th_err*) echo '{"thread":{"threadId":"th_err","status":"failed","archived":false},"messages":[]}' ;;
       *--json*) echo '{"thread":{"threadId":"th_1","status":"idle"},"messages":[]}' ;;
       *) printf 'th_1  idle  claude/sonnet\\n\\n[user]\\nDo the work.\\n\\n[assistant]\\nhello-mshr\\n' ;;
     esac ;;
@@ -122,7 +122,7 @@ describe("t3code adapter", () => {
     expect(adapter.alive("th_1")).toBe(true);
     expect(adapter.alive("th_gone")).toBe(false);
     expect(adapter.alive("th_arch")).toBe(false);
-    expect(adapter.alive("th_err")).toBe(false);
+    expect(adapter.alive("th_err")).toBe(true);
     adapter.close("th_1");
     expect(calls()).toEqual([
       "thread send --json th_1 -",
@@ -142,11 +142,18 @@ describe("t3code adapter", () => {
   });
 
   it("maps thread status words to session states", () => {
+    // 실측 단어 (docs/t3code-probe/status-words.txt)와 t3 contracts의 나머지 단어
     expect(threadStatus("running")).toEqual({ state: "working" });
+    expect(threadStatus("completed")).toEqual({ state: "idle" });
+    for (const w of ["preparing", "queued", "starting"]) expect(threadStatus(w)).toEqual({ state: "working" });
     expect(threadStatus("idle")).toEqual({ state: "idle" });
-    expect(threadStatus("error")).toEqual({ state: "exited" });
+    expect(threadStatus("failed")).toEqual({ state: "idle", detail: "last run failed" });
+    expect(threadStatus("rolled_back")?.state).toBe("idle");
+    expect(threadStatus("waiting")?.state).toBe("waiting");
+    expect(threadStatus({ status: "running", pendingRequestCount: 1 })?.state).toBe("waiting");
     expect(threadStatus("idle", "Waiting for 1 answer.")?.state).toBe("waiting");
-    expect(threadStatus("awaiting_approval")?.state).toBe("waiting");
+    expect(threadStatus({ status: "completed", archived: true })).toEqual({ state: "exited" });
+    expect(threadStatus("error")).toBeUndefined();
     expect(threadStatus("something-new")).toBeUndefined();
   });
 });

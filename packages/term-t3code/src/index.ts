@@ -30,7 +30,7 @@ import { findField, parseJson, shellQuote, type SessionStatus, type TerminalAdap
 // 3. cwd가 프로젝트로 등록된다 (git worktree도 각자 별도 프로젝트). 프로젝트가 쌓이고 어댑터는 지우지 않는다.
 // 4. send는 항상 큐잉이라 진행 중인 턴을 끊지 않는다. Esc/Ctrl-C 같은 키 입력은 없다.
 // 5. read는 화면이 아니라 상태 줄과 최근 메시지 텍스트다. 메시지 수(최대 200)로 가져온 뒤 마지막 lines줄을 자른다.
-// 6. alive는 "show가 성공하고 상태가 error/closed/archived/deleted가 아님"이다. status()는 스레드 상태 단어를 working/idle/waiting/exited로 옮긴다
+// 6. alive는 "show가 성공하고 archived가 아님"이다 (끝난 run의 스레드도 메시지를 받는다). status()는 스레드 상태 단어를 working/idle/waiting/exited로 옮긴다
 //    (모르는 단어는 undefined라 msh가 read로 짐작한다). 실제 단어 목록은 아직 실측 전이라 넓게 맞춘다.
 // 7. close: CLI에 중지/보관이 없다 → 의도된 no-op. 스레드와 진행 중인 run은 T3 Code에서 직접 정리한다.
 // 8. 승인 요청은 "Waiting for N answer(s)."로 보이고 send로 답할 수 없다. status()가 waiting으로 알려 msh org에 뜨고, 사람은 T3 Code 화면에서 응답한다.
@@ -106,17 +106,40 @@ export function bootMessage(env: Record<string, string>): string {
   );
 }
 
-/** T3 스레드 상태 단어를 msh 세션 상태로. 모르는 단어는 undefined (msh가 화면으로 짐작). */
-export function threadStatus(status: string | undefined, text = ""): SessionStatus | undefined {
-  const waiting = text.match(/Waiting for \d+ answers?\.?/i)?.[0];
-  const s = (status ?? "").toLowerCase();
-  if (/error|closed|archived|deleted/.test(s)) return { state: "exited" };
-  if (waiting || /approv|await|waiting|input|question|blocked|pending/.test(s)) {
-    return { state: "waiting", detail: `${waiting ?? status} (answer it in T3 Code)` };
+/** `thread show --json`의 thread 필드 중 상태 판단에 쓰는 것. */
+export interface ThreadFields {
+  status?: string;
+  archived?: boolean;
+  pendingRequestCount?: number;
+}
+
+// 실측 (t3 v0.1.13, docs/t3code-probe/status-words.txt): 실행 중 "running", 끝나면 "completed".
+// 전체 단어는 t3 contracts의 OrchestratorMcpThreadStatus = "idle" | OrchestrationV2RunStatus
+// (preparing, queued, starting, running, waiting, completed, interrupted, failed, cancelled, rolled_back).
+// 끝난 run(completed/failed/...)의 스레드도 다음 메시지를 받으므로 idle이다. 스레드가 끝나는 것은 archived뿐이다.
+// 승인·질문 대기는 status "waiting" 또는 pendingRequestCount > 0 (본문에는 "Waiting for N answer(s).").
+const WORKING = new Set(["preparing", "queued", "starting", "running"]);
+const ENDED_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
+
+/** T3 스레드 상태를 msh 세션 상태로. 모르는 단어는 undefined (msh가 화면으로 짐작). */
+export function threadStatus(thread: ThreadFields | string | undefined, text = ""): SessionStatus | undefined {
+  const t: ThreadFields = typeof thread === "string" || thread === undefined ? { status: thread } : thread;
+  if (t.archived === true) return { state: "exited" };
+  const s = (t.status ?? "").toLowerCase();
+  const asked = text.match(/Waiting for \d+ answers?\.?/i)?.[0];
+  if (s === "waiting" || (t.pendingRequestCount ?? 0) > 0 || asked) {
+    return { state: "waiting", detail: `${asked ?? "waiting for an answer"} (answer it in T3 Code)` };
   }
-  if (/run|work|busy|stream|progress|start/.test(s)) return { state: "working" };
-  if (/idle|ready|done|complete|finish|stop/.test(s)) return { state: "idle" };
+  if (WORKING.has(s)) return { state: "working" };
+  if (s === "idle") return { state: "idle" };
+  if (ENDED_RUN.has(s)) return s === "completed" ? { state: "idle" } : { state: "idle", detail: `last run ${s}` };
   return undefined;
+}
+
+/** `thread show --json` 출력에서 thread 필드를 꺼낸다. */
+function threadFields(out: string): ThreadFields | undefined {
+  const j = parseJson(out) as { thread?: ThreadFields } | undefined;
+  return j?.thread ?? (j as ThreadFields | undefined);
 }
 
 /** thread start 출력에서 스레드 id를 찾는다: JSON(threadId/id)이거나, JSON이 아니면 첫 토큰. */
@@ -157,8 +180,7 @@ const adapter: TerminalAdapter = {
   alive(target) {
     try {
       const out = t3(["thread", "show", "--messages", "0", "--json", target]);
-      const status = findField(parseJson(out), ["status"]);
-      return !/^(error|closed|archived|deleted)$/i.test(status ?? "");
+      return threadFields(out)?.archived !== true;
     } catch {
       return false;
     }
@@ -170,7 +192,7 @@ const adapter: TerminalAdapter = {
     } catch {
       return { state: "exited" };
     }
-    return threadStatus(findField(parseJson(out), ["status"]), out);
+    return threadStatus(threadFields(out), out);
   },
   close() {
     // t3 thread에는 stop/archive가 없다 (list, start, send, show뿐). 프로젝트 삭제는 사용자 데이터라 하지 않는다. 의도된 no-op.

@@ -1,0 +1,88 @@
+# hc get --json .status while claude runs, 2026-11-27T00:21:53.481Z, hc 0.1.22
+run: {"address":"t3k","agent":"claude","cwd":"/var/folders/sk/76t33qf57hxg211mzpk4t5yr0000gn/T/mshr-hc-status-obDM82","name":"mshr-status-22988","state":"live","turn":0}
+[+0s] {"state":"live","status":null,"turn":0}
+[+2s] {"state":"live","status":{"app":"claude-code","kind":"permission","msg":"trust this folder","state":"blocked"},"turn":0}
+
+# raw get --json and screen tail for each distinct state
+## {"state":"live","status":null,"turn":0}
+{"address":"t3k","argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cols":200,"created_ms":1795738913495,"cwd":"/var/folders/sk/76t33qf57hxg211mzpk4t5yr0000gn/T/mshr-hc-status-obDM82","die_with_parent":false,"exit_code":null,"finished_ms":null,"identity":"ghostty","keep":false,"labels":{},"name":"mshr-status-22988","notify":true,"parent":null,"pid":22995,"reason":null,"reported":false,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":null,"status_ms":null,"template":null,"title":"","turn":0}
+--- screen
+
+
+## {"state":"live","status":{"app":"claude-code","kind":"permission","msg":"trust this folder","state":"blocked"},"turn":0}
+{"address":"t3k","argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cols":200,"created_ms":1795738913495,"cwd":"/var/folders/sk/76t33qf57hxg211mzpk4t5yr0000gn/T/mshr-hc-status-obDM82","die_with_parent":false,"exit_code":null,"finished_ms":null,"foreground":{"argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cwd":"/private/var/folders/sk/76t33qf57hxg211mzpk4t5yr0000gn/T/mshr-hc-status-obDM82","name":"2.1.332","pid":22995},"identity":"ghostty","keep":false,"labels":{},"name":"mshr-status-22988","notify":true,"parent":null,"pid":22995,"reason":null,"reported":true,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":{"app":"claude-code","kind":"permission","msg":"trust this folder","state":"blocked"},"status_ms":1795738913744,"template":null,"title":"","turn":0}
+--- screen
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this
+ folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ Enter to confirm · Esc to cancel
+
+cleaned up t3k
+
+
+# run 2 (PROBE_BASE=/Users/me/dev): hc get --json .status while claude runs, 2026-11-27T00:23:51.780Z, hc 0.1.22
+run: {"address":"t3m","agent":"claude","cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","name":"mshr-status-23585","state":"live","turn":0}
+[+0s] {"state":"live","status":null,"turn":0}
+[+2s] {"state":"live","status":{"app":"claude-code","state":"working"},"turn":0}
+[+4s] {"state":"live","status":{"app":"claude-code","msg":"Listing files in the project directory","state":"working"},"turn":0}
+[+6s] {"state":"live","status":{"app":"claude-code","state":"done"},"turn":1}
+
+# raw get --json and screen tail for each distinct state
+## {"state":"live","status":null,"turn":0}
+{"address":"t3m","argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cols":200,"created_ms":1795739031794,"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","die_with_parent":false,"exit_code":null,"finished_ms":null,"identity":"ghostty","keep":false,"labels":{},"name":"mshr-status-23585","notify":true,"parent":null,"pid":23593,"reason":null,"reported":false,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":null,"status_ms":null,"template":null,"title":"","turn":0}
+--- screen
+
+
+## {"state":"live","status":{"app":"claude-code","state":"working"},"turn":0}
+{"address":"t3m","argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cols":200,"created_ms":1795739031794,"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","die_with_parent":false,"exit_code":null,"finished_ms":null,"foreground":{"argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","name":"2.1.332","pid":23593},"identity":"ghostty","keep":false,"labels":{},"name":"mshr-status-23585","notify":true,"parent":null,"pid":23593,"reason":null,"reported":true,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":{"app":"claude-code","state":"working"},"status_ms":1795739032311,"template":null,"title":"Folder file listing","turn":0}
+--- screen
+
+
+
+
+✢ Swirling… (1s · ↓ 9 tokens)
+                                                                                                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ➜  mshr-hc-status-NXtpOS
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents
+
+## {"state":"live","status":{"app":"claude-code","msg":"Listing files in the project directory","state":"working"},"turn":0}
+{"address":"t3m","argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cols":200,"created_ms":1795739031794,"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","die_with_parent":false,"exit_code":null,"finished_ms":null,"foreground":{"argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","name":"2.1.332","pid":23593},"identity":"ghostty","keep":false,"labels":{},"name":"mshr-status-23585","notify":true,"parent":null,"pid":23593,"reason":null,"reported":true,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":{"app":"claude-code","msg":"Listing files in the project directory","state":"working"},"status_ms":1795739032311,"template":null,"title":"Folder file listing","turn":0}
+--- screen
+
+
+
+
+✢ Swirling… (3s · ↓ 100 tokens)
+                                                                                                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ➜  mshr-hc-status-NXtpOS
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents
+
+## {"state":"live","status":{"app":"claude-code","state":"done"},"turn":1}
+{"address":"t3m","argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cols":200,"created_ms":1795739031794,"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","die_with_parent":false,"exit_code":null,"finished_ms":null,"foreground":{"argv":["claude","--model","claude-haiku-5-5","List the files in this folder with ls, then reply with the single word: done"],"cwd":"/Users/me/dev/mshr-hc-status-NXtpOS","name":"2.1.332","pid":23593},"identity":"ghostty","keep":false,"labels":{},"name":"mshr-status-23585","notify":true,"parent":null,"pid":23593,"reason":null,"reported":true,"rm":false,"rows":120,"screen":"exact","signal":null,"state":"live","status":{"app":"claude-code","state":"done"},"status_ms":1795739037209,"template":null,"title":"Folder file listing","turn":1}
+--- screen
+
+
+
+
+
+                                                                                                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ➜  mshr-hc-status-NXtpOS
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents
+
+cleaned up t3m

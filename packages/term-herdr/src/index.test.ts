@@ -85,6 +85,9 @@ describe("herdr adapter", () => {
   });
 
   it("maps the program's reported status, and leaves it to msh when there is none", () => {
+    // 실측 (hc 0.1.22 + claude, docs/herdr-probe/status-live.txt): null -> working(+msg) -> done, 폴더 신뢰 질문은 blocked
+    expect(herdrStatus({ app: "claude-code", msg: "Listing files in the project directory", state: "working" })).toEqual({ state: "working" });
+    expect(herdrStatus({ app: "claude-code", kind: "permission", msg: "trust this folder", state: "blocked" })).toEqual({ state: "waiting", detail: "permission: trust this folder" });
     expect(herdrStatus(null)).toBeUndefined();
     expect(herdrStatus({ state: "working", progress: 40 })).toEqual({ state: "working" });
     expect(herdrStatus({ state: "done" })).toEqual({ state: "idle" });

@@ -24,6 +24,8 @@ export function hcName(name: string): string {
 }
 
 /** herdr Status 레코드를 msh 세션 상태로. blocked는 사람의 답을 기다리는 것 (kind: permission, question, auth). */
+// 실측 (docs/herdr-probe/status-live.txt): 시작 직후 null, 진행 중 {state:"working", msg?}, 턴이 끝나면 {state:"done"},
+// 폴더 신뢰 질문에서 {state:"blocked", kind:"permission", msg:"trust this folder"}. idle/error는 이번엔 안 보였다.
 export function herdrStatus(st: unknown): SessionStatus | undefined {
   if (!st || typeof st !== "object") return undefined;
   const { state, kind, msg } = st as { state?: string; kind?: string | null; msg?: string };
