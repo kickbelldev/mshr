@@ -42,12 +42,22 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   };
   /** 러너별 실행 중인 agent 노드 수. run 노드는 concurrency만 본다. */
   const perRunner = new Map<string, number>();
+  /** 실행 중인 헤드리스 agent 노드를 멈추는 함수. */
+  const stops = new Map<string, () => void>();
 
   for (;;) {
     opts.onTick?.();
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return;
+
+    // 실행 중에 rerun(--note 포함)이 들어온 헤드리스 agent 노드는 지금 실행을 멈춘다.
+    // 끝까지 돌려도 결과는 버려지고 노트를 붙여 다시 돌기 때문에 비용만 두 번 든다.
+    // (msh run의 재평가처럼 force/note 없는 stale은 끝까지 돌려 캐시에 남긴다.)
+    for (const [id, stop] of stops) {
+      const ns = state.nodes.get(id);
+      if (ns?.status === "running" && ns.stale && (ns.force || ns.note)) stop();
+    }
 
     let progressed = false;
     for (const id of launchable(state)) {
@@ -103,7 +113,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id },
           agent: true,
           onFail: onFail(id, node),
-        }).finally(() => perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1));
+          onStop: (stop) => stops.set(id, stop),
+        }).finally(() => {
+          stops.delete(id);
+          perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
+        });
       } else {
         store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, { command: node.run!, env: {}, agent: false, onFail: onFail(id, node) });
@@ -171,6 +185,8 @@ interface ExecSpec {
   agent: boolean;
   /** 이 worktree에서 실행하고, 성공하면 base 이후 변경을 본 트리에 반영한다. */
   worktree?: { path: string; base: string; share: string[] };
+  /** 실행을 멈추는 함수를 받는다. 멈춘 실행은 변경을 반영하지 않고, 캐시하지 않고, 재시도하지 않는다. */
+  onStop?: (stop: () => void) => void;
 }
 
 function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
@@ -191,6 +207,12 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
     child.stderr!.pipe(log, { end: false });
 
     let timedOut = false;
+    let stopped = false;
+    exec.onStop?.(() => {
+      if (stopped) return;
+      stopped = true;
+      killTree(child.pid);
+    });
     const timer = node.timeout
       ? setTimeout(() => {
           timedOut = true;
@@ -215,6 +237,13 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           summary = summarize(exitCode, text, node.report);
         }
         if (note) summary = `${note}\n${summary}`;
+        if (stopped) {
+          // 결과를 쓰지 않는다. finish는 stale 노드를 노트와 함께 다시 대기시키고 시도·비용만 센다.
+          if (exec.worktree) removeWorktree(store, `run-${id}`);
+          store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `stopped: rerun requested while running\n${summary}`, ...cost(costUsd) });
+          done();
+          return;
+        }
         if (exec.worktree) {
           const w = exec.worktree;
           if (ok) {
@@ -245,7 +274,8 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
 
     child.on("error", (err) => finish(127, `spawn error: ${err.message}`));
     child.on("close", (code, signal) => {
-      if (timedOut) finish(124, `timed out after ${node.timeout}s`);
+      if (stopped) finish(130, "stopped for a rerun");
+      else if (timedOut) finish(124, `timed out after ${node.timeout}s`);
       else finish(code ?? (signal ? 128 : 1), signal ? `killed by ${signal}` : undefined);
     });
   });

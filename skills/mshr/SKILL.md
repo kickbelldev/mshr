@@ -149,6 +149,8 @@ msh rerun impl-parser --note "test-parser failed: quoted fields with commas are 
 msh wait
 ```
 
+If the node is already running (for example because an upstream node changed), `msh rerun --note` stops that run and starts one with your note, so you do not pay for a run whose result would be thrown away.
+
 ## 4c. Teams of interactive members (larger work)
 
 For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`; with cmux, run msh and yourself from a cmux terminal, since cmux only accepts control from processes inside it by default), each in one team with one or more roles. A human can watch and step into any member.

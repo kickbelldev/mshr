@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
+import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
@@ -166,5 +167,26 @@ describe("retries and overrides", () => {
     completeAgent(store, "a", { summary: "checked by hand" });
     await runWorker(store);
     expect(statuses()).toEqual({ a: "succeeded", b: "succeeded" });
+  });
+
+  it("stops an in-flight agent run when it is rerun with a note, and runs once more with the note", async () => {
+    // 노트가 없으면 오래 걸리고, 노트("use plan B")가 있으면 바로 끝난다.
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { slow: `if grep -q "plan B" "$MSHR_PROMPT_FILE"; then echo "done with B"; else sleep 5; echo "done slowly"; fi` },
+      nodes: { fix: { agent: "fix it", runner: "slow" } },
+    };
+    store.append({ type: "plan", graph });
+    const t0 = Date.now();
+    const worker = runWorker(store, { pollMs: 50 });
+    while (deriveState(store.events()).nodes.get("fix")?.status !== "running") await new Promise((r) => setTimeout(r, 20));
+    patchGraph(store, [{ op: "rerun", id: "fix", note: "use plan B" }]);
+    await worker;
+    expect(Date.now() - t0).toBeLessThan(4000);
+    const ns = deriveState(store.events()).nodes.get("fix")!;
+    expect(ns).toMatchObject({ status: "succeeded", attempts: 2 });
+    expect(ns.summary).toContain("done with B");
+    const finishes = store.events().filter((e) => e.type === "finish");
+    expect(finishes[0]!.summary).toMatch(/^stopped: rerun requested/);
   });
 });
