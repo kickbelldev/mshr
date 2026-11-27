@@ -138,8 +138,19 @@ const NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|sk
  * 성공이면 마지막 몇 줄. 실패면 오류처럼 보이는 줄을 먼저 골라 주고 마지막 몇 줄을 붙인다.
  * 마지막 줄만으로는 실패 원인이 안 보이는 경우가 많다 (테스트 러너는 끝에 시간을 찍는다).
  */
-export function summarize(exitCode: number, log: string): string {
+export function summarize(exitCode: number, log: string, report?: string): string {
   const lines = log.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  if (report) {
+    // 노드가 고른 줄 (예: SMOKE OK). 하나도 없으면 기본 요약으로.
+    let pattern: RegExp | null = null;
+    try {
+      pattern = new RegExp(report, "i");
+    } catch {
+      pattern = null;
+    }
+    const picked = pattern ? lines.filter((l) => pattern.test(l)).slice(-SUMMARY_LINES) : [];
+    if (picked.length > 0) return [`exit ${exitCode}`, ...picked].join("\n");
+  }
   const useful = lines.filter((l) => !NOISE_LINE.test(l.trim()));
   if (exitCode === 0) return [`exit 0`, ...useful.slice(-SUMMARY_LINES)].join("\n");
   const errors = [...new Set(useful.filter((l) => ERROR_LINE.test(l)).map((l) => l.trim()))].slice(0, MAX_ERROR_LINES);
@@ -201,7 +212,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           ok = ok && !a.failed;
           costUsd = a.costUsd;
         } else {
-          summary = summarize(exitCode, text);
+          summary = summarize(exitCode, text, node.report);
         }
         if (note) summary = `${note}\n${summary}`;
         if (exec.worktree) {

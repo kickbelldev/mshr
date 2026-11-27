@@ -21,6 +21,9 @@ export interface NodeState {
   stale?: boolean;
   startedAt?: string;
   finishedAt?: string;
+  /** 이 그래프에서 실제로 실행된 횟수 (캐시 제외)와 누적 비용. */
+  attempts?: number;
+  totalCostUsd?: number;
 }
 
 export interface GraphState {
@@ -38,6 +41,7 @@ export const isTerminal = (s: NodeStatus): boolean => TERMINAL.has(s);
 export function deriveState(events: TimedEvent[]): GraphState {
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
+  const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
   const requeue = (prev: NodeState | undefined, force: boolean, note?: string): NodeState => {
@@ -49,13 +53,19 @@ export function deriveState(events: TimedEvent[]): GraphState {
     if (e.type === "plan") {
       graph = e.graph;
       nodes = fresh(graph);
+      tally.clear();
       continue;
     }
     if (!graph) continue;
     if (e.type === "reset") {
       const prev = nodes;
       nodes = fresh(graph);
-      for (const [id, ns] of prev) if (ns.status === "running" && nodes.has(id)) nodes.set(id, requeue(ns, false));
+      for (const [id, ns] of prev) {
+        if (!nodes.has(id)) continue;
+        if (ns.status === "running") nodes.set(id, requeue(ns, false));
+        // 아직 시작하지 않은 rerun(force, note)은 msh run의 재평가로 잃지 않는다.
+        else if (ns.status === "pending" && (ns.force || ns.note)) nodes.set(id, requeue(undefined, ns.force === true, ns.note));
+      }
       continue;
     }
     if (e.type === "patch") {
@@ -65,7 +75,8 @@ export function deriveState(events: TimedEvent[]): GraphState {
       const force = new Set(e.force ?? []);
       for (const id of Object.keys(graph.nodes)) {
         const prev = nodes.get(id);
-        next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id), e.notes?.[id]));
+        const keep = prev?.status === "pending" && prev.force === true; // 앞선 rerun을 이어지는 편집이 지우지 않게
+        next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id) || keep, e.notes?.[id] ?? (keep ? prev?.note : undefined)));
       }
       nodes = next;
       continue;
@@ -104,6 +115,10 @@ export function deriveState(events: TimedEvent[]): GraphState {
         const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
         if (!override && (e.status === "cached" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
         if (e.key && ns.key && e.key !== ns.key) break;
+        if (e.status !== "cached") {
+          const t = tally.get(e.id) ?? { attempts: 0, cost: 0 };
+          tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });
+        }
         if (ns.stale) {
           nodes.set(e.id, requeue(undefined, ns.force === true, ns.note));
           break;
@@ -121,6 +136,10 @@ export function deriveState(events: TimedEvent[]): GraphState {
     }
   }
 
+  for (const [id, t] of tally) {
+    const ns = nodes.get(id);
+    if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
+  }
   if (graph) markBlocked(graph, nodes);
   return { graph, nodes };
 }

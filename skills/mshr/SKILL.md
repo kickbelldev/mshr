@@ -52,7 +52,9 @@ Node fields:
 - `run`: shell command, executed by msh. Or `agent`: an instruction for you. Exactly one.
 - `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
+  For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
 - `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners.
+- `report`: a regex that picks the lines for the summary (e.g. `report: "SMOKE|PASS|FAIL"`). Use it when the useful line is not near the end of the output.
 - `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.
 
 Prefer `run` nodes. Every step msh runs is a step you do not spend tokens on.
@@ -162,7 +164,7 @@ teams:
 org: { maxMembers: 4, maxPerTeam: 2 }
 nodes:
   impl-csv: { agent: "Implement src/csv.js per SPEC.md", team: data, role: dev }
-  test-csv: { run: "node --test test/csv.test.js", needs: [impl-csv], inputs: [] }
+  test-csv: { run: "node --test test/csv.test.js", needs: [impl-csv], inputs: ["src/csv.js", "test/csv.test.js"] }
 ```
 
 ```sh
@@ -201,7 +203,7 @@ Guardrails: member limits (`org.maxMembers`, default 8; `org.maxPerTeam`, defaul
 ## 5. Inspect
 
 ```sh
-msh status              # one line per node
+msh status              # one line per node; shows tries and agent cost when a node ran more than once
 msh show <id>           # summary: exit code, error-looking lines for failures, last lines
 msh show <id> --log     # full output; only when the summary is not enough
 msh graph               # Mermaid flowchart
@@ -217,4 +219,5 @@ Add `--json` to any command for machine-readable output.
 - `msh <command> --help` shows just that command's usage.
 - Edit commands change the loaded graph, not your YAML file. `msh export <file>` writes the current graph back when you want to keep the edits.
 - `msh wait` reports a failure once; the same node failing again with the same output does not wake it again (it still shows in `msh status`).
+- One lead per checkout. Two leads running `msh` on the same directory share one state and fight over it. Give each lead its own git worktree, or its own named graph (`-g`).
 - A failed node blocks only its descendants. Independent branches keep running.

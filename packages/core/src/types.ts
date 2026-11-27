@@ -40,6 +40,8 @@ export interface NodeSpec {
   askedBy?: string;
   /** 실패하면 자동으로 다시 실행할 횟수 (기본 0). agent 노드는 실패 요약을 피드백으로 받는다. */
   retries?: number;
+  /** 요약에 쓸 줄을 고르는 정규식 (예: "SMOKE|pass|fail"). 없으면 마지막 몇 줄. */
+  report?: string;
 }
 
 export interface TeamSpec {

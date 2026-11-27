@@ -28,4 +28,12 @@ describe("summarize", () => {
     expect(s).not.toContain("duration_ms");
     expect(s).toContain("ℹ fail 0");
   });
+  it("picks lines matching the node's report pattern", () => {
+    const log = "building\nSMOKE OK spawn\nnoise\nSMOKE OK read\nduration_ms 12";
+    expect(summarize(0, log, "SMOKE")).toBe("exit 0\nSMOKE OK spawn\nSMOKE OK read");
+  });
+  it("falls back to the default summary when report matches nothing or is invalid", () => {
+    expect(summarize(0, "a\nb", "ZZZ")).toBe(summarize(0, "a\nb"));
+    expect(summarize(0, "a\nb", "(")).toBe(summarize(0, "a\nb"));
+  });
 });

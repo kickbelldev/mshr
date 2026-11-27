@@ -52,6 +52,16 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       errors.push({ node: id, message: `unknown team: ${node.team}` });
     }
     if (node.review !== undefined && hasRun) errors.push({ node: id, message: "`review` only applies to agent nodes" });
+    if (node.report !== undefined) {
+      if (typeof node.report !== "string") errors.push({ node: id, message: "`report` must be a regex string" });
+      else {
+        try {
+          new RegExp(node.report);
+        } catch {
+          errors.push({ node: id, message: `\`report\` is not a valid regex: ${node.report}` });
+        }
+      }
+    }
     if (node.needs !== undefined && !Array.isArray(node.needs)) {
       errors.push({ node: id, message: "needs must be a list" });
       continue;
