@@ -189,4 +189,23 @@ describe("retries and overrides", () => {
     const finishes = store.events().filter((e) => e.type === "finish");
     expect(finishes[0]!.summary).toMatch(/^stopped: rerun requested/);
   });
+
+  it("does not stop a rerun's own run when msh run re-evaluates afterwards", async () => {
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { slowish: 'cat > /dev/null; sleep 0.8; echo "done $MSHR_NODE"' },
+      nodes: { a: { agent: "do a", runner: "slowish" } },
+    };
+    store.append({ type: "plan", graph });
+    await runWorker(store);
+    patchGraph(store, [{ op: "rerun", id: "a", note: "again" }]);
+    const worker = runWorker(store, { pollMs: 50 });
+    while (deriveState(store.events()).nodes.get("a")?.status !== "running") await new Promise((r) => setTimeout(r, 20));
+    store.append({ type: "reset" }); // msh run
+    await worker;
+    const finishes = store.events().filter((e) => e.type === "finish");
+    expect(finishes.some((e) => /^stopped/.test((e as { summary: string }).summary))).toBe(false);
+    // 재평가는 방금 결과를 캐시에서 받는다 (다시 돌지 않는다).
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "cached", attempts: 2 });
+  });
 });

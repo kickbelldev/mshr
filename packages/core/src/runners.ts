@@ -62,6 +62,8 @@ export interface PromptInput {
   note?: string;
   /** 역할 노트 (역할 이름 → 내용). */
   roleNotes?: Record<string, string>;
+  /** 에이전트가 일하는 디렉터리 (절대 경로). 파일 도구가 절대 경로를 요구하는 러너가 있어 알려 준다. */
+  cwd?: string;
 }
 
 export function buildPrompt(input: PromptInput): string {
@@ -69,6 +71,9 @@ export function buildPrompt(input: PromptInput): string {
     `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
     "so change only the files this step needs. Do not run msh commands.",
+    ...(input.cwd
+      ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`]
+      : []),
     "",
     "## Task",
     input.instruction,

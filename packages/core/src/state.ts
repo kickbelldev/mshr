@@ -19,6 +19,8 @@ export interface NodeState {
   note?: string;
   /** 실행 중에 다시 평가가 요청됨. 끝나면 결과를 버리지 않고 캐시에만 남긴 뒤 pending으로 돌아간다. */
   stale?: boolean;
+  /** 실행 중에 msh rerun(강제 또는 노트)이 들어옴. 워커는 헤드리스 agent 실행을 멈춘다. */
+  restart?: boolean;
   startedAt?: string;
   finishedAt?: string;
   /** 이 그래프에서 실제로 실행된 횟수 (캐시 제외)와 누적 비용. */
@@ -46,7 +48,9 @@ export function deriveState(events: TimedEvent[]): GraphState {
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
   const requeue = (prev: NodeState | undefined, force: boolean, note?: string): NodeState => {
     const extra = { ...(force ? { force: true } : {}), ...(note ? { note } : {}) };
-    return prev?.status === "running" ? { ...prev, ...extra, stale: true } : { status: "pending", ...extra };
+    if (prev?.status !== "running") return { status: "pending", ...extra };
+    // 실행을 시작할 때의 force/note는 prev에 남아 있다. restart는 이번 요청이 rerun일 때만.
+    return { ...prev, ...extra, stale: true, ...(force || note ? { restart: true } : {}) };
   };
 
   for (const e of events) {
@@ -120,7 +124,8 @@ export function deriveState(events: TimedEvent[]): GraphState {
           tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });
         }
         if (ns.stale) {
-          nodes.set(e.id, requeue(undefined, ns.force === true, ns.note));
+          // rerun이 들어왔으면 그 요청(force, note)으로 다시. 단순 재평가면 방금 결과가 캐시에 있으니 강제하지 않는다.
+          nodes.set(e.id, ns.restart ? requeue(undefined, ns.force === true, ns.note) : requeue(undefined, false));
           break;
         }
         Object.assign(ns, {

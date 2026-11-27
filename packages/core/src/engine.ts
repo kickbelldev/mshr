@@ -53,10 +53,10 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
 
     // 실행 중에 rerun(--note 포함)이 들어온 헤드리스 agent 노드는 지금 실행을 멈춘다.
     // 끝까지 돌려도 결과는 버려지고 노트를 붙여 다시 돌기 때문에 비용만 두 번 든다.
-    // (msh run의 재평가처럼 force/note 없는 stale은 끝까지 돌려 캐시에 남긴다.)
+    // (msh run의 재평가처럼 rerun이 아닌 stale은 끝까지 돌려 캐시에 남긴다.)
     for (const [id, stop] of stops) {
       const ns = state.nodes.get(id);
-      if (ns?.status === "running" && ns.stale && (ns.force || ns.note)) stop();
+      if (ns?.status === "running" && ns.restart) stop();
     }
 
     let progressed = false;
@@ -90,15 +90,6 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           const ns = state.nodes.get(dep);
           return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };
         });
-        const promptFile = join(store.runDir(id), "prompt.md");
-        writeFileSync(promptFile, buildPrompt({
-            id,
-            instruction: node.agent!,
-            upstream,
-            note: state.nodes.get(id)?.note,
-            roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
-          }));
-        store.append({ type: "start", id, key });
         // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
         let worktree: ExecSpec["worktree"];
         if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
@@ -106,6 +97,16 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           const path = ensureWorktree(store, `run-${id}`, share);
           worktree = { path, base: syncWorktree(store, path, share).base, share };
         }
+        const promptFile = join(store.runDir(id), "prompt.md");
+        writeFileSync(promptFile, buildPrompt({
+            id,
+            instruction: node.agent!,
+            upstream,
+            note: state.nodes.get(id)?.note,
+            roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
+            cwd: resolve(worktree?.path ?? store.root, node.cwd ?? "."),
+          }));
+        store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
