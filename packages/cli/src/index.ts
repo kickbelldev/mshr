@@ -502,7 +502,9 @@ async function main(argv: string[]): Promise<number> {
       const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
       const planned = [...store.events()].reverse().find((e) => e.type === "plan");
       const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : undefined;
-      const save = src ? ` (${src} no longer matches; save with: msh export ${src})` : "";
+      // rerun은 그래프를 바꾸지 않으니 파일 저장을 권하지 않는다.
+      const changesGraph = ops.some((op) => op.op !== "rerun");
+      const save = src && changesGraph ? ` (${src} no longer matches; save with: msh export ${src})` : "";
       out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${started ? "msh wait" : "msh run"}`, {
         ok: true,
         reset: result.reset,

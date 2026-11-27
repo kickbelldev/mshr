@@ -149,6 +149,10 @@ msh rerun impl-parser --note "test-parser failed: quoted fields with commas are 
 msh wait
 ```
 
+Several nodes can take the same note at once: `msh rerun research-a research-b --note "..."`.
+
+Put format checks (required headings, word or character limits, number of sources) in `run` nodes after agent nodes, also for writing and research work. An agent can report success while the file is in the wrong place or too long; the check catches it.
+
 If the node is already running (for example because an upstream node changed), `msh rerun --note` stops that run and starts one with your note, so you do not pay for a run whose result would be thrown away.
 
 ## 4c. Teams of interactive members (larger work)
