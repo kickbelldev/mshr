@@ -1,0 +1,37 @@
+version: 1
+runner: sonnet
+runners:
+  sonnet:
+    command: claude -p --model claude-sonnet-5-5 --output-format json --permission-mode acceptEdits --allowedTools Read Write Edit Glob Grep < "$MSHR_PROMPT_FILE"
+    max: 4
+nodes:
+  facts:
+    agent: |
+      source/ 의 두 문서는 오픈소스 도구 mshr를 실제로 써 보며 남긴 기록이다. 이걸 바깥 사람에게 알리는 글들을 만들 것이다.
+      facts.md를 써라: 글에 써도 되는 사실 목록(숫자, 이름, 무엇이 잘 됐고 무엇이 불편했는지)을 번호를 붙여 15~25개, 각 줄 끝에 근거 문서와 소제목.
+      핵심 메시지 3개와, 글에서 피할 것(검증 안 된 주장, 내부 경로·사용자 이름)도 적어라.
+  blog:
+    agent: facts.md만 근거로 한국어 블로그 글 out/blog.md를 써라 (제목 포함, 공백 뺀 1200~4000자, 개발자 독자). facts.md에 없는 숫자나 주장은 쓰지 않는다.
+    needs: [facts]
+  summary-en:
+    agent: Using only facts.md, write out/summary-en.md, an English summary for a project README "field notes" section, at most 250 words. No claims beyond facts.md.
+    needs: [facts]
+  slides:
+    agent: facts.md만 근거로 10분 발표용 슬라이드 개요 out/slides.md를 써라. 슬라이드마다 "## 제목" 한 줄과 글머리 3개 이하, 6~12장. 발표자 노트는 "> " 인용으로.
+    needs: [facts]
+  thread:
+    agent: facts.md만 근거로 SNS 스레드 out/thread.md를 써라. 한국어 글 5~8개, 글 사이는 "---" 한 줄로 나누고, 글마다 280자 이하.
+    needs: [facts]
+  check-blog: { run: node check/formats.mjs blog, needs: [blog], inputs: ["out/blog.md", "check/**"], report: "BLOG|FAIL" }
+  check-summary: { run: node check/formats.mjs summary, needs: [summary-en], inputs: ["out/summary-en.md", "check/**"], report: "SUMMARY|FAIL" }
+  check-slides: { run: node check/formats.mjs slides, needs: [slides], inputs: ["out/slides.md", "check/**"], report: "SLIDES|FAIL" }
+  check-thread: { run: node check/formats.mjs thread, needs: [thread], inputs: ["out/thread.md", "check/**"], report: "THREAD|FAIL" }
+  consistency:
+    agent: |
+      out/ 의 네 글을 facts.md와 대조해라. facts.md에 없는 숫자·주장, 글끼리 서로 다른 숫자, 내부 경로나 사용자 이름이 있는지 찾아 review.md에 표로 써라.
+      글은 고치지 마라. 문제가 있으면 마지막 줄에 "FAILED: <어느 글의 무엇>"을, 없으면 "consistency ok"를 출력해라.
+    needs: [check-blog, check-summary, check-slides, check-thread]
+  bundle:
+    run: cat out/blog.md && echo && cat out/summary-en.md && echo && cat out/slides.md && echo && cat out/thread.md > /dev/null && { cat out/blog.md; echo; cat out/summary-en.md; echo; cat out/slides.md; echo; cat out/thread.md; } > package.md && wc -c package.md
+    needs: [consistency]
+    inputs: ["out/**"]

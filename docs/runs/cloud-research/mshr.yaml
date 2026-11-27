@@ -1,0 +1,44 @@
+version: 1
+runner: sonnet
+runners:
+  sonnet:
+    command: claude -p --model claude-sonnet-5-5 --output-format json --permission-mode acceptEdits --allowedTools WebSearch WebFetch Read Write Edit Glob Grep < "$MSHR_PROMPT_FILE"
+    max: 4
+nodes:
+  brief:
+    agent: |
+      우리 팀(10명 이하 한국 스타트업, 회의 대부분 한국어, 가끔 영어)이 쓸 AI 회의록 도구를 고르려 한다.
+      brief.md를 써라: 결정해야 할 질문, 비교 기준(가격, 한국어 지원, 녹음과 전사, 협업과 공유, 보안과 데이터 위치),
+      후보 4개(클로바노트, Notion AI 회의 노트, Otter.ai, tl;dv)와 각 후보에서 꼭 확인할 점. 조사 노드들이 이 파일을 읽는다. 1쪽 이내.
+  research-clova:
+    agent: &research |
+      brief.md를 읽고, 이 노드 id의 후보(research-clova=클로바노트, research-notion=Notion AI 회의 노트, research-otter=Otter.ai, research-tldv=tl;dv)를 웹에서 조사해
+      research/<clova|notion|otter|tldv>.md 에 써라. 소제목은 정확히: ## 개요, ## 가격, ## 한국어 지원, ## 녹음과 전사, ## 협업과 공유, ## 보안과 데이터 위치, ## 출처.
+      가격은 확인한 날짜와 통화를 적고, 확인 못 한 것은 "확인 못 함"이라고 쓴다. 공식 페이지 위주로 출처 URL을 2개 이상 단다. 다른 후보 파일은 건드리지 않는다.
+    needs: [brief]
+  research-notion: { agent: *research, needs: [brief] }
+  research-otter: { agent: *research, needs: [brief] }
+  research-tldv: { agent: *research, needs: [brief] }
+  check-sources:
+    run: node check/sources.mjs clova notion otter tldv
+    needs: [research-clova, research-notion, research-otter, research-tldv]
+    inputs: ["research/**", "check/sources.mjs"]
+    report: "OK|FAIL"
+  compare:
+    agent: research/*.md 4개를 읽고 compare.md에 비교표(행=기준, 열=후보)와 기준별 한 줄 판정을 써라. 조사 파일에 없는 사실은 지어내지 말고 빈칸은 "확인 못 함".
+    needs: [check-sources]
+  report:
+    agent: |
+      brief.md와 compare.md, research/*.md를 바탕으로 팀장에게 줄 보고서 report.md를 한국어로 써라.
+      소제목은 정확히: ## 한눈에 보기, ## 비교표, ## 상황별 추천, ## 주의할 점, ## 출처. 본문 1500~6000자, 출처 URL 4개 이상.
+    needs: [compare]
+  check-report:
+    run: node check/report.mjs
+    needs: [report]
+    inputs: ["report.md", "check/report.mjs"]
+    report: "REPORT|FAIL"
+  fact-check:
+    agent: |
+      report.md에서 확인할 수 있는 구체적 주장 5개(가격, 지원 언어, 데이터 위치 등)를 골라 웹에서 다시 확인하고 fact-check.md에 주장, 확인 결과, 출처를 표로 써라.
+      틀린 주장이 있으면 report.md를 고치지 말고, 마지막 줄에 "FAILED: <틀린 주장 요약>"을 출력해라. 모두 맞으면 "fact-check ok"를 출력해라.
+    needs: [check-report]
