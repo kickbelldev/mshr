@@ -7,7 +7,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 | `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh. 설치하면 `bin/`이 PATH에 올라가 npm 설치 없이 `msh`가 된다 (Node.js 20+) | Claude Code |
 | `skills/mshr/` | 에이전트용 사용법 (skills/mshr/ 사본) | 전부 |
 | `hooks/pane.tsx` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 노드가 도는 동안 2초마다 갱신한다. `/mshr-pane`으로 다시 연다 | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
-| `.mcp.json` → `msh mcp` | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령)와 `mshr_map` 도구(실행 지도 화면) | 셸 없는 앱, 화면을 그리는 앱 |
+| `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령)와 `mshr_map` 도구(실행 지도 화면) | 셸 없는 앱, 화면을 그리는 앱 |
 | `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
 | `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |
 
@@ -38,4 +38,5 @@ claude plugin validate plugin
 ## 확인한 것과 못 한 것
 
 - 확인: Claude Code에 `--plugin-dir plugin`으로 올려 `msh`가 PATH에 잡히고, MCP 서버가 붙고 `mshr_map`이 응답하는 것. 패널 훅이 로드되는 것과 패널 테스트(네 화면 종류). 지도 화면을 가짜 호스트에 띄워 초기화, 테마, 새로 고침이 도는 것.
-- 아직: 실제 Claude 데스크톱·ChatGPT·Codex 앱에 설치해 화면이 뜨는 것. Codex의 로컬 MCP 명령 경로 규칙은 문서에 없어서 `.mcp.json`이 `${CLAUDE_PLUGIN_ROOT}`, `PLUGIN_ROOT`, 현재 폴더의 `bin/msh`, PATH의 `msh` 순서로 찾는다.
+- MCP 설정을 둘로 나눈 이유: Claude는 `${CLAUDE_PLUGIN_ROOT}`만 펼치고 모르는 `${PLUGIN_ROOT}`가 있으면 설정을 잘못됐다고 기록한다. Codex(0.172)는 `${CLAUDE_PLUGIN_ROOT}`를 펼치지 않고 MCP 프로세스에 환경 변수도 거의 주지 않는다(직접 띄워 확인). 그래서 Claude는 `.claude-plugin/plugin.json` 안의 `mcpServers`를 쓰고(그러면 `.mcp.json`은 읽지 않는다), Codex용 `.mcp.json`은 Codex가 아는 `${PLUGIN_ROOT}`를 인자와 `cwd`로 넘기고, 못 받으면 `./bin/msh`, PATH의 `msh` 순서로 찾는다.
+- 아직: 실제 Claude 데스크톱·ChatGPT·Codex 앱에 설치해 화면이 뜨는 것. Codex가 플러그인 설치 때 `${PLUGIN_ROOT}`를 펼치는지는 Codex 바이너리에 그 자리표시자가 있는 것만 확인했다.
