@@ -60,9 +60,14 @@ Node fields:
   research-{tool}:
     agent: "Research {name}; write research/{tool}.md"
     each: [{ tool: clova, name: Clova Note }, { tool: otter, name: Otter.ai }]
-  check-{tool}: { run: "node check.mjs {tool}", needs: [research-{tool}], fixes: research-{tool}, each: [{ tool: clova }, { tool: otter }] }
-  compare: { agent: "Compare the tools", needs: [check-{tool}] }   # waits for every check-*
+  check-{tool}:
+    run: node check.mjs {tool}
+    needs: ["research-{tool}"]
+    fixes: research-{tool}
+    each: [{ tool: clova }, { tool: otter }]
+  compare: { agent: "Compare the tools", needs: ["check-{tool}"] }   # waits for every check-*
   ```
+  Inside `[ ]` and `{ }`, quote anything that contains `{name}`; YAML otherwise reads the braces as a map.
   The loaded graph holds the expanded nodes (`research-clova`, ...); `msh export` writes them out expanded.
 - `report`: a regex that picks the lines for the summary (e.g. `report: "SMOKE|PASS|FAIL"`). Use it when the useful line is not near the end of the output.
 - `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.

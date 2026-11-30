@@ -120,7 +120,17 @@ function readInput(file: string): string {
 
 /** YAML 1.2는 JSON을 포함하므로 둘 다 같은 파서로 읽는다. */
 function loadGraph(file: string): GraphSpec {
-  return parseYaml(readInput(file)) as GraphSpec;
+  const text = readInput(file);
+  try {
+    return parseYaml(text) as GraphSpec;
+  } catch (e) {
+    // [research-{tool}]처럼 [] 안의 {이름}은 YAML이 맵으로 읽는다. 흔한 실수라 고칠 방법을 붙인다.
+    const msg = (e as Error).message;
+    if (/\[[^\]\n]*\{\w+\}/.test(text) && /flow|Missing ,/i.test(msg)) {
+      throw new UsageError(`${msg}\nhint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
+    }
+    throw e;
+  }
 }
 
 const list = (v: string | undefined): string[] =>
