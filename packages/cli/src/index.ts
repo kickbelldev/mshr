@@ -55,11 +55,14 @@ import {
 
 const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
-/** 에이전트용 사용법(SKILL.md). 배포된 패키지에는 skill/에 들어 있고, 저장소에서는 skills/mshr/를 본다. */
-function skillPath(): string {
-  const candidates = ["../skill/SKILL.md", "../../../skills/mshr/SKILL.md"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+/**
+ * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소에서는 skills/mshr/를 본다.
+ */
+function skillPath(part?: string): string {
+  const file = part ? `references/${part}.md` : "SKILL.md";
+  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
   const found = candidates.find((p) => existsSync(p));
-  if (!found) throw new UsageError("SKILL.md not found in this installation");
+  if (!found) throw new UsageError(part ? `no skill section "${part}" (try: msh skill teams)` : "SKILL.md not found in this installation");
   return found;
 }
 
@@ -104,7 +107,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh release <id>...          put claimed nodes back in the queue
 
 Setup
-  msh skill [--path]           print the agent skill (SKILL.md) to give your agent, or its file path
+  msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
+                               'teams' prints the guide for teams of interactive members
 
 Inspect
   msh status                   one-screen summary
@@ -248,7 +252,7 @@ async function main(argv: string[]): Promise<number> {
 
   switch (command) {
     case "skill": {
-      const path = skillPath();
+      const path = skillPath(rest[0]);
       if (values.path) console.log(path);
       else process.stdout.write(readFileSync(path, "utf8"));
       return 0;

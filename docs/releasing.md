@@ -20,4 +20,4 @@ npm `@mshr` 스코프에 패키지 6개를 같은 버전으로 낸다: `@mshr/co
 ## 패키지에 들어가는 것
 
 - 모든 패키지: `dist/`, `README.md`, `LICENSE`, `package.json`.
-- `@mshr/cli`는 `skill/SKILL.md`도 넣는다. 빌드 때 `scripts/copy-skill.mjs`가 `skills/mshr/SKILL.md`를 복사한다 (원본은 하나, 복사본은 git에 넣지 않는다). `msh skill`이 이 파일을 출력한다.
+- `@mshr/cli`는 `skill/`(SKILL.md와 references/)도 넣는다. 빌드 때 `scripts/copy-skill.mjs`가 `skills/mshr/`를 복사한다 (원본은 하나, 복사본은 git에 넣지 않는다). `msh skill`이 SKILL.md를, `msh skill teams`가 부록을 출력한다.

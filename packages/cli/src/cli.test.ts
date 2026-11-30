@@ -22,6 +22,7 @@ describe("msh", () => {
     expect(msh("--version").trim()).toBe(pkg.version);
     expect(msh("skill")).toMatch(/^---\nname: mshr\n/);
     expect(existsSync(msh("skill", "--path").trim())).toBe(true);
+    expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
   it("runs the plan, run, wait, next, done loop", () => {
