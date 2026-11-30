@@ -28,25 +28,31 @@
 |---|---|
 | `assets/brand/logo-light.svg` | 밝은 배경용 로고 (심볼 + 워드마크) |
 | `assets/brand/logo-dark.svg` | 어두운 배경용 로고 |
-| `assets/brand/mark-light.svg`, `mark-dark.svg` | 심볼만 (아바타, 파비콘, 작은 자리) |
+| `assets/brand/mark.svg` | 심볼만, 주황 (기본) |
+| `assets/brand/mark-ink.svg`, `mark-white.svg` | 심볼 한 색 버전 (밝은 배경 흑색, 주황·어두운 배경 흰색) |
+| `assets/brand/app-icon.svg` | 주황 바탕 앱 아이콘 |
+| `assets/brand/small/` | 16·24·32px 픽셀 맞춤 심볼(SVG, PNG)과 `favicon.ico` |
 | `assets/brand/social-preview.png` | GitHub 소셜 미리보기 (1280×640) |
 
-- 심볼: 썰매 활주부 위에 작은 작업 그래프가 실려 있다. 썰매꾼은 터미널 프롬프트와 커서(`>▌`)이고, 그래프가 갈라져 병렬로 달린 끝의 노드는 썰매를 끄는 개(귀 처진 개 얼굴)다. 에이전트는 셸에서 지시하고, 그래프가 끈다는 이야기다.
-- 워드마크: JetBrains Mono ExtraBold(OFL)를 윤곽선으로 바꾼 것이라 글꼴 설치 없이 보인다.
+- 심볼: 앞으로 기운 굵은 `m`. 세 다리 끝이 하나의 사선 위에 놓여, 병렬 작업이 각자 끝나면서도 한 방향으로 나아가는 느낌을 준다.
+- 광학 보정: 아치 윗부분은 다리보다 10% 얇고, 아치는 원보다 살짝 각진 곡선이다. 다리 끝 모서리 반경은 4.5(64 단위 기준).
+- 16·24·32px에서는 축소본 대신 `small/`의 픽셀 맞춤 버전을 쓴다. 다리 폭과 틈이 정수 픽셀이고, 기울기는 일정한 계단으로 처리했다.
+- 워드마크: Inter Display Bold(OFL)를 자간 -3%로 좁혀 윤곽선으로 바꾼 것이라 글꼴 설치 없이 보인다.
 - 로고 둘레에 심볼 높이의 1/4 이상 여백을 둔다. 늘리거나 기울이거나 색을 바꾸지 않는다.
 
 ## 색
 
 | 이름 | 값 | 쓰임 |
 |---|---|---|
-| Harness Orange | `#F25C1F` | 노드, 강조, 링크 강조 |
-| Ink | `#1B2333` | 밝은 배경의 선과 글자 |
-| Snow | `#F3F5F8` | 어두운 배경의 선과 글자 |
-| Night | `#0F141C` | 어두운 배경 |
+| Harness Orange | `#F25C1F` | 심볼, 강조 |
+| Ink | `#14161B` | 밝은 배경의 글자 |
+| Snow | `#F4F4F1` | 어두운 배경의 글자 |
+| Night | `#0E1014` | 어두운 배경 |
 
 주황은 강조에만 쓰고, 본문 글자색으로 쓰지 않는다.
 
 ## 글꼴
 
-- 코드, 명령, 워드마크: JetBrains Mono
+- 워드마크: Inter Display Bold
 - 본문, 제목: Inter
+- 코드, 명령: JetBrains Mono
