@@ -259,7 +259,8 @@ When `msh wait` says the team setup needs a decision, read the signals and act:
 - one team has a queue while members elsewhere are idle: `msh move <member> --team <t>` (applied after its current node) or `msh assign`
 - a node changed files owned by another team: review it, or reassign follow-up work to the owner
 - a member needs a person (folder trust dialog, permission prompt): tell the user which member and what it asks; you cannot answer it for them
-- `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams; `msh assign <node> --lead` to take a node back
+- a question (`ask-N`) is stuck: either everyone who could answer is busy (after a minute), or they are all waiting for answers to their own questions (a deadlock, reported at once). Answer it yourself: `msh next ask-N`, then `msh done ask-N --summary "<answer>"` (or `--file`); answering one question of a deadlock usually frees the rest
+- `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams (a team with live members cannot be removed); `msh team merge <a> --into <b>` when two teams keep touching each other's files or waiting on each other: owns, nodes and members move to `b`, and work in progress keeps going; `msh assign <node> --lead` to take a node back
 
 Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (the hint `msh members up` prints says where to look).
 

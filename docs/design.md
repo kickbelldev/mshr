@@ -139,7 +139,7 @@ nodes:
   cart-api: { agent: "...", team: checkout, role: backend }
 ```
 
-명령: `msh team add/rm`, `msh assign <node> --team t [--role r] | --lead`, `msh members up --team t --role r [-n] [--agent cmd] [--term tmux]`, `msh members down`, `msh move <member> --team t`(작업 중이면 끝난 뒤), `msh org`, `msh work`, `msh task`, `msh release`.
+명령: `msh team add/rm/merge`, `msh assign <node> --team t [--role r] | --lead`, `msh members up --team t --role r [-n] [--agent cmd] [--term tmux]`, `msh members down`, `msh move <member> --team t`(작업 중이면 끝난 뒤), `msh org`, `msh work`, `msh task`, `msh release`.
 
 리드를 깨우는 신호(`msh wait`가 `org` 이유로 반환, 같은 신호는 한 번만):
 - 팀에 준비된 노드가 있는데 맡을 멤버(역할)가 없음
@@ -147,6 +147,13 @@ nodes:
 - 팀 노드가 다른 팀 `owns` 영역 파일을 바꿈 (claim 이후 바뀐 파일을 git과 수정 시각으로 찾고, 같은 시간에 일하던 팀의 자기 영역 변경은 제외)
 - 멤버 화면에 사람이 답할 확인 창이 뜸 (폴더 신뢰, 권한 확인)
 - 팀이 없는 agent 노드가 준비됨 (`agent` 이유)
+- 질문(`msh ask`)을 아무도 안 가져감: 답할 멤버가 모두 바빠 1분이 넘었거나, 답할 멤버가 모두 자기 질문의 답을 `--wait`로 기다리는 교착(바로 알림). 리드가 `msh next ask-N`으로 직접 답한다.
+
+쏠림 신호는 옮겨 와서 그 노드를 실제로 맡을 수 있는(역할이 맞는) 멤버만 놀고 있는 멤버로 꼽는다. 경계 신호는 같은 폴더에서 일할 때 claim 시점에 이미 바뀌어 있던 파일을 적어 두고(`claim-files.json`) 그 뒤 바뀐 파일만 노드의 변경으로 센다. 같은 시간에 일하던 팀의 자기 영역 변경과는 구별할 수 없어 그런 경우는 알리지 않는다(놓칠 수는 있어도 엉뚱한 노드를 짚지는 않는다). 정확히 잡으려면 `isolation: worktree`.
+
+안전장치: 살아 있는 멤버가 있는 팀은 `msh team rm`이 거부한다. `msh team merge a --into b`는 a의 `owns`를 b에 더하고 a의 노드와 멤버를 b로 옮긴 뒤 a를 지운다. 진행 중인 claim은 풀지 않는다(멤버와 노드가 같이 옮겨 가므로). 합친 팀의 멤버 수가 `maxPerTeam`을 넘으면 거부한다.
+
+신호 전 구간 시험: `node scripts/signals-e2e.mjs [--worktree]`는 tmux에 각본 멤버(`scripts/fake-member.mjs`, LLM 없음)를 띄우고 스크립트가 리드를 맡아, `msh wait`가 멤버 없음, 질문 교착, 쏠림, (worktree면) 경계 신호로 깨어나고 리드의 대응으로 그래프가 끝나는지 확인한다.
 
 역할을 넘는 일: `role`만 있고 `team`이 없는 노드는 그 역할을 가진 아무 팀 멤버가 맡는다. `review: <role>`은 다른 팀의 그 역할 멤버가 하는 `<id>-review` 노드를 붙인다. `msh note --role r`은 역할 노트(작업 지시에 붙음), `msh ask --role r --wait`는 다른 팀 같은 역할에게 묻는 질문 노드다. 긴 글은 `--file`로 넘긴다(셸 인자에 `>`나 따옴표가 들어가면 멤버 에이전트가 권한 확인에서 멈춘다).
 

@@ -191,4 +191,53 @@ nodes:
       /named graph "nope" \(from MSHR_GRAPH\) not found/,
     );
   });
+  it("merges a team into another, keeping work in progress, and refuses to remove a team with members", () => {
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+teams:
+  users: { owns: ["src/users/**"] }
+  todos: { owns: ["src/todos/**"] }
+nodes:
+  u1: { agent: "users api", team: users, role: backend }
+  u2: { agent: "users ui", team: users, role: frontend }
+  t1: { agent: "todos api", team: todos, role: backend }
+`,
+    );
+    msh("plan");
+    msh("run", "--foreground");
+    // 멤버 정보는 msh work가 쓰는 것과 같은 파일에 직접 둔다 (터미널 없이).
+    const mpath = join(dir, ".mshr", "members.json");
+    const now = new Date().toISOString();
+    writeFileSync(mpath, JSON.stringify({ "u-be": { team: "users", roles: ["backend"], state: "busy", lastSeen: now } }));
+    expect(msh("work", "--as", "u-be", "--timeout", "5")).toContain("u1");
+    expect(() => msh("team", "rm", "users")).toThrow(/still has members: u-be/);
+    const r = json("team", "merge", "users", "--into", "todos");
+    expect(r).toMatchObject({ ok: true, nodes: 2, members: ["u-be"] });
+    const status = json("status");
+    expect(JSON.stringify(status)).toContain("u1");
+    const graph = msh("export");
+    expect(graph).toContain("src/users/**");
+    expect(graph).not.toMatch(/^ {2}users:/m);
+    expect(graph).toMatch(/u1:\n\s+agent: users api\n\s+team: todos\n\s+role: backend/);
+    expect(JSON.parse(readFileSync(mpath, "utf8"))["u-be"].team).toBe("todos");
+    // 진행 중이던 u1은 claim이 그대로고, 옮겨 간 멤버가 끝낼 수 있다.
+    expect(msh("show", "u1")).toMatch(/claimed/);
+    msh("done", "u1", "--summary", "ok");
+    expect(msh("show", "u1")).toMatch(/succeeded/);
+    // 이제 멤버가 없는 팀은 지울 수 있다.
+    msh("team", "add", "spare");
+    msh("team", "rm", "spare");
+  });
+  it("gives questions asked at the same moment their own ids", async () => {
+    writeFileSync(join(dir, "mshr.yaml"), "version: 1\nnodes:\n  a: { run: \"true\", inputs: [] }\n");
+    msh("plan");
+    const { spawn } = await import("node:child_process");
+    const ask = (i: number) =>
+      new Promise<void>((done) => spawn(process.execPath, [CLI, "ask", "--role", "be", `q${i}`, "--as", `m${i}`], { cwd: dir }).on("exit", () => done()));
+    await Promise.all([1, 2, 3, 4, 5, 6].map(ask));
+    const graph = msh("export");
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`ask-${i}:`);
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`askedBy: m${i}`);
+  });
 });

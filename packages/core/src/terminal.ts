@@ -63,7 +63,9 @@ export const tmuxAdapter: TerminalAdapter = {
     const base = exists
       ? ["new-window", "-d", "-t", `=${group}:`, "-n", name]
       : ["new-session", "-d", "-s", group, "-n", name, "-x", "200", "-y", "50"];
-    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, command]).trim();
+    // 셸 시작 파일이 PATH를 새로 짜는 환경이 있다 (-e로 준 PATH가 사라져 멤버가 msh를 못 찾는다). 명령 앞에서 다시 정한다.
+    const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
+    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, run]).trim();
   },
   send(target, text) {
     tmux(["send-keys", "-t", target, "-l", text]);
@@ -77,8 +79,10 @@ export const tmuxAdapter: TerminalAdapter = {
   alive(target) {
     try {
       return tmux(["display-message", "-p", "-t", target, "#{pane_dead}"]).trim() === "0";
-    } catch {
-      return false;
+    } catch (e) {
+      // 창이 없거나 서버가 없을 때만 죽은 것으로 본다. 소켓에 닿지 못하는 경우(샌드박스 안 등)는 알 수 없으니 살아 있다고 둔다.
+      const err = String((e as { stderr?: unknown }).stderr ?? e);
+      return !/can't find|no server running|no such (session|window|pane)/i.test(err);
     }
   },
   close(target) {

@@ -38,6 +38,8 @@ export interface NodeSpec {
   reviewOf?: string;
   /** msh ask로 만든 질문 노드: 물어본 멤버(또는 lead). 답은 역할 노트에 남고 물어본 쪽에 전달된다. */
   askedBy?: string;
+  /** msh ask --wait: 물어본 쪽이 답이 올 때까지 멈춰 있다 (자기 노드를 쥔 채로). 교착 판단에 쓴다. */
+  askWaits?: boolean;
   /** 실패하면 자동으로 다시 실행할 횟수 (기본 0). agent 노드는 실패 요약을 피드백으로 받는다. */
   retries?: number;
   /** 요약에 쓸 줄을 고르는 정규식 (예: "SMOKE|pass|fail"). 없으면 마지막 몇 줄. */
@@ -165,7 +167,8 @@ export type PatchOp =
   | { op: "add"; id: string; node: NodeSpec }
   | { op: "remove"; id: string }
   /** 노드의 팀/역할을 바꾼다 (결과는 그대로, 아직 안 끝난 노드의 담당만 바뀜). null이면 리드 몫으로. */
-  | { op: "assign"; id: string; team: string | null; role?: string | null }
+  /** keepClaim: 맡은 멤버가 같이 옮겨 갈 때(팀 합치기) 진행 중인 claim을 풀지 않는다. */
+  | { op: "assign"; id: string; team: string | null; role?: string | null; keepClaim?: boolean }
   /** 팀 추가/수정, null이면 삭제 (그 팀 노드는 리드 몫이 된다). */
   | { op: "team"; name: string; team: TeamSpec | null }
   | { op: "replace"; id: string; node: NodeSpec }

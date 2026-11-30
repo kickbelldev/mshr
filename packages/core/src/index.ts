@@ -16,6 +16,7 @@ export { claimNext as claimAgentNode, describeTask, type ClaimOptions } from "./
 export { canTake, routeOf, type Route } from "./runners.js";
 export { globsOverlap } from "./graph.js";
 export {
+  ASK_STALL_MS,
   attentionLine,
   bootPrompt,
   checkHire,

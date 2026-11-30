@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -70,6 +71,36 @@ export class Store {
 
   get eventsPath(): string {
     return join(this.dir, "events.jsonl");
+  }
+
+  /**
+   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (mkdir은 원자적).
+   * 두 멤버가 같은 순간에 msh ask를 하면 둘 다 같은 그래프를 보고 고쳐서 한쪽 변경이 사라졌다.
+   * 10초 넘게 남은 잠금은 죽은 프로세스의 것으로 보고 치운다.
+   */
+  withLock<T>(fn: () => T): T {
+    const lock = join(this.dir, "graph.lock");
+    const wait = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; ; i++) {
+      try {
+        mkdirSync(lock);
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        try {
+          if (Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true });
+        } catch {
+          // 그 사이 풀림
+        }
+        if (i > 2000) throw new Error(`could not lock ${lock}`);
+        Atomics.wait(wait, 0, 0, 5);
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+    }
   }
 
   append(event: Event): void {
