@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCycle, validateGraph, expandTemplates } from "./graph.js";
+import { findCycle, validateGraph, expandTemplates, planWarnings } from "./graph.js";
 import type { GraphSpec } from "./types.js";
 
 describe("validateGraph", () => {
@@ -66,3 +66,25 @@ describe("expandTemplates", () => {
   });
 });
 
+
+describe("planWarnings", () => {
+  const warn = (nodes: GraphSpec["nodes"]) => planWarnings({ version: 1, nodes }).map((w) => `${w.node ?? "-"}: ${w.message}`);
+
+  it("flags an agent node with no check after it, and one asked to change many files", () => {
+    const w = warn({ big: { agent: "Fix src/a.ts, src/b.ts and src/c.ts." } });
+    expect(w).toEqual([expect.stringMatching(/^big: no check/), expect.stringMatching(/^big: .*3 files/)]);
+  });
+
+  it("does not count test files or files it is told only to read", () => {
+    const w = warn({
+      fix: { agent: "Make test/ledger.test.js pass by editing ONLY src/ledger.js (src/money.js is already fixed; do not edit it). Do not touch src/report.js." },
+      check: { run: "npm test", needs: ["fix"] },
+    });
+    expect(w).toEqual([]);
+  });
+
+  it("says when agent nodes can only run one at a time", () => {
+    const w = warn({ a: { agent: "a" }, b: { agent: "b", needs: ["a"] }, c: { agent: "c", needs: ["b"] }, t: { run: "true", needs: ["a", "b", "c"] } });
+    expect(w.at(-1)).toMatch(/only run one at a time/);
+  });
+});

@@ -344,6 +344,17 @@ const AGENT_TEXT_LONG = 700;
  * - 결과물 여러 개를 한 번에 요구하는 agent 노드 (파일 경로 3개 이상, 번호 목록 3개 이상, 아주 긴 지시)
  * - agent 노드가 여럿인데 한 번에 하나씩만 돌 수 있는 그래프
  */
+const FILE_RE = /[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g;
+/** 읽기만 하라는 파일과 테스트 파일은 빼고, 지시문이 바꾸라는 파일들. */
+function filesToChange(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const clause of text.split(/[.;:()\n]\s|[;()\n]/)) {
+    if (/\b(do not|don't|never|only read|read-only|already|without (?:editing|changing|touching))\b/i.test(clause)) continue;
+    for (const f of clause.match(FILE_RE) ?? []) if (!/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.\w+$/.test(f)) out.add(f);
+  }
+  return out;
+}
+
 export function planWarnings(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];
   const nodes = graph.nodes;
@@ -352,7 +363,7 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     const checked = Object.values(nodes).some((m) => m.run !== undefined && (m.needs ?? []).includes(id));
     if (!checked && !isDynamicEach(node.each)) out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
     const text = node.agent ?? "";
-    const files = new Set(text.match(/[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g) ?? []);
+    const files = filesToChange(text);
     const numbered = (text.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
     if (files.size >= 3 || numbered >= 3 || text.length > AGENT_TEXT_LONG) {
       const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text.length} characters`;
