@@ -75,6 +75,12 @@ describe("planWarnings", () => {
     expect(w).toEqual([expect.stringMatching(/^big: no check/), expect.stringMatching(/^big: .*3 files/)]);
   });
 
+  it("does not ask for a check after an agent node that only reads and reports", () => {
+    const w = warn({ test: { run: "npm test", optional: true }, review: { agent: "테스트 결과를 보고 실패 원인을 정리해라. 코드는 고치지 마라.", needs: ["test"] }, explain: { agent: "Summarize the failures for the team", needs: ["test"] } });
+    expect(w).toEqual([]);
+    expect(warn({ impl: { agent: "로그인 화면을 구현해라" } })).toEqual([expect.stringMatching(/^impl: no check/)]);
+  });
+
   it("does not count test files or files it is told only to read", () => {
     const w = warn({
       fix: { agent: "Make test/ledger.test.js pass by editing ONLY src/ledger.js (src/money.js is already fixed; do not edit it). Do not touch src/report.js." },

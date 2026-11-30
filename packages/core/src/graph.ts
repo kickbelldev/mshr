@@ -358,13 +358,23 @@ function filesToChange(text: string): Set<string> {
   return out;
 }
 
+/**
+ * 무언가를 만들거나 바꾸라는 지시인가. 정리, 리뷰, 보고처럼 읽고 말하는 노드에는 검사를 붙일 것이 없다.
+ * 바꿀 파일이 적혀 있거나, 만들고 고치는 동사가 있으면 바꾸는 노드로 본다.
+ */
+function changesThings(text: string): boolean {
+  if (filesToChange(text).size > 0) return true;
+  const said = text.split(/[.;:()\n]\s|[;()\n]/).filter((c) => !/\b(do not|don't|never|without)\b|지 ?마|지 ?말|금지/i.test(c)).join(" ");
+  return /\b(fix|implement|write|edit|add|create|change|update|refactor|build|make|rename|remove|delete|port|migrate)\b|고쳐|고치|구현|작성|추가|수정|만들|바꿔|바꾸|변경|삭제|옮겨/i.test(said);
+}
+
 export function planWarnings(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];
   const nodes = graph.nodes;
   const agents = Object.entries(nodes).filter(([, n]) => n.agent !== undefined && !n.reviewOf && !n.planner && !n.askedBy);
   for (const [id, node] of agents) {
     const checked = Object.values(nodes).some((m) => m.run !== undefined && (m.needs ?? []).includes(id));
-    if (!checked && !isDynamicEach(node.each)) out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
+    if (!checked && !isDynamicEach(node.each) && changesThings(node.agent ?? "")) out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
     const text = node.agent ?? "";
     const files = filesToChange(text);
     const numbered = (text.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
