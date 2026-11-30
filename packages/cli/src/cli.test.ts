@@ -14,7 +14,8 @@ const json = (...args: string[]) => JSON.parse(msh(...args, "--json"));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "mshr-cli-"));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+// 백그라운드 워커가 막 끝나며 .mshr에 쓰는 중일 수 있다 (macOS에서 ENOTEMPTY).
+afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe("msh", () => {
   it("prints the package version and the bundled skill", () => {
