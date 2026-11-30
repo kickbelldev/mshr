@@ -8,6 +8,8 @@ export interface NodeState {
   exitCode?: number;
   summary?: string;
   costUsd?: number;
+  /** 노드가 남긴 구조화된 결과 (JSON). */
+  result?: unknown;
   /** 먼저 기록된 claim의 토큰. 동시에 claim하면 이 토큰을 가진 쪽이 이긴다. */
   claimToken?: string;
   /** claim한 세션 이름. */
@@ -33,8 +35,8 @@ export interface GraphState {
   nodes: Map<string, NodeState>;
 }
 
-const OK: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached"]);
-const TERMINAL: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "failed", "blocked"]);
+const OK: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "skipped"]);
+const TERMINAL: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "failed", "blocked", "skipped"]);
 
 export const isOk = (s: NodeStatus): boolean => OK.has(s);
 export const isTerminal = (s: NodeStatus): boolean => TERMINAL.has(s);
@@ -117,9 +119,9 @@ export function deriveState(events: TimedEvent[]): GraphState {
         // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
         // 실패한 agent 노드를 사람이나 호스트가 성공으로 덮어쓰는 것(msh done)은 허용한다.
         const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
-        if (!override && (e.status === "cached" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
+        if (!override && (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
         if (e.key && ns.key && e.key !== ns.key) break;
-        if (e.status !== "cached") {
+        if (e.status !== "cached" && e.status !== "skipped") {
           const t = tally.get(e.id) ?? { attempts: 0, cost: 0 };
           tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });
         }
@@ -135,6 +137,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
           exitCode: e.exitCode,
           summary: e.summary,
           costUsd: e.costUsd,
+          result: e.result,
           finishedAt: e.ts,
         });
         break;
@@ -157,6 +160,7 @@ function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {
     memo.set(id, false);
     const result = (graph.nodes[id]?.needs ?? []).some((dep) => {
       const s = nodes.get(dep)?.status;
+      if (s === "failed" && graph.nodes[dep]?.optional) return false;
       return s === "failed" || failedUpstream(dep);
     });
     memo.set(id, result);
@@ -173,7 +177,18 @@ export function launchable(state: GraphState): string[] {
   if (!graph) return [];
   return Object.keys(graph.nodes).filter((id) => {
     if (nodes.get(id)?.status !== "pending") return false;
-    return (graph.nodes[id]!.needs ?? []).every((dep) => isOk(nodes.get(dep)?.status ?? "pending"));
+    return (graph.nodes[id]!.needs ?? []).every((dep) => {
+      const s = nodes.get(dep)?.status ?? "pending";
+      return isOk(s) || (s === "failed" && graph.nodes[dep]?.optional === true);
+    });
+  });
+}
+
+/** 직접 의존 노드의 상태, 요약, 결과. 프롬프트와 $MSHR_UPSTREAM에 쓴다. */
+export function upstreamOf(state: GraphState, id: string): { id: string; status: string; summary: string; result?: unknown }[] {
+  return (state.graph?.nodes[id]?.needs ?? []).map((dep) => {
+    const ns = state.nodes.get(dep);
+    return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "", ...(ns?.result !== undefined ? { result: ns.result } : {}) };
   });
 }
 

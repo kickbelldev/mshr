@@ -69,10 +69,48 @@ Node fields:
   ```
   Inside `[ ]` and `{ }`, quote anything that contains `{name}`; YAML otherwise reads the braces as a map.
   The loaded graph holds the expanded nodes (`research-clova`, ...); `msh export` writes them out expanded.
+  In `run`, each value goes in as one quoted shell word.
+- `result: "<shape of the JSON>"`: the node hands structured data to later nodes. A run node writes JSON to `$MSHR_RESULT`; a headless agent is told to; an interactive one passes `msh done <id> --result '<json>'`. Later nodes see it in their prompt, run nodes in the JSON file `$MSHR_UPSTREAM`.
+- `each: { from: <node>, path: items }`: expand at run time, one node per item of that node's result list (object items give `{field}`, every item gives `{item}` and `{index}`). If the list changes on a later run, msh re-expands: new items get nodes, gone items are removed, unchanged items keep their cached result. `needs: ["fix-{file}"]` waits for whatever the list turned out to be.
+- `planner: true`: the node's result is `{ "ops": [...] }` (add, replace, remove, rewire, as in `msh patch`) for the graph after it. msh applies it when the node finishes. It cannot change itself or the nodes before it.
+- `when: { from: <node>, path: verdict, equals: needs-work }` (or `notEquals`, `in: [...]`, or just `from`/`path` for "is set"): run only if true, otherwise the node is `skipped`. A node whose needs were all skipped is skipped too; a node with at least one need that ran still runs.
+- `optional: true`: if it fails, later nodes go on anyway (e.g. an advisory lint).
 - `report`: a regex that picks the lines for the summary (e.g. `report: "SMOKE|PASS|FAIL"`). Use it when the useful line is not near the end of the output.
 - `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.
 
 Prefer `run` nodes. Every step msh runs is a step you do not spend tokens on.
+
+### Splitting work
+
+A graph that is too coarse runs one agent at a time and redoes everything when one part fails. Split agent work like this:
+
+- **One deliverable per agent node**: one file, one module, one section, one target. If the instruction says "and" between separate results, make separate nodes.
+- **A check right after each agent node**: a `run` node that tests just that deliverable (its unit tests, a format or length check), with `fixes: <agent node>` so failures go back automatically. Put the full test suite after all of them.
+- **Investigate, then fan out**: when the parts are only known after looking (which tests fail, which pages to write, which candidates to compare), add a node that lists them as its `result` and expand the work with `each: { from: ... }`. Do not put "find the problems and fix them" in one node.
+- **Decide with data, not prose**: a reviewer or judge node returns a `result` like `{ "verdict": "ok" | "needs-work" }`; branch with `when`.
+- **Use a planner node** when even the shape of the follow-up work depends on what was found.
+
+`msh plan` prints splitting hints when an agent node has no check after it, asks for several deliverables, or when agent nodes can only run one at a time. Treat them as a prompt to split, not as errors.
+
+Example: fix failing tests without knowing in advance which ones fail.
+
+```yaml
+nodes:
+  triage:
+    run: node scripts/failing-modules.mjs > "$MSHR_RESULT"   # prints ["parser", "dates"]
+    inputs: ["src/**", "test/**"]
+    result: list of module names with failing tests
+  fix-{item}:
+    agent: Make test/{item}.test.js pass by fixing src/{item}.js only.
+    each: { from: triage }
+  test-{item}:
+    run: node --test test/{item}.test.js
+    needs: ["fix-{item}"]
+    fixes: fix-{item}
+    inputs: ["src/**", "test/**"]
+    each: { from: triage }
+  test-all: { run: npm test, needs: ["test-{item}"], inputs: ["src/**", "test/**"] }
+```
 
 ## 2. Run and wait
 

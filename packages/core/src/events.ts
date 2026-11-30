@@ -1,6 +1,6 @@
 import type { GraphSpec, PatchOp } from "./types.js";
 
-export type FinishStatus = "succeeded" | "failed" | "cached";
+export type FinishStatus = "succeeded" | "failed" | "cached" | "skipped";
 
 /** .mshr/events.jsonl 한 줄. 모든 상태는 이 로그를 재생해서 얻는다. */
 export type Event =
@@ -30,6 +30,8 @@ export type Event =
       summary: string;
       /** 헤드리스 러너가 알려 준 비용(USD). */
       costUsd?: number;
+      /** 노드가 남긴 구조화된 결과 (JSON). */
+      result?: unknown;
     };
 
 export type TimedEvent = Event & { ts: string };

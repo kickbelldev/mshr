@@ -1,0 +1,202 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimNext, completeAgent } from "./agent.js";
+import { runWorker } from "./engine.js";
+import { expandTemplates, validateGraph } from "./graph.js";
+import { deriveState } from "./state.js";
+import { Store } from "./store.js";
+import type { GraphSpec } from "./types.js";
+
+let root: string;
+let store: Store;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "mshr-reshape-"));
+  store = Store.init(root);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const plan = (graph: GraphSpec) => {
+  const { graph: g, errors } = expandTemplates(graph);
+  expect(errors).toEqual([]);
+  expect(validateGraph(g)).toEqual([]);
+  store.append({ type: "plan", graph: g });
+};
+const state = () => deriveState(store.events());
+const statuses = () => Object.fromEntries([...state().nodes].map(([id, ns]) => [id, ns.status]));
+const run = () => runWorker(store, { pollMs: 20 });
+
+describe("results", () => {
+  it("hands a run node's JSON result to the next node", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        count: { run: `echo '{"n": 3}' > "$MSHR_RESULT"`, result: "{ n: number }" },
+        use: { run: `node -e 'const u=require(process.env.MSHR_UPSTREAM); console.log("got", u.count.result.n)'`, needs: ["count"] },
+      },
+    });
+    await run();
+    expect(state().nodes.get("count")!.result).toEqual({ n: 3 });
+    expect(state().nodes.get("use")!.summary).toContain("got 3");
+  });
+
+  it("fails a node that declares a result but writes none or writes bad JSON", async () => {
+    plan({ version: 1, nodes: { none: { run: "true", result: "{ n }" }, bad: { run: `echo nope > "$MSHR_RESULT"` } } });
+    await run();
+    expect(statuses()).toEqual({ none: "failed", bad: "failed" });
+    expect(state().nodes.get("none")!.summary).toMatch(/must write its result/);
+    expect(state().nodes.get("bad")!.summary).toMatch(/not valid JSON/);
+  });
+
+  it("puts upstream results and the result instructions into a headless agent's prompt", async () => {
+    plan({
+      version: 1,
+      runners: { cat: 'cat > /dev/null; echo \'["x"]\' > "$MSHR_RESULT"; echo DONE' },
+      nodes: {
+        pick: { run: `echo '{"tools": ["a", "b"]}' > "$MSHR_RESULT"`, result: "{ tools: string[] }" },
+        rank: { agent: "rank them", runner: "cat", needs: ["pick"], result: "list of tool names, best first" },
+      },
+    });
+    await run();
+    const prompt = readFileSync(join(store.dir, "runs", "rank", "prompt.md"), "utf8");
+    expect(prompt).toContain('"tools": [');
+    expect(prompt).toMatch(/Write this as JSON to .*result\.json.*best first/);
+    expect(state().nodes.get("rank")!.result).toEqual(["x"]);
+  });
+
+  it("requires a result from an interactive agent that declares one", async () => {
+    plan({ version: 1, nodes: { a: { agent: "decide", result: "{ verdict }" } } });
+    await run();
+    claimNext(store);
+    expect(() => completeAgent(store, "a", { summary: "ok" })).toThrow(/must hand over a result/);
+    completeAgent(store, "a", { summary: "ok", result: { verdict: "go" } });
+    expect(state().nodes.get("a")!.result).toEqual({ verdict: "go" });
+  });
+});
+
+describe("each.from: expanding from a result", () => {
+  const graph = (): GraphSpec => ({
+    version: 1,
+    nodes: {
+      list: { run: 'cat list.json > "$MSHR_RESULT"', inputs: ["list.json"], result: "{ items: { name }[] }" },
+      "work-{name}": { run: "echo working on {name} {index}/{label}", inputs: [], each: { from: "list", path: "items" }, vars: { label: "L" } },
+      join: { run: "echo joined", needs: ["work-{name}"] },
+    },
+  });
+
+  it("makes one node per item, and the join waits for all of them", async () => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "Alpha One" }, { name: "b" }] }));
+    plan(graph());
+    await run();
+    const st = state();
+    expect(Object.keys(st.graph!.nodes).sort()).toEqual(["join", "list", "work-alpha-one", "work-b"]);
+    expect(st.graph!.nodes.join!.needs).toEqual(["work-alpha-one", "work-b"]);
+    expect(st.nodes.get("work-alpha-one")!.summary).toContain("working on Alpha One 1/L");
+    expect(statuses()).toMatchObject({ join: "succeeded", "work-b": "succeeded" });
+  });
+
+  it("re-expands when the list changes, keeping unchanged items cached", async () => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "a" }, { name: "b" }] }));
+    plan(graph());
+    await run();
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "a" }, { name: "c" }] }));
+    store.append({ type: "reset" });
+    await run();
+    const st = state();
+    expect(Object.keys(st.graph!.nodes).sort()).toEqual(["join", "list", "work-a", "work-c"]);
+    expect(st.graph!.nodes.join!.needs).toEqual(["work-a", "work-c"]);
+    expect(st.nodes.get("work-a")!.status).toBe("cached");
+    expect(st.nodes.get("work-c")!.status).toBe("succeeded");
+    expect(st.nodes.get("join")!.status).toBe("succeeded");
+  });
+
+  it("an empty list lets the join run, and a later non-empty list brings the work back", async () => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [] }));
+    plan(graph());
+    await run();
+    expect(state().graph!.nodes.join!.needs).toEqual([]);
+    expect(statuses().join).toBe("succeeded");
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "z" }] }));
+    store.append({ type: "reset" });
+    await run();
+    expect(state().graph!.nodes.join!.needs).toEqual(["work-z"]);
+    expect(statuses()).toMatchObject({ "work-z": "succeeded", join: "succeeded" });
+  });
+
+  it("fails the template when the result has no list there", async () => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ nope: 1 }));
+    plan(graph());
+    await run();
+    expect(statuses()["work-{name}"]).toBe("failed");
+    expect(state().nodes.get("work-{name}")!.summary).toMatch(/list\.items expected a list/);
+    expect(statuses().join).toBe("blocked");
+  });
+});
+
+describe("each.from across two templates", () => {
+  it("pairs instances item by item, whatever order the templates are written in", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        "test-{item}": { run: "echo test {item}", needs: ["fix-{item}"], fixes: "fix-{item}", each: { from: "triage" } },
+        "fix-{item}": { run: 'if [ {item} = slow ]; then sleep 0.6; fi; echo fixed {item}', each: { from: "triage" } },
+        triage: { run: `echo '["fast", "slow"]' > "$MSHR_RESULT"`, result: "module names" },
+        all: { run: "echo all", needs: ["test-{item}"] },
+      },
+    });
+    await run();
+    const st = state();
+    expect(st.graph!.nodes["test-fast"]).toMatchObject({ needs: ["fix-fast"], fixes: ["fix-fast"] });
+    expect(st.graph!.nodes.all!.needs).toEqual(["test-fast", "test-slow"]);
+    expect(statuses()).toMatchObject({ "test-fast": "succeeded", "test-slow": "succeeded", all: "succeeded" });
+    // 항목별로 이어진다: test-fast는 fix-slow를 기다리지 않는다.
+    const t = (id: string, type: string) => Date.parse(store.events().find((e) => e.type === type && (e as { id?: string }).id === id)!.ts);
+    expect(t("test-fast", "finish")).toBeLessThan(t("fix-slow", "finish"));
+  });
+});
+
+describe("planner nodes", () => {
+  it("applies the planner's ops to the graph below it", async () => {
+    const ops = { ops: [{ op: "add", id: "extra", node: { run: "echo extra ran", needs: ["planner"] } }] };
+    plan({ version: 1, nodes: { planner: { run: `echo '${JSON.stringify(ops)}' > "$MSHR_RESULT"`, planner: true } } });
+    await run();
+    expect(statuses()).toEqual({ planner: "succeeded", extra: "succeeded" });
+    expect(state().nodes.get("extra")!.summary).toContain("extra ran");
+  });
+
+  it("fails a planner that tries to change itself or what came before it", async () => {
+    const ops = { ops: [{ op: "remove", id: "first" }] };
+    plan({ version: 1, nodes: { first: { run: "true" }, planner: { run: `echo '${JSON.stringify(ops)}' > "$MSHR_RESULT"`, planner: true, needs: ["first"] } } });
+    await run();
+    expect(statuses().planner).toBe("failed");
+    expect(state().nodes.get("planner")!.summary).toMatch(/cannot change itself or the nodes before it/);
+  });
+});
+
+describe("when and optional", () => {
+  it("skips a branch whose condition is false, and skips what only waits on it", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        judge: { run: `echo '{"verdict": "ok"}' > "$MSHR_RESULT"`, result: "{ verdict }" },
+        fix: { run: "echo fixing", needs: ["judge"], when: { from: "judge", path: "verdict", equals: "needs-work" } },
+        recheck: { run: "echo recheck", needs: ["fix"] },
+        publish: { run: "echo publish", needs: ["judge", "fix"] },
+      },
+    });
+    await run();
+    expect(statuses()).toEqual({ judge: "succeeded", fix: "skipped", recheck: "skipped", publish: "succeeded" });
+    expect(state().nodes.get("fix")!.summary).toMatch(/judge\.verdict == "needs-work" was false \(value: "ok"\)/);
+  });
+
+  it("does not block on an optional node that fails", async () => {
+    plan({ version: 1, nodes: { lint: { run: "exit 1", optional: true }, build: { run: "echo built", needs: ["lint"] } } });
+    await run();
+    expect(statuses()).toEqual({ lint: "failed", build: "succeeded" });
+  });
+
+  it("rejects a when that does not read a needed node's result", () => {
+    expect(validateGraph({ version: 1, nodes: { a: { run: "true", result: "x" }, b: { run: "true", when: { from: "a" } } } })[0]!.message).toMatch(/must be in needs/);
+  });
+});

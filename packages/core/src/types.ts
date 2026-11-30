@@ -47,13 +47,24 @@ export interface NodeSpec {
    * 횟수는 retries (기본 2). 손으로 하던 `msh rerun <앞 노드> --note "<검사 출력>"`을 대신한다.
    */
   fixes?: string | string[];
+  /**
+   * 이 노드가 남길 구조화된 결과(JSON)의 설명. 있으면 노드는 $MSHR_RESULT 파일에 JSON을 써야 한다
+   * (대화형 멤버는 msh done --result). 결과는 아래 노드의 프롬프트, $MSHR_UPSTREAM, each.from에 쓰인다.
+   */
+  result?: string;
+  /** result가 그래프 수정안({ ops: [...] })이다. 끝나면 엔진이 적용한다 (자기와 자기 위쪽 노드는 못 바꾼다). */
+  planner?: boolean;
+  /** 조건: 거짓이면 이 노드는 skipped. 예: { from: judge, path: verdict, equals: "needs-work" } */
+  when?: Condition;
+  /** 실패해도 아래 노드를 막지 않는다 (아래에서는 끝난 것으로 본다). */
+  optional?: boolean;
   /** 지시문, 명령, inputs, needs 안의 {이름}을 바꾼다. {id}는 노드 id. */
   vars?: Record<string, string>;
   /**
    * 이 항목마다 노드를 하나씩 만든다. 노드 id에 {이름}이 있어야 한다 (예: research-{tool}).
    * 다른 노드의 needs에 이 id(research-{tool})를 그대로 쓰면 만들어진 노드 전부를 기다린다.
    */
-  each?: Record<string, string>[];
+  each?: Record<string, string>[] | DynamicEach;
 }
 
 export interface TeamSpec {
@@ -86,6 +97,38 @@ export interface RunnerSpec {
   max?: number;
 }
 
+/**
+ * 실행 중에 펼치기: from 노드가 끝나면 그 결과(JSON)에서 목록을 꺼내 항목마다 노드를 만든다.
+ * 결과가 바뀌면(from을 다시 돌려 목록이 달라지면) 다시 펼친다. 같은 항목의 노드는 상태와 캐시를 유지한다.
+ */
+export interface DynamicEach {
+  from: string;
+  /** 결과 안의 목록 위치 (점으로 구분, 예: "candidates"). 없으면 결과 자체가 목록. */
+  path?: string;
+}
+
+export interface Condition {
+  /** 결과(JSON)를 볼 노드. needs에 들어 있어야 한다. */
+  from: string;
+  /** 결과 안의 값 위치 (점으로 구분). 없으면 결과 전체. */
+  path?: string;
+  equals?: unknown;
+  notEquals?: unknown;
+  in?: unknown[];
+  /** 값이 참이어야 (빈 목록, 0, "", false, null이 아님) 실행. 다른 비교가 없을 때 기본. */
+  truthy?: boolean;
+}
+
+/** 펼쳐진 실행 중 템플릿: 다시 펼칠 때 쓴다. */
+export interface TemplateRecord {
+  node: NodeSpec;
+  instances: string[];
+  /** 펼칠 때 쓴 목록의 해시. 바뀌면 다시 펼친다. */
+  listHash: string;
+  /** 이 템플릿의 노드를 기다리는 노드 (needs/fixes). 목록이 비어도 다시 펼칠 때 찾을 수 있게. */
+  waiters: string[];
+}
+
 export interface GraphSpec {
   version: 1;
   /** agent 노드의 기본 러너. */
@@ -97,6 +140,10 @@ export interface GraphSpec {
   /** 러너 정의. 내장 프리셋(claude, codex)을 덮어쓸 수도 있다. */
   runners?: Record<string, RunnerSpec | string>;
   nodes: Record<string, NodeSpec>;
+  /** 실행 중에 펼친 템플릿 (each.from). 엔진이 관리한다. */
+  templates?: Record<string, TemplateRecord>;
+  /** 적용한 계획 노드의 결과 해시 (같은 수정안을 두 번 적용하지 않게). 엔진이 관리한다. */
+  planned?: Record<string, string>;
 }
 
 export type NodeKind = "run" | "agent";
@@ -109,7 +156,9 @@ export type NodeStatus =
   | "succeeded"
   | "cached"
   | "failed"
-  | "blocked";
+  | "blocked"
+  /** when이 거짓이었거나, 기다리던 노드가 모두 skipped. 아래 노드에는 성공처럼 보인다. */
+  | "skipped";
 
 /** msh patch 수정 연산. docs/design.md 3절 참고. */
 export type PatchOp =
@@ -122,4 +171,8 @@ export type PatchOp =
   | { op: "replace"; id: string; node: NodeSpec }
   | { op: "rewire"; id: string; needs: string[] }
   /** note: 다시 실행할 agent 노드에게 줄 피드백 (예: 이전 시도가 실패한 이유). */
-  | { op: "rerun"; id: string; note?: string };
+  | { op: "rerun"; id: string; note?: string }
+  /** 실행 중 템플릿을 항목 목록으로 (다시) 펼친다. 엔진이 each.from 노드의 결과로 만든다. */
+  | { op: "expand"; id: string; entries: Record<string, string>[]; listHash: string }
+  /** 계획 노드의 수정안을 적용했다는 표시 (엔진이 수정안과 함께 넣는다). */
+  | { op: "planned"; id: string; hash: string };

@@ -4,14 +4,17 @@ import { sha256 } from "./hash.js";
 import { detectTouched } from "./members.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
-import { deriveState, type GraphState } from "./state.js";
+import { deriveState, upstreamOf, type GraphState } from "./state.js";
+import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
 
 export interface AgentTask {
   id: string;
   instruction: string;
   /** 직접 의존 노드의 결과 요약. 원문은 msh show <id> --log. */
-  upstream: { id: string; status: string; summary: string }[];
+  upstream: { id: string; status: string; summary: string; result?: unknown }[];
+  /** 이 노드가 남길 결과(JSON)의 설명. 있으면 msh done --result로 넘긴다. */
+  result?: string;
   /** msh rerun --note로 받은 피드백. */
   note?: string;
   team?: string;
@@ -61,10 +64,8 @@ export function describeTask(state: GraphState, id: string): AgentTask | null {
       note: state.nodes.get(id)?.note,
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
       ...(node.role ? { role: node.role } : {}),
-      upstream: (node.needs ?? []).map((dep) => {
-        const ns = state.nodes.get(dep);
-        return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };
-      }),
+      ...(resultSpec(node) ? { result: resultSpec(node) } : {}),
+      upstream: upstreamOf(state, id),
     };
   }
 }
@@ -74,6 +75,8 @@ export interface CompleteOptions {
   outputFile?: string;
   /** 이 작업이 바꾼 파일을 정확히 알 때 (worktree). */
   files?: string[];
+  /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
+  result?: unknown;
 }
 
 /** agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다. */
@@ -83,14 +86,22 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
   // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
   if (!["claimed", "ready", "failed"].includes(ns.status)) throw new Error(`node ${id} is ${ns.status}, not claimed`);
+  const node = state.graph!.nodes[id]!;
+  if (resultSpec(node) && opts.result === undefined) {
+    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
+  }
+  if (node.planner) {
+    const p = planOps(state.graph!, id, opts.result);
+    if (p.error) throw new Error(`${id}: ${p.error}`);
+  }
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
   const logPath = store.logPath(id);
   writeFileSync(logPath, output || summary);
-  const outputHash = sha256(`${summary}\n${output}`);
-  if (ns.key) store.cachePut(ns.key, { outputHash, summary }, logPath);
-  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary });
-  const node = state.graph!.nodes[id]!;
+  const withResult = opts.result !== undefined ? { result: opts.result } : {};
+  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}`);
+  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult }, logPath);
+  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult });
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
   }

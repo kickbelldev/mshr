@@ -58,13 +58,18 @@ export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null
 export interface PromptInput {
   id: string;
   instruction: string;
-  upstream: { id: string; status: string; summary: string }[];
+  upstream: { id: string; status: string; summary: string; result?: unknown }[];
   note?: string;
+  /** 이 노드가 남길 결과(JSON)의 설명과, 그 JSON을 쓸 파일. */
+  result?: { describe: string; path: string };
   /** 역할 노트 (역할 이름 → 내용). */
   roleNotes?: Record<string, string>;
   /** 에이전트가 일하는 디렉터리 (절대 경로). 파일 도구가 절대 경로를 요구하는 러너가 있어 알려 준다. */
   cwd?: string;
 }
+
+const RESULT_IN_PROMPT = 4000;
+const clip = (s: string) => (s.length > RESULT_IN_PROMPT ? `${s.slice(0, RESULT_IN_PROMPT)}\n... (cut; full result: msh show <id> --json)` : s);
 
 export function buildPrompt(input: PromptInput): string {
   const lines = [
@@ -80,11 +85,22 @@ export function buildPrompt(input: PromptInput): string {
   ];
   if (input.upstream.length > 0) {
     lines.push("", "## Results of the steps this depends on");
-    for (const u of input.upstream) lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
+    for (const u of input.upstream) {
+      lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
+      if (u.result !== undefined) lines.push("", "Result (JSON):", "```json", clip(JSON.stringify(u.result, null, 2)), "```");
+    }
   }
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);
   for (const [role, text] of Object.entries(input.roleNotes ?? {})) {
     if (text) lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text);
+  }
+  if (input.result) {
+    lines.push(
+      "",
+      "## Result to hand to later steps",
+      `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`,
+      "Later steps read it as data, so keep the shape exactly as described.",
+    );
   }
   lines.push(
     "",

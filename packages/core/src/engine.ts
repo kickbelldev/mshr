@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
-import { closeSync, createWriteStream, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { cacheKey, sha256 } from "./hash.js";
-import { deriveState, depOutputs, launchable } from "./state.js";
+import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { readNotes } from "./notes.js";
 import { detectTouched, isolationOf, sharePaths } from "./members.js";
@@ -11,6 +11,8 @@ import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./w
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph } from "./patch.js";
+import { describeCondition, evalCondition, nextReshape, planOps, resultSpec } from "./reshape.js";
+import { isDynamicEach } from "./graph.js";
 import { join } from "node:path";
 
 export interface WorkerOptions {
@@ -46,6 +48,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   const perRunner = new Map<string, number>();
   /** 실행 중인 헤드리스 agent 노드를 멈추는 함수. */
   const stops = new Map<string, () => void>();
+  /** 적용에 실패한 모양 변경 (같은 것을 계속 시도하지 않게). */
+  const reshapeFailed = new Set<string>();
 
   for (;;) {
     opts.onTick?.();
@@ -61,10 +65,41 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (ns?.status === "running" && ns.restart) stop();
     }
 
+    // 실행 중 모양 변경: 펼치기, 계획 노드의 수정안. 하나 적용할 때마다 상태를 다시 읽는다.
+    const reshape = nextReshape(state, reshapeFailed);
+    if (reshape) {
+      if ("reason" in reshape) {
+        failNow(store, reshape.failNode, reshape.reason);
+        reshapeFailed.add(reshape.key);
+      } else {
+        try {
+          patchGraph(store, reshape.ops);
+        } catch (e) {
+          reshapeFailed.add(reshape.key);
+          if (reshape.failNode) failNow(store, reshape.failNode, `could not expand: ${(e as Error).message}`);
+        }
+      }
+      continue;
+    }
+
     let progressed = false;
     for (const id of launchable(state)) {
       if (running.has(id)) continue;
       const node = graph.nodes[id]!;
+      if (isDynamicEach(node.each)) continue; // 위의 펼치기가 처리한다
+      // 건너뛰기: 기다리던 것이 모두 건너뛰어졌거나, 조건이 거짓.
+      const needs = node.needs ?? [];
+      const skipWhy =
+        needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")
+          ? "everything it waits for was skipped"
+          : node.when && !evalCondition(node.when, state).pass
+            ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})`
+            : null;
+      if (skipWhy) {
+        store.append({ type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}` });
+        progressed = true;
+        continue;
+      }
       const rname = node.agent !== undefined ? runnerName(graph, node) : null;
       const runner = rname ? resolveRunner(graph, rname) : null;
       const key = cacheKey(store.root, node, depOutputs(state, id), runner?.command ?? null);
@@ -88,10 +123,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         const used = perRunner.get(rname) ?? 0;
         if (used >= (runner.max ?? DEFAULT_RUNNER_MAX)) continue;
         perRunner.set(rname, used + 1);
-        const upstream = (node.needs ?? []).map((dep) => {
-          const ns = state.nodes.get(dep);
-          return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "" };
-        });
+        const upstream = upstreamOf(state, id);
         // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
         let worktree: ExecSpec["worktree"];
         if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
@@ -107,13 +139,14 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             note: state.nodes.get(id)?.note,
             roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
             cwd: resolve(worktree?.path ?? store.root, node.cwd ?? "."),
+            ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
           }));
         store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id },
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, stop),
@@ -123,7 +156,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         });
       } else {
         store.append({ type: "start", id, key });
-        job = execCommand(store, id, node, key, { command: node.run!, env: {}, agent: false, onFail: onFail(id, node) });
+        job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));
       progressed = true;
@@ -132,6 +165,37 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     if (progressed) continue;
     if (running.size === 0) return;
     await Promise.race([...running.values(), sleep(pollMs)]);
+  }
+}
+
+/** 시작도 안 한 노드를 바로 실패로 (펼치기 실패 등). */
+function failNow(store: Store, id: string, reason: string): void {
+  store.append({ type: "start", id, key: "" });
+  store.append({ type: "finish", id, status: "failed", summary: reason });
+}
+
+/** 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다. */
+export function resultFile(store: Store, id: string): string {
+  return join(store.runDir(id), "result.json");
+}
+
+/** $MSHR_RESULT (이 노드가 쓸 결과 파일)와 $MSHR_UPSTREAM (직접 의존 노드의 상태·요약·결과 JSON 파일). */
+function dataEnv(store: Store, state: GraphState, id: string): Record<string, string> {
+  const result = resultFile(store, id);
+  rmSync(result, { force: true });
+  const upstream = join(store.runDir(id), "upstream.json");
+  writeFileSync(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
+  return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+
+/** 결과 파일을 읽는다. 없으면 undefined, JSON이 아니면 오류 문자열. */
+export function readResult(path: string): { result?: unknown; error?: string } {
+  if (!existsSync(path)) return {};
+  const text = readFileSync(path, "utf8");
+  try {
+    return { result: JSON.parse(text) };
+  } catch (e) {
+    return { error: `result file is not valid JSON (${(e as Error).message}): ${text.slice(0, 200)}` };
   }
 }
 
@@ -252,7 +316,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
       if (timer) clearTimeout(timer);
       log.end(() => {
         const text = readFileSync(logPath, "utf8");
-        const outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}\n${text}`);
+        let outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}\n${text}`);
         let summary: string;
         let ok = exitCode === 0;
         let costUsd: number | undefined;
@@ -265,6 +329,24 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           summary = summarize(exitCode, text, node.report);
         }
         if (note) summary = `${note}\n${summary}`;
+        const read = readResult(resultFile(store, id));
+        let result = read.result;
+        if (ok && read.error) {
+          ok = false;
+          summary = `${read.error}\n${summary}`;
+        } else if (ok && resultSpec(node) && result === undefined) {
+          ok = false;
+          summary = `this node must write its result as JSON to $MSHR_RESULT (${node.planner ? "planner ops" : node.result}), and did not\n${summary}`;
+        }
+        if (ok && node.planner && result !== undefined) {
+          const g = deriveState(store.events()).graph;
+          const p = g ? planOps(g, id, result) : { error: "no graph" };
+          if (p.error) {
+            ok = false;
+            summary = `${p.error}\n${summary}`;
+          }
+        }
+        if (!ok) result = undefined;
         if (stopped) {
           // 결과를 쓰지 않는다. finish는 stale 노드를 노트와 함께 다시 대기시키고 시도·비용만 센다.
           if (exec.worktree) removeWorktree(store, `run-${id}`);
@@ -290,8 +372,11 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           removeWorktree(store, `run-${id}`);
         }
         if (ok) {
-          store.cachePut(key, { outputHash, summary, exitCode }, logPath);
-          store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd) });
+          // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
+          if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
+          const withResult = result !== undefined ? { result } : {};
+          store.cachePut(key, { outputHash, summary, exitCode, ...withResult }, logPath);
+          store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
         } else {
           store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
           exec.onFail?.(summary);

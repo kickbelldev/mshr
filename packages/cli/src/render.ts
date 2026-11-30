@@ -9,6 +9,7 @@ const MARK: Record<NodeStatus, string> = {
   cached: "✓",
   failed: "✗",
   blocked: "-",
+  skipped: "·",
 };
 
 export type WaitReason = "agent" | "failed" | "done" | "idle" | "timeout";
@@ -91,9 +92,13 @@ export function renderTask(task: AgentTask): string {
     lines.push("upstream:");
     for (const u of task.upstream) {
       lines.push(`  ${u.id} (${u.status}):`, ...u.summary.split("\n").map((l) => `    ${l}`));
+      if (u.result !== undefined) lines.push(`    result: ${JSON.stringify(u.result)}`);
     }
   }
-  lines.push(`when finished: msh done ${task.id} --summary "..."  (or msh fail ${task.id} --reason "...")`);
+  if (task.result) {
+    lines.push(`result to hand over (JSON): ${task.result}`);
+    lines.push(`when finished: msh done ${task.id} --summary "..." --result-file result.json  (or --result '<json>'; msh fail ${task.id} --reason "...")`);
+  } else lines.push(`when finished: msh done ${task.id} --summary "..."  (or msh fail ${task.id} --reason "...")`);
   return lines.join("\n");
 }
 

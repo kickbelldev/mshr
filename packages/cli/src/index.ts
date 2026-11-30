@@ -26,6 +26,7 @@ import {
   membersActive,
   expandReviews,
   expandTemplates,
+  planWarnings,
   addNote,
   readNotes,
   loadAdapter,
@@ -204,6 +205,8 @@ async function main(argv: string[]): Promise<number> {
       group: { type: "string" },
       retries: { type: "string" },
       fixes: { type: "string", multiple: true },
+      result: { type: "string" },
+      "result-file": { type: "string" },
       file: { type: "string" },
       graph: { type: "string", short: "g" },
     },
@@ -263,9 +266,12 @@ async function main(argv: string[]): Promise<number> {
       writeCursor(store, store.events().length);
       const nodes = Object.values(graph.nodes);
       const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
-      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until msh run; unchanged nodes then reuse cached results. next: msh run`, {
+      const warnings = planWarnings(graph);
+      const warnText = warnings.length > 0 ? `\nsplitting hints (not errors):\n${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
+      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until msh run; unchanged nodes then reuse cached results. next: msh run${warnText}`, {
         ok: true,
         nodes: nodes.length,
+        warnings,
       });
       return 0;
     }
@@ -564,6 +570,18 @@ async function main(argv: string[]): Promise<number> {
       const summary = fileText ?? values.summary;
       const before = deriveState(store.events());
       const by = before.nodes.get(id)?.claimedBy;
+      let result: unknown;
+      const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
+      if (raw !== undefined) {
+        try {
+          result = JSON.parse(raw);
+        } catch (e) {
+          throw new UsageError(`--result is not valid JSON: ${(e as Error).message}`);
+        }
+      }
+      const dn = before.graph?.nodes[id];
+      const declared = dn?.result ?? (dn?.planner ? "planner ops" : undefined);
+      if (declared && result === undefined) throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
       const member = by ? loadMembers(store)[by] : undefined;
       let files: string[] | undefined;
       if (member?.worktree && member.base && before.graph) {
@@ -582,7 +600,7 @@ async function main(argv: string[]): Promise<number> {
         files = applied.files;
         updateMember(store, by!, { base: undefined });
       }
-      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}) });
+      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}) });
       freeMember(store, by);
       await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       startWorker(store);

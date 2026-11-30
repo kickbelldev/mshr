@@ -14,6 +14,7 @@ export interface CacheEntry {
   outputHash: string;
   summary: string;
   exitCode?: number;
+  result?: unknown;
 }
 
 export const STATE_DIR = ".mshr";

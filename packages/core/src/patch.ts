@@ -1,7 +1,7 @@
-import { descendants, expandReviews, expandTemplates, validateGraph, type ValidationError } from "./graph.js";
+import { descendants, expandReviews, expandTemplates, instantiate, isDynamicEach, validateGraph, type ValidationError } from "./graph.js";
 import { deriveState } from "./state.js";
 import type { Store } from "./store.js";
-import type { GraphSpec, PatchOp } from "./types.js";
+import type { GraphSpec, NodeSpec, PatchOp, TemplateRecord } from "./types.js";
 
 export class PatchError extends Error {
   constructor(readonly errors: ValidationError[]) {
@@ -25,6 +25,8 @@ export interface PatchResult {
 export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
   const nodes = structuredClone(graph.nodes);
   const teams = structuredClone(graph.teams ?? {});
+  const templates = structuredClone(graph.templates ?? {});
+  const planned = { ...(graph.planned ?? {}) };
   const assigned: string[] = [];
   const errors: ValidationError[] = [];
   const touched = new Set<string>();
@@ -41,6 +43,14 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
           }
         }
       } else teams[op.name] = structuredClone(op.team);
+      continue;
+    }
+    if (op.op === "expand") {
+      expand(op, nodes, templates, touched, removed, errors);
+      continue;
+    }
+    if (op.op === "planned") {
+      planned[op.id] = op.hash;
       continue;
     }
     const exists = op.id in nodes;
@@ -87,8 +97,10 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
     }
   }
 
-  let next: GraphSpec = { ...graph, nodes, teams };
+  let next: GraphSpec = { ...graph, nodes, teams, templates };
   if (Object.keys(teams).length === 0) delete next.teams;
+  if (Object.keys(templates).length === 0) delete next.templates;
+  if (Object.keys(planned).length > 0) next.planned = planned;
   const templated = expandTemplates(next);
   errors.push(...templated.errors);
   next = expandReviews(templated.graph);
@@ -101,6 +113,74 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
   const force = reruns.map((op) => op.id);
   const notes = Object.fromEntries(reruns.filter((op) => op.note).map((op) => [op.id, op.note!]));
   return { graph: next, reset: [...descendants(next, live)], removed, force, notes, assigned };
+}
+
+/**
+ * 실행 중 템플릿을 펼친다. 처음이면 템플릿 노드를 지우고 항목마다 노드를 만든다.
+ * 다시 펼치면 사라진 항목의 노드를 지우고, 새 항목을 더하고, 그대로인 항목은 건드리지 않는다 (상태와 캐시 유지).
+ * 템플릿이나 이전 노드를 기다리던 노드의 needs/fixes는 새 노드 목록으로 바꾼다.
+ */
+function expand(
+  op: Extract<PatchOp, { op: "expand" }>,
+  nodes: Record<string, NodeSpec>,
+  templates: Record<string, TemplateRecord>,
+  touched: Set<string>,
+  removed: string[],
+  errors: ValidationError[],
+): void {
+  const record = templates[op.id];
+  const spec = record?.node ?? nodes[op.id];
+  if (!spec || !isDynamicEach(spec.each)) {
+    errors.push({ node: op.id, message: "not a template with each.from" });
+    return;
+  }
+  const old = record?.instances ?? [];
+  const made = new Map<string, NodeSpec>();
+  for (const entry of op.entries) {
+    const [nid, node] = instantiate(op.id, spec, entry);
+    if (made.has(nid)) continue; // 같은 id로 모이는 항목은 하나만
+    if (nid in nodes && !old.includes(nid)) {
+      errors.push({ node: nid, message: `expanding ${op.id} would overwrite an existing node` });
+      return;
+    }
+    made.set(nid, node);
+  }
+  const fresh = [...made.keys()];
+  const replaced = new Set([op.id, ...old]);
+  delete nodes[op.id];
+  for (const id of old) {
+    if (!made.has(id)) {
+      delete nodes[id];
+      removed.push(id);
+    }
+  }
+  for (const [nid, node] of made) {
+    if (JSON.stringify(nodes[nid]) !== JSON.stringify(node)) touched.add(nid);
+    nodes[nid] = node;
+  }
+  // 템플릿을 기다리던 노드 (이전에 펼친 목록이 비었어도 기억해 둔 waiters로 찾는다).
+  const waiters = new Set(record?.waiters ?? []);
+  for (const [id, node] of Object.entries(nodes)) {
+    if (isDynamicEach(node.each)) continue; // 다른 실행 중 템플릿은 자기 항목으로 채운다 (fix-{item} → fix-a)
+    const refs = [...(node.needs ?? []), ...(node.fixes === undefined ? [] : [node.fixes].flat())];
+    if (refs.some((d) => replaced.has(d))) waiters.add(id);
+  }
+  for (const id of [...waiters]) {
+    const node = nodes[id];
+    if (!node || made.has(id)) {
+      waiters.delete(id);
+      continue;
+    }
+    const needs = [...new Set([...(node.needs ?? []).filter((d) => !replaced.has(d)), ...fresh])];
+    if (JSON.stringify(needs) !== JSON.stringify(node.needs ?? [])) {
+      node.needs = needs;
+      touched.add(id);
+    }
+    if (node.fixes !== undefined && [node.fixes].flat().some((d) => replaced.has(d))) {
+      node.fixes = [...new Set([...[node.fixes].flat().filter((d) => !replaced.has(d)), ...fresh])];
+    }
+  }
+  templates[op.id] = { node: structuredClone(spec), instances: fresh, listHash: op.listHash, waiters: [...waiters] };
 }
 
 /** 현재 그래프에 수정 연산을 적용하고 기록한다. 실행 중인 노드가 바뀌면 끝난 뒤 다시 평가된다. */

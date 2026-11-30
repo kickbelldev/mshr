@@ -1,7 +1,14 @@
 import { HOST, PRESET_RUNNERS } from "./runners.js";
-import type { GraphSpec, NodeKind, NodeSpec } from "./types.js";
+import { shellQuote } from "./terminal.js";
+import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+/** 실행 중에 펼칠 템플릿의 id: {이름}이 들어간다. */
+const TEMPLATE_ID = /^[a-z0-9{][a-z0-9_{}-]*$/;
+
+export function isDynamicEach(each: NodeSpec["each"]): each is DynamicEach {
+  return !!each && !Array.isArray(each) && typeof each === "object" && typeof (each as DynamicEach).from === "string";
+}
 
 export interface ValidationError {
   node?: string;
@@ -25,7 +32,14 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
   const ids = Object.keys(graph.nodes);
   for (const id of ids) {
     const node = graph.nodes[id]!;
-    if (!ID_PATTERN.test(id)) errors.push({ node: id, message: "invalid node id" });
+    const dynamic = isDynamicEach(node.each);
+    if (!(dynamic ? TEMPLATE_ID.test(id) && id.includes("{") : ID_PATTERN.test(id))) errors.push({ node: id, message: dynamic ? "a node with each.from needs an id like research-{tool}" : "invalid node id" });
+    if (dynamic) {
+      const each = node.each as DynamicEach;
+      if (!(each.from in graph.nodes)) errors.push({ node: id, message: `each.from: unknown node ${each.from}` });
+      if (each.path !== undefined && typeof each.path !== "string") errors.push({ node: id, message: "each.path must be a string like candidates or data.items" });
+      else if (graph.nodes[each.from] && !graph.nodes[each.from]!.result) errors.push({ node: id, message: `each.from: ${each.from} must declare \`result\` (what JSON it hands over)` });
+    }
     const hasRun = typeof node.run === "string";
     const hasAgent = typeof node.agent === "string";
     if (hasRun === hasAgent) {
@@ -55,11 +69,20 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.fixes !== undefined) {
       const targets = Array.isArray(node.fixes) ? node.fixes : [node.fixes];
       for (const t of targets) {
+        if (dynamic && typeof t === "string" && t.includes("{")) continue; // 펼칠 때 채워진다
         if (typeof t !== "string" || !(t in graph.nodes)) errors.push({ node: id, message: `fixes: unknown node ${String(t)}` });
-        else if (!upstreamOf(graph, id).has(t)) errors.push({ node: id, message: `fixes: ${t} is not upstream of ${id}; a fix only helps if this node runs after it` });
+        else if (!ancestors(graph, id).has(t)) errors.push({ node: id, message: `fixes: ${t} is not upstream of ${id}; a fix only helps if this node runs after it` });
       }
     }
-    if (node.each !== undefined || node.vars !== undefined) errors.push({ node: id, message: "`each`/`vars` were not expanded (internal error)" });
+    if (Array.isArray(node.each) || (node.vars !== undefined && !isDynamicEach(node.each))) errors.push({ node: id, message: "`each`/`vars` were not expanded (internal error)" });
+    if (node.when !== undefined) {
+      if (!node.when || typeof node.when !== "object" || typeof node.when.from !== "string") errors.push({ node: id, message: "`when` needs from: <node> (and path/equals/notEquals/in)" });
+      else if (!(node.needs ?? []).includes(node.when.from)) errors.push({ node: id, message: `when.from ${node.when.from} must be in needs` });
+      else if (graph.nodes[node.when.from] && !graph.nodes[node.when.from]!.result && !graph.nodes[node.when.from]!.planner)
+        errors.push({ node: id, message: `when.from: ${node.when.from} must declare \`result\`` });
+    }
+    if (node.optional !== undefined && typeof node.optional !== "boolean") errors.push({ node: id, message: "`optional` must be true or false" });
+    if (node.result !== undefined && typeof node.result !== "string") errors.push({ node: id, message: "`result` must be a description of the JSON this node hands over" });
     if (node.report !== undefined) {
       if (typeof node.report !== "string") errors.push({ node: id, message: "`report` must be a regex string" });
       else {
@@ -75,7 +98,8 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       continue;
     }
     for (const dep of node.needs ?? []) {
-      if (!(dep in graph.nodes)) errors.push({ node: id, message: `unknown dependency: ${dep}` });
+      // 실행 중 템플릿의 {이름}이 든 needs는 펼칠 때 같은 항목의 노드로 채워진다 (예: test-{item} → fix-{item}).
+      if (!(dep in graph.nodes) && !(dynamic && dep.includes("{"))) errors.push({ node: id, message: `unknown dependency: ${dep}` });
       if (dep === id) errors.push({ node: id, message: "node depends on itself" });
     }
   }
@@ -181,12 +205,37 @@ export function fillVars(text: string, vars: Record<string, string>): string {
   return text.replace(PLACEHOLDER, (m, name: string) => (name in vars ? vars[name]! : m));
 }
 
+/** id에 넣을 값: 소문자, 영숫자와 - _ 만. */
+export function slugId(value: string): string {
+  return value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "x";
+}
+
+/** 템플릿 id와 항목으로 노드 id를 만든다. */
+export function instanceId(template: string, vars: Record<string, string>): string {
+  return fillVars(template, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, slugId(v)])));
+}
+
+/** 템플릿 노드 하나를 항목 하나로 채운다. */
+export function instantiate(id: string, node: NodeSpec, entry: Record<string, string>): [string, NodeSpec] {
+  const vars = { ...(node.vars ?? {}), ...entry };
+  const nid = instanceId(id, vars);
+  const filled = fillNode(node, { ...vars, id: nid });
+  // 펼친 노드는 from을 기다리지 않는다: 자기 항목만 받으므로, from이 다시 돌아도 항목이 같으면 다시 돌지 않는다.
+  if (isDynamicEach(node.each) && filled.needs) {
+    const from = node.each.from;
+    filled.needs = filled.needs.filter((d) => d !== from);
+    if (filled.needs.length === 0) delete filled.needs;
+  }
+  return [nid, filled];
+}
+
 function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
   const f = (t: string) => fillVars(t, vars);
   const out: NodeSpec = { ...node };
   delete out.each;
   delete out.vars;
-  if (out.run !== undefined) out.run = f(out.run);
+  // 명령에는 값이 셸 단어 하나로 들어간다 (앞 노드 결과의 값이 명령으로 해석되지 않게).
+  if (out.run !== undefined) out.run = fillVars(out.run, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, shellQuote(v)])));
   if (out.agent !== undefined) out.agent = f(out.agent);
   if (out.cwd !== undefined) out.cwd = f(out.cwd);
   if (out.inputs) out.inputs = out.inputs.map(f);
@@ -214,6 +263,12 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
       errors.push({ node: id, message: "`vars` must be a map of strings" });
       continue;
     }
+    if (isDynamicEach(node.each)) {
+      // 실행 중에 펼친다. from이 끝나야 하므로 needs에 넣어 둔다.
+      const needs = Array.isArray(node.needs) ? node.needs : [];
+      nodes[id] = { ...node, needs: needs.includes(node.each.from) ? needs : [...needs, node.each.from] };
+      continue;
+    }
     if (node.each === undefined) {
       nodes[id] = node.vars ? fillNode(node, { ...base, id }) : node;
       continue;
@@ -225,7 +280,7 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
     const made: string[] = [];
     for (const entry of node.each) {
       const vars = { ...base, ...entry };
-      const nid = fillVars(id, vars);
+      const nid = instanceId(id, vars);
       if (nid === id) {
         errors.push({ node: id, message: "a node with `each` needs a {name} in its id, e.g. research-{tool}" });
         break;
@@ -245,7 +300,8 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
   return { graph: { ...graph, nodes }, errors };
 }
 
-function upstreamOf(graph: GraphSpec, id: string): Set<string> {
+/** 이 노드가 (직간접으로) 기다리는 노드. */
+export function ancestors(graph: GraphSpec, id: string): Set<string> {
   const seen = new Set<string>();
   const walk = (n: string) => {
     for (const d of graph.nodes[n]?.needs ?? []) if (!seen.has(d)) (seen.add(d), walk(d));
@@ -273,4 +329,50 @@ export function expandReviews(graph: GraphSpec): GraphSpec {
     };
   }
   return { ...graph, nodes };
+}
+
+export interface PlanWarning {
+  node?: string;
+  message: string;
+}
+
+const AGENT_TEXT_LONG = 700;
+
+/**
+ * 쪼개기 점검: 그래프가 덜 쪼개졌을 때 흔한 모양을 알려 준다 (오류는 아니다).
+ * - 검사(run 노드)가 바로 뒤따르지 않는 agent 노드
+ * - 결과물 여러 개를 한 번에 요구하는 agent 노드 (파일 경로 3개 이상, 번호 목록 3개 이상, 아주 긴 지시)
+ * - agent 노드가 여럿인데 한 번에 하나씩만 돌 수 있는 그래프
+ */
+export function planWarnings(graph: GraphSpec): PlanWarning[] {
+  const out: PlanWarning[] = [];
+  const nodes = graph.nodes;
+  const agents = Object.entries(nodes).filter(([, n]) => n.agent !== undefined && !n.reviewOf && !n.planner && !n.askedBy);
+  for (const [id, node] of agents) {
+    const checked = Object.values(nodes).some((m) => m.run !== undefined && (m.needs ?? []).includes(id));
+    if (!checked && !isDynamicEach(node.each)) out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
+    const text = node.agent ?? "";
+    const files = new Set(text.match(/[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g) ?? []);
+    const numbered = (text.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
+    if (files.size >= 3 || numbered >= 3 || text.length > AGENT_TEXT_LONG) {
+      const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text.length} characters`;
+      out.push({ node: id, message: `this agent node asks for several things (${why}); one agent node per deliverable runs in parallel and reruns less. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
+    }
+  }
+  // 동시에 돌 수 있는 agent 노드: 같은 깊이에 있는 agent 노드 수의 최대.
+  if (agents.length >= 3) {
+    const depth = new Map<string, number>();
+    const d = (id: string, seen = new Set<string>()): number => {
+      if (depth.has(id)) return depth.get(id)!;
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      const v = Math.max(-1, ...(nodes[id]?.needs ?? []).filter((x) => x in nodes).map((x) => d(x, seen))) + 1;
+      depth.set(id, v);
+      return v;
+    };
+    const per = new Map<number, number>();
+    for (const [id] of agents) per.set(d(id), (per.get(d(id)) ?? 0) + 1);
+    if (Math.max(...per.values()) <= 1) out.push({ message: `the ${agents.length} agent nodes can only run one at a time; split independent work so it does not wait on each other` });
+  }
+  return out;
 }
