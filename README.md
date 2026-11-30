@@ -1,4 +1,11 @@
-# mshr
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <img src="assets/brand/logo-light.svg" alt="mshr" height="64">
+  </picture>
+</p>
+
+<p align="center"><b>The agent drives. The graph pulls.</b><br>에이전트는 판단하고, 작업은 그래프가 끈다.</p>
 
 AI 에이전트(Claude Code, Codex, Cursor 등)가 쓰는 작업 그래프 런타임. 명령어는 `msh`.
 
