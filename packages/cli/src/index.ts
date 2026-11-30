@@ -50,7 +50,15 @@ import {
   work,
 } from "./members.js";
 
-const VERSION = "0.0.0";
+const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+
+/** 에이전트용 사용법(SKILL.md). 배포된 패키지에는 skill/에 들어 있고, 저장소에서는 skills/mshr/를 본다. */
+function skillPath(): string {
+  const candidates = ["../skill/SKILL.md", "../../../skills/mshr/SKILL.md"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+  const found = candidates.find((p) => existsSync(p));
+  if (!found) throw new UsageError("SKILL.md not found in this installation");
+  return found;
+}
 
 const HELP = `msh ${VERSION}: task graph runtime for AI agents
 
@@ -90,6 +98,9 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
   msh task <id>                show a node's task again
   msh release <id>...          put claimed nodes back in the queue
+
+Setup
+  msh skill [--path]           print the agent skill (SKILL.md) to give your agent, or its file path
 
 Inspect
   msh status                   one-screen summary
@@ -209,6 +220,7 @@ async function main(argv: string[]): Promise<number> {
       "result-file": { type: "string" },
       file: { type: "string" },
       graph: { type: "string", short: "g" },
+      path: { type: "boolean" },
     },
   });
   const [command, ...rest] = positionals;
@@ -230,6 +242,13 @@ async function main(argv: string[]): Promise<number> {
   if (values.help) return console.log(helpFor(command)), 0;
 
   switch (command) {
+    case "skill": {
+      const path = skillPath();
+      if (values.path) console.log(path);
+      else process.stdout.write(readFileSync(path, "utf8"));
+      return 0;
+    }
+
     case "init": {
       const store = Store.init(process.cwd());
       out(`initialized ${store.dir}`, { ok: true, dir: store.dir });

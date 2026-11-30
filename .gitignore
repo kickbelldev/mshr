@@ -3,3 +3,4 @@ dist/
 .mshr/
 *.log
 docs/t3code-probe/repo/
+packages/cli/skill/

@@ -1,0 +1,23 @@
+# 배포
+
+npm `@mshr` 스코프에 패키지 6개를 같은 버전으로 낸다: `@mshr/core`, `@mshr/cli`, `@mshr/term-cmux`, `@mshr/term-herdr`, `@mshr/term-orca`, `@mshr/term-t3code`.
+
+`npm publish`가 아니라 **`pnpm publish`** 로 낸다. 패키지끼리의 `workspace:*` 의존은 pnpm이 배포할 때 실제 버전(`0.1.0` 등)으로 바꿔 준다. `npm publish`로 내면 `workspace:*`가 그대로 올라가 설치가 깨진다.
+
+## 처음 한 번
+
+1. npmjs.com에서 `mshr` 조직(organization)을 만든다 (공개 패키지는 무료). 스코프 `@mshr`가 이 조직이다.
+2. `npm login` (2단계 인증을 켜 두었으면 배포 때 OTP를 묻는다).
+
+## 매번
+
+1. 버전 올리기: `packages/*/package.json`의 `version`을 모두 같은 값으로 (예: `0.1.0` → `0.1.1`). `.claude-plugin/plugin.json`의 `version`도 맞춘다. `msh --version`은 `@mshr/cli`의 package.json을 읽는다.
+2. 확인: `pnpm release:check`. 빌드, 테스트, 그리고 패키지마다 올라갈 파일 목록을 보여 준다 (실제로 올리지는 않는다).
+3. 커밋하고 main에 반영한 뒤 `git tag v0.1.1 && git push --tags`.
+4. 배포: `pnpm release` (pnpm은 의존 순서대로 core부터 낸다. 이미 그 버전이 있는 패키지는 건너뛴다).
+5. 확인: `npm install -g @mshr/cli && msh --version && msh skill | head -3`.
+
+## 패키지에 들어가는 것
+
+- 모든 패키지: `dist/`, `README.md`, `LICENSE`, `package.json`.
+- `@mshr/cli`는 `skill/SKILL.md`도 넣는다. 빌드 때 `scripts/copy-skill.mjs`가 `skills/mshr/SKILL.md`를 복사한다 (원본은 하나, 복사본은 git에 넣지 않는다). `msh skill`이 이 파일을 출력한다.

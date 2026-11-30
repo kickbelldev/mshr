@@ -1,7 +1,13 @@
 {
   "name": "@mshr/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Task graph runtime engine for AI agents",
+  "keywords": [
+    "ai-agent",
+    "task-graph",
+    "dag",
+    "runtime"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -33,5 +39,13 @@
   },
   "devDependencies": {
     "@types/picomatch": "^4.0.3"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
   }
 }

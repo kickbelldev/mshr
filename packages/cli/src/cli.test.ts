@@ -17,6 +17,13 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("msh", () => {
+  it("prints the package version and the bundled skill", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(msh("--version").trim()).toBe(pkg.version);
+    expect(msh("skill")).toMatch(/^---\nname: mshr\n/);
+    expect(existsSync(msh("skill", "--path").trim())).toBe(true);
+  });
+
   it("runs the plan, run, wait, next, done loop", () => {
     writeFileSync(
       join(dir, "mshr.yaml"),

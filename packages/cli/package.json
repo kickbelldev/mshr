@@ -1,19 +1,28 @@
 {
   "name": "@mshr/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "msh: task graph runtime CLI for AI agents",
+  "keywords": [
+    "ai-agent",
+    "task-graph",
+    "dag",
+    "claude-code",
+    "codex",
+    "cli"
+  ],
   "type": "module",
   "bin": {
     "msh": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "skill"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node ../../scripts/copy-skill.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -29,5 +38,13 @@
     "type": "git",
     "url": "git+https://github.com/kickbelldev/mshr.git",
     "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
   }
 }

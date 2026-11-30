@@ -8,52 +8,160 @@ AI 에이전트(Claude Code, Codex, Cursor 등)가 쓰는 작업 그래프 런�
 - 셸, 테스트, 빌드 같은 결정적 작업은 런타임이 직접 실행하고, 판단이 필요한 노드만 에이전트에게 넘김
 - 결과가 같으면 하위 노드 재실행 생략 (콘텐츠 해시 캐시)
 - 재계획은 그래프 전체가 아니라 수정 연산(추가, 삭제, 연결 변경)으로
+- 실행 중에 그래프가 스스로 펼쳐짐 (조사 노드의 결과로 항목마다 노드 만들기, 조건, 계획 노드)
 - 에이전트에게는 결과 요약만 반환
 
-> 상태: MVP 개발 중. npm 배포 전이라 저장소에서 바로 씁니다. 설계는 [docs/design.md](docs/design.md).
+> 상태: 0.x. 그래프 파일 형식과 명령은 1.0 전까지 바뀔 수 있다. 설계는 [docs/design.md](docs/design.md).
 
-## 설치 (npm 배포 전)
+## 설치
+
+Node.js 20 이상이 필요하다.
 
 ```sh
-git clone https://github.com/kickbelldev/mshr && cd mshr
-pnpm install && pnpm build
-export PATH="$PWD/bin:$PATH"   # msh 명령
+npm install -g @mshr/cli     # 또는 pnpm add -g @mshr/cli
 msh --version
 ```
 
-에이전트에게 사용법 알려주기:
+설치 없이 한 번만 써 볼 때는 `npx @mshr/cli --help`.
 
-- **Claude Code**: `/plugin marketplace add kickbelldev/mshr` 후 `/plugin install mshr@mshr`. 또는 `skills/mshr/`를 프로젝트의 `.claude/skills/`에 복사.
-- **Codex, Cursor 등**: [skills/mshr/SKILL.md](skills/mshr/SKILL.md) 내용을 `AGENTS.md`나 규칙 파일에 넣거나 참조.
+### 에이전트에게 사용법 알려주기
+
+mshr는 에이전트가 아니라 에이전트가 쓰는 도구라서, 에이전트가 사용법(스킬)을 알아야 한다. 스킬은 `msh skill`로 출력할 수 있다.
+
+- **Claude Code**: 플러그인으로 설치한다.
+  ```
+  /plugin marketplace add kickbelldev/mshr
+  /plugin install mshr@mshr
+  ```
+  또는 프로젝트에 직접 넣는다: `mkdir -p .claude/skills/mshr && msh skill > .claude/skills/mshr/SKILL.md`
+- **Codex, Cursor 등**: `msh skill >> AGENTS.md` 처럼 규칙 파일에 넣거나, `msh skill --path`가 알려 주는 파일을 참조하게 한다.
+
+그다음 에이전트에게 "빌드와 테스트를 mshr로 돌려 줘"처럼 말하면 에이전트가 그래프를 쓰고 실행한다.
 
 ## 써 보기
 
 ```sh
 cd your-project
-msh plan mshr.yaml   # 예: examples/basic.yaml, 이 저장소의 mshr.yaml
-msh run
-msh wait             # agent 노드 준비, 실패, 완료 시 반환
+msh plan mshr.yaml   # 그래프 검증하고 불러오기 (예: examples/basic.yaml)
+msh run              # 백그라운드에서 시작, 바로 돌아온다
+msh wait             # agent 노드 준비, 실패, 완료 때 돌아온다
 msh next             # agent 노드 받기
 msh done review --summary "..."
 msh run && msh wait  # 코드 수정 후 다시: 바뀐 노드만 실행
+msh status           # 노드마다 한 줄
 ```
+
+상태는 프로젝트의 `.mshr/`에 저장된다. `.gitignore`에 넣어 두자. 명령 전체는 `msh --help`, 명령 하나는 `msh <명령> --help`.
+
+## 그래프 파일
+
+기본 파일은 프로젝트 루트의 `mshr.yaml`이다 (JSON도 된다).
+
+```yaml
+version: 1
+nodes:
+  install:
+    run: pnpm install
+    inputs: [package.json, pnpm-lock.yaml]
+  build:
+    run: pnpm build
+    needs: [install]
+    inputs: ["src/**", tsconfig.json]
+  test:
+    run: pnpm test
+    needs: [build]
+    inputs: ["src/**", "test/**"]
+    fingerprint: exit
+  review:
+    agent: 테스트 결과를 보고 실패 원인을 정리해라.
+    needs: [test]
+```
+
+### 노드 필드
+
+노드는 `run`(런타임이 셸로 실행)과 `agent`(에이전트에게 넘김) 두 종류다. 둘 중 하나만 쓴다.
+
+**기본**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `run` | 문자열 | 셸 명령. msh가 직접 실행한다. |
+| `agent` | 문자열 | 에이전트에게 줄 지시문. |
+| `needs` | id 목록 | 먼저 끝나야 하는 노드. 진짜 의존만 적는다 (불필요한 연결은 병렬성을 줄인다). |
+| `inputs` | glob 목록 | 결과에 영향을 주는 파일. 캐시 키에 들어간다. **run 노드는 `inputs`가 있어야 캐시된다.** `needs`에만 의존하면 `inputs: []`. 테스트나 검사 노드는 읽는 소스와 테스트 파일을 적는다. |
+| `cwd` | 경로 | 실행 폴더 (프로젝트 루트 기준). |
+| `env` | 맵 | 추가 환경 변수. |
+| `timeout` | 초 | run 노드 제한 시간. 서버, watch 모드, 네트워크처럼 멈출 수 있는 명령에 건다. |
+| `fingerprint` | `log`(기본) \| `exit` | 하위 노드 캐시에 쓸 출력 해시. `exit`는 종료 코드만 본다. 실행 시간이 찍히는 테스트처럼 출력이 매번 바뀌는 명령에 쓴다. |
+| `report` | 정규식 | 요약에 넣을 줄을 고른다 (예: `"PASS\|FAIL"`). 없으면 마지막 몇 줄. |
+
+**실패와 재시도**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `retries` | 숫자 | 실패하면 자동으로 다시 실행할 횟수 (기본 0, `fixes`가 있으면 2). agent 노드는 실패 요약을 피드백으로 받는다. |
+| `fixes` | id 또는 id 목록 | 이 노드(보통 검사)가 실패하면 적은 위쪽 노드를 검사 출력을 노트로 붙여 다시 돌린다. 같은 출력으로 두 번 실패하면 일찍 멈춘다. |
+| `optional` | `true` | 실패해도 아래 노드를 막지 않는다 (참고용 린트, 실패가 예상되는 테스트). |
+
+**노드 여러 개를 한 번에**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `each` | 맵 목록 | 항목마다 노드를 하나씩 만든다. 노드 id에 `{이름}`이 있어야 한다 (예: `research-{tool}`). 다른 노드의 `needs`에 `research-{tool}`을 쓰면 만들어진 노드 전부를 기다린다. |
+| `each` | `{ from: <id>, path: <위치> }` | 실행 중에 펼친다. `from` 노드의 결과(JSON) 목록에서 항목마다 노드를 만든다. 목록이 바뀌면 다시 펼치고, 그대로인 항목은 캐시를 유지한다. 객체 항목은 `{필드}`, 모든 항목은 `{item}`, `{index}`를 준다. |
+| `vars` | 맵 | 지시문, 명령, `inputs`, `needs`, `fixes` 안의 `{이름}`을 바꾼다. `{id}`는 노드 id. |
+
+`[ ]`나 `{ }` 안에서 `{이름}`이 든 값은 따옴표로 감싼다 (YAML이 맵으로 읽는다). `run` 안의 값은 셸 단어 하나로 인용되어 들어간다.
+
+**결과와 분기**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `result` | 문자열 | 이 노드가 남길 구조화된 결과(JSON)의 모양 설명. run 노드는 `$MSHR_RESULT` 파일에 JSON을 쓰고, 헤드리스 에이전트는 그렇게 하라는 안내를 받고, 대화형 에이전트는 `msh done <id> --result '<json>'`. 아래 노드는 프롬프트에서, run 노드는 `$MSHR_UPSTREAM` JSON 파일에서 본다. |
+| `when` | 조건 | 거짓이면 노드는 `skipped`. 예: `{ from: judge, path: verdict, equals: needs-work }`. 비교는 `equals`, `notEquals`, `in: [...]`, 또는 생략(값이 참인지). `from`은 `needs`에 있어야 한다. 기다리던 노드가 모두 skipped면 이 노드도 skipped. |
+| `planner` | `true` | 결과가 그래프 수정안 `{ "ops": [...] }`이다 (`msh patch`와 같은 연산). 끝나면 엔진이 적용한다. 자기와 자기 위쪽 노드는 못 바꾼다. |
+
+**에이전트 노드 실행**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `runner` | 러너 이름 \| `host` | agent 노드를 누가 처리할지. `claude`, `codex` 또는 그래프의 `runners`에 정의한 이름이면 msh가 헤드리스 에이전트를 띄워 병렬로 돌린다. `host`면 호스트 에이전트가 `msh next`로 받는다. 생략하면 그래프의 `runner`, 그것도 없으면 `host`. |
+| `team` | 팀 이름 | 이 노드를 맡는 팀 (기능 단위). 그 팀 멤버가 처리한다. |
+| `role` | 역할 이름 | 필요한 역할 (frontend, backend 같은 직무). 팀이 없으면 이 역할을 가진 어느 팀 멤버든 맡는다. |
+| `review` | 역할 이름 | 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 `<id>-review` 노드를 붙인다. |
+
+### 그래프 필드
+
+| 필드 | 설명 |
+|---|---|
+| `version` | 항상 `1`. |
+| `nodes` | 노드 id → 노드 정의. |
+| `runner` | agent 노드의 기본 러너. |
+| `runners` | 러너 정의. 이름 → 명령 문자열 또는 `{ command, max }`(동시 실행 상한, 기본 3). 프롬프트는 stdin과 `$MSHR_PROMPT_FILE`로 전달된다. 내장 `claude`, `codex`를 덮어쓸 수 있다. |
+| `teams` | 팀 이름 → `{ owns: [glob], runner, isolation, description }`. `owns`는 팀끼리 겹칠 수 없다. |
+| `org` | 조직 안전장치: `maxMembers`(기본 8), `maxPerTeam`(기본 4), `isolation`(`shared` 기본 \| `worktree`), `share`(worktree에 링크할 경로, 기본 `node_modules`). |
+
+예시는 [examples/basic.yaml](examples/basic.yaml)과 [graphs/](graphs/), 에이전트가 그래프를 쪼개는 지침은 [skills/mshr/SKILL.md](skills/mshr/SKILL.md).
 
 ## 패키지
 
 | 패키지 | 설명 |
 |---|---|
+| [`@mshr/cli`](packages/cli) | `msh` 명령. 설치할 것은 이것 하나다. |
 | [`@mshr/core`](packages/core) | 그래프 모델, 검증, 스케줄러, 캐시 |
-| [`@mshr/cli`](packages/cli) | `msh` 명령 |
-
-에이전트용 사용법은 [skills/mshr/SKILL.md](skills/mshr/SKILL.md).
+| [`@mshr/term-cmux`](packages/term-cmux), [`@mshr/term-herdr`](packages/term-herdr), [`@mshr/term-orca`](packages/term-orca), [`@mshr/term-t3code`](packages/term-t3code) | 대화형 멤버용 터미널 어댑터 (cli에 포함). tmux는 core에 내장. |
 
 ## 개발
 
 ```sh
+git clone https://github.com/kickbelldev/mshr && cd mshr
 pnpm install
 pnpm build
 pnpm test
+export PATH="$PWD/bin:$PATH"   # 저장소의 msh를 바로 쓰기
 ```
+
+배포 방법은 [docs/releasing.md](docs/releasing.md).
 
 ## 라이선스
 

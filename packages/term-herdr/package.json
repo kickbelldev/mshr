@@ -1,7 +1,12 @@
 {
   "name": "@mshr/term-herdr",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "herdr terminal adapter for mshr members",
+  "keywords": [
+    "mshr",
+    "terminal-adapter",
+    "herdr"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -29,5 +34,13 @@
     "type": "git",
     "url": "git+https://github.com/kickbelldev/mshr.git",
     "directory": "packages/term-herdr"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/term-herdr#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
   }
 }
