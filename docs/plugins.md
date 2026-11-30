@@ -1,0 +1,41 @@
+# 데스크톱 앱 플러그인
+
+mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인으로 배포한다. 설치하면 바로 쓸 수 있게 필요한 것을 모두 담는다.
+
+| 들어 있는 것 | 하는 일 | 쓰는 앱 |
+| --- | --- | --- |
+| `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh. 설치하면 `bin/`이 PATH에 올라가 npm 설치 없이 `msh`가 된다 (Node.js 20+) | Claude Code |
+| `skills/mshr/` | 에이전트용 사용법 (skills/mshr/ 사본) | 전부 |
+| `hooks/pane.tsx` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 노드가 도는 동안 2초마다 갱신한다. `/mshr-pane`으로 다시 연다 | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
+| `.mcp.json` → `msh mcp` | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령)와 `mshr_map` 도구(실행 지도 화면) | 셸 없는 앱, 화면을 그리는 앱 |
+| `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
+| `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |
+
+마켓플레이스 파일은 저장소 루트에 있다: `.claude-plugin/marketplace.json`(Claude), `.agents/plugins/marketplace.json`(Codex).
+
+## 화면은 어디에 뜨나
+
+- **Claude Code**: 플러그인 패널(`hooks/pane.tsx`)이 사이드 패널로 뜬다. 터미널은 144칸 이상일 때 스스로 열리고, 좁으면 `/mshr-pane`으로 연다.
+- **Claude 데스크톱·웹 채팅**: `mshr_map`의 MCP Apps 화면이 대화 안에 뜨고, "Side panel" 버튼으로 사이드 패널(전체 화면 모드)로 옮긴다.
+- **ChatGPT**: 같은 화면에 `entrypoints: [{ type: "global" }]`를 달아 사이드바 앱으로 뜨게 했다 (Plugin Extensions). 로컬 stdio 서버로 뜨는지는 아직 확인하지 못했다.
+- **Codex 앱**: MCP Apps 렌더링이 버전에 따라 안 된다는 보고가 있다 (openai/codex#21019). 화면이 안 떠도 `mshr_map`은 상태를 텍스트로 돌려준다.
+
+화면은 `msh map`의 HTML을 그대로 그린다. 실행 중인 노드가 있으면 3초마다 `mshr_map`을 다시 불러 갱신한다.
+
+## 고친 뒤 플러그인에 반영하기
+
+`plugin/lib`, `plugin/skills`는 생성물이다. CLI나 스킬을 바꿨으면:
+
+```sh
+pnpm build && pnpm bundle   # plugin/lib/msh.mjs, plugin/skills/, 두 매니페스트의 version을 갱신
+pnpm test                   # plugin.test.ts가 번들 버전·스킬 사본이 맞는지 본다
+claude plugin test plugin   # 패널 테스트
+claude plugin validate plugin
+```
+
+`pnpm release`도 배포 전에 `pnpm bundle`을 돌린다.
+
+## 확인한 것과 못 한 것
+
+- 확인: Claude Code에 `--plugin-dir plugin`으로 올려 `msh`가 PATH에 잡히고, MCP 서버가 붙고 `mshr_map`이 응답하는 것. 패널 훅이 로드되는 것과 패널 테스트(네 화면 종류). 지도 화면을 가짜 호스트에 띄워 초기화, 테마, 새로 고침이 도는 것.
+- 아직: 실제 Claude 데스크톱·ChatGPT·Codex 앱에 설치해 화면이 뜨는 것. Codex의 로컬 MCP 명령 경로 규칙은 문서에 없어서 `.mcp.json`이 `${CLAUDE_PLUGIN_ROOT}`, `PLUGIN_ROOT`, 현재 폴더의 `bin/msh`, PATH의 `msh` 순서로 찾는다.

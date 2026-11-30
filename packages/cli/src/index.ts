@@ -43,6 +43,7 @@ import {
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
+import { serveMcp } from "./mcp.js";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -60,14 +61,19 @@ import {
   work,
 } from "./members.js";
 
-const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+// 플러그인용 단일 파일 번들(plugin/lib/msh.mjs)에서는 빌드 때 버전을 넣는다.
+declare const __MSH_VERSION__: string | undefined;
+const VERSION: string =
+  typeof __MSH_VERSION__ === "string"
+    ? __MSH_VERSION__
+    : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 /**
- * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소에서는 skills/mshr/를 본다.
+ * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소와 플러그인 번들(plugin/lib)은 skills/mshr/를 본다.
  */
 function skillPath(part?: string): string {
   const file = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`, `../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
   const found = candidates.find((p) => existsSync(p));
   if (!found) throw new UsageError(part ? `no skill section "${part}" (try: msh skill teams)` : "SKILL.md not found in this installation");
   return found;
@@ -117,6 +123,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
 Setup
   msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams' prints the guide for teams of interactive members
+  msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
 
 Inspect
   msh status                   one-screen summary
@@ -267,6 +274,11 @@ async function main(argv: string[]): Promise<number> {
   if (values.help) return console.log(helpFor(command)), 0;
 
   switch (command) {
+    case "mcp": {
+      await serveMcp(fileURLToPath(import.meta.url), VERSION);
+      return 0;
+    }
+
     case "skill": {
       const path = skillPath(rest[0]);
       if (values.path) console.log(path);

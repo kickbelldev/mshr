@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mshr": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "R=\"$1\"; case \"$R\" in \"\"|'$'*) R=\"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}}\";; esac; if [ -n \"$R\" ] && [ -x \"$R/bin/msh\" ]; then exec \"$R/bin/msh\" mcp; fi; if [ -x ./bin/msh ]; then exec ./bin/msh mcp; fi; exec msh mcp",
+        "mshr-mcp",
+        "${CLAUDE_PLUGIN_ROOT}"
+      ]
+    }
+  }
+}
