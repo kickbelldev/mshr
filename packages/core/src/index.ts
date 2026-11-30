@@ -1,4 +1,4 @@
-export type { GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
+export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, TimedEvent } from "./events.js";
 export { graphName, Store, STATE_DIR, type CacheEntry } from "./store.js";
@@ -69,3 +69,4 @@ export {
   type ApplyResult,
   type SyncResult,
 } from "./worktree.js";
+export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";

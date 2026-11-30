@@ -27,12 +27,17 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
   const teams = structuredClone(graph.teams ?? {});
   const templates = structuredClone(graph.templates ?? {});
   const planned = { ...(graph.planned ?? {}) };
+  let budget = graph.budget;
   const assigned: string[] = [];
   const errors: ValidationError[] = [];
   const touched = new Set<string>();
   const removed: string[] = [];
 
   for (const op of ops) {
+    if (op.op === "budget") {
+      budget = op.budget === null ? undefined : structuredClone(op.budget);
+      continue;
+    }
     if (op.op === "team") {
       if (op.team === null) {
         delete teams[op.name];
@@ -97,7 +102,8 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
     }
   }
 
-  let next: GraphSpec = { ...graph, nodes, teams, templates };
+  let next: GraphSpec = { ...graph, nodes, teams, templates, budget };
+  if (!budget) delete next.budget;
   if (Object.keys(teams).length === 0) delete next.teams;
   if (Object.keys(templates).length === 0) delete next.templates;
   if (Object.keys(planned).length > 0) next.planned = planned;

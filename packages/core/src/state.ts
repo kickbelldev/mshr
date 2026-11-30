@@ -89,7 +89,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
       nodes = next;
       continue;
     }
-    if (e.type === "touched") continue;
+    if (e.type === "touched" || e.type === "budget") continue;
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);

@@ -4,6 +4,7 @@ import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
+import { budgetUse, overBudget } from "./budget.js";
 import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { readNotes } from "./notes.js";
@@ -139,6 +140,16 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (runner && rname) {
         const used = perRunner.get(rname) ?? 0;
         if (used >= (runner.max ?? DEFAULT_RUNNER_MAX)) continue;
+        // 상한에 닿았으면 새 agent 실행을 시작하지 않는다 (한 번만 알리고, 리드가 budget을 올리면 이어 간다).
+        if (graph.budget) {
+          const spent = budgetUse(store.events());
+          const why = overBudget(graph.budget, spent);
+          if (why) {
+            const last = [...store.events()].reverse().find((e) => e.type === "budget" || e.type === "plan" || (e.type === "patch" && e.ops.some((o) => o.op === "budget")));
+            if (last?.type !== "budget") store.append({ type: "budget", reason: why, limit: graph.budget, spent });
+            continue;
+          }
+        }
         perRunner.set(rname, used + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.

@@ -143,6 +143,7 @@ msh wait            # blocks until you are needed (default timeout 60s)
 | `a node failed` | `msh show <id>` (summary) or `msh show <id> --log` (full output), fix, then edit the graph or `msh rerun <id>` |
 | `still running (timeout)` | call `msh wait` again |
 | `all nodes finished` | done; report to the user |
+| `the budget is used up` | new agent runs are on hold; `msh budget --usd n` to continue, or stop and tell the user what was spent |
 | `nothing is running and nothing can start` | something failed earlier or an agent node is still claimed; check `msh status` |
 
 Keep calling `msh wait` until it says `all nodes finished`. Use `--timeout <sec>` to fit your shell tool's limit.
@@ -202,6 +203,7 @@ nodes:
 - Presets: `claude` (`claude -p --permission-mode acceptEdits`, file edits only, no shell) and `codex` (`codex exec --full-auto`). `runner: host` keeps a node for you.
 - The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its last lines become the summary. A line starting `FAILED:` or a non-zero exit fails the node.
 - `max` caps concurrent nodes per runner (default 3).
+- `budget: { usd: 5, agentRuns: 30 }` at the top of the graph caps what headless agent runs may spend since `msh plan` (retries and automatic send-backs count; cached nodes do not). When it is reached, runs already going finish, no new agent run starts, and `msh wait` returns `the budget is used up`. Then decide: `msh budget --usd 10` (or `--runs n`) to go on, or stop and report. `msh budget` shows what was spent. Set one whenever agents run unattended. `usd` needs a runner that reports cost (the `claude` preset does); otherwise use `agentRuns`.
 
 How to split work for runners:
 - One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.

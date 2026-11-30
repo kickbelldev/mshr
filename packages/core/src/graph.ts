@@ -105,6 +105,12 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       if (dep === id) errors.push({ node: id, message: "node depends on itself" });
     }
   }
+  if (graph.budget !== undefined) {
+    const b = graph.budget;
+    const bad = (v: unknown) => v !== undefined && !(typeof v === "number" && v > 0);
+    if (!b || typeof b !== "object" || bad(b.usd) || bad(b.agentRuns) || (b.usd === undefined && b.agentRuns === undefined))
+      errors.push({ message: "budget needs usd and/or agentRuns, as positive numbers (e.g. budget: { usd: 5, agentRuns: 30 })" });
+  }
   errors.push(...validateTeams(graph));
   const cycle = findCycle(graph);
   if (cycle) errors.push({ message: `cycle: ${cycle.join(" -> ")}` });

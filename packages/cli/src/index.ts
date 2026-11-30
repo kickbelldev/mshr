@@ -36,6 +36,9 @@ import {
   sharePaths,
   explainNode,
   renderExplanation,
+  budgetUse,
+  describeBudget,
+  overBudget,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
@@ -82,6 +85,7 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
+  msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
   msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
                                feedback for the retry (e.g. why the last attempt failed)
   msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
@@ -211,6 +215,9 @@ async function main(argv: string[]): Promise<number> {
       needs: { type: "string" },
       inputs: { type: "string", multiple: true },
       outputs: { type: "string", multiple: true },
+      usd: { type: "string" },
+      runs: { type: "string" },
+      clear: { type: "boolean" },
       cwd: { type: "string" },
       fingerprint: { type: "string" },
       replace: { type: "boolean" },
@@ -316,8 +323,9 @@ async function main(argv: string[]): Promise<number> {
       store.append({ type: "reset" });
       if (values.foreground) {
         await workerMain(store);
-        const state = deriveState(store.events());
-        out(renderStatus(state), statusJson(state));
+        const events = store.events();
+        const state = deriveState(events);
+        out(renderStatus(state, events), statusJson(state));
       } else {
         startWorker(store);
         out(wasRunning ? "re-evaluating with the current files. next: msh wait" : "started. next: msh wait", { ok: true });
@@ -481,7 +489,7 @@ async function main(argv: string[]): Promise<number> {
         if (reason) {
           writeCursor(store, events.length);
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
-          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state)}`, { reason, signals, ...statusJson(state) });
+          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
           return 0;
         }
         await sleep(200);
@@ -683,8 +691,37 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "status": {
-      const state = deriveState(requireStore().events());
-      out(renderStatus(state), statusJson(state));
+      const events = requireStore().events();
+      const state = deriveState(events);
+      out(renderStatus(state, events), statusJson(state));
+      return 0;
+    }
+
+    case "budget": {
+      const store = requireStore();
+      const before = deriveState(store.events());
+      if (!before.graph) throw new UsageError("no graph: msh plan first");
+      if (values.usd !== undefined || values.runs !== undefined || values.clear) {
+        const num = (v: string | undefined, name: string) => {
+          if (v === undefined) return undefined;
+          const n = Number(v);
+          if (!(n > 0)) throw new UsageError(`--${name} must be a positive number`);
+          return n;
+        };
+        const usd = num(values.usd, "usd");
+        const runs = num(values.runs, "runs");
+        const budget = values.clear ? null : { ...before.graph.budget, ...(usd !== undefined ? { usd } : {}), ...(runs !== undefined ? { agentRuns: runs } : {}) };
+        patchGraph(store, [{ op: "budget", budget }]);
+        if (hasStarted(store.events())) startWorker(store);
+      }
+      const after = deriveState(store.events());
+      const use = budgetUse(store.events());
+      const over = overBudget(after.graph?.budget, use);
+      out(`budget: ${describeBudget(after.graph?.budget, use)}${over ? `\nreached: ${over}. new agent runs are on hold until you raise it (msh budget --usd n / --runs n)` : ""}`, {
+        budget: after.graph?.budget ?? null,
+        spent: use,
+        reached: over,
+      });
       return 0;
     }
 
@@ -795,6 +832,8 @@ function reasonText(reason: string): string {
       return "nothing is running and nothing can start";
     case "org":
       return "the team setup needs a decision (see signals). check: msh org";
+    case "budget":
+      return "the budget is used up; new agent runs are on hold. raise it (msh budget --usd n / --runs n) or stop";
     default:
       return "still running (timeout). next: msh wait";
   }

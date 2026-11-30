@@ -138,8 +138,21 @@ export interface TemplateRecord {
   waiters: string[];
 }
 
+/**
+ * msh가 띄우는 헤드리스 agent 실행의 상한 (마지막 plan 이후 합계). 닿으면 새 agent 실행을 멈추고 msh wait가 리드를 깨운다.
+ * 이미 돌고 있는 실행은 끝까지 간다. run 노드와 호스트·대화형 멤버가 처리하는 노드는 막지 않는다.
+ */
+export interface Budget {
+  /** 러너가 알려 준 비용(USD) 합계 상한. 비용을 알려 주지 않는 러너에는 agentRuns를 쓴다. */
+  usd?: number;
+  /** agent 실행 횟수 상한 (재시도와 자동 돌려보내기 포함). */
+  agentRuns?: number;
+}
+
 export interface GraphSpec {
   version: 1;
+  /** 헤드리스 agent 실행 상한. */
+  budget?: Budget;
   /** agent 노드의 기본 러너. */
   runner?: string;
   /** 팀 정의. 멤버는 실행 중에 붙는다 (msh members up, msh work). */
@@ -176,6 +189,8 @@ export type PatchOp =
   /** 노드의 팀/역할을 바꾼다 (결과는 그대로, 아직 안 끝난 노드의 담당만 바뀜). null이면 리드 몫으로. */
   /** keepClaim: 맡은 멤버가 같이 옮겨 갈 때(팀 합치기) 진행 중인 claim을 풀지 않는다. */
   | { op: "assign"; id: string; team: string | null; role?: string | null; keepClaim?: boolean }
+  /** 그래프의 budget을 바꾼다 (null이면 없앤다). */
+  | { op: "budget"; budget: Budget | null }
   /** 팀 추가/수정, null이면 삭제 (그 팀 노드는 리드 몫이 된다). */
   | { op: "team"; name: string; team: TeamSpec | null }
   | { op: "replace"; id: string; node: NodeSpec }

@@ -1,4 +1,4 @@
-import { routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -12,7 +12,7 @@ const MARK: Record<NodeStatus, string> = {
   skipped: "·",
 };
 
-export type WaitReason = "agent" | "failed" | "done" | "idle" | "timeout";
+export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "timeout";
 
 /** msh wait가 지금 반환해야 하면 그 이유. */
 /**
@@ -45,6 +45,7 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   if (freshFailure) {
     return "failed";
   }
+  if (newEvents.some((e) => e.type === "budget")) return "budget";
   if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped")) return "done";
   if (idle) return "idle";
   return null;
@@ -58,8 +59,9 @@ export function statusJson(state: GraphState) {
   };
 }
 
-export function renderStatus(state: GraphState): string {
+export function renderStatus(state: GraphState, events?: TimedEvent[]): string {
   if (!state.graph) return "no graph";
+  const budget = state.graph.budget && events ? budgetLine(state, events) : "";
   const counts = new Map<string, number>();
   for (const ns of state.nodes.values()) counts.set(ns.status, (counts.get(ns.status) ?? 0) + 1);
   const cost = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
@@ -83,7 +85,15 @@ export function renderStatus(state: GraphState): string {
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
   });
-  return [header, ...rows].join("\n");
+  return [header, ...(budget ? [budget] : []), ...rows].join("\n");
+}
+
+/** budget이 있으면 쓴 만큼과 한도. 닿았으면 그렇다고. */
+export function budgetLine(state: GraphState, events: TimedEvent[]): string {
+  const use = budgetUse(events);
+  const over = overBudget(state.graph?.budget, use);
+  const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
+  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? " (reached: new agent runs are on hold; raise it with msh budget)" : " (reached)") : ""}`;
 }
 
 export function renderTask(task: AgentTask): string {
