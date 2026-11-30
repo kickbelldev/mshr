@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCycle, validateGraph } from "./graph.js";
+import { findCycle, validateGraph, expandTemplates } from "./graph.js";
 import type { GraphSpec } from "./types.js";
 
 describe("validateGraph", () => {
@@ -33,3 +33,36 @@ describe("validateGraph", () => {
     expect(findCycle(g)).toEqual(["a", "c", "b", "a"]);
   });
 });
+
+describe("expandTemplates", () => {
+  it("makes one node per each entry and spreads needs on the template id", () => {
+    const { graph, errors } = expandTemplates({
+      version: 1,
+      nodes: {
+        brief: { agent: "write brief.md" },
+        "research-{tool}": { agent: "research {name} into research/{tool}.md (node {id})", needs: ["brief"], inputs: ["research/{tool}.md"], each: [{ tool: "clova", name: "Clova Note" }, { tool: "otter", name: "Otter.ai" }] },
+        "check-{tool}": { run: "node check.mjs {tool} ${HOME}", needs: ["research-{tool}"], fixes: "research-{tool}", each: [{ tool: "clova" }, { tool: "otter" }] },
+        compare: { agent: "compare {count} tools", needs: ["research-{tool}", "check-{tool}"], vars: { count: "2" } },
+      },
+    });
+    expect(errors).toEqual([]);
+    expect(Object.keys(graph.nodes)).toEqual(["brief", "research-clova", "research-otter", "check-clova", "check-otter", "compare"]);
+    expect(graph.nodes["research-otter"]).toEqual({ agent: "research Otter.ai into research/otter.md (node research-otter)", needs: ["brief"], inputs: ["research/otter.md"] });
+    // 같은 변수를 쓰는 템플릿끼리는 짝이 맞고, 모르는 {이름}(셸 변수 등)은 그대로 둔다.
+    expect(graph.nodes["check-clova"]).toEqual({ run: "node check.mjs clova ${HOME}", needs: ["research-clova"], fixes: ["research-clova"] });
+    expect(graph.nodes["compare"]!.needs).toEqual(["research-clova", "research-otter", "check-clova", "check-otter"]);
+    expect(graph.nodes["compare"]!.agent).toBe("compare 2 tools");
+    expect(validateGraph(graph)).toEqual([]);
+  });
+
+  it("rejects each without a placeholder in the id, and bad entries", () => {
+    expect(expandTemplates({ version: 1, nodes: { a: { run: "x", each: [{ t: "1" }] } } }).errors[0]!.message).toMatch(/needs a \{name\}/);
+    expect(expandTemplates({ version: 1, nodes: { "a-{t}": { run: "x", each: [] } } }).errors[0]!.message).toMatch(/non-empty list/);
+  });
+
+  it("only accepts fixes that point upstream", () => {
+    const errors = validateGraph({ version: 1, nodes: { a: { agent: "a" }, b: { run: "true", fixes: "a" }, c: { run: "true", needs: ["a"], fixes: "a" } } });
+    expect(errors).toEqual([{ node: "b", message: expect.stringMatching(/not upstream/) }]);
+  });
+});
+

@@ -52,6 +52,14 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       errors.push({ node: id, message: `unknown team: ${node.team}` });
     }
     if (node.review !== undefined && hasRun) errors.push({ node: id, message: "`review` only applies to agent nodes" });
+    if (node.fixes !== undefined) {
+      const targets = Array.isArray(node.fixes) ? node.fixes : [node.fixes];
+      for (const t of targets) {
+        if (typeof t !== "string" || !(t in graph.nodes)) errors.push({ node: id, message: `fixes: unknown node ${String(t)}` });
+        else if (!upstreamOf(graph, id).has(t)) errors.push({ node: id, message: `fixes: ${t} is not upstream of ${id}; a fix only helps if this node runs after it` });
+      }
+    }
+    if (node.each !== undefined || node.vars !== undefined) errors.push({ node: id, message: "`each`/`vars` were not expanded (internal error)" });
     if (node.report !== undefined) {
       if (typeof node.report !== "string") errors.push({ node: id, message: "`report` must be a regex string" });
       else {
@@ -164,6 +172,86 @@ function validateTeams(graph: GraphSpec): ValidationError[] {
     }
   }
   return errors;
+}
+
+const PLACEHOLDER = /\{([A-Za-z_][\w-]*)\}/g;
+
+/** {이름}을 vars 값으로 바꾼다. vars에 없는 이름은 그대로 둔다 (셸의 ${X}, JSON 등). */
+export function fillVars(text: string, vars: Record<string, string>): string {
+  return text.replace(PLACEHOLDER, (m, name: string) => (name in vars ? vars[name]! : m));
+}
+
+function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
+  const f = (t: string) => fillVars(t, vars);
+  const out: NodeSpec = { ...node };
+  delete out.each;
+  delete out.vars;
+  if (out.run !== undefined) out.run = f(out.run);
+  if (out.agent !== undefined) out.agent = f(out.agent);
+  if (out.cwd !== undefined) out.cwd = f(out.cwd);
+  if (out.inputs) out.inputs = out.inputs.map(f);
+  if (out.needs) out.needs = out.needs.map(f);
+  if (out.fixes !== undefined) out.fixes = Array.isArray(out.fixes) ? out.fixes.map(f) : f(out.fixes);
+  if (out.env) out.env = Object.fromEntries(Object.entries(out.env).map(([k, v]) => [k, f(v)]));
+  return out;
+}
+
+/**
+ * vars와 each를 푼다: each 항목마다 노드를 만들고, 템플릿 id를 가리키는 needs/fixes는 만든 노드 전부로 바꾼다.
+ * 결과 그래프에는 vars/each가 남지 않는다 (msh export도 풀린 노드를 쓴다).
+ */
+export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: ValidationError[] } {
+  const errors: ValidationError[] = [];
+  const nodes: Record<string, NodeSpec> = {};
+  const instances = new Map<string, string[]>();
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (!node || typeof node !== "object") {
+      nodes[id] = node;
+      continue;
+    }
+    const base = node.vars ?? {};
+    if (node.vars !== undefined && (typeof node.vars !== "object" || Array.isArray(node.vars) || Object.values(node.vars).some((v) => typeof v !== "string"))) {
+      errors.push({ node: id, message: "`vars` must be a map of strings" });
+      continue;
+    }
+    if (node.each === undefined) {
+      nodes[id] = node.vars ? fillNode(node, { ...base, id }) : node;
+      continue;
+    }
+    if (!Array.isArray(node.each) || node.each.length === 0 || node.each.some((e) => !e || typeof e !== "object" || Object.values(e).some((v) => typeof v !== "string"))) {
+      errors.push({ node: id, message: "`each` must be a non-empty list of maps of strings" });
+      continue;
+    }
+    const made: string[] = [];
+    for (const entry of node.each) {
+      const vars = { ...base, ...entry };
+      const nid = fillVars(id, vars);
+      if (nid === id) {
+        errors.push({ node: id, message: "a node with `each` needs a {name} in its id, e.g. research-{tool}" });
+        break;
+      }
+      if (nid in nodes || (nid !== id && nid in graph.nodes)) errors.push({ node: nid, message: `duplicate node id from \`each\` of ${id}` });
+      nodes[nid] = fillNode(node, { ...vars, id: nid });
+      made.push(nid);
+    }
+    instances.set(id, made);
+  }
+  const spread = (ids: string[]) => ids.flatMap((d) => instances.get(d) ?? [d]);
+  for (const node of Object.values(nodes)) {
+    if (!node || typeof node !== "object") continue;
+    if (Array.isArray(node.needs)) node.needs = [...new Set(spread(node.needs))];
+    if (node.fixes !== undefined) node.fixes = spread(Array.isArray(node.fixes) ? node.fixes : [node.fixes]);
+  }
+  return { graph: { ...graph, nodes }, errors };
+}
+
+function upstreamOf(graph: GraphSpec, id: string): Set<string> {
+  const seen = new Set<string>();
+  const walk = (n: string) => {
+    for (const d of graph.nodes[n]?.needs ?? []) if (!seen.has(d)) (seen.add(d), walk(d));
+  };
+  walk(id);
+  return seen;
 }
 
 /** review: <role>이 붙은 노드마다 <id>-review 노드를 추가한다 (이미 있으면 그대로). */

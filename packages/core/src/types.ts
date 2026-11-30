@@ -42,6 +42,18 @@ export interface NodeSpec {
   retries?: number;
   /** 요약에 쓸 줄을 고르는 정규식 (예: "SMOKE|pass|fail"). 없으면 마지막 몇 줄. */
   report?: string;
+  /**
+   * 이 노드(보통 검사)가 실패하면 여기 적은 위쪽 노드를 실패 요약을 노트로 붙여 다시 돌린다.
+   * 횟수는 retries (기본 2). 손으로 하던 `msh rerun <앞 노드> --note "<검사 출력>"`을 대신한다.
+   */
+  fixes?: string | string[];
+  /** 지시문, 명령, inputs, needs 안의 {이름}을 바꾼다. {id}는 노드 id. */
+  vars?: Record<string, string>;
+  /**
+   * 이 항목마다 노드를 하나씩 만든다. 노드 id에 {이름}이 있어야 한다 (예: research-{tool}).
+   * 다른 노드의 needs에 이 id(research-{tool})를 그대로 쓰면 만들어진 노드 전부를 기다린다.
+   */
+  each?: Record<string, string>[];
 }
 
 export interface TeamSpec {

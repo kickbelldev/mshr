@@ -25,6 +25,7 @@ import {
   loadMembers,
   membersActive,
   expandReviews,
+  expandTemplates,
   addNote,
   readNotes,
   loadAdapter,
@@ -60,7 +61,7 @@ Plan
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
                [--runner claude|codex|host|<name>] [--team t] [--role r] [--review role]
-               [--retries n] [--cwd dir] [--timeout sec]
+               [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
@@ -192,6 +193,7 @@ async function main(argv: string[]): Promise<number> {
       term: { type: "string" },
       group: { type: "string" },
       retries: { type: "string" },
+      fixes: { type: "string", multiple: true },
       file: { type: "string" },
       graph: { type: "string", short: "g" },
     },
@@ -223,8 +225,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "plan": {
       const file = rest[0] ?? "mshr.yaml";
-      const graph = expandReviews(loadGraph(file));
-      const errors = validateGraph(graph);
+      const expanded = expandTemplates(loadGraph(file));
+      const graph = expandReviews(expanded.graph);
+      const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
       if (errors.length > 0) {
         if (json) console.log(JSON.stringify({ ok: false, errors }));
         else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
@@ -452,6 +455,7 @@ async function main(argv: string[]): Promise<number> {
         if (values.role !== undefined) node.role = values.role;
         if (values.review !== undefined) node.review = values.review;
         if (values.retries !== undefined) node.retries = Number(values.retries);
+        if (values.fixes !== undefined) node.fixes = values.fixes.flatMap((v) => list(v));
         if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
         ops = [{ op: values.replace ? "replace" : "add", id, node }];
       } else if (command === "assign") {

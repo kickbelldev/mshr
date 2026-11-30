@@ -208,4 +208,36 @@ describe("retries and overrides", () => {
     // 재평가는 방금 결과를 캐시에서 받는다 (다시 돌지 않는다).
     expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "cached", attempts: 2 });
   });
+
+  it("sends a failed check back to the node it fixes, with the check output as the note", async () => {
+    // 에이전트는 노트가 있을 때만 짧게 쓴다. 검사는 10단어 이하만 통과.
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { w: `if grep -q "too long" "$MSHR_PROMPT_FILE"; then echo "short text" > out.txt; else echo "one two three four five six seven eight nine ten eleven twelve" > out.txt; fi; echo DONE` },
+      nodes: {
+        write: { agent: "write out.txt", runner: "w" },
+        check: { run: 'n=$(wc -w < out.txt); echo "$n words"; [ "$n" -le 10 ] || { echo "too long: $n words"; exit 1; }', needs: ["write"], fixes: "write" },
+      },
+    };
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const st = deriveState(store.events());
+    expect(st.nodes.get("check")).toMatchObject({ status: "succeeded", attempts: 2 });
+    expect(st.nodes.get("write")).toMatchObject({ status: "succeeded", attempts: 2 });
+    expect(readFileSync(join(store.dir, "runs", "write", "prompt.md"), "utf8")).toMatch(/check failed after your change \(automatic send-back 1\/2\)[\s\S]*too long: 12 words/);
+  });
+
+  it("stops sending back after the allowed rounds", async () => {
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { w: "echo DONE" },
+      nodes: { write: { agent: "write", runner: "w" }, check: { run: "echo nope; exit 1", needs: ["write"], fixes: "write", retries: 1 } },
+    };
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const st = deriveState(store.events());
+    expect(st.nodes.get("check")).toMatchObject({ status: "failed", attempts: 2 });
+    expect(st.nodes.get("write")!.attempts).toBe(2);
+  });
 });
+

@@ -54,7 +54,7 @@ export {
   type TerminalAdapter,
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
-export { expandReviews } from "./graph.js";
+export { expandReviews, expandTemplates, fillVars } from "./graph.js";
 export {
   applyWorktree,
   ensureWorktree,

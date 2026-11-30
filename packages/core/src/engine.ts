@@ -10,6 +10,7 @@ import { detectTouched, isolationOf, sharePaths } from "./members.js";
 import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./worktree.js";
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
+import { patchGraph } from "./patch.js";
 import { join } from "node:path";
 
 export interface WorkerOptions {
@@ -34,6 +35,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   /** 이 워커에서 노드별 자동 재시도 횟수. */
   const retried = new Map<string, number>();
   const onFail = (id: string, node: NodeSpec) => (summary: string) => {
+    if (node.fixes !== undefined) return sendBack(store, id, node, summary);
     const n = retried.get(id) ?? 0;
     if (n >= (node.retries ?? 0)) return;
     retried.set(id, n + 1);
@@ -130,6 +132,31 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     if (progressed) continue;
     if (running.size === 0) return;
     await Promise.race([...running.values(), sleep(pollMs)]);
+  }
+}
+
+export const DEFAULT_FIX_ROUNDS = 2;
+
+/**
+ * fixes가 있는 노드가 실패함: 위쪽 노드를 실패 요약을 노트로 붙여 다시 돌린다 (이 노드와 사이 노드도 다시 평가된다).
+ * 횟수는 마지막 plan 이후 이 노드의 실패 수로 센다. 다 쓰면 그대로 실패로 두고 리드가 판단한다.
+ */
+function sendBack(store: Store, id: string, node: NodeSpec, summary: string): void {
+  const events = store.events();
+  let failures = 0;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "plan") break;
+    if (e.type === "finish" && e.id === id && e.status === "failed") failures++;
+  }
+  const rounds = node.retries ?? DEFAULT_FIX_ROUNDS;
+  if (failures > rounds) return;
+  const targets = Array.isArray(node.fixes) ? node.fixes : [node.fixes!];
+  const note = `${id} failed after your change (automatic send-back ${failures}/${rounds}). Fix it:\n${summary}`;
+  try {
+    patchGraph(store, targets.map((t) => ({ op: "rerun" as const, id: t, note })));
+  } catch {
+    // 그래프가 그 사이 바뀌어 대상이 없으면 그냥 실패로 둔다.
   }
 }
 

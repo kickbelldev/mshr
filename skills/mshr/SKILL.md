@@ -54,6 +54,16 @@ Node fields:
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
 - `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners.
+- `fixes: <node>` on a check: when the check fails, msh reruns that upstream node with the check's output as its note, up to `retries` times (default 2), then leaves the failure to you. Use it for checks whose output tells the agent what to fix (length limits, missing headings, failing tests).
+- `each` and `vars`: write one node for many similar ones. `{name}` in the text, command, `inputs`, `needs` and `fixes` is replaced; `{id}` is the node id; unknown `{...}` is left alone.
+  ```yaml
+  research-{tool}:
+    agent: "Research {name}; write research/{tool}.md"
+    each: [{ tool: clova, name: Clova Note }, { tool: otter, name: Otter.ai }]
+  check-{tool}: { run: "node check.mjs {tool}", needs: [research-{tool}], fixes: research-{tool}, each: [{ tool: clova }, { tool: otter }] }
+  compare: { agent: "Compare the tools", needs: [check-{tool}] }   # waits for every check-*
+  ```
+  The loaded graph holds the expanded nodes (`research-clova`, ...); `msh export` writes them out expanded.
 - `report`: a regex that picks the lines for the summary (e.g. `report: "SMOKE|PASS|FAIL"`). Use it when the useful line is not near the end of the output.
 - `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.
 
