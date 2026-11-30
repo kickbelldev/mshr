@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -237,6 +237,38 @@ describe("retries and overrides", () => {
     await runWorker(store, { pollMs: 20 });
     const st = deriveState(store.events());
     expect(st.nodes.get("check")).toMatchObject({ status: "failed", attempts: 2 });
+    expect(st.nodes.get("write")!.attempts).toBe(2);
+  });
+
+  it("counts send-back rounds again after the check has passed", async () => {
+    // 검사가 한 번 통과한 뒤 다시 실패하면(입력이 바뀜) 돌려보내기 횟수를 처음부터 센다.
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { w: 'if grep -q "send-back" "$MSHR_PROMPT_FILE"; then echo ok > out.txt; fi; echo DONE' },
+      nodes: { write: { agent: "write", runner: "w" }, check: { run: "cat in.txt out.txt; grep -q ok out.txt", needs: ["write"], fixes: "write", retries: 1, inputs: ["in.txt"] } },
+    };
+    writeFileSync(join(root, "in.txt"), "1");
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    expect(deriveState(store.events()).nodes.get("check")!.status).toBe("succeeded");
+    writeFileSync(join(root, "out.txt"), "bad");
+    writeFileSync(join(root, "in.txt"), "2");
+    store.append({ type: "reset" });
+    await runWorker(store, { pollMs: 20 });
+    expect(deriveState(store.events()).nodes.get("check")!.status).toBe("succeeded");
+  });
+
+  it("stops sending back when the check fails exactly as before (the check may be broken)", async () => {
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { w: "echo DONE" },
+      nodes: { write: { agent: "write", runner: "w" }, check: { run: "echo 'Cannot find module test/'; exit 1", needs: ["write"], fixes: "write", retries: 5 } },
+    };
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const st = deriveState(store.events());
+    expect(st.nodes.get("check")).toMatchObject({ status: "failed", attempts: 2 });
+    expect(st.nodes.get("check")!.summary).toMatch(/failed exactly as on the previous try/);
     expect(st.nodes.get("write")!.attempts).toBe(2);
   });
 });

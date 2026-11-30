@@ -239,8 +239,11 @@ function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
   if (out.agent !== undefined) out.agent = f(out.agent);
   if (out.cwd !== undefined) out.cwd = f(out.cwd);
   if (out.inputs) out.inputs = out.inputs.map(f);
-  if (out.needs) out.needs = out.needs.map(f);
-  if (out.fixes !== undefined) out.fixes = Array.isArray(out.fixes) ? out.fixes.map(f) : f(out.fixes);
+  // 다른 노드를 가리키는 칸에는 id에 쓴 것과 같은 모양(slug)으로 넣는다.
+  const ref = (t: string) => instanceId(t, vars);
+  if (out.needs) out.needs = out.needs.map(ref);
+  if (out.fixes !== undefined) out.fixes = Array.isArray(out.fixes) ? out.fixes.map(ref) : ref(out.fixes);
+  if (out.when) out.when = { ...out.when, from: ref(out.when.from) };
   if (out.env) out.env = Object.fromEntries(Object.entries(out.env).map(([k, v]) => [k, f(v)]));
   return out;
 }
@@ -369,6 +372,12 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
       const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text.length} characters`;
       out.push({ node: id, message: `this agent node asks for several things (${why}); one agent node per deliverable runs in parallel and reruns less. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
     }
+  }
+  // 출력을 읽는 agent 노드 앞의 fingerprint: exit — 출력이 바뀌어도 종료 코드가 같으면 agent 노드가 캐시로 넘어간다.
+  for (const [id, node] of Object.entries(nodes)) {
+    if (node.run === undefined || node.fingerprint !== "exit") continue;
+    const readers = agents.filter(([, n]) => (n.needs ?? []).includes(id)).map(([a]) => a);
+    if (readers.length > 0) out.push({ node: id, message: `fingerprint: exit hides this node's output from ${readers.join(", ")}, which read it: they will not rerun when the output changes but the exit code does not. Drop fingerprint here.` });
   }
   // 동시에 돌 수 있는 agent 노드: 같은 깊이에 있는 agent 노드 수의 최대.
   if (agents.length >= 3) {

@@ -123,7 +123,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         const used = perRunner.get(rname) ?? 0;
         if (used >= (runner.max ?? DEFAULT_RUNNER_MAX)) continue;
         perRunner.set(rname, used + 1);
-        const upstream = upstreamOf(state, id);
+        const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
         let worktree: ExecSpec["worktree"];
         if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
@@ -205,12 +205,26 @@ export const DEFAULT_FIX_ROUNDS = 2;
  * fixes가 있는 노드가 실패함: 위쪽 노드를 실패 요약을 노트로 붙여 다시 돌린다 (이 노드와 사이 노드도 다시 평가된다).
  * 횟수는 마지막 plan 이후 이 노드의 실패 수로 센다. 다 쓰면 그대로 실패로 두고 리드가 판단한다.
  */
+const SAME_FAILURE = "failed exactly as on the previous try, so it was not sent back again; the check itself may be wrong (see its log)";
+
+/** 지난 계획 이후 이 노드의 바로 전 실패와 요약이 같은가. */
+function failedSameWay(store: Store, id: string, summary: string): boolean {
+  const events = store.events();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "plan") return false;
+    if (e.type === "finish" && e.id === id) return e.status === "failed" && e.summary.replace(`${SAME_FAILURE}\n`, "") === summary;
+  }
+  return false;
+}
+
 function sendBack(store: Store, id: string, node: NodeSpec, summary: string): void {
   const events = store.events();
   let failures = 0;
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]!;
     if (e.type === "plan") break;
+    if (e.type === "finish" && e.id === id && e.status !== "failed") break; // 통과한 뒤의 실패는 새로 센다
     if (e.type === "finish" && e.id === id && e.status === "failed") failures++;
   }
   const rounds = node.retries ?? DEFAULT_FIX_ROUNDS;
@@ -378,8 +392,11 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           store.cachePut(key, { outputHash, summary, exitCode, ...withResult }, logPath);
           store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
         } else {
+          // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
+          const same = node.fixes !== undefined && failedSameWay(store, id, summary);
+          if (same) summary = `${SAME_FAILURE}\n${summary}`;
           store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-          exec.onFail?.(summary);
+          if (!same) exec.onFail?.(summary);
         }
         done();
       });

@@ -83,6 +83,11 @@ describe("planWarnings", () => {
     expect(w).toEqual([]);
   });
 
+  it("warns when fingerprint: exit hides a run node's output from an agent node that reads it", () => {
+    const w = warn({ tests: { run: "npm test", fingerprint: "exit", optional: true }, triage: { agent: "list failures", needs: ["tests"], result: "list" }, t: { run: "true", needs: ["triage"] } });
+    expect(w).toEqual([expect.stringMatching(/^tests: fingerprint: exit hides this node's output from triage/)]);
+  });
+
   it("says when agent nodes can only run one at a time", () => {
     const w = warn({ a: { agent: "a" }, b: { agent: "b", needs: ["a"] }, c: { agent: "c", needs: ["b"] }, t: { run: "true", needs: ["a", "b", "c"] } });
     expect(w.at(-1)).toMatch(/only run one at a time/);

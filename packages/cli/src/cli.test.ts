@@ -39,6 +39,13 @@ nodes:
     expect(done.nodes.ship.status).toBe("succeeded");
   });
 
+  it("does not wake for an optional node that fails, and counts the run as done", () => {
+    writeFileSync(join(dir, "mshr.yaml"), "version: 1\nnodes:\n  probe: { run: 'exit 1', optional: true }\n  next: { run: 'sleep 0.3', needs: [probe] }\n");
+    msh("plan");
+    msh("run");
+    expect(json("wait", "--timeout", "10").reason).toBe("done");
+  });
+
   it("reports a failure that happened before wait was called", () => {
     msh("add", "bad", "--run", "exit 2");
     msh("add", "slow", "--run", "sleep 1");

@@ -142,7 +142,7 @@ export function roleNotesText(store: Store, roles: string[]): string {
 }
 
 export function taskText(store: Store, id: string): CmdResult {
-  const task = describeTask(deriveState(store.events()), id);
+  const task = describeTask(deriveState(store.events()), id, store);
   if (!task) throw new Error(`not an agent node: ${id}`);
   return { text: renderTask(task), data: { task } };
 }

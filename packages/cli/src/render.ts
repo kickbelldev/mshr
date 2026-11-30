@@ -21,7 +21,9 @@ export type WaitReason = "agent" | "failed" | "done" | "idle" | "timeout";
  */
 export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
   const newEvents = events.slice(start);
-  const statuses = [...state.nodes.values()].map((n) => n.status);
+  // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다.
+  const optional = (id: string) => state.graph?.nodes[id]?.optional === true;
+  const statuses = [...state.nodes].map(([id, n]) => (n.status === "failed" && optional(id) ? "succeeded" : n.status));
   const graph = state.graph;
   const hostReady = [...state.nodes].some(
     ([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]!).kind === "lead",
@@ -38,12 +40,12 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
     return false;
   };
   const freshFailure = newEvents.some(
-    (e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !repeat(start + k),
+    (e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !optional(e.id) && !repeat(start + k),
   );
   if (freshFailure) {
     return "failed";
   }
-  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached")) return "done";
+  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped")) return "done";
   if (idle) return "idle";
   return null;
 }
@@ -93,6 +95,7 @@ export function renderTask(task: AgentTask): string {
     for (const u of task.upstream) {
       lines.push(`  ${u.id} (${u.status}):`, ...u.summary.split("\n").map((l) => `    ${l}`));
       if (u.result !== undefined) lines.push(`    result: ${JSON.stringify(u.result)}`);
+      if (u.log) lines.push(`    full output: ${u.log}`);
     }
   }
   if (task.result) {

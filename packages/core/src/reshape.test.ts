@@ -200,3 +200,27 @@ describe("when and optional", () => {
     expect(validateGraph({ version: 1, nodes: { a: { run: "true", result: "x" }, b: { run: "true", when: { from: "a" } } } })[0]!.message).toMatch(/must be in needs/);
   });
 });
+
+describe("the triage pattern from the skill", () => {
+  it("fans out from a triage agent that reads a failing run's full output", async () => {
+    // triage 러너: 프롬프트에서 tests의 출력 파일을 찾아 실패 줄을 목록으로 낸다.
+    const triage = `p=$(grep -o '/[^ ]*/runs/tests/log' "$MSHR_PROMPT_FILE" | head -1); ` +
+      `grep -o 'FAIL [a-z/.]*' "$p" | sed 's/FAIL //' | node -e 'const l=require("fs").readFileSync(0,"utf8").trim().split("\\n"); require("fs").writeFileSync(process.env.MSHR_RESULT, JSON.stringify(l.map(f=>({file:f}))))'; echo DONE`;
+    plan({
+      version: 1,
+      runners: { triage, fixer: "cat > /dev/null; echo DONE" },
+      nodes: {
+        tests: { run: "for i in 1 2 3 4 5 6 7 8 9; do echo noise $i; done; echo FAIL src/a.js; echo FAIL src/b.js; exit 1", optional: true },
+        triage: { agent: "group the failures by file", runner: "triage", needs: ["tests"], result: '[{ "file": "..." }]' },
+        "fix-{file}": { agent: "fix {file}", runner: "fixer", each: { from: "triage" } },
+        "check-{file}": { run: "echo checked {file}", needs: ["fix-{file}"], fixes: "fix-{file}", each: { from: "triage" } },
+        all: { run: "echo all", needs: ["check-{file}"] },
+      },
+    });
+    await run();
+    const prompt = readFileSync(join(store.dir, "runs", "triage", "prompt.md"), "utf8");
+    expect(prompt).toMatch(/Full output \(the summary above is cut\): \/.*runs\/tests\/log/);
+    expect(statuses()).toMatchObject({ tests: "failed", triage: "succeeded", "fix-src-a-js": "succeeded", "check-src-b-js": "succeeded", all: "succeeded" });
+    expect(state().nodes.get("check-src-a-js")!.summary).toContain("checked src/a.js");
+  });
+});

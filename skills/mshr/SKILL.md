@@ -54,7 +54,7 @@ Node fields:
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
 - `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners.
-- `fixes: <node>` on a check: when the check fails, msh reruns that upstream node with the check's output as its note, up to `retries` times (default 2), then leaves the failure to you. Use it for checks whose output tells the agent what to fix (length limits, missing headings, failing tests).
+- `fixes: <node>` on a check: when the check fails, msh reruns that upstream node with the check's output as its note, up to `retries` times (default 2), then leaves the failure to you. It also stops early when the check fails exactly as on the previous try, since then the check itself is usually wrong. Use it for checks whose output tells the agent what to fix (length limits, missing headings, failing tests).
 - `each` and `vars`: write one node for many similar ones. `{name}` in the text, command, `inputs`, `needs` and `fixes` is replaced; `{id}` is the node id; unknown `{...}` is left alone.
   ```yaml
   research-{tool}:
@@ -86,31 +86,43 @@ A graph that is too coarse runs one agent at a time and redoes everything when o
 
 - **One deliverable per agent node**: one file, one module, one section, one target. If the instruction says "and" between separate results, make separate nodes.
 - **A check right after each agent node**: a `run` node that tests just that deliverable (its unit tests, a format or length check), with `fixes: <agent node>` so failures go back automatically. Put the full test suite after all of them.
-- **Investigate, then fan out**: when the parts are only known after looking (which tests fail, which pages to write, which candidates to compare), add a node that lists them as its `result` and expand the work with `each: { from: ... }`. Do not put "find the problems and fix them" in one node.
+- **Investigate, then fan out, inside the graph**: when the parts are only known after looking (which tests fail, which pages to write, which candidates to compare), do not look yourself and type the list into the graph. Add a node that finds the list and returns it as its `result`, and expand the work from it with `each: { from: ... }`. The graph then stays right when the list changes: a rerun finds the list again, adds and removes branches, and keeps unchanged branches cached. It also keeps the finding out of your own context. Do not put "find the problems and fix them" in one node either.
 - **Decide with data, not prose**: a reviewer or judge node returns a `result` like `{ "verdict": "ok" | "needs-work" }`; branch with `when`.
 - **Use a planner node** when even the shape of the follow-up work depends on what was found.
 
 `msh plan` prints splitting hints when an agent node has no check after it, asks for several deliverables, or when agent nodes can only run one at a time. Treat them as a prompt to split, not as errors.
 
-Example: fix failing tests without knowing in advance which ones fail.
+Example: fix failing tests without knowing in advance which ones fail. `tests` runs the suite and may fail (`optional`); `triage` reads its output and returns the list; each item gets its own fix and its own check.
 
 ```yaml
 nodes:
+  tests:
+    run: npm test
+    inputs: ["src/**", "test/**"]
+    optional: true                 # failing is the expected case here
+                                   # no fingerprint: exit here, or triage would not rerun when the failures change
   triage:
-    run: node scripts/failing-modules.mjs > "$MSHR_RESULT"   # prints ["parser", "dates"]
-    inputs: ["src/**", "test/**"]
-    result: list of module names with failing tests
-  fix-{item}:
-    agent: Make test/{item}.test.js pass by fixing src/{item}.js only.
+    agent: >-
+      Read the failing tests in the output above and the files they touch.
+      Group them by the one source file that has to change.
+    runner: cheap                  # a small model is enough to sort a list
+    needs: [tests]
+    result: '[{ "file": "src/x.js", "tests": "failing test names", "pattern": "regex matching exactly those test names" }]'
+  fix-{file}:
+    agent: "Make these tests pass by editing only {file}: {tests}"
     each: { from: triage }
-  test-{item}:
-    run: node --test test/{item}.test.js
-    needs: ["fix-{item}"]
-    fixes: fix-{item}
+  check-{file}:
+    run: node --test --test-name-pattern {pattern} test/*.test.js   # only this item's tests
+    needs: ["fix-{file}"]
+    fixes: fix-{file}
     inputs: ["src/**", "test/**"]
     each: { from: triage }
-  test-all: { run: npm test, needs: ["test-{item}"], inputs: ["src/**", "test/**"] }
+  test-all: { run: npm test, needs: ["check-{file}"], inputs: ["src/**", "test/**"] }
 ```
+
+Try one check command by hand before `msh run`: a broken check fails every item and wastes agent runs. Each check must test only its own item. The fixes run at the same time, so a full-suite check fails on the other items' unfinished work and sends its fix back for nothing. Have the list node return whatever the check needs to select the item (a test-name pattern, a file, a URL). Values are passed to `run` as single shell words, so `{pattern}` needs no quotes.
+
+When the list comes from a command (files matching a pattern, items in a JSON file), make `triage` a `run` node that writes JSON to `"$MSHR_RESULT"` instead of an agent node.
 
 ## 2. Run and wait
 

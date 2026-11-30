@@ -37,3 +37,26 @@ The after-lead wrote a flat fan-out with a per-module check and `fixes`; the bef
 - The newer version ran less and finished faster on the harder setup, mostly by not chaining independent work.
 - Neither lead used `each: { from }` or a planner node: both triaged by running `npm test` themselves and wrote the list into the graph. Run-time reshaping is covered by unit tests but has not been chosen by a lead yet.
 - Agents without a shell cannot run the check, so a hidden cross-file cause shows up as a `FAILED` line and a rerun. The `fixes` note carries the check output, which helped here.
+
+## Run 3: getting leads to fan out inside the graph
+
+Same setup as run 2, with the skill changed to say "do not find the list yourself; make it a node and expand from its result", and an example of a `tests` → `triage` → `fix-{file}` / `check-{file}` graph.
+
+| | run 2 after (static list) | 3a | 3b | 4a | 4b |
+|---|---|---|---|---|---|
+| used `each: { from }` | no | yes | yes | yes | yes |
+| agent runs (incl. triage) | 7 | 15 | 15 | 10 | 12 |
+| graph time | 39 s | 93 s | 109 s | 78 s | 137 s |
+
+All four leads with the new guidance wrote a triage node and expanded from it. They ran more agents than the static version, for reasons that were mostly fixable:
+
+- 3a's checks ran the whole suite, so each check failed on the other items' unfinished work and sent its fix back for nothing. The skill's own example did that. Now the example's checks run only that item's tests, using a pattern the triage node returns.
+- 3b, 4a and 4b wrote a check command that does not run on this Node version (`node --test … test/`). `fixes` then fed the same error back to the fix agents twice. Now a check that fails exactly as on its previous try is not sent back again, and the skill says to try one check by hand before `msh run`.
+- The money → ledger/report dependency was still found only by failing, as in run 2.
+
+Rerun after the work was done (4a): with `src/csv.js` broken again, `msh run` re-ran `tests` and `triage`. Triage returned one item, the four other branches were removed, and one fix agent ran. 13 nodes became 5 and the suite passed again. This first needed two fixes:
+
+- All four leads put `fingerprint: exit` on the `tests` node, which hid the changed output from `triage`, so the old list came back from the cache. `msh plan` now warns when `fingerprint: exit` sits in front of an agent node that reads the output.
+- Send-back rounds were counted since the plan, so a check that had passed earlier and failed again got no rounds. They are now counted from its last pass.
+
+Also fixed along the way: template instances whose value is a path (`src/a.js`) got broken `needs`/`fixes` ids; agent prompts now give the path of an upstream run node's full output, because the summary keeps only a few error lines; `msh wait` no longer wakes for an `optional` node's failure.

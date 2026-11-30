@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -101,6 +102,12 @@ export class Store {
 
   logPath(id: string): string {
     return join(this.runDir(id), "log");
+  }
+
+  /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
+  outputLog(id: string): string | undefined {
+    const path = resolve(this.dir, "runs", id, "log");
+    return existsSync(path) && statSync(path).size > 0 ? path : undefined;
   }
 
   cacheGet(key: string): CacheEntry | null {

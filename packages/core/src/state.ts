@@ -185,10 +185,27 @@ export function launchable(state: GraphState): string[] {
 }
 
 /** 직접 의존 노드의 상태, 요약, 결과. 프롬프트와 $MSHR_UPSTREAM에 쓴다. */
-export function upstreamOf(state: GraphState, id: string): { id: string; status: string; summary: string; result?: unknown }[] {
+export interface Upstream {
+  id: string;
+  status: string;
+  summary: string;
+  result?: unknown;
+  /** run 노드의 전체 출력 파일 (요약에 다 안 담긴 줄을 읽을 수 있게). */
+  log?: string;
+}
+
+/** 노드가 기다리는 노드들의 상태·요약·결과. logOf를 주면 run 노드의 출력 파일 경로도 붙인다. */
+export function upstreamOf(state: GraphState, id: string, logOf?: (dep: string) => string | undefined): Upstream[] {
   return (state.graph?.nodes[id]?.needs ?? []).map((dep) => {
     const ns = state.nodes.get(dep);
-    return { id: dep, status: ns?.status ?? "pending", summary: ns?.summary ?? "", ...(ns?.result !== undefined ? { result: ns.result } : {}) };
+    const log = logOf && state.graph?.nodes[dep]?.run !== undefined ? logOf(dep) : undefined;
+    return {
+      id: dep,
+      status: ns?.status ?? "pending",
+      summary: ns?.summary ?? "",
+      ...(ns?.result !== undefined ? { result: ns.result } : {}),
+      ...(log ? { log } : {}),
+    };
   });
 }
 

@@ -4,7 +4,7 @@ import { sha256 } from "./hash.js";
 import { detectTouched } from "./members.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
-import { deriveState, upstreamOf, type GraphState } from "./state.js";
+import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
 
@@ -12,7 +12,7 @@ export interface AgentTask {
   id: string;
   instruction: string;
   /** 직접 의존 노드의 결과 요약. 원문은 msh show <id> --log. */
-  upstream: { id: string; status: string; summary: string; result?: unknown }[];
+  upstream: Upstream[];
   /** 이 노드가 남길 결과(JSON)의 설명. 있으면 msh done --result로 넘긴다. */
   result?: string;
   /** msh rerun --note로 받은 피드백. */
@@ -48,13 +48,13 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const token = randomUUID();
     store.append({ type: "claim", id, token, ...(by ? { by } : {}) });
     if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
-    return describeTask(state, id);
+    return describeTask(state, id, store);
   }
   return null;
 }
 
 /** agent 노드의 작업 내용 (claim 없이). */
-export function describeTask(state: GraphState, id: string): AgentTask | null {
+export function describeTask(state: GraphState, id: string, store?: Store): AgentTask | null {
   const node = state.graph?.nodes[id];
   if (!node || node.agent === undefined) return null;
   {
@@ -65,7 +65,7 @@ export function describeTask(state: GraphState, id: string): AgentTask | null {
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
       ...(node.role ? { role: node.role } : {}),
       ...(resultSpec(node) ? { result: resultSpec(node) } : {}),
-      upstream: upstreamOf(state, id),
+      upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep))),
     };
   }
 }

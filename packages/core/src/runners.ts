@@ -58,7 +58,7 @@ export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null
 export interface PromptInput {
   id: string;
   instruction: string;
-  upstream: { id: string; status: string; summary: string; result?: unknown }[];
+  upstream: { id: string; status: string; summary: string; result?: unknown; log?: string }[];
   note?: string;
   /** 이 노드가 남길 결과(JSON)의 설명과, 그 JSON을 쓸 파일. */
   result?: { describe: string; path: string };
@@ -87,6 +87,7 @@ export function buildPrompt(input: PromptInput): string {
     lines.push("", "## Results of the steps this depends on");
     for (const u of input.upstream) {
       lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
+      if (u.log) lines.push("", `Full output (the summary above is cut): ${u.log}`);
       if (u.result !== undefined) lines.push("", "Result (JSON):", "```json", clip(JSON.stringify(u.result, null, 2)), "```");
     }
   }
