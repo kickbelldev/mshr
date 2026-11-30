@@ -73,6 +73,9 @@ export async function memberAdapters(store: Store): Promise<Record<string, Termi
 let last = 0;
 /** 터미널을 너무 자주 두드리지 않게 2초 간격으로만 멤버를 맞춘다. */
 export function throttledReconcile(store: Store, ads: Record<string, TerminalAdapter>): void {
+  // 멤버 안에서 돈 msh는 다른 멤버를 확인하지 않는다. 멤버 에이전트의 샌드박스(Codex 등)는 터미널 앱에 닿지 못해,
+  // 모든 멤버가 죽은 것으로 보여 작업이 풀리고 멤버가 지워졌다. 확인은 리드의 msh(wait, org)가 한다.
+  if (process.env.MSHR_MEMBER) return;
   if (Date.now() - last < 2000) return;
   last = Date.now();
   try {

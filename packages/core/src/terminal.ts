@@ -79,8 +79,10 @@ export const tmuxAdapter: TerminalAdapter = {
   alive(target) {
     try {
       return tmux(["display-message", "-p", "-t", target, "#{pane_dead}"]).trim() === "0";
-    } catch {
-      return false;
+    } catch (e) {
+      // 창이 없거나 서버가 없을 때만 죽은 것으로 본다. 소켓에 닿지 못하는 경우(샌드박스 안 등)는 알 수 없으니 살아 있다고 둔다.
+      const err = String((e as { stderr?: unknown }).stderr ?? e);
+      return !/can't find|no server running|no such (session|window|pane)/i.test(err);
     }
   },
   close(target) {
