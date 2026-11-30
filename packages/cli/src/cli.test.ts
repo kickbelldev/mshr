@@ -25,6 +25,19 @@ describe("msh", () => {
     expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
+  it("writes a run map, explains cache decisions, and shows the budget", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nbudget: { agentRuns: 5 }\nnodes:\n  a: { run: "echo a", inputs: [] }\n`);
+    msh("plan");
+    msh("run", "--foreground");
+    msh("map", "--out", "map.html");
+    const html = readFileSync(join(dir, "map.html"), "utf8");
+    expect(html).toMatch(/<title>mshr map<\/title>/);
+    expect(html).toContain('"id":"a"');
+    expect(msh("why", "a")).toMatch(/first run/);
+    expect(json("budget")).toMatchObject({ budget: { agentRuns: 5 }, spent: { runs: 0 }, reached: null });
+    expect(json("budget", "--runs", "9").budget).toEqual({ agentRuns: 9 });
+  });
+
   it("runs the plan, run, wait, next, done loop", () => {
     writeFileSync(
       join(dir, "mshr.yaml"),

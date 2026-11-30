@@ -70,3 +70,4 @@ export {
   type SyncResult,
 } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
+export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch } from "./map.js";

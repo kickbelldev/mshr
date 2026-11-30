@@ -1,0 +1,205 @@
+import { budgetUse } from "./budget.js";
+import type { TimedEvent } from "./events.js";
+import { deriveState } from "./state.js";
+import type { GraphSpec, NodeSpec } from "./types.js";
+
+/**
+ * msh map에 쓸 실행 기록: 마지막 plan 이후 이벤트를 노드별 시간 구간으로 묶는다.
+ * 시간은 plan 시각부터의 초.
+ */
+export interface MapSegment {
+  /** run: msh가 실행 (명령 또는 헤드리스 agent). wait: agent 노드가 맡을 쪽을 기다림. work: 호스트나 멤버가 맡아서 일함. cache, skip: 순간. */
+  kind: "run" | "wait" | "work" | "cache" | "skip";
+  start: number;
+  /** 아직 안 끝났으면 없음. */
+  end?: number;
+  status?: string;
+  by?: string;
+  summary?: string;
+  costUsd?: number;
+}
+
+export interface MapNode {
+  id: string;
+  kind: "run" | "agent";
+  text: string;
+  needs: string[];
+  team?: string;
+  role?: string;
+  runner?: string;
+  optional?: boolean;
+  outputs?: string[];
+  /** 마지막 상태 (지워진 노드는 removed). */
+  status: string;
+  /** 몇 번째 그래프 수정에서 생겼나 (0이면 plan). */
+  origin: number;
+  /** 몇 번째 그래프 수정에서 지워졌나. */
+  removed?: number;
+  result?: unknown;
+  segments: MapSegment[];
+}
+
+export interface MapPatch {
+  t: number;
+  ops: string[];
+  added: string[];
+  removed: string[];
+}
+
+export interface MapData {
+  source?: string;
+  graph?: string;
+  startedAt: string;
+  /** 마지막 이벤트까지의 초. */
+  duration: number;
+  nodes: MapNode[];
+  patches: MapPatch[];
+  budget?: { usd?: number; agentRuns?: number; spent: { usd: number; runs: number }; reachedAt?: number };
+}
+
+const SUMMARY_LINES = 6;
+
+export function buildMapData(events: TimedEvent[], graphName?: string): MapData | null {
+  let first = -1;
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i]!.type === "plan") {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return null;
+  const evs = events.slice(first);
+  const plan = evs[0] as Extract<TimedEvent, { type: "plan" }>;
+  const t0 = Date.parse(plan.ts);
+  const at = (e: TimedEvent) => Math.max(0, (Date.parse(e.ts) - t0) / 1000);
+
+  const specs = new Map<string, NodeSpec>();
+  const origin = new Map<string, number>();
+  const removedAt = new Map<string, number>();
+  const segments = new Map<string, MapSegment[]>();
+  const open = (id: string): MapSegment | undefined => {
+    const list = segments.get(id) ?? [];
+    for (let i = list.length - 1; i >= 0; i--) if (list[i]!.end === undefined) return list[i];
+    return undefined;
+  };
+  const push = (id: string, s: MapSegment) => {
+    const list = segments.get(id) ?? [];
+    list.push(s);
+    segments.set(id, list);
+  };
+  const close = (id: string, t: number) => {
+    const s = open(id);
+    if (s) s.end = t;
+  };
+  const patches: MapPatch[] = [];
+  let graph: GraphSpec = plan.graph;
+  for (const [id, n] of Object.entries(graph.nodes)) {
+    specs.set(id, n);
+    origin.set(id, 0);
+  }
+  let reachedAt: number | undefined;
+
+  for (const e of evs.slice(1)) {
+    const t = at(e);
+    switch (e.type) {
+      case "patch": {
+        const before = new Set(Object.keys(graph.nodes));
+        graph = e.graph;
+        const after = new Set(Object.keys(graph.nodes));
+        const added = [...after].filter((id) => !before.has(id));
+        const removed = [...before].filter((id) => !after.has(id));
+        // rerun만 있는 수정도 언제 다시 돌렸는지 보이게 남긴다.
+        patches.push({ t, ops: e.ops.map((o) => o.op), added, removed });
+        const n = patches.length;
+        for (const id of added) {
+          if (!origin.has(id) || removedAt.has(id)) origin.set(id, n);
+          removedAt.delete(id);
+        }
+        for (const id of removed) {
+          removedAt.set(id, n);
+          close(id, t);
+        }
+        for (const [id, spec] of Object.entries(graph.nodes)) specs.set(id, spec);
+        break;
+      }
+      case "start":
+        if (e.key === "") break; // 시작 못 한 노드를 바로 실패로 둘 때
+        close(e.id, t);
+        push(e.id, { kind: "run", start: t });
+        break;
+      case "ready":
+        if (!open(e.id)) push(e.id, { kind: "wait", start: t });
+        break;
+      case "claim": {
+        const s = open(e.id);
+        if (s?.kind === "wait") s.end = t;
+        push(e.id, { kind: "work", start: t, ...(e.by ? { by: e.by } : {}) });
+        break;
+      }
+      case "release":
+        for (const id of e.ids) {
+          close(id, t);
+          push(id, { kind: "wait", start: t });
+        }
+        break;
+      case "requeue":
+        for (const id of e.ids) close(id, t);
+        break;
+      case "budget":
+        reachedAt ??= t;
+        break;
+      case "finish": {
+        const summary = e.summary.split("\n").slice(0, SUMMARY_LINES).join("\n");
+        if (e.status === "cached" || e.status === "skipped") {
+          push(e.id, { kind: e.status === "cached" ? "cache" : "skip", start: t, end: t, status: e.status, summary });
+          break;
+        }
+        let s = open(e.id);
+        if (!s) {
+          s = { kind: "work", start: t };
+          push(e.id, s);
+        }
+        Object.assign(s, { end: t, status: e.status, summary, ...(e.costUsd ? { costUsd: e.costUsd } : {}) });
+        break;
+      }
+    }
+  }
+
+  const last = evs.at(-1)!;
+  const duration = at(last);
+  const state = deriveState(events);
+  const results = new Map<string, unknown>();
+  for (const e of evs) if (e.type === "finish" && e.result !== undefined) results.set(e.id, e.result);
+  const nodes: MapNode[] = [...specs].map(([id, n]) => {
+    const segs = segments.get(id) ?? [];
+    const status = state.nodes.get(id)?.status ?? "removed";
+    return {
+      id,
+      kind: n.agent !== undefined ? "agent" : "run",
+      text: n.agent ?? n.run ?? "",
+      needs: n.needs ?? [],
+      ...(n.team ? { team: n.team } : {}),
+      ...(n.role ? { role: n.role } : {}),
+      ...(n.agent !== undefined && (n.runner ?? graph.runner) ? { runner: n.runner ?? graph.runner } : {}),
+      ...(n.optional ? { optional: true } : {}),
+      ...(n.outputs ? { outputs: n.outputs } : {}),
+      status,
+      origin: origin.get(id) ?? 0,
+      ...(removedAt.has(id) ? { removed: removedAt.get(id) } : {}),
+      ...(results.has(id) ? { result: results.get(id) } : {}),
+      segments: segs,
+    };
+  });
+  const budget = graph.budget;
+  return {
+    ...(plan.source ? { source: plan.source } : {}),
+    ...(graphName ? { graph: graphName } : {}),
+    startedAt: plan.ts,
+    duration,
+    nodes,
+    patches,
+    ...(budget || reachedAt !== undefined
+      ? { budget: { ...(budget ?? {}), spent: budgetUse(events), ...(reachedAt !== undefined ? { reachedAt } : {}) } }
+      : {}),
+  };
+}

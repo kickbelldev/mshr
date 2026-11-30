@@ -239,9 +239,10 @@ msh show <id>           # summary: exit code, error-looking lines for failures, 
 msh show <id> --log     # full output; only when the summary is not enough
 msh why <id>            # why it ran or used the cache, and whether the next msh run will rerun it
 msh graph               # Mermaid flowchart
+msh map --open          # one HTML page for a person: graph, timeline of every attempt, summaries, costs
 ```
 
-Add `--json` to any command for machine-readable output.
+Add `--json` to any command for machine-readable output. When the user wants to see what happened in a run, give them `msh map` (it writes `.mshr/map.html`) rather than pasting status output.
 
 ## Notes
 

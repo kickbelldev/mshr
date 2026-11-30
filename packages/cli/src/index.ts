@@ -39,8 +39,10 @@ import {
   budgetUse,
   describeBudget,
   overBudget,
+  buildMapData,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { renderMapHtml } from "./map.js";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -121,6 +123,7 @@ Inspect
   msh show <id> [--log]        node details / raw output
   msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
   msh graph                    Mermaid flowchart with node status
+  msh map [--out file|-] [--open]   write the run map (graph, timeline, attempts) as one HTML page
   msh export [file]            write the current graph (after edits) as YAML
 
 Most commands accept --json. msh <command> --help shows just that command.`;
@@ -218,6 +221,8 @@ async function main(argv: string[]): Promise<number> {
       usd: { type: "string" },
       runs: { type: "string" },
       clear: { type: "boolean" },
+      out: { type: "string" },
+      open: { type: "boolean" },
       cwd: { type: "string" },
       fingerprint: { type: "string" },
       replace: { type: "boolean" },
@@ -697,6 +702,26 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
+    case "map": {
+      const store = requireStore();
+      const data = buildMapData(store.events(), store.graph);
+      if (!data) throw new UsageError("no graph: msh plan first");
+      if (json && !values.out) {
+        console.log(JSON.stringify(data));
+        return 0;
+      }
+      const html = renderMapHtml(data);
+      if (values.out === "-") {
+        process.stdout.write(html);
+        return 0;
+      }
+      const file = resolve(values.out ?? join(store.dir, "map.html"));
+      writeFileSync(file, html);
+      if (values.open) openFile(file);
+      out(`wrote ${relative(process.cwd(), file) || file}${values.open ? "" : " (open it in a browser, or msh map --open)"}`, { ok: true, file });
+      return 0;
+    }
+
     case "budget": {
       const store = requireStore();
       const before = deriveState(store.events());
@@ -846,6 +871,16 @@ main(process.argv.slice(2)).then(
     process.exitCode = err instanceof UsageError ? 2 : 1;
   },
 );
+
+/** 기본 앱으로 파일을 연다 (실패해도 경로는 이미 알렸다). */
+function openFile(file: string): void {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [file]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file]] : ["xdg-open", [file]];
+  try {
+    spawn(cmd, args as string[], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+  } catch {
+    // 열 수 없는 환경
+  }
+}
 
 /** 터미널 그룹 이름: 프로젝트마다 따로 (tmux 세션 이름에 못 쓰는 . 과 : 는 바꾼다). */
 function defaultGroup(root: string): string {
