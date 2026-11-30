@@ -81,6 +81,8 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       else if (graph.nodes[node.when.from] && !graph.nodes[node.when.from]!.result && !graph.nodes[node.when.from]!.planner)
         errors.push({ node: id, message: `when.from: ${node.when.from} must declare \`result\`` });
     }
+    if (node.outputs !== undefined && !(Array.isArray(node.outputs) && node.outputs.length > 0 && node.outputs.every((o) => typeof o === "string")))
+      errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
     if (node.optional !== undefined && typeof node.optional !== "boolean") errors.push({ node: id, message: "`optional` must be true or false" });
     if (node.result !== undefined && typeof node.result !== "string") errors.push({ node: id, message: "`result` must be a description of the JSON this node hands over" });
     if (node.report !== undefined) {
@@ -239,6 +241,7 @@ function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
   if (out.agent !== undefined) out.agent = f(out.agent);
   if (out.cwd !== undefined) out.cwd = f(out.cwd);
   if (out.inputs) out.inputs = out.inputs.map(f);
+  if (out.outputs) out.outputs = out.outputs.map(f);
   // 다른 노드를 가리키는 칸에는 id에 쓴 것과 같은 모양(slug)으로 넣는다.
   const ref = (t: string) => instanceId(t, vars);
   if (out.needs) out.needs = out.needs.map(ref);
@@ -358,6 +361,29 @@ function filesToChange(text: string): Set<string> {
   return out;
 }
 
+/** 지시문이 근거로 읽으라는 파일 ("per SPEC.md", "based on docs/brief.md", "SPEC.md를 보고"). */
+const READ_RE = [
+  /\b(?:per|from|according to|based on|following|follow|read|see|using|described in|in line with)\s+(?:the\s+)?`?([\w./-]+\.\w+)/gi,
+  /`?([\w./-]+\.\w+)`?\s*(?:을|를|의|에)?\s*(?:보고|따라|참고|읽고|기준으로|바탕으로)/g,
+];
+function filesToRead(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const re of READ_RE) for (const m of text.matchAll(re)) if (/\.(md|txt|json|ya?ml|toml|csv|html|ts|js|mjs|py|go|rs|sql)$/i.test(m[1]!)) out.add(m[1]!.replace(/^\.\//, ""));
+  return out;
+}
+
+/** glob이 경로에 맞는가 (**, *, ?만). */
+export function globMatches(glob: string, path: string): boolean {
+  const re = glob
+    .replace(/^\.\//, "")
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*\/?/g, "\u0000")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]")
+    .replace(/\u0000/g, ".*");
+  return new RegExp(`^${re}$`).test(path);
+}
+
 /**
  * 무언가를 만들거나 바꾸라는 지시인가. 정리, 리뷰, 보고처럼 읽고 말하는 노드에는 검사를 붙일 것이 없다.
  * 바꿀 파일이 적혀 있거나, 만들고 고치는 동사가 있으면 바꾸는 노드로 본다.
@@ -382,6 +408,12 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
       const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text.length} characters`;
       out.push({ node: id, message: `this agent node asks for several things (${why}); one agent node per deliverable runs in parallel and reruns less. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
     }
+  }
+  // 지시문이 읽으라는 파일(명세, 브리프)이 inputs에 없으면, 그 파일을 고쳐도 agent 노드는 캐시로 넘어간다.
+  for (const [id, node] of agents) {
+    if (isDynamicEach(node.each)) continue;
+    const missing = [...filesToRead(node.agent ?? "")].filter((f) => !(node.inputs ?? []).some((g) => globMatches(g, f)));
+    if (missing.length > 0) out.push({ node: id, message: `the instruction reads ${missing.join(", ")}, which is not in inputs; editing ${missing.length > 1 ? "them" : "it"} will not rerun this node (its cached result is reused). Add ${missing.length > 1 ? "them" : "it"} to inputs` });
   }
   // 출력을 읽는 agent 노드 앞의 fingerprint: exit — 출력이 바뀌어도 종료 코드가 같으면 agent 노드가 캐시로 넘어간다.
   for (const [id, node] of Object.entries(nodes)) {

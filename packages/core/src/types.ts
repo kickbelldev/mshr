@@ -7,6 +7,13 @@ export interface NodeSpec {
   needs?: string[];
   /** 캐시 키에 포함할 파일 glob. */
   inputs?: string[];
+  /**
+   * 이 노드가 만드는 파일 glob (프로젝트 루트 기준). 있으면
+   * - 성공했는데 걸리는 파일이 없으면 실패로 본다,
+   * - 파일 내용이 출력 해시에 들어가 아래 노드가 바뀐 산출물을 알아챈다 (로그가 같아도),
+   * - 캐시 적중이어도 지금 파일이 그때와 다르거나 지워졌으면 다시 실행한다.
+   */
+  outputs?: string[];
   cwd?: string;
   env?: Record<string, string>;
   /** run 노드 제한 시간(초). */

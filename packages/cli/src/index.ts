@@ -34,6 +34,8 @@ import {
   graphName,
   applyWorktree,
   sharePaths,
+  explainNode,
+  renderExplanation,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
@@ -74,7 +76,7 @@ Plan
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
-  msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]...
+  msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
                [--runner claude|codex|host|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
@@ -113,6 +115,7 @@ Setup
 Inspect
   msh status                   one-screen summary
   msh show <id> [--log]        node details / raw output
+  msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
   msh graph                    Mermaid flowchart with node status
   msh export [file]            write the current graph (after edits) as YAML
 
@@ -207,6 +210,7 @@ async function main(argv: string[]): Promise<number> {
       agent: { type: "string" },
       needs: { type: "string" },
       inputs: { type: "string", multiple: true },
+      outputs: { type: "string", multiple: true },
       cwd: { type: "string" },
       fingerprint: { type: "string" },
       replace: { type: "boolean" },
@@ -295,7 +299,7 @@ async function main(argv: string[]): Promise<number> {
       const nodes = Object.values(graph.nodes);
       const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
       const warnings = planWarnings(graph);
-      const warnText = warnings.length > 0 ? `\nsplitting hints (not errors):\n${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
+      const warnText = warnings.length > 0 ? `\nhints (not errors):\n${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
       out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until msh run; unchanged nodes then reuse cached results. next: msh run${warnText}`, {
         ok: true,
         nodes: nodes.length,
@@ -500,6 +504,7 @@ async function main(argv: string[]): Promise<number> {
         if (values.agent !== undefined) node.agent = values.agent;
         if (values.needs !== undefined) node.needs = list(values.needs);
         if (values.inputs !== undefined) node.inputs = values.inputs;
+        if (values.outputs !== undefined) node.outputs = values.outputs;
         if (values.cwd !== undefined) node.cwd = values.cwd;
         if (values.timeout !== undefined) node.timeout = Number(values.timeout);
         if (values.runner !== undefined) node.runner = values.runner;
@@ -680,6 +685,16 @@ async function main(argv: string[]): Promise<number> {
     case "status": {
       const state = deriveState(requireStore().events());
       out(renderStatus(state), statusJson(state));
+      return 0;
+    }
+
+    case "why": {
+      const store = requireStore();
+      const id = needId(rest);
+      const state = deriveState(store.events());
+      if (!state.graph?.nodes[id]) throw new UsageError(`unknown node: ${id}`);
+      const e = explainNode(store, state, id);
+      out(renderExplanation(e), e);
       return 0;
     }
 

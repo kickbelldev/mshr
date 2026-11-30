@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { sha256 } from "./hash.js";
+import { hashOutputs, sha256 } from "./hash.js";
 import { detectTouched, isolationOf, snapshotClaim } from "./members.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
@@ -102,8 +102,11 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const logPath = store.logPath(id);
   writeFileSync(logPath, output || summary);
   const withResult = opts.result !== undefined ? { result: opts.result } : {};
-  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}`);
-  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult }, logPath);
+  // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다.
+  const files = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
+  if (files === null) throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
+  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
+  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
   store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult });
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");

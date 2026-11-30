@@ -1,0 +1,148 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
+import { resolveRunner, runnerName } from "./runners.js";
+import { depOutputs, type GraphState } from "./state.js";
+import type { Store } from "./store.js";
+
+/**
+ * 노드가 왜 돌았는지(또는 왜 캐시로 넘어갔는지)를 남겨 두고 msh why로 보여 준다.
+ * 판단하는 순간에 이유를 적어 두는 것이 나중에 되짚는 것보다 정확하다 (그 사이 파일이 또 바뀔 수 있다).
+ */
+export type KeyDecision = "ran" | "cached" | "handed-over";
+
+export interface KeyRecord {
+  key: string;
+  material: KeyMaterial;
+  decision: KeyDecision;
+  reasons: string[];
+  at: string;
+}
+
+const recordPath = (store: Store, id: string) => join(store.runDir(id), "key.json");
+
+export function readKeyRecord(store: Store, id: string): KeyRecord | null {
+  const p = recordPath(store, id);
+  if (!existsSync(p)) return null;
+  try {
+    return JSON.parse(readFileSync(p, "utf8")) as KeyRecord;
+  } catch {
+    return null;
+  }
+}
+
+export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "at">): void {
+  writeFileSync(recordPath(store, id), JSON.stringify({ ...rec, at: new Date().toISOString() }) + "\n");
+}
+
+const MAX_FILES = 8;
+
+/** 두 키 재료의 차이를 사람이 읽을 문장으로. */
+export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] {
+  const out: string[] = [];
+  if (before.run !== after.run) out.push("the command changed");
+  if (before.agent !== after.agent) out.push("the instruction changed");
+  if (before.cwd !== after.cwd) out.push("cwd changed");
+  if (before.runner !== after.runner) out.push("the runner command changed");
+  if (JSON.stringify(before.env) !== JSON.stringify(after.env)) out.push("env changed");
+  if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null)) out.push("declared outputs changed");
+  const b = new Map(before.deps);
+  const a = new Map(after.deps);
+  for (const [dep, h] of a) {
+    if (!b.has(dep)) out.push(`now waits for ${dep}`);
+    else if (b.get(dep) !== h) out.push(h === "" ? `${dep} has not finished` : `${dep}'s output changed`);
+  }
+  for (const dep of b.keys()) if (!a.has(dep)) out.push(`no longer waits for ${dep}`);
+  const bi = new Map(before.inputs);
+  const ai = new Map(after.inputs);
+  const files: string[] = [];
+  for (const [f, h] of ai) {
+    if (!bi.has(f)) files.push(`${f} (added)`);
+    else if (bi.get(f) !== h) files.push(`${f} (modified)`);
+  }
+  for (const f of bi.keys()) if (!ai.has(f)) files.push(`${f} (removed)`);
+  if (files.length > 0) {
+    const shown = files.slice(0, MAX_FILES).join(", ");
+    out.push(`inputs changed: ${shown}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`);
+  }
+  return out;
+}
+
+/** 캐시를 못 쓴 이유 (엔진이 실행을 정할 때). */
+export function missReasons(opts: {
+  previous: KeyRecord | null;
+  material: KeyMaterial;
+  key: string;
+  forced: boolean;
+  cacheable: boolean;
+  outputsChanged: boolean;
+}): string[] {
+  if (opts.forced) return ["msh rerun (or an automatic retry or send-back) asked for a fresh run"];
+  if (!opts.cacheable) return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
+  if (opts.outputsChanged) return ["a cached result exists, but its declared outputs were changed or removed since then"];
+  const prev = opts.previous;
+  if (!prev) return ["first run: nothing cached for it yet"];
+  if (prev.key === opts.key) return ["nothing it depends on changed, but there is no successful result to reuse (failed and stopped runs are not cached)"];
+  const diff = diffMaterial(prev.material, opts.material);
+  return diff.length > 0 ? diff : ["its cache key changed"];
+}
+
+export interface Explanation {
+  id: string;
+  status: string;
+  last: KeyRecord | null;
+  /** 지금 다시 평가하면 캐시를 쓸지, 아니면 무엇 때문에 다시 도는지. */
+  now: { upToDate: boolean; reasons: string[]; waitingFor: string[] };
+}
+
+/** msh why: 마지막 판단의 이유와, 지금 다시 돌리면 어떻게 될지. */
+export function explainNode(store: Store, state: GraphState, id: string, memo = new Map<string, Explanation>()): Explanation {
+  const seen = memo.get(id);
+  if (seen) return seen;
+  const graph = state.graph;
+  const node = graph?.nodes[id];
+  if (!graph || !node) throw new Error(`unknown node: ${id}`);
+  const ns = state.nodes.get(id);
+  const last = readKeyRecord(store, id);
+  const waitingFor = (node.needs ?? []).filter((d) => !["succeeded", "cached", "skipped"].includes(state.nodes.get(d)?.status ?? "pending"));
+  const rname = node.agent !== undefined ? runnerName(graph, node) : null;
+  const runner = rname ? resolveRunner(graph, rname) : null;
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+  const key = keyOf(material);
+  const reasons: string[] = [];
+  let upToDate = false;
+  if (waitingFor.length > 0) reasons.push(`waits for ${waitingFor.join(", ")}`);
+  else if (node.run !== undefined && node.inputs === undefined) reasons.push("it declares no inputs, so it runs every time");
+  else if (ns?.force) reasons.push("a rerun is pending (msh rerun)");
+  else {
+    const hit = store.cacheGet(key);
+    if (hit) {
+      const changed = node.outputs ? hit.outputs !== hashOutputs(store.root, node.outputs) : false;
+      // 위쪽이 다시 돌면 그 출력에 따라 이 노드도 다시 돌 수 있다.
+      const upstream = (node.needs ?? []).filter((d) => !explainNode(store, state, d, memo).now.upToDate);
+      if (changed) reasons.push("its declared outputs were changed or removed since the cached run");
+      else if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
+      else upToDate = true;
+    } else if (last && last.key !== key) reasons.push(...diffMaterial(last.material, material));
+    else reasons.push("no successful result with the current inputs (failed runs are not cached)");
+  }
+  const e = { id, status: ns?.status ?? "pending", last, now: { upToDate, reasons, waitingFor } };
+  memo.set(id, e);
+  return e;
+}
+
+export function renderExplanation(e: Explanation): string {
+  const lines = [`${e.id}: ${e.status}`];
+  if (e.last) {
+    const what = e.last.decision === "cached" ? "used the cache" : e.last.decision === "ran" ? "ran" : "was handed to an agent";
+    lines.push(`last time (${e.last.at}) it ${what}${e.last.reasons.length > 0 ? " because:" : "."}`);
+    for (const r of e.last.reasons) lines.push(`  - ${r}`);
+  } else lines.push("it has not been evaluated yet.");
+  if (e.now.upToDate) lines.push("now: up to date; the next msh run will use the cache.");
+  else {
+    const maybe = e.now.reasons.some((r) => r.includes("will run again first"));
+    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : "now: the next msh run will run it again because:");
+    for (const r of e.now.reasons) lines.push(`  - ${r}`);
+  }
+  return lines.join("\n");
+}

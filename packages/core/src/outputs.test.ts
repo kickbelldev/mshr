@@ -1,0 +1,116 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimNext, completeAgent } from "./agent.js";
+import { runWorker } from "./engine.js";
+import { explainNode, readKeyRecord } from "./explain.js";
+import { deriveState } from "./state.js";
+import { Store } from "./store.js";
+import type { GraphSpec } from "./types.js";
+
+let root: string;
+let store: Store;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "mshr-outputs-"));
+  store = Store.init(root);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const plan = (graph: GraphSpec) => store.append({ type: "plan", graph });
+const statuses = () => Object.fromEntries([...deriveState(store.events()).nodes].map(([id, ns]) => [id, ns.status]));
+const rerunAll = async () => {
+  store.append({ type: "reset" });
+  await runWorker(store);
+};
+
+describe("outputs", () => {
+  // build는 로그가 늘 같지만 만드는 파일 내용은 src에 따라 다르다.
+  const graph: GraphSpec = {
+    version: 1,
+    nodes: {
+      build: { run: "mkdir -p dist && cp src.txt dist/out.txt && echo built", inputs: ["src.txt"], outputs: ["dist/**"] },
+      test: { run: "cat dist/out.txt", needs: ["build"], inputs: [] },
+    },
+  };
+
+  it("fails a node whose declared outputs are missing", async () => {
+    plan({ version: 1, nodes: { build: { run: "echo nothing", inputs: [], outputs: ["dist/**"] } } });
+    await runWorker(store);
+    const ns = deriveState(store.events()).nodes.get("build")!;
+    expect(ns.status).toBe("failed");
+    expect(ns.summary).toMatch(/declared outputs were not produced/);
+  });
+
+  it("reruns a cached node when its outputs were deleted", async () => {
+    writeFileSync(join(root, "src.txt"), "1");
+    plan(graph);
+    await runWorker(store);
+    rmSync(join(root, "dist"), { recursive: true });
+    await rerunAll();
+    expect(statuses()).toEqual({ build: "succeeded", test: "cached" });
+    expect(readKeyRecord(store, "build")!.reasons.join(" ")).toMatch(/outputs were changed or removed/);
+  });
+
+  it("lets downstream see changed outputs even when the log is the same", async () => {
+    writeFileSync(join(root, "src.txt"), "1");
+    plan(graph);
+    await runWorker(store);
+    writeFileSync(join(root, "src.txt"), "2");
+    await rerunAll();
+    expect(statuses()).toEqual({ build: "succeeded", test: "succeeded" });
+  });
+
+  it("keeps the old behaviour without outputs (same log, downstream cached)", async () => {
+    writeFileSync(join(root, "src.txt"), "1");
+    const { outputs: _o, ...build } = graph.nodes.build!;
+    plan({ version: 1, nodes: { ...graph.nodes, build } });
+    await runWorker(store);
+    writeFileSync(join(root, "src.txt"), "2");
+    await rerunAll();
+    expect(statuses()).toEqual({ build: "succeeded", test: "cached" });
+  });
+
+  it("refuses msh done when an agent node did not write its outputs", async () => {
+    plan({ version: 1, nodes: { write: { agent: "write notes.md", outputs: ["notes.md"] } } });
+    await runWorker(store);
+    claimNext(store);
+    expect(() => completeAgent(store, "write", { summary: "done" })).toThrow(/no file matches/);
+    writeFileSync(join(root, "notes.md"), "hi");
+    completeAgent(store, "write", { summary: "done" });
+    expect(statuses()).toEqual({ write: "succeeded" });
+  });
+});
+
+describe("explainNode", () => {
+  it("says which input changed and whether the next run uses the cache", async () => {
+    writeFileSync(join(root, "a.txt"), "1");
+    plan({ version: 1, nodes: { check: { run: "cat a.txt", inputs: ["*.txt"] }, loose: { run: "echo x" } } });
+    await runWorker(store);
+    let e = explainNode(store, deriveState(store.events()), "check");
+    expect(e.last!.reasons[0]).toMatch(/first run/);
+    expect(e.now.upToDate).toBe(true);
+
+    writeFileSync(join(root, "a.txt"), "2");
+    writeFileSync(join(root, "b.txt"), "new");
+    e = explainNode(store, deriveState(store.events()), "check");
+    expect(e.now.upToDate).toBe(false);
+    expect(e.now.reasons.join(" ")).toMatch(/a\.txt \(modified\).*b\.txt \(added\)/);
+
+    await rerunAll();
+    e = explainNode(store, deriveState(store.events()), "check");
+    expect(e.last!.decision).toBe("ran");
+    expect(e.last!.reasons.join(" ")).toMatch(/a\.txt \(modified\)/);
+    expect(explainNode(store, deriveState(store.events()), "loose").now.reasons[0]).toMatch(/no inputs/);
+  });
+
+  it("names the upstream node whose output changed", async () => {
+    writeFileSync(join(root, "a.txt"), "1");
+    plan({ version: 1, nodes: { up: { run: "cat a.txt", inputs: ["a.txt"] }, down: { run: "echo d", needs: ["up"], inputs: [] } } });
+    await runWorker(store);
+    writeFileSync(join(root, "a.txt"), "2");
+    await rerunAll();
+    expect(readKeyRecord(store, "down")!.reasons).toEqual(["up's output changed"]);
+  });
+});

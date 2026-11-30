@@ -15,6 +15,25 @@ export function hashInputs(root: string, patterns: string[]): [string, string][]
   return files.map((f) => [f, sha256(readFileSync(join(root, f)))]);
 }
 
+/** outputs glob에 걸리는 파일 전체의 해시. 걸리는 파일이 없으면 null. */
+export function hashOutputs(root: string, patterns: string[]): string | null {
+  const files = hashInputs(root, patterns);
+  return files.length === 0 ? null : sha256(JSON.stringify(files));
+}
+
+/** 캐시 키를 이루는 것들. msh why가 지난번과 비교해 무엇이 바뀌었는지 보여 준다. */
+export interface KeyMaterial {
+  v: 1;
+  run: string | null;
+  agent: string | null;
+  cwd: string | null;
+  runner: string | null;
+  env: [string, string][] | null;
+  deps: [string, string][];
+  inputs: [string, string][];
+  outputs?: string[];
+}
+
 /**
  * 캐시 키 = 노드 정의 + 입력 파일 내용 + 상위 노드 출력 해시.
  * 상위 노드를 다시 돌려도 출력이 같으면 키가 같으므로 하위는 캐시로 건너뛴다.
@@ -25,7 +44,20 @@ export function cacheKey(
   depOutputs: Record<string, string>,
   runnerCommand: string | null = null,
 ): string {
-  const material = {
+  return keyOf(keyMaterial(root, node, depOutputs, runnerCommand));
+}
+
+export function keyOf(material: KeyMaterial): string {
+  return sha256(JSON.stringify(material));
+}
+
+export function keyMaterial(
+  root: string,
+  node: NodeSpec,
+  depOutputs: Record<string, string>,
+  runnerCommand: string | null = null,
+): KeyMaterial {
+  return {
     v: 1,
     run: node.run ?? null,
     agent: node.agent ?? null,
@@ -34,6 +66,7 @@ export function cacheKey(
     env: node.env ? Object.entries(node.env).sort() : null,
     deps: Object.entries(depOutputs).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
+    // 선언한 산출물 위치가 바뀌면 다른 노드다 (선언이 없으면 키를 예전과 같게 둔다).
+    ...(node.outputs ? { outputs: node.outputs } : {}),
   };
-  return sha256(JSON.stringify(material));
 }

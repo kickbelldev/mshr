@@ -17,6 +17,8 @@ export interface CacheEntry {
   summary: string;
   exitCode?: number;
   result?: unknown;
+  /** 선언한 산출물(outputs) 파일 전체의 해시. 캐시를 쓸 때 지금 파일과 비교한다. */
+  outputs?: string;
 }
 
 export const STATE_DIR = ".mshr";

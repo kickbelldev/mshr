@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
-import { cacheKey, sha256 } from "./hash.js";
+import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
+import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { readNotes } from "./notes.js";
@@ -103,17 +104,32 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       }
       const rname = node.agent !== undefined ? runnerName(graph, node) : null;
       const runner = rname ? resolveRunner(graph, rname) : null;
-      const key = cacheKey(store.root, node, depOutputs(state, id), runner?.command ?? null);
+      const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+      const key = keyOf(material);
       // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
-      const cacheable = !state.nodes.get(id)?.force && (node.agent !== undefined || node.inputs !== undefined);
-      const hit = cacheable ? store.cacheGet(key) : null;
+      const forced = state.nodes.get(id)?.force === true;
+      const cacheable = node.agent !== undefined || node.inputs !== undefined;
+      let hit = cacheable && !forced ? store.cacheGet(key) : null;
+      // 산출물을 선언한 노드: 캐시된 결과가 있어도 지금 파일이 그때와 다르면(지워졌거나 고쳐졌으면) 다시 만든다.
+      const outputsChanged = hit !== null && node.outputs !== undefined && hit.outputs !== hashOutputs(store.root, node.outputs);
+      if (outputsChanged) hit = null;
+      const decide = (decision: "ran" | "cached" | "handed-over") => {
+        const reasons =
+          decision === "cached"
+            ? ["its command, inputs and upstream outputs match an earlier successful run"]
+            : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, outputsChanged });
+        writeKeyRecord(store, id, { key, material, decision, reasons });
+      };
       if (hit) {
+        const { outputs: _files, ...entry } = hit;
+        decide("cached");
         store.restoreLog(key, id);
-        store.append({ type: "finish", id, status: "cached", key, ...hit });
+        store.append({ type: "finish", id, status: "cached", key, ...entry });
         progressed = true;
         continue;
       }
       if (node.agent !== undefined && !runner) {
+        decide("handed-over");
         store.append({ type: "ready", id, key });
         progressed = true;
         continue;
@@ -142,6 +158,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             cwd: resolve(worktree?.path ?? store.root, node.cwd ?? "."),
             ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
           }));
+        decide("ran");
         store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, {
           worktree,
@@ -156,6 +173,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
         });
       } else {
+        decide("ran");
         store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
       }
@@ -386,11 +404,23 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           }
           removeWorktree(store, `run-${id}`);
         }
+        // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
+        let files: string | undefined;
+        if (ok && node.outputs) {
+          const h = hashOutputs(store.root, node.outputs);
+          if (h === null) {
+            ok = false;
+            summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}\n${summary}`;
+          } else {
+            files = h;
+            outputHash = sha256(`${outputHash}\noutputs ${h}`);
+          }
+        }
         if (ok) {
           // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
           if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
           const withResult = result !== undefined ? { result } : {};
-          store.cachePut(key, { outputHash, summary, exitCode, ...withResult }, logPath);
+          store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
           store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
         } else {
           // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.

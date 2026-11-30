@@ -34,6 +34,7 @@ nodes:
     run: npm run build
     needs: [install]
     inputs: ["src/**", tsconfig.json]
+    outputs: ["dist/**"]            # tests read dist/, so they rerun when it changes
   lint:
     run: npm run lint
     needs: [install]
@@ -53,6 +54,8 @@ Node fields:
 - `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
+- `outputs`: file globs the node produces (`outputs: ["dist/**"]`). Declare them on build and codegen nodes whose files later nodes read. Then a run that produces none of them fails, later nodes rerun when the files change even if the log is the same, and a cached node runs again when its files were deleted or edited. Agent nodes can declare them too (`msh done` is refused until the files exist).
+- For agent nodes, list the files the instruction works from (a spec, a brief) in `inputs`. Agent nodes are cached by their instruction and upstream results, so without it an edited SPEC.md reuses the old result. Do not list the files the node writes.
 - `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners.
 - `fixes: <node>` on a check: when the check fails, msh reruns that upstream node with the check's output as its note, up to `retries` times (default 2), then leaves the failure to you. It also stops early when the check fails exactly as on the previous try, since then the check itself is usually wrong. Use it for checks whose output tells the agent what to fix (length limits, missing headings, failing tests).
 - `each` and `vars`: write one node for many similar ones. `{name}` in the text, command, `inputs`, `needs` and `fixes` is replaced; `{id}` is the node id; unknown `{...}` is left alone.
@@ -90,7 +93,7 @@ A graph that is too coarse runs one agent at a time and redoes everything when o
 - **Decide with data, not prose**: a reviewer or judge node returns a `result` like `{ "verdict": "ok" | "needs-work" }`; branch with `when`.
 - **Use a planner node** when even the shape of the follow-up work depends on what was found.
 
-`msh plan` prints splitting hints when an agent node has no check after it, asks for several deliverables, or when agent nodes can only run one at a time. Treat them as a prompt to split, not as errors.
+`msh plan` prints hints when an agent node has no check after it, asks for several deliverables, reads a file that is not in its `inputs`, or when agent nodes can only run one at a time. Treat them as prompts, not errors.
 
 Example: fix failing tests without knowing in advance which ones fail. `tests` runs the suite and may fail (`optional`); `triage` reads its output and returns the list; each item gets its own fix and its own check.
 
@@ -232,6 +235,7 @@ Use it only when several people-sized pieces of work run for a long time at once
 msh status              # one line per node; shows tries and agent cost when a node ran more than once
 msh show <id>           # summary: exit code, error-looking lines for failures, last lines
 msh show <id> --log     # full output; only when the summary is not enough
+msh why <id>            # why it ran or used the cache, and whether the next msh run will rerun it
 msh graph               # Mermaid flowchart
 ```
 
