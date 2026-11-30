@@ -2,13 +2,13 @@
 // 조직 신호 전 구간 시험: tmux에 각본 멤버(fake-member.mjs)를 띄우고, 리드 역할은 이 스크립트가 맡는다.
 // msh wait가 신호로 깨어나는지, 리드의 대응(members up, 질문 답하기, move)으로 그래프가 끝까지 가는지 본다.
 // LLM은 부르지 않는다. 필요: tmux, git, 빌드된 CLI (pnpm build).
-//   node scripts/signals-e2e.mjs [--worktree] [--keep] [--agent claude|codex|"<cmd>"]
+//   node scripts/signals-e2e.mjs [--worktree] [--keep] [--dir <folder>] [--agent claude|codex|"<cmd>"]
 // --agent: 각본 멤버 대신 실제 에이전트를 멤버로 띄운다. 지시문은 같은 상황이 생기도록 평범한 말로 바뀐다.
 // 실제 에이전트는 각본대로 움직인다는 보장이 없어서, 그래프가 끝나는지만 검사하고 나온 신호는 보고만 한다.
 // --worktree: 멤버마다 git worktree에서 일한다. 바뀐 파일을 정확히 알아서 경계 침범을 꼭 잡아야 한다.
 // 같은 폴더(기본)에서는 동시에 일하던 팀의 변경을 구별할 수 없어 놓칠 수 있지만, 엉뚱한 노드를 짚으면 안 된다.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,20 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(repo, "packages/cli/dist/index.js");
 const FAKE = join(repo, "scripts/fake-member.mjs");
-const dir = mkdtempSync(join(tmpdir(), "mshr-signals-"));
+// --dir <path>: 매번 같은 폴더에서 돌린다. 대화형 에이전트(Codex, Claude)는 새 폴더마다 신뢰를 물어서,
+// 한 번 신뢰해 둔 폴더를 다시 쓰면 사람이 매번 답하지 않아도 된다. 이 스크립트가 만든 폴더만 비우고 다시 쓴다.
+const dirArg = process.argv.includes("--dir") ? process.argv[process.argv.indexOf("--dir") + 1] : undefined;
+const MARK = ".mshr-signals-e2e";
+const dir = dirArg ? reuse(dirArg) : mkdtempSync(join(tmpdir(), "mshr-signals-"));
+function reuse(path) {
+  if (existsSync(path) && readdirSync(path).length > 0 && !existsSync(join(path, MARK))) {
+    throw new Error(`${path} is not empty and was not made by this script; give a new or empty folder`);
+  }
+  for (const f of existsSync(path) ? readdirSync(path) : []) rmSync(join(path, f), { recursive: true, force: true });
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, MARK), "");
+  return path;
+}
 const keep = process.argv.includes("--keep");
 const worktree = process.argv.includes("--worktree");
 const agentArg = process.argv.includes("--agent") ? process.argv[process.argv.indexOf("--agent") + 1] : undefined;
@@ -140,5 +153,5 @@ try {
     sh("tmux", "kill-session", "-t", `=${group}`);
   } catch {}
   if (keep) console.log(`kept ${dir}`);
-  else rmSync(dir, { recursive: true, force: true });
+  else if (!dirArg) rmSync(dir, { recursive: true, force: true });
 }
