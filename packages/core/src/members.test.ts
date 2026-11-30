@@ -230,3 +230,66 @@ describe("cross-team work", () => {
     expect(readNotes(store, "be")).toContain("{code, message}");
   });
 });
+
+describe("questions nobody answers", () => {
+  const g: GraphSpec = {
+    version: 1,
+    teams: { a: {}, b: {} },
+    nodes: {
+      ia: { agent: "build a", team: "a", role: "be" },
+      ib: { agent: "build b", team: "b", role: "be" },
+    },
+  };
+  const ma = { name: "a-be", team: "a", roles: ["be"] };
+  const mb = { name: "b-be", team: "b", roles: ["be"] };
+
+  it("flags a question left waiting while its answerers are busy, and a wait cycle at once", async () => {
+    store.append({ type: "plan", graph: g });
+    await runWorker(store);
+    updateMember(store, "a-be", { team: "a", roles: ["be"] });
+    updateMember(store, "b-be", { team: "b", roles: ["be"] });
+    claimNext(store, { member: ma });
+    claimNext(store, { member: mb });
+    // a-be가 묻고 기다리지 않는다: b-be는 바쁘지만 끝나면 답할 수 있다. 1분이 지나야 알린다.
+    patchGraph(store, [{ op: "add", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "a-be" } }]);
+    await runWorker(store);
+    const signals = (now?: number) => orgSignals(deriveState(store.events()), loadMembers(store), [], now).filter((s) => s.kind === "stuck-ask");
+    expect(signals()).toEqual([]);
+    const later = signals(Date.now() + 61_000);
+    expect(later).toMatchObject([{ kind: "stuck-ask", node: "ask-1", asker: "a-be", answerers: ["b-be"], deadlock: false }]);
+
+    // b-be도 묻고 기다린다: 답할 수 있는 쪽이 서로의 답을 기다리니 바로 교착으로 알린다.
+    patchGraph(store, [
+      { op: "replace", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "a-be", askWaits: true } },
+      { op: "add", id: "ask-2", node: { agent: "id format?", role: "be", askedBy: "b-be", askWaits: true } },
+    ]);
+    await runWorker(store);
+    const now = signals();
+    expect(now.map((s) => s.kind === "stuck-ask" && [s.node, s.deadlock])).toEqual([
+      ["ask-1", true],
+      ["ask-2", true],
+    ]);
+    // 리드가 ask-1에 답하면 a-be가 풀려나 ask-2에 답할 수 있으니 교착이 풀린다.
+    expect(claimNext(store, { only: "ask-1" })?.id).toBe("ask-1");
+    completeAgent(store, "ask-1", { summary: "{code, message}" });
+    expect(signals()).toEqual([]);
+  });
+});
+
+describe("imbalance lists only members who could help", () => {
+  it("leaves out idle members whose roles do not fit the waiting nodes", async () => {
+    const g: GraphSpec = {
+      version: 1,
+      teams: { a: {}, b: {}, c: {} },
+      nodes: { a1: { agent: "1", team: "a", role: "be" }, a2: { agent: "2", team: "a", role: "be" }, a3: { agent: "3", team: "a", role: "be" } },
+    };
+    store.append({ type: "plan", graph: g });
+    await runWorker(store);
+    updateMember(store, "m-a", { team: "a", roles: ["be"] });
+    updateMember(store, "m-b", { team: "b", roles: ["be"] });
+    updateMember(store, "m-c", { team: "c", roles: ["ops"] });
+    claimNext(store, { member: { name: "m-a", team: "a", roles: ["be"] } });
+    const s = orgSignals(deriveState(store.events()), loadMembers(store)).find((x) => x.kind === "imbalance");
+    expect(s).toMatchObject({ team: "a", idle: ["m-b"] });
+  });
+});

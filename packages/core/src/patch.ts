@@ -64,7 +64,7 @@ export function applyPatch(graph: GraphSpec, ops: PatchOp[]): PatchResult {
           else node.team = op.team;
           if (op.role === null || op.team === null) delete node.role;
           else if (op.role !== undefined) node.role = op.role;
-          assigned.push(op.id);
+          if (!op.keepClaim) assigned.push(op.id);
         }
         break;
       }

@@ -39,7 +39,10 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
+  checkTeamRemovable,
   memberAdapters,
+  mergeTeamOps,
+  moveMembersAfterMerge,
   membersDown,
   membersUp,
   moveMember,
@@ -79,6 +82,7 @@ Run
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
+  msh team merge <name> --into <t>   owns, nodes and members move to t (work in progress kept)
   msh assign <node> --team t [--role r] | --lead      route an agent node
   msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"]
                [--term tmux|cmux|herdr|orca|./adapter.mjs]
@@ -195,6 +199,7 @@ async function main(argv: string[]): Promise<number> {
       note: { type: "string" },
       as: { type: "string" },
       team: { type: "string" },
+      into: { type: "string" },
       role: { type: "string" },
       owns: { type: "string", multiple: true },
       lead: { type: "boolean" },
@@ -382,6 +387,7 @@ async function main(argv: string[]): Promise<number> {
             agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
             role: values.role,
             askedBy: asker,
+            ...(values.wait ? { askWaits: true } : {}),
           },
         },
       ]);
@@ -480,8 +486,12 @@ async function main(argv: string[]): Promise<number> {
         ops = [{ op: "assign", id, team: values.lead ? null : values.team!, ...(values.role !== undefined ? { role: values.role || null } : {}) }];
       } else if (command === "team") {
         const [sub, name] = rest;
-        if (!name || (sub !== "add" && sub !== "rm")) throw new UsageError("usage: msh team add <name> [--owns glob]... [--runner r] | msh team rm <name>");
-        ops = [
+        if (!name || (sub !== "add" && sub !== "rm" && sub !== "merge")) {
+          throw new UsageError("usage: msh team add <name> [--owns glob]... [--runner r] | msh team rm <name> | msh team merge <name> --into <t>");
+        }
+        if (sub === "merge" && !values.into) throw new UsageError("usage: msh team merge <name> --into <t>");
+        if (sub === "rm") checkTeamRemovable(store, name);
+        ops = sub === "merge" ? mergeTeamOps(store, name, values.into!) : [
           sub === "rm"
             ? { op: "team", name, team: null }
             : { op: "team", name, team: { ...(values.owns ? { owns: values.owns } : {}), ...(values.runner ? { runner: values.runner } : {}) } },
@@ -499,6 +509,24 @@ async function main(argv: string[]): Promise<number> {
         const parsed = parseYaml(readInput(rest[0] ?? "-")) as PatchOp[] | { ops: PatchOp[] };
         ops = Array.isArray(parsed) ? parsed : parsed.ops;
         if (!Array.isArray(ops)) throw new UsageError("patch must be a list of ops");
+      }
+      if (command === "team" && rest[0] === "merge") {
+        try {
+          patchGraph(store, ops);
+        } catch (err) {
+          if (!(err instanceof PatchError)) throw err;
+          for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+          return 1;
+        }
+        const moved = moveMembersAfterMerge(store, rest[1]!, values.into!);
+        if (hasStarted(store.events())) startWorker(store);
+        const nodes = ops.filter((o) => o.op === "assign").length;
+        out(`merged team ${rest[1]} into ${values.into}: ${nodes} node(s)${moved.length ? `, members ${moved.join(", ")}` : ""} moved (work in progress kept)`, {
+          ok: true,
+          nodes,
+          members: moved,
+        });
+        return 0;
       }
       const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy] as const);
       let result;

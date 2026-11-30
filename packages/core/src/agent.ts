@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { sha256 } from "./hash.js";
-import { detectTouched } from "./members.js";
+import { detectTouched, isolationOf, snapshotClaim } from "./members.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
@@ -48,6 +48,9 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const token = randomUUID();
     store.append({ type: "claim", id, token, ...(by ? { by } : {}) });
     if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
+    const team = graph.nodes[id]!.team;
+    // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
+    if (team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
     return describeTask(state, id, store);
   }
   return null;

@@ -5,6 +5,7 @@ import {
   bootPrompt,
   checkHire,
   claimAgentNode,
+  DEFAULT_MAX_PER_TEAM,
   deriveState,
   describeSignal,
   describeTask,
@@ -24,6 +25,7 @@ import {
   saveMembers,
   signalKey,
   updateMember,
+  type PatchOp,
   type Signal,
   type Store,
   type TerminalAdapter,
@@ -243,6 +245,60 @@ export function moveMember(store: Store, name: string, team: string, roles?: str
   }
   updateMember(store, name, { team, ...(roles ? { roles } : {}) });
   return { text: `${name} moved to ${team}`, data: { deferred: false } };
+}
+
+const liveIn = (store: Store, team: string) =>
+  Object.entries(loadMembers(store))
+    .filter(([, m]) => m.state !== "dead" && (m.team === team || m.moveTo === team))
+    .map(([n]) => n);
+
+/** msh team rm 안전장치: 살아 있는 멤버가 있는 팀은 지우지 않는다 (멤버가 맡을 노드 없이 남는다). */
+export function checkTeamRemovable(store: Store, team: string): void {
+  const left = liveIn(store, team);
+  if (left.length > 0) {
+    throw new Error(
+      `team ${team} still has members: ${left.join(", ")}. merge it (msh team merge ${team} --into <t>), move them (msh move <m> --team <t>), or stop them (msh members down --team ${team}) first`,
+    );
+  }
+}
+
+/**
+ * msh team merge <from> --into <to>: from의 owns를 to에 더하고, from의 노드를 to로 배정하고, from을 지운다.
+ * 멤버는 patch가 성공한 뒤 moveMembersAfterMerge로 옮긴다 (진행 중인 노드도 같이 옮겨 가므로 바로 옮긴다).
+ */
+export function mergeTeamOps(store: Store, from: string, into: string): PatchOp[] {
+  const graph = deriveState(store.events()).graph;
+  if (!graph) throw new Error("no graph");
+  const teams = graph.teams ?? {};
+  if (from === into) throw new Error("cannot merge a team into itself");
+  if (!teams[from]) throw new Error(`unknown team: ${from}`);
+  if (!teams[into]) throw new Error(`unknown team: ${into}`);
+  const total = liveIn(store, from).length + liveIn(store, into).length;
+  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
+  if (total > perTeam) {
+    throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (msh members down <m>) or raise org.maxPerTeam`);
+  }
+  const owns = [...new Set([...(teams[into]!.owns ?? []), ...(teams[from]!.owns ?? [])])];
+  const assigns: PatchOp[] = Object.entries(graph.nodes)
+    .filter(([, n]) => n.team === from)
+    .map(([id]) => ({ op: "assign", id, team: into, keepClaim: true }));
+  // 배정을 먼저 옮긴다: 팀을 지우는 연산은 그 팀 노드의 team과 role을 지운다.
+  return [...assigns, { op: "team", name: into, team: { ...teams[into]!, owns } }, { op: "team", name: from, team: null }];
+}
+
+export function moveMembersAfterMerge(store: Store, from: string, into: string): string[] {
+  const members = loadMembers(store);
+  const moved: string[] = [];
+  for (const [name, m] of Object.entries(members)) {
+    if (m.state === "dead") continue;
+    if (m.team === from) {
+      m.team = into;
+      moved.push(name);
+    }
+    if (m.moveTo === from) m.moveTo = into;
+  }
+  saveMembers(store, members);
+  return moved;
 }
 
 const signalsPath = (store: Store) => join(store.dir, "signals.json");

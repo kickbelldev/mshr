@@ -15,6 +15,8 @@ export interface NodeState {
   /** claim한 세션 이름. */
   claimedBy?: string;
   claimedAt?: string;
+  /** 준비된 시각 (마지막 ready 또는 release). 오래 아무도 안 가져간 노드를 알리는 데 쓴다. */
+  readyAt?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
   force?: boolean;
   /** msh rerun --note: 다음 시도의 agent 노드 프롬프트에 붙일 피드백. */
@@ -91,7 +93,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
-        if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note });
+        if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
       }
       continue;
     }
@@ -110,7 +112,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
         break;
       case "ready":
-        if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key });
+        if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
         break;
       case "claim":
         if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts });

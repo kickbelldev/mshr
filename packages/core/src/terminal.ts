@@ -63,7 +63,9 @@ export const tmuxAdapter: TerminalAdapter = {
     const base = exists
       ? ["new-window", "-d", "-t", `=${group}:`, "-n", name]
       : ["new-session", "-d", "-s", group, "-n", name, "-x", "200", "-y", "50"];
-    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, command]).trim();
+    // 셸 시작 파일이 PATH를 새로 짜는 환경이 있다 (-e로 준 PATH가 사라져 멤버가 msh를 못 찾는다). 명령 앞에서 다시 정한다.
+    const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
+    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, run]).trim();
   },
   send(target, text) {
     tmux(["send-keys", "-t", target, "-l", text]);
