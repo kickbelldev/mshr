@@ -106,7 +106,13 @@ try {
       }
     } else {
       say(`wait: ${r.reason}`);
-      if (r.reason === "done" || r.reason === "idle") done = true;
+      if (r.reason === "done") done = true;
+      // idle: 아무도 일하지 않는데 노드가 남았다 (멤버가 모두 사라졌거나 막혔다). 성공으로 치지 않는다.
+      if (r.reason === "idle") {
+        const open = Object.values(r.nodes ?? {}).filter((n) => !["succeeded", "cached", "skipped"].includes(n.status));
+        if (open.length === 0) done = true;
+        else throw new Error(`stalled with nothing running:\n${msh("status")}\n${msh("org")}`);
+      }
       if (r.reason === "failed") throw new Error(`a node failed:\n${msh("status")}`);
     }
   }
