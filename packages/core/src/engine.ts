@@ -11,7 +11,7 @@ import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./w
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph } from "./patch.js";
-import { describeCondition, evalCondition, nextReshape, planOps, resultSpec } from "./reshape.js";
+import { describeCondition, evalCondition, heldForList, nextReshape, planOps, resultSpec } from "./reshape.js";
 import { isDynamicEach } from "./graph.js";
 import { join } from "node:path";
 
@@ -87,6 +87,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (running.has(id)) continue;
       const node = graph.nodes[id]!;
       if (isDynamicEach(node.each)) continue; // 위의 펼치기가 처리한다
+      if (heldForList(state, id)) continue; // 목록을 다시 내는 중: 새 목록으로 펼친 뒤에 돈다
       // 건너뛰기: 기다리던 것이 모두 건너뛰어졌거나, 조건이 거짓.
       const needs = node.needs ?? [];
       const skipWhy =

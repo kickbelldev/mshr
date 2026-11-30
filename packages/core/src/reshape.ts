@@ -142,6 +142,20 @@ export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Resha
   return null;
 }
 
+/**
+ * 펼친 노드와 그 템플릿을 기다리는 노드는, 목록을 내는 노드가 다시 도는 동안 기다린다.
+ * 그러지 않으면 새 목록이 나오기 전에 옛 목록의 노드가 돌고, 합치는 노드가 옛 목록으로 끝나 버린다.
+ */
+export function heldForList(state: GraphState, id: string): string | null {
+  for (const rec of Object.values(state.graph?.templates ?? {})) {
+    if (!isDynamicEach(rec.node.each)) continue;
+    const from = rec.node.each.from;
+    if (isOk(state.nodes.get(from)?.status ?? "pending")) continue;
+    if (rec.instances.includes(id) || rec.waiters.includes(id)) return from;
+  }
+  return null;
+}
+
 function fromList(state: GraphState, id: string, from: string, path?: string): { entries: Record<string, string>[]; listHash: string } | { reason: string } {
   const value = valueAt(state.nodes.get(from)?.result, path);
   const entries = listEntries(value);

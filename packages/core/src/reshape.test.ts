@@ -111,6 +111,25 @@ describe("each.from: expanding from a result", () => {
     expect(st.nodes.get("join")!.status).toBe("succeeded");
   });
 
+  it("holds the old items and the join until the list node has run again", async () => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "a" }, { name: "b" }] }));
+    const g = graph();
+    g.nodes.list!.run = 'sleep 0.3; cat list.json > "$MSHR_RESULT"';
+    plan(g);
+    await run();
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "a" }] }));
+    const mark = store.events().length;
+    store.append({ type: "reset" });
+    await run();
+    const later = store.events().slice(mark);
+    const at = (type: string, id: string) => later.findIndex((e) => e.type === type && (e as { id?: string }).id === id);
+    expect(at("start", "work-b")).toBe(-1);
+    expect(at("start", "join")).toBeGreaterThan(at("finish", "list"));
+    expect(at("finish", "work-a")).toBeGreaterThan(at("finish", "list"));
+    expect(state().graph!.nodes.join!.needs).toEqual(["work-a"]);
+    expect(statuses().join).toBe("succeeded");
+  });
+
   it("an empty list lets the join run, and a later non-empty list brings the work back", async () => {
     writeFileSync(join(root, "list.json"), JSON.stringify({ items: [] }));
     plan(graph());
