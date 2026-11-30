@@ -185,6 +185,10 @@ function expand(
 
 /** 현재 그래프에 수정 연산을 적용하고 기록한다. 실행 중인 노드가 바뀌면 끝난 뒤 다시 평가된다. */
 export function patchGraph(store: Store, ops: PatchOp[]): PatchResult {
+  return store.withLock(() => patchLocked(store, ops));
+}
+
+function patchLocked(store: Store, ops: PatchOp[]): PatchResult {
   const state = deriveState(store.events());
   if (!state.graph) {
     // 그래프 파일 없이 msh add로 쌓아 가는 경우.

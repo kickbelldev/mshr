@@ -373,24 +373,31 @@ async function main(argv: string[]): Promise<number> {
     case "ask": {
       const store = requireStore();
       if (!values.role || !text()) throw new UsageError('usage: msh ask --role <r> "question"|--file f [--as me] [--wait]');
-      const state = deriveState(store.events());
-      if (!state.graph) throw new UsageError("no graph");
-      let n = 1;
-      while (`ask-${n}` in state.graph.nodes) n++;
-      const id = `ask-${n}`;
+      if (!deriveState(store.events()).graph) throw new UsageError("no graph");
       const asker = values.as ?? "lead";
-      patchGraph(store, [
-        {
-          op: "add",
-          id,
-          node: {
-            agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
-            role: values.role,
-            askedBy: asker,
-            ...(values.wait ? { askWaits: true } : {}),
-          },
-        },
-      ]);
+      // 그래프 수정은 잠금 안에서 일어나니, 동시에 물어 같은 번호를 골랐으면 뒤쪽이 already exists로 실패한다. 다음 번호로 다시.
+      let id = "";
+      for (let n = 1; ; n++) {
+        if (`ask-${n}` in deriveState(store.events()).graph!.nodes) continue;
+        id = `ask-${n}`;
+        try {
+          patchGraph(store, [
+            {
+              op: "add",
+              id,
+              node: {
+                agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
+                role: values.role,
+                askedBy: asker,
+                ...(values.wait ? { askWaits: true } : {}),
+              },
+            },
+          ]);
+          break;
+        } catch (err) {
+          if (!(err instanceof PatchError) || !err.errors.some((e) => e.message.startsWith("already exists"))) throw err;
+        }
+      }
       startWorker(store);
       if (!values.wait) {
         out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: msh show ${id}`, { id });

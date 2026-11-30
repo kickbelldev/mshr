@@ -222,4 +222,15 @@ nodes:
     msh("team", "add", "spare");
     msh("team", "rm", "spare");
   });
+  it("gives questions asked at the same moment their own ids", async () => {
+    writeFileSync(join(dir, "mshr.yaml"), "version: 1\nnodes:\n  a: { run: \"true\", inputs: [] }\n");
+    msh("plan");
+    const { spawn } = await import("node:child_process");
+    const ask = (i: number) =>
+      new Promise<void>((done) => spawn(process.execPath, [CLI, "ask", "--role", "be", `q${i}`, "--as", `m${i}`], { cwd: dir }).on("exit", () => done()));
+    await Promise.all([1, 2, 3, 4, 5, 6].map(ask));
+    const graph = msh("export");
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`ask-${i}:`);
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`askedBy: m${i}`);
+  });
 });
