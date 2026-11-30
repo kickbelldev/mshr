@@ -56,6 +56,8 @@ msh next             # agent 노드 받기
 msh done review --summary "..."
 msh run && msh wait  # 코드 수정 후 다시: 바뀐 노드만 실행
 msh status           # 노드마다 한 줄
+msh why test         # 왜 다시 돌았는지(또는 캐시를 썼는지), 다음에 다시 돌지
+msh map --open       # 실행 지도: 그래프, 시도별 시간 막대, 요약과 비용을 HTML 한 장으로
 ```
 
 상태는 프로젝트의 `.mshr/`에 저장된다. `.gitignore`에 넣어 두자. 명령 전체는 `msh --help`, 명령 하나는 `msh <명령> --help`.
@@ -74,6 +76,7 @@ nodes:
     run: pnpm build
     needs: [install]
     inputs: ["src/**", tsconfig.json]
+    outputs: ["dist/**"]     # test가 dist/를 읽으므로, 빌드 결과가 바뀌면 test가 다시 돈다
   test:
     run: pnpm test
     needs: [build]
@@ -95,11 +98,12 @@ nodes:
 | `run` | 문자열 | 셸 명령. msh가 직접 실행한다. |
 | `agent` | 문자열 | 에이전트에게 줄 지시문. |
 | `needs` | id 목록 | 먼저 끝나야 하는 노드. 진짜 의존만 적는다 (불필요한 연결은 병렬성을 줄인다). |
-| `inputs` | glob 목록 | 결과에 영향을 주는 파일. 캐시 키에 들어간다. **run 노드는 `inputs`가 있어야 캐시된다.** `needs`에만 의존하면 `inputs: []`. 테스트나 검사 노드는 읽는 소스와 테스트 파일을 적는다. |
+| `inputs` | glob 목록 | 결과에 영향을 주는 파일. 캐시 키에 들어간다. **run 노드는 `inputs`가 있어야 캐시된다.** `needs`에만 의존하면 `inputs: []`. 테스트나 검사 노드는 읽는 소스와 테스트 파일을 적는다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세 등)을 적어야 그 파일을 고쳤을 때 다시 돈다. |
 | `cwd` | 경로 | 실행 폴더 (프로젝트 루트 기준). |
 | `env` | 맵 | 추가 환경 변수. |
 | `timeout` | 초 | run 노드 제한 시간. 서버, watch 모드, 네트워크처럼 멈출 수 있는 명령에 건다. |
 | `fingerprint` | `log`(기본) \| `exit` | 하위 노드 캐시에 쓸 출력 해시. `exit`는 종료 코드만 본다. 실행 시간이 찍히는 테스트처럼 출력이 매번 바뀌는 명령에 쓴다. |
+| `outputs` | glob 목록 | 이 노드가 만드는 파일 (예: `["dist/**"]`). 하나도 안 생기면 실패, 내용이 바뀌면 로그가 같아도 아래 노드가 다시 돌고, 캐시가 있어도 파일이 지워지거나 바뀌었으면 다시 실행한다. agent 노드에도 쓸 수 있다. |
 | `report` | 정규식 | 요약에 넣을 줄을 고른다 (예: `"PASS\|FAIL"`). 없으면 마지막 몇 줄. |
 
 **실패와 재시도**
@@ -144,11 +148,12 @@ nodes:
 | `version` | 항상 `1`. |
 | `nodes` | 노드 id → 노드 정의. |
 | `runner` | agent 노드의 기본 러너. |
+| `budget` | 헤드리스 agent 실행 상한: `{ usd, agentRuns }` (마지막 plan 이후 합계, 재시도 포함). 닿으면 새 agent 실행을 멈추고 `msh wait`가 알린다. `msh budget --usd 10`으로 올린다. 사람 없이 돌릴 때 걸어 두자. |
 | `runners` | 러너 정의. 이름 → 명령 문자열 또는 `{ command, max }`(동시 실행 상한, 기본 3). 프롬프트는 stdin과 `$MSHR_PROMPT_FILE`로 전달된다. 내장 `claude`, `codex`를 덮어쓸 수 있다. |
 | `teams` | 팀 이름 → `{ owns: [glob], runner, isolation, description }`. `owns`는 팀끼리 겹칠 수 없다. |
 | `org` | 조직 안전장치: `maxMembers`(기본 8), `maxPerTeam`(기본 4), `isolation`(`shared` 기본 \| `worktree`), `share`(worktree에 링크할 경로, 기본 `node_modules`). |
 
-예시는 [examples/basic.yaml](examples/basic.yaml)과 [graphs/](graphs/), 에이전트가 그래프를 쪼개는 지침은 [skills/mshr/SKILL.md](skills/mshr/SKILL.md).
+예시는 [examples/basic.yaml](examples/basic.yaml)과 [graphs/](graphs/), 에이전트가 그래프를 쪼개는 지침은 [skills/mshr/SKILL.md](skills/mshr/SKILL.md), 여러 대화형 세션을 팀으로 돌리는 지침은 [skills/mshr/references/teams.md](skills/mshr/references/teams.md) (`msh skill teams`).
 
 ## 패키지
 
