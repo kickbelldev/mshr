@@ -34,6 +34,15 @@ describe("msh tool", () => {
   });
   const call = (args: Record<string, unknown>) => handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "msh", arguments: args } });
 
+  it("ignores an inherited MSHR_ROOT/MSHR_GRAPH only when the call names the project", async () => {
+    const pins: (boolean | undefined)[] = [];
+    const h = mcpHandler({ version: "0", run: async (_a, _c, _t, _i, pinned) => (pins.push(pinned), { code: 0, stdout: "", stderr: "" }) });
+    const msh = (args: Record<string, unknown>) => h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "msh", arguments: args } });
+    await msh({ args: ["done", "x"], cwd: "/b" });
+    await msh({ args: ["done", "x"] });
+    expect(pins).toEqual([true, false]);
+  });
+
   it("runs in the server's directory, never in the most recent project", async () => {
     calls.length = 0;
     await call({ args: ["done", "review"] });

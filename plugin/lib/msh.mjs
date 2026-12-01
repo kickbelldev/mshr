@@ -12930,8 +12930,13 @@ var TOOLS = [
   }
 ];
 async function serveMcp(cli, version) {
-  const run = (args, cwd, timeoutMs, input) => new Promise((done) => {
-    const child = execFile(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+  const run = (args, cwd, timeoutMs, input, pinned = false) => new Promise((done) => {
+    const env = { ...process.env };
+    if (pinned) {
+      delete env.MSHR_ROOT;
+      delete env.MSHR_GRAPH;
+    }
+    const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? typeof err.code === "number" ? err.code : 1 : 0;
       done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
     });
@@ -12980,17 +12985,13 @@ function mcpHandler({ version, run }) {
       const command = commandOf(argv);
       if (command === "mcp")
         return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
-      const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0);
+      const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0, given(args.cwd));
       return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
     }
     if (name === "mshr_map") {
       const { cwd, graph } = target(args.cwd, args.graph);
       const g = graphArgs(graph);
-      const [status, json, page] = await Promise.all([
-        run([...g, "status"], cwd, 3e4),
-        run([...g, "status", "--json"], cwd, 3e4),
-        run([...g, "map", "--json"], cwd, 3e4)
-      ]);
+      const [status, page] = await Promise.all([run([...g, "status"], cwd, 3e4, void 0, true), run([...g, "map", "--json"], cwd, 3e4, void 0, true)]);
       if (status.code !== 0) {
         const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
         const message = noGraph ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.` : text2(status);
@@ -13001,19 +13002,15 @@ function mcpHandler({ version, run }) {
           ...noGraph ? {} : { isError: true }
         };
       }
-      let live = false;
-      let open = false;
-      try {
-        const nodes = Object.values(JSON.parse(json.stdout).nodes);
-        live = nodes.some((n) => LIVE.has(n.status));
-        open = nodes.some((n) => !DONE.has(n.status));
-      } catch {
-      }
+      const map = parseJson2(page.code === 0 ? page.stdout : "");
+      const nodes = Array.isArray(map?.nodes) ? map.nodes : [];
+      const live = nodes.some((n) => LIVE.has(n.status));
+      const open = nodes.some((n) => !DONE.has(n.status));
       return {
         content: [{ type: "text", text: text2(status) }],
         structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live, open, status: text2(status), projects: projects() },
         // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
-        _meta: { "mshr/map": parseJson2(page.code === 0 ? page.stdout : "") }
+        _meta: { "mshr/map": map }
       };
     }
     return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };

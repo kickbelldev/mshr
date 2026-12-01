@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { graphOf } from '../hooks/pane.tsx'
+import { callsMsh, graphOf } from '../hooks/pane'
 
 const PANE = {
   plugin: 'mshr',
@@ -84,7 +84,7 @@ test('without a graph the pane says so', async ($, on) => {
 
 test('the pane keeps reading the named graph the agent used', async ($, on) => {
   mock.clock(on)
-  const calls: string[][] = []
+  const calls: (readonly string[])[] = []
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.cwd', () => ({ value: '/proj' }))
   on('process.run', (_, e) => (calls.push(e.argv), ran(0, JSON.stringify(e.argv.includes('status') ? STATUS : GRAPH))))
@@ -106,4 +106,6 @@ test('the graph comes from the last msh call only', () => {
   expect(graphOf("msh done review --summary 'rg -g README.md found it'")).toBeUndefined()
   expect(graphOf('msh done r --summary "a; msh -g x run"')).toBeUndefined()
   expect(graphOf("msh -g 'my graph' status")).toBe('my graph')
+  expect(callsMsh('git grep "use msh run"')).toBe(false)
+  expect(callsMsh('npx @mshr/cli status')).toBe(true)
 })

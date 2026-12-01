@@ -18,9 +18,26 @@ const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'bo
 type StatusJson = { nodes: Record<string, { status: string; summary?: string }> }
 type GraphJson = { graph: { nodes: Record<string, { run?: string; agent?: string; title?: string }> } }
 
-/** 셸 명령 안에서 msh를 부르는지 (msh, ./bin/msh, npx @mshr/cli). */
-export const callsMsh = (command: string): boolean =>
-  /(^|[\s;&|(`/])msh(\s|$)|@mshr\/cli/.test(command)
+/** 셸 명령 한 토막이 msh를 부르는지 (msh, ./bin/msh, npx @mshr/cli). */
+const MSH = /(^|[\s;&|(`/])msh(\s|$)|@mshr\/cli/
+
+/**
+ * 셸 명령 안의 실제 msh 호출을 찾는다: 따옴표 안의 글은 빼고 본다 (git grep "use msh run", --summary 'rg -g x').
+ * 마지막 호출의 그래프(-g name, --graph=name, MSHR_GRAPH=name)를 함께 돌려준다. 호출이 없으면 undefined.
+ */
+export const mshCall = (command: string): { graph?: string } | undefined => {
+  const quoted: string[] = []
+  const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, q => `\u0000${quoted.push(q) - 1}\u0000`)
+  const unquote = (v: string) => v.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)]!.slice(1, -1))
+  const calls = bare.split(/&&|\|\||[;|\n]/).filter(c => MSH.test(c))
+  const last = calls[calls.length - 1]
+  if (last === undefined) return undefined
+  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)(\S+)/.exec(last.slice(last.search(MSH))) ?? /(?:^|\s)MSHR_GRAPH=(\S+)/.exec(last)
+  return m ? { graph: unquote(m[1]!) } : {}
+}
+
+export const callsMsh = (command: string): boolean => mshCall(command) !== undefined
+export const graphOf = (command: string): string | undefined => mshCall(command)?.graph
 
 const firstLine = (text: string | undefined): string | undefined => {
   if (!text) return undefined
@@ -71,22 +88,6 @@ export const headline = (nodes: NodeRow[]): string => {
   ]
   const said = parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`)
   return `${nodes.length} nodes${said.length ? `: ${said.join(', ')}` : ''}`
-}
-
-/**
- * 명령이 고른 이름 있는 그래프: 셸 명령 안의 마지막 msh 호출에서 읽는다 (msh -g name ..., --graph=name, MSHR_GRAPH=name msh ...).
- * 다른 도구의 -g(rg -g '*.ts')나 앞선 msh 호출의 것은 보지 않는다. 없으면 기본 그래프.
- */
-export const graphOf = (command: string): string | undefined => {
-  // 따옴표 안의 글(--summary 'rg -g x' 같은)은 자리표시로 바꿔 두고 옵션으로 읽지 않는다. -g 'name'처럼 값이면 되살린다.
-  const quoted: string[] = []
-  const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, q => `\u0000${quoted.push(q) - 1}\u0000`)
-  const unquote = (v: string) => v.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)]!.slice(1, -1))
-  const calls = bare.split(/&&|\|\||[;|\n]/).filter(callsMsh)
-  const last = calls[calls.length - 1]
-  if (!last) return undefined
-  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)(\S+)/.exec(last.slice(last.search(/msh(\s|$)|@mshr\/cli/))) ?? /(?:^|\s)MSHR_GRAPH=(\S+)/.exec(last)
-  return m ? unquote(m[1]!) : undefined
 }
 
 let tick: { cancel: () => void } | undefined
@@ -156,8 +157,9 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
-    if (callsMsh(e.command)) {
-      named = graphOf(e.command)
+    const call = mshCall(e.command)
+    if (call) {
+      named = call.graph
       await show($, false).catch(() => undefined)
     }
     return ran
