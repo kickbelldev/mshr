@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { sep } from "node:path";
 import { createInterface } from "node:readline";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
@@ -57,7 +58,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         args: { type: "array", items: { type: "string" }, description: "Arguments after msh." },
-        cwd: CWD_PROP,
+        cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds (or will hold) .mshr/. Always pass it: the server's own working directory is usually not the project." },
         input: { type: "string", description: 'Text for the command\'s standard input, e.g. the graph YAML or JSON for ["plan","-"].' },
       },
       required: ["args"],
@@ -136,8 +137,12 @@ export function mcpHandler({ version, run }: Deps) {
   const target = (cwd: unknown, graph: unknown): { cwd: string; graph?: string } => {
     const chosen = typeof graph === "string";
     const g = chosen && graph !== "" ? graph : undefined;
-    const dir = given(cwd) ? cwd : (recentProjects()[0]?.path ?? process.cwd());
-    return { cwd: dir, graph: chosen ? g : recentProjects().find((p) => p.path === dir)?.graph };
+    const recent = recentProjects();
+    const dir = given(cwd) ? cwd : (recent[0]?.path ?? process.cwd());
+    // 받은 폴더가 프로젝트 안의 하위 폴더여도 그 프로젝트의 기록을 쓴다 (msh도 위로 올라가며 .mshr/를 찾는다).
+    const inside = (p: string) => dir === p || dir.startsWith(p.endsWith(sep) ? p : p + sep);
+    const hit = recent.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    return { cwd: dir, graph: chosen ? g : hit?.graph };
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
@@ -155,10 +160,18 @@ export function mcpHandler({ version, run }: Deps) {
     }
     if (name === "mshr_map") {
       // 지도는 보기만 한다: 폴더를 안 받으면(사이드바) 최근에 msh를 쓴 프로젝트를 보여 준다.
-      const { cwd, graph } = target(args.cwd, args.graph);
-      const g = graphArgs(graph);
+      const picked = target(args.cwd, args.graph);
+      const { cwd } = picked;
+      let graph = picked.graph;
       // 지도는 프로젝트와 그래프를 스스로 정한다: 물려받은 환경을 쓰지 않는다.
-      const [status, page] = await Promise.all([run([...g, "status"], cwd, 30_000, undefined, true), run([...g, "map", "--json"], cwd, 30_000, undefined, true)]);
+      const read = (gr: string | undefined) =>
+        Promise.all([run([...graphArgs(gr), "status"], cwd, 30_000, undefined, true), run([...graphArgs(gr), "map", "--json"], cwd, 30_000, undefined, true)]);
+      let [status, page] = await read(graph);
+      // 최근 기록에서 고른 그래프가 그새 지워졌으면 기본 그래프로 다시 본다 (없는 그래프에 묶여 계속 오류만 보이지 않게).
+      if (status.code !== 0 && graph !== undefined && typeof args.graph !== "string") {
+        graph = undefined;
+        [status, page] = await read(undefined);
+      }
       if (status.code !== 0) {
         // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때 등).
         const noGraph = /no \.mshr\/ found|no graph/.test(text(status));
@@ -174,7 +187,16 @@ export function mcpHandler({ version, run }: Deps) {
       }
       // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터로 정한다 (따로 읽은 상태와 어긋나 running에서 멈추지 않게).
       const map = parseJson(page.code === 0 ? page.stdout : "") as { nodes?: { status: string }[] } | null;
-      const nodes = Array.isArray(map?.nodes) ? map.nodes : [];
+      if (!Array.isArray(map?.nodes)) {
+        // 상태는 읽혔는데 지도만 못 만들었다 (출력이 너무 큼 등): 이유를 화면에 보이고 조금 뒤 다시 읽는다.
+        const message = `Could not build the map: ${page.code === 0 ? "unreadable output" : text(page)}`;
+        return {
+          content: [{ type: "text", text: `${text(status)}\n\n${message}` }],
+          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, open: true, error: message, projects: projects() },
+          isError: true,
+        };
+      }
+      const nodes = map.nodes;
       const live = nodes.some((n) => LIVE.has(n.status));
       // 아직 안 끝난 노드가 있으면(시작 전, 에이전트 대기) 곧 움직일 수 있다: 화면이 덜 자주 다시 읽는다.
       const open = nodes.some((n) => !DONE.has(n.status));

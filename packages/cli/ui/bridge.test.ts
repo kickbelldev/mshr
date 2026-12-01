@@ -36,6 +36,12 @@ describe("MapState", () => {
     expect(r.again).toBe(10000); // 시작 전 노드가 있으면 덜 자주 다시 읽는다
   });
 
+  it("shows a map error and reads again later", () => {
+    const s = new MapState();
+    const r = s.take({ structuredContent: { cwd: "/a", picked: true, graph: "", open: true, error: "Could not build the map: too big" } });
+    expect(r).toMatchObject({ map: null, message: "Could not build the map: too big", again: 10000 });
+  });
+
   it("counts project switches so late answers can be dropped", () => {
     const s = new MapState();
     const before = s.gen;

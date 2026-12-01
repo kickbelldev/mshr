@@ -93,5 +93,37 @@ describe("mshr_map graph choice", () => {
     expect(seen.at(-1)!.slice(0, 2)).toEqual(["-g", "build"]);
     expect((await map({ cwd: proj, graph: "" })).graph).toBe("");
     expect(seen.at(-1)![0]).not.toBe("-g");
+    // 프로젝트 안의 하위 폴더에서도 그 프로젝트의 기록을 쓴다
+    expect((await map({ cwd: join(proj, "src") })).graph).toBe("build");
+  });
+
+  it("falls back to the default graph when the recorded one is gone", async () => {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { recordProject } = await import("./recent.js");
+    const proj = mkdtempSync(join(tmpdir(), "mshr-mcp-"));
+    mkdirSync(join(proj, ".mshr"));
+    recordProject(proj, Date.now(), "gone");
+    const h = mcpHandler({
+      version: "0",
+      run: async (argv) => (argv.includes("gone") ? { code: 2, stdout: "", stderr: 'named graph "gone" not found' } : { code: 0, stdout: '{"nodes":[]}', stderr: "" }),
+    });
+    const res = (await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: { cwd: proj } } })) as any;
+    expect(res.result.structuredContent).toMatchObject({ graph: "" });
+    expect(res.result.isError).toBeUndefined();
+  });
+});
+
+describe("mshr_map when only the map fails", () => {
+  it("tells the view why and asks it to read again", async () => {
+    const h = mcpHandler({
+      version: "0",
+      run: async (argv) => (argv.includes("map") ? { code: 1, stdout: "", stderr: "stdout maxBuffer length exceeded" } : { code: 0, stdout: "1 node", stderr: "" }),
+    });
+    const res = (await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: { cwd: "/p", graph: "" } } })) as any;
+    expect(res.result.isError).toBe(true);
+    expect(res.result.structuredContent).toMatchObject({ cwd: "/p", open: true, live: false });
+    expect(res.result.structuredContent.error).toContain("maxBuffer");
   });
 });

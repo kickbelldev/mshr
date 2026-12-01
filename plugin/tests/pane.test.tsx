@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { Follow, projectFor } from '../hooks/follow'
 import { callsMsh, graphOf } from '../hooks/pane'
+import { mshCall } from '../hooks/shell'
 
 const PANE = {
   plugin: 'mshr',
@@ -108,4 +110,90 @@ test('the graph comes from the last msh call only', () => {
   expect(graphOf("msh -g 'my graph' status")).toBe('my graph')
   expect(callsMsh('git grep "use msh run"')).toBe(false)
   expect(callsMsh('npx @mshr/cli status')).toBe(true)
+})
+
+test('only real msh calls count, with the graph of the last one', () => {
+  const cases: [string, string | undefined, string | undefined][] = [
+    // [셸 명령, 그래프, 명령] — 호출이 아니면 명령도 undefined
+    ['msh run && msh wait', undefined, 'wait'],
+    ['msh -g a run && msh -g b status', 'b', 'status'],
+    ['git grep msh', undefined, undefined],
+    ['git grep "use msh run"', undefined, undefined],
+    ["rg -g '*.ts' foo; msh status", undefined, 'status'],
+    ["msh done review --summary 'rg -g README.md found it'", undefined, 'done'],
+    ['MSHR_GRAPH=api msh run', 'api', 'run'],
+    ['cd x && ./bin/msh --graph=build wait', 'build', 'wait'],
+    ["msh -g 'my graph' status", 'my graph', 'status'],
+    ['npx -y @mshr/cli -g x run', 'x', 'run'],
+    ['msh run -g late', 'late', 'run'],
+    ['echo msh', undefined, undefined],
+    ['(msh status)', undefined, 'status'],
+    ['x=$(msh status --json)', undefined, 'status'],
+    ['cat msh.log | grep run', undefined, undefined],
+    ['/Users/me/.claude/plugins/mshr/bin/msh -g q next', 'q', 'next'],
+    ['pnpm exec msh status', undefined, 'status'],
+    ['msh --version', undefined, undefined],
+  ]
+  for (const [command, graph, name] of cases) {
+    const call = mshCall(command)
+    expect([command, call?.graph, call?.command]).toEqual([command, graph, name])
+  }
+  expect(callsMsh('git grep msh')).toBe(false)
+  expect(graphOf('msh -g b run')).toBe('b')
+})
+
+test('a graph switch makes reads started before it stale', () => {
+  const f = new Follow()
+  f.choose('a')
+  const a = f.ticket()
+  f.choose('a') // 같은 그래프: 그대로 유효
+  expect(f.current(a)).toBe(true)
+  f.choose('b')
+  expect(f.current(a)).toBe(false)
+  expect(f.ticket()).toMatchObject({ graph: 'b' })
+  expect(projectFor('/p/sub', [{ path: '/p', graph: 'g' }, { path: '/p/sub', graph: 'h' }, { path: '/q' }])?.graph).toBe('h')
+  expect(projectFor('/pp', [{ path: '/p' }])).toBeUndefined()
+})
+
+test('a new session reopens the graph last used in the project', async ($, on) => {
+  mock.clock(on)
+  const calls: (readonly string[])[] = []
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('process.run', (_, e) => {
+    calls.push(e.argv)
+    if (e.argv.includes('projects')) return ran(0, JSON.stringify({ projects: [{ path: '/proj', graph: 'build', at: 1 }] }))
+    return ran(0, JSON.stringify(e.argv.includes('status') ? STATUS : GRAPH))
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ source: 'startup', cwd: '/proj' } as never)
+  const reads = calls.filter(a => a.includes('status'))
+  expect(reads.length).toBeGreaterThan(0)
+  expect(reads[0]!.slice(1, 3)).toEqual(['-g', 'build'])
+})
+
+test('a late answer for the previous graph does not replace the current one', async ($, on) => {
+  mock.clock(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }))
+  let release = () => {}
+  const gate = new Promise<void>(r => (release = r))
+  on('process.run', async (_, e) => {
+    // a의 조회는 b가 끝난 뒤에 온다
+    if (e.argv.includes('a')) await gate
+    const st = e.argv.includes('a') ? { nodes: { old: { status: 'succeeded' } } } : STATUS
+    return ran(0, JSON.stringify(e.argv.includes('status') ? st : GRAPH))
+  })
+
+  const first = $.tool.call({ tool: 'Bash', command: 'msh -g a status' })
+  await $.tool.call({ tool: 'Bash', command: 'msh -g b status' })
+  release()
+  await first
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph b')
+  expect(await ui.find({ type: 'Text', text: /old/ })).toBeUndefined()
+  await ui.unmount()
 })

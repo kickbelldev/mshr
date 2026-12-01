@@ -142,10 +142,17 @@ export function connect(el: HTMLElement, version: string): void {
       pending.delete(m.id!);
       return m.error ? p.reject(m.error) : p.resolve(m.result);
     }
-    if (m.method === "ui/notifications/tool-result") return show(m.params as MapResult);
+    // 호스트가 직접 보낸 결과(에이전트가 mshr_map을 불렀다)가 가장 새롭다: 그 전에 보낸 조회의 늦은 응답은 버린다.
+    if (m.method === "ui/notifications/tool-result") {
+      state.gen++;
+      return show(m.params as MapResult);
+    }
     if (m.method === "ui/notifications/tool-input") {
       const a = m.params?.arguments as { cwd?: string; graph?: string } | undefined;
-      if (a?.cwd) state.args = a;
+      if (a?.cwd) {
+        state.args = a;
+        state.gen++;
+      }
       return;
     }
     if (m.method === "ui/notifications/host-context-changed") {

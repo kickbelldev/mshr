@@ -5,6 +5,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Board, NodeRow } from '../types'
+import { Follow, projectFor, type Ticket } from './follow'
+import { mshCall, NO_GRAPH } from './shell'
 
 const PANE = 'mshr'
 const TITLE = 'mshr'
@@ -18,24 +20,7 @@ const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'bo
 type StatusJson = { nodes: Record<string, { status: string; summary?: string }> }
 type GraphJson = { graph: { nodes: Record<string, { run?: string; agent?: string; title?: string }> } }
 
-/** 셸 명령 한 토막이 msh를 부르는지 (msh, ./bin/msh, npx @mshr/cli). */
-const MSH = /(^|[\s;&|(`/])msh(\s|$)|@mshr\/cli/
-
-/**
- * 셸 명령 안의 실제 msh 호출을 찾는다: 따옴표 안의 글은 빼고 본다 (git grep "use msh run", --summary 'rg -g x').
- * 마지막 호출의 그래프(-g name, --graph=name, MSHR_GRAPH=name)를 함께 돌려준다. 호출이 없으면 undefined.
- */
-export const mshCall = (command: string): { graph?: string } | undefined => {
-  const quoted: string[] = []
-  const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, q => `\u0000${quoted.push(q) - 1}\u0000`)
-  const unquote = (v: string) => v.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)]!.slice(1, -1))
-  const calls = bare.split(/&&|\|\||[;|\n]/).filter(c => MSH.test(c))
-  const last = calls[calls.length - 1]
-  if (last === undefined) return undefined
-  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)(\S+)/.exec(last.slice(last.search(MSH))) ?? /(?:^|\s)MSHR_GRAPH=(\S+)/.exec(last)
-  return m ? { graph: unquote(m[1]!) } : {}
-}
-
+export { mshCall } from './shell'
 export const callsMsh = (command: string): boolean => mshCall(command) !== undefined
 export const graphOf = (command: string): string | undefined => mshCall(command)?.graph
 
@@ -92,35 +77,38 @@ export const headline = (nodes: NodeRow[]): string => {
 
 let tick: { cancel: () => void } | undefined
 /** 패널이 보여 주는 그래프. 마지막으로 msh를 부른 명령을 따른다. */
-let named: string | undefined
+const follow = new Follow()
 
-async function refresh($: EngineInterface): Promise<Board> {
+/** 그래프 하나를 읽는다. 읽는 사이 그래프가 바뀌었으면 undefined를 돌려주고 화면은 그대로 둔다. */
+async function refresh($: EngineInterface, t: Ticket = follow.ticket()): Promise<Board | undefined> {
   const cwd = await $.session.cwd()
   const msh = `${$.plugin.root}/bin/msh`
-  const g = named ? ['-g', named] : []
+  const g = t.graph ? ['-g', t.graph] : []
+  const named = t.graph ? { graph: t.graph } : {}
   let next: Board
   try {
     const status = await $.process.run([msh, ...g, 'status', '--json'], { cwd, timeoutMs: 10_000 })
     if (status.exitCode !== 0) {
-      next = { at: await $.clock.now(), cwd, ...(named ? { graph: named } : {}), nodes: [], error: (status.stderr || status.stdout).trim().replace(/^msh: /, '') }
+      next = { at: await $.clock.now(), cwd, ...named, nodes: [], error: (status.stderr || status.stdout).trim().replace(/^msh: /, '') }
     } else {
       const graph = await $.process.run([msh, ...g, 'graph', '--json'], { cwd, timeoutMs: 10_000 })
       const parsed = graph.exitCode === 0 ? (JSON.parse(graph.stdout) as GraphJson) : undefined
-      next = { at: await $.clock.now(), cwd, ...(named ? { graph: named } : {}), nodes: toRows(JSON.parse(status.stdout) as StatusJson, parsed) }
+      next = { at: await $.clock.now(), cwd, ...named, nodes: toRows(JSON.parse(status.stdout) as StatusJson, parsed) }
     }
   } catch (err) {
-    next = { at: await $.clock.now(), cwd, nodes: [], error: String(err) }
+    next = { at: await $.clock.now(), cwd, ...named, nodes: [], error: String(err) }
   }
+  if (!follow.current(t)) return undefined
   await update($, board, () => next)
   return next
 }
 
-/** 그래프가 움직이는 동안만 2초마다 읽는다. 끝나면 멈추고, msh 호출이 다시 깨운다. */
+/** 그래프가 움직이는 동안만 2초마다 읽는다. 끝나면 멈추고, msh 호출이 다시 깨운다. 지난 그래프의 늦은 결과로는 멈추지 않는다. */
 function watch($: EngineInterface): void {
   if (tick) return
   tick = $.clock.every(POLL_MS, () => {
     void refresh($).then(b => {
-      if (b.error || !b.nodes.some(n => LIVE.has(n.status) && !(n.kind === 'agent' && n.status === 'ready'))) {
+      if (b && (b.error || !b.nodes.some(n => LIVE.has(n.status) && !(n.kind === 'agent' && n.status === 'ready')))) {
         tick?.cancel()
         tick = undefined
       }
@@ -128,9 +116,30 @@ function watch($: EngineInterface): void {
   })
 }
 
-async function show($: EngineInterface, asked: boolean): Promise<void> {
+/**
+ * 이 세션에서 아직 그래프를 정하지 않았으면, 이 프로젝트에서 마지막으로 쓴 그래프를 되살린다 (msh projects).
+ * 프로젝트를 찾았으면 true.
+ */
+async function restore($: EngineInterface): Promise<boolean> {
+  const cwd = await $.session.cwd()
+  try {
+    const r = await $.process.run([`${$.plugin.root}/bin/msh`, 'projects', '--json'], { cwd, timeoutMs: 10_000 })
+    const hit = r.exitCode === 0 ? projectFor(cwd, (JSON.parse(r.stdout) as { projects: { path: string; graph?: string }[] }).projects) : undefined
+    if (!follow.known && hit) {
+      // 기록된 그래프가 그새 지워졌으면 기본 그래프를 본다.
+      const there = hit.graph ? (await $.process.run([`${$.plugin.root}/bin/msh`, '-g', hit.graph, 'status', '--json'], { cwd, timeoutMs: 10_000 })).exitCode === 0 : true
+      follow.choose(there ? hit.graph : undefined)
+    }
+    return hit !== undefined
+  } catch {
+    return false
+  }
+}
+
+/** t: 이 표시를 부른 쪽이 고른 그래프. 패널을 여는 사이 다른 호출이 그래프를 바꾸면 이 조회는 버려진다. */
+async function show($: EngineInterface, asked: boolean, t: Ticket = follow.ticket()): Promise<void> {
   await $.ui.open({ id: PANE, title: TITLE, ...(asked ? { focus: true as const } : {}) })
-  await refresh($)
+  await refresh($, t)
   watch($)
 }
 
@@ -138,17 +147,22 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({ name: 'mshr-pane', description: 'Show the msh task graph of this project in a side pane' })
-    // 이 디렉터리에 이미 그래프가 있으면 패널을 띄워 둔다.
-    try {
-      await $.fs.stat(`${await $.session.cwd()}/.mshr/graph.json`)
-      await show($, false)
-    } catch {
-      // 그래프 없음: msh를 처음 부를 때 연다.
+    // 이 프로젝트에서 msh를 쓴 적이 있거나 기본 그래프가 있으면 패널을 띄워 둔다 (이름 있는 그래프만 있어도).
+    let here = await restore($)
+    if (!here) {
+      try {
+        await $.fs.stat(`${await $.session.cwd()}/.mshr/graph.json`)
+        here = true
+      } catch {
+        // 그래프 없음: msh를 처음 부를 때 연다.
+      }
     }
+    if (here) await show($, false).catch(() => undefined)
     return started
   })
 
   on('command.run', { command: 'mshr-pane' }, async $ => {
+    if (!follow.known) await restore($)
     await show($, true)
     const b = await read($, board)
     return { text: b?.error ? `mshr: ${b.error}` : 'mshr pane opened.' }
@@ -158,9 +172,10 @@ export const register: Register = on => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
     const call = mshCall(e.command)
-    if (call) {
-      named = call.graph
-      await show($, false).catch(() => undefined)
+    // msh skill, msh projects, msh --version처럼 그래프를 다루지 않는 호출은 패널을 열지도, 보던 그래프를 바꾸지도 않는다.
+    if (call?.command !== undefined && !NO_GRAPH.has(call.command)) {
+      follow.choose(call.graph)
+      await show($, false, follow.ticket()).catch(() => undefined)
     }
     return ran
   })

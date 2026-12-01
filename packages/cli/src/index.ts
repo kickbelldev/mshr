@@ -44,7 +44,7 @@ import {
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
 import { serveMcp } from "./mcp.js";
-import { recordProject } from "./recent.js";
+import { recentProjects, recordProject } from "./recent.js";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -125,6 +125,7 @@ Setup
   msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams' prints the guide for teams of interactive members
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
+  msh projects                 projects where msh was used lately, with the graph last used there
 
 Inspect
   msh status                   one-screen summary
@@ -230,6 +231,12 @@ async function main(argv: string[]): Promise<number> {
   switch (command) {
     case "mcp": {
       await serveMcp(fileURLToPath(import.meta.url), VERSION);
+      return 0;
+    }
+
+    case "projects": {
+      const list = recentProjects();
+      out(list.map((p) => `${p.path}${p.graph ? `  (-g ${p.graph})` : ""}`).join("\n") || "no projects yet", { projects: list });
       return 0;
     }
 
