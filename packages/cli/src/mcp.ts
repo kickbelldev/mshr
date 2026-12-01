@@ -1,5 +1,10 @@
 import { execFile } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+
+import { MARK_DARK, MARK_LIGHT } from "./mcp-icons.js";
 
 /**
  * msh mcp: msh CLI를 감싼 얇은 로컬 MCP 서버 (stdio, 한 줄에 JSON-RPC 메시지 하나).
@@ -22,8 +27,17 @@ const CWD_PROP = {
 };
 const GRAPH_PROP = { type: "string", description: "Named graph (msh -g <name>). Leave out for the default graph." };
 
+const svg = (text: string) => `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
+export const ICONS = [
+  { src: svg(MARK_LIGHT), mimeType: "image/svg+xml", theme: "light" },
+  { src: svg(MARK_DARK), mimeType: "image/svg+xml", theme: "dark" },
+];
+
 const mapMeta = {
-  ui: { resourceUri: MAP_URI, entrypoints: [{ type: "global" }] },
+  ui: { resourceUri: MAP_URI },
+  // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
+  // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
+  "openai/ui": { entrypoints: [{ type: "global" }] },
   "ui/resourceUri": MAP_URI,
   "openai/outputTemplate": MAP_URI,
   "openai/widgetAccessible": true,
@@ -52,8 +66,9 @@ export const TOOLS = [
     description:
       "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. " +
       "Returns the node statuses as text too.",
-    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP } },
-    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: { cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds .mshr/. Defaults to the project used last." }, graph: GRAPH_PROP } },
+    annotations: { title: "mshr map", readOnlyHint: true },
+    icons: ICONS,
     _meta: mapMeta,
   },
 ];
@@ -68,7 +83,7 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
     });
 
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run });
+  const handler = mcpHandler({ version, run, lastFile: defaultLastFile() });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "") continue;
@@ -84,12 +99,36 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
   }
 }
 
-type Deps = { version: string; run: (args: string[], cwd: string, timeoutMs: number) => Promise<RunResult> };
+type Deps = {
+  version: string;
+  run: (args: string[], cwd: string, timeoutMs: number) => Promise<RunResult>;
+  /** 마지막으로 쓴 프로젝트 디렉터리를 기억하는 파일 (사이드바처럼 인자 없이 열 때 쓴다). */
+  lastFile?: string;
+};
+
+/** ~/.local/state/mshr/last-project (XDG_STATE_HOME 존중) */
+export const defaultLastFile = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "mshr", "last-project");
 
 /** 메시지 하나에 대한 응답 (알림이면 undefined). 테스트에서 run을 바꿔 끼운다. */
-export function mcpHandler({ version, run }: Deps) {
+export function mcpHandler({ version, run, lastFile }: Deps) {
+  const remember = (cwd: string) => {
+    if (!lastFile) return;
+    try {
+      mkdirSync(dirname(lastFile), { recursive: true });
+      writeFileSync(lastFile, cwd + "\n");
+    } catch {
+      // 기억 못 해도 동작에는 지장 없다.
+    }
+  };
+  const recalled = (): string | undefined => {
+    try {
+      return (lastFile && readFileSync(lastFile, "utf8").trim()) || undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
-  const dirOf = (cwd: unknown) => (typeof cwd === "string" && cwd !== "" ? cwd : process.cwd());
+  const dirOf = (cwd: unknown) => (typeof cwd === "string" && cwd !== "" ? cwd : (recalled() ?? process.cwd()));
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
 
   async function callTool(name: string, args: Json): Promise<Json> {
@@ -101,6 +140,7 @@ export function mcpHandler({ version, run }: Deps) {
       const t = argv.indexOf("--timeout");
       const waitSec = argv[0] === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
       const r = await run(argv, cwd, (waitSec + 60) * 1000);
+      if (r.code === 0 && typeof args.cwd === "string" && args.cwd !== "") remember(cwd);
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
     if (name === "mshr_map") {
@@ -111,12 +151,18 @@ export function mcpHandler({ version, run }: Deps) {
         run([...g, "map", "--out", "-"], cwd, 30_000),
       ]);
       if (status.code !== 0) {
+        // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때 등).
+        const noGraph = /no \.mshr\/ found|no graph/.test(text(status));
+        const message = noGraph
+          ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows it here.`
+          : text(status);
         return {
-          content: [{ type: "text", text: text(status) }],
-          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: text(status) },
-          isError: true,
+          content: [{ type: "text", text: message }],
+          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message },
+          ...(noGraph ? {} : { isError: true }),
         };
       }
+      if (typeof args.cwd === "string" && args.cwd !== "") remember(cwd);
       let live = false;
       try {
         const nodes = (JSON.parse(json.stdout) as { nodes: Record<string, { status: string }> }).nodes;
@@ -144,7 +190,7 @@ export function mcpHandler({ version, run }: Deps) {
         return ok({
           protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "mshr", title: "mshr", version },
+          serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
           instructions:
             "mshr runs multi-step work as a task graph. Call the msh tool with [\"skill\"] once to read how to plan and run a graph, " +
             "and mshr_map to show the user the run map.",

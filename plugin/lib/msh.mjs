@@ -9142,8 +9142,8 @@ var require_dist = __commonJS({
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync8, readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
-import { basename as basename4, dirname as dirname5, join as join10, relative as relative2, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
+import { basename as basename4, dirname as dirname6, join as join11, relative as relative2, resolve as resolve7 } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
@@ -13000,7 +13000,16 @@ function escapeHtml(s) {
 
 // packages/cli/dist/mcp.js
 import { execFile } from "node:child_process";
+import { mkdirSync as mkdirSync4, readFileSync as readFileSync9, writeFileSync as writeFileSync6 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { dirname as dirname4, join as join9 } from "node:path";
 import { createInterface } from "node:readline";
+
+// packages/cli/dist/mcp-icons.js
+var MARK_LIGHT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="mshr"><g fill="none" stroke="#1B2333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 52 H44 C53 52 58 47 59 39"/><path d="M16 31 L30 18 L48 28 M16 31 L30 40 L48 28"/></g><g fill="none" stroke="#1B2333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 25.5 L6 31 L1.5 36.5"/></g><rect x="9" y="23" width="7" height="16" rx="1.5" fill="#1B2333"/><circle cx="30" cy="18" r="5.5" fill="#F25C1F"/><circle cx="30" cy="40" r="5.5" fill="#F25C1F"/><circle cx="49" cy="28" r="6.5" fill="#F25C1F"/><circle cx="49" cy="28" r="8.5" fill="#F25C1F"/><rect x="51" y="27" width="12" height="9" rx="4.5" fill="#F25C1F"/><circle cx="62" cy="29.5" r="2.2" fill="#1B2333"/><circle cx="52.5" cy="25" r="1.8" fill="#1B2333"/><path d="M41.5 22.5 C42 18.5 47 18 47.5 21.5 C48 27 46.5 33 43.5 34 C41 34.5 40.5 28 41.5 22.5 Z" fill="#1B2333"/></svg>\n';
+var MARK_DARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="mshr"><g fill="none" stroke="#F3F5F8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 52 H44 C53 52 58 47 59 39"/><path d="M16 31 L30 18 L48 28 M16 31 L30 40 L48 28"/></g><g fill="none" stroke="#F3F5F8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 25.5 L6 31 L1.5 36.5"/></g><rect x="9" y="23" width="7" height="16" rx="1.5" fill="#F3F5F8"/><circle cx="30" cy="18" r="5.5" fill="#F25C1F"/><circle cx="30" cy="40" r="5.5" fill="#F25C1F"/><circle cx="49" cy="28" r="6.5" fill="#F25C1F"/><circle cx="49" cy="28" r="8.5" fill="#F25C1F"/><rect x="51" y="27" width="12" height="9" rx="4.5" fill="#F25C1F"/><circle cx="62" cy="29.5" r="2.2" fill="#F3F5F8"/><circle cx="52.5" cy="25" r="1.8" fill="#F3F5F8"/><path d="M41.5 22.5 C42 18.5 47 18 47.5 21.5 C48 27 46.5 33 43.5 34 C41 34.5 40.5 28 41.5 22.5 Z" fill="#F3F5F8"/></svg>\n';
+
+// packages/cli/dist/mcp.js
 var MAP_URI = "ui://mshr/map.html";
 var UI_MIME = "text/html;profile=mcp-app";
 var LIVE = /* @__PURE__ */ new Set(["running", "claimed"]);
@@ -13009,8 +13018,16 @@ var CWD_PROP = {
   description: "Absolute path of the project directory that holds (or will hold) .mshr/. Defaults to the server's working directory."
 };
 var GRAPH_PROP = { type: "string", description: "Named graph (msh -g <name>). Leave out for the default graph." };
+var svg = (text2) => `data:image/svg+xml;base64,${Buffer.from(text2).toString("base64")}`;
+var ICONS = [
+  { src: svg(MARK_LIGHT), mimeType: "image/svg+xml", theme: "light" },
+  { src: svg(MARK_DARK), mimeType: "image/svg+xml", theme: "dark" }
+];
 var mapMeta = {
-  ui: { resourceUri: MAP_URI, entrypoints: [{ type: "global" }] },
+  ui: { resourceUri: MAP_URI },
+  // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
+  // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
+  "openai/ui": { entrypoints: [{ type: "global" }] },
   "ui/resourceUri": MAP_URI,
   "openai/outputTemplate": MAP_URI,
   "openai/widgetAccessible": true
@@ -13033,8 +13050,9 @@ var TOOLS = [
     name: "mshr_map",
     title: "Show the msh run map",
     description: "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. Returns the node statuses as text too.",
-    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP } },
-    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: { cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds .mshr/. Defaults to the project used last." }, graph: GRAPH_PROP } },
+    annotations: { title: "mshr map", readOnlyHint: true },
+    icons: ICONS,
     _meta: mapMeta
   }
 ];
@@ -13046,7 +13064,7 @@ async function serveMcp(cli, version) {
     });
   });
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run });
+  const handler = mcpHandler({ version, run, lastFile: defaultLastFile() });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "")
@@ -13061,9 +13079,26 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
-function mcpHandler({ version, run }) {
+var defaultLastFile = () => join9(process.env.XDG_STATE_HOME || join9(homedir2(), ".local", "state"), "mshr", "last-project");
+function mcpHandler({ version, run, lastFile }) {
+  const remember = (cwd) => {
+    if (!lastFile)
+      return;
+    try {
+      mkdirSync4(dirname4(lastFile), { recursive: true });
+      writeFileSync6(lastFile, cwd + "\n");
+    } catch {
+    }
+  };
+  const recalled = () => {
+    try {
+      return lastFile && readFileSync9(lastFile, "utf8").trim() || void 0;
+    } catch {
+      return void 0;
+    }
+  };
   const graphArgs = (graph) => typeof graph === "string" && graph !== "" ? ["-g", graph] : [];
-  const dirOf = (cwd) => typeof cwd === "string" && cwd !== "" ? cwd : process.cwd();
+  const dirOf = (cwd) => typeof cwd === "string" && cwd !== "" ? cwd : recalled() ?? process.cwd();
   const text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
   async function callTool(name, args) {
     const cwd = dirOf(args.cwd);
@@ -13074,6 +13109,8 @@ function mcpHandler({ version, run }) {
       const t = argv.indexOf("--timeout");
       const waitSec = argv[0] === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
       const r = await run(argv, cwd, (waitSec + 60) * 1e3);
+      if (r.code === 0 && typeof args.cwd === "string" && args.cwd !== "")
+        remember(cwd);
       return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
     }
     if (name === "mshr_map") {
@@ -13084,12 +13121,16 @@ function mcpHandler({ version, run }) {
         run([...g, "map", "--out", "-"], cwd, 3e4)
       ]);
       if (status.code !== 0) {
+        const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
+        const message = noGraph ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows it here.` : text2(status);
         return {
-          content: [{ type: "text", text: text2(status) }],
-          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: text2(status) },
-          isError: true
+          content: [{ type: "text", text: message }],
+          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message },
+          ...noGraph ? {} : { isError: true }
         };
       }
+      if (typeof args.cwd === "string" && args.cwd !== "")
+        remember(cwd);
       let live = false;
       try {
         const nodes = JSON.parse(json.stdout).nodes;
@@ -13116,7 +13157,7 @@ function mcpHandler({ version, run }) {
         return ok({
           protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
           capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "mshr", title: "mshr", version },
+          serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
           instructions: 'mshr runs multi-step work as a task graph. Call the msh tool with ["skill"] once to read how to plan and run a graph, and mshr_map to show the user the run map.'
         });
       case "ping":
@@ -13374,9 +13415,9 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync10, writeFileSync as writeFileSync6 } from "node:fs";
+import { chmodSync, existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename3, dirname as dirname4, join as join9, resolve as resolve6 } from "node:path";
+import { basename as basename3, dirname as dirname5, join as join10, resolve as resolve6 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync4 } from "node:child_process";
@@ -13626,7 +13667,7 @@ var dist_default3 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { readFileSync as readFileSync9 } from "node:fs";
+import { readFileSync as readFileSync10 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -13668,7 +13709,7 @@ function bootMessage(env) {
   const file2 = env.MSHR_BOOT_FILE;
   if (!file2)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync9(file2, "utf8");
+  const text2 = readFileSync10(file2, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file2} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -13875,9 +13916,9 @@ async function membersUp(store, opts) {
     const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
     if (members[name] && members[name].state !== "dead")
       continue;
-    const bootFile = join9(store.runDir(`_member-${name}`), "boot.md");
+    const bootFile = join10(store.runDir(`_member-${name}`), "boot.md");
     const worktree = isolated ? ensureWorktree(store, name, sharePaths(graph)) : void 0;
-    writeFileSync6(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
+    writeFileSync7(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
     const target = adapter5.spawn({
       group: opts.group,
       name,
@@ -13990,7 +14031,7 @@ function moveMembersAfterMerge(store, from, into) {
   saveMembers(store, members);
   return moved;
 }
-var signalsPath = (store) => join9(store.dir, "signals.json");
+var signalsPath = (store) => join10(store.dir, "signals.json");
 function touchedSince(events) {
   return events.filter((e) => e.type === "touched");
 }
@@ -14005,7 +14046,7 @@ function newSignals(store, events) {
   let seen = {};
   try {
     if (existsSync7(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync10(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync11(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -14018,7 +14059,7 @@ function newSignals(store, events) {
   for (const [k, t] of Object.entries(seen))
     if (now - t > SIGNAL_FORGET_MS)
       delete seen[k];
-  writeFileSync6(signalsPath(store), JSON.stringify(seen));
+  writeFileSync7(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
 function orgView(store) {
@@ -14057,12 +14098,12 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join9(store.dir, "bin");
-  mkdirSync4(dir2, { recursive: true });
+  const dir2 = join10(store.dir, "bin");
+  mkdirSync5(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename3(self) === "members.js" ? join9(dirname4(self), "index.js") : self;
-  const shim = join9(dir2, "msh");
-  writeFileSync6(shim, `#!/bin/sh
+  const cli = basename3(self) === "members.js" ? join10(dirname5(self), "index.js") : self;
+  const shim = join10(dir2, "msh");
+  writeFileSync7(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -14070,7 +14111,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync11(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync12(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file2 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file2}`, `../../../skills/mshr/${file2}`, `../skills/mshr/${file2}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
@@ -14152,7 +14193,7 @@ function helpFor(command) {
 var UsageError = class extends Error {
 };
 function readInput(file2) {
-  return readFileSync11(file2 === "-" ? 0 : file2, "utf8");
+  return readFileSync12(file2 === "-" ? 0 : file2, "utf8");
 }
 function loadGraph(file2) {
   const text2 = readInput(file2);
@@ -14171,15 +14212,15 @@ var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function requireStore() {
   const store = Store.find(process.cwd());
   if (!store) {
-    for (let dir2 = process.cwd(); ; dir2 = dirname5(dir2)) {
+    for (let dir2 = process.cwd(); ; dir2 = dirname6(dir2)) {
       const names = Store.graphs(dir2);
       if (names.length > 0) {
         throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
       }
-      if (graphName() && existsSync8(join10(dir2, ".mshr", "events.jsonl"))) {
+      if (graphName() && existsSync8(join11(dir2, ".mshr", "events.jsonl"))) {
         throw new UsageError(`named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir2}; this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)`);
       }
-      if (dirname5(dir2) === dir2)
+      if (dirname6(dir2) === dir2)
         break;
     }
     throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
@@ -14245,7 +14286,7 @@ async function main(argv) {
   const [command, ...rest] = positionals;
   if (values.graph)
     process.env.MSHR_GRAPH = values.graph;
-  const fileText = values.file !== void 0 ? readFileSync11(values.file, "utf8").trim() : void 0;
+  const fileText = values.file !== void 0 ? readFileSync12(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText ?? rest.join(" ");
   const json = values.json === true;
   const withGraph = (t) => {
@@ -14269,7 +14310,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync11(path2, "utf8"));
+        process.stdout.write(readFileSync12(path2, "utf8"));
       return 0;
     }
     case "init": {
@@ -14636,7 +14677,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
       const yamlText = (0, import_yaml.stringify)({ ...graph, nodes });
       if (rest[0]) {
-        writeFileSync7(rest[0], yamlText);
+        writeFileSync8(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
@@ -14664,7 +14705,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const before = deriveState(store.events());
       const by = before.nodes.get(id)?.claimedBy;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync11(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync12(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -14728,8 +14769,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file2 = resolve7(values.out ?? join10(store.dir, "map.html"));
-      writeFileSync7(file2, html);
+      const file2 = resolve7(values.out ?? join11(store.dir, "map.html"));
+      writeFileSync8(file2, html);
       if (values.open)
         openFile(file2);
       out(`wrote ${relative2(process.cwd(), file2) || file2}${values.open ? "" : " (open it in a browser, or msh map --open)"}`, { ok: true, file: file2 });
@@ -14788,7 +14829,7 @@ reached: ${over}. new agent runs are on hold until you raise it (msh budget --us
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync11(store.logPath(id), "utf8");
+          log2 = readFileSync12(store.logPath(id), "utf8");
         } catch {
         }
         if (json)
@@ -14811,16 +14852,16 @@ reached: ${over}. new agent runs are on hold until you raise it (msh budget --us
       throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
 }
-var cursorPath = (store) => join10(store.dir, "wait.cursor");
+var cursorPath = (store) => join11(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
-    return Number(readFileSync11(cursorPath(store), "utf8")) || 0;
+    return Number(readFileSync12(cursorPath(store), "utf8")) || 0;
   } catch {
     return 0;
   }
 }
 function writeCursor(store, n) {
-  writeFileSync7(cursorPath(store), String(n));
+  writeFileSync8(cursorPath(store), String(n));
 }
 async function deliverAnswer(store, node, id, answer) {
   if (!node?.askedBy)
