@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { completeAgent, failAgent } from "./agent.js";
+import { completeAgent, failAgent, observeAssignment } from "./agent.js";
 import { claimForClient, releaseExpired } from "./client.js";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
@@ -104,17 +104,20 @@ describe("client connectors (subagents)", () => {
     writeFileSync(oldOut, "A's late full output\n");
     // 검사 직후, finish가 기록되기 전에 기한 만료와 재배정이 끼어든다
     const append = store.append.bind(store);
-    // (claim과 해제는 잠금 안에서만 기록되므로 실제로는 끼어들 수 없다. 잠금을 거치지 않는 기록으로 그 상황을 흉내 낸다.)
+    // 결과를 만드는 동안(잠금을 얻기 직전) 기한 만료와 재배정이 끼어든다.
     writeFileSync(store.logPath("a"), "B's full output\n");
-    store.append = (e) => {
-      if (e.type === "finish" && e.id === "a") {
-        append({ type: "release", ids: ["a"], reason: "expired" });
-        append({ type: "claim", id: "a", token: "someone-else", owner: "client" });
+    const withLock = store.withLock.bind(store);
+    let injected = false;
+    store.withLock = ((fn: () => unknown) => {
+      if (!injected) {
+        injected = true;
+        store.append({ type: "release", ids: ["a"], reason: "expired" });
+        store.append({ type: "claim", id: "a", token: "someone-else", owner: "client" });
       }
-      append(e);
-    };
-    expect(() => completeAgent(store, "a", { summary: "old", outputFile: oldOut, claim: first.claim })).toThrow(/reassigned or changed while you finished it/);
-    store.append = append;
+      return withLock(fn);
+    }) as typeof store.withLock;
+    expect(() => completeAgent(store, "a", { summary: "old", outputFile: oldOut, claim: first.claim })).toThrow(/reassigned or changed/);
+    store.withLock = withLock;
     expect(store.cacheGet(key)).toBeNull();
     // 이전 담당자의 출력은 노드 로그에 섞이지 않고, 시도별 임시 로그도 남지 않는다
     expect(readFileSync(store.logPath("a"), "utf8")).toBe("B's full output\n");
@@ -157,6 +160,28 @@ describe("client connectors (subagents)", () => {
     await runWorker(named, { pollMs: 20 });
     const [task] = claimForClient(named);
     expect(task!.prompt).toContain(" msh -g api done ");
+  });
+
+  it("checks the assignment the caller saw first, and leaves a node retryable when writing the cache fails", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    claimForClient(store);
+    // CLI가 결과 파일을 읽는 사이 노드가 다시 넘어간 경우: 처음 본 배정을 넘기면 거절된다
+    const seen = observeAssignment(deriveState(store.events()), "a")!;
+    store.append({ type: "release", ids: ["a"] });
+    store.append({ type: "claim", id: "a", token: "new-assignee", owner: "client" });
+    expect(() => completeAgent(store, "a", { summary: "old", seen })).toThrow(/reassigned or changed/);
+    expect(() => failAgent(store, "a", "old", undefined, seen)).toThrow(/reassigned or changed/);
+    // 캐시 쓰기가 실패하면(디스크 부족 등) finish를 남기지 않는다: 노드는 아직 claimed이고 다시 done할 수 있다
+    const cachePut = store.cachePut.bind(store);
+    store.cachePut = () => {
+      throw new Error("ENOSPC");
+    };
+    expect(() => completeAgent(store, "b", { summary: "B", result: { files: [] } })).toThrow(/ENOSPC/);
+    expect(deriveState(store.events()).nodes.get("b")!.status).toBe("claimed");
+    store.cachePut = cachePut;
+    completeAgent(store, "b", { summary: "B", result: { files: [] } });
+    expect(deriveState(store.events()).nodes.get("b")!.status).toBe("succeeded");
   });
 
   it("does not release a claim that was handed over again after the expiry it saw", async () => {

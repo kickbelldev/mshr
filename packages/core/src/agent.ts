@@ -44,7 +44,9 @@ export interface ClaimOptions {
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
   const { only, member } = opts;
   const by = member?.name ?? opts.as;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  // 노드 고르기, claim 기록, 지시문 확정을 한 잠금 안에서 같은 상태로 한다. 그래서 돌려주는 지시문과 토큰은 늘 같은 배정의 것이다
+  // (잠금 밖에서 고르면 그 사이 지시문이 바뀐 노드에 새 토큰과 옛 지시문이 함께 나갈 수 있다).
+  const claimed = store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return null;
@@ -57,18 +59,17 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     if (!id) return null;
     const token = randomUUID();
     const owner = member ? "member" : opts.owner;
-    // 완료 처리(completeAgent/failAgent)와 같은 잠금: 수락 판정 도중에 노드가 넘어가지 않게.
-    store.withLock(() =>
-      store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(owner ? { owner } : {}), ...(opts.until ? { until: opts.until } : {}) }),
-    );
-    if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
-    const team = graph.nodes[id]!.team;
-    // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
-    if (team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    const task = describeTask(state, id, store);
-    return task && { ...task, claim: token };
-  }
-  return null;
+    store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(owner ? { owner } : {}), ...(opts.until ? { until: opts.until } : {}) });
+    const after = deriveState(store.events());
+    if (after.nodes.get(id)?.claimToken !== token) return null;
+    const task = describeTask(after, id, store);
+    return task && { task: { ...task, claim: token }, team: graph.nodes[id]!.team, graph };
+  });
+  if (!claimed) return null;
+  // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
+  const { team, graph } = claimed;
+  if (team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, claimed.task.id);
+  return claimed.task;
 }
 
 /** agent 노드의 작업 내용 (claim 없이). */
@@ -97,6 +98,8 @@ export interface CompleteOptions {
   result?: unknown;
   /** 이 결과를 낸 배정의 claim 토큰. 있으면 지금 claim과 같아야 받는다. */
   claim?: string;
+  /** 호출한 쪽이 처음 관찰한 배정 (CLI가 결과 파일을 읽기 전에 본 것). 있으면 이 배정이 그대로일 때만 받는다. */
+  seen?: Assignment;
 }
 
 /** claim 토큰이 주어졌으면 그 배정이 아직 유효한지 본다. 아니면 오류. */
@@ -136,14 +139,15 @@ export function stillAssigned(state: GraphState, a: Assignment): boolean {
  * claim·해제·재평가(reset)·그래프 수정이 모두 같은 잠금 안에서 기록되므로 판정 도중에 배정이 바뀌지 않는다.
  * 받아들였으면 onAccepted를 잠금 안에서 부른다 (로그 공개, 캐시).
  */
-function recordFinish(store: Store, seen: Assignment, event: Extract<Event, { type: "finish" }>, onAccepted?: () => void): boolean {
+function recordFinish(store: Store, seen: Assignment, event: Extract<Event, { type: "finish" }>, prepare?: () => void): boolean {
   return store.withLock(() => {
     if (!stillAssigned(deriveState(store.events()), seen)) return false;
+    // 파일 작업(로그 공개, 캐시)을 finish보다 먼저 끝낸다: 디스크가 차서 실패하면 노드는 아직 성공이 아니고 다시 done할 수 있다.
+    // 배정이 그대로인 것을 잠금 안에서 확인했으므로 아래 finish는 받아들여진다.
+    prepare?.();
     store.append(event);
     const after = observeAssignment(deriveState(store.events()), seen.id);
-    if (!after || after.attempts === seen.attempts) return false;
-    onAccepted?.();
-    return true;
+    return after !== undefined && after.attempts !== seen.attempts;
   });
 }
 
@@ -155,7 +159,8 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
   checkClaim(id, ns, opts.claim);
   if (!["claimed", "ready", "failed"].includes(ns.status)) throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  const seen = observeAssignment(state, id)!;
+  if (opts.seen && !stillAssigned(state, opts.seen)) throw new Error(reassigned(id));
+  const seen = opts.seen ?? observeAssignment(state, id)!;
   const node = state.graph!.nodes[id]!;
   if (resultSpec(node) && opts.result === undefined) {
     throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
@@ -189,7 +194,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   });
   if (!accepted) {
     rmSync(attemptLog, { force: true });
-    throw new Error(`node ${id} was reassigned or changed while you finished it; your result was not recorded. Stop working on it.`);
+    throw new Error(reassigned(id));
   }
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
@@ -200,14 +205,17 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   }
 }
 
-export function failAgent(store: Store, id: string, reason?: string, claim?: string): void {
+const reassigned = (id: string) => `node ${id} was reassigned or changed while you finished it; your result was not recorded. Stop working on it.`;
+
+export function failAgent(store: Store, id: string, reason?: string, claim?: string, seenFirst?: Assignment): void {
   const state = deriveState(store.events());
   const ns = state.nodes.get(id);
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
   checkClaim(id, ns, claim);
   if (ns.status !== "claimed" && ns.status !== "ready") throw new Error(`node ${id} is ${ns.status}, not claimed`);
   // 성공과 같은 규칙으로 기록하고, 실제로 받아들여졌는지 확인한다 (아니면 오류로 알려 CLI가 실패 코드를 낸다).
-  const seen = observeAssignment(state, id)!;
+  if (seenFirst && !stillAssigned(state, seenFirst)) throw new Error(reassigned(id));
+  const seen = seenFirst ?? observeAssignment(state, id)!;
   const accepted = recordFinish(store, seen, { type: "finish", id, status: "failed", key: seen.key, summary: reason ?? "failed", ...(claim !== undefined ? { claim } : {}) });
   if (!accepted) throw new Error(`node ${id} was reassigned or changed while you reported the failure; it was not recorded. Stop working on it.`);
 }

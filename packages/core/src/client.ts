@@ -86,9 +86,10 @@ export function claimForClient(store: Store, opts: ClaimAllOptions = {}): Client
   return tasks;
 }
 
-/** 이 저장소의 그래프를 가리키는 msh 명령 (이름 있는 그래프면 -g를 붙인다). */
+/** 이 저장소의 그래프를 가리키는 msh 명령. */
 function defaultMsh(store: Store): string {
-  return store.graph ? `msh -g ${shellQuote(store.graph)}` : "msh";
+  // 기본 그래프도 -g main으로 적는다 (서브에이전트 환경의 MSHR_GRAPH가 다른 그래프를 가리켜도 이 그래프로).
+  return `msh -g ${shellQuote(store.graph ?? "main")}`;
 }
 
 /** claim한 노드를 서브에이전트용 작업으로 (msh done/fail로 끝내는 프롬프트). */

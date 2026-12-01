@@ -44,6 +44,7 @@ import {
   releaseExpired,
   clientWorking,
   checkClaim,
+  observeAssignment,
   DEFAULT_LEASE_MINUTES,
   shellQuote,
 } from "@mshr/core";
@@ -694,11 +695,12 @@ async function main(argv: string[]): Promise<number> {
         const name = values.client ?? detectClient();
         const connector = name ? connectorFor(name) : undefined;
         // 그래프를 고른 방법 그대로(-g main 포함) 넘긴다: 서브에이전트 환경의 MSHR_GRAPH가 다를 수 있다.
-        const g = process.env.MSHR_GRAPH || undefined;
+        // 기본 그래프도 -g main으로 적는다: 서브에이전트 환경에 다른 MSHR_GRAPH가 있어도 이 그래프를 가리키게.
+        const g = process.env.MSHR_GRAPH || "main";
         const tasks = claimForClient(store, {
           as: connector?.name ?? "subagent",
           leaseMinutes: values.lease !== undefined ? leaseMinutes(values.lease) : DEFAULT_LEASE_MINUTES,
-          msh: g ? `msh -g ${shellQuote(g)}` : "msh",
+          msh: `msh -g ${shellQuote(g)}`,
         });
         const withDispatch = tasks.map((t) => (connector ? { ...t, dispatch: connector.dispatch(t, { root: store.root }) } : t));
         const hint = tasks.length === 0 ? "nothing to hand over; msh wait" : connector ? connector.hint(tasks.length) : "Start one subagent per task, all at once, each with its prompt. Then msh wait.";
@@ -723,6 +725,8 @@ async function main(argv: string[]): Promise<number> {
       // 넘겨받은 배정이 이미 끝났으면(기한이 지나 다른 쪽에 넘어갔으면) 아무것도 바꾸기 전에 거절한다.
       const claimed = before.nodes.get(id);
       if (claimed) checkClaim(id, claimed, claim);
+      // 지금 본 배정을 끝까지 넘긴다: 결과 파일을 읽거나 worktree를 반영하는 사이 노드가 바뀌면 core가 거절한다.
+      const seen = observeAssignment(before, id);
       // 팀 멤버가 맡은 노드만 멤버의 작업 공간과 상태를 다룬다 (클라이언트 이름이 멤버 이름과 같아도 섞이지 않게).
       const by = memberClaim(before, id);
       let result: unknown;
@@ -746,7 +750,7 @@ async function main(argv: string[]): Promise<number> {
           const reason =
             `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
             `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`;
-          failAgent(store, id, reason, claim);
+          failAgent(store, id, reason, claim, seen);
           freeMember(store, by);
           startWorker(store);
           out(`${id} failed: ${reason}`, { ok: false, reason });
@@ -755,7 +759,7 @@ async function main(argv: string[]): Promise<number> {
         files = applied.files;
         updateMember(store, by!, { base: undefined });
       }
-      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}), ...(claim !== undefined ? { claim } : {}) });
+      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}), ...(claim !== undefined ? { claim } : {}), ...(seen ? { seen } : {}) });
       freeMember(store, by);
       await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       startWorker(store);
@@ -766,8 +770,9 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const by = memberClaim(deriveState(store.events()), id);
-      failAgent(store, id, fileText ?? values.reason, values.claim);
+      const now = deriveState(store.events());
+      const by = memberClaim(now, id);
+      failAgent(store, id, fileText ?? values.reason, values.claim, observeAssignment(now, id));
       freeMember(store, by);
       startWorker(store);
       out(`${id} failed`, { ok: true });
