@@ -13107,7 +13107,8 @@ async function serveMcp(cli, version) {
 }
 function mcpHandler({ version, run }) {
   const graphArgs = (graph) => typeof graph === "string" && graph !== "" ? ["-g", graph] : [];
-  const dirOf = (cwd) => typeof cwd === "string" && cwd !== "" ? cwd : recentProjects()[0]?.path ?? process.cwd();
+  const given = (cwd) => typeof cwd === "string" && cwd !== "";
+  const dirOf = (cwd) => given(cwd) ? cwd : recentProjects()[0]?.path ?? process.cwd();
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
   async function callTool(name, args) {
@@ -13133,7 +13134,8 @@ function mcpHandler({ version, run }) {
         const message = noGraph ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.` : text2(status);
         return {
           content: [{ type: "text", text: message }],
-          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message, projects: projects() },
+          // picked: 프로젝트를 받았는지. 안 받았는데 그래프도 없으면 화면은 이 cwd에 묶이지 않고 다시 최근 프로젝트를 찾는다.
+          structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live: false, error: message, projects: projects() },
           ...noGraph ? {} : { isError: true }
         };
       }
@@ -13145,7 +13147,7 @@ function mcpHandler({ version, run }) {
       }
       return {
         content: [{ type: "text", text: text2(status) }],
-        structuredContent: { cwd, graph: args.graph ?? null, live, status: text2(status), projects: projects() },
+        structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live, status: text2(status), projects: projects() },
         // 지도 HTML은 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
         _meta: { "mshr/html": page.code === 0 ? page.stdout : "" }
       };
@@ -13226,6 +13228,7 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
   const resize = () => notify("ui/notifications/size-changed", { height: Math.ceil(document.documentElement.scrollHeight) });
 
   function bar(live) {
+    document.getElementById("mshr-bar")?.remove();
     const b = document.createElement("div"); b.id = "mshr-bar";
     if (live) { const s = document.createElement("span"); s.textContent = "live"; b.append(s); }
     const modes = host.availableDisplayModes || [];
@@ -13245,7 +13248,13 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
     document.body.append(b);
   }
 
+  // \uAC19\uC740 \uC9C0\uB3C4\uBA74 \uB2E4\uC2DC \uADF8\uB9AC\uC9C0 \uC54A\uB294\uB2E4. \uB2E4\uC2DC \uADF8\uB9B4 \uB54C\uB294 \uC2A4\uD06C\uB864 \uC704\uCE58\uC640 \uACE0\uB978 \uB178\uB4DC\uB97C \uB418\uC0B4\uB9B0\uB2E4 (\uC0C8\uB85C \uACE0\uCE68\uC774 \uAE5C\uBC15\uC774\uC9C0 \uC54A\uAC8C).
+  let drawn = "";
   function draw(html) {
+    if (html === drawn) return;
+    drawn = html;
+    const picked = document.querySelector("#detail .id");
+    const keep = { id: picked && picked.textContent, y: window.scrollY, x: Array.from(document.querySelectorAll(".scroll"), (e) => e.scrollLeft) };
     const doc = new DOMParser().parseFromString(html, "text/html");
     document.querySelectorAll("[data-mshr-map]").forEach((n) => n.remove());
     for (const n of doc.head.querySelectorAll("style")) { const s = document.createElement("style"); s.dataset.mshrMap = ""; s.textContent = n.textContent; document.head.append(s); }
@@ -13254,26 +13263,32 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
     for (const old of document.body.querySelectorAll("script:not([type])")) {
       const s = document.createElement("script"); s.textContent = old.textContent; old.replaceWith(s);
     }
+    if (keep.id) { const node = Array.from(document.querySelectorAll(".node")).find((e) => e.dataset.id === keep.id); if (node) node.dispatchEvent(new MouseEvent("click")); }
+    document.querySelectorAll(".scroll").forEach((e, i) => { if (keep.x[i]) e.scrollLeft = keep.x[i]; });
+    window.scrollTo(0, keep.y);
   }
 
   function show(result) {
     clearTimeout(timer);
     const data = (result && result.structuredContent) || {};
     const html = result && result._meta && result._meta["mshr/html"];
-    if (data.cwd) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
+    // \uCD5C\uADFC \uD504\uB85C\uC81D\uD2B8\uB97C \uBABB \uCC3E\uC544 \uAE30\uBCF8 \uD3F4\uB354\uB97C \uBCF8 \uACB0\uACFC\uC5D0\uB294 \uBB36\uC774\uC9C0 \uC54A\uB294\uB2E4: \uB2E4\uC74C \uC0C8\uB85C \uACE0\uCE68\uB3C4 \uC778\uC790 \uC5C6\uC774 \uCD5C\uADFC \uD504\uB85C\uC81D\uD2B8\uB97C \uCC3E\uB294\uB2E4.
+    const fellBack = data.error && data.picked === false;
+    if (data.cwd && !fellBack) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
     if (Array.isArray(data.projects)) projects = data.projects;
     if (html) draw(html);
     else {
+      drawn = "";
       const p = document.createElement("p"); p.className = "mshr-empty";
       p.textContent = data.error || ((result && result.content || []).map((c) => c.text).join("\\n")) || "No graph yet.";
       document.body.replaceChildren(p);
     }
     applyTheme(); bar(!!data.live); resize();
     if (data.live) timer = setTimeout(refresh, 3000);
+    else if (fellBack) timer = setTimeout(refresh, 5000); // msh\uAC00 \uCC98\uC74C \uC4F0\uC774\uBA74 \uBC14\uB85C \uBCF4\uC774\uAC8C
   }
 
   function refresh() {
-    if (!args.cwd) return;
     rpc("tools/call", { name: "mshr_map", arguments: args }).then(show).catch(() => { timer = setTimeout(refresh, 10000); });
   }
 

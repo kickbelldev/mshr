@@ -106,7 +106,8 @@ type Deps = {
 export function mcpHandler({ version, run }: Deps) {
   const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
   // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
-  const dirOf = (cwd: unknown) => (typeof cwd === "string" && cwd !== "" ? cwd : (recentProjects()[0]?.path ?? process.cwd()));
+  const given = (cwd: unknown): cwd is string => typeof cwd === "string" && cwd !== "";
+  const dirOf = (cwd: unknown) => (given(cwd) ? cwd : (recentProjects()[0]?.path ?? process.cwd()));
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
 
@@ -136,7 +137,8 @@ export function mcpHandler({ version, run }: Deps) {
           : text(status);
         return {
           content: [{ type: "text", text: message }],
-          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message, projects: projects() },
+          // picked: 프로젝트를 받았는지. 안 받았는데 그래프도 없으면 화면은 이 cwd에 묶이지 않고 다시 최근 프로젝트를 찾는다.
+          structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live: false, error: message, projects: projects() },
           ...(noGraph ? {} : { isError: true }),
         };
       }
@@ -149,7 +151,7 @@ export function mcpHandler({ version, run }: Deps) {
       }
       return {
         content: [{ type: "text", text: text(status) }],
-        structuredContent: { cwd, graph: args.graph ?? null, live, status: text(status), projects: projects() },
+        structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live, status: text(status), projects: projects() },
         // 지도 HTML은 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
         _meta: { "mshr/html": page.code === 0 ? page.stdout : "" },
       };
@@ -237,6 +239,7 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
   const resize = () => notify("ui/notifications/size-changed", { height: Math.ceil(document.documentElement.scrollHeight) });
 
   function bar(live) {
+    document.getElementById("mshr-bar")?.remove();
     const b = document.createElement("div"); b.id = "mshr-bar";
     if (live) { const s = document.createElement("span"); s.textContent = "live"; b.append(s); }
     const modes = host.availableDisplayModes || [];
@@ -256,7 +259,13 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
     document.body.append(b);
   }
 
+  // 같은 지도면 다시 그리지 않는다. 다시 그릴 때는 스크롤 위치와 고른 노드를 되살린다 (새로 고침이 깜박이지 않게).
+  let drawn = "";
   function draw(html) {
+    if (html === drawn) return;
+    drawn = html;
+    const picked = document.querySelector("#detail .id");
+    const keep = { id: picked && picked.textContent, y: window.scrollY, x: Array.from(document.querySelectorAll(".scroll"), (e) => e.scrollLeft) };
     const doc = new DOMParser().parseFromString(html, "text/html");
     document.querySelectorAll("[data-mshr-map]").forEach((n) => n.remove());
     for (const n of doc.head.querySelectorAll("style")) { const s = document.createElement("style"); s.dataset.mshrMap = ""; s.textContent = n.textContent; document.head.append(s); }
@@ -265,26 +274,32 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
     for (const old of document.body.querySelectorAll("script:not([type])")) {
       const s = document.createElement("script"); s.textContent = old.textContent; old.replaceWith(s);
     }
+    if (keep.id) { const node = Array.from(document.querySelectorAll(".node")).find((e) => e.dataset.id === keep.id); if (node) node.dispatchEvent(new MouseEvent("click")); }
+    document.querySelectorAll(".scroll").forEach((e, i) => { if (keep.x[i]) e.scrollLeft = keep.x[i]; });
+    window.scrollTo(0, keep.y);
   }
 
   function show(result) {
     clearTimeout(timer);
     const data = (result && result.structuredContent) || {};
     const html = result && result._meta && result._meta["mshr/html"];
-    if (data.cwd) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
+    // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
+    const fellBack = data.error && data.picked === false;
+    if (data.cwd && !fellBack) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
     if (Array.isArray(data.projects)) projects = data.projects;
     if (html) draw(html);
     else {
+      drawn = "";
       const p = document.createElement("p"); p.className = "mshr-empty";
       p.textContent = data.error || ((result && result.content || []).map((c) => c.text).join("\\n")) || "No graph yet.";
       document.body.replaceChildren(p);
     }
     applyTheme(); bar(!!data.live); resize();
     if (data.live) timer = setTimeout(refresh, 3000);
+    else if (fellBack) timer = setTimeout(refresh, 5000); // msh가 처음 쓰이면 바로 보이게
   }
 
   function refresh() {
-    if (!args.cwd) return;
     rpc("tools/call", { name: "mshr_map", arguments: args }).then(show).catch(() => { timer = setTimeout(refresh, 10000); });
   }
 
