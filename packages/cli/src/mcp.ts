@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
+import { commandOf } from "./argv.js";
 import { scriptSafe } from "./map.js";
 import { APP_ICON } from "./mcp-icons.js";
 import { recentProjects, recordProject } from "./recent.js";
@@ -119,17 +120,21 @@ export function mcpHandler({ version, run }: Deps) {
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
 
   async function callTool(name: string, args: Json): Promise<Json> {
-    const cwd = dirOf(args.cwd);
     if (name === "msh") {
+      // 명령은 받은 폴더나 서버의 작업 폴더에서 돈다. 최근 프로젝트로 넘어가지 않는다 (다른 그래프를 바꾸지 않게).
+      const cwd = given(args.cwd) ? args.cwd : process.cwd();
       const argv = Array.isArray(args.args) ? args.args.map(String) : [];
-      if (argv[0] === "mcp") return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
+      const command = commandOf(argv);
+      if (command === "mcp") return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
       // wait는 --timeout만큼 막힌다: 그보다 조금 넉넉하게 기다린다.
       const t = argv.indexOf("--timeout");
-      const waitSec = argv[0] === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
+      const waitSec = command === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
       const r = await run(argv, cwd, (waitSec + 60) * 1000);
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
     if (name === "mshr_map") {
+      // 지도는 보기만 한다: 폴더를 안 받으면(사이드바) 최근에 msh를 쓴 프로젝트를 보여 준다.
+      const cwd = dirOf(args.cwd);
       const g = graphArgs(args.graph);
       const [status, json, page] = await Promise.all([
         run([...g, "status"], cwd, 30_000),

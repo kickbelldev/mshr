@@ -14,6 +14,8 @@ export type Board = {
   at: number
   /** 그래프가 있는 디렉터리 (세션 cwd) */
   cwd: string
+  /** 이름 있는 그래프 (msh -g). 없으면 기본 그래프 */
+  graph?: string
   nodes: NodeRow[]
   /** 그래프가 없거나 msh가 실패했을 때 */
   error?: string

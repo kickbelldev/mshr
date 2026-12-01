@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { commandOf, READ_ONLY } from "./argv.js";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -880,9 +881,10 @@ function reasonText(reason: string): string {
 main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
-    // 사용자가 직접 부른 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
-    const command = process.argv[2];
-    if (code === 0 && command !== "__worker" && command !== "mcp") {
+    // 그래프를 쓰거나 바꾸는 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
+    // 보기만 하는 명령은 기록하지 않는다: 열어 둔 화면의 자동 갱신이 다른 프로젝트를 맨 앞으로 올리지 않게.
+    const command = commandOf(process.argv.slice(2));
+    if (code === 0 && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
       const store = Store.find(process.cwd());
       if (store) recordProject(store.root);
     }

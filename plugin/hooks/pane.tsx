@@ -73,20 +73,29 @@ export const headline = (nodes: NodeRow[]): string => {
   return `${nodes.length} nodes${said.length ? `: ${said.join(', ')}` : ''}`
 }
 
+/** 명령이 고른 이름 있는 그래프 (msh -g name ..., --graph=name, MSHR_GRAPH=name msh ...). 없으면 기본 그래프. */
+export const graphOf = (command: string): string | undefined => {
+  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)([^\s;&|]+)/.exec(command) ?? /(?:^|\s)MSHR_GRAPH=([^\s;&|]+)/.exec(command)
+  return m?.[1]?.replace(/^['"]|['"]$/g, '')
+}
+
 let tick: { cancel: () => void } | undefined
+/** 패널이 보여 주는 그래프. 마지막으로 msh를 부른 명령을 따른다. */
+let named: string | undefined
 
 async function refresh($: EngineInterface): Promise<Board> {
   const cwd = await $.session.cwd()
   const msh = `${$.plugin.root}/bin/msh`
+  const g = named ? ['-g', named] : []
   let next: Board
   try {
-    const status = await $.process.run([msh, 'status', '--json'], { cwd, timeoutMs: 10_000 })
+    const status = await $.process.run([msh, ...g, 'status', '--json'], { cwd, timeoutMs: 10_000 })
     if (status.exitCode !== 0) {
-      next = { at: await $.clock.now(), cwd, nodes: [], error: (status.stderr || status.stdout).trim().replace(/^msh: /, '') }
+      next = { at: await $.clock.now(), cwd, ...(named ? { graph: named } : {}), nodes: [], error: (status.stderr || status.stdout).trim().replace(/^msh: /, '') }
     } else {
-      const graph = await $.process.run([msh, 'graph', '--json'], { cwd, timeoutMs: 10_000 })
+      const graph = await $.process.run([msh, ...g, 'graph', '--json'], { cwd, timeoutMs: 10_000 })
       const parsed = graph.exitCode === 0 ? (JSON.parse(graph.stdout) as GraphJson) : undefined
-      next = { at: await $.clock.now(), cwd, nodes: toRows(JSON.parse(status.stdout) as StatusJson, parsed) }
+      next = { at: await $.clock.now(), cwd, ...(named ? { graph: named } : {}), nodes: toRows(JSON.parse(status.stdout) as StatusJson, parsed) }
     }
   } catch (err) {
     next = { at: await $.clock.now(), cwd, nodes: [], error: String(err) }
@@ -137,7 +146,10 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
-    if (callsMsh(e.command)) await show($, false).catch(() => undefined)
+    if (callsMsh(e.command)) {
+      named = graphOf(e.command)
+      await show($, false).catch(() => undefined)
+    }
     return ran
   })
 
@@ -156,7 +168,7 @@ export const register: Register = on => {
     const room = Math.max(1, (e.props.scroll?.bodyRows ?? 24) - 2)
     return (
       <Box flexDirection="column">
-        <Text weight="semibold">{headline(b.nodes)}</Text>
+        <Text weight="semibold">{headline(b.nodes)}{b.graph ? ` · graph ${b.graph}` : ''}</Text>
         {b.nodes.slice(0, room).map(n => (
           <Box flexDirection="column">
             <Text color={COLOR[n.status]} dimColor={n.status === 'pending' || n.status === 'skipped'} wrap="truncate-end">

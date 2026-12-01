@@ -25,3 +25,24 @@ describe("mshr_map", () => {
     expect(html).not.toMatch(/<\/script(?![>])/i);
   });
 });
+
+describe("msh tool", () => {
+  const calls: { argv: string[]; cwd: string; timeoutMs: number }[] = [];
+  const handle = mcpHandler({
+    version: "0.0.0",
+    run: async (argv, cwd, timeoutMs) => (calls.push({ argv, cwd, timeoutMs }), { code: 0, stdout: "", stderr: "" }),
+  });
+  const call = (args: Record<string, unknown>) => handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "msh", arguments: args } });
+
+  it("runs in the server's directory, never in the most recent project", async () => {
+    calls.length = 0;
+    await call({ args: ["done", "review"] });
+    expect(calls[0]!.cwd).toBe(process.cwd());
+  });
+
+  it("waits as long as wait asks for, even after -g", async () => {
+    calls.length = 0;
+    await call({ args: ["-g", "build", "wait", "--timeout", "300"], cwd: "/p" });
+    expect(calls[0]).toMatchObject({ cwd: "/p", timeoutMs: 360_000 });
+  });
+});

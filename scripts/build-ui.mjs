@@ -3,10 +3,11 @@
 // @mshr/cli의 build와 typecheck가 먼저 부른다. 생성 파일은 커밋하지 않는다.
 import { build } from "esbuild";
 import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../packages/cli/", import.meta.url);
 const out = await build({
-  entryPoints: [new URL("ui/index.ts", root).pathname],
+  entryPoints: [fileURLToPath(new URL("ui/index.ts", root))],
   bundle: true,
   write: false,
   format: "iife",

@@ -5,13 +5,14 @@
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
 import { build } from "esbuild";
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const { version } = JSON.parse(readFileSync(new URL("packages/cli/package.json", root), "utf8"));
 
 await build({
-  entryPoints: [new URL("packages/cli/dist/index.js", root).pathname],
-  outfile: new URL("plugin/lib/msh.mjs", root).pathname,
+  entryPoints: [fileURLToPath(new URL("packages/cli/dist/index.js", root))],
+  outfile: fileURLToPath(new URL("plugin/lib/msh.mjs", root)),
   bundle: true,
   platform: "node",
   format: "esm",

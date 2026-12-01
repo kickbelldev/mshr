@@ -150,6 +150,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-tl-track { position: relative; height: 100%; margin-right: 24px; }
 .mm-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mm-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mm-line); opacity: 0.6; }
+.mm-budget { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--mm-fail); opacity: 0.8; }
 .mm-patch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--mm-accent); opacity: 0.35; }
 .mm-bar { position: absolute; top: 7px; height: 10px; border-radius: 3px; background: var(--mm-cache); }
 .mm-bar.open { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }

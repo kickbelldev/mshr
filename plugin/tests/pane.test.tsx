@@ -79,3 +79,19 @@ test('without a graph the pane says so', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /no \.mshr/ }))?.text).toContain('msh plan')
   await ui.unmount()
 })
+
+test('the pane keeps reading the named graph the agent used', async ($, on) => {
+  mock.clock(on)
+  const calls: string[][] = []
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('process.run', (_, e) => (calls.push(e.argv), ran(0, JSON.stringify(e.argv.includes('status') ? STATUS : GRAPH))))
+  on('tool.call', () => ({ result: {} }))
+
+  await $.tool.call({ tool: 'Bash', command: 'msh -g build run' })
+  expect(calls.length).toBeGreaterThan(0)
+  for (const argv of calls) expect(argv.slice(1, 3)).toEqual(['-g', 'build'])
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph build')
+  await ui.unmount()
+})

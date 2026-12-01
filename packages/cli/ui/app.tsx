@@ -102,6 +102,8 @@ function Header({ data, controls }: { data: MapData; controls: Controls }) {
   if (waiting) stats.push([String(waiting), "waiting for agent", "wait"]);
   if (count("failed")) stats.push([String(count("failed")), "failed", "fail"]);
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
+  if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
+  if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
   stats.push([secs(data.duration), "elapsed"]);
   const { projects = [], cwd } = controls;
   const list = cwd && !projects.includes(cwd) ? [cwd, ...projects] : projects;
@@ -263,6 +265,7 @@ function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: M
             {ticks.map((t) => (
               <i class="mm-grid" style={{ left: pct(t) }} />
             ))}
+            {data.budget?.reachedAt !== undefined && <i class="mm-budget" style={{ left: pct(data.budget.reachedAt) }} title="budget reached" />}
             {data.patches.map((p, i) => (
               <i class="mm-patch" style={{ left: pct(p.t) }} title={`edit ${i + 1}: ${p.ops.join(", ")}`} />
             ))}

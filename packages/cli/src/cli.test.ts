@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,8 +14,33 @@ const json = (...args: string[]) => JSON.parse(msh(...args, "--json"));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "mshr-cli-"));
 });
-// 백그라운드 워커가 막 끝나며 .mshr에 쓰는 중일 수 있다 (macOS에서 ENOTEMPTY).
-afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+// 백그라운드 워커가 아직 .mshr에 쓰는 중이면 지우다가 ENOTEMPTY가 난다 (macOS): 워커가 끝나길 기다린 뒤 지운다.
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+function workerPids(root: string): number[] {
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith("worker.pid"));
+  return files.map((f) => Number(readFileSync(join(root, f), "utf8").trim())).filter((pid) => pid > 0 && alive(pid));
+}
+afterEach(() => {
+  for (const until = Date.now() + 8_000; Date.now() < until; ) {
+    let pids: number[] = [];
+    try {
+      pids = workerPids(dir);
+    } catch {
+      // 워커가 잠금 파일을 지우는 중
+      continue;
+    }
+    if (pids.length === 0) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 describe("msh", () => {
   it("prints the package version and the bundled skill", () => {
