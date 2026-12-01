@@ -5,7 +5,7 @@
  */
 import type { MapData, MapNode, MapSegment } from "@mshr/core";
 import { render } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { layout } from "./layout.js";
 
@@ -19,8 +19,11 @@ export interface Controls {
   onSidePanel?: () => void;
 }
 
-const NODE_W = 208;
-const NODE_H = 58;
+const NODE_W = 164;
+const NODE_H = 56;
+const GAP_X = 40;
+/** 맞춤 보기에서 이보다 작게는 줄이지 않는다 (글자가 안 읽힌다): 그때는 가로로 넘긴다. */
+const MIN_SCALE = 0.6;
 
 const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -150,10 +153,28 @@ function Header({ data, controls }: { data: MapData; controls: Controls }) {
 function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string | null; onPick: (id: string) => void }) {
   // 모양(노드와 의존)이 같으면 배치를 다시 계산하지 않는다: 상태만 바뀌는 새로 고침에 노드가 움직이지 않게.
   const shape = nodes.map((n) => `${n.id}<${n.needs.join(",")}`).join("|");
-  const lay = useMemo(
-    () => layout(nodes.map((n) => ({ id: n.id, needs: n.needs })), { nodeWidth: NODE_W, nodeHeight: NODE_H, gapX: 56, gapY: 14, pad: 16 }),
-    [shape],
-  );
+  // 같은 층 안에서는 먼저 시작한 노드가 위에 오게, 시작 시각 순으로 넘긴다.
+  const lay = useMemo(() => {
+    const t = (n: MapNode) => n.segments[0]?.start ?? Infinity;
+    const ordered = nodes.map((n, i) => ({ n, i })).sort((a, b) => t(a.n) - t(b.n) || a.i - b.i);
+    return layout(
+      ordered.map(({ n }) => ({ id: n.id, needs: n.needs })),
+      { nodeWidth: NODE_W, nodeHeight: NODE_H, gapX: GAP_X, gapY: 12, pad: 12 },
+    );
+  }, [shape]);
+  // 맞춤: 가로 폭에 그래프 전체가 들어오게 줄인다 (왼쪽에서 오른쪽 흐름이 한눈에 보이게).
+  const box = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState(0);
+  const [fit, setFit] = useState(true);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setAvail(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const room = avail > 0 ? avail / lay.width : 1;
+  const scale = fit ? Math.min(1, Math.max(MIN_SCALE, room)) : 1;
   const near = useMemo(() => {
     if (!selected) return null;
     const s = new Set([selected]);
@@ -165,8 +186,14 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
   }, [selected, nodes]);
 
   return (
-    <div class="mm-scroll">
-      <div class="mm-canvas" style={{ width: lay.width, height: lay.height }}>
+    <div class="mm-scroll" ref={box}>
+      {room < 1 && (
+        <button class="mm-btn mm-fit" onClick={() => setFit(!fit)} title={fit ? "Show at full size" : "Fit the graph to the width"}>
+          {fit ? "100%" : "Fit"}
+        </button>
+      )}
+      <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
+      <div class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
         <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
           {lay.edges.map((e) => {
             const hot = selected !== null && (e.from === selected || e.to === selected);
@@ -198,6 +225,7 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
             </button>
           );
         })}
+      </div>
       </div>
     </div>
   );

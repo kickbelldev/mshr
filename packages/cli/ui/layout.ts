@@ -5,6 +5,9 @@
  * 2. 여러 층을 건너뛰는 간선에는 빈 점(dummy)을 넣어 자리를 잡는다 (간선이 노드를 가로지르지 않게).
  * 3. 층 안 순서: 뿌리부터 깊이 우선으로 처음 순서를 잡고(같은 가지가 붙어 있게), 이웃 평균 위치로 몇 번 다듬는다.
  * 4. 세로 위치: 이웃 가운데로 끌어당기되 겹치지 않게. 그래서 갈라지는 가지가 부모를 중심으로 펼쳐진다.
+ * 5. 간선: 층 사이에서 직각으로 꺾는다. 한 노드에서 나가는 간선이 세로줄을 같이 써서 나무처럼 갈라진다.
+ *
+ * 입력 순서가 같은 층 안 순서의 출발점이다: 시작 시각 순으로 주면 먼저 돈 노드가 위에 온다.
  */
 
 export interface LayoutInput {
@@ -39,6 +42,8 @@ export interface LayoutOptions {
   gapX: number;
   gapY: number;
   pad: number;
+  /** 간선 모서리 둥글기 */
+  radius?: number;
 }
 
 type Item = { id: string; dummy: boolean; layer: number; h: number; up: string[]; down: string[] };
@@ -165,7 +170,9 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   // 간선: 출발 노드 오른쪽 → 빈 점들(그 층을 곧게 지난다) → 도착 노드 왼쪽
   const edges: Edge[] = chains.map(({ from, to, path }) => {
     const pts: [number, number][] = [];
+    const ends: [Item, Item][] = []; // 각 구간의 출발·도착 항목
     path.forEach((id, i) => {
+      if (i > 0) ends.push([items.get(path[i - 1]!)!, items.get(id)!]);
       const it = items.get(id)!;
       const cy = o.pad + y.get(id)! - minY;
       const x0 = colX(it.layer);
@@ -177,10 +184,16 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
     for (let i = 1; i < pts.length; i++) {
       const [px, py] = pts[i - 1]!;
       const [qx, qy] = pts[i]!;
-      if (py === qy) d += ` L${qx},${qy}`;
+      const [a, b] = ends[Math.floor((i - 1) / 2)]!;
+      if (Math.abs(py - qy) < 0.5) d += ` L${qx},${qy}`;
       else {
-        const dx = (qx - px) / 2;
-        d += ` C${px + dx},${py} ${qx - dx},${qy} ${qx},${qy}`;
+        // 직각으로 꺾는다. 갈라지는 간선은 출발 쪽에, 모이는 간선은 도착 쪽에 세로줄을 둔다:
+        // 같은 노드의 간선끼리 줄을 같이 써서 가지처럼 보이고, 갈라짐과 모임이 한 줄에 섞이지 않는다.
+        const g = qx - px;
+        const mx = a.down.length > 1 ? px + g * 0.35 : b.up.length > 1 ? qx - g * 0.35 : px + g / 2;
+        const dir = qy > py ? 1 : -1;
+        const r = Math.min(o.radius ?? 8, Math.abs(qy - py) / 2, (qx - px) / 2);
+        d += ` L${mx - r},${py} Q${mx},${py} ${mx},${py + dir * r} L${mx},${qy - dir * r} Q${mx},${qy} ${mx + r},${qy} L${qx},${qy}`;
       }
     }
     return { from, to, d };

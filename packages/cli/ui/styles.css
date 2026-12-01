@@ -102,7 +102,10 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 
 /* graph */
 .mm-scroll { overflow: auto; max-height: 70vh; margin: 0 -4px; padding: 0 4px; }
-.mm-canvas { position: relative; }
+.mm-scroll { position: relative; }
+.mm-sizer { position: relative; }
+.mm-canvas { position: relative; transform-origin: 0 0; }
+.mm-fit { position: sticky; float: right; top: 0; right: 0; z-index: 2; font-size: 0.72rem; padding: 2px 8px; }
 .mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.4; transition: stroke 0.15s, opacity 0.15s; }
 .mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 1.8; }
