@@ -261,7 +261,7 @@ export function mapView(version: string): string {
       live,
       projects,
       cwd: args.cwd,
-      onPick: (p) => { args = { cwd: p }; refresh(); },
+      onPick: (p) => { args = { cwd: p }; gen++; refresh(); },
       onRefresh: refresh,
       onSidePanel: side ? () => rpc("ui/request-display-mode", { mode: "fullscreen" })
         .then((r) => { host.displayMode = (r && r.mode) || host.displayMode; if (view) view.update(undefined, controls(live)); })
@@ -297,9 +297,14 @@ export function mapView(version: string): string {
     else if (fellBack) timer = setTimeout(refresh, 5000); // msh가 처음 쓰이면 바로 보이게
   }
 
+  // 프로젝트를 바꾸면 gen이 올라간다: 그 전에 보낸 조회의 늦은 응답은 버린다 (화면이 이전 프로젝트로 되돌아가지 않게).
+  let gen = 0;
   function refresh() {
     clearTimeout(timer);
-    rpc("tools/call", { name: "mshr_map", arguments: args }).then(show).catch(() => { timer = setTimeout(refresh, 10000); });
+    const mine = gen;
+    rpc("tools/call", { name: "mshr_map", arguments: args })
+      .then((r) => { if (mine === gen) show(r); })
+      .catch(() => { if (mine === gen) timer = setTimeout(refresh, 10000); });
   }
 
   window.addEventListener("message", (ev) => {

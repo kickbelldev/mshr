@@ -12994,7 +12994,7 @@ function mapView(version) {
       live,
       projects,
       cwd: args.cwd,
-      onPick: (p) => { args = { cwd: p }; refresh(); },
+      onPick: (p) => { args = { cwd: p }; gen++; refresh(); },
       onRefresh: refresh,
       onSidePanel: side ? () => rpc("ui/request-display-mode", { mode: "fullscreen" })
         .then((r) => { host.displayMode = (r && r.mode) || host.displayMode; if (view) view.update(undefined, controls(live)); })
@@ -13030,9 +13030,14 @@ function mapView(version) {
     else if (fellBack) timer = setTimeout(refresh, 5000); // msh\uAC00 \uCC98\uC74C \uC4F0\uC774\uBA74 \uBC14\uB85C \uBCF4\uC774\uAC8C
   }
 
+  // \uD504\uB85C\uC81D\uD2B8\uB97C \uBC14\uAFB8\uBA74 gen\uC774 \uC62C\uB77C\uAC04\uB2E4: \uADF8 \uC804\uC5D0 \uBCF4\uB0B8 \uC870\uD68C\uC758 \uB2A6\uC740 \uC751\uB2F5\uC740 \uBC84\uB9B0\uB2E4 (\uD654\uBA74\uC774 \uC774\uC804 \uD504\uB85C\uC81D\uD2B8\uB85C \uB418\uB3CC\uC544\uAC00\uC9C0 \uC54A\uAC8C).
+  let gen = 0;
   function refresh() {
     clearTimeout(timer);
-    rpc("tools/call", { name: "mshr_map", arguments: args }).then(show).catch(() => { timer = setTimeout(refresh, 10000); });
+    const mine = gen;
+    rpc("tools/call", { name: "mshr_map", arguments: args })
+      .then((r) => { if (mine === gen) show(r); })
+      .catch(() => { if (mine === gen) timer = setTimeout(refresh, 10000); });
   }
 
   window.addEventListener("message", (ev) => {
