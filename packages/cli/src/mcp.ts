@@ -150,6 +150,55 @@ export function mcpHandler({ version, run }: Deps) {
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
 
+  /**
+   * 지도 조회. 세 단계로 나눈다: 무엇을 볼지(target) → 읽기(status 글 + map 데이터, 물려받은 환경 없이) → 결과 한 가지 모양으로.
+   * 화면(bridge.ts)은 structuredContent만 보고 다음 동작(다시 읽을 간격, 묶일 프로젝트)을 정한다.
+   */
+  async function mapTool(args: Json): Promise<Json> {
+    const picked = target(args.cwd, args.graph);
+    const { cwd } = picked;
+    const read = (gr: string | undefined) =>
+      Promise.all([run([...graphArgs(gr), "status"], cwd, 30_000, undefined, true), run([...graphArgs(gr), "map", "--json"], cwd, 30_000, undefined, true)]);
+    let graph = picked.graph;
+    let [status, page] = await read(graph);
+    // 최근 기록에서 고른 그래프가 그새 지워졌으면 기본 그래프로 다시 본다 (없는 그래프에 묶여 오류만 보이지 않게).
+    if (status.code !== 0 && graph !== undefined && typeof args.graph !== "string") {
+      graph = undefined;
+      [status, page] = await read(undefined);
+    }
+    const base = { cwd, picked: given(args.cwd), graph: graph ?? "", projects: projects() };
+    // 실패는 한 모양으로: 이유(error), 오류인지, 다시 읽을지(open).
+    const failed = (message: string, opts: { isError: boolean; open: boolean; text?: string }) => ({
+      content: [{ type: "text", text: opts.text ?? message }],
+      structuredContent: { ...base, live: false, open: opts.open, error: message },
+      ...(opts.isError ? { isError: true } : {}),
+    });
+
+    if (status.code !== 0) {
+      // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때 등).
+      const noGraph = /no \.mshr\/ found|no graph/.test(text(status));
+      return noGraph
+        ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false })
+        : failed(clip(text(status), 4000), { isError: true, open: false });
+    }
+    const map = parseJson(page.code === 0 ? page.stdout : "") as { nodes?: { status: string }[] } | null;
+    if (!Array.isArray(map?.nodes)) {
+      // 상태는 읽혔는데 지도만 못 만들었다 (출력이 너무 큼 등). stdout(잘린 지도일 수 있다)은 싣지 않는다.
+      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip(page.stderr.trim(), 2000)}` : ""}`;
+      const message = `Could not build the map (${why})`;
+      return failed(message, { isError: true, open: true, text: `${clip(text(status), 4000)}\n\n${message}` });
+    }
+    // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터로 정한다: 도는 노드가 있으면 자주, 안 끝난 노드가 있으면 가끔.
+    const live = map.nodes.some((n) => LIVE.has(n.status));
+    const open = map.nodes.some((n) => !DONE.has(n.status));
+    return {
+      content: [{ type: "text", text: text(status) }],
+      structuredContent: { ...base, live, open, status: text(status) },
+      // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
+      _meta: { "mshr/map": map },
+    };
+  }
+
   async function callTool(name: string, args: Json): Promise<Json> {
     if (name === "msh") {
       // 명령은 받은 폴더나 서버의 작업 폴더에서 돈다. 최근 프로젝트로 넘어가지 않는다 (다른 그래프를 바꾸지 않게).
@@ -161,57 +210,7 @@ export function mcpHandler({ version, run }: Deps) {
       const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : undefined, given(args.cwd));
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
-    if (name === "mshr_map") {
-      // 지도는 보기만 한다: 폴더를 안 받으면(사이드바) 최근에 msh를 쓴 프로젝트를 보여 준다.
-      const picked = target(args.cwd, args.graph);
-      const { cwd } = picked;
-      let graph = picked.graph;
-      // 지도는 프로젝트와 그래프를 스스로 정한다: 물려받은 환경을 쓰지 않는다.
-      const read = (gr: string | undefined) =>
-        Promise.all([run([...graphArgs(gr), "status"], cwd, 30_000, undefined, true), run([...graphArgs(gr), "map", "--json"], cwd, 30_000, undefined, true)]);
-      let [status, page] = await read(graph);
-      // 최근 기록에서 고른 그래프가 그새 지워졌으면 기본 그래프로 다시 본다 (없는 그래프에 묶여 계속 오류만 보이지 않게).
-      if (status.code !== 0 && graph !== undefined && typeof args.graph !== "string") {
-        graph = undefined;
-        [status, page] = await read(undefined);
-      }
-      if (status.code !== 0) {
-        // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때 등).
-        const noGraph = /no \.mshr\/ found|no graph/.test(text(status));
-        const message = noGraph
-          ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`
-          : text(status);
-        return {
-          content: [{ type: "text", text: message }],
-          // picked: 프로젝트를 받았는지. 안 받았는데 그래프도 없으면 화면은 이 cwd에 묶이지 않고 다시 최근 프로젝트를 찾는다.
-          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, error: message, projects: projects() },
-          ...(noGraph ? {} : { isError: true }),
-        };
-      }
-      // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터로 정한다 (따로 읽은 상태와 어긋나 running에서 멈추지 않게).
-      const map = parseJson(page.code === 0 ? page.stdout : "") as { nodes?: { status: string }[] } | null;
-      if (!Array.isArray(map?.nodes)) {
-        // 상태는 읽혔는데 지도만 못 만들었다 (출력이 너무 큼 등): 이유를 화면에 보이고 조금 뒤 다시 읽는다.
-        // stdout(잘린 지도 JSON일 수 있다)은 싣지 않는다: 오류 출력 끝부분과 종료 사유만, 길이를 제한해서.
-        const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip(page.stderr.trim(), 2000)}` : ""}`;
-        const message = `Could not build the map (${why})`;
-        return {
-          content: [{ type: "text", text: `${clip(text(status), 4000)}\n\n${message}` }],
-          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, open: true, error: message, projects: projects() },
-          isError: true,
-        };
-      }
-      const nodes = map.nodes;
-      const live = nodes.some((n) => LIVE.has(n.status));
-      // 아직 안 끝난 노드가 있으면(시작 전, 에이전트 대기) 곧 움직일 수 있다: 화면이 덜 자주 다시 읽는다.
-      const open = nodes.some((n) => !DONE.has(n.status));
-      return {
-        content: [{ type: "text", text: text(status) }],
-        structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live, open, status: text(status), projects: projects() },
-        // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
-        _meta: { "mshr/map": map },
-      };
-    }
+    if (name === "mshr_map") return mapTool(args);
     return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };
   }
 

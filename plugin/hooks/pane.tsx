@@ -122,17 +122,16 @@ function watch($: EngineInterface): void {
  */
 async function restore($: EngineInterface): Promise<boolean> {
   const cwd = await $.session.cwd()
-  // 되살리는 사이 msh 호출이 그래프를 고르면 그쪽이 이긴다: 시작할 때의 세대와 비교한다.
-  const before = follow.gen
+  const msh = `${$.plugin.root}/bin/msh`
+  const pending = follow.restore()
   try {
-    const r = await $.process.run([`${$.plugin.root}/bin/msh`, 'projects', '--json'], { cwd, timeoutMs: 10_000 })
+    const r = await $.process.run([msh, 'projects', '--json'], { cwd, timeoutMs: 10_000 })
     const hit = r.exitCode === 0 ? projectFor(cwd, (JSON.parse(r.stdout) as { projects: { path: string; graph?: string }[] }).projects) : undefined
-    if (!follow.known && hit) {
-      // 기록된 그래프가 그새 지워졌으면 기본 그래프를 본다.
-      const there = hit.graph ? (await $.process.run([`${$.plugin.root}/bin/msh`, '-g', hit.graph, 'status', '--json'], { cwd, timeoutMs: 10_000 })).exitCode === 0 : true
-      if (follow.gen === before && !follow.known) follow.choose(there ? hit.graph : undefined)
-    }
-    return hit !== undefined
+    if (!hit) return false
+    // 기록된 그래프가 그새 지워졌으면 기본 그래프를 본다.
+    const there = !hit.graph || (await $.process.run([msh, '-g', hit.graph, 'status', '--json'], { cwd, timeoutMs: 10_000 })).exitCode === 0
+    pending.offer(there ? hit.graph : undefined)
+    return true
   } catch {
     return false
   }

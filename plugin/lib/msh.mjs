@@ -12983,6 +12983,43 @@ function mcpHandler({ version, run }) {
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
+  async function mapTool(args) {
+    const picked = target(args.cwd, args.graph);
+    const { cwd } = picked;
+    const read = (gr) => Promise.all([run([...graphArgs(gr), "status"], cwd, 3e4, void 0, true), run([...graphArgs(gr), "map", "--json"], cwd, 3e4, void 0, true)]);
+    let graph = picked.graph;
+    let [status, page] = await read(graph);
+    if (status.code !== 0 && graph !== void 0 && typeof args.graph !== "string") {
+      graph = void 0;
+      [status, page] = await read(void 0);
+    }
+    const base = { cwd, picked: given(args.cwd), graph: graph ?? "", projects: projects() };
+    const failed = (message, opts) => ({
+      content: [{ type: "text", text: opts.text ?? message }],
+      structuredContent: { ...base, live: false, open: opts.open, error: message },
+      ...opts.isError ? { isError: true } : {}
+    });
+    if (status.code !== 0) {
+      const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
+      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip2(text2(status), 4e3), { isError: true, open: false });
+    }
+    const map = parseJson2(page.code === 0 ? page.stdout : "");
+    if (!Array.isArray(map?.nodes)) {
+      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip2(page.stderr.trim(), 2e3)}` : ""}`;
+      const message = `Could not build the map (${why})`;
+      return failed(message, { isError: true, open: true, text: `${clip2(text2(status), 4e3)}
+
+${message}` });
+    }
+    const live = map.nodes.some((n) => LIVE.has(n.status));
+    const open = map.nodes.some((n) => !DONE.has(n.status));
+    return {
+      content: [{ type: "text", text: text2(status) }],
+      structuredContent: { ...base, live, open, status: text2(status) },
+      // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
+      _meta: { "mshr/map": map }
+    };
+  }
   async function callTool(name, args) {
     if (name === "msh") {
       const cwd = given(args.cwd) ? args.cwd : process.cwd();
@@ -12993,48 +13030,8 @@ function mcpHandler({ version, run }) {
       const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0, given(args.cwd));
       return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
     }
-    if (name === "mshr_map") {
-      const picked = target(args.cwd, args.graph);
-      const { cwd } = picked;
-      let graph = picked.graph;
-      const read = (gr) => Promise.all([run([...graphArgs(gr), "status"], cwd, 3e4, void 0, true), run([...graphArgs(gr), "map", "--json"], cwd, 3e4, void 0, true)]);
-      let [status, page] = await read(graph);
-      if (status.code !== 0 && graph !== void 0 && typeof args.graph !== "string") {
-        graph = void 0;
-        [status, page] = await read(void 0);
-      }
-      if (status.code !== 0) {
-        const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
-        const message = noGraph ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.` : text2(status);
-        return {
-          content: [{ type: "text", text: message }],
-          // picked: 프로젝트를 받았는지. 안 받았는데 그래프도 없으면 화면은 이 cwd에 묶이지 않고 다시 최근 프로젝트를 찾는다.
-          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, error: message, projects: projects() },
-          ...noGraph ? {} : { isError: true }
-        };
-      }
-      const map = parseJson2(page.code === 0 ? page.stdout : "");
-      if (!Array.isArray(map?.nodes)) {
-        const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip2(page.stderr.trim(), 2e3)}` : ""}`;
-        const message = `Could not build the map (${why})`;
-        return {
-          content: [{ type: "text", text: `${clip2(text2(status), 4e3)}
-
-${message}` }],
-          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, open: true, error: message, projects: projects() },
-          isError: true
-        };
-      }
-      const nodes = map.nodes;
-      const live = nodes.some((n) => LIVE.has(n.status));
-      const open = nodes.some((n) => !DONE.has(n.status));
-      return {
-        content: [{ type: "text", text: text2(status) }],
-        structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live, open, status: text2(status), projects: projects() },
-        // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
-        _meta: { "mshr/map": map }
-      };
-    }
+    if (name === "mshr_map")
+      return mapTool(args);
     return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };
   }
   return async function handle(msg) {

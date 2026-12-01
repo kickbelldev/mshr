@@ -9,6 +9,19 @@ export class Follow {
   /** 이 세션에서 그래프를 정했는지 (msh 호출을 봤거나 최근 기록에서 되살렸다) */
   known = false
 
+  /**
+   * 그래프를 고르는 쪽은 둘이다: 에이전트의 msh 호출(choose)과, 세션을 열 때 최근 기록에서 되살리기(restore).
+   * 되살리기는 느리고(msh를 두 번 부른다) 약하다: 시작한 뒤 한 번이라도 고른 적이 있으면 결과를 버린다.
+   */
+  restore(): { offer: (graph: string | undefined) => void } {
+    const gen = this.gen
+    return {
+      offer: graph => {
+        if (!this.known && this.gen === gen) this.choose(graph)
+      },
+    }
+  }
+
   choose(graph: string | undefined): void {
     if (!this.known || graph !== this.graph) {
       this.graph = graph
