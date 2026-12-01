@@ -1,5 +1,6 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent, failAgent, observeAssignment } from "./agent.js";
@@ -87,7 +88,7 @@ describe("client connectors (subagents)", () => {
     expect(resultFile(secondAll)).not.toBe(resultFile(firstAll));
     expect(() => claimForClient(store, { leaseMinutes: Number.NaN })).toThrow(/lease must be a number/);
     expect(() => completeAgent(store, "a", { summary: "old", claim: first.claim })).toThrow(/no longer assigned to you/);
-    expect(() => failAgent(store, "a", "old gave up", first.claim)).toThrow(/no longer assigned to you/);
+    expect(() => failAgent(store, "a", { reason: "old gave up", claim: first.claim })).toThrow(/no longer assigned to you/);
     expect(deriveState(store.events()).nodes.get("a")!.status).toBe("claimed");
     // 이벤트가 끼어들어도 상태는 지금 claim의 결과만 받는다
     store.append({ type: "finish", id: "a", status: "failed", summary: "raced", claim: first.claim! });
@@ -148,7 +149,7 @@ describe("client connectors (subagents)", () => {
     expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: "new-assignee" });
     // 실패 보고와 다시 평가(msh run)가 겹친 경우: 기록되지 않았으면 오류로 알린다
     inject = () => store.append({ type: "reset" });
-    expect(() => failAgent(store, "b", "gave up")).toThrow(/was not recorded|reassigned or changed/);
+    expect(() => failAgent(store, "b", { reason: "gave up" })).toThrow(/was not recorded|reassigned or changed/);
     store.withLock = withLock;
   });
 
@@ -172,7 +173,7 @@ describe("client connectors (subagents)", () => {
     store.append({ type: "release", ids: ["a"] });
     store.append({ type: "claim", id: "a", token: "new-assignee", owner: "client" });
     expect(() => completeAgent(store, "a", { summary: "old", seen })).toThrow(/reassigned or changed/);
-    expect(() => failAgent(store, "a", "old", undefined, seen)).toThrow(/reassigned or changed/);
+    expect(() => failAgent(store, "a", { reason: "old", seen })).toThrow(/reassigned or changed/);
     // 캐시 쓰기가 실패하면(디스크 부족 등) finish를 남기지 않는다: 노드는 아직 claimed이고 다시 done할 수 있다
     const cachePut = store.cachePut.bind(store);
     store.cachePut = () => {
@@ -196,7 +197,7 @@ describe("client connectors (subagents)", () => {
     expect(now).toMatchObject({ status: "ready", key: seen.key, token: seen.token });
     expect(now.epoch).not.toBe(seen.epoch);
     expect(() => completeAgent(store, "a", { summary: "ignored the note", seen })).toThrow(/reassigned or changed/);
-    expect(() => failAgent(store, "a", "x", undefined, seen)).toThrow(/reassigned or changed/);
+    expect(() => failAgent(store, "a", { reason: "x", seen })).toThrow(/reassigned or changed/);
   });
 
   it("applies a member's worktree only while the assignment it saw still holds", async () => {
@@ -208,18 +209,25 @@ describe("client connectors (subagents)", () => {
       store.append({ type: "release", ids: ["a"] });
       store.append({ type: "claim", id: "a", token: "other", owner: "member", by: "t-dev-2" });
     });
-    let applied = 0;
-    const apply = () => {
-      applied++;
-      return { ok: true as const };
-    };
-    expect(() => completeAgent(store, "a", { summary: "old", seen, apply })).toThrow(/reassigned or changed/);
-    expect(applied).toBe(0);
-    // 배정이 그대로면 반영하고, 반영이 실패하면 그 이유로 실패 처리한다
+    const calls: string[] = [];
+    const holder = (holds: boolean, apply: () => { ok: true } | { ok: false; reason: string } = () => ({ ok: true })) => ({
+      holds: () => (calls.push("holds"), holds),
+      apply: () => (calls.push("apply"), apply()),
+      release: () => void calls.push("release"),
+    });
+    expect(() => completeAgent(store, "a", { summary: "old", seen, holder: holder(true) })).toThrow(/reassigned or changed/);
+    expect(calls).toEqual([]);
+    // 배정이 그대로면 반영하고, 반영이 실패하면 그 이유로 실패 처리한 뒤 쥔 쪽을 풀어 준다
     const seenB = observeAssignment(deriveState(store.events()), "b")!;
-    const r = completeAgent(store, "b", { summary: "B", result: { files: [] }, seen: seenB, apply: () => ({ ok: false, reason: "conflict in b.ts" }) });
+    const r = completeAgent(store, "b", { summary: "B", result: { files: [] }, seen: seenB, holder: holder(true, () => ({ ok: false, reason: "conflict in b.ts" })) });
     expect(r.failed).toBe("conflict in b.ts");
+    expect(calls).toEqual(["holds", "apply", "release"]);
     expect(deriveState(store.events()).nodes.get("b")).toMatchObject({ status: "failed", summary: "conflict in b.ts" });
+    // 쥔 쪽이 지금 다른 일을 하고 있으면(holds가 false) 반영도 해제도 하지 않고 완료만 기록한다
+    calls.length = 0;
+    completeAgent(store, "b", { summary: "B by hand", result: { files: [] }, holder: holder(false) });
+    expect(calls).toEqual(["holds"]);
+    expect(deriveState(store.events()).nodes.get("b")!.status).toBe("succeeded");
   });
 
   it("fixes cwd and model with the instruction at claim time", async () => {
@@ -271,5 +279,68 @@ describe("client connectors (subagents)", () => {
     expect(resolveRunner(g, "codex", "fast")!.command).toContain("model_reasoning_effort=low");
     expect(resolveRunner(g, "codex", "o-model")!.command).toContain("-m o-model");
     expect(validateGraph({ version: 1, nodes: { x: { run: "true", model: "fast" } } })[0]?.message).toMatch(/only applies to agent/);
+  });
+});
+
+describe("graph lock", () => {
+  const lockDir = () => join(store.dir, "graph.lock");
+  const plant = (owner: object, ageMs = 0) => {
+    mkdirSync(lockDir());
+    writeFileSync(join(lockDir(), "owner.json"), JSON.stringify(owner));
+    if (ageMs) {
+      const t = new Date(Date.now() - ageMs);
+      utimesSync(lockDir(), t, t);
+    }
+  };
+
+  it("does not take a lock from a live owner, however old it is", () => {
+    plant({ pid: process.ppid, host: hostname(), id: "live" }, 5 * 60_000);
+    let ran = false;
+    expect(() => store.withLock(() => (ran = true), { timeoutMs: 100 })).toThrow(/could not lock .*held by pid/);
+    expect(ran).toBe(false);
+    expect(JSON.parse(readFileSync(join(lockDir(), "owner.json"), "utf8")).id).toBe("live");
+  });
+
+  it("reclaims a lock whose owner process is gone", () => {
+    const dead = spawnSync(process.execPath, ["-e", "process.pid"]).pid!;
+    plant({ pid: dead, host: hostname(), id: "dead" });
+    expect(store.withLock(() => JSON.parse(readFileSync(join(lockDir(), "owner.json"), "utf8")).pid, { timeoutMs: 1000 })).toBe(process.pid);
+    expect(existsSync(lockDir())).toBe(false);
+  });
+
+  it("reclaims an ownerless lock only once it is old", () => {
+    mkdirSync(lockDir());
+    expect(() => store.withLock(() => 1, { timeoutMs: 50 })).toThrow(/could not lock/);
+    const t = new Date(Date.now() - 60_000);
+    utimesSync(lockDir(), t, t);
+    expect(store.withLock(() => 1, { timeoutMs: 1000 })).toBe(1);
+  });
+
+  it("releases only its own lock, and lets the holder lock again inside", () => {
+    store.withLock(() => {
+      // 같은 프로세스 안의 중첩 잠금은 기다리지 않는다
+      expect(store.withLock(() => 2, { timeoutMs: 50 })).toBe(2);
+      expect(existsSync(lockDir())).toBe(true);
+      // 누가 이 잠금을 자기 것으로 바꿔 놓았으면 끝날 때 지우지 않는다
+      writeFileSync(join(lockDir(), "owner.json"), JSON.stringify({ pid: process.ppid, host: hostname(), id: "someone-else" }));
+    });
+    expect(existsSync(lockDir())).toBe(true);
+  });
+});
+
+describe("claim bookkeeping on failure", () => {
+  it("leaves no claim when describing the task fails", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const outputLog = store.outputLog.bind(store);
+    store.outputLog = () => {
+      throw new Error("disk gone");
+    };
+    expect(() => claimNext(store)).toThrow(/disk gone/);
+    store.outputLog = outputLog;
+    const state = deriveState(store.events());
+    expect(state.nodes.get("a")!.status).toBe("ready");
+    expect(state.nodes.get("b")!.status).toBe("ready");
+    expect(store.events().some((e) => e.type === "claim")).toBe(false);
   });
 });

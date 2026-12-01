@@ -119,13 +119,13 @@ export async function work(
         // 자기 작업 공간을 본 트리의 지금 내용으로 맞춘다. done 때 이 기준 이후 변경만 반영된다.
         const graph = deriveState(store.events()).graph!;
         const sync = syncWorktree(store, me.worktree, sharePaths(graph));
-        updateMember(store, name, { state: "busy", task: task.id, base: sync.base });
+        updateMember(store, name, { state: "busy", task: task.id, claim: task.claim, base: sync.base });
         where =
           `\nYou work in your own copy: ${me.worktree} (now matching the main tree). ` +
           "Edit files there only; msh done applies your changes to the main tree. Do not commit." +
           (sync.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${sync.leftover.slice(0, 10)})` : "");
       } else {
-        updateMember(store, name, { state: "busy", task: task.id });
+        updateMember(store, name, { state: "busy", task: task.id, claim: task.claim });
       }
       return { text: `${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task, worktree: me.worktree } };
     }

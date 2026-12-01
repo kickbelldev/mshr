@@ -9,6 +9,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Event, TimedEvent } from "./events.js";
 
@@ -80,28 +82,38 @@ export class Store {
    * 두 멤버가 같은 순간에 msh ask를 하면 둘 다 같은 그래프를 보고 고쳐서 한쪽 변경이 사라졌다.
    * 60초 넘게 남은 잠금은 죽은 프로세스의 것으로 보고 치운다 (완료 처리가 잠금 안에서 worktree를 반영하므로 넉넉히 둔다).
    */
-  withLock<T>(fn: () => T): T {
+  withLock<T>(fn: () => T, opts: { timeoutMs?: number } = {}): T {
     const lock = join(this.dir, "graph.lock");
+    // 같은 프로세스 안에서 이미 쥐고 있으면 그대로 실행한다 (자기 잠금을 기다리다 막히지 않게).
+    if (HELD.has(lock)) return fn();
+    const me: LockOwner = { pid: process.pid, host: hostname(), id: randomUUID() };
     const wait = new Int32Array(new SharedArrayBuffer(4));
-    for (let i = 0; ; i++) {
+    const deadline = Date.now() + (opts.timeoutMs ?? 70_000);
+    for (;;) {
       try {
         mkdirSync(lock);
+        writeFileSync(join(lock, "owner.json"), JSON.stringify(me));
         break;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-        try {
-          if (Date.now() - statSync(lock).mtimeMs > 60_000) rmSync(lock, { recursive: true, force: true });
-        } catch {
-          // 그 사이 풀림
+        reclaimIfStale(lock);
+        if (Date.now() > deadline) {
+          const owner = readOwner(lock);
+          throw new Error(
+            `could not lock ${lock}` +
+              (owner ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, remove the directory)` : ""),
+          );
         }
-        if (i > 14000) throw new Error(`could not lock ${lock}`);
         Atomics.wait(wait, 0, 0, 5);
       }
     }
+    HELD.add(lock);
     try {
       return fn();
     } finally {
-      rmSync(lock, { recursive: true, force: true });
+      HELD.delete(lock);
+      // 내가 쥔 잠금일 때만 지운다 (어떤 이유로든 남의 잠금이 됐으면 건드리지 않는다).
+      if (readOwner(lock)?.id === me.id) rmSync(lock, { recursive: true, force: true });
     }
   }
 
@@ -160,5 +172,84 @@ export class Store {
     const from = join(this.dir, "cache", `${key}.log`);
     if (existsSync(from)) copyFileSync(from, this.logPath(id));
     else writeFileSync(this.logPath(id), "");
+  }
+}
+
+/** 이 프로세스가 지금 쥐고 있는 잠금 경로. */
+const HELD = new Set<string>();
+
+interface LockOwner {
+  pid: number;
+  host: string;
+  /** 이번 잠금 하나의 id. 해제와 회수는 이 값을 대조한다. */
+  id: string;
+}
+
+/** 소유자 기록이 아직 없는 잠금을 버려진 것으로 볼 때까지 (mkdir 직후 기록을 쓰기 전에 죽은 경우). */
+const OWNERLESS_STALE_MS = 10_000;
+/** 다른 호스트(공유 파일 시스템)의 소유자는 살았는지 볼 수 없어 이만큼 지나야 회수한다. */
+const FOREIGN_STALE_MS = 10 * 60_000;
+
+function readOwner(lock: string): LockOwner | undefined {
+  try {
+    const o = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8")) as LockOwner;
+    return typeof o.pid === "number" && typeof o.id === "string" ? o : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM: 살아 있지만 신호를 보낼 권한이 없다
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** 잠금이 버려졌는가: 같은 호스트의 소유자 프로세스가 죽었거나, 소유자 기록 없이 오래됐거나, 다른 호스트 것이 아주 오래됐다. */
+function staleOwner(lock: string): { owner: LockOwner | undefined } | undefined {
+  let age: number;
+  try {
+    age = Date.now() - statSync(lock).mtimeMs;
+  } catch {
+    return undefined; // 그 사이 풀림
+  }
+  const owner = readOwner(lock);
+  if (!owner) return age > OWNERLESS_STALE_MS ? { owner } : undefined;
+  if (owner.host === hostname()) return pidAlive(owner.pid) ? undefined : { owner };
+  return age > FOREIGN_STALE_MS ? { owner } : undefined;
+}
+
+/**
+ * 버려진 잠금을 회수한다. 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않는다.
+ * 회수는 따로 짧은 회수 잠금 안에서, 버려졌다고 본 그 소유자의 잠금이 그대로일 때만 지운다:
+ * 두 대기자가 같은 버려진 잠금을 보고 차례로 지우다가 뒤의 쪽이 새 소유자의 잠금을 지우지 않게.
+ */
+function reclaimIfStale(lock: string): void {
+  if (!staleOwner(lock)) return;
+  const guard = `${lock}.reclaim`;
+  try {
+    mkdirSync(guard);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") return;
+    // 회수 잠금은 몇 밀리초만 쥔다. 오래 남았으면 회수하던 프로세스가 죽은 것.
+    try {
+      if (Date.now() - statSync(guard).mtimeMs > OWNERLESS_STALE_MS) rmSync(guard, { recursive: true, force: true });
+    } catch {
+      // 그 사이 풀림
+    }
+    return;
+  }
+  try {
+    const again = staleOwner(lock);
+    if (!again) return;
+    const now = readOwner(lock);
+    // 판단한 뒤 바뀌지 않았을 때만 (새 소유자가 들어왔으면 그 id가 다르다)
+    if (now?.id === again.owner?.id) rmSync(lock, { recursive: true, force: true });
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
   }
 }

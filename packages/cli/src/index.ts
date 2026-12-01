@@ -30,10 +30,7 @@ import {
   addNote,
   readNotes,
   loadAdapter,
-  updateMember,
   graphName,
-  applyWorktree,
-  sharePaths,
   explainNode,
   renderExplanation,
   budgetUse,
@@ -45,7 +42,8 @@ import {
   clientWorking,
   checkClaim,
   observeAssignment,
-  type ApplyHook,
+  memberHolder,
+  type MemberHolder,
   DEFAULT_LEASE_MINUTES,
   shellQuote,
 } from "@mshr/core";
@@ -638,7 +636,7 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       const before = deriveState(store.events());
-      const claimedBefore = [...before.nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, memberClaim(before, id)] as const);
+      const claimedBefore = [...before.nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, memberHolder(store, before, id)] as const);
       let result;
       try {
         result = patchGraph(store, ops);
@@ -725,12 +723,12 @@ async function main(argv: string[]): Promise<number> {
       const claim = values.claim;
       // 배정을 먼저 관찰한다. 파일(--file, --result-file)을 읽고 worktree를 반영하는 동안 노드가 바뀌면 core가 잠금 안에서 거절한다.
       const before = deriveState(store.events());
+      // 없는 노드면 파일을 읽기 전에 끝낸다.
+      needAgentNode(before, id);
       const claimed = before.nodes.get(id);
       if (claimed) checkClaim(id, claimed, claim);
       const seen = observeAssignment(before, id);
       const summary = readFileText() ?? values.summary;
-      // 팀 멤버가 맡은 노드만 멤버의 작업 공간과 상태를 다룬다 (클라이언트 이름이 멤버 이름과 같아도 섞이지 않게).
-      const by = memberClaim(before, id);
       let result: unknown;
       const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
       if (raw !== undefined) {
@@ -743,34 +741,16 @@ async function main(argv: string[]): Promise<number> {
       const dn = before.graph?.nodes[id];
       const declared = dn?.result ?? (dn?.planner ? "planner ops" : undefined);
       if (declared && result === undefined) throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
-      const member = by ? loadMembers(store)[by] : undefined;
-      const graphNow = before.graph;
-      // 멤버 작업 공간의 변경 반영은 core가 배정을 대조한 뒤, 같은 잠금 안에서만 한다 (다른 배정의 worktree가 반영되지 않게).
-      const apply: ApplyHook | undefined =
-        member?.worktree && member.base && graphNow
-          ? () => {
-              const applied = applyWorktree(store, member.worktree!, member.base!, `${id}: ${summary ?? "done"}`, sharePaths(graphNow));
-              if (!applied.ok) {
-                return {
-                  ok: false,
-                  reason:
-                    `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
-                    `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`,
-                };
-              }
-              updateMember(store, by!, { base: undefined });
-              return { ok: true, files: applied.files };
-            }
-          : undefined;
+      // 팀 멤버가 이 배정을 쥐고 있으면 그 멤버의 작업 공간 반영과 해제를 core가 완료 잠금 안에서 한 경로로 한다.
+      const holder = memberHolder(store, before, id, `${id}: ${summary ?? "done"}`);
       const r = completeAgent(store, id, {
         summary,
         outputFile: values.output,
         ...(result !== undefined ? { result } : {}),
         ...(claim !== undefined ? { claim } : {}),
         ...(seen ? { seen } : {}),
-        ...(apply ? { apply } : {}),
+        ...(holder ? { holder } : {}),
       });
-      freeMember(store, by);
       startWorker(store);
       if (r.failed) {
         out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
@@ -786,10 +766,20 @@ async function main(argv: string[]): Promise<number> {
       const id = needId(rest);
       // 배정을 먼저 관찰하고 나서 --file을 읽는다 (읽는 사이 바뀌면 core가 거절한다).
       const now = deriveState(store.events());
+      // 없는 노드면 파일을 읽기 전에 끝낸다.
+      needAgentNode(now, id);
+      if (values.claim !== undefined) {
+        const ns = now.nodes.get(id);
+        if (ns) checkClaim(id, ns, values.claim);
+      }
       const seen = observeAssignment(now, id);
-      const by = memberClaim(now, id);
-      failAgent(store, id, readFileText() ?? values.reason, values.claim, seen);
-      freeMember(store, by);
+      const holder = memberHolder(store, now, id);
+      failAgent(store, id, {
+        reason: readFileText() ?? values.reason,
+        ...(values.claim !== undefined ? { claim: values.claim } : {}),
+        ...(seen ? { seen } : {}),
+        ...(holder ? { holder } : {}),
+      });
       startWorker(store);
       out(`${id} failed`, { ok: true });
       return 0;
@@ -922,11 +912,12 @@ async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: strin
 }
 
 /** 멤버가 맡은 노드가 풀렸다: 하던 일을 멈추고 다시 받으라고 알린다. */
-async function tellReleased(store: Store, id: string, by: string | undefined): Promise<void> {
-  if (!by) return;
-  const m = loadMembers(store)[by];
-  if (!m) return;
-  freeMember(store, by);
+async function tellReleased(store: Store, id: string, holder: MemberHolder | undefined): Promise<void> {
+  // 멤버가 아직 그 배정을 가리킬 때만 (그 사이 다른 일을 받았으면 건드리지 않는다)
+  if (!holder?.holds()) return;
+  const by = holder.name;
+  const m = loadMembers(store)[by]!;
+  holder.release();
   if (!m.term || !m.target || m.state === "dead") return;
   try {
     (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`);
@@ -941,14 +932,9 @@ function leaseMinutes(v: string): number {
   return Number(v);
 }
 
-/** 팀 멤버가 claim한 노드면 그 멤버 이름 (클라이언트 서브에이전트나 리드의 claim이면 없음). */
-function memberClaim(state: ReturnType<typeof deriveState>, id: string): string | undefined {
-  const ns = state.nodes.get(id);
-  return ns?.claimOwner === "client" ? undefined : ns?.claimedBy;
-}
-
-function freeMember(store: Store, name: string | undefined): void {
-  if (name && loadMembers(store)[name]) updateMember(store, name, { state: "idle", task: undefined });
+/** done/fail 대상이 그래프의 agent 노드인지 (아니면 --file 등을 읽기 전에 거절한다). */
+function needAgentNode(state: ReturnType<typeof deriveState>, id: string): void {
+  if (!state.nodes.has(id) || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
 }
 
 function needId(rest: string[]): string {

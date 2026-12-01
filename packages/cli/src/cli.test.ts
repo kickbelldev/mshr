@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -188,6 +188,54 @@ nodes:
     expect(run("git", "log", "--oneline").trim().split("\n")).toHaveLength(1);
     m(dir, "members", "down");
     expect(existsSync(wt)).toBe(false);
+  });
+  it("redoing a failed member node does not apply or free the member's current work", () => {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
+    run("git", "init", "-q");
+    writeFileSync(join(dir, ".gitignore"), ".mshr\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    writeFileSync(join(dir, "fake-term.mjs"), `export default { name: "fake", spawn: (o) => o.name, send() {}, read: () => "", alive: () => true, close() {}, attachHint: () => "" };\n`);
+    run("git", "add", "-A");
+    run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+teams:
+  t: { owns: ["a.txt"] }
+org: { isolation: worktree }
+nodes:
+  first: { agent: "try something", team: t, role: dev }
+  second: { agent: "append two to a.txt", team: t, role: dev }
+`,
+    );
+    const env = { ...process.env, MSHR_WORKTREES: join(dir, ".wt") };
+    const m = (cwd: string, ...args: string[]) =>
+      execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: { ...env, MSHR_ROOT: dir } });
+    const members = () => JSON.parse(readFileSync(join(dir, ".mshr", "members.json"), "utf8"));
+    m(dir, "plan");
+    m(dir, "members", "up", "--team", "t", "--role", "dev", "--agent", "true", "--term", "./fake-term.mjs");
+    const wt = members()["t-dev-1"].worktree as string;
+    expect(JSON.parse(m(wt, "work", "--as", "t-dev-1", "--timeout", "5", "--json")).task.id).toBe("first");
+    m(wt, "fail", "first", "--reason", "gave up");
+    expect(members()["t-dev-1"]).toMatchObject({ state: "idle" });
+    // 멤버는 다음 작업 second를 받아 일하는 중
+    expect(JSON.parse(m(wt, "work", "--as", "t-dev-1", "--timeout", "5", "--json")).task.id).toBe("second");
+    writeFileSync(join(wt, "a.txt"), "one\ntwo\n");
+    // 리드가 실패한 first를 직접 끝내도 멤버의 second 작업 공간은 반영되지 않고, 멤버도 풀리지 않는다
+    m(dir, "done", "first", "--summary", "done by hand");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n");
+    expect(members()["t-dev-1"]).toMatchObject({ state: "busy", task: "second" });
+    m(wt, "done", "second", "--summary", "added two");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    expect(members()["t-dev-1"]).toMatchObject({ state: "idle" });
+    // 없는 노드면 --file을 읽기 전에 거절한다
+    for (const cmd of ["done", "fail"]) {
+      const r = spawnSync(process.execPath, [CLI, cmd, "nope", "--file", join(dir, "missing.txt")], { cwd: dir, encoding: "utf8", env });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("not an agent node: nope");
+      expect(r.stderr).not.toContain("ENOENT");
+    }
+    m(dir, "members", "down");
   });
   it("runs headless agent nodes in their own worktrees and applies the result", () => {
     const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });

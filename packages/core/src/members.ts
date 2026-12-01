@@ -21,6 +21,8 @@ export interface MemberInfo {
   group?: string;
   state: "starting" | "busy" | "idle" | "nudged" | "dead";
   task?: string;
+  /** 지금 작업(task)의 claim 토큰. worktree 반영과 멤버 해제는 이 배정일 때만 한다. */
+  claim?: string;
   lastSeen: string;
   nudgedAt?: string;
   /** 작업 중에 이동이 요청됨: 지금 노드를 끝내면 이 팀으로 옮긴다. */
