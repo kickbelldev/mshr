@@ -8,9 +8,8 @@ const { version } = JSON.parse(read("packages/cli/package.json"));
 
 describe("plugin folder", () => {
   it("uses the current brand mark as the MCP icon", async () => {
-    const { MARK_LIGHT, MARK_DARK } = await import("./mcp-icons.js");
-    expect(MARK_LIGHT).toBe(read("assets/brand/mark-light.svg"));
-    expect(MARK_DARK).toBe(read("assets/brand/mark-dark.svg"));
+    const { APP_ICON } = await import("./mcp-icons.js");
+    expect(APP_ICON).toBe(read("assets/brand/app-icon.svg"));
   });
 
   it("bundles the current @mshr/cli version", () => {

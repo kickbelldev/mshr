@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
-import { MARK_DARK, MARK_LIGHT } from "./mcp-icons.js";
+import { APP_ICON } from "./mcp-icons.js";
 import { recentProjects, recordProject } from "./recent.js";
 
 /**
@@ -26,10 +26,7 @@ const CWD_PROP = {
 const GRAPH_PROP = { type: "string", description: "Named graph (msh -g <name>). Leave out for the default graph." };
 
 const svg = (text: string) => `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
-export const ICONS = [
-  { src: svg(MARK_LIGHT), mimeType: "image/svg+xml", theme: "light" },
-  { src: svg(MARK_DARK), mimeType: "image/svg+xml", theme: "dark" },
-];
+export const ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
 
 const mapMeta = {
   ui: { resourceUri: MAP_URI },

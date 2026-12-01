@@ -16,5 +16,6 @@
         "mcp"
       ]
     }
-  }
+  },
+  "icon": "./assets/icon.png"
 }

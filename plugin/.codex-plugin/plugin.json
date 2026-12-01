@@ -31,6 +31,9 @@
     "defaultPrompt": [
       "Run this project's build, lint and tests as an msh task graph",
       "Show the mshr run map"
-    ]
+    ],
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png",
+    "brandColor": "#F25C1F"
   }
 }

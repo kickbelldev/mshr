@@ -13003,8 +13003,7 @@ import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
 // packages/cli/dist/mcp-icons.js
-var MARK_LIGHT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="mshr"><g fill="none" stroke="#1B2333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 52 H44 C53 52 58 47 59 39"/><path d="M16 31 L30 18 L48 28 M16 31 L30 40 L48 28"/></g><g fill="none" stroke="#1B2333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 25.5 L6 31 L1.5 36.5"/></g><rect x="9" y="23" width="7" height="16" rx="1.5" fill="#1B2333"/><circle cx="30" cy="18" r="5.5" fill="#F25C1F"/><circle cx="30" cy="40" r="5.5" fill="#F25C1F"/><circle cx="49" cy="28" r="6.5" fill="#F25C1F"/><circle cx="49" cy="28" r="8.5" fill="#F25C1F"/><rect x="51" y="27" width="12" height="9" rx="4.5" fill="#F25C1F"/><circle cx="62" cy="29.5" r="2.2" fill="#1B2333"/><circle cx="52.5" cy="25" r="1.8" fill="#1B2333"/><path d="M41.5 22.5 C42 18.5 47 18 47.5 21.5 C48 27 46.5 33 43.5 34 C41 34.5 40.5 28 41.5 22.5 Z" fill="#1B2333"/></svg>\n';
-var MARK_DARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="mshr"><g fill="none" stroke="#F3F5F8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 52 H44 C53 52 58 47 59 39"/><path d="M16 31 L30 18 L48 28 M16 31 L30 40 L48 28"/></g><g fill="none" stroke="#F3F5F8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 25.5 L6 31 L1.5 36.5"/></g><rect x="9" y="23" width="7" height="16" rx="1.5" fill="#F3F5F8"/><circle cx="30" cy="18" r="5.5" fill="#F25C1F"/><circle cx="30" cy="40" r="5.5" fill="#F25C1F"/><circle cx="49" cy="28" r="6.5" fill="#F25C1F"/><circle cx="49" cy="28" r="8.5" fill="#F25C1F"/><rect x="51" y="27" width="12" height="9" rx="4.5" fill="#F25C1F"/><circle cx="62" cy="29.5" r="2.2" fill="#F3F5F8"/><circle cx="52.5" cy="25" r="1.8" fill="#F3F5F8"/><path d="M41.5 22.5 C42 18.5 47 18 47.5 21.5 C48 27 46.5 33 43.5 34 C41 34.5 40.5 28 41.5 22.5 Z" fill="#F3F5F8"/></svg>\n';
+var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
 import { existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync9, renameSync as renameSync2, writeFileSync as writeFileSync6 } from "node:fs";
@@ -13045,10 +13044,7 @@ var CWD_PROP = {
 };
 var GRAPH_PROP = { type: "string", description: "Named graph (msh -g <name>). Leave out for the default graph." };
 var svg = (text2) => `data:image/svg+xml;base64,${Buffer.from(text2).toString("base64")}`;
-var ICONS = [
-  { src: svg(MARK_LIGHT), mimeType: "image/svg+xml", theme: "light" },
-  { src: svg(MARK_DARK), mimeType: "image/svg+xml", theme: "dark" }
-];
+var ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
 var mapMeta = {
   ui: { resourceUri: MAP_URI },
   // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
