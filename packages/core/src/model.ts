@@ -2,6 +2,15 @@
 export const MODEL_TIERS = ["fast", "default", "deep"] as const;
 export type ModelTier = (typeof MODEL_TIERS)[number];
 
+/**
+ * 클라이언트별 모델 등급표 (한곳에서 관리). 커넥터와 내장 러너가 같이 쓴다.
+ * claude: Claude Code 서브에이전트의 model과 claude -p --model. codex: 추론 강도 (서브에이전트 정의와 codex exec -c).
+ */
+export const CLIENT_TIERS = {
+  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } },
+} as const satisfies Record<string, Partial<Record<"fast" | "deep", ModelChoice>>>;
+
 export interface ModelChoice {
   /** 실제 모델 이름. 없으면 클라이언트 기본값. */
   model?: string;

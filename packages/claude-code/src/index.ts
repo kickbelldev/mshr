@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
@@ -12,7 +12,7 @@ export const AGENT_NAME = "mshr-step";
 export const AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 
 /** 모델 등급 → Agent 도구의 model 값. default는 지정하지 않는다 (서브에이전트 기본값 = 리드와 같은 모델). */
-export const TIERS = { fast: { model: "haiku" }, deep: { model: "opus" } } as const;
+export const TIERS = CLIENT_TIERS.claude;
 
 /** Agent 도구가 받는 model 값. 모델 이름을 직접 쓴 노드는 이름에 든 계열로 맞춘다 (claude-opus-... → opus). */
 const FAMILIES = ["haiku", "sonnet", "opus"] as const;

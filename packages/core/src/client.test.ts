@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { completeAgent } from "./agent.js";
+import { completeAgent, failAgent } from "./agent.js";
 import { claimForClient, releaseExpired } from "./client.js";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
@@ -40,13 +40,14 @@ describe("client connectors (subagents)", () => {
     const a = tasks.find((t) => t.id === "a")!;
     expect(a).toMatchObject({ title: "Implement part A", model: "fast" });
     expect(a.prompt).toContain("spec ready");
-    expect(a.prompt).toContain("msh -g api done a --summary");
+    expect(a.prompt).toContain(`MSHR_ROOT=${root} msh -g api done a --claim ${a.claim}`);
+    expect(a.claim).toBeDefined();
     expect(a.prompt).not.toContain("Do not run msh commands.");
     const b = tasks.find((t) => t.id === "b")!;
     expect(b.title).toBe("Implement part B");
-    expect(b.prompt).toMatch(/msh -g api done b --summary .* --result-file .*result\.json/);
+    expect(b.prompt).toMatch(/msh -g api done b --claim \S+ --summary .* --result-file .*result\.json/);
     const state = deriveState(store.events());
-    expect(state.nodes.get("a")).toMatchObject({ status: "claimed", claimedBy: "claude-code" });
+    expect(state.nodes.get("a")).toMatchObject({ status: "claimed", claimedBy: "claude-code", claimOwner: "client" });
     expect(state.nodes.get("a")!.claimUntil).toBeDefined();
     // 다시 불러도 이미 넘긴 노드는 안 나온다
     expect(claimForClient(store)).toEqual([]);
@@ -68,6 +69,35 @@ describe("client connectors (subagents)", () => {
     // 기한 없이 claim하면 풀리지 않는다
     claimForClient(store, { leaseMinutes: 0 });
     expect(releaseExpired(store, Date.now() + 10 * 24 * 3600_000)).toEqual([]);
+  });
+
+  it("ignores a late result or failure from a subagent whose claim was handed to another", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const first = claimForClient(store, { leaseMinutes: 1 }).find((t) => t.id === "a")!;
+    releaseExpired(store, Date.now() + 2 * 60_000);
+    const second = claimForClient(store).find((t) => t.id === "a")!;
+    expect(second.claim).not.toBe(first.claim);
+    expect(() => completeAgent(store, "a", { summary: "old", claim: first.claim })).toThrow(/no longer assigned to you/);
+    expect(() => failAgent(store, "a", "old gave up", first.claim)).toThrow(/no longer assigned to you/);
+    expect(deriveState(store.events()).nodes.get("a")!.status).toBe("claimed");
+    // 이벤트가 끼어들어도 상태는 지금 claim의 결과만 받는다
+    store.append({ type: "finish", id: "a", status: "failed", summary: "raced", claim: first.claim! });
+    expect(deriveState(store.events()).nodes.get("a")!.status).toBe("claimed");
+    completeAgent(store, "a", { summary: "new", claim: second.claim });
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "succeeded", summary: "new" });
+  });
+
+  it("does not release a claim that was handed over again after the expiry it saw", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const first = claimForClient(store, { leaseMinutes: 1 }).find((t) => t.id === "a")!;
+    // 두 프로세스가 같은 만료를 본다: 하나가 먼저 풀고, B가 다시 claim한 뒤, 다른 하나의 해제가 늦게 들어온다.
+    const late = { type: "release" as const, ids: ["a"], reason: "late", tokens: { a: first.claim! } };
+    releaseExpired(store, Date.now() + 2 * 60_000);
+    const second = claimForClient(store).find((t) => t.id === "a")!;
+    store.append(late);
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: second.claim });
   });
 
   it("maps model tiers for the built-in runners without changing the command when no model is set", () => {

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Codex 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(/subagents)에 스레드로 보이고,
@@ -11,7 +11,7 @@ import { modelChoice, type ClientConnector, type ClientTask, type DispatchContex
  */
 
 export const AGENTS = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" } as const;
-export const TIERS = { fast: { effort: "low" }, deep: { effort: "high" } } as const;
+export const TIERS = CLIENT_TIERS.codex;
 
 const agentFile = (name: string) => `.codex/agents/${name}.toml`;
 

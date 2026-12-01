@@ -3,10 +3,11 @@ import { join, resolve } from "node:path";
 import { claimNext, type AgentTask } from "./agent.js";
 import { readNotes } from "./notes.js";
 import { buildPrompt } from "./runners.js";
-import { deriveState } from "./state.js";
+import { shellQuote } from "./terminal.js";
+import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
-export { MODEL_TIERS, modelChoice, type ModelChoice, type ModelTier } from "./model.js";
+export { CLIENT_TIERS, MODEL_TIERS, modelChoice, type ModelChoice, type ModelTier } from "./model.js";
 
 /**
  * 클라이언트 커넥터: 리드가 일하는 클라이언트(Claude Code, Codex 등)의 기능으로 agent 노드를 처리한다.
@@ -44,6 +45,8 @@ export interface ClientTask {
   title: string;
   /** 노드의 model (등급 또는 모델 이름). 없으면 default. */
   model?: string;
+  /** 이 배정의 claim 토큰 (프롬프트의 msh done/fail --claim에 들어 있다). */
+  claim?: string;
   /** 서브에이전트에게 그대로 줄 프롬프트. 끝에 msh done/fail을 부르라는 지시가 들어 있다. */
   prompt: string;
   team?: string;
@@ -60,7 +63,7 @@ export interface ClaimAllOptions {
   leaseMinutes?: number;
   /** 한 번에 가져갈 최대 개수. */
   limit?: number;
-  /** 서브에이전트가 부를 msh 명령 (이름 있는 그래프면 "msh -g <name>"). */
+  /** 서브에이전트가 부를 msh 명령 (이름 있는 그래프면 "msh -g <name>"). 앞에 MSHR_ROOT가 붙는다. */
   msh?: string;
 }
 
@@ -75,7 +78,7 @@ export function claimForClient(store: Store, opts: ClaimAllOptions = {}): Client
   const tasks: ClientTask[] = [];
   const limit = opts.limit ?? Infinity;
   while (tasks.length < limit) {
-    const task = claimNext(store, { ...(opts.as ? { as: opts.as } : {}), ...(until ? { until } : {}) });
+    const task = claimNext(store, { owner: "client", ...(opts.as ? { as: opts.as } : {}), ...(until ? { until } : {}) });
     if (!task) break;
     tasks.push(clientTask(store, task, opts.msh ?? "msh"));
   }
@@ -89,6 +92,8 @@ export function clientTask(store: Store, task: AgentTask, msh = "msh"): ClientTa
   const resultPath = join(store.runDir(task.id), "result.json");
   // 지난 시도의 결과 파일이 남아 있으면 서브에이전트가 그것을 그대로 넘길 수 있다.
   if (task.result) rmSync(resultPath, { force: true });
+  // 서브에이전트가 노드의 cwd(프로젝트 밖일 수도 있다)에서 msh를 불러도 이 그래프를 찾게 MSHR_ROOT를 붙인다.
+  const command = `MSHR_ROOT=${shellQuote(store.root)} ${msh}`;
   const prompt = buildPrompt({
     id: task.id,
     instruction: task.instruction,
@@ -97,11 +102,12 @@ export function clientTask(store: Store, task: AgentTask, msh = "msh"): ClientTa
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
     cwd: resolve(store.root, node?.cwd ?? "."),
     ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),
-    finish: { msh },
+    finish: { msh: command, ...(task.claim ? { claim: task.claim } : {}) },
   });
   return {
     id: task.id,
     title: titleOf(task.instruction),
+    ...(task.claim ? { claim: task.claim } : {}),
     ...(node?.model ? { model: node.model } : {}),
     prompt,
     ...(task.team ? { team: task.team } : {}),
@@ -114,12 +120,18 @@ function titleOf(instruction: string): string {
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
 }
 
+/** 클라이언트 서브에이전트가 쥐고 있는 노드가 있는가 (msh wait가 idle로 보지 않는다). */
+export function clientWorking(state: GraphState): boolean {
+  return [...state.nodes.values()].some((ns) => ns.status === "claimed" && ns.claimOwner === "client");
+}
+
 /** 기한이 지난 claim을 풀어 다시 ready로. 푼 노드 id. */
 export function releaseExpired(store: Store, now = Date.now()): string[] {
   const state = deriveState(store.events());
-  const expired = [...state.nodes]
-    .filter(([, ns]) => ns.status === "claimed" && ns.claimUntil !== undefined && Date.parse(ns.claimUntil) <= now)
-    .map(([id]) => id);
-  if (expired.length > 0) store.append({ type: "release", ids: expired, reason: "claim expired (the subagent did not call msh done in time)" });
-  return expired;
+  const expired = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimUntil !== undefined && Date.parse(ns.claimUntil) <= now);
+  if (expired.length === 0) return [];
+  // 토큰을 함께 남긴다: 다른 프로세스가 먼저 풀고 다시 넘긴 claim을 이 해제가 늦게 풀지 않게.
+  const tokens = Object.fromEntries(expired.map(([id, ns]) => [id, ns.claimToken ?? ""]));
+  store.append({ type: "release", ids: expired.map(([id]) => id), reason: "claim expired (the subagent did not call msh done in time)", tokens });
+  return expired.map(([id]) => id);
 }

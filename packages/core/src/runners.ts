@@ -1,4 +1,4 @@
-import { modelChoice, type ModelChoice } from "./model.js";
+import { CLIENT_TIERS, modelChoice, type ModelChoice } from "./model.js";
 import { shellQuote } from "./terminal.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 
@@ -61,10 +61,7 @@ const PRESET_MODELS: Record<string, (m: ModelChoice) => RunnerSpec> = {
 };
 
 /** 내장 러너의 모델 등급 해석 (fast/deep → 실제 모델 또는 추론 강도). */
-export const PRESET_TIERS: Record<string, Partial<Record<"fast" | "deep", ModelChoice>>> = {
-  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
-  codex: { fast: { effort: "low" }, deep: { effort: "high" } },
-};
+export const PRESET_TIERS: Record<string, Partial<Record<"fast" | "deep", ModelChoice>>> = CLIENT_TIERS;
 
 /**
  * 러너 이름을 실행 방법으로. model(노드의 model)은 내장 러너면 명령에 넣는다 (지정이 없으면 명령이 예전과 같다).
@@ -95,7 +92,7 @@ export interface PromptInput {
    * 끝내는 방법. reply(기본): 마지막 줄 DONE/FAILED로 답한다 (헤드리스 러너가 출력을 읽는다).
    * msh: 에이전트가 직접 msh done/fail을 부른다 (클라이언트 서브에이전트). 값은 쓸 msh 명령 (예: "msh", "msh -g api").
    */
-  finish?: { msh: string };
+  finish?: { msh: string; claim?: string };
 }
 
 const RESULT_IN_PROMPT = 4000;
@@ -137,7 +134,7 @@ export function buildPrompt(input: PromptInput): string {
   }
   if (input.finish) {
     const msh = input.finish.msh;
-    const q = shellQuote(input.id);
+    const q = `${shellQuote(input.id)}${input.finish.claim ? ` --claim ${shellQuote(input.finish.claim)}` : ""}`;
     lines.push(
       "",
       "## When you finish",

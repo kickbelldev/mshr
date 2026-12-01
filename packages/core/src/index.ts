@@ -6,7 +6,7 @@ export { deriveState, depOutputs, hasStarted, isOk, isTerminal, launchable, type
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
-export { claimNext, completeAgent, failAgent, type AgentTask, type CompleteOptions } from "./agent.js";
+export { checkClaim, claimNext, completeAgent, failAgent, type AgentTask, type CompleteOptions } from "./agent.js";
 export { workerMain, workerPid } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
@@ -73,9 +73,11 @@ export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch } from "./map.js";
 export {
   claimForClient,
+  clientWorking,
   clientTask,
   DEFAULT_LEASE_MINUTES,
   MODEL_TIERS,
+  CLIENT_TIERS,
   modelChoice,
   releaseExpired,
   type ClaimAllOptions,

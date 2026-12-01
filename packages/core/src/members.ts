@@ -93,7 +93,7 @@ export function memberWork(state: GraphState, m: { name?: string; team: string; 
 }
 
 const busyWith = (state: GraphState, name: string) =>
-  [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
+  [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === name)?.[0];
 
 /** 대화형 에이전트가 사람의 확인을 기다릴 때 화면에 보이는 문구. */
 const ATTENTION_PATTERNS = [
@@ -156,7 +156,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     m.state = "dead";
     changed.add(name);
     result.dead.push(name);
-    const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimedBy === name).map(([id]) => id);
+    const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === name).map(([id]) => id);
     if (mine.length > 0) {
       store.append({ type: "release", ids: mine, reason: `member ${name} is gone` });
       result.released.push(...mine);

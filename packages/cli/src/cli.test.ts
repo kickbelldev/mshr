@@ -59,8 +59,11 @@ nodes:
     expect(r.tasks.map((t: { id: string }) => t.id).sort()).toEqual(["a", "b"]);
     const a = r.tasks.find((t: { id: string }) => t.id === "a");
     expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "haiku", description: "msh a" });
-    expect(a.dispatch.prompt).toContain("msh done a --summary");
+    expect(a.dispatch.prompt).toMatch(/MSHR_ROOT=\S+ msh done a --claim \S+ --summary/);
     expect(json("status").nodes.a).toMatchObject({ status: "claimed" });
+    // 서브에이전트가 일하는 동안 wait는 idle로 돌아오지 않는다
+    expect(json("wait", "--timeout", "1").reason).toBe("timeout");
+    expect(() => msh("done", "a", "--claim", "not-mine", "--summary", "x")).toThrow(/no longer assigned to you/);
     // 서브에이전트가 하듯 직접 done
     msh("done", "a", "--summary", "A");
     msh("done", "b", "--summary", "B");
@@ -71,7 +74,10 @@ nodes:
     writeFileSync(join(dir, ".codex/agents/mshr_step.toml"), "mine");
     expect(msh("connect", "codex")).toContain("kept .codex/agents/mshr_step.toml");
     expect(readFileSync(join(dir, ".codex/agents/mshr_step.toml"), "utf8")).toBe("mine");
-    expect(msh("connect")).toContain("claude-code");
+    // 클라이언트 감지 환경 변수가 없으면 인자 없는 connect는 목록을 보여 준다
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["MSHR_CLIENT", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID"].includes(k)));
+    const list = execFileSync(process.execPath, [CLI, "connect"], { cwd: dir, encoding: "utf8", env: clean });
+    expect(list).toMatch(/^usage: msh connect <client>\n {2}claude-code .*\n {2}codex /);
     expect(msh("skill", "clients")).toMatch(/^# mshr: agent nodes as subagents/);
   });
 

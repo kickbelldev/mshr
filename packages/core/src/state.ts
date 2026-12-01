@@ -15,6 +15,8 @@ export interface NodeState {
   /** claim한 세션 이름. */
   claimedBy?: string;
   claimedAt?: string;
+  /** claim한 쪽의 종류. member: 팀 멤버 세션, client: 리드 클라이언트의 서브에이전트, 없음: 리드 자신. */
+  claimOwner?: "member" | "client";
   /** 이 시각이 지나도록 끝나지 않으면 claim을 풀어 다시 ready로 (releaseExpired). */
   claimUntil?: string;
   /** 준비된 시각 (마지막 ready 또는 release). 오래 아무도 안 가져간 노드를 알리는 데 쓴다. */
@@ -95,6 +97,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
+        if (e.tokens?.[id] !== undefined && ns?.claimToken !== e.tokens[id]) continue;
         if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
       }
       continue;
@@ -117,7 +120,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
         break;
       case "claim":
-        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts, claimUntil: e.until });
+        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts, claimUntil: e.until, claimOwner: e.owner });
         break;
       case "finish":
         // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
@@ -125,6 +128,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
         if (!override && (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
         if (e.key && ns.key && e.key !== ns.key) break;
+        if (e.claim !== undefined && (ns.status !== "claimed" || ns.claimToken !== e.claim)) break;
         if (e.status !== "cached" && e.status !== "skipped") {
           const t = tally.get(e.id) ?? { attempts: 0, cost: 0 };
           tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });

@@ -21,6 +21,8 @@ export interface AgentTask {
   role?: string;
   /** 팀이 책임지는 파일. */
   owns?: string[];
+  /** 이 배정의 claim 토큰. msh done/fail --claim으로 넘기면 그 사이 다른 쪽에 다시 넘어간 노드를 건드리지 않는다. */
+  claim?: string;
 }
 
 export interface ClaimOptions {
@@ -30,6 +32,8 @@ export interface ClaimOptions {
   member?: { name: string; team: string; roles: string[] };
   /** 멤버가 아닌 claim의 이름 (클라이언트 서브에이전트에게 넘길 때, 예: claude-code). */
   as?: string;
+  /** 멤버가 아닌 claim의 종류. client면 리드 클라이언트의 서브에이전트가 처리 중이라는 뜻 (msh wait가 진행 중으로 본다). */
+  owner?: "client";
   /** 이 시각(ISO)까지 msh done이 없으면 claim이 풀린다 (releaseExpired). */
   until?: string;
 }
@@ -50,12 +54,14 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     )?.[0];
     if (!id) return null;
     const token = randomUUID();
-    store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(opts.until ? { until: opts.until } : {}) });
+    const owner = member ? "member" : opts.owner;
+    store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(owner ? { owner } : {}), ...(opts.until ? { until: opts.until } : {}) });
     if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
     const team = graph.nodes[id]!.team;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     if (team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    return describeTask(state, id, store);
+    const task = describeTask(state, id, store);
+    return task && { ...task, claim: token };
   }
   return null;
 }
@@ -84,6 +90,18 @@ export interface CompleteOptions {
   files?: string[];
   /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
   result?: unknown;
+  /** 이 결과를 낸 배정의 claim 토큰. 있으면 지금 claim과 같아야 받는다. */
+  claim?: string;
+}
+
+/** claim 토큰이 주어졌으면 그 배정이 아직 유효한지 본다. 아니면 오류. */
+export function checkClaim(id: string, ns: { status: string; claimToken?: string }, claim: string | undefined): void {
+  if (claim === undefined) return;
+  if (ns.status !== "claimed" || ns.claimToken !== claim) {
+    throw new Error(
+      `node ${id} is no longer assigned to you (your claim expired or was released, and it ${ns.status === "claimed" ? "was handed to someone else" : `is now ${ns.status}`}). Your result was not recorded; stop working on it.`,
+    );
+  }
 }
 
 /** agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다. */
@@ -92,6 +110,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const ns = state.nodes.get(id);
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
   // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
+  checkClaim(id, ns, opts.claim);
   if (!["claimed", "ready", "failed"].includes(ns.status)) throw new Error(`node ${id} is ${ns.status}, not claimed`);
   const node = state.graph!.nodes[id]!;
   if (resultSpec(node) && opts.result === undefined) {
@@ -111,7 +130,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   if (files === null) throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
   const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
   if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
-  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult });
+  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) });
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
   }
@@ -121,10 +140,11 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   }
 }
 
-export function failAgent(store: Store, id: string, reason?: string): void {
+export function failAgent(store: Store, id: string, reason?: string, claim?: string): void {
   const state = deriveState(store.events());
   const ns = state.nodes.get(id);
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
+  checkClaim(id, ns, claim);
   if (ns.status !== "claimed" && ns.status !== "ready") throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  store.append({ type: "finish", id, status: "failed", key: ns.key, summary: reason ?? "failed" });
+  store.append({ type: "finish", id, status: "failed", key: ns.key, summary: reason ?? "failed", ...(claim !== undefined ? { claim } : {}) });
 }

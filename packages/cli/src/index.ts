@@ -42,6 +42,8 @@ import {
   buildMapData,
   claimForClient,
   releaseExpired,
+  clientWorking,
+  checkClaim,
   DEFAULT_LEASE_MINUTES,
   shellQuote,
 } from "@mshr/core";
@@ -105,8 +107,9 @@ Run
   msh next --all [--client claude-code|codex] [--lease 60]
                                claim every ready agent node for you, each with a prompt
                                to hand to one subagent of your client (runs visibly, in parallel)
-  msh done <id> [--summary s | --file f] [--output file]
-  msh fail <id> [--reason s | --file f]
+  msh done <id> [--summary s | --file f] [--output file] [--claim token]
+  msh fail <id> [--reason s | --file f] [--claim token]
+                               --claim: only if this assignment is still yours (subagents get it in their prompt)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
@@ -259,6 +262,7 @@ async function main(argv: string[]): Promise<number> {
       all: { type: "boolean" },
       client: { type: "string" },
       lease: { type: "string" },
+      claim: { type: "string" },
       model: { type: "string" },
       force: { type: "boolean" },
     },
@@ -535,7 +539,8 @@ async function main(argv: string[]): Promise<number> {
         releaseExpired(store);
         const events = store.events();
         const state = deriveState(events);
-        const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store));
+        // 클라이언트 서브에이전트가 쥔 노드는 진행 중이다 (msh done을 부르면 아래 노드가 이어진다).
+        const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store)) && !clientWorking(state);
         let reason: string | null = waitReason(state, events, start, idle);
         // 조직 신호는 이유가 없을 때만 본다 (같은 신호는 한 번만 알린다).
         const signals = reason && reason !== "idle" ? [] : newSignals(store, events);
@@ -710,7 +715,12 @@ async function main(argv: string[]): Promise<number> {
       const id = needId(rest);
       const summary = fileText ?? values.summary;
       const before = deriveState(store.events());
-      const by = before.nodes.get(id)?.claimedBy;
+      const claim = values.claim;
+      // 넘겨받은 배정이 이미 끝났으면(기한이 지나 다른 쪽에 넘어갔으면) 아무것도 바꾸기 전에 거절한다.
+      const claimed = before.nodes.get(id);
+      if (claimed) checkClaim(id, claimed, claim);
+      // 팀 멤버가 맡은 노드만 멤버의 작업 공간과 상태를 다룬다 (클라이언트 이름이 멤버 이름과 같아도 섞이지 않게).
+      const by = memberClaim(before, id);
       let result: unknown;
       const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
       if (raw !== undefined) {
@@ -732,7 +742,7 @@ async function main(argv: string[]): Promise<number> {
           const reason =
             `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
             `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`;
-          failAgent(store, id, reason);
+          failAgent(store, id, reason, claim);
           freeMember(store, by);
           startWorker(store);
           out(`${id} failed: ${reason}`, { ok: false, reason });
@@ -741,7 +751,7 @@ async function main(argv: string[]): Promise<number> {
         files = applied.files;
         updateMember(store, by!, { base: undefined });
       }
-      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}) });
+      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}), ...(claim !== undefined ? { claim } : {}) });
       freeMember(store, by);
       await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       startWorker(store);
@@ -752,8 +762,8 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
-      failAgent(store, id, fileText ?? values.reason);
+      const by = memberClaim(deriveState(store.events()), id);
+      failAgent(store, id, fileText ?? values.reason, values.claim);
       freeMember(store, by);
       startWorker(store);
       out(`${id} failed`, { ok: true });
@@ -898,6 +908,12 @@ async function tellReleased(store: Store, id: string, by: string | undefined): P
   } catch {
     // 전달 실패: 멤버가 done 할 때 거절된다
   }
+}
+
+/** 팀 멤버가 claim한 노드면 그 멤버 이름 (클라이언트 서브에이전트나 리드의 claim이면 없음). */
+function memberClaim(state: ReturnType<typeof deriveState>, id: string): string | undefined {
+  const ns = state.nodes.get(id);
+  return ns?.claimOwner === "client" ? undefined : ns?.claimedBy;
 }
 
 function freeMember(store: Store, name: string | undefined): void {

@@ -227,7 +227,7 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
   saveMembers(store, members);
   const state = deriveState(store.events());
   const claimed = [...state.nodes]
-    .filter(([, ns]) => ns.status === "claimed" && ns.claimedBy && stopped.includes(ns.claimedBy))
+    .filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy && stopped.includes(ns.claimedBy))
     .map(([id]) => id);
   if (claimed.length > 0) store.append({ type: "release", ids: claimed, reason: "members stopped" });
   return { text: `stopped ${stopped.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped } };
@@ -241,7 +241,7 @@ export function moveMember(store: Store, name: string, team: string, roles?: str
   const m = members[name];
   if (!m || m.state === "dead") throw new Error(`no such member: ${name}`);
   checkHire(state.graph, members, team, 1, name);
-  const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimedBy === name);
+  const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === name);
   if (busy) {
     updateMember(store, name, { moveTo: team, ...(roles ? { roles } : {}) });
     return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };
@@ -356,7 +356,7 @@ export function orgView(store: Store): CmdResult {
         `nodes: ${nodes.length} (${count("ready")} ready, ${count("claimed")} in progress, ${nodes.filter(([id]) => ["succeeded", "cached"].includes(state.nodes.get(id)?.status ?? "")).length} done)`,
     );
     for (const [mname, m] of Object.entries(members).filter(([, m]) => m.team === name)) {
-      const task = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === mname)?.[0];
+      const task = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === mname)?.[0];
       lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
     }
   }

@@ -15,14 +15,18 @@ export type Event =
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
   | { type: "ready"; id: string; key: string }
   /** by: claim한 세션 이름 (호스트면 없음). */
-  /** until: 이 시각(ISO)까지 끝내지 않으면 claim이 풀린다 (클라이언트 서브에이전트용 기한). */
-  | { type: "claim"; id: string; token: string; by?: string; until?: string }
+  /**
+   * by: claim한 쪽 이름. owner: member(팀 멤버 세션) | client(리드 클라이언트의 서브에이전트) | 없음(리드 자신).
+   * until: 이 시각(ISO)까지 끝내지 않으면 claim이 풀린다 (클라이언트 서브에이전트용 기한).
+   */
+  | { type: "claim"; id: string; token: string; by?: string; owner?: ClaimOwner; until?: string }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */
   | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
   /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). */
-  | { type: "release"; ids: string[]; reason?: string }
+  /** tokens: 노드별로 풀 claim의 토큰. 있으면 그 claim일 때만 푼다 (그 사이 다시 넘어간 claim은 그대로). */
+  | { type: "release"; ids: string[]; reason?: string; tokens?: Record<string, string> }
   | {
       type: "finish";
       id: string;
@@ -35,6 +39,10 @@ export type Event =
       costUsd?: number;
       /** 노드가 남긴 구조화된 결과 (JSON). */
       result?: unknown;
+      /** 이 결과를 낸 claim의 토큰. 있으면 지금 claim과 같을 때만 받는다 (넘겨받은 뒤 늦게 온 이전 담당자의 결과는 버린다). */
+      claim?: string;
     };
+
+export type ClaimOwner = "member" | "client";
 
 export type TimedEvent = Event & { ts: string };
