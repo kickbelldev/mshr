@@ -68,9 +68,9 @@ describe("results", () => {
   it("requires a result from an interactive agent that declares one", async () => {
     plan({ version: 1, nodes: { a: { agent: "decide", result: "{ verdict }" } } });
     await run();
-    claimNext(store);
-    expect(() => completeAgent(store, "a", { summary: "ok" })).toThrow(/must hand over a result/);
-    completeAgent(store, "a", { summary: "ok", result: { verdict: "go" } });
+    const t = claimNext(store)!;
+    expect(() => completeAgent(store, "a", { claim: t.claim!, summary: "ok" })).toThrow(/must hand over a result/);
+    completeAgent(store, "a", { claim: t.claim!, summary: "ok", result: { verdict: "go" } });
     expect(state().nodes.get("a")!.result).toEqual({ verdict: "go" });
   });
 });

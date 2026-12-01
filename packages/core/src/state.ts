@@ -15,6 +15,12 @@ export interface NodeState {
   /** claim한 세션 이름. */
   claimedBy?: string;
   claimedAt?: string;
+  /** 멤버 worktree를 맞춘 커밋 (claim 때). 반영의 시작점. */
+  claimBase?: string;
+  /** 반영 예정인 커밋 (stage). checkpoint와 다르면 반영이 확인되지 않은 것. */
+  staged?: string;
+  /** 본 트리에 반영이 확인된 마지막 커밋 (applied). 다음 반영은 여기서부터. */
+  checkpoint?: string;
   /** 준비된 시각 (마지막 ready 또는 release). 오래 아무도 안 가져간 노드를 알리는 데 쓴다. */
   readyAt?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
@@ -35,6 +41,8 @@ export interface NodeState {
 export interface GraphState {
   graph: GraphSpec | null;
   nodes: Map<string, NodeState>;
+  /** 그래프 판: plan, patch마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
+  rev: number;
 }
 
 const OK: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "skipped"]);
@@ -47,6 +55,7 @@ export const isTerminal = (s: NodeStatus): boolean => TERMINAL.has(s);
 export function deriveState(events: TimedEvent[]): GraphState {
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
+  let rev = 0;
   const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
@@ -60,6 +69,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
   for (const e of events) {
     if (e.type === "plan") {
       graph = e.graph;
+      rev++;
       nodes = fresh(graph);
       tally.clear();
       continue;
@@ -78,6 +88,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
     }
     if (e.type === "patch") {
       graph = e.graph;
+      rev++;
       const next = new Map<string, NodeState>();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
@@ -93,7 +104,10 @@ export function deriveState(events: TimedEvent[]): GraphState {
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
-        if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
+        if (ns?.status !== "claimed") continue;
+        // 토큰을 남긴 해제는 그 배정일 때만 (그 사이 다시 넘어간 배정을 늦게 풀지 않게).
+        if (e.tokens && e.tokens[id] !== ns.claimToken) continue;
+        nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
       }
       continue;
     }
@@ -107,21 +121,49 @@ export function deriveState(events: TimedEvent[]): GraphState {
     }
     const ns = nodes.get(e.id);
     if (!ns) continue;
+    // 워커가 옛 그래프 판으로 계산한 이벤트는 버린다.
+    if ((e.type === "start" || e.type === "ready" || e.type === "finish") && e.rev !== undefined && e.rev !== rev) continue;
+    /** 이 배정의 기록인가 (토큰이 지금 claim과 같다). */
+    const holds = (token: string) => ns.status === "claimed" && ns.claimToken === token;
     switch (e.type) {
+      case "stage":
+        if (holds(e.token)) ns.staged = e.to;
+        break;
+      case "applied":
+        if (holds(e.token) && ns.staged === e.to) ns.checkpoint = e.to;
+        break;
       case "start":
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
         break;
       case "ready":
         if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
         break;
-      case "claim":
-        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts });
+      case "claim": {
+        // 리드의 takeover는 실패했거나 누가 쥐고 있던 노드도 가져온다 (이전 배정은 끝난다).
+        const from = e.takeover ? ["ready", "failed", "claimed"] : ["ready"];
+        if (!from.includes(ns.status)) break;
+        nodes.set(e.id, {
+          status: "claimed",
+          key: ns.key,
+          note: ns.note,
+          readyAt: ns.readyAt,
+          claimToken: e.token,
+          claimedAt: e.ts,
+          ...(e.by ? { claimedBy: e.by } : {}),
+          ...(e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
+        });
         break;
-      case "finish":
-        // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
-        // 실패한 agent 노드를 사람이나 호스트가 성공으로 덮어쓰는 것(msh done)은 허용한다.
-        const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
-        if (!override && (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
+      }
+      case "finish": {
+        // 배정의 결과는 그 배정이 지금도 유효할 때만 받는다.
+        if (e.claim !== undefined) {
+          if (!holds(e.claim)) break;
+        } else {
+          // 토큰 없는 결과: 워커의 실행 결과와, 토큰이 생기기 전에 쓰인 로그.
+          // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
+          const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
+          if (!override && (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
+        }
         if (e.key && ns.key && e.key !== ns.key) break;
         if (e.status !== "cached" && e.status !== "skipped") {
           const t = tally.get(e.id) ?? { attempts: 0, cost: 0 };
@@ -143,6 +185,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
           finishedAt: e.ts,
         });
         break;
+      }
     }
   }
 
@@ -151,7 +194,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes };
+  return { graph, nodes, rev };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

@@ -123,23 +123,47 @@ export interface ApplyResult {
   error?: string;
 }
 
-/** msh done: worktree의 변경을 커밋하고, base 이후 변경만 본 트리 작업 디렉터리에 적용한다 (전부 아니면 전무). */
-export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): ApplyResult {
+/** worktree의 지금 변경을 커밋한다 (변경이 없으면 HEAD 그대로). 그 커밋. */
+export function commitWorkspace(path: string, message: string, share: string[]): string {
   git(path, ["add", "-A", "--", ".", ...excludes(path, share)]);
   if (git(path, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
     git(path, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
   }
-  const commit = git(path, ["rev-parse", "HEAD"]);
-  const files = git(path, ["diff", "--name-only", base, commit]).split("\n").filter(Boolean);
-  if (files.length === 0) return { ok: true, files, commit };
-  const patch = execFileSync("git", ["diff", "--binary", base, commit], { cwd: path, maxBuffer: 256 * 1024 * 1024 });
+  return git(path, ["rev-parse", "HEAD"]);
+}
+
+/** from..to 사이에 바뀐 파일. */
+export function changedBetween(path: string, from: string, to: string): string[] {
+  return git(path, ["diff", "--name-only", from, to]).split("\n").filter(Boolean);
+}
+
+/**
+ * from..to 변경이 본 트리 작업 디렉터리에 들어가 있게 한다 (전부 아니면 전무). 몇 번 불러도 결과가 같다:
+ * 이미 들어가 있으면(거꾸로 빼낼 수 있으면) 아무것도 하지 않는다.
+ */
+export function ensureApplied(store: Store, path: string, from: string, to: string): ApplyResult {
+  const files = changedBetween(path, from, to);
+  if (files.length === 0) return { ok: true, files, commit: to };
+  const patch = execFileSync("git", ["diff", "--binary", from, to], { cwd: path, maxBuffer: 256 * 1024 * 1024 });
+  const apply = (args: string[]) => execFileSync("git", ["apply", "--whitespace=nowarn", ...args, "-"], { cwd: store.root, input: patch, stdio: ["pipe", "pipe", "pipe"] });
   try {
-    execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { cwd: store.root, input: patch, stdio: ["pipe", "pipe", "pipe"] });
-    return { ok: true, files, commit };
+    apply(["--check", "--reverse"]);
+    return { ok: true, files, commit: to }; // 이미 반영됨 (지난 시도가 반영 뒤에 멈췄다)
+  } catch {
+    // 아직 반영되지 않음
+  }
+  try {
+    apply([]);
+    return { ok: true, files, commit: to };
   } catch (e) {
     const err = (e as { stderr?: Buffer }).stderr?.toString().trim() ?? String(e);
-    return { ok: false, files, commit, error: err.split("\n").slice(0, 6).join("\n") };
+    return { ok: false, files, commit: to, error: err.split("\n").slice(0, 6).join("\n") };
   }
+}
+
+/** 헤드리스 실행: worktree의 변경을 커밋하고, base 이후 변경만 본 트리 작업 디렉터리에 적용한다 (전부 아니면 전무). */
+export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): ApplyResult {
+  return ensureApplied(store, path, base, commitWorkspace(path, message, share));
 }
 
 export function removeWorktree(store: Store, member: string): void {

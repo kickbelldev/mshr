@@ -1,3 +1,4 @@
+import { transition } from "./assign.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,16 +21,14 @@ export interface MemberInfo {
   target?: string;
   group?: string;
   state: "starting" | "busy" | "idle" | "nudged" | "dead";
-  task?: string;
   lastSeen: string;
   nudgedAt?: string;
   /** 작업 중에 이동이 요청됨: 지금 노드를 끝내면 이 팀으로 옮긴다. */
   moveTo?: string;
   /** 화면에 사람의 입력을 기다리는 프롬프트가 보임 (권한 확인, 폴더 신뢰 등). */
   attention?: string;
-  /** isolation: worktree일 때 이 멤버의 작업 공간과, 지금 작업의 기준 커밋. */
+  /** isolation: worktree일 때 이 멤버의 작업 공간. 지금 하는 일과 반영 기준은 배정(이벤트 로그)에 있다. */
   worktree?: string;
-  base?: string;
 }
 
 export type Members = Record<string, MemberInfo>;
@@ -156,12 +155,9 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     m.state = "dead";
     changed.add(name);
     result.dead.push(name);
-    const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimedBy === name).map(([id]) => id);
-    if (mine.length > 0) {
-      store.append({ type: "release", ids: mine, reason: `member ${name} is gone` });
-      result.released.push(...mine);
-      state = deriveState(store.events());
-    }
+    const released = transition(store, { type: "revoke", holder: name, reason: `member ${name} is gone` });
+    for (const e of released) if (e.type === "release") result.released.push(...e.ids);
+    if (released.length > 0) state = deriveState(store.events());
   }
 
   for (const [name, m] of Object.entries(members)) {
@@ -193,7 +189,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
       result.moved.push(name);
     }
     if (!m.term || !m.target || !adapters[m.term] || task || m.attention) continue;
-    if (m.state === "starting" || m.state === "busy") continue;
+    if (m.state === "starting") continue;
     if (reported.get(name)?.state === "working") continue; // 턴 중에 보낸 글은 끼어들거나 큐에 쌓인다
     if (memberWork(state, { name, ...m }).ready.length === 0) continue;
     if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
@@ -226,7 +222,7 @@ export function bootPrompt(name: string, team: string, roles: string[], owns: st
       : "Other members work in this directory at the same time.",
     "Write and change files with your file editing tools, never with shell heredocs, echo or sed: shell edits stop for a permission prompt that nobody may be watching. Keep shell commands simple (msh, npm, node), one command per call, with no multi-line strings and no > or quotes inside arguments. For longer text (a note, a question, a summary), write it to a file under .mshr/tmp/ with your file tool and pass --file <path> instead of the text.",
     `Loop: run \`msh work --as ${name}\`. It waits for a task meant for you and prints it.`,
-    "Do only that task. Then run `msh done <id> --summary \"<one line>\"` (or `msh fail <id> --reason \"...\"`) and run msh work again.",
+    "Do only that task. Then run the msh done command msh work printed with it (it carries your --claim token; or the msh fail command if you cannot finish) and run msh work again.",
     `If you need a decision from another role or team, ask: \`msh ask --role <role> "<question>" --as ${name} --wait\`.`,
     `Record conventions or decisions others in your role must follow: \`msh note --role <role> "<text>" --as ${name}\`.`,
     "If msh work says there is no task yet or none left, stop and wait; msh will message you when work is ready.",
@@ -382,7 +378,7 @@ export function describeSignal(s: Signal): string {
       return `members with nothing left in their team: ${s.members.join(", ")} (msh move <member> --team <t> to help elsewhere, or msh members down <member>)`;
     case "stuck-ask":
       return s.deadlock
-        ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: msh next ${s.node}, then msh done ${s.node} --summary "...")`
+        ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: msh next ${s.node}, then the msh done command it prints)`
         : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with msh next ${s.node}, or msh members up --role ${s.role})`;
   }
 }

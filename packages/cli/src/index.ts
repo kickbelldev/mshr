@@ -30,16 +30,15 @@ import {
   addNote,
   readNotes,
   loadAdapter,
-  updateMember,
   graphName,
-  applyWorktree,
-  sharePaths,
   explainNode,
   renderExplanation,
   budgetUse,
   describeBudget,
   overBudget,
   buildMapData,
+  transition,
+  type Claim,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
@@ -96,8 +95,10 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh done <id> [--summary s | --file f] [--output file]
-  msh fail <id> [--reason s | --file f]
+  msh done <id> --claim <token> [--summary s | --file f] [--output file]
+                               finish a node you claimed (msh next and msh work print the exact command)
+  msh fail <id> --claim <token> [--reason s | --file f]
+  msh done|fail <id> --takeover ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
@@ -113,6 +114,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
   msh task <id>                show a node's task again
   msh release <id>...          put claimed nodes back in the queue
+  msh unlock                   remove a graph lock left by an msh process that is gone
 
 Setup
   msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
@@ -246,14 +248,18 @@ async function main(argv: string[]): Promise<number> {
       file: { type: "string" },
       graph: { type: "string", short: "g" },
       path: { type: "boolean" },
+      claim: { type: "string" },
+      takeover: { type: "boolean" },
     },
   });
   const [command, ...rest] = positionals;
   // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다.
   if (values.graph) process.env.MSHR_GRAPH = values.graph;
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
-  const fileText = values.file !== undefined ? readFileSync(values.file, "utf8").trim() : undefined;
-  const text = (): string => fileText ?? rest.join(" ");
+  // 필요할 때 읽는다: done/fail은 대상 노드를 확인한 뒤에 읽는다.
+  let fileCache: string | undefined;
+  const fileText = (): string | undefined => (values.file !== undefined ? (fileCache ??= readFileSync(values.file, "utf8").trim()) : undefined);
+  const text = (): string => fileText() ?? rest.join(" ");
   const json = values.json === true;
   // 이름 있는 그래프에서는 안내 명령에도 -g를 붙인다 (그대로 복사해도 같은 그래프를 다루게).
   const withGraph = (t: string) => {
@@ -362,8 +368,15 @@ async function main(argv: string[]): Promise<number> {
     case "release": {
       const store = requireStore();
       if (rest.length === 0) needId(rest);
-      store.append({ type: "release", ids: rest, reason: "msh release" });
-      out(`released ${rest.join(", ")}`, { ok: true });
+      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const released = events.flatMap((e) => (e.type === "release" ? e.ids : []));
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      return 0;
+    }
+
+    case "unlock": {
+      const who = requireStore().unlock();
+      out(who ? `removed the graph lock (held by ${who})` : "no graph lock", { ok: true, removed: who ?? null });
       return 0;
     }
 
@@ -643,9 +656,10 @@ async function main(argv: string[]): Promise<number> {
     case "done": {
       const store = requireStore();
       const id = needId(rest);
-      const summary = fileText ?? values.summary;
       const before = deriveState(store.events());
-      const by = before.nodes.get(id)?.claimedBy;
+      // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file을 읽지 않고 끝낸다.
+      const claim = claimOf(before, id, values.claim, values.takeover);
+      const summary = fileText() ?? values.summary;
       let result: unknown;
       const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
       if (raw !== undefined) {
@@ -658,28 +672,14 @@ async function main(argv: string[]): Promise<number> {
       const dn = before.graph?.nodes[id];
       const declared = dn?.result ?? (dn?.planner ? "planner ops" : undefined);
       if (declared && result === undefined) throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
-      const member = by ? loadMembers(store)[by] : undefined;
-      let files: string[] | undefined;
-      if (member?.worktree && member.base && before.graph) {
-        // 멤버 작업 공간의 변경을 본 트리에 반영한다. 충돌하면 노드를 실패로 두고 리드가 정한다.
-        const applied = applyWorktree(store, member.worktree, member.base, `${id}: ${summary ?? "done"}`, sharePaths(before.graph));
-        if (!applied.ok) {
-          const reason =
-            `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
-            `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`;
-          failAgent(store, id, reason);
-          freeMember(store, by);
-          startWorker(store);
-          out(`${id} failed: ${reason}`, { ok: false, reason });
-          return 1;
-        }
-        files = applied.files;
-        updateMember(store, by!, { base: undefined });
-      }
-      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}) });
-      freeMember(store, by);
-      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+      // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
+      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
       startWorker(store);
+      if (r.failed) {
+        out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
+        return 1;
+      }
+      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       out(`${id} done. next: msh wait`, { ok: true });
       return 0;
     }
@@ -687,9 +687,8 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
-      failAgent(store, id, fileText ?? values.reason);
-      freeMember(store, by);
+      const claim = claimOf(deriveState(store.events()), id, values.claim, values.takeover);
+      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
       startWorker(store);
       out(`${id} failed`, { ok: true });
       return 0;
@@ -826,7 +825,6 @@ async function tellReleased(store: Store, id: string, by: string | undefined): P
   if (!by) return;
   const m = loadMembers(store)[by];
   if (!m) return;
-  freeMember(store, by);
   if (!m.term || !m.target || m.state === "dead") return;
   try {
     (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`);
@@ -835,8 +833,20 @@ async function tellReleased(store: Store, id: string, by: string | undefined): P
   }
 }
 
-function freeMember(store: Store, name: string | undefined): void {
-  if (name && loadMembers(store)[name]) updateMember(store, name, { state: "idle", task: undefined });
+/**
+ * done/fail의 배정: --claim의 token, 또는 --takeover(리드가 지금 맡아서 끝낸다).
+ * 노드가 없거나 agent 노드가 아니면 여기서 끝낸다 (파일을 읽기 전에).
+ */
+function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined): Claim {
+  if (state.graph?.nodes[id]?.agent === undefined || !state.nodes.has(id)) throw new UsageError(`not an agent node: ${id}`);
+  if (claim !== undefined && take) throw new UsageError("give either --claim or --takeover, not both");
+  if (claim !== undefined) return { claim };
+  if (take) return { takeover: true };
+  const ns = state.nodes.get(id)!;
+  throw new UsageError(
+    `msh done/fail needs the claim token of your assignment: --claim <token> (msh next and msh work print the exact command). ` +
+      `To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), add --takeover.`,
+  );
 }
 
 function needId(rest: string[]): string {

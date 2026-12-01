@@ -6,7 +6,19 @@ export { deriveState, depOutputs, hasStarted, isOk, isTerminal, launchable, type
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
-export { claimNext, completeAgent, failAgent, type AgentTask, type CompleteOptions } from "./agent.js";
+export {
+  claimNext,
+  completeAgent,
+  failAgent,
+  finishCommands,
+  takeover,
+  type AgentTask,
+  type Claim,
+  type CompleteOptions,
+  type CompleteResult,
+  type FailOptions,
+} from "./agent.js";
+export { decide, held, Refusal, transition, type Command } from "./assign.js";
 export { workerMain, workerPid } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";

@@ -75,10 +75,10 @@ describe("outputs", () => {
   it("refuses msh done when an agent node did not write its outputs", async () => {
     plan({ version: 1, nodes: { write: { agent: "write notes.md", outputs: ["notes.md"] } } });
     await runWorker(store);
-    claimNext(store);
-    expect(() => completeAgent(store, "write", { summary: "done" })).toThrow(/no file matches/);
+    const t = claimNext(store)!;
+    expect(() => completeAgent(store, "write", { claim: t.claim!, summary: "done" })).toThrow(/no file matches/);
     writeFileSync(join(root, "notes.md"), "hi");
-    completeAgent(store, "write", { summary: "done" });
+    completeAgent(store, "write", { claim: t.claim!, summary: "done" });
     expect(statuses()).toEqual({ write: "succeeded" });
   });
 });

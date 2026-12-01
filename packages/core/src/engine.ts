@@ -99,7 +99,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})`
             : null;
       if (skipWhy) {
-        store.append({ type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}` });
+        store.append({ type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -125,13 +125,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         const { outputs: _files, ...entry } = hit;
         decide("cached");
         store.restoreLog(key, id);
-        store.append({ type: "finish", id, status: "cached", key, ...entry });
+        store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
         progressed = true;
         continue;
       }
       if (node.agent !== undefined && !runner) {
         decide("handed-over");
-        store.append({ type: "ready", id, key });
+        store.append({ type: "ready", id, key, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -170,7 +170,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
           }));
         decide("ran");
-        store.append({ type: "start", id, key });
+        store.append({ type: "start", id, key, rev: state.rev });
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -185,7 +185,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         });
       } else {
         decide("ran");
-        store.append({ type: "start", id, key });
+        store.append({ type: "start", id, key, rev: state.rev });
         job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));

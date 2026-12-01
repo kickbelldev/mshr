@@ -1,3 +1,4 @@
+import { decide } from "./assign.js";
 import { descendants, expandReviews, expandTemplates, instantiate, isDynamicEach, validateGraph, type ValidationError } from "./graph.js";
 import { deriveState } from "./state.js";
 import type { Store } from "./store.js";
@@ -204,7 +205,7 @@ function patchLocked(store: Store, ops: PatchOp[]): PatchResult {
   }
   const result = applyPatch(state.graph, ops);
   store.append({ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes });
-  const toRelease = result.assigned.filter((id) => state.nodes.get(id)?.status === "claimed");
-  if (toRelease.length > 0) store.append({ type: "release", ids: toRelease, reason: "reassigned" });
+  // 다른 팀으로 옮긴 노드의 배정을 거둔다 (patch 전 상태에서 본 token으로: 같은 잠금 안이라 그대로다).
+  if (result.assigned.length > 0) for (const e of decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" })) store.append(e);
   return result;
 }

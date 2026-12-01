@@ -1,0 +1,320 @@
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimNext, completeAgent, failAgent, takeover } from "./agent.js";
+import { Refusal, transition } from "./assign.js";
+import { runWorker } from "./engine.js";
+import { updateMember } from "./members.js";
+import { patchGraph } from "./patch.js";
+import { deriveState } from "./state.js";
+import { Store } from "./store.js";
+import type { GraphSpec } from "./types.js";
+import { commitWorkspace, ensureApplied, ensureWorktree } from "./worktree.js";
+
+const SRC = dirname(fileURLToPath(import.meta.url));
+
+let root: string;
+let store: Store;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "mshr-assign-"));
+  store = Store.init(root);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const lead: GraphSpec = {
+  version: 1,
+  nodes: { a: { agent: "do a" }, b: { agent: "do b" }, c: { agent: "do c" }, after: { run: "echo after", needs: ["a"] } },
+};
+const status = (id: string) => deriveState(store.events()).nodes.get(id)?.status;
+
+describe("one writer for assignments", () => {
+  it("writes claim, release, stage and applied events only in assign.ts", () => {
+    const offenders: string[] = [];
+    const dirs = [SRC, join(SRC, "..", "..", "cli", "src")];
+    const files = dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "assign.ts").map((f) => join(d, f)));
+    expect(files.length).toBeGreaterThan(20);
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      // 명령(decide/transition의 인자)은 괜찮고, 이벤트를 직접 기록하는 것만 막는다
+      for (const m of text.matchAll(/append\(\{\s*type: "(claim|release|stage|applied)"/g)) offenders.push(`${f}: ${m[1]}`);
+      // 배정의 finish(claim token을 담은 것)도 assign.ts만 만든다
+      if (/append\(\{[^}]*type: "finish"[^}]*\bclaim\b/.test(text)) offenders.push(`${f}: finish with claim`);
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("assignment state machine", () => {
+  it("accepts a result only from the assignment that holds the node now", async () => {
+    store.append({ type: "plan", graph: lead });
+    await runWorker(store, { pollMs: 20 });
+    const first = claimNext(store, { only: "a" })!;
+    transition(store, { type: "revoke", ids: ["a"], reason: "test" });
+    const second = claimNext(store, { only: "a" })!;
+    expect(second.claim).not.toBe(first.claim);
+    // 이전 담당자의 늦은 done/fail은 거절되고 아무것도 기록되지 않는다
+    expect(() => completeAgent(store, "a", { claim: first.claim!, summary: "late" })).toThrow(Refusal);
+    expect(() => failAgent(store, "a", { claim: first.claim!, reason: "late" })).toThrow(/no longer assigned to you/);
+    expect(status("a")).toBe("claimed");
+    completeAgent(store, "a", { claim: second.claim!, summary: "on time" });
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "succeeded", summary: "on time" });
+    // 끝난 배정의 token으로 다시 끝낼 수 없다
+    expect(() => completeAgent(store, "a", { claim: second.claim!, summary: "again" })).toThrow(/no longer assigned/);
+  });
+
+  it("lets the lead take over a failed or claimed node, ending the earlier assignment", async () => {
+    store.append({ type: "plan", graph: lead });
+    await runWorker(store, { pollMs: 20 });
+    const held = claimNext(store, { only: "b" })!;
+    failAgent(store, "b", { claim: held.claim!, reason: "stuck" });
+    expect(status("b")).toBe("failed");
+    expect(() => completeAgent(store, "b", { claim: held.claim!, summary: "x" })).toThrow(/no longer assigned/);
+    completeAgent(store, "b", { takeover: true, summary: "fixed by the lead" });
+    expect(status("b")).toBe("succeeded");
+
+    const c = claimNext(store, { only: "c" })!;
+    const mine = takeover(store, "c");
+    expect(() => completeAgent(store, "c", { claim: c.claim!, summary: "old holder" })).toThrow(/no longer assigned/);
+    completeAgent(store, "c", { claim: mine, summary: "lead" });
+    expect(status("c")).toBe("succeeded");
+    // 끝난 노드는 넘겨받을 수 없다 (다시 하려면 rerun)
+    expect(() => takeover(store, "c")).toThrow(/only a ready, claimed or failed node/);
+  });
+
+  it("records nothing when describing the task fails", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { up: { run: "echo up" }, x: { agent: "use up", needs: ["up"] } } } });
+    await runWorker(store, { pollMs: 20 });
+    const outputLog = store.outputLog.bind(store);
+    store.outputLog = () => {
+      throw new Error("disk gone");
+    };
+    const n = store.events().length;
+    expect(() => claimNext(store)).toThrow(/disk gone/);
+    store.outputLog = outputLog;
+    expect(store.events().length).toBe(n);
+    expect(status("x")).toBe("ready");
+  });
+
+  it("ignores worker events computed from an older graph", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "old" } } } });
+    const rev = deriveState(store.events()).rev;
+    patchGraph(store, [{ op: "replace", id: "a", node: { agent: "new" } }]);
+    store.append({ type: "ready", id: "a", key: "old-key", rev });
+    expect(status("a")).toBe("pending");
+    store.append({ type: "ready", id: "a", key: "new-key", rev: deriveState(store.events()).rev });
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "ready", key: "new-key" });
+  });
+});
+
+describe("applying a member's worktree", () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  const setup = async (node: GraphSpec["nodes"][string]) => {
+    git(root, "init", "-q");
+    writeFileSync(join(root, ".gitignore"), ".mshr\n");
+    writeFileSync(join(root, "a.txt"), "one\n");
+    git(root, "add", "-A");
+    git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    process.env.MSHR_WORKTREES = join(root, ".wt");
+    const graph: GraphSpec = { version: 1, teams: { t: { owns: ["**"] } }, org: { isolation: "worktree" }, nodes: { edit: node } };
+    store.append({ type: "plan", graph });
+    const worktree = ensureWorktree(store, "m", ["node_modules"]);
+    updateMember(store, "m", { team: "t", roles: ["dev"], worktree });
+    await runWorker(store, { pollMs: 20 });
+    const task = claimNext(store, { member: { name: "m", team: "t", roles: ["dev"], worktree } })!;
+    return { worktree, claim: task.claim! };
+  };
+  afterEach(() => {
+    delete process.env.MSHR_WORKTREES;
+  });
+
+  it("checks declared outputs in the worktree before anything reaches the main tree", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev", outputs: ["out.txt"] });
+    writeFileSync(join(worktree, "changed.txt"), "changed\n");
+    expect(() => completeAgent(store, "edit", { claim, summary: "partial" })).toThrow(/no file matches/);
+    expect(existsSync(join(root, "changed.txt"))).toBe(false); // 본 트리는 그대로
+    expect(store.events().some((e) => e.type === "stage")).toBe(false);
+    writeFileSync(join(worktree, "out.txt"), "out\n");
+    expect(completeAgent(store, "edit", { claim, summary: "complete" })).toEqual({});
+    expect(readFileSync(join(root, "changed.txt"), "utf8")).toBe("changed\n");
+    expect(readFileSync(join(root, "out.txt"), "utf8")).toBe("out\n");
+    expect(status("edit")).toBe("succeeded");
+  });
+
+  it("resumes after a stop between applying and the checkpoint without applying twice", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    writeFileSync(join(worktree, "a.txt"), "one\ntwo\n");
+    // 지난 시도: 반영 예정을 기록하고 반영까지 한 뒤, 체크포인트를 남기기 전에 멈췄다
+    const c1 = commitWorkspace(worktree, "edit: first", ["node_modules"]);
+    transition(store, { type: "stage", id: "edit", token: claim, to: c1 });
+    const base = deriveState(store.events()).nodes.get("edit")!.claimBase!;
+    expect(ensureApplied(store, worktree, base, c1).ok).toBe(true);
+    // 멤버가 하나 더 고치고 다시 done
+    writeFileSync(join(worktree, "a.txt"), "one\ntwo\nthree\n");
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\ntwo\nthree\n");
+    const ns = deriveState(store.events()).nodes.get("edit")!;
+    expect(ns.status).toBe("succeeded");
+    expect(store.events().filter((e) => e.type === "applied")).toHaveLength(2);
+  });
+
+  it("fails the node without touching the main tree when the changes conflict", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    writeFileSync(join(worktree, "a.txt"), "one\nmine\n");
+    writeFileSync(join(root, "a.txt"), "one\ntheirs\n");
+    const r = completeAgent(store, "edit", { claim, summary: "done" });
+    expect(r.failed).toMatch(/could not apply m's changes/);
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\ntheirs\n");
+    expect(status("edit")).toBe("failed");
+  });
+
+  it("does not apply a member's current work when the lead finishes an older node", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    failAgent(store, "edit", { claim, reason: "gave up" });
+    patchGraph(store, [{ op: "add", id: "next", node: { agent: "next", team: "t", role: "dev" } }]);
+    await runWorker(store, { pollMs: 20 });
+    const next = claimNext(store, { member: { name: "m", team: "t", roles: ["dev"], worktree } })!;
+    writeFileSync(join(worktree, "a.txt"), "one\nfor next\n");
+    completeAgent(store, "edit", { takeover: true, summary: "by hand" });
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\n");
+    expect(deriveState(store.events()).nodes.get("next")).toMatchObject({ status: "claimed", claimToken: next.claim });
+    completeAgent(store, "next", { claim: next.claim!, summary: "done" });
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\nfor next\n");
+  });
+});
+
+describe("random command sequences (model check)", () => {
+  /** 작은 시드 고정 난수 (mulberry32). */
+  const rng = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  it("never lets a stale or foreign token change a node, over many random interleavings", async () => {
+    const ids = ["a", "b", "c", "d"];
+    const graph: GraphSpec = { version: 1, nodes: Object.fromEntries(ids.map((id) => [id, { agent: `do ${id}` }])) };
+    for (let seed = 1; seed <= 12; seed++) {
+      const r = rng(seed);
+      const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!;
+      rmSync(root, { recursive: true, force: true });
+      root = mkdtempSync(join(tmpdir(), "mshr-model-"));
+      store = Store.init(root);
+      store.append({ type: "plan", graph });
+      await runWorker(store, { pollMs: 5 });
+      const tokens: string[] = ["never-issued"];
+      for (let step = 0; step < 120; step++) {
+        const before = deriveState(store.events());
+        const id = pick(ids);
+        const ns = before.nodes.get(id)!;
+        const current = ns.status === "claimed" ? ns.claimToken : undefined;
+        const op = pick(["claim", "done", "fail", "revoke", "takeover", "rerun", "worker"] as const);
+        const token = pick(tokens);
+        let ok = true;
+        try {
+          if (op === "claim") {
+            const t = claimNext(store, { only: id });
+            if (t) tokens.push(t.claim!);
+            ok = t !== null;
+            expect(ok).toBe(ns.status === "ready");
+          } else if (op === "done") completeAgent(store, id, { claim: token, summary: `by ${token.slice(0, 6)}` });
+          else if (op === "fail") failAgent(store, id, { claim: token, reason: "x" });
+          else if (op === "revoke") transition(store, { type: "revoke", ids: [id], reason: "test" });
+          else if (op === "takeover") tokens.push(takeover(store, id));
+          else if (op === "rerun") patchGraph(store, [{ op: "rerun", id }]);
+          else await runWorker(store, { pollMs: 5 });
+        } catch (e) {
+          if (!(e instanceof Refusal)) throw e;
+          ok = false;
+        }
+        const after = deriveState(store.events()).nodes.get(id)!;
+        if (op === "done" || op === "fail") {
+          // 받아들여지는 것은 지금 배정의 token뿐이고, 거절되면 아무것도 바뀌지 않는다
+          expect(ok).toBe(token === current);
+          if (ok) expect(after.status).toBe(op === "done" ? "succeeded" : "failed");
+          else expect(after.status).toBe(ns.status);
+        }
+        if (op === "takeover") expect(ok).toBe(["ready", "failed", "claimed"].includes(ns.status));
+        if (op === "revoke" && ns.status === "claimed") expect(after.status).toBe("ready");
+        // 배정이 바뀌면 이전 token은 다시 쓸 수 없다
+        if (current && after.claimToken !== current) expect(after.status === "claimed" ? after.claimToken : undefined).not.toBe(current);
+      }
+    }
+  });
+
+  it("hands each ready node to exactly one of several processes claiming at once", async () => {
+    const many: GraphSpec = { version: 1, nodes: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`n${i}`, { agent: `task ${i}` }])) };
+    store.append({ type: "plan", graph: many });
+    await runWorker(store, { pollMs: 5 });
+    const dist = join(SRC, "..", "dist", "index.js");
+    if (!existsSync(dist)) return; // 빌드 전에는 건너뛴다 (pnpm test는 빌드 뒤에 돈다)
+    const script = `import { Store, claimNext } from ${JSON.stringify(dist)};
+const store = new Store(${JSON.stringify(root)}); const got = [];
+for (;;) { const t = claimNext(store); if (!t) break; got.push(t.id); }
+console.log(JSON.stringify(got));`;
+    const runs = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        new Promise<string[]>((res, rej) => {
+          const p = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+          let out = "";
+          p.stdout.on("data", (d) => (out += d));
+          p.on("close", (code) => (code === 0 ? res(JSON.parse(out)) : rej(new Error(`exit ${code}`))));
+        }),
+      ),
+    );
+    const all = runs.flat();
+    expect(all.length).toBe(30);
+    expect(new Set(all).size).toBe(30);
+    expect(store.events().filter((e) => e.type === "claim")).toHaveLength(30);
+  });
+});
+
+describe("graph lock", () => {
+  const lockDir = () => join(store.dir, "graph.lock");
+  const plant = (owner: object, ageMs = 0) => {
+    mkdirSync(lockDir());
+    writeFileSync(join(lockDir(), "owner.json"), JSON.stringify(owner));
+    if (ageMs) {
+      const t = new Date(Date.now() - ageMs);
+      utimesSync(lockDir(), t, t);
+    }
+  };
+  const ownerId = () => JSON.parse(readFileSync(join(lockDir(), "owner.json"), "utf8")).id;
+
+  it("never takes a lock from a live owner, however old it is", () => {
+    plant({ pid: process.ppid, host: hostname(), id: "live" }, 60 * 60_000);
+    expect(() => store.withLock(() => 1, { timeoutMs: 100 })).toThrow(/held by pid .* run msh unlock/);
+    expect(ownerId()).toBe("live");
+  });
+
+  it("never takes a lock held on another host (shared file systems are not supported)", () => {
+    plant({ pid: 1, host: "some-other-host", id: "remote" }, 60 * 60_000);
+    expect(() => store.withLock(() => 1, { timeoutMs: 100 })).toThrow(/some-other-host/);
+    expect(ownerId()).toBe("remote");
+    expect(store.unlock()).toBe("pid 1 on some-other-host");
+    expect(store.withLock(() => 2, { timeoutMs: 100 })).toBe(2);
+  });
+
+  it("reclaims a lock whose owner process is gone, and an ownerless one only once it is old", () => {
+    const dead = spawnSync(process.execPath, ["-e", "0"]).pid!;
+    plant({ pid: dead, host: hostname(), id: "dead" });
+    expect(store.withLock(() => JSON.parse(readFileSync(join(lockDir(), "owner.json"), "utf8")).pid, { timeoutMs: 1000 })).toBe(process.pid);
+    expect(existsSync(lockDir())).toBe(false);
+    mkdirSync(lockDir());
+    expect(() => store.withLock(() => 1, { timeoutMs: 50 })).toThrow(/could not lock/);
+    const t = new Date(Date.now() - 60_000);
+    utimesSync(lockDir(), t, t);
+    expect(store.withLock(() => 1, { timeoutMs: 1000 })).toBe(1);
+  });
+
+  it("releases only its own lock, and nests inside one process", () => {
+    store.withLock(() => {
+      expect(store.withLock(() => 2, { timeoutMs: 50 })).toBe(2);
+      writeFileSync(join(lockDir(), "owner.json"), JSON.stringify({ pid: process.ppid, host: hostname(), id: "someone-else" }));
+    });
+    expect(existsSync(lockDir())).toBe(true);
+  });
+});

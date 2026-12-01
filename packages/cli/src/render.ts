@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -108,10 +108,10 @@ export function renderTask(task: AgentTask): string {
       if (u.log) lines.push(`    full output: ${u.log}`);
     }
   }
-  if (task.result) {
-    lines.push(`result to hand over (JSON): ${task.result}`);
-    lines.push(`when finished: msh done ${task.id} --summary "..." --result-file result.json  (or --result '<json>'; msh fail ${task.id} --reason "...")`);
-  } else lines.push(`when finished: msh done ${task.id} --summary "..."  (or msh fail ${task.id} --reason "...")`);
+  if (task.result) lines.push(`result to hand over (JSON): ${task.result}`);
+  // 받은 배정의 token이 든 명령 그대로 (다른 사람에게 넘어간 뒤 늦게 불러도 그 배정을 건드리지 못한다).
+  const cmd = finishCommands(task);
+  lines.push(`when finished: ${cmd.done}${task.result ? "  (or --result '<json>')" : ""}`, `if you cannot finish it: ${cmd.fail}`);
   return lines.join("\n");
 }
 

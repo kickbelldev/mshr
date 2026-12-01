@@ -110,10 +110,10 @@ describe("signals for the lead", () => {
     mkdirSync(join(root, "src/search"), { recursive: true });
     store.append({ type: "plan", graph: { ...org, nodes: { api: org.nodes.api! } } });
     await runWorker(store);
-    claimNext(store, { member: be });
+    const api = claimNext(store, { member: be })!;
     writeFileSync(join(root, "src/checkout/cart.js"), "x");
     writeFileSync(join(root, "src/search/index.js"), "y");
-    completeAgent(store, "api", { summary: "done" });
+    completeAgent(store, "api", { claim: api.claim!, summary: "done" });
     const touched = store.events().filter((e) => e.type === "touched");
     expect(touched).toHaveLength(1);
     expect(touched[0]).toMatchObject({ node: "api", outside: [{ file: "src/search/index.js", owner: "search" }] });
@@ -193,8 +193,8 @@ describe("waiting on members", () => {
     updateMember(store, "co-be", { team: "checkout", roles: ["backend"], state: "idle" });
     updateMember(store, "s1", { team: "search", roles: ["x"], state: "idle" });
     claimNext(store, { member: be });
-    claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } });
-    completeAgent(store, "idx", { summary: "ok" });
+    const idx = claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } })!;
+    completeAgent(store, "idx", { claim: idx.claim!, summary: "ok" });
     const state = deriveState(store.events());
     expect(membersActive(state, loadMembers(store))).toBe(true);
     const idle = orgSignals(state, loadMembers(store)).find((s) => s.kind === "idle-members");
@@ -216,8 +216,8 @@ describe("cross-team work", () => {
     await runWorker(store);
     const a = { name: "a-be", team: "a", roles: ["be"] };
     const b = { name: "b-be", team: "b", roles: ["be"] };
-    claimNext(store, { member: a });
-    completeAgent(store, "impl", { summary: "built" });
+    const impl = claimNext(store, { member: a })!;
+    completeAgent(store, "impl", { claim: impl.claim!, summary: "built" });
     await runWorker(store);
     expect(claimNext(store, { member: a })).toBeNull(); // 자기 팀 작업은 리뷰 못 함
     expect(claimNext(store, { member: b })?.id).toBe("impl-review");
@@ -225,8 +225,9 @@ describe("cross-team work", () => {
     patchGraph(store, [{ op: "add", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "b-be" } }]);
     await runWorker(store);
     expect(claimNext(store, { member: b })).toBeNull(); // 자기 질문에는 답하지 않음
-    expect(claimNext(store, { member: a })?.id).toBe("ask-1");
-    completeAgent(store, "ask-1", { summary: "{code, message}" });
+    const ask = claimNext(store, { member: a })!;
+    expect(ask.id).toBe("ask-1");
+    completeAgent(store, "ask-1", { claim: ask.claim!, summary: "{code, message}" });
     expect(readNotes(store, "be")).toContain("{code, message}");
   });
 });
@@ -270,8 +271,9 @@ describe("questions nobody answers", () => {
       ["ask-2", true],
     ]);
     // 리드가 ask-1에 답하면 a-be가 풀려나 ask-2에 답할 수 있으니 교착이 풀린다.
-    expect(claimNext(store, { only: "ask-1" })?.id).toBe("ask-1");
-    completeAgent(store, "ask-1", { summary: "{code, message}" });
+    const ask = claimNext(store, { only: "ask-1" })!;
+    expect(ask.id).toBe("ask-1");
+    completeAgent(store, "ask-1", { claim: ask.claim!, summary: "{code, message}" });
     expect(signals()).toEqual([]);
   });
 });

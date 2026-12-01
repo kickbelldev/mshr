@@ -55,7 +55,12 @@ nodes:
     const { task } = json("next");
     expect(task.id).toBe("review");
     expect(task.upstream[0].summary).toContain("built");
-    msh("done", "review", "--summary", "fine");
+    // 안내한 마무리 명령에 받은 배정의 token이 들어 있고, token 없는 done은 거절된다
+    expect(task.claim).toMatch(/^[0-9a-f-]{36}$/);
+    expect(msh("task", "review")).toContain("msh done review --takeover");
+    expect(() => msh("done", "review", "--summary", "fine")).toThrow(/needs the claim token.*--takeover/s);
+    expect(() => msh("done", "review", "--claim", "not-mine", "--summary", "fine")).toThrow(/no longer assigned to you/);
+    msh("done", "review", "--claim", task.claim, "--summary", "fine");
     const done = json("wait", "--timeout", "10");
     expect(done.reason).toBe("done");
     expect(done.nodes.ship.status).toBe("succeeded");
@@ -132,7 +137,7 @@ nodes:
     writeFileSync(join(wt, "a.txt"), "one\ntwo\n");
     writeFileSync(join(wt, "b.txt"), "not my team\n");
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n"); // 본 트리는 아직 그대로
-    m(wt, "done", "edit", "--summary", "added two");
+    m(wt, "done", "edit", "--claim", task.claim, "--summary", "added two");
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\ntwo\n");
     expect(readFileSync(join(dir, "b.txt"), "utf8")).toBe("not my team\n");
     expect(m(dir, "org")).toContain("b.txt [u]");
@@ -225,7 +230,8 @@ nodes:
     const mpath = join(dir, ".mshr", "members.json");
     const now = new Date().toISOString();
     writeFileSync(mpath, JSON.stringify({ "u-be": { team: "users", roles: ["backend"], state: "busy", lastSeen: now } }));
-    expect(msh("work", "--as", "u-be", "--timeout", "5")).toContain("u1");
+    const u1 = JSON.parse(msh("work", "--as", "u-be", "--timeout", "5", "--json")).task;
+    expect(u1.id).toBe("u1");
     expect(() => msh("team", "rm", "users")).toThrow(/still has members: u-be/);
     const r = json("team", "merge", "users", "--into", "todos");
     expect(r).toMatchObject({ ok: true, nodes: 2, members: ["u-be"] });
@@ -238,7 +244,7 @@ nodes:
     expect(JSON.parse(readFileSync(mpath, "utf8"))["u-be"].team).toBe("todos");
     // 진행 중이던 u1은 claim이 그대로고, 옮겨 간 멤버가 끝낼 수 있다.
     expect(msh("show", "u1")).toMatch(/claimed/);
-    msh("done", "u1", "--summary", "ok");
+    msh("done", "u1", "--claim", u1.claim, "--summary", "ok");
     expect(msh("show", "u1")).toMatch(/succeeded/);
     // 이제 멤버가 없는 팀은 지울 수 있다.
     msh("team", "add", "spare");

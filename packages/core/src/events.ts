@@ -11,17 +11,28 @@ export type Event =
   | { type: "patch"; ops: PatchOp[]; graph: GraphSpec; reset: string[]; force?: string[]; notes?: Record<string, string> }
   /** 죽은 워커가 남긴 running 노드를 다시 대기 상태로. */
   | { type: "requeue"; ids: string[]; notes?: Record<string, string> }
-  | { type: "start"; id: string; key: string }
+  /**
+   * 워커가 만든 이벤트(start, ready, 캐시·건너뛰기 finish)의 rev: 워커가 읽은 그래프 판(graphRev).
+   * 그 사이 그래프가 바뀌었으면 상태에 반영되지 않는다 (옛 그래프로 계산한 키가 새 노드에 붙지 않게).
+   */
+  | { type: "start"; id: string; key: string; rev?: number }
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
-  | { type: "ready"; id: string; key: string }
-  /** by: claim한 세션 이름 (호스트면 없음). */
-  | { type: "claim"; id: string; token: string; by?: string }
+  | { type: "ready"; id: string; key: string; rev?: number }
+  /**
+   * 배정. token은 이 배정의 신원이고, 이 배정을 끝내거나 푸는 모든 기록에 같은 token이 있어야 한다.
+   * by: 쥔 쪽 (멤버 이름, 리드면 없음). base: 멤버 worktree를 맞춘 커밋 (반영의 시작점).
+   */
+  | { type: "claim"; id: string; token: string; by?: string; base?: string; takeover?: boolean }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */
   | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
-  /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). */
-  | { type: "release"; ids: string[]; reason?: string }
+  /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). tokens: 노드별로 푼 배정 (다른 배정이면 무시). */
+  | { type: "release"; ids: string[]; reason?: string; tokens?: Record<string, string> }
+  /** 반영 예정: 쥔 쪽 작업 공간의 커밋 to를 본 트리에 반영하려 한다 (from은 지난 체크포인트). */
+  | { type: "stage"; id: string; token: string; to: string }
+  /** 체크포인트: 커밋 to까지 본 트리에 반영됐다. 다음 반영은 여기서부터. */
+  | { type: "applied"; id: string; token: string; to: string }
   | {
       type: "finish";
       id: string;
@@ -34,6 +45,10 @@ export type Event =
       costUsd?: number;
       /** 노드가 남긴 구조화된 결과 (JSON). */
       result?: unknown;
+      /** agent 노드: 이 결과를 낸 배정의 token. */
+      claim?: string;
+      /** 워커가 낸 캐시·건너뛰기 결과: 그때의 그래프 판. */
+      rev?: number;
     };
 
 export type TimedEvent = Event & { ts: string };

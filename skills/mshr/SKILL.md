@@ -139,7 +139,7 @@ msh wait            # blocks until you are needed (default timeout 60s)
 
 | First line | What to do |
 |---|---|
-| `agent node ready` | `msh next`, do the work, `msh done <id> --summary "..."` |
+| `agent node ready` | `msh next`, do the work, then the `msh done <id> --claim <token> ...` command it printed |
 | `a node failed` | `msh show <id>` (summary) or `msh show <id> --log` (full output), fix, then edit the graph or `msh rerun <id>` |
 | `still running (timeout)` | call `msh wait` again |
 | `all nodes finished` | done; report to the user |
@@ -151,10 +151,12 @@ Keep calling `msh wait` until it says `all nodes finished`. Use `--timeout <sec>
 ## 3. Handle agent nodes
 
 ```sh
-msh next                               # claims one ready agent node, prints instruction + upstream summaries
-msh done review --summary "2 failures, both from the null check in parse.ts"
-msh fail review --reason "cannot reproduce"   # if you cannot complete it
+msh next                               # claims one ready agent node, prints instruction, upstream summaries and its claim token
+msh done review --claim <token> --summary "2 failures, both from the null check in parse.ts"
+msh fail review --claim <token> --reason "cannot reproduce"   # if you cannot complete it
 ```
+
+`msh next` prints the exact `msh done` / `msh fail` command with the token; copy it. The token is your assignment: if the node is released, re-planned or taken over meanwhile, your late `msh done` is refused and nothing is recorded. To finish a node you do not hold (a failed node you fixed by hand, or one stuck with someone else), use `--takeover` instead of `--claim`.
 
 Downstream nodes start as soon as you call `msh done`. Other run nodes keep running while you work. You may hand an agent node to a subagent.
 

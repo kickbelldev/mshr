@@ -25,8 +25,8 @@ describe("buildMapData", () => {
       source: "mshr.yaml",
     });
     await runWorker(store);
-    claimNext(store);
-    completeAgent(store, "review", { summary: "fine" });
+    const t = claimNext(store)!;
+    completeAgent(store, "review", { claim: t.claim!, summary: "fine" });
     patchGraph(store, [{ op: "remove", id: "gone" }, { op: "add", id: "late", node: { run: "echo late" } }]);
     await runWorker(store);
     store.append({ type: "reset" });

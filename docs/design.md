@@ -70,6 +70,25 @@ pending → ready → running → succeeded
 캐시 적중: cached (succeeded와 같이 취급)
 ```
 
+### 배정 상태 기계
+
+agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/src/assign.ts`의 전이표 하나로 정한다. 배정을 바꾸는 이벤트(claim, release, stage, applied, 배정의 finish)는 `decide(state, command)`만 만들고 `transition`만 그래프 잠금 안에서 기록한다. 다른 코드가 이 이벤트를 직접 기록하면 테스트(`assign.test.ts`)가 실패한다.
+
+| 지금 | 명령 | 조건 | 다음 |
+| --- | --- | --- | --- |
+| ready | claim | 리드 또는 멤버 | claimed (새 token; 멤버 worktree를 맞춘 커밋 base) |
+| ready, failed, claimed | takeover | 리드 (`--takeover`) | claimed (새 token, 이전 배정은 끝남) |
+| claimed | revoke | msh release, 멤버 종료, 재배정 (잠금 안에서 본 token으로) | ready |
+| claimed | stage | 같은 token | claimed (반영 예정 커밋) |
+| claimed | applied | 같은 token, stage한 커밋 | claimed (체크포인트) |
+| claimed | finish | 같은 token, 반영 예정이 모두 확인됨 | succeeded |
+| claimed | fail | 같은 token | failed |
+| 무엇이든 | plan, patch, reset, rerun | | pending (이전 token은 죽음) |
+
+- **토큰 없이 배정을 끝내는 길은 없다.** `msh next`, `msh work`가 받은 token이 든 `msh done/fail --claim <token>` 명령을 그대로 출력한다. 리드가 직접 끝낼 때는 `--takeover`로 자기 token을 받는다. 그래서 늦게 도착한 이전 담당자의 완료는 늘 거절되고 아무것도 기록되지 않는다.
+- **멤버가 하는 일은 배정에서 나온다.** members.json에는 세션 정보(팀, 역할, 터미널, worktree)만 있고, 지금 쥔 노드와 반영 기준 커밋은 이벤트 로그의 claim에 있다.
+- **워커 이벤트에는 그래프 판(rev)이 붙는다.** plan, patch마다 판이 오르고, 옛 판으로 계산한 ready/start/캐시 결과는 상태에 반영되지 않는다.
+
 ## 3. CLI (`msh`)
 
 | 명령 | 하는 일 |
@@ -120,7 +139,7 @@ v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어�
 1. 에이전트가 그래프를 만들고 `msh plan` → `msh run`.
 2. `msh wait`로 대기. 그동안 run 노드는 런타임이 병렬로 돌린다.
 3. agent 노드가 준비되면 `msh next`로 받아서 직접 하거나 서브에이전트에 맡긴다. 그 사이에도 다른 run 노드는 계속 돈다.
-4. `msh done`으로 결과 요약을 남긴다. 하위 노드가 이어서 실행된다.
+4. `msh next`가 출력한 `msh done <id> --claim <token>`으로 결과 요약을 남긴다. 하위 노드가 이어서 실행된다.
 5. 실패로 깨어나면 `msh show`로 원인을 보고 `msh patch`로 그래프를 고친다.
 
 ### 헤드리스 러너 (구현됨)
@@ -171,7 +190,9 @@ nodes:
 
 ### 작업 공간 분리
 
-`org.isolation: worktree`(팀별로 `isolation`도 가능)면 멤버와 헤드리스 agent 노드가 각자 git worktree(프로젝트 밖 캐시 폴더)에서 일한다. 작업을 받을 때 본 트리 작업 디렉터리의 지금 내용(커밋 안 된 것 포함, 임시 인덱스로 스냅숏)으로 맞추고, 끝나면 그 기준 이후 변경만 본 트리에 `git apply`로 한 번에 반영한다. 충돌하면 아무것도 적용하지 않고 노드를 실패로 두며, 변경은 커밋으로 남겨 둔다. 사용자의 HEAD, 인덱스, 브랜치는 건드리지 않는다. 바뀐 파일을 정확히 알기 때문에 경계 신호도 추정 없이 낸다. `org.share`(기본 `node_modules`)는 worktree에 링크한다.
+`org.isolation: worktree`(팀별로 `isolation`도 가능)면 멤버와 헤드리스 agent 노드가 각자 git worktree(프로젝트 밖 캐시 폴더)에서 일한다. 작업을 받을 때 본 트리 작업 디렉터리의 지금 내용(커밋 안 된 것 포함, 임시 인덱스로 스냅숏)으로 맞추고, 끝나면 그 기준 이후 변경만 본 트리에 `git apply`로 한 번에 반영한다. 충돌하면 아무것도 적용하지 않고 노드를 실패로 두며, 변경은 커밋으로 남겨 둔다.
+
+멤버의 반영은 배정의 일부로 저널을 남긴다: 검증(worktree를 커밋하고 선언한 산출물이 그 안에 있는지, 기록 없음) → stage(반영 예정 커밋) → 반영 → applied(체크포인트) → finish. 반영은 거꾸로 빼낼 수 있으면 이미 들어간 것으로 보고 건너뛰므로, 어느 단계에서 멈춰도 다시 `msh done`하면 멈춘 곳부터 잇고 같은 패치를 두 번 적용하지 않는다. 멤버가 더 고친 뒤 다시 done하면 체크포인트 이후 변경만 반영한다. 사용자의 HEAD, 인덱스, 브랜치는 건드리지 않는다. 바뀐 파일을 정확히 알기 때문에 경계 신호도 추정 없이 낸다. `org.share`(기본 `node_modules`)는 worktree에 링크한다.
 
 ### 여러 그래프
 
@@ -212,11 +233,13 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
   runs/<node>/      노드별 출력(log), 프롬프트, 결과, 캐시 판단 이유(key.json)
   cache/<hash>      콘텐츠 주소 캐시
   worker.pid        백그라운드 워커
-  graph.lock/       그래프 수정 잠금 (msh 프로세스끼리)
+  graph.lock/       그래프 수정 잠금 (msh 프로세스끼리). 안에 소유자(pid, 호스트, 잠금 id)를 적는다
   map.html          msh map이 쓰는 실행 지도
 ```
 
 DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다.
+
+이벤트는 늘 그래프 잠금 안에서 기록한다. 잠금은 한 호스트 안의 msh 프로세스끼리를 위한 것이다: 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않고, 같은 호스트에서 소유자 프로세스가 죽었을 때만 회수한다. 다른 호스트가 쥔 잠금은 살았는지 알 수 없어 회수하지 않으며, `.mshr/`를 공유 파일 시스템에 두고 여러 호스트가 함께 쓰는 것은 지원하지 않는다. 소유자가 사라진 것을 사람이 확인했으면 `msh unlock`으로 지운다.
 
 ## 7. 언어와 패키지 구성
 
