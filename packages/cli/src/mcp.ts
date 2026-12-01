@@ -1,10 +1,8 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { MARK_DARK, MARK_LIGHT } from "./mcp-icons.js";
+import { recentProjects, recordProject } from "./recent.js";
 
 /**
  * msh mcp: msh CLI를 감싼 얇은 로컬 MCP 서버 (stdio, 한 줄에 JSON-RPC 메시지 하나).
@@ -83,7 +81,7 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
     });
 
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run, lastFile: defaultLastFile() });
+  const handler = mcpHandler({ version, run });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "") continue;
@@ -102,33 +100,14 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
 type Deps = {
   version: string;
   run: (args: string[], cwd: string, timeoutMs: number) => Promise<RunResult>;
-  /** 마지막으로 쓴 프로젝트 디렉터리를 기억하는 파일 (사이드바처럼 인자 없이 열 때 쓴다). */
-  lastFile?: string;
 };
 
-/** ~/.local/state/mshr/last-project (XDG_STATE_HOME 존중) */
-export const defaultLastFile = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "mshr", "last-project");
-
 /** 메시지 하나에 대한 응답 (알림이면 undefined). 테스트에서 run을 바꿔 끼운다. */
-export function mcpHandler({ version, run, lastFile }: Deps) {
-  const remember = (cwd: string) => {
-    if (!lastFile) return;
-    try {
-      mkdirSync(dirname(lastFile), { recursive: true });
-      writeFileSync(lastFile, cwd + "\n");
-    } catch {
-      // 기억 못 해도 동작에는 지장 없다.
-    }
-  };
-  const recalled = (): string | undefined => {
-    try {
-      return (lastFile && readFileSync(lastFile, "utf8").trim()) || undefined;
-    } catch {
-      return undefined;
-    }
-  };
+export function mcpHandler({ version, run }: Deps) {
   const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
-  const dirOf = (cwd: unknown) => (typeof cwd === "string" && cwd !== "" ? cwd : (recalled() ?? process.cwd()));
+  // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
+  const dirOf = (cwd: unknown) => (typeof cwd === "string" && cwd !== "" ? cwd : (recentProjects()[0]?.path ?? process.cwd()));
+  const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
 
   async function callTool(name: string, args: Json): Promise<Json> {
@@ -140,7 +119,6 @@ export function mcpHandler({ version, run, lastFile }: Deps) {
       const t = argv.indexOf("--timeout");
       const waitSec = argv[0] === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
       const r = await run(argv, cwd, (waitSec + 60) * 1000);
-      if (r.code === 0 && typeof args.cwd === "string" && args.cwd !== "") remember(cwd);
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
     if (name === "mshr_map") {
@@ -154,15 +132,14 @@ export function mcpHandler({ version, run, lastFile }: Deps) {
         // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때 등).
         const noGraph = /no \.mshr\/ found|no graph/.test(text(status));
         const message = noGraph
-          ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows it here.`
+          ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`
           : text(status);
         return {
           content: [{ type: "text", text: message }],
-          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message },
+          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message, projects: projects() },
           ...(noGraph ? {} : { isError: true }),
         };
       }
-      if (typeof args.cwd === "string" && args.cwd !== "") remember(cwd);
       let live = false;
       try {
         const nodes = (JSON.parse(json.stdout) as { nodes: Record<string, { status: string }> }).nodes;
@@ -172,7 +149,7 @@ export function mcpHandler({ version, run, lastFile }: Deps) {
       }
       return {
         content: [{ type: "text", text: text(status) }],
-        structuredContent: { cwd, graph: args.graph ?? null, live, status: text(status) },
+        structuredContent: { cwd, graph: args.graph ?? null, live, status: text(status), projects: projects() },
         // 지도 HTML은 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
         _meta: { "mshr/html": page.code === 0 ? page.stdout : "" },
       };
@@ -237,6 +214,7 @@ export function mapView(version: string): string {
 <style>
 body { margin: 0; font: 14px system-ui, sans-serif; }
 #mshr-bar { position: fixed; top: 8px; right: 8px; z-index: 10; display: flex; gap: 6px; align-items: center; font: 12px system-ui, sans-serif; }
+#mshr-bar select { font: inherit; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line, #ccd); background: var(--panel, #fff); color: var(--ink, #111); max-width: 160px; }
 #mshr-bar button { font: inherit; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line, #ccd); background: var(--panel, #fff); color: var(--ink, #111); cursor: pointer; }
 #mshr-bar span { color: var(--muted, #667); }
 .mshr-empty { padding: 16px; color: #667; }
@@ -245,7 +223,7 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
 <script>
 (() => {
   const VERSION = ${JSON.stringify(version)};
-  let seq = 0, host = {}, args = {}, timer;
+  let seq = 0, host = {}, args = {}, projects = [], timer;
   const pending = new Map();
   const post = (m) => window.parent.postMessage(m, "*");
   const rpc = (method, params) => new Promise((resolve, reject) => {
@@ -267,6 +245,13 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
       btn.onclick = () => rpc("ui/request-display-mode", { mode: "fullscreen" }).then((r) => { host.displayMode = r && r.mode || host.displayMode; }).catch(() => {});
       b.append(btn);
     }
+    if (projects.length > 1 || (projects.length === 1 && projects[0] !== args.cwd)) {
+      const pick = document.createElement("select"); pick.title = "Project";
+      const list = projects.includes(args.cwd) || !args.cwd ? projects : [args.cwd, ...projects];
+      for (const p of list) { const o = document.createElement("option"); o.value = p; o.textContent = p.split("/").filter(Boolean).pop() || p; o.title = p; o.selected = p === args.cwd; pick.append(o); }
+      pick.onchange = () => { args = { cwd: pick.value }; refresh(); };
+      b.append(pick);
+    }
     const again = document.createElement("button"); again.textContent = "Refresh"; again.onclick = refresh; b.append(again);
     document.body.append(b);
   }
@@ -287,6 +272,7 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
     const data = (result && result.structuredContent) || {};
     const html = result && result._meta && result._meta["mshr/html"];
     if (data.cwd) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
+    if (Array.isArray(data.projects)) projects = data.projects;
     if (html) draw(html);
     else {
       const p = document.createElement("p"); p.className = "mshr-empty";

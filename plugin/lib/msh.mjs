@@ -9142,8 +9142,8 @@ var require_dist = __commonJS({
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync8, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
-import { basename as basename4, dirname as dirname6, join as join11, relative as relative2, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
+import { basename as basename4, dirname as dirname5, join as join11, relative as relative2, resolve as resolve7 } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
@@ -9304,8 +9304,8 @@ var tmuxAdapter = {
 async function loadAdapter(name) {
   if (name === "tmux")
     return tmuxAdapter;
-  const file2 = name.startsWith(".") || isAbsolute(name);
-  const spec = file2 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
+  const file3 = name.startsWith(".") || isAbsolute(name);
+  const spec = file3 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
   const mod = await import(spec);
   if (!mod.default)
     throw new Error(`${spec} has no default export`);
@@ -11487,10 +11487,10 @@ function detectTouched(store, state, id, claimedAt, known) {
       activeTeams.add(other.team);
   }
   const outside = [];
-  for (const file2 of files) {
-    const owner = owners.find((o) => o.match(file2))?.name;
+  for (const file3 of files) {
+    const owner = owners.find((o) => o.match(file3))?.name;
     if (owner && owner !== node.team && (known || !activeTeams.has(owner)))
-      outside.push({ file: file2, owner });
+      outside.push({ file: file3, owner });
   }
   return { node: id, team: node.team, files, outside };
 }
@@ -13000,14 +13000,40 @@ function escapeHtml(s) {
 
 // packages/cli/dist/mcp.js
 import { execFile } from "node:child_process";
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync9, writeFileSync as writeFileSync6 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { dirname as dirname4, join as join9 } from "node:path";
 import { createInterface } from "node:readline";
 
 // packages/cli/dist/mcp-icons.js
 var MARK_LIGHT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="mshr"><g fill="none" stroke="#1B2333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 52 H44 C53 52 58 47 59 39"/><path d="M16 31 L30 18 L48 28 M16 31 L30 40 L48 28"/></g><g fill="none" stroke="#1B2333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 25.5 L6 31 L1.5 36.5"/></g><rect x="9" y="23" width="7" height="16" rx="1.5" fill="#1B2333"/><circle cx="30" cy="18" r="5.5" fill="#F25C1F"/><circle cx="30" cy="40" r="5.5" fill="#F25C1F"/><circle cx="49" cy="28" r="6.5" fill="#F25C1F"/><circle cx="49" cy="28" r="8.5" fill="#F25C1F"/><rect x="51" y="27" width="12" height="9" rx="4.5" fill="#F25C1F"/><circle cx="62" cy="29.5" r="2.2" fill="#1B2333"/><circle cx="52.5" cy="25" r="1.8" fill="#1B2333"/><path d="M41.5 22.5 C42 18.5 47 18 47.5 21.5 C48 27 46.5 33 43.5 34 C41 34.5 40.5 28 41.5 22.5 Z" fill="#1B2333"/></svg>\n';
 var MARK_DARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="mshr"><g fill="none" stroke="#F3F5F8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 52 H44 C53 52 58 47 59 39"/><path d="M16 31 L30 18 L48 28 M16 31 L30 40 L48 28"/></g><g fill="none" stroke="#F3F5F8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 25.5 L6 31 L1.5 36.5"/></g><rect x="9" y="23" width="7" height="16" rx="1.5" fill="#F3F5F8"/><circle cx="30" cy="18" r="5.5" fill="#F25C1F"/><circle cx="30" cy="40" r="5.5" fill="#F25C1F"/><circle cx="49" cy="28" r="6.5" fill="#F25C1F"/><circle cx="49" cy="28" r="8.5" fill="#F25C1F"/><rect x="51" y="27" width="12" height="9" rx="4.5" fill="#F25C1F"/><circle cx="62" cy="29.5" r="2.2" fill="#F3F5F8"/><circle cx="52.5" cy="25" r="1.8" fill="#F3F5F8"/><path d="M41.5 22.5 C42 18.5 47 18 47.5 21.5 C48 27 46.5 33 43.5 34 C41 34.5 40.5 28 41.5 22.5 Z" fill="#F3F5F8"/></svg>\n';
+
+// packages/cli/dist/recent.js
+import { existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync9, renameSync as renameSync2, writeFileSync as writeFileSync6 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { join as join9 } from "node:path";
+var MAX = 20;
+var stateHome = () => process.env.MSHR_STATE_DIR || join9(process.env.XDG_STATE_HOME || join9(homedir2(), ".local", "state"), "mshr");
+var file2 = () => join9(stateHome(), "projects.json");
+function load() {
+  try {
+    const list2 = JSON.parse(readFileSync9(file2(), "utf8"));
+    return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number") : [];
+  } catch {
+    return [];
+  }
+}
+function recentProjects() {
+  return load().filter((p) => existsSync7(join9(p.path, ".mshr"))).sort((a, b) => b.at - a.at);
+}
+function recordProject(path2, at = Date.now()) {
+  try {
+    const list2 = [{ path: path2, at }, ...load().filter((p) => p.path !== path2)].slice(0, MAX);
+    mkdirSync4(stateHome(), { recursive: true });
+    const tmp = `${file2()}.${process.pid}.tmp`;
+    writeFileSync6(tmp, JSON.stringify(list2, null, 1) + "\n");
+    renameSync2(tmp, file2());
+  } catch {
+  }
+}
 
 // packages/cli/dist/mcp.js
 var MAP_URI = "ui://mshr/map.html";
@@ -13064,7 +13090,7 @@ async function serveMcp(cli, version) {
     });
   });
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run, lastFile: defaultLastFile() });
+  const handler = mcpHandler({ version, run });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "")
@@ -13079,26 +13105,10 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
-var defaultLastFile = () => join9(process.env.XDG_STATE_HOME || join9(homedir2(), ".local", "state"), "mshr", "last-project");
-function mcpHandler({ version, run, lastFile }) {
-  const remember = (cwd) => {
-    if (!lastFile)
-      return;
-    try {
-      mkdirSync4(dirname4(lastFile), { recursive: true });
-      writeFileSync6(lastFile, cwd + "\n");
-    } catch {
-    }
-  };
-  const recalled = () => {
-    try {
-      return lastFile && readFileSync9(lastFile, "utf8").trim() || void 0;
-    } catch {
-      return void 0;
-    }
-  };
+function mcpHandler({ version, run }) {
   const graphArgs = (graph) => typeof graph === "string" && graph !== "" ? ["-g", graph] : [];
-  const dirOf = (cwd) => typeof cwd === "string" && cwd !== "" ? cwd : recalled() ?? process.cwd();
+  const dirOf = (cwd) => typeof cwd === "string" && cwd !== "" ? cwd : recentProjects()[0]?.path ?? process.cwd();
+  const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
   async function callTool(name, args) {
     const cwd = dirOf(args.cwd);
@@ -13109,8 +13119,6 @@ function mcpHandler({ version, run, lastFile }) {
       const t = argv.indexOf("--timeout");
       const waitSec = argv[0] === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
       const r = await run(argv, cwd, (waitSec + 60) * 1e3);
-      if (r.code === 0 && typeof args.cwd === "string" && args.cwd !== "")
-        remember(cwd);
       return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
     }
     if (name === "mshr_map") {
@@ -13122,15 +13130,13 @@ function mcpHandler({ version, run, lastFile }) {
       ]);
       if (status.code !== 0) {
         const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
-        const message = noGraph ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows it here.` : text2(status);
+        const message = noGraph ? `No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.` : text2(status);
         return {
           content: [{ type: "text", text: message }],
-          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message },
+          structuredContent: { cwd, graph: args.graph ?? null, live: false, error: message, projects: projects() },
           ...noGraph ? {} : { isError: true }
         };
       }
-      if (typeof args.cwd === "string" && args.cwd !== "")
-        remember(cwd);
       let live = false;
       try {
         const nodes = JSON.parse(json.stdout).nodes;
@@ -13139,7 +13145,7 @@ function mcpHandler({ version, run, lastFile }) {
       }
       return {
         content: [{ type: "text", text: text2(status) }],
-        structuredContent: { cwd, graph: args.graph ?? null, live, status: text2(status) },
+        structuredContent: { cwd, graph: args.graph ?? null, live, status: text2(status), projects: projects() },
         // 지도 HTML은 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
         _meta: { "mshr/html": page.code === 0 ? page.stdout : "" }
       };
@@ -13197,6 +13203,7 @@ function mapView(version) {
 <style>
 body { margin: 0; font: 14px system-ui, sans-serif; }
 #mshr-bar { position: fixed; top: 8px; right: 8px; z-index: 10; display: flex; gap: 6px; align-items: center; font: 12px system-ui, sans-serif; }
+#mshr-bar select { font: inherit; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line, #ccd); background: var(--panel, #fff); color: var(--ink, #111); max-width: 160px; }
 #mshr-bar button { font: inherit; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line, #ccd); background: var(--panel, #fff); color: var(--ink, #111); cursor: pointer; }
 #mshr-bar span { color: var(--muted, #667); }
 .mshr-empty { padding: 16px; color: #667; }
@@ -13205,7 +13212,7 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
 <script>
 (() => {
   const VERSION = ${JSON.stringify(version)};
-  let seq = 0, host = {}, args = {}, timer;
+  let seq = 0, host = {}, args = {}, projects = [], timer;
   const pending = new Map();
   const post = (m) => window.parent.postMessage(m, "*");
   const rpc = (method, params) => new Promise((resolve, reject) => {
@@ -13227,6 +13234,13 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
       btn.onclick = () => rpc("ui/request-display-mode", { mode: "fullscreen" }).then((r) => { host.displayMode = r && r.mode || host.displayMode; }).catch(() => {});
       b.append(btn);
     }
+    if (projects.length > 1 || (projects.length === 1 && projects[0] !== args.cwd)) {
+      const pick = document.createElement("select"); pick.title = "Project";
+      const list = projects.includes(args.cwd) || !args.cwd ? projects : [args.cwd, ...projects];
+      for (const p of list) { const o = document.createElement("option"); o.value = p; o.textContent = p.split("/").filter(Boolean).pop() || p; o.title = p; o.selected = p === args.cwd; pick.append(o); }
+      pick.onchange = () => { args = { cwd: pick.value }; refresh(); };
+      b.append(pick);
+    }
     const again = document.createElement("button"); again.textContent = "Refresh"; again.onclick = refresh; b.append(again);
     document.body.append(b);
   }
@@ -13247,6 +13261,7 @@ body { margin: 0; font: 14px system-ui, sans-serif; }
     const data = (result && result.structuredContent) || {};
     const html = result && result._meta && result._meta["mshr/html"];
     if (data.cwd) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
+    if (Array.isArray(data.projects)) projects = data.projects;
     if (html) draw(html);
     else {
       const p = document.createElement("p"); p.className = "mshr-empty";
@@ -13415,9 +13430,9 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
+import { chmodSync, existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename3, dirname as dirname5, join as join10, resolve as resolve6 } from "node:path";
+import { basename as basename3, dirname as dirname4, join as join10, resolve as resolve6 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync4 } from "node:child_process";
@@ -13706,12 +13721,12 @@ function modelArgs(command) {
   return ["--provider", provider, "--model", model];
 }
 function bootMessage(env) {
-  const file2 = env.MSHR_BOOT_FILE;
-  if (!file2)
+  const file3 = env.MSHR_BOOT_FILE;
+  if (!file3)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync10(file2, "utf8");
+  const text2 = readFileSync10(file3, "utf8");
   if (text2.trim().length === 0)
-    throw new Error(`boot file ${file2} is empty`);
+    throw new Error(`boot file ${file3} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
   const shim = env.PATH?.split(":").find((d) => d.endsWith("/.mshr/bin"));
   if (vars.length === 0 && !shim)
@@ -14045,7 +14060,7 @@ function newSignals(store, events) {
   );
   let seen = {};
   try {
-    if (existsSync7(signalsPath(store))) {
+    if (existsSync8(signalsPath(store))) {
       const raw = JSON.parse(readFileSync11(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
@@ -14101,7 +14116,7 @@ function mshShimDir(store) {
   const dir2 = join10(store.dir, "bin");
   mkdirSync5(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename3(self) === "members.js" ? join10(dirname5(self), "index.js") : self;
+  const cli = basename3(self) === "members.js" ? join10(dirname4(self), "index.js") : self;
   const shim = join10(dir2, "msh");
   writeFileSync7(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
@@ -14113,9 +14128,9 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 // packages/cli/dist/index.js
 var VERSION = true ? "0.1.0" : JSON.parse(readFileSync12(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
-  const file2 = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file2}`, `../../../skills/mshr/${file2}`, `../skills/mshr/${file2}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
-  const found = candidates.find((p) => existsSync8(p));
+  const file3 = part ? `references/${part}.md` : "SKILL.md";
+  const candidates = [`../skill/${file3}`, `../../../skills/mshr/${file3}`, `../skills/mshr/${file3}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
+  const found = candidates.find((p) => existsSync9(p));
   if (!found)
     throw new UsageError(part ? `no skill section "${part}" (try: msh skill teams)` : "SKILL.md not found in this installation");
   return found;
@@ -14192,11 +14207,11 @@ function helpFor(command) {
 }
 var UsageError = class extends Error {
 };
-function readInput(file2) {
-  return readFileSync12(file2 === "-" ? 0 : file2, "utf8");
+function readInput(file3) {
+  return readFileSync12(file3 === "-" ? 0 : file3, "utf8");
 }
-function loadGraph(file2) {
-  const text2 = readInput(file2);
+function loadGraph(file3) {
+  const text2 = readInput(file3);
   try {
     return (0, import_yaml.parse)(text2);
   } catch (e) {
@@ -14212,15 +14227,15 @@ var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function requireStore() {
   const store = Store.find(process.cwd());
   if (!store) {
-    for (let dir2 = process.cwd(); ; dir2 = dirname6(dir2)) {
+    for (let dir2 = process.cwd(); ; dir2 = dirname5(dir2)) {
       const names = Store.graphs(dir2);
       if (names.length > 0) {
         throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
       }
-      if (graphName() && existsSync8(join11(dir2, ".mshr", "events.jsonl"))) {
+      if (graphName() && existsSync9(join11(dir2, ".mshr", "events.jsonl"))) {
         throw new UsageError(`named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir2}; this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)`);
       }
-      if (dirname6(dir2) === dir2)
+      if (dirname5(dir2) === dir2)
         break;
     }
     throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
@@ -14319,8 +14334,8 @@ async function main(argv) {
       return 0;
     }
     case "plan": {
-      const file2 = rest[0] ?? "mshr.yaml";
-      const expanded = expandTemplates(loadGraph(file2));
+      const file3 = rest[0] ?? "mshr.yaml";
+      const expanded = expandTemplates(loadGraph(file3));
       const graph = expandReviews(expanded.graph);
       const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
       if (errors.length > 0) {
@@ -14335,12 +14350,12 @@ async function main(argv) {
       if (workerPid(store) !== null) {
         throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
       }
-      const source = file2 === "-" ? "-" : relative2(store.root, resolve7(file2));
+      const source = file3 === "-" ? "-" : relative2(store.root, resolve7(file3));
       const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
       const prevSource = lastPlan?.type === "plan" ? lastPlan.source ?? "mshr.yaml" : void 0;
       if (prevSource && prevSource !== source && !values.replace) {
         const name = basename4(source).replace(/\.(ya?ml|json)$/, "");
-        throw new UsageError(`this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file2} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: msh plan ${file2} --replace`);
+        throw new UsageError(`this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file3} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: msh plan ${file3} --replace`);
       }
       store.append({ type: "plan", graph, source });
       writeCursor(store, store.events().length);
@@ -14769,11 +14784,11 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file2 = resolve7(values.out ?? join11(store.dir, "map.html"));
-      writeFileSync8(file2, html);
+      const file3 = resolve7(values.out ?? join11(store.dir, "map.html"));
+      writeFileSync8(file3, html);
       if (values.open)
-        openFile(file2);
-      out(`wrote ${relative2(process.cwd(), file2) || file2}${values.open ? "" : " (open it in a browser, or msh map --open)"}`, { ok: true, file: file2 });
+        openFile(file3);
+      out(`wrote ${relative2(process.cwd(), file3) || file3}${values.open ? "" : " (open it in a browser, or msh map --open)"}`, { ok: true, file: file3 });
       return 0;
     }
     case "budget": {
@@ -14917,12 +14932,20 @@ function reasonText(reason) {
       return "still running (timeout). next: msh wait";
   }
 }
-main(process.argv.slice(2)).then((code) => process.exitCode = code, (err) => {
+main(process.argv.slice(2)).then((code) => {
+  process.exitCode = code;
+  const command = process.argv[2];
+  if (code === 0 && command !== "__worker" && command !== "mcp") {
+    const store = Store.find(process.cwd());
+    if (store)
+      recordProject(store.root);
+  }
+}, (err) => {
   console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = err instanceof UsageError ? 2 : 1;
 });
-function openFile(file2) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [file2]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file2]] : ["xdg-open", [file2]];
+function openFile(file3) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [file3]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file3]] : ["xdg-open", [file3]];
   try {
     spawn2(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
     }).unref();

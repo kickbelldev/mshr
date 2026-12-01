@@ -44,6 +44,7 @@ import {
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
 import { serveMcp } from "./mcp.js";
+import { recordProject } from "./recent.js";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -877,7 +878,15 @@ function reasonText(reason: string): string {
 }
 
 main(process.argv.slice(2)).then(
-  (code) => (process.exitCode = code),
+  (code) => {
+    process.exitCode = code;
+    // 사용자가 직접 부른 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
+    const command = process.argv[2];
+    if (code === 0 && command !== "__worker" && command !== "mcp") {
+      const store = Store.find(process.cwd());
+      if (store) recordProject(store.root);
+    }
+  },
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = err instanceof UsageError ? 2 : 1;

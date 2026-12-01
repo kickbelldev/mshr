@@ -20,7 +20,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 - **ChatGPT**: 같은 화면에 `entrypoints: [{ type: "global" }]`를 달아 사이드바 앱으로 뜨게 했다 (Plugin Extensions). 로컬 stdio 서버로 뜨는지는 아직 확인하지 못했다.
 - **Codex 앱**: MCP Apps 렌더링이 버전에 따라 안 된다는 보고가 있다 (openai/codex#21019). 화면이 안 떠도 `mshr_map`은 상태를 텍스트로 돌려준다.
 
-화면은 `msh map`의 HTML을 그대로 그린다. 실행 중인 노드가 있으면 3초마다 `mshr_map`을 다시 불러 갱신한다.
+화면은 `msh map`의 HTML을 그대로 그린다. 사이드바처럼 프로젝트 없이 열리면 최근에 msh를 쓴 프로젝트(`~/.local/state/mshr/projects.json`, msh 명령이 성공할 때마다 기록)를 보여 주고, 위쪽 목록에서 다른 프로젝트로 바꿀 수 있다. 실행 중인 노드가 있으면 3초마다 `mshr_map`을 다시 불러 갱신한다.
 
 ## 고친 뒤 플러그인에 반영하기
 
