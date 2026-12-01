@@ -28,6 +28,8 @@ export interface ClientConnector {
   setupFiles(): Record<string, string>;
   /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
   readonly guide: string;
+  /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
+  hint(n: number): string;
 }
 
 export interface DispatchContext {

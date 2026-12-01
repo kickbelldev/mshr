@@ -19,7 +19,7 @@ msh next --all --client claude-code --json       # or --client codex
 - `prompt`: the full task for the subagent, ending with the exact `msh done` / `msh fail` call it must make
 - `dispatch`: how to start the subagent in your client (only with `--client`)
 
-Start one subagent per task, all in the same turn so they run in parallel, then go back to `msh wait`. Downstream nodes start as soon as each subagent calls `msh done`. Do not wait for the subagents yourself; `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+Start one subagent per task, all in the same turn (one message with every call) so they run in parallel, then go back to `msh wait`. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. Do not wait for the subagents yourself; `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
 If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself: `msh done <id> --summary "<its reply>"` or `msh fail <id> --reason "..."`. A claim that nobody finishes is released after `--lease` minutes (default 60; `--lease 0` for none) and comes back as ready.
 

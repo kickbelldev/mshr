@@ -75,6 +75,10 @@ const connector: ClientConnector = {
     [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS.deep.effort),
   }),
   guide,
+  hint: (n) =>
+    n > 1
+      ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word), so they run in parallel. Then msh wait.`
+      : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word). Then msh wait.",
 };
 
 export default connector;

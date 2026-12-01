@@ -116,7 +116,7 @@ export function renderTask(task: AgentTask): string {
 }
 
 /** msh next --all: 서브에이전트에게 넘길 작업 목록. */
-export function renderClientTasks(tasks: (ClientTask & { dispatch?: Record<string, unknown> })[], client?: string): string {
+export function renderClientTasks(tasks: (ClientTask & { dispatch?: Record<string, unknown> })[], client?: string, hint?: string): string {
   if (tasks.length === 0) return "no agent node is ready";
   const head = client
     ? `${tasks.length} agent node(s) claimed for ${client} subagents. Start one subagent per node, all at once (see msh connect ${client} for how).`
@@ -128,7 +128,7 @@ export function renderClientTasks(tasks: (ClientTask & { dispatch?: Record<strin
     if (t.dispatch) lines.push(`dispatch: ${JSON.stringify(call)}`);
     lines.push("prompt:", t.prompt.trimEnd(), `=== end ${t.id}`);
   }
-  lines.push("", "Each subagent calls msh done itself. Then: msh wait");
+  lines.push("", ...(hint ? [hint] : []), "Each subagent calls msh done itself.");
   return lines.join("\n");
 }
 

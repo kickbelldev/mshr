@@ -55,6 +55,7 @@ nodes:
     expect(json("wait", "--timeout", "10").reason).toBe("agent");
     const r = json("next", "--all", "--client", "claude-code");
     expect(r.client).toBe("claude-code");
+    expect(r.hint).toMatch(/2 times in ONE message/);
     expect(r.tasks.map((t: { id: string }) => t.id).sort()).toEqual(["a", "b"]);
     const a = r.tasks.find((t: { id: string }) => t.id === "a");
     expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "haiku", description: "msh a" });

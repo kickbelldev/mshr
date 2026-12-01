@@ -692,7 +692,8 @@ async function main(argv: string[]): Promise<number> {
           msh: g ? `msh -g ${shellQuote(g)}` : "msh",
         });
         const withDispatch = tasks.map((t) => (connector ? { ...t, dispatch: connector.dispatch(t, { root: store.root }) } : t));
-        out(renderClientTasks(withDispatch, connector?.name), { client: connector?.name ?? null, tasks: withDispatch });
+        const hint = tasks.length === 0 ? "nothing to hand over; msh wait" : connector ? connector.hint(tasks.length) : "Start one subagent per task, all at once, each with its prompt. Then msh wait.";
+        out(renderClientTasks(withDispatch, connector?.name, hint), { client: connector?.name ?? null, hint, tasks: withDispatch });
         return 0;
       }
       const task = claimNext(store, { only: rest[0] });
