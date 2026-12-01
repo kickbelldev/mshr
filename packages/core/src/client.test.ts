@@ -122,6 +122,43 @@ describe("client connectors (subagents)", () => {
     expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: "someone-else" });
   });
 
+  it("refuses a token-less done or fail when the node changed while it was being recorded", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    claimForClient(store);
+    const key = deriveState(store.events()).nodes.get("a")!.key!;
+    // 결과를 만드는 동안(잠금 전) 노드가 교체·재배정되는 상황: 잠금을 얻기 직전에 끼워 넣는다.
+    const withLock = store.withLock.bind(store);
+    let inject: (() => void) | undefined;
+    store.withLock = ((fn: () => unknown) => {
+      inject?.();
+      inject = undefined;
+      return withLock(fn);
+    }) as typeof store.withLock;
+    inject = () => {
+      store.append({ type: "release", ids: ["a"] });
+      store.append({ type: "claim", id: "a", token: "new-assignee", owner: "client" });
+    };
+    expect(() => completeAgent(store, "a", { summary: "from the old task" })).toThrow(/reassigned or changed/);
+    expect(store.cacheGet(key)).toBeNull();
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: "new-assignee" });
+    // 실패 보고와 다시 평가(msh run)가 겹친 경우: 기록되지 않았으면 오류로 알린다
+    inject = () => store.append({ type: "reset" });
+    expect(() => failAgent(store, "b", "gave up")).toThrow(/was not recorded|reassigned or changed/);
+    store.withLock = withLock;
+  });
+
+  it("builds the subagent's msh commands for the store's own graph", async () => {
+    process.env.MSHR_GRAPH = "api";
+    const named = Store.init(root);
+    delete process.env.MSHR_GRAPH;
+    expect(named.graph).toBe("api");
+    named.append({ type: "plan", graph });
+    await runWorker(named, { pollMs: 20 });
+    const [task] = claimForClient(named);
+    expect(task!.prompt).toContain(" msh -g api done ");
+  });
+
   it("does not release a claim that was handed over again after the expiry it saw", async () => {
     store.append({ type: "plan", graph });
     await runWorker(store, { pollMs: 20 });

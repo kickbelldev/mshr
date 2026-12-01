@@ -45,7 +45,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     if (n >= (node.retries ?? 0)) return;
     retried.set(id, n + 1);
     const note = `Attempt ${n + 1} failed:\n${summary}`;
-    store.append({ type: "requeue", ids: [id], notes: node.agent !== undefined ? { [id]: note } : undefined });
+    store.withLock(() => store.append({ type: "requeue", ids: [id], notes: node.agent !== undefined ? { [id]: note } : undefined }));
   };
   /** 러너별 실행 중인 agent 노드 수. run 노드는 concurrency만 본다. */
   const perRunner = new Map<string, number>();

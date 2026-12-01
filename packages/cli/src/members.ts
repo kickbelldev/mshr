@@ -226,10 +226,11 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
   }
   saveMembers(store, members);
   const state = deriveState(store.events());
-  const claimed = [...state.nodes]
-    .filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy && stopped.includes(ns.claimedBy))
-    .map(([id]) => id);
-  if (claimed.length > 0) store.withLock(() => store.append({ type: "release", ids: claimed, reason: "members stopped" }));
+  const held = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy && stopped.includes(ns.claimedBy));
+  const claimed = held.map(([id]) => id);
+  // 관찰한 claim만 푼다 (그 사이 다시 넘어간 노드는 토큰이 달라 그대로 둔다).
+  const tokens = Object.fromEntries(held.map(([id, ns]) => [id, ns.claimToken ?? ""]));
+  if (claimed.length > 0) store.withLock(() => store.append({ type: "release", ids: claimed, reason: "members stopped", tokens }));
   return { text: `stopped ${stopped.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped } };
 }
 

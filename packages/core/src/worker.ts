@@ -59,7 +59,7 @@ export async function workerMain(store: Store, opts: WorkerOptions = {}): Promis
     try {
       // 잠금을 잡았으니 running으로 남은 노드는 죽은 워커의 것이다.
       const orphans = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
-      if (orphans.length > 0) store.append({ type: "requeue", ids: orphans });
+      if (orphans.length > 0) store.withLock(() => store.append({ type: "requeue", ids: orphans }));
       await runWorker(store, opts);
       opts.onTick?.();
     } finally {

@@ -156,9 +156,12 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     m.state = "dead";
     changed.add(name);
     result.dead.push(name);
-    const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === name).map(([id]) => id);
+    const held = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === name);
+    const mine = held.map(([id]) => id);
     if (mine.length > 0) {
-      store.withLock(() => store.append({ type: "release", ids: mine, reason: `member ${name} is gone` }));
+      // 관찰한 claim만 푼다: 확인하는 사이 다시 넘어간 노드는 그대로 (토큰이 다르면 reducer가 건너뛴다).
+      const tokens = Object.fromEntries(held.map(([id, ns]) => [id, ns.claimToken ?? ""]));
+      store.withLock(() => store.append({ type: "release", ids: mine, reason: `member ${name} is gone`, tokens }));
       result.released.push(...mine);
       state = deriveState(store.events());
     }

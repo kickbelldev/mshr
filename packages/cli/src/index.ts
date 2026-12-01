@@ -358,7 +358,7 @@ async function main(argv: string[]): Promise<number> {
             `To replace it: msh plan ${file} --replace`,
         );
       }
-      store.append({ type: "plan", graph, source });
+      store.withLock(() => store.append({ type: "plan", graph, source }));
       writeCursor(store, store.events().length);
       const nodes = Object.values(graph.nodes);
       const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
@@ -377,7 +377,8 @@ async function main(argv: string[]): Promise<number> {
       if (!deriveState(store.events()).graph) throw new UsageError("no graph. run `msh plan <file>` first");
       // 실행 중이어도 된다: 끝나지 않은 노드는 끝난 뒤 다시 평가되고 나머지는 바로 다시 평가된다.
       const wasRunning = workerPid(store) !== null;
-      store.append({ type: "reset" });
+      // 완료·실패 판정과 같은 잠금: 판정 도중에 노드가 다시 평가되지 않게.
+      store.withLock(() => store.append({ type: "reset" }));
       if (values.foreground) {
         await workerMain(store);
         const events = store.events();

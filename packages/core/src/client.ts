@@ -81,13 +81,18 @@ export function claimForClient(store: Store, opts: ClaimAllOptions = {}): Client
   while (tasks.length < limit) {
     const task = claimNext(store, { owner: "client", ...(opts.as ? { as: opts.as } : {}), ...(until ? { until } : {}) });
     if (!task) break;
-    tasks.push(clientTask(store, task, opts.msh ?? "msh"));
+    tasks.push(clientTask(store, task, opts.msh ?? defaultMsh(store)));
   }
   return tasks;
 }
 
+/** 이 저장소의 그래프를 가리키는 msh 명령 (이름 있는 그래프면 -g를 붙인다). */
+function defaultMsh(store: Store): string {
+  return store.graph ? `msh -g ${shellQuote(store.graph)}` : "msh";
+}
+
 /** claim한 노드를 서브에이전트용 작업으로 (msh done/fail로 끝내는 프롬프트). */
-export function clientTask(store: Store, task: AgentTask, msh = "msh"): ClientTask {
+export function clientTask(store: Store, task: AgentTask, msh = defaultMsh(store)): ClientTask {
   const graph = deriveState(store.events()).graph;
   const node = graph?.nodes[task.id];
   // 결과 파일은 배정마다 따로: 기한이 지나 넘어간 뒤 이전 담당자가 늦게 써도 새 담당자의 결과를 덮지 않는다.
