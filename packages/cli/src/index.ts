@@ -45,6 +45,7 @@ import {
   clientWorking,
   checkClaim,
   observeAssignment,
+  type ApplyHook,
   DEFAULT_LEASE_MINUTES,
   shellQuote,
 } from "@mshr/core";
@@ -272,8 +273,10 @@ async function main(argv: string[]): Promise<number> {
   // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다.
   if (values.graph) process.env.MSHR_GRAPH = values.graph;
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
-  const fileText = values.file !== undefined ? readFileSync(values.file, "utf8").trim() : undefined;
-  const text = (): string => fileText ?? rest.join(" ");
+  // --file은 쓰는 명령이 필요할 때 읽는다 (done/fail은 배정을 관찰한 뒤에 읽어야 한다).
+  let fileCache: string | undefined;
+  const readFileText = (): string | undefined => (values.file !== undefined ? (fileCache ??= readFileSync(values.file, "utf8").trim()) : undefined);
+  const text = (): string => readFileText() ?? rest.join(" ");
   const json = values.json === true;
   // 이름 있는 그래프에서는 안내 명령에도 -g를 붙인다 (그대로 복사해도 같은 그래프를 다루게).
   const withGraph = (t: string) => {
@@ -719,14 +722,13 @@ async function main(argv: string[]): Promise<number> {
     case "done": {
       const store = requireStore();
       const id = needId(rest);
-      const summary = fileText ?? values.summary;
-      const before = deriveState(store.events());
       const claim = values.claim;
-      // 넘겨받은 배정이 이미 끝났으면(기한이 지나 다른 쪽에 넘어갔으면) 아무것도 바꾸기 전에 거절한다.
+      // 배정을 먼저 관찰한다. 파일(--file, --result-file)을 읽고 worktree를 반영하는 동안 노드가 바뀌면 core가 잠금 안에서 거절한다.
+      const before = deriveState(store.events());
       const claimed = before.nodes.get(id);
       if (claimed) checkClaim(id, claimed, claim);
-      // 지금 본 배정을 끝까지 넘긴다: 결과 파일을 읽거나 worktree를 반영하는 사이 노드가 바뀌면 core가 거절한다.
       const seen = observeAssignment(before, id);
+      const summary = readFileText() ?? values.summary;
       // 팀 멤버가 맡은 노드만 멤버의 작업 공간과 상태를 다룬다 (클라이언트 이름이 멤버 이름과 같아도 섞이지 않게).
       const by = memberClaim(before, id);
       let result: unknown;
@@ -742,27 +744,39 @@ async function main(argv: string[]): Promise<number> {
       const declared = dn?.result ?? (dn?.planner ? "planner ops" : undefined);
       if (declared && result === undefined) throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
       const member = by ? loadMembers(store)[by] : undefined;
-      let files: string[] | undefined;
-      if (member?.worktree && member.base && before.graph) {
-        // 멤버 작업 공간의 변경을 본 트리에 반영한다. 충돌하면 노드를 실패로 두고 리드가 정한다.
-        const applied = applyWorktree(store, member.worktree, member.base, `${id}: ${summary ?? "done"}`, sharePaths(before.graph));
-        if (!applied.ok) {
-          const reason =
-            `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
-            `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`;
-          failAgent(store, id, reason, claim, seen);
-          freeMember(store, by);
-          startWorker(store);
-          out(`${id} failed: ${reason}`, { ok: false, reason });
-          return 1;
-        }
-        files = applied.files;
-        updateMember(store, by!, { base: undefined });
-      }
-      completeAgent(store, id, { summary, outputFile: values.output, ...(files ? { files } : {}), ...(result !== undefined ? { result } : {}), ...(claim !== undefined ? { claim } : {}), ...(seen ? { seen } : {}) });
+      const graphNow = before.graph;
+      // 멤버 작업 공간의 변경 반영은 core가 배정을 대조한 뒤, 같은 잠금 안에서만 한다 (다른 배정의 worktree가 반영되지 않게).
+      const apply: ApplyHook | undefined =
+        member?.worktree && member.base && graphNow
+          ? () => {
+              const applied = applyWorktree(store, member.worktree!, member.base!, `${id}: ${summary ?? "done"}`, sharePaths(graphNow));
+              if (!applied.ok) {
+                return {
+                  ok: false,
+                  reason:
+                    `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. ` +
+                    `They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`,
+                };
+              }
+              updateMember(store, by!, { base: undefined });
+              return { ok: true, files: applied.files };
+            }
+          : undefined;
+      const r = completeAgent(store, id, {
+        summary,
+        outputFile: values.output,
+        ...(result !== undefined ? { result } : {}),
+        ...(claim !== undefined ? { claim } : {}),
+        ...(seen ? { seen } : {}),
+        ...(apply ? { apply } : {}),
+      });
       freeMember(store, by);
-      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       startWorker(store);
+      if (r.failed) {
+        out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
+        return 1;
+      }
+      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
       out(`${id} done. next: msh wait`, { ok: true });
       return 0;
     }
@@ -770,9 +784,11 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
+      // 배정을 먼저 관찰하고 나서 --file을 읽는다 (읽는 사이 바뀌면 core가 거절한다).
       const now = deriveState(store.events());
+      const seen = observeAssignment(now, id);
       const by = memberClaim(now, id);
-      failAgent(store, id, fileText ?? values.reason, values.claim, observeAssignment(now, id));
+      failAgent(store, id, readFileText() ?? values.reason, values.claim, seen);
       freeMember(store, by);
       startWorker(store);
       out(`${id} failed`, { ok: true });

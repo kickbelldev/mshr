@@ -19,6 +19,11 @@ export interface NodeState {
   claimOwner?: "member" | "client";
   /** 이 시각이 지나도록 끝나지 않으면 claim을 풀어 다시 ready로 (releaseExpired). */
   claimUntil?: string;
+  /**
+   * 이 노드가 마지막으로 ready가 된 이벤트의 번호 (로그 안 위치). 다시 평가·rerun·교체·해제로 ready가 될 때마다 바뀐다.
+   * 배정(claim 토큰과 함께)을 구별하는 데 쓴다: 같은 토큰·키여도 회차가 다르면 다른 배정이다.
+   */
+  epoch?: number;
   /** 준비된 시각 (마지막 ready 또는 release). 오래 아무도 안 가져간 노드를 알리는 데 쓴다. */
   readyAt?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
@@ -61,7 +66,8 @@ export function deriveState(events: TimedEvent[]): GraphState {
     return { ...prev, ...extra, stale: true, ...(force || note ? { restart: true } : {}) };
   };
 
-  for (const e of events) {
+  for (let seq = 0; seq < events.length; seq++) {
+    const e = events[seq]!;
     if (e.type === "plan") {
       graph = e.graph;
       nodes = fresh(graph);
@@ -98,7 +104,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
       for (const id of e.ids) {
         const ns = nodes.get(id);
         if (e.tokens?.[id] !== undefined && ns?.claimToken !== e.tokens[id]) continue;
-        if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
+        if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts, epoch: seq });
       }
       continue;
     }
@@ -117,7 +123,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
         break;
       case "ready":
-        if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
+        if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts, epoch: seq });
         break;
       case "claim":
         if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts, claimUntil: e.until, claimOwner: e.owner });

@@ -7,7 +7,6 @@ import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import { planOps, resultSpec } from "./reshape.js";
-import type { Event } from "./events.js";
 import type { Store } from "./store.js";
 
 export interface AgentTask {
@@ -25,6 +24,11 @@ export interface AgentTask {
   owns?: string[];
   /** 이 배정의 claim 토큰. msh done/fail --claim으로 넘기면 그 사이 다른 쪽에 다시 넘어간 노드를 건드리지 않는다. */
   claim?: string;
+  /** 지시문과 같은 시점에 확정한 노드의 cwd와 model (claim 뒤에 노드가 교체돼도 이 배정의 값). */
+  cwd?: string;
+  model?: string;
+  /** 노드가 ready가 된 회차. */
+  epoch?: number;
 }
 
 export interface ClaimOptions {
@@ -84,22 +88,47 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
       ...(node.role ? { role: node.role } : {}),
       ...(resultSpec(node) ? { result: resultSpec(node) } : {}),
+      ...(node.cwd ? { cwd: node.cwd } : {}),
+      ...(node.model ? { model: node.model } : {}),
+      ...(state.nodes.get(id)?.epoch !== undefined ? { epoch: state.nodes.get(id)!.epoch } : {}),
       upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep))),
     };
   }
 }
 
-export interface CompleteOptions {
-  summary?: string;
-  outputFile?: string;
-  /** 이 작업이 바꾼 파일을 정확히 알 때 (worktree). */
-  files?: string[];
-  /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
-  result?: unknown;
-  /** 이 결과를 낸 배정의 claim 토큰. 있으면 지금 claim과 같아야 받는다. */
-  claim?: string;
-  /** 호출한 쪽이 처음 관찰한 배정 (CLI가 결과 파일을 읽기 전에 본 것). 있으면 이 배정이 그대로일 때만 받는다. */
-  seen?: Assignment;
+// ---- 배정과 완료 ----
+//
+// 배정(assignment)은 claim 순간 한 번 확정되는 기록이다: 노드 id, 그 노드가 ready가 된 회차(epoch), claim 토큰, 캐시 키,
+// 그리고 그때의 지시문·cwd·model(AgentTask). 배정 상태를 바꾸는 모든 경로는 그래프 잠금(store.withLock) 안에서 기록한다:
+//   claim(claimNext), 완료·실패(completeAgent/failAgent, 멤버 worktree 반영 포함), 해제(만료, 멤버 종료, msh release,
+//   그래프 수정의 재배정), 재평가(reset, requeue, rerun, plan, patch).
+// 완료·실패는 호출한 쪽이 처음 본 배정을 잠금 안에서 그대로인지(stillAssigned) 대조한 뒤에만 기록한다.
+
+/** 처음 관찰한 배정. 상태, 회차, claim 토큰, 캐시 키, 기록된 시도 수가 모두 같아야 같은 배정이다. */
+export interface Assignment {
+  id: string;
+  status: string;
+  epoch?: number;
+  token?: string;
+  key?: string;
+  attempts: number;
+}
+
+export function observeAssignment(state: GraphState, id: string): Assignment | undefined {
+  const ns = state.nodes.get(id);
+  return ns && { id, status: ns.status, epoch: ns.epoch, token: ns.claimToken, key: ns.key, attempts: ns.attempts ?? 0 };
+}
+
+export function stillAssigned(state: GraphState, a: Assignment): boolean {
+  const now = observeAssignment(state, a.id);
+  return (
+    now !== undefined &&
+    now.status === a.status &&
+    now.epoch === a.epoch &&
+    now.token === a.token &&
+    now.key === a.key &&
+    now.attempts === a.attempts
+  );
 }
 
 /** claim 토큰이 주어졌으면 그 배정이 아직 유효한지 본다. 아니면 오류. */
@@ -112,52 +141,45 @@ export function checkClaim(id: string, ns: { status: string; claimToken?: string
   }
 }
 
+const reassigned = (id: string) => `node ${id} was reassigned or changed while you finished it; your result was not recorded. Stop working on it.`;
+
+/** 잠금 안에서 할 일: 배정이 그대로인 것이 확인된 뒤에 부른다. 실패로 바꿔야 하면 reason을 돌려준다. */
+export type ApplyHook = () => { ok: true; files?: string[] } | { ok: false; reason: string };
+
+export interface CompleteOptions {
+  summary?: string;
+  outputFile?: string;
+  /** 이 작업이 바꾼 파일을 정확히 알 때 (worktree). */
+  files?: string[];
+  /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
+  result?: unknown;
+  /** 이 결과를 낸 배정의 claim 토큰. 있으면 지금 claim과 같아야 받는다. */
+  claim?: string;
+  /** 호출한 쪽이 처음 관찰한 배정 (CLI가 파일을 읽기 전에 본 것). 없으면 지금 관찰한다. */
+  seen?: Assignment;
+  /**
+   * 배정이 그대로임을 잠금 안에서 확인한 직후, 완료를 기록하기 전에 할 일 (팀 멤버 worktree를 본 트리에 반영).
+   * 반영이 실패하면 노드를 그 이유로 실패 처리하고 CompleteResult.failed로 알린다.
+   */
+  apply?: ApplyHook;
+}
+
+export interface CompleteResult {
+  /** apply가 실패해 노드를 실패로 기록했을 때 그 이유. */
+  failed?: string;
+}
+
 /**
- * 처음 관찰한 배정. done, fail, 멤버 해제가 "그 배정이 아직 그대로인가"를 같은 규칙으로 판정한다:
- * 상태, claim 토큰, 캐시 키, 기록된 시도 수가 모두 같아야 한다 (노드가 교체·재배정·재평가되면 하나는 바뀐다).
+ * agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다.
+ * 순서 (모두 한 잠금 안): 배정 대조 → apply(worktree 반영) → 산출물 해시 → 로그 공개 → 캐시 → finish 기록.
+ * 파일 작업이 finish보다 먼저라서 중간에 실패해도 노드는 성공이 아니고 다시 done할 수 있다.
  */
-export interface Assignment {
-  id: string;
-  status: string;
-  token?: string;
-  key?: string;
-  attempts: number;
-}
-
-export function observeAssignment(state: GraphState, id: string): Assignment | undefined {
-  const ns = state.nodes.get(id);
-  return ns && { id, status: ns.status, token: ns.claimToken, key: ns.key, attempts: ns.attempts ?? 0 };
-}
-
-export function stillAssigned(state: GraphState, a: Assignment): boolean {
-  const now = observeAssignment(state, a.id);
-  return now !== undefined && now.status === a.status && now.token === a.token && now.key === a.key && now.attempts === a.attempts;
-}
-
-/**
- * 관찰한 배정이 그대로일 때만 finish를 기록하고, reducer가 실제로 받아들였는지(시도 수가 늘었는지) 확인한다.
- * claim·해제·재평가(reset)·그래프 수정이 모두 같은 잠금 안에서 기록되므로 판정 도중에 배정이 바뀌지 않는다.
- * 받아들였으면 onAccepted를 잠금 안에서 부른다 (로그 공개, 캐시).
- */
-function recordFinish(store: Store, seen: Assignment, event: Extract<Event, { type: "finish" }>, prepare?: () => void): boolean {
-  return store.withLock(() => {
-    if (!stillAssigned(deriveState(store.events()), seen)) return false;
-    // 파일 작업(로그 공개, 캐시)을 finish보다 먼저 끝낸다: 디스크가 차서 실패하면 노드는 아직 성공이 아니고 다시 done할 수 있다.
-    // 배정이 그대로인 것을 잠금 안에서 확인했으므로 아래 finish는 받아들여진다.
-    prepare?.();
-    store.append(event);
-    const after = observeAssignment(deriveState(store.events()), seen.id);
-    return after !== undefined && after.attempts !== seen.attempts;
-  });
-}
-
-/** agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다. */
-export function completeAgent(store: Store, id: string, opts: CompleteOptions): void {
+export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
   const state = deriveState(store.events());
   const ns = state.nodes.get(id);
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
-  // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
   checkClaim(id, ns, opts.claim);
+  // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
   if (!["claimed", "ready", "failed"].includes(ns.status)) throw new Error(`node ${id} is ${ns.status}, not claimed`);
   if (opts.seen && !stillAssigned(state, opts.seen)) throw new Error(reassigned(id));
   const seen = opts.seen ?? observeAssignment(state, id)!;
@@ -172,50 +194,60 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
   const logPath = store.logPath(id);
-  // 로그는 이 시도만의 파일에 먼저 쓰고, 완료가 받아들여진 뒤에야 노드의 로그(runs/<id>/log)로 옮긴다.
-  // 그래서 넘겨받은 뒤 늦게 온 이전 담당자의 출력이 새 담당자의 로그나 캐시에 섞이지 않는다.
-  // 파일 이름은 호출마다 새로 (같은 토큰으로 리드와 서브에이전트가 동시에 done해도 섞이지 않게).
+  // 로그는 이 호출만의 파일에 먼저 쓰고, 완료가 받아들여질 때 노드의 로그(runs/<id>/log)로 옮긴다.
   const attemptLog = join(store.runDir(id), `log-${randomUUID()}`);
   writeFileSync(attemptLog, output || summary);
   const withResult = opts.result !== undefined ? { result: opts.result } : {};
-  // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다.
-  const files = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
-  if (files === null) {
+  let files = opts.files;
+  let outcome: "done" | "changed" | { failed: string };
+  try {
+    outcome = store.withLock(() => {
+      if (!stillAssigned(deriveState(store.events()), seen)) return "changed" as const;
+      if (opts.apply) {
+        const applied = opts.apply();
+        if (!applied.ok) {
+          store.append({ type: "finish", id, status: "failed", key: seen.key, summary: applied.reason, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) });
+          return { failed: applied.reason };
+        }
+        files = applied.files ?? files;
+      }
+      // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다 (worktree 반영 뒤의 본 트리 기준).
+      const outputs = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
+      if (outputs === null) throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
+      const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}`);
+      renameSync(attemptLog, logPath);
+      if (seen.key) store.cachePut(seen.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
+      store.append({ type: "finish", id, status: "succeeded", key: seen.key, outputHash, summary, ...withResult, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) });
+      return "done" as const;
+    });
+  } finally {
     rmSync(attemptLog, { force: true });
-    throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
   }
-  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
-  // 수락 여부는 잠금 안에서 한 번에 정한다: claim 확인 → finish 기록 → 받아들여졌는지 확인 → 로그 공개 → 캐시.
-  // claim과 해제도 같은 잠금을 쓰므로 그 사이에 노드가 다른 쪽에 넘어갈 수 없다.
-  const event = { type: "finish", id, status: "succeeded", key: seen.key, outputHash, summary, ...withResult, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) } as const;
-  const accepted = recordFinish(store, seen, event, () => {
-    renameSync(attemptLog, logPath);
-    if (seen.key) store.cachePut(seen.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
-  });
-  if (!accepted) {
-    rmSync(attemptLog, { force: true });
-    throw new Error(reassigned(id));
-  }
+  if (outcome === "changed") throw new Error(reassigned(id));
+  if (typeof outcome === "object") return outcome;
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
   }
   if (ns.claimedAt && node.team) {
-    const t = detectTouched(store, state, id, ns.claimedAt, opts.files);
+    const t = detectTouched(store, state, id, ns.claimedAt, files);
     if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
   }
+  return {};
 }
 
-const reassigned = (id: string) => `node ${id} was reassigned or changed while you finished it; your result was not recorded. Stop working on it.`;
-
+/** agent 노드를 실패로 마친다. 배정이 그대로일 때만 (잠금 안에서 대조). */
 export function failAgent(store: Store, id: string, reason?: string, claim?: string, seenFirst?: Assignment): void {
   const state = deriveState(store.events());
   const ns = state.nodes.get(id);
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
   checkClaim(id, ns, claim);
   if (ns.status !== "claimed" && ns.status !== "ready") throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  // 성공과 같은 규칙으로 기록하고, 실제로 받아들여졌는지 확인한다 (아니면 오류로 알려 CLI가 실패 코드를 낸다).
   if (seenFirst && !stillAssigned(state, seenFirst)) throw new Error(reassigned(id));
   const seen = seenFirst ?? observeAssignment(state, id)!;
-  const accepted = recordFinish(store, seen, { type: "finish", id, status: "failed", key: seen.key, summary: reason ?? "failed", ...(claim !== undefined ? { claim } : {}) });
-  if (!accepted) throw new Error(`node ${id} was reassigned or changed while you reported the failure; it was not recorded. Stop working on it.`);
+  const recorded = store.withLock(() => {
+    if (!stillAssigned(deriveState(store.events()), seen)) return false;
+    store.append({ type: "finish", id, status: "failed", key: seen.key, summary: reason ?? "failed", ...(claim !== undefined ? { claim } : {}) });
+    return true;
+  });
+  if (!recorded) throw new Error(reassigned(id));
 }

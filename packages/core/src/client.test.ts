@@ -2,8 +2,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { completeAgent, failAgent, observeAssignment } from "./agent.js";
-import { claimForClient, releaseExpired } from "./client.js";
+import { claimNext, completeAgent, failAgent, observeAssignment } from "./agent.js";
+import { patchGraph } from "./patch.js";
+import { claimForClient, clientTask, releaseExpired } from "./client.js";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
 import { modelChoice } from "./model.js";
@@ -182,6 +183,69 @@ describe("client connectors (subagents)", () => {
     store.cachePut = cachePut;
     completeAgent(store, "b", { summary: "B", result: { files: [] } });
     expect(deriveState(store.events()).nodes.get("b")!.status).toBe("succeeded");
+  });
+
+  it("treats a node that became ready again (rerun --note) as a different assignment", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    // a는 아무도 claim하지 않은 ready 상태. 리드가 결과를 만드는 사이 rerun --note로 같은 키의 ready가 다시 온다.
+    const seen = observeAssignment(deriveState(store.events()), "a")!;
+    patchGraph(store, [{ op: "rerun", id: "a", note: "use the new API" }]);
+    await runWorker(store, { pollMs: 20 });
+    const now = observeAssignment(deriveState(store.events()), "a")!;
+    expect(now).toMatchObject({ status: "ready", key: seen.key, token: seen.token });
+    expect(now.epoch).not.toBe(seen.epoch);
+    expect(() => completeAgent(store, "a", { summary: "ignored the note", seen })).toThrow(/reassigned or changed/);
+    expect(() => failAgent(store, "a", "x", undefined, seen)).toThrow(/reassigned or changed/);
+  });
+
+  it("applies a member's worktree only while the assignment it saw still holds", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    claimForClient(store);
+    const seen = observeAssignment(deriveState(store.events()), "a")!;
+    store.withLock(() => {
+      store.append({ type: "release", ids: ["a"] });
+      store.append({ type: "claim", id: "a", token: "other", owner: "member", by: "t-dev-2" });
+    });
+    let applied = 0;
+    const apply = () => {
+      applied++;
+      return { ok: true as const };
+    };
+    expect(() => completeAgent(store, "a", { summary: "old", seen, apply })).toThrow(/reassigned or changed/);
+    expect(applied).toBe(0);
+    // 배정이 그대로면 반영하고, 반영이 실패하면 그 이유로 실패 처리한다
+    const seenB = observeAssignment(deriveState(store.events()), "b")!;
+    const r = completeAgent(store, "b", { summary: "B", result: { files: [] }, seen: seenB, apply: () => ({ ok: false, reason: "conflict in b.ts" }) });
+    expect(r.failed).toBe("conflict in b.ts");
+    expect(deriveState(store.events()).nodes.get("b")).toMatchObject({ status: "failed", summary: "conflict in b.ts" });
+  });
+
+  it("fixes cwd and model with the instruction at claim time", async () => {
+    const g: GraphSpec = { version: 1, nodes: { x: { agent: "old task", cwd: "old", model: "fast" } } };
+    store.append({ type: "plan", graph: g });
+    await runWorker(store, { pollMs: 20 });
+    const task = claimNext(store, { owner: "client" })!;
+    patchGraph(store, [{ op: "replace", id: "x", node: { agent: "new task", cwd: "new", model: "deep" } }]);
+    const ct = clientTask(store, task);
+    expect(ct).toMatchObject({ model: "fast" });
+    expect(ct.prompt).toContain("old task");
+    expect(ct.prompt).toContain(`Working directory: ${join(root, "old")}`);
+  });
+
+  it("puts back every node of a batch when handing one over fails", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const runDir = store.runDir.bind(store);
+    store.runDir = (id: string) => {
+      if (id === "b") throw new Error("EACCES");
+      return runDir(id);
+    };
+    expect(() => claimForClient(store, { leaseMinutes: 0 })).toThrow(/EACCES/);
+    store.runDir = runDir;
+    const st = deriveState(store.events());
+    expect([st.nodes.get("a")!.status, st.nodes.get("b")!.status]).toEqual(["ready", "ready"]);
   });
 
   it("does not release a claim that was handed over again after the expiry it saw", async () => {

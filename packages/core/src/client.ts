@@ -78,12 +78,32 @@ export function claimForClient(store: Store, opts: ClaimAllOptions = {}): Client
   const until = minutes > 0 ? new Date(Date.now() + minutes * 60_000).toISOString() : undefined;
   const tasks: ClientTask[] = [];
   const limit = opts.limit ?? Infinity;
-  while (tasks.length < limit) {
-    const task = claimNext(store, { owner: "client", ...(opts.as ? { as: opts.as } : {}), ...(until ? { until } : {}) });
-    if (!task) break;
-    tasks.push(clientTask(store, task, opts.msh ?? defaultMsh(store)));
+  try {
+    while (tasks.length < limit) {
+      const task = claimNext(store, { owner: "client", ...(opts.as ? { as: opts.as } : {}), ...(until ? { until } : {}) });
+      if (!task) break;
+      try {
+        tasks.push(clientTask(store, task, opts.msh ?? defaultMsh(store)));
+      } catch (e) {
+        release(store, [task]);
+        throw e;
+      }
+    }
+  } catch (e) {
+    // 중간에 실패하면 이번 호출에서 잡은 배정을 모두 돌려놓는다: 호출자는 토큰을 받지 못했으니 아무도 끝낼 수 없다.
+    release(store, tasks);
+    throw e;
   }
   return tasks;
+}
+
+/** 이번 호출에서 잡은 claim을 토큰으로 푼다 (그 사이 다른 배정이 됐으면 그대로). */
+function release(store: Store, tasks: { id: string; claim?: string }[]): void {
+  const held = tasks.filter((t) => t.claim);
+  if (held.length === 0) return;
+  store.withLock(() =>
+    store.append({ type: "release", ids: held.map((t) => t.id), reason: "could not hand over", tokens: Object.fromEntries(held.map((t) => [t.id, t.claim!])) }),
+  );
 }
 
 /** 이 저장소의 그래프를 가리키는 msh 명령. */
@@ -94,8 +114,7 @@ function defaultMsh(store: Store): string {
 
 /** claim한 노드를 서브에이전트용 작업으로 (msh done/fail로 끝내는 프롬프트). */
 export function clientTask(store: Store, task: AgentTask, msh = defaultMsh(store)): ClientTask {
-  const graph = deriveState(store.events()).graph;
-  const node = graph?.nodes[task.id];
+  // cwd와 model은 claim 때 지시문과 함께 확정한 값(task)을 쓴다. 지금 그래프를 다시 읽지 않는다.
   // 결과 파일은 배정마다 따로: 기한이 지나 넘어간 뒤 이전 담당자가 늦게 써도 새 담당자의 결과를 덮지 않는다.
   const resultPath = join(store.runDir(task.id), task.claim ? `result-${task.claim.slice(0, 12)}.json` : "result.json");
   // 지난 시도의 결과 파일이 남아 있으면 서브에이전트가 그것을 그대로 넘길 수 있다.
@@ -108,7 +127,7 @@ export function clientTask(store: Store, task: AgentTask, msh = defaultMsh(store
     upstream: task.upstream,
     note: task.note,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
-    cwd: resolve(store.root, node?.cwd ?? "."),
+    cwd: resolve(store.root, task.cwd ?? "."),
     ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),
     finish: { msh: command, ...(task.claim ? { claim: task.claim } : {}) },
   });
@@ -116,7 +135,7 @@ export function clientTask(store: Store, task: AgentTask, msh = defaultMsh(store
     id: task.id,
     title: titleOf(task.instruction),
     ...(task.claim ? { claim: task.claim } : {}),
-    ...(node?.model ? { model: node.model } : {}),
+    ...(task.model ? { model: task.model } : {}),
     prompt,
     ...(task.team ? { team: task.team } : {}),
     ...(task.role ? { role: task.role } : {}),
