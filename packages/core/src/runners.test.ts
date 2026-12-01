@@ -216,7 +216,7 @@ describe("retries and overrides", () => {
       runners: { w: `if grep -q "too long" "$MSHR_PROMPT_FILE"; then echo "short text" > out.txt; else echo "one two three four five six seven eight nine ten eleven twelve" > out.txt; fi; echo DONE` },
       nodes: {
         write: { agent: "write out.txt", runner: "w" },
-        check: { run: 'n=$(wc -w < out.txt); echo "$n words"; [ "$n" -le 10 ] || { echo "too long: $n words"; exit 1; }', needs: ["write"], fixes: "write" },
+        check: { run: 'n=$(wc -w < out.txt | tr -d "[:space:]"); echo "$n words"; [ "$n" -le 10 ] || { echo "too long: $n words"; exit 1; }', needs: ["write"], fixes: "write" },
       },
     };
     store.append({ type: "plan", graph });
