@@ -18,6 +18,7 @@ import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
 export const MAP_URI = "ui://mshr/map.html";
 const UI_MIME = "text/html;profile=mcp-app";
 const LIVE = new Set(["running", "claimed"]);
+const DONE = new Set(["succeeded", "cached", "failed", "skipped", "removed", "blocked"]);
 
 type Json = Record<string, unknown>;
 type RunResult = { code: number; stdout: string; stderr: string };
@@ -26,7 +27,10 @@ const CWD_PROP = {
   type: "string",
   description: "Absolute path of the project directory that holds (or will hold) .mshr/. Defaults to the server's working directory.",
 };
-const GRAPH_PROP = { type: "string", description: "Named graph (msh -g <name>). Leave out for the default graph." };
+const GRAPH_PROP = {
+  type: "string",
+  description: 'Named graph (msh -g <name>). "" for the default graph. Leave out to show the graph last used in that project.',
+};
 
 const svg = (text: string) => `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
 export const ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
@@ -54,6 +58,7 @@ export const TOOLS = [
       properties: {
         args: { type: "array", items: { type: "string" }, description: "Arguments after msh." },
         cwd: CWD_PROP,
+        input: { type: "string", description: 'Text for the command\'s standard input, e.g. the graph YAML or JSON for ["plan","-"].' },
       },
       required: ["args"],
     },
@@ -72,12 +77,15 @@ export const TOOLS = [
 ];
 
 export async function serveMcp(cli: string, version: string): Promise<void> {
-  const run = (args: string[], cwd: string, timeoutMs: number) =>
+  const run = (args: string[], cwd: string, timeoutMs: number, input?: string) =>
     new Promise<RunResult>((done) => {
-      execFile(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const child = execFile(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
         done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
       });
+      // 표준 입력은 받은 글을 넘기고 바로 닫는다: plan -처럼 입력을 읽는 명령이 기다리다 멈추지 않게.
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(input ?? "");
     });
 
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
@@ -99,7 +107,7 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
 
 type Deps = {
   version: string;
-  run: (args: string[], cwd: string, timeoutMs: number) => Promise<RunResult>;
+  run: (args: string[], cwd: string, timeoutMs: number, input?: string) => Promise<RunResult>;
 };
 
 const parseJson = (s: string): unknown => {
@@ -115,12 +123,14 @@ export function mcpHandler({ version, run }: Deps) {
   const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
   // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
   const given = (cwd: unknown): cwd is string => typeof cwd === "string" && cwd !== "";
-  // 지도가 볼 프로젝트와 그래프: 받은 것, 아니면 최근에 msh를 쓴 프로젝트와 거기서 쓴 그래프.
+  // 지도가 볼 프로젝트와 그래프: 받은 것, 아니면 최근에 msh를 쓴 프로젝트.
+  // graph를 안 받았을 때만(처음 열 때, 프로젝트를 고를 때) 그 프로젝트에서 마지막으로 쓴 그래프를 고른다.
+  // ""는 기본 그래프를 보고 있다는 뜻이다: 화면이 새로 고칠 때 이렇게 보내 최근 그래프로 바뀌지 않게 한다.
   const target = (cwd: unknown, graph: unknown): { cwd: string; graph?: string } => {
-    const g = typeof graph === "string" && graph !== "" ? graph : undefined;
-    if (given(cwd)) return { cwd, graph: g ?? recentProjects().find((p) => p.path === cwd)?.graph };
-    const last = recentProjects()[0];
-    return last ? { cwd: last.path, graph: g ?? last.graph } : { cwd: process.cwd(), graph: g };
+    const chosen = typeof graph === "string";
+    const g = chosen && graph !== "" ? graph : undefined;
+    const dir = given(cwd) ? cwd : (recentProjects()[0]?.path ?? process.cwd());
+    return { cwd: dir, graph: chosen ? g : recentProjects().find((p) => p.path === dir)?.graph };
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
@@ -133,7 +143,7 @@ export function mcpHandler({ version, run }: Deps) {
       const command = commandOf(argv);
       if (command === "mcp") return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
       // wait, work, ask --wait는 스스로 기다리고 run --foreground는 끝날 때까지 돈다: 명령마다 기다릴 시간을 따로 잡는다.
-      const r = await run(argv, cwd, waitBudgetMs(argv));
+      const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : undefined);
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
     if (name === "mshr_map") {
@@ -154,20 +164,23 @@ export function mcpHandler({ version, run }: Deps) {
         return {
           content: [{ type: "text", text: message }],
           // picked: 프로젝트를 받았는지. 안 받았는데 그래프도 없으면 화면은 이 cwd에 묶이지 않고 다시 최근 프로젝트를 찾는다.
-          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? null, live: false, error: message, projects: projects() },
+          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, error: message, projects: projects() },
           ...(noGraph ? {} : { isError: true }),
         };
       }
       let live = false;
+      let open = false;
       try {
-        const nodes = (JSON.parse(json.stdout) as { nodes: Record<string, { status: string }> }).nodes;
-        live = Object.values(nodes).some((n) => LIVE.has(n.status));
+        const nodes = Object.values((JSON.parse(json.stdout) as { nodes: Record<string, { status: string }> }).nodes);
+        live = nodes.some((n) => LIVE.has(n.status));
+        // 아직 안 끝난 노드가 있으면(시작 전, 에이전트 대기) 곧 움직일 수 있다: 화면이 덜 자주 다시 읽는다.
+        open = nodes.some((n) => !DONE.has(n.status));
       } catch {
         // 상태를 못 읽으면 다시 읽지 않는다.
       }
       return {
         content: [{ type: "text", text: text(status) }],
-        structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? null, live, status: text(status), projects: projects() },
+        structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live, open, status: text(status), projects: projects() },
         // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
         _meta: { "mshr/map": parseJson(page.code === 0 ? page.stdout : "") },
       };

@@ -48,6 +48,14 @@ describe("msh tool", () => {
     expect(calls[1]!.timeoutMs).toBe(360_000);
   });
 
+  it("passes input to the command's standard input", async () => {
+    calls.length = 0;
+    const inputs: (string | undefined)[] = [];
+    const h = mcpHandler({ version: "0", run: async (_a, _c, _t, input) => (inputs.push(input), { code: 0, stdout: "", stderr: "" }) });
+    await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "msh", arguments: { args: ["plan", "-"], input: "version: 1" } } });
+    expect(inputs).toEqual(["version: 1"]);
+  });
+
   it("lets commands that wait on their own finish", async () => {
     calls.length = 0;
     await call({ args: ["run", "--foreground"] });
@@ -55,5 +63,26 @@ describe("msh tool", () => {
     await call({ args: ["ask", "q", "--wait"] });
     await call({ args: ["status"] });
     expect(calls.map((c) => c.timeoutMs)).toEqual([0, 180_000, 660_000, 60_000]);
+  });
+});
+
+describe("mshr_map graph choice", () => {
+  const ok = { code: 0, stdout: "{\"nodes\":{}}", stderr: "" };
+  it("opens the graph last used in a project, but keeps the default graph once the view asks for it", async () => {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { recordProject } = await import("./recent.js");
+    const proj = mkdtempSync(join(tmpdir(), "mshr-mcp-"));
+    mkdirSync(join(proj, ".mshr"));
+    recordProject(proj, Date.now(), "build");
+    const seen: string[][] = [];
+    const h = mcpHandler({ version: "0", run: async (argv) => (seen.push(argv), ok) });
+    const map = async (args: Record<string, unknown>) =>
+      ((await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: args } })) as any).result.structuredContent;
+    expect((await map({ cwd: proj })).graph).toBe("build");
+    expect(seen.at(-1)!.slice(0, 2)).toEqual(["-g", "build"]);
+    expect((await map({ cwd: proj, graph: "" })).graph).toBe("");
+    expect(seen.at(-1)![0]).not.toBe("-g");
   });
 });

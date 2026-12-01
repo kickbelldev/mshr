@@ -12,7 +12,7 @@ type Json = Record<string, unknown>;
 /** mshr_map 결과 (packages/cli/src/mcp.ts) */
 export interface MapResult {
   content?: { type: string; text?: string }[];
-  structuredContent?: { cwd?: string; picked?: boolean; graph?: string | null; live?: boolean; error?: string; projects?: string[] };
+  structuredContent?: { cwd?: string; picked?: boolean; graph?: string | null; live?: boolean; open?: boolean; error?: string; projects?: string[] };
   _meta?: { "mshr/map"?: MapData | null };
 }
 interface Host {
@@ -33,17 +33,21 @@ export class MapState {
     this.gen++;
   }
 
-  /** 결과를 받아 다음에 볼 대상을 고친다. 다시 부를 간격(ms, 0이면 안 부름)과 그릴 내용을 돌려준다. */
+  /**
+   * 결과를 받아 다음에 볼 대상을 고친다. 다시 부를 간격(ms, 0이면 안 부름)과 그릴 내용을 돌려준다.
+   * 도는 노드가 있으면 3초, 시작 전이거나 에이전트를 기다리는 노드가 있으면 10초마다 (msh run 직후에도 멈추지 않게).
+   */
   take(result: MapResult): { map: MapData | null; live: boolean; message?: string; again: number } {
     const data = result.structuredContent ?? {};
     const map = result._meta?.["mshr/map"] ?? null;
     // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
     const fellBack = !!data.error && data.picked === false;
-    if (data.cwd && !fellBack) this.args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
+    // 보고 있는 그래프를 다음 조회에도 그대로 보낸다. 기본 그래프는 ""로: 서버가 최근 그래프로 바꾸지 않게.
+    if (data.cwd && !fellBack) this.args = { cwd: data.cwd, graph: data.graph ?? "" };
     if (Array.isArray(data.projects)) this.projects = data.projects;
     const ok = !!map && Array.isArray(map.nodes);
     const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || "No graph yet.";
-    return { map: ok ? map : null, live: !!data.live, message, again: data.live ? 3000 : fellBack ? 5000 : 0 };
+    return { map: ok ? map : null, live: !!data.live, message, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
   }
 }
 

@@ -103,4 +103,7 @@ test('the graph comes from the last msh call only', () => {
   expect(graphOf("rg -g '*.ts' foo; msh status")).toBeUndefined()
   expect(graphOf('MSHR_GRAPH=api msh run')).toBe('api')
   expect(graphOf('cd x && ./bin/msh --graph=build wait')).toBe('build')
+  expect(graphOf("msh done review --summary 'rg -g README.md found it'")).toBeUndefined()
+  expect(graphOf('msh done r --summary "a; msh -g x run"')).toBeUndefined()
+  expect(graphOf("msh -g 'my graph' status")).toBe('my graph')
 })

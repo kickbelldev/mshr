@@ -78,11 +78,15 @@ export const headline = (nodes: NodeRow[]): string => {
  * 다른 도구의 -g(rg -g '*.ts')나 앞선 msh 호출의 것은 보지 않는다. 없으면 기본 그래프.
  */
 export const graphOf = (command: string): string | undefined => {
-  const calls = command.split(/&&|\|\||[;|\n]/).filter(callsMsh)
+  // 따옴표 안의 글(--summary 'rg -g x' 같은)은 자리표시로 바꿔 두고 옵션으로 읽지 않는다. -g 'name'처럼 값이면 되살린다.
+  const quoted: string[] = []
+  const bare = command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, q => `\u0000${quoted.push(q) - 1}\u0000`)
+  const unquote = (v: string) => v.replace(/\u0000(\d+)\u0000/g, (_, i: string) => quoted[Number(i)]!.slice(1, -1))
+  const calls = bare.split(/&&|\|\||[;|\n]/).filter(callsMsh)
   const last = calls[calls.length - 1]
   if (!last) return undefined
-  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)([^\s]+)/.exec(last.slice(last.search(/msh(\s|$)|@mshr\/cli/))) ?? /(?:^|\s)MSHR_GRAPH=([^\s]+)/.exec(last)
-  return m?.[1]?.replace(/^['"]|['"]$/g, '')
+  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)(\S+)/.exec(last.slice(last.search(/msh(\s|$)|@mshr\/cli/))) ?? /(?:^|\s)MSHR_GRAPH=(\S+)/.exec(last)
+  return m ? unquote(m[1]!) : undefined
 }
 
 let tick: { cancel: () => void } | undefined

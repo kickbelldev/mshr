@@ -29,6 +29,13 @@ describe("MapState", () => {
     expect(r.again).toBe(5000);
   });
 
+  it("asks for the default graph again instead of letting the server switch to the recent one", () => {
+    const s = new MapState();
+    const r = s.take({ structuredContent: { cwd: "/a", picked: true, graph: "", open: true }, _meta: { "mshr/map": map as never } });
+    expect(s.args).toEqual({ cwd: "/a", graph: "" });
+    expect(r.again).toBe(10000); // 시작 전 노드가 있으면 덜 자주 다시 읽는다
+  });
+
   it("counts project switches so late answers can be dropped", () => {
     const s = new MapState();
     const before = s.gen;
