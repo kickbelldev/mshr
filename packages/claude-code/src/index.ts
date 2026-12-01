@@ -58,8 +58,9 @@ export const guide = `Claude Code: hand agent nodes to subagents so they show up
 3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
    model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
 4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent finishes without calling msh done (msh status still shows the node claimed), call
-   msh done <id> --summary "<its reply>" or msh fail <id> --reason "..." yourself.
+5. If a subagent finishes without calling msh done (msh status still shows the node claimed), record it yourself
+   with that task's claim token, so a node that has since been handed to another subagent is not touched:
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
 
 model: fast → haiku, deep → opus, default → same model as you.
 Install the named subagent (shows as ${AGENT_NAME} instead of general-purpose): msh connect claude-code`;

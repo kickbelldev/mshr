@@ -64,6 +64,7 @@ nodes:
     // 서브에이전트가 일하는 동안 wait는 idle로 돌아오지 않는다
     expect(json("wait", "--timeout", "1").reason).toBe("timeout");
     expect(() => msh("done", "a", "--claim", "not-mine", "--summary", "x")).toThrow(/no longer assigned to you/);
+    expect(() => msh("next", "--all", "--lease", "5m")).toThrow(/--lease takes minutes as a number/);
     // 서브에이전트가 하듯 직접 done
     msh("done", "a", "--summary", "A");
     msh("done", "b", "--summary", "B");

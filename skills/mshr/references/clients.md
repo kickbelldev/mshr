@@ -15,7 +15,7 @@ msh next --all --client claude-code --json       # or --client codex
 ```
 
 `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
-- `id`, `title`, `model` (the node's model tier, if any)
+- `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `prompt`: the full task for the subagent, ending with the exact `msh done` / `msh fail` call it must make
 - `dispatch`: how to start the subagent in your client (only with `--client`)
 
@@ -23,7 +23,7 @@ Start one subagent per task, all in the same turn (one message with every call) 
 
 Each prompt's `msh done` / `msh fail` call carries `MSHR_ROOT` (so it finds this graph from any directory) and `--claim <token>` (this assignment). If the claim expired and the node was handed to another subagent, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not return `nothing is running`; it waits for them.
 
-If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself: `msh done <id> --summary "<its reply>"` or `msh fail <id> --reason "..."`. A claim that nobody finishes is released after `--lease` minutes (default 60; `--lease 0` for none) and comes back as ready.
+If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from `msh next --all`: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile handed to another subagent, the call is refused instead of ending that subagent's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. A claim that nobody finishes is released after `--lease` minutes (default 60; `--lease 0` for none) and comes back as ready.
 
 ## Claude Code
 

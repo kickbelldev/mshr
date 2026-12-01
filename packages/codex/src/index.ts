@@ -58,8 +58,9 @@ export const guide = `Codex: hand agent nodes to subagents so they show up as th
 3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
    as its task, word for word. Spawn them all at once; they are independent and run in parallel.
 4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent finishes without calling msh done (msh status still shows the node claimed), call
-   msh done <id> --summary "<its reply>" or msh fail <id> --reason "..." yourself.
+5. If a subagent finishes without calling msh done (msh status still shows the node claimed), record it yourself
+   with that task's claim token, so a node that has since been handed to another subagent is not touched:
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
 
 model: fast → ${AGENTS.fast} (low reasoning effort), deep → ${AGENTS.deep} (high), default → ${AGENTS.default}.
 Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).

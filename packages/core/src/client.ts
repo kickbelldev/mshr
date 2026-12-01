@@ -72,8 +72,9 @@ export interface ClaimAllOptions {
  * 서로 의존하지 않는 노드들이므로 한꺼번에 병렬로 넘겨도 된다.
  */
 export function claimForClient(store: Store, opts: ClaimAllOptions = {}): ClientTask[] {
-  releaseExpired(store);
   const minutes = opts.leaseMinutes ?? DEFAULT_LEASE_MINUTES;
+  if (!Number.isFinite(minutes) || minutes < 0) throw new Error(`lease must be a number of minutes (0 for no limit), got ${opts.leaseMinutes}`);
+  releaseExpired(store);
   const until = minutes > 0 ? new Date(Date.now() + minutes * 60_000).toISOString() : undefined;
   const tasks: ClientTask[] = [];
   const limit = opts.limit ?? Infinity;
@@ -89,7 +90,8 @@ export function claimForClient(store: Store, opts: ClaimAllOptions = {}): Client
 export function clientTask(store: Store, task: AgentTask, msh = "msh"): ClientTask {
   const graph = deriveState(store.events()).graph;
   const node = graph?.nodes[task.id];
-  const resultPath = join(store.runDir(task.id), "result.json");
+  // 결과 파일은 배정마다 따로: 기한이 지나 넘어간 뒤 이전 담당자가 늦게 써도 새 담당자의 결과를 덮지 않는다.
+  const resultPath = join(store.runDir(task.id), task.claim ? `result-${task.claim.slice(0, 12)}.json` : "result.json");
   // 지난 시도의 결과 파일이 남아 있으면 서브에이전트가 그것을 그대로 넘길 수 있다.
   if (task.result) rmSync(resultPath, { force: true });
   // 서브에이전트가 노드의 cwd(프로젝트 밖일 수도 있다)에서 msh를 불러도 이 그래프를 찾게 MSHR_ROOT를 붙인다.

@@ -45,7 +45,7 @@ describe("client connectors (subagents)", () => {
     expect(a.prompt).not.toContain("Do not run msh commands.");
     const b = tasks.find((t) => t.id === "b")!;
     expect(b.title).toBe("Implement part B");
-    expect(b.prompt).toMatch(/msh -g api done b --claim \S+ --summary .* --result-file .*result\.json/);
+    expect(b.prompt).toMatch(/msh -g api done b --claim \S+ --summary .* --result-file .*result-\S+\.json/);
     const state = deriveState(store.events());
     expect(state.nodes.get("a")).toMatchObject({ status: "claimed", claimedBy: "claude-code", claimOwner: "client" });
     expect(state.nodes.get("a")!.claimUntil).toBeDefined();
@@ -74,10 +74,17 @@ describe("client connectors (subagents)", () => {
   it("ignores a late result or failure from a subagent whose claim was handed to another", async () => {
     store.append({ type: "plan", graph });
     await runWorker(store, { pollMs: 20 });
-    const first = claimForClient(store, { leaseMinutes: 1 }).find((t) => t.id === "a")!;
+    const firstAll = claimForClient(store, { leaseMinutes: 1 });
+    const first = firstAll.find((t) => t.id === "a")!;
     releaseExpired(store, Date.now() + 2 * 60_000);
-    const second = claimForClient(store).find((t) => t.id === "a")!;
+    const secondAll = claimForClient(store);
+    const second = secondAll.find((t) => t.id === "a")!;
     expect(second.claim).not.toBe(first.claim);
+    // b는 결과를 넘기는 노드: 배정마다 결과 파일이 달라 늦게 쓴 이전 담당자가 새 결과를 덮지 않는다
+    const resultFile = (tasks: typeof firstAll) => /--result-file (\S+)/.exec(tasks.find((t) => t.id === "b")!.prompt)?.[1];
+    expect(resultFile(firstAll)).toMatch(/result-[0-9a-f-]{12}\.json$/);
+    expect(resultFile(secondAll)).not.toBe(resultFile(firstAll));
+    expect(() => claimForClient(store, { leaseMinutes: Number.NaN })).toThrow(/lease must be a number/);
     expect(() => completeAgent(store, "a", { summary: "old", claim: first.claim })).toThrow(/no longer assigned to you/);
     expect(() => failAgent(store, "a", "old gave up", first.claim)).toThrow(/no longer assigned to you/);
     expect(deriveState(store.events()).nodes.get("a")!.status).toBe("claimed");
@@ -86,6 +93,26 @@ describe("client connectors (subagents)", () => {
     expect(deriveState(store.events()).nodes.get("a")!.status).toBe("claimed");
     completeAgent(store, "a", { summary: "new", claim: second.claim });
     expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "succeeded", summary: "new" });
+  });
+
+  it("writes no cache entry when the node is handed over between the claim check and the record", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const first = claimForClient(store, { leaseMinutes: 1 }).find((t) => t.id === "a")!;
+    const key = deriveState(store.events()).nodes.get("a")!.key!;
+    // 검사 직후, finish가 기록되기 전에 기한 만료와 재배정이 끼어든다
+    const append = store.append.bind(store);
+    store.append = (e) => {
+      if (e.type === "finish" && e.id === "a") {
+        releaseExpired(store, Date.now() + 2 * 60_000);
+        append({ type: "claim", id: "a", token: "someone-else", owner: "client" });
+      }
+      append(e);
+    };
+    expect(() => completeAgent(store, "a", { summary: "old", claim: first.claim })).toThrow(/reassigned while you finished it/);
+    store.append = append;
+    expect(store.cacheGet(key)).toBeNull();
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: "someone-else" });
   });
 
   it("does not release a claim that was handed over again after the expiry it saw", async () => {

@@ -125,6 +125,7 @@ export function renderClientTasks(tasks: (ClientTask & { dispatch?: Record<strin
   for (const t of tasks) {
     const { prompt: _p, message: _m, ...call } = (t.dispatch ?? {}) as Record<string, unknown>;
     lines.push("", `=== ${t.id}${t.model ? ` (model: ${t.model})` : ""}: ${t.title}`);
+    if (t.claim) lines.push(`claim: ${t.claim}   (pass --claim with it if you ever run msh done/fail for this task yourself)`);
     if (t.dispatch) lines.push(`dispatch: ${JSON.stringify(call)}`);
     lines.push("prompt:", t.prompt.trimEnd(), `=== end ${t.id}`);
   }

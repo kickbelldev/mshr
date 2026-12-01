@@ -129,8 +129,14 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const files = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
   if (files === null) throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
   const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
-  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
   store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) });
+  // 캐시는 이 완료가 실제로 받아들여졌을 때만 쓴다. 검사와 기록 사이에 노드가 다른 쪽에 넘어갔으면(finish가 무시됨)
+  // 이 결과가 같은 키로 다음 실행에 재사용되지 않게 한다.
+  const accepted = deriveState(store.events()).nodes.get(id);
+  if (accepted?.status !== "succeeded" || accepted.outputHash !== outputHash) {
+    throw new Error(`node ${id} was reassigned while you finished it; your result was not recorded. Stop working on it.`);
+  }
+  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
   }

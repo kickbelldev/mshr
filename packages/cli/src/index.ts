@@ -632,7 +632,8 @@ async function main(argv: string[]): Promise<number> {
         });
         return 0;
       }
-      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy] as const);
+      const before = deriveState(store.events());
+      const claimedBefore = [...before.nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, memberClaim(before, id)] as const);
       let result;
       try {
         result = patchGraph(store, ops);
@@ -645,7 +646,8 @@ async function main(argv: string[]): Promise<number> {
       // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
       const after = deriveState(store.events());
       const released = claimedBefore.filter(([id]) => after.nodes.get(id)?.status !== "claimed");
-      for (const [id, by] of released) await tellReleased(store, id, by);
+      // 팀 멤버의 claim이 풀렸을 때만 멤버에게 알린다 (같은 이름의 클라이언트 claim이 멤버 상태를 바꾸지 않게).
+      for (const [id, , member] of released) await tellReleased(store, id, member);
       const releasedText =
         released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
       const started = hasStarted(store.events());
@@ -693,7 +695,7 @@ async function main(argv: string[]): Promise<number> {
         const g = graphName();
         const tasks = claimForClient(store, {
           as: connector?.name ?? "subagent",
-          leaseMinutes: values.lease !== undefined ? Number(values.lease) : DEFAULT_LEASE_MINUTES,
+          leaseMinutes: values.lease !== undefined ? leaseMinutes(values.lease) : DEFAULT_LEASE_MINUTES,
           msh: g ? `msh -g ${shellQuote(g)}` : "msh",
         });
         const withDispatch = tasks.map((t) => (connector ? { ...t, dispatch: connector.dispatch(t, { root: store.root }) } : t));
@@ -908,6 +910,12 @@ async function tellReleased(store: Store, id: string, by: string | undefined): P
   } catch {
     // 전달 실패: 멤버가 done 할 때 거절된다
   }
+}
+
+/** --lease 값: 분 단위 숫자, 0은 기한 없음. "5m" 같은 값은 거절한다 (NaN이 기한 없음으로 새지 않게). */
+function leaseMinutes(v: string): number {
+  if (!/^\d+(\.\d+)?$/.test(v.trim())) throw new UsageError(`--lease takes minutes as a number (0 for no limit), got "${v}"`);
+  return Number(v);
 }
 
 /** 팀 멤버가 claim한 노드면 그 멤버 이름 (클라이언트 서브에이전트나 리드의 claim이면 없음). */
