@@ -24,7 +24,13 @@ describe("headless agent runners", () => {
     const graph: GraphSpec = {
       version: 1,
       runner: "fake",
-      runners: { fake: { command: 'cat > /dev/null; sleep 0.3; echo "done $MSHR_NODE"', max: 2 } },
+      // 돌고 있는 노드마다 표시 파일을 두고, 시작할 때 동시에 몇 개가 도는지 적는다 (시계 대신 겹침으로 확인).
+      runners: {
+        fake: {
+          command: `cat > /dev/null; touch "${root}/$MSHR_NODE.on"; ls "${root}" | grep -c '\\.on$' >> "${root}/peaks"; sleep 0.5; rm "${root}/$MSHR_NODE.on"; echo "done $MSHR_NODE"`,
+          max: 2,
+        },
+      },
       nodes: {
         a: { agent: "do a" },
         b: { agent: "do b" },
@@ -34,13 +40,11 @@ describe("headless agent runners", () => {
     };
     expect(validateGraph(graph)).toEqual([]);
     store.append({ type: "plan", graph });
-    const t0 = Date.now();
     await runWorker(store, { pollMs: 20 });
-    const elapsed = Date.now() - t0;
     expect(statuses()).toEqual({ a: "succeeded", b: "succeeded", c: "succeeded", join: "succeeded" });
-    // max 2: 두 번에 나눠 실행 (~0.6초). 직렬이면 ~0.9초, 상한이 없으면 ~0.3초.
-    expect(elapsed).toBeGreaterThan(550);
-    expect(elapsed).toBeLessThan(880);
+    // max 2: 둘은 겹쳐 돌고(병렬), 셋이 한꺼번에 돌지는 않는다(상한). 느린 기계에서도 시간에 기대지 않는다.
+    const peak = Math.max(...readFileSync(join(root, "peaks"), "utf8").trim().split("\n").map(Number));
+    expect(peak).toBe(2);
     expect(deriveState(store.events()).nodes.get("a")?.summary).toContain("done a");
   });
 

@@ -17,6 +17,8 @@ export interface Controls {
   onPick?: (project: string) => void;
   onRefresh?: () => void;
   onSidePanel?: () => void;
+  /** 그래프를 못 그릴 때 보여 줄 말 (그래프가 아직 없음, 조회 실패). 이때도 프로젝트 선택과 새로 고침은 남는다. */
+  message?: string;
 }
 
 const NODE_W = 164;
@@ -105,8 +107,7 @@ function Header({ data, controls }: { data: MapData; controls: Controls }) {
   if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
   if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
   stats.push([secs(data.duration), "elapsed"]);
-  const { projects = [], cwd } = controls;
-  const list = cwd && !projects.includes(cwd) ? [cwd, ...projects] : projects;
+  const { cwd } = controls;
 
   return (
     <header class="mm-head">
@@ -119,27 +120,7 @@ function Header({ data, controls }: { data: MapData; controls: Controls }) {
           {[data.source, `planned ${new Date(data.startedAt).toLocaleString()}`, data.patches.length ? `${data.patches.length} graph edits` : ""].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <div class="mm-actions">
-        {list.length > 1 && controls.onPick && (
-          <select class="mm-select" title="Project" value={cwd} onChange={(e) => controls.onPick!((e.target as HTMLSelectElement).value)}>
-            {list.map((p) => (
-              <option value={p} title={p}>
-                {base(p)}
-              </option>
-            ))}
-          </select>
-        )}
-        {controls.onSidePanel && (
-          <button class="mm-btn" onClick={controls.onSidePanel}>
-            Side panel
-          </button>
-        )}
-        {controls.onRefresh && (
-          <button class="mm-btn" onClick={controls.onRefresh} title="Refresh">
-            Refresh
-          </button>
-        )}
-      </div>
+      <Actions controls={controls} />
       <ul class="mm-stats">
         {stats.map(([v, l, tone]) => (
           <li class={tone ? `t-${tone}` : ""}>
@@ -339,13 +320,58 @@ function Detail({ node: n, data, onClose }: { node: MapNode; data: MapData; onCl
   );
 }
 
-export function mount(el: HTMLElement, data: MapData, controls: Controls = {}) {
+function Actions({ controls }: { controls: Controls }) {
+  const { projects = [], cwd } = controls;
+  const list = cwd && !projects.includes(cwd) ? [cwd, ...projects] : projects;
+  return (
+    <div class="mm-actions">
+      {list.length > 1 && controls.onPick && (
+        <select class="mm-select" title="Project" value={cwd} onChange={(e) => controls.onPick!((e.target as HTMLSelectElement).value)}>
+          {list.map((p) => (
+            <option value={p} title={p}>
+              {base(p)}
+            </option>
+          ))}
+        </select>
+      )}
+      {controls.onSidePanel && (
+        <button class="mm-btn" onClick={controls.onSidePanel}>
+          Side panel
+        </button>
+      )}
+      {controls.onRefresh && (
+        <button class="mm-btn" onClick={controls.onRefresh} title="Refresh">
+          Refresh
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 그래프가 없을 때: 이유와 함께 프로젝트 선택·새로 고침을 그대로 둔다 (다른 프로젝트로 돌아갈 수 있게). */
+function Empty({ controls }: { controls: Controls }) {
+  return (
+    <div class="mm">
+      <header class="mm-head">
+        <div class="mm-title">
+          <h1>{controls.cwd ? base(controls.cwd) : "mshr map"}</h1>
+          {controls.cwd && <p class="mm-sub">{controls.cwd}</p>}
+        </div>
+        <Actions controls={controls} />
+      </header>
+      <p class="mm-empty">{controls.message ?? "No graph yet."}</p>
+    </div>
+  );
+}
+
+/** data가 null이면 controls.message와 조작만 그린다. update(null, …)로 그래프 없는 화면으로 바꿀 수 있다. */
+export function mount(el: HTMLElement, data: MapData | null, controls: Controls = {}) {
   let cur = { data, controls };
-  const draw = () => render(<App data={cur.data} controls={cur.controls} />, el);
+  const draw = () => render(cur.data ? <App data={cur.data} controls={cur.controls} /> : <Empty controls={cur.controls} />, el);
   draw();
   return {
-    update(next?: MapData, nextControls?: Controls) {
-      cur = { data: next ?? cur.data, controls: nextControls ?? cur.controls };
+    update(next?: MapData | null, nextControls?: Controls) {
+      cur = { data: next === undefined ? cur.data : next, controls: nextControls ?? cur.controls };
       draw();
     },
   };

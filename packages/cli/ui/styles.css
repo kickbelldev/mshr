@@ -75,6 +75,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 
 /* header */
 .mm-head { display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; align-items: start; }
+.mm-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--mm-line-strong); border-radius: var(--mm-radius); color: var(--mm-muted); font-size: 0.86rem; white-space: pre-wrap; }
 .mm-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 .mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .mm-stats { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }

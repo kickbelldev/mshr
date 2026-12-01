@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-import { commandOf, READ_ONLY } from "./argv.js";
+import { commandOf, parseCli, READ_ONLY } from "./argv.js";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   claimNext,
@@ -209,54 +208,7 @@ function startWorker(store: Store): void {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function main(argv: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-      json: { type: "boolean" },
-      foreground: { type: "boolean" },
-      timeout: { type: "string" },
-      summary: { type: "string" },
-      output: { type: "string" },
-      reason: { type: "string" },
-      log: { type: "boolean" },
-      run: { type: "string" },
-      agent: { type: "string" },
-      needs: { type: "string" },
-      inputs: { type: "string", multiple: true },
-      outputs: { type: "string", multiple: true },
-      usd: { type: "string" },
-      runs: { type: "string" },
-      clear: { type: "boolean" },
-      out: { type: "string" },
-      open: { type: "boolean" },
-      cwd: { type: "string" },
-      fingerprint: { type: "string" },
-      replace: { type: "boolean" },
-      runner: { type: "string" },
-      note: { type: "string" },
-      as: { type: "string" },
-      team: { type: "string" },
-      into: { type: "string" },
-      role: { type: "string" },
-      owns: { type: "string", multiple: true },
-      lead: { type: "boolean" },
-      wait: { type: "boolean" },
-      review: { type: "string" },
-      count: { type: "string", short: "n" },
-      term: { type: "string" },
-      group: { type: "string" },
-      retries: { type: "string" },
-      fixes: { type: "string", multiple: true },
-      result: { type: "string" },
-      "result-file": { type: "string" },
-      file: { type: "string" },
-      graph: { type: "string", short: "g" },
-      path: { type: "boolean" },
-    },
-  });
+  const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
   // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다.
   if (values.graph) process.env.MSHR_GRAPH = values.graph;
@@ -886,7 +838,7 @@ main(process.argv.slice(2)).then(
     const command = commandOf(process.argv.slice(2));
     if (code === 0 && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
       const store = Store.find(process.cwd());
-      if (store) recordProject(store.root);
+      if (store) recordProject(store.root, Date.now(), process.env.MSHR_GRAPH || undefined);
     }
   },
   (err: unknown) => {

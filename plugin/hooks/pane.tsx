@@ -73,9 +73,15 @@ export const headline = (nodes: NodeRow[]): string => {
   return `${nodes.length} nodes${said.length ? `: ${said.join(', ')}` : ''}`
 }
 
-/** 명령이 고른 이름 있는 그래프 (msh -g name ..., --graph=name, MSHR_GRAPH=name msh ...). 없으면 기본 그래프. */
+/**
+ * 명령이 고른 이름 있는 그래프: 셸 명령 안의 마지막 msh 호출에서 읽는다 (msh -g name ..., --graph=name, MSHR_GRAPH=name msh ...).
+ * 다른 도구의 -g(rg -g '*.ts')나 앞선 msh 호출의 것은 보지 않는다. 없으면 기본 그래프.
+ */
 export const graphOf = (command: string): string | undefined => {
-  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)([^\s;&|]+)/.exec(command) ?? /(?:^|\s)MSHR_GRAPH=([^\s;&|]+)/.exec(command)
+  const calls = command.split(/&&|\|\||[;|\n]/).filter(callsMsh)
+  const last = calls[calls.length - 1]
+  if (!last) return undefined
+  const m = /(?:^|\s)(?:-g|--graph)(?:\s+|=)([^\s]+)/.exec(last.slice(last.search(/msh(\s|$)|@mshr\/cli/))) ?? /(?:^|\s)MSHR_GRAPH=([^\s]+)/.exec(last)
   return m?.[1]?.replace(/^['"]|['"]$/g, '')
 }
 

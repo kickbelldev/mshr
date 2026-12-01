@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { graphOf } from '../hooks/pane.tsx'
+
 const PANE = {
   plugin: 'mshr',
   component: 'Pane',
@@ -94,4 +96,11 @@ test('the pane keeps reading the named graph the agent used', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph build')
   await ui.unmount()
+})
+
+test('the graph comes from the last msh call only', () => {
+  expect(graphOf('msh -g a run && msh -g b status')).toBe('b')
+  expect(graphOf("rg -g '*.ts' foo; msh status")).toBeUndefined()
+  expect(graphOf('MSHR_GRAPH=api msh run')).toBe('api')
+  expect(graphOf('cd x && ./bin/msh --graph=build wait')).toBe('build')
 })

@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
-import { commandOf } from "./argv.js";
-import { scriptSafe } from "./map.js";
+import { commandOf, waitBudgetMs } from "./argv.js";
+import { scriptJson, scriptSafe } from "./map.js";
 import { APP_ICON } from "./mcp-icons.js";
 import { recentProjects, recordProject } from "./recent.js";
 import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
@@ -115,7 +115,13 @@ export function mcpHandler({ version, run }: Deps) {
   const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
   // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
   const given = (cwd: unknown): cwd is string => typeof cwd === "string" && cwd !== "";
-  const dirOf = (cwd: unknown) => (given(cwd) ? cwd : (recentProjects()[0]?.path ?? process.cwd()));
+  // 지도가 볼 프로젝트와 그래프: 받은 것, 아니면 최근에 msh를 쓴 프로젝트와 거기서 쓴 그래프.
+  const target = (cwd: unknown, graph: unknown): { cwd: string; graph?: string } => {
+    const g = typeof graph === "string" && graph !== "" ? graph : undefined;
+    if (given(cwd)) return { cwd, graph: g ?? recentProjects().find((p) => p.path === cwd)?.graph };
+    const last = recentProjects()[0];
+    return last ? { cwd: last.path, graph: g ?? last.graph } : { cwd: process.cwd(), graph: g };
+  };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
 
@@ -126,16 +132,14 @@ export function mcpHandler({ version, run }: Deps) {
       const argv = Array.isArray(args.args) ? args.args.map(String) : [];
       const command = commandOf(argv);
       if (command === "mcp") return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
-      // wait는 --timeout만큼 막힌다: 그보다 조금 넉넉하게 기다린다.
-      const t = argv.indexOf("--timeout");
-      const waitSec = command === "wait" ? Number(t >= 0 ? argv[t + 1] : 60) || 60 : 0;
-      const r = await run(argv, cwd, (waitSec + 60) * 1000);
+      // wait, work, ask --wait는 스스로 기다리고 run --foreground는 끝날 때까지 돈다: 명령마다 기다릴 시간을 따로 잡는다.
+      const r = await run(argv, cwd, waitBudgetMs(argv));
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
     if (name === "mshr_map") {
       // 지도는 보기만 한다: 폴더를 안 받으면(사이드바) 최근에 msh를 쓴 프로젝트를 보여 준다.
-      const cwd = dirOf(args.cwd);
-      const g = graphArgs(args.graph);
+      const { cwd, graph } = target(args.cwd, args.graph);
+      const g = graphArgs(graph);
       const [status, json, page] = await Promise.all([
         run([...g, "status"], cwd, 30_000),
         run([...g, "status", "--json"], cwd, 30_000),
@@ -150,7 +154,7 @@ export function mcpHandler({ version, run }: Deps) {
         return {
           content: [{ type: "text", text: message }],
           // picked: 프로젝트를 받았는지. 안 받았는데 그래프도 없으면 화면은 이 cwd에 묶이지 않고 다시 최근 프로젝트를 찾는다.
-          structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live: false, error: message, projects: projects() },
+          structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? null, live: false, error: message, projects: projects() },
           ...(noGraph ? {} : { isError: true }),
         };
       }
@@ -163,7 +167,7 @@ export function mcpHandler({ version, run }: Deps) {
       }
       return {
         content: [{ type: "text", text: text(status) }],
-        structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live, status: text(status), projects: projects() },
+        structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? null, live, status: text(status), projects: projects() },
         // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
         _meta: { "mshr/map": parseJson(page.code === 0 ? page.stdout : "") },
       };
@@ -216,117 +220,16 @@ export function mcpHandler({ version, run }: Deps) {
   };
 }
 
-/**
- * MCP Apps 화면. 호스트와 postMessage(JSON-RPC)로 말한다: ui/initialize → 도구 결과 알림을 받아
- * msh map과 같은 지도 UI(packages/cli/ui)에 데이터만 넘긴다. 처음 한 번 그리고, 그 뒤로는 update()로 바뀐 곳만 고친다
- * (스크롤, 고른 노드가 그대로 남는다). 실행 중인 노드가 있으면 3초마다 mshr_map을 다시 부른다.
- * Claude에서는 "Side panel" 버튼이 전체 화면(사이드 패널) 표시를 요청한다.
- */
+/** MCP Apps 화면: 지도 UI(packages/cli/ui)와 호스트 연결(ui/bridge.ts)을 한 장에 싣는다. */
 export function mapView(version: string): string {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>mshr map</title>
 <style>${MAP_UI_CSS}</style>
-<style>.mshr-empty { margin: 0; padding: 20px 16px; color: var(--mm-muted, #667); font: 13px/1.5 system-ui, sans-serif; }</style>
 </head>
-<body><p class="mshr-empty" id="mshr-empty">Waiting for the graph…</p><div id="app"></div>
+<body><div id="app"></div>
 <script>${scriptSafe(MAP_UI_JS)}</script>
-<script>
-(() => {
-  const VERSION = ${JSON.stringify(version)};
-  let seq = 0, host = {}, args = {}, projects = [], timer, view = null;
-  const pending = new Map();
-  const post = (m) => window.parent.postMessage(m, "*");
-  const rpc = (method, params) => new Promise((resolve, reject) => {
-    const id = ++seq; pending.set(id, { resolve, reject }); post({ jsonrpc: "2.0", id, method, params });
-  });
-  const notify = (method, params) => post({ jsonrpc: "2.0", method, params });
-  const empty = document.getElementById("mshr-empty");
-  const app = document.getElementById("app");
-
-  const applyTheme = () => {
-    if (host.theme === "light" || host.theme === "dark") document.documentElement.dataset.theme = host.theme;
-  };
-  let lastHeight = 0;
-  const resize = () => {
-    const h = Math.ceil(document.documentElement.scrollHeight);
-    if (h !== lastHeight) { lastHeight = h; notify("ui/notifications/size-changed", { height: h }); }
-  };
-  new ResizeObserver(resize).observe(document.body);
-
-  function controls(live) {
-    const modes = host.availableDisplayModes || [];
-    const side = modes.includes("fullscreen") && host.displayMode !== "fullscreen";
-    return {
-      live,
-      projects,
-      cwd: args.cwd,
-      onPick: (p) => { args = { cwd: p }; gen++; refresh(); },
-      onRefresh: refresh,
-      onSidePanel: side ? () => rpc("ui/request-display-mode", { mode: "fullscreen" })
-        .then((r) => { host.displayMode = (r && r.mode) || host.displayMode; if (view) view.update(undefined, controls(live)); })
-        .catch(() => {}) : undefined,
-    };
-  }
-
-  // 같은 결과면 아무것도 하지 않는다.
-  let shown = "";
-  function show(result) {
-    clearTimeout(timer);
-    const data = (result && result.structuredContent) || {};
-    const map = result && result._meta && result._meta["mshr/map"];
-    // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
-    const fellBack = data.error && data.picked === false;
-    if (data.cwd && !fellBack) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
-    if (Array.isArray(data.projects)) projects = data.projects;
-    const key = JSON.stringify([map, data.live, projects, args, data.error]);
-    if (key !== shown) {
-      shown = key;
-      if (map && map.nodes) {
-        empty.hidden = true;
-        if (view) view.update(map, controls(!!data.live));
-        else view = mshrMap.mount(app, map, controls(!!data.live));
-      } else {
-        empty.hidden = false;
-        empty.textContent = data.error || ((result && result.content) || []).map((c) => c.text).join("\\n") || "No graph yet.";
-        if (view) { app.replaceChildren(); view = null; }
-      }
-    }
-    applyTheme(); resize();
-    if (data.live) timer = setTimeout(refresh, 3000);
-    else if (fellBack) timer = setTimeout(refresh, 5000); // msh가 처음 쓰이면 바로 보이게
-  }
-
-  // 프로젝트를 바꾸면 gen이 올라간다: 그 전에 보낸 조회의 늦은 응답은 버린다 (화면이 이전 프로젝트로 되돌아가지 않게).
-  let gen = 0;
-  function refresh() {
-    clearTimeout(timer);
-    const mine = gen;
-    rpc("tools/call", { name: "mshr_map", arguments: args })
-      .then((r) => { if (mine === gen) show(r); })
-      .catch(() => { if (mine === gen) timer = setTimeout(refresh, 10000); });
-  }
-
-  window.addEventListener("message", (ev) => {
-    const m = ev.data;
-    if (!m || m.jsonrpc !== "2.0") return;
-    if (m.method === undefined) {
-      const p = pending.get(m.id); if (!p) return; pending.delete(m.id);
-      return m.error ? p.reject(m.error) : p.resolve(m.result);
-    }
-    if (m.method === "ui/notifications/tool-result") return show(m.params);
-    if (m.method === "ui/notifications/tool-input") { const a = m.params && m.params.arguments; if (a && a.cwd) args = a; return; }
-    if (m.method === "ui/notifications/host-context-changed") { Object.assign(host, m.params); applyTheme(); return; }
-    if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} }); // ping, ui/resource-teardown 등
-  });
-
-  rpc("ui/initialize", {
-    appInfo: { name: "mshr", version: VERSION },
-    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
-    protocolVersion: "2026-01-26",
-  }).then((r) => { host = (r && r.hostContext) || {}; applyTheme(); notify("ui/notifications/initialized", {}); }).catch(() => {});
-})();
-</script>
+<script>mshrMap.connect(document.getElementById("app"), ${scriptJson(version)});</script>
 </body></html>
 `;
 }
