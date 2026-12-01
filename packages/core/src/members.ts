@@ -158,7 +158,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     result.dead.push(name);
     const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy === name).map(([id]) => id);
     if (mine.length > 0) {
-      store.append({ type: "release", ids: mine, reason: `member ${name} is gone` });
+      store.withLock(() => store.append({ type: "release", ids: mine, reason: `member ${name} is gone` }));
       result.released.push(...mine);
       state = deriveState(store.events());
     }

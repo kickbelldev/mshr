@@ -229,7 +229,7 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
   const claimed = [...state.nodes]
     .filter(([, ns]) => ns.status === "claimed" && ns.claimOwner !== "client" && ns.claimedBy && stopped.includes(ns.claimedBy))
     .map(([id]) => id);
-  if (claimed.length > 0) store.append({ type: "release", ids: claimed, reason: "members stopped" });
+  if (claimed.length > 0) store.withLock(() => store.append({ type: "release", ids: claimed, reason: "members stopped" }));
   return { text: `stopped ${stopped.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped } };
 }
 

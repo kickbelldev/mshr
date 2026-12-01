@@ -33,7 +33,7 @@ For each task, call the **Agent** tool with the fields of `dispatch`: `subagent_
 
 ## Codex
 
-For each task, spawn one subagent of the type in `dispatch.agent` and give it `dispatch.message` as its task, word for word. Spawn them all at once.
+For each task, spawn one subagent of the type in `dispatch.agent` and give it `dispatch.message` as its task, word for word. If `dispatch.model` or `dispatch.reasoning_effort` is present, set that model and reasoning effort on the spawn too. Spawn them all at once.
 
 `msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
 

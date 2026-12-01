@@ -53,18 +53,24 @@ nodes:
     msh("plan");
     msh("run");
     expect(json("wait", "--timeout", "10").reason).toBe("agent");
-    const r = json("next", "--all", "--client", "claude-code");
+    // 환경의 MSHR_GRAPH가 다른 그래프여도, -g main으로 고른 그래프를 서브에이전트 명령에 그대로 남긴다
+    const r = JSON.parse(
+      execFileSync(process.execPath, [CLI, "-g", "main", "next", "--all", "--client", "claude-code", "--json"], { cwd: dir, encoding: "utf8", env: { ...process.env, MSHR_GRAPH: "api" } }),
+    );
+    expect(r.tasks[0].prompt).toMatch(/ msh -g main done /);
     expect(r.client).toBe("claude-code");
     expect(r.hint).toMatch(/2 times in ONE message/);
     expect(r.tasks.map((t: { id: string }) => t.id).sort()).toEqual(["a", "b"]);
     const a = r.tasks.find((t: { id: string }) => t.id === "a");
     expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "haiku", description: "msh a" });
-    expect(a.dispatch.prompt).toMatch(/MSHR_ROOT=\S+ msh done a --claim \S+ --summary/);
+    expect(a.dispatch.prompt).toMatch(/MSHR_ROOT=\S+ msh -g main done a --claim \S+ --summary/);
     expect(json("status").nodes.a).toMatchObject({ status: "claimed" });
     // 서브에이전트가 일하는 동안 wait는 idle로 돌아오지 않는다
     expect(json("wait", "--timeout", "1").reason).toBe("timeout");
     expect(() => msh("done", "a", "--claim", "not-mine", "--summary", "x")).toThrow(/no longer assigned to you/);
     expect(() => msh("next", "--all", "--lease", "5m")).toThrow(/--lease takes minutes as a number/);
+    expect(() => msh("fail", "a", "--claim", "not-mine", "--reason", "x")).toThrow(/no longer assigned to you/);
+    expect(() => msh("next", "--all", "--client", "constructor")).toThrow(/unknown client: constructor/);
     // 서브에이전트가 하듯 직접 done
     msh("done", "a", "--summary", "A");
     msh("done", "b", "--summary", "B");

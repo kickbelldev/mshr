@@ -129,6 +129,11 @@ export function clientWorking(state: GraphState): boolean {
 
 /** 기한이 지난 claim을 풀어 다시 ready로. 푼 노드 id. */
 export function releaseExpired(store: Store, now = Date.now()): string[] {
+  // claim·완료와 같은 잠금: 완료 판정 도중에 풀리지 않게.
+  return store.withLock(() => releaseExpiredLocked(store, now));
+}
+
+function releaseExpiredLocked(store: Store, now: number): string[] {
   const state = deriveState(store.events());
   const expired = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimUntil !== undefined && Date.parse(ns.claimUntil) <= now);
   if (expired.length === 0) return [];

@@ -9,7 +9,8 @@ export const CONNECTORS: Record<string, ClientConnector> = {
 };
 
 export function connectorFor(name: string): ClientConnector {
-  const c = CONNECTORS[name];
+  // 상속된 이름(constructor 등)은 커넥터가 아니다. 노드를 claim하기 전에 거른다.
+  const c = Object.hasOwn(CONNECTORS, name) ? CONNECTORS[name] : undefined;
   if (!c) throw new Error(`unknown client: ${name} (known: ${Object.keys(CONNECTORS).join(", ")})`);
   return c;
 }

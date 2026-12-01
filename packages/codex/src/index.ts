@@ -56,7 +56,8 @@ export const guide = `Codex: hand agent nodes to subagents so they show up as th
 1. msh run, then msh wait.
 2. When msh wait says "agent node ready": msh next --all --client codex --json
 3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
-   as its task, word for word. Spawn them all at once; they are independent and run in parallel.
+   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.
 4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
 5. If a subagent finishes without calling msh done (msh status still shows the node claimed), record it yourself
    with that task's claim token, so a node that has since been handed to another subagent is not touched:
@@ -78,8 +79,8 @@ const connector: ClientConnector = {
   guide,
   hint: (n) =>
     n > 1
-      ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word), so they run in parallel. Then msh wait.`
-      : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word). Then msh wait.",
+      ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel. Then msh wait.`
+      : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present). Then msh wait.",
 };
 
 export default connector;

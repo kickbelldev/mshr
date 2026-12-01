@@ -414,7 +414,7 @@ async function main(argv: string[]): Promise<number> {
     case "release": {
       const store = requireStore();
       if (rest.length === 0) needId(rest);
-      store.append({ type: "release", ids: rest, reason: "msh release" });
+      store.withLock(() => store.append({ type: "release", ids: rest, reason: "msh release" }));
       out(`released ${rest.join(", ")}`, { ok: true });
       return 0;
     }
@@ -692,7 +692,8 @@ async function main(argv: string[]): Promise<number> {
       if (values.all) {
         const name = values.client ?? detectClient();
         const connector = name ? connectorFor(name) : undefined;
-        const g = graphName();
+        // 그래프를 고른 방법 그대로(-g main 포함) 넘긴다: 서브에이전트 환경의 MSHR_GRAPH가 다를 수 있다.
+        const g = process.env.MSHR_GRAPH || undefined;
         const tasks = claimForClient(store, {
           as: connector?.name ?? "subagent",
           leaseMinutes: values.lease !== undefined ? leaseMinutes(values.lease) : DEFAULT_LEASE_MINUTES,

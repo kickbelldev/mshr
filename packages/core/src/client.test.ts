@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -100,18 +100,25 @@ describe("client connectors (subagents)", () => {
     await runWorker(store, { pollMs: 20 });
     const first = claimForClient(store, { leaseMinutes: 1 }).find((t) => t.id === "a")!;
     const key = deriveState(store.events()).nodes.get("a")!.key!;
+    const oldOut = join(root, "old.txt");
+    writeFileSync(oldOut, "A's late full output\n");
     // 검사 직후, finish가 기록되기 전에 기한 만료와 재배정이 끼어든다
     const append = store.append.bind(store);
+    // (claim과 해제는 잠금 안에서만 기록되므로 실제로는 끼어들 수 없다. 잠금을 거치지 않는 기록으로 그 상황을 흉내 낸다.)
+    writeFileSync(store.logPath("a"), "B's full output\n");
     store.append = (e) => {
       if (e.type === "finish" && e.id === "a") {
-        releaseExpired(store, Date.now() + 2 * 60_000);
+        append({ type: "release", ids: ["a"], reason: "expired" });
         append({ type: "claim", id: "a", token: "someone-else", owner: "client" });
       }
       append(e);
     };
-    expect(() => completeAgent(store, "a", { summary: "old", claim: first.claim })).toThrow(/reassigned while you finished it/);
+    expect(() => completeAgent(store, "a", { summary: "old", outputFile: oldOut, claim: first.claim })).toThrow(/reassigned or changed while you finished it/);
     store.append = append;
     expect(store.cacheGet(key)).toBeNull();
+    // 이전 담당자의 출력은 노드 로그에 섞이지 않고, 시도별 임시 로그도 남지 않는다
+    expect(readFileSync(store.logPath("a"), "utf8")).toBe("B's full output\n");
+    expect(readdirSync(store.runDir("a")).filter((f) => f.startsWith("log-"))).toEqual([]);
     expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: "someone-else" });
   });
 

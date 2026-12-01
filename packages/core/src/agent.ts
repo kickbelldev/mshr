@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { hashOutputs, sha256 } from "./hash.js";
 import { detectTouched, isolationOf, snapshotClaim } from "./members.js";
 import { addNote } from "./notes.js";
@@ -55,7 +56,10 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     if (!id) return null;
     const token = randomUUID();
     const owner = member ? "member" : opts.owner;
-    store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(owner ? { owner } : {}), ...(opts.until ? { until: opts.until } : {}) });
+    // 완료 처리(completeAgent/failAgent)와 같은 잠금: 수락 판정 도중에 노드가 넘어가지 않게.
+    store.withLock(() =>
+      store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(owner ? { owner } : {}), ...(opts.until ? { until: opts.until } : {}) }),
+    );
     if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
     const team = graph.nodes[id]!.team;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
@@ -123,20 +127,36 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
   const logPath = store.logPath(id);
-  writeFileSync(logPath, output || summary);
+  // 로그는 이 시도만의 파일에 먼저 쓰고, 완료가 받아들여진 뒤에야 노드의 로그(runs/<id>/log)로 옮긴다.
+  // 그래서 넘겨받은 뒤 늦게 온 이전 담당자의 출력이 새 담당자의 로그나 캐시에 섞이지 않는다.
+  const attemptLog = join(store.runDir(id), `log-${(opts.claim ?? randomUUID()).slice(0, 12)}`);
+  writeFileSync(attemptLog, output || summary);
   const withResult = opts.result !== undefined ? { result: opts.result } : {};
   // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다.
   const files = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
-  if (files === null) throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
-  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
-  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) });
-  // 캐시는 이 완료가 실제로 받아들여졌을 때만 쓴다. 검사와 기록 사이에 노드가 다른 쪽에 넘어갔으면(finish가 무시됨)
-  // 이 결과가 같은 키로 다음 실행에 재사용되지 않게 한다.
-  const accepted = deriveState(store.events()).nodes.get(id);
-  if (accepted?.status !== "succeeded" || accepted.outputHash !== outputHash) {
-    throw new Error(`node ${id} was reassigned while you finished it; your result was not recorded. Stop working on it.`);
+  if (files === null) {
+    rmSync(attemptLog, { force: true });
+    throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
   }
-  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
+  // 수락 여부는 잠금 안에서 한 번에 정한다: claim 확인 → finish 기록 → 받아들여졌는지 확인 → 로그 공개 → 캐시.
+  // claim과 해제도 같은 잠금을 쓰므로 그 사이에 노드가 다른 쪽에 넘어갈 수 없다.
+  const accepted = store.withLock(() => {
+    const now = deriveState(store.events()).nodes.get(id);
+    if (!now) return false;
+    checkClaim(id, now, opts.claim);
+    if (opts.claim === undefined && now.status !== ns.status) return false;
+    store.append({ type: "finish", id, status: "succeeded", key: now.key, outputHash, summary, ...withResult, ...(opts.claim !== undefined ? { claim: opts.claim } : {}) });
+    const after = deriveState(store.events()).nodes.get(id);
+    if (after?.status !== "succeeded" || after.outputHash !== outputHash) return false;
+    renameSync(attemptLog, logPath);
+    if (now.key) store.cachePut(now.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+    return true;
+  });
+  if (!accepted) {
+    rmSync(attemptLog, { force: true });
+    throw new Error(`node ${id} was reassigned or changed while you finished it; your result was not recorded. Stop working on it.`);
+  }
   if (node.askedBy && node.role) {
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
   }
@@ -152,5 +172,15 @@ export function failAgent(store: Store, id: string, reason?: string, claim?: str
   if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
   checkClaim(id, ns, claim);
   if (ns.status !== "claimed" && ns.status !== "ready") throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  store.append({ type: "finish", id, status: "failed", key: ns.key, summary: reason ?? "failed", ...(claim !== undefined ? { claim } : {}) });
+  // 성공과 같은 잠금 안에서 기록하고, 실제로 받아들여졌는지 확인한다 (아니면 오류로 알려 CLI가 실패 코드를 낸다).
+  const accepted = store.withLock(() => {
+    const now = deriveState(store.events()).nodes.get(id);
+    if (!now) return false;
+    checkClaim(id, now, claim);
+    if (now.status !== "claimed" && now.status !== "ready") return false;
+    // 잠금 안에서 확인한 상태라 이 finish는 받아들여진다 (claim과 해제는 모두 이 잠금 안에서 기록된다).
+    store.append({ type: "finish", id, status: "failed", key: now.key, summary: reason ?? "failed", ...(claim !== undefined ? { claim } : {}) });
+    return true;
+  });
+  if (!accepted) throw new Error(`node ${id} was reassigned or changed while you reported the failure; it was not recorded. Stop working on it.`);
 }
