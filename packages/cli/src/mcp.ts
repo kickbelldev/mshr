@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
+import { scriptSafe } from "./map.js";
 import { APP_ICON } from "./mcp-icons.js";
 import { recentProjects, recordProject } from "./recent.js";
+import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
 
 /**
  * msh mcp: msh CLI를 감싼 얇은 로컬 MCP 서버 (stdio, 한 줄에 JSON-RPC 메시지 하나).
@@ -99,6 +101,14 @@ type Deps = {
   run: (args: string[], cwd: string, timeoutMs: number) => Promise<RunResult>;
 };
 
+const parseJson = (s: string): unknown => {
+  try {
+    return s.trim() ? JSON.parse(s) : null;
+  } catch {
+    return null;
+  }
+};
+
 /** 메시지 하나에 대한 응답 (알림이면 undefined). 테스트에서 run을 바꿔 끼운다. */
 export function mcpHandler({ version, run }: Deps) {
   const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
@@ -124,7 +134,7 @@ export function mcpHandler({ version, run }: Deps) {
       const [status, json, page] = await Promise.all([
         run([...g, "status"], cwd, 30_000),
         run([...g, "status", "--json"], cwd, 30_000),
-        run([...g, "map", "--out", "-"], cwd, 30_000),
+        run([...g, "map", "--json"], cwd, 30_000),
       ]);
       if (status.code !== 0) {
         // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때 등).
@@ -149,8 +159,8 @@ export function mcpHandler({ version, run }: Deps) {
       return {
         content: [{ type: "text", text: text(status) }],
         structuredContent: { cwd, picked: given(args.cwd), graph: args.graph ?? null, live, status: text(status), projects: projects() },
-        // 지도 HTML은 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
-        _meta: { "mshr/html": page.code === 0 ? page.stdout : "" },
+        // 지도 데이터는 화면만 쓴다: 모델 컨텍스트에 넣지 않게 _meta에 둔다.
+        _meta: { "mshr/map": parseJson(page.code === 0 ? page.stdout : "") },
       };
     }
     return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };
@@ -203,100 +213,87 @@ export function mcpHandler({ version, run }: Deps) {
 
 /**
  * MCP Apps 화면. 호스트와 postMessage(JSON-RPC)로 말한다: ui/initialize → 도구 결과 알림을 받아
- * msh map의 HTML을 그대로 그리고, 실행 중인 노드가 있으면 3초마다 mshr_map을 다시 부른다.
- * Claude에서는 "사이드 패널" 버튼이 전체 화면(사이드 패널) 표시를 요청한다.
+ * msh map과 같은 지도 UI(packages/cli/ui)에 데이터만 넘긴다. 처음 한 번 그리고, 그 뒤로는 update()로 바뀐 곳만 고친다
+ * (스크롤, 고른 노드가 그대로 남는다). 실행 중인 노드가 있으면 3초마다 mshr_map을 다시 부른다.
+ * Claude에서는 "Side panel" 버튼이 전체 화면(사이드 패널) 표시를 요청한다.
  */
 export function mapView(version: string): string {
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>mshr map</title>
-<style>
-body { margin: 0; font: 14px system-ui, sans-serif; }
-#mshr-bar { position: fixed; top: 8px; right: 8px; z-index: 10; display: flex; gap: 6px; align-items: center; font: 12px system-ui, sans-serif; }
-#mshr-bar select { font: inherit; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--line, #ccd); background: var(--panel, #fff); color: var(--ink, #111); max-width: 160px; }
-#mshr-bar button { font: inherit; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line, #ccd); background: var(--panel, #fff); color: var(--ink, #111); cursor: pointer; }
-#mshr-bar span { color: var(--muted, #667); }
-.mshr-empty { padding: 16px; color: #667; }
-</style></head>
-<body><p class="mshr-empty">Waiting for the graph…</p>
+<style>${MAP_UI_CSS}</style>
+<style>.mshr-empty { margin: 0; padding: 20px 16px; color: var(--mm-muted, #667); font: 13px/1.5 system-ui, sans-serif; }</style>
+</head>
+<body><p class="mshr-empty" id="mshr-empty">Waiting for the graph…</p><div id="app"></div>
+<script>${scriptSafe(MAP_UI_JS)}</script>
 <script>
 (() => {
   const VERSION = ${JSON.stringify(version)};
-  let seq = 0, host = {}, args = {}, projects = [], timer;
+  let seq = 0, host = {}, args = {}, projects = [], timer, view = null;
   const pending = new Map();
   const post = (m) => window.parent.postMessage(m, "*");
   const rpc = (method, params) => new Promise((resolve, reject) => {
     const id = ++seq; pending.set(id, { resolve, reject }); post({ jsonrpc: "2.0", id, method, params });
   });
   const notify = (method, params) => post({ jsonrpc: "2.0", method, params });
+  const empty = document.getElementById("mshr-empty");
+  const app = document.getElementById("app");
 
   const applyTheme = () => {
     if (host.theme === "light" || host.theme === "dark") document.documentElement.dataset.theme = host.theme;
   };
-  const resize = () => notify("ui/notifications/size-changed", { height: Math.ceil(document.documentElement.scrollHeight) });
+  let lastHeight = 0;
+  const resize = () => {
+    const h = Math.ceil(document.documentElement.scrollHeight);
+    if (h !== lastHeight) { lastHeight = h; notify("ui/notifications/size-changed", { height: h }); }
+  };
+  new ResizeObserver(resize).observe(document.body);
 
-  function bar(live) {
-    document.getElementById("mshr-bar")?.remove();
-    const b = document.createElement("div"); b.id = "mshr-bar";
-    if (live) { const s = document.createElement("span"); s.textContent = "live"; b.append(s); }
+  function controls(live) {
     const modes = host.availableDisplayModes || [];
-    if (modes.includes("fullscreen") && host.displayMode !== "fullscreen") {
-      const btn = document.createElement("button"); btn.textContent = "Side panel";
-      btn.onclick = () => rpc("ui/request-display-mode", { mode: "fullscreen" }).then((r) => { host.displayMode = r && r.mode || host.displayMode; }).catch(() => {});
-      b.append(btn);
-    }
-    if (projects.length > 1 || (projects.length === 1 && projects[0] !== args.cwd)) {
-      const pick = document.createElement("select"); pick.title = "Project";
-      const list = projects.includes(args.cwd) || !args.cwd ? projects : [args.cwd, ...projects];
-      for (const p of list) { const o = document.createElement("option"); o.value = p; o.textContent = p.split("/").filter(Boolean).pop() || p; o.title = p; o.selected = p === args.cwd; pick.append(o); }
-      pick.onchange = () => { args = { cwd: pick.value }; refresh(); };
-      b.append(pick);
-    }
-    const again = document.createElement("button"); again.textContent = "Refresh"; again.onclick = refresh; b.append(again);
-    document.body.append(b);
+    const side = modes.includes("fullscreen") && host.displayMode !== "fullscreen";
+    return {
+      live,
+      projects,
+      cwd: args.cwd,
+      onPick: (p) => { args = { cwd: p }; refresh(); },
+      onRefresh: refresh,
+      onSidePanel: side ? () => rpc("ui/request-display-mode", { mode: "fullscreen" })
+        .then((r) => { host.displayMode = (r && r.mode) || host.displayMode; if (view) view.update(undefined, controls(live)); })
+        .catch(() => {}) : undefined,
+    };
   }
 
-  // 같은 지도면 다시 그리지 않는다. 다시 그릴 때는 스크롤 위치와 고른 노드를 되살린다 (새로 고침이 깜박이지 않게).
-  let drawn = "";
-  function draw(html) {
-    if (html === drawn) return;
-    drawn = html;
-    const picked = document.querySelector("#detail .id");
-    const keep = { id: picked && picked.textContent, y: window.scrollY, x: Array.from(document.querySelectorAll(".scroll"), (e) => e.scrollLeft) };
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    document.querySelectorAll("[data-mshr-map]").forEach((n) => n.remove());
-    for (const n of doc.head.querySelectorAll("style")) { const s = document.createElement("style"); s.dataset.mshrMap = ""; s.textContent = n.textContent; document.head.append(s); }
-    document.body.replaceChildren(...Array.from(doc.body.childNodes, (n) => document.importNode(n, true)));
-    // innerHTML로 넣은 script는 돌지 않는다: 새로 만들어 실행한다.
-    for (const old of document.body.querySelectorAll("script:not([type])")) {
-      const s = document.createElement("script"); s.textContent = old.textContent; old.replaceWith(s);
-    }
-    if (keep.id) { const node = Array.from(document.querySelectorAll(".node")).find((e) => e.dataset.id === keep.id); if (node) node.dispatchEvent(new MouseEvent("click")); }
-    document.querySelectorAll(".scroll").forEach((e, i) => { if (keep.x[i]) e.scrollLeft = keep.x[i]; });
-    window.scrollTo(0, keep.y);
-  }
-
+  // 같은 결과면 아무것도 하지 않는다.
+  let shown = "";
   function show(result) {
     clearTimeout(timer);
     const data = (result && result.structuredContent) || {};
-    const html = result && result._meta && result._meta["mshr/html"];
+    const map = result && result._meta && result._meta["mshr/map"];
     // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
     const fellBack = data.error && data.picked === false;
     if (data.cwd && !fellBack) args = { cwd: data.cwd, ...(data.graph ? { graph: data.graph } : {}) };
     if (Array.isArray(data.projects)) projects = data.projects;
-    if (html) draw(html);
-    else {
-      drawn = "";
-      const p = document.createElement("p"); p.className = "mshr-empty";
-      p.textContent = data.error || ((result && result.content || []).map((c) => c.text).join("\\n")) || "No graph yet.";
-      document.body.replaceChildren(p);
+    const key = JSON.stringify([map, data.live, projects, args, data.error]);
+    if (key !== shown) {
+      shown = key;
+      if (map && map.nodes) {
+        empty.hidden = true;
+        if (view) view.update(map, controls(!!data.live));
+        else view = mshrMap.mount(app, map, controls(!!data.live));
+      } else {
+        empty.hidden = false;
+        empty.textContent = data.error || ((result && result.content) || []).map((c) => c.text).join("\\n") || "No graph yet.";
+        if (view) { app.replaceChildren(); view = null; }
+      }
     }
-    applyTheme(); bar(!!data.live); resize();
+    applyTheme(); resize();
     if (data.live) timer = setTimeout(refresh, 3000);
     else if (fellBack) timer = setTimeout(refresh, 5000); // msh가 처음 쓰이면 바로 보이게
   }
 
   function refresh() {
+    clearTimeout(timer);
     rpc("tools/call", { name: "mshr_map", arguments: args }).then(show).catch(() => { timer = setTimeout(refresh, 10000); });
   }
 

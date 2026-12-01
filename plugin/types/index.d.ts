@@ -3,6 +3,8 @@ export type NodeRow = {
   id: string
   kind: 'run' | 'agent'
   status: string
+  /** 사람이 읽는 이름 (그래프의 title) */
+  title?: string
   /** 요약 첫 줄 (run: 출력 끝, agent: 지시문) */
   line?: string
 }

@@ -1,0 +1,321 @@
+/**
+ * mshr 실행 지도 UI (Preact). msh map의 HTML 한 장과 MCP 앱 화면(Claude 사이드 패널, ChatGPT·Codex 사이드바)이 같이 쓴다.
+ * 데이터(MapData)가 바뀌면 update()로 넘긴다: 바뀐 부분만 다시 그리고, 스크롤·고른 노드·펼침 상태는 그대로 둔다.
+ * 이 폴더(packages/cli/ui)는 CLI 코드에 기대지 않는다. 나중에 별도 UI 패키지로 옮길 수 있다.
+ */
+import type { MapData, MapNode, MapSegment } from "@mshr/core";
+import { render } from "preact";
+import { useMemo, useState } from "preact/hooks";
+
+import { layout } from "./layout.js";
+
+/** 화면을 띄운 쪽(MCP 앱)이 주는 조작. msh map HTML 한 장에는 없다. */
+export interface Controls {
+  live?: boolean;
+  projects?: string[];
+  cwd?: string;
+  onPick?: (project: string) => void;
+  onRefresh?: () => void;
+  onSidePanel?: () => void;
+}
+
+const NODE_W = 208;
+const NODE_H = 58;
+
+const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
+const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+
+const STATUS_LABEL: Record<string, string> = {
+  pending: "pending",
+  ready: "ready",
+  running: "running",
+  claimed: "working",
+  succeeded: "done",
+  cached: "cached",
+  failed: "failed",
+  blocked: "blocked",
+  skipped: "skipped",
+  removed: "removed",
+};
+const statusLabel = (n: MapNode) => (n.kind === "agent" && n.status === "ready" ? "waiting for agent" : (STATUS_LABEL[n.status] ?? n.status));
+const who = (n: MapNode) => {
+  if (n.kind !== "agent") return undefined;
+  const r = !n.runner || n.runner === "host" ? (n.team ? `team ${n.team}${n.role ? `/${n.role}` : ""}` : "lead agent") : n.runner;
+  return n.model ? `${r} · ${n.model}` : r;
+};
+
+function App({ data, controls }: { data: MapData; controls: Controls }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [showRemoved, setShowRemoved] = useState(false);
+  const nodes = useMemo(() => data.nodes.filter((n) => showRemoved || n.status !== "removed"), [data, showRemoved]);
+  const sel = nodes.find((n) => n.id === selected) ?? null;
+  const pick = (id: string) => setSelected((cur) => (cur === id ? null : id));
+
+  return (
+    <div class="mm">
+      <Header data={data} controls={controls} />
+      <div class={`mm-main${sel ? " has-detail" : ""}`}>
+        <section class="mm-card mm-graph">
+          <div class="mm-card-head">
+            <h2>Graph</h2>
+            {data.nodes.some((n) => n.status === "removed") && (
+              <label class="mm-toggle">
+                <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved((e.target as HTMLInputElement).checked)} />
+                removed nodes
+              </label>
+            )}
+          </div>
+          <Graph nodes={nodes} selected={selected} onPick={pick} />
+        </section>
+        {sel && <Detail node={sel} data={data} onClose={() => setSelected(null)} />}
+      </div>
+      <section class="mm-card">
+        <div class="mm-card-head">
+          <h2>Timeline</h2>
+          <div class="mm-legend">
+            <span><i class="k-ok" />done</span>
+            <span><i class="k-fail" />failed</span>
+            <span><i class="k-cache" />cached</span>
+            <span><i class="k-work" />running</span>
+            <span><i class="k-wait" />waiting</span>
+          </div>
+        </div>
+        <Timeline nodes={nodes} data={data} selected={selected} onPick={pick} />
+      </section>
+    </div>
+  );
+}
+
+function Header({ data, controls }: { data: MapData; controls: Controls }) {
+  const live = data.nodes.filter((n) => n.status !== "removed");
+  const count = (...st: string[]) => live.filter((n) => st.includes(n.status)).length;
+  const waiting = live.filter((n) => n.kind === "agent" && n.status === "ready").length;
+  const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
+  const stats: [string, string, string?][] = [
+    [String(live.length), "nodes"],
+    [String(count("succeeded", "cached", "skipped")), "done"],
+  ];
+  if (count("running", "claimed")) stats.push([String(count("running", "claimed")), "running", "work"]);
+  if (waiting) stats.push([String(waiting), "waiting for agent", "wait"]);
+  if (count("failed")) stats.push([String(count("failed")), "failed", "fail"]);
+  if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
+  stats.push([secs(data.duration), "elapsed"]);
+  const { projects = [], cwd } = controls;
+  const list = cwd && !projects.includes(cwd) ? [cwd, ...projects] : projects;
+
+  return (
+    <header class="mm-head">
+      <div class="mm-title">
+        <h1>
+          {data.graph ?? (cwd ? base(cwd) : "mshr map")}
+          {controls.live && <span class="mm-live" title="Updating while nodes run">live</span>}
+        </h1>
+        <p class="mm-sub">
+          {[data.source, `planned ${new Date(data.startedAt).toLocaleString()}`, data.patches.length ? `${data.patches.length} graph edits` : ""].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+      <div class="mm-actions">
+        {list.length > 1 && controls.onPick && (
+          <select class="mm-select" title="Project" value={cwd} onChange={(e) => controls.onPick!((e.target as HTMLSelectElement).value)}>
+            {list.map((p) => (
+              <option value={p} title={p}>
+                {base(p)}
+              </option>
+            ))}
+          </select>
+        )}
+        {controls.onSidePanel && (
+          <button class="mm-btn" onClick={controls.onSidePanel}>
+            Side panel
+          </button>
+        )}
+        {controls.onRefresh && (
+          <button class="mm-btn" onClick={controls.onRefresh} title="Refresh">
+            Refresh
+          </button>
+        )}
+      </div>
+      <ul class="mm-stats">
+        {stats.map(([v, l, tone]) => (
+          <li class={tone ? `t-${tone}` : ""}>
+            <b>{v}</b>
+            <span>{l}</span>
+          </li>
+        ))}
+      </ul>
+    </header>
+  );
+}
+
+function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string | null; onPick: (id: string) => void }) {
+  // 모양(노드와 의존)이 같으면 배치를 다시 계산하지 않는다: 상태만 바뀌는 새로 고침에 노드가 움직이지 않게.
+  const shape = nodes.map((n) => `${n.id}<${n.needs.join(",")}`).join("|");
+  const lay = useMemo(
+    () => layout(nodes.map((n) => ({ id: n.id, needs: n.needs })), { nodeWidth: NODE_W, nodeHeight: NODE_H, gapX: 56, gapY: 14, pad: 16 }),
+    [shape],
+  );
+  const near = useMemo(() => {
+    if (!selected) return null;
+    const s = new Set([selected]);
+    for (const n of nodes) {
+      if (n.id === selected) n.needs.forEach((d) => s.add(d));
+      if (n.needs.includes(selected)) s.add(n.id);
+    }
+    return s;
+  }, [selected, nodes]);
+
+  return (
+    <div class="mm-scroll">
+      <div class="mm-canvas" style={{ width: lay.width, height: lay.height }}>
+        <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
+          {lay.edges.map((e) => {
+            const hot = selected !== null && (e.from === selected || e.to === selected);
+            return <path key={`${e.from}>${e.to}`} d={e.d} class={hot ? "hot" : near ? "dim" : ""} />;
+          })}
+        </svg>
+        {nodes.map((n) => {
+          const b = lay.boxes.get(n.id);
+          if (!b) return null;
+          const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
+          const by = who(n);
+          return (
+            <button
+              key={n.id}
+              class={`mm-node k-${n.kind} s-${n.status}${n.origin > 0 ? " added" : ""}${selected === n.id ? " sel" : ""}${near && !near.has(n.id) ? " dim" : ""}`}
+              style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: NODE_W, height: NODE_H }}
+              onClick={() => onPick(n.id)}
+              title={n.text}
+            >
+              <span class="mm-node-top">
+                <span class="mm-dot" />
+                <span class="mm-node-title">{n.title ?? n.id}</span>
+              </span>
+              <span class="mm-node-meta">
+                {n.title && <span class="mm-mono">{n.id}</span>}
+                <span>{statusLabel(n)}{tries > 1 ? ` · ${tries} tries` : ""}</span>
+                {by && <span class="mm-by">{by}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const segTone = (s: MapSegment) =>
+  s.kind === "wait" ? "wait" : s.kind === "cache" || s.kind === "skip" ? "cache" : s.end === undefined ? "work" : s.status === "failed" ? "fail" : s.status === "succeeded" ? "ok" : "work";
+
+function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: MapData; selected: string | null; onPick: (id: string) => void }) {
+  const span = Math.max(data.duration, 1);
+  const rows = [...nodes].sort((a, b) => (a.segments[0]?.start ?? 1e9) - (b.segments[0]?.start ?? 1e9) || a.id.localeCompare(b.id));
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].find((s) => span / s <= 8) ?? 7200;
+  const ticks: number[] = [];
+  for (let t = 0; t <= span + 1e-6; t += step) ticks.push(t);
+  const pct = (t: number) => `${(Math.min(t, span) / span) * 100}%`;
+
+  return (
+    <div class="mm-tl">
+      <div class="mm-tl-axis">
+        <span />
+        <div class="mm-tl-track">
+          {ticks.map((t) => (
+            <span class="mm-tick" style={{ left: pct(t) }}>
+              {secs(t)}
+            </span>
+          ))}
+        </div>
+      </div>
+      {rows.map((n) => (
+        <div key={n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
+          <span class="mm-tl-label" title={n.id}>
+            {n.title ?? n.id}
+          </span>
+          <div class="mm-tl-track">
+            {ticks.map((t) => (
+              <i class="mm-grid" style={{ left: pct(t) }} />
+            ))}
+            {data.patches.map((p, i) => (
+              <i class="mm-patch" style={{ left: pct(p.t) }} title={`edit ${i + 1}: ${p.ops.join(", ")}`} />
+            ))}
+            {n.segments.map((s) => {
+              const end = s.end ?? data.duration;
+              return (
+                <i
+                  class={`mm-bar k-${segTone(s)}${s.end === undefined && s.kind !== "wait" ? " open" : ""}`}
+                  style={{ left: pct(s.start), width: `max(3px, ${((Math.min(end, span) - s.start) / span) * 100}%)` }}
+                  title={`${s.kind === "wait" ? "waiting" : s.kind === "cache" ? "cached" : (s.status ?? "running")} · ${secs(s.start)}–${secs(end)}${s.by ? ` · ${s.by}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Detail({ node: n, data, onClose }: { node: MapNode; data: MapData; onClose: () => void }) {
+  const shown = n.segments.filter((s) => s.kind !== "wait");
+  const command = n.runner ? data.runners?.[n.runner] : undefined;
+  return (
+    <aside class="mm-card mm-detail" aria-live="polite">
+      <div class="mm-card-head">
+        <div>
+          <h2>{n.title ?? n.id}</h2>
+          {n.title && <p class="mm-mono mm-muted">{n.id}</p>}
+        </div>
+        <button class="mm-btn mm-close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+      </div>
+      <div class="mm-chips">
+        <span class={`mm-chip s-${n.status}`}>{statusLabel(n)}</span>
+        <span class="mm-chip">{n.kind === "agent" ? "agent" : "run"}</span>
+        {who(n) && <span class="mm-chip" title={command}>{who(n)}</span>}
+        {n.optional && <span class="mm-chip">optional</span>}
+        {n.origin > 0 && <span class="mm-chip">added by edit {n.origin}</span>}
+        {n.removed && <span class="mm-chip">removed by edit {n.removed}</span>}
+      </div>
+      {n.needs.length > 0 && <p class="mm-muted mm-small">needs {n.needs.join(", ")}</p>}
+      {n.outputs && <p class="mm-muted mm-small">outputs {n.outputs.join(", ")}</p>}
+      <pre>{n.text}</pre>
+      {n.result !== undefined && (
+        <>
+          <h3>Result</h3>
+          <pre>{JSON.stringify(n.result, null, 2)}</pre>
+        </>
+      )}
+      <h3>Attempts</h3>
+      {shown.length === 0 ? (
+        <p class="mm-muted mm-small">Not run yet.</p>
+      ) : (
+        <ol class="mm-tries">
+          {shown.map((s) => (
+            <li>
+              <span class="mm-muted">
+                {secs(s.start)} – {s.end === undefined ? "…" : secs(s.end)}
+                {s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}
+                {s.by ? ` · ${s.by}` : ""}
+              </span>
+              <span class={`mm-st k-${segTone(s)}`}>{s.kind === "cache" ? "cached" : s.kind === "skip" ? "skipped" : (s.status ?? "running")}</span>
+              {s.summary && <pre>{s.summary}</pre>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </aside>
+  );
+}
+
+export function mount(el: HTMLElement, data: MapData, controls: Controls = {}) {
+  let cur = { data, controls };
+  const draw = () => render(<App data={cur.data} controls={cur.controls} />, el);
+  draw();
+  return {
+    update(next?: MapData, nextControls?: Controls) {
+      cur = { data: next ?? cur.data, controls: nextControls ?? cur.controls };
+      draw();
+    },
+  };
+}

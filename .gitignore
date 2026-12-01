@@ -4,3 +4,4 @@ dist/
 *.log
 docs/t3code-probe/repo/
 packages/cli/skill/
+packages/cli/src/ui.generated.ts

@@ -1,6 +1,7 @@
 import { budgetUse } from "./budget.js";
 import type { TimedEvent } from "./events.js";
 import { deriveState } from "./state.js";
+import { PRESET_RUNNERS, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec } from "./types.js";
 
 /**
@@ -21,12 +22,16 @@ export interface MapSegment {
 
 export interface MapNode {
   id: string;
+  /** 사람이 읽는 이름 (NodeSpec.title). */
+  title?: string;
   kind: "run" | "agent";
   text: string;
   needs: string[];
   team?: string;
   role?: string;
   runner?: string;
+  /** 러너 명령에서 읽은 모델 (--model, -m). */
+  model?: string;
   optional?: boolean;
   outputs?: string[];
   /** 마지막 상태 (지워진 노드는 removed). */
@@ -55,6 +60,13 @@ export interface MapData {
   nodes: MapNode[];
   patches: MapPatch[];
   budget?: { usd?: number; agentRuns?: number; spent: { usd: number; runs: number }; reachedAt?: number };
+  /** 노드가 쓰는 러너의 명령 (이름 → 명령). */
+  runners?: Record<string, string>;
+}
+
+/** 러너 명령에서 모델 이름을 읽는다 (--model x, --model=x, -m x). */
+export function modelOf(command: string): string | undefined {
+  return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
 
 const SUMMARY_LINES = 6;
@@ -170,17 +182,28 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
   const state = deriveState(events);
   const results = new Map<string, unknown>();
   for (const e of evs) if (e.type === "finish" && e.result !== undefined) results.set(e.id, e.result);
+  const runners: Record<string, string> = {};
+  const commandOf = (name: string): string | undefined => {
+    const r = graph.runners?.[name] ?? PRESET_RUNNERS[name];
+    return typeof r === "string" ? r : r?.command;
+  };
   const nodes: MapNode[] = [...specs].map(([id, n]) => {
     const segs = segments.get(id) ?? [];
+    const runner = n.agent !== undefined ? runnerName(graph, n) : undefined;
+    const command = runner && runner !== "host" ? commandOf(runner) : undefined;
+    if (runner && command) runners[runner] = command;
+    const model = command ? modelOf(command) : undefined;
     const status = state.nodes.get(id)?.status ?? "removed";
     return {
       id,
+      ...(n.title ? { title: n.title } : {}),
       kind: n.agent !== undefined ? "agent" : "run",
       text: n.agent ?? n.run ?? "",
       needs: n.needs ?? [],
       ...(n.team ? { team: n.team } : {}),
       ...(n.role ? { role: n.role } : {}),
-      ...(n.agent !== undefined && (n.runner ?? graph.runner) ? { runner: n.runner ?? graph.runner } : {}),
+      ...(runner ? { runner } : {}),
+      ...(model ? { model } : {}),
       ...(n.optional ? { optional: true } : {}),
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
@@ -198,6 +221,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
     duration,
     nodes,
     patches,
+    ...(Object.keys(runners).length ? { runners } : {}),
     ...(budget || reachedAt !== undefined
       ? { budget: { ...(budget ?? {}), spent: budgetUse(events), ...(reachedAt !== undefined ? { reachedAt } : {}) } }
       : {}),

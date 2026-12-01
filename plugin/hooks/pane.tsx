@@ -16,7 +16,7 @@ const LIVE = new Set(['pending', 'ready', 'running', 'claimed'])
 const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'board-1' })
 
 type StatusJson = { nodes: Record<string, { status: string; summary?: string }> }
-type GraphJson = { graph: { nodes: Record<string, { run?: string; agent?: string }> } }
+type GraphJson = { graph: { nodes: Record<string, { run?: string; agent?: string; title?: string }> } }
 
 /** 셸 명령 안에서 msh를 부르는지 (msh, ./bin/msh, npx @mshr/cli). */
 export const callsMsh = (command: string): boolean =>
@@ -33,7 +33,8 @@ export const toRows = (status: StatusJson, graph: GraphJson | undefined): NodeRo
     const spec = graph?.graph.nodes[id]
     const kind = spec?.agent !== undefined ? 'agent' : 'run'
     const line = kind === 'agent' && n.status !== 'succeeded' ? firstLine(spec?.agent) : firstLine(n.summary)
-    return { id, kind, status: n.status, ...(line ? { line } : {}) }
+    const title = typeof spec?.title === 'string' && spec.title !== '' ? spec.title : undefined
+    return { id, kind, status: n.status, ...(title ? { title } : {}), ...(line ? { line } : {}) }
   })
 
 const ICON: Record<string, string> = {
@@ -159,7 +160,7 @@ export const register: Register = on => {
         {b.nodes.slice(0, room).map(n => (
           <Box flexDirection="column">
             <Text color={COLOR[n.status]} dimColor={n.status === 'pending' || n.status === 'skipped'} wrap="truncate-end">
-              {ICON[n.status] ?? '·'} {n.id}  {n.status === 'ready' && n.kind === 'agent' ? 'your turn' : n.status}
+              {ICON[n.status] ?? '·'} {n.title ? `${n.title} (${n.id})` : n.id}  {n.status === 'ready' && n.kind === 'agent' ? 'your turn' : n.status}
             </Text>
             {n.line && (
               <Text dimColor wrap="truncate-end">
