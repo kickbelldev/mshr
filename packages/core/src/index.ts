@@ -71,3 +71,18 @@ export {
 } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch } from "./map.js";
+export {
+  claimForClient,
+  clientTask,
+  DEFAULT_LEASE_MINUTES,
+  MODEL_TIERS,
+  modelChoice,
+  releaseExpired,
+  type ClaimAllOptions,
+  type ClientConnector,
+  type ClientTask,
+  type DispatchContext,
+  type ModelChoice,
+  type ModelTier,
+} from "./client.js";
+export { PRESET_TIERS } from "./runners.js";

@@ -1,0 +1,46 @@
+{
+  "name": "@mshr/claude-code",
+  "version": "0.1.0",
+  "description": "Claude Code connector for mshr: agent nodes run as Claude Code subagents you can see",
+  "keywords": [
+    "mshr",
+    "client-connector",
+    "claude-code"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@mshr/core": "workspace:*"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kickbelldev/mshr.git",
+    "directory": "packages/claude-code"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/claude-code#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
+  }
+}

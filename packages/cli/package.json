@@ -27,6 +27,8 @@
   },
   "dependencies": {
     "@mshr/core": "workspace:*",
+    "@mshr/claude-code": "workspace:*",
+    "@mshr/codex": "workspace:*",
     "@mshr/term-cmux": "workspace:*",
     "@mshr/term-herdr": "workspace:*",
     "@mshr/term-orca": "workspace:*",

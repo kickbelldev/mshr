@@ -139,7 +139,7 @@ msh wait            # blocks until you are needed (default timeout 60s)
 
 | First line | What to do |
 |---|---|
-| `agent node ready` | `msh next`, do the work, `msh done <id> --summary "..."` |
+| `agent node ready` | `msh next`, do the work, `msh done <id> --summary "..."`; or hand them all to subagents with `msh next --all --client <client>` (section 3) |
 | `a node failed` | `msh show <id>` (summary) or `msh show <id> --log` (full output), fix, then edit the graph or `msh rerun <id>` |
 | `still running (timeout)` | call `msh wait` again |
 | `all nodes finished` | done; report to the user |
@@ -156,7 +156,9 @@ msh done review --summary "2 failures, both from the null check in parse.ts"
 msh fail review --reason "cannot reproduce"   # if you cannot complete it
 ```
 
-Downstream nodes start as soon as you call `msh done`. Other run nodes keep running while you work. You may hand an agent node to a subagent.
+Downstream nodes start as soon as you call `msh done`. Other run nodes keep running while you work.
+
+If your client has subagents (Claude Code, Codex) and several agent nodes are ready, hand them all to subagents at once: `msh next --all --client claude-code --json` (or `--client codex`) claims every ready node and gives you, per node, a prompt and the exact subagent call. The subagents run in parallel where the user can see them and call `msh done` themselves; you go back to `msh wait`. Read `references/clients.md` (or `msh skill clients`) before the first time.
 
 Your `--summary` becomes the node's output: downstream agent nodes see it, and if upstream results are unchanged next time, the node is skipped with the same summary.
 
@@ -209,7 +211,7 @@ How to split work for runners:
 - One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.
 - Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
-- Use a cheaper model for simple nodes.
+- Use a cheaper model for simple nodes: `model: fast` on the node (`deep` for hard ones; see `references/clients.md` for what each tier maps to).
 
 When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
 

@@ -56,6 +56,10 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (runner !== undefined && runner !== HOST && !(runner in PRESET_RUNNERS) && !(runner in (graph.runners ?? {}))) {
       errors.push({ node: id, message: `unknown runner: ${runner}` });
     }
+    if (node.model !== undefined) {
+      if (hasRun) errors.push({ node: id, message: "`model` only applies to agent nodes" });
+      else if (typeof node.model !== "string" || node.model.trim() === "") errors.push({ node: id, message: "model must be fast, default, deep or a model name" });
+    }
     if (node.retries !== undefined && !(Number.isInteger(node.retries) && node.retries >= 0)) {
       errors.push({ node: id, message: "retries must be a non-negative integer" });
     }

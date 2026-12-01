@@ -28,12 +28,16 @@ export interface ClaimOptions {
   only?: string;
   /** claim하는 멤버. 생략하면 리드(호스트): 팀이 없는 노드만. */
   member?: { name: string; team: string; roles: string[] };
+  /** 멤버가 아닌 claim의 이름 (클라이언트 서브에이전트에게 넘길 때, 예: claude-code). */
+  as?: string;
+  /** 이 시각(ISO)까지 msh done이 없으면 claim이 풀린다 (releaseExpired). */
+  until?: string;
 }
 
 /** 준비된 agent 노드 하나를 claim한다. 없으면 null. */
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
   const { only, member } = opts;
-  const by = member?.name;
+  const by = member?.name ?? opts.as;
   for (let attempt = 0; attempt < 5; attempt++) {
     const state = deriveState(store.events());
     const graph = state.graph;
@@ -46,7 +50,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     )?.[0];
     if (!id) return null;
     const token = randomUUID();
-    store.append({ type: "claim", id, token, ...(by ? { by } : {}) });
+    store.append({ type: "claim", id, token, ...(by ? { by } : {}), ...(opts.until ? { until: opts.until } : {}) });
     if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
     const team = graph.nodes[id]!.team;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.

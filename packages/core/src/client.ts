@@ -1,0 +1,123 @@
+import { rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { claimNext, type AgentTask } from "./agent.js";
+import { readNotes } from "./notes.js";
+import { buildPrompt } from "./runners.js";
+import { deriveState } from "./state.js";
+import type { Store } from "./store.js";
+
+export { MODEL_TIERS, modelChoice, type ModelChoice, type ModelTier } from "./model.js";
+
+/**
+ * 클라이언트 커넥터: 리드가 일하는 클라이언트(Claude Code, Codex 등)의 기능으로 agent 노드를 처리한다.
+ * msh가 백그라운드에서 claude -p / codex exec를 띄우는 대신, 리드가 노드마다 그 클라이언트의 서브에이전트를 띄운다.
+ * 그래서 작업이 클라이언트 화면에 보이고, 사람이 중간에 보고 끼어들 수 있다.
+ *
+ * 코어는 클라이언트를 모른다. 커넥터 패키지(@mshr/claude-code, @mshr/codex)가 이 인터페이스를 구현한다.
+ */
+export interface ClientConnector {
+  readonly name: string;
+  /** 한 줄 설명 (msh connect 목록). */
+  readonly description: string;
+  /**
+   * 노드 하나를 서브에이전트로 넘길 때 리드가 쓸 값. 보통 그 클라이언트의 도구 인자 모양
+   * (Claude Code면 Agent 도구의 subagent_type, model, description, prompt).
+   */
+  dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown>;
+  /** msh connect <name>이 프로젝트에 쓰는 파일 (프로젝트 루트 기준 경로 → 내용). 서브에이전트 정의 등. */
+  setupFiles(): Record<string, string>;
+  /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
+  readonly guide: string;
+}
+
+export interface DispatchContext {
+  /** 프로젝트 루트 (절대 경로). 커넥터가 설치된 정의 파일이 있는지 볼 때 쓴다. */
+  root: string;
+}
+
+/** 서브에이전트에게 넘길 노드 하나. */
+export interface ClientTask {
+  id: string;
+  /** 지시문 첫 줄을 줄인 것 (클라이언트 화면의 작업 이름). */
+  title: string;
+  /** 노드의 model (등급 또는 모델 이름). 없으면 default. */
+  model?: string;
+  /** 서브에이전트에게 그대로 줄 프롬프트. 끝에 msh done/fail을 부르라는 지시가 들어 있다. */
+  prompt: string;
+  team?: string;
+  role?: string;
+}
+
+/** 클라이언트 서브에이전트에게 준 claim의 기본 기한 (분). 지나면 노드가 다시 ready가 된다. */
+export const DEFAULT_LEASE_MINUTES = 60;
+
+export interface ClaimAllOptions {
+  /** claim한 쪽 이름 (msh status에 보인다). 예: claude-code. */
+  as?: string;
+  /** 기한 (분). 0이면 기한 없음. */
+  leaseMinutes?: number;
+  /** 한 번에 가져갈 최대 개수. */
+  limit?: number;
+  /** 서브에이전트가 부를 msh 명령 (이름 있는 그래프면 "msh -g <name>"). */
+  msh?: string;
+}
+
+/**
+ * 리드 몫으로 준비된 agent 노드를 모두 claim하고, 노드마다 서브에이전트에게 줄 프롬프트를 만든다.
+ * 서로 의존하지 않는 노드들이므로 한꺼번에 병렬로 넘겨도 된다.
+ */
+export function claimForClient(store: Store, opts: ClaimAllOptions = {}): ClientTask[] {
+  releaseExpired(store);
+  const minutes = opts.leaseMinutes ?? DEFAULT_LEASE_MINUTES;
+  const until = minutes > 0 ? new Date(Date.now() + minutes * 60_000).toISOString() : undefined;
+  const tasks: ClientTask[] = [];
+  const limit = opts.limit ?? Infinity;
+  while (tasks.length < limit) {
+    const task = claimNext(store, { ...(opts.as ? { as: opts.as } : {}), ...(until ? { until } : {}) });
+    if (!task) break;
+    tasks.push(clientTask(store, task, opts.msh ?? "msh"));
+  }
+  return tasks;
+}
+
+/** claim한 노드를 서브에이전트용 작업으로 (msh done/fail로 끝내는 프롬프트). */
+export function clientTask(store: Store, task: AgentTask, msh = "msh"): ClientTask {
+  const graph = deriveState(store.events()).graph;
+  const node = graph?.nodes[task.id];
+  const resultPath = join(store.runDir(task.id), "result.json");
+  // 지난 시도의 결과 파일이 남아 있으면 서브에이전트가 그것을 그대로 넘길 수 있다.
+  if (task.result) rmSync(resultPath, { force: true });
+  const prompt = buildPrompt({
+    id: task.id,
+    instruction: task.instruction,
+    upstream: task.upstream,
+    note: task.note,
+    roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
+    cwd: resolve(store.root, node?.cwd ?? "."),
+    ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),
+    finish: { msh },
+  });
+  return {
+    id: task.id,
+    title: titleOf(task.instruction),
+    ...(node?.model ? { model: node.model } : {}),
+    prompt,
+    ...(task.team ? { team: task.team } : {}),
+    ...(task.role ? { role: task.role } : {}),
+  };
+}
+
+function titleOf(instruction: string): string {
+  const first = instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+}
+
+/** 기한이 지난 claim을 풀어 다시 ready로. 푼 노드 id. */
+export function releaseExpired(store: Store, now = Date.now()): string[] {
+  const state = deriveState(store.events());
+  const expired = [...state.nodes]
+    .filter(([, ns]) => ns.status === "claimed" && ns.claimUntil !== undefined && Date.parse(ns.claimUntil) <= now)
+    .map(([id]) => id);
+  if (expired.length > 0) store.append({ type: "release", ids: expired, reason: "claim expired (the subagent did not call msh done in time)" });
+  return expired;
+}

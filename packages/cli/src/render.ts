@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type ClientTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -112,6 +112,23 @@ export function renderTask(task: AgentTask): string {
     lines.push(`result to hand over (JSON): ${task.result}`);
     lines.push(`when finished: msh done ${task.id} --summary "..." --result-file result.json  (or --result '<json>'; msh fail ${task.id} --reason "...")`);
   } else lines.push(`when finished: msh done ${task.id} --summary "..."  (or msh fail ${task.id} --reason "...")`);
+  return lines.join("\n");
+}
+
+/** msh next --all: 서브에이전트에게 넘길 작업 목록. */
+export function renderClientTasks(tasks: (ClientTask & { dispatch?: Record<string, unknown> })[], client?: string): string {
+  if (tasks.length === 0) return "no agent node is ready";
+  const head = client
+    ? `${tasks.length} agent node(s) claimed for ${client} subagents. Start one subagent per node, all at once (see msh connect ${client} for how).`
+    : `${tasks.length} agent node(s) claimed. Hand each prompt to its own subagent, all at once. (--client claude-code|codex adds the exact call)`;
+  const lines = [head];
+  for (const t of tasks) {
+    const { prompt: _p, message: _m, ...call } = (t.dispatch ?? {}) as Record<string, unknown>;
+    lines.push("", `=== ${t.id}${t.model ? ` (model: ${t.model})` : ""}: ${t.title}`);
+    if (t.dispatch) lines.push(`dispatch: ${JSON.stringify(call)}`);
+    lines.push("prompt:", t.prompt.trimEnd(), `=== end ${t.id}`);
+  }
+  lines.push("", "Each subagent calls msh done itself. Then: msh wait");
   return lines.join("\n");
 }
 

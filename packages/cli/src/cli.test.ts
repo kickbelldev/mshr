@@ -39,6 +39,41 @@ describe("msh", () => {
     expect(json("budget", "--runs", "9").budget).toEqual({ agentRuns: 9 });
   });
 
+  it("hands every ready agent node to client subagents and sets up the client", () => {
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+nodes:
+  build: { run: "echo built" }
+  a: { agent: "part a", needs: [build], model: fast }
+  b: { agent: "part b", needs: [build] }
+  ship: { run: "echo shipped", needs: [a, b] }
+`,
+    );
+    msh("plan");
+    msh("run");
+    expect(json("wait", "--timeout", "10").reason).toBe("agent");
+    const r = json("next", "--all", "--client", "claude-code");
+    expect(r.client).toBe("claude-code");
+    expect(r.tasks.map((t: { id: string }) => t.id).sort()).toEqual(["a", "b"]);
+    const a = r.tasks.find((t: { id: string }) => t.id === "a");
+    expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "haiku", description: "msh a" });
+    expect(a.dispatch.prompt).toContain("msh done a --summary");
+    expect(json("status").nodes.a).toMatchObject({ status: "claimed" });
+    // 서브에이전트가 하듯 직접 done
+    msh("done", "a", "--summary", "A");
+    msh("done", "b", "--summary", "B");
+    expect(json("wait", "--timeout", "10").reason).toBe("done");
+
+    expect(msh("connect", "claude-code")).toContain("wrote .claude/agents/mshr-step.md");
+    expect(msh("connect", "codex")).toContain("wrote .codex/agents/mshr_step_fast.toml");
+    writeFileSync(join(dir, ".codex/agents/mshr_step.toml"), "mine");
+    expect(msh("connect", "codex")).toContain("kept .codex/agents/mshr_step.toml");
+    expect(readFileSync(join(dir, ".codex/agents/mshr_step.toml"), "utf8")).toBe("mine");
+    expect(msh("connect")).toContain("claude-code");
+    expect(msh("skill", "clients")).toMatch(/^# mshr: agent nodes as subagents/);
+  });
+
   it("runs the plan, run, wait, next, done loop", () => {
     writeFileSync(
       join(dir, "mshr.yaml"),

@@ -52,7 +52,7 @@ nodes:
 | `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
+그 밖의 필드(`retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
 
 노드 id는 `[a-z0-9][a-z0-9-_]*`. 그래프는 사이클이 없어야 한다.
 
@@ -119,13 +119,24 @@ v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어�
 
 1. 에이전트가 그래프를 만들고 `msh plan` → `msh run`.
 2. `msh wait`로 대기. 그동안 run 노드는 런타임이 병렬로 돌린다.
-3. agent 노드가 준비되면 `msh next`로 받아서 직접 하거나 서브에이전트에 맡긴다. 그 사이에도 다른 run 노드는 계속 돈다.
+3. agent 노드가 준비되면 `msh next`로 받아서 직접 하거나, `msh next --all`로 전부 받아 클라이언트 서브에이전트에 맡긴다(아래 클라이언트 커넥터). 그 사이에도 다른 run 노드는 계속 돈다.
 4. `msh done`으로 결과 요약을 남긴다. 하위 노드가 이어서 실행된다.
 5. 실패로 깨어나면 `msh show`로 원인을 보고 `msh patch`로 그래프를 고친다.
 
 ### 헤드리스 러너 (구현됨)
 
 agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --permission-mode acceptEdits`), `codex`(`codex exec --full-auto`)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 출력 마지막 줄들이 요약이 되고, `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+
+### 클라이언트 커넥터 (구현됨)
+
+헤드리스 러너는 백그라운드 프로세스라 사람이 클라이언트에서 볼 수 없다. 리드가 서브에이전트를 가진 클라이언트(Claude Code, Codex) 안에서 돌면, 리드 몫 agent 노드를 그 클라이언트의 서브에이전트로 넘긴다.
+
+- `msh next --all [--client <name>] [--lease <분>]`: 리드 몫으로 준비된 agent 노드를 모두 claim하고 노드마다 서브에이전트용 프롬프트를 만든다. 프롬프트 끝에는 정확한 `msh done` / `msh fail` 호출이 들어 있어, 서브에이전트가 직접 결과를 남긴다. 리드는 `msh wait`로 돌아간다.
+- claim에는 기한이 있다(기본 60분). 서브에이전트가 `msh done` 없이 사라지면 `msh wait`(와 다음 `next --all`)가 기한이 지난 claim을 풀어 다시 ready로 돌린다.
+- 코어는 클라이언트를 모른다. `ClientConnector`(dispatch, setupFiles, guide)를 커넥터 패키지가 구현한다. `dispatch`는 그 클라이언트에서 서브에이전트를 띄우는 인자 모양을 돌려준다. `msh connect <name>`은 서브에이전트 정의 파일을 프로젝트에 쓴다.
+  - `@mshr/claude-code`: Agent 도구 호출(subagent_type, model, description, run_in_background, prompt). 정의 파일 `.claude/agents/mshr-step.md`가 없으면 general-purpose.
+  - `@mshr/codex`: 사용자 정의 에이전트 `.codex/agents/mshr_step{,_fast,_deep}.toml`. 서브에이전트를 띄울 때 모델 지정이 버전에 따라 막혀 있어, 모델 등급마다 정의 파일을 따로 둔다. 없으면 내장 worker.
+- 모델 등급: agent 노드의 `model`(fast, default, deep 또는 모델 이름). 커넥터와 내장 러너가 실제 모델로 바꾼다(Claude: haiku/기본/opus, Codex: 추론 강도 low/기본/high). 모델은 캐시 키에 들어간다(지정이 없으면 예전 키와 같다).
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
@@ -228,6 +239,9 @@ pnpm 모노레포:
 |---|---|
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
 | `@mshr/cli` | `msh` 명령. core의 얇은 래퍼 |
+| `@mshr/claude-code`, `@mshr/codex` | 클라이언트 커넥터: agent 노드를 그 클라이언트의 서브에이전트로 (4절) |
+| `@mshr/term-<name>` | 터미널 어댑터 (cmux, herdr, orca, t3code) |
+| `@mshr/ui` (예정) | 실행 지도와 사이드 패널 화면 |
 | `@mshr/mcp` (나중) | 같은 엔진을 MCP 도구로 노출 |
 
 `skills/mshr/SKILL.md`는 에이전트에게 언제 그래프를 쓰는지, 위 루프, 실패 시 patch 하는 법을 가르친다.

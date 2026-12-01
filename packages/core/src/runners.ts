@@ -1,3 +1,5 @@
+import { modelChoice, type ModelChoice } from "./model.js";
+import { shellQuote } from "./terminal.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 
 export const HOST = "host";
@@ -48,11 +50,34 @@ export function canTake(graph: GraphSpec, node: NodeSpec, member: { name?: strin
   return route.kind === "team" && route.team === member.team && (!route.role || member.roles.includes(route.role));
 }
 
-export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null {
+/** 내장 러너가 모델 등급을 받는 방법: claude는 --model, codex는 추론 강도(-c model_reasoning_effort)와 -m. */
+const PRESET_MODELS: Record<string, (m: ModelChoice) => RunnerSpec> = {
+  claude: (m) => ({
+    command: `claude -p --output-format json --permission-mode acceptEdits${m.model ? ` --model ${shellQuote(m.model)}` : ""} < "$MSHR_PROMPT_FILE"`,
+  }),
+  codex: (m) => ({
+    command: `codex exec --full-auto${m.model ? ` -m ${shellQuote(m.model)}` : ""}${m.effort ? ` -c model_reasoning_effort=${m.effort}` : ""} "$(cat "$MSHR_PROMPT_FILE")"`,
+  }),
+};
+
+/** 내장 러너의 모델 등급 해석 (fast/deep → 실제 모델 또는 추론 강도). */
+export const PRESET_TIERS: Record<string, Partial<Record<"fast" | "deep", ModelChoice>>> = {
+  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } },
+};
+
+/**
+ * 러너 이름을 실행 방법으로. model(노드의 model)은 내장 러너면 명령에 넣는다 (지정이 없으면 명령이 예전과 같다).
+ * 그래프에 정의한 러너는 $MSHR_MODEL, $MSHR_EFFORT, $MSHR_MODEL_TIER를 쓰면 된다.
+ */
+export function resolveRunner(graph: GraphSpec, name: string, model?: string): RunnerSpec | null {
   if (name === HOST) return null;
   const custom = graph.runners?.[name];
   if (typeof custom === "string") return { command: custom };
-  return custom ?? PRESET_RUNNERS[name] ?? null;
+  if (custom) return custom;
+  const preset = PRESET_MODELS[name];
+  if (!preset) return PRESET_RUNNERS[name] ?? null;
+  return model ? preset(modelChoice(model, PRESET_TIERS[name] ?? {})) : PRESET_RUNNERS[name]!;
 }
 
 export interface PromptInput {
@@ -66,6 +91,11 @@ export interface PromptInput {
   roleNotes?: Record<string, string>;
   /** 에이전트가 일하는 디렉터리 (절대 경로). 파일 도구가 절대 경로를 요구하는 러너가 있어 알려 준다. */
   cwd?: string;
+  /**
+   * 끝내는 방법. reply(기본): 마지막 줄 DONE/FAILED로 답한다 (헤드리스 러너가 출력을 읽는다).
+   * msh: 에이전트가 직접 msh done/fail을 부른다 (클라이언트 서브에이전트). 값은 쓸 msh 명령 (예: "msh", "msh -g api").
+   */
+  finish?: { msh: string };
 }
 
 const RESULT_IN_PROMPT = 4000;
@@ -75,7 +105,9 @@ export function buildPrompt(input: PromptInput): string {
   const lines = [
     `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
-    "so change only the files this step needs. Do not run msh commands.",
+    input.finish
+      ? "so change only the files this step needs. Do not run msh commands other than the msh done / msh fail call at the end."
+      : "so change only the files this step needs. Do not run msh commands.",
     ...(input.cwd
       ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`]
       : []),
@@ -102,6 +134,26 @@ export function buildPrompt(input: PromptInput): string {
       `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`,
       "Later steps read it as data, so keep the shape exactly as described.",
     );
+  }
+  if (input.finish) {
+    const msh = input.finish.msh;
+    const q = shellQuote(input.id);
+    lines.push(
+      "",
+      "## When you finish",
+      "Record the outcome with msh (run it in the working directory above; this is how the task graph learns you are done):",
+      "",
+      "```sh",
+      input.result
+        ? `${msh} done ${q} --summary "<at most 5 lines: what you did, what later steps need to know>" --result-file ${shellQuote(input.result.path)}`
+        : `${msh} done ${q} --summary "<at most 5 lines: what you did, what later steps need to know>"`,
+      `${msh} fail ${q} --reason "<why>"   # only if you could not complete the step; not being able to run tests is not a failure`,
+      "```",
+      "",
+      "If msh done prints an error (for example a declared output file is missing), fix it and run msh done again.",
+      "Then reply with the same short summary, ending with DONE or FAILED: <reason> on its own line.",
+    );
+    return lines.join("\n") + "\n";
   }
   lines.push(
     "",

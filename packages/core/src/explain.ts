@@ -46,6 +46,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (before.runner !== after.runner) out.push("the runner command changed");
   if (JSON.stringify(before.env) !== JSON.stringify(after.env)) out.push("env changed");
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null)) out.push("declared outputs changed");
+  if ((before.model ?? null) !== (after.model ?? null)) out.push("model changed");
   const b = new Map(before.deps);
   const a = new Map(after.deps);
   for (const [dep, h] of a) {
@@ -106,7 +107,7 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   const last = readKeyRecord(store, id);
   const waitingFor = (node.needs ?? []).filter((d) => !["succeeded", "cached", "skipped"].includes(state.nodes.get(d)?.status ?? "pending"));
   const rname = node.agent !== undefined ? runnerName(graph, node) : null;
-  const runner = rname ? resolveRunner(graph, rname) : null;
+  const runner = rname ? resolveRunner(graph, rname, node.model) : null;
   const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
   const key = keyOf(material);
   const reasons: string[] = [];

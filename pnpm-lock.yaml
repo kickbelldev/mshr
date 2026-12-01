@@ -18,8 +18,20 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@22.20.7)(yaml@2.9.1)
 
+  packages/claude-code:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/cli:
     dependencies:
+      '@mshr/claude-code':
+        specifier: workspace:*
+        version: link:../claude-code
+      '@mshr/codex':
+        specifier: workspace:*
+        version: link:../codex
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
@@ -38,6 +50,12 @@ importers:
       yaml:
         specifier: ^2.6.0
         version: 2.9.1
+
+  packages/codex:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:

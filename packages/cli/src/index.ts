@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -40,10 +40,15 @@ import {
   describeBudget,
   overBudget,
   buildMapData,
+  claimForClient,
+  releaseExpired,
+  DEFAULT_LEASE_MINUTES,
+  shellQuote,
 } from "@mshr/core";
+import { CONNECTORS, connectorFor, detectClient } from "./connectors.js";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
-import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
+import { renderClientTasks, renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
   checkTeamRemovable,
@@ -82,7 +87,8 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--team t] [--role r] [--review role]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>]
+               [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
@@ -96,6 +102,9 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
+  msh next --all [--client claude-code|codex] [--lease 60]
+                               claim every ready agent node for you, each with a prompt
+                               to hand to one subagent of your client (runs visibly, in parallel)
   msh done <id> [--summary s | --file f] [--output file]
   msh fail <id> [--reason s | --file f]
 
@@ -115,7 +124,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh release <id>...          put claimed nodes back in the queue
 
 Setup
-  msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
+  msh connect [claude-code|codex] [--force]   set up subagents for your client (writes their definitions)
+  msh skill [teams|clients] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams' prints the guide for teams of interactive members
 
 Inspect
@@ -246,6 +256,11 @@ async function main(argv: string[]): Promise<number> {
       file: { type: "string" },
       graph: { type: "string", short: "g" },
       path: { type: "boolean" },
+      all: { type: "boolean" },
+      client: { type: "string" },
+      lease: { type: "string" },
+      model: { type: "string" },
+      force: { type: "boolean" },
     },
   });
   const [command, ...rest] = positionals;
@@ -267,6 +282,39 @@ async function main(argv: string[]): Promise<number> {
   if (values.help) return console.log(helpFor(command)), 0;
 
   switch (command) {
+    case "connect": {
+      const name = rest[0] ?? detectClient();
+      if (!name) {
+        out(
+          ["usage: msh connect <client>", ...Object.values(CONNECTORS).map((c) => `  ${c.name.padEnd(12)} ${c.description}`)].join("\n"),
+          { clients: Object.values(CONNECTORS).map((c) => ({ name: c.name, description: c.description })) },
+        );
+        return 0;
+      }
+      const connector = connectorFor(name);
+      const root = Store.find(process.cwd())?.root ?? process.cwd();
+      const written: string[] = [];
+      const kept: string[] = [];
+      for (const [rel, content] of Object.entries(connector.setupFiles())) {
+        const path = join(root, rel);
+        if (existsSync(path) && !values.force && readFileSync(path, "utf8") !== content) {
+          kept.push(rel);
+          continue;
+        }
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content);
+        written.push(rel);
+      }
+      const lines = [
+        ...written.map((f) => `wrote ${f}`),
+        ...kept.map((f) => `kept ${f} (changed by you; --force to overwrite)`),
+        "",
+        connector.guide,
+      ];
+      out(lines.join("\n"), { client: connector.name, written, kept, guide: connector.guide });
+      return 0;
+    }
+
     case "skill": {
       const path = skillPath(rest[0]);
       if (values.path) console.log(path);
@@ -483,6 +531,8 @@ async function main(argv: string[]): Promise<number> {
       const ads = await memberAdapters(store);
       for (;;) {
         throttledReconcile(store, ads);
+        // 서브에이전트가 msh done 없이 사라진 노드: 기한이 지나면 다시 ready로 (리드가 다시 넘긴다).
+        releaseExpired(store);
         const events = store.events();
         const state = deriveState(events);
         const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store));
@@ -521,6 +571,7 @@ async function main(argv: string[]): Promise<number> {
         if (values.cwd !== undefined) node.cwd = values.cwd;
         if (values.timeout !== undefined) node.timeout = Number(values.timeout);
         if (values.runner !== undefined) node.runner = values.runner;
+        if (values.model !== undefined) node.model = values.model;
         if (values.team !== undefined) node.team = values.team;
         if (values.role !== undefined) node.role = values.role;
         if (values.review !== undefined) node.review = values.review;
@@ -631,6 +682,19 @@ async function main(argv: string[]): Promise<number> {
 
     case "next": {
       const store = requireStore();
+      if (values.all) {
+        const name = values.client ?? detectClient();
+        const connector = name ? connectorFor(name) : undefined;
+        const g = graphName();
+        const tasks = claimForClient(store, {
+          as: connector?.name ?? "subagent",
+          leaseMinutes: values.lease !== undefined ? Number(values.lease) : DEFAULT_LEASE_MINUTES,
+          msh: g ? `msh -g ${shellQuote(g)}` : "msh",
+        });
+        const withDispatch = tasks.map((t) => (connector ? { ...t, dispatch: connector.dispatch(t, { root: store.root }) } : t));
+        out(renderClientTasks(withDispatch, connector?.name), { client: connector?.name ?? null, tasks: withDispatch });
+        return 0;
+      }
       const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });
@@ -848,7 +912,7 @@ function needId(rest: string[]): string {
 function reasonText(reason: string): string {
   switch (reason) {
     case "agent":
-      return "agent node ready. next: msh next";
+      return "agent node ready. next: msh next (or msh next --all --client <client> to hand them all to subagents)";
     case "failed":
       return "a node failed. inspect: msh show <id> --log";
     case "done":

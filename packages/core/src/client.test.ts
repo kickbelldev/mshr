@@ -1,0 +1,85 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { completeAgent } from "./agent.js";
+import { claimForClient, releaseExpired } from "./client.js";
+import { runWorker } from "./engine.js";
+import { validateGraph } from "./graph.js";
+import { modelChoice } from "./model.js";
+import { resolveRunner } from "./runners.js";
+import { deriveState } from "./state.js";
+import { Store } from "./store.js";
+import type { GraphSpec } from "./types.js";
+
+let root: string;
+let store: Store;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "mshr-client-"));
+  store = Store.init(root);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const graph: GraphSpec = {
+  version: 1,
+  nodes: {
+    spec: { run: "echo spec ready" },
+    a: { agent: "Implement part A", needs: ["spec"], model: "fast" },
+    b: { agent: "Implement part B\nwith details", needs: ["spec"], result: "{ files: string[] }" },
+    join: { agent: "Review both", needs: ["a", "b"], model: "deep" },
+  },
+};
+
+describe("client connectors (subagents)", () => {
+  it("claims every ready lead node at once, each with a prompt that ends in msh done", async () => {
+    expect(validateGraph(graph)).toEqual([]);
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    const tasks = claimForClient(store, { as: "claude-code", msh: "msh -g api" });
+    expect(tasks.map((t) => t.id).sort()).toEqual(["a", "b"]);
+    const a = tasks.find((t) => t.id === "a")!;
+    expect(a).toMatchObject({ title: "Implement part A", model: "fast" });
+    expect(a.prompt).toContain("spec ready");
+    expect(a.prompt).toContain("msh -g api done a --summary");
+    expect(a.prompt).not.toContain("Do not run msh commands.");
+    const b = tasks.find((t) => t.id === "b")!;
+    expect(b.title).toBe("Implement part B");
+    expect(b.prompt).toMatch(/msh -g api done b --summary .* --result-file .*result\.json/);
+    const state = deriveState(store.events());
+    expect(state.nodes.get("a")).toMatchObject({ status: "claimed", claimedBy: "claude-code" });
+    expect(state.nodes.get("a")!.claimUntil).toBeDefined();
+    // 다시 불러도 이미 넘긴 노드는 안 나온다
+    expect(claimForClient(store)).toEqual([]);
+    completeAgent(store, "a", { summary: "A done" });
+    completeAgent(store, "b", { summary: "B done", result: { files: ["b.ts"] } });
+    await runWorker(store, { pollMs: 20 });
+    const [join] = claimForClient(store);
+    expect(join).toMatchObject({ id: "join", model: "deep" });
+    expect(join!.prompt).toContain("A done");
+  });
+
+  it("puts a node back when its subagent does not finish before the lease ends", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store, { pollMs: 20 });
+    claimForClient(store, { leaseMinutes: 1 });
+    expect(releaseExpired(store)).toEqual([]);
+    expect(releaseExpired(store, Date.now() + 2 * 60_000).sort()).toEqual(["a", "b"]);
+    expect(deriveState(store.events()).nodes.get("a")!.status).toBe("ready");
+    // 기한 없이 claim하면 풀리지 않는다
+    claimForClient(store, { leaseMinutes: 0 });
+    expect(releaseExpired(store, Date.now() + 10 * 24 * 3600_000)).toEqual([]);
+  });
+
+  it("maps model tiers for the built-in runners without changing the command when no model is set", () => {
+    expect(modelChoice(undefined, {})).toEqual({ tier: "default" });
+    expect(modelChoice("fast", { fast: { model: "haiku" } })).toEqual({ tier: "fast", model: "haiku" });
+    expect(modelChoice("gpt-9", {})).toEqual({ model: "gpt-9" });
+    const g: GraphSpec = { version: 1, nodes: {} };
+    expect(resolveRunner(g, "claude")!.command).not.toContain("--model");
+    expect(resolveRunner(g, "claude", "default")!.command).not.toContain("--model");
+    expect(resolveRunner(g, "claude", "deep")!.command).toContain("--model opus");
+    expect(resolveRunner(g, "codex", "fast")!.command).toContain("model_reasoning_effort=low");
+    expect(resolveRunner(g, "codex", "o-model")!.command).toContain("-m o-model");
+    expect(validateGraph({ version: 1, nodes: { x: { run: "true", model: "fast" } } })[0]?.message).toMatch(/only applies to agent/);
+  });
+});

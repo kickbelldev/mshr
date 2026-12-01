@@ -1,0 +1,48 @@
+# mshr: agent nodes as subagents of your client
+
+Read this when you run inside a client that has subagents (Claude Code, Codex) and the graph has several agent nodes.
+
+Instead of doing agent nodes one at a time (`msh next`) or letting msh start hidden background agents (`runner: claude`), hand every ready agent node to a **subagent of your own client**. The subagents run in parallel, show up in the client where a person can watch them, and record their own result with `msh done`.
+
+Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to you instead of starting background agents.
+
+## Loop
+
+```sh
+msh run
+msh wait                                         # "agent node ready"
+msh next --all --client claude-code --json       # or --client codex
+```
+
+`msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
+- `id`, `title`, `model` (the node's model tier, if any)
+- `prompt`: the full task for the subagent, ending with the exact `msh done` / `msh fail` call it must make
+- `dispatch`: how to start the subagent in your client (only with `--client`)
+
+Start one subagent per task, all in the same turn so they run in parallel, then go back to `msh wait`. Downstream nodes start as soon as each subagent calls `msh done`. Do not wait for the subagents yourself; `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+
+If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself: `msh done <id> --summary "<its reply>"` or `msh fail <id> --reason "..."`. A claim that nobody finishes is released after `--lease` minutes (default 60; `--lease 0` for none) and comes back as ready.
+
+## Claude Code
+
+For each task, call the **Agent** tool with the fields of `dispatch`: `subagent_type`, `description`, `model` (when present), `run_in_background: true`, `prompt`. Put all the Agent calls in one message.
+
+`msh connect claude-code` installs a named subagent (`.claude/agents/mshr-step.md`); without it, `dispatch` uses `general-purpose`.
+
+## Codex
+
+For each task, spawn one subagent of the type in `dispatch.agent` and give it `dispatch.message` as its task, word for word. Spawn them all at once.
+
+`msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
+
+## Models
+
+Give an agent node `model: fast | default | deep` (or a model name). Connectors map it to the client:
+
+| model | Claude Code (Agent tool) | Codex (agent type) | headless `claude` / `codex` runners |
+|---|---|---|---|
+| fast | haiku | `mshr_step_fast` (low reasoning effort) | `--model haiku` / `-c model_reasoning_effort=low` |
+| default | same as you | `mshr_step` | runner default |
+| deep | opus | `mshr_step_deep` (high reasoning effort) | `--model opus` / `-c model_reasoning_effort=high` |
+
+Use `fast` for mechanical steps (renames, formatting, small docs) and `deep` for design and tricky debugging. Changing a node's model reruns it.

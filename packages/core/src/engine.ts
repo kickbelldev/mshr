@@ -10,7 +10,8 @@ import type { Store } from "./store.js";
 import { readNotes } from "./notes.js";
 import { detectTouched, isolationOf, sharePaths } from "./members.js";
 import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./worktree.js";
-import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
+import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, PRESET_TIERS, resolveRunner, runnerName } from "./runners.js";
+import { modelChoice } from "./model.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph } from "./patch.js";
 import { describeCondition, evalCondition, heldForList, nextReshape, planOps, resultSpec } from "./reshape.js";
@@ -104,7 +105,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       const rname = node.agent !== undefined ? runnerName(graph, node) : null;
-      const runner = rname ? resolveRunner(graph, rname) : null;
+      const runner = rname ? resolveRunner(graph, rname, node.model) : null;
       const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
       const key = keyOf(material);
       // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
@@ -175,7 +176,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...dataEnv(store, state, id) },
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...modelEnv(rname!, node.model), ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, stop),
@@ -202,6 +203,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
 function failNow(store: Store, id: string, reason: string): void {
   store.append({ type: "start", id, key: "" });
   store.append({ type: "finish", id, status: "failed", summary: reason });
+}
+
+/** 그래프에 정의한 러너가 모델을 고를 수 있게: $MSHR_MODEL_TIER, $MSHR_MODEL, $MSHR_EFFORT. */
+function modelEnv(runner: string, model: string | undefined): Record<string, string> {
+  if (!model) return {};
+  const c = modelChoice(model, PRESET_TIERS[runner] ?? {});
+  return { ...(c.tier ? { MSHR_MODEL_TIER: c.tier } : {}), ...(c.model ? { MSHR_MODEL: c.model } : {}), ...(c.effort ? { MSHR_EFFORT: c.effort } : {}) };
 }
 
 /** 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다. */

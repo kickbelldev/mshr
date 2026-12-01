@@ -30,6 +30,12 @@ export interface NodeSpec {
    */
   runner?: string;
   /**
+   * 이 agent 노드에 쓸 모델. 등급(fast, default, deep)이면 러너나 클라이언트 커넥터가 실제 모델로 바꾼다
+   * (예: Claude Code는 fast=haiku, deep=opus, Codex는 추론 강도). 그 밖의 문자열은 모델 이름으로 그대로 넘긴다.
+   * 생략하면 default (러너나 클라이언트의 기본 모델).
+   */
+  model?: string;
+  /**
    * 이 노드를 맡는 팀 (수직: 프로덕트/기능 단위). 그 팀의 멤버가 처리한다.
    * 없으면 리드(호스트 에이전트) 몫이고, 리드가 직접 하거나 msh assign으로 배정한다.
    */

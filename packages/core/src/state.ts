@@ -15,6 +15,8 @@ export interface NodeState {
   /** claim한 세션 이름. */
   claimedBy?: string;
   claimedAt?: string;
+  /** 이 시각이 지나도록 끝나지 않으면 claim을 풀어 다시 ready로 (releaseExpired). */
+  claimUntil?: string;
   /** 준비된 시각 (마지막 ready 또는 release). 오래 아무도 안 가져간 노드를 알리는 데 쓴다. */
   readyAt?: string;
   /** msh rerun: 캐시를 무시하고 다시 실행. */
@@ -115,7 +117,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
         break;
       case "claim":
-        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts });
+        if (ns.status === "ready") Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts, claimUntil: e.until });
         break;
       case "finish":
         // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).

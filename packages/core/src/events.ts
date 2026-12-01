@@ -15,7 +15,8 @@ export type Event =
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
   | { type: "ready"; id: string; key: string }
   /** by: claim한 세션 이름 (호스트면 없음). */
-  | { type: "claim"; id: string; token: string; by?: string }
+  /** until: 이 시각(ISO)까지 끝내지 않으면 claim이 풀린다 (클라이언트 서브에이전트용 기한). */
+  | { type: "claim"; id: string; token: string; by?: string; until?: string }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */

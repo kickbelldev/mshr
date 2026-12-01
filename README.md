@@ -53,6 +53,7 @@ msh plan mshr.yaml   # 그래프 검증하고 불러오기 (예: examples/basic.
 msh run              # 백그라운드에서 시작, 바로 돌아온다
 msh wait             # agent 노드 준비, 실패, 완료 때 돌아온다
 msh next             # agent 노드 받기
+msh next --all --client claude-code   # 또는 준비된 agent 노드 전부를 클라이언트 서브에이전트에게 (codex도 가능)
 msh done review --summary "..."
 msh run && msh wait  # 코드 수정 후 다시: 바뀐 노드만 실행
 msh status           # 노드마다 한 줄
@@ -137,6 +138,7 @@ nodes:
 | 필드 | 값 | 설명 |
 |---|---|---|
 | `runner` | 러너 이름 \| `host` | agent 노드를 누가 처리할지. `claude`, `codex` 또는 그래프의 `runners`에 정의한 이름이면 msh가 헤드리스 에이전트를 띄워 병렬로 돌린다. `host`면 호스트 에이전트가 `msh next`로 받는다. 생략하면 그래프의 `runner`, 그것도 없으면 `host`. |
+| `model` | `fast` \| `default` \| `deep` \| 모델 이름 | agent 노드에 쓸 모델. 등급은 클라이언트 커넥터와 내장 러너가 실제 모델로 바꾼다 (Claude: haiku/기본/opus, Codex: 추론 강도 low/기본/high). |
 | `team` | 팀 이름 | 이 노드를 맡는 팀 (기능 단위). 그 팀 멤버가 처리한다. |
 | `role` | 역할 이름 | 필요한 역할 (frontend, backend 같은 직무). 팀이 없으면 이 역할을 가진 어느 팀 멤버든 맡는다. |
 | `review` | 역할 이름 | 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 `<id>-review` 노드를 붙인다. |
@@ -161,6 +163,7 @@ nodes:
 |---|---|
 | [`@mshr/cli`](packages/cli) | `msh` 명령. 설치할 것은 이것 하나다. |
 | [`@mshr/core`](packages/core) | 그래프 모델, 검증, 스케줄러, 캐시 |
+| [`@mshr/claude-code`](packages/claude-code), [`@mshr/codex`](packages/codex) | 클라이언트 커넥터: agent 노드를 Claude Code·Codex 서브에이전트로 넘겨 클라이언트 안에서 보이게 (cli에 포함). `msh connect <client>`로 서브에이전트 정의 설치. |
 | [`@mshr/term-cmux`](packages/term-cmux), [`@mshr/term-herdr`](packages/term-herdr), [`@mshr/term-orca`](packages/term-orca), [`@mshr/term-t3code`](packages/term-t3code) | 대화형 멤버용 터미널 어댑터 (cli에 포함). tmux는 core에 내장. |
 
 ## 개발
