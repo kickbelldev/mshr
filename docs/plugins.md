@@ -38,5 +38,5 @@ claude plugin validate plugin
 ## 확인한 것과 못 한 것
 
 - 확인: Claude Code에 `--plugin-dir plugin`으로 올려 `msh`가 PATH에 잡히고, MCP 서버가 붙고 `mshr_map`이 응답하는 것. 패널 훅이 로드되는 것과 패널 테스트(네 화면 종류). 지도 화면을 가짜 호스트에 띄워 초기화, 테마, 새로 고침이 도는 것.
-- MCP 설정을 둘로 나눈 이유: Claude는 `${CLAUDE_PLUGIN_ROOT}`만 펼치고 모르는 `${PLUGIN_ROOT}`가 있으면 설정을 잘못됐다고 기록한다. Codex(0.172)는 `${CLAUDE_PLUGIN_ROOT}`를 펼치지 않고 MCP 프로세스에 환경 변수도 거의 주지 않는다(직접 띄워 확인). 그래서 Claude는 `.claude-plugin/plugin.json` 안의 `mcpServers`를 쓰고(그러면 `.mcp.json`은 읽지 않는다), Codex용 `.mcp.json`은 Codex가 아는 `${PLUGIN_ROOT}`를 인자와 `cwd`로 넘기고, 못 받으면 `./bin/msh`, PATH의 `msh` 순서로 찾는다.
-- 아직: 실제 Claude 데스크톱·ChatGPT·Codex 앱에 설치해 화면이 뜨는 것. Codex가 플러그인 설치 때 `${PLUGIN_ROOT}`를 펼치는지는 Codex 바이너리에 그 자리표시자가 있는 것만 확인했다.
+- MCP 설정을 둘로 나눈 이유: Claude는 `${CLAUDE_PLUGIN_ROOT}`만 펼치고 모르는 `${PLUGIN_ROOT}`가 있으면 설정을 잘못됐다고 기록한다. Codex(0.172)는 `${CLAUDE_PLUGIN_ROOT}`를 펼치지 않고 MCP 프로세스에 환경 변수도 거의 주지 않는다(직접 띄워 확인). 그래서 Claude는 `.claude-plugin/plugin.json` 안의 `mcpServers`를 쓰고(그러면 `.mcp.json`은 읽지 않는다), Codex용 `.mcp.json`은 `"cwd": "."`(플러그인 폴더)에서 `./bin/msh mcp`를 띄운다. Codex(ChatGPT 앱 26.1120)는 `.mcp.json`의 `${PLUGIN_ROOT}`를 펼치지 않고 cwd에 글자 그대로 붙여서 서버가 ENOENT로 못 떴다.
+- 아직: 실제 Claude 데스크톱·ChatGPT·Codex 앱에 설치해 화면이 뜨는 것. Codex 앱은 떠 있는 MCP 서버의 도구 목록에서 `_meta["openai/ui"].entrypoints`를 읽어 사이드바 앱을 찾는다(앱 번들에서 확인, 원격 서버 제한은 없었다).

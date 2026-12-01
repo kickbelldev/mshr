@@ -4,11 +4,9 @@
       "command": "sh",
       "args": [
         "-c",
-        "for R in \"$1\" \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do case \"$R\" in \"\"|'$'*) continue;; esac; if [ -x \"$R/bin/msh\" ]; then exec \"$R/bin/msh\" mcp; fi; done; if [ -x ./bin/msh ]; then exec ./bin/msh mcp; fi; exec msh mcp",
-        "mshr-mcp",
-        "${PLUGIN_ROOT}"
+        "if [ -x ./bin/msh ]; then exec ./bin/msh mcp; fi; for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -x \"$R/bin/msh\" ]; then exec \"$R/bin/msh\" mcp; fi; done; exec msh mcp"
       ],
-      "cwd": "${PLUGIN_ROOT}"
+      "cwd": "."
     }
   }
 }
