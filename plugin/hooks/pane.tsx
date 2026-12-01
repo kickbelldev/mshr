@@ -11,8 +11,19 @@ import { mshCall } from './shell'
 const PANE = 'mshr'
 const TITLE = 'mshr'
 const POLL_MS = 2000
-/** 이 상태인 노드가 있으면 그래프가 아직 움직이는 중이라 계속 읽는다. */
-const LIVE = new Set(['pending', 'ready', 'running', 'claimed'])
+/** 느리게 읽을 때는 이 틱마다 한 번 (10초) */
+const SLOW_EVERY = 5
+
+/**
+ * 얼마나 자주 다시 읽을지. 도는 노드가 있으면 자주(fast). 안 끝난 노드가 있지만 지금 아무것도 돌지 않으면
+ * (에이전트나 팀원을 기다림, 그 뒤의 pending) 다른 세션이 바꿀 수 있으니 가끔(slow). 다 끝났거나 오류면 멈춘다(stop).
+ */
+export const pace = (b: Board): 'fast' | 'slow' | 'stop' => {
+  if (b.error) return 'stop'
+  if (b.nodes.some(n => n.status === 'running' || n.status === 'claimed' || (n.status === 'ready' && n.kind === 'run'))) return 'fast'
+  if (b.nodes.some(n => n.status === 'pending' || n.status === 'ready')) return 'slow'
+  return 'stop'
+}
 
 // 필드를 바꾸면 태그도 바꾼다: 이전 버전이 저장한 값은 리로드 후에도 남는다.
 const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'board-1' })
@@ -20,9 +31,6 @@ const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'bo
 type StatusJson = { nodes: Record<string, { status: string; summary?: string }> }
 type GraphJson = { graph: { nodes: Record<string, { run?: string; agent?: string; title?: string }> } }
 
-export { mshCall } from './shell'
-export const callsMsh = (command: string): boolean => mshCall(command) !== undefined
-export const graphOf = (command: string): string | undefined => mshCall(command)?.graph
 
 const firstLine = (text: string | undefined): string | undefined => {
   if (!text) return undefined
@@ -79,9 +87,9 @@ let tick: { cancel: () => void } | undefined
 /** 패널이 보여 주는 그래프. 마지막으로 msh를 부른 명령을 따른다. */
 const follow = new Follow()
 
-/** 그래프 하나를 읽는다. 읽는 사이 그래프가 바뀌었으면 undefined를 돌려주고 화면은 그대로 둔다. */
+/** 대상 하나를 읽는다. 읽는 사이 대상이 바뀌었으면 undefined를 돌려주고 화면은 그대로 둔다. */
 async function refresh($: EngineInterface, t: Ticket = follow.ticket()): Promise<Board | undefined> {
-  const cwd = await $.session.cwd()
+  const cwd = t.dir ?? (await $.session.cwd())
   const msh = `${$.plugin.root}/bin/msh`
   const g = t.graph ? ['-g', t.graph] : []
   const named = t.graph ? { graph: t.graph } : {}
@@ -103,12 +111,22 @@ async function refresh($: EngineInterface, t: Ticket = follow.ticket()): Promise
   return next
 }
 
-/** 그래프가 움직이는 동안만 2초마다 읽는다. 끝나면 멈추고, msh 호출이 다시 깨운다. 지난 그래프의 늦은 결과로는 멈추지 않는다. */
+/**
+ * 그래프가 움직이는 동안 다시 읽는다: 도는 노드가 있으면 2초, 기다리는 노드만 있으면 10초마다.
+ * 다 끝나면 멈추고, msh 호출이 다시 깨운다. 지난 대상의 늦은 결과로는 속도를 바꾸지 않는다.
+ */
 function watch($: EngineInterface): void {
   if (tick) return
+  let n = 0
+  let slow = false
   tick = $.clock.every(POLL_MS, () => {
+    n++
+    if (slow && n % SLOW_EVERY !== 0) return
     void refresh($).then(b => {
-      if (b && (b.error || !b.nodes.some(n => LIVE.has(n.status) && !(n.kind === 'agent' && n.status === 'ready')))) {
+      if (!b) return
+      const p = pace(b)
+      slow = p === 'slow'
+      if (p === 'stop') {
         tick?.cancel()
         tick = undefined
       }
@@ -129,8 +147,8 @@ async function restore($: EngineInterface): Promise<boolean> {
     const hit = r.exitCode === 0 ? projectFor(cwd, (JSON.parse(r.stdout) as { projects: { path: string; graph?: string }[] }).projects) : undefined
     if (!hit) return false
     // 기록된 그래프가 그새 지워졌으면 기본 그래프를 본다.
-    const there = !hit.graph || (await $.process.run([msh, '-g', hit.graph, 'status', '--json'], { cwd, timeoutMs: 10_000 })).exitCode === 0
-    pending.offer(there ? hit.graph : undefined)
+    const there = !hit.graph || (await $.process.run([msh, '-g', hit.graph, 'status', '--json'], { cwd: hit.path, timeoutMs: 10_000 })).exitCode === 0
+    pending.offer({ dir: hit.path, ...(there && hit.graph ? { graph: hit.graph } : {}) })
     return true
   } catch {
     return false
@@ -172,10 +190,11 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
-    const call = mshCall(e.command)
-    // mshCall은 그래프를 다루는 호출만 돌려준다: msh skill, msh --version만 있으면 패널을 열지도, 보던 그래프를 바꾸지도 않는다.
+    // 그래프를 다루는 msh 호출을 봤으면 그 호출이 돈 폴더·그래프를 따라간다.
+    // cd 대상을 알 수 없는 호출이면 짐작하지 않고, 보던 대상을 다시 읽기만 한다.
+    const call = mshCall(e.command, await $.session.cwd())
     if (call) {
-      follow.choose(call.graph)
+      if (call.dir !== undefined) follow.choose({ dir: call.dir, ...(call.graph ? { graph: call.graph } : {}) })
       await show($, false, follow.ticket()).catch(() => undefined)
     }
     return ran

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { Follow, projectFor } from '../hooks/follow'
-import { callsMsh, graphOf } from '../hooks/pane'
+import { pace } from '../hooks/pane'
 import { mshCall } from '../hooks/shell'
 
 const PANE = {
@@ -100,70 +100,77 @@ test('the pane keeps reading the named graph the agent used', async ($, on) => {
   await ui.unmount()
 })
 
-test('the graph comes from the last msh call only', () => {
-  expect(graphOf('msh -g a run && msh -g b status')).toBe('b')
-  expect(graphOf("rg -g '*.ts' foo; msh status")).toBeUndefined()
-  expect(graphOf('MSHR_GRAPH=api msh run')).toBe('api')
-  expect(graphOf('cd x && ./bin/msh --graph=build wait')).toBe('build')
-  expect(graphOf("msh done review --summary 'rg -g README.md found it'")).toBeUndefined()
-  expect(graphOf('msh done r --summary "a; msh -g x run"')).toBeUndefined()
-  expect(graphOf("msh -g 'my graph' status")).toBe('my graph')
-  expect(callsMsh('git grep "use msh run"')).toBe(false)
-  expect(callsMsh('npx @mshr/cli status')).toBe(true)
+test('only real msh calls count, with the folder and graph of the last one', () => {
+  // [셸 명령, 명령, 그래프, 폴더] — 세션 폴더는 /a. 호출이 아니면 명령이 undefined
+  const cases: [string, string?, string?, string?][] = [
+    ['msh run && msh wait', 'wait', undefined, '/a'],
+    ['msh -g a run && msh -g b status', 'status', 'b', '/a'],
+    ['git grep msh'],
+    ['git grep "use msh run"'],
+    ['echo msh'],
+    ['cat msh.log | grep run'],
+    ['msh --version'],
+    ['msh skill'],
+    ["rg -g '*.ts' foo; msh status", 'status', undefined, '/a'],
+    ["msh done review --summary 'rg -g README.md found it'", 'done', undefined, '/a'],
+    ['msh done r --summary "a; msh -g x run"', 'done', undefined, '/a'],
+    ['MSHR_GRAPH=api msh run', 'run', 'api', '/a'],
+    ["msh -g 'my graph' status", 'status', 'my graph', '/a'],
+    ['npx -y @mshr/cli -g x run', 'run', 'x', '/a'],
+    ['msh run -g late', 'run', 'late', '/a'],
+    ['/Users/me/.claude/plugins/mshr/bin/msh -g q next', 'next', 'q', '/a'],
+    ['pnpm exec msh status', 'status', undefined, '/a'],
+    ['msh -g b run && msh skill', 'run', 'b', '/a'],
+    // 폴더: cd, 서브셸, $( ), MSHR_ROOT
+    ['cd x && ./bin/msh --graph=build wait', 'wait', 'build', '/a/x'],
+    ['(cd ../B && msh -g build run)', 'run', 'build', '/B'],
+    ['(cd ../B && msh -g build run); msh status', 'status', undefined, '/a'],
+    ['x=$(cd /p && msh status --json)', 'status', undefined, '/p'],
+    ['cd /p; cd sub; msh run', 'run', undefined, '/p/sub'],
+    ['MSHR_ROOT=/r msh status', 'status', undefined, '/r'],
+    ['cd "$PROJ" && msh run', 'run', undefined, undefined],
+    ['cd ~/proj && msh run', 'run', undefined, undefined],
+    // heredoc 본문은 명령이 아니다
+    ["cat <<'DOC' > notes.md\nexample: msh -g wrong run\nDOC\nmsh status", 'status', undefined, '/a'],
+    ['cat <<DOC | msh -g h plan -\nversion: 1\nDOC', 'plan', 'h', '/a'],
+    ["cat <<-'EOF'\n\tmsh -g wrong run\n\tEOF"],
+    // <<는 줄 전체가 종료자일 때만 끝난다: '  EOF'는 본문이다
+    ['cat <<EOF\n  EOF\nmsh -g demo run\nEOF\nmsh status', 'status', undefined, '/a'],
+    ['cat <<EOF\n  EOF\nmsh -g demo run\nEOF'],
+  ]
+  for (const [command, name, graph, dir] of cases) {
+    const call = mshCall(command, '/a')
+    expect([command, call?.command, call?.graph, call?.dir]).toEqual([command, name, graph, dir])
+  }
 })
 
-test('only real msh calls count, with the graph of the last one', () => {
-  const cases: [string, string | undefined, string | undefined][] = [
-    // [셸 명령, 그래프, 명령] — 호출이 아니면 명령도 undefined
-    ['msh run && msh wait', undefined, 'wait'],
-    ['msh -g a run && msh -g b status', 'b', 'status'],
-    ['git grep msh', undefined, undefined],
-    ['git grep "use msh run"', undefined, undefined],
-    ["rg -g '*.ts' foo; msh status", undefined, 'status'],
-    ["msh done review --summary 'rg -g README.md found it'", undefined, 'done'],
-    ['MSHR_GRAPH=api msh run', 'api', 'run'],
-    ['cd x && ./bin/msh --graph=build wait', 'build', 'wait'],
-    ["msh -g 'my graph' status", 'my graph', 'status'],
-    ['npx -y @mshr/cli -g x run', 'x', 'run'],
-    ['msh run -g late', 'late', 'run'],
-    ['echo msh', undefined, undefined],
-    ['(msh status)', undefined, 'status'],
-    ['x=$(msh status --json)', undefined, 'status'],
-    ['cat msh.log | grep run', undefined, undefined],
-    ['/Users/me/.claude/plugins/mshr/bin/msh -g q next', 'q', 'next'],
-    ['pnpm exec msh status', undefined, 'status'],
-    ['msh --version', undefined, undefined],
-    ['msh -g b run && msh skill', 'b', 'run'],
-    ["cat <<'DOC' > notes.md\nexample: msh -g wrong run\nDOC\nmsh status", undefined, 'status'],
-    ['cat <<DOC | msh -g h plan -\nversion: 1\nDOC', 'h', 'plan'],
-    ["cat <<-'EOF'\n\tmsh -g wrong run\n\tEOF", undefined, undefined],
-  ]
-  for (const [command, graph, name] of cases) {
-    const call = mshCall(command)
-    expect([command, call?.graph, call?.command]).toEqual([command, graph, name])
-  }
-  expect(callsMsh('git grep msh')).toBe(false)
-  expect(graphOf('msh -g b run')).toBe('b')
+test('the pane reads often while nodes run, now and then while they wait, and stops when done', () => {
+  const b = (...st: [string, 'run' | 'agent'][]) => ({ at: 0, cwd: '/a', nodes: st.map(([status, kind], i) => ({ id: `n${i}`, kind, status })) })
+  expect(pace(b(['running', 'run'], ['pending', 'run']))).toBe('fast')
+  expect(pace(b(['ready', 'run']))).toBe('fast')
+  expect(pace(b(['ready', 'agent'], ['pending', 'run']))).toBe('slow') // 팀원·다른 세션이 가져갈 수 있다
+  expect(pace(b(['succeeded', 'run'], ['failed', 'agent']))).toBe('stop')
+  expect(pace({ ...b(['running', 'run']), error: 'x' })).toBe('stop')
 })
 
 test('a graph switch makes reads started before it stale', () => {
   const f = new Follow()
-  f.choose('a')
+  f.choose({ dir: '/p', graph: 'a' })
   const a = f.ticket()
-  f.choose('a') // 같은 그래프: 그대로 유효
+  f.choose({ dir: '/p', graph: 'a' }) // 같은 대상: 그대로 유효
   expect(f.current(a)).toBe(true)
-  f.choose('b')
+  f.choose({ dir: '/q', graph: 'a' }) // 그래프 이름이 같아도 폴더가 다르면 다른 대상
   expect(f.current(a)).toBe(false)
-  expect(f.ticket()).toMatchObject({ graph: 'b' })
+  expect(f.ticket()).toMatchObject({ dir: '/q', graph: 'a' })
   // 되살리기는 시작한 뒤 누가 고르면 버려진다
   const g = new Follow()
   const r = g.restore()
-  g.choose('b')
-  r.offer('a')
-  expect(g.graph).toBe('b')
+  g.choose({ dir: '/p', graph: 'b' })
+  r.offer({ dir: '/p', graph: 'a' })
+  expect(g.target).toEqual({ dir: '/p', graph: 'b' })
   const h = new Follow()
-  h.restore().offer('a')
-  expect(h.graph).toBe('a')
+  h.restore().offer({ dir: '/p', graph: 'a' })
+  expect(h.target).toEqual({ dir: '/p', graph: 'a' })
   expect(projectFor('/p/sub', [{ path: '/p', graph: 'g' }, { path: '/p/sub', graph: 'h' }, { path: '/q' }])?.graph).toBe('h')
   expect(projectFor('/pp', [{ path: '/p' }])).toBeUndefined()
 })
@@ -242,5 +249,41 @@ test('a graph chosen while /mshr-pane restores wins over the restored one', asyn
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph b')
   expect(reads.some(a => a.includes('a'))).toBe(false)
+  await ui.unmount()
+})
+
+test('the pane reads the project the msh call ran in', async ($, on) => {
+  mock.clock(on)
+  const where: (string | undefined)[] = []
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/work/A' }))
+  on('tool.call', () => ({ result: {} }))
+  on('process.run', (_, e) => (where.push(e.init?.cwd), ran(0, JSON.stringify(e.argv.includes('status') ? STATUS : GRAPH))))
+
+  await $.tool.call({ tool: 'Bash', command: '(cd ../B && msh -g build run)' })
+  expect(where.length).toBeGreaterThan(0)
+  expect(new Set(where)).toEqual(new Set(['/work/B']))
+})
+
+test('the pane keeps checking now and then while a teammate holds the last node', async ($, on) => {
+  const clock = mock.clock(on)
+  let state: Record<string, { status: string }> = { review: { status: 'ready' } }
+  let reads = 0
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }))
+  on('process.run', (_, e) => {
+    if (e.argv.includes('status')) reads++
+    return ran(0, JSON.stringify(e.argv.includes('status') ? { nodes: state } : GRAPH))
+  })
+
+  await $.tool.call({ tool: 'Bash', command: 'msh run' })
+  await clock.advance(2000) // 첫 틱: 기다리는 노드뿐이라 느리게 읽기로 바뀐다
+  const before = reads
+  state = { review: { status: 'succeeded' } } // 다른 세션의 팀원이 끝냈다
+  await clock.advance(10_000)
+  expect(reads).toBeGreaterThan(before)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toBe('1 nodes: 1 done')
   await ui.unmount()
 })

@@ -1,26 +1,35 @@
-// 셸 명령 한 줄에서 실제 msh 호출을 찾는다. 패널이 언제 열리고 어느 그래프를 볼지 이것으로 정한다.
-// 셸을 다 해석하지는 않는다: 따옴표, 구분자(; && || | 줄바꿈), 앞에 붙는 환경 변수와 흔한 감싸개(npx, exec, env …)만 다룬다.
+// 셸 명령 한 줄에서 실제 msh 호출을 찾고, 그 호출이 "어느 폴더에서 어느 그래프로" 돌았는지 알아낸다.
+// 패널은 이 대상(target)을 그대로 따라간다.
+//
+// 셸을 다 해석하지는 않는다. 다루는 것: 따옴표, 구분자(; && || | 줄바꿈), 서브셸 ( … )과 $( … ),
+// heredoc 본문, 앞에 붙는 환경 변수(MSHR_GRAPH, MSHR_ROOT), 흔한 감싸개(npx, exec, env …), cd/pushd.
+// cd 대상을 알 수 없으면($VAR, ~, -) 폴더를 모른다고 돌려준다: 패널은 짐작하지 않고 보던 대상을 지킨다.
 
-export type MshCall = {
-  /** -g name, --graph=name, MSHR_GRAPH=name. 없으면 기본 그래프 */
-  graph?: string
-  /** 명령 이름 (run, status …). msh --version처럼 없을 수도 있다 */
-  command?: string
-}
-
-/** 그래프를 다루지 않는 명령: 패널이 보는 그래프를 바꾸지 않는다. */
+/** 그래프를 다루지 않는 명령: 패널이 보는 대상을 바꾸지 않는다. */
 export const NO_GRAPH = new Set(['skill', 'projects', 'help', 'mcp'])
 
-/** 따옴표를 지키며 단어로 나눈다. 구분자는 따로 ';'로 돌려준다. */
-export function words(command: string): string[] {
-  const out: string[] = []
+export type MshCall = {
+  /** 명령 이름 (run, status …) */
+  command: string
+  /** -g name, --graph=name, MSHR_GRAPH=name. 없으면 기본 그래프 */
+  graph?: string
+  /** msh가 돈 폴더 (절대 경로). cd 대상을 알 수 없었으면 undefined */
+  dir?: string
+}
+
+type Token = { word: string } | { op: ';' | '(' | ')' }
+
+/** 따옴표를 지키며 단어와 구분자로 나눈다. heredoc 본문은 건너뛴다. */
+export function tokens(command: string): Token[] {
+  const out: Token[] = []
   let cur = ''
   let has = false
   const push = () => {
-    if (has) out.push(cur)
+    if (has) out.push({ word: cur })
     cur = ''
     has = false
   }
+  const lines = (from: number) => command.slice(from).split('\n')
   for (let i = 0; i < command.length; i++) {
     const c = command[i]!
     if (c === "'") {
@@ -42,16 +51,23 @@ export function words(command: string): string[] {
       has = true
     } else if (c === ' ' || c === '\t') {
       push()
-    } else if (c === ';' || c === '\n' || c === '|' || c === '&' || c === '(' || c === ')' || c === '`') {
+    } else if (c === '(' || c === ')') {
       push()
-      // && || |& 는 한 구분자로
-      while (i + 1 < command.length && '&|'.includes(command[i + 1]!) && (c === '&' || c === '|')) i++
-      out.push(';')
+      out.push({ op: c })
+    } else if (c === '$' && command[i + 1] === '(') {
+      push()
+      out.push({ op: '(' })
+      i++
+    } else if (c === ';' || c === '\n' || c === '|' || c === '&' || c === '`') {
+      push()
+      while (i + 1 < command.length && (c === '&' || c === '|') && '&|'.includes(command[i + 1]!)) i++ // && || |&
+      out.push({ op: ';' })
     } else if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<') {
-      // heredoc: 본문은 명령이 아니라 입력이다. 구분자 줄까지 건너뛴다 (<<DOC, <<'DOC', <<-DOC).
+      // heredoc: 본문은 입력이다. <<TAG는 줄 전체가 TAG인 줄에서, <<-TAG는 앞 탭을 뗀 줄이 TAG인 줄에서 끝난다.
       push()
       let j = i + 2
-      if (command[j] === '-') j++
+      const tabs = command[j] === '-'
+      if (tabs) j++
       while (command[j] === ' ' || command[j] === '\t') j++
       const m = /^(['"]?)([A-Za-z0-9_.-]+)\1/.exec(command.slice(j))
       if (!m) {
@@ -59,28 +75,22 @@ export function words(command: string): string[] {
         continue
       }
       const tag = m[2]!
-      const bodyStart = command.indexOf('\n', j + m[0].length)
-      // 같은 줄의 나머지(예: | msh plan -)는 명령으로 계속 읽는다
-      const restOfLine = bodyStart < 0 ? command.slice(j + m[0].length) : command.slice(j + m[0].length, bodyStart)
-      for (const w of words(restOfLine)) out.push(w)
-      if (bodyStart < 0) return out
-      const lines = command.slice(bodyStart + 1).split('\n')
-      let skip = bodyStart + 1
-      let found = false
-      for (const line of lines) {
-        skip += line.length + 1
-        if (line.trim() === tag) {
-          found = true
+      const eol = command.indexOf('\n', j + m[0].length)
+      // 여는 줄의 나머지(예: | msh plan -)는 명령이다
+      out.push(...tokens(eol < 0 ? command.slice(j + m[0].length) : command.slice(j + m[0].length, eol)))
+      if (eol < 0) return out
+      let at = eol + 1
+      let closed = false
+      for (const line of lines(eol + 1)) {
+        at += line.length + 1
+        if ((tabs ? line.replace(/^\t+/, '') : line) === tag) {
+          closed = true
           break
         }
       }
-      if (!found) return out
-      out.push(';')
-      i = skip - 1
-    } else if (c === '$' && command[i + 1] === '(') {
-      push()
-      out.push(';')
-      i++
+      if (!closed) return out // 끝나지 않은 heredoc: 나머지는 모두 본문
+      out.push({ op: ';' })
+      i = at - 1
     } else {
       cur += c
       has = true
@@ -90,31 +100,54 @@ export function words(command: string): string[] {
   return out
 }
 
+/** POSIX 경로 합치기 (.과 .. 정리). */
+export function resolvePath(base: string, rel: string): string {
+  const parts = (rel.startsWith('/') ? rel : `${base}/${rel}`).split('/')
+  const out: string[] = []
+  for (const p of parts) {
+    if (p === '' || p === '.') continue
+    if (p === '..') out.pop()
+    else out.push(p)
+  }
+  return `/${out.join('/')}`
+}
+
 const ENV = /^[A-Za-z_][A-Za-z0-9_]*=/
 /** 다음 단어를 명령으로 실행하는 감싸개. 뒤따르는 옵션(-로 시작)은 건너뛴다. */
 const WRAPPERS = new Set(['exec', 'command', 'env', 'time', 'nohup', 'npx', 'pnpx', 'bunx'])
-
+const RUNNERS = new Set(['pnpm', 'yarn', 'bun'])
 const isMsh = (word: string) => word === 'msh' || word.endsWith('/msh') || word === '@mshr/cli' || word.startsWith('@mshr/cli@')
+/** 알 수 없는 폴더로 가는 cd 대상 */
+const opaque = (target: string | undefined) => target === undefined || target === '-' || target.startsWith('~') || target.includes('$')
 
-/** 단순 명령 하나(단어들)가 msh 호출이면 그 그래프를 돌려준다. */
-function callIn(cmd: string[]): MshCall | undefined {
+/**
+ * 단순 명령 하나를 본다. cd면 폴더를 바꾸고(null: 알 수 없음), msh 호출이면 대상을 돌려준다.
+ * dir: 이 명령이 도는 폴더 (null이면 알 수 없음).
+ */
+function step(cmd: string[], dir: string | null): { dir: string | null; call?: MshCall } {
   let i = 0
-  let envGraph: string | undefined
+  let graph: string | undefined
+  let root: string | undefined
   for (;;) {
     const w = cmd[i]
-    if (w === undefined) return undefined
+    if (w === undefined) return { dir }
     if (ENV.test(w)) {
-      if (w.startsWith('MSHR_GRAPH=')) envGraph = w.slice('MSHR_GRAPH='.length)
+      if (w.startsWith('MSHR_GRAPH=')) graph = w.slice('MSHR_GRAPH='.length) || undefined
+      if (w.startsWith('MSHR_ROOT=')) root = w.slice('MSHR_ROOT='.length) || undefined
       i++
-    } else if (WRAPPERS.has(w) || ((w === 'pnpm' || w === 'yarn' || w === 'bun') && (cmd[i + 1] === 'exec' || cmd[i + 1] === 'dlx' || cmd[i + 1] === 'x'))) {
-      i += w === 'pnpm' || w === 'yarn' || w === 'bun' ? 2 : 1
+    } else if (WRAPPERS.has(w) || (RUNNERS.has(w) && ['exec', 'dlx', 'x'].includes(cmd[i + 1] ?? ''))) {
+      i += RUNNERS.has(w) ? 2 : 1
       while (cmd[i]?.startsWith('-')) i++
     } else break
   }
-  if (!isMsh(cmd[i]!)) return undefined
-  const args = cmd.slice(i + 1)
-  let graph = envGraph
+  const exe = cmd[i]!
+  if (exe === 'cd' || exe === 'pushd') {
+    const target = cmd.slice(i + 1).find(a => !a.startsWith('-') || a === '-')
+    return { dir: dir === null || opaque(target) ? null : resolvePath(dir, target!) }
+  }
+  if (!isMsh(exe)) return { dir }
   let command: string | undefined
+  const args = cmd.slice(i + 1)
   for (let k = 0; k < args.length; k++) {
     const a = args[k]!
     // msh는 -g를 명령 이름 앞뒤 어디서든 받는다 (msh -g b run, msh run -g b). 따옴표 안의 글은 이미 한 단어다.
@@ -122,22 +155,33 @@ function callIn(cmd: string[]): MshCall | undefined {
     else if (a.startsWith('--graph=')) graph = a.slice('--graph='.length)
     else if (command === undefined && !a.startsWith('-')) command = a
   }
-  return { ...(graph ? { graph } : {}), ...(command ? { command } : {}) }
+  if (command === undefined || NO_GRAPH.has(command)) return { dir }
+  const where = root !== undefined ? (opaque(root) || dir === null ? null : resolvePath(dir, root)) : dir
+  return { dir, call: { command, ...(graph ? { graph } : {}), ...(where !== null ? { dir: where } : {}) } }
 }
 
 /**
- * 셸 명령 안에서 그래프를 다루는 마지막 msh 호출. 없으면 undefined.
- * msh skill, msh projects, msh --version처럼 그래프와 무관한 호출은 건너뛴다 (msh -g b run && msh skill → b).
+ * 셸 명령 안에서 그래프를 다루는 마지막 msh 호출과, 그 호출이 돈 폴더·그래프. 없으면 undefined.
+ * cwd: 셸이 시작한 폴더 (세션 폴더). 서브셸 ( … ) 안의 cd는 서브셸이 끝나면 되돌린다.
  */
-export function mshCall(command: string): MshCall | undefined {
+export function mshCall(command: string, cwd = '/'): MshCall | undefined {
   let last: MshCall | undefined
+  let dir: string | null = cwd
+  const stack: (string | null)[] = []
   let cmd: string[] = []
-  for (const w of [...words(command), ';']) {
-    if (w === ';') {
-      const call = callIn(cmd)
-      if (call?.command !== undefined && !NO_GRAPH.has(call.command)) last = call
-      cmd = []
-    } else cmd.push(w)
+  const flush = () => {
+    const r = step(cmd, dir)
+    dir = r.dir
+    if (r.call) last = r.call
+    cmd = []
+  }
+  for (const t of [...tokens(command), { op: ';' } as Token]) {
+    if ('word' in t) cmd.push(t.word)
+    else {
+      flush()
+      if (t.op === '(') stack.push(dir)
+      else if (t.op === ')') dir = stack.length ? stack.pop()! : dir
+    }
   }
   return last
 }
