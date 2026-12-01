@@ -12961,6 +12961,7 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
+var clip2 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
 var parseJson2 = (s) => {
   try {
     return s.trim() ? JSON.parse(s) : null;
@@ -13014,9 +13015,10 @@ function mcpHandler({ version, run }) {
       }
       const map = parseJson2(page.code === 0 ? page.stdout : "");
       if (!Array.isArray(map?.nodes)) {
-        const message = `Could not build the map: ${page.code === 0 ? "unreadable output" : text2(page)}`;
+        const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip2(page.stderr.trim(), 2e3)}` : ""}`;
+        const message = `Could not build the map (${why})`;
         return {
-          content: [{ type: "text", text: `${text2(status)}
+          content: [{ type: "text", text: `${clip2(text2(status), 4e3)}
 
 ${message}` }],
           structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, open: true, error: message, projects: projects() },

@@ -6,7 +6,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Board, NodeRow } from '../types'
 import { Follow, projectFor, type Ticket } from './follow'
-import { mshCall, NO_GRAPH } from './shell'
+import { mshCall } from './shell'
 
 const PANE = 'mshr'
 const TITLE = 'mshr'
@@ -122,13 +122,15 @@ function watch($: EngineInterface): void {
  */
 async function restore($: EngineInterface): Promise<boolean> {
   const cwd = await $.session.cwd()
+  // 되살리는 사이 msh 호출이 그래프를 고르면 그쪽이 이긴다: 시작할 때의 세대와 비교한다.
+  const before = follow.gen
   try {
     const r = await $.process.run([`${$.plugin.root}/bin/msh`, 'projects', '--json'], { cwd, timeoutMs: 10_000 })
     const hit = r.exitCode === 0 ? projectFor(cwd, (JSON.parse(r.stdout) as { projects: { path: string; graph?: string }[] }).projects) : undefined
     if (!follow.known && hit) {
       // 기록된 그래프가 그새 지워졌으면 기본 그래프를 본다.
       const there = hit.graph ? (await $.process.run([`${$.plugin.root}/bin/msh`, '-g', hit.graph, 'status', '--json'], { cwd, timeoutMs: 10_000 })).exitCode === 0 : true
-      follow.choose(there ? hit.graph : undefined)
+      if (follow.gen === before && !follow.known) follow.choose(there ? hit.graph : undefined)
     }
     return hit !== undefined
   } catch {
@@ -172,8 +174,8 @@ export const register: Register = on => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
     const call = mshCall(e.command)
-    // msh skill, msh projects, msh --version처럼 그래프를 다루지 않는 호출은 패널을 열지도, 보던 그래프를 바꾸지도 않는다.
-    if (call?.command !== undefined && !NO_GRAPH.has(call.command)) {
+    // mshCall은 그래프를 다루는 호출만 돌려준다: msh skill, msh --version만 있으면 패널을 열지도, 보던 그래프를 바꾸지도 않는다.
+    if (call) {
       follow.choose(call.graph)
       await show($, false, follow.ticket()).catch(() => undefined)
     }

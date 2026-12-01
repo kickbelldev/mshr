@@ -133,6 +133,10 @@ test('only real msh calls count, with the graph of the last one', () => {
     ['/Users/me/.claude/plugins/mshr/bin/msh -g q next', 'q', 'next'],
     ['pnpm exec msh status', undefined, 'status'],
     ['msh --version', undefined, undefined],
+    ['msh -g b run && msh skill', 'b', 'run'],
+    ["cat <<'DOC' > notes.md\nexample: msh -g wrong run\nDOC\nmsh status", undefined, 'status'],
+    ['cat <<DOC | msh -g h plan -\nversion: 1\nDOC', 'h', 'plan'],
+    ["cat <<-'EOF'\n\tmsh -g wrong run\n\tEOF", undefined, undefined],
   ]
   for (const [command, graph, name] of cases) {
     const call = mshCall(command)
@@ -195,5 +199,39 @@ test('a late answer for the previous graph does not replace the current one', as
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph b')
   expect(await ui.find({ type: 'Text', text: /old/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a graph chosen while /mshr-pane restores wins over the restored one', async ($, on) => {
+  mock.clock(on)
+  const reads: (readonly string[])[] = []
+  let release = () => {}
+  const gate = new Promise<void>(r => (release = r))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }))
+  let checking = true
+  let started = () => {}
+  const checkStarted = new Promise<void>(r => (started = r))
+  on('process.run', async (_, e) => {
+    if (e.argv.includes('projects')) return ran(0, JSON.stringify({ projects: [{ path: '/proj', graph: 'a', at: 1 }] }))
+    if (checking && e.argv.includes('a')) {
+      checking = false
+      started()
+      await gate // 복원이 a가 아직 있는지 확인하는 사이 사용자가 b를 고른다
+      return ran(0, JSON.stringify(STATUS))
+    }
+    reads.push(e.argv)
+    return ran(0, JSON.stringify(e.argv.includes('status') ? STATUS : GRAPH))
+  })
+
+  const opening = $.command.run({ command: 'mshr-pane', args: '' } as never)
+  await checkStarted
+  await $.tool.call({ tool: 'Bash', command: 'msh -g b status' })
+  release()
+  await opening
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph b')
+  expect(reads.some(a => a.includes('a'))).toBe(false)
   await ui.unmount()
 })

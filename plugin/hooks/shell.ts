@@ -47,6 +47,36 @@ export function words(command: string): string[] {
       // && || |& 는 한 구분자로
       while (i + 1 < command.length && '&|'.includes(command[i + 1]!) && (c === '&' || c === '|')) i++
       out.push(';')
+    } else if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<') {
+      // heredoc: 본문은 명령이 아니라 입력이다. 구분자 줄까지 건너뛴다 (<<DOC, <<'DOC', <<-DOC).
+      push()
+      let j = i + 2
+      if (command[j] === '-') j++
+      while (command[j] === ' ' || command[j] === '\t') j++
+      const m = /^(['"]?)([A-Za-z0-9_.-]+)\1/.exec(command.slice(j))
+      if (!m) {
+        i = j - 1
+        continue
+      }
+      const tag = m[2]!
+      const bodyStart = command.indexOf('\n', j + m[0].length)
+      // 같은 줄의 나머지(예: | msh plan -)는 명령으로 계속 읽는다
+      const restOfLine = bodyStart < 0 ? command.slice(j + m[0].length) : command.slice(j + m[0].length, bodyStart)
+      for (const w of words(restOfLine)) out.push(w)
+      if (bodyStart < 0) return out
+      const lines = command.slice(bodyStart + 1).split('\n')
+      let skip = bodyStart + 1
+      let found = false
+      for (const line of lines) {
+        skip += line.length + 1
+        if (line.trim() === tag) {
+          found = true
+          break
+        }
+      }
+      if (!found) return out
+      out.push(';')
+      i = skip - 1
     } else if (c === '$' && command[i + 1] === '(') {
       push()
       out.push(';')
@@ -95,13 +125,17 @@ function callIn(cmd: string[]): MshCall | undefined {
   return { ...(graph ? { graph } : {}), ...(command ? { command } : {}) }
 }
 
-/** 셸 명령 안의 마지막 msh 호출. 없으면 undefined. */
+/**
+ * 셸 명령 안에서 그래프를 다루는 마지막 msh 호출. 없으면 undefined.
+ * msh skill, msh projects, msh --version처럼 그래프와 무관한 호출은 건너뛴다 (msh -g b run && msh skill → b).
+ */
 export function mshCall(command: string): MshCall | undefined {
   let last: MshCall | undefined
   let cmd: string[] = []
   for (const w of [...words(command), ';']) {
     if (w === ';') {
-      last = callIn(cmd) ?? last
+      const call = callIn(cmd)
+      if (call?.command !== undefined && !NO_GRAPH.has(call.command)) last = call
       cmd = []
     } else cmd.push(w)
   }

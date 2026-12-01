@@ -118,6 +118,9 @@ type Deps = {
   run: (args: string[], cwd: string, timeoutMs: number, input?: string, pinned?: boolean) => Promise<RunResult>;
 };
 
+/** 긴 글은 끝부분만 남긴다 (오류는 대개 끝에 있다). */
+export const clip = (s: string, max: number): string => (s.length <= max ? s : `…${s.slice(s.length - max)}`);
+
 const parseJson = (s: string): unknown => {
   try {
     return s.trim() ? JSON.parse(s) : null;
@@ -189,9 +192,11 @@ export function mcpHandler({ version, run }: Deps) {
       const map = parseJson(page.code === 0 ? page.stdout : "") as { nodes?: { status: string }[] } | null;
       if (!Array.isArray(map?.nodes)) {
         // 상태는 읽혔는데 지도만 못 만들었다 (출력이 너무 큼 등): 이유를 화면에 보이고 조금 뒤 다시 읽는다.
-        const message = `Could not build the map: ${page.code === 0 ? "unreadable output" : text(page)}`;
+        // stdout(잘린 지도 JSON일 수 있다)은 싣지 않는다: 오류 출력 끝부분과 종료 사유만, 길이를 제한해서.
+        const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip(page.stderr.trim(), 2000)}` : ""}`;
+        const message = `Could not build the map (${why})`;
         return {
-          content: [{ type: "text", text: `${text(status)}\n\n${message}` }],
+          content: [{ type: "text", text: `${clip(text(status), 4000)}\n\n${message}` }],
           structuredContent: { cwd, picked: given(args.cwd), graph: graph ?? "", live: false, open: true, error: message, projects: projects() },
           isError: true,
         };

@@ -119,11 +119,14 @@ describe("mshr_map when only the map fails", () => {
   it("tells the view why and asks it to read again", async () => {
     const h = mcpHandler({
       version: "0",
-      run: async (argv) => (argv.includes("map") ? { code: 1, stdout: "", stderr: "stdout maxBuffer length exceeded" } : { code: 0, stdout: "1 node", stderr: "" }),
+      run: async (argv) =>
+        argv.includes("map") ? { code: 1, stdout: "x".repeat(1_000_000), stderr: "stdout maxBuffer length exceeded" } : { code: 0, stdout: "1 node", stderr: "" },
     });
     const res = (await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: { cwd: "/p", graph: "" } } })) as any;
     expect(res.result.isError).toBe(true);
     expect(res.result.structuredContent).toMatchObject({ cwd: "/p", open: true, live: false });
     expect(res.result.structuredContent.error).toContain("maxBuffer");
+    // 잘린 지도 출력은 응답에 싣지 않는다
+    expect(JSON.stringify(res).length).toBeLessThan(10_000);
   });
 });
