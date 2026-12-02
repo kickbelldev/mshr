@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, mshCommand, overBudget, ownerLabel, planIndex, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -20,6 +20,8 @@ export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "time
  * 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것은 새 소식이 아니므로 깨우지 않는다 (msh status에는 보인다).
  */
 export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
+  const first = planIndex(events) + 1;
+  start = Math.max(start, first);
   const newEvents = events.slice(start);
   // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다.
   const optional = (id: string) => state.graph?.nodes[id]?.optional === true;
@@ -33,7 +35,7 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   const repeat = (i: number): boolean => {
     const e = events[i]!;
     if (e.type !== "finish") return false;
-    for (let j = i - 1; j >= 0; j--) {
+    for (let j = i - 1; j >= first; j--) {
       const p = events[j]!;
       if (p.type === "finish" && p.id === e.id) return p.status === "failed" && p.outputHash === e.outputHash && p.summary === e.summary;
     }

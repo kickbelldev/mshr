@@ -19,7 +19,7 @@ export {
   type FailOptions,
 } from "./agent.js";
 export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
-export { workerMain, workerPid } from "./worker.js";
+export { workerMain } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, StaleGraph, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
 export { summarize } from "./engine.js";
@@ -89,3 +89,5 @@ export { isGitRepo, isolationOf, keptWorktrees, retryKeptWorktrees, RETRY_KEPT_C
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch, type Pace, paceOf } from "./map.js";
 export { Latest } from "./latest.js";
+export { beginRun, installPlan, workerPid } from "./lifecycle.js";
+export { planIndex } from "./events.js";

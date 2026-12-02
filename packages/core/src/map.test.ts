@@ -215,3 +215,30 @@ describe("buildMapData", () => {
     expect(buildMapData(store.events())).toBeNull();
   });
 });
+
+it("keeps rejected starts off the map and splits work when the owner changes", () => {
+  store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "pwd" }, b: { agent: "review" } } } });
+  store.append({ type: "start", id: "a", key: "current", rev: 1 });
+  store.append({ type: "start", id: "a", key: "stale", rev: 0 });
+  store.append({ type: "ready", id: "b", key: "review" });
+  store.append({ type: "claim", id: "b", token: "old", by: "alice" });
+  store.append({ type: "claim", id: "b", token: "new", by: "bob", takeover: true });
+  const nodes = buildMapData(store.events())!.nodes;
+  expect(nodes.find(n => n.id === "a")!.segments).toHaveLength(1);
+  expect(nodes.find(n => n.id === "b")!.segments.filter(s => s.kind === "work").map(s => [s.by, s.status]))
+    .toEqual([["alice", "stopped"], ["bob", "running"]]);
+});
+
+it("shows only the latest plan while preserving revisions from earlier plans", () => {
+  store.append({ type: "plan", graph: { version: 1, nodes: { old: { run: "pwd" } } } });
+  store.append({ type: "reset" });
+  patchGraph(store, [{ op: "add", id: "extra", node: { run: "pwd" } }]);
+  store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "pwd" }, b: { agent: "review" }, c: { run: "date" } } } });
+  store.append({ type: "reset" });
+  store.append({ type: "start", id: "a", key: "a", rev: 5 });
+  store.append({ type: "ready", id: "b", key: "b", rev: 5 });
+  store.append({ type: "finish", id: "c", key: "c", rev: 5, status: "cached", summary: "cached" });
+  const map = buildMapData(store.events())!;
+  expect(Object.fromEntries(map.nodes.map(n => [n.id, n.status]))).toEqual({ a: "running", b: "ready", c: "cached" });
+  expect(map.nodes.every(n => n.segments.length === 1)).toBe(true);
+});

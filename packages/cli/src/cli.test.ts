@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -368,4 +368,32 @@ nodes:
     for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`ask-${i}:`);
     for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`askedBy: m${i}`);
   });
+});
+
+it("keeps exactly one of two concurrent plans from different files", async () => {
+  const attempts = ["a", "b"].map((id) => {
+    writeFileSync(join(dir, id + ".yaml"), JSON.stringify({ version: 1, nodes: { [id]: { run: "pwd" } } }));
+    return new Promise<{ id: string; ok: boolean; stderr: string }>((resolve) => {
+      execFile(process.execPath, [CLI, "plan", id + ".yaml"], { cwd: dir }, (error, _, stderr) => {
+        resolve({ id, ok: !error, stderr });
+      });
+    });
+  });
+  const results = await Promise.all(attempts);
+  const winners = results.filter((r) => r.ok);
+  expect(winners).toHaveLength(1);
+  expect(results.find((r) => !r.ok)?.stderr).toContain("--replace");
+  const events = readFileSync(join(dir, ".mshr", "events.jsonl"), "utf8").trim().split("\n");
+  expect(events).toHaveLength(1);
+  expect(JSON.parse(events[0]!).source).toBe(winners[0]!.id + ".yaml");
+});
+
+it("reports the first failure again after replanning the same node", () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { check: { run: "exit 1" } } }));
+  for (let i = 0; i < 2; i++) {
+    msh("plan");
+    msh("run", "--foreground");
+    expect(json("wait", "--timeout", "5").reason).toBe("failed");
+    expect(json("map").nodes[0].status).toBe("failed");
+  }
 });

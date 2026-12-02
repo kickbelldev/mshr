@@ -54,3 +54,9 @@ export type Event =
     };
 
 export type TimedEvent = Event & { ts: string };
+
+/** append-only 로그에서 계획의 위치. patch와 reset을 지나도 같은 계획을 가리킨다. */
+export function planIndex(events: TimedEvent[]): number {
+  for (let i = events.length - 1; i >= 0; i--) if (events[i]!.type === "plan") return i;
+  return -1;
+}

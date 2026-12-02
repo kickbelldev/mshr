@@ -1,3 +1,4 @@
+import { planIndex } from "./events.js";
 import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -144,7 +145,14 @@ function claimOf(opts: { claim?: unknown; takeover?: unknown }): { token: string
   return hasToken ? { token: opts.claim as string } : { takeover: true };
 }
 
+function assignmentState(store: Store, plan?: number): GraphState {
+  const events = store.events();
+  if (plan !== undefined && planIndex(events) !== plan) throw new Error("the plan was replaced. Nothing was recorded");
+  return deriveState(events);
+}
+
 export type CompleteOptions = Claim & {
+  plan?: number;
   summary?: string;
   outputFile?: string;
   /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
@@ -244,13 +252,13 @@ function checkCompletable(state: GraphState, id: string, opts: CompleteOptions):
  */
 export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
   // 잠금 밖의 빠른 거절: 지난 배정이면 출력 파일도 읽지 않는다. 판정은 아래 잠금 안에서 다시 한다.
-  checkCompletable(deriveState(store.events()), id, opts);
+  checkCompletable(assignmentState(store, opts.plan), id, opts);
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
 
   let after: { node: NodeSpec; state: GraphState; by?: string; claimedAt?: string; files?: string[] } | undefined;
   const outcome = store.withLock((): CompleteResult => {
-    const state = deriveState(store.events());
+    const state = assignmentState(store, opts.plan);
     const node = checkCompletable(state, id, opts);
     const missing = () =>
       new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
@@ -297,7 +305,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   return {};
 }
 
-export type FailOptions = Claim & { reason?: string };
+export type FailOptions = Claim & { reason?: string; plan?: number };
 
 /** agent 노드를 실패로 마친다. */
 export function failAgent(store: Store, id: string, opts: FailOptions): void {
@@ -308,6 +316,7 @@ export function failAgent(store: Store, id: string, opts: FailOptions): void {
     return;
   }
   store.withLock(() => {
+    if (opts.plan !== undefined) assignmentState(store, opts.plan);
     const token = randomUUID();
     transition(store, { type: "takeover", id, token });
     transition(store, { type: "fail", id, token, reason });

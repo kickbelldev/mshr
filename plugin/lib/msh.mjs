@@ -9233,8 +9233,8 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync8, readFileSync as readFileSync15, writeFileSync as writeFileSync11 } from "node:fs";
-import { basename as basename6, join as join13, relative as relative2, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync10, readFileSync as readFileSync19, writeFileSync as writeFileSync12 } from "node:fs";
+import { join as join15, relative as relative3, resolve as resolve8 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/commands.js
@@ -9895,170 +9895,26 @@ function planWarnings(graph) {
 }
 
 // packages/core/dist/store.js
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, readdirSync, realpathSync, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
+
+// packages/core/dist/atomic-file.js
 import { randomUUID } from "node:crypto";
-import { hostname } from "node:os";
-import { basename, dirname, join, resolve as resolve2 } from "node:path";
-var STATE_DIR = ".mshr";
-var EVENTS = "events.jsonl";
-var graphDir = (root, name) => name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
-function stateDir(root, name = graphName()) {
-  return graphDir(root, name);
-}
-function physical(path) {
-  const abs = resolve2(path);
+import { renameSync, rmSync, writeFileSync } from "node:fs";
+function replaceFile(path, data) {
+  const tmp = `${path}.${randomUUID()}.tmp`;
   try {
-    return realpathSync(abs);
-  } catch {
-    const parent = dirname(abs);
-    return parent === abs ? abs : join(physical(parent), basename(abs));
+    writeFileSync(tmp, data, { flag: "wx" });
+    renameSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
   }
 }
-var isProject = (dir2) => existsSync(join(dir2, STATE_DIR));
-function projectRoot(from) {
-  for (let dir2 = physical(from); ; dir2 = dirname(dir2)) {
-    if (isProject(dir2))
-      return dir2;
-    if (dirname(dir2) === dir2)
-      return null;
-  }
-}
-var Store = class _Store {
-  root;
-  dir;
-  graph;
-  constructor(root, name = graphName()) {
-    this.root = root;
-    this.graph = name;
-    this.dir = stateDir(root, name);
-  }
-  /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
-  static has(root, name) {
-    return existsSync(join(graphDir(root, name), EVENTS));
-  }
-  /** 이 프로젝트에 있는 이름 있는 그래프들. */
-  static graphs(root) {
-    const dir2 = join(root, STATE_DIR, "graphs");
-    return existsSync(dir2) ? readdirSync(dir2).filter((n) => _Store.has(root, n)) : [];
-  }
-  static init(root) {
-    const store = new _Store(physical(root));
-    mkdirSync(join(store.dir, "runs"), { recursive: true });
-    mkdirSync(join(store.dir, "cache"), { recursive: true });
-    if (!existsSync(store.eventsPath))
-      writeFileSync(store.eventsPath, "");
-    return store;
-  }
-  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
-  static find(from) {
-    const env = process.env.MSHR_ROOT;
-    if (env && _Store.has(env, graphName()))
-      return new _Store(physical(env));
-    const root = projectRoot(from);
-    return root !== null && _Store.has(root, graphName()) ? new _Store(root) : null;
-  }
-  get eventsPath() {
-    return join(this.dir, EVENTS);
-  }
-  /**
-   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
-   * 같은 프로세스 안의 중첩은 그대로 실행한다.
-   */
-  withLock(fn, opts = {}) {
-    return withDirLock(join(this.dir, "graph.lock"), fn, opts.timeoutMs);
-  }
-  /**
-   * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
-   * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
-   */
-  withTreeLock(fn, opts = {}) {
-    return withDirLock(join(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
-  }
-  /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
-  get locked() {
-    return HELD.has(join(this.dir, "graph.lock"));
-  }
-  /**
-   * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
-   * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
-   */
-  unlock() {
-    let removed;
-    for (const lock of [join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]) {
-      if (!existsSync(lock))
-        continue;
-      const owner = readOwner(lock);
-      if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
-        throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
-      }
-      if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS)
-        throw new Error(`the lock ${lock} has no owner recorded and was just created; nothing removed`);
-      if (!removeInstance(lock, owner?.id))
-        throw new Error(`the lock ${lock} changed or is being cleared by another msh; try again`);
-      removed ??= owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
-    }
-    return removed;
-  }
-  /**
-   * 이벤트 하나를 기록한다. 늘 그래프 잠금 안에서 쓴다 (밖에서 부르면 이 한 줄만 잠근다).
-   * 배정을 바꾸는 이벤트(claim, release, stage, applied, agent 노드의 finish)는 assign.ts의 transition만 만든다.
-   */
-  append(event) {
-    if (!this.locked)
-      return this.withLock(() => this.append(event));
-    const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
-    appendFileSync(this.eventsPath, line + "\n");
-    if (event.type === "plan") {
-      writeFileSync(join(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
-    }
-  }
-  events() {
-    const text2 = existsSync(this.eventsPath) ? readFileSync(this.eventsPath, "utf8") : "";
-    const out = [];
-    for (const line of text2.split("\n")) {
-      if (!line)
-        continue;
-      try {
-        out.push(JSON.parse(line));
-      } catch {
-      }
-    }
-    return out;
-  }
-  runDir(id) {
-    const dir2 = join(this.dir, "runs", id);
-    mkdirSync(dir2, { recursive: true });
-    return dir2;
-  }
-  logPath(id) {
-    return join(this.runDir(id), "log");
-  }
-  /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
-  outputLog(id) {
-    const path = resolve2(this.dir, "runs", id, "log");
-    return existsSync(path) && statSync(path).size > 0 ? path : void 0;
-  }
-  cacheGet(key) {
-    const path = join(this.dir, "cache", `${key}.json`);
-    if (!existsSync(path))
-      return null;
-    return JSON.parse(readFileSync(path, "utf8"));
-  }
-  cachePut(key, entry, logFrom) {
-    const base = join(this.dir, "cache", key);
-    if (logFrom && existsSync(logFrom))
-      copyFileSync(logFrom, `${base}.log`);
-    writeFileSync(`${base}.json`, JSON.stringify(entry) + "\n");
-  }
-  /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
-  restoreLog(key, id) {
-    const from = join(this.dir, "cache", `${key}.log`);
-    if (existsSync(from))
-      copyFileSync(from, this.logPath(id));
-    else
-      writeFileSync(this.logPath(id), "");
-  }
-};
+
+// packages/core/dist/dir-lock.js
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync as renameSync2, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { hostname } from "node:os";
+import { dirname, join } from "node:path";
 var HELD = /* @__PURE__ */ new Set();
 var OWNERLESS_STALE_MS = 1e4;
 function readOwner(lock) {
@@ -10085,31 +9941,31 @@ var ageOf = (dir2) => {
   }
 };
 function acquire(lock) {
-  const me = { pid: process.pid, host: hostname(), id: randomUUID() };
+  const me = { pid: process.pid, host: hostname(), id: randomUUID2() };
   const tmp = `${lock}.${me.id}.tmp`;
   mkdirSync(tmp, { recursive: true });
-  writeFileSync(join(tmp, "owner.json"), JSON.stringify(me));
+  writeFileSync2(join(tmp, "owner.json"), JSON.stringify(me));
   try {
-    renameSync(tmp, lock);
+    renameSync2(tmp, lock);
     return me;
   } catch (e) {
     const code = e.code;
-    rmSync(tmp, { recursive: true, force: true });
+    rmSync2(tmp, { recursive: true, force: true });
     if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EISDIR" || code === "EPERM")
       return void 0;
     throw e;
   }
 }
 function discard(dir2) {
-  const tomb = `${dir2}.${randomUUID()}.gone`;
+  const tomb = `${dir2}.${randomUUID2()}.gone`;
   try {
-    renameSync(dir2, tomb);
+    renameSync2(dir2, tomb);
   } catch (e) {
     if (e.code === "ENOENT")
       return;
     throw e;
   }
-  rmSync(tomb, { recursive: true, force: true });
+  rmSync2(tomb, { recursive: true, force: true });
 }
 function release(lock, me) {
   if (readOwner(lock)?.id === me.id)
@@ -10172,6 +10028,200 @@ function withDirLock(lock, fn, timeoutMs = 7e4) {
     release(lock, me);
   }
 }
+function holdsDirLock(path) {
+  return HELD.has(path);
+}
+function unlockDirs(paths) {
+  let removed;
+  for (const lock of paths) {
+    if (!existsSync(lock))
+      continue;
+    const owner = readOwner(lock);
+    if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
+      throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
+    }
+    if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS)
+      throw new Error(`the lock ${lock} has no owner recorded and was just created; nothing removed`);
+    if (!removeInstance(lock, owner?.id))
+      throw new Error(`the lock ${lock} changed or is being cleared by another msh; try again`);
+    removed ??= owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+  }
+  return removed;
+}
+
+// packages/core/dist/journal.js
+import { appendFileSync, closeSync, existsSync as existsSync2, fstatSync, openSync, readFileSync as readFileSync2, readSync } from "node:fs";
+function appendEvent(path, event) {
+  const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
+  const fd = openSync(path, "a+");
+  try {
+    const { size } = fstatSync(fd);
+    const last2 = Buffer.alloc(1);
+    if (size)
+      readSync(fd, last2, 0, 1, size - 1);
+    const separator = size && last2[0] !== 10 ? "\n" : "";
+    appendFileSync(fd, separator + line + "\n");
+  } finally {
+    closeSync(fd);
+  }
+}
+function readEvents(path) {
+  if (!existsSync2(path))
+    return [];
+  const events = [];
+  for (const line of readFileSync2(path, "utf8").split("\n")) {
+    if (!line)
+      continue;
+    try {
+      events.push(JSON.parse(line));
+    } catch {
+    }
+  }
+  return events;
+}
+
+// packages/core/dist/store.js
+import { basename, dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
+var STATE_DIR = ".mshr";
+var EVENTS = "events.jsonl";
+var graphDir = (root, name) => name ? join2(root, STATE_DIR, "graphs", name) : join2(root, STATE_DIR);
+function stateDir(root, name = graphName()) {
+  return graphDir(root, name);
+}
+function physical(path) {
+  const abs = resolve2(path);
+  try {
+    return realpathSync(abs);
+  } catch {
+    const parent = dirname2(abs);
+    return parent === abs ? abs : join2(physical(parent), basename(abs));
+  }
+}
+var isProject = (dir2) => existsSync3(join2(dir2, STATE_DIR));
+function projectRoot(from) {
+  for (let dir2 = physical(from); ; dir2 = dirname2(dir2)) {
+    if (isProject(dir2))
+      return dir2;
+    if (dirname2(dir2) === dir2)
+      return null;
+  }
+}
+var Store = class _Store {
+  root;
+  dir;
+  graph;
+  constructor(root, name = graphName()) {
+    this.root = root;
+    this.graph = name;
+    this.dir = stateDir(root, name);
+  }
+  /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
+  static has(root, name) {
+    return existsSync3(join2(graphDir(root, name), EVENTS));
+  }
+  /** 이 프로젝트에 있는 이름 있는 그래프들. */
+  static graphs(root) {
+    const dir2 = join2(root, STATE_DIR, "graphs");
+    return existsSync3(dir2) ? readdirSync(dir2).filter((n) => _Store.has(root, n)) : [];
+  }
+  static init(root) {
+    const store = new _Store(physical(root));
+    mkdirSync2(join2(store.dir, "runs"), { recursive: true });
+    mkdirSync2(join2(store.dir, "cache"), { recursive: true });
+    appendFileSync2(store.eventsPath, "");
+    return store;
+  }
+  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
+  static find(from) {
+    const env = process.env.MSHR_ROOT;
+    if (env && _Store.has(env, graphName()))
+      return new _Store(physical(env));
+    const root = projectRoot(from);
+    return root !== null && _Store.has(root, graphName()) ? new _Store(root) : null;
+  }
+  get eventsPath() {
+    return join2(this.dir, EVENTS);
+  }
+  /**
+   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
+   * 같은 프로세스 안의 중첩은 그대로 실행한다.
+   */
+  withLock(fn, opts = {}) {
+    return withDirLock(join2(this.dir, "graph.lock"), fn, opts.timeoutMs);
+  }
+  /**
+   * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
+   * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
+   */
+  withTreeLock(fn, opts = {}) {
+    return withDirLock(join2(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
+  }
+  /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
+  get locked() {
+    return holdsDirLock(join2(this.dir, "graph.lock"));
+  }
+  /**
+   * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
+   * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
+   */
+  unlock() {
+    return unlockDirs([join2(this.dir, "graph.lock"), join2(this.root, STATE_DIR, "tree.lock")]);
+  }
+  /**
+   * 이벤트 하나를 기록한다. 늘 그래프 잠금 안에서 쓴다 (밖에서 부르면 이 한 줄만 잠근다).
+   * 배정을 바꾸는 이벤트(claim, release, stage, applied, agent 노드의 finish)는 assign.ts의 transition만 만든다.
+   */
+  append(event) {
+    if (!this.locked)
+      return this.withLock(() => this.append(event));
+    appendEvent(this.eventsPath, event);
+    if (event.type === "plan") {
+      replaceFile(join2(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
+    }
+  }
+  events() {
+    return readEvents(this.eventsPath);
+  }
+  runDir(id) {
+    const dir2 = join2(this.dir, "runs", id);
+    mkdirSync2(dir2, { recursive: true });
+    return dir2;
+  }
+  logPath(id) {
+    return join2(this.runDir(id), "log");
+  }
+  /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
+  outputLog(id) {
+    const path = resolve2(this.dir, "runs", id, "log");
+    return existsSync3(path) && statSync2(path).size > 0 ? path : void 0;
+  }
+  cacheGet(key) {
+    const path = join2(this.dir, "cache", `${key}.json`);
+    if (!existsSync3(path))
+      return null;
+    try {
+      return JSON.parse(readFileSync3(path, "utf8"));
+    } catch (err) {
+      if (err instanceof SyntaxError)
+        return null;
+      throw err;
+    }
+  }
+  cachePut(key, entry, logFrom) {
+    const base = join2(this.dir, "cache", key);
+    if (logFrom && existsSync3(logFrom))
+      copyFileSync(logFrom, `${base}.log`);
+    replaceFile(`${base}.json`, JSON.stringify(entry) + "\n");
+  }
+  /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
+  restoreLog(key, id) {
+    const from = join2(this.dir, "cache", `${key}.log`);
+    if (existsSync3(from))
+      copyFileSync(from, this.logPath(id));
+    else
+      writeFileSync3(this.logPath(id), "");
+  }
+};
 
 // packages/core/dist/state.js
 function publicNodeState(ns) {
@@ -10198,7 +10248,7 @@ function reach(e) {
       return [e.id];
   }
 }
-function deriveState(events, observe) {
+function deriveState(events, observe, observeFrom = 0) {
   let graph = null;
   let nodes = /* @__PURE__ */ new Map();
   let rev = 0;
@@ -10288,7 +10338,7 @@ function deriveState(events, observe) {
         break;
       case "start":
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
-        break;
+        return e.id;
       case "ready":
         if (ns.status === "pending")
           Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
@@ -10309,7 +10359,7 @@ function deriveState(events, observe) {
           ...e.workspace !== void 0 ? { claimWorkspace: e.workspace } : {},
           ...e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}
         });
-        break;
+        return e.id;
       }
       case "finish": {
         if (e.claim !== void 0) {
@@ -10343,17 +10393,17 @@ function deriveState(events, observe) {
       }
     }
   };
-  for (const e of events) {
-    if (!observe) {
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if (!observe || i < observeFrom) {
       apply(e);
       continue;
     }
     const ids = reach(e);
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    apply(e);
+    const restarted = apply(e);
     const changes = [];
-    const restarted = e.type === "start" ? e.id : void 0;
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
       if (to !== from || id === restarted)
@@ -10442,17 +10492,17 @@ function hasStarted(events) {
 
 // packages/core/dist/hash.js
 import { createHash } from "node:crypto";
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { readFileSync as readFileSync4 } from "node:fs";
+import { join as join3 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
-import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync2 } from "fs";
+import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync3 } from "fs";
 import { isAbsolute as isAbsolute2, posix, resolve as resolve4 } from "path";
 import { fileURLToPath } from "url";
 
 // node_modules/.pnpm/fdir@6.5.0_picomatch@4.0.7/node_modules/fdir/dist/index.mjs
 import { createRequire } from "module";
-import { basename as basename2, dirname as dirname2, normalize, relative, resolve as resolve3, sep } from "path";
+import { basename as basename2, dirname as dirname3, normalize, relative, resolve as resolve3, sep } from "path";
 import * as nativeFs from "fs";
 var __require2 = /* @__PURE__ */ createRequire(import.meta.url);
 function cleanPath(path) {
@@ -10596,13 +10646,13 @@ function build$2(options, isSynchronous) {
 }
 function isRecursive(path, resolved, state) {
   if (state.options.useRealPaths) return isRecursiveUsingRealPaths(resolved, state);
-  let parent = dirname2(path);
+  let parent = dirname3(path);
   let depth = 1;
   while (parent !== state.root && depth < 2) {
     const resolvedPath = state.symlinks.get(parent);
     const isSameRoot = !!resolvedPath && (resolvedPath === resolved || resolvedPath.startsWith(resolved) || resolved.startsWith(resolvedPath));
     if (isSameRoot) depth++;
-    else parent = dirname2(parent);
+    else parent = dirname3(parent);
   }
   state.symlinks.set(path, resolved);
   return depth > 1;
@@ -10790,7 +10840,7 @@ var Walker = class {
           } else {
             resolvedPath = useRealPaths ? resolvedPath : path;
             const filename = basename2(resolvedPath);
-            const directoryPath$1 = normalizePath(dirname2(resolvedPath), this.state.options);
+            const directoryPath$1 = normalizePath(dirname3(resolvedPath), this.state.options);
             resolvedPath = this.joinPath(filename, directoryPath$1);
             this.pushFile(resolvedPath, files, this.state.counts, filters);
           }
@@ -11201,7 +11251,7 @@ function getOptions(options) {
     realpath: opts.fs.realpath || realpath,
     realpathSync: opts.fs.realpathSync || realpathSync2,
     stat: opts.fs.stat || stat,
-    statSync: opts.fs.statSync || statSync2
+    statSync: opts.fs.statSync || statSync3
   });
   if (opts.debug) log("globbing with options:", opts);
   return opts;
@@ -11215,8 +11265,8 @@ function getCrawler(globInput, inputOptions = {}) {
   return patterns.length > 0 ? buildCrawler(options, patterns) : [];
 }
 function globSync(globInput, options) {
-  const [crawler, relative3] = getCrawler(globInput, options);
-  return crawler ? formatPaths(crawler.sync(), relative3) : [];
+  const [crawler, relative4] = getCrawler(globInput, options);
+  return crawler ? formatPaths(crawler.sync(), relative4) : [];
 }
 
 // packages/core/dist/hash.js
@@ -11227,7 +11277,7 @@ function hashInputs(root, patterns) {
   if (patterns.length === 0)
     return [];
   const files = globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
-  return files.map((f) => [f, sha256(readFileSync2(join2(root, f)))]);
+  return files.map((f) => [f, sha256(readFileSync4(join3(root, f)))]);
 }
 function hashOutputs(root, patterns) {
   const files = hashInputs(root, patterns);
@@ -11252,21 +11302,21 @@ function keyMaterial(root, node, depOutputs2, runnerCommand = null) {
 }
 
 // packages/core/dist/explain.js
-import { existsSync as existsSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join3 } from "node:path";
-var recordPath = (store, id) => join3(store.runDir(id), "key.json");
+import { existsSync as existsSync4, readFileSync as readFileSync5, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join4 } from "node:path";
+var recordPath = (store, id) => join4(store.runDir(id), "key.json");
 function readKeyRecord(store, id) {
   const p = recordPath(store, id);
-  if (!existsSync2(p))
+  if (!existsSync4(p))
     return null;
   try {
-    return JSON.parse(readFileSync3(p, "utf8"));
+    return JSON.parse(readFileSync5(p, "utf8"));
   } catch {
     return null;
   }
 }
 function writeKeyRecord(store, id, rec) {
-  writeFileSync2(recordPath(store, id), JSON.stringify({ ...rec, at: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+  writeFileSync4(recordPath(store, id), JSON.stringify({ ...rec, at: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
 }
 var MAX_FILES = 8;
 function diffMaterial(before, after) {
@@ -11391,21 +11441,23 @@ function renderExplanation(e) {
 }
 
 // packages/core/dist/engine.js
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 import { spawn } from "node:child_process";
-import { closeSync, createWriteStream, existsSync as existsSync6, openSync, readFileSync as readFileSync8, rmSync as rmSync3, writeFileSync as writeFileSync6 } from "node:fs";
+import { closeSync as closeSync2, createWriteStream, existsSync as existsSync8, openSync as openSync2, readFileSync as readFileSync10, rmSync as rmSync4, writeFileSync as writeFileSync6 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename as basename4, resolve as resolve5 } from "node:path";
 
+// packages/core/dist/events.js
+function planIndex(events) {
+  for (let i = events.length - 1; i >= 0; i--)
+    if (events[i].type === "plan")
+      return i;
+  return -1;
+}
+
 // packages/core/dist/budget.js
 function budgetUse(events) {
-  let start = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i].type === "plan") {
-      start = i;
-      break;
-    }
-  }
+  const start = Math.max(0, planIndex(events));
   let graph = null;
   let usd = 0;
   let runs = 0;
@@ -11437,20 +11489,20 @@ function describeBudget(budget, use) {
 }
 
 // packages/core/dist/notes.js
-import { appendFileSync as appendFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4 } from "node:fs";
-import { join as join4 } from "node:path";
-var dir = (store) => join4(store.dir, "notes");
-var file = (store, role) => join4(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
+import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync6 } from "node:fs";
+import { join as join5 } from "node:path";
+var dir = (store) => join5(store.dir, "notes");
+var file = (store, role) => join5(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
 function addNote(store, role, text2, by = "lead") {
-  mkdirSync2(dir(store), { recursive: true });
-  appendFileSync2(file(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text2.trim().replace(/\n/g, "\n  ")}
+  mkdirSync3(dir(store), { recursive: true });
+  appendFileSync3(file(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text2.trim().replace(/\n/g, "\n  ")}
 `);
 }
 function readNotes(store, role, maxChars = 2e3) {
   const path = file(store, role);
-  if (!existsSync3(path))
+  if (!existsSync5(path))
     return "";
-  const text2 = readFileSync4(path, "utf8");
+  const text2 = readFileSync6(path, "utf8");
   if (text2.length <= maxChars)
     return text2.trimEnd();
   const cut = text2.slice(-maxChars);
@@ -11568,9 +11620,9 @@ function transition(store, cmd) {
 }
 
 // packages/core/dist/session.js
-import { randomUUID as randomUUID3 } from "node:crypto";
-import { existsSync as existsSync5, readFileSync as readFileSync6, renameSync as renameSync3, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join6 } from "node:path";
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { existsSync as existsSync7, readFileSync as readFileSync8 } from "node:fs";
+import { join as join7 } from "node:path";
 
 // packages/core/dist/patch.js
 var PatchError = class extends Error {
@@ -11785,10 +11837,10 @@ function patchLocked(store, ops, rev) {
 
 // packages/core/dist/worktree.js
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { existsSync as existsSync4, lstatSync, mkdirSync as mkdirSync3, readFileSync as readFileSync5, renameSync as renameSync2, rmSync as rmSync2, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync7, rmSync as rmSync3, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename as basename3, dirname as dirname3, join as join5 } from "node:path";
+import { basename as basename3, dirname as dirname4, join as join6 } from "node:path";
 function git(cwd, args, env, input) {
   return execFileSync2("git", args, {
     cwd,
@@ -11818,14 +11870,14 @@ function isGitRepo(root) {
   }
 }
 function worktreePath(root, graph, owner) {
-  const base = process.env.MSHR_WORKTREES ?? join5(process.env.XDG_CACHE_HOME ?? join5(homedir(), ".cache"), "mshr", "worktrees");
+  const base = process.env.MSHR_WORKTREES ?? join6(process.env.XDG_CACHE_HOME ?? join6(homedir(), ".cache"), "mshr", "worktrees");
   const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
-  return join5(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
+  return join6(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
 }
 function snapshotCommit(store) {
   const root = store.root;
-  const index = join5(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
-  mkdirSync3(dirname3(index), { recursive: true });
+  const index = join6(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
+  mkdirSync4(dirname4(index), { recursive: true });
   const env = { GIT_INDEX_FILE: index };
   try {
     let head = null;
@@ -11839,23 +11891,23 @@ function snapshotCommit(store) {
     const tree = git(root, ["write-tree"], env);
     return git(root, ["commit-tree", tree, ...head ? ["-p", head] : [], "-m", "mshr snapshot"], IDENT);
   } finally {
-    rmSync2(index, { force: true });
+    rmSync3(index, { force: true });
   }
 }
 function ensureWorktree(store, owner, share) {
   const path = worktreePath(store.root, store.graph, owner);
-  if (!existsSync4(join5(path, ".git"))) {
-    rmSync2(path, { recursive: true, force: true });
-    mkdirSync3(dirname3(path), { recursive: true });
+  if (!existsSync6(join6(path, ".git"))) {
+    rmSync3(path, { recursive: true, force: true });
+    mkdirSync4(dirname4(path), { recursive: true });
     const snap = snapshotCommit(store);
     git(store.root, ["worktree", "add", "--detach", path, snap]);
     markClean(store, path, snap);
   }
   for (const rel of share) {
-    const src = join5(store.root, rel);
-    const dst = join5(path, rel);
-    if (existsSync4(src) && !existsSync4(dst)) {
-      mkdirSync3(dirname3(dst), { recursive: true });
+    const src = join6(store.root, rel);
+    const dst = join6(path, rel);
+    if (existsSync6(src) && !existsSync6(dst)) {
+      mkdirSync4(dirname4(dst), { recursive: true });
       symlinkSync(src, dst);
     }
   }
@@ -11907,19 +11959,19 @@ function gitRaw(cwd, args, env, input) {
 }
 var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 function withTempIndex(store, fn) {
-  const index = join5(store.dir, "tmp", `index-${process.pid}-${randomUUID2()}`);
-  mkdirSync3(dirname3(index), { recursive: true });
+  const index = join6(store.dir, "tmp", `index-${process.pid}-${randomUUID3()}`);
+  mkdirSync4(dirname4(index), { recursive: true });
   try {
     return fn({ GIT_INDEX_FILE: index });
   } finally {
-    rmSync2(index, { force: true });
+    rmSync3(index, { force: true });
   }
 }
 function loadMain(store, env, paths) {
   gitRaw(store.root, ["read-tree", "--empty"], env);
   const files = paths.filter((p) => {
     try {
-      return !lstatSync(join5(store.root, p)).isDirectory();
+      return !lstatSync(join6(store.root, p)).isDirectory();
     } catch {
       return true;
     }
@@ -11998,7 +12050,7 @@ function installPlan(store, plan) {
 function applyWorktree(store, path, base, message, share) {
   const commit = commitWorkspace(path, message, share);
   return store.withTreeLock(() => {
-    const p = planApply(store, path, base, commit, `run/${randomUUID2()}`);
+    const p = planApply(store, path, base, commit, `run/${randomUUID3()}`);
     if (!p.ok)
       return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
@@ -12023,36 +12075,34 @@ function sharePaths(graph) {
   return graph.org?.share ?? ["node_modules"];
 }
 function removeWorktree(store, path) {
-  if (!existsSync4(path))
+  if (!existsSync6(path))
     return;
   try {
     git(store.root, ["worktree", "remove", "--force", path]);
   } catch {
-    rmSync2(path, { recursive: true, force: true });
+    rmSync3(path, { recursive: true, force: true });
     try {
       git(store.root, ["worktree", "prune"]);
     } catch {
     }
   }
 }
-var keptFile = (store) => join5(store.dir, "kept-worktrees.json");
+var keptFile = (store) => join6(store.dir, "kept-worktrees.json");
 function keptWorktrees(store) {
   try {
-    return JSON.parse(readFileSync5(keptFile(store), "utf8"));
+    return JSON.parse(readFileSync7(keptFile(store), "utf8"));
   } catch {
     return [];
   }
 }
 function editKept(store, fn) {
   store.withLock(() => {
-    const tmp = `${keptFile(store)}.${process.pid}.tmp`;
-    writeFileSync3(tmp, JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
-    renameSync2(tmp, keptFile(store));
+    replaceFile(keptFile(store), JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
   });
 }
 function retireWorktree(store, path, share = [], owner = path) {
   let kept;
-  if (existsSync4(join5(path, ".git"))) {
+  if (existsSync6(join6(path, ".git"))) {
     try {
       kept = preserveWork(store, path, share);
     } catch (e) {
@@ -12088,13 +12138,13 @@ function retryKeptWorktrees(store, share = []) {
 // packages/core/dist/session.js
 var DEFAULT_MAX_MEMBERS = 8;
 var DEFAULT_MAX_PER_TEAM = 4;
-var file2 = (store) => join6(store.dir, "members.json");
+var file2 = (store) => join7(store.dir, "members.json");
 function loadMembers(store) {
-  if (!existsSync5(file2(store)))
+  if (!existsSync7(file2(store)))
     return {};
   let raw;
   try {
-    raw = JSON.parse(readFileSync6(file2(store), "utf8"));
+    raw = JSON.parse(readFileSync8(file2(store), "utf8"));
   } catch {
     return {};
   }
@@ -12110,14 +12160,12 @@ function editMembers(store, fn) {
   return store.withLock(() => {
     const members = loadMembers(store);
     const out = fn(members, deriveState(store.events()));
-    const tmp = `${file2(store)}.${process.pid}.tmp`;
-    writeFileSync4(tmp, JSON.stringify(members, null, 2) + "\n");
-    renameSync3(tmp, file2(store));
+    replaceFile(file2(store), JSON.stringify(members, null, 2) + "\n");
     return out;
   });
 }
 function newMember(graph, fields) {
-  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID3(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
+  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID4(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
 }
 function checkMove(graph, name, m, team) {
   const want = isolationOf(graph, team);
@@ -12364,8 +12412,8 @@ function heldBy(state, m) {
 // packages/core/dist/members.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync7, statSync as statSync3, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join7 } from "node:path";
+import { readFileSync as readFileSync9, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join8 } from "node:path";
 function memberWork(state, m) {
   const graph = state.graph;
   const ready = [];
@@ -12649,12 +12697,12 @@ function dirtyFiles(root) {
 }
 var mtime = (root, f) => {
   try {
-    return statSync3(join7(root, f)).mtimeMs;
+    return statSync4(join8(root, f)).mtimeMs;
   } catch {
     return void 0;
   }
 };
-var snapshotPath = (store, id) => join7(store.runDir(id), "claim-files.json");
+var snapshotPath = (store, id) => join8(store.runDir(id), "claim-files.json");
 function snapshotClaim(store, id) {
   const files = dirtyFiles(store.root);
   if (!files)
@@ -12668,7 +12716,7 @@ function changedFiles(store, id, sinceMs) {
     return [];
   let snap;
   try {
-    snap = JSON.parse(readFileSync7(snapshotPath(store, id), "utf8"));
+    snap = JSON.parse(readFileSync9(snapshotPath(store, id), "utf8"));
   } catch {
     snap = void 0;
   }
@@ -12859,7 +12907,7 @@ function fromList(state, id, from, path) {
 }
 
 // packages/core/dist/engine.js
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runWorker(store, opts = {}) {
   const concurrency = opts.concurrency ?? availableParallelism();
@@ -12973,9 +13021,9 @@ ${summary}`;
         perRunner.set(rname, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
-        const owner = { run: id, attempt: randomUUID4() };
+        const owner = { run: id, attempt: randomUUID5() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
-        const promptFile = join8(store.runDir(id), "prompt.md");
+        const promptFile = join9(store.runDir(id), "prompt.md");
         writeFileSync6(promptFile, buildPrompt({
           id,
           instruction: node.agent,
@@ -13072,19 +13120,19 @@ function failNow(store, rev, id, reason) {
   recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
 function resultFile(store, id) {
-  return join8(store.runDir(id), "result.json");
+  return join9(store.runDir(id), "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
-  rmSync3(result, { force: true });
-  const upstream = join8(store.runDir(id), "upstream.json");
+  rmSync4(result, { force: true });
+  const upstream = join9(store.runDir(id), "upstream.json");
   writeFileSync6(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
 }
 function readResult(path) {
-  if (!existsSync6(path))
+  if (!existsSync8(path))
     return {};
-  const text2 = readFileSync8(path, "utf8");
+  const text2 = readFileSync10(path, "utf8");
   try {
     return { result: JSON.parse(text2) };
   } catch (e) {
@@ -13168,7 +13216,7 @@ function execCommand(store, id, node, key, exec) {
   const logPath = store.logPath(id);
   return new Promise((done) => {
     const log2 = createWriteStream(logPath);
-    const stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : void 0;
+    const stdinFd = exec.stdinFile ? openSync2(exec.stdinFile, "r") : void 0;
     const child = spawn(exec.command, {
       shell: true,
       cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
@@ -13178,7 +13226,7 @@ function execCommand(store, id, node, key, exec) {
       detached: process.platform !== "win32"
     });
     if (stdinFd !== void 0)
-      closeSync(stdinFd);
+      closeSync2(stdinFd);
     child.stdout.pipe(log2, { end: false });
     child.stderr.pipe(log2, { end: false });
     let timedOut = false;
@@ -13197,7 +13245,7 @@ function execCommand(store, id, node, key, exec) {
       if (timer)
         clearTimeout(timer);
       log2.end(() => {
-        const text2 = readFileSync8(logPath, "utf8");
+        const text2 = readFileSync10(logPath, "utf8");
         let outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}
 ${text2}`);
         let summary;
@@ -13331,11 +13379,11 @@ ${summary}`;
 }
 
 // packages/core/dist/agent.js
-import { randomUUID as randomUUID5 } from "node:crypto";
-import { readFileSync as readFileSync9, writeFileSync as writeFileSync7 } from "node:fs";
+import { randomUUID as randomUUID6 } from "node:crypto";
+import { readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member } = opts;
-  const token = randomUUID5();
+  const token = randomUUID6();
   return store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
@@ -13402,6 +13450,12 @@ function claimOf(opts) {
     throw new Error("give exactly one of a claim token (claim) or takeover: true");
   return hasToken ? { token: opts.claim } : { takeover: true };
 }
+function assignmentState(store, plan) {
+  const events = store.events();
+  if (plan !== void 0 && planIndex(events) !== plan)
+    throw new Error("the plan was replaced. Nothing was recorded");
+  return deriveState(events);
+}
 function applyWorkspace(store, id, token, wsPath, commit, share) {
   const now = () => deriveState(store.events()).nodes.get(id);
   const blocked = (error) => new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same ${mshCommand("done")} again once the files are restored.`);
@@ -13458,17 +13512,17 @@ function checkCompletable(state, id, opts) {
   return node;
 }
 function completeAgent(store, id, opts) {
-  checkCompletable(deriveState(store.events()), id, opts);
+  checkCompletable(assignmentState(store, opts.plan), id, opts);
   const summary = opts.summary ?? "done";
-  const output = opts.outputFile ? readFileSync9(opts.outputFile, "utf8") : "";
+  const output = opts.outputFile ? readFileSync11(opts.outputFile, "utf8") : "";
   let after;
   const outcome = store.withLock(() => {
-    const state2 = deriveState(store.events());
+    const state2 = assignmentState(store, opts.plan);
     const node2 = checkCompletable(state2, id, opts);
     const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
     const c = claimOf(opts);
     const takingOver = "takeover" in c;
-    const token = "token" in c ? c.token : randomUUID5();
+    const token = "token" in c ? c.token : randomUUID6();
     const ns0 = state2.nodes.get(id);
     let files2;
     if (!takingOver && ns0.claimWorkspace) {
@@ -13523,59 +13577,70 @@ function failAgent(store, id, opts) {
     return;
   }
   store.withLock(() => {
-    const token = randomUUID5();
+    if (opts.plan !== void 0)
+      assignmentState(store, opts.plan);
+    const token = randomUUID6();
     transition(store, { type: "takeover", id, token });
     transition(store, { type: "fail", id, token, reason });
   });
 }
 
-// packages/core/dist/worker.js
-import { closeSync as closeSync2, openSync as openSync2, readFileSync as readFileSync10, rmSync as rmSync4, writeSync } from "node:fs";
-import { join as join9 } from "node:path";
-var lockPath = (store) => join9(store.dir, "worker.pid");
-function pidAlive2(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === "EPERM";
-  }
-}
+// packages/core/dist/lifecycle.js
+import { readFileSync as readFileSync12, rmSync as rmSync5 } from "node:fs";
+import { join as join10 } from "node:path";
+var pidPath = (store) => join10(store.dir, "worker.pid");
 function workerPid(store) {
   try {
-    const pid = Number(readFileSync10(lockPath(store), "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 && pidAlive2(pid) ? pid : null;
-  } catch {
-    return null;
+    const pid = Number(readFileSync12(pidPath(store), "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 && pidAlive(pid) ? pid : null;
+  } catch (err) {
+    if (err.code === "ENOENT")
+      return null;
+    throw err;
   }
 }
-function acquire2(store) {
-  for (let i = 0; i < 2; i++) {
-    try {
-      const fd = openSync2(lockPath(store), "wx");
-      writeSync(fd, String(process.pid));
-      closeSync2(fd);
-      return true;
-    } catch (err) {
-      if (err.code !== "EEXIST")
-        throw err;
-      if (workerPid(store) !== null)
-        return false;
-      rmSync4(lockPath(store), { force: true });
-    }
-  }
-  return false;
+function installPlan2(store, graph, source, replace = false) {
+  return store.withLock(() => {
+    if (workerPid(store) !== null)
+      return { kind: "running" };
+    const events = store.events();
+    const last2 = events[planIndex(events)];
+    const previous = last2?.type === "plan" ? last2.source ?? "mshr.yaml" : void 0;
+    if (previous && previous !== source && !replace)
+      return { kind: "conflict", source: previous };
+    store.append({ type: "plan", graph, source });
+    return { kind: "planned", cursor: events.length + 1 };
+  });
 }
-function release2(store) {
-  try {
-    if (readFileSync10(lockPath(store), "utf8").trim() === String(process.pid))
-      rmSync4(lockPath(store));
-  } catch {
-  }
+function beginRun(store) {
+  return store.withLock(() => {
+    const plan = planIndex(store.events());
+    if (plan < 0)
+      return null;
+    const wasRunning = workerPid(store) !== null;
+    store.append({ type: "reset" });
+    return { plan, wasRunning };
+  });
 }
-async function workerMain(store, opts = {}) {
+function acquireWorker(store, plan) {
+  return store.withLock(() => {
+    if (workerPid(store) !== null || planIndex(store.events()) !== plan)
+      return false;
+    replaceFile(pidPath(store), String(process.pid));
+    return true;
+  });
+}
+function releaseWorker(store) {
+  store.withLock(() => {
+    if (workerPid(store) === process.pid)
+      rmSync5(pidPath(store));
+  });
+}
+
+// packages/core/dist/worker.js
+async function workerMain(store, opts = {}, plan = planIndex(store.events())) {
   for (; ; ) {
-    if (!acquire2(store))
+    if (!acquireWorker(store, plan))
       return;
     try {
       store.withLock(() => {
@@ -13586,7 +13651,7 @@ async function workerMain(store, opts = {}) {
       await runWorker(store, opts);
       opts.onTick?.();
     } finally {
-      release2(store);
+      releaseWorker(store);
     }
     if (launchable(deriveState(store.events())).length === 0)
       return;
@@ -13609,17 +13674,10 @@ var SUMMARY_LINES2 = 6;
 var clip2 = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
 var LIVE = { running: "run", claimed: "work", ready: "wait" };
 function buildMapData(events, graphName2, now = Date.now()) {
-  let first = -1;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i].type === "plan") {
-      first = i;
-      break;
-    }
-  }
-  if (first < 0)
+  const first = planIndex(events);
+  const plan = events[first];
+  if (plan?.type !== "plan")
     return null;
-  const evs = events.slice(first);
-  const plan = evs[0];
   const t0 = Date.parse(plan.ts);
   const at = (e) => Math.max(0, (Date.parse(e.ts) - t0) / 1e3);
   const specs = /* @__PURE__ */ new Map();
@@ -13692,8 +13750,8 @@ function buildMapData(events, graphName2, now = Date.now()) {
       }
     }
   };
-  const state = deriveState(evs, follow);
-  const last2 = evs.at(-1);
+  const state = deriveState(events, follow, first);
+  const last2 = events.at(-1);
   const live = [...segments.values()].some((list2) => list2.some((s) => s.end === void 0));
   const duration = live ? Math.max(at(last2), (now - t0) / 1e3) : at(last2);
   const runners = {};
@@ -13750,7 +13808,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
 }
 
 // packages/cli/dist/index.js
-var import_yaml = __toESM(require_dist(), 1);
+var import_yaml3 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/ui.generated.js
 var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var te=Object.defineProperty;var pt=Object.getOwnPropertyDescriptor;var mt=Object.getOwnPropertyNames;var ft=Object.prototype.hasOwnProperty;var ht=(e,t,n)=>t in e?te(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var gt=(e,t)=>{for(var n in t)te(e,n,{get:t[n],enumerable:!0})},vt=(e,t,n,s)=>{if(t&&typeof t=="object"||typeof t=="function")for(let o of mt(t))!ft.call(e,o)&&o!==n&&te(e,o,{get:()=>t[o],enumerable:!(s=pt(t,o))||s.enumerable});return e};var yt=e=>vt(te({},"__esModule",{value:!0}),e);var V=(e,t,n)=>ht(e,typeof t!="symbol"?t+"":t,n);var Vt={};gt(Vt,{MapState:()=>Z,connect:()=>ut,mount:()=>pe});var ce,C,je,bt,W,Ee,De,Ne,he,se,Y,Ae,ye,ge,ve,kt,ie={},ae=[],wt=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,ue=Array.isArray;function U(e,t){for(var n in t)e[n]=t[n];return e}function be(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function xt(e,t,n){var s,o,r,c={};for(r in t)r=="key"?s=t[r]:r=="ref"?o=t[r]:c[r]=t[r];if(arguments.length>2&&(c.children=arguments.length>3?ce.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(r in e.defaultProps)c[r]===void 0&&(c[r]=e.defaultProps[r]);return oe(e,c,s,o,null)}function oe(e,t,n,s,o){var r={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:o??++je,__i:-1,__u:0};return o==null&&C.vnode!=null&&C.vnode(r),r}function O(e){return e.children}function re(e,t){this.props=e,this.context=t}function q(e,t){if(t==null)return e.__?q(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?q(e):null}function Mt(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],o=[],r=U({},t);r.__v=t.__v+1,C.vnode&&C.vnode(r),ke(e.__P,r,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??q(t),!!(32&t.__u),o),r.__v=t.__v,r.__.__k[r.__i]=r,Fe(s,r,o),t.__e=t.__=null,r.__e!=n&&Re(r)}}function Re(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Re(e)}function Pe(e){(!e.__d&&(e.__d=!0)&&W.push(e)&&!le.__r++||Ee!=C.debounceRendering)&&((Ee=C.debounceRendering)||De)(le)}function le(){try{for(var e,t=1;W.length;)W.length>t&&W.sort(Ne),e=W.shift(),t=W.length,Mt(e)}finally{W.length=le.__r=0}}function Le(e,t,n,s,o,r,c,_,m,i,p){var v,a,d,f,b,w,S=s&&s.__k||ae,k=t.length;for(m=$t(n,t,S,m,k),v=0;v<k;v++)(d=n.__k[v])!=null&&(a=d.__i!=-1&&S[d.__i]||ie,d.__i=v,w=ke(e,d,a,o,r,c,_,m,i,p),f=d.__e,d.ref&&a.ref!=d.ref&&(a.ref&&we(a.ref,null,d),p.push(d.ref,d.__c||f,d)),b==null&&f!=null&&(b=f),4&d.__u?(m=Ie(d,m,e),a.__e&&(a.__e=null)):typeof d.type=="function"&&w!==void 0?m=w:f&&(m=f.nextSibling),d.__u&=-7);return n.__e=b,m}function $t(e,t,n,s,o){var r,c,_,m,i,p=n.length,v=p,a=0;for(e.__k=new Array(o),r=0;r<o;r++)(c=t[r])!=null&&typeof c!="boolean"&&typeof c!="function"?(typeof c=="string"||typeof c=="number"||typeof c=="bigint"||c.constructor==String?c=e.__k[r]=oe(null,c,null,null,null):ue(c)?c=e.__k[r]=oe(O,{children:c},null,null,null):c.constructor===void 0&&c.__b>0?c=e.__k[r]=oe(c.type,c.props,c.key,c.ref?c.ref:null,c.__v):e.__k[r]=c,m=r+a,c.__=e,c.__b=e.__b+1,_=null,(i=c.__i=Ct(c,n,m,v))!=-1&&(v--,(_=n[i])&&(_.__u|=2)),_==null||_.__v==null?(i==-1&&(o>p?a--:o<p&&a++),typeof c.type!="function"&&(c.__u|=4)):i!=m&&(i==m-1?a--:i==m+1?a++:(i>m?a--:a++,c.__u|=4))):e.__k[r]=null;if(v)for(r=0;r<p;r++)(_=n[r])!=null&&(2&_.__u)==0&&(_.__e==s&&(s=q(_)),Oe(_,_));return s}function Ie(e,t,n){var s,o;if(typeof e.type=="function"){for(s=e.__k,o=0;s&&o<s.length;o++)s[o]&&(s[o].__=e,t=Ie(s[o],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=q(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Ct(e,t,n,s){var o,r,c,_=e.key,m=e.type,i=t[n],p=i!=null&&(2&i.__u)==0;if(i===null&&_==null||p&&_==i.key&&m==i.type)return n;if(s>(p?1:0)){for(o=n-1,r=n+1;o>=0||r<t.length;)if((i=t[c=o>=0?o--:r++])!=null&&(2&i.__u)==0&&_==i.key&&m==i.type)return c}return-1}function He(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||wt.test(t)?n:n+"px"}function ne(e,t,n,s,o){var r,c;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||He(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||He(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")r=t!=(t=t.replace(Ae,"$1")),c=t.toLowerCase(),t=c in e||t=="onFocusOut"||t=="onFocusIn"?c.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+r]=n,n?s?n[Y]=s[Y]:(n[Y]=ye,e.addEventListener(t,r?ve:ge,r)):e.removeEventListener(t,r?ve:ge,r);else{if(o=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Te(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[se]==null)t[se]=ye++;else if(t[se]<n[Y])return;return n(C.event?C.event(t):t)}}}function ke(e,t,n,s,o,r,c,_,m,i){var p,v,a,d,f,b,w,S,k,j,M,h,D,B,I,X,R=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(m=!!(32&n.__u),r=[_=t.__e=n.__e]),(p=C.__b)&&p(t);e:if(typeof R=="function"){v=c.length;try{if(k=t.props,j=R.prototype&&R.prototype.render,M=(p=R.contextType)&&s[p.__c],h=p?M?M.props.value:p.__:s,n.__c?S=(a=t.__c=n.__c).__=a.__E:(j?t.__c=a=new R(k,h):(t.__c=a=new re(k,h),a.constructor=R,a.render=Et),M&&M.sub(a),a.state||(a.state={}),a.__n=s,d=a.__d=!0,a.__h=[],a._sb=[]),j&&a.__s==null&&(a.__s=a.state),j&&R.getDerivedStateFromProps!=null&&(a.__s==a.state&&(a.__s=U({},a.__s)),U(a.__s,R.getDerivedStateFromProps(k,a.__s))),f=a.props,b=a.state,a.__v=t,d)j&&R.getDerivedStateFromProps==null&&a.componentWillMount!=null&&a.componentWillMount(),j&&a.componentDidMount!=null&&a.__h.push(a.componentDidMount);else{if(j&&R.getDerivedStateFromProps==null&&k!==f&&a.componentWillReceiveProps!=null&&a.componentWillReceiveProps(k,h),t.__v==n.__v||!a.__e&&a.shouldComponentUpdate!=null&&a.shouldComponentUpdate(k,a.__s,h)===!1){t.__v!=n.__v&&(a.props=k,a.state=a.__s,a.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(u){u&&(u.__=t)}),ae.push.apply(a.__h,a._sb),a._sb=[],a.__h.length&&c.push(a),_=q(n);break e}a.componentWillUpdate!=null&&a.componentWillUpdate(k,a.__s,h),j&&a.componentDidUpdate!=null&&a.__h.push(function(){a.componentDidUpdate(f,b,w)})}if(a.context=h,a.props=k,a.__P=e,a.__e=!1,D=C.__r,B=0,j)a.state=a.__s,a.__d=!1,D&&D(t),p=a.render(a.props,a.state,a.context),ae.push.apply(a.__h,a._sb),a._sb=[];else do a.__d=!1,D&&D(t),p=a.render(a.props,a.state,a.context),a.state=a.__s;while(a.__d&&++B<25);a.state=a.__s,a.getChildContext!=null&&(s=U(U({},s),a.getChildContext())),j&&!d&&a.getSnapshotBeforeUpdate!=null&&(w=a.getSnapshotBeforeUpdate(f,b)),I=p!=null&&p.type===O&&p.key==null?We(p.props.children):p,_=Le(e,ue(I)?I:[I],t,n,s,o,r,c,_,m,i),a.base=t.__e,t.__u&=-161,a.__h.length&&c.push(a),S&&(a.__E=a.__=null)}catch(u){if(c.length=v,t.__v=null,m||r!=null){if(u.then){for(t.__u|=m?160:128;_&&_.nodeType==8&&_.nextSibling;)_=_.nextSibling;r!=null&&(r[r.indexOf(_)]=null),t.__e=_}else if(r!=null)for(X=r.length;X--;)be(r[X])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),u.then||Ue(t),C.__e(u,t,n)}}else r==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):_=t.__e=St(n.__e,t,n,s,o,r,c,m,i);return(p=C.diffed)&&p(t),128&t.__u?void 0:_}function Ue(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(Ue))}function Fe(e,t,n){for(var s=0;s<n.length;s++)we(n[s],n[++s],n[++s]);C.__c&&C.__c(t,e),e.some(function(o){try{e=o.__h,o.__h=[],e.some(function(r){r.call(o)})}catch(r){C.__e(r,o.__v)}})}function We(e){return typeof e!="object"||e==null||e.__b>0?e:ue(e)?e.map(We):e.constructor!==void 0?null:U({},e)}function St(e,t,n,s,o,r,c,_,m){var i,p,v,a,d,f,b,w=n.props||ie,S=t.props,k=t.type;if(k=="svg"?o="http://www.w3.org/2000/svg":k=="math"?o="http://www.w3.org/1998/Math/MathML":o||(o="http://www.w3.org/1999/xhtml"),r!=null){for(i=0;i<r.length;i++)if((d=r[i])&&"setAttribute"in d==!!k&&(k?d.localName==k:d.nodeType==3)){e=d,r[i]=null;break}}if(e==null){if(k==null)return document.createTextNode(S);e=document.createElementNS(o,k,S.is&&S),_&&(C.__m&&C.__m(t,r),_=!1),r=null}if(k==null)w===S||_&&e.data==S||(e.data=S);else{if(r=k=="textarea"&&S.defaultValue!=null?null:r&&ce.call(e.childNodes),!_&&r!=null)for(w={},i=0;i<e.attributes.length;i++)w[(d=e.attributes[i]).name]=d.value;for(i in w)d=w[i],i=="dangerouslySetInnerHTML"?v=d:i=="children"||i in S||i=="value"&&"defaultValue"in S||i=="checked"&&"defaultChecked"in S||ne(e,i,null,d,o);for(i in S)d=S[i],i=="children"?a=d:i=="dangerouslySetInnerHTML"?p=d:i=="value"?f=d:i=="checked"?b=d:_&&typeof d!="function"||w[i]===d||ne(e,i,d,w[i],o);if(p)_||v&&(p.__html==v.__html||p.__html==e.innerHTML)||(e.innerHTML=p.__html),t.__k=[];else if(v&&(e.innerHTML=""),Le(t.type=="template"?e.content:e,ue(a)?a:[a],t,n,s,k=="foreignObject"?"http://www.w3.org/1999/xhtml":o,r,c,r?r[0]:n.__k&&q(n,0),_,m),r!=null)for(i=r.length;i--;)be(r[i]);_&&k!="textarea"||(i="value",k=="progress"&&f==null?e.removeAttribute("value"):f!=null&&(f!==e[i]||k=="progress"&&!f||k=="option"&&f!=w[i])&&ne(e,i,f,w[i],o),i="checked",b!=null&&b!=e[i]&&ne(e,i,b,w[i],o))}return e}function we(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(o){C.__e(o,n)}}function Oe(e,t,n){var s,o;if(C.unmount&&C.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||we(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(r){C.__e(r,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(o=0;o<s.length;o++)s[o]&&Oe(s[o],t,n||typeof e.type!="function");n||be(e.__e),e.__c=e.__=e.__e=void 0}function Et(e,t,n){return this.constructor(e,n)}function Be(e,t,n){var s,o,r,c;t==document&&(t=document.documentElement),C.__&&C.__(e,t),o=(s=typeof n=="function")?null:n&&n.__k||t.__k,r=[],c=[],ke(t,e=(!s&&n||t).__k=xt(O,null,[e]),o||ie,ie,t.namespaceURI,!s&&n?[n]:o?null:t.firstChild?ce.call(t.childNodes):null,r,!s&&n?n:o?o.__e:t.firstChild,s,c),Fe(r,e,c),e.props.children=null}ce=ae.slice,C={__e:function(e,t,n,s){for(var o,r,c;t=t.__;)if((o=t.__c)&&!o.__)try{if((r=o.constructor)&&r.getDerivedStateFromError!=null&&(o.setState(r.getDerivedStateFromError(e)),c=o.__d),o.componentDidCatch!=null&&(o.componentDidCatch(e,s||{}),c=o.__d),c)return o.__E=o}catch(_){e=_}throw e}},je=0,bt=function(e){return e!=null&&e.constructor===void 0},re.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=U({},this.state),typeof e=="function"&&(e=e(U({},n),this.props)),e&&U(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),Pe(this))},re.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),Pe(this))},re.prototype.render=O,W=[],De=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Ne=function(e,t){return e.__v.__b-t.__v.__b},le.__r=0,he=Math.random().toString(8),se="__d"+he,Y="__a"+he,Ae=/(PointerCapture)$|Capture$/i,ye=0,ge=Te(!1),ve=Te(!0),kt=0;var G,H,xe,qe,de=0,Ke=[],T=C,ze=T.__b,Je=T.__r,Ve=T.diffed,Xe=T.__c,Ye=T.unmount,Ge=T.__;function $e(e,t){T.__h&&T.__h(H,e,de||t),de=0;var n=H.__H||(H.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function Q(e){return de=1,Pt(nt,e)}function Pt(e,t,n){var s=$e(G++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):nt(void 0,t),function(_){var m=s.__N?s.__N[0]:s.__[0],i=s.t(m,_);m!==i&&(s.__N=[i,s.__[1]],s.__c.setState({}))}],s.__c=H,!H.__f)){var o=function(_,m,i){if(!s.__c.__H)return!0;var p=!1,v=s.__c.props!==_;if(s.__c.__H.__.some(function(d){if(d.__N){p=!0;var f=d.__[0];d.__=d.__N,d.__N=void 0,f!==d.__[0]&&(v=!0)}}),r){var a=r.call(this,_,m,i);return p?a||v:a}return!p||v};H.__f=!0;var r=H.shouldComponentUpdate,c=H.componentWillUpdate;H.componentWillUpdate=function(_,m,i){if(this.__e){var p=r;r=void 0,o(_,m,i),r=p}c&&c.call(this,_,m,i)},H.shouldComponentUpdate=o}return s.__N||s.__}function Ze(e,t){var n=$e(G++,3);!T.__s&&tt(n.__H,t)&&(n.__=e,n.u=t,H.__H.__h.push(n))}function et(e){return de=5,K(function(){return{current:e}},[])}function K(e,t){var n=$e(G++,7);return tt(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function Ht(){for(var e;e=Ke.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(_e),t.__h.some(Me),t.__h=[]}catch(n){t.__h=[],T.__e(n,e.__v)}}}T.__b=function(e){H=null,ze&&ze(e)},T.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),Ge&&Ge(e,t)},T.__r=function(e){Je&&Je(e),G=0;var t=(H=e.__c).__H;t&&(xe===H?(t.__h=[],H.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(_e),t.__h.some(Me),t.__h=[],G=0)),xe=H},T.diffed=function(e){Ve&&Ve(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(Ke.push(t)!==1&&qe===T.requestAnimationFrame||((qe=T.requestAnimationFrame)||Tt)(Ht)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),xe=H=null},T.__c=function(e,t){t.some(function(n){try{n.__h.some(_e),n.__h=n.__h.filter(function(s){return!s.__||Me(s)})}catch(s){t.some(function(o){o.__h&&(o.__h=[])}),t=[],T.__e(s,n.__v)}}),Xe&&Xe(e,t)},T.unmount=function(e){Ye&&Ye(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{_e(s)}catch(o){t=o}}),n.__H=void 0,t&&T.__e(t,n.__v))};var Qe=typeof requestAnimationFrame=="function";function Tt(e){var t,n=function(){clearTimeout(s),Qe&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);Qe&&(t=requestAnimationFrame(n))}function _e(e){var t=H,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),H=t}function Me(e){var t=H;e.__c=e.__(),H=t}function tt(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function nt(e,t){return typeof t=="function"?t(e):t}function st(e,t){let n=new Set(e.map(u=>u.id)),s=new Map(e.map(u=>[u.id,u.needs.filter(g=>n.has(g)&&g!==u.id)])),o=new Map,r=new Set,c=u=>{let g=o.get(u);if(g!==void 0)return g;if(r.has(u))return 0;r.add(u);let x=Math.max(-1,...(s.get(u)??[]).map(c))+1;return r.delete(u),o.set(u,x),x};e.forEach(u=>c(u.id));let _=new Map;for(let u of e)_.set(u.id,{id:u.id,dummy:!1,layer:o.get(u.id),h:t.nodeHeight,up:[],down:[]});let m=[];for(let u of e)for(let g of s.get(u.id)??[]){let x=_.get(g),P=_.get(u.id),E=[g],N=x;for(let y=x.layer+1;y<P.layer;y++){let $={id:`~${g}>${u.id}@${y}`,dummy:!0,layer:y,h:2,up:[N.id],down:[]};N.down.push($.id),_.set($.id,$),E.push($.id),N=$}N.down.push(P.id),P.up.push(N.id),E.push(P.id),m.push({from:g,to:u.id,path:E})}let i=[],p=new Set,v=u=>{var g;if(!p.has(u.id)){p.add(u.id),(i[g=u.layer]??(i[g]=[])).push(u);for(let x of u.down)v(_.get(x))}};for(let u of e)(s.get(u.id)??[]).length===0&&v(_.get(u.id));for(let u of _.values())v(u);for(let u=0;u<i.length;u++)i[u]??(i[u]=[]);let a=new Map;i.forEach(u=>u.forEach((g,x)=>a.set(g.id,x)));let f=(u,g)=>u.length===0?g:u.reduce((x,P)=>x+a.get(P),0)/u.length;for(let u=0;u<6;u++){let g=u%2===0,x=g?i.map((P,E)=>E).slice(1):i.map((P,E)=>E).reverse().slice(1);for(let P of x){let N=i[P].map((y,$)=>({it:y,k:f(g?y.up:y.down,$),i:$}));N.sort((y,$)=>y.k-$.k||y.i-$.i),i[P]=N.map(y=>y.it),i[P].forEach((y,$)=>a.set(y.id,$))}}let b=new Map,w=u=>u.h/2,S=(u,g)=>u.dummy&&g.dummy?8:u.dummy||g.dummy?t.gapY/2+4:t.gapY;for(let u of i){let g=0;for(let x of u)b.set(x.id,g+w(x)),g+=x.h+t.gapY}let k=(u,g)=>{if(u.length===0)return;let x=[0];for(let y=1;y<u.length;y++)x.push(x[y-1]+w(u[y-1])+S(u[y-1],u[y])+w(u[y]));let P=u.map((y,$)=>(g(y)??b.get(y.id))-x[$]),E=[];for(let y of P)for(E.push({sum:y,n:1});E.length>1&&E[E.length-2].sum/E[E.length-2].n>E[E.length-1].sum/E[E.length-1].n;){let $=E.pop();E[E.length-1].sum+=$.sum,E[E.length-1].n+=$.n}let N=0;for(let y of E)for(let $=0;$<y.n;$++,N++)b.set(u[N].id,y.sum/y.n+x[N])},j=u=>u.length?u.reduce((g,x)=>g+b.get(x),0)/u.length:void 0;for(let u=0;u<8;u++)if(u%2===0)for(let g=1;g<i.length;g++)k(i[g],x=>j(x.up));else for(let g=i.length-2;g>=0;g--)k(i[g],x=>j(x.down));for(let u=1;u<i.length;u++)k(i[u],g=>j(g.up));let M=Math.min(0,...[..._.values()].map(u=>b.get(u.id)-w(u))),h=Math.max(t.nodeHeight,...[..._.values()].map(u=>b.get(u.id)+w(u))),D=u=>t.pad+u*(t.nodeWidth+t.gapX),B=new Map;for(let u of e){let g=_.get(u.id);B.set(u.id,{id:u.id,layer:g.layer,x:D(g.layer),y:t.pad+b.get(u.id)-M-t.nodeHeight/2})}let I=m.map(({from:u,to:g,path:x})=>{let P=[],E=[];x.forEach((y,$)=>{$>0&&E.push([_.get(x[$-1]),_.get(y)]);let F=_.get(y),L=t.pad+b.get(y)-M,A=D(F.layer);$===0?P.push([A+t.nodeWidth,L]):$===x.length-1?P.push([A,L]):P.push([A,L],[A+t.nodeWidth,L])});let N=`M${P[0][0]},${P[0][1]}`;for(let y=1;y<P.length;y++){let[$,F]=P[y-1],[L,A]=P[y],[_t,dt]=E[Math.floor((y-1)/2)];if(Math.abs(F-A)<.5)N+=` L${L},${A}`;else{let fe=L-$,J=_t.down.length>1?$+fe*.35:dt.up.length>1?L-fe*.35:$+fe/2,Se=A>F?1:-1,ee=Math.min(t.radius??8,Math.abs(A-F)/2,(L-$)/2);N+=` L${J-ee},${F} Q${J},${F} ${J},${F+Se*ee} L${J},${A-Se*ee} Q${J},${A} ${J+ee},${A} L${L},${A}`}}return{from:u,to:g,d:N}}),X=t.pad*2+Math.max(1,i.length)*(t.nodeWidth+t.gapX)-t.gapX,R=t.pad*2+(h-M);return{width:X,height:R,boxes:B,edges:I}}var jt=0;function l(e,t,n,s,o,r){t||(t={});var c,_,m=t;if("ref"in m)for(_ in m={},t)_=="ref"?c=t[_]:m[_]=t[_];var i={type:e,props:m,key:n,ref:c,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--jt,__i:-1,__u:0,__source:o,__self:r};if(typeof e=="function"&&(c=e.defaultProps))for(_ in c)m[_]===void 0&&(m[_]=c[_]);return C.vnode&&C.vnode(i),i}var ot=164,rt=56,Dt=40,Nt=.6,z=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,Ce=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,at={pending:"pending",ready:"ready",running:"running",claimed:"working",succeeded:"done",cached:"cached",failed:"failed",blocked:"blocked",skipped:"skipped",removed:"removed"},At=e=>e.kind==="agent"&&e.status==="ready"?e.route?.kind==="headless"?"queued":`waiting for ${e.owner??"agent"}`:e.status==="claimed"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:at[e.status]??e.status,Rt=e=>e.kind==="agent"&&e.status==="ready"?e.route?.kind==="headless"?"queued":"waiting":at[e.status]??e.status,Lt=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},it=e=>{if(!(e.kind!=="agent"||!e.owner))return e.model?`${e.owner} \\xB7 ${e.model}`:e.owner},It=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.startedAt]);function Ut(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}function Ft({data:e,controls:t}){let[n,s]=Q(null),[o,r]=Q(!1),c=K(()=>e.nodes.filter(p=>o||p.status!=="removed"),[e,o]),_=Ut(c,n),m=_?.id??null;n&&!_&&s(null);let i=p=>{let v=c.find(f=>f.id===p);if(!v)return;let{origin:a,removed:d}=v;s(f=>f?.id===p?null:{id:p,origin:a,removed:d})};return l("div",{class:"mm",children:[l(Wt,{data:e,controls:t}),l("div",{class:`mm-main${_?" has-detail":""}`,children:[l("section",{class:"mm-card mm-graph",children:[l("div",{class:"mm-card-head",children:[l("h2",{children:"Graph"}),e.nodes.some(p=>p.status==="removed")&&l("label",{class:"mm-toggle",children:[l("input",{type:"checkbox",checked:o,onChange:p=>r(p.target.checked)}),"removed nodes"]})]}),l(Ot,{nodes:c,selected:m,onPick:i})]}),_&&l(zt,{node:_,data:e,onClose:()=>s(null)})]}),l("section",{class:"mm-card",children:[l("div",{class:"mm-card-head",children:[l("h2",{children:"Timeline"}),l("div",{class:"mm-legend",children:[l("span",{children:[l("i",{class:"k-ok"}),"done"]}),l("span",{children:[l("i",{class:"k-fail"}),"failed"]}),l("span",{children:[l("i",{class:"k-cache"}),"cached"]}),l("span",{children:[l("i",{class:"k-work"}),"running"]}),l("span",{children:[l("i",{class:"k-wait"}),"waiting"]})]})]}),l(qt,{nodes:c,data:e,selected:m,onPick:i})]})]})}function Wt({data:e,controls:t}){let n=e.nodes.filter(m=>m.status!=="removed"),s=(...m)=>n.filter(i=>m.includes(i.status)).length,o=m=>n.filter(i=>i.kind==="agent"&&i.status==="ready"&&i.route?.kind!=="headless"&&i.route?.kind==="lead"===m).length,r=e.nodes.flatMap(m=>m.segments).reduce((m,i)=>m+(i.costUsd??0),0),c=[[String(n.length),"nodes"],[String(s("succeeded","cached","skipped")),"done"]];s("running","claimed")&&c.push([String(s("running","claimed")),"running","work"]),o(!0)&&c.push([String(o(!0)),"waiting for lead agent","wait"]),o(!1)&&c.push([String(o(!1)),"waiting for members","wait"]),s("failed")&&c.push([String(s("failed")),"failed","fail"]),(r>0||e.budget?.usd)&&c.push([`$${r.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&c.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&c.push([`at ${z(e.budget.reachedAt)}`,"budget reached","fail"]),c.push([z(e.duration),"elapsed"]);let{cwd:_}=t;return l("header",{class:"mm-head",children:[l("div",{class:"mm-title",children:[l("h1",{children:[e.graph??(_?Ce(_):"mshr map"),t.live&&l("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),l("p",{class:"mm-sub",children:[e.source,`planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),l(ct,{controls:t}),l("ul",{class:"mm-stats",children:c.map(([m,i,p])=>l("li",{class:p?`t-${p}`:"",children:[l("b",{children:m}),l("span",{children:i})]}))})]})}function Ot({nodes:e,selected:t,onPick:n}){let s=e.map(d=>`${d.id}<${d.needs.join(",")}`).join("|"),o=K(()=>{let d=b=>b.segments[0]?.start??1/0,f=e.map((b,w)=>({n:b,i:w})).sort((b,w)=>d(b.n)-d(w.n)||b.i-w.i);return st(f.map(({n:b})=>({id:b.id,needs:b.needs})),{nodeWidth:ot,nodeHeight:rt,gapX:Dt,gapY:12,pad:12})},[s]),r=et(null),[c,_]=Q(0),[m,i]=Q(!0);Ze(()=>{let d=r.current;if(!d)return;let f=new ResizeObserver(()=>_(d.clientWidth));return f.observe(d),()=>f.disconnect()},[]);let p=c>0?c/o.width:1,v=m?Math.min(1,Math.max(Nt,p)):1,a=K(()=>{if(!t)return null;let d=new Set([t]);for(let f of e)f.id===t&&f.needs.forEach(b=>d.add(b)),f.needs.includes(t)&&d.add(f.id);return d},[t,e]);return l("div",{class:"mm-scroll",ref:r,children:[p<1&&l("button",{class:"mm-btn mm-fit",onClick:()=>i(!m),title:m?"Show at full size":"Fit the graph to the width",children:m?"100%":"Fit"}),l("div",{class:"mm-sizer",style:{width:o.width*v,height:o.height*v},children:l("div",{class:"mm-canvas",style:{width:o.width,height:o.height,transform:v<1?`scale(${v})`:void 0},children:[l("svg",{class:"mm-edges",width:o.width,height:o.height,"aria-hidden":"true",children:o.edges.map(d=>{let f=t!==null&&(d.from===t||d.to===t);return l("path",{d:d.d,class:f?"hot":a?"dim":""},`${d.from}>${d.to}`)})}),e.map(d=>{let f=o.boxes.get(d.id);if(!f)return null;let b=d.segments.filter(S=>S.kind==="run"||S.kind==="work").length,w=Lt(d);return l("button",{class:`mm-node k-${d.kind} s-${d.status}${d.origin>0?" added":""}${t===d.id?" sel":""}${a&&!a.has(d.id)?" dim":""}`,style:{transform:`translate(${f.x}px, ${f.y}px)`,width:ot,height:rt},onClick:()=>n(d.id),title:d.text,children:[l("span",{class:"mm-node-top",children:[l("span",{class:"mm-dot"}),l("span",{class:"mm-node-title",children:d.title??d.id})]}),l("span",{class:"mm-node-meta",children:[d.title&&l("span",{class:"mm-mono",children:d.id}),l("span",{class:"mm-state",children:[Rt(d),b>1?` \\xB7 ${b} tries`:""]}),w&&l("span",{class:"mm-by",children:w})]})]},d.id)})]})})]})}var Bt={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},lt=e=>Bt[e.status]??"cache";function qt({nodes:e,data:t,selected:n,onPick:s}){let o=Math.max(t.duration,1),r=[...e].sort((i,p)=>(i.segments[0]?.start??1e9)-(p.segments[0]?.start??1e9)||i.id.localeCompare(p.id)),c=[1,2,5,10,15,30,60,120,300,600,1800,3600].find(i=>o/i<=8)??7200,_=[];for(let i=0;i<=o+1e-6;i+=c)_.push(i);let m=i=>`${Math.min(i,o)/o*100}%`;return l("div",{class:"mm-tl",children:[l("div",{class:"mm-tl-axis",children:[l("span",{}),l("div",{class:"mm-tl-track",children:_.map(i=>l("span",{class:"mm-tick",style:{left:m(i)},children:z(i)}))})]}),r.map(i=>l("div",{class:`mm-tl-row${n===i.id?" sel":""}${i.status==="removed"?" gone":""}`,onClick:()=>s(i.id),children:[l("span",{class:"mm-tl-label",title:i.id,children:i.title??i.id}),l("div",{class:"mm-tl-track",children:[_.map(p=>l("i",{class:"mm-grid",style:{left:m(p)}})),t.budget?.reachedAt!==void 0&&l("i",{class:"mm-budget",style:{left:m(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((p,v)=>l("i",{class:"mm-patch",style:{left:m(p.t)},title:`edit ${v+1}: ${p.ops.join(", ")}`})),i.segments.map(p=>{let v=p.end??t.duration;return l("i",{class:`mm-bar k-${lt(p)}${p.end===void 0&&p.kind!=="wait"?" open":""}`,style:{left:m(p.start),width:`max(3px, ${(Math.min(v,o)-p.start)/o*100}%)`},title:`${p.status} \\xB7 ${z(p.start)}\\u2013${z(v)}${p.by?` \\xB7 ${p.by}`:""}${p.costUsd?` \\xB7 $${p.costUsd.toFixed(2)}`:""}`})})]})]},i.id))]})}function zt({node:e,data:t,onClose:n}){let s=e.segments.filter(r=>r.kind!=="wait"),o=e.runner?t.runners?.[e.runner]:void 0;return l("aside",{class:"mm-card mm-detail","aria-live":"polite",children:[l("div",{class:"mm-card-head",children:[l("div",{children:[l("h2",{children:e.title??e.id}),e.title&&l("p",{class:"mm-mono mm-muted",children:e.id})]}),l("button",{class:"mm-btn mm-close",onClick:n,"aria-label":"Close",children:"\\xD7"})]}),l("div",{class:"mm-chips",children:[l("span",{class:`mm-chip s-${e.status}`,children:At(e)}),l("span",{class:"mm-chip",children:e.kind==="agent"?"agent":"run"}),it(e)&&l("span",{class:"mm-chip",title:o,children:it(e)}),e.optional&&l("span",{class:"mm-chip",children:"optional"}),e.origin>0&&l("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&l("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.needs.length>0&&l("p",{class:"mm-muted mm-small",children:["needs ",e.needs.join(", ")]}),e.outputs&&l("p",{class:"mm-muted mm-small",children:["outputs ",e.outputs.join(", ")]}),l("pre",{children:e.text}),e.result!==void 0&&l(O,{children:[l("h3",{children:"Result"}),l("pre",{children:JSON.stringify(e.result,null,2)})]}),l("h3",{children:"Attempts"}),s.length===0?l("p",{class:"mm-muted mm-small",children:"Not run yet."}):l("ol",{class:"mm-tries",children:s.map(r=>l("li",{children:[l("span",{class:"mm-muted",children:[z(r.start)," \\u2013 ",r.end===void 0?"\\u2026":z(r.end),r.costUsd?` \\xB7 $${r.costUsd.toFixed(2)}`:"",r.by?` \\xB7 ${r.by}`:""]}),l("span",{class:`mm-st k-${lt(r)}`,children:r.status}),r.summary&&l("pre",{children:r.summary})]}))})]})}function ct({controls:e}){let{projects:t=[],cwd:n}=e,s=n&&!t.includes(n)?[n,...t]:t;return l("div",{class:"mm-actions",children:[s.length>1&&e.onPick&&l("select",{class:"mm-select",title:"Project",value:n,onChange:o=>e.onPick(o.target.value),children:s.map(o=>l("option",{value:o,title:o,children:Ce(o)}))}),e.onSidePanel&&l("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&l("button",{class:"mm-btn",onClick:e.onRefresh,title:"Refresh",children:"Refresh"})]})}function Jt({controls:e}){return l("div",{class:"mm",children:[l("header",{class:"mm-head",children:[l("div",{class:"mm-title",children:[l("h1",{children:e.cwd?Ce(e.cwd):"mshr map"}),e.cwd&&l("p",{class:"mm-sub",children:e.cwd})]}),l(ct,{controls:e})]}),l("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}function pe(e,t,n={}){let s={data:t,controls:n},o=()=>Be(s.data?l(Ft,{data:s.data,controls:s.controls},It(s.data,s.controls)):l(Jt,{controls:s.controls}),e);return o(),{update(r,c){s={data:r===void 0?s.data:r,controls:c??s.controls},o()}}}var me=class{constructor(){V(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var Z=class{constructor(){V(this,"args",{});V(this,"projects",[]);V(this,"reads",new me)}pick(t){this.args={cwd:t},this.reads.supersede()}take(t){let n=t.structuredContent??{},s=t._meta?.["mshr/map"]??null,o=!!n.error&&n.picked===!1;n.cwd&&!o&&(this.args={cwd:n.cwd,graph:n.graph??""}),Array.isArray(n.projects)&&(this.projects=n.projects);let r=!!s&&Array.isArray(s.nodes),c=r?void 0:n.error||(t.content??[]).map(_=>_.text??"").join(`\n`)||"No graph yet.";return{map:r?s:null,live:!!n.live,message:c,again:n.live?3e3:o?5e3:n.open?1e4:0}}};function ut(e,t){let n=new Z,s=0,o={},r,c=null,_="",m={map:null,live:!1,message:"Waiting for the graph\\u2026"},i=new Map,p=M=>window.parent.postMessage(M,"*"),v=(M,h)=>new Promise((D,B)=>{let I=++s;i.set(I,{resolve:D,reject:B}),p({jsonrpc:"2.0",id:I,method:M,params:h})}),a=(M,h)=>p({jsonrpc:"2.0",method:M,params:h}),d=()=>{(o.theme==="light"||o.theme==="dark")&&(document.documentElement.dataset.theme=o.theme)},f=0,b=()=>{let M=Math.ceil(document.documentElement.scrollHeight);M!==f&&a("ui/notifications/size-changed",{height:f=M})};new ResizeObserver(b).observe(document.body);let w=()=>{let M=(o.availableDisplayModes??[]).includes("fullscreen")&&o.displayMode!=="fullscreen";return{live:m.live,projects:n.projects,cwd:n.args.cwd,message:m.message,onPick:h=>{n.pick(h),j()},onRefresh:j,onSidePanel:M?()=>v("ui/request-display-mode",{mode:"fullscreen"}).then(h=>{o.displayMode=h?.mode??o.displayMode,S(!0)}).catch(()=>{}):void 0}};function S(M=!1){let h=JSON.stringify([m,n.projects,n.args]);h===_&&!M||(_=h,c?c.update(m.map,w()):c=pe(e,m.map,w()))}function k(M){clearTimeout(r);let h=n.take(M??{});m={map:h.map,live:h.live,message:h.message},S(),d(),b(),h.again&&(r=setTimeout(j,h.again))}function j(){clearTimeout(r);let M=n.reads.ask();v("tools/call",{name:"mshr_map",arguments:n.args}).then(h=>{n.reads.current(M)&&k(h)}).catch(()=>{n.reads.current(M)&&(r=setTimeout(j,1e4))})}window.addEventListener("message",M=>{let h=M.data;if(!(!h||h.jsonrpc!=="2.0")){if(h.method===void 0){let D=i.get(h.id);return D?(i.delete(h.id),h.error?D.reject(h.error):D.resolve(h.result)):void 0}if(h.method==="ui/notifications/tool-result")return n.reads.supersede(),k(h.params);if(h.method==="ui/notifications/tool-input"){let D=h.params?.arguments;D?.cwd&&(n.args=D,n.reads.supersede());return}if(h.method==="ui/notifications/host-context-changed"){Object.assign(o,h.params),d();return}h.id!==void 0&&p({jsonrpc:"2.0",id:h.id,result:{}})}}),S(),v("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(M=>{o=M?.hostContext??{},d(),S(!0),a("ui/notifications/initialized",{})}).catch(()=>{})}return yt(Vt);})();\n';
@@ -13786,6 +13844,175 @@ function escapeHtml(s) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
+// packages/cli/dist/cursor.js
+import { readFileSync as readFileSync13, writeFileSync as writeFileSync8 } from "node:fs";
+import { join as join11 } from "node:path";
+var cursorPath = (store) => join11(store.dir, "wait.cursor");
+function readCursor(store) {
+  try {
+    return Number(readFileSync13(cursorPath(store), "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+}
+function writeCursor(store, n) {
+  writeFileSync8(cursorPath(store), String(n));
+}
+
+// packages/cli/dist/edits.js
+var import_yaml = __toESM(require_dist(), 1);
+
+// packages/cli/dist/input.js
+import { readFileSync as readFileSync14 } from "node:fs";
+var UsageError = class extends Error {
+};
+function readInput(file4) {
+  return readFileSync14(file4 === "-" ? 0 : file4, "utf8");
+}
+var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+function needId(rest) {
+  const id = rest[0];
+  if (!id)
+    throw new UsageError("missing node id");
+  return id;
+}
+
+// packages/cli/dist/edits.js
+function editOps(command, rest, values) {
+  let ops;
+  if (command === "add") {
+    const id = needId(rest);
+    const node = {};
+    if (values.run !== void 0)
+      node.run = values.run;
+    if (values.agent !== void 0)
+      node.agent = values.agent;
+    if (values.needs !== void 0)
+      node.needs = list(values.needs);
+    if (values.inputs !== void 0)
+      node.inputs = values.inputs;
+    if (values.outputs !== void 0)
+      node.outputs = values.outputs;
+    if (values.cwd !== void 0)
+      node.cwd = values.cwd;
+    if (values.timeout !== void 0)
+      node.timeout = Number(values.timeout);
+    if (values.runner !== void 0)
+      node.runner = values.runner;
+    if (values.team !== void 0)
+      node.team = values.team;
+    if (values.role !== void 0)
+      node.role = values.role;
+    if (values.review !== void 0)
+      node.review = values.review;
+    if (values.retries !== void 0)
+      node.retries = Number(values.retries);
+    if (values.fixes !== void 0)
+      node.fixes = values.fixes.flatMap((v) => list(v));
+    if (values.fingerprint !== void 0)
+      node.fingerprint = values.fingerprint;
+    ops = [{ op: values.replace ? "replace" : "add", id, node }];
+  } else if (command === "assign") {
+    const id = needId(rest);
+    if (!values.team && !values.lead)
+      throw new UsageError(`usage: ${mshCommand("assign")} <node> --team <t> [--role r] | --lead`);
+    ops = [{ op: "assign", id, team: values.lead ? null : values.team, ...values.role !== void 0 ? { role: values.role || null } : {} }];
+  } else if (command === "team") {
+    const [sub, name] = rest;
+    if (!name || sub !== "add" && sub !== "rm" && sub !== "merge") {
+      throw new UsageError(`usage: ${mshCommand("team")} add <name> [--owns glob]... [--runner r] | ${mshCommand("team")} rm <name> | ${mshCommand("team")} merge <name> --into <t>`);
+    }
+    if (sub === "merge" && !values.into)
+      throw new UsageError(`usage: ${mshCommand("team")} merge <name> --into <t>`);
+    ops = sub === "add" ? [{ op: "team", name, team: { ...values.owns ? { owns: values.owns } : {}, ...values.runner ? { runner: values.runner } : {} } }] : [];
+  } else if (command === "rm") {
+    if (rest.length === 0)
+      needId(rest);
+    ops = rest.map((id) => ({ op: "remove", id }));
+  } else if (command === "dep") {
+    if (values.needs === void 0)
+      throw new UsageError("missing --needs");
+    ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
+  } else if (command === "rerun") {
+    if (rest.length === 0)
+      needId(rest);
+    ops = rest.map((id) => ({ op: "rerun", id, ...values.note ? { note: values.note } : {} }));
+  } else {
+    const parsed = (0, import_yaml.parse)(readInput(rest[0] ?? "-"));
+    ops = Array.isArray(parsed) ? parsed : parsed?.ops;
+    if (!Array.isArray(ops))
+      throw new UsageError("patch must be a list of ops");
+  }
+  return ops;
+}
+function applyEdits(store, ops) {
+  return store.withLock(() => {
+    const before = deriveState(store.events());
+    const result = patchGraph(store, ops);
+    const events = store.events();
+    const after = deriveState(events);
+    const released = [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
+    return { result, released, events };
+  });
+}
+
+// packages/cli/dist/plan.js
+import { basename as basename5, relative as relative2, resolve as resolve6 } from "node:path";
+var import_yaml2 = __toESM(require_dist(), 1);
+function loadGraph(file4) {
+  const text2 = readInput(file4);
+  try {
+    return (0, import_yaml2.parse)(text2);
+  } catch (e) {
+    const msg = e.message;
+    if (/\[[^\]\n]*\{\w+\}/.test(text2) && /flow|Missing ,/i.test(msg)) {
+      throw new UsageError(`${msg}
+hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
+    }
+    throw e;
+  }
+}
+function planCommand(file4, replace, json, openOrInit2, out) {
+  const expanded = expandTemplates(loadGraph(file4));
+  const graph = expandReviews(expanded.graph);
+  const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  if (errors.length > 0) {
+    if (json)
+      console.log(JSON.stringify({ ok: false, errors }));
+    else
+      for (const e of errors)
+        console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+    return 1;
+  }
+  const store = openOrInit2();
+  const source = file4 === "-" ? "-" : relative2(store.root, resolve6(file4));
+  const result = store.withLock(() => {
+    const installed = installPlan2(store, graph, source, replace);
+    if (installed.kind === "planned")
+      writeCursor(store, installed.cursor);
+    return installed;
+  });
+  if (result.kind === "running") {
+    throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
+  }
+  if (result.kind === "conflict") {
+    const name = basename5(source).replace(/\.(ya?ml|json)$/, "");
+    throw new UsageError(`this would replace the graph planned from ${result.source}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file4} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file4} --replace`);
+  }
+  const nodes = Object.values(graph.nodes);
+  const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
+  const warnings = planWarnings(graph);
+  const warnText = warnings.length > 0 ? `
+hints (not errors):
+${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
+  out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
+    ok: true,
+    nodes: nodes.length,
+    warnings
+  });
+  return 0;
+}
+
 // packages/cli/dist/mcp.js
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -13794,15 +14021,15 @@ import { createInterface } from "node:readline";
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync3, mkdirSync as mkdirSync4, openSync as openSync3, readFileSync as readFileSync11, renameSync as renameSync4, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync8 } from "node:fs";
+import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync15, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync9 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join10 } from "node:path";
+import { join as join12 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join10(process.env.XDG_STATE_HOME || join10(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join10(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join12(process.env.XDG_STATE_HOME || join12(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join12(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync11(file3(), "utf8"));
+    const list2 = JSON.parse(readFileSync15(file3(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -13819,8 +14046,8 @@ function locked(fn) {
       closeSync3(openSync3(lock, "wx"));
     } catch {
       try {
-        if (Date.now() - statSync4(lock).mtimeMs > 5e3)
-          rmSync5(lock, { force: true });
+        if (Date.now() - statSync5(lock).mtimeMs > 5e3)
+          rmSync6(lock, { force: true });
       } catch {
       }
       sleepSync(20);
@@ -13829,20 +14056,20 @@ function locked(fn) {
     try {
       fn();
     } finally {
-      rmSync5(lock, { force: true });
+      rmSync6(lock, { force: true });
     }
     return;
   }
 }
 function recordProject(path, at = Date.now(), graph) {
   try {
-    mkdirSync4(stateHome(), { recursive: true });
+    mkdirSync5(stateHome(), { recursive: true });
     locked(() => {
       const key = physical(path);
       const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
       const tmp = `${file3()}.${process.pid}.tmp`;
-      writeFileSync8(tmp, JSON.stringify(list2, null, 1) + "\n");
-      renameSync4(tmp, file3());
+      writeFileSync9(tmp, JSON.stringify(list2, null, 1) + "\n");
+      renameSync3(tmp, file3());
     });
   } catch {
   }
@@ -14060,34 +14287,34 @@ function mapView(version) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync12, renameSync as renameSync5, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join11 } from "node:path";
-var DIR = () => join11(stateHome(), "sessions");
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync7, statSync as statSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { join as join13 } from "node:path";
+var DIR = () => join13(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join11(DIR(), `${session}.json`);
+var recordPath2 = (session) => join13(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
-    mkdirSync5(DIR(), { recursive: true });
+    mkdirSync6(DIR(), { recursive: true });
     const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
     const file4 = recordPath2(session);
     const tmp = `${file4}.${process.pid}.tmp`;
-    writeFileSync9(tmp, JSON.stringify(rec) + "\n");
-    renameSync5(tmp, file4);
+    writeFileSync10(tmp, JSON.stringify(rec) + "\n");
+    renameSync4(tmp, file4);
     for (const f of readdirSync3(DIR())) {
-      const p = join11(DIR(), f);
-      if (at - statSync5(p).mtimeMs > KEEP_MS)
-        rmSync6(p, { force: true });
+      const p = join13(DIR(), f);
+      if (at - statSync6(p).mtimeMs > KEEP_MS)
+        rmSync7(p, { force: true });
     }
   } catch {
   }
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync12(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync16(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -14107,6 +14334,8 @@ var MARK = {
   skipped: "\xB7"
 };
 function waitReason(state, events, start, idle) {
+  const first = planIndex(events) + 1;
+  start = Math.max(start, first);
   const newEvents = events.slice(start);
   const optional = (id) => state.graph?.nodes[id]?.optional === true;
   const statuses = [...state.nodes].map(([id, n]) => n.status === "failed" && optional(id) ? "succeeded" : n.status);
@@ -14118,7 +14347,7 @@ function waitReason(state, events, start, idle) {
     const e = events[i];
     if (e.type !== "finish")
       return false;
-    for (let j = i - 1; j >= 0; j--) {
+    for (let j = i - 1; j >= first; j--) {
       const p = events[j];
       if (p.type === "finish" && p.id === e.id)
         return p.status === "failed" && p.outputHash === e.outputHash && p.summary === e.summary;
@@ -14251,9 +14480,9 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, existsSync as existsSync7, mkdirSync as mkdirSync6, readFileSync as readFileSync14, writeFileSync as writeFileSync10 } from "node:fs";
+import { chmodSync, existsSync as existsSync9, mkdirSync as mkdirSync7, readFileSync as readFileSync18, writeFileSync as writeFileSync11 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename5, dirname as dirname4, join as join12, resolve as resolve6 } from "node:path";
+import { basename as basename6, dirname as dirname5, join as join14, resolve as resolve7 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync4 } from "node:child_process";
@@ -14503,7 +14732,7 @@ var dist_default3 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { readFileSync as readFileSync13 } from "node:fs";
+import { readFileSync as readFileSync17 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -14545,7 +14774,7 @@ function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
   if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync13(file4, "utf8");
+  const text2 = readFileSync17(file4, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -14727,11 +14956,11 @@ async function membersUp(store, opts) {
   const graph = deriveState(store.events()).graph;
   const owns = graph?.teams?.[opts.team]?.owns ?? [];
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
-  const term = opts.term.startsWith(".") ? resolve6(opts.term) : opts.term;
+  const term = opts.term.startsWith(".") ? resolve7(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join12(store.runDir(`_member-${who.name}`), "boot.md");
-      writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      const bootFile = join14(store.runDir(`_member-${who.name}`), "boot.md");
+      writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
         name: who.name,
@@ -14769,7 +14998,7 @@ function moveMember(store, name, team, roles) {
   const { deferred } = moveSession(store, name, team, roles);
   return deferred ? { text: `${name} will move to ${team} after its current node`, data: { deferred } } : { text: `${name} moved to ${team}`, data: { deferred } };
 }
-var signalsPath = (store) => join12(store.dir, "signals.json");
+var signalsPath = (store) => join14(store.dir, "signals.json");
 function touchedSince(events) {
   return events.filter((e) => e.type === "touched");
 }
@@ -14783,8 +15012,8 @@ function newSignals(store, events) {
   );
   let seen = {};
   try {
-    if (existsSync7(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync14(signalsPath(store), "utf8"));
+    if (existsSync9(signalsPath(store))) {
+      const raw = JSON.parse(readFileSync18(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -14797,7 +15026,7 @@ function newSignals(store, events) {
   for (const [k, t] of Object.entries(seen))
     if (now - t > SIGNAL_FORGET_MS)
       delete seen[k];
-  writeFileSync10(signalsPath(store), JSON.stringify(seen));
+  writeFileSync11(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
 function orgView(store) {
@@ -14837,12 +15066,12 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join12(store.dir, "bin");
-  mkdirSync6(dir2, { recursive: true });
+  const dir2 = join14(store.dir, "bin");
+  mkdirSync7(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename5(self) === "members.js" ? join12(dirname4(self), "index.js") : self;
-  const shim = join12(dir2, "msh");
-  writeFileSync10(shim, `#!/bin/sh
+  const cli = basename6(self) === "members.js" ? join14(dirname5(self), "index.js") : self;
+  const shim = join14(dir2, "msh");
+  writeFileSync11(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -14850,11 +15079,11 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync15(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync19(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file4 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
-  const found = candidates.find((p) => existsSync8(p));
+  const found = candidates.find((p) => existsSync10(p));
   if (!found)
     throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
   return found;
@@ -14938,25 +15167,6 @@ function helpFor(command) {
     return HELP;
   return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
-var UsageError = class extends Error {
-};
-function readInput(file4) {
-  return readFileSync15(file4 === "-" ? 0 : file4, "utf8");
-}
-function loadGraph(file4) {
-  const text2 = readInput(file4);
-  try {
-    return (0, import_yaml.parse)(text2);
-  } catch (e) {
-    const msg = e.message;
-    if (/\[[^\]\n]*\{\w+\}/.test(text2) && /flow|Missing ,/i.test(msg)) {
-      throw new UsageError(`${msg}
-hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
-    }
-    throw e;
-  }
-}
-var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 var used;
 var opened = (store) => used = store;
 var openOrInit = () => opened(Store.find(process.cwd()) ?? Store.init(projectRoot(process.cwd()) ?? process.cwd()));
@@ -14976,18 +15186,20 @@ function requireStore() {
   }
   return opened(store);
 }
-function startWorker(store) {
+function startWorker(store, plan) {
   if (workerPid(store) !== null)
     return;
+  if (plan < 0)
+    return;
   const cli = fileURLToPath3(import.meta.url);
-  spawn2(process.execPath, [cli, "__worker"], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
+  spawn2(process.execPath, [cli, "__worker", String(plan)], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
 }
 var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main(argv) {
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
   if (values.dir !== void 0) {
-    process.chdir(resolve7(values.dir));
+    process.chdir(resolve8(values.dir));
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }
@@ -14998,7 +15210,7 @@ async function main(argv) {
       delete process.env.MSHR_GRAPH;
   }
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync15(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync19(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const out = (text3, data) => console.log(json ? JSON.stringify(data) : text3);
@@ -15030,7 +15242,7 @@ async function main(argv) {
       if (values.path)
         console.log(path);
       else
-        process.stdout.write(readFileSync15(path, "utf8"));
+        process.stdout.write(readFileSync19(path, "utf8"));
       return 0;
     }
     case "init": {
@@ -15038,58 +15250,21 @@ async function main(argv) {
       out(`initialized ${store.dir}`, { ok: true, dir: store.dir });
       return 0;
     }
-    case "plan": {
-      const file4 = rest[0] ?? "mshr.yaml";
-      const expanded = expandTemplates(loadGraph(file4));
-      const graph = expandReviews(expanded.graph);
-      const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
-      if (errors.length > 0) {
-        if (json)
-          console.log(JSON.stringify({ ok: false, errors }));
-        else
-          for (const e of errors)
-            console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-        return 1;
-      }
-      const store = openOrInit();
-      if (workerPid(store) !== null) {
-        throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
-      }
-      const source = file4 === "-" ? "-" : relative2(store.root, resolve7(file4));
-      const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
-      const prevSource = lastPlan?.type === "plan" ? lastPlan.source ?? "mshr.yaml" : void 0;
-      if (prevSource && prevSource !== source && !values.replace) {
-        const name = basename6(source).replace(/\.(ya?ml|json)$/, "");
-        throw new UsageError(`this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file4} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file4} --replace`);
-      }
-      store.append({ type: "plan", graph, source });
-      writeCursor(store, store.events().length);
-      const nodes = Object.values(graph.nodes);
-      const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
-      const warnings = planWarnings(graph);
-      const warnText = warnings.length > 0 ? `
-hints (not errors):
-${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
-      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
-        ok: true,
-        nodes: nodes.length,
-        warnings
-      });
-      return 0;
-    }
+    case "plan":
+      return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out);
     case "run": {
       const store = requireStore();
-      if (!deriveState(store.events()).graph)
+      const run = beginRun(store);
+      if (!run)
         throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-      const wasRunning = workerPid(store) !== null;
-      store.append({ type: "reset" });
+      const { plan, wasRunning } = run;
       if (values.foreground) {
-        await workerMain(store);
+        await workerMain(store, {}, plan);
         const events = store.events();
         const state = deriveState(events);
         out(renderStatus(state, events), statusJson(state));
       } else {
-        startWorker(store);
+        startWorker(store, plan);
         out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
       }
       return 0;
@@ -15097,7 +15272,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     case "__worker": {
       const store = requireStore();
       const ads = await memberAdapters(store);
-      await workerMain(store, { onTick: () => throttledReconcile(store, ads) });
+      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0] === void 0 ? void 0 : Number(rest[0]));
       return 0;
     }
     case "work": {
@@ -15149,6 +15324,7 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
         if (!values.team || !values.role) {
           throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
         }
+        const plan = planIndex(store.events());
         r = await membersUp(store, {
           team: values.team,
           roles: list(values.role),
@@ -15157,7 +15333,7 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
           term: values.term ?? "tmux",
           group: values.group ?? defaultGroup(store.root)
         });
-        startWorker(store);
+        startWorker(store, plan);
       } else if (sub === "down") {
         r = await membersDown(store, { team: values.team, names: rest.slice(1) });
       } else {
@@ -15191,40 +15367,40 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
         throw new UsageError("no graph");
       const askCaller = callerOf(values.as, values.session);
       const asker = askCaller?.name ?? "lead";
-      let id = "";
-      for (let n = 1; ; n++) {
-        if (`ask-${n}` in deriveState(store.events()).graph.nodes)
-          continue;
-        id = `ask-${n}`;
-        try {
-          patchGraph(store, [
-            {
-              op: "add",
-              id,
-              node: {
-                agent: `Question from ${asker} for the ${values.role} role: ${text2()}
+      const { id, plan } = store.withLock(() => {
+        const events = store.events();
+        const nodes = deriveState(events).graph.nodes;
+        let n = 1;
+        while (`ask-${n}` in nodes)
+          n++;
+        const id2 = `ask-${n}`;
+        patchGraph(store, [
+          {
+            op: "add",
+            id: id2,
+            node: {
+              agent: `Question from ${asker} for the ${values.role} role: ${text2()}
 Answer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
-                role: values.role,
-                askedBy: asker,
-                ...askCaller?.session ? { askedSession: askCaller.session } : {},
-                ...values.wait ? { askWaits: true } : {}
-              }
+              role: values.role,
+              askedBy: asker,
+              ...askCaller?.session ? { askedSession: askCaller.session } : {},
+              ...values.wait ? { askWaits: true } : {}
             }
-          ]);
-          break;
-        } catch (err) {
-          if (!(err instanceof PatchError) || !err.errors.some((e) => e.message.startsWith("already exists")))
-            throw err;
-        }
-      }
-      startWorker(store);
+          }
+        ]);
+        return { id: id2, plan: planIndex(events) };
+      });
+      startWorker(store, plan);
       if (!values.wait) {
         out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
         return 0;
       }
       const deadline = Date.now() + Number(values.timeout ?? 600) * 1e3;
       for (; ; ) {
-        const ns = deriveState(store.events()).nodes.get(id);
+        const events = store.events();
+        if (planIndex(events) !== plan)
+          throw new UsageError(`the plan was replaced while waiting for ${id}`);
+        const ns = deriveState(events).nodes.get(id);
         if (ns?.status === "succeeded" || ns?.status === "failed") {
           out(`${id} ${ns.status}:
 ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
@@ -15287,70 +15463,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     case "rerun":
     case "patch": {
       const store = openForEdit();
-      let ops;
-      if (command === "add") {
-        const id = needId(rest);
-        const node = {};
-        if (values.run !== void 0)
-          node.run = values.run;
-        if (values.agent !== void 0)
-          node.agent = values.agent;
-        if (values.needs !== void 0)
-          node.needs = list(values.needs);
-        if (values.inputs !== void 0)
-          node.inputs = values.inputs;
-        if (values.outputs !== void 0)
-          node.outputs = values.outputs;
-        if (values.cwd !== void 0)
-          node.cwd = values.cwd;
-        if (values.timeout !== void 0)
-          node.timeout = Number(values.timeout);
-        if (values.runner !== void 0)
-          node.runner = values.runner;
-        if (values.team !== void 0)
-          node.team = values.team;
-        if (values.role !== void 0)
-          node.role = values.role;
-        if (values.review !== void 0)
-          node.review = values.review;
-        if (values.retries !== void 0)
-          node.retries = Number(values.retries);
-        if (values.fixes !== void 0)
-          node.fixes = values.fixes.flatMap((v) => list(v));
-        if (values.fingerprint !== void 0)
-          node.fingerprint = values.fingerprint;
-        ops = [{ op: values.replace ? "replace" : "add", id, node }];
-      } else if (command === "assign") {
-        const id = needId(rest);
-        if (!values.team && !values.lead)
-          throw new UsageError(`usage: ${mshCommand("assign")} <node> --team <t> [--role r] | --lead`);
-        ops = [{ op: "assign", id, team: values.lead ? null : values.team, ...values.role !== void 0 ? { role: values.role || null } : {} }];
-      } else if (command === "team") {
-        const [sub, name] = rest;
-        if (!name || sub !== "add" && sub !== "rm" && sub !== "merge") {
-          throw new UsageError(`usage: ${mshCommand("team")} add <name> [--owns glob]... [--runner r] | ${mshCommand("team")} rm <name> | ${mshCommand("team")} merge <name> --into <t>`);
-        }
-        if (sub === "merge" && !values.into)
-          throw new UsageError(`usage: ${mshCommand("team")} merge <name> --into <t>`);
-        ops = sub === "add" ? [{ op: "team", name, team: { ...values.owns ? { owns: values.owns } : {}, ...values.runner ? { runner: values.runner } : {} } }] : [];
-      } else if (command === "rm") {
-        if (rest.length === 0)
-          needId(rest);
-        ops = rest.map((id) => ({ op: "remove", id }));
-      } else if (command === "dep") {
-        if (values.needs === void 0)
-          throw new UsageError("missing --needs");
-        ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
-      } else if (command === "rerun") {
-        if (rest.length === 0)
-          needId(rest);
-        ops = rest.map((id) => ({ op: "rerun", id, ...values.note ? { note: values.note } : {} }));
-      } else {
-        const parsed = (0, import_yaml.parse)(readInput(rest[0] ?? "-"));
-        ops = Array.isArray(parsed) ? parsed : parsed.ops;
-        if (!Array.isArray(ops))
-          throw new UsageError("patch must be a list of ops");
-      }
+      const ops = editOps(command, rest, values);
       if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
         let merged;
         try {
@@ -15365,8 +15478,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
             console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
-        if (hasStarted(store.events()))
-          startWorker(store);
+        const events2 = store.events();
+        if (hasStarted(events2))
+          startWorker(store, planIndex(events2));
         if (!merged) {
           out(`removed team ${rest[1]}`, { ok: true });
           return 0;
@@ -15378,10 +15492,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         });
         return 0;
       }
-      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
-      let result;
+      let edit;
       try {
-        result = patchGraph(store, ops);
+        edit = applyEdits(store, ops);
       } catch (err) {
         if (!(err instanceof PatchError))
           throw err;
@@ -15392,17 +15505,16 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
             console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
         return 1;
       }
-      const after = deriveState(store.events());
-      const released = claimedBefore.filter(([id]) => after.nodes.get(id)?.status !== "claimed");
+      const { result, released, events } = edit;
       for (const [id, by, session] of released)
         await tellReleased(store, id, by, session);
       const releasedText = released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
-      const started = hasStarted(store.events());
+      const started = hasStarted(events);
       if (started)
-        startWorker(store);
+        startWorker(store, planIndex(events));
       const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
       const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
-      const planned = [...store.events()].reverse().find((e) => e.type === "plan");
+      const planned = events[planIndex(events)];
       const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : void 0;
       const changesGraph = ops.some((op) => op.op !== "rerun");
       const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
@@ -15419,9 +15531,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       if (!graph)
         throw new UsageError("no graph");
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
-      const yamlText = (0, import_yaml.stringify)({ ...graph, nodes });
+      const yamlText = (0, import_yaml3.stringify)({ ...graph, nodes });
       if (rest[0]) {
-        writeFileSync11(rest[0], yamlText);
+        writeFileSync12(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
@@ -15445,11 +15557,12 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     case "done": {
       const store = requireStore();
       const id = needId(rest);
-      const before = deriveState(store.events());
+      const events = store.events();
+      const before = deriveState(events);
       const claim = claimOf2(before, id, values.claim, values.takeover, "done");
       const summary = fileText() ?? values.summary;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync15(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync19(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -15461,8 +15574,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const declared = dn?.result ?? (dn?.planner ? "planner ops" : void 0);
       if (declared && result === void 0)
         throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
-      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
-      startWorker(store);
+      const r = completeAgent(store, id, { ...claim, plan: planIndex(events), summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
+      startWorker(store, planIndex(events));
       if (r.failed) {
         out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
         return 1;
@@ -15474,9 +15587,10 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const claim = claimOf2(deriveState(store.events()), id, values.claim, values.takeover, "fail");
-      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
-      startWorker(store);
+      const events = store.events();
+      const claim = claimOf2(deriveState(events), id, values.claim, values.takeover, "fail");
+      failAgent(store, id, { ...claim, plan: planIndex(events), reason: fileText() ?? values.reason });
+      startWorker(store, planIndex(events));
       out(`${id} failed`, { ok: true });
       return 0;
     }
@@ -15500,11 +15614,11 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve7(values.out ?? join13(store.dir, "map.html"));
-      writeFileSync11(file4, html);
+      const file4 = resolve8(values.out ?? join15(store.dir, "map.html"));
+      writeFileSync12(file4, html);
       if (values.open)
         openFile(file4);
-      out(`wrote ${relative2(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
+      out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
       return 0;
     }
     case "budget": {
@@ -15524,9 +15638,10 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         const usd = num(values.usd, "usd");
         const runs = num(values.runs, "runs");
         const budget = values.clear ? null : { ...before.graph.budget, ...usd !== void 0 ? { usd } : {}, ...runs !== void 0 ? { agentRuns: runs } : {} };
-        patchGraph(store, [{ op: "budget", budget }]);
-        if (hasStarted(store.events()))
-          startWorker(store);
+        patchGraph(store, [{ op: "budget", budget }], { rev: before.rev });
+        const events = store.events();
+        if (hasStarted(events))
+          startWorker(store, planIndex(events));
       }
       const after = deriveState(store.events());
       const use = budgetUse(store.events());
@@ -15560,7 +15675,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync15(store.logPath(id), "utf8");
+          log2 = readFileSync19(store.logPath(id), "utf8");
         } catch {
         }
         if (json)
@@ -15582,17 +15697,6 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
     default:
       throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
-}
-var cursorPath = (store) => join13(store.dir, "wait.cursor");
-function readCursor(store) {
-  try {
-    return Number(readFileSync15(cursorPath(store), "utf8")) || 0;
-  } catch {
-    return 0;
-  }
-}
-function writeCursor(store, n) {
-  writeFileSync11(cursorPath(store), String(n));
 }
 function callerOf(as, session) {
   const name = as ?? process.env.MSHR_MEMBER;
@@ -15642,12 +15746,6 @@ function claimOf2(state, id, claim, take, verb) {
   }
   const ns = state.nodes.get(id);
   throw new UsageError(`${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), add --takeover.`);
-}
-function needId(rest) {
-  const id = rest[0];
-  if (!id)
-    throw new UsageError("missing node id");
-  return id;
 }
 function reasonText(reason) {
   switch (reason) {

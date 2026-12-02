@@ -2,7 +2,7 @@
 import { commandOf, parseCli, READ_ONLY } from "./argv.js";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   claimNext,
@@ -15,19 +15,15 @@ import {
   PatchError,
   nodeKind,
   Store,
-  validateGraph,
+  beginRun,
+  planIndex,
   workerMain,
   workerPid,
-  type GraphSpec,
   type NodeSpec,
-  type PatchOp,
   describeSignal,
   mshCommand,
   loadMembers,
   membersActive,
-  expandReviews,
-  expandTemplates,
-  planWarnings,
   addNote,
   readNotes,
   loadAdapter,
@@ -53,8 +49,12 @@ import {
   sharePaths,
   projectRoot,
 } from "@mshr/core";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
+import { readCursor, writeCursor } from "./cursor.js";
+import { applyEdits, editOps } from "./edits.js";
+import { list, needId, UsageError } from "./input.js";
+import { planCommand } from "./plan.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
@@ -169,33 +169,6 @@ function helpFor(command: string): string {
   return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
 
-class UsageError extends Error {}
-
-function readInput(file: string): string {
-  return readFileSync(file === "-" ? 0 : file, "utf8");
-}
-
-/** YAML 1.2는 JSON을 포함하므로 둘 다 같은 파서로 읽는다. */
-function loadGraph(file: string): GraphSpec {
-  const text = readInput(file);
-  try {
-    return parseYaml(text) as GraphSpec;
-  } catch (e) {
-    // [research-{tool}]처럼 [] 안의 {이름}은 YAML이 맵으로 읽는다. 흔한 실수라 고칠 방법을 붙인다.
-    const msg = (e as Error).message;
-    if (/\[[^\]\n]*\{\w+\}/.test(text) && /flow|Missing ,/i.test(msg)) {
-      throw new UsageError(`${msg}\nhint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
-    }
-    throw e;
-  }
-}
-
-const list = (v: string | undefined): string[] =>
-  (v ?? "")
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
-
 /**
  * 이 명령이 실제로 연 그래프. 세션 기록(trace)과 최근 프로젝트 기록은 이것만 적는다:
  * 도움말처럼 그래프를 열지 않은 명령은 아무것도 남기지 않는다.
@@ -233,10 +206,11 @@ function requireStore(): Store {
   return opened(store);
 }
 
-function startWorker(store: Store): void {
+function startWorker(store: Store, plan: number): void {
   if (workerPid(store) !== null) return;
+  if (plan < 0) return;
   const cli = fileURLToPath(import.meta.url);
-  spawn(process.execPath, [cli, "__worker"], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [cli, "__worker", String(plan)], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -306,59 +280,21 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
-    case "plan": {
-      const file = rest[0] ?? "mshr.yaml";
-      const expanded = expandTemplates(loadGraph(file));
-      const graph = expandReviews(expanded.graph);
-      const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
-      if (errors.length > 0) {
-        if (json) console.log(JSON.stringify({ ok: false, errors }));
-        else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-        return 1;
-      }
-      const store = openOrInit();
-      if (workerPid(store) !== null) {
-        throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
-      }
-      // 다른 파일에서 온 그래프를 말없이 덮어쓰지 않는다: 이름을 붙여 나란히 두거나 --replace.
-      const source = file === "-" ? "-" : relative(store.root, resolve(file));
-      const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
-      const prevSource = lastPlan?.type === "plan" ? (lastPlan.source ?? "mshr.yaml") : undefined;
-      if (prevSource && prevSource !== source && !values.replace) {
-        const name = basename(source).replace(/\.(ya?ml|json)$/, "");
-        throw new UsageError(
-          `this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. ` +
-            `To keep both, give this one a name: msh plan ${file} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). ` +
-            `To replace it: ${mshCommand("plan")} ${file} --replace`,
-        );
-      }
-      store.append({ type: "plan", graph, source });
-      writeCursor(store, store.events().length);
-      const nodes = Object.values(graph.nodes);
-      const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
-      const warnings = planWarnings(graph);
-      const warnText = warnings.length > 0 ? `\nhints (not errors):\n${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
-      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
-        ok: true,
-        nodes: nodes.length,
-        warnings,
-      });
-      return 0;
-    }
+    case "plan":
+      return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out);
 
     case "run": {
       const store = requireStore();
-      if (!deriveState(store.events()).graph) throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-      // 실행 중이어도 된다: 끝나지 않은 노드는 끝난 뒤 다시 평가되고 나머지는 바로 다시 평가된다.
-      const wasRunning = workerPid(store) !== null;
-      store.append({ type: "reset" });
+      const run = beginRun(store);
+      if (!run) throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
+      const { plan, wasRunning } = run;
       if (values.foreground) {
-        await workerMain(store);
+        await workerMain(store, {}, plan);
         const events = store.events();
         const state = deriveState(events);
         out(renderStatus(state, events), statusJson(state));
       } else {
-        startWorker(store);
+        startWorker(store, plan);
         out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
       }
       return 0;
@@ -367,7 +303,7 @@ async function main(argv: string[]): Promise<number> {
     case "__worker": {
       const store = requireStore();
       const ads = await memberAdapters(store);
-      await workerMain(store, { onTick: () => throttledReconcile(store, ads) });
+      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0] === undefined ? undefined : Number(rest[0]));
       return 0;
     }
 
@@ -424,6 +360,7 @@ async function main(argv: string[]): Promise<number> {
         if (!values.team || !values.role) {
           throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
         }
+        const plan = planIndex(store.events());
         r = await membersUp(store, {
           team: values.team,
           roles: list(values.role),
@@ -432,7 +369,7 @@ async function main(argv: string[]): Promise<number> {
           term: values.term ?? "tmux",
           group: values.group ?? defaultGroup(store.root),
         });
-        startWorker(store);
+        startWorker(store, plan);
       } else if (sub === "down") {
         r = await membersDown(store, { team: values.team, names: rest.slice(1) });
       } else {
@@ -465,38 +402,37 @@ async function main(argv: string[]): Promise<number> {
       if (!deriveState(store.events()).graph) throw new UsageError("no graph");
       const askCaller = callerOf(values.as, values.session);
       const asker = askCaller?.name ?? "lead";
-      // 그래프 수정은 잠금 안에서 일어나니, 동시에 물어 같은 번호를 골랐으면 뒤쪽이 already exists로 실패한다. 다음 번호로 다시.
-      let id = "";
-      for (let n = 1; ; n++) {
-        if (`ask-${n}` in deriveState(store.events()).graph!.nodes) continue;
-        id = `ask-${n}`;
-        try {
-          patchGraph(store, [
-            {
-              op: "add",
-              id,
-              node: {
-                agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
-                role: values.role,
-                askedBy: asker,
-                ...(askCaller?.session ? { askedSession: askCaller.session } : {}),
-                ...(values.wait ? { askWaits: true } : {}),
-              },
+      const { id, plan } = store.withLock(() => {
+        const events = store.events();
+        const nodes = deriveState(events).graph!.nodes;
+        let n = 1;
+        while (`ask-${n}` in nodes) n++;
+        const id = `ask-${n}`;
+        patchGraph(store, [
+          {
+            op: "add",
+            id,
+            node: {
+              agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
+              role: values.role,
+              askedBy: asker,
+              ...(askCaller?.session ? { askedSession: askCaller.session } : {}),
+              ...(values.wait ? { askWaits: true } : {}),
             },
-          ]);
-          break;
-        } catch (err) {
-          if (!(err instanceof PatchError) || !err.errors.some((e) => e.message.startsWith("already exists"))) throw err;
-        }
-      }
-      startWorker(store);
+          },
+        ]);
+        return { id, plan: planIndex(events) };
+      });
+      startWorker(store, plan);
       if (!values.wait) {
         out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
         return 0;
       }
       const deadline = Date.now() + Number(values.timeout ?? 600) * 1000;
       for (;;) {
-        const ns = deriveState(store.events()).nodes.get(id);
+        const events = store.events();
+        if (planIndex(events) !== plan) throw new UsageError(`the plan was replaced while waiting for ${id}`);
+        const ns = deriveState(events).nodes.get(id);
         if (ns?.status === "succeeded" || ns?.status === "failed") {
           out(`${id} ${ns.status}:\n${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
           return 0;
@@ -560,51 +496,7 @@ async function main(argv: string[]): Promise<number> {
     case "rerun":
     case "patch": {
       const store = openForEdit();
-      let ops: PatchOp[];
-      if (command === "add") {
-        const id = needId(rest);
-        const node: NodeSpec = {};
-        if (values.run !== undefined) node.run = values.run;
-        if (values.agent !== undefined) node.agent = values.agent;
-        if (values.needs !== undefined) node.needs = list(values.needs);
-        if (values.inputs !== undefined) node.inputs = values.inputs;
-        if (values.outputs !== undefined) node.outputs = values.outputs;
-        if (values.cwd !== undefined) node.cwd = values.cwd;
-        if (values.timeout !== undefined) node.timeout = Number(values.timeout);
-        if (values.runner !== undefined) node.runner = values.runner;
-        if (values.team !== undefined) node.team = values.team;
-        if (values.role !== undefined) node.role = values.role;
-        if (values.review !== undefined) node.review = values.review;
-        if (values.retries !== undefined) node.retries = Number(values.retries);
-        if (values.fixes !== undefined) node.fixes = values.fixes.flatMap((v) => list(v));
-        if (values.fingerprint !== undefined) node.fingerprint = values.fingerprint as NodeSpec["fingerprint"];
-        ops = [{ op: values.replace ? "replace" : "add", id, node }];
-      } else if (command === "assign") {
-        const id = needId(rest);
-        if (!values.team && !values.lead) throw new UsageError(`usage: ${mshCommand("assign")} <node> --team <t> [--role r] | --lead`);
-        ops = [{ op: "assign", id, team: values.lead ? null : values.team!, ...(values.role !== undefined ? { role: values.role || null } : {}) }];
-      } else if (command === "team") {
-        const [sub, name] = rest;
-        if (!name || (sub !== "add" && sub !== "rm" && sub !== "merge")) {
-          throw new UsageError(`usage: ${mshCommand("team")} add <name> [--owns glob]... [--runner r] | ${mshCommand("team")} rm <name> | ${mshCommand("team")} merge <name> --into <t>`);
-        }
-        if (sub === "merge" && !values.into) throw new UsageError(`usage: ${mshCommand("team")} merge <name> --into <t>`);
-        // 팀 합치기와 지우기는 세션 규칙이 걸려 있어 core가 검사부터 기록까지 한 잠금 안에서 한다.
-        ops = sub === "add" ? [{ op: "team", name, team: { ...(values.owns ? { owns: values.owns } : {}), ...(values.runner ? { runner: values.runner } : {}) } }] : [];
-      } else if (command === "rm") {
-        if (rest.length === 0) needId(rest);
-        ops = rest.map((id) => ({ op: "remove", id }));
-      } else if (command === "dep") {
-        if (values.needs === undefined) throw new UsageError("missing --needs");
-        ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
-      } else if (command === "rerun") {
-        if (rest.length === 0) needId(rest);
-        ops = rest.map((id) => ({ op: "rerun", id, ...(values.note ? { note: values.note } : {}) }));
-      } else {
-        const parsed = parseYaml(readInput(rest[0] ?? "-")) as PatchOp[] | { ops: PatchOp[] };
-        ops = Array.isArray(parsed) ? parsed : parsed.ops;
-        if (!Array.isArray(ops)) throw new UsageError("patch must be a list of ops");
-      }
+      const ops = editOps(command, rest, values);
       if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
         let merged: ReturnType<typeof mergeTeams> | undefined;
         try {
@@ -615,7 +507,8 @@ async function main(argv: string[]): Promise<number> {
           for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
-        if (hasStarted(store.events())) startWorker(store);
+        const events = store.events();
+        if (hasStarted(events)) startWorker(store, planIndex(events));
         if (!merged) {
           out(`removed team ${rest[1]}`, { ok: true });
           return 0;
@@ -627,10 +520,9 @@ async function main(argv: string[]): Promise<number> {
         });
         return 0;
       }
-      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession] as const);
-      let result;
+      let edit;
       try {
-        result = patchGraph(store, ops);
+        edit = applyEdits(store, ops);
       } catch (err) {
         if (!(err instanceof PatchError)) throw err;
         if (json) console.log(JSON.stringify({ ok: false, errors: err.errors }));
@@ -638,16 +530,15 @@ async function main(argv: string[]): Promise<number> {
         return 1;
       }
       // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
-      const after = deriveState(store.events());
-      const released = claimedBefore.filter(([id]) => after.nodes.get(id)?.status !== "claimed");
+      const { result, released, events } = edit;
       for (const [id, by, session] of released) await tellReleased(store, id, by, session);
       const releasedText =
         released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
-      const started = hasStarted(store.events());
-      if (started) startWorker(store);
+      const started = hasStarted(events);
+      if (started) startWorker(store, planIndex(events));
       const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
       const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
-      const planned = [...store.events()].reverse().find((e) => e.type === "plan");
+      const planned = events[planIndex(events)];
       const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : undefined;
       // rerun은 그래프를 바꾸지 않으니 파일 저장을 권하지 않는다.
       const changesGraph = ops.some((op) => op.op !== "rerun");
@@ -694,7 +585,8 @@ async function main(argv: string[]): Promise<number> {
     case "done": {
       const store = requireStore();
       const id = needId(rest);
-      const before = deriveState(store.events());
+      const events = store.events();
+      const before = deriveState(events);
       // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file을 읽지 않고 끝낸다.
       const claim = claimOf(before, id, values.claim, values.takeover, "done");
       const summary = fileText() ?? values.summary;
@@ -711,8 +603,8 @@ async function main(argv: string[]): Promise<number> {
       const declared = dn?.result ?? (dn?.planner ? "planner ops" : undefined);
       if (declared && result === undefined) throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
       // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
-      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
-      startWorker(store);
+      const r = completeAgent(store, id, { ...claim, plan: planIndex(events), summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
+      startWorker(store, planIndex(events));
       if (r.failed) {
         out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
         return 1;
@@ -725,9 +617,10 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const claim = claimOf(deriveState(store.events()), id, values.claim, values.takeover, "fail");
-      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
-      startWorker(store);
+      const events = store.events();
+      const claim = claimOf(deriveState(events), id, values.claim, values.takeover, "fail");
+      failAgent(store, id, { ...claim, plan: planIndex(events), reason: fileText() ?? values.reason });
+      startWorker(store, planIndex(events));
       out(`${id} failed`, { ok: true });
       return 0;
     }
@@ -773,8 +666,9 @@ async function main(argv: string[]): Promise<number> {
         const usd = num(values.usd, "usd");
         const runs = num(values.runs, "runs");
         const budget = values.clear ? null : { ...before.graph.budget, ...(usd !== undefined ? { usd } : {}), ...(runs !== undefined ? { agentRuns: runs } : {}) };
-        patchGraph(store, [{ op: "budget", budget }]);
-        if (hasStarted(store.events())) startWorker(store);
+        patchGraph(store, [{ op: "budget", budget }], { rev: before.rev });
+        const events = store.events();
+        if (hasStarted(events)) startWorker(store, planIndex(events));
       }
       const after = deriveState(store.events());
       const use = budgetUse(store.events());
@@ -829,20 +723,6 @@ async function main(argv: string[]): Promise<number> {
     default:
       throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
-}
-
-const cursorPath = (store: Store) => join(store.dir, "wait.cursor");
-
-function readCursor(store: Store): number {
-  try {
-    return Number(readFileSync(cursorPath(store), "utf8")) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeCursor(store: Store, n: number): void {
-  writeFileSync(cursorPath(store), String(n));
 }
 
 /**
@@ -905,12 +785,6 @@ function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: strin
     `${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). ` +
       `To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), add --takeover.`,
   );
-}
-
-function needId(rest: string[]): string {
-  const id = rest[0];
-  if (!id) throw new UsageError("missing node id");
-  return id;
 }
 
 function reasonText(reason: string): string {

@@ -97,7 +97,7 @@ function reach(e: TimedEvent): string[] | undefined {
 }
 
 /** 이벤트 로그를 재생해 현재 노드 상태를 만든다. 마지막 plan 이후만 본다. */
-export function deriveState(events: TimedEvent[], observe?: StateObserver): GraphState {
+export function deriveState(events: TimedEvent[], observe?: StateObserver, observeFrom = 0): GraphState {
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
   let rev = 0;
@@ -111,7 +111,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver): Grap
     return { ...prev, ...extra, stale: true, ...(force || note ? { restart: true } : {}) };
   };
 
-  const apply = (e: TimedEvent): void => {
+  // 상태가 같아도 새 시도를 시작한 경우 그 노드를 관찰자에게 알린다.
+  const apply = (e: TimedEvent): string | undefined => {
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
@@ -181,7 +182,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver): Grap
         break;
       case "start":
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
-        break;
+        return e.id;
       case "ready":
         if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
         break;
@@ -201,7 +202,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver): Grap
           ...(e.workspace !== undefined ? { claimWorkspace: e.workspace } : {}),
           ...(e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
         });
-        break;
+        return e.id;
       }
       case "finish": {
         // 배정의 결과는 그 배정이 지금도 유효할 때만 받는다.
@@ -237,8 +238,10 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver): Grap
     }
   };
 
-  for (const e of events) {
-    if (!observe) {
+  // 관찰 구간 이전의 기록도 재생한다. 계획을 교체해도 rev는 로그 전체에서 증가한다.
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!;
+    if (!observe || i < observeFrom) {
       apply(e);
       continue;
     }
@@ -246,9 +249,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver): Grap
     const ids = reach(e);
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    apply(e);
+    const restarted = apply(e);
     const changes: Transition[] = [];
-    const restarted = e.type === "start" ? e.id : undefined; // 도는 중에 다시 시작: 상태는 같아도 새 실행이다
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
       if (to !== from || id === restarted) changes.push({ id, ...(from ? { from } : {}), ...(to ? { to } : {}) });

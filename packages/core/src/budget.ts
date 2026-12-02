@@ -1,4 +1,4 @@
-import type { TimedEvent } from "./events.js";
+import { planIndex, type TimedEvent } from "./events.js";
 import type { Budget, GraphSpec } from "./types.js";
 
 /**
@@ -11,13 +11,7 @@ export interface BudgetUse {
 }
 
 export function budgetUse(events: TimedEvent[]): BudgetUse {
-  let start = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i]!.type === "plan") {
-      start = i;
-      break;
-    }
-  }
+  const start = Math.max(0, planIndex(events));
   let graph: GraphSpec | null = null;
   let usd = 0;
   let runs = 0;

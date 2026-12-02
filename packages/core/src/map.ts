@@ -1,5 +1,5 @@
 import { budgetUse } from "./budget.js";
-import type { FinishStatus, TimedEvent } from "./events.js";
+import { planIndex, type FinishStatus, type TimedEvent } from "./events.js";
 import { deriveState, isTerminal, type NodeState, type Transition } from "./state.js";
 import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
@@ -112,16 +112,9 @@ const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "r
 
 /** now: 조회 시각 (ms). 열린 구간은 여기까지 잰다. */
 export function buildMapData(events: TimedEvent[], graphName?: string, now = Date.now()): MapData | null {
-  let first = -1;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i]!.type === "plan") {
-      first = i;
-      break;
-    }
-  }
-  if (first < 0) return null;
-  const evs = events.slice(first);
-  const plan = evs[0] as Extract<TimedEvent, { type: "plan" }>;
+  const first = planIndex(events);
+  const plan = events[first];
+  if (plan?.type !== "plan") return null;
   const t0 = Date.parse(plan.ts);
   const at = (e: TimedEvent) => Math.max(0, (Date.parse(e.ts) - t0) / 1000);
 
@@ -199,9 +192,9 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       }
     }
   };
-  const state = deriveState(evs, follow);
+  const state = deriveState(events, follow, first);
 
-  const last = evs.at(-1)!;
+  const last = events.at(-1)!;
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
   const runners: Record<string, string> = {};
