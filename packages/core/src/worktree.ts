@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "./hash.js";
@@ -137,23 +137,39 @@ export function changedBetween(path: string, from: string, to: string): string[]
   return git(path, ["diff", "--name-only", from, to]).split("\n").filter(Boolean);
 }
 
+/** 커밋 at에서 파일 f의 내용 (없으면 undefined). */
+function blobAt(path: string, at: string, f: string): Buffer | undefined {
+  try {
+    return execFileSync("git", ["show", `${at}:${f}`], { cwd: path, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+  } catch {
+    return undefined;
+  }
+}
+
+/** 본 트리의 그 파일들이 커밋 at의 내용과 똑같은가 (at에서 지워진 파일은 본 트리에도 없어야 한다). */
+function mainTreeMatches(store: Store, path: string, at: string, files: string[]): boolean {
+  return files.every((f) => {
+    const want = blobAt(path, at, f);
+    const file = join(store.root, f);
+    if (!existsSync(file)) return want === undefined;
+    return want !== undefined && readFileSync(file).equals(want);
+  });
+}
+
 /**
- * from..to 변경이 본 트리 작업 디렉터리에 들어가 있게 한다 (전부 아니면 전무). 몇 번 불러도 결과가 같다:
- * 이미 들어가 있으면(거꾸로 빼낼 수 있으면) 아무것도 하지 않는다.
+ * from..to 변경을 본 트리 작업 디렉터리에 적용한다 (전부 아니면 전무). 반영 판단은 여기 한 곳에서만 한다.
+ *
+ * - first: 처음 반영. 패치를 그대로 적용한다 (이미 들어간 것처럼 보여도 추측하지 않는다).
+ * - resume: 지난 시도가 반영 예정(stage)만 남기고 멈췄다. 바뀐 파일이 모두 to의 내용과 똑같으면 그 반영은 이미 끝난 것이고,
+ *   아니면 처음처럼 적용한다. git apply는 전부 아니면 전무라, 반쯤 들어간 상태는 없다.
  */
-export function ensureApplied(store: Store, path: string, from: string, to: string): ApplyResult {
+export function applyCommit(store: Store, path: string, from: string, to: string, mode: "first" | "resume"): ApplyResult {
   const files = changedBetween(path, from, to);
   if (files.length === 0) return { ok: true, files, commit: to };
+  if (mode === "resume" && mainTreeMatches(store, path, to, files)) return { ok: true, files, commit: to };
   const patch = execFileSync("git", ["diff", "--binary", from, to], { cwd: path, maxBuffer: 256 * 1024 * 1024 });
-  const apply = (args: string[]) => execFileSync("git", ["apply", "--whitespace=nowarn", ...args, "-"], { cwd: store.root, input: patch, stdio: ["pipe", "pipe", "pipe"] });
   try {
-    apply(["--check", "--reverse"]);
-    return { ok: true, files, commit: to }; // 이미 반영됨 (지난 시도가 반영 뒤에 멈췄다)
-  } catch {
-    // 아직 반영되지 않음
-  }
-  try {
-    apply([]);
+    execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { cwd: store.root, input: patch, stdio: ["pipe", "pipe", "pipe"] });
     return { ok: true, files, commit: to };
   } catch (e) {
     const err = (e as { stderr?: Buffer }).stderr?.toString().trim() ?? String(e);
@@ -163,7 +179,7 @@ export function ensureApplied(store: Store, path: string, from: string, to: stri
 
 /** 헤드리스 실행: worktree의 변경을 커밋하고, base 이후 변경만 본 트리 작업 디렉터리에 적용한다 (전부 아니면 전무). */
 export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): ApplyResult {
-  return ensureApplied(store, path, base, commitWorkspace(path, message, share));
+  return applyCommit(store, path, base, commitWorkspace(path, message, share), "first");
 }
 
 export function removeWorktree(store: Store, member: string): void {

@@ -38,6 +38,8 @@ import {
   overBudget,
   buildMapData,
   transition,
+  held,
+  decide,
   type Claim,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
@@ -112,7 +114,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
   msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
   msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
-  msh task <id>                show a node's task again
+  msh task <id> [--as <member>] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
   msh unlock                   remove a graph lock left by an msh process that is gone
 
@@ -360,7 +362,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "task": {
-      const r = taskText(requireStore(), needId(rest));
+      const r = taskText(requireStore(), needId(rest), values.as);
       out(r.text, r.data);
       return 0;
     }
@@ -840,8 +842,15 @@ async function tellReleased(store: Store, id: string, by: string | undefined): P
 function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined): Claim {
   if (state.graph?.nodes[id]?.agent === undefined || !state.nodes.has(id)) throw new UsageError(`not an agent node: ${id}`);
   if (claim !== undefined && take) throw new UsageError("give either --claim or --takeover, not both");
-  if (claim !== undefined) return { claim };
-  if (take) return { takeover: true };
+  // 파일을 읽기 전에 배정부터 본다 (지난 배정이면 Refusal). core가 잠금 안에서 한 번 더 확인한다.
+  if (claim !== undefined) {
+    held(state, id, claim);
+    return { claim };
+  }
+  if (take) {
+    decide(state, { type: "takeover", id, token: "check" });
+    return { takeover: true };
+  }
   const ns = state.nodes.get(id)!;
   throw new UsageError(
     `msh done/fail needs the claim token of your assignment: --claim <token> (msh next and msh work print the exact command). ` +

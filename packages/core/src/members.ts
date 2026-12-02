@@ -94,6 +94,17 @@ export function memberWork(state: GraphState, m: { name?: string; team: string; 
 const busyWith = (state: GraphState, name: string) =>
   [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
 
+/**
+ * 멤버의 지금 상태. 무엇을 쥐고 있는지는 이벤트(claim)에서만 나온다: 쥔 노드가 있으면 busy,
+ * 없으면 members.json의 세션 상태 (busy로 남아 있어도 쥔 것이 없으면 idle).
+ * 사람에게 보이는 표와 JSON 출력이 모두 이것을 쓴다.
+ */
+export function memberStatus(state: GraphState, name: string, m: MemberInfo): { state: MemberInfo["state"]; task?: string } {
+  const task = busyWith(state, name);
+  if (task) return { state: "busy", task };
+  return { state: m.state === "busy" ? "idle" : m.state };
+}
+
 /** 대화형 에이전트가 사람의 확인을 기다릴 때 화면에 보이는 문구. */
 const ATTENTION_PATTERNS = [
   /Do you want to proceed\?/i,

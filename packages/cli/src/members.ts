@@ -12,6 +12,7 @@ import {
   loadAdapter,
   loadMembers,
   memberWork,
+  memberStatus,
   orgSignals,
   ensureWorktree,
   isGitRepo,
@@ -138,10 +139,19 @@ export function roleNotesText(store: Store, roles: string[]): string {
   return parts.map(([r, t]) => `\nshared notes for role ${r} (follow these):\n${t}`).join("");
 }
 
-export function taskText(store: Store, id: string): CmdResult {
-  const task = describeTask(deriveState(store.events()), id, store);
-  if (!task) throw new Error(`not an agent node: ${id}`);
-  return { text: renderTask(task), data: { task } };
+/**
+ * msh task: 노드 설명. token은 지금 그 배정을 쥔 쪽에게만 붙는다
+ * (--as 멤버가 쥐고 있거나, --as 없이 리드가 쥐고 있을 때).
+ */
+export function taskText(store: Store, id: string, as?: string): CmdResult {
+  const state = deriveState(store.events());
+  const task = describeTask(state, id, store);
+  const ns = state.nodes.get(id);
+  if (!task || !ns) throw new Error(`not an agent node: ${id}`);
+  const mine = ns.status === "claimed" && ns.claimToken !== undefined && (as === undefined ? ns.claimedBy === undefined : ns.claimedBy === as);
+  const full = mine ? { ...task, claim: ns.claimToken } : task;
+  const status = { status: ns.status, ...(ns.claimedBy ? { claimedBy: ns.claimedBy } : {}) };
+  return { text: renderTask(full, status), data: { task: full, status } };
 }
 
 export interface UpOptions {
@@ -335,6 +345,8 @@ export function orgView(store: Store): CmdResult {
   const graph = state.graph;
   if (!graph) return { text: "no graph", data: {} };
   const members = loadMembers(store);
+  // 표와 JSON이 같은 계산을 쓴다.
+  const view = Object.fromEntries(Object.entries(members).map(([n, m]) => [n, { ...m, ...memberStatus(state, n, m) }]));
   const lines: string[] = [];
   const teams = Object.entries(graph.teams ?? {});
   if (teams.length === 0) lines.push("no teams (every agent node goes to the lead or a runner)");
@@ -345,9 +357,9 @@ export function orgView(store: Store): CmdResult {
       `team ${name}${t.runner ? ` (runner ${t.runner})` : ""}  owns ${(t.owns ?? []).join(" ") || "-"}  ` +
         `nodes: ${nodes.length} (${count("ready")} ready, ${count("claimed")} in progress, ${nodes.filter(([id]) => ["succeeded", "cached"].includes(state.nodes.get(id)?.status ?? "")).length} done)`,
     );
-    for (const [mname, m] of Object.entries(members).filter(([, m]) => m.team === name)) {
-      const task = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === mname)?.[0];
-      lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${(task ? "busy" : m.state).padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
+    for (const [mname, m] of Object.entries(view).filter(([, m]) => m.team === name)) {
+      const task = m.task;
+      lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
     }
   }
   // 아직 끝나지 않은 노드만 센다. 역할만 정한 노드(리뷰, 질문)는 팀 바깥 일로 따로 보여 준다.
@@ -361,7 +373,7 @@ export function orgView(store: Store): CmdResult {
   if (lead.length > 0) lines.push(`lead (unassigned): ${lead.join(", ")}`);
   const signals = orgSignals(state, members, touchedSince(events));
   if (signals.length > 0) lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
-  return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };
+  return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 
 /** 지금 실행 중인 msh를 그대로 부르는 shim (.mshr/bin/msh). 멤버 PATH 맨 앞에 둔다. */

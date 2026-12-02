@@ -7,6 +7,7 @@ import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
+import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
 import { detectTouched, isolationOf, sharePaths } from "./members.js";
 import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./worktree.js";
@@ -99,7 +100,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})`
             : null;
       if (skipWhy) {
-        store.append({ type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
+        recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -124,14 +125,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (hit) {
         const { outputs: _files, ...entry } = hit;
         decide("cached");
-        store.restoreLog(key, id);
-        store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
+        if (recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "cached", key, ...entry, rev: state.rev })) store.restoreLog(key, id);
         progressed = true;
         continue;
       }
       if (node.agent !== undefined && !runner) {
         decide("handed-over");
-        store.append({ type: "ready", id, key, rev: state.rev });
+        recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -169,8 +169,14 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             cwd: resolve(worktree?.path ?? store.root, node.cwd ?? "."),
             ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
           }));
+        // 잠금 안에서 시작이 승인됐을 때만 실행한다 (그 사이 그래프가 바뀌었으면 옛 명령을 돌리지 않는다).
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          // 그래프가 바뀌었다: 이 판에서 고른 나머지도 낡았으니 새로 읽고 다시 고른다.
+          perRunner.set(rname, used);
+          progressed = true;
+          break;
+        }
         decide("ran");
-        store.append({ type: "start", id, key, rev: state.rev });
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -184,8 +190,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
         });
       } else {
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          progressed = true;
+          break;
+        }
         decide("ran");
-        store.append({ type: "start", id, key, rev: state.rev });
         job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));
@@ -196,6 +205,19 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     if (running.size === 0) return;
     await Promise.race([...running.values(), sleep(pollMs)]);
   }
+}
+
+/**
+ * 워커가 읽은 그래프 판(rev)이 그대로이고 노드가 아직 pending일 때만 이벤트를 기록한다. 기록했으면 true.
+ * 시작(start)은 이 승인이 난 뒤에만 프로세스를 띄운다: 고른 직후 그래프가 바뀌면 지워졌거나 바뀐 명령을 실행하지 않는다.
+ */
+function recordIfCurrent(store: Store, rev: number, id: string, event: Event): boolean {
+  return store.withLock(() => {
+    const now = deriveState(store.events());
+    if (now.rev !== rev || now.nodes.get(id)?.status !== "pending") return false;
+    store.append(event);
+    return true;
+  });
 }
 
 /** 시작도 안 한 노드를 바로 실패로 (펼치기 실패 등). */

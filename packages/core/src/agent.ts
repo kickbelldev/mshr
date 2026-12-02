@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { decide, held, Refusal, transition } from "./assign.js";
 import { hashOutputs, sha256 } from "./hash.js";
-import { detectTouched, isolationOf, loadMembers, sharePaths, snapshotClaim } from "./members.js";
+import { detectTouched, isolationOf, sharePaths, snapshotClaim } from "./members.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
-import { changedBetween, commitWorkspace, ensureApplied, syncWorktree } from "./worktree.js";
+import { applyCommit, changedBetween, commitWorkspace, syncWorktree } from "./worktree.js";
 
 export interface AgentTask {
   id: string;
@@ -61,7 +61,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
     if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member.name } : {}), ...(sync ? { base: sync.base } : {}) })) store.append(e);
+    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member.name } : {}), ...(sync ? { base: sync.base, workspace: member!.worktree! } : {}) })) store.append(e);
     return { ...task, claim: token, ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
   });
 }
@@ -98,12 +98,48 @@ export interface CompleteResult {
   failed?: string;
 }
 
-/** 배정을 쥔 멤버의 worktree (반영할 작업 공간). 리드나 worktree 없는 멤버면 없음. */
-function workspaceOf(store: Store, state: GraphState, id: string): { path: string; share: string[] } | undefined {
+/** 배정에 확정된 작업 공간 (claim 때 기록한 worktree 경로와 기준 커밋). 리드나 worktree 없는 멤버면 없음. */
+function workspaceOf(state: GraphState, id: string): { path: string; share: string[] } | undefined {
   const ns = state.nodes.get(id);
-  if (!ns?.claimedBy || ns.claimBase === undefined || !state.graph) return undefined;
-  const path = loadMembers(store)[ns.claimedBy]?.worktree;
-  return path ? { path, share: sharePaths(state.graph) } : undefined;
+  if (!ns?.claimWorkspace || ns.claimBase === undefined || !state.graph) return undefined;
+  return { path: ns.claimWorkspace, share: sharePaths(state.graph) };
+}
+
+/**
+ * 쥔 쪽 작업 공간의 커밋 commit을 본 트리에 반영하고 체크포인트를 남긴다. 반영과 복구는 이 함수 한 곳에서만 한다.
+ * 잠금 안에서, token이 지금 배정임을 확인한 뒤에 부른다.
+ *
+ *   1. 지난 시도가 반영 예정(stage)만 남기고 멈췄으면: 그 커밋을 resume 방식으로 마무리한다 (파일 내용이 그 커밋과 같으면 이미 반영된 것).
+ *   2. commit이 마지막 체크포인트와 다르면: stage → first 방식으로 반영 → applied.
+ *
+ * 충돌하면(아무것도 들어가지 않는다) 그 이유를 돌려준다.
+ */
+function applyWorkspace(store: Store, id: string, token: string, ws: { path: string }, commit: string): { failed?: string; files: string[] } {
+  const now = () => deriveState(store.events()).nodes.get(id)!;
+  const step = (to: string, mode: "first" | "resume"): string | undefined => {
+    const ns = now();
+    const r = applyCommit(store, ws.path, ns.checkpoint ?? ns.claimBase!, to, mode);
+    if (!r.ok) {
+      return (
+        `could not apply ${ns.claimedBy}'s changes to the main tree (${r.files.join(", ")}): ${r.error}. ` +
+        `They are kept as commit ${to.slice(0, 10)}; rerun the node to redo it on the current tree.`
+      );
+    }
+    transition(store, { type: "applied", id, token, to });
+    return undefined;
+  };
+  let ns = now();
+  if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
+    const failed = step(ns.staged, "resume");
+    if (failed) return { failed, files: [] };
+    ns = now();
+  }
+  if (commit !== (ns.checkpoint ?? ns.claimBase)) {
+    transition(store, { type: "stage", id, token, to: commit });
+    const failed = step(commit, "first");
+    if (failed) return { failed, files: [] };
+  }
+  return { files: changedBetween(ws.path, ns.claimBase!, commit) };
 }
 
 /** 리드가 노드를 맡고 token을 받는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
@@ -116,15 +152,19 @@ export function takeover(store: Store, id: string): string {
 /**
  * agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다.
  *
- * 쥔 멤버에게 worktree가 있으면 저널 방식으로 반영한다:
- *   검증 (worktree 커밋, 산출물이 그 안에 있는지; 기록 없음) → stage(반영 예정 커밋) → 반영 → applied(체크포인트) → finish.
- * 반영은 거꾸로 빼낼 수 있으면 이미 들어간 것으로 보고 건너뛴다. 그래서 어느 단계에서 멈춰도 다시 done하면 멈춘 곳부터 잇고,
- * 같은 패치를 두 번 적용하지 않는다. 반영이 충돌하면(아무것도 들어가지 않는다) 노드를 실패로 기록하고 CompleteResult.failed로 알린다.
+ * 배정에 작업 공간(멤버 worktree)이 있으면 저널 방식으로 반영한다:
+ *   검증 (worktree 커밋, 산출물이 그 안에 있는지; 기록 없음) → applyWorkspace (stage → 반영 → applied) → finish.
+ * 어느 단계에서 멈춰도 다시 done하면 멈춘 곳부터 잇고, 같은 패치를 두 번 적용하지 않는다.
+ * 반영이 충돌하면 노드를 실패로 기록하고 CompleteResult.failed로 알린다.
+ * takeover는 리드가 직접 끝내는 것이라 이전 담당자의 작업 공간은 반영하지 않는다.
  */
 export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
   const state0 = deriveState(store.events());
   if (state0.graph?.nodes[id]?.agent === undefined || !state0.nodes.has(id)) throw new Refusal("not-agent", `not an agent node: ${id}`);
   const node = state0.graph.nodes[id]!;
+  // 배정부터 확인한다. 아니면 출력 파일도 작업 공간도 건드리지 않는다.
+  if ("claim" in opts) held(state0, id, opts.claim);
+  else decide(state0, { type: "takeover", id, token: "check" });
   if (resultSpec(node) && opts.result === undefined) {
     throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
   }
@@ -137,9 +177,8 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const missing = () =>
     new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
 
-  // 검증: 쥔 쪽 작업 공간을 커밋하고, 선언한 산출물이 그 안에 있는지 본다. 여기서 멈추면 아무것도 기록되지 않는다.
-  if ("claim" in opts) held(state0, id, opts.claim);
-  const ws = "claim" in opts ? workspaceOf(store, state0, id) : undefined;
+  // 검증: 배정의 작업 공간을 커밋하고, 선언한 산출물이 그 안에 있는지 본다. 여기서 멈추면 아무것도 기록되지 않는다.
+  const ws = "claim" in opts ? workspaceOf(state0, id) : undefined;
   const commit = ws ? commitWorkspace(ws.path, `${id}: ${summary.split("\n")[0]}`, ws.share) : undefined;
   if (ws && node.outputs && hashOutputs(ws.path, node.outputs) === null) throw missing();
 
@@ -147,42 +186,25 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   let claimedAt: string | undefined;
   let by: string | undefined;
   const outcome = store.withLock((): CompleteResult => {
-    let state = deriveState(store.events());
+    const state = deriveState(store.events());
     let token: string;
     if ("takeover" in opts) {
-      // 리드에게는 반영할 작업 공간이 없다. 실패할 수 있는 일을 모두 마친 뒤 takeover와 finish를 함께 기록한다.
+      // 실패할 수 있는 일을 모두 마친 뒤 takeover와 finish를 함께 기록한다.
       token = randomUUID();
       decide(state, { type: "takeover", id, token });
-    } else token = opts.claim;
-    let ns = "claim" in opts ? held(state, id, token) : state.nodes.get(id)!;
-    if (ws && commit) {
-      const settle = (to: string): string | undefined => {
-        const from = ns.checkpoint ?? ns.claimBase!;
-        const r = ensureApplied(store, ws.path, from, to);
-        if (!r.ok) {
-          return (
-            `could not apply ${ns.claimedBy}'s changes to the main tree (${r.files.join(", ")}): ${r.error}. ` +
-            `They are kept as commit ${to.slice(0, 10)}; rerun the node to redo it on the current tree.`
-          );
-        }
-        transition(store, { type: "applied", id, token, to });
-        state = deriveState(store.events());
-        ns = state.nodes.get(id)!;
-        return undefined;
-      };
-      // 지난 시도가 반영 예정만 남기고 멈췄으면 그것부터 마무리한다.
-      let failed = ns.staged !== undefined && ns.staged !== ns.checkpoint ? settle(ns.staged) : undefined;
-      if (!failed && commit !== (ns.checkpoint ?? ns.claimBase)) {
-        transition(store, { type: "stage", id, token, to: commit });
-        ns = deriveState(store.events()).nodes.get(id)!;
-        failed = settle(commit);
-      }
-      if (failed) {
-        transition(store, { type: "fail", id, token, reason: failed });
-        return { failed };
-      }
-      files = changedBetween(ws.path, ns.claimBase!, commit);
+    } else {
+      token = opts.claim;
+      held(state, id, token);
     }
+    if (ws && commit) {
+      const r = applyWorkspace(store, id, token, ws, commit);
+      if (r.failed) {
+        transition(store, { type: "fail", id, token, reason: r.failed });
+        return { failed: r.failed };
+      }
+      files = r.files;
+    }
+    const ns = deriveState(store.events()).nodes.get(id)!;
     // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다 (반영 뒤의 본 트리 기준).
     const outputs = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
     if (outputs === null) throw missing();
@@ -221,13 +243,4 @@ export function failAgent(store: Store, id: string, opts: FailOptions): void {
     transition(store, { type: "takeover", id, token });
     transition(store, { type: "fail", id, token, reason });
   });
-}
-
-/** done/fail에서 에이전트에게 알려 줄 마무리 명령. 받은 token이 들어 있다. */
-export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">, msh = "msh"): { done: string; fail: string } {
-  const claim = task.claim ? ` --claim ${task.claim}` : " --takeover";
-  return {
-    done: `${msh} done ${task.id}${claim} --summary "..."${task.result ? " --result-file result.json" : ""}`,
-    fail: `${msh} fail ${task.id}${claim} --reason "..."`,
-  };
 }

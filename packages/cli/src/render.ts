@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, finishCommands, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -96,7 +96,20 @@ export function budgetLine(state: GraphState, events: TimedEvent[]): string {
   return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? " (reached: new agent runs are on hold; raise it with msh budget)" : " (reached)") : ""}`;
 }
 
-export function renderTask(task: AgentTask): string {
+/**
+ * 마무리 명령. token은 그 배정을 받은 쪽(task.claim)에게만 나온다.
+ * token이 없다고 --takeover로 바꿔 주지 않는다: takeover는 쥔 쪽 배정을 끝내는 별개의 결정이라 따로 표시한다.
+ */
+export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">, msh = "msh"): { done: string; fail: string } | null {
+  if (!task.claim) return null;
+  return {
+    done: `${msh} done ${task.id} --claim ${task.claim} --summary "..."${task.result ? " --result-file result.json" : ""}`,
+    fail: `${msh} fail ${task.id} --claim ${task.claim} --reason "..."`,
+  };
+}
+
+/** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */
+export function renderTask(task: AgentTask, status?: { status: NodeStatus; claimedBy?: string }): string {
   const lines = [`node: ${task.id}`, `instruction: ${task.instruction}`];
   if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
@@ -111,7 +124,18 @@ export function renderTask(task: AgentTask): string {
   if (task.result) lines.push(`result to hand over (JSON): ${task.result}`);
   // 받은 배정의 token이 든 명령 그대로 (다른 사람에게 넘어간 뒤 늦게 불러도 그 배정을 건드리지 못한다).
   const cmd = finishCommands(task);
-  lines.push(`when finished: ${cmd.done}${task.result ? "  (or --result '<json>')" : ""}`, `if you cannot finish it: ${cmd.fail}`);
+  if (cmd) {
+    lines.push(`when finished: ${cmd.done}${task.result ? "  (or --result '<json>')" : ""}`, `if you cannot finish it: ${cmd.fail}`);
+  } else if (status) {
+    const holder = status.status === "claimed" ? `held by ${status.claimedBy ?? "the lead"}` : status.status;
+    lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
+    if (["ready", "failed", "claimed"].includes(status.status)) {
+      lines.push(
+        `lead only, to finish it yourself instead: msh done ${task.id} --takeover --summary "..."` +
+          (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""),
+      );
+    }
+  }
   return lines.join("\n");
 }
 

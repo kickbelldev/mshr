@@ -20,9 +20,9 @@ export type Event =
   | { type: "ready"; id: string; key: string; rev?: number }
   /**
    * 배정. token은 이 배정의 신원이고, 이 배정을 끝내거나 푸는 모든 기록에 같은 token이 있어야 한다.
-   * by: 쥔 쪽 (멤버 이름, 리드면 없음). base: 멤버 worktree를 맞춘 커밋 (반영의 시작점).
+   * by: 쥔 쪽 (멤버 이름, 리드면 없음). workspace, base: 이 배정의 작업 공간(멤버 worktree)과 맞춘 커밋 (반영의 시작점).
    */
-  | { type: "claim"; id: string; token: string; by?: string; base?: string; takeover?: boolean }
+  | { type: "claim"; id: string; token: string; by?: string; workspace?: string; base?: string; takeover?: boolean }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */

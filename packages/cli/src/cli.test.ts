@@ -57,7 +57,14 @@ nodes:
     expect(task.upstream[0].summary).toContain("built");
     // 안내한 마무리 명령에 받은 배정의 token이 들어 있고, token 없는 done은 거절된다
     expect(task.claim).toMatch(/^[0-9a-f-]{36}$/);
-    expect(msh("task", "review")).toContain("msh done review --takeover");
+    // token은 배정을 쥔 쪽(여기선 리드)에게만 보이고, 아닌 쪽에게 --takeover를 기본으로 내밀지 않는다
+    expect(msh("task", "review")).toContain(`msh done review --claim ${task.claim}`);
+    const other = msh("task", "review", "--as", "someone");
+    expect(other).not.toContain(task.claim);
+    expect(other).toMatch(/you do not hold it/);
+    expect(other).not.toMatch(/when finished:/);
+    // 지난 배정이면 파일을 읽기 전에 거절한다 (없는 파일이어도 ENOENT가 아니라 배정 안내)
+    expect(() => msh("done", "review", "--claim", "stale", "--file", "missing.md")).toThrow(/no longer assigned to you/);
     expect(() => msh("done", "review", "--summary", "fine")).toThrow(/needs the claim token.*--takeover/s);
     expect(() => msh("done", "review", "--claim", "not-mine", "--summary", "fine")).toThrow(/no longer assigned to you/);
     msh("done", "review", "--claim", task.claim, "--summary", "fine");

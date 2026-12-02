@@ -124,13 +124,29 @@ export class Store {
     return HELD.has(join(this.dir, "graph.lock"));
   }
 
-  /** 남은 잠금을 지운다 (msh unlock: 소유 프로세스가 사라진 것을 사람이 확인했을 때). 지운 소유자. */
+  /**
+   * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
+   * 회수와 같은 회수 잠금 안에서, 지금 소유자를 다시 확인한 뒤에만 지운다: 같은 호스트에서 살아 있는 소유자나
+   * 방금 잡혀 아직 소유자를 적지 않은 잠금은 지우지 않는다 (그 사이 다른 프로세스가 회수해 새로 잡은 잠금을 지우지 않게).
+   */
   unlock(): string | undefined {
     const lock = join(this.dir, "graph.lock");
     if (!existsSync(lock)) return undefined;
-    const owner = readOwner(lock);
-    rmSync(lock, { recursive: true, force: true });
-    return owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+    return underReclaimGuard(lock, () => {
+      let age: number;
+      try {
+        age = Date.now() - statSync(lock).mtimeMs;
+      } catch {
+        return undefined; // 그 사이 풀림
+      }
+      const owner = readOwner(lock);
+      if (!owner && age <= OWNERLESS_STALE_MS) throw new Error("the graph lock was just taken and is in use; nothing removed");
+      if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
+        throw new Error(`the graph lock is held by pid ${owner.pid}, which is still running; nothing removed`);
+      }
+      rmSync(lock, { recursive: true, force: true });
+      return owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+    });
   }
 
   /**
@@ -246,32 +262,49 @@ function staleOwner(lock: string): { owner: LockOwner | undefined } | undefined 
 }
 
 /**
+ * 짧은 회수 잠금 안에서 fn을 실행한다. 회수(reclaimIfStale)와 수동 해제(unlock)가 같은 잠금을 두고 차례로 지우지 않게 한다.
+ * 회수 잠금은 몇 밀리초만 쥔다. 오래 남았으면 쥐던 프로세스가 죽은 것이라 치운다.
+ */
+function underReclaimGuard<T>(lock: string, fn: () => T, wait = true): T | undefined {
+  const guard = `${lock}.reclaim`;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; ; i++) {
+    try {
+      mkdirSync(guard);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(guard).mtimeMs > OWNERLESS_STALE_MS) rmSync(guard, { recursive: true, force: true });
+      } catch {
+        // 그 사이 풀림
+      }
+      if (!wait || i > 400) return undefined;
+      Atomics.wait(pause, 0, 0, 5);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
+  }
+}
+
+/**
  * 버려진 잠금을 회수한다. 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않는다.
- * 회수는 따로 짧은 회수 잠금 안에서, 버려졌다고 본 그 소유자의 잠금이 그대로일 때만 지운다:
+ * 회수 잠금 안에서, 버려졌다고 본 그 소유자의 잠금이 그대로일 때만 지운다:
  * 두 대기자가 같은 버려진 잠금을 보고 차례로 지우다가 뒤의 쪽이 새 소유자의 잠금을 지우지 않게.
  */
 function reclaimIfStale(lock: string): void {
   if (!staleOwner(lock)) return;
-  const guard = `${lock}.reclaim`;
-  try {
-    mkdirSync(guard);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") return;
-    // 회수 잠금은 몇 밀리초만 쥔다. 오래 남았으면 회수하던 프로세스가 죽은 것.
-    try {
-      if (Date.now() - statSync(guard).mtimeMs > OWNERLESS_STALE_MS) rmSync(guard, { recursive: true, force: true });
-    } catch {
-      // 그 사이 풀림
-    }
-    return;
-  }
-  try {
-    const again = staleOwner(lock);
-    if (!again) return;
-    const now = readOwner(lock);
-    // 판단한 뒤 바뀌지 않았을 때만 (새 소유자가 들어왔으면 그 id가 다르다)
-    if (now?.id === again.owner?.id) rmSync(lock, { recursive: true, force: true });
-  } finally {
-    rmSync(guard, { recursive: true, force: true });
-  }
+  underReclaimGuard(
+    lock,
+    () => {
+      const again = staleOwner(lock);
+      if (!again) return;
+      // 판단한 뒤 바뀌지 않았을 때만 (새 소유자가 들어왔으면 그 id가 다르다)
+      if (readOwner(lock)?.id === again.owner?.id) rmSync(lock, { recursive: true, force: true });
+    },
+    false,
+  );
 }

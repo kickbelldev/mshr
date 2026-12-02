@@ -15,7 +15,8 @@ export interface NodeState {
   /** claim한 세션 이름. */
   claimedBy?: string;
   claimedAt?: string;
-  /** 멤버 worktree를 맞춘 커밋 (claim 때). 반영의 시작점. */
+  /** 이 배정의 작업 공간(멤버 worktree 경로)과 맞춘 커밋 (claim 때 확정). 반영의 시작점. */
+  claimWorkspace?: string;
   claimBase?: string;
   /** 반영 예정인 커밋 (stage). checkpoint와 다르면 반영이 확인되지 않은 것. */
   staged?: string;
@@ -150,7 +151,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
           claimToken: e.token,
           claimedAt: e.ts,
           ...(e.by ? { claimedBy: e.by } : {}),
-          ...(e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
+          ...(e.workspace && e.base ? { claimWorkspace: e.workspace, claimBase: e.base, checkpoint: e.base } : {}),
         });
         break;
       }

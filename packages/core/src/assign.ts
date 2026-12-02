@@ -19,8 +19,11 @@ import type { Store } from "./store.js";
  */
 
 export type Command =
-  /** 준비된 노드를 쥔다. by: 멤버 이름 (리드면 없음). base: 멤버 worktree를 맞춘 커밋. */
-  | { type: "claim"; id: string; token: string; by?: string; base?: string }
+  /**
+   * 준비된 노드를 쥔다. by: 멤버 이름 (리드면 없음).
+   * workspace, base: 멤버 worktree 경로와 맞춘 커밋. 완료 때 이 배정에 확정된 값을 그대로 쓴다 (members.json을 다시 찾지 않는다).
+   */
+  | { type: "claim"; id: string; token: string; by?: string; workspace?: string; base?: string }
   /** 리드가 노드를 직접 맡는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
   | { type: "takeover"; id: string; token: string }
   /** 배정을 거둔다. ids를 주면 그 노드들, holder를 주면 그 멤버가 쥔 노드 전부. token은 잠금 안에서 본 것을 쓴다. */
@@ -69,7 +72,16 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       if (!isAgent(state, cmd.id)) throw new Refusal("not-agent", `not an agent node: ${cmd.id}`);
       const ns = state.nodes.get(cmd.id)!;
       if (ns.status !== "ready") throw new Refusal("not-ready", `node ${cmd.id} is ${ns.status}, not ready`);
-      return [{ type: "claim", id: cmd.id, token: cmd.token, ...(cmd.by ? { by: cmd.by } : {}), ...(cmd.base ? { base: cmd.base } : {}) }];
+      if ((cmd.workspace === undefined) !== (cmd.base === undefined)) throw new Refusal("not-ready", `claim of ${cmd.id}: a workspace needs its base commit`);
+      return [
+        {
+          type: "claim",
+          id: cmd.id,
+          token: cmd.token,
+          ...(cmd.by ? { by: cmd.by } : {}),
+          ...(cmd.workspace ? { workspace: cmd.workspace, base: cmd.base! } : {}),
+        },
+      ];
     }
     case "takeover": {
       if (!isAgent(state, cmd.id)) throw new Refusal("not-agent", `not an agent node: ${cmd.id}`);
