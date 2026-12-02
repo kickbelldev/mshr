@@ -22,7 +22,7 @@ import {
   currentPlan,
   validPlanId,
   workerMain,
-  workerPid,
+  workerStatus,
   type NodeSpec,
   describeSignal,
   mshCommand,
@@ -133,6 +133,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
                                (only those: live members and runs are not touched)
@@ -205,9 +206,11 @@ function requireStore(): Store {
   return opened(store);
 }
 
-function startWorker(store: Store, plan: string | undefined): void {
-  if (workerPid(store) !== null) return;
+function spawnWorker(store: Store, plan: string | undefined, warn: (message: string) => void): void {
   if (!plan) return;
+  const worker = workerStatus(store);
+  if ("warning" in worker) warn(`worker not started: ${worker.warning}`);
+  if (worker.kind !== "free") return;
   const cli = fileURLToPath(import.meta.url);
   spawn(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
 }
@@ -236,7 +239,18 @@ async function main(argv: string[]): Promise<number> {
   const text = (): string => fileText() ?? rest.join(" ");
   const json = values.json === true;
   // 사용자 지시와 결과는 그대로 출력하고 안내 명령을 만들 때만 그래프를 붙인다.
-  const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : text);
+  const workerWarnings = new Set<string>();
+  const warnWorker = (message: string) => {
+    if (workerWarnings.has(message)) return;
+    workerWarnings.add(message);
+    console.error(`msh: ${message}`);
+  };
+  const startWorker = (store: Store, plan: string | undefined) => spawnWorker(store, plan, warnWorker);
+  const out = (text: string, data: unknown) => {
+    const output = workerWarnings.size && data && typeof data === "object"
+      ? { ...data, workerWarnings: [...workerWarnings] } : data;
+    console.log(json ? JSON.stringify(output) : text);
+  };
 
   if (values.version) return console.log(VERSION), 0;
   if (!command) return console.log(HELP), 0;
@@ -347,7 +361,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "unlock": {
-      const who = requireStore().unlock();
+      const who = requireStore().unlock(values["corrupt-worker"]);
       out(who ? `removed stale ownership record (${who})` : "no graph lock", { ok: true, removed: who ?? null });
       return 0;
     }
@@ -449,7 +463,7 @@ async function main(argv: string[]): Promise<number> {
       const ads = await memberAdapters(store);
       for (;;) {
         throttledReconcile(store, ads);
-        const result = pollWait(store, start, deadline);
+        const result = pollWait(store, start, deadline, warnWorker);
         if (result) {
           const { reason, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");

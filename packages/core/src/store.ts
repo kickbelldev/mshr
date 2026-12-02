@@ -137,7 +137,8 @@ export class Store {
    * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
    * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
    */
-  unlock(): string | undefined {
+  unlock(corruptWorker = false): string | undefined {
+    if (corruptWorker) return unlockWorker(this, true);
     const locks = unlockDirs([join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]);
     const worker = unlockWorker(this);
     return [locks, worker].filter(Boolean).join(", ") || undefined;

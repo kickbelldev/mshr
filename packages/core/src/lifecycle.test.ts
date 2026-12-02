@@ -24,7 +24,6 @@ it("does not allow a delayed worker to execute a replacement plan", async () => 
 it("excludes other workers and plan replacement until the owner leaves", () => {
   installPlan(store, graph, "a.yaml");
   const { planId } = beginRun(store)!;
-  writeFileSync(join(store.dir, "worker.pid"), "");
   const owner = acquireWorker(store, planId)!;
   expect(owner.pid).toBe(process.pid);
   expect(acquireWorker(store, planId)).toBeNull();
@@ -98,9 +97,27 @@ it("protects renamed live workers and allows explicit recovery of foreign record
   expect(workerPid(store)).toBe(owner.pid);
   expect(() => store.unlock()).toThrow("still running");
   writeFileSync(path, JSON.stringify({ ...foreign, started: "previous process" }));
-  expect(installPlan(store, graph, "a.yaml")).toEqual({ kind: "foreign" });
+  expect(installPlan(store, graph, "a.yaml")).toMatchObject({ kind: "foreign" });
   expect(acquireWorker(store, planId)).toBeNull();
   expect(store.unlock()).toContain(foreign.host);
   expect(workerPid(store)).toBeNull();
   expect(installPlan(store, graph, "a.yaml").kind).toBe("planned");
+});
+
+it("requires explicit recovery for damaged records and protects readable live PIDs", () => {
+  installPlan(store, graph, "a.yaml");
+  const path = join(store.dir, "worker.pid");
+  for (const bad of ["", "{", "null", "[]", '{"pid":-1}']) {
+    writeFileSync(path, bad);
+    expect(() => beginRun(store)).toThrow("unlock --corrupt-worker");
+    expect(() => store.unlock()).toThrow("unlock --corrupt-worker");
+    expect(store.unlock(true)).toBe("corrupt worker.pid");
+  }
+  writeFileSync(path, JSON.stringify({ pid: process.pid }));
+  expect(() => store.unlock(true)).toThrow("still running");
+  writeFileSync(path, `{"pid":${process.pid},"host":`);
+  expect(() => store.unlock(true)).toThrow("still running");
+  writeFileSync(path, "\uFEFF" + process.pid);
+  expect(() => store.unlock(true)).toThrow("not corrupt");
+  expect(workerPid(store)).toBe(process.pid);
 });

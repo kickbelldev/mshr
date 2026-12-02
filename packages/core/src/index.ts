@@ -94,3 +94,4 @@ export { currentPlan, validPlanId } from "./plan.js";
 export { readCursor } from "./cursor.js";
 export { pollWait, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, editTeam, updateBudget } from "./graph-edits.js";
+export { workerStatus } from "./worker-file.js";

@@ -9186,6 +9186,7 @@ var CLI_OPTIONS = {
   session: { type: "string" },
   plan: { type: "string" },
   claim: { type: "string" },
+  "corrupt-worker": { type: "boolean" },
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
   dir: { type: "string", short: "C" },
@@ -10115,33 +10116,72 @@ function localWorker(owner) {
 
 // packages/core/dist/worker-file.js
 var path = (store) => join2(store.dir, "worker.pid");
+var CorruptRecord = class {
+  bytes;
+  pids;
+  constructor(bytes, pid) {
+    this.bytes = bytes;
+    const hints = [...bytes.toString("utf8").matchAll(/"pid"\s*:\s*"?(\d+)/g)].map((m) => Number(m[1]));
+    this.pids = [...new Set([pid, ...hints].filter(validPid))];
+  }
+};
+function validPid(pid) {
+  return typeof pid === "number" && Number.isInteger(pid) && pid > 0 && pid <= 2147483647;
+}
 function readWorker(path2) {
+  let bytes;
   try {
-    const text2 = readFileSync3(path2, "utf8").trim();
-    return text2 ? JSON.parse(text2) : null;
+    bytes = readFileSync3(path2);
   } catch (err) {
     if (err.code === "ENOENT")
       return null;
     throw err;
   }
+  let value;
+  try {
+    value = JSON.parse(bytes.toString("utf8").trim());
+  } catch {
+    return new CorruptRecord(bytes);
+  }
+  if (validPid(value))
+    return value;
+  const owner = value;
+  if (!validPid(owner?.pid))
+    return new CorruptRecord(bytes);
+  if (![owner.host, owner.started, owner.id].every((v) => typeof v === "string" && v.trim())) {
+    return new CorruptRecord(bytes, owner.pid);
+  }
+  return owner;
 }
-function inspect(owner) {
-  if (owner && typeof owner === "object" && owner.host !== hostname3())
-    return { kind: "foreign", pid: owner.pid };
+function recoveryCommand(store, corrupt = false) {
+  const cmd = corrupt ? "unlock --corrupt-worker" : "unlock";
+  return `${mshCommand(cmd, shellQuote(store.graph ?? "main"))} -C ${shellQuote(store.root)}`;
+}
+function corruptWarning(store) {
+  return `invalid worker.pid; confirm all workers have stopped before using ${recoveryCommand(store, true)}`;
+}
+function inspect(store, owner) {
+  if (owner instanceof CorruptRecord)
+    return { kind: "corrupt", warning: corruptWarning(store) };
+  if (owner && typeof owner === "object" && owner.host !== hostname3()) {
+    return { kind: "foreign", pid: owner.pid, warning: `worker belongs to another host; confirm it has stopped before using ${recoveryCommand(store)}` };
+  }
   const pid = localWorker(owner);
   return pid === null ? { kind: "free" } : { kind: "live", pid };
 }
-function workerPid(store) {
-  const status = inspect(readWorker(path(store)));
-  return status.kind === "free" ? null : status.pid;
+function workerStatus(store) {
+  return inspect(store, readWorker(path(store)));
 }
 function unchanged(store, previous) {
-  return JSON.stringify(readWorker(path(store))) === JSON.stringify(previous);
+  const current = readWorker(path(store));
+  if (previous instanceof CorruptRecord)
+    return current instanceof CorruptRecord && current.bytes.equals(previous.bytes);
+  return !(current instanceof CorruptRecord) && JSON.stringify(current) === JSON.stringify(previous);
 }
 function withWorkerStatus(store, fn) {
   for (; ; ) {
     const previous = readWorker(path(store));
-    const status = inspect(previous);
+    const status = inspect(store, previous);
     const result = store.withLock(() => unchanged(store, previous) ? { value: fn(status) } : null);
     if (result)
       return result.value;
@@ -10162,8 +10202,23 @@ function releaseWorker(store, owner) {
       rmSync3(path(store));
   });
 }
-function unlockWorker(store) {
+function unlockWorker(store, corruptOnly = false) {
   const owner = readWorker(path(store));
+  if (owner instanceof CorruptRecord) {
+    if (!corruptOnly)
+      throw new Error(corruptWarning(store));
+    return store.withLock(() => {
+      if (!unchanged(store, owner))
+        throw new Error("worker owner changed; try again");
+      const live = owner.pids.find((pid2) => localWorker(pid2) !== null);
+      if (live)
+        throw new Error(`worker pid ${live} is still running; worker record kept`);
+      rmSync3(path(store));
+      return "corrupt worker.pid";
+    });
+  }
+  if (corruptOnly)
+    throw new Error("worker.pid is not corrupt; nothing removed");
   if (owner === null)
     return void 0;
   const pid = localWorker(owner);
@@ -10308,7 +10363,9 @@ var Store = class _Store {
    * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
    * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
    */
-  unlock() {
+  unlock(corruptWorker = false) {
+    if (corruptWorker)
+      return unlockWorker(this, true);
     const locks = unlockDirs([join4(this.dir, "graph.lock"), join4(this.root, STATE_DIR, "tree.lock")]);
     const worker = unlockWorker(this);
     return [locks, worker].filter(Boolean).join(", ") || void 0;
@@ -13763,8 +13820,8 @@ function failAgent(store, id, opts) {
 // packages/core/dist/lifecycle.js
 function installPlan2(store, graph, source, replace = false) {
   return withWorkerStatus(store, (status) => {
-    if (status.kind === "foreign")
-      return { kind: "foreign" };
+    if ("warning" in status)
+      return { kind: status.kind, warning: status.warning };
     if (status.kind === "live")
       return { kind: "running" };
     const events = store.events();
@@ -13781,8 +13838,8 @@ function beginRun(store) {
     const planId = currentPlan(store.events())?.id;
     if (!planId)
       return null;
-    if (status.kind === "foreign")
-      throw new Error(`worker belongs to another host; confirm it has stopped before using ${mshCommand("unlock")}`);
+    if ("warning" in status)
+      throw new Error(status.warning);
     const wasRunning = status.kind === "live";
     store.append({ type: "reset" });
     return { planId, wasRunning };
@@ -14050,11 +14107,14 @@ function newSignals(store, events, state, members) {
   replaceFile(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
-function pollWait(store, start, deadline) {
+function pollWait(store, start, deadline, warn) {
   const events = store.events();
   const state = deriveState(events);
   const members = loadMembers(store);
-  const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, members);
+  const worker = workerStatus(store);
+  if ("warning" in worker)
+    warn?.(worker.warning);
+  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0)
@@ -14293,9 +14353,8 @@ function planCommand(file4, replace, json, openOrInit2, out) {
   const store = openOrInit2();
   const source = file4 === "-" ? "-" : relative2(store.root, resolve6(file4));
   const result = installPlan2(store, graph, source, replace);
-  if (result.kind === "foreign") {
-    throw new UsageError(`worker belongs to another host; confirm it has stopped before using ${mshCommand("unlock")}`);
-  }
+  if ("warning" in result)
+    throw new UsageError(result.warning);
   if (result.kind === "running") {
     throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
   }
@@ -15373,6 +15432,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
                                (only those: live members and runs are not touched)
@@ -15427,10 +15487,13 @@ function requireStore() {
   }
   return opened(store);
 }
-function startWorker(store, plan) {
-  if (workerPid(store) !== null)
-    return;
+function spawnWorker(store, plan, warn) {
   if (!plan)
+    return;
+  const worker = workerStatus(store);
+  if ("warning" in worker)
+    warn(`worker not started: ${worker.warning}`);
+  if (worker.kind !== "free")
     return;
   const cli = fileURLToPath3(import.meta.url);
   spawn2(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
@@ -15454,7 +15517,18 @@ async function main(argv) {
   const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync20(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
-  const out = (text3, data) => console.log(json ? JSON.stringify(data) : text3);
+  const workerWarnings = /* @__PURE__ */ new Set();
+  const warnWorker = (message) => {
+    if (workerWarnings.has(message))
+      return;
+    workerWarnings.add(message);
+    console.error(`msh: ${message}`);
+  };
+  const startWorker = (store, plan) => spawnWorker(store, plan, warnWorker);
+  const out = (text3, data) => {
+    const output = workerWarnings.size && data && typeof data === "object" ? { ...data, workerWarnings: [...workerWarnings] } : data;
+    console.log(json ? JSON.stringify(output) : text3);
+  };
   if (values.version)
     return console.log(VERSION), 0;
   if (!command)
@@ -15555,7 +15629,7 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       return 0;
     }
     case "unlock": {
-      const who = requireStore().unlock();
+      const who = requireStore().unlock(values["corrupt-worker"]);
       out(who ? `removed stale ownership record (${who})` : "no graph lock", { ok: true, removed: who ?? null });
       return 0;
     }
@@ -15657,7 +15731,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
       const ads = await memberAdapters(store);
       for (; ; ) {
         throttledReconcile(store, ads);
-        const result = pollWait(store, start, deadline);
+        const result = pollWait(store, start, deadline, warnWorker);
         if (result) {
           const { reason, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");

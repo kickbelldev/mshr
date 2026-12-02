@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { replaceFile } from "./atomic-file.js";
 import { writeCursor } from "./cursor.js";
 import { type TimedEvent } from "./events.js";
-import { workerPid } from "./lifecycle.js";
+import { workerStatus } from "./worker-file.js";
 import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord } from "./members.js";
 import { routeOf } from "./runners.js";
 import { loadMembers } from "./session.js";
@@ -86,11 +86,13 @@ function newSignals(store: Store, events: TimedEvent[], state: GraphState, membe
 }
 
 /** 대기 중 한 번의 관찰. 단말 동기화와 다음 관찰까지 기다리는 일은 호출자가 맡는다. */
-export function pollWait(store: Store, start: number, deadline: number) {
+export function pollWait(store: Store, start: number, deadline: number, warn?: (message: string) => void) {
   const events = store.events();
   const state = deriveState(events);
   const members = loadMembers(store);
-  const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, members);
+  const worker = workerStatus(store);
+  if ("warning" in worker) warn?.(worker.warning);
+  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0) reason = "org";

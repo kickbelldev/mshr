@@ -444,3 +444,45 @@ it("reports committed edits even when the graph snapshot cannot be refreshed", (
   msh("add", "c", "--run", "pwd");
   expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).nodes)).toEqual(["a", "b", "c"]);
 });
+
+it("warns once on wait and after completion without losing the result or mixing graphs", () => {
+  const call = (...args: string[]) => spawnSync(process.execPath, [CLI, "-g", "g", ...args, "--json"], { cwd: dir, encoding: "utf8" });
+  msh("-g", "g", "add", "x", "--agent", "review");
+  msh("-g", "g", "run", "--foreground");
+  const { task } = json("-g", "g", "next");
+  const file = join(dir, ".mshr", "graphs", "g", "worker.pid");
+  writeFileSync(file, JSON.stringify({ host: "other-host", id: "old", pid: process.pid, started: "old" }));
+  const wait = call("wait", "--timeout", "0.5");
+  expect(wait.status).toBe(0);
+  expect(JSON.parse(wait.stdout)).toMatchObject({ reason: "timeout", workerWarnings: [expect.stringContaining("msh -g g unlock")] });
+  expect(wait.stderr.match(/another host/g)).toHaveLength(1);
+  const done = call("done", "x", "--claim", task.claim);
+  expect(done.status).toBe(0);
+  expect(JSON.parse(done.stdout).workerWarnings[0]).toContain("worker not started");
+  expect(json("-g", "g", "status").nodes.x.status).toBe("succeeded");
+  writeFileSync(file, "{");
+  expect(call("unlock").stderr).toContain("msh -g g unlock --corrupt-worker");
+  expect(call("unlock", "--corrupt-worker").status).toBe(0);
+  expect(existsSync(file)).toBe(false);
+});
+
+it.each(["main", "review team"])("pins recovery to the requested project and graph %s despite inherited settings", (graph) => {
+  const target = join(dir, "Bob's project");
+  mkdirSync(target);
+  msh("-C", target, "-g", graph, "init");
+  msh("-C", dir, "-g", "other", "init");
+  const other = join(dir, ".mshr", "graphs", "other", "worker.pid");
+  const damaged = join(target, ".mshr", ...(graph === "main" ? [] : ["graphs", graph]), "worker.pid");
+  writeFileSync(other, "{");
+  writeFileSync(damaged, "{");
+  const env = { ...process.env, MSHR_GRAPH: "other", MSHR_ROOT: dir };
+  const call = spawnSync(process.execPath, [CLI, "-C", target, "-g", graph, "unlock"], { cwd: dir, env, encoding: "utf8" });
+  const command = call.stderr.trim().split("before using ").at(-1)!;
+  expect(command).toContain("unlock --corrupt-worker -C ");
+  execFileSync("sh", ["-c", 'msh() { "$NODE" "$ENTRY" "$@"; }; ' + command], {
+    cwd: dir, env: { ...env, NODE: process.execPath, ENTRY: CLI },
+  });
+  expect(existsSync(damaged)).toBe(false);
+  expect(existsSync(other)).toBe(true);
+  rmSync(other);
+});

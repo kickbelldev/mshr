@@ -45,6 +45,7 @@ export const CLI_OPTIONS = {
   session: { type: "string" },
   plan: { type: "string" },
   claim: { type: "string" },
+  "corrupt-worker": { type: "boolean" },
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
   dir: { type: "string", short: "C" },
