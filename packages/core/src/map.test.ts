@@ -44,6 +44,21 @@ describe("buildMapData", () => {
     expect(data.patches[0]).toMatchObject({ ops: ["remove", "add"], added: ["late"], removed: ["gone"] });
   });
 
+  it("measures open spans up to the read, and closed ones by their events", () => {
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
+    const events = [
+      { type: "plan", ts: ts(0), graph: { version: 1, nodes: { a: { run: "sleep 100" } } } },
+      { type: "start", ts: ts(1), id: "a", key: "k" },
+    ] as never[];
+    // 도는 중: 10초, 60초에 읽으면 경과 시간과 열린 막대의 끝이 그만큼 자란다
+    expect(buildMapData(events, undefined, t0 + 10_000)!.duration).toBe(10);
+    expect(buildMapData(events, undefined, t0 + 60_000)!.duration).toBe(60);
+    // 끝났으면 마지막 이벤트까지 (나중에 읽어도 그대로)
+    const done = [...events, { type: "finish", ts: ts(5), id: "a", status: "succeeded", exitCode: 0, summary: "exit 0" }] as never[];
+    expect(buildMapData(done, undefined, t0 + 60_000)!.duration).toBe(5);
+  });
+
   it("says who handles each agent node, the same way msh next routes it", () => {
     store.append({
       type: "plan",

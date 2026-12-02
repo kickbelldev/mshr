@@ -61,7 +61,10 @@ export interface MapData {
   source?: string;
   graph?: string;
   startedAt: string;
-  /** 마지막 이벤트까지의 초. */
+  /**
+   * 계획부터의 초. 아직 열린 구간(도는 중, 기다리는 중)이 있으면 조회 시각까지, 다 끝났으면 마지막 이벤트까지.
+   * 열린 구간의 끝은 이 값이다 (지도 UI가 막대를 여기까지 그린다).
+   */
   duration: number;
   nodes: MapNode[];
   patches: MapPatch[];
@@ -77,7 +80,8 @@ export function modelOf(command: string): string | undefined {
 
 const SUMMARY_LINES = 6;
 
-export function buildMapData(events: TimedEvent[], graphName?: string): MapData | null {
+/** now: 조회 시각 (ms). 열린 구간은 여기까지 잰다. */
+export function buildMapData(events: TimedEvent[], graphName?: string, now = Date.now()): MapData | null {
   let first = -1;
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i]!.type === "plan") {
@@ -184,7 +188,8 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
   }
 
   const last = evs.at(-1)!;
-  const duration = at(last);
+  const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
+  const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
   const state = deriveState(events);
   const results = new Map<string, unknown>();
   for (const e of evs) if (e.type === "finish" && e.result !== undefined) results.set(e.id, e.result);

@@ -22,6 +22,12 @@ describe("plugin folder", () => {
     expect(JSON.parse(read("plugin/.codex-plugin/plugin.json")).version).toBe(version);
   });
 
+  it("gives the pane the same latest-read rule as the map view", () => {
+    expect(read("plugin/hooks/latest.ts")).toBe(
+      `// 생성 파일: scripts/bundle.mjs가 packages/core/src/latest.ts를 복사한다. 고치지 말 것.\n${read("packages/core/src/latest.ts")}`,
+    );
+  });
+
   it("ships the current skill", () => {
     const files = (dir: string) => (readdirSync(new URL(dir, root), { recursive: true }) as string[]).filter((f) => f.endsWith(".md")).sort();
     expect(files("plugin/skills/mshr/")).toEqual(files("skills/mshr/"));

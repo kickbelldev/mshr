@@ -71,3 +71,4 @@ export {
 } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch } from "./map.js";
+export { Latest } from "./latest.js";

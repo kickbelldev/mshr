@@ -104,7 +104,9 @@ test('only real msh calls count, with the folder and graph of the last one', () 
   // [셸 명령, 명령, 그래프, 폴더] — 세션 폴더는 /a. 호출이 아니면 명령이 undefined
   const cases: [string, string?, string?, string?][] = [
     ['msh run && msh wait', 'wait', undefined, '/a'],
-    ['msh -g a run && msh -g b status', 'status', 'b', '/a'],
+    // b가 돌지 않았으면(a가 실패) a가 마지막이다: 대상이 다르면 모른다
+    ['msh -g a run && msh -g b status', 'status', undefined, undefined],
+    ['msh -g a plan - && msh -g a run', 'run', 'a', '/a'],
     ['git grep msh'],
     ['git grep "use msh run"'],
     ['echo msh'],
@@ -150,6 +152,21 @@ test('only real msh calls count, with the folder and graph of the last one', () 
     ['(true || cd /tmp); msh status', 'status', undefined, '/a'],
     // 파이프의 각 명령은 서브셸: 그 안의 cd는 밖을 바꾸지 않는다
     ['cd /tmp | true; msh status', 'status', undefined, '/a'],
+    // &&도 같은 규칙: 앞이 실패하면 돌지 않는다
+    ['false && cd /tmp; msh status', 'status', undefined, undefined],
+    ['false && cd /tmp && msh status', 'status', undefined, '/tmp'],
+    ['test -d .mshr && msh status', 'status', undefined, '/a'],
+    ['false && (cd /x; msh run)', 'run', undefined, '/x'],
+    ['msh -g a run; false && msh -g b status', 'status', undefined, undefined],
+    // 내보낸 변수와 pushd/popd도 뒤의 명령에 남는다
+    ['export MSHR_GRAPH=api; msh run', 'run', 'api', '/a'],
+    ['export MSHR_GRAPH=api; unset MSHR_GRAPH; msh run', 'run', undefined, '/a'],
+    ['false && export MSHR_GRAPH=api; msh run', 'run', undefined, undefined],
+    ['MSHR_GRAPH="$G" msh run', 'run', undefined, undefined],
+    ['export MSHR_ROOT=/r; msh status', 'status', undefined, '/r'],
+    ['pushd /p; popd; msh status', 'status', undefined, '/a'],
+    ['pushd /p && msh status', 'status', undefined, '/p'],
+    ['popd; msh status', 'status', undefined, undefined],
   ]
   for (const [command, name, graph, dir] of cases) {
     const call = mshCall(command, '/a')
@@ -173,8 +190,10 @@ test('a graph switch makes reads started before it stale', () => {
   const a = f.ticket()
   f.choose({ dir: '/p', graph: 'a' }) // 같은 대상: 그대로 유효
   expect(f.current(a)).toBe(true)
+  const again = f.ticket() // 같은 대상을 다시 읽으면 앞 조회는 낡는다
+  expect([f.current(a), f.current(again)]).toEqual([false, true])
   f.choose({ dir: '/q', graph: 'a' }) // 그래프 이름이 같아도 폴더가 다르면 다른 대상
-  expect(f.current(a)).toBe(false)
+  expect(f.current(again)).toBe(false)
   expect(f.ticket()).toMatchObject({ dir: '/q', graph: 'a' })
   // 되살리기는 시작한 뒤 누가 고르면 버려진다
   const g = new Follow()
@@ -230,6 +249,39 @@ test('a late answer for the previous graph does not replace the current one', as
   expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph b')
   expect(await ui.find({ type: 'Text', text: /old/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('a late answer for an earlier read of the same graph does not undo a re-run', async ($, on) => {
+  const clock = mock.clock(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }))
+  let release = () => {}
+  const gate = new Promise<void>(r => (release = r))
+  let statusReads = 0
+  on('process.run', async (_, e) => {
+    if (!e.argv.includes('status')) return ran(0, JSON.stringify(GRAPH))
+    statusReads++
+    // 첫 조회(지난 실행: 다 끝남)는 다시 실행한 뒤의 조회(running)보다 늦게 온다
+    if (statusReads === 1) {
+      await gate
+      return ran(0, JSON.stringify({ nodes: { build: { status: 'succeeded' }, test: { status: 'succeeded' }, review: { status: 'succeeded' } } }))
+    }
+    return ran(0, JSON.stringify(STATUS))
+  })
+
+  const first = $.tool.call({ tool: 'Bash', command: 'msh status' })
+  await $.tool.call({ tool: 'Bash', command: 'msh run' })
+  release()
+  await first
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('1 running')
+  await ui.unmount()
+  // 갱신도 멈추지 않았다
+  const before = statusReads
+  await clock.advance(2_000)
+  await clock.advance(2_000)
+  expect(statusReads).toBeGreaterThan(before)
 })
 
 test('a graph chosen while /mshr-pane restores wins over the restored one', async ($, on) => {

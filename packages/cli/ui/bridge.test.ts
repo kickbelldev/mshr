@@ -44,19 +44,19 @@ describe("MapState", () => {
 
   it("lets only the latest read change the screen, even for the same graph", () => {
     const s = new MapState();
-    const first = s.ask(); // 지난 실행을 읽는 조회
-    const second = s.ask(); // 다시 실행한 뒤의 조회
-    expect(s.current(second)).toBe(true);
-    expect(s.current(first)).toBe(false); // 늦게 온 succeeded는 버린다
+    const first = s.reads.ask(); // 지난 실행을 읽는 조회
+    const second = s.reads.ask(); // 다시 실행한 뒤의 조회
+    expect(s.reads.current(second)).toBe(true);
+    expect(s.reads.current(first)).toBe(false); // 늦게 온 succeeded는 버린다
   });
 
   it("drops reads sent before a project switch or a result from the host", () => {
     const s = new MapState();
-    const a = s.ask();
+    const a = s.reads.ask();
     s.pick("/b");
-    expect(s.current(a)).toBe(false);
-    const b = s.ask();
-    s.supersede();
-    expect(s.current(b)).toBe(false);
+    expect(s.reads.current(a)).toBe(false);
+    const b = s.reads.ask();
+    s.reads.supersede();
+    expect(s.reads.current(b)).toBe(false);
   });
 });

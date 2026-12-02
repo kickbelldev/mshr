@@ -107,7 +107,7 @@ let tick: { cancel: () => void } | undefined
 /** 패널이 보여 주는 그래프. 마지막으로 msh를 부른 명령을 따른다. */
 const follow = new Follow()
 
-/** 대상 하나를 읽는다. 읽는 사이 대상이 바뀌었으면 undefined를 돌려주고 화면은 그대로 둔다. */
+/** 대상 하나를 읽는다. 읽는 사이 더 새 조회가 시작됐거나 대상이 바뀌었으면 undefined를 돌려주고 화면은 그대로 둔다. */
 async function refresh($: EngineInterface, t: Ticket = follow.ticket()): Promise<Board | undefined> {
   const cwd = t.dir ?? (await $.session.cwd())
   const msh = `${$.plugin.root}/bin/msh`
@@ -139,10 +139,13 @@ function watch($: EngineInterface): void {
   if (tick) return
   let n = 0
   let slow = false
+  let busy = false
   tick = $.clock.every(POLL_MS, () => {
     n++
-    if (slow && n % SLOW_EVERY !== 0) return
-    void refresh($).then(b => {
+    // 앞 조회가 아직 오는 중이면 겹쳐 보내지 않는다 (새 조회가 앞 조회를 낡게 해서 화면이 영영 안 바뀌지 않게)
+    if (busy || (slow && n % SLOW_EVERY !== 0)) return
+    busy = true
+    void refresh($).finally(() => (busy = false)).then(b => {
       if (!b) return
       const p = pace(b)
       slow = p === 'slow'

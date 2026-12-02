@@ -15,6 +15,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./latest": {
+      "types": "./dist/latest.d.ts",
+      "import": "./dist/latest.js"
     }
   },
   "files": [

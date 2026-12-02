@@ -1,6 +1,7 @@
 // 플러그인 폴더(plugin/)를 채운다. 플러그인은 그 폴더만 복사되어 설치되므로 필요한 것을 모두 넣는다.
 //  - plugin/lib/msh.mjs: packages/cli를 의존성까지 한 파일로 묶은 msh (Node 20+만 있으면 실행)
 //  - plugin/skills/mshr/: skills/mshr/ 사본 (SKILL.md와 references/)
+//  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
 //  - plugin/.claude-plugin/plugin.json, plugin/.codex-plugin/plugin.json의 version을 CLI 버전에 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
 import { build } from "esbuild";
@@ -25,6 +26,11 @@ await build({
   legalComments: "none",
   logLevel: "warning",
 });
+// 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: 지도 화면과 같은 "마지막 조회만" 규칙을 복사해 둔다.
+writeFileSync(
+  new URL("plugin/hooks/latest.ts", root),
+  `// 생성 파일: scripts/bundle.mjs가 packages/core/src/latest.ts를 복사한다. 고치지 말 것.\n${readFileSync(new URL("packages/core/src/latest.ts", root), "utf8")}`,
+);
 const skill = new URL("plugin/skills/mshr/", root);
 rmSync(skill, { recursive: true, force: true });
 cpSync(new URL("skills/mshr/", root), skill, { recursive: true });
