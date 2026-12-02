@@ -12697,6 +12697,7 @@ function modelOf(command) {
   return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
 var SUMMARY_LINES2 = 6;
+var clip2 = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
 var LIVE = { running: "run", claimed: "work", ready: "wait" };
 function buildMapData(events, graphName2, now = Date.now()) {
   let first = -1;
@@ -12760,10 +12761,14 @@ function buildMapData(events, graphName2, now = Date.now()) {
     if (e.type === "budget")
       reachedAt ??= t;
     for (const { id, from, to } of changes) {
-      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: e.summary.split("\n").slice(0, SUMMARY_LINES2).join("\n"), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
+      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: clip2(e.summary), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
       const s = from && LIVE[from] ? open(id) : void 0;
-      if (s)
-        Object.assign(s, { end: t }, result ?? (s.kind === "wait" ? {} : { status: "stopped" }));
+      if (s?.kind === "wait") {
+        s.end = t;
+        if (result)
+          push(id, { kind: "work", start: t, end: t, ...result });
+      } else if (s)
+        Object.assign(s, { end: t }, result ?? { status: "stopped" });
       else if (result && (to === "cached" || to === "skipped"))
         push(id, { kind: to === "cached" ? "cache" : "skip", start: t, end: t, ...result });
       else if (result)
@@ -12779,10 +12784,6 @@ function buildMapData(events, graphName2, now = Date.now()) {
   const last2 = evs.at(-1);
   const live = [...segments.values()].some((list2) => list2.some((s) => s.end === void 0));
   const duration = live ? Math.max(at(last2), (now - t0) / 1e3) : at(last2);
-  const results = /* @__PURE__ */ new Map();
-  for (const e of evs)
-    if (e.type === "finish" && e.result !== void 0)
-      results.set(e.id, e.result);
   const runners = {};
   const commandOf2 = (name) => {
     const r = graph.runners?.[name] ?? PRESET_RUNNERS[name];
@@ -12797,6 +12798,8 @@ function buildMapData(events, graphName2, now = Date.now()) {
     const model = command ? modelOf(command) : void 0;
     const ns = state.nodes.get(id);
     const status = ns?.status ?? "removed";
+    const done = ns && isTerminal(ns.status) ? ns : void 0;
+    const summary = done?.summary ? clip2(done.summary) : void 0;
     const route = n.agent !== void 0 ? routeOf(graph, n) : void 0;
     return {
       id,
@@ -12815,7 +12818,8 @@ function buildMapData(events, graphName2, now = Date.now()) {
       status,
       origin: origin.get(id) ?? 0,
       ...removedAt.has(id) ? { removed: removedAt.get(id) } : {},
-      ...results.has(id) ? { result: results.get(id) } : {},
+      ...done?.result !== void 0 ? { result: done.result } : {},
+      ...summary ? { summary } : {},
       segments: segs
     };
   });
@@ -13016,7 +13020,7 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
-var clip2 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
+var clip3 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
 var parseJson2 = (s) => {
   try {
     return s.trim() ? JSON.parse(s) : null;
@@ -13053,13 +13057,13 @@ function mcpHandler({ version, run }) {
     });
     if (status.code !== 0) {
       const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
-      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip2(text2(status), 4e3), { isError: true, open: false });
+      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip3(text2(status), 4e3), { isError: true, open: false });
     }
     const map = parseJson2(page.code === 0 ? page.stdout : "");
     if (!Array.isArray(map?.nodes)) {
-      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip2(page.stderr.trim(), 2e3)}` : ""}`;
+      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip3(page.stderr.trim(), 2e3)}` : ""}`;
       const message = `Could not build the map (${why})`;
-      return failed(message, { isError: true, open: true, text: `${clip2(text2(status), 4e3)}
+      return failed(message, { isError: true, open: true, text: `${clip3(text2(status), 4e3)}
 
 ${message}` });
     }

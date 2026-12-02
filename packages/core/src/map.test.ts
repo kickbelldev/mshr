@@ -137,6 +137,31 @@ describe("buildMapData", () => {
     expect(segs.filter((s) => s.kind === "work").map((s) => s.status)).toEqual(["stopped", "succeeded"]);
   });
 
+  it("gives the summary of the attempt behind the current status only, and keeps waiting apart from results", () => {
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
+    const graph = { version: 1, nodes: { a: { run: "npm test" }, r: { agent: "review" } } };
+    const events = [
+      { type: "plan", ts: ts(0), graph },
+      { type: "start", ts: ts(1), id: "a", key: "k" },
+      { type: "finish", ts: ts(2), id: "a", key: "k", status: "succeeded", exitCode: 0, summary: "all passed", result: { ok: 1 } },
+      // 다시 돌기 시작: 지난 시도의 요약은 지금 실행의 것이 아니다
+      { type: "start", ts: ts(3), id: "a", key: "k" },
+      // 대기에서 바로 msh done: 기다린 시간은 성공 구간이 아니다
+      { type: "ready", ts: ts(1), id: "r" },
+      { type: "finish", ts: ts(5), id: "r", status: "succeeded", summary: "looks good" },
+    ] as never[];
+    const by = Object.fromEntries(buildMapData(events, undefined, t0 + 10_000)!.nodes.map((n) => [n.id, n]));
+    expect(by.a!.status).toBe("running");
+    expect(by.a!.summary).toBeUndefined();
+    expect(by.a!.result).toBeUndefined();
+    expect(by.r!.summary).toBe("looks good");
+    expect(by.r!.segments).toEqual([
+      { kind: "wait", start: 1, end: 5, status: "waiting" },
+      { kind: "work", start: 5, end: 5, status: "succeeded", summary: "looks good" },
+    ]);
+  });
+
   it("stays fast on a large graph (only the nodes an event touches are compared)", () => {
     const N = 7000;
     const t0 = Date.parse("2026-12-01T00:00:00Z");

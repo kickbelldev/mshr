@@ -36,7 +36,8 @@ type MapJson = {
     route?: { kind: NonNullable<NodeRow['route']> }
     owner?: string
     claimedBy?: string
-    segments?: { summary?: string }[]
+    /** 지금 상태를 만든 시도의 요약 (core가 정한다. 다시 도는 중이면 없다). */
+    summary?: string
   }[]
 }
 
@@ -50,8 +51,7 @@ export const toRows = (map: MapJson): NodeRow[] =>
   map.nodes
     .filter(n => n.status !== 'removed')
     .map(n => {
-      const summary = [...(n.segments ?? [])].reverse().find(s => s.summary)?.summary
-      const line = n.kind === 'agent' && n.status !== 'succeeded' ? lastLine(n.text) : lastLine(summary)
+      const line = n.kind === 'agent' && n.status !== 'succeeded' ? lastLine(n.text) : lastLine(n.summary)
       // 누가 처리하는지는 msh가 정한 그대로 쓴다 (core의 routeOf). 패널이 따로 짐작하지 않는다.
       return {
         id: n.id,

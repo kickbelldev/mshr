@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { Follow } from '../hooks/follow'
-import { pace } from '../hooks/pane'
+import { pace, toRows } from '../hooks/pane'
 
 const PANE = {
   plugin: 'mshr',
@@ -22,7 +22,7 @@ const node = (id: string, status: string, more: Record<string, unknown> = {}) =>
 const mapOf = (pace: string, ...nodes: ReturnType<typeof node>[]) => ({ pace, nodes })
 const MAP = mapOf(
   'fast',
-  node('build', 'succeeded', { segments: [{ summary: 'exit 0\nbuilt 12 files' }] }),
+  node('build', 'succeeded', { summary: 'exit 0\nbuilt 12 files', segments: [{ summary: 'exit 0\nbuilt 12 files' }] }),
   node('test', 'running'),
   node('review', 'ready', { kind: 'agent', text: 'Read the summaries', route: { kind: 'lead' }, owner: 'lead agent' }),
 )
@@ -333,4 +333,10 @@ test('only nodes routed to the lead say "your turn"', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /\bbg\s/ }))?.text).toContain('queued')
   expect((await ui.find({ type: 'Text', text: /\bbe\s/ }))?.text).toContain('working · u-be')
   await ui.unmount()
+})
+
+test("does not put a past attempt's summary on a node that runs again", () => {
+  // 성공했던 노드를 다시 시작: 지난 시도의 요약은 구간에 남아 있지만 지금 실행의 것이 아니다
+  const rows = toRows(mapOf('fast', node('test', 'running', { segments: [{ summary: 'all passed', status: 'succeeded' }, { status: 'running' }] })))
+  expect(rows[0]!.line).toBeUndefined()
 })

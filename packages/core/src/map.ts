@@ -1,6 +1,6 @@
 import { budgetUse } from "./budget.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
-import { deriveState, type NodeState, type Transition } from "./state.js";
+import { deriveState, isTerminal, type NodeState, type Transition } from "./state.js";
 import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
 
@@ -54,6 +54,8 @@ export interface MapNode {
   /** 몇 번째 그래프 수정에서 지워졌나. */
   removed?: number;
   result?: unknown;
+  /** 지금 상태를 만든 시도의 요약 (끝난 노드만, result와 같은 규칙). 다시 도는 중이면 없다: 이전 시도의 것을 지금 실행에 붙이지 않는다. */
+  summary?: string;
   segments: MapSegment[];
 }
 
@@ -103,6 +105,7 @@ export function modelOf(command: string): string | undefined {
 }
 
 const SUMMARY_LINES = 6;
+const clip = (summary: string) => summary.split("\n").slice(0, SUMMARY_LINES).join("\n");
 
 /** 열린 구간이 있는 상태와 그 구간의 종류. 노드는 이 상태에 있는 동안만 열린 구간을 가진다. */
 const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "run", claimed: "work", ready: "wait" };
@@ -174,11 +177,15 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     for (const { id, from, to } of changes) {
       const result =
         e.type === "finish" && e.id === id
-          ? { status: e.status, summary: e.summary.split("\n").slice(0, SUMMARY_LINES).join("\n"), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
+          ? { status: e.status, summary: clip(e.summary), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
           : undefined;
       const s = from && LIVE[from] ? open(id) : undefined;
-      // 결과 없이 닫히면 중단. 대기는 맡을 쪽이 정해져 끝난 것이라 그대로 대기로 남긴다.
-      if (s) Object.assign(s, { end: t }, result ?? (s.kind === "wait" ? {} : { status: "stopped" }));
+      // 결과는 시도(run, work)에만 붙는다. 대기는 결과 없이 닫고, 대기에서 바로 끝냈으면(msh done/fail) 길이 0인 작업 구간에 결과를 둔다.
+      // 결과 없이 닫힌 시도는 중단(stopped).
+      if (s?.kind === "wait") {
+        s.end = t;
+        if (result) push(id, { kind: "work", start: t, end: t, ...result });
+      } else if (s) Object.assign(s, { end: t }, result ?? { status: "stopped" });
       else if (result && (to === "cached" || to === "skipped")) push(id, { kind: to === "cached" ? "cache" : "skip", start: t, end: t, ...result });
       else if (result) push(id, { kind: "work", start: t, end: t, ...result }); // 맡은 기록 없이 결과만 (msh done)
       const kind = to && LIVE[to];
@@ -193,8 +200,6 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
   const last = evs.at(-1)!;
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
-  const results = new Map<string, unknown>();
-  for (const e of evs) if (e.type === "finish" && e.result !== undefined) results.set(e.id, e.result);
   const runners: Record<string, string> = {};
   const commandOf = (name: string): string | undefined => {
     const r = graph.runners?.[name] ?? PRESET_RUNNERS[name];
@@ -208,6 +213,9 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     const model = command ? modelOf(command) : undefined;
     const ns = state.nodes.get(id);
     const status = ns?.status ?? "removed";
+    // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
+    const done = ns && isTerminal(ns.status) ? ns : undefined;
+    const summary = done?.summary ? clip(done.summary) : undefined;
     const route = n.agent !== undefined ? routeOf(graph, n) : undefined;
     return {
       id,
@@ -226,7 +234,8 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       status,
       origin: origin.get(id) ?? 0,
       ...(removedAt.has(id) ? { removed: removedAt.get(id) } : {}),
-      ...(results.has(id) ? { result: results.get(id) } : {}),
+      ...(done?.result !== undefined ? { result: done.result } : {}),
+      ...(summary ? { summary } : {}),
       segments: segs,
     };
   });
