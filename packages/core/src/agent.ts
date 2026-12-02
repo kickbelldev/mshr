@@ -1,4 +1,4 @@
-import { planIndex } from "./events.js";
+import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -15,6 +15,7 @@ import type { NodeSpec, NodeStatus } from "./types.js";
 import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, keptRef, markClean, planApply, preserveWork, sharePaths, syncWorktree } from "./worktree.js";
 
 export interface AgentTask {
+  planId?: string;
   id: string;
   instruction: string;
   /** 직접 의존 노드의 결과 요약. 원문은 msh show <id> --log. */
@@ -121,6 +122,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   {
     return {
       id,
+      planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
@@ -132,7 +134,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
 }
 
 /** done/fail에 줄 배정: 받은 token, 또는 리드가 지금 맡아서(takeover) 끝낸다. */
-export type Claim = { claim: string } | { takeover: true };
+export type Claim = { claim: string; planId?: string } | { takeover: true; planId: string };
 
 /**
  * 호출자가 준 배정을 명시적인 값으로만 읽는다: 문자열 token, 또는 takeover === true.
@@ -145,14 +147,14 @@ function claimOf(opts: { claim?: unknown; takeover?: unknown }): { token: string
   return hasToken ? { token: opts.claim as string } : { takeover: true };
 }
 
-function assignmentState(store: Store, plan?: number): GraphState {
+function assignmentState(store: Store, planId?: string): GraphState {
   const events = store.events();
-  if (plan !== undefined && planIndex(events) !== plan) throw new Error("the plan was replaced. Nothing was recorded");
-  return deriveState(events);
+  const state = deriveState(events);
+  if (planId !== undefined) assertPlan(state.planId, planId);
+  return state;
 }
 
 export type CompleteOptions = Claim & {
-  plan?: number;
   summary?: string;
   outputFile?: string;
   /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
@@ -217,21 +219,30 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
 }
 
 /** 리드가 노드를 맡고 token을 받는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
-export function takeover(store: Store, id: string): string {
+export function takeover(store: Store, id: string, planId: string): string {
   const token = randomUUID();
-  transition(store, { type: "takeover", id, token });
+  transition(store, { type: "takeover", id, token, planId });
   return token;
 }
 
 /** 이 배정으로 지금 노드를 끝낼 수 있는지 (잠금 밖의 빠른 거절과 잠금 안의 판정에 같이 쓴다). 노드 정의. */
-function checkCompletable(state: GraphState, id: string, opts: CompleteOptions): NodeSpec {
+export function checkAssignment(state: GraphState, id: string, opts: Claim, verb: "done" | "fail"): NodeSpec {
   const node = state.graph?.nodes[id];
   if (node?.agent === undefined || !state.nodes.has(id)) throw new Refusal("not-agent", `not an agent node: ${id}`);
   const c = claimOf(opts);
-  if ("token" in c) finishable(state, id, c.token);
-  else decide(state, { type: "takeover", id, token: "check" });
+  if ("token" in c) {
+    if (verb === "done") finishable(state, id, c.token);
+    else held(state, id, c.token);
+  } else decide(state, { type: "takeover", id, token: "check", planId: opts.planId! });
+  return node;
+}
+
+export class MissingResult extends Error {}
+
+function checkCompletable(state: GraphState, id: string, opts: CompleteOptions): NodeSpec {
+  const node = checkAssignment(state, id, opts, "done");
   if (resultSpec(node) && opts.result === undefined) {
-    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
+    throw new MissingResult(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
   }
   if (node.planner) {
     const p = planOps(state.graph!, id, opts.result);
@@ -252,13 +263,13 @@ function checkCompletable(state: GraphState, id: string, opts: CompleteOptions):
  */
 export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
   // 잠금 밖의 빠른 거절: 지난 배정이면 출력 파일도 읽지 않는다. 판정은 아래 잠금 안에서 다시 한다.
-  checkCompletable(assignmentState(store, opts.plan), id, opts);
+  checkCompletable(assignmentState(store, opts.planId), id, opts);
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
 
   let after: { node: NodeSpec; state: GraphState; by?: string; claimedAt?: string; files?: string[] } | undefined;
   const outcome = store.withLock((): CompleteResult => {
-    const state = assignmentState(store, opts.plan);
+    const state = assignmentState(store, opts.planId);
     const node = checkCompletable(state, id, opts);
     const missing = () =>
       new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
@@ -289,7 +300,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const withResult = opts.result !== undefined ? { result: opts.result } : {};
     // 캐시는 내용 주소라 finish 전에 써도 무해하다.
     if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
-    if (takingOver) transition(store, { type: "takeover", id, token });
+    if (takingOver) transition(store, { type: "takeover", id, token, planId: opts.planId! });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
     // 인수했으면 답한 쪽은 리드다 (이전 담당자가 아니다).
     after = { node, state, files, ...(takingOver ? {} : { by: ns.claimedBy, claimedAt: ns.claimedAt }) };
@@ -305,7 +316,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   return {};
 }
 
-export type FailOptions = Claim & { reason?: string; plan?: number };
+export type FailOptions = Claim & { reason?: string };
 
 /** agent 노드를 실패로 마친다. */
 export function failAgent(store: Store, id: string, opts: FailOptions): void {
@@ -316,9 +327,9 @@ export function failAgent(store: Store, id: string, opts: FailOptions): void {
     return;
   }
   store.withLock(() => {
-    if (opts.plan !== undefined) assignmentState(store, opts.plan);
+    if (opts.planId !== undefined) assignmentState(store, opts.planId);
     const token = randomUUID();
-    transition(store, { type: "takeover", id, token });
+    transition(store, { type: "takeover", id, token, planId: opts.planId! });
     transition(store, { type: "fail", id, token, reason });
   });
 }

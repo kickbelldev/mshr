@@ -13,6 +13,7 @@ describe("map view selection", () => {
 
   it("starts fresh when a plan replaces a graph with the same name", () => {
     const original = map("build");
+    expect(targetOf({ ...original, planId: "a" }, { cwd: "/a" })).not.toBe(targetOf({ ...original, planId: "b" }, { cwd: "/a" }));
     const replacement = { ...original, startedAt: "2026-12-01T00:01:00Z" };
     expect(targetOf(original, { cwd: "/a" })).not.toBe(targetOf(replacement, { cwd: "/a" }));
   });

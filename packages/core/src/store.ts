@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { graphName } from "./commands.js";
 import {
   appendFileSync,
@@ -144,8 +145,8 @@ export class Store {
    */
   append(event: Event): void {
     if (!this.locked) return this.withLock(() => this.append(event));
-    appendEvent(this.eventsPath, event);
-    if (event.type === "plan") {
+    appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID() } : event);
+    if (event.type === "plan" || event.type === "patch") {
       replaceFile(join(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
     }
   }

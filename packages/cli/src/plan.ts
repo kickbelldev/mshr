@@ -1,7 +1,6 @@
 import { basename, relative, resolve } from "node:path";
-import { expandReviews, expandTemplates, installPlan, mshCommand, nodeKind, planWarnings, validateGraph, type GraphSpec, type Store } from "@mshr/core";
+import { preparePlan, installPlan, mshCommand, nodeKind, planWarnings, type GraphSpec, type Store } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
-import { writeCursor } from "./cursor.js";
 import { readInput, UsageError } from "./input.js";
 
 /** YAML 1.2는 JSON을 포함하므로 둘 다 같은 파서로 읽는다. */
@@ -26,9 +25,7 @@ export function planCommand(
   openOrInit: () => Store,
   out: (text: string, data: unknown) => void,
 ): number {
-  const expanded = expandTemplates(loadGraph(file));
-  const graph = expandReviews(expanded.graph);
-  const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  const { graph, errors } = preparePlan(loadGraph(file));
   if (errors.length > 0) {
     if (json) console.log(JSON.stringify({ ok: false, errors }));
     else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
@@ -36,11 +33,7 @@ export function planCommand(
   }
   const store = openOrInit();
   const source = file === "-" ? "-" : relative(store.root, resolve(file));
-  const result = store.withLock(() => {
-    const installed = installPlan(store, graph, source, replace);
-    if (installed.kind === "planned") writeCursor(store, installed.cursor);
-    return installed;
-  });
+  const result = installPlan(store, graph, source, replace);
   if (result.kind === "running") {
     throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
   }

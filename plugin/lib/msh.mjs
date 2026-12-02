@@ -9184,6 +9184,7 @@ var CLI_OPTIONS = {
   "result-file": { type: "string" },
   file: { type: "string" },
   session: { type: "string" },
+  plan: { type: "string" },
   claim: { type: "string" },
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
@@ -9233,8 +9234,8 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync10, readFileSync as readFileSync19, writeFileSync as writeFileSync12 } from "node:fs";
-import { join as join15, relative as relative3, resolve as resolve8 } from "node:path";
+import { existsSync as existsSync10, readFileSync as readFileSync19, writeFileSync as writeFileSync11 } from "node:fs";
+import { join as join16, relative as relative3, resolve as resolve8 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/commands.js
@@ -9893,8 +9894,15 @@ function planWarnings(graph) {
   }
   return out;
 }
+function preparePlan(spec) {
+  const expanded = expandTemplates(spec);
+  const graph = expandReviews(expanded.graph);
+  const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  return { graph, errors };
+}
 
 // packages/core/dist/store.js
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, readdirSync, realpathSync, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
 
 // packages/core/dist/atomic-file.js
@@ -10174,8 +10182,8 @@ var Store = class _Store {
   append(event) {
     if (!this.locked)
       return this.withLock(() => this.append(event));
-    appendEvent(this.eventsPath, event);
-    if (event.type === "plan") {
+    appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID3() } : event);
+    if (event.type === "plan" || event.type === "patch") {
       replaceFile(join2(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
     }
   }
@@ -10222,6 +10230,31 @@ var Store = class _Store {
       writeFileSync3(this.logPath(id), "");
   }
 };
+
+// packages/core/dist/plan.js
+import { createHash } from "node:crypto";
+function validPlanId(value) {
+  return /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|legacy-[a-f0-9]{64})$/.test(value);
+}
+function currentPlan(events) {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index];
+    if (event.type !== "plan")
+      continue;
+    const id = event.planId ?? "legacy-" + createHash("sha256").update(JSON.stringify(event)).digest("hex");
+    return { id, index, event };
+  }
+  return void 0;
+}
+function eventsSincePlan(events) {
+  return events.slice(currentPlan(events)?.index ?? 0);
+}
+function assertPlan(actual, expected) {
+  if (!expected || !validPlanId(expected))
+    throw new Error("a valid plan ID is required. Nothing was recorded");
+  if (actual !== expected)
+    throw new Error("the plan was replaced. Nothing was recorded");
+}
 
 // packages/core/dist/state.js
 function publicNodeState(ns) {
@@ -10423,7 +10456,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, rev };
+  return { graph, nodes, rev, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -10491,7 +10524,7 @@ function hasStarted(events) {
 }
 
 // packages/core/dist/hash.js
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { readFileSync as readFileSync4 } from "node:fs";
 import { join as join3 } from "node:path";
 
@@ -11271,7 +11304,7 @@ function globSync(globInput, options) {
 
 // packages/core/dist/hash.js
 function sha256(data) {
-  return createHash("sha256").update(data).digest("hex");
+  return createHash2("sha256").update(data).digest("hex");
 }
 function hashInputs(root, patterns) {
   if (patterns.length === 0)
@@ -11441,27 +11474,18 @@ function renderExplanation(e) {
 }
 
 // packages/core/dist/engine.js
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync as closeSync2, createWriteStream, existsSync as existsSync8, openSync as openSync2, readFileSync as readFileSync10, rmSync as rmSync4, writeFileSync as writeFileSync6 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename as basename4, resolve as resolve5 } from "node:path";
 
-// packages/core/dist/events.js
-function planIndex(events) {
-  for (let i = events.length - 1; i >= 0; i--)
-    if (events[i].type === "plan")
-      return i;
-  return -1;
-}
-
 // packages/core/dist/budget.js
 function budgetUse(events) {
-  const start = Math.max(0, planIndex(events));
   let graph = null;
   let usd = 0;
   let runs = 0;
-  for (const e of events.slice(start)) {
+  for (const e of eventsSincePlan(events)) {
     if (e.type === "plan" || e.type === "patch")
       graph = e.graph;
     else if (e.type === "start" && e.key !== "" && graph?.nodes[e.id]?.agent !== void 0)
@@ -11559,6 +11583,7 @@ function decide(state, cmd) {
       ];
     }
     case "takeover": {
+      assertPlan(state.planId, cmd.planId);
       if (!isAgent(state, cmd.id))
         throw new Refusal("not-agent", `not an agent node: ${cmd.id}`);
       const ns = state.nodes.get(cmd.id);
@@ -11620,7 +11645,7 @@ function transition(store, cmd) {
 }
 
 // packages/core/dist/session.js
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 import { existsSync as existsSync7, readFileSync as readFileSync8 } from "node:fs";
 import { join as join7 } from "node:path";
 
@@ -11837,7 +11862,7 @@ function patchLocked(store, ops, rev) {
 
 // packages/core/dist/worktree.js
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync7, rmSync as rmSync3, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename as basename3, dirname as dirname4, join as join6 } from "node:path";
@@ -11959,7 +11984,7 @@ function gitRaw(cwd, args, env, input) {
 }
 var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 function withTempIndex(store, fn) {
-  const index = join6(store.dir, "tmp", `index-${process.pid}-${randomUUID3()}`);
+  const index = join6(store.dir, "tmp", `index-${process.pid}-${randomUUID4()}`);
   mkdirSync4(dirname4(index), { recursive: true });
   try {
     return fn({ GIT_INDEX_FILE: index });
@@ -12050,7 +12075,7 @@ function installPlan(store, plan) {
 function applyWorktree(store, path, base, message, share) {
   const commit = commitWorkspace(path, message, share);
   return store.withTreeLock(() => {
-    const p = planApply(store, path, base, commit, `run/${randomUUID3()}`);
+    const p = planApply(store, path, base, commit, `run/${randomUUID4()}`);
     if (!p.ok)
       return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
@@ -12165,7 +12190,7 @@ function editMembers(store, fn) {
   });
 }
 function newMember(graph, fields) {
-  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID4(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
+  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID5(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
 }
 function checkMove(graph, name, m, team) {
   const want = isolationOf(graph, team);
@@ -13021,7 +13046,7 @@ ${summary}`;
         perRunner.set(rname, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
-        const owner = { run: id, attempt: randomUUID5() };
+        const owner = { run: id, attempt: randomUUID6() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
         const promptFile = join9(store.runDir(id), "prompt.md");
         writeFileSync6(promptFile, buildPrompt({
@@ -13379,11 +13404,11 @@ ${summary}`;
 }
 
 // packages/core/dist/agent.js
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 import { readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member } = opts;
-  const token = randomUUID6();
+  const token = randomUUID7();
   return store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
@@ -13434,6 +13459,7 @@ function describeTask(state, id, store) {
   {
     return {
       id,
+      planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
       ...node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {},
@@ -13450,11 +13476,12 @@ function claimOf(opts) {
     throw new Error("give exactly one of a claim token (claim) or takeover: true");
   return hasToken ? { token: opts.claim } : { takeover: true };
 }
-function assignmentState(store, plan) {
+function assignmentState(store, planId) {
   const events = store.events();
-  if (plan !== void 0 && planIndex(events) !== plan)
-    throw new Error("the plan was replaced. Nothing was recorded");
-  return deriveState(events);
+  const state = deriveState(events);
+  if (planId !== void 0)
+    assertPlan(state.planId, planId);
+  return state;
 }
 function applyWorkspace(store, id, token, wsPath, commit, share) {
   const now = () => deriveState(store.events()).nodes.get(id);
@@ -13492,17 +13519,26 @@ function applyWorkspace(store, id, token, wsPath, commit, share) {
     return { files: changedBetween(wsPath, ns.claimBase, commit) };
   });
 }
-function checkCompletable(state, id, opts) {
+function checkAssignment(state, id, opts, verb) {
   const node = state.graph?.nodes[id];
   if (node?.agent === void 0 || !state.nodes.has(id))
     throw new Refusal("not-agent", `not an agent node: ${id}`);
   const c = claimOf(opts);
-  if ("token" in c)
-    finishable(state, id, c.token);
-  else
-    decide(state, { type: "takeover", id, token: "check" });
+  if ("token" in c) {
+    if (verb === "done")
+      finishable(state, id, c.token);
+    else
+      held(state, id, c.token);
+  } else
+    decide(state, { type: "takeover", id, token: "check", planId: opts.planId });
+  return node;
+}
+var MissingResult = class extends Error {
+};
+function checkCompletable(state, id, opts) {
+  const node = checkAssignment(state, id, opts, "done");
   if (resultSpec(node) && opts.result === void 0) {
-    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
+    throw new MissingResult(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
   }
   if (node.planner) {
     const p = planOps(state.graph, id, opts.result);
@@ -13512,17 +13548,17 @@ function checkCompletable(state, id, opts) {
   return node;
 }
 function completeAgent(store, id, opts) {
-  checkCompletable(assignmentState(store, opts.plan), id, opts);
+  checkCompletable(assignmentState(store, opts.planId), id, opts);
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync11(opts.outputFile, "utf8") : "";
   let after;
   const outcome = store.withLock(() => {
-    const state2 = assignmentState(store, opts.plan);
+    const state2 = assignmentState(store, opts.planId);
     const node2 = checkCompletable(state2, id, opts);
     const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
     const c = claimOf(opts);
     const takingOver = "takeover" in c;
-    const token = "token" in c ? c.token : randomUUID6();
+    const token = "token" in c ? c.token : randomUUID7();
     const ns0 = state2.nodes.get(id);
     let files2;
     if (!takingOver && ns0.claimWorkspace) {
@@ -13551,7 +13587,7 @@ outputs ${outputs}` : ""}`);
     if (ns.key)
       store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
     if (takingOver)
-      transition(store, { type: "takeover", id, token });
+      transition(store, { type: "takeover", id, token, planId: opts.planId });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
     after = { node: node2, state: state2, files: files2, ...takingOver ? {} : { by: ns.claimedBy, claimedAt: ns.claimedAt } };
     return {};
@@ -13577,81 +13613,161 @@ function failAgent(store, id, opts) {
     return;
   }
   store.withLock(() => {
-    if (opts.plan !== void 0)
-      assignmentState(store, opts.plan);
-    const token = randomUUID6();
-    transition(store, { type: "takeover", id, token });
+    if (opts.planId !== void 0)
+      assignmentState(store, opts.planId);
+    const token = randomUUID7();
+    transition(store, { type: "takeover", id, token, planId: opts.planId });
     transition(store, { type: "fail", id, token, reason });
   });
 }
 
-// packages/core/dist/lifecycle.js
-import { readFileSync as readFileSync12, rmSync as rmSync5 } from "node:fs";
+// packages/core/dist/cursor.js
+import { readFileSync as readFileSync12 } from "node:fs";
 import { join as join10 } from "node:path";
-var pidPath = (store) => join10(store.dir, "worker.pid");
-function workerPid(store) {
+var cursorPath = (store) => join10(store.dir, "wait.cursor");
+function readCursor(store) {
   try {
-    const pid = Number(readFileSync12(pidPath(store), "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 && pidAlive(pid) ? pid : null;
+    return Number(readFileSync12(cursorPath(store), "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+}
+function writeCursor(store, n) {
+  replaceFile(cursorPath(store), String(n));
+}
+
+// packages/core/dist/lifecycle.js
+import { rmSync as rmSync5 } from "node:fs";
+import { join as join11 } from "node:path";
+
+// packages/core/dist/worker-owner.js
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { randomUUID as randomUUID8 } from "node:crypto";
+import { readFileSync as readFileSync13 } from "node:fs";
+import { hostname as hostname2 } from "node:os";
+function processStart(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    throw new Error("invalid worker PID");
+  if (process.platform === "win32") {
+    const ticks = execFileSync4("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`
+    ], { encoding: "utf8", windowsHide: true }).trim();
+    if (!/^\d+$/.test(ticks))
+      throw new Error(`cannot identify worker ${pid}`);
+    return ticks;
+  }
+  if (process.platform === "linux") {
+    const stat2 = readFileSync13(`/proc/${pid}/stat`, "utf8");
+    const ticks = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ")[19];
+    if (!ticks)
+      throw new Error(`cannot identify worker ${pid}`);
+    return readFileSync13("/proc/sys/kernel/random/boot_id", "utf8").trim() + "/" + ticks;
+  }
+  const start = execFileSync4("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
+  }).trim();
+  if (!start)
+    throw new Error(`cannot identify worker ${pid}`);
+  return start;
+}
+function newWorkerOwner() {
+  return { pid: process.pid, host: hostname2(), id: randomUUID8(), started: processStart(process.pid) };
+}
+function readWorker(path) {
+  try {
+    const text2 = readFileSync13(path, "utf8").trim();
+    return text2 ? JSON.parse(text2) : null;
   } catch (err) {
     if (err.code === "ENOENT")
       return null;
     throw err;
   }
 }
+function liveWorker(owner) {
+  if (owner === null)
+    return null;
+  if (typeof owner === "number")
+    return owner > 0 && pidAlive(owner) ? owner : null;
+  if (owner.host !== hostname2())
+    throw new Error(`worker belongs to another host: ${owner.host}`);
+  if (!pidAlive(owner.pid))
+    return null;
+  try {
+    return processStart(owner.pid) === owner.started ? owner.pid : null;
+  } catch (err) {
+    if (!pidAlive(owner.pid))
+      return null;
+    throw err;
+  }
+}
+
+// packages/core/dist/lifecycle.js
+var pidPath = (store) => join11(store.dir, "worker.pid");
+function workerPid(store) {
+  return liveWorker(readWorker(pidPath(store)));
+}
 function installPlan2(store, graph, source, replace = false) {
   return store.withLock(() => {
     if (workerPid(store) !== null)
       return { kind: "running" };
     const events = store.events();
-    const last2 = events[planIndex(events)];
+    const last2 = currentPlan(events)?.event;
     const previous = last2?.type === "plan" ? last2.source ?? "mshr.yaml" : void 0;
     if (previous && previous !== source && !replace)
       return { kind: "conflict", source: previous };
     store.append({ type: "plan", graph, source });
+    writeCursor(store, events.length + 1);
     return { kind: "planned", cursor: events.length + 1 };
   });
 }
 function beginRun(store) {
   return store.withLock(() => {
-    const plan = planIndex(store.events());
-    if (plan < 0)
+    const planId = currentPlan(store.events())?.id;
+    if (!planId)
       return null;
     const wasRunning = workerPid(store) !== null;
     store.append({ type: "reset" });
-    return { plan, wasRunning };
+    return { planId, wasRunning };
   });
 }
-function acquireWorker(store, plan) {
+function acquireWorker(store, planId) {
   return store.withLock(() => {
-    if (workerPid(store) !== null || planIndex(store.events()) !== plan)
-      return false;
-    replaceFile(pidPath(store), String(process.pid));
-    return true;
+    const events = store.events();
+    if (currentPlan(events)?.id !== planId || workerPid(store) !== null)
+      return null;
+    const owner = newWorkerOwner();
+    const orphans = [...deriveState(events).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
+    if (orphans.length > 0)
+      store.append({ type: "requeue", ids: orphans });
+    replaceFile(pidPath(store), JSON.stringify(owner));
+    return owner;
   });
 }
-function releaseWorker(store) {
+function releaseWorker(store, owner) {
   store.withLock(() => {
-    if (workerPid(store) === process.pid)
+    const current = readWorker(pidPath(store));
+    if (current && typeof current !== "number" && current.id === owner.id && current.pid === process.pid)
       rmSync5(pidPath(store));
   });
 }
 
 // packages/core/dist/worker.js
-async function workerMain(store, opts = {}, plan = planIndex(store.events())) {
+async function workerMain(store, opts = {}, planId = currentPlan(store.events())?.id) {
   for (; ; ) {
-    if (!acquireWorker(store, plan))
+    if (!planId)
+      return;
+    const owner = acquireWorker(store, planId);
+    if (!owner)
       return;
     try {
-      store.withLock(() => {
-        const orphans = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
-        if (orphans.length > 0)
-          store.append({ type: "requeue", ids: orphans });
-      });
       await runWorker(store, opts);
       opts.onTick?.();
     } finally {
-      releaseWorker(store);
+      releaseWorker(store, owner);
     }
     if (launchable(deriveState(store.events())).length === 0)
       return;
@@ -13674,10 +13790,10 @@ var SUMMARY_LINES2 = 6;
 var clip2 = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
 var LIVE = { running: "run", claimed: "work", ready: "wait" };
 function buildMapData(events, graphName2, now = Date.now()) {
-  const first = planIndex(events);
-  const plan = events[first];
-  if (plan?.type !== "plan")
+  const current = currentPlan(events);
+  if (!current)
     return null;
+  const { index: first, event: plan } = current;
   const t0 = Date.parse(plan.ts);
   const at = (e) => Math.max(0, (Date.parse(e.ts) - t0) / 1e3);
   const specs = /* @__PURE__ */ new Map();
@@ -13797,6 +13913,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
   return {
     ...plan.source ? { source: plan.source } : {},
     ...graphName2 ? { graph: graphName2 } : {},
+    planId: current.id,
     startedAt: plan.ts,
     duration,
     nodes,
@@ -13807,11 +13924,170 @@ function buildMapData(events, graphName2, now = Date.now()) {
   };
 }
 
+// packages/core/dist/wait.js
+import { existsSync as existsSync9, readFileSync as readFileSync14 } from "node:fs";
+import { join as join12 } from "node:path";
+function waitReason(state, events, start, idle) {
+  const first = (currentPlan(events)?.index ?? -1) + 1;
+  start = Math.max(start, first);
+  const newEvents = events.slice(start);
+  const optional = (id) => state.graph?.nodes[id]?.optional === true;
+  const statuses = [...state.nodes].map(([id, n]) => n.status === "failed" && optional(id) ? "succeeded" : n.status);
+  const graph = state.graph;
+  const hostReady = [...state.nodes].some(([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]).kind === "lead");
+  if (hostReady)
+    return "agent";
+  const repeat = (i) => {
+    const e = events[i];
+    if (e.type !== "finish")
+      return false;
+    for (let j = i - 1; j >= first; j--) {
+      const p = events[j];
+      if (p.type === "finish" && p.id === e.id)
+        return p.status === "failed" && p.outputHash === e.outputHash && p.summary === e.summary;
+    }
+    return false;
+  };
+  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !optional(e.id) && !repeat(start + k));
+  if (freshFailure) {
+    return "failed";
+  }
+  if (newEvents.some((e) => e.type === "budget"))
+    return "budget";
+  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped"))
+    return "done";
+  if (idle)
+    return "idle";
+  return null;
+}
+var signalsPath = (store) => join12(store.dir, "signals.json");
+function touchedSince(events) {
+  return eventsSincePlan(events).filter((e) => e.type === "touched");
+}
+var SIGNAL_FORGET_MS = 10 * 60 * 1e3;
+function newSignals(store, events, state, members) {
+  const all = orgSignals(state, members, touchedSince(events)).filter(
+    // unassigned는 wait가 agent 이유로 알린다. idle-members는 msh org에만 보인다:
+    // 기다리는 멤버는 비용이 거의 없고, 옮겨서 도움이 되는 경우는 imbalance가 깨운다.
+    (s) => s.kind !== "unassigned" && s.kind !== "idle-members"
+  );
+  let seen = {};
+  try {
+    if (existsSync9(signalsPath(store))) {
+      const raw = JSON.parse(readFileSync14(signalsPath(store), "utf8"));
+      seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
+    }
+  } catch {
+    seen = {};
+  }
+  const now = Date.now();
+  const fresh = all.filter((s) => seen[signalKey(s)] === void 0);
+  for (const s of all)
+    seen[signalKey(s)] = now;
+  for (const [k, t] of Object.entries(seen))
+    if (now - t > SIGNAL_FORGET_MS)
+      delete seen[k];
+  replaceFile(signalsPath(store), JSON.stringify(seen));
+  return fresh;
+}
+function pollWait(store, start, deadline) {
+  const events = store.events();
+  const state = deriveState(events);
+  const members = loadMembers(store);
+  const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, members);
+  let reason = waitReason(state, events, start, idle);
+  const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
+  if (signals.length > 0)
+    reason = "org";
+  reason ??= Date.now() >= deadline ? "timeout" : null;
+  if (!reason)
+    return null;
+  writeCursor(store, events.length);
+  return { reason, signals, state, events };
+}
+
+// packages/core/dist/graph-edits.js
+function resumePlan(events) {
+  return hasStarted(events) ? currentPlan(events)?.id : void 0;
+}
+function applyEdits(store, ops) {
+  return store.withLock(() => {
+    const before = deriveState(store.events());
+    const result = patchGraph(store, ops);
+    const events = store.events();
+    const after = deriveState(events);
+    const released = [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
+    const planned = currentPlan(events)?.event;
+    const source = planned?.type === "plan" ? planned.source : void 0;
+    return { result, released, source, resume: resumePlan(events) };
+  });
+}
+function editTeam(store, name, action) {
+  return store.withLock(() => {
+    const merged = action === "remove" ? void 0 : mergeTeams(store, name, action.into);
+    if (action === "remove")
+      removeTeam(store, name);
+    return { merged, resume: resumePlan(store.events()) };
+  });
+}
+function updateBudget(store, changes) {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    if (!state.graph)
+      throw new Error("no graph");
+    const budget = changes === null ? null : { ...state.graph?.budget, ...changes };
+    patchGraph(store, [{ op: "budget", budget }]);
+    return resumePlan(store.events());
+  });
+}
+function addQuestion(store, role, text2, caller, wait = false) {
+  return store.withLock(() => {
+    const events = store.events();
+    const graph = deriveState(events).graph;
+    if (!graph)
+      return null;
+    let n = 1;
+    while (`ask-${n}` in graph.nodes)
+      n++;
+    const id = `ask-${n}`;
+    const asker = caller?.name ?? "lead";
+    patchGraph(store, [{
+      op: "add",
+      id,
+      node: {
+        agent: `Question from ${asker} for the ${role} role: ${text2}
+Answer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
+        role,
+        askedBy: asker,
+        ...caller?.session ? { askedSession: caller.session } : {},
+        ...wait ? { askWaits: true } : {}
+      }
+    }]);
+    return { id, planId: currentPlan(events).id, created: events.length };
+  });
+}
+function questionState(store, question) {
+  const events = store.events();
+  if (currentPlan(events)?.id !== question.planId)
+    return { kind: "replanned" };
+  for (let i = question.created + 1; i < events.length; i++) {
+    const event = events[i];
+    if (event.type === "patch" && event.ops.some((op) => (op.op === "remove" || op.op === "replace") && op.id === question.id)) {
+      return { kind: "removed" };
+    }
+  }
+  const node = deriveState(events).nodes.get(question.id);
+  if (!node)
+    return { kind: "removed" };
+  const answered = node.status === "cached" || node.status === "succeeded" || node.status === "failed";
+  return { kind: "current", answered, status: node.status, summary: node.summary };
+}
+
 // packages/cli/dist/index.js
 var import_yaml3 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/ui.generated.js
-var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var te=Object.defineProperty;var pt=Object.getOwnPropertyDescriptor;var mt=Object.getOwnPropertyNames;var ft=Object.prototype.hasOwnProperty;var ht=(e,t,n)=>t in e?te(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var gt=(e,t)=>{for(var n in t)te(e,n,{get:t[n],enumerable:!0})},vt=(e,t,n,s)=>{if(t&&typeof t=="object"||typeof t=="function")for(let o of mt(t))!ft.call(e,o)&&o!==n&&te(e,o,{get:()=>t[o],enumerable:!(s=pt(t,o))||s.enumerable});return e};var yt=e=>vt(te({},"__esModule",{value:!0}),e);var V=(e,t,n)=>ht(e,typeof t!="symbol"?t+"":t,n);var Vt={};gt(Vt,{MapState:()=>Z,connect:()=>ut,mount:()=>pe});var ce,C,je,bt,W,Ee,De,Ne,he,se,Y,Ae,ye,ge,ve,kt,ie={},ae=[],wt=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,ue=Array.isArray;function U(e,t){for(var n in t)e[n]=t[n];return e}function be(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function xt(e,t,n){var s,o,r,c={};for(r in t)r=="key"?s=t[r]:r=="ref"?o=t[r]:c[r]=t[r];if(arguments.length>2&&(c.children=arguments.length>3?ce.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(r in e.defaultProps)c[r]===void 0&&(c[r]=e.defaultProps[r]);return oe(e,c,s,o,null)}function oe(e,t,n,s,o){var r={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:o??++je,__i:-1,__u:0};return o==null&&C.vnode!=null&&C.vnode(r),r}function O(e){return e.children}function re(e,t){this.props=e,this.context=t}function q(e,t){if(t==null)return e.__?q(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?q(e):null}function Mt(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],o=[],r=U({},t);r.__v=t.__v+1,C.vnode&&C.vnode(r),ke(e.__P,r,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??q(t),!!(32&t.__u),o),r.__v=t.__v,r.__.__k[r.__i]=r,Fe(s,r,o),t.__e=t.__=null,r.__e!=n&&Re(r)}}function Re(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Re(e)}function Pe(e){(!e.__d&&(e.__d=!0)&&W.push(e)&&!le.__r++||Ee!=C.debounceRendering)&&((Ee=C.debounceRendering)||De)(le)}function le(){try{for(var e,t=1;W.length;)W.length>t&&W.sort(Ne),e=W.shift(),t=W.length,Mt(e)}finally{W.length=le.__r=0}}function Le(e,t,n,s,o,r,c,_,m,i,p){var v,a,d,f,b,w,S=s&&s.__k||ae,k=t.length;for(m=$t(n,t,S,m,k),v=0;v<k;v++)(d=n.__k[v])!=null&&(a=d.__i!=-1&&S[d.__i]||ie,d.__i=v,w=ke(e,d,a,o,r,c,_,m,i,p),f=d.__e,d.ref&&a.ref!=d.ref&&(a.ref&&we(a.ref,null,d),p.push(d.ref,d.__c||f,d)),b==null&&f!=null&&(b=f),4&d.__u?(m=Ie(d,m,e),a.__e&&(a.__e=null)):typeof d.type=="function"&&w!==void 0?m=w:f&&(m=f.nextSibling),d.__u&=-7);return n.__e=b,m}function $t(e,t,n,s,o){var r,c,_,m,i,p=n.length,v=p,a=0;for(e.__k=new Array(o),r=0;r<o;r++)(c=t[r])!=null&&typeof c!="boolean"&&typeof c!="function"?(typeof c=="string"||typeof c=="number"||typeof c=="bigint"||c.constructor==String?c=e.__k[r]=oe(null,c,null,null,null):ue(c)?c=e.__k[r]=oe(O,{children:c},null,null,null):c.constructor===void 0&&c.__b>0?c=e.__k[r]=oe(c.type,c.props,c.key,c.ref?c.ref:null,c.__v):e.__k[r]=c,m=r+a,c.__=e,c.__b=e.__b+1,_=null,(i=c.__i=Ct(c,n,m,v))!=-1&&(v--,(_=n[i])&&(_.__u|=2)),_==null||_.__v==null?(i==-1&&(o>p?a--:o<p&&a++),typeof c.type!="function"&&(c.__u|=4)):i!=m&&(i==m-1?a--:i==m+1?a++:(i>m?a--:a++,c.__u|=4))):e.__k[r]=null;if(v)for(r=0;r<p;r++)(_=n[r])!=null&&(2&_.__u)==0&&(_.__e==s&&(s=q(_)),Oe(_,_));return s}function Ie(e,t,n){var s,o;if(typeof e.type=="function"){for(s=e.__k,o=0;s&&o<s.length;o++)s[o]&&(s[o].__=e,t=Ie(s[o],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=q(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Ct(e,t,n,s){var o,r,c,_=e.key,m=e.type,i=t[n],p=i!=null&&(2&i.__u)==0;if(i===null&&_==null||p&&_==i.key&&m==i.type)return n;if(s>(p?1:0)){for(o=n-1,r=n+1;o>=0||r<t.length;)if((i=t[c=o>=0?o--:r++])!=null&&(2&i.__u)==0&&_==i.key&&m==i.type)return c}return-1}function He(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||wt.test(t)?n:n+"px"}function ne(e,t,n,s,o){var r,c;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||He(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||He(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")r=t!=(t=t.replace(Ae,"$1")),c=t.toLowerCase(),t=c in e||t=="onFocusOut"||t=="onFocusIn"?c.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+r]=n,n?s?n[Y]=s[Y]:(n[Y]=ye,e.addEventListener(t,r?ve:ge,r)):e.removeEventListener(t,r?ve:ge,r);else{if(o=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Te(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[se]==null)t[se]=ye++;else if(t[se]<n[Y])return;return n(C.event?C.event(t):t)}}}function ke(e,t,n,s,o,r,c,_,m,i){var p,v,a,d,f,b,w,S,k,j,M,h,D,B,I,X,R=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(m=!!(32&n.__u),r=[_=t.__e=n.__e]),(p=C.__b)&&p(t);e:if(typeof R=="function"){v=c.length;try{if(k=t.props,j=R.prototype&&R.prototype.render,M=(p=R.contextType)&&s[p.__c],h=p?M?M.props.value:p.__:s,n.__c?S=(a=t.__c=n.__c).__=a.__E:(j?t.__c=a=new R(k,h):(t.__c=a=new re(k,h),a.constructor=R,a.render=Et),M&&M.sub(a),a.state||(a.state={}),a.__n=s,d=a.__d=!0,a.__h=[],a._sb=[]),j&&a.__s==null&&(a.__s=a.state),j&&R.getDerivedStateFromProps!=null&&(a.__s==a.state&&(a.__s=U({},a.__s)),U(a.__s,R.getDerivedStateFromProps(k,a.__s))),f=a.props,b=a.state,a.__v=t,d)j&&R.getDerivedStateFromProps==null&&a.componentWillMount!=null&&a.componentWillMount(),j&&a.componentDidMount!=null&&a.__h.push(a.componentDidMount);else{if(j&&R.getDerivedStateFromProps==null&&k!==f&&a.componentWillReceiveProps!=null&&a.componentWillReceiveProps(k,h),t.__v==n.__v||!a.__e&&a.shouldComponentUpdate!=null&&a.shouldComponentUpdate(k,a.__s,h)===!1){t.__v!=n.__v&&(a.props=k,a.state=a.__s,a.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(u){u&&(u.__=t)}),ae.push.apply(a.__h,a._sb),a._sb=[],a.__h.length&&c.push(a),_=q(n);break e}a.componentWillUpdate!=null&&a.componentWillUpdate(k,a.__s,h),j&&a.componentDidUpdate!=null&&a.__h.push(function(){a.componentDidUpdate(f,b,w)})}if(a.context=h,a.props=k,a.__P=e,a.__e=!1,D=C.__r,B=0,j)a.state=a.__s,a.__d=!1,D&&D(t),p=a.render(a.props,a.state,a.context),ae.push.apply(a.__h,a._sb),a._sb=[];else do a.__d=!1,D&&D(t),p=a.render(a.props,a.state,a.context),a.state=a.__s;while(a.__d&&++B<25);a.state=a.__s,a.getChildContext!=null&&(s=U(U({},s),a.getChildContext())),j&&!d&&a.getSnapshotBeforeUpdate!=null&&(w=a.getSnapshotBeforeUpdate(f,b)),I=p!=null&&p.type===O&&p.key==null?We(p.props.children):p,_=Le(e,ue(I)?I:[I],t,n,s,o,r,c,_,m,i),a.base=t.__e,t.__u&=-161,a.__h.length&&c.push(a),S&&(a.__E=a.__=null)}catch(u){if(c.length=v,t.__v=null,m||r!=null){if(u.then){for(t.__u|=m?160:128;_&&_.nodeType==8&&_.nextSibling;)_=_.nextSibling;r!=null&&(r[r.indexOf(_)]=null),t.__e=_}else if(r!=null)for(X=r.length;X--;)be(r[X])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),u.then||Ue(t),C.__e(u,t,n)}}else r==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):_=t.__e=St(n.__e,t,n,s,o,r,c,m,i);return(p=C.diffed)&&p(t),128&t.__u?void 0:_}function Ue(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(Ue))}function Fe(e,t,n){for(var s=0;s<n.length;s++)we(n[s],n[++s],n[++s]);C.__c&&C.__c(t,e),e.some(function(o){try{e=o.__h,o.__h=[],e.some(function(r){r.call(o)})}catch(r){C.__e(r,o.__v)}})}function We(e){return typeof e!="object"||e==null||e.__b>0?e:ue(e)?e.map(We):e.constructor!==void 0?null:U({},e)}function St(e,t,n,s,o,r,c,_,m){var i,p,v,a,d,f,b,w=n.props||ie,S=t.props,k=t.type;if(k=="svg"?o="http://www.w3.org/2000/svg":k=="math"?o="http://www.w3.org/1998/Math/MathML":o||(o="http://www.w3.org/1999/xhtml"),r!=null){for(i=0;i<r.length;i++)if((d=r[i])&&"setAttribute"in d==!!k&&(k?d.localName==k:d.nodeType==3)){e=d,r[i]=null;break}}if(e==null){if(k==null)return document.createTextNode(S);e=document.createElementNS(o,k,S.is&&S),_&&(C.__m&&C.__m(t,r),_=!1),r=null}if(k==null)w===S||_&&e.data==S||(e.data=S);else{if(r=k=="textarea"&&S.defaultValue!=null?null:r&&ce.call(e.childNodes),!_&&r!=null)for(w={},i=0;i<e.attributes.length;i++)w[(d=e.attributes[i]).name]=d.value;for(i in w)d=w[i],i=="dangerouslySetInnerHTML"?v=d:i=="children"||i in S||i=="value"&&"defaultValue"in S||i=="checked"&&"defaultChecked"in S||ne(e,i,null,d,o);for(i in S)d=S[i],i=="children"?a=d:i=="dangerouslySetInnerHTML"?p=d:i=="value"?f=d:i=="checked"?b=d:_&&typeof d!="function"||w[i]===d||ne(e,i,d,w[i],o);if(p)_||v&&(p.__html==v.__html||p.__html==e.innerHTML)||(e.innerHTML=p.__html),t.__k=[];else if(v&&(e.innerHTML=""),Le(t.type=="template"?e.content:e,ue(a)?a:[a],t,n,s,k=="foreignObject"?"http://www.w3.org/1999/xhtml":o,r,c,r?r[0]:n.__k&&q(n,0),_,m),r!=null)for(i=r.length;i--;)be(r[i]);_&&k!="textarea"||(i="value",k=="progress"&&f==null?e.removeAttribute("value"):f!=null&&(f!==e[i]||k=="progress"&&!f||k=="option"&&f!=w[i])&&ne(e,i,f,w[i],o),i="checked",b!=null&&b!=e[i]&&ne(e,i,b,w[i],o))}return e}function we(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(o){C.__e(o,n)}}function Oe(e,t,n){var s,o;if(C.unmount&&C.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||we(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(r){C.__e(r,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(o=0;o<s.length;o++)s[o]&&Oe(s[o],t,n||typeof e.type!="function");n||be(e.__e),e.__c=e.__=e.__e=void 0}function Et(e,t,n){return this.constructor(e,n)}function Be(e,t,n){var s,o,r,c;t==document&&(t=document.documentElement),C.__&&C.__(e,t),o=(s=typeof n=="function")?null:n&&n.__k||t.__k,r=[],c=[],ke(t,e=(!s&&n||t).__k=xt(O,null,[e]),o||ie,ie,t.namespaceURI,!s&&n?[n]:o?null:t.firstChild?ce.call(t.childNodes):null,r,!s&&n?n:o?o.__e:t.firstChild,s,c),Fe(r,e,c),e.props.children=null}ce=ae.slice,C={__e:function(e,t,n,s){for(var o,r,c;t=t.__;)if((o=t.__c)&&!o.__)try{if((r=o.constructor)&&r.getDerivedStateFromError!=null&&(o.setState(r.getDerivedStateFromError(e)),c=o.__d),o.componentDidCatch!=null&&(o.componentDidCatch(e,s||{}),c=o.__d),c)return o.__E=o}catch(_){e=_}throw e}},je=0,bt=function(e){return e!=null&&e.constructor===void 0},re.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=U({},this.state),typeof e=="function"&&(e=e(U({},n),this.props)),e&&U(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),Pe(this))},re.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),Pe(this))},re.prototype.render=O,W=[],De=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Ne=function(e,t){return e.__v.__b-t.__v.__b},le.__r=0,he=Math.random().toString(8),se="__d"+he,Y="__a"+he,Ae=/(PointerCapture)$|Capture$/i,ye=0,ge=Te(!1),ve=Te(!0),kt=0;var G,H,xe,qe,de=0,Ke=[],T=C,ze=T.__b,Je=T.__r,Ve=T.diffed,Xe=T.__c,Ye=T.unmount,Ge=T.__;function $e(e,t){T.__h&&T.__h(H,e,de||t),de=0;var n=H.__H||(H.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function Q(e){return de=1,Pt(nt,e)}function Pt(e,t,n){var s=$e(G++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):nt(void 0,t),function(_){var m=s.__N?s.__N[0]:s.__[0],i=s.t(m,_);m!==i&&(s.__N=[i,s.__[1]],s.__c.setState({}))}],s.__c=H,!H.__f)){var o=function(_,m,i){if(!s.__c.__H)return!0;var p=!1,v=s.__c.props!==_;if(s.__c.__H.__.some(function(d){if(d.__N){p=!0;var f=d.__[0];d.__=d.__N,d.__N=void 0,f!==d.__[0]&&(v=!0)}}),r){var a=r.call(this,_,m,i);return p?a||v:a}return!p||v};H.__f=!0;var r=H.shouldComponentUpdate,c=H.componentWillUpdate;H.componentWillUpdate=function(_,m,i){if(this.__e){var p=r;r=void 0,o(_,m,i),r=p}c&&c.call(this,_,m,i)},H.shouldComponentUpdate=o}return s.__N||s.__}function Ze(e,t){var n=$e(G++,3);!T.__s&&tt(n.__H,t)&&(n.__=e,n.u=t,H.__H.__h.push(n))}function et(e){return de=5,K(function(){return{current:e}},[])}function K(e,t){var n=$e(G++,7);return tt(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function Ht(){for(var e;e=Ke.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(_e),t.__h.some(Me),t.__h=[]}catch(n){t.__h=[],T.__e(n,e.__v)}}}T.__b=function(e){H=null,ze&&ze(e)},T.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),Ge&&Ge(e,t)},T.__r=function(e){Je&&Je(e),G=0;var t=(H=e.__c).__H;t&&(xe===H?(t.__h=[],H.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(_e),t.__h.some(Me),t.__h=[],G=0)),xe=H},T.diffed=function(e){Ve&&Ve(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(Ke.push(t)!==1&&qe===T.requestAnimationFrame||((qe=T.requestAnimationFrame)||Tt)(Ht)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),xe=H=null},T.__c=function(e,t){t.some(function(n){try{n.__h.some(_e),n.__h=n.__h.filter(function(s){return!s.__||Me(s)})}catch(s){t.some(function(o){o.__h&&(o.__h=[])}),t=[],T.__e(s,n.__v)}}),Xe&&Xe(e,t)},T.unmount=function(e){Ye&&Ye(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{_e(s)}catch(o){t=o}}),n.__H=void 0,t&&T.__e(t,n.__v))};var Qe=typeof requestAnimationFrame=="function";function Tt(e){var t,n=function(){clearTimeout(s),Qe&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);Qe&&(t=requestAnimationFrame(n))}function _e(e){var t=H,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),H=t}function Me(e){var t=H;e.__c=e.__(),H=t}function tt(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function nt(e,t){return typeof t=="function"?t(e):t}function st(e,t){let n=new Set(e.map(u=>u.id)),s=new Map(e.map(u=>[u.id,u.needs.filter(g=>n.has(g)&&g!==u.id)])),o=new Map,r=new Set,c=u=>{let g=o.get(u);if(g!==void 0)return g;if(r.has(u))return 0;r.add(u);let x=Math.max(-1,...(s.get(u)??[]).map(c))+1;return r.delete(u),o.set(u,x),x};e.forEach(u=>c(u.id));let _=new Map;for(let u of e)_.set(u.id,{id:u.id,dummy:!1,layer:o.get(u.id),h:t.nodeHeight,up:[],down:[]});let m=[];for(let u of e)for(let g of s.get(u.id)??[]){let x=_.get(g),P=_.get(u.id),E=[g],N=x;for(let y=x.layer+1;y<P.layer;y++){let $={id:`~${g}>${u.id}@${y}`,dummy:!0,layer:y,h:2,up:[N.id],down:[]};N.down.push($.id),_.set($.id,$),E.push($.id),N=$}N.down.push(P.id),P.up.push(N.id),E.push(P.id),m.push({from:g,to:u.id,path:E})}let i=[],p=new Set,v=u=>{var g;if(!p.has(u.id)){p.add(u.id),(i[g=u.layer]??(i[g]=[])).push(u);for(let x of u.down)v(_.get(x))}};for(let u of e)(s.get(u.id)??[]).length===0&&v(_.get(u.id));for(let u of _.values())v(u);for(let u=0;u<i.length;u++)i[u]??(i[u]=[]);let a=new Map;i.forEach(u=>u.forEach((g,x)=>a.set(g.id,x)));let f=(u,g)=>u.length===0?g:u.reduce((x,P)=>x+a.get(P),0)/u.length;for(let u=0;u<6;u++){let g=u%2===0,x=g?i.map((P,E)=>E).slice(1):i.map((P,E)=>E).reverse().slice(1);for(let P of x){let N=i[P].map((y,$)=>({it:y,k:f(g?y.up:y.down,$),i:$}));N.sort((y,$)=>y.k-$.k||y.i-$.i),i[P]=N.map(y=>y.it),i[P].forEach((y,$)=>a.set(y.id,$))}}let b=new Map,w=u=>u.h/2,S=(u,g)=>u.dummy&&g.dummy?8:u.dummy||g.dummy?t.gapY/2+4:t.gapY;for(let u of i){let g=0;for(let x of u)b.set(x.id,g+w(x)),g+=x.h+t.gapY}let k=(u,g)=>{if(u.length===0)return;let x=[0];for(let y=1;y<u.length;y++)x.push(x[y-1]+w(u[y-1])+S(u[y-1],u[y])+w(u[y]));let P=u.map((y,$)=>(g(y)??b.get(y.id))-x[$]),E=[];for(let y of P)for(E.push({sum:y,n:1});E.length>1&&E[E.length-2].sum/E[E.length-2].n>E[E.length-1].sum/E[E.length-1].n;){let $=E.pop();E[E.length-1].sum+=$.sum,E[E.length-1].n+=$.n}let N=0;for(let y of E)for(let $=0;$<y.n;$++,N++)b.set(u[N].id,y.sum/y.n+x[N])},j=u=>u.length?u.reduce((g,x)=>g+b.get(x),0)/u.length:void 0;for(let u=0;u<8;u++)if(u%2===0)for(let g=1;g<i.length;g++)k(i[g],x=>j(x.up));else for(let g=i.length-2;g>=0;g--)k(i[g],x=>j(x.down));for(let u=1;u<i.length;u++)k(i[u],g=>j(g.up));let M=Math.min(0,...[..._.values()].map(u=>b.get(u.id)-w(u))),h=Math.max(t.nodeHeight,...[..._.values()].map(u=>b.get(u.id)+w(u))),D=u=>t.pad+u*(t.nodeWidth+t.gapX),B=new Map;for(let u of e){let g=_.get(u.id);B.set(u.id,{id:u.id,layer:g.layer,x:D(g.layer),y:t.pad+b.get(u.id)-M-t.nodeHeight/2})}let I=m.map(({from:u,to:g,path:x})=>{let P=[],E=[];x.forEach((y,$)=>{$>0&&E.push([_.get(x[$-1]),_.get(y)]);let F=_.get(y),L=t.pad+b.get(y)-M,A=D(F.layer);$===0?P.push([A+t.nodeWidth,L]):$===x.length-1?P.push([A,L]):P.push([A,L],[A+t.nodeWidth,L])});let N=`M${P[0][0]},${P[0][1]}`;for(let y=1;y<P.length;y++){let[$,F]=P[y-1],[L,A]=P[y],[_t,dt]=E[Math.floor((y-1)/2)];if(Math.abs(F-A)<.5)N+=` L${L},${A}`;else{let fe=L-$,J=_t.down.length>1?$+fe*.35:dt.up.length>1?L-fe*.35:$+fe/2,Se=A>F?1:-1,ee=Math.min(t.radius??8,Math.abs(A-F)/2,(L-$)/2);N+=` L${J-ee},${F} Q${J},${F} ${J},${F+Se*ee} L${J},${A-Se*ee} Q${J},${A} ${J+ee},${A} L${L},${A}`}}return{from:u,to:g,d:N}}),X=t.pad*2+Math.max(1,i.length)*(t.nodeWidth+t.gapX)-t.gapX,R=t.pad*2+(h-M);return{width:X,height:R,boxes:B,edges:I}}var jt=0;function l(e,t,n,s,o,r){t||(t={});var c,_,m=t;if("ref"in m)for(_ in m={},t)_=="ref"?c=t[_]:m[_]=t[_];var i={type:e,props:m,key:n,ref:c,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--jt,__i:-1,__u:0,__source:o,__self:r};if(typeof e=="function"&&(c=e.defaultProps))for(_ in c)m[_]===void 0&&(m[_]=c[_]);return C.vnode&&C.vnode(i),i}var ot=164,rt=56,Dt=40,Nt=.6,z=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,Ce=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,at={pending:"pending",ready:"ready",running:"running",claimed:"working",succeeded:"done",cached:"cached",failed:"failed",blocked:"blocked",skipped:"skipped",removed:"removed"},At=e=>e.kind==="agent"&&e.status==="ready"?e.route?.kind==="headless"?"queued":`waiting for ${e.owner??"agent"}`:e.status==="claimed"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:at[e.status]??e.status,Rt=e=>e.kind==="agent"&&e.status==="ready"?e.route?.kind==="headless"?"queued":"waiting":at[e.status]??e.status,Lt=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},it=e=>{if(!(e.kind!=="agent"||!e.owner))return e.model?`${e.owner} \\xB7 ${e.model}`:e.owner},It=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.startedAt]);function Ut(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}function Ft({data:e,controls:t}){let[n,s]=Q(null),[o,r]=Q(!1),c=K(()=>e.nodes.filter(p=>o||p.status!=="removed"),[e,o]),_=Ut(c,n),m=_?.id??null;n&&!_&&s(null);let i=p=>{let v=c.find(f=>f.id===p);if(!v)return;let{origin:a,removed:d}=v;s(f=>f?.id===p?null:{id:p,origin:a,removed:d})};return l("div",{class:"mm",children:[l(Wt,{data:e,controls:t}),l("div",{class:`mm-main${_?" has-detail":""}`,children:[l("section",{class:"mm-card mm-graph",children:[l("div",{class:"mm-card-head",children:[l("h2",{children:"Graph"}),e.nodes.some(p=>p.status==="removed")&&l("label",{class:"mm-toggle",children:[l("input",{type:"checkbox",checked:o,onChange:p=>r(p.target.checked)}),"removed nodes"]})]}),l(Ot,{nodes:c,selected:m,onPick:i})]}),_&&l(zt,{node:_,data:e,onClose:()=>s(null)})]}),l("section",{class:"mm-card",children:[l("div",{class:"mm-card-head",children:[l("h2",{children:"Timeline"}),l("div",{class:"mm-legend",children:[l("span",{children:[l("i",{class:"k-ok"}),"done"]}),l("span",{children:[l("i",{class:"k-fail"}),"failed"]}),l("span",{children:[l("i",{class:"k-cache"}),"cached"]}),l("span",{children:[l("i",{class:"k-work"}),"running"]}),l("span",{children:[l("i",{class:"k-wait"}),"waiting"]})]})]}),l(qt,{nodes:c,data:e,selected:m,onPick:i})]})]})}function Wt({data:e,controls:t}){let n=e.nodes.filter(m=>m.status!=="removed"),s=(...m)=>n.filter(i=>m.includes(i.status)).length,o=m=>n.filter(i=>i.kind==="agent"&&i.status==="ready"&&i.route?.kind!=="headless"&&i.route?.kind==="lead"===m).length,r=e.nodes.flatMap(m=>m.segments).reduce((m,i)=>m+(i.costUsd??0),0),c=[[String(n.length),"nodes"],[String(s("succeeded","cached","skipped")),"done"]];s("running","claimed")&&c.push([String(s("running","claimed")),"running","work"]),o(!0)&&c.push([String(o(!0)),"waiting for lead agent","wait"]),o(!1)&&c.push([String(o(!1)),"waiting for members","wait"]),s("failed")&&c.push([String(s("failed")),"failed","fail"]),(r>0||e.budget?.usd)&&c.push([`$${r.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&c.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&c.push([`at ${z(e.budget.reachedAt)}`,"budget reached","fail"]),c.push([z(e.duration),"elapsed"]);let{cwd:_}=t;return l("header",{class:"mm-head",children:[l("div",{class:"mm-title",children:[l("h1",{children:[e.graph??(_?Ce(_):"mshr map"),t.live&&l("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),l("p",{class:"mm-sub",children:[e.source,`planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),l(ct,{controls:t}),l("ul",{class:"mm-stats",children:c.map(([m,i,p])=>l("li",{class:p?`t-${p}`:"",children:[l("b",{children:m}),l("span",{children:i})]}))})]})}function Ot({nodes:e,selected:t,onPick:n}){let s=e.map(d=>`${d.id}<${d.needs.join(",")}`).join("|"),o=K(()=>{let d=b=>b.segments[0]?.start??1/0,f=e.map((b,w)=>({n:b,i:w})).sort((b,w)=>d(b.n)-d(w.n)||b.i-w.i);return st(f.map(({n:b})=>({id:b.id,needs:b.needs})),{nodeWidth:ot,nodeHeight:rt,gapX:Dt,gapY:12,pad:12})},[s]),r=et(null),[c,_]=Q(0),[m,i]=Q(!0);Ze(()=>{let d=r.current;if(!d)return;let f=new ResizeObserver(()=>_(d.clientWidth));return f.observe(d),()=>f.disconnect()},[]);let p=c>0?c/o.width:1,v=m?Math.min(1,Math.max(Nt,p)):1,a=K(()=>{if(!t)return null;let d=new Set([t]);for(let f of e)f.id===t&&f.needs.forEach(b=>d.add(b)),f.needs.includes(t)&&d.add(f.id);return d},[t,e]);return l("div",{class:"mm-scroll",ref:r,children:[p<1&&l("button",{class:"mm-btn mm-fit",onClick:()=>i(!m),title:m?"Show at full size":"Fit the graph to the width",children:m?"100%":"Fit"}),l("div",{class:"mm-sizer",style:{width:o.width*v,height:o.height*v},children:l("div",{class:"mm-canvas",style:{width:o.width,height:o.height,transform:v<1?`scale(${v})`:void 0},children:[l("svg",{class:"mm-edges",width:o.width,height:o.height,"aria-hidden":"true",children:o.edges.map(d=>{let f=t!==null&&(d.from===t||d.to===t);return l("path",{d:d.d,class:f?"hot":a?"dim":""},`${d.from}>${d.to}`)})}),e.map(d=>{let f=o.boxes.get(d.id);if(!f)return null;let b=d.segments.filter(S=>S.kind==="run"||S.kind==="work").length,w=Lt(d);return l("button",{class:`mm-node k-${d.kind} s-${d.status}${d.origin>0?" added":""}${t===d.id?" sel":""}${a&&!a.has(d.id)?" dim":""}`,style:{transform:`translate(${f.x}px, ${f.y}px)`,width:ot,height:rt},onClick:()=>n(d.id),title:d.text,children:[l("span",{class:"mm-node-top",children:[l("span",{class:"mm-dot"}),l("span",{class:"mm-node-title",children:d.title??d.id})]}),l("span",{class:"mm-node-meta",children:[d.title&&l("span",{class:"mm-mono",children:d.id}),l("span",{class:"mm-state",children:[Rt(d),b>1?` \\xB7 ${b} tries`:""]}),w&&l("span",{class:"mm-by",children:w})]})]},d.id)})]})})]})}var Bt={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},lt=e=>Bt[e.status]??"cache";function qt({nodes:e,data:t,selected:n,onPick:s}){let o=Math.max(t.duration,1),r=[...e].sort((i,p)=>(i.segments[0]?.start??1e9)-(p.segments[0]?.start??1e9)||i.id.localeCompare(p.id)),c=[1,2,5,10,15,30,60,120,300,600,1800,3600].find(i=>o/i<=8)??7200,_=[];for(let i=0;i<=o+1e-6;i+=c)_.push(i);let m=i=>`${Math.min(i,o)/o*100}%`;return l("div",{class:"mm-tl",children:[l("div",{class:"mm-tl-axis",children:[l("span",{}),l("div",{class:"mm-tl-track",children:_.map(i=>l("span",{class:"mm-tick",style:{left:m(i)},children:z(i)}))})]}),r.map(i=>l("div",{class:`mm-tl-row${n===i.id?" sel":""}${i.status==="removed"?" gone":""}`,onClick:()=>s(i.id),children:[l("span",{class:"mm-tl-label",title:i.id,children:i.title??i.id}),l("div",{class:"mm-tl-track",children:[_.map(p=>l("i",{class:"mm-grid",style:{left:m(p)}})),t.budget?.reachedAt!==void 0&&l("i",{class:"mm-budget",style:{left:m(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((p,v)=>l("i",{class:"mm-patch",style:{left:m(p.t)},title:`edit ${v+1}: ${p.ops.join(", ")}`})),i.segments.map(p=>{let v=p.end??t.duration;return l("i",{class:`mm-bar k-${lt(p)}${p.end===void 0&&p.kind!=="wait"?" open":""}`,style:{left:m(p.start),width:`max(3px, ${(Math.min(v,o)-p.start)/o*100}%)`},title:`${p.status} \\xB7 ${z(p.start)}\\u2013${z(v)}${p.by?` \\xB7 ${p.by}`:""}${p.costUsd?` \\xB7 $${p.costUsd.toFixed(2)}`:""}`})})]})]},i.id))]})}function zt({node:e,data:t,onClose:n}){let s=e.segments.filter(r=>r.kind!=="wait"),o=e.runner?t.runners?.[e.runner]:void 0;return l("aside",{class:"mm-card mm-detail","aria-live":"polite",children:[l("div",{class:"mm-card-head",children:[l("div",{children:[l("h2",{children:e.title??e.id}),e.title&&l("p",{class:"mm-mono mm-muted",children:e.id})]}),l("button",{class:"mm-btn mm-close",onClick:n,"aria-label":"Close",children:"\\xD7"})]}),l("div",{class:"mm-chips",children:[l("span",{class:`mm-chip s-${e.status}`,children:At(e)}),l("span",{class:"mm-chip",children:e.kind==="agent"?"agent":"run"}),it(e)&&l("span",{class:"mm-chip",title:o,children:it(e)}),e.optional&&l("span",{class:"mm-chip",children:"optional"}),e.origin>0&&l("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&l("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.needs.length>0&&l("p",{class:"mm-muted mm-small",children:["needs ",e.needs.join(", ")]}),e.outputs&&l("p",{class:"mm-muted mm-small",children:["outputs ",e.outputs.join(", ")]}),l("pre",{children:e.text}),e.result!==void 0&&l(O,{children:[l("h3",{children:"Result"}),l("pre",{children:JSON.stringify(e.result,null,2)})]}),l("h3",{children:"Attempts"}),s.length===0?l("p",{class:"mm-muted mm-small",children:"Not run yet."}):l("ol",{class:"mm-tries",children:s.map(r=>l("li",{children:[l("span",{class:"mm-muted",children:[z(r.start)," \\u2013 ",r.end===void 0?"\\u2026":z(r.end),r.costUsd?` \\xB7 $${r.costUsd.toFixed(2)}`:"",r.by?` \\xB7 ${r.by}`:""]}),l("span",{class:`mm-st k-${lt(r)}`,children:r.status}),r.summary&&l("pre",{children:r.summary})]}))})]})}function ct({controls:e}){let{projects:t=[],cwd:n}=e,s=n&&!t.includes(n)?[n,...t]:t;return l("div",{class:"mm-actions",children:[s.length>1&&e.onPick&&l("select",{class:"mm-select",title:"Project",value:n,onChange:o=>e.onPick(o.target.value),children:s.map(o=>l("option",{value:o,title:o,children:Ce(o)}))}),e.onSidePanel&&l("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&l("button",{class:"mm-btn",onClick:e.onRefresh,title:"Refresh",children:"Refresh"})]})}function Jt({controls:e}){return l("div",{class:"mm",children:[l("header",{class:"mm-head",children:[l("div",{class:"mm-title",children:[l("h1",{children:e.cwd?Ce(e.cwd):"mshr map"}),e.cwd&&l("p",{class:"mm-sub",children:e.cwd})]}),l(ct,{controls:e})]}),l("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}function pe(e,t,n={}){let s={data:t,controls:n},o=()=>Be(s.data?l(Ft,{data:s.data,controls:s.controls},It(s.data,s.controls)):l(Jt,{controls:s.controls}),e);return o(),{update(r,c){s={data:r===void 0?s.data:r,controls:c??s.controls},o()}}}var me=class{constructor(){V(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var Z=class{constructor(){V(this,"args",{});V(this,"projects",[]);V(this,"reads",new me)}pick(t){this.args={cwd:t},this.reads.supersede()}take(t){let n=t.structuredContent??{},s=t._meta?.["mshr/map"]??null,o=!!n.error&&n.picked===!1;n.cwd&&!o&&(this.args={cwd:n.cwd,graph:n.graph??""}),Array.isArray(n.projects)&&(this.projects=n.projects);let r=!!s&&Array.isArray(s.nodes),c=r?void 0:n.error||(t.content??[]).map(_=>_.text??"").join(`\n`)||"No graph yet.";return{map:r?s:null,live:!!n.live,message:c,again:n.live?3e3:o?5e3:n.open?1e4:0}}};function ut(e,t){let n=new Z,s=0,o={},r,c=null,_="",m={map:null,live:!1,message:"Waiting for the graph\\u2026"},i=new Map,p=M=>window.parent.postMessage(M,"*"),v=(M,h)=>new Promise((D,B)=>{let I=++s;i.set(I,{resolve:D,reject:B}),p({jsonrpc:"2.0",id:I,method:M,params:h})}),a=(M,h)=>p({jsonrpc:"2.0",method:M,params:h}),d=()=>{(o.theme==="light"||o.theme==="dark")&&(document.documentElement.dataset.theme=o.theme)},f=0,b=()=>{let M=Math.ceil(document.documentElement.scrollHeight);M!==f&&a("ui/notifications/size-changed",{height:f=M})};new ResizeObserver(b).observe(document.body);let w=()=>{let M=(o.availableDisplayModes??[]).includes("fullscreen")&&o.displayMode!=="fullscreen";return{live:m.live,projects:n.projects,cwd:n.args.cwd,message:m.message,onPick:h=>{n.pick(h),j()},onRefresh:j,onSidePanel:M?()=>v("ui/request-display-mode",{mode:"fullscreen"}).then(h=>{o.displayMode=h?.mode??o.displayMode,S(!0)}).catch(()=>{}):void 0}};function S(M=!1){let h=JSON.stringify([m,n.projects,n.args]);h===_&&!M||(_=h,c?c.update(m.map,w()):c=pe(e,m.map,w()))}function k(M){clearTimeout(r);let h=n.take(M??{});m={map:h.map,live:h.live,message:h.message},S(),d(),b(),h.again&&(r=setTimeout(j,h.again))}function j(){clearTimeout(r);let M=n.reads.ask();v("tools/call",{name:"mshr_map",arguments:n.args}).then(h=>{n.reads.current(M)&&k(h)}).catch(()=>{n.reads.current(M)&&(r=setTimeout(j,1e4))})}window.addEventListener("message",M=>{let h=M.data;if(!(!h||h.jsonrpc!=="2.0")){if(h.method===void 0){let D=i.get(h.id);return D?(i.delete(h.id),h.error?D.reject(h.error):D.resolve(h.result)):void 0}if(h.method==="ui/notifications/tool-result")return n.reads.supersede(),k(h.params);if(h.method==="ui/notifications/tool-input"){let D=h.params?.arguments;D?.cwd&&(n.args=D,n.reads.supersede());return}if(h.method==="ui/notifications/host-context-changed"){Object.assign(o,h.params),d();return}h.id!==void 0&&p({jsonrpc:"2.0",id:h.id,result:{}})}}),S(),v("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(M=>{o=M?.hostContext??{},d(),S(!0),a("ui/notifications/initialized",{})}).catch(()=>{})}return yt(Vt);})();\n';
+var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var te=Object.defineProperty;var pt=Object.getOwnPropertyDescriptor;var mt=Object.getOwnPropertyNames;var ft=Object.prototype.hasOwnProperty;var ht=(e,t,n)=>t in e?te(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var gt=(e,t)=>{for(var n in t)te(e,n,{get:t[n],enumerable:!0})},vt=(e,t,n,s)=>{if(t&&typeof t=="object"||typeof t=="function")for(let o of mt(t))!ft.call(e,o)&&o!==n&&te(e,o,{get:()=>t[o],enumerable:!(s=pt(t,o))||s.enumerable});return e};var yt=e=>vt(te({},"__esModule",{value:!0}),e);var V=(e,t,n)=>ht(e,typeof t!="symbol"?t+"":t,n);var Vt={};gt(Vt,{MapState:()=>Z,connect:()=>ut,mount:()=>pe});var ce,C,je,bt,W,Ee,De,Ne,he,se,Y,Ae,ye,ge,ve,kt,ie={},ae=[],wt=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,ue=Array.isArray;function U(e,t){for(var n in t)e[n]=t[n];return e}function be(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function xt(e,t,n){var s,o,r,c={};for(r in t)r=="key"?s=t[r]:r=="ref"?o=t[r]:c[r]=t[r];if(arguments.length>2&&(c.children=arguments.length>3?ce.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(r in e.defaultProps)c[r]===void 0&&(c[r]=e.defaultProps[r]);return oe(e,c,s,o,null)}function oe(e,t,n,s,o){var r={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:o??++je,__i:-1,__u:0};return o==null&&C.vnode!=null&&C.vnode(r),r}function O(e){return e.children}function re(e,t){this.props=e,this.context=t}function q(e,t){if(t==null)return e.__?q(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?q(e):null}function Mt(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],o=[],r=U({},t);r.__v=t.__v+1,C.vnode&&C.vnode(r),ke(e.__P,r,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??q(t),!!(32&t.__u),o),r.__v=t.__v,r.__.__k[r.__i]=r,Fe(s,r,o),t.__e=t.__=null,r.__e!=n&&Re(r)}}function Re(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Re(e)}function Pe(e){(!e.__d&&(e.__d=!0)&&W.push(e)&&!le.__r++||Ee!=C.debounceRendering)&&((Ee=C.debounceRendering)||De)(le)}function le(){try{for(var e,t=1;W.length;)W.length>t&&W.sort(Ne),e=W.shift(),t=W.length,Mt(e)}finally{W.length=le.__r=0}}function Le(e,t,n,s,o,r,c,_,m,i,p){var v,a,d,f,b,w,S=s&&s.__k||ae,k=t.length;for(m=$t(n,t,S,m,k),v=0;v<k;v++)(d=n.__k[v])!=null&&(a=d.__i!=-1&&S[d.__i]||ie,d.__i=v,w=ke(e,d,a,o,r,c,_,m,i,p),f=d.__e,d.ref&&a.ref!=d.ref&&(a.ref&&we(a.ref,null,d),p.push(d.ref,d.__c||f,d)),b==null&&f!=null&&(b=f),4&d.__u?(m=Ie(d,m,e),a.__e&&(a.__e=null)):typeof d.type=="function"&&w!==void 0?m=w:f&&(m=f.nextSibling),d.__u&=-7);return n.__e=b,m}function $t(e,t,n,s,o){var r,c,_,m,i,p=n.length,v=p,a=0;for(e.__k=new Array(o),r=0;r<o;r++)(c=t[r])!=null&&typeof c!="boolean"&&typeof c!="function"?(typeof c=="string"||typeof c=="number"||typeof c=="bigint"||c.constructor==String?c=e.__k[r]=oe(null,c,null,null,null):ue(c)?c=e.__k[r]=oe(O,{children:c},null,null,null):c.constructor===void 0&&c.__b>0?c=e.__k[r]=oe(c.type,c.props,c.key,c.ref?c.ref:null,c.__v):e.__k[r]=c,m=r+a,c.__=e,c.__b=e.__b+1,_=null,(i=c.__i=Ct(c,n,m,v))!=-1&&(v--,(_=n[i])&&(_.__u|=2)),_==null||_.__v==null?(i==-1&&(o>p?a--:o<p&&a++),typeof c.type!="function"&&(c.__u|=4)):i!=m&&(i==m-1?a--:i==m+1?a++:(i>m?a--:a++,c.__u|=4))):e.__k[r]=null;if(v)for(r=0;r<p;r++)(_=n[r])!=null&&(2&_.__u)==0&&(_.__e==s&&(s=q(_)),Oe(_,_));return s}function Ie(e,t,n){var s,o;if(typeof e.type=="function"){for(s=e.__k,o=0;s&&o<s.length;o++)s[o]&&(s[o].__=e,t=Ie(s[o],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=q(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Ct(e,t,n,s){var o,r,c,_=e.key,m=e.type,i=t[n],p=i!=null&&(2&i.__u)==0;if(i===null&&_==null||p&&_==i.key&&m==i.type)return n;if(s>(p?1:0)){for(o=n-1,r=n+1;o>=0||r<t.length;)if((i=t[c=o>=0?o--:r++])!=null&&(2&i.__u)==0&&_==i.key&&m==i.type)return c}return-1}function He(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||wt.test(t)?n:n+"px"}function ne(e,t,n,s,o){var r,c;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||He(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||He(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")r=t!=(t=t.replace(Ae,"$1")),c=t.toLowerCase(),t=c in e||t=="onFocusOut"||t=="onFocusIn"?c.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+r]=n,n?s?n[Y]=s[Y]:(n[Y]=ye,e.addEventListener(t,r?ve:ge,r)):e.removeEventListener(t,r?ve:ge,r);else{if(o=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Te(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[se]==null)t[se]=ye++;else if(t[se]<n[Y])return;return n(C.event?C.event(t):t)}}}function ke(e,t,n,s,o,r,c,_,m,i){var p,v,a,d,f,b,w,S,k,j,M,h,D,B,I,X,R=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(m=!!(32&n.__u),r=[_=t.__e=n.__e]),(p=C.__b)&&p(t);e:if(typeof R=="function"){v=c.length;try{if(k=t.props,j=R.prototype&&R.prototype.render,M=(p=R.contextType)&&s[p.__c],h=p?M?M.props.value:p.__:s,n.__c?S=(a=t.__c=n.__c).__=a.__E:(j?t.__c=a=new R(k,h):(t.__c=a=new re(k,h),a.constructor=R,a.render=Et),M&&M.sub(a),a.state||(a.state={}),a.__n=s,d=a.__d=!0,a.__h=[],a._sb=[]),j&&a.__s==null&&(a.__s=a.state),j&&R.getDerivedStateFromProps!=null&&(a.__s==a.state&&(a.__s=U({},a.__s)),U(a.__s,R.getDerivedStateFromProps(k,a.__s))),f=a.props,b=a.state,a.__v=t,d)j&&R.getDerivedStateFromProps==null&&a.componentWillMount!=null&&a.componentWillMount(),j&&a.componentDidMount!=null&&a.__h.push(a.componentDidMount);else{if(j&&R.getDerivedStateFromProps==null&&k!==f&&a.componentWillReceiveProps!=null&&a.componentWillReceiveProps(k,h),t.__v==n.__v||!a.__e&&a.shouldComponentUpdate!=null&&a.shouldComponentUpdate(k,a.__s,h)===!1){t.__v!=n.__v&&(a.props=k,a.state=a.__s,a.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(u){u&&(u.__=t)}),ae.push.apply(a.__h,a._sb),a._sb=[],a.__h.length&&c.push(a),_=q(n);break e}a.componentWillUpdate!=null&&a.componentWillUpdate(k,a.__s,h),j&&a.componentDidUpdate!=null&&a.__h.push(function(){a.componentDidUpdate(f,b,w)})}if(a.context=h,a.props=k,a.__P=e,a.__e=!1,D=C.__r,B=0,j)a.state=a.__s,a.__d=!1,D&&D(t),p=a.render(a.props,a.state,a.context),ae.push.apply(a.__h,a._sb),a._sb=[];else do a.__d=!1,D&&D(t),p=a.render(a.props,a.state,a.context),a.state=a.__s;while(a.__d&&++B<25);a.state=a.__s,a.getChildContext!=null&&(s=U(U({},s),a.getChildContext())),j&&!d&&a.getSnapshotBeforeUpdate!=null&&(w=a.getSnapshotBeforeUpdate(f,b)),I=p!=null&&p.type===O&&p.key==null?We(p.props.children):p,_=Le(e,ue(I)?I:[I],t,n,s,o,r,c,_,m,i),a.base=t.__e,t.__u&=-161,a.__h.length&&c.push(a),S&&(a.__E=a.__=null)}catch(u){if(c.length=v,t.__v=null,m||r!=null){if(u.then){for(t.__u|=m?160:128;_&&_.nodeType==8&&_.nextSibling;)_=_.nextSibling;r!=null&&(r[r.indexOf(_)]=null),t.__e=_}else if(r!=null)for(X=r.length;X--;)be(r[X])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),u.then||Ue(t),C.__e(u,t,n)}}else r==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):_=t.__e=St(n.__e,t,n,s,o,r,c,m,i);return(p=C.diffed)&&p(t),128&t.__u?void 0:_}function Ue(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(Ue))}function Fe(e,t,n){for(var s=0;s<n.length;s++)we(n[s],n[++s],n[++s]);C.__c&&C.__c(t,e),e.some(function(o){try{e=o.__h,o.__h=[],e.some(function(r){r.call(o)})}catch(r){C.__e(r,o.__v)}})}function We(e){return typeof e!="object"||e==null||e.__b>0?e:ue(e)?e.map(We):e.constructor!==void 0?null:U({},e)}function St(e,t,n,s,o,r,c,_,m){var i,p,v,a,d,f,b,w=n.props||ie,S=t.props,k=t.type;if(k=="svg"?o="http://www.w3.org/2000/svg":k=="math"?o="http://www.w3.org/1998/Math/MathML":o||(o="http://www.w3.org/1999/xhtml"),r!=null){for(i=0;i<r.length;i++)if((d=r[i])&&"setAttribute"in d==!!k&&(k?d.localName==k:d.nodeType==3)){e=d,r[i]=null;break}}if(e==null){if(k==null)return document.createTextNode(S);e=document.createElementNS(o,k,S.is&&S),_&&(C.__m&&C.__m(t,r),_=!1),r=null}if(k==null)w===S||_&&e.data==S||(e.data=S);else{if(r=k=="textarea"&&S.defaultValue!=null?null:r&&ce.call(e.childNodes),!_&&r!=null)for(w={},i=0;i<e.attributes.length;i++)w[(d=e.attributes[i]).name]=d.value;for(i in w)d=w[i],i=="dangerouslySetInnerHTML"?v=d:i=="children"||i in S||i=="value"&&"defaultValue"in S||i=="checked"&&"defaultChecked"in S||ne(e,i,null,d,o);for(i in S)d=S[i],i=="children"?a=d:i=="dangerouslySetInnerHTML"?p=d:i=="value"?f=d:i=="checked"?b=d:_&&typeof d!="function"||w[i]===d||ne(e,i,d,w[i],o);if(p)_||v&&(p.__html==v.__html||p.__html==e.innerHTML)||(e.innerHTML=p.__html),t.__k=[];else if(v&&(e.innerHTML=""),Le(t.type=="template"?e.content:e,ue(a)?a:[a],t,n,s,k=="foreignObject"?"http://www.w3.org/1999/xhtml":o,r,c,r?r[0]:n.__k&&q(n,0),_,m),r!=null)for(i=r.length;i--;)be(r[i]);_&&k!="textarea"||(i="value",k=="progress"&&f==null?e.removeAttribute("value"):f!=null&&(f!==e[i]||k=="progress"&&!f||k=="option"&&f!=w[i])&&ne(e,i,f,w[i],o),i="checked",b!=null&&b!=e[i]&&ne(e,i,b,w[i],o))}return e}function we(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(o){C.__e(o,n)}}function Oe(e,t,n){var s,o;if(C.unmount&&C.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||we(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(r){C.__e(r,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(o=0;o<s.length;o++)s[o]&&Oe(s[o],t,n||typeof e.type!="function");n||be(e.__e),e.__c=e.__=e.__e=void 0}function Et(e,t,n){return this.constructor(e,n)}function Be(e,t,n){var s,o,r,c;t==document&&(t=document.documentElement),C.__&&C.__(e,t),o=(s=typeof n=="function")?null:n&&n.__k||t.__k,r=[],c=[],ke(t,e=(!s&&n||t).__k=xt(O,null,[e]),o||ie,ie,t.namespaceURI,!s&&n?[n]:o?null:t.firstChild?ce.call(t.childNodes):null,r,!s&&n?n:o?o.__e:t.firstChild,s,c),Fe(r,e,c),e.props.children=null}ce=ae.slice,C={__e:function(e,t,n,s){for(var o,r,c;t=t.__;)if((o=t.__c)&&!o.__)try{if((r=o.constructor)&&r.getDerivedStateFromError!=null&&(o.setState(r.getDerivedStateFromError(e)),c=o.__d),o.componentDidCatch!=null&&(o.componentDidCatch(e,s||{}),c=o.__d),c)return o.__E=o}catch(_){e=_}throw e}},je=0,bt=function(e){return e!=null&&e.constructor===void 0},re.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=U({},this.state),typeof e=="function"&&(e=e(U({},n),this.props)),e&&U(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),Pe(this))},re.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),Pe(this))},re.prototype.render=O,W=[],De=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Ne=function(e,t){return e.__v.__b-t.__v.__b},le.__r=0,he=Math.random().toString(8),se="__d"+he,Y="__a"+he,Ae=/(PointerCapture)$|Capture$/i,ye=0,ge=Te(!1),ve=Te(!0),kt=0;var G,H,xe,qe,de=0,Ke=[],T=C,ze=T.__b,Je=T.__r,Ve=T.diffed,Xe=T.__c,Ye=T.unmount,Ge=T.__;function $e(e,t){T.__h&&T.__h(H,e,de||t),de=0;var n=H.__H||(H.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function Q(e){return de=1,Pt(nt,e)}function Pt(e,t,n){var s=$e(G++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):nt(void 0,t),function(_){var m=s.__N?s.__N[0]:s.__[0],i=s.t(m,_);m!==i&&(s.__N=[i,s.__[1]],s.__c.setState({}))}],s.__c=H,!H.__f)){var o=function(_,m,i){if(!s.__c.__H)return!0;var p=!1,v=s.__c.props!==_;if(s.__c.__H.__.some(function(d){if(d.__N){p=!0;var f=d.__[0];d.__=d.__N,d.__N=void 0,f!==d.__[0]&&(v=!0)}}),r){var a=r.call(this,_,m,i);return p?a||v:a}return!p||v};H.__f=!0;var r=H.shouldComponentUpdate,c=H.componentWillUpdate;H.componentWillUpdate=function(_,m,i){if(this.__e){var p=r;r=void 0,o(_,m,i),r=p}c&&c.call(this,_,m,i)},H.shouldComponentUpdate=o}return s.__N||s.__}function Ze(e,t){var n=$e(G++,3);!T.__s&&tt(n.__H,t)&&(n.__=e,n.u=t,H.__H.__h.push(n))}function et(e){return de=5,K(function(){return{current:e}},[])}function K(e,t){var n=$e(G++,7);return tt(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function Ht(){for(var e;e=Ke.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(_e),t.__h.some(Me),t.__h=[]}catch(n){t.__h=[],T.__e(n,e.__v)}}}T.__b=function(e){H=null,ze&&ze(e)},T.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),Ge&&Ge(e,t)},T.__r=function(e){Je&&Je(e),G=0;var t=(H=e.__c).__H;t&&(xe===H?(t.__h=[],H.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(_e),t.__h.some(Me),t.__h=[],G=0)),xe=H},T.diffed=function(e){Ve&&Ve(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(Ke.push(t)!==1&&qe===T.requestAnimationFrame||((qe=T.requestAnimationFrame)||Tt)(Ht)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),xe=H=null},T.__c=function(e,t){t.some(function(n){try{n.__h.some(_e),n.__h=n.__h.filter(function(s){return!s.__||Me(s)})}catch(s){t.some(function(o){o.__h&&(o.__h=[])}),t=[],T.__e(s,n.__v)}}),Xe&&Xe(e,t)},T.unmount=function(e){Ye&&Ye(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{_e(s)}catch(o){t=o}}),n.__H=void 0,t&&T.__e(t,n.__v))};var Qe=typeof requestAnimationFrame=="function";function Tt(e){var t,n=function(){clearTimeout(s),Qe&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);Qe&&(t=requestAnimationFrame(n))}function _e(e){var t=H,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),H=t}function Me(e){var t=H;e.__c=e.__(),H=t}function tt(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function nt(e,t){return typeof t=="function"?t(e):t}function st(e,t){let n=new Set(e.map(u=>u.id)),s=new Map(e.map(u=>[u.id,u.needs.filter(g=>n.has(g)&&g!==u.id)])),o=new Map,r=new Set,c=u=>{let g=o.get(u);if(g!==void 0)return g;if(r.has(u))return 0;r.add(u);let x=Math.max(-1,...(s.get(u)??[]).map(c))+1;return r.delete(u),o.set(u,x),x};e.forEach(u=>c(u.id));let _=new Map;for(let u of e)_.set(u.id,{id:u.id,dummy:!1,layer:o.get(u.id),h:t.nodeHeight,up:[],down:[]});let m=[];for(let u of e)for(let g of s.get(u.id)??[]){let x=_.get(g),P=_.get(u.id),E=[g],N=x;for(let y=x.layer+1;y<P.layer;y++){let $={id:`~${g}>${u.id}@${y}`,dummy:!0,layer:y,h:2,up:[N.id],down:[]};N.down.push($.id),_.set($.id,$),E.push($.id),N=$}N.down.push(P.id),P.up.push(N.id),E.push(P.id),m.push({from:g,to:u.id,path:E})}let i=[],p=new Set,v=u=>{var g;if(!p.has(u.id)){p.add(u.id),(i[g=u.layer]??(i[g]=[])).push(u);for(let x of u.down)v(_.get(x))}};for(let u of e)(s.get(u.id)??[]).length===0&&v(_.get(u.id));for(let u of _.values())v(u);for(let u=0;u<i.length;u++)i[u]??(i[u]=[]);let a=new Map;i.forEach(u=>u.forEach((g,x)=>a.set(g.id,x)));let f=(u,g)=>u.length===0?g:u.reduce((x,P)=>x+a.get(P),0)/u.length;for(let u=0;u<6;u++){let g=u%2===0,x=g?i.map((P,E)=>E).slice(1):i.map((P,E)=>E).reverse().slice(1);for(let P of x){let N=i[P].map((y,$)=>({it:y,k:f(g?y.up:y.down,$),i:$}));N.sort((y,$)=>y.k-$.k||y.i-$.i),i[P]=N.map(y=>y.it),i[P].forEach((y,$)=>a.set(y.id,$))}}let b=new Map,w=u=>u.h/2,S=(u,g)=>u.dummy&&g.dummy?8:u.dummy||g.dummy?t.gapY/2+4:t.gapY;for(let u of i){let g=0;for(let x of u)b.set(x.id,g+w(x)),g+=x.h+t.gapY}let k=(u,g)=>{if(u.length===0)return;let x=[0];for(let y=1;y<u.length;y++)x.push(x[y-1]+w(u[y-1])+S(u[y-1],u[y])+w(u[y]));let P=u.map((y,$)=>(g(y)??b.get(y.id))-x[$]),E=[];for(let y of P)for(E.push({sum:y,n:1});E.length>1&&E[E.length-2].sum/E[E.length-2].n>E[E.length-1].sum/E[E.length-1].n;){let $=E.pop();E[E.length-1].sum+=$.sum,E[E.length-1].n+=$.n}let N=0;for(let y of E)for(let $=0;$<y.n;$++,N++)b.set(u[N].id,y.sum/y.n+x[N])},j=u=>u.length?u.reduce((g,x)=>g+b.get(x),0)/u.length:void 0;for(let u=0;u<8;u++)if(u%2===0)for(let g=1;g<i.length;g++)k(i[g],x=>j(x.up));else for(let g=i.length-2;g>=0;g--)k(i[g],x=>j(x.down));for(let u=1;u<i.length;u++)k(i[u],g=>j(g.up));let M=Math.min(0,...[..._.values()].map(u=>b.get(u.id)-w(u))),h=Math.max(t.nodeHeight,...[..._.values()].map(u=>b.get(u.id)+w(u))),D=u=>t.pad+u*(t.nodeWidth+t.gapX),B=new Map;for(let u of e){let g=_.get(u.id);B.set(u.id,{id:u.id,layer:g.layer,x:D(g.layer),y:t.pad+b.get(u.id)-M-t.nodeHeight/2})}let I=m.map(({from:u,to:g,path:x})=>{let P=[],E=[];x.forEach((y,$)=>{$>0&&E.push([_.get(x[$-1]),_.get(y)]);let F=_.get(y),L=t.pad+b.get(y)-M,A=D(F.layer);$===0?P.push([A+t.nodeWidth,L]):$===x.length-1?P.push([A,L]):P.push([A,L],[A+t.nodeWidth,L])});let N=`M${P[0][0]},${P[0][1]}`;for(let y=1;y<P.length;y++){let[$,F]=P[y-1],[L,A]=P[y],[_t,dt]=E[Math.floor((y-1)/2)];if(Math.abs(F-A)<.5)N+=` L${L},${A}`;else{let fe=L-$,J=_t.down.length>1?$+fe*.35:dt.up.length>1?L-fe*.35:$+fe/2,Se=A>F?1:-1,ee=Math.min(t.radius??8,Math.abs(A-F)/2,(L-$)/2);N+=` L${J-ee},${F} Q${J},${F} ${J},${F+Se*ee} L${J},${A-Se*ee} Q${J},${A} ${J+ee},${A} L${L},${A}`}}return{from:u,to:g,d:N}}),X=t.pad*2+Math.max(1,i.length)*(t.nodeWidth+t.gapX)-t.gapX,R=t.pad*2+(h-M);return{width:X,height:R,boxes:B,edges:I}}var jt=0;function l(e,t,n,s,o,r){t||(t={});var c,_,m=t;if("ref"in m)for(_ in m={},t)_=="ref"?c=t[_]:m[_]=t[_];var i={type:e,props:m,key:n,ref:c,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--jt,__i:-1,__u:0,__source:o,__self:r};if(typeof e=="function"&&(c=e.defaultProps))for(_ in c)m[_]===void 0&&(m[_]=c[_]);return C.vnode&&C.vnode(i),i}var ot=164,rt=56,Dt=40,Nt=.6,z=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,Ce=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,at={pending:"pending",ready:"ready",running:"running",claimed:"working",succeeded:"done",cached:"cached",failed:"failed",blocked:"blocked",skipped:"skipped",removed:"removed"},At=e=>e.kind==="agent"&&e.status==="ready"?e.route?.kind==="headless"?"queued":`waiting for ${e.owner??"agent"}`:e.status==="claimed"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:at[e.status]??e.status,Rt=e=>e.kind==="agent"&&e.status==="ready"?e.route?.kind==="headless"?"queued":"waiting":at[e.status]??e.status,Lt=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},it=e=>{if(!(e.kind!=="agent"||!e.owner))return e.model?`${e.owner} \\xB7 ${e.model}`:e.owner},It=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function Ut(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}function Ft({data:e,controls:t}){let[n,s]=Q(null),[o,r]=Q(!1),c=K(()=>e.nodes.filter(p=>o||p.status!=="removed"),[e,o]),_=Ut(c,n),m=_?.id??null;n&&!_&&s(null);let i=p=>{let v=c.find(f=>f.id===p);if(!v)return;let{origin:a,removed:d}=v;s(f=>f?.id===p?null:{id:p,origin:a,removed:d})};return l("div",{class:"mm",children:[l(Wt,{data:e,controls:t}),l("div",{class:`mm-main${_?" has-detail":""}`,children:[l("section",{class:"mm-card mm-graph",children:[l("div",{class:"mm-card-head",children:[l("h2",{children:"Graph"}),e.nodes.some(p=>p.status==="removed")&&l("label",{class:"mm-toggle",children:[l("input",{type:"checkbox",checked:o,onChange:p=>r(p.target.checked)}),"removed nodes"]})]}),l(Ot,{nodes:c,selected:m,onPick:i})]}),_&&l(zt,{node:_,data:e,onClose:()=>s(null)})]}),l("section",{class:"mm-card",children:[l("div",{class:"mm-card-head",children:[l("h2",{children:"Timeline"}),l("div",{class:"mm-legend",children:[l("span",{children:[l("i",{class:"k-ok"}),"done"]}),l("span",{children:[l("i",{class:"k-fail"}),"failed"]}),l("span",{children:[l("i",{class:"k-cache"}),"cached"]}),l("span",{children:[l("i",{class:"k-work"}),"running"]}),l("span",{children:[l("i",{class:"k-wait"}),"waiting"]})]})]}),l(qt,{nodes:c,data:e,selected:m,onPick:i})]})]})}function Wt({data:e,controls:t}){let n=e.nodes.filter(m=>m.status!=="removed"),s=(...m)=>n.filter(i=>m.includes(i.status)).length,o=m=>n.filter(i=>i.kind==="agent"&&i.status==="ready"&&i.route?.kind!=="headless"&&i.route?.kind==="lead"===m).length,r=e.nodes.flatMap(m=>m.segments).reduce((m,i)=>m+(i.costUsd??0),0),c=[[String(n.length),"nodes"],[String(s("succeeded","cached","skipped")),"done"]];s("running","claimed")&&c.push([String(s("running","claimed")),"running","work"]),o(!0)&&c.push([String(o(!0)),"waiting for lead agent","wait"]),o(!1)&&c.push([String(o(!1)),"waiting for members","wait"]),s("failed")&&c.push([String(s("failed")),"failed","fail"]),(r>0||e.budget?.usd)&&c.push([`$${r.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&c.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&c.push([`at ${z(e.budget.reachedAt)}`,"budget reached","fail"]),c.push([z(e.duration),"elapsed"]);let{cwd:_}=t;return l("header",{class:"mm-head",children:[l("div",{class:"mm-title",children:[l("h1",{children:[e.graph??(_?Ce(_):"mshr map"),t.live&&l("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),l("p",{class:"mm-sub",children:[e.source,`planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),l(ct,{controls:t}),l("ul",{class:"mm-stats",children:c.map(([m,i,p])=>l("li",{class:p?`t-${p}`:"",children:[l("b",{children:m}),l("span",{children:i})]}))})]})}function Ot({nodes:e,selected:t,onPick:n}){let s=e.map(d=>`${d.id}<${d.needs.join(",")}`).join("|"),o=K(()=>{let d=b=>b.segments[0]?.start??1/0,f=e.map((b,w)=>({n:b,i:w})).sort((b,w)=>d(b.n)-d(w.n)||b.i-w.i);return st(f.map(({n:b})=>({id:b.id,needs:b.needs})),{nodeWidth:ot,nodeHeight:rt,gapX:Dt,gapY:12,pad:12})},[s]),r=et(null),[c,_]=Q(0),[m,i]=Q(!0);Ze(()=>{let d=r.current;if(!d)return;let f=new ResizeObserver(()=>_(d.clientWidth));return f.observe(d),()=>f.disconnect()},[]);let p=c>0?c/o.width:1,v=m?Math.min(1,Math.max(Nt,p)):1,a=K(()=>{if(!t)return null;let d=new Set([t]);for(let f of e)f.id===t&&f.needs.forEach(b=>d.add(b)),f.needs.includes(t)&&d.add(f.id);return d},[t,e]);return l("div",{class:"mm-scroll",ref:r,children:[p<1&&l("button",{class:"mm-btn mm-fit",onClick:()=>i(!m),title:m?"Show at full size":"Fit the graph to the width",children:m?"100%":"Fit"}),l("div",{class:"mm-sizer",style:{width:o.width*v,height:o.height*v},children:l("div",{class:"mm-canvas",style:{width:o.width,height:o.height,transform:v<1?`scale(${v})`:void 0},children:[l("svg",{class:"mm-edges",width:o.width,height:o.height,"aria-hidden":"true",children:o.edges.map(d=>{let f=t!==null&&(d.from===t||d.to===t);return l("path",{d:d.d,class:f?"hot":a?"dim":""},`${d.from}>${d.to}`)})}),e.map(d=>{let f=o.boxes.get(d.id);if(!f)return null;let b=d.segments.filter(S=>S.kind==="run"||S.kind==="work").length,w=Lt(d);return l("button",{class:`mm-node k-${d.kind} s-${d.status}${d.origin>0?" added":""}${t===d.id?" sel":""}${a&&!a.has(d.id)?" dim":""}`,style:{transform:`translate(${f.x}px, ${f.y}px)`,width:ot,height:rt},onClick:()=>n(d.id),title:d.text,children:[l("span",{class:"mm-node-top",children:[l("span",{class:"mm-dot"}),l("span",{class:"mm-node-title",children:d.title??d.id})]}),l("span",{class:"mm-node-meta",children:[d.title&&l("span",{class:"mm-mono",children:d.id}),l("span",{class:"mm-state",children:[Rt(d),b>1?` \\xB7 ${b} tries`:""]}),w&&l("span",{class:"mm-by",children:w})]})]},d.id)})]})})]})}var Bt={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},lt=e=>Bt[e.status]??"cache";function qt({nodes:e,data:t,selected:n,onPick:s}){let o=Math.max(t.duration,1),r=[...e].sort((i,p)=>(i.segments[0]?.start??1e9)-(p.segments[0]?.start??1e9)||i.id.localeCompare(p.id)),c=[1,2,5,10,15,30,60,120,300,600,1800,3600].find(i=>o/i<=8)??7200,_=[];for(let i=0;i<=o+1e-6;i+=c)_.push(i);let m=i=>`${Math.min(i,o)/o*100}%`;return l("div",{class:"mm-tl",children:[l("div",{class:"mm-tl-axis",children:[l("span",{}),l("div",{class:"mm-tl-track",children:_.map(i=>l("span",{class:"mm-tick",style:{left:m(i)},children:z(i)}))})]}),r.map(i=>l("div",{class:`mm-tl-row${n===i.id?" sel":""}${i.status==="removed"?" gone":""}`,onClick:()=>s(i.id),children:[l("span",{class:"mm-tl-label",title:i.id,children:i.title??i.id}),l("div",{class:"mm-tl-track",children:[_.map(p=>l("i",{class:"mm-grid",style:{left:m(p)}})),t.budget?.reachedAt!==void 0&&l("i",{class:"mm-budget",style:{left:m(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((p,v)=>l("i",{class:"mm-patch",style:{left:m(p.t)},title:`edit ${v+1}: ${p.ops.join(", ")}`})),i.segments.map(p=>{let v=p.end??t.duration;return l("i",{class:`mm-bar k-${lt(p)}${p.end===void 0&&p.kind!=="wait"?" open":""}`,style:{left:m(p.start),width:`max(3px, ${(Math.min(v,o)-p.start)/o*100}%)`},title:`${p.status} \\xB7 ${z(p.start)}\\u2013${z(v)}${p.by?` \\xB7 ${p.by}`:""}${p.costUsd?` \\xB7 $${p.costUsd.toFixed(2)}`:""}`})})]})]},i.id))]})}function zt({node:e,data:t,onClose:n}){let s=e.segments.filter(r=>r.kind!=="wait"),o=e.runner?t.runners?.[e.runner]:void 0;return l("aside",{class:"mm-card mm-detail","aria-live":"polite",children:[l("div",{class:"mm-card-head",children:[l("div",{children:[l("h2",{children:e.title??e.id}),e.title&&l("p",{class:"mm-mono mm-muted",children:e.id})]}),l("button",{class:"mm-btn mm-close",onClick:n,"aria-label":"Close",children:"\\xD7"})]}),l("div",{class:"mm-chips",children:[l("span",{class:`mm-chip s-${e.status}`,children:At(e)}),l("span",{class:"mm-chip",children:e.kind==="agent"?"agent":"run"}),it(e)&&l("span",{class:"mm-chip",title:o,children:it(e)}),e.optional&&l("span",{class:"mm-chip",children:"optional"}),e.origin>0&&l("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&l("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.needs.length>0&&l("p",{class:"mm-muted mm-small",children:["needs ",e.needs.join(", ")]}),e.outputs&&l("p",{class:"mm-muted mm-small",children:["outputs ",e.outputs.join(", ")]}),l("pre",{children:e.text}),e.result!==void 0&&l(O,{children:[l("h3",{children:"Result"}),l("pre",{children:JSON.stringify(e.result,null,2)})]}),l("h3",{children:"Attempts"}),s.length===0?l("p",{class:"mm-muted mm-small",children:"Not run yet."}):l("ol",{class:"mm-tries",children:s.map(r=>l("li",{children:[l("span",{class:"mm-muted",children:[z(r.start)," \\u2013 ",r.end===void 0?"\\u2026":z(r.end),r.costUsd?` \\xB7 $${r.costUsd.toFixed(2)}`:"",r.by?` \\xB7 ${r.by}`:""]}),l("span",{class:`mm-st k-${lt(r)}`,children:r.status}),r.summary&&l("pre",{children:r.summary})]}))})]})}function ct({controls:e}){let{projects:t=[],cwd:n}=e,s=n&&!t.includes(n)?[n,...t]:t;return l("div",{class:"mm-actions",children:[s.length>1&&e.onPick&&l("select",{class:"mm-select",title:"Project",value:n,onChange:o=>e.onPick(o.target.value),children:s.map(o=>l("option",{value:o,title:o,children:Ce(o)}))}),e.onSidePanel&&l("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&l("button",{class:"mm-btn",onClick:e.onRefresh,title:"Refresh",children:"Refresh"})]})}function Jt({controls:e}){return l("div",{class:"mm",children:[l("header",{class:"mm-head",children:[l("div",{class:"mm-title",children:[l("h1",{children:e.cwd?Ce(e.cwd):"mshr map"}),e.cwd&&l("p",{class:"mm-sub",children:e.cwd})]}),l(ct,{controls:e})]}),l("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}function pe(e,t,n={}){let s={data:t,controls:n},o=()=>Be(s.data?l(Ft,{data:s.data,controls:s.controls},It(s.data,s.controls)):l(Jt,{controls:s.controls}),e);return o(),{update(r,c){s={data:r===void 0?s.data:r,controls:c??s.controls},o()}}}var me=class{constructor(){V(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var Z=class{constructor(){V(this,"args",{});V(this,"projects",[]);V(this,"reads",new me)}pick(t){this.args={cwd:t},this.reads.supersede()}take(t){let n=t.structuredContent??{},s=t._meta?.["mshr/map"]??null,o=!!n.error&&n.picked===!1;n.cwd&&!o&&(this.args={cwd:n.cwd,graph:n.graph??""}),Array.isArray(n.projects)&&(this.projects=n.projects);let r=!!s&&Array.isArray(s.nodes),c=r?void 0:n.error||(t.content??[]).map(_=>_.text??"").join(`\n`)||"No graph yet.";return{map:r?s:null,live:!!n.live,message:c,again:n.live?3e3:o?5e3:n.open?1e4:0}}};function ut(e,t){let n=new Z,s=0,o={},r,c=null,_="",m={map:null,live:!1,message:"Waiting for the graph\\u2026"},i=new Map,p=M=>window.parent.postMessage(M,"*"),v=(M,h)=>new Promise((D,B)=>{let I=++s;i.set(I,{resolve:D,reject:B}),p({jsonrpc:"2.0",id:I,method:M,params:h})}),a=(M,h)=>p({jsonrpc:"2.0",method:M,params:h}),d=()=>{(o.theme==="light"||o.theme==="dark")&&(document.documentElement.dataset.theme=o.theme)},f=0,b=()=>{let M=Math.ceil(document.documentElement.scrollHeight);M!==f&&a("ui/notifications/size-changed",{height:f=M})};new ResizeObserver(b).observe(document.body);let w=()=>{let M=(o.availableDisplayModes??[]).includes("fullscreen")&&o.displayMode!=="fullscreen";return{live:m.live,projects:n.projects,cwd:n.args.cwd,message:m.message,onPick:h=>{n.pick(h),j()},onRefresh:j,onSidePanel:M?()=>v("ui/request-display-mode",{mode:"fullscreen"}).then(h=>{o.displayMode=h?.mode??o.displayMode,S(!0)}).catch(()=>{}):void 0}};function S(M=!1){let h=JSON.stringify([m,n.projects,n.args]);h===_&&!M||(_=h,c?c.update(m.map,w()):c=pe(e,m.map,w()))}function k(M){clearTimeout(r);let h=n.take(M??{});m={map:h.map,live:h.live,message:h.message},S(),d(),b(),h.again&&(r=setTimeout(j,h.again))}function j(){clearTimeout(r);let M=n.reads.ask();v("tools/call",{name:"mshr_map",arguments:n.args}).then(h=>{n.reads.current(M)&&k(h)}).catch(()=>{n.reads.current(M)&&(r=setTimeout(j,1e4))})}window.addEventListener("message",M=>{let h=M.data;if(!(!h||h.jsonrpc!=="2.0")){if(h.method===void 0){let D=i.get(h.id);return D?(i.delete(h.id),h.error?D.reject(h.error):D.resolve(h.result)):void 0}if(h.method==="ui/notifications/tool-result")return n.reads.supersede(),k(h.params);if(h.method==="ui/notifications/tool-input"){let D=h.params?.arguments;D?.cwd&&(n.args=D,n.reads.supersede());return}if(h.method==="ui/notifications/host-context-changed"){Object.assign(o,h.params),d();return}h.id!==void 0&&p({jsonrpc:"2.0",id:h.id,result:{}})}}),S(),v("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(M=>{o=M?.hostContext??{},d(),S(!0),a("ui/notifications/initialized",{})}).catch(()=>{})}return yt(Vt);})();\n';
 var MAP_UI_CSS = '/* mshr \uC2E4\uD589 \uC9C0\uB3C4. \uC0C9\uC740 \uD1A0\uD070\uC73C\uB85C\uB9CC \uC4F4\uB2E4. MCP \uD638\uC2A4\uD2B8\uAC00 \uC8FC\uB294 \uBCC0\uC218(--color-*, --font-*)\uAC00 \uC788\uC73C\uBA74 \uADF8\uAC83\uC744 \uB530\uB978\uB2E4. */\n:root {\n  --mm-bg: var(--color-background-primary, #fbfbfa);\n  --mm-panel: var(--color-background-secondary, #ffffff);\n  --mm-sunken: var(--color-background-tertiary, #f3f3f1);\n  --mm-ink: var(--color-text-primary, #1d1f22);\n  --mm-muted: var(--color-text-secondary, #6b7078);\n  --mm-faint: var(--color-text-tertiary, #9aa0a8);\n  --mm-line: var(--color-border-primary, #e4e4e0);\n  --mm-line-strong: var(--color-border-secondary, #cfd0cc);\n  --mm-accent: #e0561c;\n  --mm-ok: #2e8a5b;\n  --mm-fail: #cf3d2e;\n  --mm-work: #6a55c4;\n  --mm-wait: #c08a12;\n  --mm-cache: #a3a8ad;\n  --mm-agent-tint: #f4f1fb;\n  --mm-sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);\n  --mm-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\n  --mm-radius: 10px;\n  --mm-shadow: 0 1px 2px rgba(20, 20, 20, 0.05);\n  color-scheme: light;\n}\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n    --mm-bg: var(--color-background-primary, #141517);\n    --mm-panel: var(--color-background-secondary, #1b1c1f);\n    --mm-sunken: var(--color-background-tertiary, #222327);\n    --mm-ink: var(--color-text-primary, #e8e8e6);\n    --mm-muted: var(--color-text-secondary, #a0a4aa);\n    --mm-faint: var(--color-text-tertiary, #72767d);\n    --mm-line: var(--color-border-primary, #2c2e32);\n    --mm-line-strong: var(--color-border-secondary, #3a3c41);\n    --mm-accent: #f07a43;\n    --mm-ok: #57c08a;\n    --mm-fail: #f0705f;\n    --mm-work: #a493ef;\n    --mm-wait: #e2b04a;\n    --mm-cache: #6b7077;\n    --mm-agent-tint: #221f2c;\n    --mm-shadow: none;\n    color-scheme: dark;\n  }\n}\n:root[data-theme="dark"] {\n  --mm-bg: var(--color-background-primary, #141517);\n  --mm-panel: var(--color-background-secondary, #1b1c1f);\n  --mm-sunken: var(--color-background-tertiary, #222327);\n  --mm-ink: var(--color-text-primary, #e8e8e6);\n  --mm-muted: var(--color-text-secondary, #a0a4aa);\n  --mm-faint: var(--color-text-tertiary, #72767d);\n  --mm-line: var(--color-border-primary, #2c2e32);\n  --mm-line-strong: var(--color-border-secondary, #3a3c41);\n  --mm-accent: #f07a43;\n  --mm-ok: #57c08a;\n  --mm-fail: #f0705f;\n  --mm-work: #a493ef;\n  --mm-wait: #e2b04a;\n  --mm-cache: #6b7077;\n  --mm-agent-tint: #221f2c;\n  --mm-shadow: none;\n  color-scheme: dark;\n}\n\n* { box-sizing: border-box; }\nhtml, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }\nbody { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }\n.mm { max-width: 1280px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }\n.mm h1 { font-size: 1.15rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }\n.mm h2 { font-size: 0.8rem; font-weight: 600; margin: 0; color: var(--mm-muted); text-transform: uppercase; letter-spacing: 0.06em; }\n.mm h3 { font-size: 0.8rem; font-weight: 600; margin: 6px 0 0; color: var(--mm-muted); }\n.mm-mono { font-family: var(--mm-mono); font-size: 0.78rem; }\n.mm-muted { color: var(--mm-muted); margin: 0; }\n.mm-small { font-size: 0.8rem; }\n\n/* header */\n.mm-head { display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; align-items: start; }\n.mm-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--mm-line-strong); border-radius: var(--mm-radius); color: var(--mm-muted); font-size: 0.86rem; white-space: pre-wrap; }\n.mm-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 0.8rem; overflow-wrap: anywhere; }\n.mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }\n.mm-stats { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }\n.mm-stats li { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border: 1px solid var(--mm-line); border-radius: 999px; background: var(--mm-panel); font-size: 0.8rem; }\n.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats span { color: var(--mm-muted); }\n.mm-stats .t-fail b { color: var(--mm-fail); }\n.mm-stats .t-work b { color: var(--mm-work); }\n.mm-stats .t-wait b { color: var(--mm-wait); }\n.mm-live { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-accent); display: inline-flex; align-items: center; gap: 5px; }\n.mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mm-accent); animation: mm-pulse 1.6s ease-in-out infinite; }\n.mm-btn, .mm-select { font: inherit; font-size: 0.8rem; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--mm-line); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }\n.mm-btn:hover, .mm-select:hover { border-color: var(--mm-line-strong); }\n.mm-select { max-width: 180px; }\n.mm-close { padding: 0 8px; font-size: 1rem; line-height: 1.6; }\n\n/* cards */\n.mm-main { display: grid; gap: 14px; min-width: 0; }\n@media (min-width: 900px) { .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; } }\n.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); box-shadow: var(--mm-shadow); padding: 12px 14px 14px; display: grid; gap: 10px; min-width: 0; align-content: start; }\n.mm-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }\n.mm-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 0.8rem; color: var(--mm-muted); cursor: pointer; }\n.mm-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 5px; }\n\n/* graph */\n.mm-scroll { overflow: auto; max-height: 70vh; margin: 0 -4px; padding: 0 4px; }\n.mm-scroll { position: relative; }\n.mm-sizer { position: relative; }\n.mm-canvas { position: relative; transform-origin: 0 0; }\n.mm-fit { position: sticky; float: right; top: 0; right: 0; z-index: 2; font-size: 0.72rem; padding: 2px 8px; }\n.mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }\n.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.4; transition: stroke 0.15s, opacity 0.15s; }\n.mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 1.8; }\n.mm-edges path.dim { opacity: 0.25; }\n.mm-node { position: absolute; left: 0; top: 0; display: grid; align-content: center; gap: 2px; padding: 7px 10px 7px 12px; text-align: left; font: inherit; color: inherit;\n  background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 9px; cursor: pointer; overflow: hidden;\n  transition: transform 0.25s ease, opacity 0.15s, border-color 0.15s, box-shadow 0.15s; }\n.mm-node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--mm-cache); }\n.mm-node.k-agent { background: var(--mm-agent-tint); }\n.mm-node.added { border-style: dashed; }\n.mm-node:hover { border-color: var(--mm-muted); }\n.mm-node:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }\n.mm-node.sel { border-color: var(--mm-accent); box-shadow: 0 0 0 1px var(--mm-accent); }\n.mm-node.dim { opacity: 0.35; }\n.mm-node-top { display: flex; align-items: center; gap: 7px; min-width: 0; }\n.mm-node-title { font-weight: 600; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-node-meta { display: flex; gap: 6px; font-size: 0.72rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 14px; }\n.mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }\n.mm-node-meta .mm-mono { font-size: 0.7rem; color: var(--mm-faint); flex: 0 4 auto; min-width: 2ch; }\n.mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; color: var(--mm-work); }\n.mm-node-meta > * + *::before { content: "\xB7"; margin-right: 6px; color: var(--mm-faint); }\n.mm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-cache); }\n.s-succeeded .mm-dot, .s-succeeded::before { background: var(--mm-ok); }\n.s-cached .mm-dot, .s-cached::before { background: var(--mm-cache); }\n.s-failed .mm-dot, .s-failed::before { background: var(--mm-fail); }\n.s-running .mm-dot, .s-running::before, .s-claimed .mm-dot, .s-claimed::before { background: var(--mm-work); }\n.s-running .mm-dot, .s-claimed .mm-dot { animation: mm-pulse 1.4s ease-in-out infinite; }\n.k-agent.s-ready .mm-dot, .k-agent.s-ready::before { background: var(--mm-wait); }\n.s-pending .mm-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mm-faint); }\n.s-blocked .mm-dot, .s-blocked::before { background: var(--mm-fail); opacity: 0.5; }\n.s-removed { opacity: 0.45; }\n@keyframes mm-pulse { 50% { opacity: 0.35; } }\n\n/* timeline */\n.mm-tl { display: grid; font-size: 0.78rem; overflow-x: auto; }\n.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: minmax(110px, 200px) minmax(320px, 1fr); gap: 10px; align-items: center; }\n.mm-tl-axis { height: 20px; color: var(--mm-faint); }\n.mm-tl-row { height: 24px; cursor: pointer; border-radius: 5px; }\n.mm-tl-row:hover, .mm-tl-row.sel { background: var(--mm-sunken); }\n.mm-tl-row.gone .mm-tl-label { text-decoration: line-through; color: var(--mm-faint); }\n.mm-tl-label { padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-tl-track { position: relative; height: 100%; margin-right: 24px; }\n.mm-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.mm-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mm-line); opacity: 0.6; }\n.mm-budget { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--mm-fail); opacity: 0.8; }\n.mm-patch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--mm-accent); opacity: 0.35; }\n.mm-bar { position: absolute; top: 7px; height: 10px; border-radius: 3px; background: var(--mm-cache); }\n.mm-bar.open { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }\n@keyframes mm-run { from { background-position: -40px 0; } to { background-position: 40px 0; } }\n.k-ok { background: var(--mm-ok) !important; }\n.k-fail { background: var(--mm-fail) !important; }\n.k-cache { background: var(--mm-cache) !important; }\n.k-work { background: var(--mm-work) !important; }\n.k-stop { background: color-mix(in srgb, var(--mm-muted) 55%, transparent) !important; }\n.k-wait { background: color-mix(in srgb, var(--mm-wait) 45%, transparent) !important; }\n\n/* detail */\n.mm-detail { align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }\n.mm-detail h2 { font-size: 0.95rem; color: var(--mm-ink); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }\n.mm-chips { display: flex; flex-wrap: wrap; gap: 5px; }\n.mm-chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mm-line); color: var(--mm-muted); }\n.mm-chip.s-succeeded { color: var(--mm-ok); border-color: currentColor; }\n.mm-chip.s-failed { color: var(--mm-fail); border-color: currentColor; }\n.mm-chip.s-running, .mm-chip.s-claimed { color: var(--mm-work); border-color: currentColor; }\n.mm pre { font-family: var(--mm-mono); font-size: 0.76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 7px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }\n.mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.8rem; }\n.mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }\n.mm-tries pre { grid-column: 1 / -1; }\n.mm-st { font-size: 0.72rem; font-weight: 600; background: none !important; }\n.mm-st.k-ok { color: var(--mm-ok); } .mm-st.k-fail { color: var(--mm-fail); } .mm-st.k-work { color: var(--mm-work); } .mm-st.k-cache { color: var(--mm-muted); }\n.mm-empty { padding: 28px 16px; color: var(--mm-muted); text-align: center; }\n';
 
 // packages/cli/dist/map.js
@@ -13844,30 +14120,15 @@ function escapeHtml(s) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
-// packages/cli/dist/cursor.js
-import { readFileSync as readFileSync13, writeFileSync as writeFileSync8 } from "node:fs";
-import { join as join11 } from "node:path";
-var cursorPath = (store) => join11(store.dir, "wait.cursor");
-function readCursor(store) {
-  try {
-    return Number(readFileSync13(cursorPath(store), "utf8")) || 0;
-  } catch {
-    return 0;
-  }
-}
-function writeCursor(store, n) {
-  writeFileSync8(cursorPath(store), String(n));
-}
-
 // packages/cli/dist/edits.js
 var import_yaml = __toESM(require_dist(), 1);
 
 // packages/cli/dist/input.js
-import { readFileSync as readFileSync14 } from "node:fs";
+import { readFileSync as readFileSync15 } from "node:fs";
 var UsageError = class extends Error {
 };
 function readInput(file4) {
-  return readFileSync14(file4 === "-" ? 0 : file4, "utf8");
+  return readFileSync15(file4 === "-" ? 0 : file4, "utf8");
 }
 var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function needId(rest) {
@@ -13945,16 +14206,6 @@ function editOps(command, rest, values) {
   }
   return ops;
 }
-function applyEdits(store, ops) {
-  return store.withLock(() => {
-    const before = deriveState(store.events());
-    const result = patchGraph(store, ops);
-    const events = store.events();
-    const after = deriveState(events);
-    const released = [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
-    return { result, released, events };
-  });
-}
 
 // packages/cli/dist/plan.js
 import { basename as basename5, relative as relative2, resolve as resolve6 } from "node:path";
@@ -13973,9 +14224,7 @@ hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`
   }
 }
 function planCommand(file4, replace, json, openOrInit2, out) {
-  const expanded = expandTemplates(loadGraph(file4));
-  const graph = expandReviews(expanded.graph);
-  const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  const { graph, errors } = preparePlan(loadGraph(file4));
   if (errors.length > 0) {
     if (json)
       console.log(JSON.stringify({ ok: false, errors }));
@@ -13986,12 +14235,7 @@ function planCommand(file4, replace, json, openOrInit2, out) {
   }
   const store = openOrInit2();
   const source = file4 === "-" ? "-" : relative2(store.root, resolve6(file4));
-  const result = store.withLock(() => {
-    const installed = installPlan2(store, graph, source, replace);
-    if (installed.kind === "planned")
-      writeCursor(store, installed.cursor);
-    return installed;
-  });
+  const result = installPlan2(store, graph, source, replace);
   if (result.kind === "running") {
     throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
   }
@@ -14021,15 +14265,15 @@ import { createInterface } from "node:readline";
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync15, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync9 } from "node:fs";
+import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync16, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join12(process.env.XDG_STATE_HOME || join12(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join12(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join13(process.env.XDG_STATE_HOME || join13(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join13(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync15(file3(), "utf8"));
+    const list2 = JSON.parse(readFileSync16(file3(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -14068,7 +14312,7 @@ function recordProject(path, at = Date.now(), graph) {
       const key = physical(path);
       const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
       const tmp = `${file3()}.${process.pid}.tmp`;
-      writeFileSync9(tmp, JSON.stringify(list2, null, 1) + "\n");
+      writeFileSync8(tmp, JSON.stringify(list2, null, 1) + "\n");
       renameSync3(tmp, file3());
     });
   } catch {
@@ -14287,25 +14531,25 @@ function mapView(version) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync16, renameSync as renameSync4, rmSync as rmSync7, statSync as statSync6, writeFileSync as writeFileSync10 } from "node:fs";
-import { join as join13 } from "node:path";
-var DIR = () => join13(stateHome(), "sessions");
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync7, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { join as join14 } from "node:path";
+var DIR = () => join14(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join13(DIR(), `${session}.json`);
+var recordPath2 = (session) => join14(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync6(DIR(), { recursive: true });
     const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
     const file4 = recordPath2(session);
     const tmp = `${file4}.${process.pid}.tmp`;
-    writeFileSync10(tmp, JSON.stringify(rec) + "\n");
+    writeFileSync9(tmp, JSON.stringify(rec) + "\n");
     renameSync4(tmp, file4);
     for (const f of readdirSync3(DIR())) {
-      const p = join13(DIR(), f);
+      const p = join14(DIR(), f);
       if (at - statSync6(p).mtimeMs > KEEP_MS)
         rmSync7(p, { force: true });
     }
@@ -14314,7 +14558,7 @@ function recordCall(session, call, at = Date.now()) {
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync16(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync17(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -14333,41 +14577,9 @@ var MARK = {
   blocked: "-",
   skipped: "\xB7"
 };
-function waitReason(state, events, start, idle) {
-  const first = planIndex(events) + 1;
-  start = Math.max(start, first);
-  const newEvents = events.slice(start);
-  const optional = (id) => state.graph?.nodes[id]?.optional === true;
-  const statuses = [...state.nodes].map(([id, n]) => n.status === "failed" && optional(id) ? "succeeded" : n.status);
-  const graph = state.graph;
-  const hostReady = [...state.nodes].some(([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]).kind === "lead");
-  if (hostReady)
-    return "agent";
-  const repeat = (i) => {
-    const e = events[i];
-    if (e.type !== "finish")
-      return false;
-    for (let j = i - 1; j >= first; j--) {
-      const p = events[j];
-      if (p.type === "finish" && p.id === e.id)
-        return p.status === "failed" && p.outputHash === e.outputHash && p.summary === e.summary;
-    }
-    return false;
-  };
-  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !optional(e.id) && !repeat(start + k));
-  if (freshFailure) {
-    return "failed";
-  }
-  if (newEvents.some((e) => e.type === "budget"))
-    return "budget";
-  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped"))
-    return "done";
-  if (idle)
-    return "idle";
-  return null;
-}
 function statusJson(state) {
   return {
+    planId: state.planId,
     nodes: Object.fromEntries([...state.nodes].map(([id, ns]) => {
       const spec = state.graph?.nodes[id];
       const route = spec && spec.agent !== void 0 ? routeOf(state.graph, spec) : void 0;
@@ -14430,7 +14642,7 @@ function finishCommands(task) {
   };
 }
 function renderTask(task, status) {
-  const lines = [`node: ${task.id}`, `instruction: ${task.instruction}`];
+  const lines = [`node: ${task.id}`, ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
   if (task.team)
     lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.note)
@@ -14453,8 +14665,8 @@ function renderTask(task, status) {
   } else if (status) {
     const holder = status.status === "claimed" ? `held by ${status.claimedBy ?? "the lead"}` : status.status;
     lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
-    if (["ready", "failed", "claimed"].includes(status.status)) {
-      lines.push(`lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --summary "..."`)}` + (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""));
+    if (task.planId && ["ready", "failed", "claimed"].includes(status.status)) {
+      lines.push(`lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --plan ${task.planId} --summary "..."`)}` + (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""));
     }
   }
   return lines.join("\n");
@@ -14480,12 +14692,12 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, existsSync as existsSync9, mkdirSync as mkdirSync7, readFileSync as readFileSync18, writeFileSync as writeFileSync11 } from "node:fs";
+import { chmodSync, mkdirSync as mkdirSync7, writeFileSync as writeFileSync10 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname5, join as join14, resolve as resolve7 } from "node:path";
+import { basename as basename6, dirname as dirname5, join as join15, resolve as resolve7 } from "node:path";
 
 // packages/term-cmux/dist/index.js
-import { execFileSync as execFileSync4 } from "node:child_process";
+import { execFileSync as execFileSync5 } from "node:child_process";
 var bin = () => process.env.MSHR_CMUX_BIN ?? "cmux";
 function cmux(args) {
   try {
@@ -14519,7 +14731,7 @@ var adapter = {
   },
   send(target, text2) {
     cmux(["send", "--surface", target, "--paste", text2]);
-    execFileSync4("sleep", ["0.3"]);
+    execFileSync5("sleep", ["0.3"]);
     cmux(["send-key", "--surface", target, "enter"]);
   },
   read(target, lines = 200) {
@@ -14731,15 +14943,15 @@ var adapter3 = {
 var dist_default3 = adapter3;
 
 // packages/term-t3code/dist/index.js
-import { execFileSync as execFileSync5 } from "node:child_process";
-import { readFileSync as readFileSync17 } from "node:fs";
+import { execFileSync as execFileSync6 } from "node:child_process";
+import { readFileSync as readFileSync18 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
 var baseDirArgs = () => process.env.MSHR_T3_BASE_DIR ? ["--base-dir", process.env.MSHR_T3_BASE_DIR] : [];
 function t3(args, input) {
   try {
-    return execFileSync5(bin4(), [...args, ...baseDirArgs()], {
+    return execFileSync6(bin4(), [...args, ...baseDirArgs()], {
       encoding: "utf8",
       stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
       input,
@@ -14774,7 +14986,7 @@ function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
   if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync17(file4, "utf8");
+  const text2 = readFileSync18(file4, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -14959,8 +15171,8 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve7(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join14(store.runDir(`_member-${who.name}`), "boot.md");
-      writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      const bootFile = join15(store.runDir(`_member-${who.name}`), "boot.md");
+      writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
         name: who.name,
@@ -14997,37 +15209,6 @@ ${warnings.join("\n")}` : "";
 function moveMember(store, name, team, roles) {
   const { deferred } = moveSession(store, name, team, roles);
   return deferred ? { text: `${name} will move to ${team} after its current node`, data: { deferred } } : { text: `${name} moved to ${team}`, data: { deferred } };
-}
-var signalsPath = (store) => join14(store.dir, "signals.json");
-function touchedSince(events) {
-  return events.filter((e) => e.type === "touched");
-}
-var SIGNAL_FORGET_MS = 10 * 60 * 1e3;
-function newSignals(store, events) {
-  const state = deriveState(events);
-  const all = orgSignals(state, loadMembers(store), touchedSince(events)).filter(
-    // unassigned는 wait가 agent 이유로 알린다. idle-members는 msh org에만 보인다:
-    // 기다리는 멤버는 비용이 거의 없고, 옮겨서 도움이 되는 경우는 imbalance가 깨운다.
-    (s) => s.kind !== "unassigned" && s.kind !== "idle-members"
-  );
-  let seen = {};
-  try {
-    if (existsSync9(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync18(signalsPath(store), "utf8"));
-      seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
-    }
-  } catch {
-    seen = {};
-  }
-  const now = Date.now();
-  const fresh = all.filter((s) => seen[signalKey(s)] === void 0);
-  for (const s of all)
-    seen[signalKey(s)] = now;
-  for (const [k, t] of Object.entries(seen))
-    if (now - t > SIGNAL_FORGET_MS)
-      delete seen[k];
-  writeFileSync11(signalsPath(store), JSON.stringify(seen));
-  return fresh;
 }
 function orgView(store) {
   const events = store.events();
@@ -15066,12 +15247,12 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join14(store.dir, "bin");
+  const dir2 = join15(store.dir, "bin");
   mkdirSync7(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join14(dirname5(self), "index.js") : self;
-  const shim = join14(dir2, "msh");
-  writeFileSync11(shim, `#!/bin/sh
+  const cli = basename6(self) === "members.js" ? join15(dirname5(self), "index.js") : self;
+  const shim = join15(dir2, "msh");
+  writeFileSync10(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -15115,7 +15296,7 @@ Run
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
-  msh done|fail <id> --takeover ...   finish a node yourself without its token (a failed node, or someone else's)
+  msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
@@ -15189,10 +15370,10 @@ function requireStore() {
 function startWorker(store, plan) {
   if (workerPid(store) !== null)
     return;
-  if (plan < 0)
+  if (!plan)
     return;
   const cli = fileURLToPath3(import.meta.url);
-  spawn2(process.execPath, [cli, "__worker", String(plan)], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
+  spawn2(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
 }
 var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main(argv) {
@@ -15257,7 +15438,7 @@ async function main(argv) {
       const run = beginRun(store);
       if (!run)
         throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-      const { plan, wasRunning } = run;
+      const { planId: plan, wasRunning } = run;
       if (values.foreground) {
         await workerMain(store, {}, plan);
         const events = store.events();
@@ -15270,9 +15451,11 @@ async function main(argv) {
       return 0;
     }
     case "__worker": {
+      if (rest.length !== 1 || !validPlanId(rest[0]))
+        throw new UsageError("__worker needs a valid plan ID");
       const store = requireStore();
       const ads = await memberAdapters(store);
-      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0] === void 0 ? void 0 : Number(rest[0]));
+      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
       return 0;
     }
     case "work": {
@@ -15324,7 +15507,7 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
         if (!values.team || !values.role) {
           throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
         }
-        const plan = planIndex(store.events());
+        const plan = currentPlan(store.events())?.id;
         r = await membersUp(store, {
           team: values.team,
           roles: list(values.role),
@@ -15363,33 +15546,10 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       const store = requireStore();
       if (!values.role || !text2())
         throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
-      if (!deriveState(store.events()).graph)
+      const question = addQuestion(store, values.role, text2(), callerOf(values.as, values.session), values.wait);
+      if (!question)
         throw new UsageError("no graph");
-      const askCaller = callerOf(values.as, values.session);
-      const asker = askCaller?.name ?? "lead";
-      const { id, plan } = store.withLock(() => {
-        const events = store.events();
-        const nodes = deriveState(events).graph.nodes;
-        let n = 1;
-        while (`ask-${n}` in nodes)
-          n++;
-        const id2 = `ask-${n}`;
-        patchGraph(store, [
-          {
-            op: "add",
-            id: id2,
-            node: {
-              agent: `Question from ${asker} for the ${values.role} role: ${text2()}
-Answer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
-              role: values.role,
-              askedBy: asker,
-              ...askCaller?.session ? { askedSession: askCaller.session } : {},
-              ...values.wait ? { askWaits: true } : {}
-            }
-          }
-        ]);
-        return { id: id2, plan: planIndex(events) };
-      });
+      const { id, planId: plan } = question;
       startWorker(store, plan);
       if (!values.wait) {
         out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
@@ -15397,11 +15557,12 @@ Answer it in your summary (concise, concrete). Do not change files unless the qu
       }
       const deadline = Date.now() + Number(values.timeout ?? 600) * 1e3;
       for (; ; ) {
-        const events = store.events();
-        if (planIndex(events) !== plan)
+        const ns = questionState(store, question);
+        if (ns.kind === "replanned")
           throw new UsageError(`the plan was replaced while waiting for ${id}`);
-        const ns = deriveState(events).nodes.get(id);
-        if (ns?.status === "succeeded" || ns?.status === "failed") {
+        if (ns.kind === "removed")
+          throw new UsageError(`question ${id} was removed or replaced while waiting`);
+        if (ns.answered) {
           out(`${id} ${ns.status}:
 ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
           return 0;
@@ -15436,16 +15597,9 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
       const ads = await memberAdapters(store);
       for (; ; ) {
         throttledReconcile(store, ads);
-        const events = store.events();
-        const state = deriveState(events);
-        const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store));
-        let reason = waitReason(state, events, start, idle);
-        const signals = reason && reason !== "idle" ? [] : newSignals(store, events);
-        if (signals.length > 0)
-          reason = "org";
-        reason ??= Date.now() >= deadline ? "timeout" : null;
-        if (reason) {
-          writeCursor(store, events.length);
+        const result = pollWait(store, start, deadline);
+        if (result) {
+          const { reason, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
           out(`${reasonText(reason)}${sig ? `
 ${sig}` : ""}
@@ -15465,12 +15619,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const store = openForEdit();
       const ops = editOps(command, rest, values);
       if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
-        let merged;
+        let change;
         try {
-          if (rest[0] === "merge")
-            merged = mergeTeams(store, rest[1], values.into);
-          else
-            removeTeam(store, rest[1]);
+          change = editTeam(store, rest[1], rest[0] === "merge" ? { into: values.into } : "remove");
         } catch (err) {
           if (!(err instanceof PatchError))
             throw err;
@@ -15478,9 +15629,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
             console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
-        const events2 = store.events();
-        if (hasStarted(events2))
-          startWorker(store, planIndex(events2));
+        const { merged, resume: resume2 } = change;
+        if (resume2 !== void 0)
+          startWorker(store, resume2);
         if (!merged) {
           out(`removed team ${rest[1]}`, { ok: true });
           return 0;
@@ -15505,17 +15656,16 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
             console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
         return 1;
       }
-      const { result, released, events } = edit;
+      const { result, released, resume, source } = edit;
       for (const [id, by, session] of released)
         await tellReleased(store, id, by, session);
       const releasedText = released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
-      const started = hasStarted(events);
+      const started = resume !== void 0;
       if (started)
-        startWorker(store, planIndex(events));
+        startWorker(store, resume);
       const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
       const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
-      const planned = events[planIndex(events)];
-      const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : void 0;
+      const src = source !== "-" ? source : void 0;
       const changesGraph = ops.some((op) => op.op !== "rerun");
       const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
       out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
@@ -15533,7 +15683,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
       const yamlText = (0, import_yaml3.stringify)({ ...graph, nodes });
       if (rest[0]) {
-        writeFileSync12(rest[0], yamlText);
+        writeFileSync11(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
@@ -15559,7 +15709,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const id = needId(rest);
       const events = store.events();
       const before = deriveState(events);
-      const claim = claimOf2(before, id, values.claim, values.takeover, "done");
+      const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
       const summary = fileText() ?? values.summary;
       let result;
       const raw = values["result-file"] !== void 0 ? readFileSync19(values["result-file"], "utf8") : values.result;
@@ -15570,12 +15720,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
           throw new UsageError(`--result is not valid JSON: ${e.message}`);
         }
       }
-      const dn = before.graph?.nodes[id];
-      const declared = dn?.result ?? (dn?.planner ? "planner ops" : void 0);
-      if (declared && result === void 0)
-        throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
-      const r = completeAgent(store, id, { ...claim, plan: planIndex(events), summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
-      startWorker(store, planIndex(events));
+      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
+      startWorker(store, currentPlan(events)?.id);
       if (r.failed) {
         out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
         return 1;
@@ -15588,9 +15734,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const store = requireStore();
       const id = needId(rest);
       const events = store.events();
-      const claim = claimOf2(deriveState(events), id, values.claim, values.takeover, "fail");
-      failAgent(store, id, { ...claim, plan: planIndex(events), reason: fileText() ?? values.reason });
-      startWorker(store, planIndex(events));
+      const claim = claimOf2(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
+      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
+      startWorker(store, currentPlan(events)?.id);
       out(`${id} failed`, { ok: true });
       return 0;
     }
@@ -15614,8 +15760,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve8(values.out ?? join15(store.dir, "map.html"));
-      writeFileSync12(file4, html);
+      const file4 = resolve8(values.out ?? join16(store.dir, "map.html"));
+      writeFileSync11(file4, html);
       if (values.open)
         openFile(file4);
       out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
@@ -15637,11 +15783,10 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         };
         const usd = num(values.usd, "usd");
         const runs = num(values.runs, "runs");
-        const budget = values.clear ? null : { ...before.graph.budget, ...usd !== void 0 ? { usd } : {}, ...runs !== void 0 ? { agentRuns: runs } : {} };
-        patchGraph(store, [{ op: "budget", budget }], { rev: before.rev });
-        const events = store.events();
-        if (hasStarted(events))
-          startWorker(store, planIndex(events));
+        const budget = values.clear ? null : { ...usd !== void 0 ? { usd } : {}, ...runs !== void 0 ? { agentRuns: runs } : {} };
+        const resume = updateBudget(store, budget);
+        if (resume !== void 0)
+          startWorker(store, resume);
       }
       const after = deriveState(store.events());
       const use = budgetUse(store.events());
@@ -15728,24 +15873,23 @@ async function tellReleased(store, id, by, session) {
   } catch {
   }
 }
-function claimOf2(state, id, claim, take, verb) {
+function claimOf2(state, id, claim, take, planId, verb) {
   if (state.graph?.nodes[id]?.agent === void 0 || !state.nodes.has(id))
     throw new UsageError(`not an agent node: ${id}`);
   if (claim !== void 0 && take)
     throw new UsageError("give either --claim or --takeover, not both");
-  if (claim !== void 0) {
-    if (verb === "done")
-      finishable(state, id, claim);
-    else
-      held(state, id, claim);
-    return { claim };
-  }
-  if (take) {
-    decide(state, { type: "takeover", id, token: "check" });
-    return { takeover: true };
+  if (claim !== void 0 || take) {
+    if (take && (!planId || !validPlanId(planId))) {
+      throw new UsageError(`--takeover requires --plan <id> from the task you reviewed. Check ${mshCommand("task")} ${id} before taking it over.`);
+    }
+    if (!take && planId !== void 0)
+      throw new UsageError("--plan is only used with --takeover");
+    const assignment = claim !== void 0 ? { claim } : { takeover: true, planId };
+    checkAssignment(state, id, assignment, verb);
+    return assignment;
   }
   const ns = state.nodes.get(id);
-  throw new UsageError(`${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), add --takeover.`);
+  throw new UsageError(`${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), review ${mshCommand("task")} ${id} and use --takeover --plan <id>.`);
 }
 function reasonText(reason) {
   switch (reason) {
@@ -15782,7 +15926,7 @@ main(process.argv.slice(2)).then((code) => {
   }
 }, (err) => {
   console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
-  process.exitCode = err instanceof UsageError ? 2 : 1;
+  process.exitCode = err instanceof UsageError || err instanceof MissingResult ? 2 : 1;
   traceCall();
 });
 function openFile(file4) {

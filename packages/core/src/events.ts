@@ -5,7 +5,7 @@ export type FinishStatus = "succeeded" | "failed" | "cached" | "skipped";
 
 /** .mshr/events.jsonl 한 줄. 모든 상태는 이 로그를 재생해서 얻는다. */
 export type Event =
-  | { type: "plan"; graph: GraphSpec; source?: string }
+  | { type: "plan"; planId?: string; graph: GraphSpec; source?: string }
   /** 실패/막힘/완료 상태를 지우고 그래프를 처음부터 다시 평가한다 (캐시가 성공한 노드를 건너뛴다). */
   | { type: "reset" }
   /** 수정 연산 적용. graph는 적용 결과, reset은 다시 평가할 노드(바뀐 노드와 그 하위). */
@@ -54,9 +54,3 @@ export type Event =
     };
 
 export type TimedEvent = Event & { ts: string };
-
-/** append-only 로그에서 계획의 위치. patch와 reset을 지나도 같은 계획을 가리킨다. */
-export function planIndex(events: TimedEvent[]): number {
-  for (let i = events.length - 1; i >= 0; i--) if (events[i]!.type === "plan") return i;
-  return -1;
-}

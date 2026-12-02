@@ -25,7 +25,7 @@ const alive = (pid: number) => {
 };
 function workerPids(root: string): number[] {
   const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith("worker.pid"));
-  return files.map((f) => Number(readFileSync(join(root, f), "utf8").trim())).filter((pid) => pid > 0 && alive(pid));
+  return files.map((f) => Number(JSON.parse(readFileSync(join(root, f), "utf8")).pid)).filter((pid) => pid > 0 && alive(pid));
 }
 afterEach(() => {
   for (const until = Date.now() + 8_000; Date.now() < until; ) {
@@ -396,4 +396,36 @@ it("reports the first failure again after replanning the same node", () => {
     expect(json("wait", "--timeout", "5").reason).toBe("failed");
     expect(json("map").nodes[0].status).toBe("failed");
   }
+});
+
+it("requires the reviewed plan ID for takeover even when the command starts after replacement", () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { x: { agent: "review" } } }));
+  msh("plan");
+  msh("run", "--foreground");
+  const old = json("task", "x").task.planId;
+  msh("plan");
+  msh("run", "--foreground");
+  const id = json("task", "x").task.planId;
+  expect(id).not.toBe(old);
+  expect(msh("task", "x")).toContain("--takeover --plan " + id);
+  for (const verb of ["done", "fail"]) {
+    expect(() => msh(verb, "x", "--takeover")).toThrow(/requires --plan/);
+    expect(() => msh(verb, "x", "--takeover", "--plan", old, "--file", "missing")).toThrow(/plan was replaced/);
+  }
+  expect(() => msh("__worker", "abc")).toThrow(/valid plan ID/);
+  expect(json("status").nodes.x.status).toBe("ready");
+  msh("done", "x", "--takeover", "--plan", id, "--summary", "current");
+  expect(json("status").nodes.x.summary).toBe("current");
+});
+
+it("merges concurrent budget edits across a run and refreshes graph.json", async () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { x: { agent: "review" } } }));
+  msh("plan");
+  const commands = [["budget", "--usd", "7"], ["run", "--foreground"], ["budget", "--runs", "3"]];
+  await Promise.all(commands.map(args => new Promise<void>((resolve, reject) => {
+    execFile(process.execPath, [CLI, ...args], { cwd: dir }, err => err ? reject(err) : resolve());
+  })));
+  const expected = { usd: 7, agentRuns: 3 };
+  expect(json("budget").budget).toEqual(expected);
+  expect(JSON.parse(readFileSync(join(dir, ".mshr", "graph.json"), "utf8")).budget).toEqual(expected);
 });

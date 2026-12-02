@@ -17,19 +17,20 @@ it("does not allow a delayed worker to execute a replacement plan", async () => 
   const run = beginRun(store)!;
   expect(installPlan(store, graph, "b.yaml")).toEqual({ kind: "conflict", source: "a.yaml" });
   installPlan(store, graph, "b.yaml", true);
-  await workerMain(store, {}, run.plan);
+  await workerMain(store, {}, run.planId);
   expect(store.events().map(e => e.type)).toEqual(["plan", "reset", "plan"]);
 });
 
 it("excludes other workers and plan replacement until the owner leaves", () => {
   installPlan(store, graph, "a.yaml");
-  const { plan } = beginRun(store)!;
+  const { planId } = beginRun(store)!;
   writeFileSync(join(store.dir, "worker.pid"), "");
-  expect(acquireWorker(store, plan)).toBe(true);
-  expect(acquireWorker(store, plan)).toBe(false);
+  const owner = acquireWorker(store, planId)!;
+  expect(owner.pid).toBe(process.pid);
+  expect(acquireWorker(store, planId)).toBeNull();
   expect(workerPid(store)).toBe(process.pid);
   expect(installPlan(store, graph, "a.yaml", true)).toEqual({ kind: "running" });
-  releaseWorker(store);
+  releaseWorker(store, owner);
   expect(workerPid(store)).toBeNull();
   expect(installPlan(store, graph, "a.yaml").kind).toBe("planned");
 });
@@ -54,10 +55,35 @@ it("recomputes a truncated cache entry", () => {
 it("rejects a delayed takeover even if a replacement plan reuses the node id", () => {
   const review = { version: 1 as const, nodes: { a: { agent: "review" } } };
   installPlan(store, review, "a.yaml");
-  const { plan } = beginRun(store)!;
+  const { planId } = beginRun(store)!;
   installPlan(store, review, "a.yaml");
   store.append({ type: "ready", id: "a", key: "new" });
-  expect(() => completeAgent(store, "a", { takeover: true, plan })).toThrow("plan was replaced");
-  expect(() => failAgent(store, "a", { takeover: true, plan })).toThrow("plan was replaced");
+  expect(() => completeAgent(store, "a", { takeover: true, planId })).toThrow("plan was replaced");
+  expect(() => failAgent(store, "a", { takeover: true, planId })).toThrow("plan was replaced");
   expect(store.events().at(-1)?.type).toBe("ready");
+});
+
+it("does not reuse a plan ID when a project is initialized again", async () => {
+  installPlan(store, graph, "a.yaml");
+  const old = beginRun(store)!;
+  rmSync(store.dir, { recursive: true });
+  store = Store.init(store.root);
+  installPlan(store, graph, "a.yaml");
+  await workerMain(store, {}, old.planId);
+  expect(store.events()).toHaveLength(1);
+  expect(beginRun(store)!.planId).not.toBe(old.planId);
+});
+
+it("recovers an orphan on PID reuse and refuses release by an old owner", () => {
+  installPlan(store, graph, "a.yaml");
+  const { planId } = beginRun(store)!;
+  const old = acquireWorker(store, planId)!;
+  store.append({ type: "start", id: "a", key: "k" });
+  writeFileSync(join(store.dir, "worker.pid"), JSON.stringify({ ...old, started: "previous process" }));
+  expect(workerPid(store)).toBeNull();
+  const next = acquireWorker(store, planId)!;
+  expect(store.events().at(-1)).toMatchObject({ type: "requeue", ids: ["a"] });
+  releaseWorker(store, old);
+  expect(workerPid(store)).toBe(process.pid);
+  releaseWorker(store, next);
 });

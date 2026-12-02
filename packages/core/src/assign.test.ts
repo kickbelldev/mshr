@@ -1,3 +1,4 @@
+import { currentPlan } from "./plan.js";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, symlinkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -80,16 +81,16 @@ describe("assignment state machine", () => {
     failAgent(store, "b", { claim: held.claim!, reason: "stuck" });
     expect(status("b")).toBe("failed");
     expect(() => completeAgent(store, "b", { claim: held.claim!, summary: "x" })).toThrow(/no longer assigned/);
-    completeAgent(store, "b", { takeover: true, summary: "fixed by the lead" });
+    completeAgent(store, "b", { takeover: true, planId: currentPlan(store.events())!.id, summary: "fixed by the lead" });
     expect(status("b")).toBe("succeeded");
 
     const c = claimNext(store, { only: "c" })!;
-    const mine = takeover(store, "c");
+    const mine = takeover(store, "c", currentPlan(store.events())!.id);
     expect(() => completeAgent(store, "c", { claim: c.claim!, summary: "old holder" })).toThrow(/no longer assigned/);
     completeAgent(store, "c", { claim: mine, summary: "lead" });
     expect(status("c")).toBe("succeeded");
     // 끝난 노드는 넘겨받을 수 없다 (다시 하려면 rerun)
-    expect(() => takeover(store, "c")).toThrow(/only a ready, claimed or failed node/);
+    expect(() => takeover(store, "c", currentPlan(store.events())!.id)).toThrow(/only a ready, claimed or failed node/);
   });
 
   it("records nothing when describing the task fails", async () => {
@@ -162,7 +163,7 @@ describe("assignment state machine", () => {
     store.append({ type: "plan", graph: { version: 1, nodes: { q: { agent: "which format?", role: "be", askedBy: "x" } } } });
     await runWorker(store, { pollMs: 20 });
     claimNext(store, { member: hire({ name: "m", team: "t", roles: ["be"] }) });
-    completeAgent(store, "q", { takeover: true, summary: "json" });
+    completeAgent(store, "q", { takeover: true, planId: currentPlan(store.events())!.id, summary: "json" });
     expect(readNotes(store, "be")).toContain("A from lead: json");
   });
 
@@ -413,7 +414,7 @@ describe("applying a member's worktree", () => {
     await runWorker(store, { pollMs: 20 });
     const next = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"] }) })!;
     writeFileSync(join(worktree, "a.txt"), "one\nfor next\n");
-    completeAgent(store, "edit", { takeover: true, summary: "by hand" });
+    completeAgent(store, "edit", { takeover: true, planId: currentPlan(store.events())!.id, summary: "by hand" });
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\n");
     expect(deriveState(store.events()).nodes.get("next")).toMatchObject({ status: "claimed", claimToken: next.claim });
     completeAgent(store, "next", { claim: next.claim!, summary: "done" });
@@ -459,7 +460,7 @@ describe("random command sequences (model check)", () => {
           } else if (op === "done") completeAgent(store, id, { claim: token, summary: `by ${token.slice(0, 6)}` });
           else if (op === "fail") failAgent(store, id, { claim: token, reason: "x" });
           else if (op === "revoke") transition(store, { type: "revoke", ids: [id], reason: "test" });
-          else if (op === "takeover") tokens.push(takeover(store, id));
+          else if (op === "takeover") tokens.push(takeover(store, id, currentPlan(store.events())!.id));
           else if (op === "rerun") patchGraph(store, [{ op: "rerun", id }]);
           else await runWorker(store, { pollMs: 5 });
         } catch (e) {

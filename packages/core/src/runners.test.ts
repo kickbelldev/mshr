@@ -1,3 +1,4 @@
+import { currentPlan } from "./plan.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -168,7 +169,7 @@ describe("retries and overrides", () => {
     });
     await runWorker(store);
     expect(statuses()).toEqual({ a: "failed", b: "blocked" });
-    completeAgent(store, "a", { takeover: true, summary: "checked by hand" });
+    completeAgent(store, "a", { takeover: true, planId: currentPlan(store.events())!.id, summary: "checked by hand" });
     await runWorker(store);
     expect(statuses()).toEqual({ a: "succeeded", b: "succeeded" });
   });

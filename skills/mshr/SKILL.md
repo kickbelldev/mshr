@@ -157,7 +157,7 @@ msh done review --claim <token> --summary "2 failures, both from the null check 
 msh fail review --claim <token> --reason "cannot reproduce"   # if you cannot complete it
 ```
 
-`msh next` prints the exact `msh done` / `msh fail` command with the token; copy it. The token is your assignment: if the node is released, re-planned or taken over meanwhile, your late `msh done` is refused and nothing is recorded. `msh task <id>` shows it again (members add `--as <name>`); the token appears only for whoever holds the assignment. To finish a node you do not hold (a failed node you fixed by hand, or one stuck with someone else), the lead uses `--takeover` instead of `--claim`; this ends the holder's assignment and does not apply their worktree.
+`msh next` prints the exact `msh done` / `msh fail` command with the token; copy it. The token is your assignment: if the node is released, re-planned or taken over meanwhile, your late `msh done` is refused and nothing is recorded. `msh task <id>` shows it again (members add `--as <name>`); the token appears only for whoever holds the assignment. To finish a node you do not hold (a failed node you fixed by hand, or one stuck with someone else), the lead uses `--takeover --plan <id>` with the plan ID from the task they reviewed. Never substitute a new ID for stale work. Taking over ends the holder's assignment and does not apply their worktree.
 
 Downstream nodes start as soon as you call `msh done`. Other run nodes keep running while you work. You may hand an agent node to a subagent.
 

@@ -1,3 +1,4 @@
+import { currentPlan } from "./plan.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
 import type { ApplyPlan } from "./worktree.js";
@@ -44,6 +45,7 @@ export interface NodeState {
 }
 
 export interface GraphState {
+  planId?: string;
   graph: GraphSpec | null;
   nodes: Map<string, NodeState>;
   /** 그래프 판: 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
@@ -264,7 +266,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, rev };
+  return { graph, nodes, rev, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

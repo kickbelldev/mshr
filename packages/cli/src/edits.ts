@@ -1,4 +1,4 @@
-import { deriveState, patchGraph, type Store, mshCommand, type NodeSpec, type PatchOp } from "@mshr/core";
+import { mshCommand, type NodeSpec, type PatchOp } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import type { parseCli } from "./argv.js";
 import { list, needId, readInput, UsageError } from "./input.js";
@@ -50,18 +50,4 @@ export function editOps(command: string, rest: string[], values: ReturnType<type
     if (!Array.isArray(ops)) throw new UsageError("patch must be a list of ops");
   }
   return ops;
-}
-
-/** 이번 편집으로 해제된 배정과 워커가 이어갈 계획을 같은 잠금 안에서 읽는다. */
-export function applyEdits(store: Store, ops: PatchOp[]) {
-  return store.withLock(() => {
-    const before = deriveState(store.events());
-    const result = patchGraph(store, ops);
-    const events = store.events();
-    const after = deriveState(events);
-    const released = [...before.nodes]
-      .filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed")
-      .map(([id, ns]) => [id, ns.claimedBy, ns.claimSession] as const);
-    return { result, released, events };
-  });
 }

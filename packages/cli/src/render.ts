@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, mshCommand, overBudget, ownerLabel, planIndex, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -12,49 +12,9 @@ const MARK: Record<NodeStatus, string> = {
   skipped: "·",
 };
 
-export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "timeout";
-
-/** msh wait가 지금 반환해야 하면 그 이유. */
-/**
- * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
- * 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것은 새 소식이 아니므로 깨우지 않는다 (msh status에는 보인다).
- */
-export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
-  const first = planIndex(events) + 1;
-  start = Math.max(start, first);
-  const newEvents = events.slice(start);
-  // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다.
-  const optional = (id: string) => state.graph?.nodes[id]?.optional === true;
-  const statuses = [...state.nodes].map(([id, n]) => (n.status === "failed" && optional(id) ? "succeeded" : n.status));
-  const graph = state.graph;
-  const hostReady = [...state.nodes].some(
-    ([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]!).kind === "lead",
-  );
-  if (hostReady) return "agent";
-  // 자동 재시도 중인 노드는 알리지 않는다.
-  const repeat = (i: number): boolean => {
-    const e = events[i]!;
-    if (e.type !== "finish") return false;
-    for (let j = i - 1; j >= first; j--) {
-      const p = events[j]!;
-      if (p.type === "finish" && p.id === e.id) return p.status === "failed" && p.outputHash === e.outputHash && p.summary === e.summary;
-    }
-    return false;
-  };
-  const freshFailure = newEvents.some(
-    (e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !optional(e.id) && !repeat(start + k),
-  );
-  if (freshFailure) {
-    return "failed";
-  }
-  if (newEvents.some((e) => e.type === "budget")) return "budget";
-  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped")) return "done";
-  if (idle) return "idle";
-  return null;
-}
-
 export function statusJson(state: GraphState) {
   return {
+    planId: state.planId,
     nodes: Object.fromEntries(
       [...state.nodes].map(([id, ns]) => {
         const spec = state.graph?.nodes[id];
@@ -127,7 +87,7 @@ export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">)
 
 /** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */
 export function renderTask(task: AgentTask, status?: { status: NodeStatus; claimedBy?: string }): string {
-  const lines = [`node: ${task.id}`, `instruction: ${task.instruction}`];
+  const lines = [`node: ${task.id}`, ...(task.planId ? [`plan: ${task.planId}`] : []), `instruction: ${task.instruction}`];
   if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.upstream.length > 0) {
@@ -146,9 +106,9 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
   } else if (status) {
     const holder = status.status === "claimed" ? `held by ${status.claimedBy ?? "the lead"}` : status.status;
     lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
-    if (["ready", "failed", "claimed"].includes(status.status)) {
+    if (task.planId && ["ready", "failed", "claimed"].includes(status.status)) {
       lines.push(
-        `lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --summary "..."`)}` +
+        `lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --plan ${task.planId} --summary "..."`)}` +
           (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""),
       );
     }

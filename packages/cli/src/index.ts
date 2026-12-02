@@ -9,21 +9,24 @@ import {
   completeAgent,
   deriveState,
   failAgent,
-  hasStarted,
-  launchable,
-  patchGraph,
+  pollWait,
+  readCursor,
+  applyEdits,
+  questionState,
+  addQuestion,
+  updateBudget,
   PatchError,
   nodeKind,
   Store,
   beginRun,
-  planIndex,
+  currentPlan,
+  validPlanId,
   workerMain,
   workerPid,
   type NodeSpec,
   describeSignal,
   mshCommand,
   loadMembers,
-  membersActive,
   addNote,
   readNotes,
   loadAdapter,
@@ -35,15 +38,13 @@ import {
   overBudget,
   buildMapData,
   transition,
-  held,
-  finishable,
+  checkAssignment,
+  MissingResult,
   publicNodeState,
-  decide,
   type Claim,
   type Caller,
   currentSession,
-  mergeTeams,
-  removeTeam,
+  editTeam,
   keptWorktrees,
   retryKeptWorktrees,
   sharePaths,
@@ -51,21 +52,19 @@ import {
 } from "@mshr/core";
 import { stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
-import { readCursor, writeCursor } from "./cursor.js";
-import { applyEdits, editOps } from "./edits.js";
+import { editOps } from "./edits.js";
 import { list, needId, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
-import { finishCommands, renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
+import { finishCommands, renderMermaid, renderStatus, renderTask, statusJson } from "./render.js";
 import {
   adapterFor,
   memberAdapters,
   membersDown,
   membersUp,
   moveMember,
-  newSignals,
   orgView,
   taskText,
   throttledReconcile,
@@ -117,7 +116,7 @@ Run
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
-  msh done|fail <id> --takeover ...   finish a node yourself without its token (a failed node, or someone else's)
+  msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
@@ -206,11 +205,11 @@ function requireStore(): Store {
   return opened(store);
 }
 
-function startWorker(store: Store, plan: number): void {
+function startWorker(store: Store, plan: string | undefined): void {
   if (workerPid(store) !== null) return;
-  if (plan < 0) return;
+  if (!plan) return;
   const cli = fileURLToPath(import.meta.url);
-  spawn(process.execPath, [cli, "__worker", String(plan)], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -287,7 +286,7 @@ async function main(argv: string[]): Promise<number> {
       const store = requireStore();
       const run = beginRun(store);
       if (!run) throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-      const { plan, wasRunning } = run;
+      const { planId: plan, wasRunning } = run;
       if (values.foreground) {
         await workerMain(store, {}, plan);
         const events = store.events();
@@ -301,9 +300,10 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "__worker": {
+      if (rest.length !== 1 || !validPlanId(rest[0]!)) throw new UsageError("__worker needs a valid plan ID");
       const store = requireStore();
       const ads = await memberAdapters(store);
-      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0] === undefined ? undefined : Number(rest[0]));
+      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
       return 0;
     }
 
@@ -360,7 +360,7 @@ async function main(argv: string[]): Promise<number> {
         if (!values.team || !values.role) {
           throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
         }
-        const plan = planIndex(store.events());
+        const plan = currentPlan(store.events())?.id;
         r = await membersUp(store, {
           team: values.team,
           roles: list(values.role),
@@ -399,30 +399,9 @@ async function main(argv: string[]): Promise<number> {
     case "ask": {
       const store = requireStore();
       if (!values.role || !text()) throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
-      if (!deriveState(store.events()).graph) throw new UsageError("no graph");
-      const askCaller = callerOf(values.as, values.session);
-      const asker = askCaller?.name ?? "lead";
-      const { id, plan } = store.withLock(() => {
-        const events = store.events();
-        const nodes = deriveState(events).graph!.nodes;
-        let n = 1;
-        while (`ask-${n}` in nodes) n++;
-        const id = `ask-${n}`;
-        patchGraph(store, [
-          {
-            op: "add",
-            id,
-            node: {
-              agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
-              role: values.role,
-              askedBy: asker,
-              ...(askCaller?.session ? { askedSession: askCaller.session } : {}),
-              ...(values.wait ? { askWaits: true } : {}),
-            },
-          },
-        ]);
-        return { id, plan: planIndex(events) };
-      });
+      const question = addQuestion(store, values.role, text(), callerOf(values.as, values.session), values.wait);
+      if (!question) throw new UsageError("no graph");
+      const { id, planId: plan } = question;
       startWorker(store, plan);
       if (!values.wait) {
         out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
@@ -430,10 +409,10 @@ async function main(argv: string[]): Promise<number> {
       }
       const deadline = Date.now() + Number(values.timeout ?? 600) * 1000;
       for (;;) {
-        const events = store.events();
-        if (planIndex(events) !== plan) throw new UsageError(`the plan was replaced while waiting for ${id}`);
-        const ns = deriveState(events).nodes.get(id);
-        if (ns?.status === "succeeded" || ns?.status === "failed") {
+        const ns = questionState(store, question);
+        if (ns.kind === "replanned") throw new UsageError(`the plan was replaced while waiting for ${id}`);
+        if (ns.kind === "removed") throw new UsageError(`question ${id} was removed or replaced while waiting`);
+        if (ns.answered) {
           out(`${id} ${ns.status}:\n${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
           return 0;
         }
@@ -470,16 +449,9 @@ async function main(argv: string[]): Promise<number> {
       const ads = await memberAdapters(store);
       for (;;) {
         throttledReconcile(store, ads);
-        const events = store.events();
-        const state = deriveState(events);
-        const idle = workerPid(store) === null && launchable(state).length === 0 && !membersActive(state, loadMembers(store));
-        let reason: string | null = waitReason(state, events, start, idle);
-        // 조직 신호는 이유가 없을 때만 본다 (같은 신호는 한 번만 알린다).
-        const signals = reason && reason !== "idle" ? [] : newSignals(store, events);
-        if (signals.length > 0) reason = "org";
-        reason ??= Date.now() >= deadline ? "timeout" : null;
-        if (reason) {
-          writeCursor(store, events.length);
+        const result = pollWait(store, start, deadline);
+        if (result) {
+          const { reason, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
           out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
           return 0;
@@ -498,17 +470,16 @@ async function main(argv: string[]): Promise<number> {
       const store = openForEdit();
       const ops = editOps(command, rest, values);
       if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
-        let merged: ReturnType<typeof mergeTeams> | undefined;
+        let change;
         try {
-          if (rest[0] === "merge") merged = mergeTeams(store, rest[1]!, values.into!);
-          else removeTeam(store, rest[1]!);
+          change = editTeam(store, rest[1]!, rest[0] === "merge" ? { into: values.into! } : "remove");
         } catch (err) {
           if (!(err instanceof PatchError)) throw err;
           for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
-        const events = store.events();
-        if (hasStarted(events)) startWorker(store, planIndex(events));
+        const { merged, resume } = change;
+        if (resume !== undefined) startWorker(store, resume);
         if (!merged) {
           out(`removed team ${rest[1]}`, { ok: true });
           return 0;
@@ -530,16 +501,15 @@ async function main(argv: string[]): Promise<number> {
         return 1;
       }
       // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
-      const { result, released, events } = edit;
+      const { result, released, resume, source } = edit;
       for (const [id, by, session] of released) await tellReleased(store, id, by, session);
       const releasedText =
         released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
-      const started = hasStarted(events);
-      if (started) startWorker(store, planIndex(events));
+      const started = resume !== undefined;
+      if (started) startWorker(store, resume);
       const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
       const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
-      const planned = events[planIndex(events)];
-      const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : undefined;
+      const src = source !== "-" ? source : undefined;
       // rerun은 그래프를 바꾸지 않으니 파일 저장을 권하지 않는다.
       const changesGraph = ops.some((op) => op.op !== "rerun");
       const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
@@ -588,7 +558,7 @@ async function main(argv: string[]): Promise<number> {
       const events = store.events();
       const before = deriveState(events);
       // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file을 읽지 않고 끝낸다.
-      const claim = claimOf(before, id, values.claim, values.takeover, "done");
+      const claim = claimOf(before, id, values.claim, values.takeover, values.plan, "done");
       const summary = fileText() ?? values.summary;
       let result: unknown;
       const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
@@ -599,12 +569,9 @@ async function main(argv: string[]): Promise<number> {
           throw new UsageError(`--result is not valid JSON: ${(e as Error).message}`);
         }
       }
-      const dn = before.graph?.nodes[id];
-      const declared = dn?.result ?? (dn?.planner ? "planner ops" : undefined);
-      if (declared && result === undefined) throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
       // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
-      const r = completeAgent(store, id, { ...claim, plan: planIndex(events), summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
-      startWorker(store, planIndex(events));
+      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
+      startWorker(store, currentPlan(events)?.id);
       if (r.failed) {
         out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
         return 1;
@@ -618,9 +585,9 @@ async function main(argv: string[]): Promise<number> {
       const store = requireStore();
       const id = needId(rest);
       const events = store.events();
-      const claim = claimOf(deriveState(events), id, values.claim, values.takeover, "fail");
-      failAgent(store, id, { ...claim, plan: planIndex(events), reason: fileText() ?? values.reason });
-      startWorker(store, planIndex(events));
+      const claim = claimOf(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
+      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
+      startWorker(store, currentPlan(events)?.id);
       out(`${id} failed`, { ok: true });
       return 0;
     }
@@ -665,10 +632,9 @@ async function main(argv: string[]): Promise<number> {
         };
         const usd = num(values.usd, "usd");
         const runs = num(values.runs, "runs");
-        const budget = values.clear ? null : { ...before.graph.budget, ...(usd !== undefined ? { usd } : {}), ...(runs !== undefined ? { agentRuns: runs } : {}) };
-        patchGraph(store, [{ op: "budget", budget }], { rev: before.rev });
-        const events = store.events();
-        if (hasStarted(events)) startWorker(store, planIndex(events));
+        const budget = values.clear ? null : { ...(usd !== undefined ? { usd } : {}), ...(runs !== undefined ? { agentRuns: runs } : {}) };
+        const resume = updateBudget(store, budget);
+        if (resume !== undefined) startWorker(store, resume);
       }
       const after = deriveState(store.events());
       const use = budgetUse(store.events());
@@ -767,23 +733,23 @@ async function tellReleased(store: Store, id: string, by: string | undefined, se
  * done/fail의 배정: --claim의 token, 또는 --takeover(리드가 지금 맡아서 끝낸다).
  * 노드가 없거나 agent 노드가 아니면 여기서 끝낸다 (파일을 읽기 전에).
  */
-function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined, verb: "done" | "fail"): Claim {
+function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined, planId: string | undefined, verb: "done" | "fail"): Claim {
   if (state.graph?.nodes[id]?.agent === undefined || !state.nodes.has(id)) throw new UsageError(`not an agent node: ${id}`);
   if (claim !== undefined && take) throw new UsageError("give either --claim or --takeover, not both");
   // 파일을 읽기 전에 배정부터 본다 (지난 배정이면 Refusal). core가 잠금 안에서 한 번 더 확인한다.
-  if (claim !== undefined) {
-    if (verb === "done") finishable(state, id, claim);
-    else held(state, id, claim);
-    return { claim };
-  }
-  if (take) {
-    decide(state, { type: "takeover", id, token: "check" });
-    return { takeover: true };
+  if (claim !== undefined || take) {
+    if (take && (!planId || !validPlanId(planId))) {
+      throw new UsageError(`--takeover requires --plan <id> from the task you reviewed. Check ${mshCommand("task")} ${id} before taking it over.`);
+    }
+    if (!take && planId !== undefined) throw new UsageError("--plan is only used with --takeover");
+    const assignment: Claim = claim !== undefined ? { claim } : { takeover: true, planId: planId! };
+    checkAssignment(state, id, assignment, verb);
+    return assignment;
   }
   const ns = state.nodes.get(id)!;
   throw new UsageError(
     `${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). ` +
-      `To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), add --takeover.`,
+      `To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), review ${mshCommand("task")} ${id} and use --takeover --plan <id>.`,
   );
 }
 
@@ -833,7 +799,7 @@ main(process.argv.slice(2)).then(
   },
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
-    process.exitCode = err instanceof UsageError ? 2 : 1;
+    process.exitCode = err instanceof UsageError || err instanceof MissingResult ? 2 : 1;
     traceCall();
   },
 );

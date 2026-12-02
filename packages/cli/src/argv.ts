@@ -43,6 +43,7 @@ export const CLI_OPTIONS = {
   "result-file": { type: "string" },
   file: { type: "string" },
   session: { type: "string" },
+  plan: { type: "string" },
   claim: { type: "string" },
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },

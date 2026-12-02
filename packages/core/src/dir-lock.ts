@@ -6,7 +6,7 @@ import { mshCommand } from "./commands.js";
 
 const HELD = new Set<string>();
 
-interface LockOwner {
+export interface LockOwner {
   pid: number;
   host: string;
   /** 이번 잠금 하나의 id. 해제와 회수는 이 값을 대조한다. */
