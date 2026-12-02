@@ -34,6 +34,9 @@ export function planCommand(
   const store = openOrInit();
   const source = file === "-" ? "-" : relative(store.root, resolve(file));
   const result = installPlan(store, graph, source, replace);
+  if (result.kind === "foreign") {
+    throw new UsageError(`worker belongs to another host; confirm it has stopped before using ${mshCommand("unlock")}`);
+  }
   if (result.kind === "running") {
     throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
   }

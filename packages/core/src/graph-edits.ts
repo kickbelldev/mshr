@@ -53,7 +53,7 @@ export function addQuestion(store: Store, role: string, text: string, caller?: C
     while (`ask-${n}` in graph.nodes) n++;
     const id = `ask-${n}`;
     const asker = caller?.name ?? "lead";
-    patchGraph(store, [{
+    const result = patchGraph(store, [{
       op: "add", id,
       node: {
         agent: `Question from ${asker} for the ${role} role: ${text}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
@@ -63,21 +63,16 @@ export function addQuestion(store: Store, role: string, text: string, caller?: C
         ...(wait ? { askWaits: true } : {}),
       },
     }]);
-    return { id, planId: currentPlan(events)!.id, created: events.length };
+    return { id, planId: currentPlan(events)!.id, questionId: result.graph.nodes[id]!.questionId! };
   });
 }
 
 export function questionState(store: Store, question: NonNullable<ReturnType<typeof addQuestion>>) {
   const events = store.events();
   if (currentPlan(events)?.id !== question.planId) return { kind: "replanned" } as const;
-  // 같은 계획에서도 삭제한 질문 번호를 다시 사용할 수 있다.
-  for (let i = question.created + 1; i < events.length; i++) {
-    const event = events[i]!;
-    if (event.type === "patch" && event.ops.some(op => (op.op === "remove" || op.op === "replace") && op.id === question.id)) {
-      return { kind: "removed" } as const;
-    }
-  }
-  const node = deriveState(events).nodes.get(question.id);
+  const state = deriveState(events);
+  if (state.graph?.nodes[question.id]?.questionId !== question.questionId) return { kind: "removed" } as const;
+  const node = state.nodes.get(question.id);
   if (!node) return { kind: "removed" } as const;
   const answered = node.status === "cached" || node.status === "succeeded" || node.status === "failed";
   return { kind: "current", answered, status: node.status, summary: node.summary } as const;

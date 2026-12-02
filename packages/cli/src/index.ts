@@ -133,7 +133,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
-  msh unlock                   remove a graph lock left by an msh process that is gone
+  msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
                                (only those: live members and runs are not touched)
 
@@ -348,7 +348,7 @@ async function main(argv: string[]): Promise<number> {
 
     case "unlock": {
       const who = requireStore().unlock();
-      out(who ? `removed the graph lock (held by ${who})` : "no graph lock", { ok: true, removed: who ?? null });
+      out(who ? `removed stale ownership record (${who})` : "no graph lock", { ok: true, removed: who ?? null });
       return 0;
     }
 

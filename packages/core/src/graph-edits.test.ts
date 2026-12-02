@@ -56,3 +56,10 @@ it("returns cached answers and limits file warnings to the active plan", () => {
   installPlan(store, graph, "plan.yaml");
   expect(touchedSince(store.events())).toEqual([]);
 });
+
+it("replaces the question identity even when a patch copies the old spec", () => {
+  const q = addQuestion(store, "dev", "first")!;
+  const node = deriveState(store.events()).graph!.nodes[q.id]!;
+  applyEdits(store, [{ op: "replace", id: q.id, node: { ...node, agent: "second" } }]);
+  expect(questionState(store, q).kind).toBe("removed");
+});

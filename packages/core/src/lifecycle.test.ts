@@ -87,3 +87,20 @@ it("recovers an orphan on PID reuse and refuses release by an old owner", () => 
   expect(workerPid(store)).toBe(process.pid);
   releaseWorker(store, next);
 });
+
+it("protects renamed live workers and allows explicit recovery of foreign records", () => {
+  installPlan(store, graph, "a.yaml");
+  const { planId } = beginRun(store)!;
+  const owner = acquireWorker(store, planId)!;
+  const path = join(store.dir, "worker.pid");
+  const foreign = { ...owner, host: owner.host + "-old" };
+  writeFileSync(path, JSON.stringify(foreign));
+  expect(workerPid(store)).toBe(owner.pid);
+  expect(() => store.unlock()).toThrow("still running");
+  writeFileSync(path, JSON.stringify({ ...foreign, started: "previous process" }));
+  expect(installPlan(store, graph, "a.yaml")).toEqual({ kind: "foreign" });
+  expect(acquireWorker(store, planId)).toBeNull();
+  expect(store.unlock()).toContain(foreign.host);
+  expect(workerPid(store)).toBeNull();
+  expect(installPlan(store, graph, "a.yaml").kind).toBe("planned");
+});

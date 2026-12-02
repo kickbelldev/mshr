@@ -1,3 +1,5 @@
+import { unlockWorker } from "./worker-file.js";
+import { refreshSnapshot } from "./graph-snapshot.js";
 import { randomUUID } from "node:crypto";
 import { graphName } from "./commands.js";
 import {
@@ -136,7 +138,9 @@ export class Store {
    * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
    */
   unlock(): string | undefined {
-    return unlockDirs([join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]);
+    const locks = unlockDirs([join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]);
+    const worker = unlockWorker(this);
+    return [locks, worker].filter(Boolean).join(", ") || undefined;
   }
 
   /**
@@ -146,9 +150,7 @@ export class Store {
   append(event: Event): void {
     if (!this.locked) return this.withLock(() => this.append(event));
     appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID() } : event);
-    if (event.type === "plan" || event.type === "patch") {
-      replaceFile(join(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
-    }
+    if (event.type === "plan" || event.type === "patch") refreshSnapshot(this.dir, event.graph);
   }
 
   events(): TimedEvent[] {

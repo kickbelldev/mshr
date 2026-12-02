@@ -289,8 +289,8 @@ var require_utils = __commonJS({
       }
       return output;
     };
-    exports.basename = (path, { windows } = {}) => {
-      const segs = path.split(windows ? /[\\/]/ : "/");
+    exports.basename = (path2, { windows } = {}) => {
+      const segs = path2.split(windows ? /[\\/]/ : "/");
       const last2 = segs[segs.length - 1];
       if (last2 === "") {
         return segs[segs.length - 2];
@@ -1887,17 +1887,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path) {
-      const ctrl = callVisitor(key, node, visitor, path);
+    function visit_(key, node, visitor, path2) {
+      const ctrl = callVisitor(key, node, visitor, path2);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path, ctrl);
-        return visit_(key, ctrl, visitor, path);
+        replaceNode(key, path2, ctrl);
+        return visit_(key, ctrl, visitor, path2);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path = Object.freeze(path.concat(node));
+          path2 = Object.freeze(path2.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path);
+            const ci = visit_(i, node.items[i], visitor, path2);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1908,13 +1908,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path = Object.freeze(path.concat(node));
-          const ck = visit_("key", node.key, visitor, path);
+          path2 = Object.freeze(path2.concat(node));
+          const ck = visit_("key", node.key, visitor, path2);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path);
+          const cv = visit_("value", node.value, visitor, path2);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1935,17 +1935,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path) {
-      const ctrl = await callVisitor(key, node, visitor, path);
+    async function visitAsync_(key, node, visitor, path2) {
+      const ctrl = await callVisitor(key, node, visitor, path2);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path, ctrl);
-        return visitAsync_(key, ctrl, visitor, path);
+        replaceNode(key, path2, ctrl);
+        return visitAsync_(key, ctrl, visitor, path2);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path = Object.freeze(path.concat(node));
+          path2 = Object.freeze(path2.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path);
+            const ci = await visitAsync_(i, node.items[i], visitor, path2);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1956,13 +1956,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path = Object.freeze(path.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path);
+          path2 = Object.freeze(path2.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path2);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path);
+          const cv = await visitAsync_("value", node.value, visitor, path2);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1989,23 +1989,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path) {
+    function callVisitor(key, node, visitor, path2) {
       if (typeof visitor === "function")
-        return visitor(key, node, path);
+        return visitor(key, node, path2);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path);
+        return visitor.Map?.(key, node, path2);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path);
+        return visitor.Seq?.(key, node, path2);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path);
+        return visitor.Pair?.(key, node, path2);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path);
+        return visitor.Scalar?.(key, node, path2);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path);
+        return visitor.Alias?.(key, node, path2);
       return void 0;
     }
-    function replaceNode(key, path, node) {
-      const parent = path[path.length - 1];
+    function replaceNode(key, path2, node) {
+      const parent = path2[path2.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -2617,10 +2617,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path, value) {
+    function collectionFromPath(schema, path2, value) {
       let v = value;
-      for (let i = path.length - 1; i >= 0; --i) {
-        const k = path[i];
+      for (let i = path2.length - 1; i >= 0; --i) {
+        const k = path2[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -2639,7 +2639,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path) => path == null || typeof path === "object" && !!path[Symbol.iterator]().next().done;
+    var isEmptyPath = (path2) => path2 == null || typeof path2 === "object" && !!path2[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -2669,11 +2669,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path, value) {
-        if (isEmptyPath(path))
+      addIn(path2, value) {
+        if (isEmptyPath(path2))
           this.add(value);
         else {
-          const [key, ...rest] = path;
+          const [key, ...rest] = path2;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -2687,8 +2687,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path) {
-        const [key, ...rest] = path;
+      deleteIn(path2) {
+        const [key, ...rest] = path2;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -2702,8 +2702,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path, keepScalar) {
-        const [key, ...rest] = path;
+      getIn(path2, keepScalar) {
+        const [key, ...rest] = path2;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -2721,8 +2721,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path) {
-        const [key, ...rest] = path;
+      hasIn(path2) {
+        const [key, ...rest] = path2;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -2732,8 +2732,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path, value) {
-        const [key, ...rest] = path;
+      setIn(path2, value) {
+        const [key, ...rest] = path2;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -5248,9 +5248,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path, value) {
+      addIn(path2, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path, value);
+          this.contents.addIn(path2, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -5325,14 +5325,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path) {
-        if (Collection.isEmptyPath(path)) {
+      deleteIn(path2) {
+        if (Collection.isEmptyPath(path2)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path2) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -5347,10 +5347,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path, keepScalar) {
-        if (Collection.isEmptyPath(path))
+      getIn(path2, keepScalar) {
+        if (Collection.isEmptyPath(path2))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path2, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -5361,10 +5361,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path) {
-        if (Collection.isEmptyPath(path))
+      hasIn(path2) {
+        if (Collection.isEmptyPath(path2))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path2) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -5381,13 +5381,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path, value) {
-        if (Collection.isEmptyPath(path)) {
+      setIn(path2, value) {
+        if (Collection.isEmptyPath(path2)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path2), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path, value);
+          this.contents.setIn(path2, value);
         }
       }
       /**
@@ -7348,9 +7348,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path) => {
+    visit.itemAtPath = (cst, path2) => {
       let item = cst;
-      for (const [field, index] of path) {
+      for (const [field, index] of path2) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -7359,23 +7359,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path) => {
-      const parent = visit.itemAtPath(cst, path.slice(0, -1));
-      const field = path[path.length - 1][0];
+    visit.parentCollection = (cst, path2) => {
+      const parent = visit.itemAtPath(cst, path2.slice(0, -1));
+      const field = path2[path2.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path, item, visitor) {
-      let ctrl = visitor(item, path);
+    function _visit(path2, item, visitor) {
+      let ctrl = visitor(item, path2);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path2.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -7386,10 +7386,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path);
+            ctrl = ctrl(item, path2);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path2) : ctrl;
     }
     exports.visit = visit;
   }
@@ -9234,8 +9234,8 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync10, readFileSync as readFileSync19, writeFileSync as writeFileSync11 } from "node:fs";
-import { join as join16, relative as relative3, resolve as resolve8 } from "node:path";
+import { existsSync as existsSync10, readFileSync as readFileSync20, writeFileSync as writeFileSync11 } from "node:fs";
+import { join as join17, relative as relative3, resolve as resolve8 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/commands.js
@@ -9834,9 +9834,9 @@ function filesToRead(text2) {
         out.add(m[1].replace(/^\.\//, ""));
   return out;
 }
-function globMatches(glob, path) {
+function globMatches(glob, path2) {
   const re = glob.replace(/^\.\//, "").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*");
-  return new RegExp(`^${re}$`).test(path);
+  return new RegExp(`^${re}$`).test(path2);
 }
 function changesThings(text2) {
   if (filesToChange(text2).size > 0)
@@ -9901,22 +9901,29 @@ function preparePlan(spec) {
   return { graph, errors };
 }
 
-// packages/core/dist/store.js
-import { randomUUID as randomUUID3 } from "node:crypto";
-import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, readdirSync, realpathSync, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
+// packages/core/dist/worker-file.js
+import { readFileSync as readFileSync3, rmSync as rmSync3 } from "node:fs";
+import { hostname as hostname3 } from "node:os";
+import { join as join2 } from "node:path";
 
 // packages/core/dist/atomic-file.js
 import { randomUUID } from "node:crypto";
 import { renameSync, rmSync, writeFileSync } from "node:fs";
-function replaceFile(path, data) {
-  const tmp = `${path}.${randomUUID()}.tmp`;
+function replaceFile(path2, data) {
+  const tmp = `${path2}.${randomUUID()}.tmp`;
   try {
     writeFileSync(tmp, data, { flag: "wx" });
-    renameSync(tmp, path);
+    renameSync(tmp, path2);
   } finally {
     rmSync(tmp, { force: true });
   }
 }
+
+// packages/core/dist/worker-owner.js
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { readFileSync as readFileSync2 } from "node:fs";
+import { hostname as hostname2 } from "node:os";
 
 // packages/core/dist/dir-lock.js
 import { randomUUID as randomUUID2 } from "node:crypto";
@@ -10036,8 +10043,8 @@ function withDirLock(lock, fn, timeoutMs = 7e4) {
     release(lock, me);
   }
 }
-function holdsDirLock(path) {
-  return HELD.has(path);
+function holdsDirLock(path2) {
+  return HELD.has(path2);
 }
 function unlockDirs(paths) {
   let removed;
@@ -10057,11 +10064,140 @@ function unlockDirs(paths) {
   return removed;
 }
 
+// packages/core/dist/worker-owner.js
+function processStart(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    throw new Error("invalid worker PID");
+  if (process.platform === "win32") {
+    const ticks = execFileSync2("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`
+    ], { encoding: "utf8", windowsHide: true }).trim();
+    if (!/^\d+$/.test(ticks))
+      throw new Error(`cannot identify worker ${pid}`);
+    return ticks;
+  }
+  if (process.platform === "linux") {
+    const stat2 = readFileSync2(`/proc/${pid}/stat`, "utf8");
+    const ticks = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ")[19];
+    if (!ticks)
+      throw new Error(`cannot identify worker ${pid}`);
+    return readFileSync2("/proc/sys/kernel/random/boot_id", "utf8").trim() + "/" + ticks;
+  }
+  const start = execFileSync2("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
+  }).trim();
+  if (!start)
+    throw new Error(`cannot identify worker ${pid}`);
+  return start;
+}
+function newWorkerOwner() {
+  return { pid: process.pid, host: hostname2(), id: randomUUID3(), started: processStart(process.pid) };
+}
+function localWorker(owner) {
+  if (owner === null)
+    return null;
+  if (typeof owner === "number")
+    return owner > 0 && pidAlive(owner) ? owner : null;
+  if (!pidAlive(owner.pid))
+    return null;
+  try {
+    return processStart(owner.pid) === owner.started ? owner.pid : null;
+  } catch (err) {
+    if (!pidAlive(owner.pid))
+      return null;
+    throw err;
+  }
+}
+
+// packages/core/dist/worker-file.js
+var path = (store) => join2(store.dir, "worker.pid");
+function readWorker(path2) {
+  try {
+    const text2 = readFileSync3(path2, "utf8").trim();
+    return text2 ? JSON.parse(text2) : null;
+  } catch (err) {
+    if (err.code === "ENOENT")
+      return null;
+    throw err;
+  }
+}
+function inspect(owner) {
+  if (owner && typeof owner === "object" && owner.host !== hostname3())
+    return { kind: "foreign", pid: owner.pid };
+  const pid = localWorker(owner);
+  return pid === null ? { kind: "free" } : { kind: "live", pid };
+}
+function workerPid(store) {
+  const status = inspect(readWorker(path(store)));
+  return status.kind === "free" ? null : status.pid;
+}
+function unchanged(store, previous) {
+  return JSON.stringify(readWorker(path(store))) === JSON.stringify(previous);
+}
+function withWorkerStatus(store, fn) {
+  for (; ; ) {
+    const previous = readWorker(path(store));
+    const status = inspect(previous);
+    const result = store.withLock(() => unchanged(store, previous) ? { value: fn(status) } : null);
+    if (result)
+      return result.value;
+  }
+}
+function claimWorker(store, prepare) {
+  const owner = newWorkerOwner();
+  return withWorkerStatus(store, (status) => {
+    if (status.kind !== "free" || !prepare())
+      return null;
+    replaceFile(path(store), JSON.stringify(owner));
+    return owner;
+  });
+}
+function releaseWorker(store, owner) {
+  store.withLock(() => {
+    if (owner.pid === process.pid && unchanged(store, owner))
+      rmSync3(path(store));
+  });
+}
+function unlockWorker(store) {
+  const owner = readWorker(path(store));
+  if (owner === null)
+    return void 0;
+  const pid = localWorker(owner);
+  return store.withLock(() => {
+    if (!unchanged(store, owner))
+      throw new Error("worker owner changed; try again");
+    if (pid !== null)
+      throw new Error(`worker pid ${pid} is still running; worker record kept`);
+    rmSync3(path(store));
+    return typeof owner === "number" ? `worker pid ${owner}` : `worker pid ${owner.pid} on ${owner.host}`;
+  });
+}
+
+// packages/core/dist/graph-snapshot.js
+import { join as join3 } from "node:path";
+function refreshSnapshot(dir2, graph) {
+  try {
+    replaceFile(join3(dir2, "graph.json"), JSON.stringify(graph, null, 2) + "\n");
+  } catch (err) {
+    process.emitWarning(`graph change recorded, but graph.json could not be refreshed: ${err.message}`, {
+      code: "MSHR_SNAPSHOT"
+    });
+  }
+}
+
+// packages/core/dist/store.js
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, readdirSync, realpathSync, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
+
 // packages/core/dist/journal.js
-import { appendFileSync, closeSync, existsSync as existsSync2, fstatSync, openSync, readFileSync as readFileSync2, readSync } from "node:fs";
-function appendEvent(path, event) {
+import { appendFileSync, closeSync, existsSync as existsSync2, fstatSync, openSync, readFileSync as readFileSync4, readSync } from "node:fs";
+function appendEvent(path2, event) {
   const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
-  const fd = openSync(path, "a+");
+  const fd = openSync(path2, "a+");
   try {
     const { size } = fstatSync(fd);
     const last2 = Buffer.alloc(1);
@@ -10073,11 +10209,11 @@ function appendEvent(path, event) {
     closeSync(fd);
   }
 }
-function readEvents(path) {
-  if (!existsSync2(path))
+function readEvents(path2) {
+  if (!existsSync2(path2))
     return [];
   const events = [];
-  for (const line of readFileSync2(path, "utf8").split("\n")) {
+  for (const line of readFileSync4(path2, "utf8").split("\n")) {
     if (!line)
       continue;
     try {
@@ -10089,23 +10225,23 @@ function readEvents(path) {
 }
 
 // packages/core/dist/store.js
-import { basename, dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
+import { basename, dirname as dirname2, join as join4, resolve as resolve2 } from "node:path";
 var STATE_DIR = ".mshr";
 var EVENTS = "events.jsonl";
-var graphDir = (root, name) => name ? join2(root, STATE_DIR, "graphs", name) : join2(root, STATE_DIR);
+var graphDir = (root, name) => name ? join4(root, STATE_DIR, "graphs", name) : join4(root, STATE_DIR);
 function stateDir(root, name = graphName()) {
   return graphDir(root, name);
 }
-function physical(path) {
-  const abs = resolve2(path);
+function physical(path2) {
+  const abs = resolve2(path2);
   try {
     return realpathSync(abs);
   } catch {
     const parent = dirname2(abs);
-    return parent === abs ? abs : join2(physical(parent), basename(abs));
+    return parent === abs ? abs : join4(physical(parent), basename(abs));
   }
 }
-var isProject = (dir2) => existsSync3(join2(dir2, STATE_DIR));
+var isProject = (dir2) => existsSync3(join4(dir2, STATE_DIR));
 function projectRoot(from) {
   for (let dir2 = physical(from); ; dir2 = dirname2(dir2)) {
     if (isProject(dir2))
@@ -10125,17 +10261,17 @@ var Store = class _Store {
   }
   /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
   static has(root, name) {
-    return existsSync3(join2(graphDir(root, name), EVENTS));
+    return existsSync3(join4(graphDir(root, name), EVENTS));
   }
   /** 이 프로젝트에 있는 이름 있는 그래프들. */
   static graphs(root) {
-    const dir2 = join2(root, STATE_DIR, "graphs");
+    const dir2 = join4(root, STATE_DIR, "graphs");
     return existsSync3(dir2) ? readdirSync(dir2).filter((n) => _Store.has(root, n)) : [];
   }
   static init(root) {
     const store = new _Store(physical(root));
-    mkdirSync2(join2(store.dir, "runs"), { recursive: true });
-    mkdirSync2(join2(store.dir, "cache"), { recursive: true });
+    mkdirSync2(join4(store.dir, "runs"), { recursive: true });
+    mkdirSync2(join4(store.dir, "cache"), { recursive: true });
     appendFileSync2(store.eventsPath, "");
     return store;
   }
@@ -10148,32 +10284,34 @@ var Store = class _Store {
     return root !== null && _Store.has(root, graphName()) ? new _Store(root) : null;
   }
   get eventsPath() {
-    return join2(this.dir, EVENTS);
+    return join4(this.dir, EVENTS);
   }
   /**
    * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
    * 같은 프로세스 안의 중첩은 그대로 실행한다.
    */
   withLock(fn, opts = {}) {
-    return withDirLock(join2(this.dir, "graph.lock"), fn, opts.timeoutMs);
+    return withDirLock(join4(this.dir, "graph.lock"), fn, opts.timeoutMs);
   }
   /**
    * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
    * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
    */
   withTreeLock(fn, opts = {}) {
-    return withDirLock(join2(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
+    return withDirLock(join4(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
   }
   /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
   get locked() {
-    return holdsDirLock(join2(this.dir, "graph.lock"));
+    return holdsDirLock(join4(this.dir, "graph.lock"));
   }
   /**
    * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
    * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
    */
   unlock() {
-    return unlockDirs([join2(this.dir, "graph.lock"), join2(this.root, STATE_DIR, "tree.lock")]);
+    const locks = unlockDirs([join4(this.dir, "graph.lock"), join4(this.root, STATE_DIR, "tree.lock")]);
+    const worker = unlockWorker(this);
+    return [locks, worker].filter(Boolean).join(", ") || void 0;
   }
   /**
    * 이벤트 하나를 기록한다. 늘 그래프 잠금 안에서 쓴다 (밖에서 부르면 이 한 줄만 잠근다).
@@ -10182,33 +10320,32 @@ var Store = class _Store {
   append(event) {
     if (!this.locked)
       return this.withLock(() => this.append(event));
-    appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID3() } : event);
-    if (event.type === "plan" || event.type === "patch") {
-      replaceFile(join2(this.dir, "graph.json"), JSON.stringify(event.graph, null, 2) + "\n");
-    }
+    appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID4() } : event);
+    if (event.type === "plan" || event.type === "patch")
+      refreshSnapshot(this.dir, event.graph);
   }
   events() {
     return readEvents(this.eventsPath);
   }
   runDir(id) {
-    const dir2 = join2(this.dir, "runs", id);
+    const dir2 = join4(this.dir, "runs", id);
     mkdirSync2(dir2, { recursive: true });
     return dir2;
   }
   logPath(id) {
-    return join2(this.runDir(id), "log");
+    return join4(this.runDir(id), "log");
   }
   /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
   outputLog(id) {
-    const path = resolve2(this.dir, "runs", id, "log");
-    return existsSync3(path) && statSync2(path).size > 0 ? path : void 0;
+    const path2 = resolve2(this.dir, "runs", id, "log");
+    return existsSync3(path2) && statSync2(path2).size > 0 ? path2 : void 0;
   }
   cacheGet(key) {
-    const path = join2(this.dir, "cache", `${key}.json`);
-    if (!existsSync3(path))
+    const path2 = join4(this.dir, "cache", `${key}.json`);
+    if (!existsSync3(path2))
       return null;
     try {
-      return JSON.parse(readFileSync3(path, "utf8"));
+      return JSON.parse(readFileSync5(path2, "utf8"));
     } catch (err) {
       if (err instanceof SyntaxError)
         return null;
@@ -10216,14 +10353,14 @@ var Store = class _Store {
     }
   }
   cachePut(key, entry, logFrom) {
-    const base = join2(this.dir, "cache", key);
+    const base = join4(this.dir, "cache", key);
     if (logFrom && existsSync3(logFrom))
       copyFileSync(logFrom, `${base}.log`);
     replaceFile(`${base}.json`, JSON.stringify(entry) + "\n");
   }
   /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
   restoreLog(key, id) {
-    const from = join2(this.dir, "cache", `${key}.log`);
+    const from = join4(this.dir, "cache", `${key}.log`);
     if (existsSync3(from))
       copyFileSync(from, this.logPath(id));
     else
@@ -10525,8 +10662,8 @@ function hasStarted(events) {
 
 // packages/core/dist/hash.js
 import { createHash as createHash2 } from "node:crypto";
-import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join3 } from "node:path";
+import { readFileSync as readFileSync6 } from "node:fs";
+import { join as join5 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
 import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync3 } from "fs";
@@ -10538,27 +10675,27 @@ import { createRequire } from "module";
 import { basename as basename2, dirname as dirname3, normalize, relative, resolve as resolve3, sep } from "path";
 import * as nativeFs from "fs";
 var __require2 = /* @__PURE__ */ createRequire(import.meta.url);
-function cleanPath(path) {
-  let normalized = normalize(path);
+function cleanPath(path2) {
+  let normalized = normalize(path2);
   if (normalized.length > 1 && normalized[normalized.length - 1] === sep) normalized = normalized.substring(0, normalized.length - 1);
   return normalized;
 }
 var SLASHES_REGEX = /[\\/]/g;
-function convertSlashes(path, separator) {
-  return path.replace(SLASHES_REGEX, separator);
+function convertSlashes(path2, separator) {
+  return path2.replace(SLASHES_REGEX, separator);
 }
 var WINDOWS_ROOT_DIR_REGEX = /^[a-z]:[\\/]$/i;
-function isRootDirectory(path) {
-  return path === "/" || WINDOWS_ROOT_DIR_REGEX.test(path);
+function isRootDirectory(path2) {
+  return path2 === "/" || WINDOWS_ROOT_DIR_REGEX.test(path2);
 }
-function normalizePath(path, options) {
+function normalizePath(path2, options) {
   const { resolvePaths, normalizePath: normalizePath$1, pathSeparator } = options;
-  const pathNeedsCleaning = process.platform === "win32" && path.includes("/") || path.startsWith(".");
-  if (resolvePaths) path = resolve3(path);
-  if (normalizePath$1 || pathNeedsCleaning) path = cleanPath(path);
-  if (path === ".") return "";
-  const needsSeperator = path[path.length - 1] !== pathSeparator;
-  return convertSlashes(needsSeperator ? path + pathSeparator : path, pathSeparator);
+  const pathNeedsCleaning = process.platform === "win32" && path2.includes("/") || path2.startsWith(".");
+  if (resolvePaths) path2 = resolve3(path2);
+  if (normalizePath$1 || pathNeedsCleaning) path2 = cleanPath(path2);
+  if (path2 === ".") return "";
+  const needsSeperator = path2[path2.length - 1] !== pathSeparator;
+  return convertSlashes(needsSeperator ? path2 + pathSeparator : path2, pathSeparator);
 }
 function joinPathWithBasePath(filename, directoryPath) {
   return directoryPath + filename;
@@ -10595,8 +10732,8 @@ var pushDirectory = (directoryPath, paths) => {
   paths.push(directoryPath || ".");
 };
 var pushDirectoryFilter = (directoryPath, paths, filters) => {
-  const path = directoryPath || ".";
-  if (filters.every((filter) => filter(path, true))) paths.push(path);
+  const path2 = directoryPath || ".";
+  if (filters.every((filter) => filter(path2, true))) paths.push(path2);
 };
 var empty$2 = () => {
 };
@@ -10648,26 +10785,26 @@ var empty = () => {
 function build$3(options) {
   return options.group ? groupFiles : empty;
 }
-var resolveSymlinksAsync = function(path, state, callback$1) {
+var resolveSymlinksAsync = function(path2, state, callback$1) {
   const { queue, fs, options: { suppressErrors } } = state;
   queue.enqueue();
-  fs.realpath(path, (error, resolvedPath) => {
+  fs.realpath(path2, (error, resolvedPath) => {
     if (error) return queue.dequeue(suppressErrors ? null : error, state);
     fs.stat(resolvedPath, (error$1, stat2) => {
       if (error$1) return queue.dequeue(suppressErrors ? null : error$1, state);
-      if (stat2.isDirectory() && isRecursive(path, resolvedPath, state)) return queue.dequeue(null, state);
+      if (stat2.isDirectory() && isRecursive(path2, resolvedPath, state)) return queue.dequeue(null, state);
       callback$1(stat2, resolvedPath);
       queue.dequeue(null, state);
     });
   });
 };
-var resolveSymlinks = function(path, state, callback$1) {
+var resolveSymlinks = function(path2, state, callback$1) {
   const { queue, fs, options: { suppressErrors } } = state;
   queue.enqueue();
   try {
-    const resolvedPath = fs.realpathSync(path);
+    const resolvedPath = fs.realpathSync(path2);
     const stat2 = fs.statSync(resolvedPath);
-    if (stat2.isDirectory() && isRecursive(path, resolvedPath, state)) return;
+    if (stat2.isDirectory() && isRecursive(path2, resolvedPath, state)) return;
     callback$1(stat2, resolvedPath);
   } catch (e) {
     if (!suppressErrors) throw e;
@@ -10677,9 +10814,9 @@ function build$2(options, isSynchronous) {
   if (!options.resolveSymlinks || options.excludeSymlinks) return null;
   return isSynchronous ? resolveSymlinks : resolveSymlinksAsync;
 }
-function isRecursive(path, resolved, state) {
+function isRecursive(path2, resolved, state) {
   if (state.options.useRealPaths) return isRecursiveUsingRealPaths(resolved, state);
-  let parent = dirname3(path);
+  let parent = dirname3(path2);
   let depth = 1;
   while (parent !== state.root && depth < 2) {
     const resolvedPath = state.symlinks.get(parent);
@@ -10687,7 +10824,7 @@ function isRecursive(path, resolved, state) {
     if (isSameRoot) depth++;
     else parent = dirname3(parent);
   }
-  state.symlinks.set(path, resolved);
+  state.symlinks.set(path2, resolved);
   return depth > 1;
 }
 function isRecursiveUsingRealPaths(resolved, state) {
@@ -10859,19 +10996,19 @@ var Walker = class {
         const filename = this.joinPath(entry.name, directoryPath);
         this.pushFile(filename, files, this.state.counts, filters);
       } else if (entry.isDirectory()) {
-        let path = joinDirectoryPath(entry.name, directoryPath, this.state.options.pathSeparator);
-        if (exclude && exclude(entry.name, path)) continue;
-        this.pushDirectory(path, paths, filters);
-        this.walkDirectory(this.state, path, path, depth - 1, this.walk);
+        let path2 = joinDirectoryPath(entry.name, directoryPath, this.state.options.pathSeparator);
+        if (exclude && exclude(entry.name, path2)) continue;
+        this.pushDirectory(path2, paths, filters);
+        this.walkDirectory(this.state, path2, path2, depth - 1, this.walk);
       } else if (this.resolveSymlink && entry.isSymbolicLink()) {
-        let path = joinPathWithBasePath(entry.name, directoryPath);
-        this.resolveSymlink(path, this.state, (stat2, resolvedPath) => {
+        let path2 = joinPathWithBasePath(entry.name, directoryPath);
+        this.resolveSymlink(path2, this.state, (stat2, resolvedPath) => {
           if (stat2.isDirectory()) {
             resolvedPath = normalizePath(resolvedPath, this.state.options);
-            if (exclude && exclude(entry.name, useRealPaths ? resolvedPath : path + pathSeparator)) return;
-            this.walkDirectory(this.state, resolvedPath, useRealPaths ? resolvedPath : path + pathSeparator, depth - 1, this.walk);
+            if (exclude && exclude(entry.name, useRealPaths ? resolvedPath : path2 + pathSeparator)) return;
+            this.walkDirectory(this.state, resolvedPath, useRealPaths ? resolvedPath : path2 + pathSeparator, depth - 1, this.walk);
           } else {
-            resolvedPath = useRealPaths ? resolvedPath : path;
+            resolvedPath = useRealPaths ? resolvedPath : path2;
             const filename = basename2(resolvedPath);
             const directoryPath$1 = normalizePath(dirname3(resolvedPath), this.state.options);
             resolvedPath = this.joinPath(filename, directoryPath$1);
@@ -11037,7 +11174,7 @@ var Builder = class {
       isMatch = globFn(patterns, ...options);
       this.globCache[patterns.join("\0")] = isMatch;
     }
-    this.options.filters.push((path) => isMatch(path));
+    this.options.filters.push((path2) => isMatch(path2));
     return this;
   }
 };
@@ -11112,19 +11249,19 @@ function buildRelative(cwd, root) {
     return p[p.length - 1] === "/" && result !== "" ? `${result}/` : result || ".";
   };
 }
-function ensureNonDriveRelativePath(path) {
-  return path.replace(DRIVE_RELATIVE_PATH, (match) => `${match}/`);
+function ensureNonDriveRelativePath(path2) {
+  return path2.replace(DRIVE_RELATIVE_PATH, (match) => `${match}/`);
 }
 var splitPatternOptions = { parts: true };
-function splitPattern(path) {
+function splitPattern(path2) {
   var _result$parts;
-  const result = import_picomatch.default.scan(path, splitPatternOptions);
-  return ((_result$parts = result.parts) === null || _result$parts === void 0 ? void 0 : _result$parts.length) ? result.parts : [path];
+  const result = import_picomatch.default.scan(path2, splitPatternOptions);
+  return ((_result$parts = result.parts) === null || _result$parts === void 0 ? void 0 : _result$parts.length) ? result.parts : [path2];
 }
 var POSIX_UNESCAPED_GLOB_SYMBOLS = /(?<!\\)([()[\]{}*?|]|^!|[!+@](?=\()|\\(?![()[\]{}!*+?@|]))/g;
 var WIN32_UNESCAPED_GLOB_SYMBOLS = /(?<!\\)([()[\]{}]|^!|[!+@](?=\())/g;
-var escapePosixPath = (path) => path.replace(POSIX_UNESCAPED_GLOB_SYMBOLS, "\\$&");
-var escapeWin32Path = (path) => path.replace(WIN32_UNESCAPED_GLOB_SYMBOLS, "\\$&");
+var escapePosixPath = (path2) => path2.replace(POSIX_UNESCAPED_GLOB_SYMBOLS, "\\$&");
+var escapeWin32Path = (path2) => path2.replace(WIN32_UNESCAPED_GLOB_SYMBOLS, "\\$&");
 var escapePath = isWin ? escapeWin32Path : escapePosixPath;
 function isDynamicPattern(pattern, options) {
   if ((options === null || options === void 0 ? void 0 : options.caseSensitiveMatch) === false) return true;
@@ -11231,13 +11368,13 @@ function buildCrawler(options, patterns) {
   if (options.deep !== void 0) maxDepth = Math.round(options.deep - props.depthOffset);
   const crawler = new Builder({
     filters: [debug ? (p, isDirectory) => {
-      const path = format(p, isDirectory);
-      const matches = matcher(path) && !ignore(path);
-      if (matches) log(`matched ${path}`);
+      const path2 = format(p, isDirectory);
+      const matches = matcher(path2) && !ignore(path2);
+      if (matches) log(`matched ${path2}`);
       return matches;
     } : (p, isDirectory) => {
-      const path = format(p, isDirectory);
-      return matcher(path) && !ignore(path);
+      const path2 = format(p, isDirectory);
+      return matcher(path2) && !ignore(path2);
     }],
     exclude: debug ? (_, p) => {
       const skipped = excludePredicate(_, p);
@@ -11310,7 +11447,7 @@ function hashInputs(root, patterns) {
   if (patterns.length === 0)
     return [];
   const files = globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
-  return files.map((f) => [f, sha256(readFileSync4(join3(root, f)))]);
+  return files.map((f) => [f, sha256(readFileSync6(join5(root, f)))]);
 }
 function hashOutputs(root, patterns) {
   const files = hashInputs(root, patterns);
@@ -11335,15 +11472,15 @@ function keyMaterial(root, node, depOutputs2, runnerCommand = null) {
 }
 
 // packages/core/dist/explain.js
-import { existsSync as existsSync4, readFileSync as readFileSync5, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join4 } from "node:path";
-var recordPath = (store, id) => join4(store.runDir(id), "key.json");
+import { existsSync as existsSync4, readFileSync as readFileSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join6 } from "node:path";
+var recordPath = (store, id) => join6(store.runDir(id), "key.json");
 function readKeyRecord(store, id) {
   const p = recordPath(store, id);
   if (!existsSync4(p))
     return null;
   try {
-    return JSON.parse(readFileSync5(p, "utf8"));
+    return JSON.parse(readFileSync7(p, "utf8"));
   } catch {
     return null;
   }
@@ -11474,9 +11611,9 @@ function renderExplanation(e) {
 }
 
 // packages/core/dist/engine.js
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 import { spawn } from "node:child_process";
-import { closeSync as closeSync2, createWriteStream, existsSync as existsSync8, openSync as openSync2, readFileSync as readFileSync10, rmSync as rmSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { closeSync as closeSync2, createWriteStream, existsSync as existsSync8, openSync as openSync2, readFileSync as readFileSync12, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename as basename4, resolve as resolve5 } from "node:path";
 
@@ -11513,20 +11650,20 @@ function describeBudget(budget, use) {
 }
 
 // packages/core/dist/notes.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync6 } from "node:fs";
-import { join as join5 } from "node:path";
-var dir = (store) => join5(store.dir, "notes");
-var file = (store, role) => join5(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
+import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync8 } from "node:fs";
+import { join as join7 } from "node:path";
+var dir = (store) => join7(store.dir, "notes");
+var file = (store, role) => join7(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
 function addNote(store, role, text2, by = "lead") {
   mkdirSync3(dir(store), { recursive: true });
   appendFileSync3(file(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text2.trim().replace(/\n/g, "\n  ")}
 `);
 }
 function readNotes(store, role, maxChars = 2e3) {
-  const path = file(store, role);
-  if (!existsSync5(path))
+  const path2 = file(store, role);
+  if (!existsSync5(path2))
     return "";
-  const text2 = readFileSync6(path, "utf8");
+  const text2 = readFileSync8(path2, "utf8");
   if (text2.length <= maxChars)
     return text2.trimEnd();
   const cut = text2.slice(-maxChars);
@@ -11645,11 +11782,12 @@ function transition(store, cmd) {
 }
 
 // packages/core/dist/session.js
-import { randomUUID as randomUUID5 } from "node:crypto";
-import { existsSync as existsSync7, readFileSync as readFileSync8 } from "node:fs";
-import { join as join7 } from "node:path";
+import { randomUUID as randomUUID7 } from "node:crypto";
+import { existsSync as existsSync7, readFileSync as readFileSync10 } from "node:fs";
+import { join as join9 } from "node:path";
 
 // packages/core/dist/patch.js
+import { randomUUID as randomUUID5 } from "node:crypto";
 var PatchError = class extends Error {
   errors;
   constructor(errors) {
@@ -11847,6 +11985,7 @@ function patchLocked(store, ops, rev) {
   const state = deriveState(store.events());
   if (rev !== void 0 && state.rev !== rev)
     throw new StaleGraph();
+  ops = ops.map((op) => (op.op === "add" || op.op === "replace") && (op.node?.askedBy || op.node?.questionId) ? { ...op, node: { ...op.node, questionId: randomUUID5() } } : op);
   if (!state.graph) {
     const result2 = applyPatch({ version: 1, nodes: {} }, ops);
     store.append({ type: "plan", graph: result2.graph });
@@ -11861,13 +12000,13 @@ function patchLocked(store, ops, rev) {
 }
 
 // packages/core/dist/worktree.js
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { randomUUID as randomUUID4 } from "node:crypto";
-import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync7, rmSync as rmSync3, symlinkSync } from "node:fs";
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { randomUUID as randomUUID6 } from "node:crypto";
+import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync9, rmSync as rmSync4, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename as basename3, dirname as dirname4, join as join6 } from "node:path";
+import { basename as basename3, dirname as dirname4, join as join8 } from "node:path";
 function git(cwd, args, env, input) {
-  return execFileSync2("git", args, {
+  return execFileSync3("git", args, {
     cwd,
     encoding: "utf8",
     env: { ...process.env, ...env },
@@ -11895,13 +12034,13 @@ function isGitRepo(root) {
   }
 }
 function worktreePath(root, graph, owner) {
-  const base = process.env.MSHR_WORKTREES ?? join6(process.env.XDG_CACHE_HOME ?? join6(homedir(), ".cache"), "mshr", "worktrees");
+  const base = process.env.MSHR_WORKTREES ?? join8(process.env.XDG_CACHE_HOME ?? join8(homedir(), ".cache"), "mshr", "worktrees");
   const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
-  return join6(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
+  return join8(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
 }
 function snapshotCommit(store) {
   const root = store.root;
-  const index = join6(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
+  const index = join8(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
   mkdirSync4(dirname4(index), { recursive: true });
   const env = { GIT_INDEX_FILE: index };
   try {
@@ -11916,87 +12055,87 @@ function snapshotCommit(store) {
     const tree = git(root, ["write-tree"], env);
     return git(root, ["commit-tree", tree, ...head ? ["-p", head] : [], "-m", "mshr snapshot"], IDENT);
   } finally {
-    rmSync3(index, { force: true });
+    rmSync4(index, { force: true });
   }
 }
 function ensureWorktree(store, owner, share) {
-  const path = worktreePath(store.root, store.graph, owner);
-  if (!existsSync6(join6(path, ".git"))) {
-    rmSync3(path, { recursive: true, force: true });
-    mkdirSync4(dirname4(path), { recursive: true });
+  const path2 = worktreePath(store.root, store.graph, owner);
+  if (!existsSync6(join8(path2, ".git"))) {
+    rmSync4(path2, { recursive: true, force: true });
+    mkdirSync4(dirname4(path2), { recursive: true });
     const snap = snapshotCommit(store);
-    git(store.root, ["worktree", "add", "--detach", path, snap]);
-    markClean(store, path, snap);
+    git(store.root, ["worktree", "add", "--detach", path2, snap]);
+    markClean(store, path2, snap);
   }
   for (const rel of share) {
-    const src = join6(store.root, rel);
-    const dst = join6(path, rel);
+    const src = join8(store.root, rel);
+    const dst = join8(path2, rel);
     if (existsSync6(src) && !existsSync6(dst)) {
       mkdirSync4(dirname4(dst), { recursive: true });
       symlinkSync(src, dst);
     }
   }
-  return path;
+  return path2;
 }
-var worktreeId = (path) => basename3(path);
-var cleanRef = (path) => `refs/mshr/clean/${worktreeId(path)}`;
-function markClean(store, path, commit) {
-  git(store.root, ["update-ref", cleanRef(path), commit]);
+var worktreeId = (path2) => basename3(path2);
+var cleanRef = (path2) => `refs/mshr/clean/${worktreeId(path2)}`;
+function markClean(store, path2, commit) {
+  git(store.root, ["update-ref", cleanRef(path2), commit]);
 }
-var keptRef = (path, commit) => `refs/mshr/kept/${worktreeId(path)}/${commit}`;
-function preserveWork(store, path, share) {
-  const excl = excludes(path, share);
-  if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
-    git(path, ["add", "-A", "--", ".", ...excl]);
-    git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
+var keptRef = (path2, commit) => `refs/mshr/kept/${worktreeId(path2)}/${commit}`;
+function preserveWork(store, path2, share) {
+  const excl = excludes(path2, share);
+  if (git(path2, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
+    git(path2, ["add", "-A", "--", ".", ...excl]);
+    git(path2, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
   }
-  const head = git(path, ["rev-parse", "HEAD"]);
+  const head = git(path2, ["rev-parse", "HEAD"]);
   let clean;
   try {
-    clean = git(store.root, ["rev-parse", "--verify", "--quiet", cleanRef(path)]);
+    clean = git(store.root, ["rev-parse", "--verify", "--quiet", cleanRef(path2)]);
   } catch {
     clean = void 0;
   }
   if (head === clean)
     return void 0;
-  git(store.root, ["update-ref", keptRef(path, head), head]);
+  git(store.root, ["update-ref", keptRef(path2, head), head]);
   return head;
 }
-function syncWorktree(store, path, share) {
+function syncWorktree(store, path2, share) {
   const snap = store.withTreeLock(() => snapshotCommit(store));
-  const leftover = preserveWork(store, path, share);
-  git(path, ["checkout", "--quiet", "--force", "--detach", snap]);
-  markClean(store, path, snap);
+  const leftover = preserveWork(store, path2, share);
+  git(path2, ["checkout", "--quiet", "--force", "--detach", snap]);
+  markClean(store, path2, snap);
   return { base: snap, ...leftover ? { leftover } : {} };
 }
-function commitWorkspace(path, message, share) {
-  git(path, ["add", "-A", "--", ".", ...excludes(path, share)]);
-  if (git(path, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
-    git(path, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
+function commitWorkspace(path2, message, share) {
+  git(path2, ["add", "-A", "--", ".", ...excludes(path2, share)]);
+  if (git(path2, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
+    git(path2, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
   }
-  return git(path, ["rev-parse", "HEAD"]);
+  return git(path2, ["rev-parse", "HEAD"]);
 }
-function changedBetween(path, from, to) {
-  return gitRaw(path, ["diff", "--name-only", "-z", "--no-renames", from, to]).toString("utf8").split("\0").filter(Boolean);
+function changedBetween(path2, from, to) {
+  return gitRaw(path2, ["diff", "--name-only", "-z", "--no-renames", from, to]).toString("utf8").split("\0").filter(Boolean);
 }
 function gitRaw(cwd, args, env, input) {
-  return execFileSync2("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+  return execFileSync3("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
 }
 var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 function withTempIndex(store, fn) {
-  const index = join6(store.dir, "tmp", `index-${process.pid}-${randomUUID4()}`);
+  const index = join8(store.dir, "tmp", `index-${process.pid}-${randomUUID6()}`);
   mkdirSync4(dirname4(index), { recursive: true });
   try {
     return fn({ GIT_INDEX_FILE: index });
   } finally {
-    rmSync3(index, { force: true });
+    rmSync4(index, { force: true });
   }
 }
 function loadMain(store, env, paths) {
   gitRaw(store.root, ["read-tree", "--empty"], env);
   const files = paths.filter((p) => {
     try {
-      return !lstatSync(join6(store.root, p)).isDirectory();
+      return !lstatSync(join8(store.root, p)).isDirectory();
     } catch {
       return true;
     }
@@ -12013,13 +12152,13 @@ function entries(store, tree) {
   }
   return out;
 }
-function planApply(store, path, from, to, key) {
-  const files = changedBetween(path, from, to);
+function planApply(store, path2, from, to, key) {
+  const files = changedBetween(path2, from, to);
   return store.withTreeLock(() => withTempIndex(store, (env) => {
     try {
       loadMain(store, env, files);
       const before = gitRaw(store.root, ["write-tree"], env).toString().trim();
-      const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
+      const patch = gitRaw(path2, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
       if (patch.length > 0)
         gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
       const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
@@ -12072,10 +12211,10 @@ function installPlan(store, plan) {
     }
   }));
 }
-function applyWorktree(store, path, base, message, share) {
-  const commit = commitWorkspace(path, message, share);
+function applyWorktree(store, path2, base, message, share) {
+  const commit = commitWorkspace(path2, message, share);
   return store.withTreeLock(() => {
-    const p = planApply(store, path, base, commit, `run/${randomUUID4()}`);
+    const p = planApply(store, path2, base, commit, `run/${randomUUID6()}`);
     if (!p.ok)
       return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
@@ -12085,7 +12224,7 @@ function applyWorktree(store, path, base, message, share) {
     }
     try {
       dropPlan(store, p.plan);
-      markClean(store, path, commit);
+      markClean(store, path2, commit);
     } catch (error) {
       const warning = `changes applied, but could not update worktree refs: ${error instanceof Error ? error.message : String(error)}`;
       return { ok: true, files: p.files, commit, warning };
@@ -12099,23 +12238,23 @@ function isolationOf(graph, team) {
 function sharePaths(graph) {
   return graph.org?.share ?? ["node_modules"];
 }
-function removeWorktree(store, path) {
-  if (!existsSync6(path))
+function removeWorktree(store, path2) {
+  if (!existsSync6(path2))
     return;
   try {
-    git(store.root, ["worktree", "remove", "--force", path]);
+    git(store.root, ["worktree", "remove", "--force", path2]);
   } catch {
-    rmSync3(path, { recursive: true, force: true });
+    rmSync4(path2, { recursive: true, force: true });
     try {
       git(store.root, ["worktree", "prune"]);
     } catch {
     }
   }
 }
-var keptFile = (store) => join6(store.dir, "kept-worktrees.json");
+var keptFile = (store) => join8(store.dir, "kept-worktrees.json");
 function keptWorktrees(store) {
   try {
-    return JSON.parse(readFileSync7(keptFile(store), "utf8"));
+    return JSON.parse(readFileSync9(keptFile(store), "utf8"));
   } catch {
     return [];
   }
@@ -12125,24 +12264,24 @@ function editKept(store, fn) {
     replaceFile(keptFile(store), JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
   });
 }
-function retireWorktree(store, path, share = [], owner = path) {
+function retireWorktree(store, path2, share = [], owner = path2) {
   let kept;
-  if (existsSync6(join6(path, ".git"))) {
+  if (existsSync6(join8(path2, ".git"))) {
     try {
-      kept = preserveWork(store, path, share);
+      kept = preserveWork(store, path2, share);
     } catch (e) {
-      const k = { owner, path, error: gitError(e) };
-      editKept(store, (list2) => [...list2.filter((x) => x.path !== path), k]);
+      const k = { owner, path: path2, error: gitError(e) };
+      editKept(store, (list2) => [...list2.filter((x) => x.path !== path2), k]);
       throw new Error(keptHint(k, store.graph));
     }
   }
-  removeWorktree(store, path);
+  removeWorktree(store, path2);
   try {
-    git(store.root, ["update-ref", "-d", cleanRef(path)]);
+    git(store.root, ["update-ref", "-d", cleanRef(path2)]);
   } catch {
   }
-  if (keptWorktrees(store).some((x) => x.path === path))
-    editKept(store, (list2) => list2.filter((x) => x.path !== path));
+  if (keptWorktrees(store).some((x) => x.path === path2))
+    editKept(store, (list2) => list2.filter((x) => x.path !== path2));
   return kept;
 }
 var keptHint = (k, graph) => `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${mshCommand("worktrees clean", graph)}.`;
@@ -12163,13 +12302,13 @@ function retryKeptWorktrees(store, share = []) {
 // packages/core/dist/session.js
 var DEFAULT_MAX_MEMBERS = 8;
 var DEFAULT_MAX_PER_TEAM = 4;
-var file2 = (store) => join7(store.dir, "members.json");
+var file2 = (store) => join9(store.dir, "members.json");
 function loadMembers(store) {
   if (!existsSync7(file2(store)))
     return {};
   let raw;
   try {
-    raw = JSON.parse(readFileSync8(file2(store), "utf8"));
+    raw = JSON.parse(readFileSync10(file2(store), "utf8"));
   } catch {
     return {};
   }
@@ -12190,7 +12329,7 @@ function editMembers(store, fn) {
   });
 }
 function newMember(graph, fields) {
-  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID5(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
+  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID7(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
 }
 function checkMove(graph, name, m, team) {
   const want = isolationOf(graph, team);
@@ -12436,9 +12575,9 @@ function heldBy(state, m) {
 
 // packages/core/dist/members.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync9, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join8 } from "node:path";
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { readFileSync as readFileSync11, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join10 } from "node:path";
 function memberWork(state, m) {
   const graph = state.graph;
   const ready = [];
@@ -12714,7 +12853,7 @@ function describeSignal(s) {
 }
 function dirtyFiles(root) {
   try {
-    const list2 = execFileSync3("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && !f.startsWith(".mshr/"));
+    const list2 = execFileSync4("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && !f.startsWith(".mshr/"));
     return [...new Set(list2)];
   } catch {
     return null;
@@ -12722,12 +12861,12 @@ function dirtyFiles(root) {
 }
 var mtime = (root, f) => {
   try {
-    return statSync4(join8(root, f)).mtimeMs;
+    return statSync4(join10(root, f)).mtimeMs;
   } catch {
     return void 0;
   }
 };
-var snapshotPath = (store, id) => join8(store.runDir(id), "claim-files.json");
+var snapshotPath = (store, id) => join10(store.runDir(id), "claim-files.json");
 function snapshotClaim(store, id) {
   const files = dirtyFiles(store.root);
   if (!files)
@@ -12741,7 +12880,7 @@ function changedFiles(store, id, sinceMs) {
     return [];
   let snap;
   try {
-    snap = JSON.parse(readFileSync9(snapshotPath(store, id), "utf8"));
+    snap = JSON.parse(readFileSync11(snapshotPath(store, id), "utf8"));
   } catch {
     snap = void 0;
   }
@@ -12789,11 +12928,11 @@ function membersActive(state, members) {
 }
 
 // packages/core/dist/reshape.js
-function valueAt(result, path) {
-  if (!path)
+function valueAt(result, path2) {
+  if (!path2)
     return result;
   let cur = result;
-  for (const key of path.split(".")) {
+  for (const key of path2.split(".")) {
     if (cur === null || typeof cur !== "object")
       return void 0;
     cur = cur[key];
@@ -12923,16 +13062,16 @@ function heldForList(state, id) {
   }
   return null;
 }
-function fromList(state, id, from, path) {
-  const value = valueAt(state.nodes.get(from)?.result, path);
+function fromList(state, id, from, path2) {
+  const value = valueAt(state.nodes.get(from)?.result, path2);
   const entries2 = listEntries(value);
   if (typeof entries2 === "string")
-    return { reason: `cannot expand ${id}: ${from}${path ? `.${path}` : ""} ${entries2}` };
+    return { reason: `cannot expand ${id}: ${from}${path2 ? `.${path2}` : ""} ${entries2}` };
   return { entries: entries2, listHash: sha256(JSON.stringify(entries2)) };
 }
 
 // packages/core/dist/engine.js
-import { join as join9 } from "node:path";
+import { join as join11 } from "node:path";
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runWorker(store, opts = {}) {
   const concurrency = opts.concurrency ?? availableParallelism();
@@ -13046,9 +13185,9 @@ ${summary}`;
         perRunner.set(rname, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
-        const owner = { run: id, attempt: randomUUID6() };
+        const owner = { run: id, attempt: randomUUID8() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
-        const promptFile = join9(store.runDir(id), "prompt.md");
+        const promptFile = join11(store.runDir(id), "prompt.md");
         writeFileSync6(promptFile, buildPrompt({
           id,
           instruction: node.agent,
@@ -13067,8 +13206,8 @@ ${summary}`;
         if (wtPath) {
           const share = sharePaths(graph);
           try {
-            const path = ensureWorktree(store, owner, share);
-            worktree = { path, base: syncWorktree(store, path, share).base, share };
+            const path2 = ensureWorktree(store, owner, share);
+            worktree = { path: path2, base: syncWorktree(store, path2, share).base, share };
           } catch (e) {
             let left = "";
             try {
@@ -13145,19 +13284,19 @@ function failNow(store, rev, id, reason) {
   recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
 function resultFile(store, id) {
-  return join9(store.runDir(id), "result.json");
+  return join11(store.runDir(id), "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
-  rmSync4(result, { force: true });
-  const upstream = join9(store.runDir(id), "upstream.json");
+  rmSync5(result, { force: true });
+  const upstream = join11(store.runDir(id), "upstream.json");
   writeFileSync6(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
 }
-function readResult(path) {
-  if (!existsSync8(path))
+function readResult(path2) {
+  if (!existsSync8(path2))
     return {};
-  const text2 = readFileSync10(path, "utf8");
+  const text2 = readFileSync12(path2, "utf8");
   try {
     return { result: JSON.parse(text2) };
   } catch (e) {
@@ -13270,7 +13409,7 @@ function execCommand(store, id, node, key, exec) {
       if (timer)
         clearTimeout(timer);
       log2.end(() => {
-        const text2 = readFileSync10(logPath, "utf8");
+        const text2 = readFileSync12(logPath, "utf8");
         let outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}
 ${text2}`);
         let summary;
@@ -13404,11 +13543,11 @@ ${summary}`;
 }
 
 // packages/core/dist/agent.js
-import { randomUUID as randomUUID7 } from "node:crypto";
-import { readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
+import { randomUUID as randomUUID9 } from "node:crypto";
+import { readFileSync as readFileSync13, writeFileSync as writeFileSync7 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member } = opts;
-  const token = randomUUID7();
+  const token = randomUUID9();
   return store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
@@ -13550,7 +13689,7 @@ function checkCompletable(state, id, opts) {
 function completeAgent(store, id, opts) {
   checkCompletable(assignmentState(store, opts.planId), id, opts);
   const summary = opts.summary ?? "done";
-  const output = opts.outputFile ? readFileSync11(opts.outputFile, "utf8") : "";
+  const output = opts.outputFile ? readFileSync13(opts.outputFile, "utf8") : "";
   let after;
   const outcome = store.withLock(() => {
     const state2 = assignmentState(store, opts.planId);
@@ -13558,7 +13697,7 @@ function completeAgent(store, id, opts) {
     const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
     const c = claimOf(opts);
     const takingOver = "takeover" in c;
-    const token = "token" in c ? c.token : randomUUID7();
+    const token = "token" in c ? c.token : randomUUID9();
     const ns0 = state2.nodes.get(id);
     let files2;
     if (!takingOver && ns0.claimWorkspace) {
@@ -13615,104 +13754,18 @@ function failAgent(store, id, opts) {
   store.withLock(() => {
     if (opts.planId !== void 0)
       assignmentState(store, opts.planId);
-    const token = randomUUID7();
+    const token = randomUUID9();
     transition(store, { type: "takeover", id, token, planId: opts.planId });
     transition(store, { type: "fail", id, token, reason });
   });
 }
 
-// packages/core/dist/cursor.js
-import { readFileSync as readFileSync12 } from "node:fs";
-import { join as join10 } from "node:path";
-var cursorPath = (store) => join10(store.dir, "wait.cursor");
-function readCursor(store) {
-  try {
-    return Number(readFileSync12(cursorPath(store), "utf8")) || 0;
-  } catch {
-    return 0;
-  }
-}
-function writeCursor(store, n) {
-  replaceFile(cursorPath(store), String(n));
-}
-
 // packages/core/dist/lifecycle.js
-import { rmSync as rmSync5 } from "node:fs";
-import { join as join11 } from "node:path";
-
-// packages/core/dist/worker-owner.js
-import { execFileSync as execFileSync4 } from "node:child_process";
-import { randomUUID as randomUUID8 } from "node:crypto";
-import { readFileSync as readFileSync13 } from "node:fs";
-import { hostname as hostname2 } from "node:os";
-function processStart(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 0)
-    throw new Error("invalid worker PID");
-  if (process.platform === "win32") {
-    const ticks = execFileSync4("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`
-    ], { encoding: "utf8", windowsHide: true }).trim();
-    if (!/^\d+$/.test(ticks))
-      throw new Error(`cannot identify worker ${pid}`);
-    return ticks;
-  }
-  if (process.platform === "linux") {
-    const stat2 = readFileSync13(`/proc/${pid}/stat`, "utf8");
-    const ticks = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ")[19];
-    if (!ticks)
-      throw new Error(`cannot identify worker ${pid}`);
-    return readFileSync13("/proc/sys/kernel/random/boot_id", "utf8").trim() + "/" + ticks;
-  }
-  const start = execFileSync4("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
-  }).trim();
-  if (!start)
-    throw new Error(`cannot identify worker ${pid}`);
-  return start;
-}
-function newWorkerOwner() {
-  return { pid: process.pid, host: hostname2(), id: randomUUID8(), started: processStart(process.pid) };
-}
-function readWorker(path) {
-  try {
-    const text2 = readFileSync13(path, "utf8").trim();
-    return text2 ? JSON.parse(text2) : null;
-  } catch (err) {
-    if (err.code === "ENOENT")
-      return null;
-    throw err;
-  }
-}
-function liveWorker(owner) {
-  if (owner === null)
-    return null;
-  if (typeof owner === "number")
-    return owner > 0 && pidAlive(owner) ? owner : null;
-  if (owner.host !== hostname2())
-    throw new Error(`worker belongs to another host: ${owner.host}`);
-  if (!pidAlive(owner.pid))
-    return null;
-  try {
-    return processStart(owner.pid) === owner.started ? owner.pid : null;
-  } catch (err) {
-    if (!pidAlive(owner.pid))
-      return null;
-    throw err;
-  }
-}
-
-// packages/core/dist/lifecycle.js
-var pidPath = (store) => join11(store.dir, "worker.pid");
-function workerPid(store) {
-  return liveWorker(readWorker(pidPath(store)));
-}
 function installPlan2(store, graph, source, replace = false) {
-  return store.withLock(() => {
-    if (workerPid(store) !== null)
+  return withWorkerStatus(store, (status) => {
+    if (status.kind === "foreign")
+      return { kind: "foreign" };
+    if (status.kind === "live")
       return { kind: "running" };
     const events = store.events();
     const last2 = currentPlan(events)?.event;
@@ -13720,38 +13773,30 @@ function installPlan2(store, graph, source, replace = false) {
     if (previous && previous !== source && !replace)
       return { kind: "conflict", source: previous };
     store.append({ type: "plan", graph, source });
-    writeCursor(store, events.length + 1);
-    return { kind: "planned", cursor: events.length + 1 };
+    return { kind: "planned" };
   });
 }
 function beginRun(store) {
-  return store.withLock(() => {
+  return withWorkerStatus(store, (status) => {
     const planId = currentPlan(store.events())?.id;
     if (!planId)
       return null;
-    const wasRunning = workerPid(store) !== null;
+    if (status.kind === "foreign")
+      throw new Error(`worker belongs to another host; confirm it has stopped before using ${mshCommand("unlock")}`);
+    const wasRunning = status.kind === "live";
     store.append({ type: "reset" });
     return { planId, wasRunning };
   });
 }
 function acquireWorker(store, planId) {
-  return store.withLock(() => {
+  return claimWorker(store, () => {
     const events = store.events();
-    if (currentPlan(events)?.id !== planId || workerPid(store) !== null)
-      return null;
-    const owner = newWorkerOwner();
+    if (currentPlan(events)?.id !== planId)
+      return false;
     const orphans = [...deriveState(events).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
     if (orphans.length > 0)
       store.append({ type: "requeue", ids: orphans });
-    replaceFile(pidPath(store), JSON.stringify(owner));
-    return owner;
-  });
-}
-function releaseWorker(store, owner) {
-  store.withLock(() => {
-    const current = readWorker(pidPath(store));
-    if (current && typeof current !== "number" && current.id === owner.id && current.pid === process.pid)
-      rmSync5(pidPath(store));
+    return true;
   });
 }
 
@@ -13924,9 +13969,24 @@ function buildMapData(events, graphName2, now = Date.now()) {
   };
 }
 
-// packages/core/dist/wait.js
-import { existsSync as existsSync9, readFileSync as readFileSync14 } from "node:fs";
+// packages/core/dist/cursor.js
+import { readFileSync as readFileSync14 } from "node:fs";
 import { join as join12 } from "node:path";
+var cursorPath = (store) => join12(store.dir, "wait.cursor");
+function readCursor(store) {
+  try {
+    return Number(readFileSync14(cursorPath(store), "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+}
+function writeCursor(store, n) {
+  replaceFile(cursorPath(store), String(n));
+}
+
+// packages/core/dist/wait.js
+import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
+import { join as join13 } from "node:path";
 function waitReason(state, events, start, idle) {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
@@ -13960,7 +14020,7 @@ function waitReason(state, events, start, idle) {
     return "idle";
   return null;
 }
-var signalsPath = (store) => join12(store.dir, "signals.json");
+var signalsPath = (store) => join13(store.dir, "signals.json");
 function touchedSince(events) {
   return eventsSincePlan(events).filter((e) => e.type === "touched");
 }
@@ -13974,7 +14034,7 @@ function newSignals(store, events, state, members) {
   let seen = {};
   try {
     if (existsSync9(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync14(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync15(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -14051,7 +14111,7 @@ function addQuestion(store, role, text2, caller, wait = false) {
       n++;
     const id = `ask-${n}`;
     const asker = caller?.name ?? "lead";
-    patchGraph(store, [{
+    const result = patchGraph(store, [{
       op: "add",
       id,
       node: {
@@ -14063,20 +14123,17 @@ Answer it in your summary (concise, concrete). Do not change files unless the qu
         ...wait ? { askWaits: true } : {}
       }
     }]);
-    return { id, planId: currentPlan(events).id, created: events.length };
+    return { id, planId: currentPlan(events).id, questionId: result.graph.nodes[id].questionId };
   });
 }
 function questionState(store, question) {
   const events = store.events();
   if (currentPlan(events)?.id !== question.planId)
     return { kind: "replanned" };
-  for (let i = question.created + 1; i < events.length; i++) {
-    const event = events[i];
-    if (event.type === "patch" && event.ops.some((op) => (op.op === "remove" || op.op === "replace") && op.id === question.id)) {
-      return { kind: "removed" };
-    }
-  }
-  const node = deriveState(events).nodes.get(question.id);
+  const state = deriveState(events);
+  if (state.graph?.nodes[question.id]?.questionId !== question.questionId)
+    return { kind: "removed" };
+  const node = state.nodes.get(question.id);
   if (!node)
     return { kind: "removed" };
   const answered = node.status === "cached" || node.status === "succeeded" || node.status === "failed";
@@ -14124,11 +14181,11 @@ function escapeHtml(s) {
 var import_yaml = __toESM(require_dist(), 1);
 
 // packages/cli/dist/input.js
-import { readFileSync as readFileSync15 } from "node:fs";
+import { readFileSync as readFileSync16 } from "node:fs";
 var UsageError = class extends Error {
 };
 function readInput(file4) {
-  return readFileSync15(file4 === "-" ? 0 : file4, "utf8");
+  return readFileSync16(file4 === "-" ? 0 : file4, "utf8");
 }
 var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function needId(rest) {
@@ -14236,6 +14293,9 @@ function planCommand(file4, replace, json, openOrInit2, out) {
   const store = openOrInit2();
   const source = file4 === "-" ? "-" : relative2(store.root, resolve6(file4));
   const result = installPlan2(store, graph, source, replace);
+  if (result.kind === "foreign") {
+    throw new UsageError(`worker belongs to another host; confirm it has stopped before using ${mshCommand("unlock")}`);
+  }
   if (result.kind === "running") {
     throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
   }
@@ -14265,15 +14325,15 @@ import { createInterface } from "node:readline";
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync16, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join13(process.env.XDG_STATE_HOME || join13(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join13(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join14(process.env.XDG_STATE_HOME || join14(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join14(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync16(file3(), "utf8"));
+    const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -14305,11 +14365,11 @@ function locked(fn) {
     return;
   }
 }
-function recordProject(path, at = Date.now(), graph) {
+function recordProject(path2, at = Date.now(), graph) {
   try {
     mkdirSync5(stateHome(), { recursive: true });
     locked(() => {
-      const key = physical(path);
+      const key = physical(path2);
       const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
       const tmp = `${file3()}.${process.pid}.tmp`;
       writeFileSync8(tmp, JSON.stringify(list2, null, 1) + "\n");
@@ -14531,15 +14591,15 @@ function mapView(version) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync7, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join14 } from "node:path";
-var DIR = () => join14(stateHome(), "sessions");
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync7, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { join as join15 } from "node:path";
+var DIR = () => join15(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join14(DIR(), `${session}.json`);
+var recordPath2 = (session) => join15(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync6(DIR(), { recursive: true });
@@ -14549,7 +14609,7 @@ function recordCall(session, call, at = Date.now()) {
     writeFileSync9(tmp, JSON.stringify(rec) + "\n");
     renameSync4(tmp, file4);
     for (const f of readdirSync3(DIR())) {
-      const p = join14(DIR(), f);
+      const p = join15(DIR(), f);
       if (at - statSync6(p).mtimeMs > KEEP_MS)
         rmSync7(p, { force: true });
     }
@@ -14558,7 +14618,7 @@ function recordCall(session, call, at = Date.now()) {
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync17(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync18(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -14694,7 +14754,7 @@ function renderMermaid(state) {
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync7, writeFileSync as writeFileSync10 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname5, join as join15, resolve as resolve7 } from "node:path";
+import { basename as basename6, dirname as dirname5, join as join16, resolve as resolve7 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -14944,7 +15004,7 @@ var dist_default3 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { readFileSync as readFileSync18 } from "node:fs";
+import { readFileSync as readFileSync19 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -14986,7 +15046,7 @@ function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
   if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync18(file4, "utf8");
+  const text2 = readFileSync19(file4, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -15171,7 +15231,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve7(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join15(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join16(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -15247,11 +15307,11 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join15(store.dir, "bin");
+  const dir2 = join16(store.dir, "bin");
   mkdirSync7(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join15(dirname5(self), "index.js") : self;
-  const shim = join15(dir2, "msh");
+  const cli = basename6(self) === "members.js" ? join16(dirname5(self), "index.js") : self;
+  const shim = join16(dir2, "msh");
   writeFileSync10(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -15260,7 +15320,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync19(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync20(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file4 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
@@ -15313,7 +15373,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
-  msh unlock                   remove a graph lock left by an msh process that is gone
+  msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
                                (only those: live members and runs are not touched)
 
@@ -15391,7 +15451,7 @@ async function main(argv) {
       delete process.env.MSHR_GRAPH;
   }
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync19(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync20(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const out = (text3, data) => console.log(json ? JSON.stringify(data) : text3);
@@ -15419,11 +15479,11 @@ async function main(argv) {
       return 0;
     }
     case "skill": {
-      const path = skillPath(rest[0]);
+      const path2 = skillPath(rest[0]);
       if (values.path)
-        console.log(path);
+        console.log(path2);
       else
-        process.stdout.write(readFileSync19(path, "utf8"));
+        process.stdout.write(readFileSync20(path2, "utf8"));
       return 0;
     }
     case "init": {
@@ -15496,7 +15556,7 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
     }
     case "unlock": {
       const who = requireStore().unlock();
-      out(who ? `removed the graph lock (held by ${who})` : "no graph lock", { ok: true, removed: who ?? null });
+      out(who ? `removed stale ownership record (${who})` : "no graph lock", { ok: true, removed: who ?? null });
       return 0;
     }
     case "members": {
@@ -15712,7 +15772,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
       const summary = fileText() ?? values.summary;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync19(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync20(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -15760,7 +15820,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve8(values.out ?? join16(store.dir, "map.html"));
+      const file4 = resolve8(values.out ?? join17(store.dir, "map.html"));
       writeFileSync11(file4, html);
       if (values.open)
         openFile(file4);
@@ -15820,7 +15880,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync19(store.logPath(id), "utf8");
+          log2 = readFileSync20(store.logPath(id), "utf8");
         } catch {
         }
         if (json)

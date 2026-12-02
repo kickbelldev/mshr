@@ -36,21 +36,10 @@ export function newWorkerOwner(): WorkerOwner {
   return { pid: process.pid, host: hostname(), id: randomUUID(), started: processStart(process.pid) };
 }
 
-export function readWorker(path: string): WorkerOwner | number | null {
-  try {
-    const text = readFileSync(path, "utf8").trim();
-    return text ? JSON.parse(text) : null;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
-}
-
-export function liveWorker(owner: WorkerOwner | number | null): number | null {
+export function localWorker(owner: WorkerOwner | number | null): number | null {
   if (owner === null) return null;
   // 구버전의 숫자 파일에는 시작 시각이 없다. 살아 있는 프로세스는 보수적으로 보호한다.
   if (typeof owner === "number") return owner > 0 && pidAlive(owner) ? owner : null;
-  if (owner.host !== hostname()) throw new Error(`worker belongs to another host: ${owner.host}`);
   if (!pidAlive(owner.pid)) return null;
   try {
     return processStart(owner.pid) === owner.started ? owner.pid : null;

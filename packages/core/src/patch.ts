@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { decide } from "./assign.js";
 import { descendants, expandReviews, expandTemplates, instantiate, isDynamicEach, validateGraph, type ValidationError } from "./graph.js";
 import { deriveState } from "./state.js";
@@ -207,6 +208,9 @@ export function patchGraph(store: Store, ops: PatchOp[], opts: { rev?: number } 
 function patchLocked(store: Store, ops: PatchOp[], rev?: number): PatchResult {
   const state = deriveState(store.events());
   if (rev !== undefined && state.rev !== rev) throw new StaleGraph();
+  // 새 질문이나 교체한 질문에는 요청자가 복사한 ID를 재사용하지 않는다.
+  ops = ops.map(op => (op.op === "add" || op.op === "replace") && (op.node?.askedBy || op.node?.questionId)
+    ? { ...op, node: { ...op.node, questionId: randomUUID() } } : op);
   if (!state.graph) {
     // 그래프 파일 없이 msh add로 쌓아 가는 경우.
     const result = applyPatch({ version: 1, nodes: {} }, ops);

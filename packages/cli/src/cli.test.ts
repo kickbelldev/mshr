@@ -1,5 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -428,4 +428,19 @@ it("merges concurrent budget edits across a run and refreshes graph.json", async
   const expected = { usd: 7, agentRuns: 3 };
   expect(json("budget").budget).toEqual(expected);
   expect(JSON.parse(readFileSync(join(dir, ".mshr", "graph.json"), "utf8")).budget).toEqual(expected);
+});
+
+it("reports committed edits even when the graph snapshot cannot be refreshed", () => {
+  msh("add", "a", "--run", "pwd");
+  const path = join(dir, ".mshr", "graph.json");
+  rmSync(path);
+  mkdirSync(path);
+  const edit = spawnSync(process.execPath, [CLI, "add", "b", "--run", "pwd", "--json"], { cwd: dir, encoding: "utf8" });
+  expect(edit.status).toBe(0);
+  expect(JSON.parse(edit.stdout).ok).toBe(true);
+  expect(edit.stderr).toContain("MSHR_SNAPSHOT");
+  expect(json("status").nodes.b.status).toBe("pending");
+  rmSync(path, { recursive: true });
+  msh("add", "c", "--run", "pwd");
+  expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).nodes)).toEqual(["a", "b", "c"]);
 });
