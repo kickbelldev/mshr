@@ -22,7 +22,7 @@ AI 에이전트(Claude Code, Codex, Cursor 등)가 쓰는 작업 그래프 런�
 
 ## 설치
 
-Node.js 20 이상이 필요하다.
+Node.js 24 이상이 필요하다.
 
 ```sh
 npm install -g @mshr/cli     # 또는 pnpm add -g @mshr/cli
