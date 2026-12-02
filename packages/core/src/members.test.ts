@@ -220,7 +220,11 @@ describe("cross-team work", () => {
     completeAgent(store, "impl", { claim: impl.claim!, summary: "built" });
     await runWorker(store);
     expect(claimNext(store, { member: a })).toBeNull(); // 자기 팀 작업은 리뷰 못 함
-    expect(claimNext(store, { member: b })?.id).toBe("impl-review");
+    const review = claimNext(store, { member: b })!;
+    expect(review.id).toBe("impl-review");
+    // 멤버는 배정을 하나만 쥔다: 다시 불러도 쥔 배정이 돌아온다
+    expect(claimNext(store, { member: b })).toMatchObject({ id: "impl-review", claim: review.claim, holding: true });
+    completeAgent(store, "impl-review", { claim: review.claim!, summary: "looks fine" });
 
     patchGraph(store, [{ op: "add", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "b-be" } }]);
     await runWorker(store);

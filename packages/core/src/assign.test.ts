@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, symlinkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,7 +151,10 @@ describe("applying a member's worktree", () => {
   const setup = async (node: GraphSpec["nodes"][string], opts: { register?: boolean; files?: Record<string, string> } = {}) => {
     git(root, "init", "-q");
     writeFileSync(join(root, ".gitignore"), ".mshr\n");
-    for (const [f, text] of Object.entries(opts.files ?? { "a.txt": "one\n" })) writeFileSync(join(root, f), text);
+    for (const [f, text] of Object.entries(opts.files ?? { "a.txt": "one\n" })) {
+      mkdirSync(dirname(join(root, f)), { recursive: true });
+      writeFileSync(join(root, f), text);
+    }
     git(root, "add", "-A");
     git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
     process.env.MSHR_WORKTREES = join(root, ".wt");
@@ -233,6 +236,56 @@ describe("applying a member's worktree", () => {
     writeFileSync(join(worktree, "a.txt"), "x\nx\nx\n");
     expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("x\nx\nx\n");
+  });
+
+  it("leaves Git's checkout rules to Git: line endings, kept permissions, a directory replaced by a file", async () => {
+    const { worktree, claim } = await setup(
+      { agent: "edit", team: "t", role: "dev" },
+      { files: { ".gitattributes": "*.txt text eol=crlf\n", "a.txt": "one\r\n", "secret.cfg": "k=1\n", "d/x.cfg": "x\n" } },
+    );
+    chmodSync(join(root, "secret.cfg"), 0o600);
+    writeFileSync(join(worktree, "new.txt"), "a\nb\n");
+    writeFileSync(join(worktree, "secret.cfg"), "k=2\n");
+    rmSync(join(worktree, "d"), { recursive: true });
+    writeFileSync(join(worktree, "d"), "now a file\n");
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
+    expect(readFileSync(join(root, "new.txt"), "utf8")).toBe("a\r\nb\r\n");
+    expect(readFileSync(join(root, "secret.cfg"), "utf8")).toBe("k=2\n");
+    expect(statSync(join(root, "secret.cfg")).mode & 0o777).toBe(0o600);
+    expect(readFileSync(join(root, "d"), "utf8")).toBe("now a file\n");
+  });
+
+  it("writes nothing when a planned file changed before installing, or a parent became a link out of the tree", async () => {
+    const { worktree } = await setup({ agent: "edit", team: "t", role: "dev" }, { files: { "a.txt": "one\n", "d/f.txt": "f\n" } });
+    const base = deriveState(store.events()).nodes.get("edit")!.claimBase!;
+    writeFileSync(join(worktree, "a.txt"), "one\nmine\n");
+    writeFileSync(join(worktree, "d", "f.txt"), "f\nmine\n");
+    const to = commitWorkspace(worktree, "edit", ["node_modules"]);
+    const p = planApply(store, worktree, base, to);
+    if (!p.ok) throw new Error(p.error);
+    writeFileSync(join(root, "a.txt"), "one\nsaved by the user\n");
+    expect(installPlan(store, p.plan)).toMatchObject({ ok: false, error: expect.stringMatching(/a\.txt/) });
+    expect(readFileSync(join(root, "d", "f.txt"), "utf8")).toBe("f\n");
+    writeFileSync(join(root, "a.txt"), "one\n");
+    const outside = mkdtempSync(join(tmpdir(), "mshr-outside-"));
+    writeFileSync(join(outside, "f.txt"), "f\n");
+    rmSync(join(root, "d"), { recursive: true });
+    symlinkSync(outside, join(root, "d"));
+    expect(installPlan(store, p.plan).ok).toBe(false);
+    expect(readFileSync(join(outside, "f.txt"), "utf8")).toBe("f\n");
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\n");
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  it("gives a member its current assignment again instead of resetting its worktree for another", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    patchGraph(store, [{ op: "add", id: "other", node: { agent: "other", team: "t", role: "dev" } }]);
+    await runWorker(store, { pollMs: 20 });
+    writeFileSync(join(worktree, "a.txt"), "one\nin progress\n");
+    const again = claimNext(store, { member: { name: "m", team: "t", roles: ["dev"], worktree } })!;
+    expect(again).toMatchObject({ id: "edit", claim, holding: true });
+    expect(readFileSync(join(worktree, "a.txt"), "utf8")).toBe("one\nin progress\n");
+    expect(status("other")).toBe("ready");
   });
 
   it("refuses to finish a member assignment recorded by an older msh (its workspace is unknown)", async () => {
@@ -423,16 +476,29 @@ describe("graph lock", () => {
     expect(existsSync(lockDir())).toBe(false);
   });
 
-  it("never takes the reclaim guard from a live owner, however long it pauses", () => {
-    const guard = `${lockDir()}.reclaim`;
-    mkdirSync(guard);
-    writeFileSync(join(guard, "owner.json"), JSON.stringify({ pid: process.ppid, host: hostname(), id: "paused" }));
+  it("removes a dead lock only through its own reclaim lock, so a late reclaimer cannot remove a newer one", () => {
+    const dead = spawnSync(process.execPath, ["-e", "0"]).pid!;
+    // 다른 프로세스가 죽은 잠금 "dead"를 회수하는 중이다 (오래 멈춰 있어도 살아 있으면 기다린다)
+    const sub = `${lockDir()}.reclaim-dead`;
+    mkdirSync(sub);
+    writeFileSync(join(sub, "owner.json"), JSON.stringify({ pid: process.ppid, host: hostname(), id: "paused" }));
     const t = new Date(Date.now() - 60 * 60_000);
-    utimesSync(guard, t, t);
-    plant({ pid: spawnSync(process.execPath, ["-e", "0"]).pid!, host: hostname(), id: "dead" });
+    utimesSync(sub, t, t);
+    plant({ pid: dead, host: hostname(), id: "dead" });
+    expect(() => store.withLock(() => 1, { timeoutMs: 100 })).toThrow(/could not lock/);
     expect(() => store.unlock()).toThrow(/try again/);
-    expect(JSON.parse(readFileSync(join(guard, "owner.json"), "utf8")).id).toBe("paused");
     expect(ownerId()).toBe("dead");
+    expect(JSON.parse(readFileSync(join(sub, "owner.json"), "utf8")).id).toBe("paused");
+    // 그 회수자가 죽었으면 한 단계 아래에서 치우고 이어 간다
+    writeFileSync(join(sub, "owner.json"), JSON.stringify({ pid: dead, host: hostname(), id: "paused" }));
+    expect(store.withLock(() => 2, { timeoutMs: 1000 })).toBe(2);
+    // 살아 있는 새 소유자의 잠금은 남은 회수 잠금과 상관없이 그대로다
+    plant({ pid: process.ppid, host: hostname(), id: "new" });
+    rmSync(sub, { recursive: true, force: true });
+    mkdirSync(sub);
+    writeFileSync(join(sub, "owner.json"), JSON.stringify({ pid: dead, host: hostname(), id: "late" }));
+    expect(() => store.withLock(() => 3, { timeoutMs: 100 })).toThrow(/could not lock/);
+    expect(ownerId()).toBe("new");
   });
 
   it("releases only its own lock, and nests inside one process", () => {

@@ -79,39 +79,19 @@ export class Store {
   }
 
   /**
-   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (mkdir은 원자적).
-   * 잠금 안에 소유자(pid, 호스트, 이번 잠금 id)를 적는다. 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않고,
-   * 같은 호스트에서 소유자가 죽었을 때만 회수한다. 해제는 자기 잠금일 때만 한다. 같은 프로세스 안의 중첩은 그대로 실행한다.
+   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
+   * 같은 프로세스 안의 중첩은 그대로 실행한다.
    */
   withLock<T>(fn: () => T, opts: { timeoutMs?: number } = {}): T {
-    const lock = join(this.dir, "graph.lock");
-    // 같은 프로세스 안에서 이미 쥐고 있으면 그대로 실행한다 (자기 잠금을 기다리다 막히지 않게).
-    if (HELD.has(lock)) return fn();
-    const wait = new Int32Array(new SharedArrayBuffer(4));
-    const deadline = Date.now() + (opts.timeoutMs ?? 70_000);
-    let me: LockOwner | undefined;
-    for (;;) {
-      me = acquire(lock);
-      if (me) break;
-      reclaimIfStale(lock);
-      if (Date.now() > deadline) {
-        const owner = readOwner(lock);
-        throw new Error(
-          `could not lock ${lock}` +
-            (owner
-              ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run msh unlock)`
-              : " (no owner recorded; if no msh is running, run msh unlock)"),
-        );
-      }
-      Atomics.wait(wait, 0, 0, 5);
-    }
-    HELD.add(lock);
-    try {
-      return fn();
-    } finally {
-      HELD.delete(lock);
-      release(lock, me);
-    }
+    return withDirLock(join(this.dir, "graph.lock"), fn, opts.timeoutMs);
+  }
+
+  /**
+   * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
+   * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
+   */
+  withTreeLock<T>(fn: () => T, opts: { timeoutMs?: number } = {}): T {
+    return withDirLock(join(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
   }
 
   /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
@@ -121,23 +101,22 @@ export class Store {
 
   /**
    * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
-   * 회수와 같은 회수 잠금 안에서, 지금 소유자를 다시 확인한 뒤에만 지운다: 같은 호스트에서 살아 있는 소유자나
-   * 방금 잡혀 아직 소유자를 적지 않은 잠금은 지우지 않는다 (그 사이 다른 프로세스가 회수해 새로 잡은 잠금을 지우지 않게).
+   * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
    */
   unlock(): string | undefined {
-    const lock = join(this.dir, "graph.lock");
-    if (!existsSync(lock)) return undefined;
-    return underReclaimGuard(lock, () => {
-      if (!existsSync(lock)) return undefined; // 그 사이 풀림
+    let removed: string | undefined;
+    for (const lock of [join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]) {
+      if (!existsSync(lock)) continue;
       const owner = readOwner(lock);
       if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
-        throw new Error(`the graph lock is held by pid ${owner.pid}, which is still running; nothing removed`);
+        throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
       }
       // 소유자 기록이 없는 잠금은 이 버전이 만들지 않는다 (예전 버전이나 손으로 만든 것). 막 생긴 것이면 두고 본다.
-      if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS) throw new Error("the graph lock has no owner recorded and was just created; nothing removed");
-      discard(lock);
-      return owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
-    });
+      if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS) throw new Error(`the lock ${lock} has no owner recorded and was just created; nothing removed`);
+      if (!removeInstance(lock, owner?.id)) throw new Error(`the lock ${lock} changed or is being cleared by another msh; try again`);
+      removed ??= owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+    }
+    return removed;
   }
 
   /**
@@ -297,44 +276,63 @@ function staleOwner(lock: string): { owner: LockOwner | undefined } | undefined 
 }
 
 /**
- * 회수 잠금(graph.lock.reclaim) 안에서 fn을 실행한다. 회수(reclaimIfStale)와 수동 해제(unlock)가 같은 잠금을 두고 차례로 지우지 않게 한다.
- * 회수 잠금도 그래프 잠금과 같은 방식이다: 소유자를 적고 원자적으로 잡고, 자기 것일 때만 풀고,
- * 소유자 프로세스가 죽었을 때만 치운다 (시간이 지났다고 빼앗지 않는다).
+ * 잠금 lock의 인스턴스 id(죽은 소유자의 것)를 지운다. 지웠으면 true.
+ *
+ * 그 인스턴스를 지울 권리는 "lock.reclaim-<id>" 잠금을 잡은 한 프로세스에게만 있다. 소유자는 죽었으므로
+ * 이 잠금을 쥔 동안 자리에 있는 인스턴스는 바뀌지 않는다: 확인한 잠금과 지우는 잠금이 늘 같다.
+ * 늦게 온 쪽은 자리에 다른 인스턴스(새 소유자)가 있으면 아무것도 지우지 않는다.
+ * reclaim-<id>를 쥔 프로세스가 죽으면 그 잠금도 같은 방식으로 치운다 (한 단계 아래).
  */
-function underReclaimGuard<T>(lock: string, fn: () => T, wait = true): T | undefined {
-  const guard = `${lock}.reclaim`;
-  const pause = new Int32Array(new SharedArrayBuffer(4));
-  let me: LockOwner | undefined;
-  for (let i = 0; ; i++) {
-    me = acquire(guard);
-    if (me) break;
-    const dead = staleOwner(guard);
-    if (dead && readOwner(guard)?.id === dead.owner?.id) discard(guard);
-    if (!wait) return undefined;
-    if (i > 400) throw new Error(`another msh is checking the graph lock (${guard}); try again`);
-    Atomics.wait(pause, 0, 0, 5);
+function removeInstance(lock: string, id: string | undefined): boolean {
+  const sub = `${lock}.reclaim-${id ?? "none"}`;
+  const me = acquire(sub);
+  if (!me) {
+    reclaimIfStale(sub);
+    return false;
   }
   try {
-    return fn();
+    if (!existsSync(lock) || readOwner(lock)?.id !== id) return false;
+    discard(lock);
+    return true;
   } finally {
-    release(guard, me);
+    release(sub, me);
   }
 }
 
-/**
- * 버려진 잠금을 회수한다. 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않는다.
- * 회수 잠금 안에서, 버려졌다고 본 그 소유자의 잠금이 그대로일 때만 지운다:
- * 두 대기자가 같은 버려진 잠금을 보고 차례로 지우다가 뒤의 쪽이 새 소유자의 잠금을 지우지 않게.
- */
+/** 버려진 잠금(같은 호스트에서 소유자가 죽음)을 회수한다. 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않는다. */
 function reclaimIfStale(lock: string): void {
-  if (!staleOwner(lock)) return;
-  underReclaimGuard(
-    lock,
-    () => {
-      const again = staleOwner(lock);
-      if (!again) return;
-      if (readOwner(lock)?.id === again.owner?.id) discard(lock);
-    },
-    false,
-  );
+  const stale = staleOwner(lock);
+  if (stale) removeInstance(lock, stale.owner?.id);
+}
+
+/** 디렉터리 잠금: 소유자를 적은 채 원자적으로 잡고(acquire), 버려진 것만 회수하고, 자기 것만 푼다. */
+function withDirLock<T>(lock: string, fn: () => T, timeoutMs = 70_000): T {
+  // 같은 프로세스 안에서 이미 쥐고 있으면 그대로 실행한다 (자기 잠금을 기다리다 막히지 않게).
+  if (HELD.has(lock)) return fn();
+  mkdirSync(dirname(lock), { recursive: true });
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + timeoutMs;
+  let me: LockOwner | undefined;
+  for (;;) {
+    me = acquire(lock);
+    if (me) break;
+    reclaimIfStale(lock);
+    if (Date.now() > deadline) {
+      const owner = readOwner(lock);
+      throw new Error(
+        `could not lock ${lock}` +
+          (owner
+            ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run msh unlock)`
+            : " (no owner recorded; if no msh is running, run msh unlock)"),
+      );
+    }
+    Atomics.wait(wait, 0, 0, 5);
+  }
+  HELD.add(lock);
+  try {
+    return fn();
+  } finally {
+    HELD.delete(lock);
+    release(lock, me);
+  }
 }

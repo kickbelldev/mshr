@@ -28,6 +28,8 @@ export interface AgentTask {
   claim?: string;
   /** 멤버 worktree를 맞출 때 버린 지난 작업의 흔적을 남긴 커밋. */
   leftover?: string;
+  /** 새로 받은 것이 아니라 이미 쥐고 있던 배정이다 (멤버는 배정을 하나만 쥔다). */
+  holding?: true;
 }
 
 export interface ClaimOptions {
@@ -40,6 +42,9 @@ export interface ClaimOptions {
 /**
  * 준비된 agent 노드 하나를 claim한다. 없으면 null.
  * 고르기, 작업 설명, 작업 공간 준비, claim 기록을 한 잠금 안에서 같은 상태로 한다. 준비에 실패하면 아무것도 기록하지 않는다.
+ *
+ * 멤버는 배정을 하나만 쥔다: 이미 쥔 노드가 있으면(그 멤버 이름이나 그 worktree로) 새로 받지 않고 그 배정을 돌려준다.
+ * 그래서 쥔 배정이 있는 동안 그 worktree가 다른 배정을 위해 다시 맞춰지는 일은 없다.
  */
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
   const { only, member } = opts;
@@ -48,6 +53,15 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return null;
+    if (member) {
+      const mine = [...state.nodes].find(
+        ([, ns]) => ns.status === "claimed" && (ns.claimedBy === member.name || (member.worktree !== undefined && ns.claimWorkspace === member.worktree)),
+      );
+      if (mine) {
+        const task = describeTask(state, mine[0], store);
+        return task ? { ...task, claim: mine[1].claimToken!, holding: true } : null;
+      }
+    }
     const id = [...state.nodes].find(
       ([nid, ns]) =>
         ns.status === "ready" &&
@@ -113,24 +127,27 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
   const conflict = (files: string[], to: string, error: string) =>
     `could not apply ${now().claimedBy}'s changes to the main tree (${files.join(", ")}): ${error}. ` +
     `They are kept as commit ${to.slice(0, 10)}; rerun the node to redo it on the current tree.`;
-  let ns = now();
-  if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
-    const plan = ns.stagedPlan ?? {};
-    const r = installPlan(store, plan);
-    if (!r.ok) return { failed: conflict(Object.keys(plan), ns.staged, r.error), files: [] };
-    transition(store, { type: "applied", id, token, to: ns.staged });
-    ns = now();
-  }
-  const from = ns.checkpoint ?? ns.claimBase!;
-  if (commit !== from) {
-    const p = planApply(store, wsPath, from, commit);
-    if (!p.ok) return { failed: conflict(p.files, commit, p.error), files: [] };
-    transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
-    const r = installPlan(store, p.plan);
-    if (!r.ok) return { failed: conflict(p.files, commit, r.error), files: [] };
-    transition(store, { type: "applied", id, token, to: commit });
-  }
-  return { files: changedBetween(wsPath, ns.claimBase!, commit) };
+  // 본 트리 잠금 하나 안에서 계획과 설치를 한다 (이름 있는 그래프들도 같은 본 트리에 차례로 쓴다).
+  return store.withTreeLock(() => {
+    let ns = now();
+    if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
+      const plan = ns.stagedPlan!;
+      const r = installPlan(store, plan);
+      if (!r.ok) return { failed: conflict(plan.paths, ns.staged, r.error), files: [] };
+      transition(store, { type: "applied", id, token, to: ns.staged });
+      ns = now();
+    }
+    const from = ns.checkpoint ?? ns.claimBase!;
+    if (commit !== from) {
+      const p = planApply(store, wsPath, from, commit);
+      if (!p.ok) return { failed: conflict(p.files, commit, p.error), files: [] };
+      transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
+      const r = installPlan(store, p.plan);
+      if (!r.ok) return { failed: conflict(p.files, commit, r.error), files: [] };
+      transition(store, { type: "applied", id, token, to: commit });
+    }
+    return { files: changedBetween(wsPath, ns.claimBase!, commit) };
+  });
 }
 
 /** 리드가 노드를 맡고 token을 받는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */

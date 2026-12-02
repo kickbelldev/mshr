@@ -116,11 +116,12 @@ export async function work(
     const task = claimAgentNode(store, { member: { name, team: me.team, roles: me.roles, ...(me.worktree ? { worktree: me.worktree } : {}) } });
     if (task) {
       const where = me.worktree
-        ? `\nYou work in your own copy: ${me.worktree} (now matching the main tree). ` +
+        ? `\nYou work in your own copy: ${me.worktree} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). ` +
           "Edit files there only; msh done applies your changes to the main tree. Do not commit." +
           (task.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "")
         : "";
-      return { text: `${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task, worktree: me.worktree } };
+      const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or msh fail) before you get another task.\n` : "";
+      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task, worktree: me.worktree } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {

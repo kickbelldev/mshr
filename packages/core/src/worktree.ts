@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "./hash.js";
@@ -77,8 +78,11 @@ export function snapshotCommit(store: Store): string {
 }
 
 /** 멤버 worktree를 만든다 (detached, 브랜치를 만들지 않는다). share 경로(node_modules 등)는 본 트리로 링크한다. */
+/** 이름 있는 그래프는 자기 worktree를 따로 쓴다 (같은 멤버 이름, 같은 노드 id라도 겹치지 않게). */
+const slot = (store: Store, member: string) => (store.graph ? `${store.graph}--${member}` : member);
+
 export function ensureWorktree(store: Store, member: string, share: string[]): string {
-  const path = worktreePath(store.root, member);
+  const path = worktreePath(store.root, slot(store, member));
   if (!existsSync(join(path, ".git"))) {
     rmSync(path, { recursive: true, force: true });
     mkdirSync(dirname(path), { recursive: true });
@@ -103,7 +107,8 @@ export interface SyncResult {
 
 /** 작업을 시작하기 전: worktree를 본 트리의 지금 내용으로 맞춘다. 돌아오는 base가 done 때 diff의 기준이다. */
 export function syncWorktree(store: Store, path: string, share: string[]): SyncResult {
-  const snap = snapshotCommit(store);
+  // 다른 그래프가 본 트리에 쓰는 도중의 모습을 찍지 않게 본 트리 잠금 안에서.
+  const snap = store.withTreeLock(() => snapshotCommit(store));
   const excl = excludes(path, share);
   let leftover: string | undefined;
   if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
@@ -131,19 +136,25 @@ export function changedBetween(path: string, from: string, to: string): string[]
 }
 
 // ---------------------------------------------------------------------------
-// 본 트리에 반영하기: 계획(plan)과 설치(install).
+// 본 트리에 반영하기: 계획(plan)과 설치(install). 파일을 쓰는 일은 Git이 한다.
 //
-// 계획은 본 트리를 건드리지 않고, from..to 패치를 "지금 본 트리"에 적용했을 때 바뀌는 파일마다
-// 적용 전(before)과 적용 후(after)의 git 객체(모드와 내용 해시)를 계산한다. 결과 내용은 git 객체로 저장된다.
-// 설치는 파일마다 본 트리가 after면 건너뛰고, before면 after로 바꾸고, 둘 다 아니면 아무것도 쓰지 않고 충돌로 알린다.
+// 바뀌는 경로만 담은 임시 인덱스로 본 트리의 지금 상태를 트리 객체로 만든다(before). 거기에 패치를
+// git apply --cached로 얹은 트리가 after다. 둘 다 Git 객체라 stage 기록에 해시만 남긴다.
+// 설치는 다시 지금 상태를 트리로 만들고(cur), 경로마다 cur가 before나 after인지 확인한 뒤
+// git read-tree -m -u cur after로 작업 디렉터리를 바꾼다. 줄 끝 변환(.gitattributes), 심볼릭 링크와
+// 상위 경로 안전성, 디렉터리와 파일 교체, 추적하지 않는 파일 보호는 Git의 체크아웃이 맡는다.
 //
-// 그래서 설치는 몇 번을 다시 해도 같다. 중간에 멈춘 반영을 잇는 일은 "기록한 계획을 다시 설치"뿐이고,
-// 처음 반영과 복구를 다르게 판정할 필요가 없다. 비교는 모드(실행 비트, 심볼릭 링크)까지 포함한다.
+// 설치는 몇 번을 다시 해도 같다: cur가 이미 after면 할 일이 없고, 일부만 들어갔으면 나머지만 바뀐다.
+// 경로마다 before도 after도 아닌 파일이 있으면(그 사이 누가 고쳤다) 아무것도 쓰지 않고 충돌로 알린다.
+// 계획과 설치는 본 트리 잠금(저장소에 하나) 안에서 한다.
 // ---------------------------------------------------------------------------
 
-/** git 객체 하나: 모드(100644, 100755, 120000)와 blob 해시. null이면 파일이 없다. */
-export type FileEntry = { mode: string; sha: string } | null;
-export type ApplyPlan = Record<string, { before: FileEntry; after: FileEntry }>;
+/** 반영 계획: 바뀌는 경로와, 지금 본 트리에 패치를 얹기 전후의 트리 객체. */
+export interface ApplyPlan {
+  paths: string[];
+  before: string;
+  after: string;
+}
 
 export type PlanResult = { ok: true; plan: ApplyPlan; files: string[] } | { ok: false; files: string[]; error: string };
 
@@ -151,101 +162,118 @@ function gitRaw(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: st
   return execFileSync("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
 }
 
-const sameEntry = (a: FileEntry, b: FileEntry) => (a === null || b === null ? a === b : a.mode === b.mode && a.sha === b.sha);
+const gitError = (e: unknown) => ((e as { stderr?: Buffer }).stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 
-/** 본 트리 파일 f의 지금 상태를 git 객체로 (내용은 객체 저장소에 쓴다). 디렉터리 등 파일이 아닌 것은 비교에서 늘 다르게. */
-function mainEntry(store: Store, f: string): FileEntry {
-  const abs = join(store.root, f);
-  let st;
-  try {
-    st = lstatSync(abs);
-  } catch {
-    return null;
-  }
-  if (st.isSymbolicLink()) return { mode: "120000", sha: gitRaw(store.root, ["hash-object", "-w", "--stdin"], undefined, readlinkSync(abs)).toString().trim() };
-  if (!st.isFile()) return { mode: "dir", sha: "" };
-  const sha = gitRaw(store.root, ["hash-object", "-w", "--no-filters", "--", abs]).toString().trim();
-  return { mode: st.mode & 0o100 ? "100755" : "100644", sha };
-}
-
-/** from..to(작업 공간의 커밋)를 지금 본 트리에 적용한 결과를 계산한다. 본 트리는 건드리지 않는다. 패치가 맞지 않으면 충돌. */
-export function planApply(store: Store, path: string, from: string, to: string): PlanResult {
-  const files = changedBetween(path, from, to);
-  if (files.length === 0) return { ok: true, plan: {}, files };
-  const before = Object.fromEntries(files.map((f) => [f, mainEntry(store, f)]));
-  const index = join(store.dir, "tmp", `apply-${process.pid}-${Date.now()}`);
+/** 임시 인덱스 하나를 쓰고 지운다 (사용자의 인덱스는 건드리지 않는다). */
+function withTempIndex<T>(store: Store, fn: (env: NodeJS.ProcessEnv) => T): T {
+  const index = join(store.dir, "tmp", `index-${process.pid}-${randomUUID()}`);
   mkdirSync(dirname(index), { recursive: true });
-  const env = { GIT_INDEX_FILE: index };
   try {
-    // 임시 인덱스에 바뀔 파일들의 지금 본 트리 상태만 넣고, 패치를 그 인덱스에 적용한다.
-    gitRaw(store.root, ["read-tree", "--empty"], env);
-    const info = files.flatMap((f) => (before[f] && before[f]!.mode !== "dir" ? [`${before[f]!.mode} ${before[f]!.sha}\t${f}\0`] : [])).join("");
-    if (info) gitRaw(store.root, ["update-index", "-z", "--index-info"], env, info);
-    const conflicting = files.filter((f) => before[f]?.mode === "dir");
-    if (conflicting.length > 0) return { ok: false, files, error: `not a file in the main tree: ${conflicting.join(", ")}` };
-    const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
-    try {
-      gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
-    } catch (e) {
-      const err = (e as { stderr?: Buffer }).stderr?.toString().trim() ?? String(e);
-      return { ok: false, files, error: err.split("\n").slice(0, 6).join("\n") };
-    }
-    const after = new Map<string, FileEntry>();
-    for (const rec of gitRaw(store.root, ["ls-files", "-s", "-z"], env).toString("utf8").split("\0").filter(Boolean)) {
-      const [meta, f] = [rec.slice(0, rec.indexOf("\t")), rec.slice(rec.indexOf("\t") + 1)];
-      const [mode, sha] = meta.split(" ");
-      after.set(f, { mode: mode!, sha: sha! });
-    }
-    return { ok: true, files, plan: Object.fromEntries(files.map((f) => [f, { before: before[f]!, after: after.get(f) ?? null }])) };
+    return fn({ GIT_INDEX_FILE: index });
   } finally {
     rmSync(index, { force: true });
   }
 }
 
-/**
- * 계획을 본 트리에 설치한다. 파일마다: 이미 after면 그대로, before면 after로, 그 밖이면 충돌.
- * 충돌이 하나라도 있으면 아무것도 쓰지 않는다. 몇 번을 다시 불러도 결과가 같다.
- */
-export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok: false; error: string } {
-  const todo: [string, FileEntry][] = [];
-  const conflicts: string[] = [];
-  for (const [f, { before, after }] of Object.entries(plan)) {
-    const now = mainEntry(store, f);
-    if (sameEntry(now, after)) continue;
-    if (sameEntry(now, before)) todo.push([f, after]);
-    else conflicts.push(f);
-  }
-  if (conflicts.length > 0) return { ok: false, error: `changed in the main tree meanwhile: ${conflicts.join(", ")}` };
-  for (const [f, want] of todo) {
-    const abs = join(store.root, f);
-    if (want === null) {
-      rmSync(abs, { force: true });
-      continue;
+/** 임시 인덱스에 본 트리에 있는 그 경로들의 지금 상태를 넣는다 (Git의 정규화 규칙 그대로). 디렉터리인 경로는 없는 것으로. */
+function loadMain(store: Store, env: NodeJS.ProcessEnv, paths: string[]): void {
+  gitRaw(store.root, ["read-tree", "--empty"], env);
+  const files = paths.filter((p) => {
+    try {
+      return !lstatSync(join(store.root, p)).isDirectory();
+    } catch {
+      return true; // 없는 파일: --remove가 인덱스에서 뺀다
     }
-    mkdirSync(dirname(abs), { recursive: true });
-    const blob = gitRaw(store.root, ["cat-file", "blob", want.sha]);
-    const tmp = `${abs}.mshr-${process.pid}.tmp`;
-    if (want.mode === "120000") symlinkSync(blob.toString(), tmp);
-    else {
-      writeFileSync(tmp, blob);
-      chmodSync(tmp, want.mode === "100755" ? 0o755 : 0o644);
-    }
-    renameSync(tmp, abs);
-  }
-  return { ok: true };
+  });
+  if (files.length > 0) gitRaw(store.root, ["update-index", "--add", "--remove", "-z", "--stdin"], env, files.join("\0") + "\0");
 }
 
-/** 헤드리스 실행: worktree의 변경을 커밋하고, base 이후 변경만 본 트리에 반영한다 (충돌이면 아무것도 쓰지 않는다). 그래프 잠금 안에서 부른다. */
+/** 트리의 경로별 "모드 해시". */
+function entries(store: Store, tree: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const rec of gitRaw(store.root, ["ls-tree", "-r", "-z", tree]).toString("utf8").split("\0").filter(Boolean)) {
+    const tab = rec.indexOf("\t");
+    const [mode, , sha] = rec.slice(0, tab).split(" ");
+    out.set(rec.slice(tab + 1), `${mode} ${sha}`);
+  }
+  return out;
+}
+
+/** from..to(작업 공간의 커밋)를 지금 본 트리에 얹은 결과를 계산한다. 본 트리는 건드리지 않는다. 패치가 맞지 않으면 충돌. */
+export function planApply(store: Store, path: string, from: string, to: string): PlanResult {
+  const files = changedBetween(path, from, to);
+  return store.withTreeLock(() =>
+    withTempIndex(store, (env): PlanResult => {
+      try {
+        loadMain(store, env, files);
+        const before = gitRaw(store.root, ["write-tree"], env).toString().trim();
+        const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
+        if (patch.length > 0) gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
+        const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
+        return { ok: true, files, plan: { paths: files, before, after } };
+      } catch (e) {
+        return { ok: false, files, error: gitError(e) };
+      }
+    }),
+  );
+}
+
+/**
+ * 계획을 본 트리에 설치한다. 이미 들어간 경로는 그대로 두고 나머지만 바꾼다. 경로마다 지금 상태가 계획의 전도 후도 아니면
+ * 아무것도 쓰지 않고 충돌. 기존 파일의 접근 권한은 유지한다 (실행 비트만 계획대로). 몇 번을 다시 불러도 결과가 같다.
+ */
+export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok: false; error: string } {
+  if (plan.paths.length === 0) return { ok: true };
+  return store.withTreeLock(() =>
+    withTempIndex(store, (env): { ok: true } | { ok: false; error: string } => {
+      try {
+        loadMain(store, env, plan.paths);
+        const cur = gitRaw(store.root, ["write-tree"], env).toString().trim();
+        if (cur === plan.after) return { ok: true };
+        const [now, before, after] = [entries(store, cur), entries(store, plan.before), entries(store, plan.after)];
+        const moved = plan.paths.filter((p) => now.get(p) !== before.get(p) && now.get(p) !== after.get(p));
+        if (moved.length > 0) return { ok: false, error: `changed in the main tree meanwhile: ${moved.join(", ")}` };
+        const perms = new Map<string, number>();
+        for (const p of plan.paths) {
+          try {
+            const st = lstatSync(join(store.root, p));
+            if (st.isFile()) perms.set(p, st.mode & 0o7777);
+          } catch {
+            // 새 파일: Git이 umask대로 만든다
+          }
+        }
+        gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
+        for (const [p, old] of perms) {
+          const want = after.get(p);
+          if (!want) continue;
+          const exec = want.startsWith("100755");
+          try {
+            if (lstatSync(join(store.root, p)).isFile()) chmodSync(join(store.root, p), exec ? old | ((old & 0o444) >> 2) : old & ~0o111);
+          } catch {
+            // 무시
+          }
+        }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: gitError(e) };
+      }
+    }),
+  );
+}
+
+/** 헤드리스 실행: worktree의 변경을 커밋하고, base 이후 변경만 본 트리에 반영한다 (충돌이면 아무것도 쓰지 않는다). */
 export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): { ok: boolean; files: string[]; commit: string; error?: string } {
   const commit = commitWorkspace(path, message, share);
-  const p = planApply(store, path, base, commit);
-  if (!p.ok) return { ok: false, files: p.files, commit, error: p.error };
-  const r = installPlan(store, p.plan);
-  return r.ok ? { ok: true, files: p.files, commit } : { ok: false, files: p.files, commit, error: r.error };
+  return store.withTreeLock(() => {
+    const p = planApply(store, path, base, commit);
+    if (!p.ok) return { ok: false, files: p.files, commit, error: p.error };
+    const r = installPlan(store, p.plan);
+    return r.ok ? { ok: true, files: p.files, commit } : { ok: false, files: p.files, commit, error: r.error };
+  });
 }
 
 export function removeWorktree(store: Store, member: string): void {
-  const path = worktreePath(store.root, member);
+  const path = worktreePath(store.root, slot(store, member));
   if (!existsSync(path)) return;
   try {
     git(store.root, ["worktree", "remove", "--force", path]);
