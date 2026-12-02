@@ -64,23 +64,33 @@ const who = (n: MapNode) => {
 };
 
 /**
- * 지도가 보여 주는 대상 (프로젝트, 그래프). 화면 상태(고른 노드, 지워진 노드 보기)는 이 대상에 딸린다:
- * 대상이 바뀌면 새로 시작하고, 같은 대상을 다시 읽을 때만 이어진다.
+ * 같은 이름으로 계획을 교체하면 startedAt이 바뀐다. 같은 계획을 다시 읽을 때만 화면 상태를 유지한다.
  */
-export const targetOf = (data: MapData, controls: Controls): string => JSON.stringify([controls.cwd ?? "", data.graph ?? ""]);
+export const targetOf = (data: MapData, controls: Controls): string =>
+  JSON.stringify([controls.cwd ?? "", data.graph ?? "", data.startedAt]);
 
-/** 고른 노드가 지금 보이는 목록에 있을 때만 고른 것으로 친다 (지워졌거나 숨긴 노드는 아님). */
-export const selectionIn = (nodes: Pick<MapNode, "id">[], selected: string | null): string | null =>
-  selected !== null && nodes.some((n) => n.id === selected) ? selected : null;
+type Selection = Pick<MapNode, "id" | "origin" | "removed">;
+
+/** 조회 사이에 삭제 후 같은 ID로 다시 추가한 노드는 origin이 다르다. */
+export function selectionIn<T extends Selection>(nodes: T[], picked: Selection | null): T | null {
+  if (!picked) return null;
+  return nodes.find((n) => n.id === picked.id && n.origin === picked.origin && n.removed === picked.removed) ?? null;
+}
 
 function App({ data, controls }: { data: MapData; controls: Controls }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Selection | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const nodes = useMemo(() => data.nodes.filter((n) => showRemoved || n.status !== "removed"), [data, showRemoved]);
   // 그래프·상세·타임라인은 모두 이 값 하나를 쓴다.
-  const selected = selectionIn(nodes, picked);
-  const sel = nodes.find((n) => n.id === selected) ?? null;
-  const pick = (id: string) => setPicked((cur) => (cur === id ? null : id));
+  const sel = selectionIn(nodes, picked);
+  const selected = sel?.id ?? null;
+  if (picked && !sel) setPicked(null);
+  const pick = (id: string) => {
+    const node = nodes.find((n) => n.id === id);
+    if (!node) return;
+    const { origin, removed } = node;
+    setPicked((cur) => (cur?.id === id ? null : { id, origin, removed }));
+  };
 
   return (
     <div class="mm">
@@ -404,7 +414,6 @@ function Empty({ controls }: { controls: Controls }) {
 /** data가 null이면 controls.message와 조작만 그린다. update(null, …)로 그래프 없는 화면으로 바꿀 수 있다. */
 export function mount(el: HTMLElement, data: MapData | null, controls: Controls = {}) {
   let cur = { data, controls };
-  // key: 대상(프로젝트, 그래프)이 바뀌면 App을 새로 만든다. 이전 대상에서 고른 노드가 따라오지 않는다.
   const draw = () =>
     render(cur.data ? <App key={targetOf(cur.data, cur.controls)} data={cur.data} controls={cur.controls} /> : <Empty controls={cur.controls} />, el);
   draw();

@@ -18,6 +18,14 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("buildMapData", () => {
+  it("records a new origin when a patch removes and re-adds the same ID", () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "old" }, b: { agent: "keep" } } } });
+    patchGraph(store, [{ op: "remove", id: "a" }, { op: "add", id: "a", node: { agent: "new" } }]);
+    const { nodes } = buildMapData(store.events())!;
+    expect(nodes.find((n) => n.id === "a")).toMatchObject({ text: "new", origin: 1 });
+    expect(nodes.find((n) => n.id === "b")).toMatchObject({ origin: 0 });
+  });
+
   it("turns the event log into per-node segments, edits and final status", async () => {
     store.append({
       type: "plan",

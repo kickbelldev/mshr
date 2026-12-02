@@ -158,8 +158,12 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     patches.push({ t, ops: e.ops.map((o) => o.op), added, removed });
     const n = patches.length;
     for (const id of added) {
-      if (!origin.has(id) || removedAt.has(id)) origin.set(id, n);
+      origin.set(id, n);
       removedAt.delete(id);
+    }
+    // 한 패치 안에서 같은 ID를 삭제하고 다시 추가하면 전후 ID 목록은 같지만 새 노드다.
+    for (const op of e.ops) {
+      if (op.op === "remove" && after.has(op.id)) origin.set(op.id, n);
     }
     for (const id of removed) removedAt.set(id, n);
     for (const [id, spec] of Object.entries(graph.nodes)) specs.set(id, spec);
