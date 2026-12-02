@@ -156,66 +156,17 @@ export function memberWorkspace(store: Store, graph: GraphSpec, ref: SessionRef,
   return ensureWorktree(store, { member: ref.name, session: ref.session }, sharePaths(graph));
 }
 
-/** 정리하지 못한 worktree (보존에 실패해 남겨 둔 것). 정리가 끝날 때까지 여기 남아, 다음 msh members down이 다시 시도한다. */
-export interface KeptWorktree {
-  name: string;
-  session: string;
-  path: string;
-  error: string;
-}
-const keptFile = (store: Store) => join(store.dir, "kept-worktrees.json");
-
-/** 정리하지 못하고 남겨 둔 worktree 목록 (읽기 전용). */
-export function keptWorktrees(store: Store): KeptWorktree[] {
-  try {
-    return JSON.parse(readFileSync(keptFile(store), "utf8")) as KeptWorktree[];
-  } catch {
-    return [];
-  }
-}
-
-function editKept(store: Store, fn: (list: KeptWorktree[]) => KeptWorktree[]): void {
-  store.withLock(() => {
-    const next = fn(keptWorktrees(store));
-    const tmp = `${keptFile(store)}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
-    renameSync(tmp, keptFile(store));
-  });
-}
-
-const keptHint = (k: KeptWorktree) =>
-  `${k.name}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock) and run msh members down again; it retries kept worktrees.`;
-
 /**
- * 끝난 세션의 worktree를 치운다 (반영되지 않은 작업은 preserveWork가 refs/mshr/kept/에 남긴다).
- * 남기지 못하면 worktree를 그대로 두고 목록(kept-worktrees.json)에 적어 다음 정리에서 다시 시도하게 하고, 그 안내를 돌려준다.
+ * 끝난 세션의 worktree를 치운다. 보존 규칙과, 보존하지 못해 남긴 worktree의 기록·재시도는 worktree.ts가 맡는다
+ * (멤버와 헤드리스 실행이 같이 쓴다). 남겼으면 그 안내를 돌려준다.
  */
 function retireSession(store: Store, ref: SessionRef, share?: string[]): string | undefined {
-  const path = memberWorktree(store, ref);
   try {
-    retireWorktree(store, path, share);
+    retireWorktree(store, memberWorktree(store, ref), share, `member ${ref.name} (session ${ref.session})`);
     return undefined;
   } catch (e) {
-    const k = { name: ref.name, session: ref.session, path, error: (e as Error).message.replace(/^kept the worktree [^:]*: /, "") };
-    editKept(store, (list) => [...list.filter((x) => x.session !== ref.session), k]);
-    return keptHint(k);
+    return (e as Error).message;
   }
-}
-
-/** 남겨 둔 worktree들을 다시 정리해 본다. 아직 안 되는 것의 안내를 돌려준다. */
-function retryKeptOnly(store: Store, list: KeptWorktree[], share?: string[]): string[] {
-  const done = new Set<string>();
-  const still: string[] = [];
-  for (const k of list) {
-    try {
-      retireWorktree(store, k.path, share);
-      done.add(k.session);
-    } catch {
-      still.push(keptHint(k));
-    }
-  }
-  if (done.size > 0) editKept(store, (list) => list.filter((x) => !done.has(x.session)));
-  return still;
 }
 
 const shareOf = (store: Store) => {
@@ -379,13 +330,9 @@ export function stopSessions(
         // 이미 없음
       }
     }
-    // 이번에 실패한 것은 retireSession이 목록에 적는다. 그 전에 남겨 뒀던 것은 여기서 다시 시도한다.
     const left = retireSession(store, { name, session: m.session }, share);
     if (left) warnings.push(left);
   }
-  const fresh = new Set(stopped.map(([, m]) => m.session));
-  const earlier = keptWorktrees(store).filter((k) => !fresh.has(k.session));
-  if (earlier.length > 0) warnings.push(...retryKeptOnly(store, earlier, share));
   return { stopped: stopped.map(([n]) => n), released, warnings };
 }
 

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "./hash.js";
@@ -355,21 +355,51 @@ export function removeWorktree(store: Store, path: string): void {
   }
 }
 
+/** 보존하지 못해 지우지 않고 남겨 둔 worktree. 정리될 때까지 .mshr/kept-worktrees.json에 남는다. */
+export interface KeptWorktree {
+  /** 주인 (예: "member alice (session …)", "run build (attempt …)"). 보여 주기용. */
+  owner: string;
+  path: string;
+  error: string;
+}
+const keptFile = (store: Store) => join(store.dir, "kept-worktrees.json");
+
+/** 남겨 둔 worktree 목록 (읽기 전용). */
+export function keptWorktrees(store: Store): KeptWorktree[] {
+  try {
+    return JSON.parse(readFileSync(keptFile(store), "utf8")) as KeptWorktree[];
+  } catch {
+    return [];
+  }
+}
+
+function editKept(store: Store, fn: (list: KeptWorktree[]) => KeptWorktree[]): void {
+  store.withLock(() => {
+    const tmp = `${keptFile(store)}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
+    renameSync(tmp, keptFile(store));
+  });
+}
+
+/** 남긴 worktree를 다시 정리하는 명령 (살아 있는 세션과 실행은 건드리지 않는다). */
+export const RETRY_KEPT_COMMAND = "msh worktrees clean";
+
 /**
  * 주인이 끝난 worktree를 치운다. 먼저 preserveWork로 반영되지 않은 작업을 남기고, 남기는 데 성공했을 때만 지운다.
- * 남기지 못하면 worktree를 그대로 두고 그 경로와 이유를 담아 던진다 (사람이 고친 뒤 다시 하거나 직접 지운다).
- * worktree를 지우는 길은 이것 하나다: 멤버 종료, 같은 이름 재등록, 띄우기 실패, 헤드리스 실행의 끝.
+ * 남기지 못하면 worktree를 그대로 두고 목록(kept-worktrees.json)에 경로와 주인과 이유를 적은 뒤, 그 안내를 담아 던진다.
+ * 목록의 worktree는 `msh worktrees clean`(retryKeptWorktrees)이 다시 정리한다.
+ * worktree를 지우는 길은 이것 하나다: 멤버 종료, 같은 이름 재등록, 띄우기 실패, 헤드리스 실행의 끝, 남긴 것의 재정리.
  * 남긴 커밋을 돌려준다.
  */
-export function retireWorktree(store: Store, path: string, share: string[] = []): string | undefined {
+export function retireWorktree(store: Store, path: string, share: string[] = [], owner = path): string | undefined {
   let kept: string | undefined;
   if (existsSync(join(path, ".git"))) {
     try {
       kept = preserveWork(store, path, share);
     } catch (e) {
-      throw new Error(
-        `kept the worktree ${path}: could not save its unapplied work (${gitError(e)}). Fix that (for example a stale index.lock) and run the command again, or remove the worktree yourself.`,
-      );
+      const k: KeptWorktree = { owner, path, error: gitError(e) };
+      editKept(store, (list) => [...list.filter((x) => x.path !== path), k]);
+      throw new Error(keptHint(k));
     }
   }
   removeWorktree(store, path);
@@ -378,5 +408,24 @@ export function retireWorktree(store: Store, path: string, share: string[] = [])
   } catch {
     // 없음
   }
+  if (keptWorktrees(store).some((x) => x.path === path)) editKept(store, (list) => list.filter((x) => x.path !== path));
   return kept;
+}
+
+const keptHint = (k: KeptWorktree) =>
+  `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${RETRY_KEPT_COMMAND}.`;
+
+/** 남겨 둔 worktree만 다시 정리한다 (살아 있는 멤버와 실행은 건드리지 않는다). 정리한 것과 아직 남은 것의 안내. */
+export function retryKeptWorktrees(store: Store, share: string[] = []): { cleaned: KeptWorktree[]; still: string[] } {
+  const cleaned: KeptWorktree[] = [];
+  const still: string[] = [];
+  for (const k of keptWorktrees(store)) {
+    try {
+      retireWorktree(store, k.path, share, k.owner);
+      cleaned.push(k);
+    } catch (e) {
+      still.push((e as Error).message);
+    }
+  }
+  return { cleaned, still };
 }

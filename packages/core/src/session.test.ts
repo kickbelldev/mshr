@@ -7,9 +7,10 @@ import { claimNext, viewTask } from "./agent.js";
 import { Refusal } from "./assign.js";
 import { runWorker } from "./engine.js";
 import { completeAgent } from "./agent.js";
-import { joinSession, keptWorktrees, mergeTeams, loadMembers, memberWorktree, moveSession, startSessions, stopSessions } from "./session.js";
+import { joinSession, mergeTeams, loadMembers, memberWorktree, moveSession, startSessions, stopSessions } from "./session.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
+import { keptWorktrees, retireWorktree, retryKeptWorktrees } from "./worktree.js";
 import type { GraphSpec } from "./types.js";
 
 let root: string;
@@ -130,23 +131,42 @@ describe("member sessions are owned by one module", () => {
     expect(() => claimNext(store, { member: { name: "m", session: undefined as unknown as string } })).toThrow(/older msh/);
   });
 
-  it("keeps the worktree and says where it is when its unapplied work cannot be saved", () => {
+  it("keeps the worktree and says where it is when its unapplied work cannot be saved, and cleans only kept ones later", () => {
     const first = joinSession(store, { name: "m" }, { team: "t", roles: ["dev"] }).ref;
+    const other = joinSession(store, { name: "o" }, { team: "t", roles: ["dev"] }).ref;
     const task = claimNext(store, { member: first })!;
+    const busy = claimNext(store, { member: other })!;
     writeFileSync(join(task.workspace!, "a.txt"), "one\nunfinished\n");
     const gitDir = execFileSync("git", ["rev-parse", "--git-dir"], { cwd: task.workspace!, encoding: "utf8" }).trim();
     writeFileSync(resolve(task.workspace!, gitDir, "index.lock"), ""); // 다른 git이 쓰는 중
     const { warnings } = stopSessions(store, { names: ["m"] }, () => {});
     expect(warnings.join("\n")).toContain(`kept the worktree ${task.workspace}`);
+    expect(warnings.join("\n")).toContain("msh worktrees clean"); // 다른 멤버를 멈추는 명령을 안내하지 않는다
     expect(existsSync(join(task.workspace!, "a.txt"))).toBe(true);
-    expect(keptWorktrees(store)).toMatchObject([{ name: "m", session: first.session, path: task.workspace }]);
-    // 고친 뒤 같은 명령을 다시 하면 (멤버 기록은 이미 없어도) 남겨 둔 worktree를 다시 정리한다.
+    expect(keptWorktrees(store)).toMatchObject([{ owner: `member m (session ${first.session})`, path: task.workspace }]);
+    // 고친 뒤 남긴 것만 다시 정리한다: 다른 멤버의 세션과 배정은 그대로.
     rmSync(resolve(task.workspace!, gitDir, "index.lock"));
-    expect(stopSessions(store, { names: ["m"] }, () => {}).warnings).toEqual([]);
+    expect(retryKeptWorktrees(store, ["node_modules"]).still).toEqual([]);
     expect(existsSync(task.workspace!)).toBe(false);
     expect(keptWorktrees(store)).toEqual([]);
+    expect(loadMembers(store)["o"]?.session).toBe(other.session);
+    expect(deriveState(store.events()).nodes.get(busy.id)).toMatchObject({ status: "claimed", claimSession: other.session });
+    expect(existsSync(busy.workspace!)).toBe(true);
     const kept = git("for-each-ref", "--format=%(objectname)", `refs/mshr/kept/${first.session}/`).trim();
     expect(git("show", `${kept}:a.txt`)).toBe("one\nunfinished\n");
+  });
+
+  it("records a headless run's worktree it could not clean, with its run and attempt", () => {
+    const path = join(root, ".wt", "runs", "build", "attempt-1");
+    git("worktree", "add", "--detach", path, "HEAD");
+    writeFileSync(join(path, "a.txt"), "half\n");
+    const gitDir = execFileSync("git", ["rev-parse", "--git-dir"], { cwd: path, encoding: "utf8" }).trim();
+    writeFileSync(resolve(path, gitDir, "index.lock"), "");
+    expect(() => retireWorktree(store, path, [], "run build (attempt attempt-1)")).toThrow(/msh worktrees clean/);
+    expect(keptWorktrees(store)).toMatchObject([{ owner: "run build (attempt attempt-1)", path }]);
+    rmSync(resolve(path, gitDir, "index.lock"));
+    expect(retryKeptWorktrees(store).cleaned).toHaveLength(1);
+    expect(existsSync(path)).toBe(false);
   });
 
   it("pins a commit that could not be applied when done reports it, so it survives the worktree", () => {

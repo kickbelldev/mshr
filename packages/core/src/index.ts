@@ -47,10 +47,8 @@ export {
 export {
   checkHire,
   checkMove,
-  keptWorktrees,
   mergeTeams,
   removeTeam,
-  type KeptWorktree,
   currentSession,
   DEFAULT_MAX_MEMBERS,
   DEFAULT_MAX_PER_TEAM,
@@ -86,6 +84,6 @@ export { addNote, readNotes } from "./notes.js";
 export { expandReviews, expandTemplates, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).
-export { isGitRepo, isolationOf, sharePaths, worktreePath, type ApplyPlan, type WorktreeOwner, type SyncResult } from "./worktree.js";
+export { isGitRepo, isolationOf, keptWorktrees, retryKeptWorktrees, RETRY_KEPT_COMMAND, sharePaths, worktreePath, type KeptWorktree, type ApplyPlan, type WorktreeOwner, type SyncResult } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch } from "./map.js";

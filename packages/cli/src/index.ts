@@ -47,6 +47,10 @@ import {
   currentSession,
   mergeTeams,
   removeTeam,
+  keptWorktrees,
+  retryKeptWorktrees,
+  RETRY_KEPT_COMMAND,
+  sharePaths,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
@@ -121,6 +125,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
   msh unlock                   remove a graph lock left by an msh process that is gone
+  msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
+                               (only those: live members and runs are not touched)
 
 Setup
   msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
@@ -375,6 +381,21 @@ async function main(argv: string[]): Promise<number> {
       const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
       const released = events.flatMap((e) => (e.type === "release" ? e.ids : []));
       out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      return 0;
+    }
+
+    case "worktrees": {
+      // 남긴 worktree만 다룬다: 살아 있는 멤버 세션과 실행 중인 노드는 건드리지 않는다.
+      const store = requireStore();
+      const graph = deriveState(store.events()).graph;
+      if (rest[0] === "clean") {
+        const { cleaned, still } = retryKeptWorktrees(store, graph ? sharePaths(graph) : []);
+        const lines = [`cleaned ${cleaned.length} kept worktree(s)${cleaned.length ? `: ${cleaned.map((k) => k.path).join(", ")}` : ""}`, ...still];
+        out(lines.join("\n"), { ok: still.length === 0, cleaned: cleaned.map((k) => k.path), still });
+        return still.length === 0 ? 0 : 1;
+      }
+      const kept = keptWorktrees(store);
+      out(kept.length === 0 ? "no kept worktrees" : kept.map((k) => `${k.path}  (${k.owner}): ${k.error}`).join("\n") + `\nretry: ${RETRY_KEPT_COMMAND}`, { kept });
       return 0;
     }
 

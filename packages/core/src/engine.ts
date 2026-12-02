@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
@@ -187,7 +187,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           } catch (e) {
             let left = "";
             try {
-              retireWorktree(store, wtPath, share);
+              retireWorktree(store, wtPath, share, `run ${id} (attempt ${owner.attempt})`);
             } catch (r) {
               left = `\n${(r as Error).message}`;
             }
@@ -251,9 +251,9 @@ function recordIfCurrent(store: Store, rev: number, id: string, event: Event): b
 }
 
 /** 실행이 끝난 worktree를 치운다. 남은 작업을 보존하지 못해 남겨 뒀으면 그 안내를 돌려준다 (결과 요약에 붙인다). */
-function retire(store: Store, w: { path: string; share: string[] }): string {
+function retire(store: Store, id: string, w: { path: string; share: string[] }): string {
   try {
-    retireWorktree(store, w.path, w.share);
+    retireWorktree(store, w.path, w.share, `run ${id} (attempt ${basename(w.path)})`);
     return "";
   } catch (e) {
     return `\n${(e as Error).message}`;
@@ -461,7 +461,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           const current = ns?.status === "running" && ns.key === key;
           if (stopped || !current || (ns.stale && exec.worktree)) {
             // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
-            const left = exec.worktree ? retire(store, exec.worktree) : "";
+            const left = exec.worktree ? retire(store, id, exec.worktree) : "";
             const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
             store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}\n${summary}`, ...cost(costUsd) });
             return;
@@ -490,7 +490,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
               }
             }
             // 반영하지 못한 커밋과 남은 수정은 preserveWork가 refs/mshr/kept/<시도 id>/에 남긴다.
-            summary += retire(store, w);
+            summary += retire(store, id, w);
           }
           // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
           let files: string | undefined;
