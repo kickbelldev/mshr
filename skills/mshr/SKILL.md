@@ -7,7 +7,7 @@ description: Run multi-step work (installs, builds, tests, linters, codegen, plu
 
 `msh` executes a dependency graph for you. Shell steps (`run` nodes) are executed by msh itself, in parallel, as soon as their dependencies finish. Steps that need judgment (`agent` nodes) are handed back to you. You read short summaries, not full logs, so your context stays small.
 
-Check it is installed with `msh --version`. If not, install it with `npm install -g @mshr/cli` (Node.js 20+).
+Check it is installed with `msh --version`. If not, install it with `npm install -g @mshr/cli` (Node.js 24+).
 
 ## When to use it
 

@@ -19,7 +19,7 @@
     "skill"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/copy-skill.mjs",
