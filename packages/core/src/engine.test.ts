@@ -127,7 +127,7 @@ describe("runWorker", () => {
     expect(task?.upstream[0]?.summary).toContain("3 passed");
     expect(claimNext(store)).toBeNull();
 
-    completeAgent(store, "review", { summary: "all good" });
+    completeAgent(store, "review", { claim: task!.claim!, summary: "all good" });
     await runWorker(store);
     expect(statuses()).toEqual({ test: "succeeded", review: "succeeded", publish: "succeeded" });
 

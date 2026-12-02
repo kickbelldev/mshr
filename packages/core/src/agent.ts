@@ -1,12 +1,17 @@
+import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { decide, finishable, held, Refusal, transition } from "./assign.js";
 import { hashOutputs, sha256 } from "./hash.js";
-import { detectTouched, isolationOf, snapshotClaim } from "./members.js";
+import { detectTouched, snapshotClaim } from "./members.js";
+import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberInfo, type SessionRef } from "./session.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
+import type { NodeSpec, NodeStatus } from "./types.js";
+import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, keptRef, markClean, planApply, preserveWork, sharePaths, syncWorktree } from "./worktree.js";
 
 export interface AgentTask {
   id: string;
@@ -21,39 +26,91 @@ export interface AgentTask {
   role?: string;
   /** 팀이 책임지는 파일. */
   owns?: string[];
+  /** 이 배정의 token. msh done/fail에 --claim으로 넘긴다 (claim했을 때만). */
+  claim?: string;
+  /** 멤버 worktree를 맞출 때 버린 지난 작업의 흔적을 남긴 커밋. */
+  leftover?: string;
+  /** 새로 받은 것이 아니라 이미 쥐고 있던 배정이다 (멤버는 배정을 하나만 쥔다). */
+  holding?: true;
+  /** 이 배정의 작업 공간 (멤버 worktree). 없으면 본 트리에서 일한다. */
+  workspace?: string;
 }
 
 export interface ClaimOptions {
   /** 이 노드만. */
   only?: string;
-  /** claim하는 멤버. 생략하면 리드(호스트): 팀이 없는 노드만. */
-  member?: { name: string; team: string; roles: string[] };
+  /**
+   * claim하는 멤버 세션 (이름과 등록 때 받은 세션 id). 생략하면 리드(호스트): 팀이 없는 노드만.
+   * 팀과 역할은 잠금 안에서 등록 정보를 읽어 쓰고, worktree는 세션 id에서 나온다 (팀이 worktree 격리일 때).
+   * 그 세션이 더 이상 등록돼 있지 않으면(멈췄거나 같은 이름의 새 세션으로 바뀌었으면) 아무것도 받지 않고 거절한다.
+   */
+  member?: SessionRef;
 }
 
-/** 준비된 agent 노드 하나를 claim한다. 없으면 null. */
+/**
+ * 준비된 agent 노드 하나를 claim한다. 없으면 null.
+ * 고르기, 작업 설명, 작업 공간 준비, claim 기록을 한 잠금 안에서 같은 상태로 한다. 준비에 실패하면 아무것도 기록하지 않는다.
+ *
+ * 멤버는 배정을 하나만 쥔다: 이미 쥔 노드가 있으면(그 멤버 이름이나 그 worktree로) 새로 받지 않고 그 배정을 돌려준다.
+ * 그래서 쥔 배정이 있는 동안 그 worktree가 다른 배정을 위해 다시 맞춰지는 일은 없다.
+ */
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
   const { only, member } = opts;
-  const by = member?.name;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const token = randomUUID();
+  return store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return null;
+    let reg: MemberInfo | undefined;
+    if (member) {
+      reg = currentSession(loadMembers(store), member);
+      if (!reg) throw new Refusal("not-yours", `member ${member.name} (this session) is no longer registered: it was stopped or replaced. Stop here.`);
+      // 멤버 세션은 배정을 하나만 쥔다. 쥔 것이 있으면 새로 받지 않고 그 배정을 돌려준다.
+      const mine = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === member.session);
+      if (mine) {
+        const task = describeTask(state, mine[0], store);
+        return task ? { ...task, claim: mine[1].claimToken!, holding: true, ...(mine[1].claimWorkspace ? { workspace: mine[1].claimWorkspace } : {}) } : null;
+      }
+    }
+    const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : undefined;
     const id = [...state.nodes].find(
       ([nid, ns]) =>
         ns.status === "ready" &&
         (!only || nid === only) &&
-        (member ? canTake(graph, graph.nodes[nid]!, member) : only !== undefined || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
+        (who ? canTake(graph, graph.nodes[nid]!, who) : only !== undefined || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
     )?.[0];
     if (!id) return null;
-    const token = randomUUID();
-    store.append({ type: "claim", id, token, ...(by ? { by } : {}) });
-    if (deriveState(store.events()).nodes.get(id)?.claimToken !== token) continue;
-    const team = graph.nodes[id]!.team;
+    const task = describeTask(state, id, store);
+    if (!task) return null;
+    // 멤버 worktree(세션 id에서 나온 경로)를 만들어 두고 본 트리의 지금 내용으로 맞춘다. 이 커밋이 done 때 반영의 시작점이다.
+    const workspace = member && reg ? memberWorkspace(store, graph, member, reg) : undefined;
+    const sync = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : undefined;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
-    if (team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    return describeTask(state, id, store);
-  }
-  return null;
+    const team = graph.nodes[id]!.team;
+    if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
+    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
+    return { ...task, claim: token, ...(workspace ? { workspace } : {}), ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
+  });
+}
+
+/**
+ * msh task: 노드 설명과 상태. token은 보는 쪽이 지금 그 배정을 쥔 세션일 때만 붙는다:
+ * viewer가 없으면 리드(리드가 쥔 배정), 있으면 그 세션 id가 배정의 세션이고 지금도 등록된 세션일 때.
+ * 이름만 같은 다른 세션(멈춘 터미널 등)이나 세션 id 없이 부른 쪽은 token을 보지 못한다.
+ */
+export function viewTask(store: Store, id: string, viewer?: Caller): { task: AgentTask; status: { status: NodeStatus; claimedBy?: string } } {
+  const state = deriveState(store.events());
+  const task = describeTask(state, id, store);
+  const ns = state.nodes.get(id);
+  if (!task || !ns) throw new Error(`not an agent node: ${id}`);
+  const mine =
+    ns.status === "claimed" &&
+    ns.claimToken !== undefined &&
+    (viewer === undefined
+      ? ns.claimedBy === undefined && ns.claimSession === undefined
+      : viewer.session !== undefined && ns.claimSession === viewer.session && currentSession(loadMembers(store), viewer) !== undefined);
+  const full = mine ? { ...task, claim: ns.claimToken!, ...(ns.claimWorkspace ? { workspace: ns.claimWorkspace } : {}) } : task;
+  return { task: full, status: { status: ns.status, ...(ns.claimedBy ? { claimedBy: ns.claimedBy } : {}) } };
 }
 
 /** agent 노드의 작업 내용 (claim 없이). */
@@ -73,54 +130,186 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   }
 }
 
-export interface CompleteOptions {
-  summary?: string;
-  outputFile?: string;
-  /** 이 작업이 바꾼 파일을 정확히 알 때 (worktree). */
-  files?: string[];
-  /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
-  result?: unknown;
+/** done/fail에 줄 배정: 받은 token, 또는 리드가 지금 맡아서(takeover) 끝낸다. */
+export type Claim = { claim: string } | { takeover: true };
+
+/**
+ * 호출자가 준 배정을 명시적인 값으로만 읽는다: 문자열 token, 또는 takeover === true.
+ * token이 없다는 것(또는 takeover: false)을 인수로 읽지 않는다. 둘 다 아니거나 둘 다면 거절한다.
+ */
+function claimOf(opts: { claim?: unknown; takeover?: unknown }): { token: string } | { takeover: true } {
+  const hasToken = typeof opts.claim === "string" && opts.claim !== "";
+  const take = opts.takeover === true;
+  if (hasToken === take) throw new Error("give exactly one of a claim token (claim) or takeover: true");
+  return hasToken ? { token: opts.claim as string } : { takeover: true };
 }
 
-/** agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다. */
-export function completeAgent(store: Store, id: string, opts: CompleteOptions): void {
-  const state = deriveState(store.events());
-  const ns = state.nodes.get(id);
-  if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
-  // failed도 받는다: 러너가 실패로 판정했지만 결과가 괜찮을 때 덮어쓴다.
-  if (!["claimed", "ready", "failed"].includes(ns.status)) throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  const node = state.graph!.nodes[id]!;
+export type CompleteOptions = Claim & {
+  summary?: string;
+  outputFile?: string;
+  /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
+  result?: unknown;
+};
+
+export interface CompleteResult {
+  /** 쥔 쪽 작업 공간을 본 트리에 반영하지 못해 노드를 실패로 기록했을 때 그 이유. */
+  failed?: string;
+}
+
+/**
+ * 쥔 쪽 작업 공간의 커밋 commit을 본 트리에 반영하고 체크포인트를 남긴다. 그래프 잠금 안에서, 배정을 확인한 뒤에 부른다.
+ *
+ *   1. 지난 시도가 반영 예정(stage)만 남기고 멈췄으면: 기록한 계획을 다시 설치하고 applied.
+ *   2. commit이 마지막 체크포인트와 다르면: 계획(planApply) → stage(계획과 함께) → 설치 → applied.
+ *
+ * 설치는 몇 번을 다시 해도 같으므로 처음 반영과 복구가 같은 길을 쓴다 (worktree.ts).
+ * - 계획이 맞지 않으면(패치 충돌, 아무것도 기록 전): { failed }로 알리고, 부른 쪽이 노드를 실패로 기록한다.
+ * - stage 뒤 설치가 막히면(본 트리가 계획의 전도 후도 아님): 배정과 stage 기록을 그대로 두고 오류를 던진다.
+ *   사람이 안내대로 파일을 되돌린 뒤 같은 msh done을 다시 하면 이어서 설치한다.
+ */
+function applyWorkspace(store: Store, id: string, token: string, wsPath: string, commit: string, share: string[]): { failed?: string; files: string[] } {
+  const now = () => deriveState(store.events()).nodes.get(id)!;
+  const blocked = (error: string) =>
+    new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same ${mshCommand("done")} again once the files are restored.`);
+  // 본 트리 잠금 하나 안에서 계획과 설치를 한다 (이름 있는 그래프들도 같은 본 트리에 차례로 쓴다).
+  return store.withTreeLock(() => {
+    let ns = now();
+    if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
+      const plan = ns.stagedPlan!;
+      const r = installPlan(store, plan);
+      if (!r.ok) throw blocked(r.error);
+      transition(store, { type: "applied", id, token, to: ns.staged });
+      markClean(store, wsPath, ns.staged);
+      dropPlan(store, plan);
+      ns = now();
+    }
+    const from = ns.checkpoint ?? ns.claimBase!;
+    if (commit !== from) {
+      // 계획의 ref는 배정마다 고유하다 (같은 트리를 만드는 다른 배정의 복구용 ref를 지우지 않게).
+      const p = planApply(store, wsPath, from, commit, `${token}/${commit}`);
+      if (!p.ok) {
+        // 반영하지 못한 커밋은 알리는 지금 붙잡아 둔다 (worktree가 다시 맞춰지거나 지워져도 안내한 커밋이 남게).
+        const kept = preserveWork(store, wsPath, share) ?? commit;
+        return {
+          failed:
+            `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. ` +
+            `They are kept as commit ${kept.slice(0, 10)} (${keptRef(wsPath, kept)}); rerun the node to redo it on the current tree.`,
+          files: [],
+        };
+      }
+      transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
+      const r = installPlan(store, p.plan);
+      if (!r.ok) throw blocked(r.error);
+      transition(store, { type: "applied", id, token, to: commit });
+      markClean(store, wsPath, commit);
+      dropPlan(store, p.plan);
+    }
+    return { files: changedBetween(wsPath, ns.claimBase!, commit) };
+  });
+}
+
+/** 리드가 노드를 맡고 token을 받는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
+export function takeover(store: Store, id: string): string {
+  const token = randomUUID();
+  transition(store, { type: "takeover", id, token });
+  return token;
+}
+
+/** 이 배정으로 지금 노드를 끝낼 수 있는지 (잠금 밖의 빠른 거절과 잠금 안의 판정에 같이 쓴다). 노드 정의. */
+function checkCompletable(state: GraphState, id: string, opts: CompleteOptions): NodeSpec {
+  const node = state.graph?.nodes[id];
+  if (node?.agent === undefined || !state.nodes.has(id)) throw new Refusal("not-agent", `not an agent node: ${id}`);
+  const c = claimOf(opts);
+  if ("token" in c) finishable(state, id, c.token);
+  else decide(state, { type: "takeover", id, token: "check" });
   if (resultSpec(node) && opts.result === undefined) {
-    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
+    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
   }
   if (node.planner) {
     const p = planOps(state.graph!, id, opts.result);
     if (p.error) throw new Error(`${id}: ${p.error}`);
   }
-  const summary = opts.summary ?? "done";
-  const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
-  const logPath = store.logPath(id);
-  writeFileSync(logPath, output || summary);
-  const withResult = opts.result !== undefined ? { result: opts.result } : {};
-  // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다.
-  const files = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
-  if (files === null) throw new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
-  const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${files ? `\noutputs ${files}` : ""}`);
-  if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
-  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult });
-  if (node.askedBy && node.role) {
-    addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
-  }
-  if (ns.claimedAt && node.team) {
-    const t = detectTouched(store, state, id, ns.claimedAt, opts.files);
-    if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
-  }
+  return node;
 }
 
-export function failAgent(store: Store, id: string, reason?: string): void {
-  const state = deriveState(store.events());
-  const ns = state.nodes.get(id);
-  if (!ns || state.graph?.nodes[id]?.agent === undefined) throw new Error(`not an agent node: ${id}`);
-  if (ns.status !== "claimed" && ns.status !== "ready") throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  store.append({ type: "finish", id, status: "failed", key: ns.key, summary: reason ?? "failed" });
+/**
+ * agent 노드를 성공으로 마친다. 요약과 출력 파일이 출력 해시가 된다.
+ *
+ * 배정 확인부터 완료 기록까지 그래프 잠금 하나 안에서 한 번 읽은 상태로 한다. 그래서 그 사이 배정이 넘어가거나
+ * 노드가 바뀌거나 그래프가 초기화될 수 없다 (그런 기록도 모두 잠금 안에서만 쓰인다).
+ *   배정 확인 → 작업 공간 커밋 → 산출물 확인 → applyWorkspace (stage → 설치 → applied) → finish.
+ * 어느 단계에서 멈춰도 다시 done하면 멈춘 곳부터 잇고, 같은 변경을 두 번 넣지 않는다.
+ * 반영이 충돌하면 노드를 실패로 기록하고 CompleteResult.failed로 알린다.
+ * takeover는 리드가 직접 끝내는 것이라 이전 담당자의 작업 공간은 반영하지 않는다.
+ */
+export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
+  // 잠금 밖의 빠른 거절: 지난 배정이면 출력 파일도 읽지 않는다. 판정은 아래 잠금 안에서 다시 한다.
+  checkCompletable(deriveState(store.events()), id, opts);
+  const summary = opts.summary ?? "done";
+  const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
+
+  let after: { node: NodeSpec; state: GraphState; by?: string; claimedAt?: string; files?: string[] } | undefined;
+  const outcome = store.withLock((): CompleteResult => {
+    const state = deriveState(store.events());
+    const node = checkCompletable(state, id, opts);
+    const missing = () =>
+      new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
+    const c = claimOf(opts);
+    const takingOver = "takeover" in c;
+    const token = "token" in c ? c.token : randomUUID();
+    const ns0 = state.nodes.get(id)!;
+    let files: string[] | undefined;
+    if (!takingOver && ns0.claimWorkspace) {
+      const share = sharePaths(state.graph!);
+      // 작업 공간을 커밋하고 선언한 산출물이 그 안에 있는지 본다. 여기서 멈추면 아무것도 기록되지 않는다.
+      const commit = commitWorkspace(ns0.claimWorkspace, `${id}: ${summary.split("\n")[0]}`, share);
+      if (node.outputs && hashOutputs(ns0.claimWorkspace, node.outputs) === null) throw missing();
+      const r = applyWorkspace(store, id, token, ns0.claimWorkspace, commit, share);
+      if (r.failed) {
+        transition(store, { type: "fail", id, token, reason: r.failed });
+        return { failed: r.failed };
+      }
+      files = r.files;
+    }
+    const ns = deriveState(store.events()).nodes.get(id)!;
+    // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다 (반영 뒤의 본 트리 기준).
+    const outputs = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
+    if (outputs === null) throw missing();
+    const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}`);
+    const logPath = store.logPath(id);
+    writeFileSync(logPath, output || summary);
+    const withResult = opts.result !== undefined ? { result: opts.result } : {};
+    // 캐시는 내용 주소라 finish 전에 써도 무해하다.
+    if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
+    if (takingOver) transition(store, { type: "takeover", id, token });
+    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
+    // 인수했으면 답한 쪽은 리드다 (이전 담당자가 아니다).
+    after = { node, state, files, ...(takingOver ? {} : { by: ns.claimedBy, claimedAt: ns.claimedAt }) };
+    return {};
+  });
+  if (outcome.failed || !after) return outcome;
+  const { node, state, by, claimedAt, files } = after;
+  if (node.askedBy && node.role) addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${by ?? "lead"}: ${summary}`, by ?? "lead");
+  if (claimedAt && node.team) {
+    const t = detectTouched(store, state, id, claimedAt, files);
+    if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
+  }
+  return {};
+}
+
+export type FailOptions = Claim & { reason?: string };
+
+/** agent 노드를 실패로 마친다. */
+export function failAgent(store: Store, id: string, opts: FailOptions): void {
+  const reason = opts.reason ?? "failed";
+  const c = claimOf(opts);
+  if ("token" in c) {
+    transition(store, { type: "fail", id, token: c.token, reason });
+    return;
+  }
+  store.withLock(() => {
+    const token = randomUUID();
+    transition(store, { type: "takeover", id, token });
+    transition(store, { type: "fail", id, token, reason });
+  });
 }

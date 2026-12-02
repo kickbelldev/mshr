@@ -45,6 +45,8 @@ export interface NodeSpec {
   reviewOf?: string;
   /** msh ask로 만든 질문 노드: 물어본 멤버(또는 lead). 답은 역할 노트에 남고 물어본 쪽에 전달된다. */
   askedBy?: string;
+  /** 물어본 멤버 세션의 id. 답은 이 세션이 지금도 등록돼 있을 때만 그 터미널로 보낸다. */
+  askedSession?: string;
   /** msh ask --wait: 물어본 쪽이 답이 올 때까지 멈춰 있다 (자기 노드를 쥔 채로). 교착 판단에 쓴다. */
   askWaits?: boolean;
   /** 실패하면 자동으로 다시 실행할 횟수 (기본 0). agent 노드는 실패 요약을 피드백으로 받는다. */

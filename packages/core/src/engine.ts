@@ -1,18 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
+import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
-import { detectTouched, isolationOf, sharePaths } from "./members.js";
-import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./worktree.js";
+import { detectTouched } from "./members.js";
+import { applyWorktree, ensureWorktree, isolationOf, keptRef, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
-import { patchGraph } from "./patch.js";
+import { patchGraph, StaleGraph } from "./patch.js";
 import { describeCondition, evalCondition, heldForList, nextReshape, planOps, resultSpec } from "./reshape.js";
 import { isDynamicEach } from "./graph.js";
 import { join } from "node:path";
@@ -44,7 +46,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     if (n >= (node.retries ?? 0)) return;
     retried.set(id, n + 1);
     const note = `Attempt ${n + 1} failed:\n${summary}`;
-    store.append({ type: "requeue", ids: [id], notes: node.agent !== undefined ? { [id]: note } : undefined });
+    // 방금 기록한 실패가 지금도 그 노드의 상태일 때만 다시 대기시킨다 (그 사이 바뀐 노드를 건드리지 않게).
+    recordIf(store, (now) => now.nodes.get(id)?.status === "failed", { type: "requeue", ids: [id], notes: node.agent !== undefined ? { [id]: note } : undefined });
   };
   /** 러너별 실행 중인 agent 노드 수. run 노드는 concurrency만 본다. */
   const perRunner = new Map<string, number>();
@@ -71,14 +74,16 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     const reshape = nextReshape(state, reshapeFailed);
     if (reshape) {
       if ("reason" in reshape) {
-        failNow(store, reshape.failNode, reshape.reason);
+        failNow(store, state.rev, reshape.failNode, reshape.reason);
         reshapeFailed.add(reshape.key);
       } else {
         try {
-          patchGraph(store, reshape.ops);
+          // 이 판에서 계산한 모양 변경이다. 그 사이 그래프가 바뀌었으면 적용하지 않고 새 판으로 다시 계산한다.
+          patchGraph(store, reshape.ops, { rev: state.rev });
         } catch (e) {
+          if (e instanceof StaleGraph) continue;
           reshapeFailed.add(reshape.key);
-          if (reshape.failNode) failNow(store, reshape.failNode, `could not expand: ${(e as Error).message}`);
+          if (reshape.failNode) failNow(store, state.rev, reshape.failNode, `could not expand: ${(e as Error).message}`);
         }
       }
       continue;
@@ -99,7 +104,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})`
             : null;
       if (skipWhy) {
-        store.append({ type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}` });
+        recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -124,14 +129,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (hit) {
         const { outputs: _files, ...entry } = hit;
         decide("cached");
-        store.restoreLog(key, id);
-        store.append({ type: "finish", id, status: "cached", key, ...entry });
+        if (recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "cached", key, ...entry, rev: state.rev })) store.restoreLog(key, id);
         progressed = true;
         continue;
       }
       if (node.agent !== undefined && !runner) {
         decide("handed-over");
-        store.append({ type: "ready", id, key });
+        recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -146,19 +150,17 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           const why = overBudget(graph.budget, spent);
           if (why) {
             const last = [...store.events()].reverse().find((e) => e.type === "budget" || e.type === "plan" || (e.type === "patch" && e.ops.some((o) => o.op === "budget")));
-            if (last?.type !== "budget") store.append({ type: "budget", reason: why, limit: graph.budget, spent });
+            if (last?.type !== "budget") recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
             continue;
           }
         }
         perRunner.set(rname, used + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
-        // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
-        let worktree: ExecSpec["worktree"];
-        if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
-          const share = sharePaths(graph);
-          const path = ensureWorktree(store, `run-${id}`, share);
-          worktree = { path, base: syncWorktree(store, path, share).base, share };
-        }
+        // 격리: 실행 시도마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
+        // 경로는 시도 id에서 나오고, 만드는 일은 start가 승인된 뒤에 한다 (거절된 시도가 worktree를 남기지 않게).
+        const isolated = (node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree";
+        const owner = { run: id, attempt: randomUUID() };
+        const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : undefined;
         const promptFile = join(store.runDir(id), "prompt.md");
         writeFileSync(promptFile, buildPrompt({
             id,
@@ -166,11 +168,38 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             upstream,
             note: state.nodes.get(id)?.note,
             roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
-            cwd: resolve(worktree?.path ?? store.root, node.cwd ?? "."),
+            cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
             ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
           }));
+        // 잠금 안에서 시작이 승인됐을 때만 실행한다 (그 사이 그래프가 바뀌었으면 옛 명령을 돌리지 않는다).
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          // 그래프가 바뀌었다: 이 판에서 고른 나머지도 낡았으니 새로 읽고 다시 고른다.
+          perRunner.set(rname, used);
+          progressed = true;
+          break;
+        }
+        let worktree: ExecSpec["worktree"];
+        if (wtPath) {
+          const share = sharePaths(graph);
+          try {
+            const path = ensureWorktree(store, owner, share);
+            worktree = { path, base: syncWorktree(store, path, share).base, share };
+          } catch (e) {
+            let left = "";
+            try {
+              retireWorktree(store, wtPath, share, `run ${id} (attempt ${owner.attempt})`);
+            } catch (r) {
+              left = `\n${(r as Error).message}`;
+            }
+            recordIf(store, (now) => now.nodes.get(id)?.status === "running" && now.nodes.get(id)?.key === key, {
+              type: "finish", id, status: "failed", key, summary: `could not prepare the worktree: ${(e as Error).message}${left}`,
+            });
+            perRunner.set(rname, used);
+            progressed = true;
+            continue;
+          }
+        }
         decide("ran");
-        store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -184,8 +213,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
         });
       } else {
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          progressed = true;
+          break;
+        }
         decide("ran");
-        store.append({ type: "start", id, key });
         job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));
@@ -198,10 +230,39 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   }
 }
 
-/** 시작도 안 한 노드를 바로 실패로 (펼치기 실패 등). */
-function failNow(store: Store, id: string, reason: string): void {
-  store.append({ type: "start", id, key: "" });
-  store.append({ type: "finish", id, status: "failed", summary: reason });
+/**
+ * 워커의 모든 기록은 이 함수로 한다: 잠금 안에서 지금 상태를 다시 읽고, 판단의 전제(cond)가 그대로일 때만 기록한다.
+ * 워커는 잠금 밖에서 읽은 상태로 무엇을 할지 고르므로, 그 판단을 기록하기 전에 여기서 다시 확인한다. 기록했으면 true.
+ */
+function recordIf(store: Store, cond: (now: GraphState) => boolean, ...events: Event[]): boolean {
+  return store.withLock(() => {
+    if (!cond(deriveState(store.events()))) return false;
+    for (const e of events) store.append(e);
+    return true;
+  });
+}
+
+/**
+ * 워커가 읽은 그래프 판(rev)이 그대로이고 노드가 아직 pending일 때만 이벤트를 기록한다. 기록했으면 true.
+ * 시작(start)은 이 승인이 난 뒤에만 프로세스를 띄운다: 고른 직후 그래프가 바뀌면 지워졌거나 바뀐 명령을 실행하지 않는다.
+ */
+function recordIfCurrent(store: Store, rev: number, id: string, event: Event): boolean {
+  return recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", event);
+}
+
+/** 실행이 끝난 worktree를 치운다. 남은 작업을 보존하지 못해 남겨 뒀으면 그 안내를 돌려준다 (결과 요약에 붙인다). */
+function retire(store: Store, id: string, w: { path: string; share: string[] }): string {
+  try {
+    retireWorktree(store, w.path, w.share, `run ${id} (attempt ${basename(w.path)})`);
+    return "";
+  } catch (e) {
+    return `\n${(e as Error).message}`;
+  }
+}
+
+/** 시작도 안 한 노드를 바로 실패로 (펼치기 실패 등). 그 판단을 한 판이 그대로일 때만. */
+function failNow(store: Store, rev: number, id: string, reason: string): void {
+  recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
 
 /** 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다. */
@@ -391,55 +452,80 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           }
         }
         if (!ok) result = undefined;
-        if (stopped) {
-          // 결과를 쓰지 않는다. finish는 stale 노드를 노트와 함께 다시 대기시키고 시도·비용만 센다.
-          if (exec.worktree) removeWorktree(store, `run-${id}`);
-          store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `stopped: rerun requested while running\n${summary}`, ...cost(costUsd) });
-          done();
-          return;
-        }
-        if (exec.worktree) {
-          const w = exec.worktree;
-          if (ok) {
-            const applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
-            if (applied.ok) {
-              const state = deriveState(store.events());
-              const t = detectTouched(store, state, id, state.nodes.get(id)?.startedAt ?? new Date().toISOString(), applied.files);
-              if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
-            } else {
+        // 결과를 기록하는 일(본 트리 반영, 캐시, finish)은 잠금 하나 안에서, 이 실행이 지금도 그 노드의 실행일 때만 한다.
+        // 실행 중에 노드가 바뀌었으면 결과를 버린다. 다시 평가로 넘어간(stale) 실행은 캐시에 남기되,
+        // worktree 실행이면 본 트리에 반영하지 않고 버린다 (반영 없이 캐시만 남으면 다음 평가가 변경 없이 넘어간다).
+        store.withLock(() => {
+          const now = deriveState(store.events());
+          const ns = now.nodes.get(id);
+          const current = ns?.status === "running" && ns.key === key;
+          if (stopped || !current || (ns.stale && exec.worktree)) {
+            // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
+            const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+            const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
+            store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}\n${summary}`, ...cost(costUsd) });
+            return;
+          }
+          if (ok && node.planner && result !== undefined) {
+            const p = now.graph ? planOps(now.graph, id, result) : { error: "no graph" };
+            if (p.error) {
               ok = false;
-              summary =
-                `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}\n` +
-                `kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.\n${summary}`;
+              result = undefined;
+              summary = `${p.error}\n${summary}`;
             }
           }
-          removeWorktree(store, `run-${id}`);
-        }
-        // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
-        let files: string | undefined;
-        if (ok && node.outputs) {
-          const h = hashOutputs(store.root, node.outputs);
-          if (h === null) {
-            ok = false;
-            summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}\n${summary}`;
-          } else {
-            files = h;
-            outputHash = sha256(`${outputHash}\noutputs ${h}`);
+          if (exec.worktree) {
+            const w = exec.worktree;
+            if (ok) {
+              let applied: ReturnType<typeof applyWorktree> | undefined;
+              try {
+                applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
+              } catch (error) {
+                ok = false;
+                result = undefined;
+                summary = `could not finish applying the changes to the main tree: ${error instanceof Error ? error.message : String(error)}\n${summary}`;
+              }
+              if (applied?.ok) {
+                if (applied.warning) summary += `\n${applied.warning}`;
+                const t = detectTouched(store, now, id, ns.startedAt ?? new Date().toISOString(), applied.files);
+                if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
+              } else if (applied) {
+                ok = false;
+                result = undefined;
+                summary =
+                  `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}\n` +
+                  `kept as commit ${applied.commit.slice(0, 10)} (${keptRef(w.path, applied.commit)}); rerun the node to redo it on the current tree.\n${summary}`;
+              }
+            }
+            // 반영하지 못한 커밋과 남은 수정은 preserveWork가 refs/mshr/kept/<시도 id>/에 남긴다.
+            summary += retire(store, id, w);
           }
-        }
-        if (ok) {
-          // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
-          if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
-          const withResult = result !== undefined ? { result } : {};
-          store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
-          store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
-        } else {
-          // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
-          const same = node.fixes !== undefined && failedSameWay(store, id, summary);
-          if (same) summary = `${SAME_FAILURE}\n${summary}`;
-          store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-          if (!same) exec.onFail?.(summary);
-        }
+          // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
+          let files: string | undefined;
+          if (ok && node.outputs) {
+            const h = hashOutputs(store.root, node.outputs);
+            if (h === null) {
+              ok = false;
+              summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}\n${summary}`;
+            } else {
+              files = h;
+              outputHash = sha256(`${outputHash}\noutputs ${h}`);
+            }
+          }
+          if (ok) {
+            // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
+            if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
+            const withResult = result !== undefined ? { result } : {};
+            store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+            store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
+          } else {
+            // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
+            const same = node.fixes !== undefined && failedSameWay(store, id, summary);
+            if (same) summary = `${SAME_FAILURE}\n${summary}`;
+            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
+            if (!same) exec.onFail?.(summary);
+          }
+        });
         done();
       });
     };

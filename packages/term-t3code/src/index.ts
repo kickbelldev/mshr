@@ -18,7 +18,7 @@ import { findField, parseJson, shellQuote, type SessionStatus, type TerminalAdap
 // 환경 변수: MSHR_T3_BIN (바이너리 경로, 기본 t3), MSHR_T3_PROVIDER (provider 인스턴스 id 강제), MSHR_T3_MODEL (모델 slug 강제),
 // MSHR_T3_BASE_DIR (--base-dir).
 //
-// 멤버 env: 스레드의 에이전트는 t3 서버가 띄우는 프로세스라서 spawn의 env(MSHR_MEMBER, MSHR_GROUP, PATH의 msh 등)를 전달할 길이 없다.
+// 멤버 env: 스레드의 에이전트는 t3 서버가 띄우는 프로세스라서 spawn의 env(MSHR_MEMBER, MSHR_SESSION, PATH의 msh 등)를 전달할 길이 없다.
 // 첫 메시지로 쓰이는 env.MSHR_BOOT_FILE의 "내용"만 전달된다 (경로가 아님). 에이전트 안에서 $MSHR_MEMBER를 읽는 지침은 동작하지 않으므로
 // 필요한 값은 부트 파일 본문에 들어 있어야 한다. 서버 프로세스의 PATH에 msh가 없으면 에이전트가 msh를 못 부를 수도 있다.
 //
@@ -94,7 +94,7 @@ export function bootMessage(env: Record<string, string>): string {
   if (!file) throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
   const text = readFileSync(file, "utf8");
   if (text.trim().length === 0) throw new Error(`boot file ${file} is empty`);
-  const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k]!)}`);
+  const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k]!)}`);
   const shim = env.PATH?.split(":").find((d) => d.endsWith("/.mshr/bin"));
   if (vars.length === 0 && !shim) return text;
   const msh = shim ? shellQuote(`${shim}/msh`) : "msh";

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,8 +14,37 @@ const json = (...args: string[]) => JSON.parse(msh(...args, "--json"));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "mshr-cli-"));
 });
-// 백그라운드 워커가 막 끝나며 .mshr에 쓰는 중일 수 있다 (macOS에서 ENOTEMPTY).
-afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+// 백그라운드 워커가 아직 .mshr에 쓰는 중이면 지우다가 ENOTEMPTY가 난다 (macOS). 워커가 끝날 때까지 기다린 뒤 지운다.
+afterEach(async () => {
+  const pids = [join(dir, ".mshr", "worker.pid"), ...listGraphs().map((g) => join(dir, ".mshr", "graphs", g, "worker.pid"))]
+    .filter((f) => existsSync(f))
+    .map((f) => Number(readFileSync(f, "utf8").trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+  for (const pid of pids) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // 이미 끝남
+    }
+  }
+  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+const listGraphs = () => {
+  try {
+    return readdirSync(join(dir, ".mshr", "graphs"));
+  } catch {
+    return [];
+  }
+};
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 describe("msh", () => {
   it("prints the package version and the bundled skill", () => {
@@ -55,7 +84,22 @@ nodes:
     const { task } = json("next");
     expect(task.id).toBe("review");
     expect(task.upstream[0].summary).toContain("built");
-    msh("done", "review", "--summary", "fine");
+    // 안내한 마무리 명령에 받은 배정의 token이 들어 있고, token 없는 done은 거절된다
+    expect(task.claim).toMatch(/^[0-9a-f-]{36}$/);
+    // token은 배정을 쥔 쪽(여기선 리드)에게만 보이고, 아닌 쪽에게 --takeover를 기본으로 내밀지 않는다
+    expect(msh("task", "review")).toContain(`msh done review --claim ${task.claim}`);
+    const other = msh("task", "review", "--as", "someone");
+    expect(other).not.toContain(task.claim);
+    expect(other).toMatch(/you do not hold it/);
+    expect(other).not.toMatch(/when finished:/);
+    // 멤버 터미널(MSHR_MEMBER)에서는 --as 없이도 그 멤버로 본다: 리드가 쥔 배정의 token이 보이지 않는다
+    const inMember = execFileSync(process.execPath, [CLI, "task", "review"], { cwd: dir, encoding: "utf8", env: { ...process.env, MSHR_MEMBER: "someone" } });
+    expect(inMember).not.toContain(task.claim);
+    // 지난 배정이면 파일을 읽기 전에 거절한다 (없는 파일이어도 ENOENT가 아니라 배정 안내)
+    expect(() => msh("done", "review", "--claim", "stale", "--file", "missing.md")).toThrow(/no longer assigned to you/);
+    expect(() => msh("done", "review", "--summary", "fine")).toThrow(/needs the claim token.*--takeover/s);
+    expect(() => msh("done", "review", "--claim", "not-mine", "--summary", "fine")).toThrow(/no longer assigned to you/);
+    msh("done", "review", "--claim", task.claim, "--summary", "fine");
     const done = json("wait", "--timeout", "10");
     expect(done.reason).toBe("done");
     expect(done.nodes.ship.status).toBe("succeeded");
@@ -124,21 +168,30 @@ nodes:
       execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: { ...env, MSHR_ROOT: dir } });
     m(dir, "plan");
     m(dir, "members", "up", "--team", "t", "--role", "dev", "--agent", "true", "--term", "./fake-term.mjs");
-    const member = JSON.parse(m(dir, "members", "--json")).members ?? JSON.parse(readFileSync(join(dir, ".mshr", "members.json"), "utf8"));
-    const wt = member["t-dev-1"].worktree as string;
-    expect(wt).toContain(join(dir, ".wt"));
-    const task = JSON.parse(m(wt, "work", "--as", "t-dev-1", "--timeout", "5", "--json")).task;
+    const member = JSON.parse(m(dir, "members", "--json")).members;
+    const session = member["t-dev-1"].session as string;
+    // 띄운 터미널처럼: 이름과 세션 id를 환경으로 받는다. 세션 id 없이 같은 이름으로 부르면 거절된다.
+    expect(() => execFileSync(process.execPath, [CLI, "work", "--as", "t-dev-1", "--timeout", "1"], { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...env, MSHR_ROOT: dir } })).toThrow(
+      /already registered by another session/,
+    );
+    const inTerm = (...args: string[]) =>
+      execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env: { ...env, MSHR_ROOT: dir, MSHR_MEMBER: "t-dev-1", MSHR_SESSION: session } });
+    const task = JSON.parse(inTerm("work", "--as", "t-dev-1", "--timeout", "5", "--json")).task;
     expect(task.id).toBe("edit");
+    const wt = task.workspace as string;
+    expect(wt).toContain(join(dir, ".wt"));
+    expect(wt).toContain(session);
     writeFileSync(join(wt, "a.txt"), "one\ntwo\n");
     writeFileSync(join(wt, "b.txt"), "not my team\n");
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n"); // 본 트리는 아직 그대로
-    m(wt, "done", "edit", "--summary", "added two");
+    m(wt, "done", "edit", "--claim", task.claim, "--summary", "added two");
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\ntwo\n");
     expect(readFileSync(join(dir, "b.txt"), "utf8")).toBe("not my team\n");
     expect(m(dir, "org")).toContain("b.txt [u]");
     expect(run("git", "log", "--oneline").trim().split("\n")).toHaveLength(1);
     m(dir, "members", "down");
     expect(existsSync(wt)).toBe(false);
+    expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
   it("runs headless agent nodes in their own worktrees and applies the result", () => {
     const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
@@ -169,6 +222,35 @@ nodes:
     expect(existsSync(join(dir, ".wt"))).toBe(true);
     expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
+  it("records a failed apply and keeps the workspace of a successful runner", () => {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
+    run("git", "init", "-q");
+    writeFileSync(join(dir, ".gitignore"), ".mshr\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    run("git", "add", "-A");
+    run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1
+runners:
+  fake: 'echo two >> a.txt && touch "$(git rev-parse --git-path index.lock)" && echo DONE'
+runner: fake
+org: { isolation: worktree }
+nodes:
+  edit: { agent: "append two" }
+`);
+    const env = { ...process.env, MSHR_WORKTREES: join(dir, ".wt") };
+    const m = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env });
+    m("plan");
+    m("run", "--foreground");
+    expect(m("status")).toContain("1 failed");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n");
+    const { kept } = JSON.parse(m("worktrees", "--json"));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(kept[0].path, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    const lock = run("git", "-C", kept[0].path, "rev-parse", "--git-path", "index.lock").trim();
+    rmSync(lock);
+    m("worktrees", "clean");
+    expect(existsSync(kept[0].path)).toBe(false);
+  });
   it("keeps a second graph side by side under a name instead of replacing the first", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { run: "echo a" }\n`);
     writeFileSync(join(dir, "other.yaml"), `version: 1\nnodes:\n  b: { run: "echo b" }\n`);
@@ -194,6 +276,16 @@ nodes:
     msh("-g", "g", "export", "g.yaml");
     expect(readFileSync(join(dir, "g.yaml"), "utf8")).toContain("extra:");
     expect(msh("-g", "g", "wait", "--timeout", "1")).not.toMatch(/\bmsh (?!-g)[a-z]/);
+    // 마무리·인계 안내도 같은 그래프를 가리킨다 (기본 그래프의 같은 이름 노드를 끝내지 않게).
+    expect(msh("-g", "g", "why", "ok")).toContain("msh -g g run");
+    expect(() => msh("-g", "g", "plan", "msh work.yaml")).toThrow(/msh work\.yaml/);
+    const instruction = "Verify that help prints msh work";
+    msh("-g", "g", "add", "rev", "--agent", instruction);
+    msh("-g", "g", "run", "--foreground");
+    expect(msh("-g", "g", "task", "rev")).toContain('msh -g g done rev --takeover');
+    expect(msh("-g", "g", "task", "rev")).toContain(instruction);
+    const next = json("-g", "g", "next", "rev");
+    expect(next.commands.done).toMatch(/^msh -g g done rev --claim /);
   });
   it("says when an edit releases a claimed node, and names a missing named graph", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  src: { run: "echo v1" }\n  rev: { agent: "review", needs: [src] }\n`);
@@ -221,11 +313,12 @@ nodes:
     );
     msh("plan");
     msh("run", "--foreground");
-    // 멤버 정보는 msh work가 쓰는 것과 같은 파일에 직접 둔다 (터미널 없이).
+    // msh가 띄우지 않은 멤버: 처음 msh work가 새 세션을 등록하고, 다음 호출에 넘길 --session을 알려 준다.
     const mpath = join(dir, ".mshr", "members.json");
-    const now = new Date().toISOString();
-    writeFileSync(mpath, JSON.stringify({ "u-be": { team: "users", roles: ["backend"], state: "busy", lastSeen: now } }));
-    expect(msh("work", "--as", "u-be", "--timeout", "5")).toContain("u1");
+    const first = JSON.parse(msh("work", "--as", "u-be", "--team", "users", "--role", "backend", "--timeout", "5", "--json"));
+    const u1 = first.task;
+    expect(msh("work", "--as", "u-be", "--session", first.session, "--timeout", "1")).toContain(`--session ${first.session}`);
+    expect(u1.id).toBe("u1");
     expect(() => msh("team", "rm", "users")).toThrow(/still has members: u-be/);
     const r = json("team", "merge", "users", "--into", "todos");
     expect(r).toMatchObject({ ok: true, nodes: 2, members: ["u-be"] });
@@ -238,7 +331,7 @@ nodes:
     expect(JSON.parse(readFileSync(mpath, "utf8"))["u-be"].team).toBe("todos");
     // 진행 중이던 u1은 claim이 그대로고, 옮겨 간 멤버가 끝낼 수 있다.
     expect(msh("show", "u1")).toMatch(/claimed/);
-    msh("done", "u1", "--summary", "ok");
+    msh("done", "u1", "--claim", u1.claim, "--summary", "ok");
     expect(msh("show", "u1")).toMatch(/succeeded/);
     // 이제 멤버가 없는 팀은 지울 수 있다.
     msh("team", "add", "spare");
