@@ -247,6 +247,12 @@ nodes:
     msh("-g", "g", "export", "g.yaml");
     expect(readFileSync(join(dir, "g.yaml"), "utf8")).toContain("extra:");
     expect(msh("-g", "g", "wait", "--timeout", "1")).not.toMatch(/\bmsh (?!-g)[a-z]/);
+    // 마무리·인계 안내도 같은 그래프를 가리킨다 (기본 그래프의 같은 이름 노드를 끝내지 않게).
+    msh("-g", "g", "add", "rev", "--agent", "review");
+    msh("-g", "g", "run", "--foreground");
+    expect(msh("-g", "g", "task", "rev")).toContain('msh -g g done rev --takeover');
+    const next = json("-g", "g", "next", "rev");
+    expect(next.commands.done).toMatch(/^msh -g g done rev --claim /);
   });
   it("says when an edit releases a claimed node, and names a missing named graph", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  src: { run: "echo v1" }\n  rev: { agent: "review", needs: [src] }\n`);

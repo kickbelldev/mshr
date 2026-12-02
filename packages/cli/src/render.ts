@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, graphName, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -100,13 +100,23 @@ export function budgetLine(state: GraphState, events: TimedEvent[]): string {
  * 마무리 명령. token은 그 배정을 받은 쪽(task.claim)에게만 나온다.
  * token이 없다고 --takeover로 바꿔 주지 않는다: takeover는 쥔 쪽 배정을 끝내는 별개의 결정이라 따로 표시한다.
  */
-export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">, msh = "msh"): { done: string; fail: string } | null {
+export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">): { done: string; fail: string } | null {
   if (!task.claim) return null;
   return {
-    done: `${msh} done ${task.id} --claim ${task.claim} --summary "..."${task.result ? " --result-file result.json" : ""}`,
-    fail: `${msh} fail ${task.id} --claim ${task.claim} --reason "..."`,
+    done: mshCommand(`done ${task.id} --claim ${task.claim} --summary "..."${task.result ? " --result-file result.json" : ""}`),
+    fail: mshCommand(`fail ${task.id} --claim ${task.claim} --reason "..."`),
   };
 }
+
+/**
+ * 사람이나 멤버에게 보여 주는 msh 명령은 모두 지금 그래프를 담는다 (그대로 복사해도 같은 그래프를 다루게).
+ * 명령을 만드는 곳(mshCommand)과, 이미 쓰인 안내 글(qualify: 출력, 오류, 멤버 터미널로 보내는 글)이 같은 규칙을 쓴다.
+ */
+export function qualify(text: string): string {
+  const g = graphName();
+  return g ? text.replace(/\bmsh (?!-g )(?=[a-z])/g, `msh -g ${g} `) : text;
+}
+export const mshCommand = (args: string) => qualify(`msh ${args}`);
 
 /** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */
 export function renderTask(task: AgentTask, status?: { status: NodeStatus; claimedBy?: string }): string {
@@ -131,7 +141,7 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
     lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
     if (["ready", "failed", "claimed"].includes(status.status)) {
       lines.push(
-        `lead only, to finish it yourself instead: msh done ${task.id} --takeover --summary "..."` +
+        `lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --summary "..."`)}` +
           (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""),
       );
     }

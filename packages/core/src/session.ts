@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { Refusal, transition } from "./assign.js";
 import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
-import type { GraphSpec } from "./types.js";
+import { patchGraph, type PatchResult } from "./patch.js";
+import type { GraphSpec, PatchOp } from "./types.js";
 import { ensureWorktree, isolationOf, retireWorktree, sharePaths, worktreePath } from "./worktree.js";
 
 /**
@@ -155,17 +156,66 @@ export function memberWorkspace(store: Store, graph: GraphSpec, ref: SessionRef,
   return ensureWorktree(store, { member: ref.name, session: ref.session }, sharePaths(graph));
 }
 
+/** 정리하지 못한 worktree (보존에 실패해 남겨 둔 것). 정리가 끝날 때까지 여기 남아, 다음 msh members down이 다시 시도한다. */
+export interface KeptWorktree {
+  name: string;
+  session: string;
+  path: string;
+  error: string;
+}
+const keptFile = (store: Store) => join(store.dir, "kept-worktrees.json");
+
+/** 정리하지 못하고 남겨 둔 worktree 목록 (읽기 전용). */
+export function keptWorktrees(store: Store): KeptWorktree[] {
+  try {
+    return JSON.parse(readFileSync(keptFile(store), "utf8")) as KeptWorktree[];
+  } catch {
+    return [];
+  }
+}
+
+function editKept(store: Store, fn: (list: KeptWorktree[]) => KeptWorktree[]): void {
+  store.withLock(() => {
+    const next = fn(keptWorktrees(store));
+    const tmp = `${keptFile(store)}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
+    renameSync(tmp, keptFile(store));
+  });
+}
+
+const keptHint = (k: KeptWorktree) =>
+  `${k.name}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock) and run msh members down again; it retries kept worktrees.`;
+
 /**
  * 끝난 세션의 worktree를 치운다 (반영되지 않은 작업은 preserveWork가 refs/mshr/kept/에 남긴다).
- * 남기지 못해 worktree를 그대로 뒀으면 그 안내를 돌려준다: 세션 기록은 이미 끝났으니 부른 쪽이 사람에게 보여 준다.
+ * 남기지 못하면 worktree를 그대로 두고 목록(kept-worktrees.json)에 적어 다음 정리에서 다시 시도하게 하고, 그 안내를 돌려준다.
  */
 function retireSession(store: Store, ref: SessionRef, share?: string[]): string | undefined {
+  const path = memberWorktree(store, ref);
   try {
-    retireWorktree(store, memberWorktree(store, ref), share);
+    retireWorktree(store, path, share);
     return undefined;
   } catch (e) {
-    return `${ref.name}: ${(e as Error).message}`;
+    const k = { name: ref.name, session: ref.session, path, error: (e as Error).message.replace(/^kept the worktree [^:]*: /, "") };
+    editKept(store, (list) => [...list.filter((x) => x.session !== ref.session), k]);
+    return keptHint(k);
   }
+}
+
+/** 남겨 둔 worktree들을 다시 정리해 본다. 아직 안 되는 것의 안내를 돌려준다. */
+function retryKeptOnly(store: Store, list: KeptWorktree[], share?: string[]): string[] {
+  const done = new Set<string>();
+  const still: string[] = [];
+  for (const k of list) {
+    try {
+      retireWorktree(store, k.path, share);
+      done.add(k.session);
+    } catch {
+      still.push(keptHint(k));
+    }
+  }
+  if (done.size > 0) editKept(store, (list) => list.filter((x) => !done.has(x.session)));
+  return still;
 }
 
 const shareOf = (store: Store) => {
@@ -329,9 +379,13 @@ export function stopSessions(
         // 이미 없음
       }
     }
+    // 이번에 실패한 것은 retireSession이 목록에 적는다. 그 전에 남겨 뒀던 것은 여기서 다시 시도한다.
     const left = retireSession(store, { name, session: m.session }, share);
     if (left) warnings.push(left);
   }
+  const fresh = new Set(stopped.map(([, m]) => m.session));
+  const earlier = keptWorktrees(store).filter((k) => !fresh.has(k.session));
+  if (earlier.length > 0) warnings.push(...retryKeptOnly(store, earlier, share));
   return { stopped: stopped.map(([n]) => n), released, warnings };
 }
 
@@ -353,16 +407,37 @@ export function moveSession(store: Store, name: string, team: string, roles?: st
   });
 }
 
-/** 팀 합치기 전에: from 팀의 세션들을 into로 옮길 수 있는지 (격리 방식이 같아야 한다). 안 되면 던진다. */
-export function checkTeamMove(store: Store, graph: GraphSpec, from: string, into: string): void {
-  for (const [name, m] of Object.entries(loadMembers(store))) {
-    if (alive(m) && (m.team === from || m.moveTo === from)) checkMove(graph, name, m, into);
-  }
-}
+const liveIn = (members: Members, team: string) =>
+  Object.entries(members)
+    .filter(([, m]) => alive(m) && (m.team === team || m.moveTo === team))
+    .map(([n]) => n);
 
-/** 팀 합치기 뒤: from 팀의 세션을 into로. 옮긴 이름. */
-export function moveTeamSessions(store: Store, from: string, into: string): string[] {
-  return editMembers(store, (members) => {
+/**
+ * msh team merge <from> --into <to>: from의 owns를 to에 더하고, from의 노드를 to로 배정(진행 중 배정은 유지)하고,
+ * from의 세션들을 to로 옮기고, from을 지운다. 검사(팀, 인원, 격리 방식), 그래프 수정, 세션 이동을 한 잠금 안에서 한다
+ * (그 사이 from에 등록된 세션이 검사 없이 옮겨지지 않게). 세션 하나의 이동과 같은 규칙(checkMove)을 쓴다.
+ */
+export function mergeTeams(store: Store, from: string, into: string): { nodes: number; moved: string[]; result: PatchResult } {
+  return editMembers(store, (members, state) => {
+    const graph = state.graph;
+    if (!graph) throw new Error("no graph");
+    const teams = graph.teams ?? {};
+    if (from === into) throw new Error("cannot merge a team into itself");
+    if (!teams[from]) throw new Error(`unknown team: ${from}`);
+    if (!teams[into]) throw new Error(`unknown team: ${into}`);
+    const moving = liveIn(members, from);
+    for (const name of moving) checkMove(graph, name, members[name]!, into);
+    const total = moving.length + liveIn(members, into).length;
+    const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
+    if (total > perTeam) {
+      throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (msh members down <m>) or raise org.maxPerTeam`);
+    }
+    const owns = [...new Set([...(teams[into]!.owns ?? []), ...(teams[from]!.owns ?? [])])];
+    const assigns: PatchOp[] = Object.entries(graph.nodes)
+      .filter(([, n]) => n.team === from)
+      .map(([id]) => ({ op: "assign", id, team: into, keepClaim: true }));
+    // 배정을 먼저 옮긴다: 팀을 지우는 연산은 그 팀 노드의 team과 role을 지운다. 판(rev)은 이 잠금에서 읽은 그대로여야 한다.
+    const result = patchGraph(store, [...assigns, { op: "team", name: into, team: { ...teams[into]!, owns } }, { op: "team", name: from, team: null }], { rev: state.rev });
     const moved: string[] = [];
     for (const [name, m] of Object.entries(members)) {
       if (!alive(m)) continue;
@@ -372,7 +447,20 @@ export function moveTeamSessions(store: Store, from: string, into: string): stri
       }
       if (m.moveTo === from) m.moveTo = into;
     }
-    return moved;
+    return { nodes: assigns.length, moved, result };
+  });
+}
+
+/** msh team rm: 살아 있는 세션이 있는 팀은 지우지 않는다 (맡을 노드 없이 남는다). 검사와 그래프 수정을 한 잠금 안에서. */
+export function removeTeam(store: Store, team: string): PatchResult {
+  return editMembers(store, (members, state) => {
+    const left = liveIn(members, team);
+    if (left.length > 0) {
+      throw new Error(
+        `team ${team} still has members: ${left.join(", ")}. merge it (msh team merge ${team} --into <t>), move them (msh move <m> --team <t>), or stop them (msh members down --team ${team}) first`,
+      );
+    }
+    return patchGraph(store, [{ op: "team", name: team, team: null }], { rev: state.rev });
   });
 }
 

@@ -14,11 +14,9 @@ import {
   orgSignals,
   isGitRepo,
   isolationOf,
-  checkTeamMove,
   joinSession,
   markIdle,
   moveSession,
-  moveTeamSessions,
   readNotes,
   reconcileMembers,
   routeOf,
@@ -35,7 +33,7 @@ import {
   type TimedEvent,
   type TouchedRecord,
 } from "@mshr/core";
-import { renderTask } from "./render.js";
+import { finishCommands, renderTask } from "./render.js";
 import cmux from "@mshr/term-cmux";
 import herdr from "@mshr/term-herdr";
 import orca from "@mshr/term-orca";
@@ -114,7 +112,7 @@ export async function work(store: Store, caller: Caller, reg: { team?: string; r
           (task.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "")
         : "";
       const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or msh fail) before you get another task.\n` : "";
-      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, session: ref.session, warnings } };
+      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
@@ -136,7 +134,7 @@ export function roleNotesText(store: Store, roles: string[]): string {
 /** msh task: 노드 설명. token은 core(viewTask)가 정한 대로, 보는 쪽이 지금 그 배정을 쥔 세션일 때만 붙는다. */
 export function taskText(store: Store, id: string, viewer?: Caller): CmdResult {
   const { task, status } = viewTask(store, id, viewer);
-  return { text: renderTask(task, status), data: { task, status } };
+  return { text: renderTask(task, status), data: { task, status, commands: finishCommands(task) } };
 }
 
 export interface UpOptions {
@@ -203,50 +201,6 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
 export function moveMember(store: Store, name: string, team: string, roles?: string[]): CmdResult {
   const { deferred } = moveSession(store, name, team, roles);
   return deferred ? { text: `${name} will move to ${team} after its current node`, data: { deferred } } : { text: `${name} moved to ${team}`, data: { deferred } };
-}
-
-const liveIn = (store: Store, team: string) =>
-  Object.entries(loadMembers(store))
-    .filter(([, m]) => m.state !== "dead" && (m.team === team || m.moveTo === team))
-    .map(([n]) => n);
-
-/** msh team rm 안전장치: 살아 있는 멤버가 있는 팀은 지우지 않는다 (멤버가 맡을 노드 없이 남는다). */
-export function checkTeamRemovable(store: Store, team: string): void {
-  const left = liveIn(store, team);
-  if (left.length > 0) {
-    throw new Error(
-      `team ${team} still has members: ${left.join(", ")}. merge it (msh team merge ${team} --into <t>), move them (msh move <m> --team <t>), or stop them (msh members down --team ${team}) first`,
-    );
-  }
-}
-
-/**
- * msh team merge <from> --into <to>: from의 owns를 to에 더하고, from의 노드를 to로 배정하고, from을 지운다.
- * 멤버는 patch가 성공한 뒤 moveMembersAfterMerge로 옮긴다 (진행 중인 노드도 같이 옮겨 가므로 바로 옮긴다).
- */
-export function mergeTeamOps(store: Store, from: string, into: string): PatchOp[] {
-  const graph = deriveState(store.events()).graph;
-  if (!graph) throw new Error("no graph");
-  const teams = graph.teams ?? {};
-  if (from === into) throw new Error("cannot merge a team into itself");
-  if (!teams[from]) throw new Error(`unknown team: ${from}`);
-  if (!teams[into]) throw new Error(`unknown team: ${into}`);
-  checkTeamMove(store, graph, from, into);
-  const total = liveIn(store, from).length + liveIn(store, into).length;
-  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
-  if (total > perTeam) {
-    throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (msh members down <m>) or raise org.maxPerTeam`);
-  }
-  const owns = [...new Set([...(teams[into]!.owns ?? []), ...(teams[from]!.owns ?? [])])];
-  const assigns: PatchOp[] = Object.entries(graph.nodes)
-    .filter(([, n]) => n.team === from)
-    .map(([id]) => ({ op: "assign", id, team: into, keepClaim: true }));
-  // 배정을 먼저 옮긴다: 팀을 지우는 연산은 그 팀 노드의 team과 role을 지운다.
-  return [...assigns, { op: "team", name: into, team: { ...teams[into]!, owns } }, { op: "team", name: from, team: null }];
-}
-
-export function moveMembersAfterMerge(store: Store, from: string, into: string): string[] {
-  return moveTeamSessions(store, from, into);
 }
 
 const signalsPath = (store: Store) => join(store.dir, "signals.json");

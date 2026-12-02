@@ -45,16 +45,15 @@ import {
   type Claim,
   type Caller,
   currentSession,
+  mergeTeams,
+  removeTeam,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
-import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
+import { finishCommands, qualify, renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
-  checkTeamRemovable,
   memberAdapters,
-  mergeTeamOps,
-  moveMembersAfterMerge,
   membersDown,
   membersUp,
   moveMember,
@@ -269,12 +268,8 @@ async function main(argv: string[]): Promise<number> {
   const fileText = (): string | undefined => (values.file !== undefined ? (fileCache ??= readFileSync(values.file, "utf8").trim()) : undefined);
   const text = (): string => fileText() ?? rest.join(" ");
   const json = values.json === true;
-  // 이름 있는 그래프에서는 안내 명령에도 -g를 붙인다 (그대로 복사해도 같은 그래프를 다루게).
-  const withGraph = (t: string) => {
-    const g = graphName();
-    return g ? t.replace(/\bmsh (?!-g )(?=[a-z])/g, `msh -g ${g} `) : t;
-  };
-  const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : withGraph(text));
+  // 이름 있는 그래프에서는 안내 명령에도 -g를 붙인다 (render.ts의 qualify 한 곳에서).
+  const out = (text: string, data: unknown) => console.log(json ? JSON.stringify(data) : qualify(text));
 
   if (values.version) return console.log(VERSION), 0;
   if (!command) return console.log(HELP), 0;
@@ -562,12 +557,8 @@ async function main(argv: string[]): Promise<number> {
           throw new UsageError("usage: msh team add <name> [--owns glob]... [--runner r] | msh team rm <name> | msh team merge <name> --into <t>");
         }
         if (sub === "merge" && !values.into) throw new UsageError("usage: msh team merge <name> --into <t>");
-        if (sub === "rm") checkTeamRemovable(store, name);
-        ops = sub === "merge" ? mergeTeamOps(store, name, values.into!) : [
-          sub === "rm"
-            ? { op: "team", name, team: null }
-            : { op: "team", name, team: { ...(values.owns ? { owns: values.owns } : {}), ...(values.runner ? { runner: values.runner } : {}) } },
-        ];
+        // 팀 합치기와 지우기는 세션 규칙이 걸려 있어 core가 검사부터 기록까지 한 잠금 안에서 한다.
+        ops = sub === "add" ? [{ op: "team", name, team: { ...(values.owns ? { owns: values.owns } : {}), ...(values.runner ? { runner: values.runner } : {}) } }] : [];
       } else if (command === "rm") {
         if (rest.length === 0) needId(rest);
         ops = rest.map((id) => ({ op: "remove", id }));
@@ -582,21 +573,25 @@ async function main(argv: string[]): Promise<number> {
         ops = Array.isArray(parsed) ? parsed : parsed.ops;
         if (!Array.isArray(ops)) throw new UsageError("patch must be a list of ops");
       }
-      if (command === "team" && rest[0] === "merge") {
+      if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
+        let merged: ReturnType<typeof mergeTeams> | undefined;
         try {
-          patchGraph(store, ops);
+          if (rest[0] === "merge") merged = mergeTeams(store, rest[1]!, values.into!);
+          else removeTeam(store, rest[1]!);
         } catch (err) {
           if (!(err instanceof PatchError)) throw err;
           for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
-        const moved = moveMembersAfterMerge(store, rest[1]!, values.into!);
         if (hasStarted(store.events())) startWorker(store);
-        const nodes = ops.filter((o) => o.op === "assign").length;
-        out(`merged team ${rest[1]} into ${values.into}: ${nodes} node(s)${moved.length ? `, members ${moved.join(", ")}` : ""} moved (work in progress kept)`, {
+        if (!merged) {
+          out(`removed team ${rest[1]}`, { ok: true });
+          return 0;
+        }
+        out(`merged team ${rest[1]} into ${values.into}: ${merged.nodes} node(s)${merged.moved.length ? `, members ${merged.moved.join(", ")}` : ""} moved (work in progress kept)`, {
           ok: true,
-          nodes,
-          members: moved,
+          nodes: merged.nodes,
+          members: merged.moved,
         });
         return 0;
       }
@@ -660,7 +655,7 @@ async function main(argv: string[]): Promise<number> {
         out("no agent node is ready", { task: null });
         return 0;
       }
-      out(renderTask(task), { task });
+      out(renderTask(task), { task, commands: finishCommands(task) });
       return 0;
     }
 
@@ -850,7 +845,7 @@ async function tellReleased(store: Store, id: string, by: string | undefined, se
   const m = currentSession(loadMembers(store), { name: by, session });
   if (!m?.term || !m.target) return;
   try {
-    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`);
+    (await adapterFor(m.term)).send(m.target, qualify(`[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`));
   } catch {
     // 전달 실패: 멤버가 done 할 때 거절된다
   }
@@ -908,7 +903,7 @@ function reasonText(reason: string): string {
 main(process.argv.slice(2)).then(
   (code) => (process.exitCode = code),
   (err: unknown) => {
-    console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(qualify(`msh: ${err instanceof Error ? err.message : String(err)}`));
     process.exitCode = err instanceof UsageError ? 2 : 1;
   },
 );

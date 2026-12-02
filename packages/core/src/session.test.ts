@@ -7,7 +7,7 @@ import { claimNext, viewTask } from "./agent.js";
 import { Refusal } from "./assign.js";
 import { runWorker } from "./engine.js";
 import { completeAgent } from "./agent.js";
-import { checkTeamMove, joinSession, loadMembers, memberWorktree, moveSession, startSessions, stopSessions } from "./session.js";
+import { joinSession, keptWorktrees, mergeTeams, loadMembers, memberWorktree, moveSession, startSessions, stopSessions } from "./session.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
@@ -139,7 +139,14 @@ describe("member sessions are owned by one module", () => {
     const { warnings } = stopSessions(store, { names: ["m"] }, () => {});
     expect(warnings.join("\n")).toContain(`kept the worktree ${task.workspace}`);
     expect(existsSync(join(task.workspace!, "a.txt"))).toBe(true);
+    expect(keptWorktrees(store)).toMatchObject([{ name: "m", session: first.session, path: task.workspace }]);
+    // 고친 뒤 같은 명령을 다시 하면 (멤버 기록은 이미 없어도) 남겨 둔 worktree를 다시 정리한다.
     rmSync(resolve(task.workspace!, gitDir, "index.lock"));
+    expect(stopSessions(store, { names: ["m"] }, () => {}).warnings).toEqual([]);
+    expect(existsSync(task.workspace!)).toBe(false);
+    expect(keptWorktrees(store)).toEqual([]);
+    const kept = git("for-each-ref", "--format=%(objectname)", `refs/mshr/kept/${first.session}/`).trim();
+    expect(git("show", `${kept}:a.txt`)).toBe("one\nunfinished\n");
   });
 
   it("pins a commit that could not be applied when done reports it, so it survives the worktree", () => {
@@ -160,7 +167,8 @@ describe("member sessions are owned by one module", () => {
     expect(loadMembers(store)["m"]!.workspace).toBe("worktree");
     expect(() => moveSession(store, "m", "s")).toThrow(/cannot switch/);
     expect(() => joinSession(store, ref, { team: "s" })).toThrow(/cannot switch/);
-    expect(() => checkTeamMove(store, deriveState(store.events()).graph!, "t", "s")).toThrow(/cannot switch/);
+    expect(() => mergeTeams(store, "t", "s")).toThrow(/cannot switch/);
+    expect(deriveState(store.events()).graph!.teams!["t"]).toBeDefined(); // 거절하면 그래프도 그대로
     expect(moveSession(store, "m", "u")).toEqual({ deferred: false }); // 같은 격리 방식이면 옮긴다
     expect(loadMembers(store)["m"]).toMatchObject({ team: "u", workspace: "worktree" });
   });
