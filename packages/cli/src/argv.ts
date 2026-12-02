@@ -1,0 +1,96 @@
+import { parseArgs } from "node:util";
+
+/** msh의 옵션. CLI와 MCP 서버가 같은 정의로 인자를 읽는다. */
+export const CLI_OPTIONS = {
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean", short: "v" },
+  json: { type: "boolean" },
+  foreground: { type: "boolean" },
+  timeout: { type: "string" },
+  summary: { type: "string" },
+  output: { type: "string" },
+  reason: { type: "string" },
+  log: { type: "boolean" },
+  run: { type: "string" },
+  agent: { type: "string" },
+  needs: { type: "string" },
+  inputs: { type: "string", multiple: true },
+  outputs: { type: "string", multiple: true },
+  usd: { type: "string" },
+  runs: { type: "string" },
+  clear: { type: "boolean" },
+  out: { type: "string" },
+  open: { type: "boolean" },
+  cwd: { type: "string" },
+  fingerprint: { type: "string" },
+  replace: { type: "boolean" },
+  runner: { type: "string" },
+  note: { type: "string" },
+  as: { type: "string" },
+  team: { type: "string" },
+  into: { type: "string" },
+  role: { type: "string" },
+  owns: { type: "string", multiple: true },
+  lead: { type: "boolean" },
+  wait: { type: "boolean" },
+  review: { type: "string" },
+  count: { type: "string", short: "n" },
+  term: { type: "string" },
+  group: { type: "string" },
+  retries: { type: "string" },
+  fixes: { type: "string", multiple: true },
+  result: { type: "string" },
+  "result-file": { type: "string" },
+  file: { type: "string" },
+  session: { type: "string" },
+  claim: { type: "string" },
+  takeover: { type: "boolean" },
+  graph: { type: "string", short: "g" },
+  dir: { type: "string", short: "C" },
+  path: { type: "boolean" },
+} as const;
+
+export const parseCli = (argv: string[]) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
+
+/** 전역 옵션(-g 이름 등)을 건너뛴 첫 위치 인자: 명령 이름. */
+export function commandOf(argv: string[]): string | undefined {
+  try {
+    return parseCli(argv).positionals[0];
+  } catch {
+    // 모르는 옵션이 있어도 명령은 찾는다 (CLI가 그 오류를 알린다).
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a === "-g" || a === "--graph" || a === "-C" || a === "--dir") i++;
+      else if (!a.startsWith("-")) return a;
+    }
+    return undefined;
+  }
+}
+
+/**
+ * MCP 서버가 명령 하나를 얼마나 기다릴지 (ms, 0이면 끝날 때까지). 명령이 스스로 기다리는 시간보다 1분 넉넉하게.
+ * run --foreground는 그래프가 끝날 때까지 돈다.
+ */
+export function waitBudgetMs(argv: string[]): number {
+  let values: { timeout?: string; foreground?: boolean; wait?: boolean };
+  let command: string | undefined;
+  try {
+    const p = parseCli(argv);
+    values = p.values;
+    command = p.positionals[0];
+  } catch {
+    return 60_000;
+  }
+  const own = (fallback: number) => {
+    const t = Number(values.timeout ?? fallback);
+    return (Number.isFinite(t) && t > 0 ? t : fallback) * 1000 + 60_000;
+  };
+  if (command === "run" && values.foreground) return 0;
+  if (command === "wait") return own(60);
+  if (command === "work") return own(120);
+  if (command === "ask" && values.wait) return own(600);
+  return 60_000;
+}
+
+/** 보기만 하는 명령. 화면(사이드바, 패널)이 자동 갱신으로 부르므로 최근 프로젝트 기록을 바꾸지 않는다. */
+export const READ_ONLY = new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);

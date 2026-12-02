@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "mshr": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "if [ -x ./bin/msh ]; then exec ./bin/msh mcp; fi; for R in \"${PLUGIN_ROOT:-}\" \"${CLAUDE_PLUGIN_ROOT:-}\"; do if [ -n \"$R\" ] && [ -x \"$R/bin/msh\" ]; then exec \"$R/bin/msh\" mcp; fi; done; exec msh mcp"
+      ],
+      "cwd": "."
+    }
+  }
+}

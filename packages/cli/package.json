@@ -22,8 +22,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node ../../scripts/copy-skill.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "build": "node ../../scripts/build-ui.mjs && tsc -p tsconfig.json && node ../../scripts/copy-skill.mjs",
+    "typecheck": "node ../../scripts/build-ui.mjs && tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json"
   },
   "dependencies": {
     "@mshr/core": "workspace:*",
@@ -46,5 +46,8 @@
   "author": "kickbelldev",
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "preact": "^10.29.8"
   }
 }

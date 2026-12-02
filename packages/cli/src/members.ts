@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   bootPrompt,
   claimAgentNode,
@@ -280,7 +280,9 @@ export function orgView(store: Store): CmdResult {
 export function mshShimDir(store: Store): string {
   const dir = join(store.dir, "bin");
   mkdirSync(dir, { recursive: true });
-  const cli = fileURLToPath(new URL("./index.js", import.meta.url));
+  // dist/members.js 옆의 index.js, 또는 단일 파일 번들이면 이 파일 자신.
+  const self = fileURLToPath(import.meta.url);
+  const cli = basename(self) === "members.js" ? join(dirname(self), "index.js") : self;
   const shim = join(dir, "msh");
   writeFileSync(shim, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"\n`);
   chmodSync(shim, 0o755);

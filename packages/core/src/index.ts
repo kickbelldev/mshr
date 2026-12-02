@@ -2,8 +2,8 @@ export { mshCommand } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, TimedEvent } from "./events.js";
-export { graphName, Store, STATE_DIR, type CacheEntry } from "./store.js";
-export { deriveState, depOutputs, hasStarted, isOk, isTerminal, launchable, publicNodeState, type GraphState, type NodeState } from "./state.js";
+export { graphName, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
+export { deriveState, depOutputs, hasStarted, isOk, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type Transition } from "./state.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
@@ -26,7 +26,7 @@ export { summarize } from "./engine.js";
 export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, viewTask, type ClaimOptions } from "./agent.js";
-export { canTake, routeOf, type Route } from "./runners.js";
+export { canTake, ownerLabel, routeOf, type Route } from "./runners.js";
 export { globsOverlap } from "./graph.js";
 export {
   ASK_STALL_MS,
@@ -87,4 +87,5 @@ export { evalCondition, listEntries, nextReshape, planOps, valueAt } from "./res
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).
 export { isGitRepo, isolationOf, keptWorktrees, retryKeptWorktrees, RETRY_KEPT_COMMAND, sharePaths, worktreePath, type KeptWorktree, type ApplyPlan, type WorktreeOwner, type SyncResult } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
-export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch } from "./map.js";
+export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch, type Pace, paceOf } from "./map.js";
+export { Latest } from "./latest.js";

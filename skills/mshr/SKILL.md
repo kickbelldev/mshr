@@ -51,6 +51,7 @@ nodes:
 
 Node fields:
 - `run`: shell command, executed by msh. Or `agent`: an instruction for you. Exactly one.
+- `title`: a short human-readable name ("Build the parser"). `msh map` and the plugin views show it next to the id. Keep ids short and stable; titles can change without invalidating the cache.
 - `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
@@ -211,7 +212,7 @@ How to split work for runners:
 - One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.
 - Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
-- Use a cheaper model for simple nodes.
+- Use a cheaper model for simple nodes: define a runner whose command passes `--model` (like `cheap` above). The map shows each agent node's runner and model.
 
 When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
 

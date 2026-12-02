@@ -1,8 +1,8 @@
 #!/usr/bin/env node
+import { commandOf, parseCli, READ_ONLY } from "./argv.js";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   claimNext,
@@ -51,9 +51,13 @@ import {
   keptWorktrees,
   retryKeptWorktrees,
   sharePaths,
+  projectRoot,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
+import { serveMcp } from "./mcp.js";
+import { recentFor, recentProjects, recordProject } from "./recent.js";
+import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { finishCommands, renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -68,14 +72,19 @@ import {
   work,
 } from "./members.js";
 
-const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+// 플러그인용 단일 파일 번들(plugin/lib/msh.mjs)에서는 빌드 때 버전을 넣는다.
+declare const __MSH_VERSION__: string | undefined;
+const VERSION: string =
+  typeof __MSH_VERSION__ === "string"
+    ? __MSH_VERSION__
+    : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 /**
- * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소에서는 skills/mshr/를 본다.
+ * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소와 플러그인 번들(plugin/lib)은 skills/mshr/를 본다.
  */
 function skillPath(part?: string): string {
   const file = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`, `../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
   const found = candidates.find((p) => existsSync(p));
   if (!found) throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
   return found;
@@ -87,6 +96,7 @@ Plan
   msh init                     create .mshr/ state directory
   msh plan [file|-] [--replace]   validate and load a graph (YAML or JSON, default mshr.yaml)
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
+  msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
@@ -131,6 +141,9 @@ Org (teams own features; members are interactive agent sessions in a team, with 
 Setup
   msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams' prints the guide for teams of interactive members
+  msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
+  msh projects                 projects where msh was used lately, with the graph last used there
+  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
 
 Inspect
   msh status                   one-screen summary
@@ -153,7 +166,7 @@ function helpFor(command: string): string {
     while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]!) && !/^\s+msh /.test(lines[i + 1]!)) picked.push(lines[++i]!);
   }
   if (picked.length === 0) return HELP;
-  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), --json, --help"].join("\n");
+  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
 
 class UsageError extends Error {}
@@ -183,26 +196,41 @@ const list = (v: string | undefined): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+/**
+ * 이 명령이 실제로 연 그래프. 세션 기록(trace)과 최근 프로젝트 기록은 이것만 적는다:
+ * 도움말처럼 그래프를 열지 않은 명령은 아무것도 남기지 않는다.
+ */
+let used: Store | undefined;
+const opened = (store: Store): Store => (used = store);
+
+/** plan: 그래프를 열거나, 없으면 이 프로젝트(가장 가까운 루트, 없으면 지금 폴더)에 만든다. */
+const openOrInit = (): Store => opened(Store.find(process.cwd()) ?? Store.init(projectRoot(process.cwd()) ?? process.cwd()));
+/**
+ * 편집(add, rm …): 프로젝트가 아직 없을 때만 새로 만든다. 프로젝트는 있는데 요청한 그래프가 없으면 멈춘다
+ * (다른 그래프를 고치거나 엉뚱한 곳에 새 그래프를 만들지 않게).
+ */
+const openForEdit = (): Store => (Store.find(process.cwd()) || projectRoot(process.cwd()) !== null ? requireStore() : opened(Store.init(process.cwd())));
+
 function requireStore(): Store {
   const store = Store.find(process.cwd());
   if (!store) {
-    // 이름 있는 그래프만 있을 수 있다
-    for (let dir = process.cwd(); ; dir = dirname(dir)) {
-      const names = Store.graphs(dir);
-      if (names.length > 0) {
-        throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
-      }
-      if (graphName() && existsSync(join(dir, ".mshr", "events.jsonl"))) {
+    // 프로젝트 경계 안에서만 본다 (projectRoot): 하위 프로젝트에서 상위 프로젝트의 그래프로 넘어가지 않는다.
+    const root = projectRoot(process.cwd());
+    if (root !== null) {
+      const names = Store.graphs(root);
+      if (graphName() && Store.has(root)) {
         throw new UsageError(
-          `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir}; ` +
-            "this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)",
+          `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${root}; ` +
+            `this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`,
         );
       }
-      if (dirname(dir) === dir) break;
+      throw new UsageError(
+        `no ${graphName() ? `graph ${graphName()}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`,
+      );
     }
     throw new UsageError(`no .mshr/ found. run \`${mshCommand("plan")} <file>\` first`);
   }
-  return store;
+  return opened(store);
 }
 
 function startWorker(store: Store): void {
@@ -214,60 +242,20 @@ function startWorker(store: Store): void {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function main(argv: string[]): Promise<number> {
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      help: { type: "boolean", short: "h" },
-      version: { type: "boolean", short: "v" },
-      json: { type: "boolean" },
-      foreground: { type: "boolean" },
-      timeout: { type: "string" },
-      summary: { type: "string" },
-      output: { type: "string" },
-      reason: { type: "string" },
-      log: { type: "boolean" },
-      run: { type: "string" },
-      agent: { type: "string" },
-      needs: { type: "string" },
-      inputs: { type: "string", multiple: true },
-      outputs: { type: "string", multiple: true },
-      usd: { type: "string" },
-      runs: { type: "string" },
-      clear: { type: "boolean" },
-      out: { type: "string" },
-      open: { type: "boolean" },
-      cwd: { type: "string" },
-      fingerprint: { type: "string" },
-      replace: { type: "boolean" },
-      runner: { type: "string" },
-      note: { type: "string" },
-      as: { type: "string" },
-      session: { type: "string" },
-      team: { type: "string" },
-      into: { type: "string" },
-      role: { type: "string" },
-      owns: { type: "string", multiple: true },
-      lead: { type: "boolean" },
-      wait: { type: "boolean" },
-      review: { type: "string" },
-      count: { type: "string", short: "n" },
-      term: { type: "string" },
-      group: { type: "string" },
-      retries: { type: "string" },
-      fixes: { type: "string", multiple: true },
-      result: { type: "string" },
-      "result-file": { type: "string" },
-      file: { type: "string" },
-      graph: { type: "string", short: "g" },
-      path: { type: "boolean" },
-      claim: { type: "string" },
-      takeover: { type: "boolean" },
-    },
-  });
+  const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
-  // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다.
-  if (values.graph) process.env.MSHR_GRAPH = values.graph;
+  // 명시한 것이 물려받은 것을 이긴다. -C <폴더>: 그 폴더의 프로젝트를 본다 (물려받은 MSHR_ROOT·MSHR_GRAPH는 쓰지 않는다).
+  // 패널·MCP처럼 대상을 정해서 부르는 쪽은 늘 -C를 넘긴다: 멤버 세션 등에서 물려받은 환경이 그 대상을 덮지 못하게.
+  if (values.dir !== undefined) {
+    process.chdir(resolve(values.dir));
+    delete process.env.MSHR_ROOT;
+    delete process.env.MSHR_GRAPH;
+  }
+  // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다. -g ""·-g main은 기본 그래프.
+  if (values.graph !== undefined) {
+    if (values.graph && values.graph !== "main") process.env.MSHR_GRAPH = values.graph;
+    else delete process.env.MSHR_GRAPH;
+  }
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
   // 필요할 때 읽는다: done/fail은 대상 노드를 확인한 뒤에 읽는다.
   let fileCache: string | undefined;
@@ -282,6 +270,29 @@ async function main(argv: string[]): Promise<number> {
   if (values.help) return console.log(helpFor(command)), 0;
 
   switch (command) {
+    case "mcp": {
+      await serveMcp(fileURLToPath(import.meta.url), VERSION);
+      return 0;
+    }
+
+    case "projects": {
+      const list = recentProjects();
+      out(list.map((p) => `${p.path}${p.graph ? `  (-g ${p.graph})` : ""}`).join("\n") || "no projects yet", { projects: list });
+      return 0;
+    }
+
+    case "last": {
+      // 화면(Claude 패널)이 따라갈 대상: 이 세션에서 msh가 마지막으로 실제로 다룬 그래프, 그리고 이 폴더 프로젝트의 최근 기록.
+      const session = sessionOf();
+      const call = session ? (lastCall(session) ?? null) : null;
+      const project = recentFor(process.cwd()) ?? null;
+      out(
+        [call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"),
+        { call, project, file: session ? recordPath(session) : null },
+      );
+      return 0;
+    }
+
     case "skill": {
       const path = skillPath(rest[0]);
       if (values.path) console.log(path);
@@ -290,7 +301,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "init": {
-      const store = Store.init(process.cwd());
+      const store = opened(Store.init(process.cwd()));
       out(`initialized ${store.dir}`, { ok: true, dir: store.dir });
       return 0;
     }
@@ -305,7 +316,7 @@ async function main(argv: string[]): Promise<number> {
         else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
         return 1;
       }
-      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      const store = openOrInit();
       if (workerPid(store) !== null) {
         throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
       }
@@ -548,7 +559,7 @@ async function main(argv: string[]): Promise<number> {
     case "dep":
     case "rerun":
     case "patch": {
-      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      const store = openForEdit();
       let ops: PatchOp[];
       if (command === "add") {
         const id = needId(rest);
@@ -921,11 +932,35 @@ function reasonText(reason: string): string {
   }
 }
 
+/** 그래프를 다루지 않거나 화면이 스스로 읽는 명령: 세션의 마지막 호출로 적지 않는다. */
+const NOT_A_CALL = new Set(["skill", "help", "projects", "mcp", "__worker", "last"]);
+
+/**
+ * 에이전트 세션에서 돈 호출이면 그 세션의 마지막 호출로 실제 대상(프로젝트 루트, 그래프)을 적는다 (trace.ts).
+ * 성공·실패와 상관없이 그래프를 열었으면 적는다: 실패한 run도 그 그래프를 다룬 호출이다. 열지 않았으면(도움말 등) 적지 않는다.
+ */
+function traceCall(): void {
+  const command = commandOf(process.argv.slice(2));
+  const session = sessionOf();
+  if (!session || !used || command === undefined || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1") return;
+  recordCall(session, { dir: used.root, ...(used.graph ? { graph: used.graph } : {}), command });
+}
+
 main(process.argv.slice(2)).then(
-  (code) => (process.exitCode = code),
+  (code) => {
+    process.exitCode = code;
+    traceCall();
+    // 그래프를 쓰거나 바꾸는 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
+    // 보기만 하는 명령은 기록하지 않는다: 열어 둔 화면의 자동 갱신이 다른 프로젝트를 맨 앞으로 올리지 않게.
+    const command = commandOf(process.argv.slice(2));
+    if (code === 0 && used && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
+      recordProject(used.root, Date.now(), used.graph);
+    }
+  },
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = err instanceof UsageError ? 2 : 1;
+    traceCall();
   },
 );
 

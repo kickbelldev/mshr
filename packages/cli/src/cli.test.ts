@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tempDir } from "./testdir.js";
 
 // 빌드된 CLI로 실제 백그라운드 워커까지 포함한 흐름을 확인한다 (pnpm test가 먼저 빌드한다).
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -12,31 +12,9 @@ const msh = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args]
 const json = (...args: string[]) => JSON.parse(msh(...args, "--json"));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "mshr-cli-"));
+  dir = tempDir("mshr-cli-");
 });
-// 백그라운드 워커가 아직 .mshr에 쓰는 중이면 지우다가 ENOTEMPTY가 난다 (macOS). 워커가 끝날 때까지 기다린 뒤 지운다.
-afterEach(async () => {
-  const pids = [join(dir, ".mshr", "worker.pid"), ...listGraphs().map((g) => join(dir, ".mshr", "graphs", g, "worker.pid"))]
-    .filter((f) => existsSync(f))
-    .map((f) => Number(readFileSync(f, "utf8").trim()))
-    .filter((pid) => Number.isInteger(pid) && pid > 0);
-  for (const pid of pids) {
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {
-      // 이미 끝남
-    }
-  }
-  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
-const listGraphs = () => {
-  try {
-    return readdirSync(join(dir, ".mshr", "graphs"));
-  } catch {
-    return [];
-  }
-};
+// 백그라운드 워커가 아직 .mshr에 쓰는 중이면 지우다가 ENOTEMPTY가 난다 (macOS): 워커가 끝나길 기다린 뒤 지운다.
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -45,6 +23,24 @@ const alive = (pid: number) => {
     return false;
   }
 };
+function workerPids(root: string): number[] {
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith("worker.pid"));
+  return files.map((f) => Number(readFileSync(join(root, f), "utf8").trim())).filter((pid) => pid > 0 && alive(pid));
+}
+afterEach(() => {
+  for (const until = Date.now() + 8_000; Date.now() < until; ) {
+    let pids: number[] = [];
+    try {
+      pids = workerPids(dir);
+    } catch {
+      // 워커가 잠금 파일을 지우는 중
+      continue;
+    }
+    if (pids.length === 0) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 describe("msh", () => {
   it("prints the package version and the bundled skill", () => {
@@ -287,6 +283,15 @@ nodes:
     const next = json("-g", "g", "next", "rev");
     expect(next.commands.done).toMatch(/^msh -g g done rev --claim /);
   });
+  it("puts who handles each agent node in status --json", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  mine: { agent: "x" }\n  qa: { agent: "y", role: qa }\n`);
+    msh("plan");
+    msh("run", "--foreground");
+    const nodes = json("status").nodes;
+    expect(nodes.mine).toMatchObject({ status: "ready", route: { kind: "lead" }, owner: "lead agent" });
+    expect(nodes.qa).toMatchObject({ status: "ready", route: { kind: "role", role: "qa" }, owner: "role qa" });
+    expect(msh("status")).toMatch(/qa .*role qa: y/);
+  });
   it("says when an edit releases a claimed node, and names a missing named graph", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  src: { run: "echo v1" }\n  rev: { agent: "review", needs: [src] }\n`);
     msh("plan");
@@ -297,6 +302,21 @@ nodes:
     expect(() => execFileSync(process.execPath, [CLI, "status"], { cwd: dir, encoding: "utf8", env, stdio: "pipe" })).toThrow(
       /named graph "nope" \(from MSHR_GRAPH\) not found/,
     );
+  });
+  it("lets -C name the project over an inherited MSHR_ROOT/MSHR_GRAPH", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  here: { run: "echo" }\n`);
+    msh("plan");
+    const other = tempDir("mshr-other-");
+    try {
+      writeFileSync(join(other, "mshr.yaml"), `version: 1\nnodes:\n  there: { run: "echo" }\n`);
+      execFileSync(process.execPath, [CLI, "plan"], { cwd: other });
+      const env = { ...process.env, MSHR_ROOT: other, MSHR_GRAPH: "nope" };
+      const st = (args: string[]) => JSON.parse(execFileSync(process.execPath, [CLI, ...args, "status", "--json"], { cwd: "/", encoding: "utf8", env }));
+      expect(Object.keys(st(["-C", dir]).nodes)).toEqual(["here"]);
+      expect(Object.keys(st(["-C", dir, "-g", "main"]).nodes)).toEqual(["here"]);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
   });
   it("merges a team into another, keeping work in progress, and refuses to remove a team with members", () => {
     writeFileSync(

@@ -1,7 +1,8 @@
 import { budgetUse } from "./budget.js";
-import type { TimedEvent } from "./events.js";
-import { deriveState } from "./state.js";
-import type { GraphSpec, NodeSpec } from "./types.js";
+import type { FinishStatus, TimedEvent } from "./events.js";
+import { deriveState, isTerminal, type NodeState, type Transition } from "./state.js";
+import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
+import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
 
 /**
  * msh map에 쓸 실행 기록: 마지막 plan 이후 이벤트를 노드별 시간 구간으로 묶는다.
@@ -13,20 +14,37 @@ export interface MapSegment {
   start: number;
   /** 아직 안 끝났으면 없음. */
   end?: number;
-  status?: string;
+  /** 이 구간이 어떻게 됐나. 화면은 이 값만 쓴다 (core가 정한다: 상태 변화에서 따라 나온다). */
+  status: SegmentStatus;
   by?: string;
   summary?: string;
   costUsd?: number;
 }
 
+/**
+ * running: 도는 중·맡아서 일하는 중. waiting: 맡을 쪽을 기다림. stopped: 결과 없이 끝남 (재실행·다시 평가·삭제로 중단).
+ * 나머지는 받아들여진 finish의 결과.
+ */
+export type SegmentStatus = "running" | "waiting" | "stopped" | FinishStatus;
+
 export interface MapNode {
   id: string;
+  /** 사람이 읽는 이름 (NodeSpec.title). */
+  title?: string;
   kind: "run" | "agent";
   text: string;
   needs: string[];
   team?: string;
   role?: string;
   runner?: string;
+  /** 러너 명령에서 읽은 모델 (--model, -m). */
+  model?: string;
+  /** 누가 처리하나 (core의 routeOf). 에이전트 노드만. */
+  route?: Route;
+  /** route를 사람이 읽는 이름으로 (ownerLabel): lead agent, team a/backend, role qa, 러너 이름. */
+  owner?: string;
+  /** 지금 맡고 있는 쪽 (멤버 이름 등). */
+  claimedBy?: string;
   optional?: boolean;
   outputs?: string[];
   /** 마지막 상태 (지워진 노드는 removed). */
@@ -36,6 +54,8 @@ export interface MapNode {
   /** 몇 번째 그래프 수정에서 지워졌나. */
   removed?: number;
   result?: unknown;
+  /** 지금 상태를 만든 시도의 요약 (끝난 노드만, result와 같은 규칙). 다시 도는 중이면 없다: 이전 시도의 것을 지금 실행에 붙이지 않는다. */
+  summary?: string;
   segments: MapSegment[];
 }
 
@@ -50,16 +70,48 @@ export interface MapData {
   source?: string;
   graph?: string;
   startedAt: string;
-  /** 마지막 이벤트까지의 초. */
+  /**
+   * 계획부터의 초. 아직 열린 구간(도는 중, 기다리는 중)이 있으면 조회 시각까지, 다 끝났으면 마지막 이벤트까지.
+   * 열린 구간의 끝은 이 값이다 (지도 UI가 막대를 여기까지 그린다).
+   */
   duration: number;
   nodes: MapNode[];
+  /**
+   * 화면이 얼마나 자주 다시 읽을지 (지도 화면, MCP, Claude 패널이 모두 이것을 쓴다).
+   * fast: 도는 노드, 맡은 노드, 곧 시작할 노드(명령, 헤드리스 러너)가 있다.
+   * slow: 아직 안 끝났지만 지금은 사람·에이전트·팀원을 기다린다 (다른 세션이 바꿀 수 있다).
+   * stop: 다 끝났다.
+   */
+  pace: Pace;
   patches: MapPatch[];
   budget?: { usd?: number; agentRuns?: number; spent: { usd: number; runs: number }; reachedAt?: number };
+  /** 노드가 쓰는 러너의 명령 (이름 → 명령). */
+  runners?: Record<string, string>;
+}
+
+export type Pace = "fast" | "slow" | "stop";
+
+export function paceOf(nodes: Pick<MapNode, "status" | "kind" | "route">[]): Pace {
+  const soon = (n: Pick<MapNode, "status" | "kind" | "route">) =>
+    n.status === "running" || n.status === "claimed" || (n.status === "ready" && (n.kind === "run" || n.route?.kind === "headless"));
+  if (nodes.some(soon)) return "fast";
+  if (nodes.some((n) => n.status === "pending" || n.status === "ready")) return "slow";
+  return "stop";
+}
+
+/** 러너 명령에서 모델 이름을 읽는다 (--model x, --model=x, -m x). */
+export function modelOf(command: string): string | undefined {
+  return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
 
 const SUMMARY_LINES = 6;
+const clip = (summary: string) => summary.split("\n").slice(0, SUMMARY_LINES).join("\n");
 
-export function buildMapData(events: TimedEvent[], graphName?: string): MapData | null {
+/** 열린 구간이 있는 상태와 그 구간의 종류. 노드는 이 상태에 있는 동안만 열린 구간을 가진다. */
+const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "run", claimed: "work", ready: "wait" };
+
+/** now: 조회 시각 (ms). 열린 구간은 여기까지 잰다. */
+export function buildMapData(events: TimedEvent[], graphName?: string, now = Date.now()): MapData | null {
   let first = -1;
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i]!.type === "plan") {
@@ -87,10 +139,6 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
     list.push(s);
     segments.set(id, list);
   };
-  const close = (id: string, t: number) => {
-    const s = open(id);
-    if (s) s.end = t;
-  };
   const patches: MapPatch[] = [];
   let graph: GraphSpec = plan.graph;
   for (const [id, n] of Object.entries(graph.nodes)) {
@@ -99,94 +147,99 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
   }
   let reachedAt: number | undefined;
 
-  for (const e of evs.slice(1)) {
+  /** 그래프 수정 기록 (생긴 곳, 지워진 곳). 노드 상태와 따로 그래프 모양만 본다. */
+  const recordPatch = (e: Extract<TimedEvent, { type: "patch" }>, t: number) => {
+    const before = new Set(Object.keys(graph.nodes));
+    graph = e.graph;
+    const after = new Set(Object.keys(graph.nodes));
+    const added = [...after].filter((id) => !before.has(id));
+    const removed = [...before].filter((id) => !after.has(id));
+    // rerun만 있는 수정도 언제 다시 돌렸는지 보이게 남긴다.
+    patches.push({ t, ops: e.ops.map((o) => o.op), added, removed });
+    const n = patches.length;
+    for (const id of added) {
+      origin.set(id, n);
+      removedAt.delete(id);
+    }
+    // 한 패치 안에서 같은 ID를 삭제하고 다시 추가하면 전후 ID 목록은 같지만 새 노드다.
+    for (const op of e.ops) {
+      if (op.op === "remove" && after.has(op.id)) origin.set(op.id, n);
+    }
+    for (const id of removed) removedAt.set(id, n);
+    for (const [id, spec] of Object.entries(graph.nodes)) specs.set(id, spec);
+  };
+
+  /**
+   * 타임라인은 이벤트를 따로 해석하지 않고 deriveState가 낸 상태 변화만 그린다.
+   * 도는 중·맡음·대기 상태를 떠나면 그 구간이 닫히고, 들어가면 새 구간이 열린다.
+   * 받아들여진 finish의 결과(상태, 요약, 비용)는 그때 닫히는 구간에 붙는다.
+   */
+  const follow = (e: TimedEvent, changes: Transition[], nodes: ReadonlyMap<string, NodeState>) => {
     const t = at(e);
-    switch (e.type) {
-      case "patch": {
-        const before = new Set(Object.keys(graph.nodes));
-        graph = e.graph;
-        const after = new Set(Object.keys(graph.nodes));
-        const added = [...after].filter((id) => !before.has(id));
-        const removed = [...before].filter((id) => !after.has(id));
-        // rerun만 있는 수정도 언제 다시 돌렸는지 보이게 남긴다.
-        patches.push({ t, ops: e.ops.map((o) => o.op), added, removed });
-        const n = patches.length;
-        for (const id of added) {
-          if (!origin.has(id) || removedAt.has(id)) origin.set(id, n);
-          removedAt.delete(id);
-        }
-        for (const id of removed) {
-          removedAt.set(id, n);
-          close(id, t);
-        }
-        for (const [id, spec] of Object.entries(graph.nodes)) specs.set(id, spec);
-        break;
-      }
-      case "start":
-        if (e.key === "") break; // 시작 못 한 노드를 바로 실패로 둘 때
-        close(e.id, t);
-        push(e.id, { kind: "run", start: t });
-        break;
-      case "ready":
-        if (!open(e.id)) push(e.id, { kind: "wait", start: t });
-        break;
-      case "claim": {
-        const s = open(e.id);
-        if (s?.kind === "wait") s.end = t;
-        push(e.id, { kind: "work", start: t, ...(e.by ? { by: e.by } : {}) });
-        break;
-      }
-      case "release":
-        for (const id of e.ids) {
-          close(id, t);
-          push(id, { kind: "wait", start: t });
-        }
-        break;
-      case "requeue":
-        for (const id of e.ids) close(id, t);
-        break;
-      case "budget":
-        reachedAt ??= t;
-        break;
-      case "finish": {
-        const summary = e.summary.split("\n").slice(0, SUMMARY_LINES).join("\n");
-        if (e.status === "cached" || e.status === "skipped") {
-          push(e.id, { kind: e.status === "cached" ? "cache" : "skip", start: t, end: t, status: e.status, summary });
-          break;
-        }
-        let s = open(e.id);
-        if (!s) {
-          s = { kind: "work", start: t };
-          push(e.id, s);
-        }
-        Object.assign(s, { end: t, status: e.status, summary, ...(e.costUsd ? { costUsd: e.costUsd } : {}) });
-        break;
+    if (e.type === "patch") recordPatch(e, t);
+    if (e.type === "budget") reachedAt ??= t;
+    for (const { id, from, to } of changes) {
+      const result =
+        e.type === "finish" && e.id === id
+          ? { status: e.status, summary: clip(e.summary), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
+          : undefined;
+      const s = from && LIVE[from] ? open(id) : undefined;
+      // 결과는 시도(run, work)에만 붙는다. 대기는 결과 없이 닫고, 대기에서 바로 끝냈으면(msh done/fail) 길이 0인 작업 구간에 결과를 둔다.
+      // 결과 없이 닫힌 시도는 중단(stopped).
+      if (s?.kind === "wait") {
+        s.end = t;
+        if (result) push(id, { kind: "work", start: t, end: t, ...result });
+      } else if (s) Object.assign(s, { end: t }, result ?? { status: "stopped" });
+      else if (result && (to === "cached" || to === "skipped")) push(id, { kind: to === "cached" ? "cache" : "skip", start: t, end: t, ...result });
+      else if (result) push(id, { kind: "work", start: t, end: t, ...result }); // 맡은 기록 없이 결과만 (msh done)
+      const kind = to && LIVE[to];
+      if (kind) {
+        const by = kind === "work" ? nodes.get(id)?.claimedBy : undefined;
+        push(id, { kind, start: t, status: kind === "wait" ? "waiting" : "running", ...(by ? { by } : {}) });
       }
     }
-  }
+  };
+  const state = deriveState(evs, follow);
 
   const last = evs.at(-1)!;
-  const duration = at(last);
-  const state = deriveState(events);
-  const results = new Map<string, unknown>();
-  for (const e of evs) if (e.type === "finish" && e.result !== undefined) results.set(e.id, e.result);
+  const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
+  const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
+  const runners: Record<string, string> = {};
+  const commandOf = (name: string): string | undefined => {
+    const r = graph.runners?.[name] ?? PRESET_RUNNERS[name];
+    return typeof r === "string" ? r : r?.command;
+  };
   const nodes: MapNode[] = [...specs].map(([id, n]) => {
     const segs = segments.get(id) ?? [];
-    const status = state.nodes.get(id)?.status ?? "removed";
+    const runner = n.agent !== undefined ? runnerName(graph, n) : undefined;
+    const command = runner && runner !== "host" ? commandOf(runner) : undefined;
+    if (runner && command) runners[runner] = command;
+    const model = command ? modelOf(command) : undefined;
+    const ns = state.nodes.get(id);
+    const status = ns?.status ?? "removed";
+    // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
+    const done = ns && isTerminal(ns.status) ? ns : undefined;
+    const summary = done?.summary ? clip(done.summary) : undefined;
+    const route = n.agent !== undefined ? routeOf(graph, n) : undefined;
     return {
       id,
+      ...(n.title ? { title: n.title } : {}),
       kind: n.agent !== undefined ? "agent" : "run",
       text: n.agent ?? n.run ?? "",
       needs: n.needs ?? [],
       ...(n.team ? { team: n.team } : {}),
       ...(n.role ? { role: n.role } : {}),
-      ...(n.agent !== undefined && (n.runner ?? graph.runner) ? { runner: n.runner ?? graph.runner } : {}),
+      ...(runner ? { runner } : {}),
+      ...(model ? { model } : {}),
+      ...(route ? { route, owner: ownerLabel(route) } : {}),
+      ...(ns?.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
       ...(n.optional ? { optional: true } : {}),
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
       origin: origin.get(id) ?? 0,
       ...(removedAt.has(id) ? { removed: removedAt.get(id) } : {}),
-      ...(results.has(id) ? { result: results.get(id) } : {}),
+      ...(done?.result !== undefined ? { result: done.result } : {}),
+      ...(summary ? { summary } : {}),
       segments: segs,
     };
   });
@@ -197,7 +250,9 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
     startedAt: plan.ts,
     duration,
     nodes,
+    pace: paceOf(nodes),
     patches,
+    ...(Object.keys(runners).length ? { runners } : {}),
     ...(budget || reachedAt !== undefined
       ? { budget: { ...(budget ?? {}), spent: budgetUse(events), ...(reachedAt !== undefined ? { reachedAt } : {}) } }
       : {}),

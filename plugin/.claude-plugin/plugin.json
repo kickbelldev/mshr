@@ -7,5 +7,15 @@
   },
   "homepage": "https://github.com/kickbelldev/mshr",
   "repository": "https://github.com/kickbelldev/mshr",
-  "license": "MIT"
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "mcpServers": {
+    "mshr": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/msh",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "icon": "./assets/icon.png"
 }

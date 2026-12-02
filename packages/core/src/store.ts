@@ -7,13 +7,14 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Event, TimedEvent } from "./events.js";
 
 export interface CacheEntry {
@@ -26,11 +27,45 @@ export interface CacheEntry {
 }
 
 export const STATE_DIR = ".mshr";
+const EVENTS = "events.jsonl";
 
 export { graphName } from "./commands.js";
 
+/** name 그래프의 폴더. name이 없으면 기본 그래프 (환경을 보지 않는다). */
+const graphDir = (root: string, name: string | undefined): string => (name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR));
+
+/** 지금 고른 그래프(-g, MSHR_GRAPH)의 폴더. */
 export function stateDir(root: string, name = graphName()): string {
-  return name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
+  return graphDir(root, name);
+}
+
+/**
+ * 경로의 정규 이름: 심볼릭 링크를 푼 물리 경로. 최근 기록·세션 기록·비교가 모두 이 이름을 쓴다.
+ * 아직 없는 경로도 있는 데까지 풀고 나머지를 붙인다 (macOS의 /var → /private/var 아래 새 폴더도 같은 이름).
+ */
+export function physical(path: string): string {
+  const abs = resolve(path);
+  try {
+    return realpathSync(abs);
+  } catch {
+    const parent = dirname(abs);
+    return parent === abs ? abs : join(physical(parent), basename(abs));
+  }
+}
+
+/** dir 자체가 프로젝트 루트인가 (.mshr/가 있다). */
+export const isProject = (dir: string): boolean => existsSync(join(dir, STATE_DIR));
+
+/**
+ * from이 속한 프로젝트 루트: 위로 올라가며 처음 만나는 .mshr/가 있는 폴더 (물리 경로). 없으면 null.
+ * 프로젝트 경계는 여기서만 정한다: 그래프 찾기(Store.find), 새 그래프 만들기, 최근 기록, MCP 지도가 모두 이것을 쓴다.
+ * 하위 프로젝트가 있으면 그 안에서는 상위 프로젝트로 넘어가지 않는다 (요청한 그래프가 없으면 없는 것이다).
+ */
+export function projectRoot(from: string): string | null {
+  for (let dir = physical(from); ; dir = dirname(dir)) {
+    if (isProject(dir)) return dir;
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 /** 프로젝트 루트의 .mshr/ 디렉터리. 파일만 쓰고 DB는 없다. */
@@ -43,36 +78,36 @@ export class Store {
     this.dir = stateDir(root, name);
   }
 
+  /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
+  static has(root: string, name?: string): boolean {
+    return existsSync(join(graphDir(root, name), EVENTS));
+  }
+
   /** 이 프로젝트에 있는 이름 있는 그래프들. */
   static graphs(root: string): string[] {
     const dir = join(root, STATE_DIR, "graphs");
-    return existsSync(dir) ? readdirSync(dir).filter((n) => existsSync(join(dir, n, "events.jsonl"))) : [];
+    return existsSync(dir) ? readdirSync(dir).filter((n) => Store.has(root, n)) : [];
   }
 
   static init(root: string): Store {
-    const store = new Store(resolve(root));
+    const store = new Store(physical(root));
     mkdirSync(join(store.dir, "runs"), { recursive: true });
     mkdirSync(join(store.dir, "cache"), { recursive: true });
     if (!existsSync(store.eventsPath)) writeFileSync(store.eventsPath, "");
     return store;
   }
 
-  /** from에서 위로 올라가며 .mshr/를 찾는다. */
+  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
   static find(from: string): Store | null {
     // worktree에서 일하는 멤버는 프로젝트 밖에 있으므로 MSHR_ROOT로 찾는다.
     const env = process.env.MSHR_ROOT;
-    if (env && existsSync(join(stateDir(env), "events.jsonl"))) return new Store(resolve(env));
-    let dir = resolve(from);
-    for (;;) {
-      if (existsSync(join(stateDir(dir), "events.jsonl"))) return new Store(dir);
-      const parent = dirname(dir);
-      if (parent === dir) return null;
-      dir = parent;
-    }
+    if (env && Store.has(env, graphName())) return new Store(physical(env));
+    const root = projectRoot(from);
+    return root !== null && Store.has(root, graphName()) ? new Store(root) : null;
   }
 
   get eventsPath(): string {
-    return join(this.dir, "events.jsonl");
+    return join(this.dir, EVENTS);
   }
 
   /**

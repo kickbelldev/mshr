@@ -1,0 +1,39 @@
+{
+  "name": "mshr",
+  "version": "0.1.0",
+  "description": "Run multi-step work as a task graph with the msh CLI: parallel shell steps, content-hash caching, agent steps handed back to you, and a live run map.",
+  "author": {
+    "name": "kickbelldev"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr",
+  "repository": "https://github.com/kickbelldev/mshr",
+  "license": "MIT",
+  "keywords": [
+    "task-graph",
+    "dag",
+    "agents",
+    "build",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "mshr",
+    "shortDescription": "Task graph runtime for coding agents",
+    "longDescription": "Plan multi-step work (installs, builds, tests, reviews) as a task graph. msh runs shell steps in parallel, skips unchanged ones with a content-hash cache, hands judgment steps back to the agent, and shows a live run map.",
+    "developerName": "kickbelldev",
+    "category": "Coding",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/kickbelldev/mshr",
+    "defaultPrompt": [
+      "Run this project's build, lint and tests as an msh task graph",
+      "Show the mshr run map"
+    ],
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png",
+    "brandColor": "#F25C1F"
+  }
+}

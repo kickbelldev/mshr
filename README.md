@@ -35,12 +35,13 @@ msh --version
 
 mshr는 에이전트가 아니라 에이전트가 쓰는 도구라서, 에이전트가 사용법(스킬)을 알아야 한다. 스킬은 `msh skill`로 출력할 수 있다.
 
-- **Claude Code**: 플러그인으로 설치한다.
+- **Claude Code, Claude 데스크톱**: 플러그인으로 설치한다. 플러그인에 msh가 들어 있어서 npm 설치가 따로 필요 없고(Node.js 24+만), 대화 옆에 그래프 상태 패널이 뜬다.
   ```
   /plugin marketplace add kickbelldev/mshr
   /plugin install mshr@mshr
   ```
   또는 프로젝트에 직접 넣는다: `mkdir -p .claude/skills/mshr && msh skill > .claude/skills/mshr/SKILL.md`
+- **Codex, ChatGPT 데스크톱**: `codex plugin marketplace add kickbelldev/mshr` 후 `codex plugin add mshr@mshr`. 실행 지도는 MCP 앱 화면(`msh mcp`)으로 뜬다. 자세한 내용은 [docs/plugins.md](docs/plugins.md).
 - **Codex, Cursor 등**: `msh skill >> AGENTS.md` 처럼 규칙 파일에 넣거나, `msh skill --path`가 알려 주는 파일을 참조하게 한다.
 
 그다음 에이전트에게 "빌드와 테스트를 mshr로 돌려 줘"처럼 말하면 에이전트가 그래프를 쓰고 실행한다.

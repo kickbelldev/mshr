@@ -1,11 +1,16 @@
 {
   "name": "mshr",
-  "owner": { "name": "kickbelldev" },
+  "owner": {
+    "name": "kickbelldev"
+  },
   "plugins": [
     {
       "name": "mshr",
-      "source": "./",
-      "description": "Task graph runtime skill for the msh CLI"
+      "source": "./plugin",
+      "description": "Task graph runtime for coding agents: the msh CLI (bundled), its skill, and a side pane showing the graph"
     }
-  ]
+  ],
+  "metadata": {
+    "description": "mshr: task graph runtime for coding agents (msh CLI, skill, side pane)"
+  }
 }

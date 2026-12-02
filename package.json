@@ -10,11 +10,14 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm build && vitest run",
-    "release:check": "pnpm test && pnpm -r publish --dry-run --no-git-checks",
-    "release": "pnpm test && pnpm -r publish"
+    "verify": "pnpm build && pnpm bundle && vitest run",
+    "release:check": "pnpm verify && pnpm -r publish --dry-run --no-git-checks",
+    "release": "pnpm verify && pnpm -r publish",
+    "bundle": "node scripts/bundle.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "esbuild": "~0.25.12",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   },
