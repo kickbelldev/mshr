@@ -11,8 +11,8 @@ npm `@mshr` 스코프에 패키지 6개를 같은 버전으로 낸다: `@mshr/co
 
 ## 매번
 
-1. 버전 올리기: `packages/*/package.json`의 `version`을 모두 같은 값으로 (예: `0.1.0` → `0.1.1`). `.claude-plugin/plugin.json`의 `version`도 맞춘다. `msh --version`은 `@mshr/cli`의 package.json을 읽는다.
-2. 확인: `pnpm release:check`. 빌드, 테스트, 그리고 패키지마다 올라갈 파일 목록을 보여 준다 (실제로 올리지는 않는다).
+1. 버전 올리기: `packages/*/package.json`의 `version`을 모두 같은 값으로 (예: `0.1.0` → `0.1.1`). 플러그인 쪽(`plugin/lib/msh.mjs` 머리글, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`)은 손대지 않는다: 다음 단계의 번들이 `@mshr/cli` 버전으로 다시 만든다. 번들된 `msh --version`도 그 버전을 쓴다.
+2. 확인: `pnpm release:check`. 빌드 → 플러그인 번들(`pnpm bundle`) → 테스트 순서로 돈 뒤, 패키지마다 올라갈 파일 목록을 보여 준다 (실제로 올리지는 않는다). 테스트가 번들 뒤에 도는 이유: 테스트는 번들과 매니페스트가 CLI 버전과 같은지 확인하므로, 버전을 올린 직후에는 번들을 새로 만들어야 통과한다. 번들과 매니페스트 변경분도 함께 커밋한다.
 3. 커밋하고 main에 반영한 뒤 `git tag v0.1.1 && git push --tags`.
 4. 배포: `pnpm release` (pnpm은 의존 순서대로 core부터 낸다. 이미 그 버전이 있는 패키지는 건너뛴다).
 5. 확인: `npm install -g @mshr/cli && msh --version && msh skill | head -3`.

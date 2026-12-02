@@ -33,7 +33,7 @@ claude plugin test plugin   # 패널 테스트
 claude plugin validate plugin
 ```
 
-`pnpm release`도 배포 전에 `pnpm bundle`을 돌린다.
+`pnpm release`·`pnpm release:check`도 `pnpm verify`(빌드 → 번들 → 테스트)로 시작하므로, 버전을 올린 직후에도 새 번들로 테스트한다.
 
 ## 확인한 것과 못 한 것
 

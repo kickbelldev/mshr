@@ -25,12 +25,30 @@ interface Host {
 export class MapState {
   args: { cwd?: string; graph?: string } = {};
   projects: string[] = [];
-  /** 프로젝트를 바꿀 때마다 오른다: 그 전에 보낸 조회의 늦은 응답은 버린다. */
-  gen = 0;
+  /**
+   * 화면을 바꿀 수 있는 마지막 일의 번호. 조회를 보낼 때, 프로젝트를 고를 때, 호스트가 결과를 직접 보낼 때 오른다.
+   * 응답은 자기 번호가 아직 마지막일 때만 화면과 타이머를 고친다: 같은 그래프를 다시 읽어도 먼저 보낸 조회의
+   * 늦은 응답(예: 지난 실행의 succeeded)이 새 응답(running)을 덮지 못한다.
+   */
+  private latest = 0;
+
+  /** 새 조회의 번호. 그 전에 보낸 조회는 모두 낡는다. */
+  ask(): number {
+    return ++this.latest;
+  }
+
+  /** 조회 없이 화면이 바뀌었다 (호스트 결과, 프로젝트·인자 변경): 보낸 조회는 모두 낡는다. */
+  supersede(): void {
+    this.latest++;
+  }
+
+  current(ticket: number): boolean {
+    return ticket === this.latest;
+  }
 
   pick(project: string): void {
     this.args = { cwd: project };
-    this.gen++;
+    this.supersede();
   }
 
   /**
@@ -123,13 +141,13 @@ export function connect(el: HTMLElement, version: string): void {
 
   function refresh() {
     clearTimeout(timer);
-    const mine = state.gen;
+    const mine = state.ask();
     rpc("tools/call", { name: "mshr_map", arguments: state.args })
       .then((r) => {
-        if (mine === state.gen) show(r as MapResult);
+        if (state.current(mine)) show(r as MapResult);
       })
       .catch(() => {
-        if (mine === state.gen) timer = setTimeout(refresh, 10000);
+        if (state.current(mine)) timer = setTimeout(refresh, 10000);
       });
   }
 
@@ -144,14 +162,14 @@ export function connect(el: HTMLElement, version: string): void {
     }
     // 호스트가 직접 보낸 결과(에이전트가 mshr_map을 불렀다)가 가장 새롭다: 그 전에 보낸 조회의 늦은 응답은 버린다.
     if (m.method === "ui/notifications/tool-result") {
-      state.gen++;
+      state.supersede();
       return show(m.params as MapResult);
     }
     if (m.method === "ui/notifications/tool-input") {
       const a = m.params?.arguments as { cwd?: string; graph?: string } | undefined;
       if (a?.cwd) {
         state.args = a;
-        state.gen++;
+        state.supersede();
       }
       return;
     }

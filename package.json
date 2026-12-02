@@ -10,8 +10,9 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm build && vitest run",
-    "release:check": "pnpm test && pnpm bundle && pnpm -r publish --dry-run --no-git-checks",
-    "release": "pnpm test && pnpm bundle && pnpm -r publish",
+    "verify": "pnpm build && pnpm bundle && vitest run",
+    "release:check": "pnpm verify && pnpm -r publish --dry-run --no-git-checks",
+    "release": "pnpm verify && pnpm -r publish",
     "bundle": "node scripts/bundle.mjs"
   },
   "devDependencies": {

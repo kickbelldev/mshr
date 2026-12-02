@@ -143,6 +143,13 @@ test('only real msh calls count, with the folder and graph of the last one', () 
     ['false || msh -g x run; msh -g y status', 'status', 'y', '/a'],
     ['(msh -g a run || msh -g b run); msh status', 'status', undefined, '/a'],
     ['msh -g a run | tee log', 'run', 'a', '/a'],
+    // || 뒤의 cd도 돌았는지 모른다: ; 뒤에서도 폴더는 모른다
+    ['true || cd /tmp; msh status', 'status', undefined, undefined],
+    ['cd /p || cd /q; msh status', 'status', undefined, undefined],
+    ['cd /p || exit 1; msh status', 'status', undefined, '/p'],
+    ['(true || cd /tmp); msh status', 'status', undefined, '/a'],
+    // 파이프의 각 명령은 서브셸: 그 안의 cd는 밖을 바꾸지 않는다
+    ['cd /tmp | true; msh status', 'status', undefined, '/a'],
   ]
   for (const [command, name, graph, dir] of cases) {
     const call = mshCall(command, '/a')

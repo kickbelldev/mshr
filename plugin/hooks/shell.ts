@@ -184,6 +184,10 @@ function step(cmd: string[], dir: string | null): { dir: string | null; call?: {
  * || 뒤의 명령은 앞이 실패했을 때만 돈다. 그래서 || 뒤(다음 ; 전까지)에 그래프 호출이 있으면
  * 어느 호출이 마지막으로 돌았는지 알 수 없다: 대상을 비워 돌려주고, 패널은 보던 대상을 지킨다.
  * &&는 앞이 성공했다고 본다 (cd x && msh run).
+ *
+ * 폴더도 같다: || 뒤의 cd는 돌았는지 모르므로 그 뒤의 폴더는 모른다(null). ;로도 되살아나지 않는다
+ * (true || cd /tmp; msh status 는 / 일 수도 /tmp 일 수도 있다). 파이프(|)의 각 명령은 서브셸이라
+ * 그 안의 cd는 밖의 폴더를 바꾸지 않는다.
  */
 export function mshCall(command: string, cwd = '/'): MshCall | undefined {
   let last: MshCall | undefined
@@ -191,9 +195,12 @@ export function mshCall(command: string, cwd = '/'): MshCall | undefined {
   let maybe = false // || 뒤: 이 뒤의 명령은 돌았는지 모른다
   const stack: { dir: string | null; maybe: boolean }[] = []
   let cmd: string[] = []
-  const flush = () => {
+  let prev: Op | undefined
+  const flush = (next: Op) => {
     const r = step(cmd, dir)
-    dir = r.dir
+    if (prev === '|' || next === '|') {
+      // 파이프 안의 cd는 그 명령의 서브셸에서만 효과가 있다
+    } else if (r.dir !== dir) dir = maybe ? null : r.dir
     if (r.call) {
       const { command: name, graph, dir: where } = r.call
       const known = !maybe && where !== null
@@ -206,7 +213,8 @@ export function mshCall(command: string, cwd = '/'): MshCall | undefined {
       cmd.push(t.word)
       continue
     }
-    flush()
+    flush(t.op)
+    prev = t.op
     if (t.op === '||') maybe = true
     else if (t.op === ';') maybe = stack.length ? stack[stack.length - 1]!.maybe : false
     else if (t.op === '(') stack.push({ dir, maybe })
