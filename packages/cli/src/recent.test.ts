@@ -1,14 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { tempDir } from "./testdir.js";
 
 import { recentProjects, recordProject } from "./recent.js";
 
 describe("recent projects", () => {
   let base: string;
   beforeEach(() => {
-    base = mkdtempSync(join(tmpdir(), "mshr-recent-"));
+    base = tempDir("mshr-recent-");
     process.env.MSHR_STATE_DIR = join(base, "state");
   });
 

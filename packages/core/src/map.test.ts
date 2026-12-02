@@ -78,6 +78,45 @@ describe("buildMapData", () => {
     expect(data.pace).toBe("stop");
   });
 
+  it("keeps a command's span open across a reset, as the command keeps running", () => {
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
+    // 도는 중에 msh run을 다시 불렀다(reset): 명령은 계속 돌고 5초에 끝난다
+    const events = [
+      { type: "plan", ts: ts(0), graph: { version: 1, nodes: { a: { run: "sleep 4" } } } },
+      { type: "start", ts: ts(1), id: "a", key: "k" },
+      { type: "reset", ts: ts(2) },
+      { type: "finish", ts: ts(5), id: "a", status: "succeeded", exitCode: 0, summary: "exit 0" },
+    ] as never[];
+    const a = buildMapData(events, undefined, t0 + 60_000)!.nodes[0]!;
+    expect(a.segments).toMatchObject([{ kind: "run", start: 1, end: 5, status: "succeeded" }]);
+    // reset 직후 읽으면 아직 도는 중이다
+    const mid = buildMapData(events.slice(0, 3), undefined, t0 + 3_000)!;
+    expect(mid.nodes[0]!.segments[0]!.end).toBeUndefined();
+    expect(mid.duration).toBe(3);
+  });
+
+  it("draws only what the node state accepted: a stale finish or an edit that requeues work", () => {
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
+    const graph = { version: 1, nodes: { a: { run: "sleep 9", inputs: [] }, r: { agent: "review" } } };
+    const events = [
+      { type: "plan", ts: ts(0), graph },
+      { type: "start", ts: ts(1), id: "a", key: "k2" },
+      // 이전 실행(k1)의 늦은 finish: 상태가 받지 않으니 지금 도는 막대에 붙지 않는다
+      { type: "finish", ts: ts(2), id: "a", key: "k1", status: "failed", exitCode: 1, summary: "old" },
+      { type: "ready", ts: ts(1), id: "r" },
+      { type: "claim", ts: ts(2), id: "r", token: "t", by: "m1" },
+      // 그래프 수정이 맡은 노드를 다시 평가: 맡은 작업은 여기서 끝난다
+      { type: "patch", ts: ts(3), graph, ops: [{ op: "rerun", id: "r" }], reset: ["r"] },
+    ] as never[];
+    const data = buildMapData(events, undefined, t0 + 10_000)!;
+    const by = Object.fromEntries(data.nodes.map((n) => [n.id, n]));
+    expect(by.a!.segments).toEqual([{ kind: "run", start: 1 }]);
+    expect(by.r!.status).toBe("pending");
+    expect(by.r!.segments).toEqual([{ kind: "wait", start: 1, end: 2 }, { kind: "work", start: 2, end: 3, by: "m1" }]);
+  });
+
   it("says who handles each agent node, the same way msh next routes it", () => {
     store.append({
       type: "plan",

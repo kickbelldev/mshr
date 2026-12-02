@@ -1,8 +1,8 @@
 import { budgetUse } from "./budget.js";
 import type { TimedEvent } from "./events.js";
-import { deriveState } from "./state.js";
+import { deriveState, type NodeState, type Transition } from "./state.js";
 import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
-import type { GraphSpec, NodeSpec } from "./types.js";
+import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
 
 /**
  * msh map에 쓸 실행 기록: 마지막 plan 이후 이벤트를 노드별 시간 구간으로 묶는다.
@@ -97,6 +97,9 @@ export function modelOf(command: string): string | undefined {
 
 const SUMMARY_LINES = 6;
 
+/** 열린 구간이 있는 상태와 그 구간의 종류. 노드는 이 상태에 있는 동안만 열린 구간을 가진다. */
+const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "run", claimed: "work", ready: "wait" };
+
 /** now: 조회 시각 (ms). 열린 구간은 여기까지 잰다. */
 export function buildMapData(events: TimedEvent[], graphName?: string, now = Date.now()): MapData | null {
   let first = -1;
@@ -126,10 +129,6 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     list.push(s);
     segments.set(id, list);
   };
-  const close = (id: string, t: number) => {
-    const s = open(id);
-    if (s) s.end = t;
-  };
   const patches: MapPatch[] = [];
   let graph: GraphSpec = plan.graph;
   for (const [id, n] of Object.entries(graph.nodes)) {
@@ -138,83 +137,52 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
   }
   let reachedAt: number | undefined;
 
-  for (const e of evs.slice(1)) {
+  /** 그래프 수정 기록 (생긴 곳, 지워진 곳). 노드 상태와 따로 그래프 모양만 본다. */
+  const recordPatch = (e: Extract<TimedEvent, { type: "patch" }>, t: number) => {
+    const before = new Set(Object.keys(graph.nodes));
+    graph = e.graph;
+    const after = new Set(Object.keys(graph.nodes));
+    const added = [...after].filter((id) => !before.has(id));
+    const removed = [...before].filter((id) => !after.has(id));
+    // rerun만 있는 수정도 언제 다시 돌렸는지 보이게 남긴다.
+    patches.push({ t, ops: e.ops.map((o) => o.op), added, removed });
+    const n = patches.length;
+    for (const id of added) {
+      if (!origin.has(id) || removedAt.has(id)) origin.set(id, n);
+      removedAt.delete(id);
+    }
+    for (const id of removed) removedAt.set(id, n);
+    for (const [id, spec] of Object.entries(graph.nodes)) specs.set(id, spec);
+  };
+
+  /**
+   * 타임라인은 이벤트를 따로 해석하지 않고 deriveState가 낸 상태 변화만 그린다.
+   * 도는 중·맡음·대기 상태를 떠나면 그 구간이 닫히고, 들어가면 새 구간이 열린다.
+   * 받아들여진 finish의 결과(상태, 요약, 비용)는 그때 닫히는 구간에 붙는다.
+   */
+  const follow = (e: TimedEvent, changes: Transition[], nodes: ReadonlyMap<string, NodeState>) => {
     const t = at(e);
-    switch (e.type) {
-      case "patch": {
-        const before = new Set(Object.keys(graph.nodes));
-        graph = e.graph;
-        const after = new Set(Object.keys(graph.nodes));
-        const added = [...after].filter((id) => !before.has(id));
-        const removed = [...before].filter((id) => !after.has(id));
-        // rerun만 있는 수정도 언제 다시 돌렸는지 보이게 남긴다.
-        patches.push({ t, ops: e.ops.map((o) => o.op), added, removed });
-        const n = patches.length;
-        for (const id of added) {
-          if (!origin.has(id) || removedAt.has(id)) origin.set(id, n);
-          removedAt.delete(id);
-        }
-        for (const id of removed) {
-          removedAt.set(id, n);
-          close(id, t);
-        }
-        for (const [id, spec] of Object.entries(graph.nodes)) specs.set(id, spec);
-        break;
-      }
-      case "start":
-        if (e.key === "") break; // 시작 못 한 노드를 바로 실패로 둘 때
-        close(e.id, t);
-        push(e.id, { kind: "run", start: t });
-        break;
-      case "ready":
-        if (!open(e.id)) push(e.id, { kind: "wait", start: t });
-        break;
-      case "claim": {
-        const s = open(e.id);
-        if (s?.kind === "wait") s.end = t;
-        push(e.id, { kind: "work", start: t, ...(e.by ? { by: e.by } : {}) });
-        break;
-      }
-      case "release":
-        for (const id of e.ids) {
-          close(id, t);
-          push(id, { kind: "wait", start: t });
-        }
-        break;
-      case "requeue":
-        for (const id of e.ids) close(id, t);
-        break;
-      case "reset":
-        // msh run이 모든 노드를 다시 평가한다: 그 전의 실행·작업·대기는 여기서 끝난다 (이어지면 새 구간으로 다시 열린다).
-        for (const id of segments.keys()) close(id, t);
-        break;
-      case "budget":
-        reachedAt ??= t;
-        break;
-      case "finish": {
-        const summary = e.summary.split("\n").slice(0, SUMMARY_LINES).join("\n");
-        if (e.status === "cached" || e.status === "skipped") {
-          push(e.id, { kind: e.status === "cached" ? "cache" : "skip", start: t, end: t, status: e.status, summary });
-          break;
-        }
-        let s = open(e.id);
-        if (!s) {
-          s = { kind: "work", start: t };
-          push(e.id, s);
-        }
-        Object.assign(s, { end: t, status: e.status, summary, ...(e.costUsd ? { costUsd: e.costUsd } : {}) });
-        break;
+    if (e.type === "patch") recordPatch(e, t);
+    if (e.type === "budget") reachedAt ??= t;
+    for (const { id, from, to } of changes) {
+      const result =
+        e.type === "finish" && e.id === id
+          ? { status: e.status, summary: e.summary.split("\n").slice(0, SUMMARY_LINES).join("\n"), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
+          : undefined;
+      const s = from && LIVE[from] ? open(id) : undefined;
+      if (s) Object.assign(s, { end: t }, result);
+      else if (result && (to === "cached" || to === "skipped")) push(id, { kind: to === "cached" ? "cache" : "skip", start: t, end: t, ...result });
+      else if (result) push(id, { kind: "work", start: t, end: t, ...result }); // 맡은 기록 없이 결과만 (msh done)
+      const kind = to && LIVE[to];
+      if (kind) {
+        const by = kind === "work" ? nodes.get(id)?.claimedBy : undefined;
+        push(id, { kind, start: t, ...(by ? { by } : {}) });
       }
     }
-  }
+  };
+  const state = deriveState(evs, follow);
 
   const last = evs.at(-1)!;
-  const state = deriveState(events);
-  // 열린 구간은 노드가 지금도 그 상태일 때만 열려 있다 (도는 중, 맡음, 대기). 끝난 노드에 남은 구간은 마지막 이벤트에서 닫는다.
-  for (const [id, list] of segments) {
-    const st = state.nodes.get(id)?.status;
-    if (st !== "running" && st !== "claimed" && st !== "ready") for (const seg of list) seg.end ??= at(last);
-  }
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
   const results = new Map<string, unknown>();

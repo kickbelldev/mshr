@@ -195,7 +195,7 @@ const openOrInit = (): Store => opened(Store.find(process.cwd()) ?? Store.init(p
  * 편집(add, rm …): 프로젝트가 아직 없을 때만 새로 만든다. 프로젝트는 있는데 요청한 그래프가 없으면 멈춘다
  * (다른 그래프를 고치거나 엉뚱한 곳에 새 그래프를 만들지 않게).
  */
-const openForEdit = (): Store => Store.find(process.cwd()) ? requireStore() : projectRoot(process.cwd()) !== null ? requireStore() : opened(Store.init(process.cwd()));
+const openForEdit = (): Store => (Store.find(process.cwd()) || projectRoot(process.cwd()) !== null ? requireStore() : opened(Store.init(process.cwd())));
 
 function requireStore(): Store {
   const store = Store.find(process.cwd());
@@ -204,7 +204,7 @@ function requireStore(): Store {
     const root = projectRoot(process.cwd());
     if (root !== null) {
       const names = Store.graphs(root);
-      if (graphName() && existsSync(join(root, ".mshr", "events.jsonl"))) {
+      if (graphName() && Store.has(root)) {
         throw new UsageError(
           `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${root}; ` +
             `this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`,

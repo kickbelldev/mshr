@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { tempDir } from "./testdir.js";
 
 // 빌드된 CLI로 실제 백그라운드 워커까지 포함한 흐름을 확인한다 (pnpm test가 먼저 빌드한다).
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -12,7 +12,7 @@ const msh = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args]
 const json = (...args: string[]) => JSON.parse(msh(...args, "--json"));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "mshr-cli-"));
+  dir = tempDir("mshr-cli-");
 });
 // 백그라운드 워커가 아직 .mshr에 쓰는 중이면 지우다가 ENOTEMPTY가 난다 (macOS): 워커가 끝나길 기다린 뒤 지운다.
 const alive = (pid: number) => {
@@ -243,7 +243,7 @@ nodes:
   it("lets -C name the project over an inherited MSHR_ROOT/MSHR_GRAPH", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  here: { run: "echo" }\n`);
     msh("plan");
-    const other = mkdtempSync(join(tmpdir(), "mshr-other-"));
+    const other = tempDir("mshr-other-");
     try {
       writeFileSync(join(other, "mshr.yaml"), `version: 1\nnodes:\n  there: { run: "echo" }\n`);
       execFileSync(process.execPath, [CLI, "plan"], { cwd: other });

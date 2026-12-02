@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./testdir.js";
 
 import { mapView, mcpHandler } from "./mcp.js";
 
@@ -76,13 +77,12 @@ describe("msh tool", () => {
 describe("mshr_map graph choice", () => {
   const ok = { code: 0, stdout: "{\"nodes\":{}}", stderr: "" };
   it("opens the graph last used in a project, but keeps the default graph once the view asks for it", async () => {
-    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { mkdirSync, writeFileSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const { tmpdir } = await import("node:os");
     const { recordProject } = await import("./recent.js");
-    const proj = mkdtempSync(join(tmpdir(), "mshr-mcp-"));
-    const { writeFileSync } = await import("node:fs");
+    const proj = tempDir("mshr-mcp-");
     mkdirSync(join(proj, ".mshr", "graphs", "build"), { recursive: true });
+    mkdirSync(join(proj, "src"));
     writeFileSync(join(proj, ".mshr", "graphs", "build", "events.jsonl"), "");
     recordProject(proj, Date.now(), "build");
     const seen: string[][] = [];
@@ -105,11 +105,10 @@ describe("mshr_map graph choice", () => {
   });
 
   it("falls back to the default graph when the recorded one is gone", async () => {
-    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { mkdirSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const { tmpdir } = await import("node:os");
     const { recordProject } = await import("./recent.js");
-    const proj = mkdtempSync(join(tmpdir(), "mshr-mcp-"));
+    const proj = tempDir("mshr-mcp-");
     mkdirSync(join(proj, ".mshr"));
     recordProject(proj, Date.now(), "gone");
     const h = mcpHandler({

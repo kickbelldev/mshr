@@ -43,8 +43,21 @@ const TERMINAL: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "faile
 export const isOk = (s: NodeStatus): boolean => OK.has(s);
 export const isTerminal = (s: NodeStatus): boolean => TERMINAL.has(s);
 
+/** 한 이벤트가 바꾼 노드 상태. from이 없으면 새로 생김, to가 없으면 지워짐. 같은 상태로 다시 시작(start)한 것도 들어간다. */
+export interface Transition {
+  id: string;
+  from?: NodeStatus;
+  to?: NodeStatus;
+}
+
+/**
+ * 상태 변화를 지켜보는 쪽 (msh map 타임라인). 이벤트마다 그 이벤트가 바꾼 노드와, 바뀐 뒤의 노드 상태를 받는다.
+ * 노드 상태의 해석은 deriveState 한 곳에만 있고, 타임라인은 그 변화를 그대로 그린다.
+ */
+export type StateObserver = (e: TimedEvent, changes: Transition[], nodes: ReadonlyMap<string, NodeState>) => void;
+
 /** 이벤트 로그를 재생해 현재 노드 상태를 만든다. 마지막 plan 이후만 본다. */
-export function deriveState(events: TimedEvent[]): GraphState {
+export function deriveState(events: TimedEvent[], observe?: StateObserver): GraphState {
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
   const tally = new Map<string, { attempts: number; cost: number }>();
@@ -57,15 +70,16 @@ export function deriveState(events: TimedEvent[]): GraphState {
     return { ...prev, ...extra, stale: true, ...(force || note ? { restart: true } : {}) };
   };
 
-  for (const e of events) {
+  const apply = (e: TimedEvent): void => {
     if (e.type === "plan") {
       graph = e.graph;
       nodes = fresh(graph);
       tally.clear();
-      continue;
+      return;
     }
-    if (!graph) continue;
+    if (!graph) return;
     if (e.type === "reset") {
+      // 이미 돌고 있는 명령 프로세스만 이어진다. 맡은 작업과 대기는 다시 평가된다.
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns] of prev) {
@@ -74,7 +88,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
         // 아직 시작하지 않은 rerun(force, note)은 msh run의 재평가로 잃지 않는다.
         else if (ns.status === "pending" && (ns.force || ns.note)) nodes.set(id, requeue(undefined, ns.force === true, ns.note));
       }
-      continue;
+      return;
     }
     if (e.type === "patch") {
       graph = e.graph;
@@ -87,15 +101,15 @@ export function deriveState(events: TimedEvent[]): GraphState {
         next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id) || keep, e.notes?.[id] ?? (keep ? prev?.note : undefined)));
       }
       nodes = next;
-      continue;
+      return;
     }
-    if (e.type === "touched" || e.type === "budget") continue;
+    if (e.type === "touched" || e.type === "budget") return;
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
         if (ns?.status === "claimed") nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
       }
-      continue;
+      return;
     }
     if (e.type === "requeue") {
       for (const id of e.ids) {
@@ -103,10 +117,10 @@ export function deriveState(events: TimedEvent[]): GraphState {
         const note = e.notes?.[id];
         nodes.set(id, note ? { status: "pending", force: true, note } : { status: "pending", force: true });
       }
-      continue;
+      return;
     }
     const ns = nodes.get(e.id);
-    if (!ns) continue;
+    if (!ns) return;
     switch (e.type) {
       case "start":
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
@@ -144,6 +158,23 @@ export function deriveState(events: TimedEvent[]): GraphState {
         });
         break;
     }
+  };
+
+  for (const e of events) {
+    if (!observe) {
+      apply(e);
+      continue;
+    }
+    const before = new Map([...nodes].map(([id, ns]) => [id, ns.status]));
+    apply(e);
+    const changes: Transition[] = [];
+    const restarted = e.type === "start" ? e.id : undefined; // 도는 중에 다시 시작: 상태는 같아도 새 실행이다
+    for (const [id, from] of before) {
+      const to = nodes.get(id)?.status;
+      if (to !== from || id === restarted) changes.push({ id, from, ...(to ? { to } : {}) });
+    }
+    for (const [id, ns] of nodes) if (!before.has(id)) changes.push({ id, to: ns.status });
+    observe(e, changes, nodes);
   }
 
   for (const [id, t] of tally) {

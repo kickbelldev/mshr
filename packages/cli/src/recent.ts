@@ -1,8 +1,8 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { physical, projectRoot } from "@mshr/core";
+import { isProject, physical, projectRoot, Store } from "@mshr/core";
 
 /**
  * 최근에 msh를 쓴 프로젝트 목록 (~/.local/state/mshr/projects.json).
@@ -34,7 +34,7 @@ function load(): RecentProject[] {
 /** 아직 .mshr/가 있는 프로젝트만, 최근 것부터. */
 export function recentProjects(): RecentProject[] {
   return load()
-    .filter((p) => existsSync(join(p.path, ".mshr")))
+    .filter((p) => isProject(p.path))
     .sort((a, b) => b.at - a.at);
 }
 
@@ -93,6 +93,6 @@ export function recentFor(dir: string): RecentProject | undefined {
   // 경로는 물리 경로로 비교한다: 링크로 연 프로젝트도 같은 기록을 쓴다 (physical).
   const hit = recentProjects().find((p) => physical(p.path) === root);
   if (!hit) return undefined;
-  const live = !hit.graph || existsSync(join(root, ".mshr", "graphs", hit.graph, "events.jsonl"));
+  const live = !hit.graph || Store.has(root, hit.graph);
   return live ? hit : { path: hit.path, at: hit.at };
 }

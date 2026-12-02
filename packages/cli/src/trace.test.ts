@@ -1,10 +1,10 @@
 // 패널이 따라갈 대상은 msh가 실제로 돈 호출이 스스로 적는다. 셸이 무엇을 했든(분기, 변수, 서브셸) 진짜 셸로 확인한다.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { tempDir } from "./testdir.js";
 
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 let root: string;
@@ -17,7 +17,7 @@ const last = () => JSON.parse(sh("msh last --json || true")) as { call: { dir: s
 
 beforeAll(() => {
   // macOS의 /var는 /private/var로 가는 링크다: msh는 물리 경로를 적는다.
-  root = realpathSync(mkdtempSync(join(tmpdir(), "mshr-trace-")));
+  root = tempDir("mshr-trace-");
   proj = join(root, "proj");
   const bin = join(root, "bin");
   mkdirSync(join(proj, "child"), { recursive: true });
