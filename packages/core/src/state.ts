@@ -13,8 +13,9 @@ export interface NodeState {
   result?: unknown;
   /** 먼저 기록된 claim의 토큰. 동시에 claim하면 이 토큰을 가진 쪽이 이긴다. */
   claimToken?: string;
-  /** claim한 세션 이름. */
+  /** claim한 멤버 이름과 그 세션 id (리드면 없음). 배정 회수와 확인은 세션 id로 한다. */
   claimedBy?: string;
+  claimSession?: string;
   claimedAt?: string;
   /** 이 배정의 작업 공간(멤버 worktree 경로)과 맞춘 커밋 (claim 때 확정). 반영의 시작점. null: 작업 공간 없음, undefined: 예전 형식의 배정. */
   claimWorkspace?: string | null;
@@ -165,6 +166,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
           claimToken: e.token,
           claimedAt: e.ts,
           ...(e.by ? { claimedBy: e.by } : {}),
+          ...(e.session ? { claimSession: e.session } : {}),
           ...(e.workspace !== undefined ? { claimWorkspace: e.workspace } : {}),
           ...(e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
         });

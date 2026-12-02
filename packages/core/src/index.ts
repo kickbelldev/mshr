@@ -45,7 +45,9 @@ export {
   orgSignals,
   sharePaths,
   reconcileMembers,
+  currentSession,
   editMembers,
+  newMember,
   signalKey,
   updateMember,
   type MemberInfo,
@@ -79,6 +81,7 @@ export {
   syncWorktree,
   worktreePath,
   type ApplyPlan,
+  type WorktreeOwner,
   type SyncResult,
 } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";

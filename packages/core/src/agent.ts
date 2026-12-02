@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { decide, finishable, held, Refusal, transition } from "./assign.js";
 import { hashOutputs, sha256 } from "./hash.js";
-import { detectTouched, isolationOf, sharePaths, snapshotClaim } from "./members.js";
+import { currentSession, detectTouched, isolationOf, loadMembers, sharePaths, snapshotClaim, type MemberInfo } from "./members.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
@@ -35,8 +35,12 @@ export interface AgentTask {
 export interface ClaimOptions {
   /** 이 노드만. */
   only?: string;
-  /** claim하는 멤버. 생략하면 리드(호스트): 팀이 없는 노드만. worktree가 있으면 claim과 함께 본 트리 내용으로 맞춘다. */
-  member?: { name: string; team: string; roles: string[]; worktree?: string };
+  /**
+   * claim하는 멤버 세션 (이름과 등록 때 받은 세션 id). 생략하면 리드(호스트): 팀이 없는 노드만.
+   * 팀, 역할, worktree는 잠금 안에서 등록 정보를 읽어 쓴다. 그 세션이 더 이상 등록돼 있지 않으면(멈췄거나 같은 이름의
+   * 새 세션으로 바뀌었으면) 아무것도 받지 않고 거절한다.
+   */
+  member?: { name: string; session: string };
 }
 
 /**
@@ -53,30 +57,33 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph) return null;
+    let reg: MemberInfo | undefined;
     if (member) {
-      const mine = [...state.nodes].find(
-        ([, ns]) => ns.status === "claimed" && (ns.claimedBy === member.name || (member.worktree !== undefined && ns.claimWorkspace === member.worktree)),
-      );
+      reg = currentSession(loadMembers(store), member);
+      if (!reg) throw new Refusal("not-yours", `member ${member.name} (this session) is no longer registered: it was stopped or replaced. Stop here.`);
+      // 멤버 세션은 배정을 하나만 쥔다. 쥔 것이 있으면 새로 받지 않고 그 배정을 돌려준다.
+      const mine = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === member.session);
       if (mine) {
         const task = describeTask(state, mine[0], store);
         return task ? { ...task, claim: mine[1].claimToken!, holding: true } : null;
       }
     }
+    const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : undefined;
     const id = [...state.nodes].find(
       ([nid, ns]) =>
         ns.status === "ready" &&
         (!only || nid === only) &&
-        (member ? canTake(graph, graph.nodes[nid]!, member) : only !== undefined || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
+        (who ? canTake(graph, graph.nodes[nid]!, who) : only !== undefined || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
     )?.[0];
     if (!id) return null;
     const task = describeTask(state, id, store);
     if (!task) return null;
     // 멤버 worktree를 본 트리의 지금 내용으로 맞춘다. 이 커밋이 done 때 반영의 시작점이다.
-    const sync = member?.worktree ? syncWorktree(store, member.worktree, sharePaths(graph)) : undefined;
+    const sync = reg?.worktree ? syncWorktree(store, reg.worktree, sharePaths(graph)) : undefined;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
     if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member.name } : {}), ...(sync ? { base: sync.base, workspace: member!.worktree! } : {}) })) store.append(e);
+    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(sync ? { base: sync.base, workspace: reg!.worktree! } : {}) })) store.append(e);
     return { ...task, claim: token, ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
   });
 }
@@ -131,31 +138,40 @@ export interface CompleteResult {
  *   2. commit이 마지막 체크포인트와 다르면: 계획(planApply) → stage(계획과 함께) → 설치 → applied.
  *
  * 설치는 몇 번을 다시 해도 같으므로 처음 반영과 복구가 같은 길을 쓴다 (worktree.ts).
- * 충돌하면 본 트리에는 아무것도 쓰지 않고 그 이유를 돌려준다.
+ * - 계획이 맞지 않으면(패치 충돌, 아무것도 기록 전): { failed }로 알리고, 부른 쪽이 노드를 실패로 기록한다.
+ * - stage 뒤 설치가 막히면(본 트리가 계획의 전도 후도 아님): 배정과 stage 기록을 그대로 두고 오류를 던진다.
+ *   사람이 안내대로 파일을 되돌린 뒤 같은 msh done을 다시 하면 이어서 설치한다.
  */
 function applyWorkspace(store: Store, id: string, token: string, wsPath: string, commit: string): { failed?: string; files: string[] } {
   const now = () => deriveState(store.events()).nodes.get(id)!;
-  const conflict = (files: string[], to: string, error: string) =>
-    `could not apply ${now().claimedBy}'s changes to the main tree (${files.join(", ")}): ${error}. ` +
-    `They are kept as commit ${to.slice(0, 10)}; rerun the node to redo it on the current tree.`;
+  const blocked = (error: string) =>
+    new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same msh done again once the files are restored.`);
   // 본 트리 잠금 하나 안에서 계획과 설치를 한다 (이름 있는 그래프들도 같은 본 트리에 차례로 쓴다).
   return store.withTreeLock(() => {
     let ns = now();
     if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
       const plan = ns.stagedPlan!;
       const r = installPlan(store, plan);
-      if (!r.ok) return { failed: conflict(plan.paths, ns.staged, r.error), files: [] };
+      if (!r.ok) throw blocked(r.error);
       transition(store, { type: "applied", id, token, to: ns.staged });
       dropPlan(store, plan);
       ns = now();
     }
     const from = ns.checkpoint ?? ns.claimBase!;
     if (commit !== from) {
-      const p = planApply(store, wsPath, from, commit);
-      if (!p.ok) return { failed: conflict(p.files, commit, p.error), files: [] };
+      // 계획의 ref는 배정마다 고유하다 (같은 트리를 만드는 다른 배정의 복구용 ref를 지우지 않게).
+      const p = planApply(store, wsPath, from, commit, `${token}/${commit}`);
+      if (!p.ok) {
+        return {
+          failed:
+            `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. ` +
+            `They are kept as commit ${commit.slice(0, 10)}; rerun the node to redo it on the current tree.`,
+          files: [],
+        };
+      }
       transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
       const r = installPlan(store, p.plan);
-      if (!r.ok) return { failed: conflict(p.files, commit, r.error), files: [] };
+      if (!r.ok) throw blocked(r.error);
       transition(store, { type: "applied", id, token, to: commit });
       dropPlan(store, p.plan);
     }

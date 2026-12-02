@@ -1,5 +1,6 @@
 import { transition } from "./assign.js";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import picomatch from "picomatch";
@@ -15,6 +16,11 @@ import type { GraphSpec } from "./types.js";
  * 살아 있는지 확인하고, 일이 있는데 놀고 있으면 입력을 넣어 깨운다.
  */
 export interface MemberInfo {
+  /**
+   * 이 세션의 고유 id. 등록할 때 core가 발급한다 (newMember). 같은 이름을 다시 써도 새 세션은 새 id를 받는다.
+   * 배정, 배정 회수, worktree 경로, 멤버 정보 갱신은 이름이 아니라 이 id로 그 세션을 가리킨다.
+   */
+  session: string;
   team: string;
   roles: string[];
   term?: string;
@@ -66,14 +72,28 @@ export function editMembers<T>(store: Store, fn: (members: Members, state: Graph
   });
 }
 
-export function updateMember(store: Store, name: string, patch: Partial<MemberInfo>): MemberInfo {
+/** 새 멤버 세션 하나 (새 session id). 등록은 늘 이것으로 만든다. */
+export function newMember(fields: Omit<MemberInfo, "session" | "lastSeen" | "state"> & Partial<Pick<MemberInfo, "state">>): MemberInfo {
+  return { state: "idle", ...fields, session: randomUUID(), lastSeen: new Date().toISOString() };
+}
+
+/** 멤버 정보를 고친다. 없으면 새 세션으로 등록한다 (team과 roles가 있어야 한다). session은 바꾸지 않는다. */
+export function updateMember(store: Store, name: string, patch: Partial<Omit<MemberInfo, "session">>): MemberInfo {
   return editMembers(store, (members) => {
     const prev = members[name];
     if (!prev && (!patch.team || !patch.roles)) throw new Error(`unknown member ${name}: give --team and --role`);
-    const next = { state: "idle", ...prev, ...patch, lastSeen: new Date().toISOString() } as MemberInfo;
+    const next: MemberInfo = prev
+      ? { ...prev, ...patch, session: prev.session, lastSeen: new Date().toISOString() }
+      : { ...newMember({ team: patch.team!, roles: patch.roles!, ...patch }), ...(patch.state ? { state: patch.state } : {}) };
     members[name] = next;
     return next;
   });
+}
+
+/** 세션 member가 지금 등록돼 있는가 (같은 이름의 다른 세션이면 아니다). 아니면 등록 정보, 맞으면 그 정보. */
+export function currentSession(members: Members, ref: { name: string; session: string }): MemberInfo | undefined {
+  const m = members[ref.name];
+  return m && m.session === ref.session && m.state !== "dead" ? m : undefined;
 }
 
 const alive = (m: MemberInfo) => m.state !== "dead";
@@ -106,6 +126,9 @@ export function memberWork(state: GraphState, m: { name?: string; team: string; 
 
 const busyWith = (state: GraphState, name: string) =>
   [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
+/** 그 세션이 쥔 노드 (이름이 같은 다른 세션의 배정은 세지 않는다). */
+const heldBySession = (state: GraphState, session: string) =>
+  [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === session)?.[0];
 
 /**
  * 멤버의 지금 상태. 무엇을 쥐고 있는지는 이벤트(claim)에서만 나온다: 쥔 노드가 있으면 busy,
@@ -156,15 +179,25 @@ export interface ReconcileResult {
  */
 export function reconcileMembers(store: Store, adapters: Record<string, TerminalAdapter>): ReconcileResult {
   const result: ReconcileResult = { released: [], nudged: [], dead: [], moved: [] };
-  const members = loadMembers(store);
-  if (Object.keys(members).length === 0) return result;
-  let state = deriveState(store.events());
-  const changed = new Set<string>();
+  const seen = loadMembers(store);
+  if (Object.keys(seen).length === 0) return result;
   const now = Date.now();
 
-  /** 어댑터가 status()로 알려 준 상태. 없으면 alive()와 화면으로 짐작한다. */
+  /**
+   * 세션별로 이번에 알아낸 것. 기록할 때 그 이름이 아직 같은 세션일 때만, 이 필드만 반영한다
+   * (그 사이 다른 프로세스가 바꾼 팀이나 지운 멤버를 오래된 사본으로 되돌리지 않게).
+   */
+  const patches = new Map<string, { session: string; patch: Partial<MemberInfo>; attention?: string | null }>();
+  const note = (name: string, session: string, patch: Partial<MemberInfo>, attention?: string | null) => {
+    const p = patches.get(name) ?? { session, patch: {} };
+    Object.assign(p.patch, patch);
+    if (attention !== undefined) p.attention = attention;
+    patches.set(name, p);
+  };
+
+  // 1. 살펴보기 (터미널을 읽기만 한다). 어댑터가 status()로 알려 준 상태가 없으면 alive()와 화면으로 짐작한다.
   const reported = new Map<string, SessionStatus>();
-  for (const [name, m] of Object.entries(members)) {
+  for (const [name, m] of Object.entries(seen)) {
     if (!alive(m) || !m.term || !m.target) continue;
     const adapter = adapters[m.term];
     if (!adapter) continue;
@@ -175,71 +208,63 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
       st = undefined;
     }
     if (st) reported.set(name, st);
-    if (st ? st.state !== "exited" : adapter.alive(m.target)) continue;
-    m.state = "dead";
-    changed.add(name);
-    result.dead.push(name);
-    const released = transition(store, { type: "revoke", holder: name, reason: `member ${name} is gone` });
-    for (const e of released) if (e.type === "release") result.released.push(...e.ids);
-    if (released.length > 0) state = deriveState(store.events());
-  }
-
-  for (const [name, m] of Object.entries(members)) {
-    if (!alive(m) || !m.term || !m.target || !adapters[m.term]) continue;
-    const st = reported.get(name);
+    if (!(st ? st.state !== "exited" : adapter.alive(m.target))) {
+      note(name, m.session, { state: "dead" });
+      continue;
+    }
     let line: string | undefined;
     if (st) line = st.state === "waiting" ? (st.detail ?? "waiting for an answer") : undefined;
     else {
       try {
-        line = attentionLine(adapters[m.term]!.read(m.target, 60));
+        line = attentionLine(adapter.read(m.target, 60));
       } catch {
         line = undefined;
       }
     }
-    if (line !== m.attention) {
-      if (line) m.attention = line;
-      else delete m.attention;
-      changed.add(name);
-    }
+    if (line !== m.attention) note(name, m.session, {}, line ?? null);
   }
 
-  // 지금까지 본 것(죽음, 확인 대기)을 먼저 기록한다. 잠금 안의 최신 파일에: 그 사이 다른 프로세스가 쓴 멤버 정보는
-  // 덮어쓰지 않고, 미뤄 둔 이동은 지금 상태로 다시 확인해 쥔 노드가 없을 때만 적용한다.
-  const merge = () =>
-    editMembers(store, (latest, now) => {
-      for (const name of changed) {
+  // 2. 기록 (한 잠금 안에서): 알아낸 것을 같은 세션에만 반영하고, 죽은 세션의 배정을 그 세션 id로 거두고,
+  //    미뤄 둔 이동은 그 세션이 쥔 노드가 없을 때만 적용한다.
+  const record = () =>
+    editMembers(store, (latest) => {
+      for (const [name, { session, patch, attention }] of patches) {
         const cur = latest[name];
-        if (!cur || cur.lastSeen === members[name]!.lastSeen) latest[name] = members[name]!;
+        if (!cur || cur.session !== session) continue;
+        Object.assign(cur, patch);
+        if (attention === null) delete cur.attention;
+        else if (attention !== undefined) cur.attention = attention;
+        if (patch.state === "dead") {
+          result.dead.push(name);
+          for (const e of transition(store, { type: "revoke", session, reason: `member ${name} is gone` })) if (e.type === "release") result.released.push(...e.ids);
+        }
       }
-      changed.clear();
+      patches.clear();
+      const state = deriveState(store.events());
       for (const [name, m] of Object.entries(latest)) {
-        if (!alive(m) || !m.moveTo || busyWith(now, name)) continue;
+        if (!alive(m) || !m.moveTo || heldBySession(state, m.session)) continue;
         m.team = m.moveTo;
         delete m.moveTo;
         result.moved.push(name);
       }
-      Object.assign(members, latest);
-      state = now;
+      return { members: structuredClone(latest), state };
     });
-  merge();
+  const { members, state } = record();
 
-  // 깨우기(터미널에 글을 보내는 부수 효과)는 기록된 상태를 보고 한 뒤, 깨운 사실을 다시 기록한다.
+  // 3. 깨우기 (터미널에 글을 보내는 부수 효과)는 기록된 상태를 보고 한 뒤, 깨운 사실을 다시 기록한다.
   for (const [name, m] of Object.entries(members)) {
-    if (!alive(m)) continue;
-    const task = busyWith(state, name);
-    if (!m.term || !m.target || !adapters[m.term] || task || m.attention) continue;
+    if (!alive(m) || !m.term || !m.target || !adapters[m.term] || m.attention) continue;
+    if (heldBySession(state, m.session)) continue;
     if (m.state === "starting") continue;
     if (reported.get(name)?.state === "working") continue; // 턴 중에 보낸 글은 끼어들거나 큐에 쌓인다
     if (memberWork(state, { name, ...m }).ready.length === 0) continue;
     if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
     if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS) continue;
     adapters[m.term]!.send(m.target, nudgeText(name));
-    m.state = "nudged";
-    m.nudgedAt = new Date().toISOString();
-    changed.add(name);
+    note(name, m.session, { state: "nudged", nudgedAt: new Date().toISOString() });
     result.nudged.push(name);
   }
-  if (changed.size > 0) merge();
+  if (patches.size > 0) record();
   return result;
 }
 

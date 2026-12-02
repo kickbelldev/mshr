@@ -21,14 +21,18 @@ import type { ApplyPlan } from "./worktree.js";
 
 export type Command =
   /**
-   * 준비된 노드를 쥔다. by: 멤버 이름 (리드면 없음).
+   * 준비된 노드를 쥔다. by, session: 멤버 이름과 그 세션 id (리드면 둘 다 없음).
    * workspace, base: 멤버 worktree 경로와 맞춘 커밋. 완료 때 이 배정에 확정된 값을 그대로 쓴다 (members.json을 다시 찾지 않는다).
    */
-  | { type: "claim"; id: string; token: string; by?: string; workspace?: string; base?: string }
+  | { type: "claim"; id: string; token: string; by?: { name: string; session: string }; workspace?: string; base?: string }
   /** 리드가 노드를 직접 맡는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
   | { type: "takeover"; id: string; token: string }
-  /** 배정을 거둔다. ids를 주면 그 노드들, holder를 주면 그 멤버가 쥔 노드 전부. token은 잠금 안에서 본 것을 쓴다. */
-  | { type: "revoke"; ids?: string[]; holder?: string; reason: string }
+  /**
+   * 배정을 거둔다. ids를 주면 그 노드들, session을 주면 그 멤버 세션이 쥔 노드 전부 (같은 이름의 다른 세션 것은 아니다).
+   * token은 잠금 안에서 본 것을 쓴다.
+   */
+  | { type: "revoke"; ids: string[]; reason: string }
+  | { type: "revoke"; session: string; reason: string }
   | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   | { type: "applied"; id: string; token: string; to: string }
   | {
@@ -94,7 +98,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
           type: "claim",
           id: cmd.id,
           token: cmd.token,
-          ...(cmd.by ? { by: cmd.by } : {}),
+          ...(cmd.by ? { by: cmd.by.name, session: cmd.by.session } : {}),
           // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
           workspace: cmd.workspace ?? null,
           ...(cmd.workspace ? { base: cmd.base! } : {}),
@@ -111,7 +115,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
     }
     case "revoke": {
       const ids = [...state.nodes]
-        .filter(([id, ns]) => ns.status === "claimed" && (cmd.ids ? cmd.ids.includes(id) : ns.claimedBy !== undefined && ns.claimedBy === cmd.holder))
+        .filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session))
         .map(([id]) => id);
       if (ids.length === 0) return [];
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id)!.claimToken ?? ""]));

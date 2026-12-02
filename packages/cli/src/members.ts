@@ -22,7 +22,9 @@ import {
   readNotes,
   reconcileMembers,
   routeOf,
+  currentSession,
   editMembers,
+  newMember,
   signalKey,
   updateMember,
   transition,
@@ -103,23 +105,26 @@ export async function work(
       if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
       checkHire(state.graph, members, reg.team, 1);
     }
-    const next = {
-      ...members[name],
-      ...(reg.team ? { team: reg.team } : {}),
-      ...(reg.roles?.length ? { roles: reg.roles } : {}),
-      state: "idle",
-      lastSeen: new Date().toISOString(),
-    } as MemberInfo;
+    const prev = members[name];
+    const next: MemberInfo = prev
+      ? { ...prev, ...(reg.team ? { team: reg.team } : {}), ...(reg.roles?.length ? { roles: reg.roles } : {}), state: "idle", lastSeen: new Date().toISOString() }
+      : newMember({ team: reg.team!, roles: reg.roles! });
     members[name] = next;
     return next;
   });
+  // 이 호출은 이 세션의 것이다. 기다리는 사이 멤버가 멈추거나 같은 이름의 새 세션으로 바뀌면 core가 claim을 거절한다.
+  // msh가 띄운 터미널이면 그 터미널의 세션(MSHR_SESSION)이어야 한다: 멈춘 세션의 터미널이 새 세션 몫을 받지 않게.
+  if (process.env.MSHR_MEMBER === name && process.env.MSHR_SESSION && process.env.MSHR_SESSION !== me.session) {
+    throw new Error(`this terminal belongs to an earlier session of ${name}, which was stopped. Stop here.`);
+  }
+  const session = { name, session: me.session };
   const deadline = Date.now() + timeoutSec * 1000;
   const ads = await memberAdapters(store);
   for (;;) {
     throttledReconcile(store, ads);
-    me = loadMembers(store)[name] ?? me;
+    me = currentSession(loadMembers(store), session) ?? me;
     // claim과 함께 자기 worktree를 본 트리의 지금 내용으로 맞춘다 (반영의 시작점은 배정에 기록된다).
-    const task = claimAgentNode(store, { member: { name, team: me.team, roles: me.roles, ...(me.worktree ? { worktree: me.worktree } : {}) } });
+    const task = claimAgentNode(store, { member: session });
     if (task) {
       const where = me.worktree
         ? `\nYou work in your own copy: ${me.worktree} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). ` +
@@ -131,7 +136,10 @@ export async function work(
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
-      updateMember(store, name, { state: "idle" });
+      editMembers(store, (members) => {
+        const cur = currentSession(members, session);
+        if (cur) cur.state = "idle";
+      });
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
       return { text: `${why}. stop here; msh will message you when work is ready.`, data: { task: null, open: open.length } };
     }
@@ -155,7 +163,12 @@ export function taskText(store: Store, id: string, as?: string): CmdResult {
   const task = describeTask(state, id, store);
   const ns = state.nodes.get(id);
   if (!task || !ns) throw new Error(`not an agent node: ${id}`);
-  const mine = ns.status === "claimed" && ns.claimToken !== undefined && (as === undefined ? ns.claimedBy === undefined : ns.claimedBy === as);
+  // 보는 쪽이 지금 그 배정을 쥔 세션일 때만 token을 붙인다: 멤버면 그 이름의 현재 세션, 리드면 리드가 쥔 배정.
+  const viewer = as !== undefined ? loadMembers(store)[as] : undefined;
+  const mine =
+    ns.status === "claimed" &&
+    ns.claimToken !== undefined &&
+    (as === undefined ? ns.claimedBy === undefined : ns.claimedBy === as && viewer !== undefined && ns.claimSession === viewer.session);
   const full = mine ? { ...task, claim: ns.claimToken } : task;
   const status = { status: ns.status, ...(ns.claimedBy ? { claimedBy: ns.claimedBy } : {}) };
   return { text: renderTask(full, status), data: { task: full, status } };
@@ -183,21 +196,21 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
       // 역할이 하나면 이름에 넣고, 여럿이면 팀과 번호만 쓴다 (이름이 역할 전부처럼 보이지 않게).
       const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
       if (members[name] && members[name]!.state !== "dead") continue;
-      members[name] = { team: opts.team, roles: opts.roles, state: "starting", lastSeen: new Date().toISOString() } as MemberInfo;
+      members[name] = newMember({ team: opts.team, roles: opts.roles, state: "starting" });
       reserved.push(name);
     }
-    return { graph: state.graph, reserved };
+    return { graph: state.graph, reserved: reserved.map((n) => ({ name: n, session: members[n]!.session })) };
   });
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
   const owns = graph.teams?.[opts.team]?.owns ?? [];
   const isolated = isolationOf(graph, opts.team) === "worktree";
   const names: string[] = [];
   try {
-    for (const name of reserved) names.push(spawnMember(store, adapter, opts, name, command, owns, isolated ? sharePaths(graph) : undefined));
+    for (const who of reserved) names.push(spawnMember(store, adapter, opts, who, command, owns, isolated ? sharePaths(graph) : undefined));
   } catch (e) {
     // 띄우지 못한 예약은 되돌린다 (자리만 차지한 멤버가 남지 않게).
     editMembers(store, (members) => {
-      for (const n of reserved) if (!names.includes(n) && !members[n]?.target) delete members[n];
+      for (const r of reserved) if (!names.includes(r.name) && currentSession(members, r) && !members[r.name]!.target) delete members[r.name];
     });
     throw e;
   }
@@ -205,9 +218,11 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
 }
 
 /** 예약한 멤버 하나를 터미널에 띄우고 세션 정보를 기록한다. share: worktree 격리면 함께 쓰는 경로. */
-function spawnMember(store: Store, adapter: TerminalAdapter, opts: UpOptions, name: string, command: string, owns: string[], share?: string[]): string {
+function spawnMember(store: Store, adapter: TerminalAdapter, opts: UpOptions, who: { name: string; session: string }, command: string, owns: string[], share?: string[]): string {
+  const name = who.name;
   const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
-  const worktree = share ? ensureWorktree(store, name, share) : undefined;
+  // worktree 경로는 세션마다 고유하다 (같은 이름을 다시 써도 이전 세션의 정리가 새 worktree를 지우지 않는다).
+  const worktree = share ? ensureWorktree(store, { member: name, session: who.session }, share) : undefined;
   writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
   const target = adapter.spawn({
     group: opts.group,
@@ -217,21 +232,30 @@ function spawnMember(store: Store, adapter: TerminalAdapter, opts: UpOptions, na
     env: {
       MSHR_BOOT_FILE: bootFile,
       MSHR_MEMBER: name,
+      MSHR_SESSION: who.session,
       MSHR_ROOT: store.root,
       ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
       // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
       PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
     },
   });
-  updateMember(store, name, {
-    team: opts.team,
-    roles: opts.roles,
-    term: opts.term.startsWith(".") ? resolve(opts.term) : opts.term, // 다시 불러올 수 있는 이름
-    target,
-    group: opts.group,
-    state: "starting",
-    ...(worktree ? { worktree } : {}),
+  // 예약한 그 세션일 때만 기록한다 (그 사이 멈췄으면 띄운 터미널을 닫는다).
+  const kept = editMembers(store, (members) => {
+    const cur = currentSession(members, who);
+    if (!cur) return false;
+    Object.assign(cur, {
+      term: opts.term.startsWith(".") ? resolve(opts.term) : opts.term, // 다시 불러올 수 있는 이름
+      target,
+      group: opts.group,
+      ...(worktree ? { worktree } : {}),
+    });
+    return true;
   });
+  if (!kept) {
+    adapter.close(target);
+    if (worktree) removeWorktree(store, worktree);
+    throw new Error(`member ${name} was stopped while starting`);
+  }
   return name;
 }
 
@@ -245,8 +269,8 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
       stopped.push([name, m]);
       delete members[name];
     }
-    const claimed = stopped.flatMap(([name]) =>
-      transition(store, { type: "revoke", holder: name, reason: "members stopped" }).flatMap((e) => (e.type === "release" ? e.ids : [])),
+    const claimed = stopped.flatMap(([, m]) =>
+      transition(store, { type: "revoke", session: m.session, reason: "members stopped" }).flatMap((e) => (e.type === "release" ? e.ids : [])),
     );
     return { stopped, claimed };
   });
@@ -258,7 +282,8 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
         // 이미 없음
       }
     }
-    if (m.worktree) removeWorktree(store, name);
+    // 그 세션의 worktree 경로만 지운다 (같은 이름의 새 세션은 다른 경로를 쓴다).
+    if (m.worktree) removeWorktree(store, m.worktree);
   }
   const names = stopped.map(([n]) => n);
   return { text: `stopped ${names.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped: names } };
@@ -272,7 +297,7 @@ export function moveMember(store: Store, name: string, team: string, roles?: str
     const m = members[name];
     if (!m || m.state === "dead") throw new Error(`no such member: ${name}`);
     checkHire(state.graph, members, team, 1, name);
-    const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimedBy === name);
+    const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimSession === m.session);
     if (busy) {
       Object.assign(m, { moveTo: team, ...(roles ? { roles } : {}) });
       return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };

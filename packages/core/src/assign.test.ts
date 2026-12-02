@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent, failAgent, takeover } from "./agent.js";
 import { Refusal, transition } from "./assign.js";
 import { runWorker } from "./engine.js";
-import { updateMember } from "./members.js";
+import { editMembers, loadMembers, updateMember } from "./members.js";
 import { readNotes } from "./notes.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { deriveState, publicNodeState } from "./state.js";
@@ -19,6 +19,13 @@ const SRC = dirname(fileURLToPath(import.meta.url));
 
 let root: string;
 let store: Store;
+
+/** 테스트용: 멤버를 (없으면) 등록하고 그 세션을 돌려준다. */
+const hire = (m: { name: string; team: string; roles: string[]; worktree?: string }) => {
+  const { name, ...fields } = m;
+  const cur = loadMembers(store)[name];
+  return { name, session: (cur ?? updateMember(store, name, fields)).session };
+};
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "mshr-assign-"));
   store = Store.init(root);
@@ -154,7 +161,7 @@ describe("assignment state machine", () => {
   it("records the lead as the answerer when the lead takes over a question", async () => {
     store.append({ type: "plan", graph: { version: 1, nodes: { q: { agent: "which format?", role: "be", askedBy: "x" } } } });
     await runWorker(store, { pollMs: 20 });
-    claimNext(store, { member: { name: "m", team: "t", roles: ["be"] } });
+    claimNext(store, { member: hire({ name: "m", team: "t", roles: ["be"] }) });
     completeAgent(store, "q", { takeover: true, summary: "json" });
     expect(readNotes(store, "be")).toContain("A from lead: json");
   });
@@ -184,11 +191,14 @@ describe("applying a member's worktree", () => {
     process.env.MSHR_WORKTREES = join(root, ".wt");
     const graph: GraphSpec = { version: 1, teams: { t: { owns: ["**"] } }, org: { isolation: "worktree" }, nodes: { edit: node } };
     store.append({ type: "plan", graph });
-    const worktree = ensureWorktree(store, "m", ["node_modules"]);
-    if (opts.register !== false) updateMember(store, "m", { team: "t", roles: ["dev"], worktree });
+    const { session } = updateMember(store, "m", { team: "t", roles: ["dev"] });
+    const worktree = ensureWorktree(store, { member: "m", session }, ["node_modules"]);
+    updateMember(store, "m", { worktree });
     await runWorker(store, { pollMs: 20 });
-    const task = claimNext(store, { member: { name: "m", team: "t", roles: ["dev"], worktree } })!;
-    return { worktree, claim: task.claim! };
+    const task = claimNext(store, { member: { name: "m", session } })!;
+    // 등록이 사라져도 완료는 claim에 기록된 작업 공간을 쓴다
+    if (opts.register === false) editMembers(store, (members) => void delete members["m"]);
+    return { worktree, claim: task.claim!, session };
   };
   afterEach(() => {
     delete process.env.MSHR_WORKTREES;
@@ -211,7 +221,7 @@ describe("applying a member's worktree", () => {
   const stopAfterStage = (worktree: string, claim: string, installed: boolean) => {
     const ns = deriveState(store.events()).nodes.get("edit")!;
     const to = commitWorkspace(worktree, "edit: first", ["node_modules"]);
-    const p = planApply(store, worktree, ns.checkpoint ?? ns.claimBase!, to);
+    const p = planApply(store, worktree, ns.checkpoint ?? ns.claimBase!, to, `${claim}/${to}`);
     if (!p.ok) throw new Error(p.error);
     transition(store, { type: "stage", id: "edit", token: claim, to, plan: p.plan });
     if (installed) expect(installPlan(store, p.plan)).toEqual({ ok: true });
@@ -283,7 +293,7 @@ describe("applying a member's worktree", () => {
     writeFileSync(join(worktree, "a.txt"), "one\nmine\n");
     writeFileSync(join(worktree, "d", "f.txt"), "f\nmine\n");
     const to = commitWorkspace(worktree, "edit", ["node_modules"]);
-    const p = planApply(store, worktree, base, to);
+    const p = planApply(store, worktree, base, to, "test");
     if (!p.ok) throw new Error(p.error);
     writeFileSync(join(root, "a.txt"), "one\nsaved by the user\n");
     expect(installPlan(store, p.plan)).toMatchObject({ ok: false, error: expect.stringMatching(/a\.txt/) });
@@ -304,7 +314,7 @@ describe("applying a member's worktree", () => {
     patchGraph(store, [{ op: "add", id: "other", node: { agent: "other", team: "t", role: "dev" } }]);
     await runWorker(store, { pollMs: 20 });
     writeFileSync(join(worktree, "a.txt"), "one\nin progress\n");
-    const again = claimNext(store, { member: { name: "m", team: "t", roles: ["dev"], worktree } })!;
+    const again = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"], worktree }) })!;
     expect(again).toMatchObject({ id: "edit", claim, holding: true });
     expect(readFileSync(join(worktree, "a.txt"), "utf8")).toBe("one\nin progress\n");
     expect(status("other")).toBe("ready");
@@ -315,14 +325,51 @@ describe("applying a member's worktree", () => {
     writeFileSync(join(worktree, "a.txt"), "one\ntwo\n");
     stopAfterStage(worktree, claim, false);
     const plan = deriveState(store.events()).nodes.get("edit")!.stagedPlan!;
-    expect(git(root, "rev-parse", `refs/mshr/plans/${plan.after}/after`).trim()).toBe(plan.after);
+    // ref는 배정마다 고유하다 (같은 결과 트리를 만드는 다른 배정과 겹치지 않게)
+    expect(plan.ref).toContain(claim);
+    expect(git(root, "rev-parse", `${plan.ref}/after`).trim()).toBe(plan.after);
     expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
     expect(git(root, "for-each-ref", "refs/mshr/").trim()).toBe("");
   });
 
-  it("keeps worktrees of different graphs apart even when names would join the same way", () => {
-    expect(worktreePath(root, undefined, "api--web-dev-1")).not.toBe(worktreePath(root, "api", "web-dev-1"));
-    expect(worktreePath(root, "api", "web-dev-1")).not.toBe(worktreePath(root, undefined, "web-dev-1"));
+  it("gives every graph, member session and headless run its own worktree path", () => {
+    const m = (member: string, session = "s1") => ({ member, session });
+    expect(worktreePath(root, undefined, m("api--web-dev-1"))).not.toBe(worktreePath(root, "api", m("web-dev-1")));
+    expect(worktreePath(root, "api", m("web-dev-1"))).not.toBe(worktreePath(root, undefined, m("web-dev-1")));
+    // 같은 이름의 새 세션, 이름이 겹치는 러너
+    expect(worktreePath(root, undefined, m("dev-1", "s1"))).not.toBe(worktreePath(root, undefined, m("dev-1", "s2")));
+    expect(worktreePath(root, undefined, { run: "dev-1", attempt: "s1" })).not.toBe(worktreePath(root, undefined, m("dev-1", "s1")));
+  });
+
+  it("keeps the assignment when installing is blocked, so the same done works after restoring the files", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    writeFileSync(join(worktree, "a.txt"), "one\ntwo\n");
+    stopAfterStage(worktree, claim, false);
+    const plan = deriveState(store.events()).nodes.get("edit")!.stagedPlan!;
+    writeFileSync(join(root, "a.txt"), "on"); // Git이 쓰다가 멈춘 것처럼 일부만 남았다
+    expect(() => completeAgent(store, "edit", { claim, summary: "done" })).toThrow(/assignment is kept.*same msh done/s);
+    expect(status("edit")).toBe("claimed");
+    git(root, "restore", `--source=${plan.ref}/after`, "--worktree", "--", "a.txt");
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    expect(status("edit")).toBe("succeeded");
+  });
+
+  it("identifies a member by its session: a stopped session cannot claim, and its cleanup leaves the new session alone", async () => {
+    const { session: old } = await setup({ agent: "edit", team: "t", role: "dev" });
+    patchGraph(store, [{ op: "add", id: "next", node: { agent: "next", team: "t", role: "dev" } }]);
+    await runWorker(store, { pollMs: 20 });
+    // m을 멈추고 같은 이름으로 새 세션을 등록한다
+    editMembers(store, (members) => void delete members["m"]);
+    const fresh = updateMember(store, "m", { team: "t", roles: ["dev"] });
+    expect(fresh.session).not.toBe(old);
+    expect(() => claimNext(store, { member: { name: "m", session: old } })).toThrow(/no longer registered/);
+    const t = claimNext(store, { member: { name: "m", session: fresh.session } })!;
+    expect(t.id).toBe("next");
+    // 이전 세션의 배정 회수는 새 세션의 배정을 건드리지 않는다
+    transition(store, { type: "revoke", session: old, reason: "old session gone" });
+    expect(deriveState(store.events()).nodes.get("next")).toMatchObject({ status: "claimed", claimToken: t.claim });
+    expect(status("edit")).toBe("ready");
   });
 
   it("refuses to finish a member assignment recorded by an older msh (its workspace is unknown)", async () => {
@@ -362,7 +409,7 @@ describe("applying a member's worktree", () => {
     failAgent(store, "edit", { claim, reason: "gave up" });
     patchGraph(store, [{ op: "add", id: "next", node: { agent: "next", team: "t", role: "dev" } }]);
     await runWorker(store, { pollMs: 20 });
-    const next = claimNext(store, { member: { name: "m", team: "t", roles: ["dev"], worktree } })!;
+    const next = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"], worktree }) })!;
     writeFileSync(join(worktree, "a.txt"), "one\nfor next\n");
     completeAgent(store, "edit", { takeover: true, summary: "by hand" });
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\n");

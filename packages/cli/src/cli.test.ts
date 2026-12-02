@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,8 +14,37 @@ const json = (...args: string[]) => JSON.parse(msh(...args, "--json"));
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "mshr-cli-"));
 });
-// 백그라운드 워커가 막 끝나며 .mshr에 쓰는 중일 수 있다 (macOS에서 ENOTEMPTY).
-afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+// 백그라운드 워커가 아직 .mshr에 쓰는 중이면 지우다가 ENOTEMPTY가 난다 (macOS). 워커가 끝날 때까지 기다린 뒤 지운다.
+afterEach(async () => {
+  const pids = [join(dir, ".mshr", "worker.pid"), ...listGraphs().map((g) => join(dir, ".mshr", "graphs", g, "worker.pid"))]
+    .filter((f) => existsSync(f))
+    .map((f) => Number(readFileSync(f, "utf8").trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+  for (const pid of pids) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // 이미 끝남
+    }
+  }
+  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+const listGraphs = () => {
+  try {
+    return readdirSync(join(dir, ".mshr", "graphs"));
+  } catch {
+    return [];
+  }
+};
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 describe("msh", () => {
   it("prints the package version and the bundled skill", () => {
@@ -63,6 +92,9 @@ nodes:
     expect(other).not.toContain(task.claim);
     expect(other).toMatch(/you do not hold it/);
     expect(other).not.toMatch(/when finished:/);
+    // 멤버 터미널(MSHR_MEMBER)에서는 --as 없이도 그 멤버로 본다: 리드가 쥔 배정의 token이 보이지 않는다
+    const inMember = execFileSync(process.execPath, [CLI, "task", "review"], { cwd: dir, encoding: "utf8", env: { ...process.env, MSHR_MEMBER: "someone" } });
+    expect(inMember).not.toContain(task.claim);
     // 지난 배정이면 파일을 읽기 전에 거절한다 (없는 파일이어도 ENOENT가 아니라 배정 안내)
     expect(() => msh("done", "review", "--claim", "stale", "--file", "missing.md")).toThrow(/no longer assigned to you/);
     expect(() => msh("done", "review", "--summary", "fine")).toThrow(/needs the claim token.*--takeover/s);

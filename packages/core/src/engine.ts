@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -159,7 +160,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         let worktree: ExecSpec["worktree"];
         if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
           const share = sharePaths(graph);
-          const path = ensureWorktree(store, `run-${id}`, share);
+          const path = ensureWorktree(store, { run: id, attempt: randomUUID() }, share);
           worktree = { path, base: syncWorktree(store, path, share).base, share };
         }
         const promptFile = join(store.runDir(id), "prompt.md");
@@ -431,7 +432,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           const current = ns?.status === "running" && ns.key === key;
           if (stopped || !current || (ns.stale && exec.worktree)) {
             // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
-            if (exec.worktree) removeWorktree(store, `run-${id}`);
+            if (exec.worktree) removeWorktree(store, exec.worktree.path);
             const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
             store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}\n${summary}`, ...cost(costUsd) });
             return;
@@ -459,7 +460,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
                   `kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.\n${summary}`;
               }
             }
-            removeWorktree(store, `run-${id}`);
+            removeWorktree(store, exec.worktree.path);
           }
           // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
           let files: string | undefined;

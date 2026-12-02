@@ -15,6 +15,13 @@ import type { GraphSpec } from "./types.js";
 
 let root: string;
 let store: Store;
+
+/** 테스트용: 멤버를 (없으면) 등록하고 그 세션을 돌려준다. */
+const hire = (m: { name: string; team: string; roles: string[]; worktree?: string }) => {
+  const { name, ...fields } = m;
+  const cur = loadMembers(store)[name];
+  return { name, session: (cur ?? updateMember(store, name, fields)).session };
+};
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "mshr-org-"));
   store = Store.init(root);
@@ -39,9 +46,9 @@ describe("routing by team and role", () => {
   it("gives a node only to a member of its team with the right role", async () => {
     store.append({ type: "plan", graph: org });
     await runWorker(store);
-    expect(claimNext(store, { member: fe })).toBeNull();
-    expect(claimNext(store, { member: be })?.id).toBe("api");
-    expect(claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } })?.id).toBe("idx");
+    expect(claimNext(store, { member: hire(fe) })).toBeNull();
+    expect(claimNext(store, { member: hire(be) })?.id).toBe("api");
+    expect(claimNext(store, { member: hire({ name: "s1", team: "search", roles: ["x"] }) })?.id).toBe("idx");
     // 리드는 팀이 없는 노드만
     expect(claimNext(store)?.id).toBe("plan");
   });
@@ -61,11 +68,11 @@ describe("routing by team and role", () => {
   it("reassigning a claimed node releases it to the new team", async () => {
     store.append({ type: "plan", graph: org });
     await runWorker(store);
-    claimNext(store, { member: be });
+    claimNext(store, { member: hire(be) });
     patchGraph(store, [{ op: "assign", id: "api", team: "search", role: null }]);
     const ns = deriveState(store.events()).nodes.get("api")!;
     expect(ns.status).toBe("ready");
-    expect(claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } })?.id).toBe("api");
+    expect(claimNext(store, { member: hire({ name: "s1", team: "search", roles: ["x"] }) })?.id).toBe("api");
   });
 });
 
@@ -91,7 +98,7 @@ describe("signals for the lead", () => {
     await runWorker(store);
     updateMember(store, "m-a", { team: "a", roles: ["any"] });
     updateMember(store, "m-b", { team: "b", roles: ["be"] });
-    claimNext(store, { member: { name: "m-a", team: "a", roles: ["any"] } });
+    claimNext(store, { member: hire({ name: "m-a", team: "a", roles: ["any"] }) });
     const kinds = orgSignals(deriveState(store.events()), loadMembers(store)).map((s) => s.kind);
     expect(kinds).toContain("no-members"); // b1 needs fe, m-b is be
     expect(kinds).not.toContain("imbalance"); // only 1 waiting in a
@@ -99,7 +106,7 @@ describe("signals for the lead", () => {
     const g2: GraphSpec = { ...g, nodes: { ...g.nodes, a3: { agent: "4", team: "a" } } };
     store.append({ type: "plan", graph: g2 });
     await runWorker(store);
-    claimNext(store, { member: { name: "m-a", team: "a", roles: ["any"] } });
+    claimNext(store, { member: hire({ name: "m-a", team: "a", roles: ["any"] }) });
     const signals = orgSignals(deriveState(store.events()), loadMembers(store));
     expect(signals.find((s) => s.kind === "imbalance")).toMatchObject({ team: "a", idle: ["m-b"] });
   });
@@ -110,7 +117,7 @@ describe("signals for the lead", () => {
     mkdirSync(join(root, "src/search"), { recursive: true });
     store.append({ type: "plan", graph: { ...org, nodes: { api: org.nodes.api! } } });
     await runWorker(store);
-    const api = claimNext(store, { member: be })!;
+    const api = claimNext(store, { member: hire(be) })!;
     writeFileSync(join(root, "src/checkout/cart.js"), "x");
     writeFileSync(join(root, "src/search/index.js"), "y");
     completeAgent(store, "api", { claim: api.claim!, summary: "done" });
@@ -121,6 +128,26 @@ describe("signals for the lead", () => {
 });
 
 describe("reconcileMembers", () => {
+  it("records only what it learned, and only for the same session", async () => {
+    store.append({ type: "plan", graph: org });
+    updateMember(store, "s1", { team: "search", roles: ["x"], term: "slow", target: "t1", state: "idle" });
+    const slow: TerminalAdapter = {
+      name: "slow",
+      spawn: () => "t",
+      send: () => undefined,
+      read: () => "",
+      alive: () => true,
+      close: () => undefined,
+      // 살펴보는 사이 다른 프로세스가 팀을 옮긴다
+      status: () => {
+        updateMember(store, "s1", { team: "checkout" });
+        return { state: "waiting", detail: "trust this folder?" };
+      },
+    };
+    reconcileMembers(store, { slow });
+    expect(loadMembers(store)["s1"]).toMatchObject({ team: "checkout", attention: "trust this folder?" });
+  });
+
   const fake = (aliveTargets: Set<string>, sent: string[]): TerminalAdapter => ({
     name: "fake",
     spawn: () => "t",
@@ -136,7 +163,7 @@ describe("reconcileMembers", () => {
     await runWorker(store);
     updateMember(store, "co-be", { team: "checkout", roles: ["backend"], term: "fake", target: "t1", state: "busy" });
     updateMember(store, "s1", { team: "search", roles: ["x"], term: "fake", target: "t2", state: "idle", moveTo: "checkout" });
-    claimNext(store, { member: be });
+    claimNext(store, { member: hire(be) });
     (await import("./members.js")).editMembers(store, (members) => {
       members["s1"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
     });
@@ -192,8 +219,8 @@ describe("waiting on members", () => {
     await runWorker(store);
     updateMember(store, "co-be", { team: "checkout", roles: ["backend"], state: "idle" });
     updateMember(store, "s1", { team: "search", roles: ["x"], state: "idle" });
-    claimNext(store, { member: be });
-    const idx = claimNext(store, { member: { name: "s1", team: "search", roles: ["x"] } })!;
+    claimNext(store, { member: hire(be) });
+    const idx = claimNext(store, { member: hire({ name: "s1", team: "search", roles: ["x"] }) })!;
     completeAgent(store, "idx", { claim: idx.claim!, summary: "ok" });
     const state = deriveState(store.events());
     expect(membersActive(state, loadMembers(store))).toBe(true);
@@ -216,20 +243,20 @@ describe("cross-team work", () => {
     await runWorker(store);
     const a = { name: "a-be", team: "a", roles: ["be"] };
     const b = { name: "b-be", team: "b", roles: ["be"] };
-    const impl = claimNext(store, { member: a })!;
+    const impl = claimNext(store, { member: hire(a) })!;
     completeAgent(store, "impl", { claim: impl.claim!, summary: "built" });
     await runWorker(store);
-    expect(claimNext(store, { member: a })).toBeNull(); // 자기 팀 작업은 리뷰 못 함
-    const review = claimNext(store, { member: b })!;
+    expect(claimNext(store, { member: hire(a) })).toBeNull(); // 자기 팀 작업은 리뷰 못 함
+    const review = claimNext(store, { member: hire(b) })!;
     expect(review.id).toBe("impl-review");
     // 멤버는 배정을 하나만 쥔다: 다시 불러도 쥔 배정이 돌아온다
-    expect(claimNext(store, { member: b })).toMatchObject({ id: "impl-review", claim: review.claim, holding: true });
+    expect(claimNext(store, { member: hire(b) })).toMatchObject({ id: "impl-review", claim: review.claim, holding: true });
     completeAgent(store, "impl-review", { claim: review.claim!, summary: "looks fine" });
 
     patchGraph(store, [{ op: "add", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "b-be" } }]);
     await runWorker(store);
-    expect(claimNext(store, { member: b })).toBeNull(); // 자기 질문에는 답하지 않음
-    const ask = claimNext(store, { member: a })!;
+    expect(claimNext(store, { member: hire(b) })).toBeNull(); // 자기 질문에는 답하지 않음
+    const ask = claimNext(store, { member: hire(a) })!;
     expect(ask.id).toBe("ask-1");
     completeAgent(store, "ask-1", { claim: ask.claim!, summary: "{code, message}" });
     expect(readNotes(store, "be")).toContain("{code, message}");
@@ -253,8 +280,8 @@ describe("questions nobody answers", () => {
     await runWorker(store);
     updateMember(store, "a-be", { team: "a", roles: ["be"] });
     updateMember(store, "b-be", { team: "b", roles: ["be"] });
-    claimNext(store, { member: ma });
-    claimNext(store, { member: mb });
+    claimNext(store, { member: hire(ma) });
+    claimNext(store, { member: hire(mb) });
     // a-be가 묻고 기다리지 않는다: b-be는 바쁘지만 끝나면 답할 수 있다. 1분이 지나야 알린다.
     patchGraph(store, [{ op: "add", id: "ask-1", node: { agent: "error format?", role: "be", askedBy: "a-be" } }]);
     await runWorker(store);
@@ -294,7 +321,7 @@ describe("imbalance lists only members who could help", () => {
     updateMember(store, "m-a", { team: "a", roles: ["be"] });
     updateMember(store, "m-b", { team: "b", roles: ["be"] });
     updateMember(store, "m-c", { team: "c", roles: ["ops"] });
-    claimNext(store, { member: { name: "m-a", team: "a", roles: ["be"] } });
+    claimNext(store, { member: hire({ name: "m-a", team: "a", roles: ["be"] }) });
     const s = orgSignals(deriveState(store.events()), loadMembers(store)).find((x) => x.kind === "imbalance");
     expect(s).toMatchObject({ team: "a", idle: ["m-b"] });
   });

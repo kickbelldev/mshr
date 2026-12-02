@@ -47,11 +47,19 @@ export function isGitRepo(root: string): boolean {
 }
 
 /** 멤버 worktree 위치: 프로젝트 밖(캐시 폴더)에 둔다. 안에 두면 테스트 도구의 ** 검색에 잡힌다. */
-export function worktreePath(root: string, graph: string | undefined, member: string): string {
+/** worktree의 주인: 멤버 세션(이름과 세션 id), 또는 헤드리스 실행 하나(노드 id와 실행 id). */
+export type WorktreeOwner = { member: string; session: string } | { run: string; attempt: string };
+
+/**
+ * worktree 위치: 프로젝트 밖(캐시 폴더)에 둔다. 안에 두면 테스트 도구의 ** 검색에 잡힌다.
+ * 경로는 그래프, 주인 종류, 이름, 고유 id를 각각 따로 된 구성요소로 둔다:
+ *   <프로젝트>/default|graphs/<그래프>/members/<멤버>/<세션 id>, .../runs/<노드>/<실행 id>
+ * 그래서 같은 이름을 다시 쓴 새 세션, 이름이 겹치는 러너와 멤버, 다른 그래프가 같은 경로를 쓰지 않는다.
+ */
+export function worktreePath(root: string, graph: string | undefined, owner: WorktreeOwner): string {
   const base = process.env.MSHR_WORKTREES ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "mshr", "worktrees");
-  // 그래프와 멤버를 따로 된 경로 구성요소로 둔다: 기본 그래프는 default/<멤버>, 이름 있는 그래프는 graphs/<그래프>/<멤버>.
-  // (이름을 이어 붙이면 기본 그래프의 "a--b"와 그래프 a의 "b"가 같은 경로가 된다.)
-  return join(base, `${basename(root)}-${sha256(root).slice(0, 8)}`, ...(graph ? ["graphs", graph] : ["default"]), member);
+  const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
+  return join(base, `${basename(root)}-${sha256(root).slice(0, 8)}`, ...(graph ? ["graphs", graph] : ["default"]), ...who);
 }
 
 /**
@@ -80,8 +88,8 @@ export function snapshotCommit(store: Store): string {
 }
 
 /** 멤버 worktree를 만든다 (detached, 브랜치를 만들지 않는다). share 경로(node_modules 등)는 본 트리로 링크한다. */
-export function ensureWorktree(store: Store, member: string, share: string[]): string {
-  const path = worktreePath(store.root, store.graph, member);
+export function ensureWorktree(store: Store, owner: WorktreeOwner, share: string[]): string {
+  const path = worktreePath(store.root, store.graph, owner);
   if (!existsSync(join(path, ".git"))) {
     rmSync(path, { recursive: true, force: true });
     mkdirSync(dirname(path), { recursive: true });
@@ -153,6 +161,8 @@ export interface ApplyPlan {
   paths: string[];
   before: string;
   after: string;
+  /** 반영이 확인될 때까지 두 트리를 붙잡아 두는 ref의 접두어. 계획마다 고유하다 (refs/mshr/plans/<배정 token>/<커밋>). */
+  ref: string;
 }
 
 export type PlanResult = { ok: true; plan: ApplyPlan; files: string[] } | { ok: false; files: string[]; error: string };
@@ -199,7 +209,7 @@ function entries(store: Store, tree: string): Map<string, string> {
 }
 
 /** from..to(작업 공간의 커밋)를 지금 본 트리에 얹은 결과를 계산한다. 본 트리는 건드리지 않는다. 패치가 맞지 않으면 충돌. */
-export function planApply(store: Store, path: string, from: string, to: string): PlanResult {
+export function planApply(store: Store, path: string, from: string, to: string, key: string): PlanResult {
   const files = changedBetween(path, from, to);
   return store.withTreeLock(() =>
     withTempIndex(store, (env): PlanResult => {
@@ -209,7 +219,7 @@ export function planApply(store: Store, path: string, from: string, to: string):
         const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
         if (patch.length > 0) gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
         const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
-        const plan = { paths: files, before, after };
+        const plan = { paths: files, before, after, ref: `refs/mshr/plans/${key}` };
         keepPlan(store, plan);
         return { ok: true, files, plan };
       } catch (e) {
@@ -219,7 +229,7 @@ export function planApply(store: Store, path: string, from: string, to: string):
   );
 }
 
-const planRef = (plan: ApplyPlan, which: "before" | "after") => `refs/mshr/plans/${plan.after}/${which}`;
+const planRef = (plan: ApplyPlan, which: "before" | "after") => `${plan.ref}/${which}`;
 
 /** 반영이 확인될 때까지 계획의 두 트리를 ref로 붙잡아 둔다 (git gc가 참조 없는 객체로 치우지 않게). */
 function keepPlan(store: Store, plan: ApplyPlan): void {
@@ -276,7 +286,7 @@ export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok:
 export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): { ok: boolean; files: string[]; commit: string; error?: string } {
   const commit = commitWorkspace(path, message, share);
   return store.withTreeLock(() => {
-    const p = planApply(store, path, base, commit);
+    const p = planApply(store, path, base, commit, `run/${randomUUID()}`);
     if (!p.ok) return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
     dropPlan(store, p.plan);
@@ -284,8 +294,8 @@ export function applyWorktree(store: Store, path: string, base: string, message:
   });
 }
 
-export function removeWorktree(store: Store, member: string): void {
-  const path = worktreePath(store.root, store.graph, member);
+/** 그 경로의 worktree를 지운다. 경로는 주인마다 고유하므로 다른 세션이나 실행의 것을 지우지 않는다. */
+export function removeWorktree(store: Store, path: string): void {
   if (!existsSync(path)) return;
   try {
     git(store.root, ["worktree", "remove", "--force", path]);

@@ -364,7 +364,8 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "task": {
-      const r = taskText(requireStore(), needId(rest), values.as);
+      // 멤버 터미널에서는 --as를 생략해도 그 멤버로 본다 (리드로 보지 않는다).
+      const r = taskText(requireStore(), needId(rest), values.as ?? process.env.MSHR_MEMBER);
       out(r.text, r.data);
       return 0;
     }
