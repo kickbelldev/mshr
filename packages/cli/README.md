@@ -6,7 +6,7 @@
 
 ## 설치
 
-Node.js 20 이상.
+Node.js 24 이상.
 
 ```sh
 npm install -g @mshr/cli

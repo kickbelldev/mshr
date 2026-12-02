@@ -20,7 +20,7 @@ const out = await build({
   bundle: true,
   platform: "node",
   format: "esm",
-  target: "node20",
+  target: "node24",
   define: { __MSH_VERSION__: JSON.stringify(version) },
   // 번들 안에서 CommonJS 의존성이 require를 쓸 수 있게 한다.
   banner: {
