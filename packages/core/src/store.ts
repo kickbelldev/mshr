@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -33,6 +34,27 @@ export function stateDir(root: string, name = graphName()): string {
   return name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
 }
 
+/** 경로의 정규 이름: 심볼릭 링크를 푼 물리 경로 (없는 경로면 그대로). 최근 기록·세션 기록·비교가 모두 이 이름을 쓴다. */
+export function physical(path: string): string {
+  try {
+    return realpathSync(resolve(path));
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * from이 속한 프로젝트 루트: 위로 올라가며 처음 만나는 .mshr/가 있는 폴더 (물리 경로). 없으면 null.
+ * 프로젝트 경계는 여기서만 정한다: 그래프 찾기(Store.find), 새 그래프 만들기, 최근 기록, MCP 지도가 모두 이것을 쓴다.
+ * 하위 프로젝트가 있으면 그 안에서는 상위 프로젝트로 넘어가지 않는다 (요청한 그래프가 없으면 없는 것이다).
+ */
+export function projectRoot(from: string): string | null {
+  for (let dir = physical(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, STATE_DIR))) return dir;
+    if (dirname(dir) === dir) return null;
+  }
+}
+
 /** 프로젝트 루트의 .mshr/ 디렉터리. 파일만 쓰고 DB는 없다. */
 export class Store {
   readonly dir: string;
@@ -50,25 +72,20 @@ export class Store {
   }
 
   static init(root: string): Store {
-    const store = new Store(resolve(root));
+    const store = new Store(physical(root));
     mkdirSync(join(store.dir, "runs"), { recursive: true });
     mkdirSync(join(store.dir, "cache"), { recursive: true });
     if (!existsSync(store.eventsPath)) writeFileSync(store.eventsPath, "");
     return store;
   }
 
-  /** from에서 위로 올라가며 .mshr/를 찾는다. */
+  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
   static find(from: string): Store | null {
     // worktree에서 일하는 멤버는 프로젝트 밖에 있으므로 MSHR_ROOT로 찾는다.
     const env = process.env.MSHR_ROOT;
-    if (env && existsSync(join(stateDir(env), "events.jsonl"))) return new Store(resolve(env));
-    let dir = resolve(from);
-    for (;;) {
-      if (existsSync(join(stateDir(dir), "events.jsonl"))) return new Store(dir);
-      const parent = dirname(dir);
-      if (parent === dir) return null;
-      dir = parent;
-    }
+    if (env && existsSync(join(stateDir(env), "events.jsonl"))) return new Store(physical(env));
+    const root = projectRoot(from);
+    return root !== null && existsSync(join(stateDir(root), "events.jsonl")) ? new Store(root) : null;
   }
 
   get eventsPath(): string {

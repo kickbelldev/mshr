@@ -95,6 +95,10 @@ describe("mshr_map graph choice", () => {
     expect(seen.at(-1)!).not.toContain("-g");
     // 프로젝트 안의 하위 폴더에서도 그 프로젝트의 기록을 쓴다
     expect((await map({ cwd: join(proj, "src") })).graph).toBe("build");
+    // 링크로 열어도 같은 프로젝트다 (물리 경로로 비교)
+    const { symlinkSync } = await import("node:fs");
+    symlinkSync(proj, `${proj}-link`);
+    expect((await map({ cwd: `${proj}-link` })).graph).toBe("build");
     // 하위 폴더가 따로 프로젝트면 그 프로젝트가 먼저다: 상위 프로젝트의 그래프를 가져오지 않는다
     mkdirSync(join(proj, "child", ".mshr"), { recursive: true });
     expect((await map({ cwd: join(proj, "child") })).graph).toBe("");

@@ -121,7 +121,7 @@ async function refresh($: EngineInterface, t: Ticket = follow.ticket()): Promise
   let next: Board
   try {
     // -C: 이 대상을 명시한다. Claude가 물려받은 MSHR_ROOT·MSHR_GRAPH(멤버 세션 등)가 덮지 못한다. 기본 그래프는 main.
-    const r = await $.process.run([msh, '-C', cwd, '-g', t.graph ?? 'main', 'map', '--json'], { cwd, timeoutMs: 10_000 })
+    const r = await $.process.run([msh, '-C', cwd, '-g', t.graph ?? 'main', 'map', '--json'], { cwd, env: QUIET, timeoutMs: 10_000 })
     if (r.exitCode !== 0) {
       next = { at: await $.clock.now(), cwd, ...named, nodes: [], error: (r.stderr || r.stdout).trim().replace(/^msh: /, '') }
     } else {
@@ -162,20 +162,48 @@ function watch($: EngineInterface): void {
   })
 }
 
-type Last = { call: { id: string; dir: string; graph?: string } | null; project: { path: string; graph?: string } | null }
+/**
+ * 패널이 스스로 부르는 msh는 세션 기록을 남기지 않는다 (MSHR_NO_TRACE): 패널의 늦은 자동 조회가 사용자가 실행한
+ * 호출 기록을 덮지 않게. 패널 프로세스가 세션 환경을 물려받는지와 상관없이 늘 붙인다.
+ */
+const QUIET = { MSHR_NO_TRACE: '1' }
+
+type Last = {
+  call: { id: string; dir: string; graph?: string } | null
+  project: { path: string; graph?: string } | null
+  /** 이 세션의 기록 파일. 패널은 이 파일이 바뀌었을 때만 다시 읽는다. */
+  file?: string | null
+}
 
 /**
  * msh last: 이 세션에서 msh가 마지막으로 실제로 다룬 그래프와, 세션 폴더 프로젝트의 최근 기록(가장 가까운 루트).
- * 세션 이름(CLAUDE_CODE_SESSION_ID)은 Bash 명령이 받는 것과 같은 값을 넘긴다. 이 조회 자체는 기록하지 않는다.
+ * 세션 이름(CLAUDE_CODE_SESSION_ID)은 Bash 명령이 받는 것과 같은 값을 넘긴다.
  */
 async function lastOf($: EngineInterface): Promise<Last | undefined> {
   const cwd = await $.session.cwd()
   const env = await $.process.hookEnv().catch(() => ({}) as Record<string, string>)
   try {
-    const r = await $.process.run([`${$.plugin.root}/bin/msh`, '-C', cwd, 'last', '--json'], { cwd, env: { ...env, MSHR_NO_TRACE: '1' }, timeoutMs: 10_000 })
-    return r.exitCode === 0 ? (JSON.parse(r.stdout) as Last) : undefined
+    const r = await $.process.run([`${$.plugin.root}/bin/msh`, '-C', cwd, 'last', '--json'], { cwd, env: { ...env, ...QUIET }, timeoutMs: 10_000 })
+    if (r.exitCode !== 0) return undefined
+    const last = JSON.parse(r.stdout) as Last
+    if (last.file) recordFile = last.file
+    return last
   } catch {
     return undefined
+  }
+}
+
+/** 세션 기록 파일과 마지막으로 본 그 파일의 상태. Bash 호출마다 이것만 보고(stat), 바뀌었을 때만 msh last를 부른다. */
+let recordFile: string | undefined
+let stamp: string | undefined
+/** 기록 파일의 상태: 'missing'(아직 호출 없음), 알 수 없으면 null (그때는 매번 읽는다). */
+async function stampOf($: EngineInterface): Promise<string | null> {
+  if (!recordFile) return null
+  try {
+    const s = await $.fs.stat(recordFile)
+    return `${s.version ?? ''}:${s.mtimeMs}:${s.size}`
+  } catch (err) {
+    return /ENOENT/.test(String(err)) ? 'missing' : null
   }
 }
 
@@ -191,6 +219,7 @@ const targetOf = (dir: string, graph?: string) => ({ dir, ...(graph ? { graph } 
 async function restore($: EngineInterface): Promise<boolean> {
   const pending = follow.restore()
   const last = await lastOf($)
+  stamp = (await stampOf($)) ?? undefined
   if (last?.call) seen = last.call.id
   const hit = last?.call ? targetOf(last.call.dir, last.call.graph) : last?.project ? targetOf(last.project.path, last.project.graph) : undefined
   if (!hit) return false
@@ -233,17 +262,20 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
-    // msh라는 글자가 없으면 msh가 돌았을 리 없다 (싼 거름망). 있으면 msh가 적은 이 세션의 마지막 호출을 읽고,
-    // 그 기록이 새로 생겼을 때만(실제로 msh가 그래프를 다뤘을 때만) 그 대상으로 바꿔 보여 준다.
-    if (/msh|@mshr\/cli/.test(e.command)) {
-      const last = await lastOf($)
-      const call = last?.call
-      if (call && call.id !== seen) {
-        seen = call.id
-        follow.choose(targetOf(call.dir, call.graph))
-        await show($, false, follow.ticket()).catch(() => undefined)
-      }
-    }
+    // 명령 글은 보지 않는다 (./build.sh 안의 msh도 있다). msh가 그래프를 다루면 이 세션의 기록 파일이 바뀐다:
+    // 바뀌었을 때만 기록을 읽고, 새 호출이면 그 대상으로 바꿔 보여 준다.
+    const now = await stampOf($)
+    if (now !== null && now === stamp) return ran
+    if (now !== null) stamp = now
+    // 조회 순번은 읽기 시작할 때 받는다: 병렬 Bash의 늦은 응답이 더 새 호출을 되돌리지 않게.
+    const t = follow.lookup()
+    const last = await lastOf($)
+    if (now === null) stamp = (await stampOf($)) ?? undefined // 기록 파일을 막 알았다: 다음부터는 바뀌었을 때만
+    const call = last?.call
+    if (!follow.latestLookup(t) || !call || call.id === seen) return ran
+    seen = call.id
+    follow.choose(targetOf(call.dir, call.graph))
+    await show($, false, follow.ticket()).catch(() => undefined)
     return ran
   })
 

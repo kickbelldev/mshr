@@ -40,12 +40,13 @@ import {
   describeBudget,
   overBudget,
   buildMapData,
+  projectRoot,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
-import { lastCall, recordCall, sessionOf } from "./trace.js";
+import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -181,26 +182,41 @@ const list = (v: string | undefined): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+/**
+ * 이 명령이 실제로 연 그래프. 세션 기록(trace)과 최근 프로젝트 기록은 이것만 적는다:
+ * 도움말처럼 그래프를 열지 않은 명령은 아무것도 남기지 않는다.
+ */
+let used: Store | undefined;
+const opened = (store: Store): Store => (used = store);
+
+/** plan: 그래프를 열거나, 없으면 이 프로젝트(가장 가까운 루트, 없으면 지금 폴더)에 만든다. */
+const openOrInit = (): Store => opened(Store.find(process.cwd()) ?? Store.init(projectRoot(process.cwd()) ?? process.cwd()));
+/**
+ * 편집(add, rm …): 프로젝트가 아직 없을 때만 새로 만든다. 프로젝트는 있는데 요청한 그래프가 없으면 멈춘다
+ * (다른 그래프를 고치거나 엉뚱한 곳에 새 그래프를 만들지 않게).
+ */
+const openForEdit = (): Store => Store.find(process.cwd()) ? requireStore() : projectRoot(process.cwd()) !== null ? requireStore() : opened(Store.init(process.cwd()));
+
 function requireStore(): Store {
   const store = Store.find(process.cwd());
   if (!store) {
-    // 이름 있는 그래프만 있을 수 있다
-    for (let dir = process.cwd(); ; dir = dirname(dir)) {
-      const names = Store.graphs(dir);
-      if (names.length > 0) {
-        throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
-      }
-      if (graphName() && existsSync(join(dir, ".mshr", "events.jsonl"))) {
+    // 프로젝트 경계 안에서만 본다 (projectRoot): 하위 프로젝트에서 상위 프로젝트의 그래프로 넘어가지 않는다.
+    const root = projectRoot(process.cwd());
+    if (root !== null) {
+      const names = Store.graphs(root);
+      if (graphName() && existsSync(join(root, ".mshr", "events.jsonl"))) {
         throw new UsageError(
-          `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir}; ` +
-            "this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)",
+          `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${root}; ` +
+            `this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`,
         );
       }
-      if (dirname(dir) === dir) break;
+      throw new UsageError(
+        `no ${graphName() ? `graph ${graphName()}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`,
+      );
     }
     throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
   }
-  return store;
+  return opened(store);
 }
 
 function startWorker(store: Store): void {
@@ -260,7 +276,7 @@ async function main(argv: string[]): Promise<number> {
       const project = recentFor(process.cwd()) ?? null;
       out(
         [call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"),
-        { call, project },
+        { call, project, file: session ? recordPath(session) : null },
       );
       return 0;
     }
@@ -273,7 +289,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "init": {
-      const store = Store.init(process.cwd());
+      const store = opened(Store.init(process.cwd()));
       out(`initialized ${store.dir}`, { ok: true, dir: store.dir });
       return 0;
     }
@@ -288,7 +304,7 @@ async function main(argv: string[]): Promise<number> {
         else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
         return 1;
       }
-      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      const store = openOrInit();
       if (workerPid(store) !== null) {
         throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
       }
@@ -506,7 +522,7 @@ async function main(argv: string[]): Promise<number> {
     case "dep":
     case "rerun":
     case "patch": {
-      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      const store = openForEdit();
       let ops: PatchOp[];
       if (command === "add") {
         const id = needId(rest);
@@ -867,14 +883,13 @@ const NOT_A_CALL = new Set(["skill", "help", "projects", "mcp", "__worker", "las
 
 /**
  * 에이전트 세션에서 돈 호출이면 그 세션의 마지막 호출로 실제 대상(프로젝트 루트, 그래프)을 적는다 (trace.ts).
- * 성공·실패와 상관없이 그래프를 찾았으면 적는다: 실패한 run도 그 그래프를 다룬 호출이다.
+ * 성공·실패와 상관없이 그래프를 열었으면 적는다: 실패한 run도 그 그래프를 다룬 호출이다. 열지 않았으면(도움말 등) 적지 않는다.
  */
 function traceCall(): void {
   const command = commandOf(process.argv.slice(2));
   const session = sessionOf();
-  if (!session || command === undefined || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1") return;
-  const store = Store.find(process.cwd());
-  if (store) recordCall(session, { dir: store.root, ...(store.graph ? { graph: store.graph } : {}), command });
+  if (!session || !used || command === undefined || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1") return;
+  recordCall(session, { dir: used.root, ...(used.graph ? { graph: used.graph } : {}), command });
 }
 
 main(process.argv.slice(2)).then(
@@ -884,9 +899,8 @@ main(process.argv.slice(2)).then(
     // 그래프를 쓰거나 바꾸는 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
     // 보기만 하는 명령은 기록하지 않는다: 열어 둔 화면의 자동 갱신이 다른 프로젝트를 맨 앞으로 올리지 않게.
     const command = commandOf(process.argv.slice(2));
-    if (code === 0 && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
-      const store = Store.find(process.cwd());
-      if (store) recordProject(store.root, Date.now(), process.env.MSHR_GRAPH || undefined);
+    if (code === 0 && used && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
+      recordProject(used.root, Date.now(), used.graph);
     }
   },
   (err: unknown) => {

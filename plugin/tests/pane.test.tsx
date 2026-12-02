@@ -33,6 +33,7 @@ const ran = (exitCode: number, stdout: string, stderr = '') => ({
 
 type On = Parameters<Parameters<typeof test>[1]>[1]
 type Rec = { id: string; dir: string; graph?: string }
+const FILE = '/state/mshr/sessions/s1.json'
 
 /**
  * 가짜 msh. msh가 실제로 돌면 세션의 마지막 호출을 스스로 적는다 (packages/cli/src/trace.ts):
@@ -46,13 +47,25 @@ function fakeMsh(
   const host = {
     call: null as Rec | null,
     n: 0,
+    lookups: 0,
+    envs: [] as (Record<string, string> | undefined)[],
     reads: [] as { argv: readonly string[]; cwd?: string }[],
     ran(dir: string, graph?: string) {
       host.call = { id: `c${++host.n}`, dir, ...(graph ? { graph } : {}) }
     },
   }
+  // msh가 기록하면 기록 파일이 바뀐다: 패널은 이 파일의 stat이 바뀌었을 때만 msh last를 부른다.
+  on('fs.stat', (_, e) => {
+    if (e.path === FILE && host.call) return { value: { kind: 'file', size: 1, mtimeMs: host.n, isLink: false } }
+    return { deny: `stat ${e.path} failed: ENOENT` }
+  })
   on('process.run', async (_, e) => {
-    if (e.argv.includes('last')) return ran(0, JSON.stringify((await opts.last?.()) ?? { call: host.call, project: opts.project ?? null }))
+    host.envs.push(e.init?.env as Record<string, string> | undefined)
+    if (e.argv.includes('last')) {
+      host.lookups++
+      const answer = (await opts.last?.()) ?? { call: host.call, project: opts.project ?? null }
+      return ran(0, JSON.stringify({ file: FILE, ...(answer as object) }))
+    }
     host.reads.push({ argv: e.argv, cwd: e.init?.cwd })
     const answer = await (opts.map ?? (() => MAP))(e.argv)
     return typeof answer === 'string' ? ran(2, '', answer) : ran(0, JSON.stringify(answer))
@@ -78,19 +91,58 @@ test('the pane shows each node once msh runs, on every surface', async ($, on) =
   }
 })
 
-test('the pane moves only when msh actually ran: not on text that mentions msh', async ($, on) => {
+test('the pane moves only when msh actually ran, wherever it ran from', async ($, on) => {
   mock.clock(on)
   let opened = 0
   const msh = fakeMsh(on, { onOpen: () => (opened += 1) })
-  await $.tool.call({ tool: 'Bash', command: 'ls -la' })
-  // git grep msh, false && msh -g x status, MSHR_GRAPH=x; …: msh가 그래프를 다루지 않았으면 기록이 그대로다
+  await $.tool.call({ tool: 'Bash', command: 'ls -la' }) // 첫 호출: 기록 파일을 알아 둔다
+  const lookups = msh.lookups
+  // git grep msh, false && msh -g x status …: msh가 그래프를 다루지 않았으면 기록 파일이 그대로다 → msh도 부르지 않는다
   await $.tool.call({ tool: 'Bash', command: 'git grep msh; false && msh -g x status' })
-  expect(opened).toBe(0)
-  expect(msh.reads).toEqual([])
-  msh.ran('/proj', 'x')
-  await $.tool.call({ tool: 'Bash', command: 'G=x; msh -g "$G" status' })
+  expect([opened, msh.lookups, msh.reads.length]).toEqual([0, lookups, 0])
+  // 명령 글에 msh가 없어도(스크립트 안에서 돌았다) 기록이 바뀌었으면 따라간다
+  msh.ran('/proj', 'api')
+  await $.tool.call({ tool: 'Bash', command: './build.sh' })
   expect(opened).toBe(1)
-  expect(msh.reads[0]!.argv.slice(1)).toEqual(['-C', '/proj', '-g', 'x', 'map', '--json'])
+  expect(msh.reads[0]!.argv.slice(1)).toEqual(['-C', '/proj', '-g', 'api', 'map', '--json'])
+})
+
+test('reads the pane makes for itself never write the session record', async ($, on) => {
+  const clock = mock.clock(on)
+  const msh = fakeMsh(on)
+  msh.ran('/proj')
+  await $.tool.call({ tool: 'Bash', command: 'msh run' })
+  await clock.advance(2000)
+  expect(msh.envs.length).toBeGreaterThan(2)
+  for (const env of msh.envs) expect(env?.MSHR_NO_TRACE).toBe('1')
+})
+
+test('a late lookup from a parallel Bash call does not move the pane back', async ($, on) => {
+  mock.clock(on)
+  let release = () => {}
+  const gate = new Promise<void>(r => (release = r))
+  let started = () => {}
+  const aLooking = new Promise<void>(r => (started = r))
+  let n = 0
+  const msh = fakeMsh(on, {
+    last: async () => {
+      if (++n !== 1) return undefined
+      const a = { call: { id: 'a', dir: '/proj', graph: 'a' }, project: null }
+      started()
+      await gate // A의 조회 응답이 B보다 늦게 온다
+      return a
+    },
+  })
+  msh.ran('/proj', 'a')
+  const first = $.tool.call({ tool: 'Bash', command: 'msh -g a status' })
+  await aLooking
+  msh.ran('/proj', 'b')
+  await $.tool.call({ tool: 'Bash', command: 'msh -g b status' })
+  release()
+  await first
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toContain('graph b')
+  await ui.unmount()
 })
 
 test('without a graph the pane says so', async ($, on) => {

@@ -1,7 +1,7 @@
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, TimedEvent } from "./events.js";
-export { graphName, Store, STATE_DIR, type CacheEntry } from "./store.js";
+export { graphName, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
 export { deriveState, depOutputs, hasStarted, isOk, isTerminal, launchable, type GraphState, type NodeState } from "./state.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";

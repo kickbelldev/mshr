@@ -1,6 +1,6 @@
 // 패널이 따라갈 대상은 msh가 실제로 돈 호출이 스스로 적는다. 셸이 무엇을 했든(분기, 변수, 서브셸) 진짜 셸로 확인한다.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,8 @@ const sh = (script: string, extra: NodeJS.ProcessEnv = {}) =>
 const last = () => JSON.parse(sh("msh last --json || true")) as { call: { dir: string; graph?: string; command: string } | null };
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "mshr-trace-"));
+  // macOS의 /var는 /private/var로 가는 링크다: msh는 물리 경로를 적는다.
+  root = realpathSync(mkdtempSync(join(tmpdir(), "mshr-trace-")));
   proj = join(root, "proj");
   const bin = join(root, "bin");
   mkdirSync(join(proj, "child"), { recursive: true });
@@ -59,10 +60,40 @@ describe("the last msh call of a session", () => {
     expect(last().call!.dir).toBe(proj);
   });
 
+  it("is not written when no graph was opened (help)", () => {
+    sh("msh status");
+    sh("msh -g api plan --help");
+    expect(last().call!.graph).toBeUndefined();
+  });
+
   it("is not changed by screens reading for themselves, or by other sessions", () => {
     sh("msh -g api status");
     sh("msh status", { MSHR_NO_TRACE: "1" });
     sh("msh status", { MSHR_SESSION: "other" });
     expect(last().call!.graph).toBe("api");
+  });
+});
+
+describe("the project boundary", () => {
+  it("stays inside the nearest project: -C child never reaches the parent's graph", () => {
+    // 부모(proj)에는 기본 그래프, kid 안의 sub에는 이름 있는 그래프만
+    const sub = join(proj, "sub");
+    mkdirSync(join(sub, ".mshr"), { recursive: true });
+    writeFileSync(join(sub, "mshr.yaml"), `version: 1\nnodes:\n  a: { run: "echo" }\n`);
+    sh(`cd ${sub} && msh plan mshr.yaml -g api`, { MSHR_NO_TRACE: "1" });
+    const before = readFileSync(join(proj, ".mshr", "events.jsonl"), "utf8");
+    expect(() => sh(`msh -C ${sub} add x --run "echo x"`)).toThrow();
+    expect(readFileSync(join(proj, ".mshr", "events.jsonl"), "utf8")).toBe(before);
+    expect(() => sh(`msh -C ${sub} status`)).toThrow();
+    expect(JSON.parse(sh(`msh -C ${sub} -g api status --json`)).nodes).toHaveProperty("a");
+  });
+
+  it("names a project by its physical path, so a link finds the same recent graph", () => {
+    const link = join(root, "link");
+    symlinkSync(proj, link);
+    sh("msh -g api run --foreground", { MSHR_NO_TRACE: "1" });
+    const project = (dir: string) => JSON.parse(sh(`msh -C ${dir} last --json`)).project;
+    expect(project(proj)).toMatchObject({ path: proj, graph: "api" });
+    expect(project(link)).toMatchObject({ path: proj, graph: "api" });
   });
 });

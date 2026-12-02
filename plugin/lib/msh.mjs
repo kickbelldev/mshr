@@ -9231,7 +9231,7 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync9, readFileSync as readFileSync13, writeFileSync as writeFileSync9 } from "node:fs";
-import { basename as basename4, dirname as dirname6, join as join12, relative as relative2, resolve as resolve8 } from "node:path";
+import { basename as basename4, join as join12, relative as relative2, resolve as resolve7 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/runners.js
@@ -9882,7 +9882,7 @@ function planWarnings(graph) {
 }
 
 // packages/core/dist/store.js
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolve2 } from "node:path";
 var STATE_DIR = ".mshr";
 function graphName() {
@@ -9891,6 +9891,21 @@ function graphName() {
 }
 function stateDir(root, name = graphName()) {
   return name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
+}
+function physical(path2) {
+  try {
+    return realpathSync(resolve2(path2));
+  } catch {
+    return resolve2(path2);
+  }
+}
+function projectRoot(from) {
+  for (let dir2 = physical(from); ; dir2 = dirname(dir2)) {
+    if (existsSync(join(dir2, STATE_DIR)))
+      return dir2;
+    if (dirname(dir2) === dir2)
+      return null;
+  }
 }
 var Store = class _Store {
   root;
@@ -9907,27 +9922,20 @@ var Store = class _Store {
     return existsSync(dir2) ? readdirSync(dir2).filter((n) => existsSync(join(dir2, n, "events.jsonl"))) : [];
   }
   static init(root) {
-    const store = new _Store(resolve2(root));
+    const store = new _Store(physical(root));
     mkdirSync(join(store.dir, "runs"), { recursive: true });
     mkdirSync(join(store.dir, "cache"), { recursive: true });
     if (!existsSync(store.eventsPath))
       writeFileSync(store.eventsPath, "");
     return store;
   }
-  /** from에서 위로 올라가며 .mshr/를 찾는다. */
+  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
   static find(from) {
     const env = process.env.MSHR_ROOT;
     if (env && existsSync(join(stateDir(env), "events.jsonl")))
-      return new _Store(resolve2(env));
-    let dir2 = resolve2(from);
-    for (; ; ) {
-      if (existsSync(join(stateDir(dir2), "events.jsonl")))
-        return new _Store(dir2);
-      const parent = dirname(dir2);
-      if (parent === dir2)
-        return null;
-      dir2 = parent;
-    }
+      return new _Store(physical(env));
+    const root = projectRoot(from);
+    return root !== null && existsSync(join(stateDir(root), "events.jsonl")) ? new _Store(root) : null;
   }
   get eventsPath() {
     return join(this.dir, "events.jsonl");
@@ -10210,7 +10218,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
-import { readdir, readdirSync as readdirSync2, realpath, realpathSync, stat, statSync as statSync2 } from "fs";
+import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync2 } from "fs";
 import { isAbsolute as isAbsolute2, posix, resolve as resolve4 } from "path";
 import { fileURLToPath } from "url";
 
@@ -10963,7 +10971,7 @@ function getOptions(options) {
     readdir: opts.fs.readdir || readdir,
     readdirSync: opts.fs.readdirSync || readdirSync2,
     realpath: opts.fs.realpath || realpath,
-    realpathSync: opts.fs.realpathSync || realpathSync,
+    realpathSync: opts.fs.realpathSync || realpathSync2,
     stat: opts.fs.stat || stat,
     statSync: opts.fs.statSync || statSync2
   });
@@ -12175,8 +12183,8 @@ ${summary}`;
         continue;
       let job;
       if (runner && rname) {
-        const used = perRunner.get(rname) ?? 0;
-        if (used >= (runner.max ?? DEFAULT_RUNNER_MAX))
+        const used2 = perRunner.get(rname) ?? 0;
+        if (used2 >= (runner.max ?? DEFAULT_RUNNER_MAX))
           continue;
         if (graph.budget) {
           const spent = budgetUse(store.events());
@@ -12188,7 +12196,7 @@ ${summary}`;
             continue;
           }
         }
-        perRunner.set(rname, used + 1);
+        perRunner.set(rname, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         let worktree;
         if ((node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree") {
@@ -12868,7 +12876,7 @@ var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" widt
 // packages/cli/dist/recent.js
 import { closeSync as closeSync3, existsSync as existsSync7, mkdirSync as mkdirSync4, openSync as openSync3, readFileSync as readFileSync9, renameSync as renameSync2, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname4, join as join9, resolve as resolve6 } from "node:path";
+import { join as join9 } from "node:path";
 var MAX = 20;
 var stateHome = () => process.env.MSHR_STATE_DIR || join9(process.env.XDG_STATE_HOME || join9(homedir2(), ".local", "state"), "mshr");
 var file2 = () => join9(stateHome(), "projects.json");
@@ -12910,7 +12918,8 @@ function recordProject(path2, at = Date.now(), graph) {
   try {
     mkdirSync4(stateHome(), { recursive: true });
     locked(() => {
-      const list2 = [{ path: path2, at, ...graph ? { graph } : {} }, ...load().filter((p) => p.path !== path2)].slice(0, MAX);
+      const key = physical(path2);
+      const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
       const tmp = `${file2()}.${process.pid}.tmp`;
       writeFileSync6(tmp, JSON.stringify(list2, null, 1) + "\n");
       renameSync2(tmp, file2());
@@ -12918,19 +12927,11 @@ function recordProject(path2, at = Date.now(), graph) {
   } catch {
   }
 }
-function projectRoot(dir2) {
-  for (let d = resolve6(dir2); ; d = dirname4(d)) {
-    if (existsSync7(join9(d, ".mshr")))
-      return d;
-    if (dirname4(d) === d)
-      return void 0;
-  }
-}
 function recentFor(dir2) {
   const root = projectRoot(dir2);
-  if (root === void 0)
+  if (root === null)
     return void 0;
-  const hit = recentProjects().find((p) => resolve6(p.path) === root);
+  const hit = recentProjects().find((p) => physical(p.path) === root);
   if (!hit)
     return void 0;
   const live = !hit.graph || existsSync7(join9(root, ".mshr", "graphs", hit.graph, "events.jsonl"));
@@ -13147,11 +13148,12 @@ var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
+var recordPath2 = (session) => join10(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync5(DIR(), { recursive: true });
     const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
-    const file3 = join10(DIR(), `${session}.json`);
+    const file3 = recordPath2(session);
     const tmp = `${file3}.${process.pid}.tmp`;
     writeFileSync7(tmp, JSON.stringify(rec) + "\n");
     renameSync3(tmp, file3);
@@ -13165,7 +13167,7 @@ function recordCall(session, call, at = Date.now()) {
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync10(join10(DIR(), `${session}.json`), "utf8"));
+    const r = JSON.parse(readFileSync10(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -13316,7 +13318,7 @@ function renderMermaid(state) {
 // packages/cli/dist/members.js
 import { chmodSync, existsSync as existsSync8, mkdirSync as mkdirSync6, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename3, dirname as dirname5, join as join11, resolve as resolve7 } from "node:path";
+import { basename as basename3, dirname as dirname4, join as join11, resolve as resolve6 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync4 } from "node:child_process";
@@ -13835,7 +13837,7 @@ async function membersUp(store, opts) {
     updateMember(store, name, {
       team: opts.team,
       roles: opts.roles,
-      term: opts.term.startsWith(".") ? resolve7(opts.term) : opts.term,
+      term: opts.term.startsWith(".") ? resolve6(opts.term) : opts.term,
       // 다시 불러올 수 있는 이름
       target,
       group: opts.group,
@@ -14000,7 +14002,7 @@ function mshShimDir(store) {
   const dir2 = join11(store.dir, "bin");
   mkdirSync6(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename3(self) === "members.js" ? join11(dirname5(self), "index.js") : self;
+  const cli = basename3(self) === "members.js" ? join11(dirname4(self), "index.js") : self;
   const shim = join11(dir2, "msh");
   writeFileSync8(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
@@ -14111,23 +14113,24 @@ hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`
   }
 }
 var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+var used;
+var opened = (store) => used = store;
+var openOrInit = () => opened(Store.find(process.cwd()) ?? Store.init(projectRoot(process.cwd()) ?? process.cwd()));
+var openForEdit = () => Store.find(process.cwd()) ? requireStore() : projectRoot(process.cwd()) !== null ? requireStore() : opened(Store.init(process.cwd()));
 function requireStore() {
   const store = Store.find(process.cwd());
   if (!store) {
-    for (let dir2 = process.cwd(); ; dir2 = dirname6(dir2)) {
-      const names = Store.graphs(dir2);
-      if (names.length > 0) {
-        throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
+    const root = projectRoot(process.cwd());
+    if (root !== null) {
+      const names = Store.graphs(root);
+      if (graphName() && existsSync9(join12(root, ".mshr", "events.jsonl"))) {
+        throw new UsageError(`named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${root}; this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`);
       }
-      if (graphName() && existsSync9(join12(dir2, ".mshr", "events.jsonl"))) {
-        throw new UsageError(`named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir2}; this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)`);
-      }
-      if (dirname6(dir2) === dir2)
-        break;
+      throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`);
     }
     throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
   }
-  return store;
+  return opened(store);
 }
 function startWorker(store) {
   if (workerPid(store) !== null)
@@ -14140,7 +14143,7 @@ async function main(argv) {
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
   if (values.dir !== void 0) {
-    process.chdir(resolve8(values.dir));
+    process.chdir(resolve7(values.dir));
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }
@@ -14178,7 +14181,7 @@ async function main(argv) {
       const session = sessionOf();
       const call = session ? lastCall(session) ?? null : null;
       const project = recentFor(process.cwd()) ?? null;
-      out([call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call, project });
+      out([call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call, project, file: session ? recordPath2(session) : null });
       return 0;
     }
     case "skill": {
@@ -14190,7 +14193,7 @@ async function main(argv) {
       return 0;
     }
     case "init": {
-      const store = Store.init(process.cwd());
+      const store = opened(Store.init(process.cwd()));
       out(`initialized ${store.dir}`, { ok: true, dir: store.dir });
       return 0;
     }
@@ -14207,11 +14210,11 @@ async function main(argv) {
             console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
         return 1;
       }
-      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      const store = openOrInit();
       if (workerPid(store) !== null) {
         throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
       }
-      const source = file3 === "-" ? "-" : relative2(store.root, resolve8(file3));
+      const source = file3 === "-" ? "-" : relative2(store.root, resolve7(file3));
       const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
       const prevSource = lastPlan?.type === "plan" ? lastPlan.source ?? "mshr.yaml" : void 0;
       if (prevSource && prevSource !== source && !values.replace) {
@@ -14420,7 +14423,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     case "dep":
     case "rerun":
     case "patch": {
-      const store = Store.find(process.cwd()) ?? Store.init(process.cwd());
+      const store = openForEdit();
       let ops;
       if (command === "add") {
         const id = needId(rest);
@@ -14645,7 +14648,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file3 = resolve8(values.out ?? join12(store.dir, "map.html"));
+      const file3 = resolve7(values.out ?? join12(store.dir, "map.html"));
       writeFileSync9(file3, html);
       if (values.open)
         openFile(file3);
@@ -14797,20 +14800,16 @@ var NOT_A_CALL = /* @__PURE__ */ new Set(["skill", "help", "projects", "mcp", "_
 function traceCall() {
   const command = commandOf(process.argv.slice(2));
   const session = sessionOf();
-  if (!session || command === void 0 || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1")
+  if (!session || !used || command === void 0 || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1")
     return;
-  const store = Store.find(process.cwd());
-  if (store)
-    recordCall(session, { dir: store.root, ...store.graph ? { graph: store.graph } : {}, command });
+  recordCall(session, { dir: used.root, ...used.graph ? { graph: used.graph } : {}, command });
 }
 main(process.argv.slice(2)).then((code) => {
   process.exitCode = code;
   traceCall();
   const command = commandOf(process.argv.slice(2));
-  if (code === 0 && command !== void 0 && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
-    const store = Store.find(process.cwd());
-    if (store)
-      recordProject(store.root, Date.now(), process.env.MSHR_GRAPH || void 0);
+  if (code === 0 && used && command !== void 0 && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
+    recordProject(used.root, Date.now(), used.graph);
   }
 }, (err) => {
   console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);

@@ -14,6 +14,8 @@ export class Follow {
   /** 대상이 바뀐 횟수 (되살리기가 그 사이 고른 적이 있는지 본다) */
   gen = 0
   private reads = new Latest()
+  /** 대상을 찾는 조회(msh last)도 같은 규칙: 마지막에 시작한 것만 대상을 바꾼다. */
+  private lookups = new Latest()
   /** 이 세션에서 대상을 정했는지 (msh 호출을 봤거나 최근 기록에서 되살렸다) */
   known = false
 
@@ -38,6 +40,15 @@ export class Follow {
       this.reads.supersede()
     }
     this.known = true
+  }
+
+  /** 대상 찾기 조회의 번호. 시작할 때 받는다. */
+  lookup(): number {
+    return this.lookups.ask()
+  }
+
+  latestLookup(n: number): boolean {
+    return this.lookups.current(n)
   }
 
   /** 새 조회의 번호표. 그 전에 받은 번호표는 모두 낡는다. */

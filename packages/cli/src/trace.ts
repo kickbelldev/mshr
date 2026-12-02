@@ -20,11 +20,14 @@ export const sessionOf = (env = process.env): string | undefined => {
   return s && /^[\w.-]{1,128}$/.test(s) ? s : undefined;
 };
 
+/** 세션 기록 파일 경로. 화면은 이 파일이 바뀌었는지(stat)만 보고, 바뀌었을 때만 msh last로 읽는다. */
+export const recordPath = (session: string): string => join(DIR(), `${session}.json`);
+
 export function recordCall(session: string, call: Omit<CallRecord, "id" | "at">, at = Date.now()): void {
   try {
     mkdirSync(DIR(), { recursive: true });
     const rec: CallRecord = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
-    const file = join(DIR(), `${session}.json`);
+    const file = recordPath(session);
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(rec) + "\n");
     renameSync(tmp, file); // 한 번에 바뀐다: 읽는 쪽이 반쯤 쓴 기록을 보지 않는다
@@ -39,7 +42,7 @@ export function recordCall(session: string, call: Omit<CallRecord, "id" | "at">,
 
 export function lastCall(session: string): CallRecord | undefined {
   try {
-    const r = JSON.parse(readFileSync(join(DIR(), `${session}.json`), "utf8")) as CallRecord;
+    const r = JSON.parse(readFileSync(recordPath(session), "utf8")) as CallRecord;
     return typeof r.id === "string" && typeof r.dir === "string" ? r : undefined;
   } catch {
     return undefined;
