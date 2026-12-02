@@ -137,9 +137,9 @@ describe("reconcileMembers", () => {
     updateMember(store, "co-be", { team: "checkout", roles: ["backend"], term: "fake", target: "t1", state: "busy" });
     updateMember(store, "s1", { team: "search", roles: ["x"], term: "fake", target: "t2", state: "idle", moveTo: "checkout" });
     claimNext(store, { member: be });
-    const members = loadMembers(store);
-    members["s1"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
-    (await import("./members.js")).saveMembers(store, members);
+    (await import("./members.js")).editMembers(store, (members) => {
+      members["s1"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
+    });
 
     const sent: string[] = [];
     const r = reconcileMembers(store, { fake: fake(new Set(["t2"]), sent) });
@@ -158,9 +158,9 @@ describe("reconcileMembers", () => {
     updateMember(store, "a", { team: "checkout", roles: ["backend"], term: "s", target: "ta", state: "idle" });
     updateMember(store, "b", { team: "checkout", roles: ["backend"], term: "s", target: "tb", state: "idle" });
     updateMember(store, "c", { team: "checkout", roles: ["backend"], term: "s", target: "tc", state: "idle" });
-    const members = loadMembers(store);
-    for (const m of Object.values(members)) m.lastSeen = old;
-    (await import("./members.js")).saveMembers(store, members);
+    (await import("./members.js")).editMembers(store, (members) => {
+      for (const m of Object.values(members)) m.lastSeen = old;
+    });
     const states: Record<string, SessionStatus> = {
       ta: { state: "exited" },
       tb: { state: "waiting", detail: "permission: Allow Bash?" },

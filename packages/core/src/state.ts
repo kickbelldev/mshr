@@ -49,6 +49,15 @@ export interface GraphState {
   rev: number;
 }
 
+/**
+ * 조회용 노드 상태: 배정의 token과 반영 계획은 뺀다. token은 그 배정을 쥔 쪽만 받는다 (msh next, msh work, msh task --as).
+ * 상태를 밖으로 내보내는 출력(JSON 포함)은 이것을 쓴다.
+ */
+export function publicNodeState(ns: NodeState): Omit<NodeState, "claimToken" | "stagedPlan"> {
+  const { claimToken: _token, stagedPlan: _plan, ...rest } = ns;
+  return rest;
+}
+
 const OK: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "skipped"]);
 const TERMINAL: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "failed", "blocked", "skipped"]);
 
@@ -166,10 +175,9 @@ export function deriveState(events: TimedEvent[]): GraphState {
         if (e.claim !== undefined) {
           if (!holds(e.claim)) break;
         } else {
-          // 토큰 없는 결과: 워커의 실행 결과와, 토큰이 생기기 전에 쓰인 로그.
-          // 지금 진행 중인 실행의 결과만 받는다 (지워졌다 다시 생긴 노드에 옛 결과가 붙지 않게).
-          const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== undefined;
-          if (!override && (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status))) break;
+          // 토큰 없는 결과는 워커의 것뿐이다: 실행 중인 노드의 결과, 또는 아직 대기 중인 노드의 캐시·건너뛰기.
+          // 배정(claimed)된 노드는 토큰 없이 끝낼 수 없다 (토큰이 없다는 것을 다른 뜻으로 읽지 않는다).
+          if (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : ns.status !== "running") break;
         }
         if (e.key && ns.key && e.key !== ns.key) break;
         if (e.status !== "cached" && e.status !== "skipped") {

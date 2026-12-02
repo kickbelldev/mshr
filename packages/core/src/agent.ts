@@ -9,7 +9,7 @@ import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state
 import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
 import type { NodeSpec } from "./types.js";
-import { changedBetween, commitWorkspace, installPlan, planApply, syncWorktree } from "./worktree.js";
+import { changedBetween, commitWorkspace, dropPlan, installPlan, planApply, syncWorktree } from "./worktree.js";
 
 export interface AgentTask {
   id: string;
@@ -101,6 +101,17 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
 /** done/fail에 줄 배정: 받은 token, 또는 리드가 지금 맡아서(takeover) 끝낸다. */
 export type Claim = { claim: string } | { takeover: true };
 
+/**
+ * 호출자가 준 배정을 명시적인 값으로만 읽는다: 문자열 token, 또는 takeover === true.
+ * token이 없다는 것(또는 takeover: false)을 인수로 읽지 않는다. 둘 다 아니거나 둘 다면 거절한다.
+ */
+function claimOf(opts: { claim?: unknown; takeover?: unknown }): { token: string } | { takeover: true } {
+  const hasToken = typeof opts.claim === "string" && opts.claim !== "";
+  const take = opts.takeover === true;
+  if (hasToken === take) throw new Error("give exactly one of a claim token (claim) or takeover: true");
+  return hasToken ? { token: opts.claim as string } : { takeover: true };
+}
+
 export type CompleteOptions = Claim & {
   summary?: string;
   outputFile?: string;
@@ -135,6 +146,7 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
       const r = installPlan(store, plan);
       if (!r.ok) return { failed: conflict(plan.paths, ns.staged, r.error), files: [] };
       transition(store, { type: "applied", id, token, to: ns.staged });
+      dropPlan(store, plan);
       ns = now();
     }
     const from = ns.checkpoint ?? ns.claimBase!;
@@ -145,6 +157,7 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
       const r = installPlan(store, p.plan);
       if (!r.ok) return { failed: conflict(p.files, commit, r.error), files: [] };
       transition(store, { type: "applied", id, token, to: commit });
+      dropPlan(store, p.plan);
     }
     return { files: changedBetween(wsPath, ns.claimBase!, commit) };
   });
@@ -161,7 +174,8 @@ export function takeover(store: Store, id: string): string {
 function checkCompletable(state: GraphState, id: string, opts: CompleteOptions): NodeSpec {
   const node = state.graph?.nodes[id];
   if (node?.agent === undefined || !state.nodes.has(id)) throw new Refusal("not-agent", `not an agent node: ${id}`);
-  if ("claim" in opts) finishable(state, id, opts.claim);
+  const c = claimOf(opts);
+  if ("token" in c) finishable(state, id, c.token);
   else decide(state, { type: "takeover", id, token: "check" });
   if (resultSpec(node) && opts.result === undefined) {
     throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
@@ -195,8 +209,9 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const node = checkCompletable(state, id, opts);
     const missing = () =>
       new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
-    const takingOver = "takeover" in opts;
-    const token = takingOver ? randomUUID() : opts.claim;
+    const c = claimOf(opts);
+    const takingOver = "takeover" in c;
+    const token = "token" in c ? c.token : randomUUID();
     const ns0 = state.nodes.get(id)!;
     let files: string[] | undefined;
     if (!takingOver && ns0.claimWorkspace) {
@@ -242,8 +257,9 @@ export type FailOptions = Claim & { reason?: string };
 /** agent 노드를 실패로 마친다. */
 export function failAgent(store: Store, id: string, opts: FailOptions): void {
   const reason = opts.reason ?? "failed";
-  if ("claim" in opts) {
-    transition(store, { type: "fail", id, token: opts.claim, reason });
+  const c = claimOf(opts);
+  if ("token" in c) {
+    transition(store, { type: "fail", id, token: c.token, reason });
     return;
   }
   store.withLock(() => {

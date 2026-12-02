@@ -9,11 +9,11 @@ import { Refusal, transition } from "./assign.js";
 import { runWorker } from "./engine.js";
 import { updateMember } from "./members.js";
 import { readNotes } from "./notes.js";
-import { patchGraph } from "./patch.js";
-import { deriveState } from "./state.js";
+import { patchGraph, StaleGraph } from "./patch.js";
+import { deriveState, publicNodeState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
-import { commitWorkspace, ensureWorktree, installPlan, planApply } from "./worktree.js";
+import { commitWorkspace, ensureWorktree, installPlan, planApply, worktreePath } from "./worktree.js";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -115,6 +115,30 @@ describe("assignment state machine", () => {
     expect(patched).toBe(true);
     expect(existsSync(join(root, "ran-old"))).toBe(false);
     expect(existsSync(join(root, "ran-new"))).toBe(true);
+  });
+
+  it("reads only an explicit token or takeover: true, never the lack of a token", async () => {
+    store.append({ type: "plan", graph: lead });
+    await runWorker(store, { pollMs: 20 });
+    const t = claimNext(store, { only: "a" })!;
+    const n = store.events().length;
+    expect(() => failAgent(store, "a", { reason: "x" } as never)).toThrow(/exactly one/);
+    expect(() => failAgent(store, "a", { takeover: false, reason: "x" } as never)).toThrow(/exactly one/);
+    expect(() => completeAgent(store, "a", { takeover: "yes", summary: "x" } as never)).toThrow(/exactly one/);
+    // 토큰 없는 완료 기록은 배정된 노드를 끝내지 못한다 (워커의 실행 결과만 토큰 없이 받는다)
+    store.append({ type: "finish", id: "a", status: "succeeded", summary: "no token" });
+    expect(store.events().length).toBe(n + 1);
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "claimed", claimToken: t.claim });
+    // 상태 조회에는 token이 없다
+    expect(publicNodeState(deriveState(store.events()).nodes.get("a")!)).not.toHaveProperty("claimToken");
+  });
+
+  it("refuses graph edits computed from an older revision", () => {
+    store.append({ type: "plan", graph: lead });
+    const rev = deriveState(store.events()).rev;
+    patchGraph(store, [{ op: "add", id: "x", node: { run: "true" } }]);
+    expect(() => patchGraph(store, [{ op: "add", id: "y", node: { run: "true" } }], { rev })).toThrow(StaleGraph);
+    expect(deriveState(store.events()).graph!.nodes.y).toBeUndefined();
   });
 
   it("treats msh run's reset as a new graph revision, so earlier worker decisions do not count", () => {
@@ -238,12 +262,11 @@ describe("applying a member's worktree", () => {
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("x\nx\nx\n");
   });
 
-  it("leaves Git's checkout rules to Git: line endings, kept permissions, a directory replaced by a file", async () => {
+  it("leaves Git's checkout rules to Git: line endings, a directory replaced by a file", async () => {
     const { worktree, claim } = await setup(
       { agent: "edit", team: "t", role: "dev" },
       { files: { ".gitattributes": "*.txt text eol=crlf\n", "a.txt": "one\r\n", "secret.cfg": "k=1\n", "d/x.cfg": "x\n" } },
     );
-    chmodSync(join(root, "secret.cfg"), 0o600);
     writeFileSync(join(worktree, "new.txt"), "a\nb\n");
     writeFileSync(join(worktree, "secret.cfg"), "k=2\n");
     rmSync(join(worktree, "d"), { recursive: true });
@@ -251,7 +274,6 @@ describe("applying a member's worktree", () => {
     expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
     expect(readFileSync(join(root, "new.txt"), "utf8")).toBe("a\r\nb\r\n");
     expect(readFileSync(join(root, "secret.cfg"), "utf8")).toBe("k=2\n");
-    expect(statSync(join(root, "secret.cfg")).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(root, "d"), "utf8")).toBe("now a file\n");
   });
 
@@ -286,6 +308,21 @@ describe("applying a member's worktree", () => {
     expect(again).toMatchObject({ id: "edit", claim, holding: true });
     expect(readFileSync(join(worktree, "a.txt"), "utf8")).toBe("one\nin progress\n");
     expect(status("other")).toBe("ready");
+  });
+
+  it("keeps the planned trees as refs until the change is confirmed, so git gc cannot drop them", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    writeFileSync(join(worktree, "a.txt"), "one\ntwo\n");
+    stopAfterStage(worktree, claim, false);
+    const plan = deriveState(store.events()).nodes.get("edit")!.stagedPlan!;
+    expect(git(root, "rev-parse", `refs/mshr/plans/${plan.after}/after`).trim()).toBe(plan.after);
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
+    expect(git(root, "for-each-ref", "refs/mshr/").trim()).toBe("");
+  });
+
+  it("keeps worktrees of different graphs apart even when names would join the same way", () => {
+    expect(worktreePath(root, undefined, "api--web-dev-1")).not.toBe(worktreePath(root, "api", "web-dev-1"));
+    expect(worktreePath(root, "api", "web-dev-1")).not.toBe(worktreePath(root, undefined, "web-dev-1"));
   });
 
   it("refuses to finish a member assignment recorded by an older msh (its workspace is unknown)", async () => {

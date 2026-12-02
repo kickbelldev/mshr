@@ -22,10 +22,11 @@ import {
   readNotes,
   reconcileMembers,
   routeOf,
-  saveMembers,
+  editMembers,
   signalKey,
   updateMember,
   transition,
+  type MemberInfo,
   type PatchOp,
   type Signal,
   type Store,
@@ -95,17 +96,22 @@ export async function work(
   reg: { team?: string; roles?: string[] },
   timeoutSec: number,
 ): Promise<CmdResult> {
-  const members = loadMembers(store);
-  if (!members[name]) {
-    const graph = deriveState(store.events()).graph;
-    if (!graph) throw new Error("no graph");
-    if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
-    checkHire(graph, members, reg.team, 1);
-  }
-  let me = updateMember(store, name, {
-    ...(reg.team ? { team: reg.team } : {}),
-    ...(reg.roles?.length ? { roles: reg.roles } : {}),
-    state: "idle",
+  // 인원 확인과 등록을 한 잠금 안에서 (동시에 들어온 두 멤버가 둘 다 마지막 자리를 받지 않게).
+  let me = editMembers(store, (members, state) => {
+    if (!members[name]) {
+      if (!state.graph) throw new Error("no graph");
+      if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
+      checkHire(state.graph, members, reg.team, 1);
+    }
+    const next = {
+      ...members[name],
+      ...(reg.team ? { team: reg.team } : {}),
+      ...(reg.roles?.length ? { roles: reg.roles } : {}),
+      state: "idle",
+      lastSeen: new Date().toISOString(),
+    } as MemberInfo;
+    members[name] = next;
+    return next;
   });
   const deadline = Date.now() + timeoutSec * 1000;
   const ads = await memberAdapters(store);
@@ -166,56 +172,85 @@ export interface UpOptions {
 
 /** msh members up: 터미널 어댑터로 대화형 멤버를 띄워 팀에 넣는다. */
 export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResult> {
-  const graph = deriveState(store.events()).graph;
-  if (!graph) throw new Error("no graph. run msh plan first");
-  const members = loadMembers(store);
-  checkHire(graph, members, opts.team, opts.count);
   const adapter = await adapterFor(opts.term);
+  // 인원 확인과 이름 예약을 한 잠금 안에서 먼저 기록하고, 터미널은 그 뒤에 띄운다 (기록 전에 부수 효과를 내지 않는다).
+  const { graph, reserved } = editMembers(store, (members, state) => {
+    if (!state.graph) throw new Error("no graph. run msh plan first");
+    checkHire(state.graph, members, opts.team, opts.count);
+    if (isolationOf(state.graph, opts.team) === "worktree" && !isGitRepo(store.root)) throw new Error("isolation: worktree needs a git repository");
+    const reserved: string[] = [];
+    for (let i = 1; reserved.length < opts.count; i++) {
+      // 역할이 하나면 이름에 넣고, 여럿이면 팀과 번호만 쓴다 (이름이 역할 전부처럼 보이지 않게).
+      const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
+      if (members[name] && members[name]!.state !== "dead") continue;
+      members[name] = { team: opts.team, roles: opts.roles, state: "starting", lastSeen: new Date().toISOString() } as MemberInfo;
+      reserved.push(name);
+    }
+    return { graph: state.graph, reserved };
+  });
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
   const owns = graph.teams?.[opts.team]?.owns ?? [];
   const isolated = isolationOf(graph, opts.team) === "worktree";
-  if (isolated && !isGitRepo(store.root)) throw new Error("isolation: worktree needs a git repository");
   const names: string[] = [];
-  for (let i = 1; names.length < opts.count; i++) {
-    // 역할이 하나면 이름에 넣고, 여럿이면 팀과 번호만 쓴다 (이름이 역할 전부처럼 보이지 않게).
-    const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
-    if (members[name] && members[name]!.state !== "dead") continue;
-    const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
-    const worktree = isolated ? ensureWorktree(store, name, sharePaths(graph)) : undefined;
-    writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
-    const target = adapter.spawn({
-      group: opts.group,
-      name,
-      cwd: worktree ?? store.root,
-      command,
-      env: {
-        MSHR_BOOT_FILE: bootFile,
-        MSHR_MEMBER: name,
-        MSHR_ROOT: store.root,
-        ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
-        // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
-        PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-      },
+  try {
+    for (const name of reserved) names.push(spawnMember(store, adapter, opts, name, command, owns, isolated ? sharePaths(graph) : undefined));
+  } catch (e) {
+    // 띄우지 못한 예약은 되돌린다 (자리만 차지한 멤버가 남지 않게).
+    editMembers(store, (members) => {
+      for (const n of reserved) if (!names.includes(n) && !members[n]?.target) delete members[n];
     });
-    updateMember(store, name, {
-      team: opts.team,
-      roles: opts.roles,
-      term: opts.term.startsWith(".") ? resolve(opts.term) : opts.term, // 다시 불러올 수 있는 이름
-      target,
-      group: opts.group,
-      state: "starting",
-      ...(worktree ? { worktree } : {}),
-    });
-    names.push(name);
+    throw e;
   }
   return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter.attachHint(opts.group)}`, data: { members: names } };
 }
 
+/** 예약한 멤버 하나를 터미널에 띄우고 세션 정보를 기록한다. share: worktree 격리면 함께 쓰는 경로. */
+function spawnMember(store: Store, adapter: TerminalAdapter, opts: UpOptions, name: string, command: string, owns: string[], share?: string[]): string {
+  const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
+  const worktree = share ? ensureWorktree(store, name, share) : undefined;
+  writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
+  const target = adapter.spawn({
+    group: opts.group,
+    name,
+    cwd: worktree ?? store.root,
+    command,
+    env: {
+      MSHR_BOOT_FILE: bootFile,
+      MSHR_MEMBER: name,
+      MSHR_ROOT: store.root,
+      ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
+      // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
+      PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+    },
+  });
+  updateMember(store, name, {
+    team: opts.team,
+    roles: opts.roles,
+    term: opts.term.startsWith(".") ? resolve(opts.term) : opts.term, // 다시 불러올 수 있는 이름
+    target,
+    group: opts.group,
+    state: "starting",
+    ...(worktree ? { worktree } : {}),
+  });
+  return name;
+}
+
 export async function membersDown(store: Store, opts: { team?: string; names: string[] }): Promise<CmdResult> {
-  const members = loadMembers(store);
-  const stopped: string[] = [];
-  for (const [name, m] of Object.entries(members)) {
-    if (opts.names.length > 0 ? !opts.names.includes(name) : opts.team ? m.team !== opts.team : false) continue;
+  // 먼저 기록한다: 한 잠금 안에서 멤버를 지우고 그 배정을 거둔다. 터미널과 worktree를 치우는 일은 그 뒤에
+  // (배정이 살아 있는 동안 그 worktree를 지우지 않는다).
+  const { stopped, claimed } = editMembers(store, (members) => {
+    const stopped: [string, MemberInfo][] = [];
+    for (const [name, m] of Object.entries(members)) {
+      if (opts.names.length > 0 ? !opts.names.includes(name) : opts.team ? m.team !== opts.team : false) continue;
+      stopped.push([name, m]);
+      delete members[name];
+    }
+    const claimed = stopped.flatMap(([name]) =>
+      transition(store, { type: "revoke", holder: name, reason: "members stopped" }).flatMap((e) => (e.type === "release" ? e.ids : [])),
+    );
+    return { stopped, claimed };
+  });
+  for (const [name, m] of stopped) {
     if (m.term && m.target && m.state !== "dead") {
       try {
         (await adapterFor(m.term)).close(m.target);
@@ -224,31 +259,27 @@ export async function membersDown(store: Store, opts: { team?: string; names: st
       }
     }
     if (m.worktree) removeWorktree(store, name);
-    delete members[name];
-    stopped.push(name);
   }
-  saveMembers(store, members);
-  const claimed = stopped.flatMap((name) =>
-    transition(store, { type: "revoke", holder: name, reason: "members stopped" }).flatMap((e) => (e.type === "release" ? e.ids : [])),
-  );
-  return { text: `stopped ${stopped.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped } };
+  const names = stopped.map(([n]) => n);
+  return { text: `stopped ${names.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped: names } };
 }
 
 /** msh move: 멤버를 다른 팀으로. 작업 중이면 그 노드를 끝낸 뒤 옮긴다. */
 export function moveMember(store: Store, name: string, team: string, roles?: string[]): CmdResult {
-  const state = deriveState(store.events());
-  if (!state.graph) throw new Error("no graph");
-  const members = loadMembers(store);
-  const m = members[name];
-  if (!m || m.state === "dead") throw new Error(`no such member: ${name}`);
-  checkHire(state.graph, members, team, 1, name);
-  const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimedBy === name);
-  if (busy) {
-    updateMember(store, name, { moveTo: team, ...(roles ? { roles } : {}) });
-    return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };
-  }
-  updateMember(store, name, { team, ...(roles ? { roles } : {}) });
-  return { text: `${name} moved to ${team}`, data: { deferred: false } };
+  // 확인(인원, 쥔 노드)과 기록을 한 잠금 안에서: 확인 직후 노드를 받아 작업 중에 옮겨지는 일이 없게.
+  return editMembers(store, (members, state) => {
+    if (!state.graph) throw new Error("no graph");
+    const m = members[name];
+    if (!m || m.state === "dead") throw new Error(`no such member: ${name}`);
+    checkHire(state.graph, members, team, 1, name);
+    const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimedBy === name);
+    if (busy) {
+      Object.assign(m, { moveTo: team, ...(roles ? { roles } : {}) });
+      return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };
+    }
+    Object.assign(m, { team, ...(roles ? { roles } : {}) });
+    return { text: `${name} moved to ${team}`, data: { deferred: false } };
+  });
 }
 
 const liveIn = (store: Store, team: string) =>
@@ -291,18 +322,18 @@ export function mergeTeamOps(store: Store, from: string, into: string): PatchOp[
 }
 
 export function moveMembersAfterMerge(store: Store, from: string, into: string): string[] {
-  const members = loadMembers(store);
-  const moved: string[] = [];
-  for (const [name, m] of Object.entries(members)) {
-    if (m.state === "dead") continue;
-    if (m.team === from) {
-      m.team = into;
-      moved.push(name);
+  return editMembers(store, (members) => {
+    const moved: string[] = [];
+    for (const [name, m] of Object.entries(members)) {
+      if (m.state === "dead") continue;
+      if (m.team === from) {
+        m.team = into;
+        moved.push(name);
+      }
+      if (m.moveTo === from) m.moveTo = into;
     }
-    if (m.moveTo === from) m.moveTo = into;
-  }
-  saveMembers(store, members);
-  return moved;
+    return moved;
+  });
 }
 
 const signalsPath = (store: Store) => join(store.dir, "signals.json");

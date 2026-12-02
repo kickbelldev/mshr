@@ -47,20 +47,33 @@ export function loadMembers(store: Store): Members {
   }
 }
 
-export function saveMembers(store: Store, members: Members): void {
+function saveMembers(store: Store, members: Members): void {
   const tmp = `${path(store)}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(members, null, 2) + "\n");
   renameSync(tmp, path(store));
 }
 
+/**
+ * members.json을 고친다. 늘 이 함수로: 그래프 잠금 안에서 최신 파일과 지금 상태를 읽고, fn이 고친 것을 저장한다.
+ * 확인(예: 쥔 노드가 있는가, 팀 인원)과 쓰기가 같은 잠금 안이라, 그 사이 다른 프로세스의 기록과 엇갈리지 않는다.
+ */
+export function editMembers<T>(store: Store, fn: (members: Members, state: GraphState) => T): T {
+  return store.withLock(() => {
+    const members = loadMembers(store);
+    const out = fn(members, deriveState(store.events()));
+    saveMembers(store, members);
+    return out;
+  });
+}
+
 export function updateMember(store: Store, name: string, patch: Partial<MemberInfo>): MemberInfo {
-  const members = loadMembers(store);
-  const prev = members[name];
-  if (!prev && (!patch.team || !patch.roles)) throw new Error(`unknown member ${name}: give --team and --role`);
-  const next = { state: "idle", ...prev, ...patch, lastSeen: new Date().toISOString() } as MemberInfo;
-  members[name] = next;
-  saveMembers(store, members);
-  return next;
+  return editMembers(store, (members) => {
+    const prev = members[name];
+    if (!prev && (!patch.team || !patch.roles)) throw new Error(`unknown member ${name}: give --team and --role`);
+    const next = { state: "idle", ...prev, ...patch, lastSeen: new Date().toISOString() } as MemberInfo;
+    members[name] = next;
+    return next;
+  });
 }
 
 const alive = (m: MemberInfo) => m.state !== "dead";
@@ -190,15 +203,30 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     }
   }
 
+  // 지금까지 본 것(죽음, 확인 대기)을 먼저 기록한다. 잠금 안의 최신 파일에: 그 사이 다른 프로세스가 쓴 멤버 정보는
+  // 덮어쓰지 않고, 미뤄 둔 이동은 지금 상태로 다시 확인해 쥔 노드가 없을 때만 적용한다.
+  const merge = () =>
+    editMembers(store, (latest, now) => {
+      for (const name of changed) {
+        const cur = latest[name];
+        if (!cur || cur.lastSeen === members[name]!.lastSeen) latest[name] = members[name]!;
+      }
+      changed.clear();
+      for (const [name, m] of Object.entries(latest)) {
+        if (!alive(m) || !m.moveTo || busyWith(now, name)) continue;
+        m.team = m.moveTo;
+        delete m.moveTo;
+        result.moved.push(name);
+      }
+      Object.assign(members, latest);
+      state = now;
+    });
+  merge();
+
+  // 깨우기(터미널에 글을 보내는 부수 효과)는 기록된 상태를 보고 한 뒤, 깨운 사실을 다시 기록한다.
   for (const [name, m] of Object.entries(members)) {
     if (!alive(m)) continue;
     const task = busyWith(state, name);
-    if (m.moveTo && !task) {
-      m.team = m.moveTo;
-      delete m.moveTo;
-      changed.add(name);
-      result.moved.push(name);
-    }
     if (!m.term || !m.target || !adapters[m.term] || task || m.attention) continue;
     if (m.state === "starting") continue;
     if (reported.get(name)?.state === "working") continue; // 턴 중에 보낸 글은 끼어들거나 큐에 쌓인다
@@ -211,16 +239,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     changed.add(name);
     result.nudged.push(name);
   }
-
-  if (changed.size > 0) {
-    // 다른 프로세스가 그 사이에 쓴 멤버 정보는 덮어쓰지 않는다.
-    const latest = loadMembers(store);
-    for (const name of changed) {
-      const cur = latest[name];
-      if (!cur || cur.lastSeen === members[name]!.lastSeen) latest[name] = members[name]!;
-    }
-    saveMembers(store, latest);
-  }
+  if (changed.size > 0) merge();
   return result;
 }
 

@@ -40,6 +40,7 @@ import {
   transition,
   held,
   finishable,
+  publicNodeState,
   decide,
   type Claim,
 } from "@mshr/core";
@@ -787,7 +788,7 @@ async function main(argv: string[]): Promise<number> {
         ...(ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : []),
         `full output: msh show ${id} --log`,
       ];
-      out(lines.join("\n"), { id, node, state: ns });
+      out(lines.join("\n"), { id, node, state: publicNodeState(ns) });
       return 0;
     }
 

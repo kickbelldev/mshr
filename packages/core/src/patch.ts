@@ -191,12 +191,22 @@ function expand(
 }
 
 /** 현재 그래프에 수정 연산을 적용하고 기록한다. 실행 중인 노드가 바뀌면 끝난 뒤 다시 평가된다. */
-export function patchGraph(store: Store, ops: PatchOp[]): PatchResult {
-  return store.withLock(() => patchLocked(store, ops));
+/** 그래프가 연산을 계산한 판(rev)에서 바뀌었다. 아무것도 기록되지 않았다. */
+export class StaleGraph extends Error {
+  constructor() {
+    super("the graph changed since these edits were computed; nothing was recorded");
+    this.name = "StaleGraph";
+  }
 }
 
-function patchLocked(store: Store, ops: PatchOp[]): PatchResult {
+/** 수정 연산을 적용한다. opts.rev: 연산을 계산한 그래프 판. 지금 판이 다르면 StaleGraph로 거절한다. */
+export function patchGraph(store: Store, ops: PatchOp[], opts: { rev?: number } = {}): PatchResult {
+  return store.withLock(() => patchLocked(store, ops, opts.rev));
+}
+
+function patchLocked(store: Store, ops: PatchOp[], rev?: number): PatchResult {
   const state = deriveState(store.events());
+  if (rev !== undefined && state.rev !== rev) throw new StaleGraph();
   if (!state.graph) {
     // 그래프 파일 없이 msh add로 쌓아 가는 경우.
     const result = applyPatch({ version: 1, nodes: {} }, ops);

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "./hash.js";
@@ -47,9 +47,11 @@ export function isGitRepo(root: string): boolean {
 }
 
 /** 멤버 worktree 위치: 프로젝트 밖(캐시 폴더)에 둔다. 안에 두면 테스트 도구의 ** 검색에 잡힌다. */
-export function worktreePath(root: string, member: string): string {
+export function worktreePath(root: string, graph: string | undefined, member: string): string {
   const base = process.env.MSHR_WORKTREES ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "mshr", "worktrees");
-  return join(base, `${basename(root)}-${sha256(root).slice(0, 8)}`, member);
+  // 그래프와 멤버를 따로 된 경로 구성요소로 둔다: 기본 그래프는 default/<멤버>, 이름 있는 그래프는 graphs/<그래프>/<멤버>.
+  // (이름을 이어 붙이면 기본 그래프의 "a--b"와 그래프 a의 "b"가 같은 경로가 된다.)
+  return join(base, `${basename(root)}-${sha256(root).slice(0, 8)}`, ...(graph ? ["graphs", graph] : ["default"]), member);
 }
 
 /**
@@ -78,11 +80,8 @@ export function snapshotCommit(store: Store): string {
 }
 
 /** 멤버 worktree를 만든다 (detached, 브랜치를 만들지 않는다). share 경로(node_modules 등)는 본 트리로 링크한다. */
-/** 이름 있는 그래프는 자기 worktree를 따로 쓴다 (같은 멤버 이름, 같은 노드 id라도 겹치지 않게). */
-const slot = (store: Store, member: string) => (store.graph ? `${store.graph}--${member}` : member);
-
 export function ensureWorktree(store: Store, member: string, share: string[]): string {
-  const path = worktreePath(store.root, slot(store, member));
+  const path = worktreePath(store.root, store.graph, member);
   if (!existsSync(join(path, ".git"))) {
     rmSync(path, { recursive: true, force: true });
     mkdirSync(dirname(path), { recursive: true });
@@ -210,7 +209,9 @@ export function planApply(store: Store, path: string, from: string, to: string):
         const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
         if (patch.length > 0) gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
         const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
-        return { ok: true, files, plan: { paths: files, before, after } };
+        const plan = { paths: files, before, after };
+        keepPlan(store, plan);
+        return { ok: true, files, plan };
       } catch (e) {
         return { ok: false, files, error: gitError(e) };
       }
@@ -218,9 +219,31 @@ export function planApply(store: Store, path: string, from: string, to: string):
   );
 }
 
+const planRef = (plan: ApplyPlan, which: "before" | "after") => `refs/mshr/plans/${plan.after}/${which}`;
+
+/** 반영이 확인될 때까지 계획의 두 트리를 ref로 붙잡아 둔다 (git gc가 참조 없는 객체로 치우지 않게). */
+function keepPlan(store: Store, plan: ApplyPlan): void {
+  if (plan.paths.length === 0) return;
+  gitRaw(store.root, ["update-ref", planRef(plan, "before"), plan.before]);
+  gitRaw(store.root, ["update-ref", planRef(plan, "after"), plan.after]);
+}
+
+/** 반영이 확인된(applied) 계획의 ref를 놓는다. */
+export function dropPlan(store: Store, plan: ApplyPlan): void {
+  if (plan.paths.length === 0) return;
+  for (const which of ["before", "after"] as const) {
+    try {
+      gitRaw(store.root, ["update-ref", "-d", planRef(plan, which)]);
+    } catch {
+      // 이미 없음
+    }
+  }
+}
+
 /**
  * 계획을 본 트리에 설치한다. 이미 들어간 경로는 그대로 두고 나머지만 바꾼다. 경로마다 지금 상태가 계획의 전도 후도 아니면
- * 아무것도 쓰지 않고 충돌. 기존 파일의 접근 권한은 유지한다 (실행 비트만 계획대로). 몇 번을 다시 불러도 결과가 같다.
+ * 아무것도 쓰지 않고 충돌. 파일은 Git의 체크아웃이 쓴다 (권한은 git checkout과 같다: 실행 비트는 계획대로, 나머지는 umask).
+ * 몇 번을 다시 불러도 결과가 같다. Git이 파일을 쓰는 도중에 멈춘 경우는 보장 범위 밖이라, 충돌 안내에 손으로 되돌리는 명령을 붙인다.
  */
 export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok: false; error: string } {
   if (plan.paths.length === 0) return { ok: true };
@@ -232,27 +255,15 @@ export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok:
         if (cur === plan.after) return { ok: true };
         const [now, before, after] = [entries(store, cur), entries(store, plan.before), entries(store, plan.after)];
         const moved = plan.paths.filter((p) => now.get(p) !== before.get(p) && now.get(p) !== after.get(p));
-        if (moved.length > 0) return { ok: false, error: `changed in the main tree meanwhile: ${moved.join(", ")}` };
-        const perms = new Map<string, number>();
-        for (const p of plan.paths) {
-          try {
-            const st = lstatSync(join(store.root, p));
-            if (st.isFile()) perms.set(p, st.mode & 0o7777);
-          } catch {
-            // 새 파일: Git이 umask대로 만든다
-          }
+        if (moved.length > 0) {
+          return {
+            ok: false,
+            error:
+              `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, ` +
+              `restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.join(" ")}`,
+          };
         }
         gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
-        for (const [p, old] of perms) {
-          const want = after.get(p);
-          if (!want) continue;
-          const exec = want.startsWith("100755");
-          try {
-            if (lstatSync(join(store.root, p)).isFile()) chmodSync(join(store.root, p), exec ? old | ((old & 0o444) >> 2) : old & ~0o111);
-          } catch {
-            // 무시
-          }
-        }
         return { ok: true };
       } catch (e) {
         return { ok: false, error: gitError(e) };
@@ -268,12 +279,13 @@ export function applyWorktree(store: Store, path: string, base: string, message:
     const p = planApply(store, path, base, commit);
     if (!p.ok) return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
+    dropPlan(store, p.plan);
     return r.ok ? { ok: true, files: p.files, commit } : { ok: false, files: p.files, commit, error: r.error };
   });
 }
 
 export function removeWorktree(store: Store, member: string): void {
-  const path = worktreePath(store.root, slot(store, member));
+  const path = worktreePath(store.root, store.graph, member);
   if (!existsSync(path)) return;
   try {
     git(store.root, ["worktree", "remove", "--force", path]);
