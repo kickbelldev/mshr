@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
@@ -10,8 +10,8 @@ import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from
 import type { Store } from "./store.js";
 import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
-import { detectTouched, isolationOf, sharePaths } from "./members.js";
-import { applyWorktree, ensureWorktree, removeWorktree, syncWorktree } from "./worktree.js";
+import { detectTouched } from "./members.js";
+import { applyWorktree, ensureWorktree, isolationOf, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph, StaleGraph } from "./patch.js";
@@ -156,13 +156,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         }
         perRunner.set(rname, used + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
-        // 격리: 노드마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
-        let worktree: ExecSpec["worktree"];
-        if ((node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree") {
-          const share = sharePaths(graph);
-          const path = ensureWorktree(store, { run: id, attempt: randomUUID() }, share);
-          worktree = { path, base: syncWorktree(store, path, share).base, share };
-        }
+        // 격리: 실행 시도마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
+        // 경로는 시도 id에서 나오고, 만드는 일은 start가 승인된 뒤에 한다 (거절된 시도가 worktree를 남기지 않게).
+        const isolated = (node.team ? isolationOf(graph, node.team) : (graph.org?.isolation ?? "shared")) === "worktree";
+        const owner = { run: id, attempt: randomUUID() };
+        const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : undefined;
         const promptFile = join(store.runDir(id), "prompt.md");
         writeFileSync(promptFile, buildPrompt({
             id,
@@ -170,7 +168,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             upstream,
             note: state.nodes.get(id)?.note,
             roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
-            cwd: resolve(worktree?.path ?? store.root, node.cwd ?? "."),
+            cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
             ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
           }));
         // 잠금 안에서 시작이 승인됐을 때만 실행한다 (그 사이 그래프가 바뀌었으면 옛 명령을 돌리지 않는다).
@@ -179,6 +177,22 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           perRunner.set(rname, used);
           progressed = true;
           break;
+        }
+        let worktree: ExecSpec["worktree"];
+        if (wtPath) {
+          const share = sharePaths(graph);
+          try {
+            const path = ensureWorktree(store, owner, share);
+            worktree = { path, base: syncWorktree(store, path, share).base, share };
+          } catch (e) {
+            retireWorktree(store, wtPath, `run-${owner.attempt}`);
+            recordIf(store, (now) => now.nodes.get(id)?.status === "running" && now.nodes.get(id)?.key === key, {
+              type: "finish", id, status: "failed", key, summary: `could not prepare the worktree: ${(e as Error).message}`,
+            });
+            perRunner.set(rname, used);
+            progressed = true;
+            continue;
+          }
         }
         decide("ran");
         job = execCommand(store, id, node, key, {
@@ -432,7 +446,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           const current = ns?.status === "running" && ns.key === key;
           if (stopped || !current || (ns.stale && exec.worktree)) {
             // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
-            if (exec.worktree) removeWorktree(store, exec.worktree.path);
+            if (exec.worktree) retireWorktree(store, exec.worktree.path, `run-${basename(exec.worktree.path)}`, { share: exec.worktree.share });
             const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
             store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}\n${summary}`, ...cost(costUsd) });
             return;
@@ -447,6 +461,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           }
           if (exec.worktree) {
             const w = exec.worktree;
+            let keep: string | undefined;
             if (ok) {
               const applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
               if (applied.ok) {
@@ -455,12 +470,14 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
               } else {
                 ok = false;
                 result = undefined;
+                keep = applied.commit;
                 summary =
                   `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}\n` +
-                  `kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.\n${summary}`;
+                  `kept as commit ${applied.commit.slice(0, 10)} (refs/mshr/retired/run-${basename(w.path)}); rerun the node to redo it on the current tree.\n${summary}`;
               }
             }
-            removeWorktree(store, exec.worktree.path);
+            // 반영하지 못한 변경(커밋)과 남은 수정은 refs/mshr/retired/run-<시도 id>에 남는다.
+            retireWorktree(store, w.path, `run-${basename(w.path)}`, { share: w.share, ...(keep ? { keep } : {}) });
           }
           // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
           let files: string | undefined;

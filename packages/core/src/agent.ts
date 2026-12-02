@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { decide, finishable, held, Refusal, transition } from "./assign.js";
 import { hashOutputs, sha256 } from "./hash.js";
-import { currentSession, detectTouched, isolationOf, loadMembers, sharePaths, snapshotClaim, type MemberInfo } from "./members.js";
+import { detectTouched, snapshotClaim } from "./members.js";
+import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberInfo, type SessionRef } from "./session.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
-import type { NodeSpec } from "./types.js";
-import { changedBetween, commitWorkspace, dropPlan, installPlan, planApply, syncWorktree } from "./worktree.js";
+import type { NodeSpec, NodeStatus } from "./types.js";
+import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, planApply, sharePaths, syncWorktree } from "./worktree.js";
 
 export interface AgentTask {
   id: string;
@@ -30,6 +31,8 @@ export interface AgentTask {
   leftover?: string;
   /** 새로 받은 것이 아니라 이미 쥐고 있던 배정이다 (멤버는 배정을 하나만 쥔다). */
   holding?: true;
+  /** 이 배정의 작업 공간 (멤버 worktree). 없으면 본 트리에서 일한다. */
+  workspace?: string;
 }
 
 export interface ClaimOptions {
@@ -37,10 +40,10 @@ export interface ClaimOptions {
   only?: string;
   /**
    * claim하는 멤버 세션 (이름과 등록 때 받은 세션 id). 생략하면 리드(호스트): 팀이 없는 노드만.
-   * 팀, 역할, worktree는 잠금 안에서 등록 정보를 읽어 쓴다. 그 세션이 더 이상 등록돼 있지 않으면(멈췄거나 같은 이름의
-   * 새 세션으로 바뀌었으면) 아무것도 받지 않고 거절한다.
+   * 팀과 역할은 잠금 안에서 등록 정보를 읽어 쓰고, worktree는 세션 id에서 나온다 (팀이 worktree 격리일 때).
+   * 그 세션이 더 이상 등록돼 있지 않으면(멈췄거나 같은 이름의 새 세션으로 바뀌었으면) 아무것도 받지 않고 거절한다.
    */
-  member?: { name: string; session: string };
+  member?: SessionRef;
 }
 
 /**
@@ -65,7 +68,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
       const mine = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === member.session);
       if (mine) {
         const task = describeTask(state, mine[0], store);
-        return task ? { ...task, claim: mine[1].claimToken!, holding: true } : null;
+        return task ? { ...task, claim: mine[1].claimToken!, holding: true, ...(mine[1].claimWorkspace ? { workspace: mine[1].claimWorkspace } : {}) } : null;
       }
     }
     const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : undefined;
@@ -78,14 +81,35 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     if (!id) return null;
     const task = describeTask(state, id, store);
     if (!task) return null;
-    // 멤버 worktree를 본 트리의 지금 내용으로 맞춘다. 이 커밋이 done 때 반영의 시작점이다.
-    const sync = reg?.worktree ? syncWorktree(store, reg.worktree, sharePaths(graph)) : undefined;
+    // 멤버 worktree(세션 id에서 나온 경로)를 만들어 두고 본 트리의 지금 내용으로 맞춘다. 이 커밋이 done 때 반영의 시작점이다.
+    const workspace = member && reg ? memberWorkspace(store, graph, member, reg.team) : undefined;
+    const sync = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : undefined;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
     if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(sync ? { base: sync.base, workspace: reg!.worktree! } : {}) })) store.append(e);
-    return { ...task, claim: token, ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
+    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
+    return { ...task, claim: token, ...(workspace ? { workspace } : {}), ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
   });
+}
+
+/**
+ * msh task: 노드 설명과 상태. token은 보는 쪽이 지금 그 배정을 쥔 세션일 때만 붙는다:
+ * viewer가 없으면 리드(리드가 쥔 배정), 있으면 그 세션 id가 배정의 세션이고 지금도 등록된 세션일 때.
+ * 이름만 같은 다른 세션(멈춘 터미널 등)이나 세션 id 없이 부른 쪽은 token을 보지 못한다.
+ */
+export function viewTask(store: Store, id: string, viewer?: Caller): { task: AgentTask; status: { status: NodeStatus; claimedBy?: string } } {
+  const state = deriveState(store.events());
+  const task = describeTask(state, id, store);
+  const ns = state.nodes.get(id);
+  if (!task || !ns) throw new Error(`not an agent node: ${id}`);
+  const mine =
+    ns.status === "claimed" &&
+    ns.claimToken !== undefined &&
+    (viewer === undefined
+      ? ns.claimedBy === undefined && ns.claimSession === undefined
+      : viewer.session !== undefined && ns.claimSession === viewer.session && currentSession(loadMembers(store), viewer) !== undefined);
+  const full = mine ? { ...task, claim: ns.claimToken!, ...(ns.claimWorkspace ? { workspace: ns.claimWorkspace } : {}) } : task;
+  return { task: full, status: { status: ns.status, ...(ns.claimedBy ? { claimedBy: ns.claimedBy } : {}) } };
 }
 
 /** agent 노드의 작업 내용 (claim 없이). */

@@ -1,7 +1,7 @@
 import { transition } from "./assign.js";
+import { alive, editMembers, heldBy, loadMembers, type MemberInfo, type Members } from "./session.js";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import picomatch from "picomatch";
 import { canTake, routeOf } from "./runners.js";
@@ -9,105 +9,6 @@ import { deriveState, isTerminal, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { SessionStatus, TerminalAdapter } from "./terminal.js";
 import type { GraphSpec } from "./types.js";
-
-/**
- * 멤버: 팀 하나에 소속되고 역할을 하나 이상 가진 대화형 에이전트 세션.
- * msh work로 자기 팀·역할에 맞는 노드를 받는다. term이 있으면 msh가 띄운 세션이라
- * 살아 있는지 확인하고, 일이 있는데 놀고 있으면 입력을 넣어 깨운다.
- */
-export interface MemberInfo {
-  /**
-   * 이 세션의 고유 id. 등록할 때 core가 발급한다 (newMember). 같은 이름을 다시 써도 새 세션은 새 id를 받는다.
-   * 배정, 배정 회수, worktree 경로, 멤버 정보 갱신은 이름이 아니라 이 id로 그 세션을 가리킨다.
-   */
-  session: string;
-  team: string;
-  roles: string[];
-  term?: string;
-  target?: string;
-  group?: string;
-  state: "starting" | "busy" | "idle" | "nudged" | "dead";
-  lastSeen: string;
-  nudgedAt?: string;
-  /** 작업 중에 이동이 요청됨: 지금 노드를 끝내면 이 팀으로 옮긴다. */
-  moveTo?: string;
-  /** 화면에 사람의 입력을 기다리는 프롬프트가 보임 (권한 확인, 폴더 신뢰 등). */
-  attention?: string;
-  /** isolation: worktree일 때 이 멤버의 작업 공간. 지금 하는 일과 반영 기준은 배정(이벤트 로그)에 있다. */
-  worktree?: string;
-}
-
-export type Members = Record<string, MemberInfo>;
-
-export const DEFAULT_MAX_MEMBERS = 8;
-export const DEFAULT_MAX_PER_TEAM = 4;
-
-const path = (store: Store) => join(store.dir, "members.json");
-
-export function loadMembers(store: Store): Members {
-  if (!existsSync(path(store))) return {};
-  try {
-    return JSON.parse(readFileSync(path(store), "utf8")) as Members;
-  } catch {
-    return {};
-  }
-}
-
-function saveMembers(store: Store, members: Members): void {
-  const tmp = `${path(store)}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(members, null, 2) + "\n");
-  renameSync(tmp, path(store));
-}
-
-/**
- * members.json을 고친다. 늘 이 함수로: 그래프 잠금 안에서 최신 파일과 지금 상태를 읽고, fn이 고친 것을 저장한다.
- * 확인(예: 쥔 노드가 있는가, 팀 인원)과 쓰기가 같은 잠금 안이라, 그 사이 다른 프로세스의 기록과 엇갈리지 않는다.
- */
-export function editMembers<T>(store: Store, fn: (members: Members, state: GraphState) => T): T {
-  return store.withLock(() => {
-    const members = loadMembers(store);
-    const out = fn(members, deriveState(store.events()));
-    saveMembers(store, members);
-    return out;
-  });
-}
-
-/** 새 멤버 세션 하나 (새 session id). 등록은 늘 이것으로 만든다. */
-export function newMember(fields: Omit<MemberInfo, "session" | "lastSeen" | "state"> & Partial<Pick<MemberInfo, "state">>): MemberInfo {
-  return { state: "idle", ...fields, session: randomUUID(), lastSeen: new Date().toISOString() };
-}
-
-/** 멤버 정보를 고친다. 없으면 새 세션으로 등록한다 (team과 roles가 있어야 한다). session은 바꾸지 않는다. */
-export function updateMember(store: Store, name: string, patch: Partial<Omit<MemberInfo, "session">>): MemberInfo {
-  return editMembers(store, (members) => {
-    const prev = members[name];
-    if (!prev && (!patch.team || !patch.roles)) throw new Error(`unknown member ${name}: give --team and --role`);
-    const next: MemberInfo = prev
-      ? { ...prev, ...patch, session: prev.session, lastSeen: new Date().toISOString() }
-      : { ...newMember({ team: patch.team!, roles: patch.roles!, ...patch }), ...(patch.state ? { state: patch.state } : {}) };
-    members[name] = next;
-    return next;
-  });
-}
-
-/** 세션 member가 지금 등록돼 있는가 (같은 이름의 다른 세션이면 아니다). 아니면 등록 정보, 맞으면 그 정보. */
-export function currentSession(members: Members, ref: { name: string; session: string }): MemberInfo | undefined {
-  const m = members[ref.name];
-  return m && m.session === ref.session && m.state !== "dead" ? m : undefined;
-}
-
-const alive = (m: MemberInfo) => m.state !== "dead";
-
-/** 멤버를 더 둘 수 있는지 검사한다. 안 되면 이유를 던진다. */
-export function checkHire(graph: GraphSpec, members: Members, team: string, count: number, except?: string): void {
-  if (!(team in (graph.teams ?? {}))) throw new Error(`unknown team: ${team}. add it first: msh team add ${team}`);
-  const live = Object.entries(members).filter(([n, m]) => alive(m) && n !== except);
-  const max = graph.org?.maxMembers ?? DEFAULT_MAX_MEMBERS;
-  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
-  if (live.length + count > max) throw new Error(`member limit: ${live.length}/${max} already (org.maxMembers)`);
-  const inTeam = live.filter(([, m]) => m.team === team).length;
-  if (inTeam + count > perTeam) throw new Error(`team ${team} limit: ${inTeam}/${perTeam} already (org.maxPerTeam)`);
-}
 
 /** 멤버가 지금 맡을 수 있는 준비된 노드, 그리고 팀에 아직 안 끝난 노드. */
 export function memberWork(state: GraphState, m: { name?: string; team: string; roles: string[] }): { ready: string[]; open: string[] } {
@@ -124,11 +25,6 @@ export function memberWork(state: GraphState, m: { name?: string; team: string; 
   return { ready, open };
 }
 
-const busyWith = (state: GraphState, name: string) =>
-  [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
-/** 그 세션이 쥔 노드 (이름이 같은 다른 세션의 배정은 세지 않는다). */
-const heldBySession = (state: GraphState, session: string) =>
-  [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === session)?.[0];
 
 /**
  * 멤버의 지금 상태. 무엇을 쥐고 있는지는 이벤트(claim)에서만 나온다: 쥔 노드가 있으면 busy,
@@ -136,7 +32,7 @@ const heldBySession = (state: GraphState, session: string) =>
  * 사람에게 보이는 표와 JSON 출력이 모두 이것을 쓴다.
  */
 export function memberStatus(state: GraphState, name: string, m: MemberInfo): { state: MemberInfo["state"]; task?: string } {
-  const task = busyWith(state, name);
+  const task = heldBy(state, m);
   if (task) return { state: "busy", task };
   return { state: m.state === "busy" ? "idle" : m.state };
 }
@@ -242,7 +138,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
       patches.clear();
       const state = deriveState(store.events());
       for (const [name, m] of Object.entries(latest)) {
-        if (!alive(m) || !m.moveTo || heldBySession(state, m.session)) continue;
+        if (!alive(m) || !m.moveTo || heldBy(state, m)) continue;
         m.team = m.moveTo;
         delete m.moveTo;
         result.moved.push(name);
@@ -254,7 +150,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
   // 3. 깨우기 (터미널에 글을 보내는 부수 효과)는 기록된 상태를 보고 한 뒤, 깨운 사실을 다시 기록한다.
   for (const [name, m] of Object.entries(members)) {
     if (!alive(m) || !m.term || !m.target || !adapters[m.term] || m.attention) continue;
-    if (heldBySession(state, m.session)) continue;
+    if (heldBy(state, m)) continue;
     if (m.state === "starting") continue;
     if (reported.get(name)?.state === "working") continue; // 턴 중에 보낸 글은 끼어들거나 큐에 쌓인다
     if (memberWork(state, { name, ...m }).ready.length === 0) continue;
@@ -355,12 +251,12 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
       signals.push({ kind: "no-members", team, nodes: untakeable, ...(role ? { role } : {}) });
       continue;
     }
-    const freeHere = inTeam.filter(([n]) => !busyWith(state, n));
+    const freeHere = inTeam.filter(([, m]) => !heldBy(state, m));
     if (nodes.length >= 2 && freeHere.length === 0) {
       // 옮겨 와서 실제로 맡을 수 있는 멤버만 (역할이 맞아야 한다).
       const couldTake = (n: string, m: MemberInfo) => nodes.some((id) => canTake(graph, graph.nodes[id]!, { name: n, ...m, team }));
       const idleElsewhere = live
-        .filter(([n, m]) => m.team !== team && !busyWith(state, n) && memberWork(state, m).ready.length === 0 && couldTake(n, m))
+        .filter(([n, m]) => m.team !== team && !heldBy(state, m) && memberWork(state, m).ready.length === 0 && couldTake(n, m))
         .map(([n]) => n);
       if (idleElsewhere.length > 0) signals.push({ kind: "imbalance", team, waiting: nodes.length, idle: idleElsewhere });
     }
@@ -377,7 +273,7 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
   const anyOpen = [...state.nodes].some(([id, ns]) => graph.nodes[id]?.agent !== undefined && !isTerminal(ns.status));
   if (anyOpen) {
     const idle = live
-      .filter(([n, m]) => m.state !== "starting" && !busyWith(state, n) && memberWork(state, m).open.length === 0)
+      .filter(([n, m]) => m.state !== "starting" && !heldBy(state, m) && memberWork(state, m).open.length === 0)
       .map(([n]) => n);
     if (idle.length > 0) signals.push({ kind: "idle-members", members: idle });
   }
@@ -408,7 +304,7 @@ function stuckAsks(state: GraphState, live: [string, MemberInfo][], now: number)
     const age = now - Date.parse(ns.readyAt);
     const answerers = live.filter(([n, m]) => canTake(graph, node, { name: n, ...m })).map(([n]) => n);
     if (answerers.length === 0) continue;
-    const deadlock = answerers.every((n) => waitingAskers.has(n) && busyWith(state, n) !== undefined);
+    const deadlock = answerers.every((n) => waitingAskers.has(n) && heldBy(state, live.find(([x]) => x === n)![1]) !== undefined);
     if (!deadlock && age < ASK_STALL_MS) continue;
     out.push({ kind: "stuck-ask", node: id, asker: node.askedBy, role: node.role, waitingSec: Math.round(age / 1000), answerers, deadlock });
   }
@@ -534,20 +430,8 @@ export function detectTouched(
 export function membersActive(state: GraphState, members: Members): boolean {
   for (const [name, m] of Object.entries(members)) {
     if (!alive(m)) continue;
-    if (busyWith(state, name)) return true;
+    if (heldBy(state, m)) return true;
     if (memberWork(state, m).ready.length > 0) return true; // 곧 가져가거나 깨워질 것
   }
   return false;
-}
-
-// ---- 작업 공간 분리 ----
-
-/** 이 팀 멤버의 작업 공간 방식. */
-export function isolationOf(graph: GraphSpec, team: string): "shared" | "worktree" {
-  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
-}
-
-/** worktree에 링크해 함께 쓸 경로. */
-export function sharePaths(graph: GraphSpec): string[] {
-  return graph.org?.share ?? ["node_modules"];
 }

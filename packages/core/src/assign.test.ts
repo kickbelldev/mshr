@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent, failAgent, takeover } from "./agent.js";
 import { Refusal, transition } from "./assign.js";
 import { runWorker } from "./engine.js";
-import { editMembers, loadMembers, updateMember } from "./members.js";
+import { editMembers, loadMembers, memberWorktree, updateMember } from "./session.js";
 import { readNotes } from "./notes.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { deriveState, publicNodeState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
-import { commitWorkspace, ensureWorktree, installPlan, planApply, worktreePath } from "./worktree.js";
+import { commitWorkspace, installPlan, planApply, worktreePath } from "./worktree.js";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -21,7 +21,7 @@ let root: string;
 let store: Store;
 
 /** 테스트용: 멤버를 (없으면) 등록하고 그 세션을 돌려준다. */
-const hire = (m: { name: string; team: string; roles: string[]; worktree?: string }) => {
+const hire = (m: { name: string; team: string; roles: string[] }) => {
   const { name, ...fields } = m;
   const cur = loadMembers(store)[name];
   return { name, session: (cur ?? updateMember(store, name, fields)).session };
@@ -192,10 +192,11 @@ describe("applying a member's worktree", () => {
     const graph: GraphSpec = { version: 1, teams: { t: { owns: ["**"] } }, org: { isolation: "worktree" }, nodes: { edit: node } };
     store.append({ type: "plan", graph });
     const { session } = updateMember(store, "m", { team: "t", roles: ["dev"] });
-    const worktree = ensureWorktree(store, { member: "m", session }, ["node_modules"]);
-    updateMember(store, "m", { worktree });
     await runWorker(store, { pollMs: 20 });
+    // worktree는 claim 때 세션 id에서 나온 경로로 만들어진다.
     const task = claimNext(store, { member: { name: "m", session } })!;
+    const worktree = memberWorktree(store, { name: "m", session });
+    expect(task.workspace).toBe(worktree);
     // 등록이 사라져도 완료는 claim에 기록된 작업 공간을 쓴다
     if (opts.register === false) editMembers(store, (members) => void delete members["m"]);
     return { worktree, claim: task.claim!, session };
@@ -314,7 +315,7 @@ describe("applying a member's worktree", () => {
     patchGraph(store, [{ op: "add", id: "other", node: { agent: "other", team: "t", role: "dev" } }]);
     await runWorker(store, { pollMs: 20 });
     writeFileSync(join(worktree, "a.txt"), "one\nin progress\n");
-    const again = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"], worktree }) })!;
+    const again = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"] }) })!;
     expect(again).toMatchObject({ id: "edit", claim, holding: true });
     expect(readFileSync(join(worktree, "a.txt"), "utf8")).toBe("one\nin progress\n");
     expect(status("other")).toBe("ready");
@@ -409,7 +410,7 @@ describe("applying a member's worktree", () => {
     failAgent(store, "edit", { claim, reason: "gave up" });
     patchGraph(store, [{ op: "add", id: "next", node: { agent: "next", team: "t", role: "dev" } }]);
     await runWorker(store, { pollMs: 20 });
-    const next = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"], worktree }) })!;
+    const next = claimNext(store, { member: hire({ name: "m", team: "t", roles: ["dev"] }) })!;
     writeFileSync(join(worktree, "a.txt"), "one\nfor next\n");
     completeAgent(store, "edit", { takeover: true, summary: "by hand" });
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\n");

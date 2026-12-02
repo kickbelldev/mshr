@@ -114,6 +114,8 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
+      // 세션으로 거둘 때는 명시적인 세션 id만 받는다 (없음을 "세션 없는 배정 = 리드"와 같게 읽지 않는다).
+      if (!("ids" in cmd) && (typeof cmd.session !== "string" || cmd.session === "")) throw new Error("revoke by session needs a session id");
       const ids = [...state.nodes]
         .filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session))
         .map(([id]) => id);

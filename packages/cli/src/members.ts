@@ -3,32 +3,30 @@ import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import {
   bootPrompt,
-  checkHire,
   claimAgentNode,
   DEFAULT_MAX_PER_TEAM,
   deriveState,
   describeSignal,
-  describeTask,
   loadAdapter,
   loadMembers,
   memberWork,
   memberStatus,
   orgSignals,
-  ensureWorktree,
   isGitRepo,
   isolationOf,
-  removeWorktree,
-  sharePaths,
+  joinSession,
+  markIdle,
+  moveSession,
+  moveTeamSessions,
   readNotes,
   reconcileMembers,
   routeOf,
   currentSession,
-  editMembers,
-  newMember,
   signalKey,
-  updateMember,
-  transition,
-  type MemberInfo,
+  startSessions,
+  stopSessions,
+  viewTask,
+  type Caller,
   type PatchOp,
   type Signal,
   type Store,
@@ -91,57 +89,36 @@ export function throttledReconcile(store: Store, ads: Record<string, TerminalAda
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** msh work: 이 멤버가 맡을 다음 노드를 기다렸다가 claim해서 보여 준다. */
-export async function work(
-  store: Store,
-  name: string,
-  reg: { team?: string; roles?: string[] },
-  timeoutSec: number,
-): Promise<CmdResult> {
-  // 인원 확인과 등록을 한 잠금 안에서 (동시에 들어온 두 멤버가 둘 다 마지막 자리를 받지 않게).
-  let me = editMembers(store, (members, state) => {
-    if (!members[name]) {
-      if (!state.graph) throw new Error("no graph");
-      if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
-      checkHire(state.graph, members, reg.team, 1);
-    }
-    const prev = members[name];
-    const next: MemberInfo = prev
-      ? { ...prev, ...(reg.team ? { team: reg.team } : {}), ...(reg.roles?.length ? { roles: reg.roles } : {}), state: "idle", lastSeen: new Date().toISOString() }
-      : newMember({ team: reg.team!, roles: reg.roles! });
-    members[name] = next;
-    return next;
-  });
-  // 이 호출은 이 세션의 것이다. 기다리는 사이 멤버가 멈추거나 같은 이름의 새 세션으로 바뀌면 core가 claim을 거절한다.
-  // msh가 띄운 터미널이면 그 터미널의 세션(MSHR_SESSION)이어야 한다: 멈춘 세션의 터미널이 새 세션 몫을 받지 않게.
-  if (process.env.MSHR_MEMBER === name && process.env.MSHR_SESSION && process.env.MSHR_SESSION !== me.session) {
-    throw new Error(`this terminal belongs to an earlier session of ${name}, which was stopped. Stop here.`);
-  }
-  const session = { name, session: me.session };
+/**
+ * msh work: 이 멤버 세션이 맡을 다음 노드를 기다렸다가 claim해서 보여 준다.
+ * 세션 찾기와 등록은 core(joinSession)가 한다: 터미널의 세션 id가 지금 세션이 아니면 아무것도 바꾸지 않고 거절된다.
+ */
+export async function work(store: Store, caller: Caller, reg: { team?: string; roles?: string[] }, timeoutSec: number): Promise<CmdResult> {
+  const { ref, info } = joinSession(store, caller, reg);
+  // 세션 id 없이 등록한 멤버(msh가 띄우지 않은 터미널)는 다음 호출에 그 id를 넘겨야 같은 세션이다.
+  const again = `msh work --as ${ref.name}${process.env.MSHR_SESSION !== ref.session ? ` --session ${ref.session}` : ""}`;
+  let me = info;
   const deadline = Date.now() + timeoutSec * 1000;
   const ads = await memberAdapters(store);
   for (;;) {
     throttledReconcile(store, ads);
-    me = currentSession(loadMembers(store), session) ?? me;
+    me = currentSession(loadMembers(store), ref) ?? me;
     // claim과 함께 자기 worktree를 본 트리의 지금 내용으로 맞춘다 (반영의 시작점은 배정에 기록된다).
-    const task = claimAgentNode(store, { member: session });
+    const task = claimAgentNode(store, { member: ref });
     if (task) {
-      const where = me.worktree
-        ? `\nYou work in your own copy: ${me.worktree} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). ` +
+      const where = task.workspace
+        ? `\nYou work in your own copy: ${task.workspace} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). ` +
           "Edit files there only; msh done applies your changes to the main tree. Do not commit." +
           (task.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "")
         : "";
       const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or msh fail) before you get another task.\n` : "";
-      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: msh work --as ${name}`, data: { task, worktree: me.worktree } };
+      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}`, data: { task, session: ref.session } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
-      editMembers(store, (members) => {
-        const cur = currentSession(members, session);
-        if (cur) cur.state = "idle";
-      });
+      markIdle(store, ref);
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
-      return { text: `${why}. stop here; msh will message you when work is ready.`, data: { task: null, open: open.length } };
+      return { text: `${why}. stop here; msh will message you when work is ready (then run: ${again}).`, data: { task: null, open: open.length, session: ref.session } };
     }
     await sleep(500);
   }
@@ -154,24 +131,10 @@ export function roleNotesText(store: Store, roles: string[]): string {
   return parts.map(([r, t]) => `\nshared notes for role ${r} (follow these):\n${t}`).join("");
 }
 
-/**
- * msh task: 노드 설명. token은 지금 그 배정을 쥔 쪽에게만 붙는다
- * (--as 멤버가 쥐고 있거나, --as 없이 리드가 쥐고 있을 때).
- */
-export function taskText(store: Store, id: string, as?: string): CmdResult {
-  const state = deriveState(store.events());
-  const task = describeTask(state, id, store);
-  const ns = state.nodes.get(id);
-  if (!task || !ns) throw new Error(`not an agent node: ${id}`);
-  // 보는 쪽이 지금 그 배정을 쥔 세션일 때만 token을 붙인다: 멤버면 그 이름의 현재 세션, 리드면 리드가 쥔 배정.
-  const viewer = as !== undefined ? loadMembers(store)[as] : undefined;
-  const mine =
-    ns.status === "claimed" &&
-    ns.claimToken !== undefined &&
-    (as === undefined ? ns.claimedBy === undefined : ns.claimedBy === as && viewer !== undefined && ns.claimSession === viewer.session);
-  const full = mine ? { ...task, claim: ns.claimToken } : task;
-  const status = { status: ns.status, ...(ns.claimedBy ? { claimedBy: ns.claimedBy } : {}) };
-  return { text: renderTask(full, status), data: { task: full, status } };
+/** msh task: 노드 설명. token은 core(viewTask)가 정한 대로, 보는 쪽이 지금 그 배정을 쥔 세션일 때만 붙는다. */
+export function taskText(store: Store, id: string, viewer?: Caller): CmdResult {
+  const { task, status } = viewTask(store, id, viewer);
+  return { text: renderTask(task, status), data: { task, status } };
 }
 
 export interface UpOptions {
@@ -183,128 +146,59 @@ export interface UpOptions {
   group: string;
 }
 
-/** msh members up: 터미널 어댑터로 대화형 멤버를 띄워 팀에 넣는다. */
+/**
+ * msh members up: 터미널 어댑터로 대화형 멤버를 띄워 팀에 넣는다.
+ * 세션 예약, worktree, 기록 순서는 core(startSessions)가 정하고, 여기서는 터미널을 띄우고 닫는 일만 한다.
+ */
 export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResult> {
   const adapter = await adapterFor(opts.term);
-  // 인원 확인과 이름 예약을 한 잠금 안에서 먼저 기록하고, 터미널은 그 뒤에 띄운다 (기록 전에 부수 효과를 내지 않는다).
-  const { graph, reserved } = editMembers(store, (members, state) => {
-    if (!state.graph) throw new Error("no graph. run msh plan first");
-    checkHire(state.graph, members, opts.team, opts.count);
-    if (isolationOf(state.graph, opts.team) === "worktree" && !isGitRepo(store.root)) throw new Error("isolation: worktree needs a git repository");
-    const reserved: string[] = [];
-    for (let i = 1; reserved.length < opts.count; i++) {
-      // 역할이 하나면 이름에 넣고, 여럿이면 팀과 번호만 쓴다 (이름이 역할 전부처럼 보이지 않게).
-      const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
-      if (members[name] && members[name]!.state !== "dead") continue;
-      members[name] = newMember({ team: opts.team, roles: opts.roles, state: "starting" });
-      reserved.push(name);
-    }
-    return { graph: state.graph, reserved: reserved.map((n) => ({ name: n, session: members[n]!.session })) };
-  });
-  const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
-  const owns = graph.teams?.[opts.team]?.owns ?? [];
-  const isolated = isolationOf(graph, opts.team) === "worktree";
-  const names: string[] = [];
-  try {
-    for (const who of reserved) names.push(spawnMember(store, adapter, opts, who, command, owns, isolated ? sharePaths(graph) : undefined));
-  } catch (e) {
-    // 띄우지 못한 예약은 되돌린다 (자리만 차지한 멤버가 남지 않게).
-    editMembers(store, (members) => {
-      for (const r of reserved) if (!names.includes(r.name) && currentSession(members, r) && !members[r.name]!.target) delete members[r.name];
-    });
-    throw e;
+  if (!isGitRepo(store.root)) {
+    const graph = deriveState(store.events()).graph;
+    if (graph && isolationOf(graph, opts.team) === "worktree") throw new Error("isolation: worktree needs a git repository");
   }
+  const graph = deriveState(store.events()).graph;
+  const owns = graph?.teams?.[opts.team]?.owns ?? [];
+  const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
+  const term = opts.term.startsWith(".") ? resolve(opts.term) : opts.term; // 다시 불러올 수 있는 이름
+  const started = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
+    spawn: (who) => {
+      const bootFile = join(store.runDir(`_member-${who.name}`), "boot.md");
+      writeFileSync(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      return adapter.spawn({
+        group: opts.group,
+        name: who.name,
+        cwd: who.worktree ?? store.root,
+        command,
+        env: {
+          MSHR_BOOT_FILE: bootFile,
+          MSHR_MEMBER: who.name,
+          MSHR_SESSION: who.session,
+          MSHR_ROOT: store.root,
+          ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
+          // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
+          PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+        },
+      });
+    },
+    close: (target) => adapter.close(target),
+  });
+  const names = started.map((s) => s.name);
   return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter.attachHint(opts.group)}`, data: { members: names } };
 }
 
-/** 예약한 멤버 하나를 터미널에 띄우고 세션 정보를 기록한다. share: worktree 격리면 함께 쓰는 경로. */
-function spawnMember(store: Store, adapter: TerminalAdapter, opts: UpOptions, who: { name: string; session: string }, command: string, owns: string[], share?: string[]): string {
-  const name = who.name;
-  const bootFile = join(store.runDir(`_member-${name}`), "boot.md");
-  // worktree 경로는 세션마다 고유하다 (같은 이름을 다시 써도 이전 세션의 정리가 새 worktree를 지우지 않는다).
-  const worktree = share ? ensureWorktree(store, { member: name, session: who.session }, share) : undefined;
-  writeFileSync(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
-  const target = adapter.spawn({
-    group: opts.group,
-    name,
-    cwd: worktree ?? store.root,
-    command,
-    env: {
-      MSHR_BOOT_FILE: bootFile,
-      MSHR_MEMBER: name,
-      MSHR_SESSION: who.session,
-      MSHR_ROOT: store.root,
-      ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
-      // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
-      PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-    },
-  });
-  // 예약한 그 세션일 때만 기록한다 (그 사이 멈췄으면 띄운 터미널을 닫는다).
-  const kept = editMembers(store, (members) => {
-    const cur = currentSession(members, who);
-    if (!cur) return false;
-    Object.assign(cur, {
-      term: opts.term.startsWith(".") ? resolve(opts.term) : opts.term, // 다시 불러올 수 있는 이름
-      target,
-      group: opts.group,
-      ...(worktree ? { worktree } : {}),
-    });
-    return true;
-  });
-  if (!kept) {
-    adapter.close(target);
-    if (worktree) removeWorktree(store, worktree);
-    throw new Error(`member ${name} was stopped while starting`);
-  }
-  return name;
-}
-
+/** msh members down: 기록과 정리 순서는 core(stopSessions)가 정한다. 여기서는 터미널을 닫는 일만. */
 export async function membersDown(store: Store, opts: { team?: string; names: string[] }): Promise<CmdResult> {
-  // 먼저 기록한다: 한 잠금 안에서 멤버를 지우고 그 배정을 거둔다. 터미널과 worktree를 치우는 일은 그 뒤에
-  // (배정이 살아 있는 동안 그 worktree를 지우지 않는다).
-  const { stopped, claimed } = editMembers(store, (members) => {
-    const stopped: [string, MemberInfo][] = [];
-    for (const [name, m] of Object.entries(members)) {
-      if (opts.names.length > 0 ? !opts.names.includes(name) : opts.team ? m.team !== opts.team : false) continue;
-      stopped.push([name, m]);
-      delete members[name];
-    }
-    const claimed = stopped.flatMap(([, m]) =>
-      transition(store, { type: "revoke", session: m.session, reason: "members stopped" }).flatMap((e) => (e.type === "release" ? e.ids : [])),
-    );
-    return { stopped, claimed };
+  const ads = await memberAdapters(store);
+  const { stopped, released } = stopSessions(store, opts, (m) => {
+    if (m.term && m.target) ads[m.term]?.close(m.target);
   });
-  for (const [name, m] of stopped) {
-    if (m.term && m.target && m.state !== "dead") {
-      try {
-        (await adapterFor(m.term)).close(m.target);
-      } catch {
-        // 이미 없음
-      }
-    }
-    // 그 세션의 worktree 경로만 지운다 (같은 이름의 새 세션은 다른 경로를 쓴다).
-    if (m.worktree) removeWorktree(store, m.worktree);
-  }
-  const names = stopped.map(([n]) => n);
-  return { text: `stopped ${names.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped: names } };
+  return { text: `stopped ${stopped.length} member(s)${released.length ? `; released ${released.join(", ")}` : ""}`, data: { stopped } };
 }
 
-/** msh move: 멤버를 다른 팀으로. 작업 중이면 그 노드를 끝낸 뒤 옮긴다. */
+/** msh move: 멤버를 다른 팀으로. 작업 중이면 그 노드를 끝낸 뒤 옮긴다 (core의 moveSession). */
 export function moveMember(store: Store, name: string, team: string, roles?: string[]): CmdResult {
-  // 확인(인원, 쥔 노드)과 기록을 한 잠금 안에서: 확인 직후 노드를 받아 작업 중에 옮겨지는 일이 없게.
-  return editMembers(store, (members, state) => {
-    if (!state.graph) throw new Error("no graph");
-    const m = members[name];
-    if (!m || m.state === "dead") throw new Error(`no such member: ${name}`);
-    checkHire(state.graph, members, team, 1, name);
-    const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimSession === m.session);
-    if (busy) {
-      Object.assign(m, { moveTo: team, ...(roles ? { roles } : {}) });
-      return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };
-    }
-    Object.assign(m, { team, ...(roles ? { roles } : {}) });
-    return { text: `${name} moved to ${team}`, data: { deferred: false } };
-  });
+  const { deferred } = moveSession(store, name, team, roles);
+  return deferred ? { text: `${name} will move to ${team} after its current node`, data: { deferred } } : { text: `${name} moved to ${team}`, data: { deferred } };
 }
 
 const liveIn = (store: Store, team: string) =>
@@ -347,18 +241,7 @@ export function mergeTeamOps(store: Store, from: string, into: string): PatchOp[
 }
 
 export function moveMembersAfterMerge(store: Store, from: string, into: string): string[] {
-  return editMembers(store, (members) => {
-    const moved: string[] = [];
-    for (const [name, m] of Object.entries(members)) {
-      if (m.state === "dead") continue;
-      if (m.team === from) {
-        m.team = into;
-        moved.push(name);
-      }
-      if (m.moveTo === from) m.moveTo = into;
-    }
-    return moved;
-  });
+  return moveTeamSessions(store, from, into);
 }
 
 const signalsPath = (store: Store) => join(store.dir, "signals.json");

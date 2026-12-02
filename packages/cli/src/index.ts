@@ -43,6 +43,8 @@ import {
   publicNodeState,
   decide,
   type Claim,
+  type Caller,
+  currentSession,
 } from "@mshr/core";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
@@ -115,8 +117,9 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh org                      teams, members, workload and signals for the lead
   msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
   msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
-  msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
-  msh task <id> [--as <member>] show a node's task again (with your finish command if you hold it)
+  msh work --as <member> [--session id] [--team t --role r]   (inside a member session) wait for and claim your next node
+                               (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
+  msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
   msh unlock                   remove a graph lock left by an msh process that is gone
 
@@ -235,6 +238,7 @@ async function main(argv: string[]): Promise<number> {
       runner: { type: "string" },
       note: { type: "string" },
       as: { type: "string" },
+      session: { type: "string" },
       team: { type: "string" },
       into: { type: "string" },
       role: { type: "string" },
@@ -357,15 +361,15 @@ async function main(argv: string[]): Promise<number> {
 
     case "work": {
       const store = requireStore();
-      if (!values.as) throw new UsageError("usage: msh work --as <member> [--team t --role r]");
-      const r = await work(store, values.as, { team: values.team, roles: values.role ? list(values.role) : undefined }, Number(values.timeout ?? 120));
+      if (!values.as) throw new UsageError("usage: msh work --as <member> [--session id] [--team t --role r]");
+      const r = await work(store, callerOf(values.as, values.session)!, { team: values.team, roles: values.role ? list(values.role) : undefined }, Number(values.timeout ?? 120));
       out(r.text, r.data);
       return 0;
     }
 
     case "task": {
-      // 멤버 터미널에서는 --as를 생략해도 그 멤버로 본다 (리드로 보지 않는다).
-      const r = taskText(requireStore(), needId(rest), values.as ?? process.env.MSHR_MEMBER);
+      // 멤버 터미널에서는 --as를 생략해도 그 멤버 세션으로 본다 (리드로 보지 않는다).
+      const r = taskText(requireStore(), needId(rest), callerOf(values.as, values.session));
       out(r.text, r.data);
       return 0;
     }
@@ -432,7 +436,8 @@ async function main(argv: string[]): Promise<number> {
       const store = requireStore();
       if (!values.role || !text()) throw new UsageError('usage: msh ask --role <r> "question"|--file f [--as me] [--wait]');
       if (!deriveState(store.events()).graph) throw new UsageError("no graph");
-      const asker = values.as ?? "lead";
+      const askCaller = callerOf(values.as, values.session);
+      const asker = askCaller?.name ?? "lead";
       // 그래프 수정은 잠금 안에서 일어나니, 동시에 물어 같은 번호를 골랐으면 뒤쪽이 already exists로 실패한다. 다음 번호로 다시.
       let id = "";
       for (let n = 1; ; n++) {
@@ -447,6 +452,7 @@ async function main(argv: string[]): Promise<number> {
                 agent: `Question from ${asker} for the ${values.role} role: ${text()}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
                 role: values.role,
                 askedBy: asker,
+                ...(askCaller?.session ? { askedSession: askCaller.session } : {}),
                 ...(values.wait ? { askWaits: true } : {}),
               },
             },
@@ -594,7 +600,7 @@ async function main(argv: string[]): Promise<number> {
         });
         return 0;
       }
-      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy] as const);
+      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession] as const);
       let result;
       try {
         result = patchGraph(store, ops);
@@ -607,7 +613,7 @@ async function main(argv: string[]): Promise<number> {
       // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
       const after = deriveState(store.events());
       const released = claimedBefore.filter(([id]) => after.nodes.get(id)?.status !== "claimed");
-      for (const [id, by] of released) await tellReleased(store, id, by);
+      for (const [id, by, session] of released) await tellReleased(store, id, by, session);
       const releasedText =
         released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
       const started = hasStarted(store.events());
@@ -812,11 +818,23 @@ function writeCursor(store: Store, n: number): void {
   writeFileSync(cursorPath(store), String(n));
 }
 
+/**
+ * 명령을 부른 멤버 세션: 이름(--as, 없으면 MSHR_MEMBER)과 세션 id(--session, 없으면 그 멤버 터미널의 MSHR_SESSION).
+ * 둘 다 없으면 리드다. 세션 id의 해석은 core가 한다.
+ */
+function callerOf(as: string | undefined, session: string | undefined): Caller | undefined {
+  const name = as ?? process.env.MSHR_MEMBER;
+  if (name === undefined) return undefined;
+  const sid = session ?? (process.env.MSHR_MEMBER === name ? process.env.MSHR_SESSION : undefined);
+  return { name, ...(sid ? { session: sid } : {}) };
+}
+
 /** msh ask로 만든 질문 노드가 끝나면 물어본 멤버의 터미널에 답을 넣어 준다. */
 async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: string, answer: string): Promise<void> {
   if (!node?.askedBy) return;
-  const m = loadMembers(store)[node.askedBy];
-  if (!m?.term || !m.target || m.state === "dead") return;
+  // 물어본 그 세션에만 보낸다 (같은 이름의 새 세션은 그 질문을 모른다).
+  const m = currentSession(loadMembers(store), { name: node.askedBy, session: node.askedSession });
+  if (!m?.term || !m.target) return;
   try {
     const adapter = await adapterFor(m.term);
     adapter.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
@@ -826,11 +844,11 @@ async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: strin
 }
 
 /** 멤버가 맡은 노드가 풀렸다: 하던 일을 멈추고 다시 받으라고 알린다. */
-async function tellReleased(store: Store, id: string, by: string | undefined): Promise<void> {
+async function tellReleased(store: Store, id: string, by: string | undefined, session: string | undefined): Promise<void> {
   if (!by) return;
-  const m = loadMembers(store)[by];
-  if (!m) return;
-  if (!m.term || !m.target || m.state === "dead") return;
+  // 배정을 쥐었던 그 세션의 터미널에만 알린다.
+  const m = currentSession(loadMembers(store), { name: by, session });
+  if (!m?.term || !m.target) return;
   try {
     (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`);
   } catch {

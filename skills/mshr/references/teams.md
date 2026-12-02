@@ -32,7 +32,7 @@ Cross-team work:
 - Members can `msh ask --role <r> "question" --as <name> --wait`; a member with that role in another team answers, and the answer goes into the role notes.
 - For long or multi-line text (an interface description, a question, a summary), write it to a file and pass `--file <path>` to `note`, `ask`, `done` or `fail`. Shell arguments containing `>`, quotes or newlines make the member's agent stop for a permission prompt.
 
-Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
+Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. Each member started by `msh members up` is one session: its terminal carries the session id (`MSHR_SESSION`), so an old terminal of a stopped member cannot take or see the new session's work. A member you register yourself (`msh work --as <name> --team t --role r` outside a member terminal) gets a session id in the output and passes `--session <id>` on later calls. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
 
 When `msh wait` says the team setup needs a decision, read the signals and act:
 - team has ready nodes but no suitable member: `msh members up --team <t> --role <r>` or `msh assign <node> --team <other>`

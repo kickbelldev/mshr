@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
-import { checkHire, loadMembers, orgSignals, reconcileMembers, updateMember } from "./members.js";
+import { orgSignals, reconcileMembers } from "./members.js";
+import { checkHire, editMembers, loadMembers, updateMember } from "./session.js";
 import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
@@ -17,7 +18,7 @@ let root: string;
 let store: Store;
 
 /** 테스트용: 멤버를 (없으면) 등록하고 그 세션을 돌려준다. */
-const hire = (m: { name: string; team: string; roles: string[]; worktree?: string }) => {
+const hire = (m: { name: string; team: string; roles: string[] }) => {
   const { name, ...fields } = m;
   const cur = loadMembers(store)[name];
   return { name, session: (cur ?? updateMember(store, name, fields)).session };
@@ -164,7 +165,7 @@ describe("reconcileMembers", () => {
     updateMember(store, "co-be", { team: "checkout", roles: ["backend"], term: "fake", target: "t1", state: "busy" });
     updateMember(store, "s1", { team: "search", roles: ["x"], term: "fake", target: "t2", state: "idle", moveTo: "checkout" });
     claimNext(store, { member: hire(be) });
-    (await import("./members.js")).editMembers(store, (members) => {
+    editMembers(store, (members) => {
       members["s1"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
     });
 
@@ -185,7 +186,7 @@ describe("reconcileMembers", () => {
     updateMember(store, "a", { team: "checkout", roles: ["backend"], term: "s", target: "ta", state: "idle" });
     updateMember(store, "b", { team: "checkout", roles: ["backend"], term: "s", target: "tb", state: "idle" });
     updateMember(store, "c", { team: "checkout", roles: ["backend"], term: "s", target: "tc", state: "idle" });
-    (await import("./members.js")).editMembers(store, (members) => {
+    editMembers(store, (members) => {
       for (const m of Object.values(members)) m.lastSeen = old;
     });
     const states: Record<string, SessionStatus> = {

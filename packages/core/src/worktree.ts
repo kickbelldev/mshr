@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "./hash.js";
 import type { Store } from "./store.js";
+import type { GraphSpec } from "./types.js";
 
 // 멤버별 작업 공간 (git worktree).
 // 멤버는 자기 worktree에서 일하고, 다른 멤버의 반쯤 된 수정을 보지 않는다.
@@ -294,6 +295,16 @@ export function applyWorktree(store: Store, path: string, base: string, message:
   });
 }
 
+/** 이 팀 멤버(또는 팀 노드를 도는 러너)의 작업 공간 방식. */
+export function isolationOf(graph: GraphSpec, team: string): "shared" | "worktree" {
+  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
+}
+
+/** worktree에 링크해 함께 쓸 경로. */
+export function sharePaths(graph: GraphSpec): string[] {
+  return graph.org?.share ?? ["node_modules"];
+}
+
 /** 그 경로의 worktree를 지운다. 경로는 주인마다 고유하므로 다른 세션이나 실행의 것을 지우지 않는다. */
 export function removeWorktree(store: Store, path: string): void {
   if (!existsSync(path)) return;
@@ -307,4 +318,30 @@ export function removeWorktree(store: Store, path: string): void {
       // 무시
     }
   }
+}
+
+/**
+ * 주인이 끝난 worktree를 치운다. 반영되지 않은 수정(또는 keep으로 준 커밋)이 있으면 지우기 전에 커밋으로 남기고
+ * `refs/mshr/retired/<key>`에 붙잡아 둔다 (`git gc`가 치우지 않게). 남긴 커밋을 돌려준다.
+ * worktree를 지우는 길은 이것 하나다: 멤버 종료, 같은 이름 재등록, 띄우기 실패, 헤드리스 실행의 끝.
+ */
+export function retireWorktree(store: Store, path: string, key: string, opts: { share?: string[]; keep?: string } = {}): string | undefined {
+  if (!existsSync(join(path, ".git"))) {
+    removeWorktree(store, path);
+    return undefined;
+  }
+  let kept = opts.keep;
+  try {
+    const excl = excludes(path, opts.share ?? []);
+    if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
+      git(path, ["add", "-A", "--", ".", ...excl]);
+      git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
+      kept = git(path, ["rev-parse", "HEAD"]);
+    }
+    if (kept) git(store.root, ["update-ref", `refs/mshr/retired/${key}`, kept]);
+  } catch {
+    // 남기지 못해도 지운다 (주인이 없는 worktree를 쌓아 두지 않는다)
+  }
+  removeWorktree(store, path);
+  return kept;
 }

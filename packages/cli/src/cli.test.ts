@@ -168,11 +168,19 @@ nodes:
       execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: { ...env, MSHR_ROOT: dir } });
     m(dir, "plan");
     m(dir, "members", "up", "--team", "t", "--role", "dev", "--agent", "true", "--term", "./fake-term.mjs");
-    const member = JSON.parse(m(dir, "members", "--json")).members ?? JSON.parse(readFileSync(join(dir, ".mshr", "members.json"), "utf8"));
-    const wt = member["t-dev-1"].worktree as string;
-    expect(wt).toContain(join(dir, ".wt"));
-    const task = JSON.parse(m(wt, "work", "--as", "t-dev-1", "--timeout", "5", "--json")).task;
+    const member = JSON.parse(m(dir, "members", "--json")).members;
+    const session = member["t-dev-1"].session as string;
+    // 띄운 터미널처럼: 이름과 세션 id를 환경으로 받는다. 세션 id 없이 같은 이름으로 부르면 거절된다.
+    expect(() => execFileSync(process.execPath, [CLI, "work", "--as", "t-dev-1", "--timeout", "1"], { cwd: dir, encoding: "utf8", stdio: "pipe", env: { ...env, MSHR_ROOT: dir } })).toThrow(
+      /already registered by another session/,
+    );
+    const inTerm = (...args: string[]) =>
+      execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env: { ...env, MSHR_ROOT: dir, MSHR_MEMBER: "t-dev-1", MSHR_SESSION: session } });
+    const task = JSON.parse(inTerm("work", "--as", "t-dev-1", "--timeout", "5", "--json")).task;
     expect(task.id).toBe("edit");
+    const wt = task.workspace as string;
+    expect(wt).toContain(join(dir, ".wt"));
+    expect(wt).toContain(session);
     writeFileSync(join(wt, "a.txt"), "one\ntwo\n");
     writeFileSync(join(wt, "b.txt"), "not my team\n");
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n"); // 본 트리는 아직 그대로
@@ -183,6 +191,7 @@ nodes:
     expect(run("git", "log", "--oneline").trim().split("\n")).toHaveLength(1);
     m(dir, "members", "down");
     expect(existsSync(wt)).toBe(false);
+    expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
   it("runs headless agent nodes in their own worktrees and applies the result", () => {
     const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
@@ -265,11 +274,11 @@ nodes:
     );
     msh("plan");
     msh("run", "--foreground");
-    // 멤버 정보는 msh work가 쓰는 것과 같은 파일에 직접 둔다 (터미널 없이).
+    // msh가 띄우지 않은 멤버: 처음 msh work가 새 세션을 등록하고, 다음 호출에 넘길 --session을 알려 준다.
     const mpath = join(dir, ".mshr", "members.json");
-    const now = new Date().toISOString();
-    writeFileSync(mpath, JSON.stringify({ "u-be": { team: "users", roles: ["backend"], state: "busy", lastSeen: now } }));
-    const u1 = JSON.parse(msh("work", "--as", "u-be", "--timeout", "5", "--json")).task;
+    const first = JSON.parse(msh("work", "--as", "u-be", "--team", "users", "--role", "backend", "--timeout", "5", "--json"));
+    const u1 = first.task;
+    expect(msh("work", "--as", "u-be", "--session", first.session, "--timeout", "1")).toContain(`--session ${first.session}`);
     expect(u1.id).toBe("u1");
     expect(() => msh("team", "rm", "users")).toThrow(/still has members: u-be/);
     const r = json("team", "merge", "users", "--into", "todos");
