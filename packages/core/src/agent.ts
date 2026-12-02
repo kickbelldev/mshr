@@ -10,7 +10,7 @@ import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state
 import { planOps, resultSpec } from "./reshape.js";
 import type { Store } from "./store.js";
 import type { NodeSpec, NodeStatus } from "./types.js";
-import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, planApply, sharePaths, syncWorktree } from "./worktree.js";
+import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, keptRef, markClean, planApply, preserveWork, sharePaths, syncWorktree } from "./worktree.js";
 
 export interface AgentTask {
   id: string;
@@ -82,7 +82,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const task = describeTask(state, id, store);
     if (!task) return null;
     // 멤버 worktree(세션 id에서 나온 경로)를 만들어 두고 본 트리의 지금 내용으로 맞춘다. 이 커밋이 done 때 반영의 시작점이다.
-    const workspace = member && reg ? memberWorkspace(store, graph, member, reg.team) : undefined;
+    const workspace = member && reg ? memberWorkspace(store, graph, member, reg) : undefined;
     const sync = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : undefined;
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
@@ -166,7 +166,7 @@ export interface CompleteResult {
  * - stage 뒤 설치가 막히면(본 트리가 계획의 전도 후도 아님): 배정과 stage 기록을 그대로 두고 오류를 던진다.
  *   사람이 안내대로 파일을 되돌린 뒤 같은 msh done을 다시 하면 이어서 설치한다.
  */
-function applyWorkspace(store: Store, id: string, token: string, wsPath: string, commit: string): { failed?: string; files: string[] } {
+function applyWorkspace(store: Store, id: string, token: string, wsPath: string, commit: string, share: string[]): { failed?: string; files: string[] } {
   const now = () => deriveState(store.events()).nodes.get(id)!;
   const blocked = (error: string) =>
     new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same msh done again once the files are restored.`);
@@ -178,6 +178,7 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
       const r = installPlan(store, plan);
       if (!r.ok) throw blocked(r.error);
       transition(store, { type: "applied", id, token, to: ns.staged });
+      markClean(store, wsPath, ns.staged);
       dropPlan(store, plan);
       ns = now();
     }
@@ -186,10 +187,12 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
       // 계획의 ref는 배정마다 고유하다 (같은 트리를 만드는 다른 배정의 복구용 ref를 지우지 않게).
       const p = planApply(store, wsPath, from, commit, `${token}/${commit}`);
       if (!p.ok) {
+        // 반영하지 못한 커밋은 알리는 지금 붙잡아 둔다 (worktree가 다시 맞춰지거나 지워져도 안내한 커밋이 남게).
+        const kept = preserveWork(store, wsPath, share) ?? commit;
         return {
           failed:
             `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. ` +
-            `They are kept as commit ${commit.slice(0, 10)}; rerun the node to redo it on the current tree.`,
+            `They are kept as commit ${kept.slice(0, 10)} (${keptRef(wsPath, kept)}); rerun the node to redo it on the current tree.`,
           files: [],
         };
       }
@@ -197,6 +200,7 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
       const r = installPlan(store, p.plan);
       if (!r.ok) throw blocked(r.error);
       transition(store, { type: "applied", id, token, to: commit });
+      markClean(store, wsPath, commit);
       dropPlan(store, p.plan);
     }
     return { files: changedBetween(wsPath, ns.claimBase!, commit) };
@@ -259,7 +263,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
       // 작업 공간을 커밋하고 선언한 산출물이 그 안에 있는지 본다. 여기서 멈추면 아무것도 기록되지 않는다.
       const commit = commitWorkspace(ns0.claimWorkspace, `${id}: ${summary.split("\n")[0]}`, share);
       if (node.outputs && hashOutputs(ns0.claimWorkspace, node.outputs) === null) throw missing();
-      const r = applyWorkspace(store, id, token, ns0.claimWorkspace, commit);
+      const r = applyWorkspace(store, id, token, ns0.claimWorkspace, commit, share);
       if (r.failed) {
         transition(store, { type: "fail", id, token, reason: r.failed });
         return { failed: r.failed };

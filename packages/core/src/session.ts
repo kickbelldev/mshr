@@ -18,6 +18,11 @@ import { ensureWorktree, isolationOf, retireWorktree, sharePaths, worktreePath }
 export interface MemberInfo {
   /** 이 세션의 고유 id. 등록할 때 이 모듈이 발급한다. 같은 이름을 다시 써도 새 세션은 새 id를 받는다. */
   session: string;
+  /**
+   * 이 세션이 일하는 곳: 자기 worktree, 또는 본 트리(shared). 등록할 때 팀의 격리 방식으로 정해지고 세션 동안 바뀌지 않는다
+   * (터미널의 작업 디렉터리와 시작 지침이 이것을 따른다). 배정의 작업 공간은 팀의 지금 설정이 아니라 이 값에서 나온다.
+   */
+  workspace: "worktree" | "shared";
   team: string;
   roles: string[];
   term?: string;
@@ -65,7 +70,7 @@ export function loadMembers(store: Store): Members {
   }
   const members = (raw && typeof raw === "object" ? raw : {}) as Members;
   for (const [name, m] of Object.entries(members)) {
-    if (typeof m?.session !== "string" || m.session === "") {
+    if (typeof m?.session !== "string" || m.session === "" || (m.workspace !== "worktree" && m.workspace !== "shared")) {
       throw new Error(
         `.mshr/members.json was written by an older msh (member ${name} has no session id). Close those members' terminals, delete .mshr/members.json and start them again.`,
       );
@@ -89,18 +94,32 @@ export function editMembers<T>(store: Store, fn: (members: Members, state: Graph
   });
 }
 
-function newMember(fields: Omit<MemberInfo, "session" | "lastSeen" | "state"> & Partial<Pick<MemberInfo, "state">>): MemberInfo {
-  return { state: "idle", ...fields, session: randomUUID(), lastSeen: new Date().toISOString() };
+function newMember(graph: GraphSpec, fields: Omit<MemberInfo, "session" | "lastSeen" | "state" | "workspace"> & Partial<Pick<MemberInfo, "state">>): MemberInfo {
+  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID(), lastSeen: new Date().toISOString() };
+}
+
+/**
+ * 세션을 다른 팀으로 옮길 수 있는가. 세션의 작업 공간은 바뀌지 않으므로(열린 터미널이 그 자리에서 일한다),
+ * 격리 방식이 다른 팀으로는 옮기지 않는다: 멈추고 그 팀에 새로 띄운다.
+ */
+export function checkMove(graph: GraphSpec, name: string, m: MemberInfo, team: string): void {
+  const want = isolationOf(graph, team);
+  if (want !== m.workspace) {
+    throw new Error(
+      `${name} works ${m.workspace === "worktree" ? "in its own worktree" : "in the main tree"}, but team ${team} works ${want === "worktree" ? "in worktrees" : "in the main tree"}. ` +
+        `Its open terminal cannot switch: stop it (msh members down ${name}) and start a member in ${team} instead.`,
+    );
+  }
 }
 
 /** 테스트용: 멤버 정보를 고치거나, 없으면 새 세션으로 등록한다. session은 바꾸지 않는다. */
 export function updateMember(store: Store, name: string, patch: Partial<Omit<MemberInfo, "session">>): MemberInfo {
-  return editMembers(store, (members) => {
+  return editMembers(store, (members, state) => {
     const prev = members[name];
     if (!prev && (!patch.team || !patch.roles)) throw new Error(`unknown member ${name}: give --team and --role`);
     const next: MemberInfo = prev
       ? { ...prev, ...patch, session: prev.session, lastSeen: new Date().toISOString() }
-      : newMember({ ...patch, team: patch.team!, roles: patch.roles! });
+      : { ...newMember(state.graph ?? { version: 1, nodes: {} }, { ...patch, team: patch.team!, roles: patch.roles! }), ...(patch.workspace ? { workspace: patch.workspace } : {}) };
     members[name] = next;
     return next;
   });
@@ -130,15 +149,23 @@ export function memberWorktree(store: Store, ref: SessionRef): string {
   return worktreePath(store.root, store.graph, { member: ref.name, session: ref.session });
 }
 
-/** 세션의 팀이 worktree 격리면 그 worktree를 만들어 두고 경로를 돌려준다. 아니면 undefined (본 트리에서 일한다). */
-export function memberWorkspace(store: Store, graph: GraphSpec, ref: SessionRef, team: string): string | undefined {
-  if (isolationOf(graph, team) !== "worktree") return undefined;
+/** 세션이 worktree에서 일하면 그 worktree를 만들어 두고 경로를 돌려준다. 아니면 undefined (본 트리에서 일한다). */
+export function memberWorkspace(store: Store, graph: GraphSpec, ref: SessionRef, info: MemberInfo): string | undefined {
+  if (info.workspace !== "worktree") return undefined;
   return ensureWorktree(store, { member: ref.name, session: ref.session }, sharePaths(graph));
 }
 
-/** 끝난 세션의 worktree를 치운다. 반영되지 않은 수정은 refs/mshr/retired/<세션 id>에 남는다. */
-function retireSession(store: Store, ref: SessionRef, share?: string[]): void {
-  retireWorktree(store, memberWorktree(store, ref), ref.session, { share });
+/**
+ * 끝난 세션의 worktree를 치운다 (반영되지 않은 작업은 preserveWork가 refs/mshr/kept/에 남긴다).
+ * 남기지 못해 worktree를 그대로 뒀으면 그 안내를 돌려준다: 세션 기록은 이미 끝났으니 부른 쪽이 사람에게 보여 준다.
+ */
+function retireSession(store: Store, ref: SessionRef, share?: string[]): string | undefined {
+  try {
+    retireWorktree(store, memberWorktree(store, ref), share);
+    return undefined;
+  } catch (e) {
+    return `${ref.name}: ${(e as Error).message}`;
+  }
 }
 
 const shareOf = (store: Store) => {
@@ -151,7 +178,7 @@ const shareOf = (store: Store) => {
  *   - 세션 id를 주면: 그 세션이 지금 등록돼 있어야 한다 (아니면 아무것도 바꾸지 않고 거절). 그 뒤에만 팀·역할을 바꾼다.
  *   - 주지 않으면: 새 세션을 등록한다. 살아 있는 같은 이름이 있으면 거절한다. 죽은 같은 이름은 바꾸고 그 worktree를 치운다.
  */
-export function joinSession(store: Store, caller: Caller, reg: { team?: string; roles?: string[] }): { ref: SessionRef; info: MemberInfo } {
+export function joinSession(store: Store, caller: Caller, reg: { team?: string; roles?: string[] }): { ref: SessionRef; info: MemberInfo; warnings: string[] } {
   const { ref, info, replaced } = editMembers(store, (members, state) => {
     const graph = state.graph;
     if (!graph) throw new Error("no graph");
@@ -159,7 +186,10 @@ export function joinSession(store: Store, caller: Caller, reg: { team?: string; 
     if (caller.session !== undefined) {
       const cur = currentSession(members, caller);
       if (!cur) throw new Refusal("not-yours", `this terminal belongs to an earlier session of ${name}, which was stopped or replaced. Nothing was changed; stop here.`);
-      if (reg.team && reg.team !== cur.team) checkHire(graph, members, reg.team, 1, name);
+      if (reg.team && reg.team !== cur.team) {
+        checkMove(graph, name, cur, reg.team);
+        checkHire(graph, members, reg.team, 1, name);
+      }
       Object.assign(cur, { ...(reg.team ? { team: reg.team } : {}), ...(reg.roles?.length ? { roles: reg.roles } : {}), state: "idle", lastSeen: new Date().toISOString() });
       return { ref: { name, session: cur.session }, info: structuredClone(cur), replaced: undefined };
     }
@@ -172,13 +202,13 @@ export function joinSession(store: Store, caller: Caller, reg: { team?: string; 
     }
     if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
     checkHire(graph, members, reg.team, 1, name);
-    const next = newMember({ team: reg.team, roles: reg.roles });
+    const next = newMember(graph, { team: reg.team, roles: reg.roles });
     members[name] = next;
     if (prev) transition(store, { type: "revoke", session: prev.session, reason: `member ${name} was registered again` });
     return { ref: { name, session: next.session }, info: structuredClone(next), replaced: prev ? { name, session: prev.session } : undefined };
   });
-  if (replaced) retireSession(store, replaced, shareOf(store));
-  return { ref, info };
+  const left = replaced ? retireSession(store, replaced, shareOf(store)) : undefined;
+  return { ref, info, warnings: left ? [left] : [] };
 }
 
 /** msh work가 기다리다 빈손으로 돌아갈 때: 그 세션이 아직 등록돼 있으면 idle로. */
@@ -210,7 +240,7 @@ export interface TerminalOps {
  * 세션 id는 띄운 터미널만 받으므로, 등록과 worktree가 끝나기 전에 그 세션으로 배정받을 길이 없다.
  * 띄우지 못하면 예약을 되돌리고 worktree를 치운다.
  */
-export function startSessions(store: Store, opts: StartOptions, terminal: TerminalOps): SessionRef[] {
+export function startSessions(store: Store, opts: StartOptions, terminal: TerminalOps): { started: SessionRef[]; warnings: string[] } {
   const { graph, reserved, replaced } = editMembers(store, (members, state) => {
     if (!state.graph) throw new Error("no graph. run msh plan first");
     checkHire(state.graph, members, opts.team, opts.count);
@@ -225,28 +255,31 @@ export function startSessions(store: Store, opts: StartOptions, terminal: Termin
         replaced.push({ name, session: prev.session });
         transition(store, { type: "revoke", session: prev.session, reason: `member ${name} was started again` });
       }
-      const m = newMember({ team: opts.team, roles: opts.roles, state: "starting", term: opts.term, group: opts.group });
+      const m = newMember(state.graph, { team: opts.team, roles: opts.roles, state: "starting", term: opts.term, group: opts.group });
       members[name] = m;
       reserved.push({ name, session: m.session });
     }
     return { graph: state.graph, reserved, replaced };
   });
-  for (const r of replaced) retireSession(store, r, sharePaths(graph));
+  const warnings: string[] = [];
+  const note = (w: string | undefined) => void (w && warnings.push(w));
+  for (const r of replaced) note(retireSession(store, r, sharePaths(graph)));
   const started: SessionRef[] = [];
   const undo = (refs: SessionRef[]) => {
     editMembers(store, (members) => {
       for (const r of refs) if (currentSession(members, r)) delete members[r.name];
     });
-    for (const r of refs) retireSession(store, r, sharePaths(graph));
+    for (const r of refs) note(retireSession(store, r, sharePaths(graph)));
   };
+  const failed = (e: unknown) => (warnings.length > 0 ? new Error(`${(e as Error).message}\n${warnings.join("\n")}`) : e);
   for (const who of reserved) {
     let target: string;
     try {
-      const worktree = memberWorkspace(store, graph, who, opts.team);
+      const worktree = isolationOf(graph, opts.team) === "worktree" ? ensureWorktree(store, { member: who.name, session: who.session }, sharePaths(graph)) : undefined;
       target = terminal.spawn({ ...who, ...(worktree ? { worktree } : {}) });
     } catch (e) {
       undo(reserved.filter((r) => !started.includes(r)));
-      throw e;
+      throw failed(e);
     }
     // 예약한 그 세션일 때만 기록한다 (그 사이 멈췄으면 띄운 터미널을 닫고 치운다).
     const kept = editMembers(store, (members) => {
@@ -256,20 +289,24 @@ export function startSessions(store: Store, opts: StartOptions, terminal: Termin
     });
     if (!kept) {
       terminal.close(target);
-      retireSession(store, who, sharePaths(graph));
+      note(retireSession(store, who, sharePaths(graph)));
       undo(reserved.filter((r) => r !== who && !started.includes(r)));
-      throw new Error(`member ${who.name} was stopped while starting`);
+      throw failed(new Error(`member ${who.name} was stopped while starting`));
     }
     started.push(who);
   }
-  return started;
+  return { started, warnings };
 }
 
 /**
  * msh members down: 한 잠금 안에서 세션을 지우고 그 세션들의 배정을 거둔 뒤, 터미널을 닫고 worktree를 치운다
  * (배정이 살아 있는 동안 그 worktree를 지우지 않는다).
  */
-export function stopSessions(store: Store, sel: { team?: string; names: string[] }, close: (m: MemberInfo) => void): { stopped: string[]; released: string[] } {
+export function stopSessions(
+  store: Store,
+  sel: { team?: string; names: string[] },
+  close: (m: MemberInfo) => void,
+): { stopped: string[]; released: string[]; warnings: string[] } {
   const { stopped, released } = editMembers(store, (members) => {
     const stopped: [string, MemberInfo][] = [];
     for (const [name, m] of Object.entries(members)) {
@@ -283,6 +320,7 @@ export function stopSessions(store: Store, sel: { team?: string; names: string[]
     return { stopped, released };
   });
   const share = shareOf(store);
+  const warnings: string[] = [];
   for (const [name, m] of stopped) {
     if (m.term && m.target && alive(m)) {
       try {
@@ -291,9 +329,10 @@ export function stopSessions(store: Store, sel: { team?: string; names: string[]
         // 이미 없음
       }
     }
-    retireSession(store, { name, session: m.session }, share);
+    const left = retireSession(store, { name, session: m.session }, share);
+    if (left) warnings.push(left);
   }
-  return { stopped: stopped.map(([n]) => n), released };
+  return { stopped: stopped.map(([n]) => n), released, warnings };
 }
 
 /** msh move: 지금 세션을 다른 팀으로. 그 세션이 쥔 노드가 있으면 끝낸 뒤 옮긴다. 확인과 기록은 한 잠금 안에서. */
@@ -302,6 +341,7 @@ export function moveSession(store: Store, name: string, team: string, roles?: st
     if (!state.graph) throw new Error("no graph");
     const m = members[name];
     if (!m || !alive(m)) throw new Error(`no such member: ${name}`);
+    checkMove(state.graph, name, m, team);
     checkHire(state.graph, members, team, 1, name);
     if (heldBy(state, m)) {
       Object.assign(m, { moveTo: team, ...(roles ? { roles } : {}) });
@@ -311,6 +351,13 @@ export function moveSession(store: Store, name: string, team: string, roles?: st
     delete m.moveTo;
     return { deferred: false };
   });
+}
+
+/** 팀 합치기 전에: from 팀의 세션들을 into로 옮길 수 있는지 (격리 방식이 같아야 한다). 안 되면 던진다. */
+export function checkTeamMove(store: Store, graph: GraphSpec, from: string, into: string): void {
+  for (const [name, m] of Object.entries(loadMembers(store))) {
+    if (alive(m) && (m.team === from || m.moveTo === from)) checkMove(graph, name, m, into);
+  }
 }
 
 /** 팀 합치기 뒤: from 팀의 세션을 into로. 옮긴 이름. */

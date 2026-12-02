@@ -14,6 +14,7 @@ import {
   orgSignals,
   isGitRepo,
   isolationOf,
+  checkTeamMove,
   joinSession,
   markIdle,
   moveSession,
@@ -94,7 +95,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * 세션 찾기와 등록은 core(joinSession)가 한다: 터미널의 세션 id가 지금 세션이 아니면 아무것도 바꾸지 않고 거절된다.
  */
 export async function work(store: Store, caller: Caller, reg: { team?: string; roles?: string[] }, timeoutSec: number): Promise<CmdResult> {
-  const { ref, info } = joinSession(store, caller, reg);
+  const { ref, info, warnings } = joinSession(store, caller, reg);
+  const warn = warnings.length > 0 ? `\n${warnings.join("\n")}` : "";
   // 세션 id 없이 등록한 멤버(msh가 띄우지 않은 터미널)는 다음 호출에 그 id를 넘겨야 같은 세션이다.
   const again = `msh work --as ${ref.name}${process.env.MSHR_SESSION !== ref.session ? ` --session ${ref.session}` : ""}`;
   let me = info;
@@ -112,13 +114,13 @@ export async function work(store: Store, caller: Caller, reg: { team?: string; r
           (task.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "")
         : "";
       const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or msh fail) before you get another task.\n` : "";
-      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}`, data: { task, session: ref.session } };
+      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, session: ref.session, warnings } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
       markIdle(store, ref);
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
-      return { text: `${why}. stop here; msh will message you when work is ready (then run: ${again}).`, data: { task: null, open: open.length, session: ref.session } };
+      return { text: `${why}. stop here; msh will message you when work is ready (then run: ${again}).${warn}`, data: { task: null, open: open.length, session: ref.session, warnings } };
     }
     await sleep(500);
   }
@@ -160,7 +162,7 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
   const owns = graph?.teams?.[opts.team]?.owns ?? [];
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
   const term = opts.term.startsWith(".") ? resolve(opts.term) : opts.term; // 다시 불러올 수 있는 이름
-  const started = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
+  const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
       const bootFile = join(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
@@ -183,16 +185,18 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
     close: (target) => adapter.close(target),
   });
   const names = started.map((s) => s.name);
-  return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter.attachHint(opts.group)}`, data: { members: names } };
+  const warn = warnings.length > 0 ? `\n${warnings.join("\n")}` : "";
+  return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter.attachHint(opts.group)}${warn}`, data: { members: names, warnings } };
 }
 
 /** msh members down: 기록과 정리 순서는 core(stopSessions)가 정한다. 여기서는 터미널을 닫는 일만. */
 export async function membersDown(store: Store, opts: { team?: string; names: string[] }): Promise<CmdResult> {
   const ads = await memberAdapters(store);
-  const { stopped, released } = stopSessions(store, opts, (m) => {
+  const { stopped, released, warnings } = stopSessions(store, opts, (m) => {
     if (m.term && m.target) ads[m.term]?.close(m.target);
   });
-  return { text: `stopped ${stopped.length} member(s)${released.length ? `; released ${released.join(", ")}` : ""}`, data: { stopped } };
+  const warn = warnings.length > 0 ? `\n${warnings.join("\n")}` : "";
+  return { text: `stopped ${stopped.length} member(s)${released.length ? `; released ${released.join(", ")}` : ""}${warn}`, data: { stopped, warnings } };
 }
 
 /** msh move: 멤버를 다른 팀으로. 작업 중이면 그 노드를 끝낸 뒤 옮긴다 (core의 moveSession). */
@@ -227,6 +231,7 @@ export function mergeTeamOps(store: Store, from: string, into: string): PatchOp[
   if (from === into) throw new Error("cannot merge a team into itself");
   if (!teams[from]) throw new Error(`unknown team: ${from}`);
   if (!teams[into]) throw new Error(`unknown team: ${into}`);
+  checkTeamMove(store, graph, from, into);
   const total = liveIn(store, from).length + liveIn(store, into).length;
   const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
   if (total > perTeam) {

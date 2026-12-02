@@ -94,7 +94,9 @@ export function ensureWorktree(store: Store, owner: WorktreeOwner, share: string
   if (!existsSync(join(path, ".git"))) {
     rmSync(path, { recursive: true, force: true });
     mkdirSync(dirname(path), { recursive: true });
-    git(store.root, ["worktree", "add", "--detach", path, snapshotCommit(store)]);
+    const snap = snapshotCommit(store);
+    git(store.root, ["worktree", "add", "--detach", path, snap]);
+    markClean(store, path, snap);
   }
   for (const rel of share) {
     const src = join(store.root, rel);
@@ -109,23 +111,55 @@ export function ensureWorktree(store: Store, owner: WorktreeOwner, share: string
 
 export interface SyncResult {
   base: string;
-  /** 지난 작업에서 적용되지 않은 수정이 남아 있었다면, 버리기 전에 남겨 둔 커밋. */
+  /** 지난 작업에서 반영되지 않은 작업이 남아 있었다면, 버리기 전에 남겨 둔 커밋 (refs/mshr/kept/). */
   leftover?: string;
 }
 
-/** 작업을 시작하기 전: worktree를 본 트리의 지금 내용으로 맞춘다. 돌아오는 base가 done 때 diff의 기준이다. */
+/** worktree의 id: 경로의 마지막 구성요소 (멤버면 세션 id, 헤드리스면 시도 id). 고유하다. */
+const worktreeId = (path: string) => basename(path);
+const cleanRef = (path: string) => `refs/mshr/clean/${worktreeId(path)}`;
+
+/** 이 worktree의 commit이 본 트리와 같은 지점(맞춘 스냅숏이나 반영된 커밋)이라고 적는다. 보존 판단의 기준이다. */
+export function markClean(store: Store, path: string, commit: string): void {
+  git(store.root, ["update-ref", cleanRef(path), commit]);
+}
+
+/** 남긴 작업의 ref 이름. */
+export const keptRef = (path: string, commit: string) => `refs/mshr/kept/${worktreeId(path)}/${commit}`;
+
+/**
+ * 작업 보존 규칙 하나 (멤버와 헤드리스 실행이 같이 쓴다). worktree에 본 트리에 반영되지 않은 작업이 있으면
+ * 커밋으로 남기고 `refs/mshr/kept/<worktree id>/<커밋>`에 붙잡아 둔다 (`git gc`가 치우지 않게).
+ * 반영되지 않은 작업 = 커밋하지 않은 수정, 그리고 마지막으로 본 트리와 같았던 지점(markClean) 이후의 커밋
+ * (반영하다 충돌한 커밋 포함). 남긴 커밋을 돌려주고, 남길 것이 없으면 undefined.
+ * 실패하면 던진다: 부른 쪽은 그 worktree를 맞추거나 지우지 않는다.
+ */
+export function preserveWork(store: Store, path: string, share: string[]): string | undefined {
+  const excl = excludes(path, share);
+  if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
+    git(path, ["add", "-A", "--", ".", ...excl]);
+    git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
+  }
+  const head = git(path, ["rev-parse", "HEAD"]);
+  let clean: string | undefined;
+  try {
+    clean = git(store.root, ["rev-parse", "--verify", "--quiet", cleanRef(path)]);
+  } catch {
+    clean = undefined;
+  }
+  if (head === clean) return undefined;
+  git(store.root, ["update-ref", keptRef(path, head), head]);
+  return head;
+}
+
+/** 작업을 시작하기 전: 남은 작업을 보존한 뒤 worktree를 본 트리의 지금 내용으로 맞춘다. 돌아오는 base가 done 때 diff의 기준이다. */
 export function syncWorktree(store: Store, path: string, share: string[]): SyncResult {
   // 다른 그래프가 본 트리에 쓰는 도중의 모습을 찍지 않게 본 트리 잠금 안에서.
   const snap = store.withTreeLock(() => snapshotCommit(store));
-  const excl = excludes(path, share);
-  let leftover: string | undefined;
-  if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
-    // 실패했거나 풀린 작업의 흔적: 커밋으로 남기고(복구용) 버린다.
-    git(path, ["add", "-A", "--", ".", ...excl]);
-    git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
-    leftover = git(path, ["rev-parse", "HEAD"]);
-  }
+  // 보존하지 못하면 여기서 던진다 (맞추지 않는다: 남은 작업을 덮지 않는다).
+  const leftover = preserveWork(store, path, share);
   git(path, ["checkout", "--quiet", "--force", "--detach", snap]);
+  markClean(store, path, snap);
   return { base: snap, ...(leftover ? { leftover } : {}) };
 }
 
@@ -291,6 +325,7 @@ export function applyWorktree(store: Store, path: string, base: string, message:
     if (!p.ok) return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
     dropPlan(store, p.plan);
+    if (r.ok) markClean(store, path, commit);
     return r.ok ? { ok: true, files: p.files, commit } : { ok: false, files: p.files, commit, error: r.error };
   });
 }
@@ -321,27 +356,27 @@ export function removeWorktree(store: Store, path: string): void {
 }
 
 /**
- * 주인이 끝난 worktree를 치운다. 반영되지 않은 수정(또는 keep으로 준 커밋)이 있으면 지우기 전에 커밋으로 남기고
- * `refs/mshr/retired/<key>`에 붙잡아 둔다 (`git gc`가 치우지 않게). 남긴 커밋을 돌려준다.
+ * 주인이 끝난 worktree를 치운다. 먼저 preserveWork로 반영되지 않은 작업을 남기고, 남기는 데 성공했을 때만 지운다.
+ * 남기지 못하면 worktree를 그대로 두고 그 경로와 이유를 담아 던진다 (사람이 고친 뒤 다시 하거나 직접 지운다).
  * worktree를 지우는 길은 이것 하나다: 멤버 종료, 같은 이름 재등록, 띄우기 실패, 헤드리스 실행의 끝.
+ * 남긴 커밋을 돌려준다.
  */
-export function retireWorktree(store: Store, path: string, key: string, opts: { share?: string[]; keep?: string } = {}): string | undefined {
-  if (!existsSync(join(path, ".git"))) {
-    removeWorktree(store, path);
-    return undefined;
-  }
-  let kept = opts.keep;
-  try {
-    const excl = excludes(path, opts.share ?? []);
-    if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
-      git(path, ["add", "-A", "--", ".", ...excl]);
-      git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
-      kept = git(path, ["rev-parse", "HEAD"]);
+export function retireWorktree(store: Store, path: string, share: string[] = []): string | undefined {
+  let kept: string | undefined;
+  if (existsSync(join(path, ".git"))) {
+    try {
+      kept = preserveWork(store, path, share);
+    } catch (e) {
+      throw new Error(
+        `kept the worktree ${path}: could not save its unapplied work (${gitError(e)}). Fix that (for example a stale index.lock) and run the command again, or remove the worktree yourself.`,
+      );
     }
-    if (kept) git(store.root, ["update-ref", `refs/mshr/retired/${key}`, kept]);
-  } catch {
-    // 남기지 못해도 지운다 (주인이 없는 worktree를 쌓아 두지 않는다)
   }
   removeWorktree(store, path);
+  try {
+    git(store.root, ["update-ref", "-d", cleanRef(path)]);
+  } catch {
+    // 없음
+  }
   return kept;
 }

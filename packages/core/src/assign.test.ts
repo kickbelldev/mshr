@@ -330,7 +330,8 @@ describe("applying a member's worktree", () => {
     expect(plan.ref).toContain(claim);
     expect(git(root, "rev-parse", `${plan.ref}/after`).trim()).toBe(plan.after);
     expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
-    expect(git(root, "for-each-ref", "refs/mshr/").trim()).toBe("");
+    expect(git(root, "for-each-ref", "refs/mshr/plans/").trim()).toBe("");
+    expect(git(root, "for-each-ref", "refs/mshr/kept/").trim()).toBe(""); // 반영된 작업은 남길 것이 없다
   });
 
   it("gives every graph, member session and headless run its own worktree path", () => {

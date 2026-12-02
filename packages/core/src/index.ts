@@ -46,6 +46,8 @@ export {
 } from "./members.js";
 export {
   checkHire,
+  checkMove,
+  checkTeamMove,
   currentSession,
   DEFAULT_MAX_MEMBERS,
   DEFAULT_MAX_PER_TEAM,
