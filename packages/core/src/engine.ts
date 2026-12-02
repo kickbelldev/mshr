@@ -477,11 +477,19 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
           if (exec.worktree) {
             const w = exec.worktree;
             if (ok) {
-              const applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
-              if (applied.ok) {
+              let applied: ReturnType<typeof applyWorktree> | undefined;
+              try {
+                applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
+              } catch (error) {
+                ok = false;
+                result = undefined;
+                summary = `could not finish applying the changes to the main tree: ${error instanceof Error ? error.message : String(error)}\n${summary}`;
+              }
+              if (applied?.ok) {
+                if (applied.warning) summary += `\n${applied.warning}`;
                 const t = detectTouched(store, now, id, ns.startedAt ?? new Date().toISOString(), applied.files);
                 if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
-              } else {
+              } else if (applied) {
                 ok = false;
                 result = undefined;
                 summary =

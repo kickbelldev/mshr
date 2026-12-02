@@ -1,3 +1,4 @@
+import { graphName, mshCommand } from "./commands.js";
 import {
   appendFileSync,
   copyFileSync,
@@ -26,11 +27,7 @@ export interface CacheEntry {
 
 export const STATE_DIR = ".mshr";
 
-/** 이름 있는 그래프의 상태는 .mshr/graphs/<name>/ 에 따로 둔다 (MSHR_GRAPH 또는 msh -g). */
-export function graphName(): string | undefined {
-  const g = process.env.MSHR_GRAPH;
-  return g && g !== "main" ? g : undefined;
-}
+export { graphName } from "./commands.js";
 
 export function stateDir(root: string, name = graphName()): string {
   return name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
@@ -322,8 +319,8 @@ function withDirLock<T>(lock: string, fn: () => T, timeoutMs = 70_000): T {
       throw new Error(
         `could not lock ${lock}` +
           (owner
-            ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run msh unlock)`
-            : " (no owner recorded; if no msh is running, run msh unlock)"),
+            ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run ${mshCommand("unlock")})`
+            : ` (no owner recorded; if no msh is running, run ${mshCommand("unlock")})`),
       );
     }
     Atomics.wait(wait, 0, 0, 5);

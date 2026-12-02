@@ -1,3 +1,4 @@
+import { mshCommand } from "./commands.js";
 import type { Event } from "./events.js";
 import { deriveState, type GraphState, type NodeState } from "./state.js";
 import type { Store } from "./store.js";
@@ -79,7 +80,7 @@ export function finishable(state: GraphState, id: string, token: string): NodeSt
   if (ns.claimedBy !== undefined && ns.claimWorkspace === undefined) {
     throw new Refusal(
       "old-claim",
-      `node ${id} was assigned by an older msh that did not record ${ns.claimedBy}'s workspace, so its changes cannot be applied. Nothing was recorded; run msh release ${id} and have it claimed again.`,
+      `node ${id} was assigned by an older msh that did not record ${ns.claimedBy}'s workspace, so its changes cannot be applied. Nothing was recorded; run ${mshCommand("release")} ${id} and have it claimed again.`,
     );
   }
   return ns;
@@ -135,7 +136,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
     case "finish": {
       const ns = finishable(state, cmd.id, cmd.token);
       if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
-        throw new Refusal("unconfirmed-apply", `node ${cmd.id}: changes staged for the main tree were not confirmed as applied; run msh done again`);
+        throw new Refusal("unconfirmed-apply", `node ${cmd.id}: changes staged for the main tree were not confirmed as applied; run ${mshCommand("done")} again`);
       }
       return [
         {

@@ -1,3 +1,4 @@
+import { mshCommand } from "./commands.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -318,15 +319,25 @@ export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok:
 }
 
 /** 헤드리스 실행: worktree의 변경을 커밋하고, base 이후 변경만 본 트리에 반영한다 (충돌이면 아무것도 쓰지 않는다). */
-export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): { ok: boolean; files: string[]; commit: string; error?: string } {
+export function applyWorktree(store: Store, path: string, base: string, message: string, share: string[]): { ok: boolean; files: string[]; commit: string; error?: string; warning?: string } {
   const commit = commitWorkspace(path, message, share);
   return store.withTreeLock(() => {
     const p = planApply(store, path, base, commit, `run/${randomUUID()}`);
     if (!p.ok) return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
-    dropPlan(store, p.plan);
-    if (r.ok) markClean(store, path, commit);
-    return r.ok ? { ok: true, files: p.files, commit } : { ok: false, files: p.files, commit, error: r.error };
+    if (!r.ok) {
+      dropPlan(store, p.plan);
+      return { ok: false, files: p.files, commit, error: r.error };
+    }
+    // 설치가 끝난 뒤 ref 갱신 실패로 러너를 다시 실행하면 같은 변경을 두 번 적용할 수 있다.
+    try {
+      dropPlan(store, p.plan);
+      markClean(store, path, commit);
+    } catch (error) {
+      const warning = `changes applied, but could not update worktree refs: ${error instanceof Error ? error.message : String(error)}`;
+      return { ok: true, files: p.files, commit, warning };
+    }
+    return { ok: true, files: p.files, commit };
   });
 }
 
@@ -399,7 +410,7 @@ export function retireWorktree(store: Store, path: string, share: string[] = [],
     } catch (e) {
       const k: KeptWorktree = { owner, path, error: gitError(e) };
       editKept(store, (list) => [...list.filter((x) => x.path !== path), k]);
-      throw new Error(keptHint(k));
+      throw new Error(keptHint(k, store.graph));
     }
   }
   removeWorktree(store, path);
@@ -412,8 +423,8 @@ export function retireWorktree(store: Store, path: string, share: string[] = [],
   return kept;
 }
 
-const keptHint = (k: KeptWorktree) =>
-  `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${RETRY_KEPT_COMMAND}.`;
+const keptHint = (k: KeptWorktree, graph?: string) =>
+  `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${mshCommand("worktrees clean", graph)}.`;
 
 /** 남겨 둔 worktree만 다시 정리한다 (살아 있는 멤버와 실행은 건드리지 않는다). 정리한 것과 아직 남은 것의 안내. */
 export function retryKeptWorktrees(store: Store, share: string[] = []): { cleaned: KeptWorktree[]; still: string[] } {

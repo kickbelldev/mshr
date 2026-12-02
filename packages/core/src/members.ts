@@ -1,3 +1,4 @@
+import { mshCommand } from "./commands.js";
 import { transition } from "./assign.js";
 import { alive, editMembers, heldBy, loadMembers, type MemberInfo, type Members } from "./session.js";
 import { execFileSync } from "node:child_process";
@@ -312,25 +313,26 @@ function stuckAsks(state: GraphState, live: [string, MemberInfo][], now: number)
 }
 
 export function describeSignal(s: Signal): string {
+  const command = mshCommand();
   switch (s.kind) {
     case "unassigned":
-      return `unassigned nodes ready: ${s.nodes.join(", ")} (do them with msh next, or msh assign <id> --team <t>)`;
+      return `unassigned nodes ready: ${s.nodes.join(", ")} (do them with ${command} next, or ${command} assign <id> --team <t>)`;
     case "no-members":
       return s.team
-        ? `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (msh members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or msh assign)`
-        : `nodes ${s.nodes.join(", ")} need a member with role ${s.role} (from another team, for reviews) and nobody has it (msh members up / msh move --role, or msh assign <id> --lead)`;
+        ? `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (${command} members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or ${command} assign)`
+        : `nodes ${s.nodes.join(", ")} need a member with role ${s.role} (from another team, for reviews) and nobody has it (${command} members up / ${command} move --role, or ${command} assign <id> --lead)`;
     case "imbalance":
-      return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (msh move <member> --team ${s.team}, or msh assign)`;
+      return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (${command} move <member> --team ${s.team}, or ${command} assign)`;
     case "boundary":
-      return `node ${s.node} (team ${s.team}) changed files owned by others: ${s.files.map((f) => `${f.file} [${f.owner}]`).join(", ")} (review, or msh assign to the owner)`;
+      return `node ${s.node} (team ${s.team}) changed files owned by others: ${s.files.map((f) => `${f.file} [${f.owner}]`).join(", ")} (review, or ${command} assign to the owner)`;
     case "attention":
       return `member ${s.member} needs a person: ${s.line} (answer it in the member's terminal)`;
     case "idle-members":
-      return `members with nothing left in their team: ${s.members.join(", ")} (msh move <member> --team <t> to help elsewhere, or msh members down <member>)`;
+      return `members with nothing left in their team: ${s.members.join(", ")} (${command} move <member> --team <t> to help elsewhere, or ${command} members down <member>)`;
     case "stuck-ask":
       return s.deadlock
-        ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: msh next ${s.node}, then the msh done command it prints)`
-        : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with msh next ${s.node}, or msh members up --role ${s.role})`;
+        ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: ${command} next ${s.node}, then the ${command} done command it prints)`
+        : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with ${command} next ${s.node}, or ${command} members up --role ${s.role})`;
   }
 }
 

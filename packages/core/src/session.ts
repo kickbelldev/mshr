@@ -1,3 +1,4 @@
+import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -108,7 +109,7 @@ export function checkMove(graph: GraphSpec, name: string, m: MemberInfo, team: s
   if (want !== m.workspace) {
     throw new Error(
       `${name} works ${m.workspace === "worktree" ? "in its own worktree" : "in the main tree"}, but team ${team} works ${want === "worktree" ? "in worktrees" : "in the main tree"}. ` +
-        `Its open terminal cannot switch: stop it (msh members down ${name}) and start a member in ${team} instead.`,
+        `Its open terminal cannot switch: stop it (${mshCommand("members")} down ${name}) and start a member in ${team} instead.`,
     );
   }
 }
@@ -136,7 +137,7 @@ export const alive = (m: MemberInfo) => m.state !== "dead";
 
 /** 멤버를 더 둘 수 있는지 검사한다. 안 되면 이유를 던진다. */
 export function checkHire(graph: GraphSpec, members: Members, team: string, count: number, except?: string): void {
-  if (!(team in (graph.teams ?? {}))) throw new Error(`unknown team: ${team}. add it first: msh team add ${team}`);
+  if (!(team in (graph.teams ?? {}))) throw new Error(`unknown team: ${team}. add it first: ${mshCommand("team")} add ${team}`);
   const live = Object.entries(members).filter(([n, m]) => alive(m) && n !== except);
   const max = graph.org?.maxMembers ?? DEFAULT_MAX_MEMBERS;
   const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
@@ -198,7 +199,7 @@ export function joinSession(store: Store, caller: Caller, reg: { team?: string; 
     if (prev && alive(prev)) {
       throw new Refusal(
         "not-yours",
-        `member ${name} is already registered by another session. Pass the --session printed by your earlier msh work, or stop it first (msh members down ${name}).`,
+        `member ${name} is already registered by another session. Pass the --session printed by your earlier ${mshCommand("work")}, or stop it first (${mshCommand("members")} down ${name}).`,
       );
     }
     if (!reg.team || !reg.roles?.length) throw new Error(`new member ${name}: give --team <team> --role <role>`);
@@ -243,7 +244,7 @@ export interface TerminalOps {
  */
 export function startSessions(store: Store, opts: StartOptions, terminal: TerminalOps): { started: SessionRef[]; warnings: string[] } {
   const { graph, reserved, replaced } = editMembers(store, (members, state) => {
-    if (!state.graph) throw new Error("no graph. run msh plan first");
+    if (!state.graph) throw new Error(`no graph. run ${mshCommand("plan")} first`);
     checkHire(state.graph, members, opts.team, opts.count);
     const reserved: SessionRef[] = [];
     const replaced: SessionRef[] = [];
@@ -377,7 +378,7 @@ export function mergeTeams(store: Store, from: string, into: string): { nodes: n
     const total = moving.length + liveIn(members, into).length;
     const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
     if (total > perTeam) {
-      throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (msh members down <m>) or raise org.maxPerTeam`);
+      throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (${mshCommand("members")} down <m>) or raise org.maxPerTeam`);
     }
     const owns = [...new Set([...(teams[into]!.owns ?? []), ...(teams[from]!.owns ?? [])])];
     const assigns: PatchOp[] = Object.entries(graph.nodes)
@@ -404,7 +405,7 @@ export function removeTeam(store: Store, team: string): PatchResult {
     const left = liveIn(members, team);
     if (left.length > 0) {
       throw new Error(
-        `team ${team} still has members: ${left.join(", ")}. merge it (msh team merge ${team} --into <t>), move them (msh move <m> --team <t>), or stop them (msh members down --team ${team}) first`,
+        `team ${team} still has members: ${left.join(", ")}. merge it (${mshCommand("team")} merge ${team} --into <t>), move them (${mshCommand("move")} <m> --team <t>), or stop them (${mshCommand("members")} down --team ${team}) first`,
       );
     }
     return patchGraph(store, [{ op: "team", name: team, team: null }], { rev: state.rev });

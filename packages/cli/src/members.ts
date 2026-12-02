@@ -7,6 +7,7 @@ import {
   DEFAULT_MAX_PER_TEAM,
   deriveState,
   describeSignal,
+  mshCommand,
   loadAdapter,
   loadMembers,
   memberWork,
@@ -96,7 +97,7 @@ export async function work(store: Store, caller: Caller, reg: { team?: string; r
   const { ref, info, warnings } = joinSession(store, caller, reg);
   const warn = warnings.length > 0 ? `\n${warnings.join("\n")}` : "";
   // 세션 id 없이 등록한 멤버(msh가 띄우지 않은 터미널)는 다음 호출에 그 id를 넘겨야 같은 세션이다.
-  const again = `msh work --as ${ref.name}${process.env.MSHR_SESSION !== ref.session ? ` --session ${ref.session}` : ""}`;
+  const again = `${mshCommand("work")} --as ${ref.name}${process.env.MSHR_SESSION !== ref.session ? ` --session ${ref.session}` : ""}`;
   let me = info;
   const deadline = Date.now() + timeoutSec * 1000;
   const ads = await memberAdapters(store);
@@ -108,10 +109,10 @@ export async function work(store: Store, caller: Caller, reg: { team?: string; r
     if (task) {
       const where = task.workspace
         ? `\nYou work in your own copy: ${task.workspace} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). ` +
-          "Edit files there only; msh done applies your changes to the main tree. Do not commit." +
+          `Edit files there only; ${mshCommand("done")} applies your changes to the main tree. Do not commit.` +
           (task.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "")
         : "";
-      const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or msh fail) before you get another task.\n` : "";
+      const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or ${mshCommand("fail")}) before you get another task.\n` : "";
       return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
     const { open } = memberWork(deriveState(store.events()), me);

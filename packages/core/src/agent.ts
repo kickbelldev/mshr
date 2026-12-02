@@ -1,3 +1,4 @@
+import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { decide, finishable, held, Refusal, transition } from "./assign.js";
@@ -169,7 +170,7 @@ export interface CompleteResult {
 function applyWorkspace(store: Store, id: string, token: string, wsPath: string, commit: string, share: string[]): { failed?: string; files: string[] } {
   const now = () => deriveState(store.events()).nodes.get(id)!;
   const blocked = (error: string) =>
-    new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same msh done again once the files are restored.`);
+    new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same ${mshCommand("done")} again once the files are restored.`);
   // 본 트리 잠금 하나 안에서 계획과 설치를 한다 (이름 있는 그래프들도 같은 본 트리에 차례로 쓴다).
   return store.withTreeLock(() => {
     let ns = now();
@@ -222,7 +223,7 @@ function checkCompletable(state: GraphState, id: string, opts: CompleteOptions):
   if ("token" in c) finishable(state, id, c.token);
   else decide(state, { type: "takeover", id, token: "check" });
   if (resultSpec(node) && opts.result === undefined) {
-    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
+    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
   }
   if (node.planner) {
     const p = planOps(state.graph!, id, opts.result);
@@ -252,7 +253,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const state = deriveState(store.events());
     const node = checkCompletable(state, id, opts);
     const missing = () =>
-      new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
+      new Error(`node ${id} declares outputs ${node.outputs!.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
     const c = claimOf(opts);
     const takingOver = "takeover" in c;
     const token = "token" in c ? c.token : randomUUID();

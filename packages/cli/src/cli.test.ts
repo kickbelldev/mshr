@@ -222,6 +222,35 @@ nodes:
     expect(existsSync(join(dir, ".wt"))).toBe(true);
     expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
+  it("records a failed apply and keeps the workspace of a successful runner", () => {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
+    run("git", "init", "-q");
+    writeFileSync(join(dir, ".gitignore"), ".mshr\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    run("git", "add", "-A");
+    run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1
+runners:
+  fake: 'echo two >> a.txt && touch "$(git rev-parse --git-path index.lock)" && echo DONE'
+runner: fake
+org: { isolation: worktree }
+nodes:
+  edit: { agent: "append two" }
+`);
+    const env = { ...process.env, MSHR_WORKTREES: join(dir, ".wt") };
+    const m = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env });
+    m("plan");
+    m("run", "--foreground");
+    expect(m("status")).toContain("1 failed");
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("one\n");
+    const { kept } = JSON.parse(m("worktrees", "--json"));
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(kept[0].path, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    const lock = run("git", "-C", kept[0].path, "rev-parse", "--git-path", "index.lock").trim();
+    rmSync(lock);
+    m("worktrees", "clean");
+    expect(existsSync(kept[0].path)).toBe(false);
+  });
   it("keeps a second graph side by side under a name instead of replacing the first", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { run: "echo a" }\n`);
     writeFileSync(join(dir, "other.yaml"), `version: 1\nnodes:\n  b: { run: "echo b" }\n`);
@@ -248,9 +277,13 @@ nodes:
     expect(readFileSync(join(dir, "g.yaml"), "utf8")).toContain("extra:");
     expect(msh("-g", "g", "wait", "--timeout", "1")).not.toMatch(/\bmsh (?!-g)[a-z]/);
     // 마무리·인계 안내도 같은 그래프를 가리킨다 (기본 그래프의 같은 이름 노드를 끝내지 않게).
-    msh("-g", "g", "add", "rev", "--agent", "review");
+    expect(msh("-g", "g", "why", "ok")).toContain("msh -g g run");
+    expect(() => msh("-g", "g", "plan", "msh work.yaml")).toThrow(/msh work\.yaml/);
+    const instruction = "Verify that help prints msh work";
+    msh("-g", "g", "add", "rev", "--agent", instruction);
     msh("-g", "g", "run", "--foreground");
     expect(msh("-g", "g", "task", "rev")).toContain('msh -g g done rev --takeover');
+    expect(msh("-g", "g", "task", "rev")).toContain(instruction);
     const next = json("-g", "g", "next", "rev");
     expect(next.commands.done).toMatch(/^msh -g g done rev --claim /);
   });

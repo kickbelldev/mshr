@@ -1,3 +1,4 @@
+import { mshCommand } from "./commands.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
@@ -138,10 +139,10 @@ export function renderExplanation(e: Explanation): string {
     lines.push(`last time (${e.last.at}) it ${what}${e.last.reasons.length > 0 ? " because:" : "."}`);
     for (const r of e.last.reasons) lines.push(`  - ${r}`);
   } else lines.push("it has not been evaluated yet.");
-  if (e.now.upToDate) lines.push("now: up to date; the next msh run will use the cache.");
+  if (e.now.upToDate) lines.push(`now: up to date; the next ${mshCommand("run")} will use the cache.`);
   else {
     const maybe = e.now.reasons.some((r) => r.includes("will run again first"));
-    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : "now: the next msh run will run it again because:");
+    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : `now: the next ${mshCommand("run")} will run it again because:`);
     for (const r of e.now.reasons) lines.push(`  - ${r}`);
   }
   return lines.join("\n");

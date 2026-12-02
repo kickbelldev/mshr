@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, graphName, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, mshCommand, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -93,7 +93,7 @@ export function budgetLine(state: GraphState, events: TimedEvent[]): string {
   const use = budgetUse(events);
   const over = overBudget(state.graph?.budget, use);
   const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
-  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? " (reached: new agent runs are on hold; raise it with msh budget)" : " (reached)") : ""}`;
+  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget")})` : " (reached)") : ""}`;
 }
 
 /**
@@ -107,16 +107,6 @@ export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">)
     fail: mshCommand(`fail ${task.id} --claim ${task.claim} --reason "..."`),
   };
 }
-
-/**
- * 사람이나 멤버에게 보여 주는 msh 명령은 모두 지금 그래프를 담는다 (그대로 복사해도 같은 그래프를 다루게).
- * 명령을 만드는 곳(mshCommand)과, 이미 쓰인 안내 글(qualify: 출력, 오류, 멤버 터미널로 보내는 글)이 같은 규칙을 쓴다.
- */
-export function qualify(text: string): string {
-  const g = graphName();
-  return g ? text.replace(/\bmsh (?!-g )(?=[a-z])/g, `msh -g ${g} `) : text;
-}
-export const mshCommand = (args: string) => qualify(`msh ${args}`);
 
 /** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */
 export function renderTask(task: AgentTask, status?: { status: NodeStatus; claimedBy?: string }): string {
