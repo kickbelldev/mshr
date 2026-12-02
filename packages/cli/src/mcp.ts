@@ -1,11 +1,10 @@
 import { execFile } from "node:child_process";
-import { sep } from "node:path";
 import { createInterface } from "node:readline";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { scriptJson, scriptSafe } from "./map.js";
 import { APP_ICON } from "./mcp-icons.js";
-import { recentProjects, recordProject } from "./recent.js";
+import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
 
 /**
@@ -18,8 +17,6 @@ import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
 
 export const MAP_URI = "ui://mshr/map.html";
 const UI_MIME = "text/html;profile=mcp-app";
-const LIVE = new Set(["running", "claimed"]);
-const DONE = new Set(["succeeded", "cached", "failed", "skipped", "removed", "blocked"]);
 
 type Json = Record<string, unknown>;
 type RunResult = { code: number; stdout: string; stderr: string };
@@ -78,14 +75,10 @@ export const TOOLS = [
 ];
 
 export async function serveMcp(cli: string, version: string): Promise<void> {
-  const run = (args: string[], cwd: string, timeoutMs: number, input?: string, pinned = false) =>
+  const run = (args: string[], cwd: string, timeoutMs: number, input?: string, peek = false) =>
     new Promise<RunResult>((done) => {
-      // 호출이 프로젝트를 정했으면 서버가 물려받은 MSHR_ROOT·MSHR_GRAPH(멤버 세션 등)가 그 프로젝트를 덮지 않게 뺀다.
-      const env = { ...process.env };
-      if (pinned) {
-        delete env.MSHR_ROOT;
-        delete env.MSHR_GRAPH;
-      }
+      // 화면이 스스로 읽는 조회(peek)는 에이전트 세션의 마지막 호출로 적지 않는다 (trace.ts).
+      const env = peek ? { ...process.env, MSHR_NO_TRACE: "1" } : process.env;
       const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
         done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
@@ -114,8 +107,8 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
 
 type Deps = {
   version: string;
-  /** pinned: 호출이 프로젝트(와 그래프)를 정했다. 상속한 MSHR_ROOT·MSHR_GRAPH를 쓰지 않는다. */
-  run: (args: string[], cwd: string, timeoutMs: number, input?: string, pinned?: boolean) => Promise<RunResult>;
+  /** peek: 화면이 스스로 읽는 조회 (에이전트의 호출로 적지 않는다) */
+  run: (args: string[], cwd: string, timeoutMs: number, input?: string, peek?: boolean) => Promise<RunResult>;
 };
 
 /** 긴 글은 끝부분만 남긴다 (오류는 대개 끝에 있다). */
@@ -140,12 +133,9 @@ export function mcpHandler({ version, run }: Deps) {
   const target = (cwd: unknown, graph: unknown): { cwd: string; graph?: string } => {
     const chosen = typeof graph === "string";
     const g = chosen && graph !== "" ? graph : undefined;
-    const recent = recentProjects();
-    const dir = given(cwd) ? cwd : (recent[0]?.path ?? process.cwd());
-    // 받은 폴더가 프로젝트 안의 하위 폴더여도 그 프로젝트의 기록을 쓴다 (msh도 위로 올라가며 .mshr/를 찾는다).
-    const inside = (p: string) => dir === p || dir.startsWith(p.endsWith(sep) ? p : p + sep);
-    const hit = recent.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
-    return { cwd: dir, graph: chosen ? g : hit?.graph };
+    const dir = given(cwd) ? cwd : (recentProjects()[0]?.path ?? process.cwd());
+    // 받은 폴더의 가장 가까운 프로젝트 루트를 먼저 정하고, 그 루트에서 마지막으로 쓴 그래프만 쓴다 (recentFor).
+    return { cwd: dir, graph: chosen ? g : recentFor(dir)?.graph };
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
@@ -158,7 +148,7 @@ export function mcpHandler({ version, run }: Deps) {
     const picked = target(args.cwd, args.graph);
     const { cwd } = picked;
     const read = (gr: string | undefined) =>
-      Promise.all([run([...graphArgs(gr), "status"], cwd, 30_000, undefined, true), run([...graphArgs(gr), "map", "--json"], cwd, 30_000, undefined, true)]);
+      Promise.all([run(["-C", cwd, ...graphArgs(gr), "status"], cwd, 30_000, undefined, true), run(["-C", cwd, ...graphArgs(gr), "map", "--json"], cwd, 30_000, undefined, true)]);
     let graph = picked.graph;
     let [status, page] = await read(graph);
     // 최근 기록에서 고른 그래프가 그새 지워졌으면 기본 그래프로 다시 본다 (없는 그래프에 묶여 오류만 보이지 않게).
@@ -181,16 +171,16 @@ export function mcpHandler({ version, run }: Deps) {
         ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false })
         : failed(clip(text(status), 4000), { isError: true, open: false });
     }
-    const map = parseJson(page.code === 0 ? page.stdout : "") as { nodes?: { status: string }[] } | null;
+    const map = parseJson(page.code === 0 ? page.stdout : "") as { nodes?: unknown[]; pace?: string } | null;
     if (!Array.isArray(map?.nodes)) {
       // 상태는 읽혔는데 지도만 못 만들었다 (출력이 너무 큼 등). stdout(잘린 지도일 수 있다)은 싣지 않는다.
       const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip(page.stderr.trim(), 2000)}` : ""}`;
       const message = `Could not build the map (${why})`;
       return failed(message, { isError: true, open: true, text: `${clip(text(status), 4000)}\n\n${message}` });
     }
-    // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터로 정한다: 도는 노드가 있으면 자주, 안 끝난 노드가 있으면 가끔.
-    const live = map.nodes.some((n) => LIVE.has(n.status));
-    const open = map.nodes.some((n) => !DONE.has(n.status));
+    // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터가 정한다 (core의 paceOf: Claude 패널도 같은 값을 쓴다).
+    const live = map.pace === "fast";
+    const open = map.pace !== "stop";
     return {
       content: [{ type: "text", text: text(status) }],
       structuredContent: { ...base, live, open, status: text(status) },
@@ -207,7 +197,8 @@ export function mcpHandler({ version, run }: Deps) {
       const command = commandOf(argv);
       if (command === "mcp") return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
       // wait, work, ask --wait는 스스로 기다리고 run --foreground는 끝날 때까지 돈다: 명령마다 기다릴 시간을 따로 잡는다.
-      const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : undefined, given(args.cwd));
+      // 폴더를 받았으면 -C로 넘긴다: 서버가 물려받은 MSHR_ROOT·MSHR_GRAPH(멤버 세션 등)가 그 프로젝트를 덮지 못한다 (CLI의 규칙).
+      const r = await run(given(args.cwd) ? ["-C", args.cwd, ...argv] : argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : undefined);
       return { content: [{ type: "text", text: text(r) }], ...(r.code !== 0 ? { isError: true } : {}) };
     }
     if (name === "mshr_map") return mapTool(args);

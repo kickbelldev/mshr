@@ -240,6 +240,21 @@ nodes:
       /named graph "nope" \(from MSHR_GRAPH\) not found/,
     );
   });
+  it("lets -C name the project over an inherited MSHR_ROOT/MSHR_GRAPH", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  here: { run: "echo" }\n`);
+    msh("plan");
+    const other = mkdtempSync(join(tmpdir(), "mshr-other-"));
+    try {
+      writeFileSync(join(other, "mshr.yaml"), `version: 1\nnodes:\n  there: { run: "echo" }\n`);
+      execFileSync(process.execPath, [CLI, "plan"], { cwd: other });
+      const env = { ...process.env, MSHR_ROOT: other, MSHR_GRAPH: "nope" };
+      const st = (args: string[]) => JSON.parse(execFileSync(process.execPath, [CLI, ...args, "status", "--json"], { cwd: "/", encoding: "utf8", env }));
+      expect(Object.keys(st(["-C", dir]).nodes)).toEqual(["here"]);
+      expect(Object.keys(st(["-C", dir, "-g", "main"]).nodes)).toEqual(["here"]);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
   it("merges a team into another, keeping work in progress, and refuses to remove a team with members", () => {
     writeFileSync(
       join(dir, "mshr.yaml"),

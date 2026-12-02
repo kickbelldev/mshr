@@ -67,10 +67,27 @@ export interface MapData {
    */
   duration: number;
   nodes: MapNode[];
+  /**
+   * 화면이 얼마나 자주 다시 읽을지 (지도 화면, MCP, Claude 패널이 모두 이것을 쓴다).
+   * fast: 도는 노드, 맡은 노드, 곧 시작할 노드(명령, 헤드리스 러너)가 있다.
+   * slow: 아직 안 끝났지만 지금은 사람·에이전트·팀원을 기다린다 (다른 세션이 바꿀 수 있다).
+   * stop: 다 끝났다.
+   */
+  pace: Pace;
   patches: MapPatch[];
   budget?: { usd?: number; agentRuns?: number; spent: { usd: number; runs: number }; reachedAt?: number };
   /** 노드가 쓰는 러너의 명령 (이름 → 명령). */
   runners?: Record<string, string>;
+}
+
+export type Pace = "fast" | "slow" | "stop";
+
+export function paceOf(nodes: Pick<MapNode, "status" | "kind" | "route">[]): Pace {
+  const soon = (n: Pick<MapNode, "status" | "kind" | "route">) =>
+    n.status === "running" || n.status === "claimed" || (n.status === "ready" && (n.kind === "run" || n.route?.kind === "headless"));
+  if (nodes.some(soon)) return "fast";
+  if (nodes.some((n) => n.status === "pending" || n.status === "ready")) return "slow";
+  return "stop";
 }
 
 /** 러너 명령에서 모델 이름을 읽는다 (--model x, --model=x, -m x). */
@@ -167,6 +184,10 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       case "requeue":
         for (const id of e.ids) close(id, t);
         break;
+      case "reset":
+        // msh run이 모든 노드를 다시 평가한다: 그 전의 실행·작업·대기는 여기서 끝난다 (이어지면 새 구간으로 다시 열린다).
+        for (const id of segments.keys()) close(id, t);
+        break;
       case "budget":
         reachedAt ??= t;
         break;
@@ -188,9 +209,14 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
   }
 
   const last = evs.at(-1)!;
+  const state = deriveState(events);
+  // 열린 구간은 노드가 지금도 그 상태일 때만 열려 있다 (도는 중, 맡음, 대기). 끝난 노드에 남은 구간은 마지막 이벤트에서 닫는다.
+  for (const [id, list] of segments) {
+    const st = state.nodes.get(id)?.status;
+    if (st !== "running" && st !== "claimed" && st !== "ready") for (const seg of list) seg.end ??= at(last);
+  }
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
-  const state = deriveState(events);
   const results = new Map<string, unknown>();
   for (const e of evs) if (e.type === "finish" && e.result !== undefined) results.set(e.id, e.result);
   const runners: Record<string, string> = {};
@@ -235,6 +261,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     startedAt: plan.ts,
     duration,
     nodes,
+    pace: paceOf(nodes),
     patches,
     ...(Object.keys(runners).length ? { runners } : {}),
     ...(budget || reachedAt !== undefined

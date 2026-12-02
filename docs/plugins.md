@@ -6,7 +6,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 | --- | --- | --- |
 | `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh. 설치하면 `bin/`이 PATH에 올라가 npm 설치 없이 `msh`가 된다 (Node.js 20+) | Claude Code |
 | `skills/mshr/` | 에이전트용 사용법 (skills/mshr/ 사본) | 전부 |
-| `hooks/pane.tsx` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 노드가 도는 동안 2초마다 갱신한다. `/mshr-pane`으로 다시 연다 | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
+| `hooks/pane.tsx` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 노드가 도는 동안 2초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
 | `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령)와 `mshr_map` 도구(실행 지도 화면) | 셸 없는 앱, 화면을 그리는 앱 |
 | `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
 | `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |

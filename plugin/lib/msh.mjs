@@ -5773,10 +5773,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep: sep3, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep3?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -5790,7 +5790,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep3) {
+          if (!keyProps.anchor && !keyProps.tag && !sep2) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map.comment)
@@ -5814,7 +5814,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep3 ?? [], {
+        const valueProps = resolveProps.resolveProps(sep2 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -5830,7 +5830,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep3, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep2, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -5921,7 +5921,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep3 = "";
+        let sep2 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -5935,13 +5935,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep3 + cb;
-              sep3 = "";
+                comment += sep2 + cb;
+              sep2 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep3 += source;
+                sep2 += source;
               hasSpace = true;
               break;
             default:
@@ -5984,18 +5984,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep: sep3, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep3?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep3 && !value) {
+          if (!props.anchor && !props.tag && !sep2 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -6049,8 +6049,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep3 && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep3, null, props, onError);
+        if (!isMap && !sep2 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -6062,7 +6062,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep3 ?? [], {
+          const valueProps = resolveProps.resolveProps(sep2 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -6073,8 +6073,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap && !props.found && ctx.options.strict) {
-              if (sep3)
-                for (const st of sep3) {
+              if (sep2)
+                for (const st of sep2) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -6091,7 +6091,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep3, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep2, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -6271,7 +6271,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep3 = "";
+      let sep2 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -6288,24 +6288,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep3 + indent.slice(trimIndent) + content;
-          sep3 = "\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep3 === " ")
-            sep3 = "\n";
-          else if (!prevMoreIndented && sep3 === "\n")
-            sep3 = "\n\n";
-          value += sep3 + indent.slice(trimIndent) + content;
-          sep3 = "\n";
+          if (sep2 === " ")
+            sep2 = "\n";
+          else if (!prevMoreIndented && sep2 === "\n")
+            sep2 = "\n\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep3 === "\n")
+          if (sep2 === "\n")
             value += "\n";
           else
-            sep3 = "\n";
+            sep2 = "\n";
         } else {
-          value += sep3 + content;
-          sep3 = " ";
+          value += sep2 + content;
+          sep2 = " ";
           prevMoreIndented = false;
         }
       }
@@ -6488,25 +6488,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep3 = " ";
+      let sep2 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep3 === "\n")
-            res += sep3;
+          if (sep2 === "\n")
+            res += sep2;
           else
-            sep3 = "\n";
+            sep2 = "\n";
         } else {
-          res += sep3 + lm;
-          sep3 = " ";
+          res += sep2 + lm;
+          sep2 = " ";
         }
         pos = line.lastIndex;
       }
       const last2 = /[ \t]*(.*)/sy;
       last2.lastIndex = pos;
       match = last2.exec(source);
-      return res + sep3 + (match?.[1] ?? "");
+      return res + sep2 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -7316,14 +7316,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep: sep3, value }) {
+    function stringifyItem({ start, key, sep: sep2, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key)
         res += stringifyToken(key);
-      if (sep3)
-        for (const st of sep3)
+      if (sep2)
+        for (const st of sep2)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -8490,18 +8490,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep3;
+          let sep2;
           if (scalar.end) {
-            sep3 = scalar.end;
-            sep3.push(this.sourceToken);
+            sep2 = scalar.end;
+            sep2.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep3 = [this.sourceToken];
+            sep2 = [this.sourceToken];
           const map = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep: sep3 }]
+            items: [{ start, key: scalar, sep: sep2 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -8654,15 +8654,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key = it.key;
-                  const sep3 = it.sep;
-                  sep3.push(this.sourceToken);
+                  const sep2 = it.sep;
+                  sep2.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep: sep3 }]
+                    items: [{ start: start2, key, sep: sep2 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -8856,13 +8856,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep3 = fc.end.splice(1, fc.end.length);
-            sep3.push(this.sourceToken);
+            const sep2 = fc.end.splice(1, fc.end.length);
+            sep2.push(this.sourceToken);
             const map = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep: sep3 }]
+              items: [{ start, key: fc, sep: sep2 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -9184,6 +9184,7 @@ var CLI_OPTIONS = {
   "result-file": { type: "string" },
   file: { type: "string" },
   graph: { type: "string", short: "g" },
+  dir: { type: "string", short: "C" },
   path: { type: "boolean" }
 };
 var parseCli = (argv) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
@@ -9193,7 +9194,7 @@ function commandOf(argv) {
   } catch {
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i];
-      if (a === "-g" || a === "--graph")
+      if (a === "-g" || a === "--graph" || a === "-C" || a === "--dir")
         i++;
       else if (!a.startsWith("-"))
         return a;
@@ -9225,12 +9226,12 @@ function waitBudgetMs(argv) {
     return own(600);
   return 6e4;
 }
-var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects"]);
+var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync9, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
-import { basename as basename4, dirname as dirname5, join as join11, relative as relative2, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync13, writeFileSync as writeFileSync9 } from "node:fs";
+import { basename as basename4, dirname as dirname6, join as join12, relative as relative2, resolve as resolve8 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/runners.js
@@ -12628,6 +12629,14 @@ async function workerMain(store, opts = {}) {
 }
 
 // packages/core/dist/map.js
+function paceOf(nodes) {
+  const soon = (n) => n.status === "running" || n.status === "claimed" || n.status === "ready" && (n.kind === "run" || n.route?.kind === "headless");
+  if (nodes.some(soon))
+    return "fast";
+  if (nodes.some((n) => n.status === "pending" || n.status === "ready"))
+    return "slow";
+  return "stop";
+}
 function modelOf(command) {
   return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
@@ -12725,6 +12734,10 @@ function buildMapData(events, graphName2, now = Date.now()) {
         for (const id of e.ids)
           close(id, t);
         break;
+      case "reset":
+        for (const id of segments.keys())
+          close(id, t);
+        break;
       case "budget":
         reachedAt ??= t;
         break;
@@ -12745,9 +12758,15 @@ function buildMapData(events, graphName2, now = Date.now()) {
     }
   }
   const last2 = evs.at(-1);
+  const state = deriveState(events);
+  for (const [id, list2] of segments) {
+    const st = state.nodes.get(id)?.status;
+    if (st !== "running" && st !== "claimed" && st !== "ready")
+      for (const seg of list2)
+        seg.end ??= at(last2);
+  }
   const live = [...segments.values()].some((list2) => list2.some((s) => s.end === void 0));
   const duration = live ? Math.max(at(last2), (now - t0) / 1e3) : at(last2);
-  const state = deriveState(events);
   const results = /* @__PURE__ */ new Map();
   for (const e of evs)
     if (e.type === "finish" && e.result !== void 0)
@@ -12795,6 +12814,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
     startedAt: plan.ts,
     duration,
     nodes,
+    pace: paceOf(nodes),
     patches,
     ...Object.keys(runners).length ? { runners } : {},
     ...budget || reachedAt !== void 0 ? { budget: { ...budget ?? {}, spent: budgetUse(events), ...reachedAt !== void 0 ? { reachedAt } : {} } } : {}
@@ -12840,7 +12860,6 @@ function escapeHtml(s) {
 
 // packages/cli/dist/mcp.js
 import { execFile } from "node:child_process";
-import { sep as sep2 } from "node:path";
 import { createInterface } from "node:readline";
 
 // packages/cli/dist/mcp-icons.js
@@ -12849,7 +12868,7 @@ var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" widt
 // packages/cli/dist/recent.js
 import { closeSync as closeSync3, existsSync as existsSync7, mkdirSync as mkdirSync4, openSync as openSync3, readFileSync as readFileSync9, renameSync as renameSync2, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join9 } from "node:path";
+import { dirname as dirname4, join as join9, resolve as resolve6 } from "node:path";
 var MAX = 20;
 var stateHome = () => process.env.MSHR_STATE_DIR || join9(process.env.XDG_STATE_HOME || join9(homedir2(), ".local", "state"), "mshr");
 var file2 = () => join9(stateHome(), "projects.json");
@@ -12899,12 +12918,28 @@ function recordProject(path2, at = Date.now(), graph) {
   } catch {
   }
 }
+function projectRoot(dir2) {
+  for (let d = resolve6(dir2); ; d = dirname4(d)) {
+    if (existsSync7(join9(d, ".mshr")))
+      return d;
+    if (dirname4(d) === d)
+      return void 0;
+  }
+}
+function recentFor(dir2) {
+  const root = projectRoot(dir2);
+  if (root === void 0)
+    return void 0;
+  const hit = recentProjects().find((p) => resolve6(p.path) === root);
+  if (!hit)
+    return void 0;
+  const live = !hit.graph || existsSync7(join9(root, ".mshr", "graphs", hit.graph, "events.jsonl"));
+  return live ? hit : { path: hit.path, at: hit.at };
+}
 
 // packages/cli/dist/mcp.js
 var MAP_URI = "ui://mshr/map.html";
 var UI_MIME = "text/html;profile=mcp-app";
-var LIVE = /* @__PURE__ */ new Set(["running", "claimed"]);
-var DONE = /* @__PURE__ */ new Set(["succeeded", "cached", "failed", "skipped", "removed", "blocked"]);
 var CWD_PROP = {
   type: "string",
   description: "Absolute path of the project directory that holds (or will hold) .mshr/. Defaults to the server's working directory."
@@ -12950,12 +12985,8 @@ var TOOLS = [
   }
 ];
 async function serveMcp(cli, version) {
-  const run = (args, cwd, timeoutMs, input, pinned = false) => new Promise((done) => {
-    const env = { ...process.env };
-    if (pinned) {
-      delete env.MSHR_ROOT;
-      delete env.MSHR_GRAPH;
-    }
+  const run = (args, cwd, timeoutMs, input, peek = false) => new Promise((done) => {
+    const env = peek ? { ...process.env, MSHR_NO_TRACE: "1" } : process.env;
     const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? typeof err.code === "number" ? err.code : 1 : 0;
       done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
@@ -12994,18 +13025,15 @@ function mcpHandler({ version, run }) {
   const target = (cwd, graph) => {
     const chosen = typeof graph === "string";
     const g = chosen && graph !== "" ? graph : void 0;
-    const recent = recentProjects();
-    const dir2 = given(cwd) ? cwd : recent[0]?.path ?? process.cwd();
-    const inside = (p) => dir2 === p || dir2.startsWith(p.endsWith(sep2) ? p : p + sep2);
-    const hit = recent.filter((p) => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
-    return { cwd: dir2, graph: chosen ? g : hit?.graph };
+    const dir2 = given(cwd) ? cwd : recentProjects()[0]?.path ?? process.cwd();
+    return { cwd: dir2, graph: chosen ? g : recentFor(dir2)?.graph };
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   const text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
   async function mapTool(args) {
     const picked = target(args.cwd, args.graph);
     const { cwd } = picked;
-    const read = (gr) => Promise.all([run([...graphArgs(gr), "status"], cwd, 3e4, void 0, true), run([...graphArgs(gr), "map", "--json"], cwd, 3e4, void 0, true)]);
+    const read = (gr) => Promise.all([run(["-C", cwd, ...graphArgs(gr), "status"], cwd, 3e4, void 0, true), run(["-C", cwd, ...graphArgs(gr), "map", "--json"], cwd, 3e4, void 0, true)]);
     let graph = picked.graph;
     let [status, page] = await read(graph);
     if (status.code !== 0 && graph !== void 0 && typeof args.graph !== "string") {
@@ -13030,8 +13058,8 @@ function mcpHandler({ version, run }) {
 
 ${message}` });
     }
-    const live = map.nodes.some((n) => LIVE.has(n.status));
-    const open = map.nodes.some((n) => !DONE.has(n.status));
+    const live = map.pace === "fast";
+    const open = map.pace !== "stop";
     return {
       content: [{ type: "text", text: text2(status) }],
       structuredContent: { ...base, live, open, status: text2(status) },
@@ -13046,7 +13074,7 @@ ${message}` });
       const command = commandOf(argv);
       if (command === "mcp")
         return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
-      const r = await run(argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0, given(args.cwd));
+      const r = await run(given(args.cwd) ? ["-C", args.cwd, ...argv] : argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0);
       return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
     }
     if (name === "mshr_map")
@@ -13108,6 +13136,40 @@ function mapView(version) {
 <script>mshrMap.connect(document.getElementById("app"), ${scriptJson(version)});</script>
 </body></html>
 `;
+}
+
+// packages/cli/dist/trace.js
+import { mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync10, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join10 } from "node:path";
+var DIR = () => join10(stateHome(), "sessions");
+var KEEP_MS = 7 * 24 * 3600 * 1e3;
+var sessionOf = (env = process.env) => {
+  const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
+  return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
+};
+function recordCall(session, call, at = Date.now()) {
+  try {
+    mkdirSync5(DIR(), { recursive: true });
+    const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
+    const file3 = join10(DIR(), `${session}.json`);
+    const tmp = `${file3}.${process.pid}.tmp`;
+    writeFileSync7(tmp, JSON.stringify(rec) + "\n");
+    renameSync3(tmp, file3);
+    for (const f of readdirSync3(DIR())) {
+      const p = join10(DIR(), f);
+      if (at - statSync5(p).mtimeMs > KEEP_MS)
+        rmSync6(p, { force: true });
+    }
+  } catch {
+  }
+}
+function lastCall(session) {
+  try {
+    const r = JSON.parse(readFileSync10(join10(DIR(), `${session}.json`), "utf8"));
+    return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
+  } catch {
+    return void 0;
+  }
 }
 
 // packages/cli/dist/render.js
@@ -13252,9 +13314,9 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync11, writeFileSync as writeFileSync7 } from "node:fs";
+import { chmodSync, existsSync as existsSync8, mkdirSync as mkdirSync6, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename3, dirname as dirname4, join as join10, resolve as resolve6 } from "node:path";
+import { basename as basename3, dirname as dirname5, join as join11, resolve as resolve7 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync4 } from "node:child_process";
@@ -13504,7 +13566,7 @@ var dist_default3 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { readFileSync as readFileSync10 } from "node:fs";
+import { readFileSync as readFileSync11 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -13546,7 +13608,7 @@ function bootMessage(env) {
   const file3 = env.MSHR_BOOT_FILE;
   if (!file3)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync10(file3, "utf8");
+  const text2 = readFileSync11(file3, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file3} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -13753,9 +13815,9 @@ async function membersUp(store, opts) {
     const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
     if (members[name] && members[name].state !== "dead")
       continue;
-    const bootFile = join10(store.runDir(`_member-${name}`), "boot.md");
+    const bootFile = join11(store.runDir(`_member-${name}`), "boot.md");
     const worktree = isolated ? ensureWorktree(store, name, sharePaths(graph)) : void 0;
-    writeFileSync7(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
+    writeFileSync8(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
     const target = adapter5.spawn({
       group: opts.group,
       name,
@@ -13773,7 +13835,7 @@ async function membersUp(store, opts) {
     updateMember(store, name, {
       team: opts.team,
       roles: opts.roles,
-      term: opts.term.startsWith(".") ? resolve6(opts.term) : opts.term,
+      term: opts.term.startsWith(".") ? resolve7(opts.term) : opts.term,
       // 다시 불러올 수 있는 이름
       target,
       group: opts.group,
@@ -13868,7 +13930,7 @@ function moveMembersAfterMerge(store, from, into) {
   saveMembers(store, members);
   return moved;
 }
-var signalsPath = (store) => join10(store.dir, "signals.json");
+var signalsPath = (store) => join11(store.dir, "signals.json");
 function touchedSince(events) {
   return events.filter((e) => e.type === "touched");
 }
@@ -13883,7 +13945,7 @@ function newSignals(store, events) {
   let seen = {};
   try {
     if (existsSync8(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync11(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync12(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -13896,7 +13958,7 @@ function newSignals(store, events) {
   for (const [k, t] of Object.entries(seen))
     if (now - t > SIGNAL_FORGET_MS)
       delete seen[k];
-  writeFileSync7(signalsPath(store), JSON.stringify(seen));
+  writeFileSync8(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
 function orgView(store) {
@@ -13935,12 +13997,12 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join10(store.dir, "bin");
-  mkdirSync5(dir2, { recursive: true });
+  const dir2 = join11(store.dir, "bin");
+  mkdirSync6(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename3(self) === "members.js" ? join10(dirname4(self), "index.js") : self;
-  const shim = join10(dir2, "msh");
-  writeFileSync7(shim, `#!/bin/sh
+  const cli = basename3(self) === "members.js" ? join11(dirname5(self), "index.js") : self;
+  const shim = join11(dir2, "msh");
+  writeFileSync8(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -13948,7 +14010,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync12(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync13(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file3 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file3}`, `../../../skills/mshr/${file3}`, `../skills/mshr/${file3}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
@@ -13963,6 +14025,7 @@ Plan
   msh init                     create .mshr/ state directory
   msh plan [file|-] [--replace]   validate and load a graph (YAML or JSON, default mshr.yaml)
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
+  msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
@@ -14003,6 +14066,7 @@ Setup
                                'teams' prints the guide for teams of interactive members
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
+  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
 
 Inspect
   msh status                   one-screen summary
@@ -14026,12 +14090,12 @@ function helpFor(command) {
   }
   if (picked.length === 0)
     return HELP;
-  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), --json, --help"].join("\n");
+  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
 var UsageError = class extends Error {
 };
 function readInput(file3) {
-  return readFileSync12(file3 === "-" ? 0 : file3, "utf8");
+  return readFileSync13(file3 === "-" ? 0 : file3, "utf8");
 }
 function loadGraph(file3) {
   const text2 = readInput(file3);
@@ -14050,15 +14114,15 @@ var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function requireStore() {
   const store = Store.find(process.cwd());
   if (!store) {
-    for (let dir2 = process.cwd(); ; dir2 = dirname5(dir2)) {
+    for (let dir2 = process.cwd(); ; dir2 = dirname6(dir2)) {
       const names = Store.graphs(dir2);
       if (names.length > 0) {
         throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} here. named graphs: ${names.join(", ")} (use msh -g <name> ...)`);
       }
-      if (graphName() && existsSync9(join11(dir2, ".mshr", "events.jsonl"))) {
+      if (graphName() && existsSync9(join12(dir2, ".mshr", "events.jsonl"))) {
         throw new UsageError(`named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${dir2}; this project has only the default graph (unset MSHR_GRAPH, or msh plan <file> -g <name>)`);
       }
-      if (dirname5(dir2) === dir2)
+      if (dirname6(dir2) === dir2)
         break;
     }
     throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
@@ -14075,9 +14139,18 @@ var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main(argv) {
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
-  if (values.graph)
-    process.env.MSHR_GRAPH = values.graph;
-  const fileText = values.file !== void 0 ? readFileSync12(values.file, "utf8").trim() : void 0;
+  if (values.dir !== void 0) {
+    process.chdir(resolve8(values.dir));
+    delete process.env.MSHR_ROOT;
+    delete process.env.MSHR_GRAPH;
+  }
+  if (values.graph !== void 0) {
+    if (values.graph && values.graph !== "main")
+      process.env.MSHR_GRAPH = values.graph;
+    else
+      delete process.env.MSHR_GRAPH;
+  }
+  const fileText = values.file !== void 0 ? readFileSync13(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText ?? rest.join(" ");
   const json = values.json === true;
   const withGraph = (t) => {
@@ -14101,12 +14174,19 @@ async function main(argv) {
       out(list2.map((p) => `${p.path}${p.graph ? `  (-g ${p.graph})` : ""}`).join("\n") || "no projects yet", { projects: list2 });
       return 0;
     }
+    case "last": {
+      const session = sessionOf();
+      const call = session ? lastCall(session) ?? null : null;
+      const project = recentFor(process.cwd()) ?? null;
+      out([call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call, project });
+      return 0;
+    }
     case "skill": {
       const path2 = skillPath(rest[0]);
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync12(path2, "utf8"));
+        process.stdout.write(readFileSync13(path2, "utf8"));
       return 0;
     }
     case "init": {
@@ -14131,7 +14211,7 @@ async function main(argv) {
       if (workerPid(store) !== null) {
         throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
       }
-      const source = file3 === "-" ? "-" : relative2(store.root, resolve7(file3));
+      const source = file3 === "-" ? "-" : relative2(store.root, resolve8(file3));
       const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
       const prevSource = lastPlan?.type === "plan" ? lastPlan.source ?? "mshr.yaml" : void 0;
       if (prevSource && prevSource !== source && !values.replace) {
@@ -14473,7 +14553,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
       const yamlText = (0, import_yaml.stringify)({ ...graph, nodes });
       if (rest[0]) {
-        writeFileSync8(rest[0], yamlText);
+        writeFileSync9(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
@@ -14501,7 +14581,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const before = deriveState(store.events());
       const by = before.nodes.get(id)?.claimedBy;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync12(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync13(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -14565,8 +14645,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file3 = resolve7(values.out ?? join11(store.dir, "map.html"));
-      writeFileSync8(file3, html);
+      const file3 = resolve8(values.out ?? join12(store.dir, "map.html"));
+      writeFileSync9(file3, html);
       if (values.open)
         openFile(file3);
       out(`wrote ${relative2(process.cwd(), file3) || file3}${values.open ? "" : " (open it in a browser, or msh map --open)"}`, { ok: true, file: file3 });
@@ -14625,7 +14705,7 @@ reached: ${over}. new agent runs are on hold until you raise it (msh budget --us
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync12(store.logPath(id), "utf8");
+          log2 = readFileSync13(store.logPath(id), "utf8");
         } catch {
         }
         if (json)
@@ -14648,16 +14728,16 @@ reached: ${over}. new agent runs are on hold until you raise it (msh budget --us
       throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
 }
-var cursorPath = (store) => join11(store.dir, "wait.cursor");
+var cursorPath = (store) => join12(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
-    return Number(readFileSync12(cursorPath(store), "utf8")) || 0;
+    return Number(readFileSync13(cursorPath(store), "utf8")) || 0;
   } catch {
     return 0;
   }
 }
 function writeCursor(store, n) {
-  writeFileSync8(cursorPath(store), String(n));
+  writeFileSync9(cursorPath(store), String(n));
 }
 async function deliverAnswer(store, node, id, answer) {
   if (!node?.askedBy)
@@ -14713,8 +14793,19 @@ function reasonText(reason) {
       return "still running (timeout). next: msh wait";
   }
 }
+var NOT_A_CALL = /* @__PURE__ */ new Set(["skill", "help", "projects", "mcp", "__worker", "last"]);
+function traceCall() {
+  const command = commandOf(process.argv.slice(2));
+  const session = sessionOf();
+  if (!session || command === void 0 || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1")
+    return;
+  const store = Store.find(process.cwd());
+  if (store)
+    recordCall(session, { dir: store.root, ...store.graph ? { graph: store.graph } : {}, command });
+}
 main(process.argv.slice(2)).then((code) => {
   process.exitCode = code;
+  traceCall();
   const command = commandOf(process.argv.slice(2));
   if (code === 0 && command !== void 0 && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
     const store = Store.find(process.cwd());
@@ -14724,6 +14815,7 @@ main(process.argv.slice(2)).then((code) => {
 }, (err) => {
   console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = err instanceof UsageError ? 2 : 1;
+  traceCall();
 });
 function openFile(file3) {
   const [cmd, args] = process.platform === "darwin" ? ["open", [file3]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file3]] : ["xdg-open", [file3]];

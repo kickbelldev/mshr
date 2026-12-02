@@ -4,11 +4,11 @@ import { mapView, mcpHandler } from "./mcp.js";
 
 describe("mshr_map", () => {
   it("gives the view the map data in _meta, not the model", async () => {
-    const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], patches: [] };
+    const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], pace: "fast", patches: [] };
     const handle = mcpHandler({
       version: "0.0.0",
       run: async (argv) => {
-        if (argv[0] === "map") return { code: 0, stdout: JSON.stringify(map), stderr: "" };
+        if (argv.includes("map")) return { code: 0, stdout: JSON.stringify(map), stderr: "" };
         if (argv.includes("--json")) return { code: 0, stdout: JSON.stringify({ nodes: { a: { status: "running" } } }), stderr: "" };
         return { code: 0, stdout: "1 node: 1 running", stderr: "" };
       },
@@ -34,13 +34,11 @@ describe("msh tool", () => {
   });
   const call = (args: Record<string, unknown>) => handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "msh", arguments: args } });
 
-  it("ignores an inherited MSHR_ROOT/MSHR_GRAPH only when the call names the project", async () => {
-    const pins: (boolean | undefined)[] = [];
-    const h = mcpHandler({ version: "0", run: async (_a, _c, _t, _i, pinned) => (pins.push(pinned), { code: 0, stdout: "", stderr: "" }) });
-    const msh = (args: Record<string, unknown>) => h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "msh", arguments: args } });
-    await msh({ args: ["done", "x"], cwd: "/b" });
-    await msh({ args: ["done", "x"] });
-    expect(pins).toEqual([true, false]);
+  it("names the project with -C when the call gives one, so inherited MSHR_ROOT/MSHR_GRAPH can't override it", async () => {
+    calls.length = 0;
+    await call({ args: ["done", "x"], cwd: "/b" });
+    await call({ args: ["done", "x"] });
+    expect(calls.map((c) => c.argv)).toEqual([["-C", "/b", "done", "x"], ["done", "x"]]);
   });
 
   it("runs in the server's directory, never in the most recent project", async () => {
@@ -83,18 +81,23 @@ describe("mshr_map graph choice", () => {
     const { tmpdir } = await import("node:os");
     const { recordProject } = await import("./recent.js");
     const proj = mkdtempSync(join(tmpdir(), "mshr-mcp-"));
-    mkdirSync(join(proj, ".mshr"));
+    const { writeFileSync } = await import("node:fs");
+    mkdirSync(join(proj, ".mshr", "graphs", "build"), { recursive: true });
+    writeFileSync(join(proj, ".mshr", "graphs", "build", "events.jsonl"), "");
     recordProject(proj, Date.now(), "build");
     const seen: string[][] = [];
     const h = mcpHandler({ version: "0", run: async (argv) => (seen.push(argv), ok) });
     const map = async (args: Record<string, unknown>) =>
       ((await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: args } })) as any).result.structuredContent;
     expect((await map({ cwd: proj })).graph).toBe("build");
-    expect(seen.at(-1)!.slice(0, 2)).toEqual(["-g", "build"]);
+    expect(seen.at(-1)!.slice(0, 4)).toEqual(["-C", proj, "-g", "build"]);
     expect((await map({ cwd: proj, graph: "" })).graph).toBe("");
-    expect(seen.at(-1)![0]).not.toBe("-g");
+    expect(seen.at(-1)!).not.toContain("-g");
     // 프로젝트 안의 하위 폴더에서도 그 프로젝트의 기록을 쓴다
     expect((await map({ cwd: join(proj, "src") })).graph).toBe("build");
+    // 하위 폴더가 따로 프로젝트면 그 프로젝트가 먼저다: 상위 프로젝트의 그래프를 가져오지 않는다
+    mkdirSync(join(proj, "child", ".mshr"), { recursive: true });
+    expect((await map({ cwd: join(proj, "child") })).graph).toBe("");
   });
 
   it("falls back to the default graph when the recorded one is gone", async () => {

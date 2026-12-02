@@ -43,6 +43,7 @@ export const CLI_OPTIONS = {
   "result-file": { type: "string" },
   file: { type: "string" },
   graph: { type: "string", short: "g" },
+  dir: { type: "string", short: "C" },
   path: { type: "boolean" },
 } as const;
 
@@ -56,7 +57,7 @@ export function commandOf(argv: string[]): string | undefined {
     // 모르는 옵션이 있어도 명령은 찾는다 (CLI가 그 오류를 알린다).
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i]!;
-      if (a === "-g" || a === "--graph") i++;
+      if (a === "-g" || a === "--graph" || a === "-C" || a === "--dir") i++;
       else if (!a.startsWith("-")) return a;
     }
     return undefined;
@@ -89,4 +90,4 @@ export function waitBudgetMs(argv: string[]): number {
 }
 
 /** 보기만 하는 명령. 화면(사이드바, 패널)이 자동 갱신으로 부르므로 최근 프로젝트 기록을 바꾸지 않는다. */
-export const READ_ONLY = new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects"]);
+export const READ_ONLY = new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);

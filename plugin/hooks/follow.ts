@@ -49,9 +49,3 @@ export class Follow {
     return this.reads.current(t.read)
   }
 }
-
-/** msh projects --json 결과에서 cwd(또는 그 위 폴더)의 프로젝트를 찾는다. 가장 깊은 것. */
-export function projectFor(cwd: string, projects: { path: string; graph?: string }[]): { path: string; graph?: string } | undefined {
-  const inside = (p: string) => cwd === p || cwd.startsWith(p.endsWith('/') ? p : `${p}/`)
-  return projects.filter(p => inside(p.path)).sort((a, b) => b.path.length - a.path.length)[0]
-}

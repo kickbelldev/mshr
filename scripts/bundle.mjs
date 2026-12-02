@@ -11,7 +11,10 @@ import { fileURLToPath } from "node:url";
 const root = new URL("../", import.meta.url);
 const { version } = JSON.parse(readFileSync(new URL("packages/cli/package.json", root), "utf8"));
 
-await build({
+// --check: 쓰지 않고, plugin/의 번들이 지금 소스로 만든 것과 같은지만 본다 (테스트가 부른다). 다르면 종료 코드 1.
+const check = process.argv.includes("--check");
+const out = await build({
+  write: !check,
   entryPoints: [fileURLToPath(new URL("packages/cli/dist/index.js", root))],
   outfile: fileURLToPath(new URL("plugin/lib/msh.mjs", root)),
   bundle: true,
@@ -26,6 +29,16 @@ await build({
   legalComments: "none",
   logLevel: "warning",
 });
+if (check) {
+  const fresh = out.outputFiles[0].text;
+  const now = readFileSync(new URL("plugin/lib/msh.mjs", root), "utf8");
+  if (fresh !== now) {
+    console.error("plugin/lib/msh.mjs is stale: run pnpm build && pnpm bundle");
+    process.exit(1);
+  }
+  console.log("plugin/lib/msh.mjs is current");
+  process.exit(0);
+}
 // 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: 지도 화면과 같은 "마지막 조회만" 규칙을 복사해 둔다.
 writeFileSync(
   new URL("plugin/hooks/latest.ts", root),

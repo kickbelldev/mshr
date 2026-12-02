@@ -1,6 +1,6 @@
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 /**
  * 최근에 msh를 쓴 프로젝트 목록 (~/.local/state/mshr/projects.json).
@@ -77,4 +77,26 @@ export function recordProject(path: string, at = Date.now(), graph?: string): vo
   } catch {
     // 기록 못 해도 괜찮다.
   }
+}
+
+/** dir에서 위로 올라가며 처음 만나는 프로젝트 루트 (.mshr/가 있는 폴더). msh가 그래프를 찾는 규칙과 같다. */
+export function projectRoot(dir: string): string | undefined {
+  for (let d = resolve(dir); ; d = dirname(d)) {
+    if (existsSync(join(d, ".mshr"))) return d;
+    if (dirname(d) === d) return undefined;
+  }
+}
+
+/**
+ * dir이 속한 프로젝트의 최근 기록. 가장 가까운 프로젝트 루트를 먼저 정하고 그 루트의 기록만 쓴다
+ * (하위 폴더에 따로 프로젝트가 있으면 상위 프로젝트의 그래프를 가져오지 않는다).
+ * 기록된 그래프가 그새 지워졌으면 기본 그래프로.
+ */
+export function recentFor(dir: string): RecentProject | undefined {
+  const root = projectRoot(dir);
+  if (root === undefined) return undefined;
+  const hit = recentProjects().find((p) => resolve(p.path) === root);
+  if (!hit) return undefined;
+  const live = !hit.graph || existsSync(join(root, ".mshr", "graphs", hit.graph, "events.jsonl"));
+  return live ? hit : { path: hit.path, at: hit.at };
 }

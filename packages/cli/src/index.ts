@@ -44,7 +44,8 @@ import {
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
 import { serveMcp } from "./mcp.js";
-import { recentProjects, recordProject } from "./recent.js";
+import { recentFor, recentProjects, recordProject } from "./recent.js";
+import { lastCall, recordCall, sessionOf } from "./trace.js";
 import { renderMermaid, renderStatus, renderTask, statusJson, waitReason } from "./render.js";
 import {
   adapterFor,
@@ -86,6 +87,7 @@ Plan
   msh init                     create .mshr/ state directory
   msh plan [file|-] [--replace]   validate and load a graph (YAML or JSON, default mshr.yaml)
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
+  msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
@@ -126,6 +128,7 @@ Setup
                                'teams' prints the guide for teams of interactive members
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
+  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
 
 Inspect
   msh status                   one-screen summary
@@ -148,7 +151,7 @@ function helpFor(command: string): string {
     while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]!) && !/^\s+msh /.test(lines[i + 1]!)) picked.push(lines[++i]!);
   }
   if (picked.length === 0) return HELP;
-  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), --json, --help"].join("\n");
+  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
 
 class UsageError extends Error {}
@@ -211,8 +214,18 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
-  // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다.
-  if (values.graph) process.env.MSHR_GRAPH = values.graph;
+  // 명시한 것이 물려받은 것을 이긴다. -C <폴더>: 그 폴더의 프로젝트를 본다 (물려받은 MSHR_ROOT·MSHR_GRAPH는 쓰지 않는다).
+  // 패널·MCP처럼 대상을 정해서 부르는 쪽은 늘 -C를 넘긴다: 멤버 세션 등에서 물려받은 환경이 그 대상을 덮지 못하게.
+  if (values.dir !== undefined) {
+    process.chdir(resolve(values.dir));
+    delete process.env.MSHR_ROOT;
+    delete process.env.MSHR_GRAPH;
+  }
+  // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다. -g ""·-g main은 기본 그래프.
+  if (values.graph !== undefined) {
+    if (values.graph && values.graph !== "main") process.env.MSHR_GRAPH = values.graph;
+    else delete process.env.MSHR_GRAPH;
+  }
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
   const fileText = values.file !== undefined ? readFileSync(values.file, "utf8").trim() : undefined;
   const text = (): string => fileText ?? rest.join(" ");
@@ -237,6 +250,18 @@ async function main(argv: string[]): Promise<number> {
     case "projects": {
       const list = recentProjects();
       out(list.map((p) => `${p.path}${p.graph ? `  (-g ${p.graph})` : ""}`).join("\n") || "no projects yet", { projects: list });
+      return 0;
+    }
+
+    case "last": {
+      // 화면(Claude 패널)이 따라갈 대상: 이 세션에서 msh가 마지막으로 실제로 다룬 그래프, 그리고 이 폴더 프로젝트의 최근 기록.
+      const session = sessionOf();
+      const call = session ? (lastCall(session) ?? null) : null;
+      const project = recentFor(process.cwd()) ?? null;
+      out(
+        [call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"),
+        { call, project },
+      );
       return 0;
     }
 
@@ -837,9 +862,25 @@ function reasonText(reason: string): string {
   }
 }
 
+/** 그래프를 다루지 않거나 화면이 스스로 읽는 명령: 세션의 마지막 호출로 적지 않는다. */
+const NOT_A_CALL = new Set(["skill", "help", "projects", "mcp", "__worker", "last"]);
+
+/**
+ * 에이전트 세션에서 돈 호출이면 그 세션의 마지막 호출로 실제 대상(프로젝트 루트, 그래프)을 적는다 (trace.ts).
+ * 성공·실패와 상관없이 그래프를 찾았으면 적는다: 실패한 run도 그 그래프를 다룬 호출이다.
+ */
+function traceCall(): void {
+  const command = commandOf(process.argv.slice(2));
+  const session = sessionOf();
+  if (!session || command === undefined || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1") return;
+  const store = Store.find(process.cwd());
+  if (store) recordCall(session, { dir: store.root, ...(store.graph ? { graph: store.graph } : {}), command });
+}
+
 main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
+    traceCall();
     // 그래프를 쓰거나 바꾸는 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
     // 보기만 하는 명령은 기록하지 않는다: 열어 둔 화면의 자동 갱신이 다른 프로젝트를 맨 앞으로 올리지 않게.
     const command = commandOf(process.argv.slice(2));
@@ -851,6 +892,7 @@ main(process.argv.slice(2)).then(
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = err instanceof UsageError ? 2 : 1;
+    traceCall();
   },
 );
 
