@@ -35,7 +35,7 @@ msh --version
 
 mshr는 에이전트가 아니라 에이전트가 쓰는 도구라서, 에이전트가 사용법(스킬)을 알아야 한다. 스킬은 `msh skill`로 출력할 수 있다.
 
-- **Claude Code, Claude 데스크톱**: 플러그인으로 설치한다. 플러그인에 msh가 들어 있어서 npm 설치가 따로 필요 없고(Node.js 20+만), 대화 옆에 그래프 상태 패널이 뜬다.
+- **Claude Code, Claude 데스크톱**: 플러그인으로 설치한다. 플러그인에 msh가 들어 있어서 npm 설치가 따로 필요 없고(Node.js 24+만), 대화 옆에 그래프 상태 패널이 뜬다.
   ```
   /plugin marketplace add kickbelldev/mshr
   /plugin install mshr@mshr
