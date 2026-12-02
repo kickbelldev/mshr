@@ -32,14 +32,14 @@ Cross-team work:
 - Members can `msh ask --role <r> "question" --as <name> --wait`; a member with that role in another team answers, and the answer goes into the role notes.
 - For long or multi-line text (an interface description, a question, a summary), write it to a file and pass `--file <path>` to `note`, `ask`, `done` or `fail`. Shell arguments containing `>`, quotes or newlines make the member's agent stop for a permission prompt.
 
-Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
+Members loop on `msh work --as <name>` by themselves; msh types a reminder into idle members when work for them is ready. Each member started by `msh members up` is one session: its terminal carries the session id (`MSHR_SESSION`), so an old terminal of a stopped member cannot take or see the new session's work. A member you register yourself (`msh work --as <name> --team t --role r` outside a member terminal) gets a session id in the output and passes `--session <id>` on later calls. A node with `team` (and optional `role`) goes only to a member of that team with that role. Agent nodes without a team are yours (`msh next`).
 
 When `msh wait` says the team setup needs a decision, read the signals and act:
 - team has ready nodes but no suitable member: `msh members up --team <t> --role <r>` or `msh assign <node> --team <other>`
 - one team has a queue while members elsewhere are idle: `msh move <member> --team <t>` (applied after its current node) or `msh assign`
 - a node changed files owned by another team: review it, or reassign follow-up work to the owner
 - a member needs a person (folder trust dialog, permission prompt): tell the user which member and what it asks; you cannot answer it for them
-- a question (`ask-N`) is stuck: either everyone who could answer is busy (after a minute), or they are all waiting for answers to their own questions (a deadlock, reported at once). Answer it yourself: `msh next ask-N`, then `msh done ask-N --summary "<answer>"` (or `--file`); answering one question of a deadlock usually frees the rest
+- a question (`ask-N`) is stuck: either everyone who could answer is busy (after a minute), or they are all waiting for answers to their own questions (a deadlock, reported at once). Answer it yourself: `msh next ask-N`, then the `msh done ask-N --claim <token> --summary "<answer>"` command it prints (or `--file`); answering one question of a deadlock usually frees the rest
 - `msh team add <name> --owns <glob>` / `msh team rm <name>` to reshape teams (a team with live members cannot be removed); `msh team merge <a> --into <b>` when two teams keep touching each other's files or waiting on each other: owns, nodes and members move to `b`, and work in progress keeps going; `msh assign <node> --lead` to take a node back
 
 Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (the hint `msh members up` prints says where to look).

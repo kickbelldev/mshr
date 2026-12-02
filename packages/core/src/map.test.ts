@@ -33,8 +33,8 @@ describe("buildMapData", () => {
       source: "mshr.yaml",
     });
     await runWorker(store);
-    claimNext(store);
-    completeAgent(store, "review", { summary: "fine" });
+    const t = claimNext(store)!;
+    completeAgent(store, "review", { claim: t.claim!, summary: "fine" });
     patchGraph(store, [{ op: "remove", id: "gone" }, { op: "add", id: "late", node: { run: "echo late" } }]);
     await runWorker(store);
     store.append({ type: "reset" });
@@ -78,7 +78,7 @@ describe("buildMapData", () => {
       { type: "reset", ts: ts(3) },
       { type: "ready", ts: ts(3), id: "r" },
       { type: "claim", ts: ts(4), id: "r", token: "t2" },
-      { type: "finish", ts: ts(6), id: "r", status: "succeeded", summary: "ok" },
+      { type: "finish", ts: ts(6), id: "r", claim: "t2", status: "succeeded", summary: "ok" },
     ] as never[];
     const data = buildMapData(events, undefined, t0 + 90_000)!;
     expect(data.duration).toBe(6);
@@ -139,7 +139,7 @@ describe("buildMapData", () => {
       { type: "requeue", ts: ts(3), ids: ["r"] },
       { type: "ready", ts: ts(4), id: "r" },
       { type: "claim", ts: ts(5), id: "r", token: "t2" },
-      { type: "finish", ts: ts(7), id: "r", status: "succeeded", summary: "ok" },
+      { type: "finish", ts: ts(7), id: "r", claim: "t2", status: "succeeded", summary: "ok" },
     ] as never[];
     const segs = buildMapData(events, undefined, t0 + 60_000)!.nodes[0]!.segments;
     expect(segs.filter((s) => s.kind === "work").map((s) => s.status)).toEqual(["stopped", "succeeded"]);
@@ -157,7 +157,8 @@ describe("buildMapData", () => {
       { type: "start", ts: ts(3), id: "a", key: "k" },
       // 대기에서 바로 msh done: 기다린 시간은 성공 구간이 아니다
       { type: "ready", ts: ts(1), id: "r" },
-      { type: "finish", ts: ts(5), id: "r", status: "succeeded", summary: "looks good" },
+      { type: "claim", ts: ts(5), id: "r", token: "t2", takeover: true },
+      { type: "finish", ts: ts(5), id: "r", claim: "t2", status: "succeeded", summary: "looks good" },
     ] as never[];
     const by = Object.fromEntries(buildMapData(events, undefined, t0 + 10_000)!.nodes.map((n) => [n.id, n]));
     expect(by.a!.status).toBe("running");

@@ -156,7 +156,7 @@ describe("retries and overrides", () => {
     expect(readFileSync(join(root, "prompts"), "utf8")).toContain("Attempt 1 failed");
   });
 
-  it("lets msh done accept a failed agent node and unblocks downstream", async () => {
+  it("lets the lead take over a failed agent node and finish it, which unblocks downstream", async () => {
     const { completeAgent } = await import("./agent.js");
     store.append({
       type: "plan",
@@ -168,7 +168,7 @@ describe("retries and overrides", () => {
     });
     await runWorker(store);
     expect(statuses()).toEqual({ a: "failed", b: "blocked" });
-    completeAgent(store, "a", { summary: "checked by hand" });
+    completeAgent(store, "a", { takeover: true, summary: "checked by hand" });
     await runWorker(store);
     expect(statuses()).toEqual({ a: "succeeded", b: "succeeded" });
   });

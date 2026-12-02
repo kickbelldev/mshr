@@ -289,8 +289,8 @@ var require_utils = __commonJS({
       }
       return output;
     };
-    exports.basename = (path2, { windows } = {}) => {
-      const segs = path2.split(windows ? /[\\/]/ : "/");
+    exports.basename = (path, { windows } = {}) => {
+      const segs = path.split(windows ? /[\\/]/ : "/");
       const last2 = segs[segs.length - 1];
       if (last2 === "") {
         return segs[segs.length - 2];
@@ -1887,17 +1887,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path2) {
-      const ctrl = callVisitor(key, node, visitor, path2);
+    function visit_(key, node, visitor, path) {
+      const ctrl = callVisitor(key, node, visitor, path);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path2, ctrl);
-        return visit_(key, ctrl, visitor, path2);
+        replaceNode(key, path, ctrl);
+        return visit_(key, ctrl, visitor, path);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path2 = Object.freeze(path2.concat(node));
+          path = Object.freeze(path.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path2);
+            const ci = visit_(i, node.items[i], visitor, path);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1908,13 +1908,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path2 = Object.freeze(path2.concat(node));
-          const ck = visit_("key", node.key, visitor, path2);
+          path = Object.freeze(path.concat(node));
+          const ck = visit_("key", node.key, visitor, path);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path2);
+          const cv = visit_("value", node.value, visitor, path);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1935,17 +1935,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path2) {
-      const ctrl = await callVisitor(key, node, visitor, path2);
+    async function visitAsync_(key, node, visitor, path) {
+      const ctrl = await callVisitor(key, node, visitor, path);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path2, ctrl);
-        return visitAsync_(key, ctrl, visitor, path2);
+        replaceNode(key, path, ctrl);
+        return visitAsync_(key, ctrl, visitor, path);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path2 = Object.freeze(path2.concat(node));
+          path = Object.freeze(path.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path2);
+            const ci = await visitAsync_(i, node.items[i], visitor, path);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -1956,13 +1956,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path2 = Object.freeze(path2.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path2);
+          path = Object.freeze(path.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path2);
+          const cv = await visitAsync_("value", node.value, visitor, path);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -1989,23 +1989,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path2) {
+    function callVisitor(key, node, visitor, path) {
       if (typeof visitor === "function")
-        return visitor(key, node, path2);
+        return visitor(key, node, path);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path2);
+        return visitor.Map?.(key, node, path);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path2);
+        return visitor.Seq?.(key, node, path);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path2);
+        return visitor.Pair?.(key, node, path);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path2);
+        return visitor.Scalar?.(key, node, path);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path2);
+        return visitor.Alias?.(key, node, path);
       return void 0;
     }
-    function replaceNode(key, path2, node) {
-      const parent = path2[path2.length - 1];
+    function replaceNode(key, path, node) {
+      const parent = path[path.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -2617,10 +2617,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path2, value) {
+    function collectionFromPath(schema, path, value) {
       let v = value;
-      for (let i = path2.length - 1; i >= 0; --i) {
-        const k = path2[i];
+      for (let i = path.length - 1; i >= 0; --i) {
+        const k = path[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -2639,7 +2639,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path2) => path2 == null || typeof path2 === "object" && !!path2[Symbol.iterator]().next().done;
+    var isEmptyPath = (path) => path == null || typeof path === "object" && !!path[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -2669,11 +2669,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path2, value) {
-        if (isEmptyPath(path2))
+      addIn(path, value) {
+        if (isEmptyPath(path))
           this.add(value);
         else {
-          const [key, ...rest] = path2;
+          const [key, ...rest] = path;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -2687,8 +2687,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path2) {
-        const [key, ...rest] = path2;
+      deleteIn(path) {
+        const [key, ...rest] = path;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -2702,8 +2702,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path2, keepScalar) {
-        const [key, ...rest] = path2;
+      getIn(path, keepScalar) {
+        const [key, ...rest] = path;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -2721,8 +2721,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path2) {
-        const [key, ...rest] = path2;
+      hasIn(path) {
+        const [key, ...rest] = path;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -2732,8 +2732,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path2, value) {
-        const [key, ...rest] = path2;
+      setIn(path, value) {
+        const [key, ...rest] = path;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -5248,9 +5248,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path2, value) {
+      addIn(path, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path2, value);
+          this.contents.addIn(path, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -5325,14 +5325,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path2) {
-        if (Collection.isEmptyPath(path2)) {
+      deleteIn(path) {
+        if (Collection.isEmptyPath(path)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path2) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -5347,10 +5347,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path2, keepScalar) {
-        if (Collection.isEmptyPath(path2))
+      getIn(path, keepScalar) {
+        if (Collection.isEmptyPath(path))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path2, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -5361,10 +5361,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path2) {
-        if (Collection.isEmptyPath(path2))
+      hasIn(path) {
+        if (Collection.isEmptyPath(path))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path2) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -5381,13 +5381,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path2, value) {
-        if (Collection.isEmptyPath(path2)) {
+      setIn(path, value) {
+        if (Collection.isEmptyPath(path)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path2), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path2, value);
+          this.contents.setIn(path, value);
         }
       }
       /**
@@ -7348,9 +7348,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path2) => {
+    visit.itemAtPath = (cst, path) => {
       let item = cst;
-      for (const [field, index] of path2) {
+      for (const [field, index] of path) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -7359,23 +7359,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path2) => {
-      const parent = visit.itemAtPath(cst, path2.slice(0, -1));
-      const field = path2[path2.length - 1][0];
+    visit.parentCollection = (cst, path) => {
+      const parent = visit.itemAtPath(cst, path.slice(0, -1));
+      const field = path[path.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path2, item, visitor) {
-      let ctrl = visitor(item, path2);
+    function _visit(path, item, visitor) {
+      let ctrl = visitor(item, path);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path2.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -7386,10 +7386,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path2);
+            ctrl = ctrl(item, path);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path2) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path) : ctrl;
     }
     exports.visit = visit;
   }
@@ -9183,6 +9183,9 @@ var CLI_OPTIONS = {
   result: { type: "string" },
   "result-file": { type: "string" },
   file: { type: "string" },
+  session: { type: "string" },
+  claim: { type: "string" },
+  takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
   dir: { type: "string", short: "C" },
   path: { type: "boolean" }
@@ -9230,9 +9233,19 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync8, readFileSync as readFileSync13, writeFileSync as writeFileSync9 } from "node:fs";
-import { basename as basename5, join as join12, relative as relative2, resolve as resolve7 } from "node:path";
+import { existsSync as existsSync8, readFileSync as readFileSync15, writeFileSync as writeFileSync11 } from "node:fs";
+import { basename as basename6, join as join13, relative as relative2, resolve as resolve7 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
+
+// packages/core/dist/commands.js
+function graphName() {
+  const g = process.env.MSHR_GRAPH;
+  return g && g !== "main" ? g : void 0;
+}
+function mshCommand(args = "", graph = graphName()) {
+  const prefix = graph ? `msh -g ${graph}` : "msh";
+  return args ? `${prefix} ${args}` : prefix;
+}
 
 // packages/core/dist/runners.js
 var HOST = "host";
@@ -9405,8 +9418,8 @@ var tmuxAdapter = {
 async function loadAdapter(name) {
   if (name === "tmux")
     return tmuxAdapter;
-  const file3 = name.startsWith(".") || isAbsolute(name);
-  const spec = file3 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
+  const file4 = name.startsWith(".") || isAbsolute(name);
+  const spec = file4 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
   const mod = await import(spec);
   if (!mod.default)
     throw new Error(`${spec} has no default export`);
@@ -9820,9 +9833,9 @@ function filesToRead(text2) {
         out.add(m[1].replace(/^\.\//, ""));
   return out;
 }
-function globMatches(glob, path2) {
+function globMatches(glob, path) {
   const re = glob.replace(/^\.\//, "").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*");
-  return new RegExp(`^${re}$`).test(path2);
+  return new RegExp(`^${re}$`).test(path);
 }
 function changesThings(text2) {
   if (filesToChange(text2).size > 0)
@@ -9882,20 +9895,18 @@ function planWarnings(graph) {
 }
 
 // packages/core/dist/store.js
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import { basename, dirname, join, resolve as resolve2 } from "node:path";
 var STATE_DIR = ".mshr";
 var EVENTS = "events.jsonl";
-function graphName() {
-  const g = process.env.MSHR_GRAPH;
-  return g && g !== "main" ? g : void 0;
-}
 var graphDir = (root, name) => name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR);
 function stateDir(root, name = graphName()) {
   return graphDir(root, name);
 }
-function physical(path2) {
-  const abs = resolve2(path2);
+function physical(path) {
+  const abs = resolve2(path);
   try {
     return realpathSync(abs);
   } catch {
@@ -9950,37 +9961,51 @@ var Store = class _Store {
     return join(this.dir, EVENTS);
   }
   /**
-   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (mkdir은 원자적).
-   * 두 멤버가 같은 순간에 msh ask를 하면 둘 다 같은 그래프를 보고 고쳐서 한쪽 변경이 사라졌다.
-   * 10초 넘게 남은 잠금은 죽은 프로세스의 것으로 보고 치운다.
+   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
+   * 같은 프로세스 안의 중첩은 그대로 실행한다.
    */
-  withLock(fn) {
-    const lock = join(this.dir, "graph.lock");
-    const wait = new Int32Array(new SharedArrayBuffer(4));
-    for (let i = 0; ; i++) {
-      try {
-        mkdirSync(lock);
-        break;
-      } catch (e) {
-        if (e.code !== "EEXIST")
-          throw e;
-        try {
-          if (Date.now() - statSync(lock).mtimeMs > 1e4)
-            rmSync(lock, { recursive: true, force: true });
-        } catch {
-        }
-        if (i > 2e3)
-          throw new Error(`could not lock ${lock}`);
-        Atomics.wait(wait, 0, 0, 5);
-      }
-    }
-    try {
-      return fn();
-    } finally {
-      rmSync(lock, { recursive: true, force: true });
-    }
+  withLock(fn, opts = {}) {
+    return withDirLock(join(this.dir, "graph.lock"), fn, opts.timeoutMs);
   }
+  /**
+   * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
+   * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
+   */
+  withTreeLock(fn, opts = {}) {
+    return withDirLock(join(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
+  }
+  /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
+  get locked() {
+    return HELD.has(join(this.dir, "graph.lock"));
+  }
+  /**
+   * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
+   * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
+   */
+  unlock() {
+    let removed;
+    for (const lock of [join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]) {
+      if (!existsSync(lock))
+        continue;
+      const owner = readOwner(lock);
+      if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
+        throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
+      }
+      if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS)
+        throw new Error(`the lock ${lock} has no owner recorded and was just created; nothing removed`);
+      if (!removeInstance(lock, owner?.id))
+        throw new Error(`the lock ${lock} changed or is being cleared by another msh; try again`);
+      removed ??= owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+    }
+    return removed;
+  }
+  /**
+   * 이벤트 하나를 기록한다. 늘 그래프 잠금 안에서 쓴다 (밖에서 부르면 이 한 줄만 잠근다).
+   * 배정을 바꾸는 이벤트(claim, release, stage, applied, agent 노드의 finish)는 assign.ts의 transition만 만든다.
+   */
   append(event) {
+    if (!this.locked)
+      return this.withLock(() => this.append(event));
     const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
     appendFileSync(this.eventsPath, line + "\n");
     if (event.type === "plan") {
@@ -10010,14 +10035,14 @@ var Store = class _Store {
   }
   /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
   outputLog(id) {
-    const path2 = resolve2(this.dir, "runs", id, "log");
-    return existsSync(path2) && statSync(path2).size > 0 ? path2 : void 0;
+    const path = resolve2(this.dir, "runs", id, "log");
+    return existsSync(path) && statSync(path).size > 0 ? path : void 0;
   }
   cacheGet(key) {
-    const path2 = join(this.dir, "cache", `${key}.json`);
-    if (!existsSync(path2))
+    const path = join(this.dir, "cache", `${key}.json`);
+    if (!existsSync(path))
       return null;
-    return JSON.parse(readFileSync(path2, "utf8"));
+    return JSON.parse(readFileSync(path, "utf8"));
   }
   cachePut(key, entry, logFrom) {
     const base = join(this.dir, "cache", key);
@@ -10034,8 +10059,125 @@ var Store = class _Store {
       writeFileSync(this.logPath(id), "");
   }
 };
+var HELD = /* @__PURE__ */ new Set();
+var OWNERLESS_STALE_MS = 1e4;
+function readOwner(lock) {
+  try {
+    const o = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8"));
+    return typeof o.pid === "number" && typeof o.id === "string" ? o : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+var ageOf = (dir2) => {
+  try {
+    return Date.now() - statSync(dir2).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+function acquire(lock) {
+  const me = { pid: process.pid, host: hostname(), id: randomUUID() };
+  const tmp = `${lock}.${me.id}.tmp`;
+  mkdirSync(tmp, { recursive: true });
+  writeFileSync(join(tmp, "owner.json"), JSON.stringify(me));
+  try {
+    renameSync(tmp, lock);
+    return me;
+  } catch (e) {
+    const code = e.code;
+    rmSync(tmp, { recursive: true, force: true });
+    if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EISDIR" || code === "EPERM")
+      return void 0;
+    throw e;
+  }
+}
+function discard(dir2) {
+  const tomb = `${dir2}.${randomUUID()}.gone`;
+  try {
+    renameSync(dir2, tomb);
+  } catch (e) {
+    if (e.code === "ENOENT")
+      return;
+    throw e;
+  }
+  rmSync(tomb, { recursive: true, force: true });
+}
+function release(lock, me) {
+  if (readOwner(lock)?.id === me.id)
+    discard(lock);
+}
+function staleOwner(lock) {
+  if (!existsSync(lock))
+    return void 0;
+  const owner = readOwner(lock);
+  if (!owner)
+    return ageOf(lock) > OWNERLESS_STALE_MS ? { owner } : void 0;
+  if (owner.host !== hostname())
+    return void 0;
+  return pidAlive(owner.pid) ? void 0 : { owner };
+}
+function removeInstance(lock, id) {
+  const sub = `${lock}.reclaim-${id ?? "none"}`;
+  const me = acquire(sub);
+  if (!me) {
+    reclaimIfStale(sub);
+    return false;
+  }
+  try {
+    if (!existsSync(lock) || readOwner(lock)?.id !== id)
+      return false;
+    discard(lock);
+    return true;
+  } finally {
+    release(sub, me);
+  }
+}
+function reclaimIfStale(lock) {
+  const stale = staleOwner(lock);
+  if (stale)
+    removeInstance(lock, stale.owner?.id);
+}
+function withDirLock(lock, fn, timeoutMs = 7e4) {
+  if (HELD.has(lock))
+    return fn();
+  mkdirSync(dirname(lock), { recursive: true });
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + timeoutMs;
+  let me;
+  for (; ; ) {
+    me = acquire(lock);
+    if (me)
+      break;
+    reclaimIfStale(lock);
+    if (Date.now() > deadline) {
+      const owner = readOwner(lock);
+      throw new Error(`could not lock ${lock}` + (owner ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run ${mshCommand("unlock")})` : ` (no owner recorded; if no msh is running, run ${mshCommand("unlock")})`));
+    }
+    Atomics.wait(wait, 0, 0, 5);
+  }
+  HELD.add(lock);
+  try {
+    return fn();
+  } finally {
+    HELD.delete(lock);
+    release(lock, me);
+  }
+}
 
 // packages/core/dist/state.js
+function publicNodeState(ns) {
+  const { claimToken: _token, stagedPlan: _plan, ...rest } = ns;
+  return rest;
+}
 var OK = /* @__PURE__ */ new Set(["succeeded", "cached", "skipped"]);
 var TERMINAL = /* @__PURE__ */ new Set(["succeeded", "cached", "failed", "blocked", "skipped"]);
 var isOk = (s) => OK.has(s);
@@ -10059,6 +10201,7 @@ function reach(e) {
 function deriveState(events, observe) {
   let graph = null;
   let nodes = /* @__PURE__ */ new Map();
+  let rev = 0;
   const tally = /* @__PURE__ */ new Map();
   const fresh = (g) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" }]));
   const requeue = (prev, force, note) => {
@@ -10070,6 +10213,7 @@ function deriveState(events, observe) {
   const apply = (e) => {
     if (e.type === "plan") {
       graph = e.graph;
+      rev++;
       nodes = fresh(graph);
       tally.clear();
       return;
@@ -10077,6 +10221,7 @@ function deriveState(events, observe) {
     if (!graph)
       return;
     if (e.type === "reset") {
+      rev++;
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns2] of prev) {
@@ -10091,6 +10236,7 @@ function deriveState(events, observe) {
     }
     if (e.type === "patch") {
       graph = e.graph;
+      rev++;
       const next = /* @__PURE__ */ new Map();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
@@ -10107,12 +10253,16 @@ function deriveState(events, observe) {
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns2 = nodes.get(id);
-        if (ns2?.status === "claimed")
-          nodes.set(id, { status: "ready", key: ns2.key, note: ns2.note, readyAt: e.ts });
+        if (ns2?.status !== "claimed")
+          continue;
+        if (e.tokens && e.tokens[id] !== ns2.claimToken)
+          continue;
+        nodes.set(id, { status: "ready", key: ns2.key, note: ns2.note, readyAt: e.ts });
       }
       return;
     }
     if (e.type === "requeue") {
+      rev++;
       for (const id of e.ids) {
         if (!nodes.has(id))
           continue;
@@ -10124,7 +10274,18 @@ function deriveState(events, observe) {
     const ns = nodes.get(e.id);
     if (!ns)
       return;
+    if ((e.type === "start" || e.type === "ready" || e.type === "finish") && e.rev !== void 0 && e.rev !== rev)
+      return;
+    const holds = (token) => ns.status === "claimed" && ns.claimToken === token;
     switch (e.type) {
+      case "stage":
+        if (holds(e.token))
+          Object.assign(ns, { staged: e.to, stagedPlan: e.plan });
+        break;
+      case "applied":
+        if (holds(e.token) && ns.staged === e.to)
+          ns.checkpoint = e.to;
+        break;
       case "start":
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
         break;
@@ -10132,14 +10293,32 @@ function deriveState(events, observe) {
         if (ns.status === "pending")
           Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
         break;
-      case "claim":
-        if (ns.status === "ready")
-          Object.assign(ns, { status: "claimed", claimToken: e.token, claimedBy: e.by, claimedAt: e.ts });
-        break;
-      case "finish":
-        const override = e.status === "succeeded" && ns.status === "failed" && graph.nodes[e.id]?.agent !== void 0;
-        if (!override && (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : !["running", "ready", "claimed"].includes(ns.status)))
+      case "claim": {
+        const from = e.takeover ? ["ready", "failed", "claimed"] : ["ready"];
+        if (!from.includes(ns.status))
           break;
+        nodes.set(e.id, {
+          status: "claimed",
+          key: ns.key,
+          note: ns.note,
+          readyAt: ns.readyAt,
+          claimToken: e.token,
+          claimedAt: e.ts,
+          ...e.by ? { claimedBy: e.by } : {},
+          ...e.session ? { claimSession: e.session } : {},
+          ...e.workspace !== void 0 ? { claimWorkspace: e.workspace } : {},
+          ...e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}
+        });
+        break;
+      }
+      case "finish": {
+        if (e.claim !== void 0) {
+          if (!holds(e.claim))
+            break;
+        } else {
+          if (e.status === "cached" || e.status === "skipped" ? ns.status !== "pending" : ns.status !== "running")
+            break;
+        }
         if (e.key && ns.key && e.key !== ns.key)
           break;
         if (e.status !== "cached" && e.status !== "skipped") {
@@ -10161,6 +10340,7 @@ function deriveState(events, observe) {
           finishedAt: e.ts
         });
         break;
+      }
     }
   };
   for (const e of events) {
@@ -10193,7 +10373,7 @@ function deriveState(events, observe) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes };
+  return { graph, nodes, rev };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -10275,27 +10455,27 @@ import { createRequire } from "module";
 import { basename as basename2, dirname as dirname2, normalize, relative, resolve as resolve3, sep } from "path";
 import * as nativeFs from "fs";
 var __require2 = /* @__PURE__ */ createRequire(import.meta.url);
-function cleanPath(path2) {
-  let normalized = normalize(path2);
+function cleanPath(path) {
+  let normalized = normalize(path);
   if (normalized.length > 1 && normalized[normalized.length - 1] === sep) normalized = normalized.substring(0, normalized.length - 1);
   return normalized;
 }
 var SLASHES_REGEX = /[\\/]/g;
-function convertSlashes(path2, separator) {
-  return path2.replace(SLASHES_REGEX, separator);
+function convertSlashes(path, separator) {
+  return path.replace(SLASHES_REGEX, separator);
 }
 var WINDOWS_ROOT_DIR_REGEX = /^[a-z]:[\\/]$/i;
-function isRootDirectory(path2) {
-  return path2 === "/" || WINDOWS_ROOT_DIR_REGEX.test(path2);
+function isRootDirectory(path) {
+  return path === "/" || WINDOWS_ROOT_DIR_REGEX.test(path);
 }
-function normalizePath(path2, options) {
+function normalizePath(path, options) {
   const { resolvePaths, normalizePath: normalizePath$1, pathSeparator } = options;
-  const pathNeedsCleaning = process.platform === "win32" && path2.includes("/") || path2.startsWith(".");
-  if (resolvePaths) path2 = resolve3(path2);
-  if (normalizePath$1 || pathNeedsCleaning) path2 = cleanPath(path2);
-  if (path2 === ".") return "";
-  const needsSeperator = path2[path2.length - 1] !== pathSeparator;
-  return convertSlashes(needsSeperator ? path2 + pathSeparator : path2, pathSeparator);
+  const pathNeedsCleaning = process.platform === "win32" && path.includes("/") || path.startsWith(".");
+  if (resolvePaths) path = resolve3(path);
+  if (normalizePath$1 || pathNeedsCleaning) path = cleanPath(path);
+  if (path === ".") return "";
+  const needsSeperator = path[path.length - 1] !== pathSeparator;
+  return convertSlashes(needsSeperator ? path + pathSeparator : path, pathSeparator);
 }
 function joinPathWithBasePath(filename, directoryPath) {
   return directoryPath + filename;
@@ -10332,8 +10512,8 @@ var pushDirectory = (directoryPath, paths) => {
   paths.push(directoryPath || ".");
 };
 var pushDirectoryFilter = (directoryPath, paths, filters) => {
-  const path2 = directoryPath || ".";
-  if (filters.every((filter) => filter(path2, true))) paths.push(path2);
+  const path = directoryPath || ".";
+  if (filters.every((filter) => filter(path, true))) paths.push(path);
 };
 var empty$2 = () => {
 };
@@ -10385,26 +10565,26 @@ var empty = () => {
 function build$3(options) {
   return options.group ? groupFiles : empty;
 }
-var resolveSymlinksAsync = function(path2, state, callback$1) {
+var resolveSymlinksAsync = function(path, state, callback$1) {
   const { queue, fs, options: { suppressErrors } } = state;
   queue.enqueue();
-  fs.realpath(path2, (error, resolvedPath) => {
+  fs.realpath(path, (error, resolvedPath) => {
     if (error) return queue.dequeue(suppressErrors ? null : error, state);
     fs.stat(resolvedPath, (error$1, stat2) => {
       if (error$1) return queue.dequeue(suppressErrors ? null : error$1, state);
-      if (stat2.isDirectory() && isRecursive(path2, resolvedPath, state)) return queue.dequeue(null, state);
+      if (stat2.isDirectory() && isRecursive(path, resolvedPath, state)) return queue.dequeue(null, state);
       callback$1(stat2, resolvedPath);
       queue.dequeue(null, state);
     });
   });
 };
-var resolveSymlinks = function(path2, state, callback$1) {
+var resolveSymlinks = function(path, state, callback$1) {
   const { queue, fs, options: { suppressErrors } } = state;
   queue.enqueue();
   try {
-    const resolvedPath = fs.realpathSync(path2);
+    const resolvedPath = fs.realpathSync(path);
     const stat2 = fs.statSync(resolvedPath);
-    if (stat2.isDirectory() && isRecursive(path2, resolvedPath, state)) return;
+    if (stat2.isDirectory() && isRecursive(path, resolvedPath, state)) return;
     callback$1(stat2, resolvedPath);
   } catch (e) {
     if (!suppressErrors) throw e;
@@ -10414,9 +10594,9 @@ function build$2(options, isSynchronous) {
   if (!options.resolveSymlinks || options.excludeSymlinks) return null;
   return isSynchronous ? resolveSymlinks : resolveSymlinksAsync;
 }
-function isRecursive(path2, resolved, state) {
+function isRecursive(path, resolved, state) {
   if (state.options.useRealPaths) return isRecursiveUsingRealPaths(resolved, state);
-  let parent = dirname2(path2);
+  let parent = dirname2(path);
   let depth = 1;
   while (parent !== state.root && depth < 2) {
     const resolvedPath = state.symlinks.get(parent);
@@ -10424,7 +10604,7 @@ function isRecursive(path2, resolved, state) {
     if (isSameRoot) depth++;
     else parent = dirname2(parent);
   }
-  state.symlinks.set(path2, resolved);
+  state.symlinks.set(path, resolved);
   return depth > 1;
 }
 function isRecursiveUsingRealPaths(resolved, state) {
@@ -10476,8 +10656,8 @@ var walkAsync = (state, crawlPath, directoryPath, currentDepth, callback$1) => {
   const { fs } = state;
   state.visited.push(crawlPath);
   state.counts.directories++;
-  fs.readdir(crawlPath || ".", readdirOpts, (error, entries = []) => {
-    callback$1(entries, directoryPath, currentDepth);
+  fs.readdir(crawlPath || ".", readdirOpts, (error, entries2 = []) => {
+    callback$1(entries2, directoryPath, currentDepth);
     state.queue.dequeue(state.options.suppressErrors ? null : error, state);
   });
 };
@@ -10486,13 +10666,13 @@ var walkSync = (state, crawlPath, directoryPath, currentDepth, callback$1) => {
   if (currentDepth < 0) return;
   state.visited.push(crawlPath);
   state.counts.directories++;
-  let entries = [];
+  let entries2 = [];
   try {
-    entries = fs.readdirSync(crawlPath || ".", readdirOpts);
+    entries2 = fs.readdirSync(crawlPath || ".", readdirOpts);
   } catch (e) {
     if (!state.options.suppressErrors) throw e;
   }
-  callback$1(entries, directoryPath, currentDepth);
+  callback$1(entries2, directoryPath, currentDepth);
 };
 function build(isSynchronous) {
   return isSynchronous ? walkSync : walkAsync;
@@ -10586,29 +10766,29 @@ var Walker = class {
     this.walkDirectory(this.state, this.root, this.root, this.state.options.maxDepth, this.walk);
     return this.isSynchronous ? this.callbackInvoker(this.state, null) : null;
   }
-  walk = (entries, directoryPath, depth) => {
+  walk = (entries2, directoryPath, depth) => {
     const { paths, options: { filters, resolveSymlinks: resolveSymlinks$1, excludeSymlinks, exclude, maxFiles, signal, useRealPaths, pathSeparator }, controller } = this.state;
     if (controller.aborted || signal && signal.aborted || maxFiles && paths.length > maxFiles) return;
     const files = this.getArray(this.state.paths);
-    for (let i = 0; i < entries.length; ++i) {
-      const entry = entries[i];
+    for (let i = 0; i < entries2.length; ++i) {
+      const entry = entries2[i];
       if (entry.isFile() || entry.isSymbolicLink() && !resolveSymlinks$1 && !excludeSymlinks) {
         const filename = this.joinPath(entry.name, directoryPath);
         this.pushFile(filename, files, this.state.counts, filters);
       } else if (entry.isDirectory()) {
-        let path2 = joinDirectoryPath(entry.name, directoryPath, this.state.options.pathSeparator);
-        if (exclude && exclude(entry.name, path2)) continue;
-        this.pushDirectory(path2, paths, filters);
-        this.walkDirectory(this.state, path2, path2, depth - 1, this.walk);
+        let path = joinDirectoryPath(entry.name, directoryPath, this.state.options.pathSeparator);
+        if (exclude && exclude(entry.name, path)) continue;
+        this.pushDirectory(path, paths, filters);
+        this.walkDirectory(this.state, path, path, depth - 1, this.walk);
       } else if (this.resolveSymlink && entry.isSymbolicLink()) {
-        let path2 = joinPathWithBasePath(entry.name, directoryPath);
-        this.resolveSymlink(path2, this.state, (stat2, resolvedPath) => {
+        let path = joinPathWithBasePath(entry.name, directoryPath);
+        this.resolveSymlink(path, this.state, (stat2, resolvedPath) => {
           if (stat2.isDirectory()) {
             resolvedPath = normalizePath(resolvedPath, this.state.options);
-            if (exclude && exclude(entry.name, useRealPaths ? resolvedPath : path2 + pathSeparator)) return;
-            this.walkDirectory(this.state, resolvedPath, useRealPaths ? resolvedPath : path2 + pathSeparator, depth - 1, this.walk);
+            if (exclude && exclude(entry.name, useRealPaths ? resolvedPath : path + pathSeparator)) return;
+            this.walkDirectory(this.state, resolvedPath, useRealPaths ? resolvedPath : path + pathSeparator, depth - 1, this.walk);
           } else {
-            resolvedPath = useRealPaths ? resolvedPath : path2;
+            resolvedPath = useRealPaths ? resolvedPath : path;
             const filename = basename2(resolvedPath);
             const directoryPath$1 = normalizePath(dirname2(resolvedPath), this.state.options);
             resolvedPath = this.joinPath(filename, directoryPath$1);
@@ -10774,7 +10954,7 @@ var Builder = class {
       isMatch = globFn(patterns, ...options);
       this.globCache[patterns.join("\0")] = isMatch;
     }
-    this.options.filters.push((path2) => isMatch(path2));
+    this.options.filters.push((path) => isMatch(path));
     return this;
   }
 };
@@ -10849,19 +11029,19 @@ function buildRelative(cwd, root) {
     return p[p.length - 1] === "/" && result !== "" ? `${result}/` : result || ".";
   };
 }
-function ensureNonDriveRelativePath(path2) {
-  return path2.replace(DRIVE_RELATIVE_PATH, (match) => `${match}/`);
+function ensureNonDriveRelativePath(path) {
+  return path.replace(DRIVE_RELATIVE_PATH, (match) => `${match}/`);
 }
 var splitPatternOptions = { parts: true };
-function splitPattern(path2) {
+function splitPattern(path) {
   var _result$parts;
-  const result = import_picomatch.default.scan(path2, splitPatternOptions);
-  return ((_result$parts = result.parts) === null || _result$parts === void 0 ? void 0 : _result$parts.length) ? result.parts : [path2];
+  const result = import_picomatch.default.scan(path, splitPatternOptions);
+  return ((_result$parts = result.parts) === null || _result$parts === void 0 ? void 0 : _result$parts.length) ? result.parts : [path];
 }
 var POSIX_UNESCAPED_GLOB_SYMBOLS = /(?<!\\)([()[\]{}*?|]|^!|[!+@](?=\()|\\(?![()[\]{}!*+?@|]))/g;
 var WIN32_UNESCAPED_GLOB_SYMBOLS = /(?<!\\)([()[\]{}]|^!|[!+@](?=\())/g;
-var escapePosixPath = (path2) => path2.replace(POSIX_UNESCAPED_GLOB_SYMBOLS, "\\$&");
-var escapeWin32Path = (path2) => path2.replace(WIN32_UNESCAPED_GLOB_SYMBOLS, "\\$&");
+var escapePosixPath = (path) => path.replace(POSIX_UNESCAPED_GLOB_SYMBOLS, "\\$&");
+var escapeWin32Path = (path) => path.replace(WIN32_UNESCAPED_GLOB_SYMBOLS, "\\$&");
 var escapePath = isWin ? escapeWin32Path : escapePosixPath;
 function isDynamicPattern(pattern, options) {
   if ((options === null || options === void 0 ? void 0 : options.caseSensitiveMatch) === false) return true;
@@ -10968,13 +11148,13 @@ function buildCrawler(options, patterns) {
   if (options.deep !== void 0) maxDepth = Math.round(options.deep - props.depthOffset);
   const crawler = new Builder({
     filters: [debug ? (p, isDirectory) => {
-      const path2 = format(p, isDirectory);
-      const matches = matcher(path2) && !ignore(path2);
-      if (matches) log(`matched ${path2}`);
+      const path = format(p, isDirectory);
+      const matches = matcher(path) && !ignore(path);
+      if (matches) log(`matched ${path}`);
       return matches;
     } : (p, isDirectory) => {
-      const path2 = format(p, isDirectory);
-      return matcher(path2) && !ignore(path2);
+      const path = format(p, isDirectory);
+      return matcher(path) && !ignore(path);
     }],
     exclude: debug ? (_, p) => {
       const skipped = excludePredicate(_, p);
@@ -11200,10 +11380,10 @@ function renderExplanation(e) {
   } else
     lines.push("it has not been evaluated yet.");
   if (e.now.upToDate)
-    lines.push("now: up to date; the next msh run will use the cache.");
+    lines.push(`now: up to date; the next ${mshCommand("run")} will use the cache.`);
   else {
     const maybe = e.now.reasons.some((r) => r.includes("will run again first"));
-    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : "now: the next msh run will run it again because:");
+    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : `now: the next ${mshCommand("run")} will run it again because:`);
     for (const r of e.now.reasons)
       lines.push(`  - ${r}`);
   }
@@ -11211,10 +11391,11 @@ function renderExplanation(e) {
 }
 
 // packages/core/dist/engine.js
+import { randomUUID as randomUUID4 } from "node:crypto";
 import { spawn } from "node:child_process";
-import { closeSync, createWriteStream, existsSync as existsSync6, openSync, readFileSync as readFileSync6, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { closeSync, createWriteStream, existsSync as existsSync6, openSync, readFileSync as readFileSync8, rmSync as rmSync3, writeFileSync as writeFileSync6 } from "node:fs";
 import { availableParallelism } from "node:os";
-import { resolve as resolve5 } from "node:path";
+import { basename as basename4, resolve as resolve5 } from "node:path";
 
 // packages/core/dist/budget.js
 function budgetUse(events) {
@@ -11266,10 +11447,10 @@ function addNote(store, role, text2, by = "lead") {
 `);
 }
 function readNotes(store, role, maxChars = 2e3) {
-  const path2 = file(store, role);
-  if (!existsSync3(path2))
+  const path = file(store, role);
+  if (!existsSync3(path))
     return "";
-  const text2 = readFileSync4(path2, "utf8");
+  const text2 = readFileSync4(path, "utf8");
   if (text2.length <= maxChars)
     return text2.trimEnd();
   const cut = text2.slice(-maxChars);
@@ -11277,516 +11458,119 @@ function readNotes(store, role, maxChars = 2e3) {
 ${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
 }
 
-// packages/core/dist/members.js
-var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync4, readFileSync as readFileSync5, renameSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join5 } from "node:path";
-var DEFAULT_MAX_MEMBERS = 8;
-var DEFAULT_MAX_PER_TEAM = 4;
-var path = (store) => join5(store.dir, "members.json");
-function loadMembers(store) {
-  if (!existsSync4(path(store)))
-    return {};
-  try {
-    return JSON.parse(readFileSync5(path(store), "utf8"));
-  } catch {
-    return {};
-  }
-}
-function saveMembers(store, members) {
-  const tmp = `${path(store)}.${process.pid}.tmp`;
-  writeFileSync3(tmp, JSON.stringify(members, null, 2) + "\n");
-  renameSync(tmp, path(store));
-}
-function updateMember(store, name, patch) {
-  const members = loadMembers(store);
-  const prev = members[name];
-  if (!prev && (!patch.team || !patch.roles))
-    throw new Error(`unknown member ${name}: give --team and --role`);
-  const next = { state: "idle", ...prev, ...patch, lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
-  members[name] = next;
-  saveMembers(store, members);
-  return next;
-}
-var alive = (m) => m.state !== "dead";
-function checkHire(graph, members, team, count, except) {
-  if (!(team in (graph.teams ?? {})))
-    throw new Error(`unknown team: ${team}. add it first: msh team add ${team}`);
-  const live = Object.entries(members).filter(([n, m]) => alive(m) && n !== except);
-  const max = graph.org?.maxMembers ?? DEFAULT_MAX_MEMBERS;
-  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
-  if (live.length + count > max)
-    throw new Error(`member limit: ${live.length}/${max} already (org.maxMembers)`);
-  const inTeam = live.filter(([, m]) => m.team === team).length;
-  if (inTeam + count > perTeam)
-    throw new Error(`team ${team} limit: ${inTeam}/${perTeam} already (org.maxPerTeam)`);
-}
-function memberWork(state, m) {
-  const graph = state.graph;
-  const ready = [];
-  const open = [];
-  if (!graph)
-    return { ready, open };
-  for (const [id, node] of Object.entries(graph.nodes)) {
-    if (!canTake(graph, node, m))
-      continue;
-    const s = state.nodes.get(id)?.status ?? "pending";
-    if (s === "ready")
-      ready.push(id);
-    if (!isTerminal(s))
-      open.push(id);
-  }
-  return { ready, open };
-}
-var busyWith = (state, name) => [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === name)?.[0];
-var ATTENTION_PATTERNS = [
-  /Do you want to proceed\?/i,
-  /Yes, I trust this folder/i,
-  /Do you want to (make this edit|create|allow)/i,
-  /\(y\/n\)/i,
-  /Press Enter to continue/i,
-  /Allow command\?/i,
-  /approval required/i
-];
-function attentionLine(screen) {
-  const tail = screen.split("\n").filter((l) => l.trim() !== "").slice(-15);
-  return tail.find((l) => ATTENTION_PATTERNS.some((p) => p.test(l)))?.trim();
-}
-var NUDGE_AFTER_MS = 3e3;
-var STARTING_TOO_LONG_MS = 12e4;
-var RENUDGE_MS = 6e4;
-function nudgeText(name) {
-  return `[msh] Work is ready for you. Run: msh work --as ${name}`;
-}
-function reconcileMembers(store, adapters2) {
-  const result = { released: [], nudged: [], dead: [], moved: [] };
-  const members = loadMembers(store);
-  if (Object.keys(members).length === 0)
-    return result;
-  let state = deriveState(store.events());
-  const changed = /* @__PURE__ */ new Set();
-  const now = Date.now();
-  const reported = /* @__PURE__ */ new Map();
-  for (const [name, m] of Object.entries(members)) {
-    if (!alive(m) || !m.term || !m.target)
-      continue;
-    const adapter5 = adapters2[m.term];
-    if (!adapter5)
-      continue;
-    let st;
-    try {
-      st = adapter5.status?.(m.target);
-    } catch {
-      st = void 0;
-    }
-    if (st)
-      reported.set(name, st);
-    if (st ? st.state !== "exited" : adapter5.alive(m.target))
-      continue;
-    m.state = "dead";
-    changed.add(name);
-    result.dead.push(name);
-    const mine = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimedBy === name).map(([id]) => id);
-    if (mine.length > 0) {
-      store.append({ type: "release", ids: mine, reason: `member ${name} is gone` });
-      result.released.push(...mine);
-      state = deriveState(store.events());
-    }
-  }
-  for (const [name, m] of Object.entries(members)) {
-    if (!alive(m) || !m.term || !m.target || !adapters2[m.term])
-      continue;
-    const st = reported.get(name);
-    let line;
-    if (st)
-      line = st.state === "waiting" ? st.detail ?? "waiting for an answer" : void 0;
-    else {
-      try {
-        line = attentionLine(adapters2[m.term].read(m.target, 60));
-      } catch {
-        line = void 0;
-      }
-    }
-    if (line !== m.attention) {
-      if (line)
-        m.attention = line;
-      else
-        delete m.attention;
-      changed.add(name);
-    }
-  }
-  for (const [name, m] of Object.entries(members)) {
-    if (!alive(m))
-      continue;
-    const task = busyWith(state, name);
-    if (m.moveTo && !task) {
-      m.team = m.moveTo;
-      delete m.moveTo;
-      changed.add(name);
-      result.moved.push(name);
-    }
-    if (!m.term || !m.target || !adapters2[m.term] || task || m.attention)
-      continue;
-    if (m.state === "starting" || m.state === "busy")
-      continue;
-    if (reported.get(name)?.state === "working")
-      continue;
-    if (memberWork(state, { name, ...m }).ready.length === 0)
-      continue;
-    if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS)
-      continue;
-    if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS)
-      continue;
-    adapters2[m.term].send(m.target, nudgeText(name));
-    m.state = "nudged";
-    m.nudgedAt = (/* @__PURE__ */ new Date()).toISOString();
-    changed.add(name);
-    result.nudged.push(name);
-  }
-  if (changed.size > 0) {
-    const latest = loadMembers(store);
-    for (const name of changed) {
-      const cur = latest[name];
-      if (!cur || cur.lastSeen === members[name].lastSeen)
-        latest[name] = members[name];
-    }
-    saveMembers(store, latest);
-  }
-  return result;
-}
-function bootPrompt(name, team, roles, owns, worktree) {
-  return [
-    `You are "${name}", a member of team "${team}" with role(s) ${roles.join(", ")}, in a task graph run by msh.`,
-    owns.length > 0 ? `Your team owns: ${owns.join(", ")}. Changes outside it are reported to the lead.` : "",
-    worktree ? `You work in your own copy of the project (a git worktree at ${worktree}); other members do not see your edits until you finish a task with msh done, which applies them to the main tree. Do not commit, and do not edit the main project folder.` : "Other members work in this directory at the same time.",
-    "Write and change files with your file editing tools, never with shell heredocs, echo or sed: shell edits stop for a permission prompt that nobody may be watching. Keep shell commands simple (msh, npm, node), one command per call, with no multi-line strings and no > or quotes inside arguments. For longer text (a note, a question, a summary), write it to a file under .mshr/tmp/ with your file tool and pass --file <path> instead of the text.",
-    `Loop: run \`msh work --as ${name}\`. It waits for a task meant for you and prints it.`,
-    'Do only that task. Then run `msh done <id> --summary "<one line>"` (or `msh fail <id> --reason "..."`) and run msh work again.',
-    `If you need a decision from another role or team, ask: \`msh ask --role <role> "<question>" --as ${name} --wait\`.`,
-    `Record conventions or decisions others in your role must follow: \`msh note --role <role> "<text>" --as ${name}\`.`,
-    "If msh work says there is no task yet or none left, stop and wait; msh will message you when work is ready."
-  ].filter(Boolean).join(" ");
-}
-var ASK_STALL_MS = 6e4;
-function signalKey(s) {
-  switch (s.kind) {
-    case "unassigned":
-      return `unassigned:${s.nodes.join(",")}`;
-    case "no-members":
-      return `no-members:${s.team ?? "*"}:${s.role ?? ""}:${s.nodes.join(",")}`;
-    case "imbalance":
-      return `imbalance:${s.team}`;
-    case "boundary":
-      return `boundary:${s.node}`;
-    case "attention":
-      return `attention:${s.member}:${s.line}`;
-    case "idle-members":
-      return `idle-members:${s.members.join(",")}`;
-    case "stuck-ask":
-      return `stuck-ask:${s.node}:${s.deadlock ? "deadlock" : "slow"}`;
-  }
-}
-function orgSignals(state, members, touched = [], now = Date.now()) {
-  const graph = state.graph;
-  if (!graph)
-    return [];
-  const signals = [];
-  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id);
-  const unassigned = ready.filter((id) => routeOf(graph, graph.nodes[id]).kind === "lead");
-  if (unassigned.length > 0)
-    signals.push({ kind: "unassigned", nodes: unassigned });
-  const live = Object.entries(members).filter(([, m]) => alive(m));
-  const byTeam = /* @__PURE__ */ new Map();
-  for (const id of ready) {
-    const r = routeOf(graph, graph.nodes[id]);
-    if (r.kind === "team")
-      byTeam.set(r.team, [...byTeam.get(r.team) ?? [], id]);
-  }
-  const roleNodes = ready.filter((id) => routeOf(graph, graph.nodes[id]).kind === "role");
-  const orphanRole = roleNodes.filter((id) => !live.some(([n, m]) => canTake(graph, graph.nodes[id], { name: n, ...m })));
-  if (orphanRole.length > 0) {
-    const role = graph.nodes[orphanRole[0]].role;
-    signals.push({ kind: "no-members", nodes: orphanRole, ...role ? { role } : {} });
-  }
-  for (const [team, nodes] of byTeam) {
-    const inTeam = live.filter(([, m]) => m.team === team && !m.moveTo);
-    const untakeable = nodes.filter((id) => !inTeam.some(([n, m]) => canTake(graph, graph.nodes[id], { name: n, ...m })));
-    if (untakeable.length > 0) {
-      const role = graph.nodes[untakeable[0]].role;
-      signals.push({ kind: "no-members", team, nodes: untakeable, ...role ? { role } : {} });
-      continue;
-    }
-    const freeHere = inTeam.filter(([n]) => !busyWith(state, n));
-    if (nodes.length >= 2 && freeHere.length === 0) {
-      const couldTake = (n, m) => nodes.some((id) => canTake(graph, graph.nodes[id], { name: n, ...m, team }));
-      const idleElsewhere = live.filter(([n, m]) => m.team !== team && !busyWith(state, n) && memberWork(state, m).ready.length === 0 && couldTake(n, m)).map(([n]) => n);
-      if (idleElsewhere.length > 0)
-        signals.push({ kind: "imbalance", team, waiting: nodes.length, idle: idleElsewhere });
-    }
-  }
-  for (const [name, m] of live) {
-    if (m.attention)
-      signals.push({ kind: "attention", member: name, line: m.attention });
-    else if (m.state === "starting" && now - Date.parse(m.lastSeen) > STARTING_TOO_LONG_MS) {
-      signals.push({ kind: "attention", member: name, line: "has not called msh work for over 2 minutes since it started" });
-    }
-  }
-  const anyOpen = [...state.nodes].some(([id, ns]) => graph.nodes[id]?.agent !== void 0 && !isTerminal(ns.status));
-  if (anyOpen) {
-    const idle = live.filter(([n, m]) => m.state !== "starting" && !busyWith(state, n) && memberWork(state, m).open.length === 0).map(([n]) => n);
-    if (idle.length > 0)
-      signals.push({ kind: "idle-members", members: idle });
-  }
-  signals.push(...stuckAsks(state, live, now));
-  for (const t of touched) {
-    if (t.outside.length > 0)
-      signals.push({ kind: "boundary", node: t.node, team: t.team, files: t.outside });
-  }
-  return signals;
-}
-function stuckAsks(state, live, now) {
-  const graph = state.graph;
-  const out = [];
-  const waitingAskers = /* @__PURE__ */ new Set();
-  for (const [id, ns] of state.nodes) {
-    const node = graph.nodes[id];
-    if (node?.askedBy && node.askWaits && !isTerminal(ns.status) && ns.status !== "claimed")
-      waitingAskers.add(node.askedBy);
-  }
-  for (const [id, ns] of state.nodes) {
-    const node = graph.nodes[id];
-    if (!node?.askedBy || !node.role || ns.status !== "ready" || !ns.readyAt)
-      continue;
-    const age = now - Date.parse(ns.readyAt);
-    const answerers = live.filter(([n, m]) => canTake(graph, node, { name: n, ...m })).map(([n]) => n);
-    if (answerers.length === 0)
-      continue;
-    const deadlock = answerers.every((n) => waitingAskers.has(n) && busyWith(state, n) !== void 0);
-    if (!deadlock && age < ASK_STALL_MS)
-      continue;
-    out.push({ kind: "stuck-ask", node: id, asker: node.askedBy, role: node.role, waitingSec: Math.round(age / 1e3), answerers, deadlock });
-  }
-  return out;
-}
-function describeSignal(s) {
-  switch (s.kind) {
-    case "unassigned":
-      return `unassigned nodes ready: ${s.nodes.join(", ")} (do them with msh next, or msh assign <id> --team <t>)`;
-    case "no-members":
-      return s.team ? `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (msh members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or msh assign)` : `nodes ${s.nodes.join(", ")} need a member with role ${s.role} (from another team, for reviews) and nobody has it (msh members up / msh move --role, or msh assign <id> --lead)`;
-    case "imbalance":
-      return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (msh move <member> --team ${s.team}, or msh assign)`;
-    case "boundary":
-      return `node ${s.node} (team ${s.team}) changed files owned by others: ${s.files.map((f) => `${f.file} [${f.owner}]`).join(", ")} (review, or msh assign to the owner)`;
-    case "attention":
-      return `member ${s.member} needs a person: ${s.line} (answer it in the member's terminal)`;
-    case "idle-members":
-      return `members with nothing left in their team: ${s.members.join(", ")} (msh move <member> --team <t> to help elsewhere, or msh members down <member>)`;
-    case "stuck-ask":
-      return s.deadlock ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: msh next ${s.node}, then msh done ${s.node} --summary "...")` : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with msh next ${s.node}, or msh members up --role ${s.role})`;
-  }
-}
-function dirtyFiles(root) {
-  try {
-    const list2 = execFileSync2("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && !f.startsWith(".mshr/"));
-    return [...new Set(list2)];
-  } catch {
-    return null;
-  }
-}
-var mtime = (root, f) => {
-  try {
-    return statSync3(join5(root, f)).mtimeMs;
-  } catch {
-    return void 0;
+// packages/core/dist/assign.js
+var Refusal = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "Refusal";
   }
 };
-var snapshotPath = (store, id) => join5(store.runDir(id), "claim-files.json");
-function snapshotClaim(store, id) {
-  const files = dirtyFiles(store.root);
-  if (!files)
-    return;
-  const snap = Object.fromEntries(files.map((f) => [f, mtime(store.root, f) ?? 0]));
-  writeFileSync3(snapshotPath(store, id), JSON.stringify(snap));
+var isAgent = (state, id) => state.graph?.nodes[id]?.agent !== void 0 && state.nodes.has(id);
+function held(state, id, token) {
+  if (!isAgent(state, id))
+    throw new Refusal("not-agent", `not an agent node: ${id}`);
+  const ns = state.nodes.get(id);
+  if (ns.status === "claimed" && ns.claimToken === token)
+    return ns;
+  const now = ns.status === "claimed" ? "it was handed to someone else" : `it is now ${ns.status}`;
+  throw new Refusal("not-yours", `node ${id} is no longer assigned to you (your claim expired, was released or taken over, and ${now}). Nothing was recorded; stop working on it.`);
 }
-function changedFiles(store, id, sinceMs) {
-  const files = dirtyFiles(store.root);
-  if (!files)
-    return [];
-  let snap;
-  try {
-    snap = JSON.parse(readFileSync5(snapshotPath(store, id), "utf8"));
-  } catch {
-    snap = void 0;
+function finishable(state, id, token) {
+  const ns = held(state, id, token);
+  if (ns.claimedBy !== void 0 && ns.claimWorkspace === void 0) {
+    throw new Refusal("old-claim", `node ${id} was assigned by an older msh that did not record ${ns.claimedBy}'s workspace, so its changes cannot be applied. Nothing was recorded; run ${mshCommand("release")} ${id} and have it claimed again.`);
   }
-  return files.filter((f) => {
-    const t = mtime(store.root, f);
-    if (t === void 0)
-      return false;
-    return snap ? snap[f] !== t : t >= sinceMs - 1e3;
+  return ns;
+}
+function decide(state, cmd) {
+  switch (cmd.type) {
+    case "claim": {
+      if (!isAgent(state, cmd.id))
+        throw new Refusal("not-agent", `not an agent node: ${cmd.id}`);
+      const ns = state.nodes.get(cmd.id);
+      if (ns.status !== "ready")
+        throw new Refusal("not-ready", `node ${cmd.id} is ${ns.status}, not ready`);
+      if (cmd.workspace === void 0 !== (cmd.base === void 0))
+        throw new Refusal("not-ready", `claim of ${cmd.id}: a workspace needs its base commit`);
+      return [
+        {
+          type: "claim",
+          id: cmd.id,
+          token: cmd.token,
+          ...cmd.by ? { by: cmd.by.name, session: cmd.by.session } : {},
+          // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
+          workspace: cmd.workspace ?? null,
+          ...cmd.workspace ? { base: cmd.base } : {}
+        }
+      ];
+    }
+    case "takeover": {
+      if (!isAgent(state, cmd.id))
+        throw new Refusal("not-agent", `not an agent node: ${cmd.id}`);
+      const ns = state.nodes.get(cmd.id);
+      if (!["ready", "failed", "claimed"].includes(ns.status)) {
+        throw new Refusal("not-ready", `node ${cmd.id} is ${ns.status}; only a ready, claimed or failed node can be taken over`);
+      }
+      return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
+    }
+    case "revoke": {
+      if (!("ids" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
+        throw new Error("revoke by session needs a session id");
+      const ids = [...state.nodes].filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session)).map(([id]) => id);
+      if (ids.length === 0)
+        return [];
+      const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id).claimToken ?? ""]));
+      return [{ type: "release", ids, reason: cmd.reason, tokens }];
+    }
+    case "stage": {
+      held(state, cmd.id, cmd.token);
+      return [{ type: "stage", id: cmd.id, token: cmd.token, to: cmd.to, plan: cmd.plan }];
+    }
+    case "applied": {
+      const ns = held(state, cmd.id, cmd.token);
+      if (ns.staged !== cmd.to)
+        throw new Refusal("not-staged", `node ${cmd.id}: ${cmd.to.slice(0, 10)} was not staged for applying`);
+      return [{ type: "applied", id: cmd.id, token: cmd.token, to: cmd.to }];
+    }
+    case "finish": {
+      const ns = finishable(state, cmd.id, cmd.token);
+      if (ns.staged !== void 0 && ns.staged !== ns.checkpoint) {
+        throw new Refusal("unconfirmed-apply", `node ${cmd.id}: changes staged for the main tree were not confirmed as applied; run ${mshCommand("done")} again`);
+      }
+      return [
+        {
+          type: "finish",
+          id: cmd.id,
+          status: "succeeded",
+          key: ns.key,
+          outputHash: cmd.outputHash,
+          summary: cmd.summary,
+          ...cmd.result !== void 0 ? { result: cmd.result } : {},
+          claim: cmd.token
+        }
+      ];
+    }
+    case "fail": {
+      const ns = held(state, cmd.id, cmd.token);
+      return [{ type: "finish", id: cmd.id, status: "failed", key: ns.key, summary: cmd.reason, claim: cmd.token }];
+    }
+  }
+}
+function transition(store, cmd) {
+  return store.withLock(() => {
+    const events = decide(deriveState(store.events()), cmd);
+    for (const e of events)
+      store.append(e);
+    return events;
   });
 }
-function detectTouched(store, state, id, claimedAt, known) {
-  const graph = state.graph;
-  const node = graph?.nodes[id];
-  if (!graph || !node?.team || !graph.teams)
-    return null;
-  const files = known ?? changedFiles(store, id, Date.parse(claimedAt));
-  const owners = Object.entries(graph.teams).map(([name, t]) => ({ name, match: (0, import_picomatch2.default)(t.owns ?? [], { dot: true }) }));
-  const activeTeams = /* @__PURE__ */ new Set();
-  for (const [nid, ns] of state.nodes) {
-    const other = graph.nodes[nid];
-    if (!other?.team || other.team === node.team)
-      continue;
-    const overlapped = ns.status === "claimed" || ns.status === "running" || ns.finishedAt !== void 0 && ns.finishedAt >= claimedAt;
-    if (overlapped)
-      activeTeams.add(other.team);
-  }
-  const outside = [];
-  for (const file3 of files) {
-    const owner = owners.find((o) => o.match(file3))?.name;
-    if (owner && owner !== node.team && (known || !activeTeams.has(owner)))
-      outside.push({ file: file3, owner });
-  }
-  return { node: id, team: node.team, files, outside };
-}
-function membersActive(state, members) {
-  for (const [name, m] of Object.entries(members)) {
-    if (!alive(m))
-      continue;
-    if (busyWith(state, name))
-      return true;
-    if (memberWork(state, m).ready.length > 0)
-      return true;
-  }
-  return false;
-}
-function isolationOf(graph, team) {
-  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
-}
-function sharePaths(graph) {
-  return graph.org?.share ?? ["node_modules"];
-}
 
-// packages/core/dist/worktree.js
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { existsSync as existsSync5, mkdirSync as mkdirSync3, rmSync as rmSync2, symlinkSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename as basename3, dirname as dirname3, join as join6 } from "node:path";
-function git(cwd, args, env, input) {
-  return execFileSync3("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-    input,
-    stdio: ["pipe", "pipe", "pipe"],
-    maxBuffer: 256 * 1024 * 1024
-  }).trim();
-}
-var IDENT = { GIT_AUTHOR_NAME: "mshr", GIT_AUTHOR_EMAIL: "mshr@localhost", GIT_COMMITTER_NAME: "mshr", GIT_COMMITTER_EMAIL: "mshr@localhost" };
-function excludes(cwd, share) {
-  return share.filter((p) => {
-    try {
-      git(cwd, ["check-ignore", "-q", p]);
-      return false;
-    } catch {
-      return true;
-    }
-  }).map((p) => `:(exclude)${p}`);
-}
-function isGitRepo(root) {
-  try {
-    return git(root, ["rev-parse", "--is-inside-work-tree"]) === "true";
-  } catch {
-    return false;
-  }
-}
-function worktreePath(root, member) {
-  const base = process.env.MSHR_WORKTREES ?? join6(process.env.XDG_CACHE_HOME ?? join6(homedir(), ".cache"), "mshr", "worktrees");
-  return join6(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, member);
-}
-function snapshotCommit(store) {
-  const root = store.root;
-  const index = join6(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
-  mkdirSync3(dirname3(index), { recursive: true });
-  const env = { GIT_INDEX_FILE: index };
-  try {
-    let head = null;
-    try {
-      head = git(root, ["rev-parse", "--verify", "HEAD"]);
-      git(root, ["read-tree", head], env);
-    } catch {
-      head = null;
-    }
-    git(root, ["add", "-A", "--", ".", ...excludes(root, [".mshr"])], env);
-    const tree = git(root, ["write-tree"], env);
-    return git(root, ["commit-tree", tree, ...head ? ["-p", head] : [], "-m", "mshr snapshot"], IDENT);
-  } finally {
-    rmSync2(index, { force: true });
-  }
-}
-function ensureWorktree(store, member, share) {
-  const path2 = worktreePath(store.root, member);
-  if (!existsSync5(join6(path2, ".git"))) {
-    rmSync2(path2, { recursive: true, force: true });
-    mkdirSync3(dirname3(path2), { recursive: true });
-    git(store.root, ["worktree", "add", "--detach", path2, snapshotCommit(store)]);
-  }
-  for (const rel of share) {
-    const src = join6(store.root, rel);
-    const dst = join6(path2, rel);
-    if (existsSync5(src) && !existsSync5(dst)) {
-      mkdirSync3(dirname3(dst), { recursive: true });
-      symlinkSync(src, dst);
-    }
-  }
-  return path2;
-}
-function syncWorktree(store, path2, share) {
-  const snap = snapshotCommit(store);
-  const excl = excludes(path2, share);
-  let leftover;
-  if (git(path2, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
-    git(path2, ["add", "-A", "--", ".", ...excl]);
-    git(path2, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
-    leftover = git(path2, ["rev-parse", "HEAD"]);
-  }
-  git(path2, ["checkout", "--quiet", "--force", "--detach", snap]);
-  return { base: snap, ...leftover ? { leftover } : {} };
-}
-function applyWorktree(store, path2, base, message, share) {
-  git(path2, ["add", "-A", "--", ".", ...excludes(path2, share)]);
-  if (git(path2, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
-    git(path2, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
-  }
-  const commit = git(path2, ["rev-parse", "HEAD"]);
-  const files = git(path2, ["diff", "--name-only", base, commit]).split("\n").filter(Boolean);
-  if (files.length === 0)
-    return { ok: true, files, commit };
-  const patch = execFileSync3("git", ["diff", "--binary", base, commit], { cwd: path2, maxBuffer: 256 * 1024 * 1024 });
-  try {
-    execFileSync3("git", ["apply", "--whitespace=nowarn", "-"], { cwd: store.root, input: patch, stdio: ["pipe", "pipe", "pipe"] });
-    return { ok: true, files, commit };
-  } catch (e) {
-    const err = e.stderr?.toString().trim() ?? String(e);
-    return { ok: false, files, commit, error: err.split("\n").slice(0, 6).join("\n") };
-  }
-}
-function removeWorktree(store, member) {
-  const path2 = worktreePath(store.root, member);
-  if (!existsSync5(path2))
-    return;
-  try {
-    git(store.root, ["worktree", "remove", "--force", path2]);
-  } catch {
-    rmSync2(path2, { recursive: true, force: true });
-    try {
-      git(store.root, ["worktree", "prune"]);
-    } catch {
-    }
-  }
-}
+// packages/core/dist/session.js
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { existsSync as existsSync5, readFileSync as readFileSync6, renameSync as renameSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join6 } from "node:path";
 
 // packages/core/dist/patch.js
 var PatchError = class extends Error {
@@ -11973,11 +11757,19 @@ function expand(op, nodes, templates, touched, removed, errors) {
   }
   templates[op.id] = { node: structuredClone(spec), instances: fresh, listHash: op.listHash, waiters: [...waiters] };
 }
-function patchGraph(store, ops) {
-  return store.withLock(() => patchLocked(store, ops));
+var StaleGraph = class extends Error {
+  constructor() {
+    super("the graph changed since these edits were computed; nothing was recorded");
+    this.name = "StaleGraph";
+  }
+};
+function patchGraph(store, ops, opts = {}) {
+  return store.withLock(() => patchLocked(store, ops, opts.rev));
 }
-function patchLocked(store, ops) {
+function patchLocked(store, ops, rev) {
   const state = deriveState(store.events());
+  if (rev !== void 0 && state.rev !== rev)
+    throw new StaleGraph();
   if (!state.graph) {
     const result2 = applyPatch({ version: 1, nodes: {} }, ops);
     store.append({ type: "plan", graph: result2.graph });
@@ -11985,18 +11777,950 @@ function patchLocked(store, ops) {
   }
   const result = applyPatch(state.graph, ops);
   store.append({ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes });
-  const toRelease = result.assigned.filter((id) => state.nodes.get(id)?.status === "claimed");
-  if (toRelease.length > 0)
-    store.append({ type: "release", ids: toRelease, reason: "reassigned" });
+  if (result.assigned.length > 0)
+    for (const e of decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" }))
+      store.append(e);
   return result;
 }
 
+// packages/core/dist/worktree.js
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { existsSync as existsSync4, lstatSync, mkdirSync as mkdirSync3, readFileSync as readFileSync5, renameSync as renameSync2, rmSync as rmSync2, symlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { homedir } from "node:os";
+import { basename as basename3, dirname as dirname3, join as join5 } from "node:path";
+function git(cwd, args, env, input) {
+  return execFileSync2("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+    input,
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 256 * 1024 * 1024
+  }).trim();
+}
+var IDENT = { GIT_AUTHOR_NAME: "mshr", GIT_AUTHOR_EMAIL: "mshr@localhost", GIT_COMMITTER_NAME: "mshr", GIT_COMMITTER_EMAIL: "mshr@localhost" };
+function excludes(cwd, share) {
+  return share.filter((p) => {
+    try {
+      git(cwd, ["check-ignore", "-q", p]);
+      return false;
+    } catch {
+      return true;
+    }
+  }).map((p) => `:(exclude)${p}`);
+}
+function isGitRepo(root) {
+  try {
+    return git(root, ["rev-parse", "--is-inside-work-tree"]) === "true";
+  } catch {
+    return false;
+  }
+}
+function worktreePath(root, graph, owner) {
+  const base = process.env.MSHR_WORKTREES ?? join5(process.env.XDG_CACHE_HOME ?? join5(homedir(), ".cache"), "mshr", "worktrees");
+  const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
+  return join5(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
+}
+function snapshotCommit(store) {
+  const root = store.root;
+  const index = join5(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
+  mkdirSync3(dirname3(index), { recursive: true });
+  const env = { GIT_INDEX_FILE: index };
+  try {
+    let head = null;
+    try {
+      head = git(root, ["rev-parse", "--verify", "HEAD"]);
+      git(root, ["read-tree", head], env);
+    } catch {
+      head = null;
+    }
+    git(root, ["add", "-A", "--", ".", ...excludes(root, [".mshr"])], env);
+    const tree = git(root, ["write-tree"], env);
+    return git(root, ["commit-tree", tree, ...head ? ["-p", head] : [], "-m", "mshr snapshot"], IDENT);
+  } finally {
+    rmSync2(index, { force: true });
+  }
+}
+function ensureWorktree(store, owner, share) {
+  const path = worktreePath(store.root, store.graph, owner);
+  if (!existsSync4(join5(path, ".git"))) {
+    rmSync2(path, { recursive: true, force: true });
+    mkdirSync3(dirname3(path), { recursive: true });
+    const snap = snapshotCommit(store);
+    git(store.root, ["worktree", "add", "--detach", path, snap]);
+    markClean(store, path, snap);
+  }
+  for (const rel of share) {
+    const src = join5(store.root, rel);
+    const dst = join5(path, rel);
+    if (existsSync4(src) && !existsSync4(dst)) {
+      mkdirSync3(dirname3(dst), { recursive: true });
+      symlinkSync(src, dst);
+    }
+  }
+  return path;
+}
+var worktreeId = (path) => basename3(path);
+var cleanRef = (path) => `refs/mshr/clean/${worktreeId(path)}`;
+function markClean(store, path, commit) {
+  git(store.root, ["update-ref", cleanRef(path), commit]);
+}
+var keptRef = (path, commit) => `refs/mshr/kept/${worktreeId(path)}/${commit}`;
+function preserveWork(store, path, share) {
+  const excl = excludes(path, share);
+  if (git(path, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
+    git(path, ["add", "-A", "--", ".", ...excl]);
+    git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
+  }
+  const head = git(path, ["rev-parse", "HEAD"]);
+  let clean;
+  try {
+    clean = git(store.root, ["rev-parse", "--verify", "--quiet", cleanRef(path)]);
+  } catch {
+    clean = void 0;
+  }
+  if (head === clean)
+    return void 0;
+  git(store.root, ["update-ref", keptRef(path, head), head]);
+  return head;
+}
+function syncWorktree(store, path, share) {
+  const snap = store.withTreeLock(() => snapshotCommit(store));
+  const leftover = preserveWork(store, path, share);
+  git(path, ["checkout", "--quiet", "--force", "--detach", snap]);
+  markClean(store, path, snap);
+  return { base: snap, ...leftover ? { leftover } : {} };
+}
+function commitWorkspace(path, message, share) {
+  git(path, ["add", "-A", "--", ".", ...excludes(path, share)]);
+  if (git(path, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
+    git(path, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
+  }
+  return git(path, ["rev-parse", "HEAD"]);
+}
+function changedBetween(path, from, to) {
+  return gitRaw(path, ["diff", "--name-only", "-z", "--no-renames", from, to]).toString("utf8").split("\0").filter(Boolean);
+}
+function gitRaw(cwd, args, env, input) {
+  return execFileSync2("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+}
+var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
+function withTempIndex(store, fn) {
+  const index = join5(store.dir, "tmp", `index-${process.pid}-${randomUUID2()}`);
+  mkdirSync3(dirname3(index), { recursive: true });
+  try {
+    return fn({ GIT_INDEX_FILE: index });
+  } finally {
+    rmSync2(index, { force: true });
+  }
+}
+function loadMain(store, env, paths) {
+  gitRaw(store.root, ["read-tree", "--empty"], env);
+  const files = paths.filter((p) => {
+    try {
+      return !lstatSync(join5(store.root, p)).isDirectory();
+    } catch {
+      return true;
+    }
+  });
+  if (files.length > 0)
+    gitRaw(store.root, ["update-index", "--add", "--remove", "-z", "--stdin"], env, files.join("\0") + "\0");
+}
+function entries(store, tree) {
+  const out = /* @__PURE__ */ new Map();
+  for (const rec of gitRaw(store.root, ["ls-tree", "-r", "-z", tree]).toString("utf8").split("\0").filter(Boolean)) {
+    const tab = rec.indexOf("	");
+    const [mode, , sha] = rec.slice(0, tab).split(" ");
+    out.set(rec.slice(tab + 1), `${mode} ${sha}`);
+  }
+  return out;
+}
+function planApply(store, path, from, to, key) {
+  const files = changedBetween(path, from, to);
+  return store.withTreeLock(() => withTempIndex(store, (env) => {
+    try {
+      loadMain(store, env, files);
+      const before = gitRaw(store.root, ["write-tree"], env).toString().trim();
+      const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
+      if (patch.length > 0)
+        gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
+      const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
+      const plan = { paths: files, before, after, ref: `refs/mshr/plans/${key}` };
+      keepPlan(store, plan);
+      return { ok: true, files, plan };
+    } catch (e) {
+      return { ok: false, files, error: gitError(e) };
+    }
+  }));
+}
+var planRef = (plan, which) => `${plan.ref}/${which}`;
+function keepPlan(store, plan) {
+  if (plan.paths.length === 0)
+    return;
+  gitRaw(store.root, ["update-ref", planRef(plan, "before"), plan.before]);
+  gitRaw(store.root, ["update-ref", planRef(plan, "after"), plan.after]);
+}
+function dropPlan(store, plan) {
+  if (plan.paths.length === 0)
+    return;
+  for (const which of ["before", "after"]) {
+    try {
+      gitRaw(store.root, ["update-ref", "-d", planRef(plan, which)]);
+    } catch {
+    }
+  }
+}
+function installPlan(store, plan) {
+  if (plan.paths.length === 0)
+    return { ok: true };
+  return store.withTreeLock(() => withTempIndex(store, (env) => {
+    try {
+      loadMain(store, env, plan.paths);
+      const cur = gitRaw(store.root, ["write-tree"], env).toString().trim();
+      if (cur === plan.after)
+        return { ok: true };
+      const [now, before, after] = [entries(store, cur), entries(store, plan.before), entries(store, plan.after)];
+      const moved = plan.paths.filter((p) => now.get(p) !== before.get(p) && now.get(p) !== after.get(p));
+      if (moved.length > 0) {
+        return {
+          ok: false,
+          error: `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.join(" ")}`
+        };
+      }
+      gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: gitError(e) };
+    }
+  }));
+}
+function applyWorktree(store, path, base, message, share) {
+  const commit = commitWorkspace(path, message, share);
+  return store.withTreeLock(() => {
+    const p = planApply(store, path, base, commit, `run/${randomUUID2()}`);
+    if (!p.ok)
+      return { ok: false, files: p.files, commit, error: p.error };
+    const r = installPlan(store, p.plan);
+    if (!r.ok) {
+      dropPlan(store, p.plan);
+      return { ok: false, files: p.files, commit, error: r.error };
+    }
+    try {
+      dropPlan(store, p.plan);
+      markClean(store, path, commit);
+    } catch (error) {
+      const warning = `changes applied, but could not update worktree refs: ${error instanceof Error ? error.message : String(error)}`;
+      return { ok: true, files: p.files, commit, warning };
+    }
+    return { ok: true, files: p.files, commit };
+  });
+}
+function isolationOf(graph, team) {
+  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
+}
+function sharePaths(graph) {
+  return graph.org?.share ?? ["node_modules"];
+}
+function removeWorktree(store, path) {
+  if (!existsSync4(path))
+    return;
+  try {
+    git(store.root, ["worktree", "remove", "--force", path]);
+  } catch {
+    rmSync2(path, { recursive: true, force: true });
+    try {
+      git(store.root, ["worktree", "prune"]);
+    } catch {
+    }
+  }
+}
+var keptFile = (store) => join5(store.dir, "kept-worktrees.json");
+function keptWorktrees(store) {
+  try {
+    return JSON.parse(readFileSync5(keptFile(store), "utf8"));
+  } catch {
+    return [];
+  }
+}
+function editKept(store, fn) {
+  store.withLock(() => {
+    const tmp = `${keptFile(store)}.${process.pid}.tmp`;
+    writeFileSync3(tmp, JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
+    renameSync2(tmp, keptFile(store));
+  });
+}
+function retireWorktree(store, path, share = [], owner = path) {
+  let kept;
+  if (existsSync4(join5(path, ".git"))) {
+    try {
+      kept = preserveWork(store, path, share);
+    } catch (e) {
+      const k = { owner, path, error: gitError(e) };
+      editKept(store, (list2) => [...list2.filter((x) => x.path !== path), k]);
+      throw new Error(keptHint(k, store.graph));
+    }
+  }
+  removeWorktree(store, path);
+  try {
+    git(store.root, ["update-ref", "-d", cleanRef(path)]);
+  } catch {
+  }
+  if (keptWorktrees(store).some((x) => x.path === path))
+    editKept(store, (list2) => list2.filter((x) => x.path !== path));
+  return kept;
+}
+var keptHint = (k, graph) => `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${mshCommand("worktrees clean", graph)}.`;
+function retryKeptWorktrees(store, share = []) {
+  const cleaned = [];
+  const still = [];
+  for (const k of keptWorktrees(store)) {
+    try {
+      retireWorktree(store, k.path, share, k.owner);
+      cleaned.push(k);
+    } catch (e) {
+      still.push(e.message);
+    }
+  }
+  return { cleaned, still };
+}
+
+// packages/core/dist/session.js
+var DEFAULT_MAX_MEMBERS = 8;
+var DEFAULT_MAX_PER_TEAM = 4;
+var file2 = (store) => join6(store.dir, "members.json");
+function loadMembers(store) {
+  if (!existsSync5(file2(store)))
+    return {};
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync6(file2(store), "utf8"));
+  } catch {
+    return {};
+  }
+  const members = raw && typeof raw === "object" ? raw : {};
+  for (const [name, m] of Object.entries(members)) {
+    if (typeof m?.session !== "string" || m.session === "" || m.workspace !== "worktree" && m.workspace !== "shared") {
+      throw new Error(`.mshr/members.json was written by an older msh (member ${name} has no session id). Close those members' terminals, delete .mshr/members.json and start them again.`);
+    }
+  }
+  return members;
+}
+function editMembers(store, fn) {
+  return store.withLock(() => {
+    const members = loadMembers(store);
+    const out = fn(members, deriveState(store.events()));
+    const tmp = `${file2(store)}.${process.pid}.tmp`;
+    writeFileSync4(tmp, JSON.stringify(members, null, 2) + "\n");
+    renameSync3(tmp, file2(store));
+    return out;
+  });
+}
+function newMember(graph, fields) {
+  return { state: "idle", ...fields, workspace: isolationOf(graph, fields.team), session: randomUUID3(), lastSeen: (/* @__PURE__ */ new Date()).toISOString() };
+}
+function checkMove(graph, name, m, team) {
+  const want = isolationOf(graph, team);
+  if (want !== m.workspace) {
+    throw new Error(`${name} works ${m.workspace === "worktree" ? "in its own worktree" : "in the main tree"}, but team ${team} works ${want === "worktree" ? "in worktrees" : "in the main tree"}. Its open terminal cannot switch: stop it (${mshCommand("members")} down ${name}) and start a member in ${team} instead.`);
+  }
+}
+function currentSession(members, ref) {
+  const m = members[ref.name];
+  return m && typeof ref.session === "string" && m.session === ref.session && m.state !== "dead" ? m : void 0;
+}
+var alive = (m) => m.state !== "dead";
+function checkHire(graph, members, team, count, except) {
+  if (!(team in (graph.teams ?? {})))
+    throw new Error(`unknown team: ${team}. add it first: ${mshCommand("team")} add ${team}`);
+  const live = Object.entries(members).filter(([n, m]) => alive(m) && n !== except);
+  const max = graph.org?.maxMembers ?? DEFAULT_MAX_MEMBERS;
+  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
+  if (live.length + count > max)
+    throw new Error(`member limit: ${live.length}/${max} already (org.maxMembers)`);
+  const inTeam = live.filter(([, m]) => m.team === team).length;
+  if (inTeam + count > perTeam)
+    throw new Error(`team ${team} limit: ${inTeam}/${perTeam} already (org.maxPerTeam)`);
+}
+function memberWorktree(store, ref) {
+  return worktreePath(store.root, store.graph, { member: ref.name, session: ref.session });
+}
+function memberWorkspace(store, graph, ref, info) {
+  if (info.workspace !== "worktree")
+    return void 0;
+  return ensureWorktree(store, { member: ref.name, session: ref.session }, sharePaths(graph));
+}
+function retireSession(store, ref, share) {
+  try {
+    retireWorktree(store, memberWorktree(store, ref), share, `member ${ref.name} (session ${ref.session})`);
+    return void 0;
+  } catch (e) {
+    return e.message;
+  }
+}
+var shareOf = (store) => {
+  const g = deriveState(store.events()).graph;
+  return g ? sharePaths(g) : void 0;
+};
+function joinSession(store, caller, reg) {
+  const { ref, info, replaced } = editMembers(store, (members, state) => {
+    const graph = state.graph;
+    if (!graph)
+      throw new Error("no graph");
+    const name = caller.name;
+    if (caller.session !== void 0) {
+      const cur = currentSession(members, caller);
+      if (!cur)
+        throw new Refusal("not-yours", `this terminal belongs to an earlier session of ${name}, which was stopped or replaced. Nothing was changed; stop here.`);
+      if (reg.team && reg.team !== cur.team) {
+        checkMove(graph, name, cur, reg.team);
+        checkHire(graph, members, reg.team, 1, name);
+      }
+      Object.assign(cur, { ...reg.team ? { team: reg.team } : {}, ...reg.roles?.length ? { roles: reg.roles } : {}, state: "idle", lastSeen: (/* @__PURE__ */ new Date()).toISOString() });
+      return { ref: { name, session: cur.session }, info: structuredClone(cur), replaced: void 0 };
+    }
+    const prev = members[name];
+    if (prev && alive(prev)) {
+      throw new Refusal("not-yours", `member ${name} is already registered by another session. Pass the --session printed by your earlier ${mshCommand("work")}, or stop it first (${mshCommand("members")} down ${name}).`);
+    }
+    if (!reg.team || !reg.roles?.length)
+      throw new Error(`new member ${name}: give --team <team> --role <role>`);
+    checkHire(graph, members, reg.team, 1, name);
+    const next = newMember(graph, { team: reg.team, roles: reg.roles });
+    members[name] = next;
+    if (prev)
+      transition(store, { type: "revoke", session: prev.session, reason: `member ${name} was registered again` });
+    return { ref: { name, session: next.session }, info: structuredClone(next), replaced: prev ? { name, session: prev.session } : void 0 };
+  });
+  const left = replaced ? retireSession(store, replaced, shareOf(store)) : void 0;
+  return { ref, info, warnings: left ? [left] : [] };
+}
+function markIdle(store, ref) {
+  editMembers(store, (members) => {
+    const cur = currentSession(members, ref);
+    if (cur)
+      cur.state = "idle";
+  });
+}
+function startSessions(store, opts, terminal) {
+  const { graph, reserved, replaced } = editMembers(store, (members, state) => {
+    if (!state.graph)
+      throw new Error(`no graph. run ${mshCommand("plan")} first`);
+    checkHire(state.graph, members, opts.team, opts.count);
+    const reserved2 = [];
+    const replaced2 = [];
+    for (let i = 1; reserved2.length < opts.count; i++) {
+      const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
+      const prev = members[name];
+      if (prev && alive(prev))
+        continue;
+      if (prev) {
+        replaced2.push({ name, session: prev.session });
+        transition(store, { type: "revoke", session: prev.session, reason: `member ${name} was started again` });
+      }
+      const m = newMember(state.graph, { team: opts.team, roles: opts.roles, state: "starting", term: opts.term, group: opts.group });
+      members[name] = m;
+      reserved2.push({ name, session: m.session });
+    }
+    return { graph: state.graph, reserved: reserved2, replaced: replaced2 };
+  });
+  const warnings = [];
+  const note = (w) => void (w && warnings.push(w));
+  for (const r of replaced)
+    note(retireSession(store, r, sharePaths(graph)));
+  const started = [];
+  const undo = (refs) => {
+    editMembers(store, (members) => {
+      for (const r of refs)
+        if (currentSession(members, r))
+          delete members[r.name];
+    });
+    for (const r of refs)
+      note(retireSession(store, r, sharePaths(graph)));
+  };
+  const failed = (e) => warnings.length > 0 ? new Error(`${e.message}
+${warnings.join("\n")}`) : e;
+  for (const who of reserved) {
+    let target;
+    try {
+      const worktree = isolationOf(graph, opts.team) === "worktree" ? ensureWorktree(store, { member: who.name, session: who.session }, sharePaths(graph)) : void 0;
+      target = terminal.spawn({ ...who, ...worktree ? { worktree } : {} });
+    } catch (e) {
+      undo(reserved.filter((r) => !started.includes(r)));
+      throw failed(e);
+    }
+    const kept = editMembers(store, (members) => {
+      const cur = currentSession(members, who);
+      if (cur)
+        cur.target = target;
+      return cur !== void 0;
+    });
+    if (!kept) {
+      terminal.close(target);
+      note(retireSession(store, who, sharePaths(graph)));
+      undo(reserved.filter((r) => r !== who && !started.includes(r)));
+      throw failed(new Error(`member ${who.name} was stopped while starting`));
+    }
+    started.push(who);
+  }
+  return { started, warnings };
+}
+function stopSessions(store, sel, close) {
+  const { stopped, released } = editMembers(store, (members) => {
+    const stopped2 = [];
+    for (const [name, m] of Object.entries(members)) {
+      if (sel.names.length > 0 ? !sel.names.includes(name) : sel.team ? m.team !== sel.team : false)
+        continue;
+      stopped2.push([name, m]);
+      delete members[name];
+    }
+    const released2 = stopped2.flatMap(([, m]) => transition(store, { type: "revoke", session: m.session, reason: "members stopped" }).flatMap((e) => e.type === "release" ? e.ids : []));
+    return { stopped: stopped2, released: released2 };
+  });
+  const share = shareOf(store);
+  const warnings = [];
+  for (const [name, m] of stopped) {
+    if (m.term && m.target && alive(m)) {
+      try {
+        close(m);
+      } catch {
+      }
+    }
+    const left = retireSession(store, { name, session: m.session }, share);
+    if (left)
+      warnings.push(left);
+  }
+  return { stopped: stopped.map(([n]) => n), released, warnings };
+}
+function moveSession(store, name, team, roles) {
+  return editMembers(store, (members, state) => {
+    if (!state.graph)
+      throw new Error("no graph");
+    const m = members[name];
+    if (!m || !alive(m))
+      throw new Error(`no such member: ${name}`);
+    checkMove(state.graph, name, m, team);
+    checkHire(state.graph, members, team, 1, name);
+    if (heldBy(state, m)) {
+      Object.assign(m, { moveTo: team, ...roles ? { roles } : {} });
+      return { deferred: true };
+    }
+    Object.assign(m, { team, ...roles ? { roles } : {} });
+    delete m.moveTo;
+    return { deferred: false };
+  });
+}
+var liveIn = (members, team) => Object.entries(members).filter(([, m]) => alive(m) && (m.team === team || m.moveTo === team)).map(([n]) => n);
+function mergeTeams(store, from, into) {
+  return editMembers(store, (members, state) => {
+    const graph = state.graph;
+    if (!graph)
+      throw new Error("no graph");
+    const teams = graph.teams ?? {};
+    if (from === into)
+      throw new Error("cannot merge a team into itself");
+    if (!teams[from])
+      throw new Error(`unknown team: ${from}`);
+    if (!teams[into])
+      throw new Error(`unknown team: ${into}`);
+    const moving = liveIn(members, from);
+    for (const name of moving)
+      checkMove(graph, name, members[name], into);
+    const total = moving.length + liveIn(members, into).length;
+    const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
+    if (total > perTeam) {
+      throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (${mshCommand("members")} down <m>) or raise org.maxPerTeam`);
+    }
+    const owns = [.../* @__PURE__ */ new Set([...teams[into].owns ?? [], ...teams[from].owns ?? []])];
+    const assigns = Object.entries(graph.nodes).filter(([, n]) => n.team === from).map(([id]) => ({ op: "assign", id, team: into, keepClaim: true }));
+    const result = patchGraph(store, [...assigns, { op: "team", name: into, team: { ...teams[into], owns } }, { op: "team", name: from, team: null }], { rev: state.rev });
+    const moved = [];
+    for (const [name, m] of Object.entries(members)) {
+      if (!alive(m))
+        continue;
+      if (m.team === from) {
+        m.team = into;
+        moved.push(name);
+      }
+      if (m.moveTo === from)
+        m.moveTo = into;
+    }
+    return { nodes: assigns.length, moved, result };
+  });
+}
+function removeTeam(store, team) {
+  return editMembers(store, (members, state) => {
+    const left = liveIn(members, team);
+    if (left.length > 0) {
+      throw new Error(`team ${team} still has members: ${left.join(", ")}. merge it (${mshCommand("team")} merge ${team} --into <t>), move them (${mshCommand("move")} <m> --team <t>), or stop them (${mshCommand("members")} down --team ${team}) first`);
+    }
+    return patchGraph(store, [{ op: "team", name: team, team: null }], { rev: state.rev });
+  });
+}
+function heldBy(state, m) {
+  return [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === m.session)?.[0];
+}
+
+// packages/core/dist/members.js
+var import_picomatch2 = __toESM(require_picomatch2(), 1);
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { readFileSync as readFileSync7, statSync as statSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join7 } from "node:path";
+function memberWork(state, m) {
+  const graph = state.graph;
+  const ready = [];
+  const open = [];
+  if (!graph)
+    return { ready, open };
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (!canTake(graph, node, m))
+      continue;
+    const s = state.nodes.get(id)?.status ?? "pending";
+    if (s === "ready")
+      ready.push(id);
+    if (!isTerminal(s))
+      open.push(id);
+  }
+  return { ready, open };
+}
+function memberStatus(state, name, m) {
+  const task = heldBy(state, m);
+  if (task)
+    return { state: "busy", task };
+  return { state: m.state === "busy" ? "idle" : m.state };
+}
+var ATTENTION_PATTERNS = [
+  /Do you want to proceed\?/i,
+  /Yes, I trust this folder/i,
+  /Do you want to (make this edit|create|allow)/i,
+  /\(y\/n\)/i,
+  /Press Enter to continue/i,
+  /Allow command\?/i,
+  /approval required/i
+];
+function attentionLine(screen) {
+  const tail = screen.split("\n").filter((l) => l.trim() !== "").slice(-15);
+  return tail.find((l) => ATTENTION_PATTERNS.some((p) => p.test(l)))?.trim();
+}
+var NUDGE_AFTER_MS = 3e3;
+var STARTING_TOO_LONG_MS = 12e4;
+var RENUDGE_MS = 6e4;
+function nudgeText(name) {
+  return `[msh] Work is ready for you. Run: msh work --as ${name}`;
+}
+function reconcileMembers(store, adapters2) {
+  const result = { released: [], nudged: [], dead: [], moved: [] };
+  const seen = loadMembers(store);
+  if (Object.keys(seen).length === 0)
+    return result;
+  const now = Date.now();
+  const patches = /* @__PURE__ */ new Map();
+  const note = (name, session, patch, attention) => {
+    const p = patches.get(name) ?? { session, patch: {} };
+    Object.assign(p.patch, patch);
+    if (attention !== void 0)
+      p.attention = attention;
+    patches.set(name, p);
+  };
+  const reported = /* @__PURE__ */ new Map();
+  for (const [name, m] of Object.entries(seen)) {
+    if (!alive(m) || !m.term || !m.target)
+      continue;
+    const adapter5 = adapters2[m.term];
+    if (!adapter5)
+      continue;
+    let st;
+    try {
+      st = adapter5.status?.(m.target);
+    } catch {
+      st = void 0;
+    }
+    if (st)
+      reported.set(name, st);
+    if (!(st ? st.state !== "exited" : adapter5.alive(m.target))) {
+      note(name, m.session, { state: "dead" });
+      continue;
+    }
+    let line;
+    if (st)
+      line = st.state === "waiting" ? st.detail ?? "waiting for an answer" : void 0;
+    else {
+      try {
+        line = attentionLine(adapter5.read(m.target, 60));
+      } catch {
+        line = void 0;
+      }
+    }
+    if (line !== m.attention)
+      note(name, m.session, {}, line ?? null);
+  }
+  const record = () => editMembers(store, (latest) => {
+    for (const [name, { session, patch, attention }] of patches) {
+      const cur = latest[name];
+      if (!cur || cur.session !== session)
+        continue;
+      Object.assign(cur, patch);
+      if (attention === null)
+        delete cur.attention;
+      else if (attention !== void 0)
+        cur.attention = attention;
+      if (patch.state === "dead") {
+        result.dead.push(name);
+        for (const e of transition(store, { type: "revoke", session, reason: `member ${name} is gone` }))
+          if (e.type === "release")
+            result.released.push(...e.ids);
+      }
+    }
+    patches.clear();
+    const state2 = deriveState(store.events());
+    for (const [name, m] of Object.entries(latest)) {
+      if (!alive(m) || !m.moveTo || heldBy(state2, m))
+        continue;
+      m.team = m.moveTo;
+      delete m.moveTo;
+      result.moved.push(name);
+    }
+    return { members: structuredClone(latest), state: state2 };
+  });
+  const { members, state } = record();
+  for (const [name, m] of Object.entries(members)) {
+    if (!alive(m) || !m.term || !m.target || !adapters2[m.term] || m.attention)
+      continue;
+    if (heldBy(state, m))
+      continue;
+    if (m.state === "starting")
+      continue;
+    if (reported.get(name)?.state === "working")
+      continue;
+    if (memberWork(state, { name, ...m }).ready.length === 0)
+      continue;
+    if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS)
+      continue;
+    if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS)
+      continue;
+    adapters2[m.term].send(m.target, nudgeText(name));
+    note(name, m.session, { state: "nudged", nudgedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    result.nudged.push(name);
+  }
+  if (patches.size > 0)
+    record();
+  return result;
+}
+function bootPrompt(name, team, roles, owns, worktree) {
+  return [
+    `You are "${name}", a member of team "${team}" with role(s) ${roles.join(", ")}, in a task graph run by msh.`,
+    owns.length > 0 ? `Your team owns: ${owns.join(", ")}. Changes outside it are reported to the lead.` : "",
+    worktree ? `You work in your own copy of the project (a git worktree at ${worktree}); other members do not see your edits until you finish a task with msh done, which applies them to the main tree. Do not commit, and do not edit the main project folder.` : "Other members work in this directory at the same time.",
+    "Write and change files with your file editing tools, never with shell heredocs, echo or sed: shell edits stop for a permission prompt that nobody may be watching. Keep shell commands simple (msh, npm, node), one command per call, with no multi-line strings and no > or quotes inside arguments. For longer text (a note, a question, a summary), write it to a file under .mshr/tmp/ with your file tool and pass --file <path> instead of the text.",
+    `Loop: run \`msh work --as ${name}\`. It waits for a task meant for you and prints it.`,
+    "Do only that task. Then run the msh done command msh work printed with it (it carries your --claim token; or the msh fail command if you cannot finish) and run msh work again.",
+    `If you need a decision from another role or team, ask: \`msh ask --role <role> "<question>" --as ${name} --wait\`.`,
+    `Record conventions or decisions others in your role must follow: \`msh note --role <role> "<text>" --as ${name}\`.`,
+    "If msh work says there is no task yet or none left, stop and wait; msh will message you when work is ready."
+  ].filter(Boolean).join(" ");
+}
+var ASK_STALL_MS = 6e4;
+function signalKey(s) {
+  switch (s.kind) {
+    case "unassigned":
+      return `unassigned:${s.nodes.join(",")}`;
+    case "no-members":
+      return `no-members:${s.team ?? "*"}:${s.role ?? ""}:${s.nodes.join(",")}`;
+    case "imbalance":
+      return `imbalance:${s.team}`;
+    case "boundary":
+      return `boundary:${s.node}`;
+    case "attention":
+      return `attention:${s.member}:${s.line}`;
+    case "idle-members":
+      return `idle-members:${s.members.join(",")}`;
+    case "stuck-ask":
+      return `stuck-ask:${s.node}:${s.deadlock ? "deadlock" : "slow"}`;
+  }
+}
+function orgSignals(state, members, touched = [], now = Date.now()) {
+  const graph = state.graph;
+  if (!graph)
+    return [];
+  const signals = [];
+  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id);
+  const unassigned = ready.filter((id) => routeOf(graph, graph.nodes[id]).kind === "lead");
+  if (unassigned.length > 0)
+    signals.push({ kind: "unassigned", nodes: unassigned });
+  const live = Object.entries(members).filter(([, m]) => alive(m));
+  const byTeam = /* @__PURE__ */ new Map();
+  for (const id of ready) {
+    const r = routeOf(graph, graph.nodes[id]);
+    if (r.kind === "team")
+      byTeam.set(r.team, [...byTeam.get(r.team) ?? [], id]);
+  }
+  const roleNodes = ready.filter((id) => routeOf(graph, graph.nodes[id]).kind === "role");
+  const orphanRole = roleNodes.filter((id) => !live.some(([n, m]) => canTake(graph, graph.nodes[id], { name: n, ...m })));
+  if (orphanRole.length > 0) {
+    const role = graph.nodes[orphanRole[0]].role;
+    signals.push({ kind: "no-members", nodes: orphanRole, ...role ? { role } : {} });
+  }
+  for (const [team, nodes] of byTeam) {
+    const inTeam = live.filter(([, m]) => m.team === team && !m.moveTo);
+    const untakeable = nodes.filter((id) => !inTeam.some(([n, m]) => canTake(graph, graph.nodes[id], { name: n, ...m })));
+    if (untakeable.length > 0) {
+      const role = graph.nodes[untakeable[0]].role;
+      signals.push({ kind: "no-members", team, nodes: untakeable, ...role ? { role } : {} });
+      continue;
+    }
+    const freeHere = inTeam.filter(([, m]) => !heldBy(state, m));
+    if (nodes.length >= 2 && freeHere.length === 0) {
+      const couldTake = (n, m) => nodes.some((id) => canTake(graph, graph.nodes[id], { name: n, ...m, team }));
+      const idleElsewhere = live.filter(([n, m]) => m.team !== team && !heldBy(state, m) && memberWork(state, m).ready.length === 0 && couldTake(n, m)).map(([n]) => n);
+      if (idleElsewhere.length > 0)
+        signals.push({ kind: "imbalance", team, waiting: nodes.length, idle: idleElsewhere });
+    }
+  }
+  for (const [name, m] of live) {
+    if (m.attention)
+      signals.push({ kind: "attention", member: name, line: m.attention });
+    else if (m.state === "starting" && now - Date.parse(m.lastSeen) > STARTING_TOO_LONG_MS) {
+      signals.push({ kind: "attention", member: name, line: "has not called msh work for over 2 minutes since it started" });
+    }
+  }
+  const anyOpen = [...state.nodes].some(([id, ns]) => graph.nodes[id]?.agent !== void 0 && !isTerminal(ns.status));
+  if (anyOpen) {
+    const idle = live.filter(([n, m]) => m.state !== "starting" && !heldBy(state, m) && memberWork(state, m).open.length === 0).map(([n]) => n);
+    if (idle.length > 0)
+      signals.push({ kind: "idle-members", members: idle });
+  }
+  signals.push(...stuckAsks(state, live, now));
+  for (const t of touched) {
+    if (t.outside.length > 0)
+      signals.push({ kind: "boundary", node: t.node, team: t.team, files: t.outside });
+  }
+  return signals;
+}
+function stuckAsks(state, live, now) {
+  const graph = state.graph;
+  const out = [];
+  const waitingAskers = /* @__PURE__ */ new Set();
+  for (const [id, ns] of state.nodes) {
+    const node = graph.nodes[id];
+    if (node?.askedBy && node.askWaits && !isTerminal(ns.status) && ns.status !== "claimed")
+      waitingAskers.add(node.askedBy);
+  }
+  for (const [id, ns] of state.nodes) {
+    const node = graph.nodes[id];
+    if (!node?.askedBy || !node.role || ns.status !== "ready" || !ns.readyAt)
+      continue;
+    const age = now - Date.parse(ns.readyAt);
+    const answerers = live.filter(([n, m]) => canTake(graph, node, { name: n, ...m })).map(([n]) => n);
+    if (answerers.length === 0)
+      continue;
+    const deadlock = answerers.every((n) => waitingAskers.has(n) && heldBy(state, live.find(([x]) => x === n)[1]) !== void 0);
+    if (!deadlock && age < ASK_STALL_MS)
+      continue;
+    out.push({ kind: "stuck-ask", node: id, asker: node.askedBy, role: node.role, waitingSec: Math.round(age / 1e3), answerers, deadlock });
+  }
+  return out;
+}
+function describeSignal(s) {
+  const command = mshCommand();
+  switch (s.kind) {
+    case "unassigned":
+      return `unassigned nodes ready: ${s.nodes.join(", ")} (do them with ${command} next, or ${command} assign <id> --team <t>)`;
+    case "no-members":
+      return s.team ? `team ${s.team} has ready nodes ${s.nodes.join(", ")} but no member${s.role ? ` with role ${s.role}` : ""} (${command} members up --team ${s.team}${s.role ? ` --role ${s.role}` : ""}, or ${command} assign)` : `nodes ${s.nodes.join(", ")} need a member with role ${s.role} (from another team, for reviews) and nobody has it (${command} members up / ${command} move --role, or ${command} assign <id> --lead)`;
+    case "imbalance":
+      return `team ${s.team} has ${s.waiting} nodes waiting and no free member; idle elsewhere: ${s.idle.join(", ")} (${command} move <member> --team ${s.team}, or ${command} assign)`;
+    case "boundary":
+      return `node ${s.node} (team ${s.team}) changed files owned by others: ${s.files.map((f) => `${f.file} [${f.owner}]`).join(", ")} (review, or ${command} assign to the owner)`;
+    case "attention":
+      return `member ${s.member} needs a person: ${s.line} (answer it in the member's terminal)`;
+    case "idle-members":
+      return `members with nothing left in their team: ${s.members.join(", ")} (${command} move <member> --team <t> to help elsewhere, or ${command} members down <member>)`;
+    case "stuck-ask":
+      return s.deadlock ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: ${command} next ${s.node}, then the ${command} done command it prints)` : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with ${command} next ${s.node}, or ${command} members up --role ${s.role})`;
+  }
+}
+function dirtyFiles(root) {
+  try {
+    const list2 = execFileSync3("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && !f.startsWith(".mshr/"));
+    return [...new Set(list2)];
+  } catch {
+    return null;
+  }
+}
+var mtime = (root, f) => {
+  try {
+    return statSync3(join7(root, f)).mtimeMs;
+  } catch {
+    return void 0;
+  }
+};
+var snapshotPath = (store, id) => join7(store.runDir(id), "claim-files.json");
+function snapshotClaim(store, id) {
+  const files = dirtyFiles(store.root);
+  if (!files)
+    return;
+  const snap = Object.fromEntries(files.map((f) => [f, mtime(store.root, f) ?? 0]));
+  writeFileSync5(snapshotPath(store, id), JSON.stringify(snap));
+}
+function changedFiles(store, id, sinceMs) {
+  const files = dirtyFiles(store.root);
+  if (!files)
+    return [];
+  let snap;
+  try {
+    snap = JSON.parse(readFileSync7(snapshotPath(store, id), "utf8"));
+  } catch {
+    snap = void 0;
+  }
+  return files.filter((f) => {
+    const t = mtime(store.root, f);
+    if (t === void 0)
+      return false;
+    return snap ? snap[f] !== t : t >= sinceMs - 1e3;
+  });
+}
+function detectTouched(store, state, id, claimedAt, known) {
+  const graph = state.graph;
+  const node = graph?.nodes[id];
+  if (!graph || !node?.team || !graph.teams)
+    return null;
+  const files = known ?? changedFiles(store, id, Date.parse(claimedAt));
+  const owners = Object.entries(graph.teams).map(([name, t]) => ({ name, match: (0, import_picomatch2.default)(t.owns ?? [], { dot: true }) }));
+  const activeTeams = /* @__PURE__ */ new Set();
+  for (const [nid, ns] of state.nodes) {
+    const other = graph.nodes[nid];
+    if (!other?.team || other.team === node.team)
+      continue;
+    const overlapped = ns.status === "claimed" || ns.status === "running" || ns.finishedAt !== void 0 && ns.finishedAt >= claimedAt;
+    if (overlapped)
+      activeTeams.add(other.team);
+  }
+  const outside = [];
+  for (const file4 of files) {
+    const owner = owners.find((o) => o.match(file4))?.name;
+    if (owner && owner !== node.team && (known || !activeTeams.has(owner)))
+      outside.push({ file: file4, owner });
+  }
+  return { node: id, team: node.team, files, outside };
+}
+function membersActive(state, members) {
+  for (const [name, m] of Object.entries(members)) {
+    if (!alive(m))
+      continue;
+    if (heldBy(state, m))
+      return true;
+    if (memberWork(state, m).ready.length > 0)
+      return true;
+  }
+  return false;
+}
+
 // packages/core/dist/reshape.js
-function valueAt(result, path2) {
-  if (!path2)
+function valueAt(result, path) {
+  if (!path)
     return result;
   let cur = result;
-  for (const key of path2.split(".")) {
+  for (const key of path.split(".")) {
     if (cur === null || typeof cur !== "object")
       return void 0;
     cur = cur[key];
@@ -12126,16 +12850,16 @@ function heldForList(state, id) {
   }
   return null;
 }
-function fromList(state, id, from, path2) {
-  const value = valueAt(state.nodes.get(from)?.result, path2);
-  const entries = listEntries(value);
-  if (typeof entries === "string")
-    return { reason: `cannot expand ${id}: ${from}${path2 ? `.${path2}` : ""} ${entries}` };
-  return { entries, listHash: sha256(JSON.stringify(entries)) };
+function fromList(state, id, from, path) {
+  const value = valueAt(state.nodes.get(from)?.result, path);
+  const entries2 = listEntries(value);
+  if (typeof entries2 === "string")
+    return { reason: `cannot expand ${id}: ${from}${path ? `.${path}` : ""} ${entries2}` };
+  return { entries: entries2, listHash: sha256(JSON.stringify(entries2)) };
 }
 
 // packages/core/dist/engine.js
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runWorker(store, opts = {}) {
   const concurrency = opts.concurrency ?? availableParallelism();
@@ -12151,7 +12875,7 @@ async function runWorker(store, opts = {}) {
     retried.set(id, n + 1);
     const note = `Attempt ${n + 1} failed:
 ${summary}`;
-    store.append({ type: "requeue", ids: [id], notes: node.agent !== void 0 ? { [id]: note } : void 0 });
+    recordIf(store, (now) => now.nodes.get(id)?.status === "failed", { type: "requeue", ids: [id], notes: node.agent !== void 0 ? { [id]: note } : void 0 });
   };
   const perRunner = /* @__PURE__ */ new Map();
   const stops = /* @__PURE__ */ new Map();
@@ -12170,15 +12894,17 @@ ${summary}`;
     const reshape = nextReshape(state, reshapeFailed);
     if (reshape) {
       if ("reason" in reshape) {
-        failNow(store, reshape.failNode, reshape.reason);
+        failNow(store, state.rev, reshape.failNode, reshape.reason);
         reshapeFailed.add(reshape.key);
       } else {
         try {
-          patchGraph(store, reshape.ops);
+          patchGraph(store, reshape.ops, { rev: state.rev });
         } catch (e) {
+          if (e instanceof StaleGraph)
+            continue;
           reshapeFailed.add(reshape.key);
           if (reshape.failNode)
-            failNow(store, reshape.failNode, `could not expand: ${e.message}`);
+            failNow(store, state.rev, reshape.failNode, `could not expand: ${e.message}`);
         }
       }
       continue;
@@ -12195,7 +12921,7 @@ ${summary}`;
       const needs = node.needs ?? [];
       const skipWhy = needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped") ? "everything it waits for was skipped" : node.when && !evalCondition(node.when, state).pass ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})` : null;
       if (skipWhy) {
-        store.append({ type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}` });
+        recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -12209,21 +12935,21 @@ ${summary}`;
       const outputsChanged = hit !== null && node.outputs !== void 0 && hit.outputs !== hashOutputs(store.root, node.outputs);
       if (outputsChanged)
         hit = null;
-      const decide = (decision) => {
+      const decide2 = (decision) => {
         const reasons = decision === "cached" ? ["its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, outputsChanged });
         writeKeyRecord(store, id, { key, material, decision, reasons });
       };
       if (hit) {
         const { outputs: _files, ...entry } = hit;
-        decide("cached");
-        store.restoreLog(key, id);
-        store.append({ type: "finish", id, status: "cached", key, ...entry });
+        decide2("cached");
+        if (recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "cached", key, ...entry, rev: state.rev }))
+          store.restoreLog(key, id);
         progressed = true;
         continue;
       }
       if (node.agent !== void 0 && !runner) {
-        decide("handed-over");
-        store.append({ type: "ready", id, key });
+        decide2("handed-over");
+        recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev });
         progressed = true;
         continue;
       }
@@ -12240,30 +12966,57 @@ ${summary}`;
           if (why) {
             const last2 = [...store.events()].reverse().find((e) => e.type === "budget" || e.type === "plan" || e.type === "patch" && e.ops.some((o) => o.op === "budget"));
             if (last2?.type !== "budget")
-              store.append({ type: "budget", reason: why, limit: graph.budget, spent });
+              recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
             continue;
           }
         }
         perRunner.set(rname, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
-        let worktree;
-        if ((node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree") {
-          const share = sharePaths(graph);
-          const path2 = ensureWorktree(store, `run-${id}`, share);
-          worktree = { path: path2, base: syncWorktree(store, path2, share).base, share };
-        }
-        const promptFile = join7(store.runDir(id), "prompt.md");
-        writeFileSync4(promptFile, buildPrompt({
+        const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
+        const owner = { run: id, attempt: randomUUID4() };
+        const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
+        const promptFile = join8(store.runDir(id), "prompt.md");
+        writeFileSync6(promptFile, buildPrompt({
           id,
           instruction: node.agent,
           upstream,
           note: state.nodes.get(id)?.note,
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
-          cwd: resolve5(worktree?.path ?? store.root, node.cwd ?? "."),
+          cwd: resolve5(wtPath ?? store.root, node.cwd ?? "."),
           ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
         }));
-        decide("ran");
-        store.append({ type: "start", id, key });
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          perRunner.set(rname, used2);
+          progressed = true;
+          break;
+        }
+        let worktree;
+        if (wtPath) {
+          const share = sharePaths(graph);
+          try {
+            const path = ensureWorktree(store, owner, share);
+            worktree = { path, base: syncWorktree(store, path, share).base, share };
+          } catch (e) {
+            let left = "";
+            try {
+              retireWorktree(store, wtPath, share, `run ${id} (attempt ${owner.attempt})`);
+            } catch (r) {
+              left = `
+${r.message}`;
+            }
+            recordIf(store, (now) => now.nodes.get(id)?.status === "running" && now.nodes.get(id)?.key === key, {
+              type: "finish",
+              id,
+              status: "failed",
+              key,
+              summary: `could not prepare the worktree: ${e.message}${left}`
+            });
+            perRunner.set(rname, used2);
+            progressed = true;
+            continue;
+          }
+        }
+        decide2("ran");
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -12277,8 +13030,11 @@ ${summary}`;
           perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
         });
       } else {
-        decide("ran");
-        store.append({ type: "start", id, key });
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          progressed = true;
+          break;
+        }
+        decide2("ran");
         job = execCommand(store, id, node, key, { command: node.run, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));
@@ -12291,24 +13047,44 @@ ${summary}`;
     await Promise.race([...running.values(), sleep(pollMs)]);
   }
 }
-function failNow(store, id, reason) {
-  store.append({ type: "start", id, key: "" });
-  store.append({ type: "finish", id, status: "failed", summary: reason });
+function recordIf(store, cond, ...events) {
+  return store.withLock(() => {
+    if (!cond(deriveState(store.events())))
+      return false;
+    for (const e of events)
+      store.append(e);
+    return true;
+  });
+}
+function recordIfCurrent(store, rev, id, event) {
+  return recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", event);
+}
+function retire(store, id, w) {
+  try {
+    retireWorktree(store, w.path, w.share, `run ${id} (attempt ${basename4(w.path)})`);
+    return "";
+  } catch (e) {
+    return `
+${e.message}`;
+  }
+}
+function failNow(store, rev, id, reason) {
+  recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
 function resultFile(store, id) {
-  return join7(store.runDir(id), "result.json");
+  return join8(store.runDir(id), "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
   rmSync3(result, { force: true });
-  const upstream = join7(store.runDir(id), "upstream.json");
-  writeFileSync4(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
+  const upstream = join8(store.runDir(id), "upstream.json");
+  writeFileSync6(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
 }
-function readResult(path2) {
-  if (!existsSync6(path2))
+function readResult(path) {
+  if (!existsSync6(path))
     return {};
-  const text2 = readFileSync6(path2, "utf8");
+  const text2 = readFileSync8(path, "utf8");
   try {
     return { result: JSON.parse(text2) };
   } catch (e) {
@@ -12421,7 +13197,7 @@ function execCommand(store, id, node, key, exec) {
       if (timer)
         clearTimeout(timer);
       log2.end(() => {
-        const text2 = readFileSync6(logPath, "utf8");
+        const text2 = readFileSync8(logPath, "utf8");
         let outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}
 ${text2}`);
         let summary;
@@ -12460,61 +13236,85 @@ ${summary}`;
         }
         if (!ok)
           result = void 0;
-        if (stopped) {
-          if (exec.worktree)
-            removeWorktree(store, `run-${id}`);
-          store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `stopped: rerun requested while running
+        store.withLock(() => {
+          const now = deriveState(store.events());
+          const ns = now.nodes.get(id);
+          const current = ns?.status === "running" && ns.key === key;
+          if (stopped || !current || ns.stale && exec.worktree) {
+            const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+            const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
+            store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}
 ${summary}`, ...cost(costUsd) });
-          done();
-          return;
-        }
-        if (exec.worktree) {
-          const w = exec.worktree;
-          if (ok) {
-            const applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
-            if (applied.ok) {
-              const state = deriveState(store.events());
-              const t = detectTouched(store, state, id, state.nodes.get(id)?.startedAt ?? (/* @__PURE__ */ new Date()).toISOString(), applied.files);
-              if (t && t.outside.length > 0)
-                store.append({ type: "touched", ...t });
-            } else {
+            return;
+          }
+          if (ok && node.planner && result !== void 0) {
+            const p = now.graph ? planOps(now.graph, id, result) : { error: "no graph" };
+            if (p.error) {
               ok = false;
-              summary = `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}
-kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.
+              result = void 0;
+              summary = `${p.error}
 ${summary}`;
             }
           }
-          removeWorktree(store, `run-${id}`);
-        }
-        let files;
-        if (ok && node.outputs) {
-          const h = hashOutputs(store.root, node.outputs);
-          if (h === null) {
-            ok = false;
-            summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}
+          if (exec.worktree) {
+            const w = exec.worktree;
+            if (ok) {
+              let applied;
+              try {
+                applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
+              } catch (error) {
+                ok = false;
+                result = void 0;
+                summary = `could not finish applying the changes to the main tree: ${error instanceof Error ? error.message : String(error)}
 ${summary}`;
-          } else {
-            files = h;
-            outputHash = sha256(`${outputHash}
-outputs ${h}`);
+              }
+              if (applied?.ok) {
+                if (applied.warning)
+                  summary += `
+${applied.warning}`;
+                const t = detectTouched(store, now, id, ns.startedAt ?? (/* @__PURE__ */ new Date()).toISOString(), applied.files);
+                if (t && t.outside.length > 0)
+                  store.append({ type: "touched", ...t });
+              } else if (applied) {
+                ok = false;
+                result = void 0;
+                summary = `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}
+kept as commit ${applied.commit.slice(0, 10)} (${keptRef(w.path, applied.commit)}); rerun the node to redo it on the current tree.
+${summary}`;
+              }
+            }
+            summary += retire(store, id, w);
           }
-        }
-        if (ok) {
-          if (result !== void 0)
-            outputHash = sha256(`${outputHash}
-${JSON.stringify(result)}`);
-          const withResult = result !== void 0 ? { result } : {};
-          store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...files ? { outputs: files } : {} }, logPath);
-          store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
-        } else {
-          const same = node.fixes !== void 0 && failedSameWay(store, id, summary);
-          if (same)
-            summary = `${SAME_FAILURE}
+          let files;
+          if (ok && node.outputs) {
+            const h = hashOutputs(store.root, node.outputs);
+            if (h === null) {
+              ok = false;
+              summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}
 ${summary}`;
-          store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-          if (!same)
-            exec.onFail?.(summary);
-        }
+            } else {
+              files = h;
+              outputHash = sha256(`${outputHash}
+outputs ${h}`);
+            }
+          }
+          if (ok) {
+            if (result !== void 0)
+              outputHash = sha256(`${outputHash}
+${JSON.stringify(result)}`);
+            const withResult = result !== void 0 ? { result } : {};
+            store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...files ? { outputs: files } : {} }, logPath);
+            store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
+          } else {
+            const same = node.fixes !== void 0 && failedSameWay(store, id, summary);
+            if (same)
+              summary = `${SAME_FAILURE}
+${summary}`;
+            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
+            if (!same)
+              exec.onFail?.(summary);
+          }
+        });
         done();
       });
     };
@@ -12531,29 +13331,53 @@ ${summary}`;
 }
 
 // packages/core/dist/agent.js
-import { randomUUID } from "node:crypto";
-import { readFileSync as readFileSync7, writeFileSync as writeFileSync5 } from "node:fs";
+import { randomUUID as randomUUID5 } from "node:crypto";
+import { readFileSync as readFileSync9, writeFileSync as writeFileSync7 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member } = opts;
-  const by = member?.name;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const token = randomUUID5();
+  return store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
     if (!graph)
       return null;
-    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && (!only || nid === only) && (member ? canTake(graph, graph.nodes[nid], member) : only !== void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
+    let reg;
+    if (member) {
+      reg = currentSession(loadMembers(store), member);
+      if (!reg)
+        throw new Refusal("not-yours", `member ${member.name} (this session) is no longer registered: it was stopped or replaced. Stop here.`);
+      const mine = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === member.session);
+      if (mine) {
+        const task2 = describeTask(state, mine[0], store);
+        return task2 ? { ...task2, claim: mine[1].claimToken, holding: true, ...mine[1].claimWorkspace ? { workspace: mine[1].claimWorkspace } : {} } : null;
+      }
+    }
+    const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : void 0;
+    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && (!only || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
     if (!id)
       return null;
-    const token = randomUUID();
-    store.append({ type: "claim", id, token, ...by ? { by } : {} });
-    if (deriveState(store.events()).nodes.get(id)?.claimToken !== token)
-      continue;
+    const task = describeTask(state, id, store);
+    if (!task)
+      return null;
+    const workspace = member && reg ? memberWorkspace(store, graph, member, reg) : void 0;
+    const sync2 = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : void 0;
     const team = graph.nodes[id].team;
-    if (team && graph.teams && isolationOf(graph, team) === "shared")
+    if (!sync2 && team && graph.teams && isolationOf(graph, team) === "shared")
       snapshotClaim(store, id);
-    return describeTask(state, id, store);
-  }
-  return null;
+    for (const e of decide(state, { type: "claim", id, token, ...member ? { by: member } : {}, ...sync2 ? { base: sync2.base, workspace } : {} }))
+      store.append(e);
+    return { ...task, claim: token, ...workspace ? { workspace } : {}, ...sync2?.leftover ? { leftover: sync2.leftover } : {} };
+  });
+}
+function viewTask(store, id, viewer) {
+  const state = deriveState(store.events());
+  const task = describeTask(state, id, store);
+  const ns = state.nodes.get(id);
+  if (!task || !ns)
+    throw new Error(`not an agent node: ${id}`);
+  const mine = ns.status === "claimed" && ns.claimToken !== void 0 && (viewer === void 0 ? ns.claimedBy === void 0 && ns.claimSession === void 0 : viewer.session !== void 0 && ns.claimSession === viewer.session && currentSession(loadMembers(store), viewer) !== void 0);
+  const full = mine ? { ...task, claim: ns.claimToken, ...ns.claimWorkspace ? { workspace: ns.claimWorkspace } : {} } : task;
+  return { task: full, status: { status: ns.status, ...ns.claimedBy ? { claimedBy: ns.claimedBy } : {} } };
 }
 function describeTask(state, id, store) {
   const node = state.graph?.nodes[id];
@@ -12571,62 +13395,145 @@ function describeTask(state, id, store) {
     };
   }
 }
-function completeAgent(store, id, opts) {
-  const state = deriveState(store.events());
-  const ns = state.nodes.get(id);
-  if (!ns || state.graph?.nodes[id]?.agent === void 0)
-    throw new Error(`not an agent node: ${id}`);
-  if (!["claimed", "ready", "failed"].includes(ns.status))
-    throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  const node = state.graph.nodes[id];
+function claimOf(opts) {
+  const hasToken = typeof opts.claim === "string" && opts.claim !== "";
+  const take = opts.takeover === true;
+  if (hasToken === take)
+    throw new Error("give exactly one of a claim token (claim) or takeover: true");
+  return hasToken ? { token: opts.claim } : { takeover: true };
+}
+function applyWorkspace(store, id, token, wsPath, commit, share) {
+  const now = () => deriveState(store.events()).nodes.get(id);
+  const blocked = (error) => new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same ${mshCommand("done")} again once the files are restored.`);
+  return store.withTreeLock(() => {
+    let ns = now();
+    if (ns.staged !== void 0 && ns.staged !== ns.checkpoint) {
+      const plan = ns.stagedPlan;
+      const r = installPlan(store, plan);
+      if (!r.ok)
+        throw blocked(r.error);
+      transition(store, { type: "applied", id, token, to: ns.staged });
+      markClean(store, wsPath, ns.staged);
+      dropPlan(store, plan);
+      ns = now();
+    }
+    const from = ns.checkpoint ?? ns.claimBase;
+    if (commit !== from) {
+      const p = planApply(store, wsPath, from, commit, `${token}/${commit}`);
+      if (!p.ok) {
+        const kept = preserveWork(store, wsPath, share) ?? commit;
+        return {
+          failed: `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. They are kept as commit ${kept.slice(0, 10)} (${keptRef(wsPath, kept)}); rerun the node to redo it on the current tree.`,
+          files: []
+        };
+      }
+      transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
+      const r = installPlan(store, p.plan);
+      if (!r.ok)
+        throw blocked(r.error);
+      transition(store, { type: "applied", id, token, to: commit });
+      markClean(store, wsPath, commit);
+      dropPlan(store, p.plan);
+    }
+    return { files: changedBetween(wsPath, ns.claimBase, commit) };
+  });
+}
+function checkCompletable(state, id, opts) {
+  const node = state.graph?.nodes[id];
+  if (node?.agent === void 0 || !state.nodes.has(id))
+    throw new Refusal("not-agent", `not an agent node: ${id}`);
+  const c = claimOf(opts);
+  if ("token" in c)
+    finishable(state, id, c.token);
+  else
+    decide(state, { type: "takeover", id, token: "check" });
   if (resultSpec(node) && opts.result === void 0) {
-    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use msh done ${id} --result '<json>' (or --result-file f)`);
+    throw new Error(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
   }
   if (node.planner) {
     const p = planOps(state.graph, id, opts.result);
     if (p.error)
       throw new Error(`${id}: ${p.error}`);
   }
+  return node;
+}
+function completeAgent(store, id, opts) {
+  checkCompletable(deriveState(store.events()), id, opts);
   const summary = opts.summary ?? "done";
-  const output = opts.outputFile ? readFileSync7(opts.outputFile, "utf8") : "";
-  const logPath = store.logPath(id);
-  writeFileSync5(logPath, output || summary);
-  const withResult = opts.result !== void 0 ? { result: opts.result } : {};
-  const files = node.outputs ? hashOutputs(store.root, node.outputs) : void 0;
-  if (files === null)
-    throw new Error(`node ${id} declares outputs ${node.outputs.join(", ")}, but no file matches. Write them, then msh done again (or msh fail ${id})`);
-  const outputHash = sha256(`${summary}
+  const output = opts.outputFile ? readFileSync9(opts.outputFile, "utf8") : "";
+  let after;
+  const outcome = store.withLock(() => {
+    const state2 = deriveState(store.events());
+    const node2 = checkCompletable(state2, id, opts);
+    const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
+    const c = claimOf(opts);
+    const takingOver = "takeover" in c;
+    const token = "token" in c ? c.token : randomUUID5();
+    const ns0 = state2.nodes.get(id);
+    let files2;
+    if (!takingOver && ns0.claimWorkspace) {
+      const share = sharePaths(state2.graph);
+      const commit = commitWorkspace(ns0.claimWorkspace, `${id}: ${summary.split("\n")[0]}`, share);
+      if (node2.outputs && hashOutputs(ns0.claimWorkspace, node2.outputs) === null)
+        throw missing();
+      const r = applyWorkspace(store, id, token, ns0.claimWorkspace, commit, share);
+      if (r.failed) {
+        transition(store, { type: "fail", id, token, reason: r.failed });
+        return { failed: r.failed };
+      }
+      files2 = r.files;
+    }
+    const ns = deriveState(store.events()).nodes.get(id);
+    const outputs = node2.outputs ? hashOutputs(store.root, node2.outputs) : void 0;
+    if (outputs === null)
+      throw missing();
+    const outputHash = sha256(`${summary}
 ${output}${opts.result !== void 0 ? `
-${JSON.stringify(opts.result)}` : ""}${files ? `
-outputs ${files}` : ""}`);
-  if (ns.key)
-    store.cachePut(ns.key, { outputHash, summary, ...withResult, ...files ? { outputs: files } : {} }, logPath);
-  store.append({ type: "finish", id, status: "succeeded", key: ns.key, outputHash, summary, ...withResult });
-  if (node.askedBy && node.role) {
+${JSON.stringify(opts.result)}` : ""}${outputs ? `
+outputs ${outputs}` : ""}`);
+    const logPath = store.logPath(id);
+    writeFileSync7(logPath, output || summary);
+    const withResult = opts.result !== void 0 ? { result: opts.result } : {};
+    if (ns.key)
+      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
+    if (takingOver)
+      transition(store, { type: "takeover", id, token });
+    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
+    after = { node: node2, state: state2, files: files2, ...takingOver ? {} : { by: ns.claimedBy, claimedAt: ns.claimedAt } };
+    return {};
+  });
+  if (outcome.failed || !after)
+    return outcome;
+  const { node, state, by, claimedAt, files } = after;
+  if (node.askedBy && node.role)
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}
-A from ${ns.claimedBy ?? "lead"}: ${summary}`, ns.claimedBy ?? "lead");
-  }
-  if (ns.claimedAt && node.team) {
-    const t = detectTouched(store, state, id, ns.claimedAt, opts.files);
+A from ${by ?? "lead"}: ${summary}`, by ?? "lead");
+  if (claimedAt && node.team) {
+    const t = detectTouched(store, state, id, claimedAt, files);
     if (t && t.outside.length > 0)
       store.append({ type: "touched", ...t });
   }
+  return {};
 }
-function failAgent(store, id, reason) {
-  const state = deriveState(store.events());
-  const ns = state.nodes.get(id);
-  if (!ns || state.graph?.nodes[id]?.agent === void 0)
-    throw new Error(`not an agent node: ${id}`);
-  if (ns.status !== "claimed" && ns.status !== "ready")
-    throw new Error(`node ${id} is ${ns.status}, not claimed`);
-  store.append({ type: "finish", id, status: "failed", key: ns.key, summary: reason ?? "failed" });
+function failAgent(store, id, opts) {
+  const reason = opts.reason ?? "failed";
+  const c = claimOf(opts);
+  if ("token" in c) {
+    transition(store, { type: "fail", id, token: c.token, reason });
+    return;
+  }
+  store.withLock(() => {
+    const token = randomUUID5();
+    transition(store, { type: "takeover", id, token });
+    transition(store, { type: "fail", id, token, reason });
+  });
 }
 
 // packages/core/dist/worker.js
-import { closeSync as closeSync2, openSync as openSync2, readFileSync as readFileSync8, rmSync as rmSync4, writeSync } from "node:fs";
-import { join as join8 } from "node:path";
-var lockPath = (store) => join8(store.dir, "worker.pid");
-function pidAlive(pid) {
+import { closeSync as closeSync2, openSync as openSync2, readFileSync as readFileSync10, rmSync as rmSync4, writeSync } from "node:fs";
+import { join as join9 } from "node:path";
+var lockPath = (store) => join9(store.dir, "worker.pid");
+function pidAlive2(pid) {
   try {
     process.kill(pid, 0);
     return true;
@@ -12636,13 +13543,13 @@ function pidAlive(pid) {
 }
 function workerPid(store) {
   try {
-    const pid = Number(readFileSync8(lockPath(store), "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 && pidAlive(pid) ? pid : null;
+    const pid = Number(readFileSync10(lockPath(store), "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 && pidAlive2(pid) ? pid : null;
   } catch {
     return null;
   }
 }
-function acquire(store) {
+function acquire2(store) {
   for (let i = 0; i < 2; i++) {
     try {
       const fd = openSync2(lockPath(store), "wx");
@@ -12659,25 +13566,27 @@ function acquire(store) {
   }
   return false;
 }
-function release(store) {
+function release2(store) {
   try {
-    if (readFileSync8(lockPath(store), "utf8").trim() === String(process.pid))
+    if (readFileSync10(lockPath(store), "utf8").trim() === String(process.pid))
       rmSync4(lockPath(store));
   } catch {
   }
 }
 async function workerMain(store, opts = {}) {
   for (; ; ) {
-    if (!acquire(store))
+    if (!acquire2(store))
       return;
     try {
-      const orphans = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
-      if (orphans.length > 0)
-        store.append({ type: "requeue", ids: orphans });
+      store.withLock(() => {
+        const orphans = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
+        if (orphans.length > 0)
+          store.append({ type: "requeue", ids: orphans });
+      });
       await runWorker(store, opts);
       opts.onTick?.();
     } finally {
-      release(store);
+      release2(store);
     }
     if (launchable(deriveState(store.events())).length === 0)
       return;
@@ -12885,15 +13794,15 @@ import { createInterface } from "node:readline";
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync3, mkdirSync as mkdirSync4, openSync as openSync3, readFileSync as readFileSync9, renameSync as renameSync2, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { closeSync as closeSync3, mkdirSync as mkdirSync4, openSync as openSync3, readFileSync as readFileSync11, renameSync as renameSync4, rmSync as rmSync5, statSync as statSync4, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join9(process.env.XDG_STATE_HOME || join9(homedir2(), ".local", "state"), "mshr");
-var file2 = () => join9(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join10(process.env.XDG_STATE_HOME || join10(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join10(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync9(file2(), "utf8"));
+    const list2 = JSON.parse(readFileSync11(file3(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -12904,7 +13813,7 @@ function recentProjects() {
 }
 var sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function locked(fn) {
-  const lock = `${file2()}.lock`;
+  const lock = `${file3()}.lock`;
   for (let tries = 0; tries < 50; tries++) {
     try {
       closeSync3(openSync3(lock, "wx"));
@@ -12925,15 +13834,15 @@ function locked(fn) {
     return;
   }
 }
-function recordProject(path2, at = Date.now(), graph) {
+function recordProject(path, at = Date.now(), graph) {
   try {
     mkdirSync4(stateHome(), { recursive: true });
     locked(() => {
-      const key = physical(path2);
+      const key = physical(path);
       const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
-      const tmp = `${file2()}.${process.pid}.tmp`;
-      writeFileSync6(tmp, JSON.stringify(list2, null, 1) + "\n");
-      renameSync2(tmp, file2());
+      const tmp = `${file3()}.${process.pid}.tmp`;
+      writeFileSync8(tmp, JSON.stringify(list2, null, 1) + "\n");
+      renameSync4(tmp, file3());
     });
   } catch {
   }
@@ -13151,25 +14060,25 @@ function mapView(version) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync10, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync7 } from "node:fs";
-import { join as join10 } from "node:path";
-var DIR = () => join10(stateHome(), "sessions");
+import { mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync12, renameSync as renameSync5, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync9 } from "node:fs";
+import { join as join11 } from "node:path";
+var DIR = () => join11(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join10(DIR(), `${session}.json`);
+var recordPath2 = (session) => join11(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync5(DIR(), { recursive: true });
     const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
-    const file3 = recordPath2(session);
-    const tmp = `${file3}.${process.pid}.tmp`;
-    writeFileSync7(tmp, JSON.stringify(rec) + "\n");
-    renameSync3(tmp, file3);
+    const file4 = recordPath2(session);
+    const tmp = `${file4}.${process.pid}.tmp`;
+    writeFileSync9(tmp, JSON.stringify(rec) + "\n");
+    renameSync5(tmp, file4);
     for (const f of readdirSync3(DIR())) {
-      const p = join10(DIR(), f);
+      const p = join11(DIR(), f);
       if (at - statSync5(p).mtimeMs > KEEP_MS)
         rmSync6(p, { force: true });
     }
@@ -13178,7 +14087,7 @@ function recordCall(session, call, at = Date.now()) {
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync10(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync12(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -13281,9 +14190,17 @@ function budgetLine(state, events) {
   const use = budgetUse(events);
   const over = overBudget(state.graph?.budget, use);
   const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
-  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? " (reached: new agent runs are on hold; raise it with msh budget)" : " (reached)" : ""}`;
+  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget")})` : " (reached)" : ""}`;
 }
-function renderTask(task) {
+function finishCommands(task) {
+  if (!task.claim)
+    return null;
+  return {
+    done: mshCommand(`done ${task.id} --claim ${task.claim} --summary "..."${task.result ? " --result-file result.json" : ""}`),
+    fail: mshCommand(`fail ${task.id} --claim ${task.claim} --reason "..."`)
+  };
+}
+function renderTask(task, status) {
   const lines = [`node: ${task.id}`, `instruction: ${task.instruction}`];
   if (task.team)
     lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
@@ -13299,11 +14216,18 @@ function renderTask(task) {
         lines.push(`    full output: ${u.log}`);
     }
   }
-  if (task.result) {
+  if (task.result)
     lines.push(`result to hand over (JSON): ${task.result}`);
-    lines.push(`when finished: msh done ${task.id} --summary "..." --result-file result.json  (or --result '<json>'; msh fail ${task.id} --reason "...")`);
-  } else
-    lines.push(`when finished: msh done ${task.id} --summary "..."  (or msh fail ${task.id} --reason "...")`);
+  const cmd = finishCommands(task);
+  if (cmd) {
+    lines.push(`when finished: ${cmd.done}${task.result ? "  (or --result '<json>')" : ""}`, `if you cannot finish it: ${cmd.fail}`);
+  } else if (status) {
+    const holder = status.status === "claimed" ? `held by ${status.claimedBy ?? "the lead"}` : status.status;
+    lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
+    if (["ready", "failed", "claimed"].includes(status.status)) {
+      lines.push(`lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --summary "..."`)}` + (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""));
+    }
+  }
   return lines.join("\n");
 }
 var oneLine = (s, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
@@ -13327,9 +14251,9 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, existsSync as existsSync7, mkdirSync as mkdirSync6, readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
+import { chmodSync, existsSync as existsSync7, mkdirSync as mkdirSync6, readFileSync as readFileSync14, writeFileSync as writeFileSync10 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename4, dirname as dirname4, join as join11, resolve as resolve6 } from "node:path";
+import { basename as basename5, dirname as dirname4, join as join12, resolve as resolve6 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync4 } from "node:child_process";
@@ -13579,7 +14503,7 @@ var dist_default3 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { readFileSync as readFileSync11 } from "node:fs";
+import { readFileSync as readFileSync13 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -13618,13 +14542,13 @@ function modelArgs(command) {
   return ["--provider", provider, "--model", model];
 }
 function bootMessage(env) {
-  const file3 = env.MSHR_BOOT_FILE;
-  if (!file3)
+  const file4 = env.MSHR_BOOT_FILE;
+  if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync11(file3, "utf8");
+  const text2 = readFileSync13(file4, "utf8");
   if (text2.trim().length === 0)
-    throw new Error(`boot file ${file3} is empty`);
-  const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
+    throw new Error(`boot file ${file4} is empty`);
+  const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
   const shim = env.PATH?.split(":").find((d) => d.endsWith("/.mshr/bin"));
   if (vars.length === 0 && !shim)
     return text2;
@@ -13751,48 +14675,32 @@ function throttledReconcile(store, ads) {
   }
 }
 var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
-async function work(store, name, reg, timeoutSec) {
-  const members = loadMembers(store);
-  if (!members[name]) {
-    const graph = deriveState(store.events()).graph;
-    if (!graph)
-      throw new Error("no graph");
-    if (!reg.team || !reg.roles?.length)
-      throw new Error(`new member ${name}: give --team <team> --role <role>`);
-    checkHire(graph, members, reg.team, 1);
-  }
-  let me = updateMember(store, name, {
-    ...reg.team ? { team: reg.team } : {},
-    ...reg.roles?.length ? { roles: reg.roles } : {},
-    state: "idle",
-    task: void 0
-  });
+async function work(store, caller, reg, timeoutSec) {
+  const { ref, info, warnings } = joinSession(store, caller, reg);
+  const warn = warnings.length > 0 ? `
+${warnings.join("\n")}` : "";
+  const again = `${mshCommand("work")} --as ${ref.name}${process.env.MSHR_SESSION !== ref.session ? ` --session ${ref.session}` : ""}`;
+  let me = info;
   const deadline = Date.now() + timeoutSec * 1e3;
   const ads = await memberAdapters(store);
   for (; ; ) {
     throttledReconcile(store, ads);
-    me = loadMembers(store)[name] ?? me;
-    const task = claimNext(store, { member: { name, team: me.team, roles: me.roles } });
+    me = currentSession(loadMembers(store), ref) ?? me;
+    const task = claimNext(store, { member: ref });
     if (task) {
-      let where = "";
-      if (me.worktree) {
-        const graph = deriveState(store.events()).graph;
-        const sync2 = syncWorktree(store, me.worktree, sharePaths(graph));
-        updateMember(store, name, { state: "busy", task: task.id, base: sync2.base });
-        where = `
-You work in your own copy: ${me.worktree} (now matching the main tree). Edit files there only; msh done applies your changes to the main tree. Do not commit.` + (sync2.leftover ? `
-(unapplied changes from an earlier task were set aside as commit ${sync2.leftover.slice(0, 10)})` : "");
-      } else {
-        updateMember(store, name, { state: "busy", task: task.id });
-      }
-      return { text: `${renderTask(task)}${where}${roleNotesText(store, me.roles)}
-then run: msh work --as ${name}`, data: { task, worktree: me.worktree } };
+      const where = task.workspace ? `
+You work in your own copy: ${task.workspace} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). Edit files there only; ${mshCommand("done")} applies your changes to the main tree. Do not commit.` + (task.leftover ? `
+(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "") : "";
+      const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or ${mshCommand("fail")}) before you get another task.
+` : "";
+      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}
+then run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
     const { open } = memberWork(deriveState(store.events()), me);
     if (open.length === 0 || Date.now() >= deadline) {
-      updateMember(store, name, { state: "idle" });
+      markIdle(store, ref);
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
-      return { text: `${why}. stop here; msh will message you when work is ready.`, data: { task: null, open: open.length } };
+      return { text: `${why}. stop here; msh will message you when work is ready (then run: ${again}).${warn}`, data: { task: null, open: open.length, session: ref.session, warnings } };
     }
     await sleep2(500);
   }
@@ -13805,145 +14713,63 @@ function roleNotesText(store, roles) {
 shared notes for role ${r} (follow these):
 ${t}`).join("");
 }
-function taskText(store, id) {
-  const task = describeTask(deriveState(store.events()), id, store);
-  if (!task)
-    throw new Error(`not an agent node: ${id}`);
-  return { text: renderTask(task), data: { task } };
+function taskText(store, id, viewer) {
+  const { task, status } = viewTask(store, id, viewer);
+  return { text: renderTask(task, status), data: { task, status, commands: finishCommands(task) } };
 }
 async function membersUp(store, opts) {
-  const graph = deriveState(store.events()).graph;
-  if (!graph)
-    throw new Error("no graph. run msh plan first");
-  const members = loadMembers(store);
-  checkHire(graph, members, opts.team, opts.count);
   const adapter5 = await adapterFor(opts.term);
-  const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
-  const owns = graph.teams?.[opts.team]?.owns ?? [];
-  const isolated = isolationOf(graph, opts.team) === "worktree";
-  if (isolated && !isGitRepo(store.root))
-    throw new Error("isolation: worktree needs a git repository");
-  const names = [];
-  for (let i = 1; names.length < opts.count; i++) {
-    const name = opts.roles.length === 1 ? `${opts.team}-${opts.roles[0]}-${i}` : `${opts.team}-${i}`;
-    if (members[name] && members[name].state !== "dead")
-      continue;
-    const bootFile = join11(store.runDir(`_member-${name}`), "boot.md");
-    const worktree = isolated ? ensureWorktree(store, name, sharePaths(graph)) : void 0;
-    writeFileSync8(bootFile, bootPrompt(name, opts.team, opts.roles, owns, worktree) + "\n");
-    const target = adapter5.spawn({
-      group: opts.group,
-      name,
-      cwd: worktree ?? store.root,
-      command,
-      env: {
-        MSHR_BOOT_FILE: bootFile,
-        MSHR_MEMBER: name,
-        MSHR_ROOT: store.root,
-        ...store.graph ? { MSHR_GRAPH: store.graph } : {},
-        // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
-        PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`
-      }
-    });
-    updateMember(store, name, {
-      team: opts.team,
-      roles: opts.roles,
-      term: opts.term.startsWith(".") ? resolve6(opts.term) : opts.term,
-      // 다시 불러올 수 있는 이름
-      target,
-      group: opts.group,
-      state: "starting",
-      ...worktree ? { worktree } : {}
-    });
-    names.push(name);
+  if (!isGitRepo(store.root)) {
+    const graph2 = deriveState(store.events()).graph;
+    if (graph2 && isolationOf(graph2, opts.team) === "worktree")
+      throw new Error("isolation: worktree needs a git repository");
   }
-  return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter5.attachHint(opts.group)}`, data: { members: names } };
+  const graph = deriveState(store.events()).graph;
+  const owns = graph?.teams?.[opts.team]?.owns ?? [];
+  const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
+  const term = opts.term.startsWith(".") ? resolve6(opts.term) : opts.term;
+  const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
+    spawn: (who) => {
+      const bootFile = join12(store.runDir(`_member-${who.name}`), "boot.md");
+      writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      return adapter5.spawn({
+        group: opts.group,
+        name: who.name,
+        cwd: who.worktree ?? store.root,
+        command,
+        env: {
+          MSHR_BOOT_FILE: bootFile,
+          MSHR_MEMBER: who.name,
+          MSHR_SESSION: who.session,
+          MSHR_ROOT: store.root,
+          ...store.graph ? { MSHR_GRAPH: store.graph } : {},
+          // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
+          PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`
+        }
+      });
+    },
+    close: (target) => adapter5.close(target)
+  });
+  const names = started.map((s) => s.name);
+  const warn = warnings.length > 0 ? `
+${warnings.join("\n")}` : "";
+  return { text: `started ${names.join(", ")} in team ${opts.team}. watch: ${adapter5.attachHint(opts.group)}${warn}`, data: { members: names, warnings } };
 }
 async function membersDown(store, opts) {
-  const members = loadMembers(store);
-  const stopped = [];
-  for (const [name, m] of Object.entries(members)) {
-    if (opts.names.length > 0 ? !opts.names.includes(name) : opts.team ? m.team !== opts.team : false)
-      continue;
-    if (m.term && m.target && m.state !== "dead") {
-      try {
-        (await adapterFor(m.term)).close(m.target);
-      } catch {
-      }
-    }
-    if (m.worktree)
-      removeWorktree(store, name);
-    delete members[name];
-    stopped.push(name);
-  }
-  saveMembers(store, members);
-  const state = deriveState(store.events());
-  const claimed = [...state.nodes].filter(([, ns]) => ns.status === "claimed" && ns.claimedBy && stopped.includes(ns.claimedBy)).map(([id]) => id);
-  if (claimed.length > 0)
-    store.append({ type: "release", ids: claimed, reason: "members stopped" });
-  return { text: `stopped ${stopped.length} member(s)${claimed.length ? `; released ${claimed.join(", ")}` : ""}`, data: { stopped } };
+  const ads = await memberAdapters(store);
+  const { stopped, released, warnings } = stopSessions(store, opts, (m) => {
+    if (m.term && m.target)
+      ads[m.term]?.close(m.target);
+  });
+  const warn = warnings.length > 0 ? `
+${warnings.join("\n")}` : "";
+  return { text: `stopped ${stopped.length} member(s)${released.length ? `; released ${released.join(", ")}` : ""}${warn}`, data: { stopped, warnings } };
 }
 function moveMember(store, name, team, roles) {
-  const state = deriveState(store.events());
-  if (!state.graph)
-    throw new Error("no graph");
-  const members = loadMembers(store);
-  const m = members[name];
-  if (!m || m.state === "dead")
-    throw new Error(`no such member: ${name}`);
-  checkHire(state.graph, members, team, 1, name);
-  const busy = [...state.nodes].some(([, ns]) => ns.status === "claimed" && ns.claimedBy === name);
-  if (busy) {
-    updateMember(store, name, { moveTo: team, ...roles ? { roles } : {} });
-    return { text: `${name} will move to ${team} after its current node`, data: { deferred: true } };
-  }
-  updateMember(store, name, { team, ...roles ? { roles } : {} });
-  return { text: `${name} moved to ${team}`, data: { deferred: false } };
+  const { deferred } = moveSession(store, name, team, roles);
+  return deferred ? { text: `${name} will move to ${team} after its current node`, data: { deferred } } : { text: `${name} moved to ${team}`, data: { deferred } };
 }
-var liveIn = (store, team) => Object.entries(loadMembers(store)).filter(([, m]) => m.state !== "dead" && (m.team === team || m.moveTo === team)).map(([n]) => n);
-function checkTeamRemovable(store, team) {
-  const left = liveIn(store, team);
-  if (left.length > 0) {
-    throw new Error(`team ${team} still has members: ${left.join(", ")}. merge it (msh team merge ${team} --into <t>), move them (msh move <m> --team <t>), or stop them (msh members down --team ${team}) first`);
-  }
-}
-function mergeTeamOps(store, from, into) {
-  const graph = deriveState(store.events()).graph;
-  if (!graph)
-    throw new Error("no graph");
-  const teams = graph.teams ?? {};
-  if (from === into)
-    throw new Error("cannot merge a team into itself");
-  if (!teams[from])
-    throw new Error(`unknown team: ${from}`);
-  if (!teams[into])
-    throw new Error(`unknown team: ${into}`);
-  const total = liveIn(store, from).length + liveIn(store, into).length;
-  const perTeam = graph.org?.maxPerTeam ?? DEFAULT_MAX_PER_TEAM;
-  if (total > perTeam) {
-    throw new Error(`team ${into} would have ${total} members, over org.maxPerTeam ${perTeam}: stop some first (msh members down <m>) or raise org.maxPerTeam`);
-  }
-  const owns = [.../* @__PURE__ */ new Set([...teams[into].owns ?? [], ...teams[from].owns ?? []])];
-  const assigns = Object.entries(graph.nodes).filter(([, n]) => n.team === from).map(([id]) => ({ op: "assign", id, team: into, keepClaim: true }));
-  return [...assigns, { op: "team", name: into, team: { ...teams[into], owns } }, { op: "team", name: from, team: null }];
-}
-function moveMembersAfterMerge(store, from, into) {
-  const members = loadMembers(store);
-  const moved = [];
-  for (const [name, m] of Object.entries(members)) {
-    if (m.state === "dead")
-      continue;
-    if (m.team === from) {
-      m.team = into;
-      moved.push(name);
-    }
-    if (m.moveTo === from)
-      m.moveTo = into;
-  }
-  saveMembers(store, members);
-  return moved;
-}
-var signalsPath = (store) => join11(store.dir, "signals.json");
+var signalsPath = (store) => join12(store.dir, "signals.json");
 function touchedSince(events) {
   return events.filter((e) => e.type === "touched");
 }
@@ -13958,7 +14784,7 @@ function newSignals(store, events) {
   let seen = {};
   try {
     if (existsSync7(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync12(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync14(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -13971,7 +14797,7 @@ function newSignals(store, events) {
   for (const [k, t] of Object.entries(seen))
     if (now - t > SIGNAL_FORGET_MS)
       delete seen[k];
-  writeFileSync8(signalsPath(store), JSON.stringify(seen));
+  writeFileSync10(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
 function orgView(store) {
@@ -13981,6 +14807,7 @@ function orgView(store) {
   if (!graph)
     return { text: "no graph", data: {} };
   const members = loadMembers(store);
+  const view = Object.fromEntries(Object.entries(members).map(([n, m]) => [n, { ...m, ...memberStatus(state, n, m) }]));
   const lines = [];
   const teams = Object.entries(graph.teams ?? {});
   if (teams.length === 0)
@@ -13989,8 +14816,8 @@ function orgView(store) {
     const nodes = Object.entries(graph.nodes).filter(([, n]) => n.team === name);
     const count = (s) => nodes.filter(([id]) => state.nodes.get(id)?.status === s).length;
     lines.push(`team ${name}${t.runner ? ` (runner ${t.runner})` : ""}  owns ${(t.owns ?? []).join(" ") || "-"}  nodes: ${nodes.length} (${count("ready")} ready, ${count("claimed")} in progress, ${nodes.filter(([id]) => ["succeeded", "cached"].includes(state.nodes.get(id)?.status ?? "")).length} done)`);
-    for (const [mname, m] of Object.entries(members).filter(([, m2]) => m2.team === name)) {
-      const task = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimedBy === mname)?.[0];
+    for (const [mname, m] of Object.entries(view).filter(([, m2]) => m2.team === name)) {
+      const task = m.task;
       lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
     }
   }
@@ -14007,15 +14834,15 @@ function orgView(store) {
   const signals = orgSignals(state, members, touchedSince(events));
   if (signals.length > 0)
     lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
-  return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members, signals } };
+  return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join11(store.dir, "bin");
+  const dir2 = join12(store.dir, "bin");
   mkdirSync6(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename4(self) === "members.js" ? join11(dirname4(self), "index.js") : self;
-  const shim = join11(dir2, "msh");
-  writeFileSync8(shim, `#!/bin/sh
+  const cli = basename5(self) === "members.js" ? join12(dirname4(self), "index.js") : self;
+  const shim = join12(dir2, "msh");
+  writeFileSync10(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -14023,13 +14850,13 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync13(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync15(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
-  const file3 = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file3}`, `../../../skills/mshr/${file3}`, `../skills/mshr/${file3}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
+  const file4 = part ? `references/${part}.md` : "SKILL.md";
+  const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
   const found = candidates.find((p) => existsSync8(p));
   if (!found)
-    throw new UsageError(part ? `no skill section "${part}" (try: msh skill teams)` : "SKILL.md not found in this installation");
+    throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
   return found;
 }
 var HELP = `msh ${VERSION}: task graph runtime for AI agents
@@ -14056,8 +14883,10 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh done <id> [--summary s | --file f] [--output file]
-  msh fail <id> [--reason s | --file f]
+  msh done <id> --claim <token> [--summary s | --file f] [--output file]
+                               finish a node you claimed (msh next and msh work print the exact command)
+  msh fail <id> --claim <token> [--reason s | --file f]
+  msh done|fail <id> --takeover ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)
   msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
@@ -14070,9 +14899,13 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh org                      teams, members, workload and signals for the lead
   msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
   msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
-  msh work --as <member> [--team t --role r]   (inside a member session) wait for and claim your next node
-  msh task <id>                show a node's task again
+  msh work --as <member> [--session id] [--team t --role r]   (inside a member session) wait for and claim your next node
+                               (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
+  msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh unlock                   remove a graph lock left by an msh process that is gone
+  msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
+                               (only those: live members and runs are not touched)
 
 Setup
   msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
@@ -14107,11 +14940,11 @@ function helpFor(command) {
 }
 var UsageError = class extends Error {
 };
-function readInput(file3) {
-  return readFileSync13(file3 === "-" ? 0 : file3, "utf8");
+function readInput(file4) {
+  return readFileSync15(file4 === "-" ? 0 : file4, "utf8");
 }
-function loadGraph(file3) {
-  const text2 = readInput(file3);
+function loadGraph(file4) {
+  const text2 = readInput(file4);
   try {
     return (0, import_yaml.parse)(text2);
   } catch (e) {
@@ -14139,7 +14972,7 @@ function requireStore() {
       }
       throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`);
     }
-    throw new UsageError("no .mshr/ found. run `msh plan <file>` first");
+    throw new UsageError(`no .mshr/ found. run \`${mshCommand("plan")} <file>\` first`);
   }
   return opened(store);
 }
@@ -14164,14 +14997,11 @@ async function main(argv) {
     else
       delete process.env.MSHR_GRAPH;
   }
-  const fileText = values.file !== void 0 ? readFileSync13(values.file, "utf8").trim() : void 0;
-  const text2 = () => fileText ?? rest.join(" ");
+  let fileCache;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync15(values.file, "utf8").trim() : void 0;
+  const text2 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
-  const withGraph = (t) => {
-    const g = graphName();
-    return g ? t.replace(/\bmsh (?!-g )(?=[a-z])/g, `msh -g ${g} `) : t;
-  };
-  const out = (text3, data) => console.log(json ? JSON.stringify(data) : withGraph(text3));
+  const out = (text3, data) => console.log(json ? JSON.stringify(data) : text3);
   if (values.version)
     return console.log(VERSION), 0;
   if (!command)
@@ -14196,11 +15026,11 @@ async function main(argv) {
       return 0;
     }
     case "skill": {
-      const path2 = skillPath(rest[0]);
+      const path = skillPath(rest[0]);
       if (values.path)
-        console.log(path2);
+        console.log(path);
       else
-        process.stdout.write(readFileSync13(path2, "utf8"));
+        process.stdout.write(readFileSync15(path, "utf8"));
       return 0;
     }
     case "init": {
@@ -14209,8 +15039,8 @@ async function main(argv) {
       return 0;
     }
     case "plan": {
-      const file3 = rest[0] ?? "mshr.yaml";
-      const expanded = expandTemplates(loadGraph(file3));
+      const file4 = rest[0] ?? "mshr.yaml";
+      const expanded = expandTemplates(loadGraph(file4));
       const graph = expandReviews(expanded.graph);
       const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
       if (errors.length > 0) {
@@ -14223,14 +15053,14 @@ async function main(argv) {
       }
       const store = openOrInit();
       if (workerPid(store) !== null) {
-        throw new UsageError("a run is in progress; use msh add/rm/dep/patch to change the graph, or wait for it to finish");
+        throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
       }
-      const source = file3 === "-" ? "-" : relative2(store.root, resolve7(file3));
+      const source = file4 === "-" ? "-" : relative2(store.root, resolve7(file4));
       const lastPlan = [...store.events()].reverse().find((e) => e.type === "plan");
       const prevSource = lastPlan?.type === "plan" ? lastPlan.source ?? "mshr.yaml" : void 0;
       if (prevSource && prevSource !== source && !values.replace) {
-        const name = basename5(source).replace(/\.(ya?ml|json)$/, "");
-        throw new UsageError(`this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file3} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: msh plan ${file3} --replace`);
+        const name = basename6(source).replace(/\.(ya?ml|json)$/, "");
+        throw new UsageError(`this would replace the graph planned from ${prevSource}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file4} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file4} --replace`);
       }
       store.append({ type: "plan", graph, source });
       writeCursor(store, store.events().length);
@@ -14240,7 +15070,7 @@ async function main(argv) {
       const warnText = warnings.length > 0 ? `
 hints (not errors):
 ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
-      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until msh run; unchanged nodes then reuse cached results. next: msh run${warnText}`, {
+      out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
         ok: true,
         nodes: nodes.length,
         warnings
@@ -14250,7 +15080,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     case "run": {
       const store = requireStore();
       if (!deriveState(store.events()).graph)
-        throw new UsageError("no graph. run `msh plan <file>` first");
+        throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
       const wasRunning = workerPid(store) !== null;
       store.append({ type: "reset" });
       if (values.foreground) {
@@ -14260,7 +15090,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
         out(renderStatus(state, events), statusJson(state));
       } else {
         startWorker(store);
-        out(wasRunning ? "re-evaluating with the current files. next: msh wait" : "started. next: msh wait", { ok: true });
+        out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
       }
       return 0;
     }
@@ -14273,13 +15103,13 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     case "work": {
       const store = requireStore();
       if (!values.as)
-        throw new UsageError("usage: msh work --as <member> [--team t --role r]");
-      const r = await work(store, values.as, { team: values.team, roles: values.role ? list(values.role) : void 0 }, Number(values.timeout ?? 120));
+        throw new UsageError(`usage: ${mshCommand("work")} --as <member> [--session id] [--team t --role r]`);
+      const r = await work(store, callerOf(values.as, values.session), { team: values.team, roles: values.role ? list(values.role) : void 0 }, Number(values.timeout ?? 120));
       out(r.text, r.data);
       return 0;
     }
     case "task": {
-      const r = taskText(requireStore(), needId(rest));
+      const r = taskText(requireStore(), needId(rest), callerOf(values.as, values.session));
       out(r.text, r.data);
       return 0;
     }
@@ -14287,8 +15117,28 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
       const store = requireStore();
       if (rest.length === 0)
         needId(rest);
-      store.append({ type: "release", ids: rest, reason: "msh release" });
-      out(`released ${rest.join(", ")}`, { ok: true });
+      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const released = events.flatMap((e) => e.type === "release" ? e.ids : []);
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      return 0;
+    }
+    case "worktrees": {
+      const store = requireStore();
+      const graph = deriveState(store.events()).graph;
+      if (rest[0] === "clean") {
+        const { cleaned, still } = retryKeptWorktrees(store, graph ? sharePaths(graph) : []);
+        const lines = [`cleaned ${cleaned.length} kept worktree(s)${cleaned.length ? `: ${cleaned.map((k) => k.path).join(", ")}` : ""}`, ...still];
+        out(lines.join("\n"), { ok: still.length === 0, cleaned: cleaned.map((k) => k.path), still });
+        return still.length === 0 ? 0 : 1;
+      }
+      const kept = keptWorktrees(store);
+      out(kept.length === 0 ? "no kept worktrees" : kept.map((k) => `${k.path}  (${k.owner}): ${k.error}`).join("\n") + `
+retry: ${mshCommand("worktrees clean")}`, { kept });
+      return 0;
+    }
+    case "unlock": {
+      const who = requireStore().unlock();
+      out(who ? `removed the graph lock (held by ${who})` : "no graph lock", { ok: true, removed: who ?? null });
       return 0;
     }
     case "members": {
@@ -14297,7 +15147,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
       let r;
       if (sub === "up") {
         if (!values.team || !values.role) {
-          throw new UsageError("usage: msh members up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]");
+          throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
         }
         r = await membersUp(store, {
           team: values.team,
@@ -14320,7 +15170,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     case "note": {
       const store = requireStore();
       if (!values.role || !text2())
-        throw new UsageError('usage: msh note --role <r> "text"|--file f [--as me]');
+        throw new UsageError(`usage: ${mshCommand("note")} --role <r> "text"|--file f [--as me]`);
       addNote(store, values.role, text2(), values.as ?? "lead");
       out(`noted for role ${values.role}`, { ok: true });
       return 0;
@@ -14328,7 +15178,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     case "notes": {
       const store = requireStore();
       if (!values.role)
-        throw new UsageError("usage: msh notes --role <r>");
+        throw new UsageError(`usage: ${mshCommand("notes")} --role <r>`);
       const text3 = readNotes(store, values.role, 1e5);
       out(text3 || `no notes for role ${values.role}`, { role: values.role, notes: text3 });
       return 0;
@@ -14336,10 +15186,11 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     case "ask": {
       const store = requireStore();
       if (!values.role || !text2())
-        throw new UsageError('usage: msh ask --role <r> "question"|--file f [--as me] [--wait]');
+        throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
       if (!deriveState(store.events()).graph)
         throw new UsageError("no graph");
-      const asker = values.as ?? "lead";
+      const askCaller = callerOf(values.as, values.session);
+      const asker = askCaller?.name ?? "lead";
       let id = "";
       for (let n = 1; ; n++) {
         if (`ask-${n}` in deriveState(store.events()).graph.nodes)
@@ -14355,6 +15206,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
 Answer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
                 role: values.role,
                 askedBy: asker,
+                ...askCaller?.session ? { askedSession: askCaller.session } : {},
                 ...values.wait ? { askWaits: true } : {}
               }
             }
@@ -14367,7 +15219,7 @@ Answer it in your summary (concise, concrete). Do not change files unless the qu
       }
       startWorker(store);
       if (!values.wait) {
-        out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: msh show ${id}`, { id });
+        out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
         return 0;
       }
       const deadline = Date.now() + Number(values.timeout ?? 600) * 1e3;
@@ -14379,7 +15231,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
           return 0;
         }
         if (Date.now() >= deadline) {
-          out(`no answer yet for ${id}. check later: msh show ${id}`, { id, status: ns?.status });
+          out(`no answer yet for ${id}. check later: ${mshCommand("show")} ${id}`, { id, status: ns?.status });
           return 0;
         }
         await sleep3(1e3);
@@ -14395,7 +15247,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
     case "move": {
       const store = requireStore();
       if (!values.team)
-        throw new UsageError("usage: msh move <member> --team <t> [--role r]");
+        throw new UsageError(`usage: ${mshCommand("move")} <member> --team <t> [--role r]`);
       const r = moveMember(store, needId(rest), values.team, values.role ? list(values.role) : void 0);
       out(r.text, r.data);
       return 0;
@@ -14471,20 +15323,16 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       } else if (command === "assign") {
         const id = needId(rest);
         if (!values.team && !values.lead)
-          throw new UsageError("usage: msh assign <node> --team <t> [--role r] | --lead");
+          throw new UsageError(`usage: ${mshCommand("assign")} <node> --team <t> [--role r] | --lead`);
         ops = [{ op: "assign", id, team: values.lead ? null : values.team, ...values.role !== void 0 ? { role: values.role || null } : {} }];
       } else if (command === "team") {
         const [sub, name] = rest;
         if (!name || sub !== "add" && sub !== "rm" && sub !== "merge") {
-          throw new UsageError("usage: msh team add <name> [--owns glob]... [--runner r] | msh team rm <name> | msh team merge <name> --into <t>");
+          throw new UsageError(`usage: ${mshCommand("team")} add <name> [--owns glob]... [--runner r] | ${mshCommand("team")} rm <name> | ${mshCommand("team")} merge <name> --into <t>`);
         }
         if (sub === "merge" && !values.into)
-          throw new UsageError("usage: msh team merge <name> --into <t>");
-        if (sub === "rm")
-          checkTeamRemovable(store, name);
-        ops = sub === "merge" ? mergeTeamOps(store, name, values.into) : [
-          sub === "rm" ? { op: "team", name, team: null } : { op: "team", name, team: { ...values.owns ? { owns: values.owns } : {}, ...values.runner ? { runner: values.runner } : {} } }
-        ];
+          throw new UsageError(`usage: ${mshCommand("team")} merge <name> --into <t>`);
+        ops = sub === "add" ? [{ op: "team", name, team: { ...values.owns ? { owns: values.owns } : {}, ...values.runner ? { runner: values.runner } : {} } }] : [];
       } else if (command === "rm") {
         if (rest.length === 0)
           needId(rest);
@@ -14503,9 +15351,13 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         if (!Array.isArray(ops))
           throw new UsageError("patch must be a list of ops");
       }
-      if (command === "team" && rest[0] === "merge") {
+      if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
+        let merged;
         try {
-          patchGraph(store, ops);
+          if (rest[0] === "merge")
+            merged = mergeTeams(store, rest[1], values.into);
+          else
+            removeTeam(store, rest[1]);
         } catch (err) {
           if (!(err instanceof PatchError))
             throw err;
@@ -14513,18 +15365,20 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
             console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
-        const moved = moveMembersAfterMerge(store, rest[1], values.into);
         if (hasStarted(store.events()))
           startWorker(store);
-        const nodes = ops.filter((o) => o.op === "assign").length;
-        out(`merged team ${rest[1]} into ${values.into}: ${nodes} node(s)${moved.length ? `, members ${moved.join(", ")}` : ""} moved (work in progress kept)`, {
+        if (!merged) {
+          out(`removed team ${rest[1]}`, { ok: true });
+          return 0;
+        }
+        out(`merged team ${rest[1]} into ${values.into}: ${merged.nodes} node(s)${merged.moved.length ? `, members ${merged.moved.join(", ")}` : ""} moved (work in progress kept)`, {
           ok: true,
-          nodes,
-          members: moved
+          nodes: merged.nodes,
+          members: merged.moved
         });
         return 0;
       }
-      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy]);
+      const claimedBefore = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
       let result;
       try {
         result = patchGraph(store, ops);
@@ -14540,8 +15394,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       }
       const after = deriveState(store.events());
       const released = claimedBefore.filter(([id]) => after.nodes.get(id)?.status !== "claimed");
-      for (const [id, by] of released)
-        await tellReleased(store, id, by);
+      for (const [id, by, session] of released)
+        await tellReleased(store, id, by, session);
       const releasedText = released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
       const started = hasStarted(store.events());
       if (started)
@@ -14551,8 +15405,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const planned = [...store.events()].reverse().find((e) => e.type === "plan");
       const src = planned?.type === "plan" && planned.source && planned.source !== "-" ? planned.source : void 0;
       const changesGraph = ops.some((op) => op.op !== "rerun");
-      const save = src && changesGraph ? ` (${src} no longer matches; save with: msh export ${src})` : "";
-      out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${started ? "msh wait" : "msh run"}`, {
+      const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
+      out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
         ok: true,
         reset: result.reset,
         removed: result.removed
@@ -14567,7 +15421,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
       const yamlText = (0, import_yaml.stringify)({ ...graph, nodes });
       if (rest[0]) {
-        writeFileSync9(rest[0], yamlText);
+        writeFileSync11(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
@@ -14585,17 +15439,17 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         out("no agent node is ready", { task: null });
         return 0;
       }
-      out(renderTask(task), { task });
+      out(renderTask(task), { task, commands: finishCommands(task) });
       return 0;
     }
     case "done": {
       const store = requireStore();
       const id = needId(rest);
-      const summary = fileText ?? values.summary;
       const before = deriveState(store.events());
-      const by = before.nodes.get(id)?.claimedBy;
+      const claim = claimOf2(before, id, values.claim, values.takeover, "done");
+      const summary = fileText() ?? values.summary;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync13(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync15(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -14607,34 +15461,21 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const declared = dn?.result ?? (dn?.planner ? "planner ops" : void 0);
       if (declared && result === void 0)
         throw new UsageError(`${id} must hand over a result: ${declared}. Use --result '<json>' or --result-file <file>`);
-      const member = by ? loadMembers(store)[by] : void 0;
-      let files;
-      if (member?.worktree && member.base && before.graph) {
-        const applied = applyWorktree(store, member.worktree, member.base, `${id}: ${summary ?? "done"}`, sharePaths(before.graph));
-        if (!applied.ok) {
-          const reason = `could not apply ${by}'s changes to the main tree (${applied.files.join(", ")}): ${applied.error}. They are kept as commit ${applied.commit.slice(0, 10)}; rerun the node to redo it on the current tree.`;
-          failAgent(store, id, reason);
-          freeMember(store, by);
-          startWorker(store);
-          out(`${id} failed: ${reason}`, { ok: false, reason });
-          return 1;
-        }
-        files = applied.files;
-        updateMember(store, by, { base: void 0 });
-      }
-      completeAgent(store, id, { summary, outputFile: values.output, ...files ? { files } : {}, ...result !== void 0 ? { result } : {} });
-      freeMember(store, by);
-      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
       startWorker(store);
-      out(`${id} done. next: msh wait`, { ok: true });
+      if (r.failed) {
+        out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
+        return 1;
+      }
+      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+      out(`${id} done. next: ${mshCommand("wait")}`, { ok: true });
       return 0;
     }
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const by = deriveState(store.events()).nodes.get(id)?.claimedBy;
-      failAgent(store, id, fileText ?? values.reason);
-      freeMember(store, by);
+      const claim = claimOf2(deriveState(store.events()), id, values.claim, values.takeover, "fail");
+      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
       startWorker(store);
       out(`${id} failed`, { ok: true });
       return 0;
@@ -14649,7 +15490,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const store = requireStore();
       const data = buildMapData(store.events(), store.graph);
       if (!data)
-        throw new UsageError("no graph: msh plan first");
+        throw new UsageError(`no graph: ${mshCommand("plan")} first`);
       if (json && !values.out) {
         console.log(JSON.stringify(data));
         return 0;
@@ -14659,18 +15500,18 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file3 = resolve7(values.out ?? join12(store.dir, "map.html"));
-      writeFileSync9(file3, html);
+      const file4 = resolve7(values.out ?? join13(store.dir, "map.html"));
+      writeFileSync11(file4, html);
       if (values.open)
-        openFile(file3);
-      out(`wrote ${relative2(process.cwd(), file3) || file3}${values.open ? "" : " (open it in a browser, or msh map --open)"}`, { ok: true, file: file3 });
+        openFile(file4);
+      out(`wrote ${relative2(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
       return 0;
     }
     case "budget": {
       const store = requireStore();
       const before = deriveState(store.events());
       if (!before.graph)
-        throw new UsageError("no graph: msh plan first");
+        throw new UsageError(`no graph: ${mshCommand("plan")} first`);
       if (values.usd !== void 0 || values.runs !== void 0 || values.clear) {
         const num = (v, name) => {
           if (v === void 0)
@@ -14691,7 +15532,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const use = budgetUse(store.events());
       const over = overBudget(after.graph?.budget, use);
       out(`budget: ${describeBudget(after.graph?.budget, use)}${over ? `
-reached: ${over}. new agent runs are on hold until you raise it (msh budget --usd n / --runs n)` : ""}`, {
+reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("budget")} --usd n / --runs n)` : ""}`, {
         budget: after.graph?.budget ?? null,
         spent: use,
         reached: over
@@ -14719,7 +15560,7 @@ reached: ${over}. new agent runs are on hold until you raise it (msh budget --us
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync13(store.logPath(id), "utf8");
+          log2 = readFileSync15(store.logPath(id), "utf8");
         } catch {
         }
         if (json)
@@ -14733,31 +15574,38 @@ reached: ${over}. new agent runs are on hold until you raise it (msh budget --us
         node.run !== void 0 ? `run: ${node.run}` : `agent: ${node.agent}`,
         `needs: ${(node.needs ?? []).join(", ") || "-"}`,
         ...ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : [],
-        `full output: msh show ${id} --log`
+        `full output: ${mshCommand("show")} ${id} --log`
       ];
-      out(lines.join("\n"), { id, node, state: ns });
+      out(lines.join("\n"), { id, node, state: publicNodeState(ns) });
       return 0;
     }
     default:
       throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
 }
-var cursorPath = (store) => join12(store.dir, "wait.cursor");
+var cursorPath = (store) => join13(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
-    return Number(readFileSync13(cursorPath(store), "utf8")) || 0;
+    return Number(readFileSync15(cursorPath(store), "utf8")) || 0;
   } catch {
     return 0;
   }
 }
 function writeCursor(store, n) {
-  writeFileSync9(cursorPath(store), String(n));
+  writeFileSync11(cursorPath(store), String(n));
+}
+function callerOf(as, session) {
+  const name = as ?? process.env.MSHR_MEMBER;
+  if (name === void 0)
+    return void 0;
+  const sid = session ?? (process.env.MSHR_MEMBER === name ? process.env.MSHR_SESSION : void 0);
+  return { name, ...sid ? { session: sid } : {} };
 }
 async function deliverAnswer(store, node, id, answer) {
   if (!node?.askedBy)
     return;
-  const m = loadMembers(store)[node.askedBy];
-  if (!m?.term || !m.target || m.state === "dead")
+  const m = currentSession(loadMembers(store), { name: node.askedBy, session: node.askedSession });
+  if (!m?.term || !m.target)
     return;
   try {
     const adapter5 = await adapterFor(m.term);
@@ -14765,23 +15613,35 @@ async function deliverAnswer(store, node, id, answer) {
   } catch {
   }
 }
-async function tellReleased(store, id, by) {
+async function tellReleased(store, id, by, session) {
   if (!by)
     return;
-  const m = loadMembers(store)[by];
-  if (!m)
-    return;
-  freeMember(store, by);
-  if (!m.term || !m.target || m.state === "dead")
+  const m = currentSession(loadMembers(store), { name: by, session });
+  if (!m?.term || !m.target)
     return;
   try {
-    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: msh work --as ${by}`);
+    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
   } catch {
   }
 }
-function freeMember(store, name) {
-  if (name && loadMembers(store)[name])
-    updateMember(store, name, { state: "idle", task: void 0 });
+function claimOf2(state, id, claim, take, verb) {
+  if (state.graph?.nodes[id]?.agent === void 0 || !state.nodes.has(id))
+    throw new UsageError(`not an agent node: ${id}`);
+  if (claim !== void 0 && take)
+    throw new UsageError("give either --claim or --takeover, not both");
+  if (claim !== void 0) {
+    if (verb === "done")
+      finishable(state, id, claim);
+    else
+      held(state, id, claim);
+    return { claim };
+  }
+  if (take) {
+    decide(state, { type: "takeover", id, token: "check" });
+    return { takeover: true };
+  }
+  const ns = state.nodes.get(id);
+  throw new UsageError(`${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), add --takeover.`);
 }
 function needId(rest) {
   const id = rest[0];
@@ -14792,19 +15652,19 @@ function needId(rest) {
 function reasonText(reason) {
   switch (reason) {
     case "agent":
-      return "agent node ready. next: msh next";
+      return `agent node ready. next: ${mshCommand("next")}`;
     case "failed":
-      return "a node failed. inspect: msh show <id> --log";
+      return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
     case "done":
       return "all nodes finished";
     case "idle":
       return "nothing is running and nothing can start";
     case "org":
-      return "the team setup needs a decision (see signals). check: msh org";
+      return `the team setup needs a decision (see signals). check: ${mshCommand("org")}`;
     case "budget":
-      return "the budget is used up; new agent runs are on hold. raise it (msh budget --usd n / --runs n) or stop";
+      return `the budget is used up; new agent runs are on hold. raise it (${mshCommand("budget")} --usd n / --runs n) or stop`;
     default:
-      return "still running (timeout). next: msh wait";
+      return `still running (timeout). next: ${mshCommand("wait")}`;
   }
 }
 var NOT_A_CALL = /* @__PURE__ */ new Set(["skill", "help", "projects", "mcp", "__worker", "last"]);
@@ -14827,8 +15687,8 @@ main(process.argv.slice(2)).then((code) => {
   process.exitCode = err instanceof UsageError ? 2 : 1;
   traceCall();
 });
-function openFile(file3) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [file3]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file3]] : ["xdg-open", [file3]];
+function openFile(file4) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [file4]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file4]] : ["xdg-open", [file4]];
   try {
     spawn2(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
     }).unref();

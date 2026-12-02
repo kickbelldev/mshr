@@ -32,7 +32,7 @@ describe("member worktrees", () => {
   it("syncs uncommitted main-tree state in and applies only the member's changes back", () => {
     const store = Store.init(root);
     writeFileSync(join(root, "b.txt"), "new in main, uncommitted\n");
-    const wt = ensureWorktree(store, "m1", ["node_modules"]);
+    const wt = ensureWorktree(store, { member: "m1", session: "s" }, ["node_modules"]);
     expect(existsSync(join(wt, "node_modules", "dep", "index.js"))).toBe(true);
     const { base } = syncWorktree(store, wt, ["node_modules"]);
     expect(readFileSync(join(wt, "b.txt"), "utf8")).toContain("uncommitted");
@@ -54,7 +54,7 @@ describe("member worktrees", () => {
 
   it("refuses a conflicting change without touching the main tree, and sets leftovers aside", () => {
     const store = Store.init(root);
-    const wt = ensureWorktree(store, "m1", []);
+    const wt = ensureWorktree(store, { member: "m1", session: "s" }, []);
     const { base } = syncWorktree(store, wt, []);
     writeFileSync(join(wt, "a.txt"), "member version\n");
     writeFileSync(join(root, "a.txt"), "main version\n");
@@ -76,8 +76,8 @@ describe("member worktrees", () => {
     const files = execFileSync("git", ["ls-tree", "-r", "--name-only", snap], { cwd: root, encoding: "utf8" });
     expect(files).not.toContain(".mshr");
     expect(files).not.toContain("node_modules");
-    const wt = ensureWorktree(store, "m2", []);
-    removeWorktree(store, "m2");
+    const wt = ensureWorktree(store, { member: "m2", session: "s" }, []);
+    removeWorktree(store, wt);
     expect(existsSync(wt)).toBe(false);
   });
 });

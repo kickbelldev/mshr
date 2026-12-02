@@ -136,8 +136,8 @@ describe("t3code adapter", () => {
   });
 
   it("tells the thread's agent how to call msh, since the member env does not reach it", () => {
-    const msg = bootMessage({ MSHR_BOOT_FILE: boot, MSHR_ROOT: "/p/my proj", MSHR_MEMBER: "m1", PATH: "/p/my proj/.mshr/bin:/usr/bin" });
-    expect(msg).toContain("env MSHR_ROOT='/p/my proj' MSHR_MEMBER=m1 '/p/my proj/.mshr/bin/msh'");
+    const msg = bootMessage({ MSHR_BOOT_FILE: boot, MSHR_ROOT: "/p/my proj", MSHR_MEMBER: "m1", MSHR_SESSION: "s-1", PATH: "/p/my proj/.mshr/bin:/usr/bin" });
+    expect(msg).toContain("env MSHR_ROOT='/p/my proj' MSHR_MEMBER=m1 MSHR_SESSION=s-1 '/p/my proj/.mshr/bin/msh'");
     expect(msg.endsWith("Do the work.\nSecond line.\n") || msg.includes("Do the work.")).toBe(true);
   });
 
