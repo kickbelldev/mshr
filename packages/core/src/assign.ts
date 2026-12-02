@@ -1,6 +1,7 @@
 import type { Event } from "./events.js";
 import { deriveState, type GraphState, type NodeState } from "./state.js";
 import type { Store } from "./store.js";
+import type { ApplyPlan } from "./worktree.js";
 
 /**
  * 배정 상태 기계. agent 노드의 배정을 바꾸는 이벤트(claim, release, stage, applied, 배정의 finish)는
@@ -9,9 +10,9 @@ import type { Store } from "./store.js";
  *   ready              --claim-->     claimed    (새 token)
  *   ready|failed|claimed --takeover--> claimed   (리드, 새 token, 이전 배정은 끝남)
  *   claimed            --revoke-->    ready      (msh release, 멤버 종료, 재배정: 잠금 안에서 본 token으로)
- *   claimed            --stage-->     claimed    (반영 예정 커밋 기록, 같은 token)
+ *   claimed            --stage-->     claimed    (반영 예정 커밋과 반영 계획 기록, 같은 token)
  *   claimed            --applied-->   claimed    (반영 확인 체크포인트, 같은 token, stage한 커밋)
- *   claimed            --finish-->    succeeded  (같은 token, 반영 예정이 모두 확인됐을 때)
+ *   claimed            --finish-->    succeeded  (같은 token, 반영 예정이 모두 확인됐을 때. 예전 형식의 멤버 배정은 거절)
  *   claimed            --fail-->      failed     (같은 token)
  *   어느 상태든        --plan/patch/reset/rerun--> pending  (그래프 쪽 무효화: 이전 token은 죽는다)
  *
@@ -28,7 +29,7 @@ export type Command =
   | { type: "takeover"; id: string; token: string }
   /** 배정을 거둔다. ids를 주면 그 노드들, holder를 주면 그 멤버가 쥔 노드 전부. token은 잠금 안에서 본 것을 쓴다. */
   | { type: "revoke"; ids?: string[]; holder?: string; reason: string }
-  | { type: "stage"; id: string; token: string; to: string }
+  | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   | { type: "applied"; id: string; token: string; to: string }
   | {
       type: "finish";
@@ -43,7 +44,7 @@ export type Command =
 /** 표에 없는 전이. 아무것도 기록되지 않았다. */
 export class Refusal extends Error {
   constructor(
-    readonly code: "not-agent" | "not-ready" | "not-yours" | "unconfirmed-apply" | "not-staged",
+    readonly code: "not-agent" | "not-ready" | "not-yours" | "unconfirmed-apply" | "not-staged" | "old-claim",
     message: string,
   ) {
     super(message);
@@ -65,6 +66,21 @@ export function held(state: GraphState, id: string, token: string): NodeState {
   );
 }
 
+/**
+ * token으로 이 노드를 성공으로 끝낼 수 있는 배정인가 (반영 확인 전 검사). 예전 형식의 멤버 배정은 작업 공간을 알 수 없어
+ * 변경이 빠진 채 성공할 수 있으므로 받지 않는다: 풀고(msh release) 다시 받게 한다.
+ */
+export function finishable(state: GraphState, id: string, token: string): NodeState {
+  const ns = held(state, id, token);
+  if (ns.claimedBy !== undefined && ns.claimWorkspace === undefined) {
+    throw new Refusal(
+      "old-claim",
+      `node ${id} was assigned by an older msh that did not record ${ns.claimedBy}'s workspace, so its changes cannot be applied. Nothing was recorded; run msh release ${id} and have it claimed again.`,
+    );
+  }
+  return ns;
+}
+
 /** 명령이 지금 상태에서 허용되면 기록할 이벤트들. 아니면 Refusal. 파일도 git도 만지지 않는 순수 함수. */
 export function decide(state: GraphState, cmd: Command): Event[] {
   switch (cmd.type) {
@@ -79,7 +95,9 @@ export function decide(state: GraphState, cmd: Command): Event[] {
           id: cmd.id,
           token: cmd.token,
           ...(cmd.by ? { by: cmd.by } : {}),
-          ...(cmd.workspace ? { workspace: cmd.workspace, base: cmd.base! } : {}),
+          // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
+          workspace: cmd.workspace ?? null,
+          ...(cmd.workspace ? { base: cmd.base! } : {}),
         },
       ];
     }
@@ -89,7 +107,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       if (!["ready", "failed", "claimed"].includes(ns.status)) {
         throw new Refusal("not-ready", `node ${cmd.id} is ${ns.status}; only a ready, claimed or failed node can be taken over`);
       }
-      return [{ type: "claim", id: cmd.id, token: cmd.token, takeover: true }];
+      return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
       const ids = [...state.nodes]
@@ -101,7 +119,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
     }
     case "stage": {
       held(state, cmd.id, cmd.token);
-      return [{ type: "stage", id: cmd.id, token: cmd.token, to: cmd.to }];
+      return [{ type: "stage", id: cmd.id, token: cmd.token, to: cmd.to, plan: cmd.plan }];
     }
     case "applied": {
       const ns = held(state, cmd.id, cmd.token);
@@ -109,7 +127,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       return [{ type: "applied", id: cmd.id, token: cmd.token, to: cmd.to }];
     }
     case "finish": {
-      const ns = held(state, cmd.id, cmd.token);
+      const ns = finishable(state, cmd.id, cmd.token);
       if (ns.staged !== undefined && ns.staged !== ns.checkpoint) {
         throw new Refusal("unconfirmed-apply", `node ${cmd.id}: changes staged for the main tree were not confirmed as applied; run msh done again`);
       }

@@ -1,5 +1,6 @@
 import type { FinishStatus, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
+import type { ApplyPlan } from "./worktree.js";
 
 export interface NodeState {
   status: NodeStatus;
@@ -15,11 +16,13 @@ export interface NodeState {
   /** claim한 세션 이름. */
   claimedBy?: string;
   claimedAt?: string;
-  /** 이 배정의 작업 공간(멤버 worktree 경로)과 맞춘 커밋 (claim 때 확정). 반영의 시작점. */
-  claimWorkspace?: string;
+  /** 이 배정의 작업 공간(멤버 worktree 경로)과 맞춘 커밋 (claim 때 확정). 반영의 시작점. null: 작업 공간 없음, undefined: 예전 형식의 배정. */
+  claimWorkspace?: string | null;
   claimBase?: string;
   /** 반영 예정인 커밋 (stage). checkpoint와 다르면 반영이 확인되지 않은 것. */
   staged?: string;
+  /** staged를 반영할 계획 (다시 설치해도 같은 결과). */
+  stagedPlan?: ApplyPlan;
   /** 본 트리에 반영이 확인된 마지막 커밋 (applied). 다음 반영은 여기서부터. */
   checkpoint?: string;
   /** 준비된 시각 (마지막 ready 또는 release). 오래 아무도 안 가져간 노드를 알리는 데 쓴다. */
@@ -42,7 +45,7 @@ export interface NodeState {
 export interface GraphState {
   graph: GraphSpec | null;
   nodes: Map<string, NodeState>;
-  /** 그래프 판: plan, patch마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
+  /** 그래프 판: 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
   rev: number;
 }
 
@@ -77,6 +80,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
     }
     if (!graph) continue;
     if (e.type === "reset") {
+      rev++;
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns] of prev) {
@@ -113,6 +117,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
       continue;
     }
     if (e.type === "requeue") {
+      rev++;
       for (const id of e.ids) {
         if (!nodes.has(id)) continue;
         const note = e.notes?.[id];
@@ -128,7 +133,7 @@ export function deriveState(events: TimedEvent[]): GraphState {
     const holds = (token: string) => ns.status === "claimed" && ns.claimToken === token;
     switch (e.type) {
       case "stage":
-        if (holds(e.token)) ns.staged = e.to;
+        if (holds(e.token)) Object.assign(ns, { staged: e.to, stagedPlan: e.plan });
         break;
       case "applied":
         if (holds(e.token) && ns.staged === e.to) ns.checkpoint = e.to;
@@ -151,7 +156,8 @@ export function deriveState(events: TimedEvent[]): GraphState {
           claimToken: e.token,
           claimedAt: e.ts,
           ...(e.by ? { claimedBy: e.by } : {}),
-          ...(e.workspace && e.base ? { claimWorkspace: e.workspace, claimBase: e.base, checkpoint: e.base } : {}),
+          ...(e.workspace !== undefined ? { claimWorkspace: e.workspace } : {}),
+          ...(e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
         });
         break;
       }

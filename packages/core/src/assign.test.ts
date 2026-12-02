@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,11 +8,12 @@ import { claimNext, completeAgent, failAgent, takeover } from "./agent.js";
 import { Refusal, transition } from "./assign.js";
 import { runWorker } from "./engine.js";
 import { updateMember } from "./members.js";
+import { readNotes } from "./notes.js";
 import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
-import { applyCommit, commitWorkspace, ensureWorktree } from "./worktree.js";
+import { commitWorkspace, ensureWorktree, installPlan, planApply } from "./worktree.js";
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -116,6 +117,24 @@ describe("assignment state machine", () => {
     expect(existsSync(join(root, "ran-new"))).toBe(true);
   });
 
+  it("treats msh run's reset as a new graph revision, so earlier worker decisions do not count", () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "true" }, b: { run: "true", needs: ["a"] } } } });
+    store.append({ type: "start", id: "a", key: "ka" });
+    store.append({ type: "finish", id: "a", status: "succeeded", key: "ka", summary: "a" });
+    const rev = deriveState(store.events()).rev;
+    store.append({ type: "reset" });
+    store.append({ type: "start", id: "b", key: "kb", rev });
+    expect(deriveState(store.events()).nodes.get("b")?.status).toBe("pending");
+  });
+
+  it("records the lead as the answerer when the lead takes over a question", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { q: { agent: "which format?", role: "be", askedBy: "x" } } } });
+    await runWorker(store, { pollMs: 20 });
+    claimNext(store, { member: { name: "m", team: "t", roles: ["be"] } });
+    completeAgent(store, "q", { takeover: true, summary: "json" });
+    expect(readNotes(store, "be")).toContain("A from lead: json");
+  });
+
   it("ignores worker events computed from an older graph", async () => {
     store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "old" } } } });
     const rev = deriveState(store.events()).rev;
@@ -129,10 +148,10 @@ describe("assignment state machine", () => {
 
 describe("applying a member's worktree", () => {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
-  const setup = async (node: GraphSpec["nodes"][string], opts: { register?: boolean } = {}) => {
+  const setup = async (node: GraphSpec["nodes"][string], opts: { register?: boolean; files?: Record<string, string> } = {}) => {
     git(root, "init", "-q");
     writeFileSync(join(root, ".gitignore"), ".mshr\n");
-    writeFileSync(join(root, "a.txt"), "one\n");
+    for (const [f, text] of Object.entries(opts.files ?? { "a.txt": "one\n" })) writeFileSync(join(root, f), text);
     git(root, "add", "-A");
     git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
     process.env.MSHR_WORKTREES = join(root, ".wt");
@@ -161,40 +180,73 @@ describe("applying a member's worktree", () => {
     expect(status("edit")).toBe("succeeded");
   });
 
-  it("resumes after a stop between applying and the checkpoint without applying twice", async () => {
+  /** 지난 done이 stage까지(installed면 설치까지) 하고 applied 전에 멈춘 상태를 만든다. */
+  const stopAfterStage = (worktree: string, claim: string, installed: boolean) => {
+    const ns = deriveState(store.events()).nodes.get("edit")!;
+    const to = commitWorkspace(worktree, "edit: first", ["node_modules"]);
+    const p = planApply(store, worktree, ns.checkpoint ?? ns.claimBase!, to);
+    if (!p.ok) throw new Error(p.error);
+    transition(store, { type: "stage", id: "edit", token: claim, to, plan: p.plan });
+    if (installed) expect(installPlan(store, p.plan)).toEqual({ ok: true });
+  };
+
+  it("resumes after a stop between installing and the checkpoint without applying twice", async () => {
     const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
     writeFileSync(join(worktree, "a.txt"), "one\ntwo\n");
-    // 지난 시도: 반영 예정을 기록하고 반영까지 한 뒤, 체크포인트를 남기기 전에 멈췄다
-    const c1 = commitWorkspace(worktree, "edit: first", ["node_modules"]);
-    transition(store, { type: "stage", id: "edit", token: claim, to: c1 });
-    const base = deriveState(store.events()).nodes.get("edit")!.claimBase!;
-    expect(applyCommit(store, worktree, base, c1, "resume").ok).toBe(true);
-    // 이미 들어간 반영을 다시 이어 가도 두 번 적용하지 않는다
-    expect(applyCommit(store, worktree, base, c1, "resume").ok).toBe(true);
-    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\ntwo\n");
+    stopAfterStage(worktree, claim, true);
     // 멤버가 하나 더 고치고 다시 done
     writeFileSync(join(worktree, "a.txt"), "one\ntwo\nthree\n");
     expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("one\ntwo\nthree\n");
-    const ns = deriveState(store.events()).nodes.get("edit")!;
-    expect(ns.status).toBe("succeeded");
+    expect(status("edit")).toBe("succeeded");
     expect(store.events().filter((e) => e.type === "applied")).toHaveLength(2);
   });
 
+  it("keeps another change to the same file when resuming (compares with the planned result, not the member's commit)", async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" }, { files: { "a.txt": lines.join("\n") + "\n" } });
+    // 다른 멤버가 먼저 같은 파일의 먼 곳을 고쳐 반영했다
+    writeFileSync(join(root, "a.txt"), lines.map((l, i) => (i === 18 ? "theirs" : l)).join("\n") + "\n");
+    writeFileSync(join(worktree, "a.txt"), lines.map((l, i) => (i === 1 ? "mine" : l)).join("\n") + "\n");
+    stopAfterStage(worktree, claim, true);
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
+    const text = readFileSync(join(root, "a.txt"), "utf8");
+    expect(text).toContain("mine");
+    expect(text).toContain("theirs");
+    expect(status("edit")).toBe("succeeded");
+  });
+
+  it("installs a staged change to a non-ASCII path and a mode-only change after a stop before installing", async () => {
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" }, { files: { "a.txt": "one\n", "run.sh": "echo hi\n" } });
+    mkdirSync(join(worktree, "문서"), { recursive: true });
+    writeFileSync(join(worktree, "문서", "메모.txt"), "안녕\n");
+    chmodSync(join(worktree, "run.sh"), 0o755);
+    stopAfterStage(worktree, claim, false);
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
+    expect(readFileSync(join(root, "문서", "메모.txt"), "utf8")).toBe("안녕\n");
+    expect(statSync(join(root, "run.sh")).mode & 0o100).toBe(0o100);
+    expect(status("edit")).toBe("succeeded");
+  });
+
   it("applies a first change even when the main tree looks like it already has it (repeated lines)", async () => {
-    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" });
-    writeFileSync(join(root, "a.txt"), "x\nx\n");
-    git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "repeat");
-    // 배정 때 맞춘 내용에서 시작한 것처럼: worktree도 같은 내용에서 한 줄 더
-    const base = deriveState(store.events()).nodes.get("edit")!.claimBase!;
-    writeFileSync(join(worktree, "a.txt"), "x\nx\n");
-    const c0 = commitWorkspace(worktree, "sync", ["node_modules"]);
+    const { worktree, claim } = await setup({ agent: "edit", team: "t", role: "dev" }, { files: { "a.txt": "x\nx\n" } });
     writeFileSync(join(worktree, "a.txt"), "x\nx\nx\n");
-    const c1 = commitWorkspace(worktree, "edit", ["node_modules"]);
-    expect(base).not.toBe(c0);
-    expect(applyCommit(store, worktree, c0, c1, "first").ok).toBe(true);
+    expect(completeAgent(store, "edit", { claim, summary: "done" })).toEqual({});
     expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("x\nx\nx\n");
-    failAgent(store, "edit", { claim, reason: "test only" });
+  });
+
+  it("refuses to finish a member assignment recorded by an older msh (its workspace is unknown)", async () => {
+    const { claim } = await setup({ agent: "edit", team: "t", role: "dev" });
+    store.withLock(() => {
+      // 예전 형식: workspace 필드가 없는 멤버 배정
+      transition(store, { type: "revoke", ids: ["edit"], reason: "test" });
+      store.append({ type: "claim", id: "edit", token: "old", by: "m" } as never);
+    });
+    expect(claim).not.toBe("old");
+    const n = store.events().length;
+    expect(() => completeAgent(store, "edit", { claim: "old", summary: "done" })).toThrow(/older msh.*msh release edit/s);
+    expect(store.events().length).toBe(n);
+    expect(status("edit")).toBe("claimed");
   });
 
   it("applies the worktree recorded with the claim, without looking up members.json", async () => {
@@ -348,7 +400,9 @@ describe("graph lock", () => {
     plant({ pid: dead, host: hostname(), id: "dead" });
     expect(store.withLock(() => JSON.parse(readFileSync(join(lockDir(), "owner.json"), "utf8")).pid, { timeoutMs: 1000 })).toBe(process.pid);
     expect(existsSync(lockDir())).toBe(false);
+    // 소유자 기록 없는 잠금(이 버전은 만들지 않는다)은 오래됐을 때만
     mkdirSync(lockDir());
+    writeFileSync(join(lockDir(), "something"), "");
     expect(() => store.withLock(() => 1, { timeoutMs: 50 })).toThrow(/could not lock/);
     const t = new Date(Date.now() - 60_000);
     utimesSync(lockDir(), t, t);
@@ -360,13 +414,25 @@ describe("graph lock", () => {
     expect(() => store.unlock()).toThrow(/still running; nothing removed/);
     expect(ownerId()).toBe("live");
     rmSync(lockDir(), { recursive: true });
-    mkdirSync(lockDir()); // 막 잡혀 owner.json을 쓰기 전
-    expect(() => store.unlock()).toThrow(/just taken/);
+    mkdirSync(lockDir()); // 소유자 기록 없는 잠금 (예전 버전이 막 잡은 것)
+    expect(() => store.unlock()).toThrow(/just created/);
     expect(existsSync(lockDir())).toBe(true);
     const t = new Date(Date.now() - 60_000);
     utimesSync(lockDir(), t, t);
     expect(store.unlock()).toBe("unknown owner");
     expect(existsSync(lockDir())).toBe(false);
+  });
+
+  it("never takes the reclaim guard from a live owner, however long it pauses", () => {
+    const guard = `${lockDir()}.reclaim`;
+    mkdirSync(guard);
+    writeFileSync(join(guard, "owner.json"), JSON.stringify({ pid: process.ppid, host: hostname(), id: "paused" }));
+    const t = new Date(Date.now() - 60 * 60_000);
+    utimesSync(guard, t, t);
+    plant({ pid: spawnSync(process.execPath, ["-e", "0"]).pid!, host: hostname(), id: "dead" });
+    expect(() => store.unlock()).toThrow(/try again/);
+    expect(JSON.parse(readFileSync(join(guard, "owner.json"), "utf8")).id).toBe("paused");
+    expect(ownerId()).toBe("dead");
   });
 
   it("releases only its own lock, and nests inside one process", () => {

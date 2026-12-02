@@ -39,6 +39,7 @@ import {
   buildMapData,
   transition,
   held,
+  finishable,
   decide,
   type Claim,
 } from "@mshr/core";
@@ -660,7 +661,7 @@ async function main(argv: string[]): Promise<number> {
       const id = needId(rest);
       const before = deriveState(store.events());
       // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file을 읽지 않고 끝낸다.
-      const claim = claimOf(before, id, values.claim, values.takeover);
+      const claim = claimOf(before, id, values.claim, values.takeover, "done");
       const summary = fileText() ?? values.summary;
       let result: unknown;
       const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
@@ -689,7 +690,7 @@ async function main(argv: string[]): Promise<number> {
     case "fail": {
       const store = requireStore();
       const id = needId(rest);
-      const claim = claimOf(deriveState(store.events()), id, values.claim, values.takeover);
+      const claim = claimOf(deriveState(store.events()), id, values.claim, values.takeover, "fail");
       failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
       startWorker(store);
       out(`${id} failed`, { ok: true });
@@ -839,12 +840,13 @@ async function tellReleased(store: Store, id: string, by: string | undefined): P
  * done/fail의 배정: --claim의 token, 또는 --takeover(리드가 지금 맡아서 끝낸다).
  * 노드가 없거나 agent 노드가 아니면 여기서 끝낸다 (파일을 읽기 전에).
  */
-function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined): Claim {
+function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined, verb: "done" | "fail"): Claim {
   if (state.graph?.nodes[id]?.agent === undefined || !state.nodes.has(id)) throw new UsageError(`not an agent node: ${id}`);
   if (claim !== undefined && take) throw new UsageError("give either --claim or --takeover, not both");
   // 파일을 읽기 전에 배정부터 본다 (지난 배정이면 Refusal). core가 잠금 안에서 한 번 더 확인한다.
   if (claim !== undefined) {
-    held(state, id, claim);
+    if (verb === "done") finishable(state, id, claim);
+    else held(state, id, claim);
     return { claim };
   }
   if (take) {

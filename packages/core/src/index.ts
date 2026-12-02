@@ -17,7 +17,7 @@ export {
   type CompleteResult,
   type FailOptions,
 } from "./agent.js";
-export { decide, held, Refusal, transition, type Command } from "./assign.js";
+export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
 export { workerMain, workerPid } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
@@ -78,7 +78,7 @@ export {
   snapshotCommit,
   syncWorktree,
   worktreePath,
-  type ApplyResult,
+  type ApplyPlan,
   type SyncResult,
 } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";

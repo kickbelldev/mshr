@@ -1,4 +1,5 @@
 import type { Budget, GraphSpec, PatchOp } from "./types.js";
+import type { ApplyPlan } from "./worktree.js";
 
 export type FinishStatus = "succeeded" | "failed" | "cached" | "skipped";
 
@@ -21,16 +22,17 @@ export type Event =
   /**
    * 배정. token은 이 배정의 신원이고, 이 배정을 끝내거나 푸는 모든 기록에 같은 token이 있어야 한다.
    * by: 쥔 쪽 (멤버 이름, 리드면 없음). workspace, base: 이 배정의 작업 공간(멤버 worktree)과 맞춘 커밋 (반영의 시작점).
+   * workspace는 늘 기록한다 (작업 공간이 없으면 null). 이 필드가 없는 멤버 배정은 예전 형식이라 완료를 받지 않는다.
    */
-  | { type: "claim"; id: string; token: string; by?: string; workspace?: string; base?: string; takeover?: boolean }
+  | { type: "claim"; id: string; token: string; by?: string; workspace?: string | null; base?: string; takeover?: boolean }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */
   | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
   /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). tokens: 노드별로 푼 배정 (다른 배정이면 무시). */
   | { type: "release"; ids: string[]; reason?: string; tokens?: Record<string, string> }
-  /** 반영 예정: 쥔 쪽 작업 공간의 커밋 to를 본 트리에 반영하려 한다 (from은 지난 체크포인트). */
-  | { type: "stage"; id: string; token: string; to: string }
+  /** 반영 예정: 쥔 쪽 작업 공간의 커밋 to를 본 트리에 반영하려 한다. plan: 파일마다 반영 전과 후 (worktree.ts planApply). */
+  | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   /** 체크포인트: 커밋 to까지 본 트리에 반영됐다. 다음 반영은 여기서부터. */
   | { type: "applied"; id: string; token: string; to: string }
   | {

@@ -423,7 +423,8 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
         if (exec.worktree) {
           const w = exec.worktree;
           if (ok) {
-            const applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
+            // 본 트리에 쓰는 일은 그래프 잠금 안에서 한다 (멤버의 반영과 겹치지 않게).
+            const applied = store.withLock(() => applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share));
             if (applied.ok) {
               const state = deriveState(store.events());
               const t = detectTouched(store, state, id, state.nodes.get(id)?.startedAt ?? new Date().toISOString(), applied.files);
