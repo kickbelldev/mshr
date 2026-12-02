@@ -1,0 +1,18 @@
+# mshr 저장소 작업 규칙
+
+## 변경할 위치
+
+- 그래프의 실행·배정·편집·대기 규칙은 `packages/core/src`에서 바꾼다. `packages/cli/src`는 인자와 파일을 읽고 Core의 결과에 따라 워커를 띄우거나 터미널에 알린다. MCP, 지도 UI, 플러그인에서 같은 규칙을 다시 구현하지 않는다.
+- 계획과 워커 소유권은 `lifecycle.ts`, 편집 후 재실행과 배정 해제 알림 대상은 `graph-edits.ts`, 대기 종료 사유는 `wait.ts`가 결정한다. CLI에서 그래프 잠금을 잡거나 `events.jsonl`에 직접 쓰지 않는다.
+- 배정 전이는 `assign.ts`, 멤버 세션은 `session.ts`가 관리한다. 완료·실패는 현재 배정 토큰 또는 검토한 작업의 `--takeover --plan <id>`로만 처리한다. 토큰을 상태·지도 출력에 노출하지 않는다.
+- 계획 식별에는 `plan.ts`의 `currentPlan`이 반환한 ID를 쓴다. 로그 위치와 PID만으로 계획이나 워커 소유권을 판정하지 않는다.
+- 그래프 버전은 계획 교체 후에도 이어진다. 지도는 `deriveState`가 받아들인 전이 중 최신 계획의 것만 표시한다. 그래프 잠금과 본 트리 잠금이 모두 필요하면 그래프 잠금을 먼저 잡는다.
+
+모듈별 책임과 불변식은 [설계 문서](docs/design.md)를 따른다. 책임이나 보장하는 동작이 바뀌면 해당 표와 설명도 갱신한다.
+
+## 빌드와 검증
+
+- Node.js 24 이상과 루트 `package.json`의 pnpm 버전을 사용한다. 의존성은 `pnpm install --frozen-lockfile`로 설치한다.
+- `plugin/lib/msh.mjs`, `plugin/skills/mshr/`, `plugin/hooks/latest.ts`는 생성물이다. 각각 CLI와 의존 패키지, `skills/mshr/`, `packages/core/src/latest.ts`를 수정한다.
+- 루트에서 `pnpm verify`와 `pnpm typecheck`를 실행한다. `verify`는 빌드, 플러그인 갱신, 테스트 순으로 실행한다. 바뀐 생성물도 커밋한다. CI의 `pnpm test`는 번들을 갱신하지 않고 소스와 일치하는지 검사한다.
+- 그래프 규칙은 Core 테스트에서 검증한다. CLI 동작이 바뀌면 임시 프로젝트에서 빌드된 `packages/cli/dist/index.js`와 `plugin/lib/msh.mjs`를 같은 인자로 실행해 비교한다.
