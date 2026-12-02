@@ -20,15 +20,17 @@ const SLOW_EVERY = 5
  */
 export const pace = (b: Board): 'fast' | 'slow' | 'stop' => {
   if (b.error) return 'stop'
-  if (b.nodes.some(n => n.status === 'running' || n.status === 'claimed' || (n.status === 'ready' && n.kind === 'run'))) return 'fast'
+  if (b.nodes.some(n => n.status === 'running' || n.status === 'claimed' || (n.status === 'ready' && (n.kind === 'run' || n.route === 'headless')))) return 'fast'
   if (b.nodes.some(n => n.status === 'pending' || n.status === 'ready')) return 'slow'
   return 'stop'
 }
 
 // 필드를 바꾸면 태그도 바꾼다: 이전 버전이 저장한 값은 리로드 후에도 남는다.
-const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'board-1' })
+const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'board-2' })
 
-type StatusJson = { nodes: Record<string, { status: string; summary?: string }> }
+type StatusJson = {
+  nodes: Record<string, { status: string; summary?: string; route?: { kind: NonNullable<NodeRow['route']> }; owner?: string; claimedBy?: string }>
+}
 type GraphJson = { graph: { nodes: Record<string, { run?: string; agent?: string; title?: string }> } }
 
 
@@ -41,11 +43,28 @@ const firstLine = (text: string | undefined): string | undefined => {
 export const toRows = (status: StatusJson, graph: GraphJson | undefined): NodeRow[] =>
   Object.entries(status.nodes).map(([id, n]) => {
     const spec = graph?.graph.nodes[id]
-    const kind = spec?.agent !== undefined ? 'agent' : 'run'
+    const kind = spec?.agent !== undefined || n.route !== undefined ? 'agent' : 'run'
     const line = kind === 'agent' && n.status !== 'succeeded' ? firstLine(spec?.agent) : firstLine(n.summary)
     const title = typeof spec?.title === 'string' && spec.title !== '' ? spec.title : undefined
-    return { id, kind, status: n.status, ...(title ? { title } : {}), ...(line ? { line } : {}) }
+    // 누가 처리하는지는 msh가 정한 그대로 쓴다 (core의 routeOf). 패널이 따로 짐작하지 않는다.
+    return {
+      id,
+      kind,
+      status: n.status,
+      ...(title ? { title } : {}),
+      ...(line ? { line } : {}),
+      ...(n.route ? { route: n.route.kind } : {}),
+      ...(n.owner ? { owner: n.owner } : {}),
+      ...(n.claimedBy ? { claimedBy: n.claimedBy } : {}),
+    }
   })
+
+/** 상태 글: 리드 몫의 대기 노드만 "your turn". 팀·역할 몫은 누구를 기다리는지, 헤드리스는 곧 시작(queued). */
+export const stateText = (n: NodeRow): string => {
+  if (n.kind === 'agent' && n.status === 'ready') return n.route === 'lead' || n.route === undefined ? 'your turn' : n.route === 'headless' ? 'queued' : `waiting for ${n.owner}`
+  if (n.status === 'claimed' && n.claimedBy) return `working · ${n.claimedBy}`
+  return n.status
+}
 
 const ICON: Record<string, string> = {
   succeeded: '✓',
@@ -75,7 +94,8 @@ export const headline = (nodes: NodeRow[]): string => {
   const parts: [number, string][] = [
     [count(n => n.status === 'succeeded' || n.status === 'cached' || n.status === 'skipped'), 'done'],
     [count(n => n.status === 'running' || n.status === 'claimed'), 'running'],
-    [count(n => n.status === 'ready' && n.kind === 'agent'), 'waiting for you'],
+    [count(n => n.status === 'ready' && n.kind === 'agent' && (n.route === 'lead' || n.route === undefined)), 'waiting for you'],
+    [count(n => n.status === 'ready' && (n.route === 'team' || n.route === 'role')), 'waiting for members'],
     [count(n => n.status === 'failed'), 'failed'],
     [count(n => n.status === 'blocked'), 'blocked'],
   ]
@@ -191,10 +211,10 @@ export const register: Register = on => {
     const ran = await next(e)
     // 패널은 덤이다: 실패해도 Bash 결과는 그대로 돌려준다.
     // 그래프를 다루는 msh 호출을 봤으면 그 호출이 돈 폴더·그래프를 따라간다.
-    // cd 대상을 알 수 없는 호출이면 짐작하지 않고, 보던 대상을 다시 읽기만 한다.
+    // 대상을 알 수 없는 호출(cd $X, || 뒤)이면 짐작하지 않고, 보던 대상을 다시 읽기만 한다.
     const call = mshCall(e.command, await $.session.cwd())
     if (call) {
-      if (call.dir !== undefined) follow.choose({ dir: call.dir, ...(call.graph ? { graph: call.graph } : {}) })
+      if (call.target) follow.choose(call.target)
       await show($, false, follow.ticket()).catch(() => undefined)
     }
     return ran
@@ -219,7 +239,7 @@ export const register: Register = on => {
         {b.nodes.slice(0, room).map(n => (
           <Box flexDirection="column">
             <Text color={COLOR[n.status]} dimColor={n.status === 'pending' || n.status === 'skipped'} wrap="truncate-end">
-              {ICON[n.status] ?? '·'} {n.title ? `${n.title} (${n.id})` : n.id}  {n.status === 'ready' && n.kind === 'agent' ? 'your turn' : n.status}
+              {ICON[n.status] ?? '·'} {n.title ? `${n.title} (${n.id})` : n.id}  {stateText(n)}
             </Text>
             {n.line && (
               <Text dimColor wrap="truncate-end">

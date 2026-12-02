@@ -40,6 +40,25 @@ export function routeOf(graph: GraphSpec, node: NodeSpec): Route {
   return { kind: "lead" };
 }
 
+/**
+ * 사람에게 보일 담당자 이름. 지도와 패널, status --json이 모두 이것을 쓴다 (화면마다 따로 판단하지 않게).
+ * lead agent: 리드(msh next로 받는 쪽). team/role: 그 팀·역할의 멤버. 그 밖: 러너 이름(헤드리스).
+ */
+export function ownerLabel(route: Route): string {
+  switch (route.kind) {
+    case "run":
+      return "msh";
+    case "headless":
+      return route.runner;
+    case "team":
+      return `team ${route.team}${route.role ? `/${route.role}` : ""}`;
+    case "role":
+      return `role ${route.role}`;
+    case "lead":
+      return "lead agent";
+  }
+}
+
 /** 멤버가 이 노드를 맡을 수 있는가. */
 export function canTake(graph: GraphSpec, node: NodeSpec, member: { name?: string; team: string; roles: string[] }): boolean {
   if (member.name && node.askedBy === member.name) return false; // 자기 질문에는 자기가 답하지 않는다

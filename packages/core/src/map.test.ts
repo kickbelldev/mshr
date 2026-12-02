@@ -44,6 +44,29 @@ describe("buildMapData", () => {
     expect(data.patches[0]).toMatchObject({ ops: ["remove", "add"], added: ["late"], removed: ["gone"] });
   });
 
+  it("says who handles each agent node, the same way msh next routes it", () => {
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        runners: { cheap: "claude -p --model haiku" },
+        nodes: {
+          mine: { agent: "for the lead" },
+          qa: { agent: "check it", role: "qa" },
+          be: { agent: "api", team: "users", role: "backend" },
+          bg: { agent: "sort", runner: "cheap" },
+          r: { run: "echo" },
+        },
+      },
+    });
+    const byId = Object.fromEntries(buildMapData(store.events(), store.graph)!.nodes.map((n) => [n.id, n]));
+    expect(byId.mine).toMatchObject({ route: { kind: "lead" }, owner: "lead agent" });
+    expect(byId.qa).toMatchObject({ route: { kind: "role", role: "qa" }, owner: "role qa" });
+    expect(byId.be).toMatchObject({ route: { kind: "team" }, owner: "team users/backend" });
+    expect(byId.bg).toMatchObject({ route: { kind: "headless", runner: "cheap" }, owner: "cheap", model: "haiku" });
+    expect(byId.r!.route).toBeUndefined();
+  });
+
   it("returns null without a plan", () => {
     expect(buildMapData(store.events())).toBeNull();
   });

@@ -14,7 +14,7 @@ export { summarize } from "./engine.js";
 export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, type ClaimOptions } from "./agent.js";
-export { canTake, routeOf, type Route } from "./runners.js";
+export { canTake, ownerLabel, routeOf, type Route } from "./runners.js";
 export { globsOverlap } from "./graph.js";
 export {
   ASK_STALL_MS,

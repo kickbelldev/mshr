@@ -137,10 +137,16 @@ test('only real msh calls count, with the folder and graph of the last one', () 
     // <<는 줄 전체가 종료자일 때만 끝난다: '  EOF'는 본문이다
     ['cat <<EOF\n  EOF\nmsh -g demo run\nEOF\nmsh status', 'status', undefined, '/a'],
     ['cat <<EOF\n  EOF\nmsh -g demo run\nEOF'],
+    // || 뒤는 돌았는지 모른다: 대상을 비운다 (패널은 보던 것을 지킨다)
+    ['msh -g build status || msh -g fallback status', 'status', undefined, undefined],
+    ['msh -g build run || true', 'run', 'build', '/a'],
+    ['false || msh -g x run; msh -g y status', 'status', 'y', '/a'],
+    ['(msh -g a run || msh -g b run); msh status', 'status', undefined, '/a'],
+    ['msh -g a run | tee log', 'run', 'a', '/a'],
   ]
   for (const [command, name, graph, dir] of cases) {
     const call = mshCall(command, '/a')
-    expect([command, call?.command, call?.graph, call?.dir]).toEqual([command, name, graph, dir])
+    expect([command, call?.command, call?.target?.graph, call?.target?.dir]).toEqual([command, name, graph, dir])
   }
 })
 
@@ -148,6 +154,7 @@ test('the pane reads often while nodes run, now and then while they wait, and st
   const b = (...st: [string, 'run' | 'agent'][]) => ({ at: 0, cwd: '/a', nodes: st.map(([status, kind], i) => ({ id: `n${i}`, kind, status })) })
   expect(pace(b(['running', 'run'], ['pending', 'run']))).toBe('fast')
   expect(pace(b(['ready', 'run']))).toBe('fast')
+  expect(pace({ at: 0, cwd: '/a', nodes: [{ id: 'h', kind: 'agent', status: 'ready', route: 'headless' }] })).toBe('fast')
   expect(pace(b(['ready', 'agent'], ['pending', 'run']))).toBe('slow') // 팀원·다른 세션이 가져갈 수 있다
   expect(pace(b(['succeeded', 'run'], ['failed', 'agent']))).toBe('stop')
   expect(pace({ ...b(['running', 'run']), error: 'x' })).toBe('stop')
@@ -285,5 +292,30 @@ test('the pane keeps checking now and then while a teammate holds the last node'
   expect(reads).toBeGreaterThan(before)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toBe('1 nodes: 1 done')
+  await ui.unmount()
+})
+
+test('only nodes routed to the lead say "your turn"', async ($, on) => {
+  mock.clock(on)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.cwd', () => ({ value: '/proj' }))
+  on('tool.call', () => ({ result: {} }))
+  const status = {
+    nodes: {
+      mine: { status: 'ready', route: { kind: 'lead' }, owner: 'lead agent' },
+      qa: { status: 'ready', route: { kind: 'role' }, owner: 'role qa' },
+      bg: { status: 'ready', route: { kind: 'headless' }, owner: 'claude' },
+      be: { status: 'claimed', route: { kind: 'team' }, owner: 'team users/backend', claimedBy: 'u-be' },
+    },
+  }
+  on('process.run', (_, e) => ran(0, JSON.stringify(e.argv.includes('status') ? status : { graph: { nodes: {} } })))
+
+  await $.tool.call({ tool: 'Bash', command: 'msh status' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toBe('4 nodes: 1 running, 1 waiting for you, 1 waiting for members')
+  expect((await ui.find({ type: 'Text', text: /\bmine\s/ }))?.text).toContain('your turn')
+  expect((await ui.find({ type: 'Text', text: /\bqa\s/ }))?.text).toContain('waiting for role qa')
+  expect((await ui.find({ type: 'Text', text: /\bbg\s/ }))?.text).toContain('queued')
+  expect((await ui.find({ type: 'Text', text: /\bbe\s/ }))?.text).toContain('working · u-be')
   await ui.unmount()
 })

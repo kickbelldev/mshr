@@ -8,16 +8,22 @@
 /** 그래프를 다루지 않는 명령: 패널이 보는 대상을 바꾸지 않는다. */
 export const NO_GRAPH = new Set(['skill', 'projects', 'help', 'mcp'])
 
+/** msh 호출의 대상: 어느 폴더(절대 경로)의 어느 그래프(없으면 기본). */
+export type CallTarget = { dir: string; graph?: string }
+
 export type MshCall = {
   /** 명령 이름 (run, status …) */
   command: string
-  /** -g name, --graph=name, MSHR_GRAPH=name. 없으면 기본 그래프 */
-  graph?: string
-  /** msh가 돈 폴더 (절대 경로). cd 대상을 알 수 없었으면 undefined */
-  dir?: string
+  /**
+   * 호출이 돈 대상. 알 수 없으면 undefined: cd 대상이 $VAR·~·-였거나,
+   * || 뒤라서 이 호출이 실제로 돌았는지(또는 앞의 호출이 마지막인지) 알 수 없을 때.
+   */
+  target?: CallTarget
 }
 
-type Token = { word: string } | { op: ';' | '(' | ')' }
+/** ;는 순서(; 줄바꿈 &), &&·||는 조건, |는 파이프 */
+type Op = ';' | '&&' | '||' | '|' | '(' | ')'
+type Token = { word: string } | { op: Op }
 
 /** 따옴표를 지키며 단어와 구분자로 나눈다. heredoc 본문은 건너뛴다. */
 export function tokens(command: string): Token[] {
@@ -58,9 +64,20 @@ export function tokens(command: string): Token[] {
       push()
       out.push({ op: '(' })
       i++
-    } else if (c === ';' || c === '\n' || c === '|' || c === '&' || c === '`') {
+    } else if (c === '&' && command[i + 1] === '&') {
       push()
-      while (i + 1 < command.length && (c === '&' || c === '|') && '&|'.includes(command[i + 1]!)) i++ // && || |&
+      out.push({ op: '&&' })
+      i++
+    } else if (c === '|' && command[i + 1] === '|') {
+      push()
+      out.push({ op: '||' })
+      i++
+    } else if (c === '|') {
+      push()
+      if (command[i + 1] === '&') i++ // |&
+      out.push({ op: '|' })
+    } else if (c === ';' || c === '\n' || c === '&' || c === '`') {
+      push()
       out.push({ op: ';' })
     } else if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<') {
       // heredoc: 본문은 입력이다. <<TAG는 줄 전체가 TAG인 줄에서, <<-TAG는 앞 탭을 뗀 줄이 TAG인 줄에서 끝난다.
@@ -124,7 +141,7 @@ const opaque = (target: string | undefined) => target === undefined || target ==
  * 단순 명령 하나를 본다. cd면 폴더를 바꾸고(null: 알 수 없음), msh 호출이면 대상을 돌려준다.
  * dir: 이 명령이 도는 폴더 (null이면 알 수 없음).
  */
-function step(cmd: string[], dir: string | null): { dir: string | null; call?: MshCall } {
+function step(cmd: string[], dir: string | null): { dir: string | null; call?: { command: string; graph?: string; dir: string | null } } {
   let i = 0
   let graph: string | undefined
   let root: string | undefined
@@ -157,30 +174,47 @@ function step(cmd: string[], dir: string | null): { dir: string | null; call?: M
   }
   if (command === undefined || NO_GRAPH.has(command)) return { dir }
   const where = root !== undefined ? (opaque(root) || dir === null ? null : resolvePath(dir, root)) : dir
-  return { dir, call: { command, ...(graph ? { graph } : {}), ...(where !== null ? { dir: where } : {}) } }
+  return { dir, call: { command, ...(graph ? { graph } : {}), dir: where } }
 }
 
 /**
- * 셸 명령 안에서 그래프를 다루는 마지막 msh 호출과, 그 호출이 돈 폴더·그래프. 없으면 undefined.
+ * 셸 명령 안에서 그래프를 다루는 마지막 msh 호출과 그 대상. 호출이 없으면 undefined.
  * cwd: 셸이 시작한 폴더 (세션 폴더). 서브셸 ( … ) 안의 cd는 서브셸이 끝나면 되돌린다.
+ *
+ * || 뒤의 명령은 앞이 실패했을 때만 돈다. 그래서 || 뒤(다음 ; 전까지)에 그래프 호출이 있으면
+ * 어느 호출이 마지막으로 돌았는지 알 수 없다: 대상을 비워 돌려주고, 패널은 보던 대상을 지킨다.
+ * &&는 앞이 성공했다고 본다 (cd x && msh run).
  */
 export function mshCall(command: string, cwd = '/'): MshCall | undefined {
   let last: MshCall | undefined
   let dir: string | null = cwd
-  const stack: (string | null)[] = []
+  let maybe = false // || 뒤: 이 뒤의 명령은 돌았는지 모른다
+  const stack: { dir: string | null; maybe: boolean }[] = []
   let cmd: string[] = []
   const flush = () => {
     const r = step(cmd, dir)
     dir = r.dir
-    if (r.call) last = r.call
+    if (r.call) {
+      const { command: name, graph, dir: where } = r.call
+      const known = !maybe && where !== null
+      last = { command: name, ...(known ? { target: { dir: where!, ...(graph ? { graph } : {}) } } : {}) }
+    }
     cmd = []
   }
   for (const t of [...tokens(command), { op: ';' } as Token]) {
-    if ('word' in t) cmd.push(t.word)
-    else {
-      flush()
-      if (t.op === '(') stack.push(dir)
-      else if (t.op === ')') dir = stack.length ? stack.pop()! : dir
+    if ('word' in t) {
+      cmd.push(t.word)
+      continue
+    }
+    flush()
+    if (t.op === '||') maybe = true
+    else if (t.op === ';') maybe = stack.length ? stack[stack.length - 1]!.maybe : false
+    else if (t.op === '(') stack.push({ dir, maybe })
+    else if (t.op === ')') {
+      const top = stack.pop()
+      if (top) dir = top.dir
+      // 서브셸 안에서 ||를 만났으면 그 뒤로도 모른다
+      maybe = maybe || (top?.maybe ?? false)
     }
   }
   return last

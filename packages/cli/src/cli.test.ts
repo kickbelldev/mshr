@@ -220,6 +220,15 @@ nodes:
     expect(readFileSync(join(dir, "g.yaml"), "utf8")).toContain("extra:");
     expect(msh("-g", "g", "wait", "--timeout", "1")).not.toMatch(/\bmsh (?!-g)[a-z]/);
   });
+  it("puts who handles each agent node in status --json", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  mine: { agent: "x" }\n  qa: { agent: "y", role: qa }\n`);
+    msh("plan");
+    msh("run", "--foreground");
+    const nodes = json("status").nodes;
+    expect(nodes.mine).toMatchObject({ status: "ready", route: { kind: "lead" }, owner: "lead agent" });
+    expect(nodes.qa).toMatchObject({ status: "ready", route: { kind: "role", role: "qa" }, owner: "role qa" });
+    expect(msh("status")).toMatch(/qa .*role qa: y/);
+  });
   it("says when an edit releases a claimed node, and names a missing named graph", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  src: { run: "echo v1" }\n  rev: { agent: "review", needs: [src] }\n`);
     msh("plan");

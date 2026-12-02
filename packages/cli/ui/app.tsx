@@ -42,11 +42,25 @@ const STATUS_LABEL: Record<string, string> = {
   skipped: "skipped",
   removed: "removed",
 };
-const statusLabel = (n: MapNode) => (n.kind === "agent" && n.status === "ready" ? "waiting for agent" : (STATUS_LABEL[n.status] ?? n.status));
-const who = (n: MapNode) => {
+/** 에이전트 노드를 기다리는 쪽: 헤드리스 러너는 곧 시작하고(queued), 나머지는 그 담당자를 기다린다. 판정은 core(routeOf)가 한다. */
+const statusLabel = (n: MapNode) => {
+  if (n.kind === "agent" && n.status === "ready") return n.route?.kind === "headless" ? "queued" : `waiting for ${n.owner ?? "agent"}`;
+  if (n.status === "claimed" && n.claimedBy) return `working · ${n.claimedBy}`;
+  return STATUS_LABEL[n.status] ?? n.status;
+};
+/** 노드 카드는 좁아서 상태는 짧게, 누가 맡는지는 따로 적는다(모델은 상세에서). */
+const shortStatus = (n: MapNode) => {
+  if (n.kind === "agent" && n.status === "ready") return n.route?.kind === "headless" ? "queued" : "waiting";
+  return STATUS_LABEL[n.status] ?? n.status;
+};
+const handler = (n: MapNode) => {
+  if (n.status === "claimed" && n.claimedBy) return n.claimedBy;
   if (n.kind !== "agent") return undefined;
-  const r = !n.runner || n.runner === "host" ? (n.team ? `team ${n.team}${n.role ? `/${n.role}` : ""}` : "lead agent") : n.runner;
-  return n.model ? `${r} · ${n.model}` : r;
+  return n.route?.kind === "lead" ? "lead" : n.owner;
+};
+const who = (n: MapNode) => {
+  if (n.kind !== "agent" || !n.owner) return undefined;
+  return n.model ? `${n.owner} · ${n.model}` : n.owner;
 };
 
 function App({ data, controls }: { data: MapData; controls: Controls }) {
@@ -94,14 +108,16 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
 function Header({ data, controls }: { data: MapData; controls: Controls }) {
   const live = data.nodes.filter((n) => n.status !== "removed");
   const count = (...st: string[]) => live.filter((n) => st.includes(n.status)).length;
-  const waiting = live.filter((n) => n.kind === "agent" && n.status === "ready").length;
+  const waitingFor = (lead: boolean) =>
+    live.filter((n) => n.kind === "agent" && n.status === "ready" && n.route?.kind !== "headless" && (n.route?.kind === "lead") === lead).length;
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
   const stats: [string, string, string?][] = [
     [String(live.length), "nodes"],
     [String(count("succeeded", "cached", "skipped")), "done"],
   ];
   if (count("running", "claimed")) stats.push([String(count("running", "claimed")), "running", "work"]);
-  if (waiting) stats.push([String(waiting), "waiting for agent", "wait"]);
+  if (waitingFor(true)) stats.push([String(waitingFor(true)), "waiting for lead agent", "wait"]);
+  if (waitingFor(false)) stats.push([String(waitingFor(false)), "waiting for members", "wait"]);
   if (count("failed")) stats.push([String(count("failed")), "failed", "fail"]);
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
   if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
@@ -187,7 +203,7 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
           const b = lay.boxes.get(n.id);
           if (!b) return null;
           const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
-          const by = who(n);
+          const by = handler(n);
           return (
             <button
               key={n.id}
@@ -202,7 +218,7 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
               </span>
               <span class="mm-node-meta">
                 {n.title && <span class="mm-mono">{n.id}</span>}
-                <span>{statusLabel(n)}{tries > 1 ? ` · ${tries} tries` : ""}</span>
+                <span class="mm-state">{shortStatus(n)}{tries > 1 ? ` · ${tries} tries` : ""}</span>
                 {by && <span class="mm-by">{by}</span>}
               </span>
             </button>

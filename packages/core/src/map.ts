@@ -1,7 +1,7 @@
 import { budgetUse } from "./budget.js";
 import type { TimedEvent } from "./events.js";
 import { deriveState } from "./state.js";
-import { PRESET_RUNNERS, runnerName } from "./runners.js";
+import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec } from "./types.js";
 
 /**
@@ -32,6 +32,12 @@ export interface MapNode {
   runner?: string;
   /** 러너 명령에서 읽은 모델 (--model, -m). */
   model?: string;
+  /** 누가 처리하나 (core의 routeOf). 에이전트 노드만. */
+  route?: Route;
+  /** route를 사람이 읽는 이름으로 (ownerLabel): lead agent, team a/backend, role qa, 러너 이름. */
+  owner?: string;
+  /** 지금 맡고 있는 쪽 (멤버 이름 등). */
+  claimedBy?: string;
   optional?: boolean;
   outputs?: string[];
   /** 마지막 상태 (지워진 노드는 removed). */
@@ -193,7 +199,9 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
     const command = runner && runner !== "host" ? commandOf(runner) : undefined;
     if (runner && command) runners[runner] = command;
     const model = command ? modelOf(command) : undefined;
-    const status = state.nodes.get(id)?.status ?? "removed";
+    const ns = state.nodes.get(id);
+    const status = ns?.status ?? "removed";
+    const route = n.agent !== undefined ? routeOf(graph, n) : undefined;
     return {
       id,
       ...(n.title ? { title: n.title } : {}),
@@ -204,6 +212,8 @@ export function buildMapData(events: TimedEvent[], graphName?: string): MapData 
       ...(n.role ? { role: n.role } : {}),
       ...(runner ? { runner } : {}),
       ...(model ? { model } : {}),
+      ...(route ? { route, owner: ownerLabel(route) } : {}),
+      ...(ns?.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
       ...(n.optional ? { optional: true } : {}),
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,

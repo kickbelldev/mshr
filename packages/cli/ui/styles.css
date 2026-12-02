@@ -125,8 +125,8 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-node-title { font-weight: 600; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mm-node-meta { display: flex; gap: 6px; font-size: 0.72rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 14px; }
 .mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
-.mm-node-meta .mm-mono { font-size: 0.7rem; color: var(--mm-faint); flex: 0 1 auto; }
-.mm-node-meta .mm-by { flex: 0 1 auto; color: var(--mm-work); }
+.mm-node-meta .mm-mono { font-size: 0.7rem; color: var(--mm-faint); flex: 0 4 auto; min-width: 2ch; }
+.mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; color: var(--mm-work); }
 .mm-node-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--mm-faint); }
 .mm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-cache); }
 .s-succeeded .mm-dot, .s-succeeded::before { background: var(--mm-ok); }

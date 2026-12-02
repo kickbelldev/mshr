@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, overBudget, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -54,7 +54,21 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
 export function statusJson(state: GraphState) {
   return {
     nodes: Object.fromEntries(
-      [...state.nodes].map(([id, ns]) => [id, { status: ns.status, exitCode: ns.exitCode, summary: ns.summary }]),
+      [...state.nodes].map(([id, ns]) => {
+        const spec = state.graph?.nodes[id];
+        // 에이전트 노드는 누가 처리하는지도 싣는다: 패널이 "your turn"을 리드 노드에만 쓰게 (core의 routeOf 그대로).
+        const route = spec && spec.agent !== undefined ? routeOf(state.graph!, spec) : undefined;
+        return [
+          id,
+          {
+            status: ns.status,
+            exitCode: ns.exitCode,
+            summary: ns.summary,
+            ...(route ? { route, owner: ownerLabel(route) } : {}),
+            ...(ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
+          },
+        ];
+      }),
     ),
   };
 }
@@ -72,7 +86,8 @@ export function renderStatus(state: GraphState, events?: TimedEvent[]): string {
     let detail = "";
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      const who = ns.claimedBy ? `${ns.claimedBy}: ` : node.team ? `team ${node.team}${node.role ? `/${node.role}` : ""}: ` : "";
+      // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
+      const who = ns.status === "claimed" && ns.claimedBy ? `${ns.claimedBy}: ` : node.agent !== undefined ? `${ownerLabel(routeOf(state.graph!, node))}: ` : "";
       detail = `${who}${oneLine(node.agent ?? "")}`;
     }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
