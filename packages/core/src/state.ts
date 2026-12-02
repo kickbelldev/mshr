@@ -56,6 +56,24 @@ export interface Transition {
  */
 export type StateObserver = (e: TimedEvent, changes: Transition[], nodes: ReadonlyMap<string, NodeState>) => void;
 
+/** 이벤트가 상태를 바꿀 수 있는 노드. undefined면 그래프 전체 (plan, reset, patch). */
+function reach(e: TimedEvent): string[] | undefined {
+  switch (e.type) {
+    case "plan":
+    case "reset":
+    case "patch":
+      return undefined;
+    case "release":
+    case "requeue":
+      return e.ids;
+    case "touched":
+    case "budget":
+      return [];
+    default:
+      return [e.id];
+  }
+}
+
 /** 이벤트 로그를 재생해 현재 노드 상태를 만든다. 마지막 plan 이후만 본다. */
 export function deriveState(events: TimedEvent[], observe?: StateObserver): GraphState {
   let graph: GraphSpec | null = null;
@@ -165,15 +183,18 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver): Grap
       apply(e);
       continue;
     }
-    const before = new Map([...nodes].map(([id, ns]) => [id, ns.status]));
+    // 이 이벤트가 바꿀 수 있는 노드만 비교한다 (큰 그래프에서 이벤트마다 전체를 훑지 않게). 그래프 전체가 바뀌는 것만 전부 본다.
+    const ids = reach(e);
+    const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
+    const prev = nodes;
     apply(e);
     const changes: Transition[] = [];
     const restarted = e.type === "start" ? e.id : undefined; // 도는 중에 다시 시작: 상태는 같아도 새 실행이다
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
-      if (to !== from || id === restarted) changes.push({ id, from, ...(to ? { to } : {}) });
+      if (to !== from || id === restarted) changes.push({ id, ...(from ? { from } : {}), ...(to ? { to } : {}) });
     }
-    for (const [id, ns] of nodes) if (!before.has(id)) changes.push({ id, to: ns.status });
+    if (!ids) for (const [id, ns] of nodes) if (!prev.has(id)) changes.push({ id, to: ns.status });
     observe(e, changes, nodes);
   }
 

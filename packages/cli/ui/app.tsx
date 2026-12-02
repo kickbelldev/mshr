@@ -230,8 +230,17 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
   );
 }
 
-const segTone = (s: MapSegment) =>
-  s.kind === "wait" ? "wait" : s.kind === "cache" || s.kind === "skip" ? "cache" : s.end === undefined ? "work" : s.status === "failed" ? "fail" : s.status === "succeeded" ? "ok" : "work";
+/** 구간 상태의 색. 상태는 core가 정해 준 값(MapSegment.status)만 쓴다. */
+const SEG_TONE: Record<MapSegment["status"], string> = {
+  running: "work",
+  waiting: "wait",
+  stopped: "stop",
+  succeeded: "ok",
+  failed: "fail",
+  cached: "cache",
+  skipped: "cache",
+};
+const segTone = (s: MapSegment) => SEG_TONE[s.status] ?? "cache";
 
 function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: MapData; selected: string | null; onPick: (id: string) => void }) {
   const span = Math.max(data.duration, 1);
@@ -272,7 +281,7 @@ function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: M
                 <i
                   class={`mm-bar k-${segTone(s)}${s.end === undefined && s.kind !== "wait" ? " open" : ""}`}
                   style={{ left: pct(s.start), width: `max(3px, ${((Math.min(end, span) - s.start) / span) * 100}%)` }}
-                  title={`${s.kind === "wait" ? "waiting" : s.kind === "cache" ? "cached" : (s.status ?? "running")} · ${secs(s.start)}–${secs(end)}${s.by ? ` · ${s.by}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
+                  title={`${s.status} · ${secs(s.start)}–${secs(end)}${s.by ? ` · ${s.by}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
                 />
               );
             })}
@@ -326,7 +335,7 @@ function Detail({ node: n, data, onClose }: { node: MapNode; data: MapData; onCl
                 {s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}
                 {s.by ? ` · ${s.by}` : ""}
               </span>
-              <span class={`mm-st k-${segTone(s)}`}>{s.kind === "cache" ? "cached" : s.kind === "skip" ? "skipped" : (s.status ?? "running")}</span>
+              <span class={`mm-st k-${segTone(s)}`}>{s.status}</span>
               {s.summary && <pre>{s.summary}</pre>}
             </li>
           ))}

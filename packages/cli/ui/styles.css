@@ -160,6 +160,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .k-fail { background: var(--mm-fail) !important; }
 .k-cache { background: var(--mm-cache) !important; }
 .k-work { background: var(--mm-work) !important; }
+.k-stop { background: color-mix(in srgb, var(--mm-muted) 55%, transparent) !important; }
 .k-wait { background: color-mix(in srgb, var(--mm-wait) 45%, transparent) !important; }
 
 /* detail */

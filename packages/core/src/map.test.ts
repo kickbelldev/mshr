@@ -112,9 +112,46 @@ describe("buildMapData", () => {
     ] as never[];
     const data = buildMapData(events, undefined, t0 + 10_000)!;
     const by = Object.fromEntries(data.nodes.map((n) => [n.id, n]));
-    expect(by.a!.segments).toEqual([{ kind: "run", start: 1 }]);
+    expect(by.a!.segments).toEqual([{ kind: "run", start: 1, status: "running" }]);
     expect(by.r!.status).toBe("pending");
-    expect(by.r!.segments).toEqual([{ kind: "wait", start: 1, end: 2 }, { kind: "work", start: 2, end: 3, by: "m1" }]);
+    expect(by.r!.segments).toEqual([
+      { kind: "wait", start: 1, end: 2, status: "waiting" },
+      { kind: "work", start: 2, end: 3, status: "stopped", by: "m1" },
+    ]);
+  });
+
+  it("names how each attempt ended, so a replaced attempt is not shown as running", () => {
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
+    // 에이전트가 맡았는데 재실행(requeue)이 들어오고, 새 시도가 성공한다
+    const events = [
+      { type: "plan", ts: ts(0), graph: { version: 1, nodes: { r: { agent: "review" } } } },
+      { type: "ready", ts: ts(1), id: "r" },
+      { type: "claim", ts: ts(2), id: "r", token: "t1" },
+      { type: "requeue", ts: ts(3), ids: ["r"] },
+      { type: "ready", ts: ts(4), id: "r" },
+      { type: "claim", ts: ts(5), id: "r", token: "t2" },
+      { type: "finish", ts: ts(7), id: "r", status: "succeeded", summary: "ok" },
+    ] as never[];
+    const segs = buildMapData(events, undefined, t0 + 60_000)!.nodes[0]!.segments;
+    expect(segs.filter((s) => s.kind === "work").map((s) => s.status)).toEqual(["stopped", "succeeded"]);
+  });
+
+  it("stays fast on a large graph (only the nodes an event touches are compared)", () => {
+    const N = 7000;
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (ms: number) => new Date(t0 + ms).toISOString();
+    const nodes = Object.fromEntries(Array.from({ length: N }, (_, i) => [`n${i}`, { run: "echo" }]));
+    const events: unknown[] = [{ type: "plan", ts: ts(0), graph: { version: 1, nodes } }];
+    for (let i = 0; i < N; i++) {
+      events.push({ type: "start", ts: ts(i * 2 + 1), id: `n${i}`, key: "k" });
+      events.push({ type: "finish", ts: ts(i * 2 + 2), id: `n${i}`, key: "k", status: "succeeded", summary: "ok" });
+    }
+    const started = performance.now();
+    const data = buildMapData(events as never[])!;
+    // 전체 비교였을 때는 이 크기에서 10초를 넘었다 (패널 조회 제한 10초)
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(data.nodes.every((n) => n.segments.length === 1 && n.segments[0]!.status === "succeeded")).toBe(true);
   });
 
   it("says who handles each agent node, the same way msh next routes it", () => {

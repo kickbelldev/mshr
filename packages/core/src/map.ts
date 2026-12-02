@@ -1,5 +1,5 @@
 import { budgetUse } from "./budget.js";
-import type { TimedEvent } from "./events.js";
+import type { FinishStatus, TimedEvent } from "./events.js";
 import { deriveState, type NodeState, type Transition } from "./state.js";
 import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
@@ -14,11 +14,18 @@ export interface MapSegment {
   start: number;
   /** 아직 안 끝났으면 없음. */
   end?: number;
-  status?: string;
+  /** 이 구간이 어떻게 됐나. 화면은 이 값만 쓴다 (core가 정한다: 상태 변화에서 따라 나온다). */
+  status: SegmentStatus;
   by?: string;
   summary?: string;
   costUsd?: number;
 }
+
+/**
+ * running: 도는 중·맡아서 일하는 중. waiting: 맡을 쪽을 기다림. stopped: 결과 없이 끝남 (재실행·다시 평가·삭제로 중단).
+ * 나머지는 받아들여진 finish의 결과.
+ */
+export type SegmentStatus = "running" | "waiting" | "stopped" | FinishStatus;
 
 export interface MapNode {
   id: string;
@@ -170,13 +177,14 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
           ? { status: e.status, summary: e.summary.split("\n").slice(0, SUMMARY_LINES).join("\n"), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
           : undefined;
       const s = from && LIVE[from] ? open(id) : undefined;
-      if (s) Object.assign(s, { end: t }, result);
+      // 결과 없이 닫히면 중단. 대기는 맡을 쪽이 정해져 끝난 것이라 그대로 대기로 남긴다.
+      if (s) Object.assign(s, { end: t }, result ?? (s.kind === "wait" ? {} : { status: "stopped" }));
       else if (result && (to === "cached" || to === "skipped")) push(id, { kind: to === "cached" ? "cache" : "skip", start: t, end: t, ...result });
       else if (result) push(id, { kind: "work", start: t, end: t, ...result }); // 맡은 기록 없이 결과만 (msh done)
       const kind = to && LIVE[to];
       if (kind) {
         const by = kind === "work" ? nodes.get(id)?.claimedBy : undefined;
-        push(id, { kind, start: t, ...(by ? { by } : {}) });
+        push(id, { kind, start: t, status: kind === "wait" ? "waiting" : "running", ...(by ? { by } : {}) });
       }
     }
   };
