@@ -14380,6 +14380,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
 
 // packages/cli/dist/mcp.js
 import { execFile } from "node:child_process";
+import { createHash as createHash3 } from "node:crypto";
 import { createInterface } from "node:readline";
 
 // packages/cli/dist/mcp-icons.js
@@ -14451,7 +14452,8 @@ function recentFor(dir2) {
 }
 
 // packages/cli/dist/mcp.js
-var MAP_URI = "ui://mshr/map.html";
+var MAP_URI = `ui://mshr/map-${createHash3("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
+var LEGACY_MAP_URI = "ui://mshr/map.html";
 var MAP_DATA_TOOL = "mshr_map_data";
 var UI_MIME = "text/html;profile=mcp-app";
 var CWD_PROP = {
@@ -14631,12 +14633,12 @@ function mcpHandler({ version, run }) {
       case "resources/templates/list":
         return ok({ resourceTemplates: [] });
       case "resources/read":
-        if (params.uri !== MAP_URI)
+        if (params.uri !== MAP_URI && params.uri !== LEGACY_MAP_URI)
           return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
         return ok({
           contents: [
             {
-              uri: MAP_URI,
+              uri: params.uri,
               mimeType: UI_MIME,
               text: mapView(version),
               _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false }

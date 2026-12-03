@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
@@ -16,7 +17,13 @@ import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
  * ChatGPT는 사이드바 앱으로 띄운다. 도구는 모두 msh 명령을 그대로 부른다 (상태·규칙은 CLI 한 곳에만).
  */
 
-export const MAP_URI = "ui://mshr/map.html";
+/**
+ * 지도 화면의 주소. 화면 코드가 바뀌면 주소도 바뀐다: ChatGPT·Codex는 화면 HTML을 주소로 캐시해서,
+ * 같은 주소면 플러그인을 다시 설치해도 옛 화면을 그대로 띄운다.
+ */
+export const MAP_URI = `ui://mshr/map-${createHash("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
+/** 옛 주소를 기억하는 호스트에도 지금 화면을 준다. */
+const LEGACY_MAP_URI = "ui://mshr/map.html";
 /**
  * 지도 화면이 그릴 데이터를 받는 유일한 길. 화면(ui/bridge.ts)이 직접 불러 structuredContent.map으로 받는다.
  * 도구 결과의 _meta에 싣지 않는다: ChatGPT·Codex의 MCP Apps 브리지는 화면에 넘기는 결과에서 _meta를 버린다.
@@ -249,11 +256,11 @@ export function mcpHandler({ version, run }: Deps) {
       case "resources/templates/list":
         return ok({ resourceTemplates: [] });
       case "resources/read":
-        if (params.uri !== MAP_URI) return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
+        if (params.uri !== MAP_URI && params.uri !== LEGACY_MAP_URI) return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
         return ok({
           contents: [
             {
-              uri: MAP_URI,
+              uri: params.uri,
               mimeType: UI_MIME,
               text: mapView(version),
               _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false },

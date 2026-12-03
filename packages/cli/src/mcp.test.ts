@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./testdir.js";
 
-import { MAP_DATA_TOOL, mapView, mcpHandler, TOOLS } from "./mcp.js";
+import { MAP_DATA_TOOL, MAP_URI, mapView, mcpHandler, TOOLS } from "./mcp.js";
 import { MAP_UI_JS } from "./ui.generated.js";
 
 describe("mshr_map", () => {
@@ -26,6 +26,17 @@ describe("mshr_map", () => {
     expect(res._meta).toBeUndefined();
     const tool = TOOLS.find((t) => t.name === "mshr_map_data")!;
     expect(tool._meta).toMatchObject({ ui: { visibility: ["app"] }, "openai/visibility": "private" });
+  });
+
+  it("names the screen by its code so hosts that cache screens by address load a new one", async () => {
+    expect(MAP_URI).toMatch(/^ui:\/\/mshr\/map-[0-9a-f]{12}\.html$/);
+    const handle = mcpHandler({ version: "0", run: async () => ({ code: 0, stdout: "", stderr: "" }) });
+    const tools = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })) as any).result.tools;
+    expect(tools.find((t: any) => t.name === "mshr_map")._meta).toMatchObject({ ui: { resourceUri: MAP_URI }, "openai/outputTemplate": MAP_URI });
+    for (const uri of [MAP_URI, "ui://mshr/map.html"]) {
+      const res = (await handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri } })) as any;
+      expect(res.result.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
+    }
   });
 
   it("embeds the shared map UI in the view, which reads the map through the app-only tool", () => {
