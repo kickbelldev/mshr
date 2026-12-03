@@ -24,7 +24,7 @@ export type Event =
    * by: 쥔 쪽 (멤버 이름, 리드면 없음). workspace, base: 이 배정의 작업 공간(멤버 worktree)과 맞춘 커밋 (반영의 시작점).
    * workspace는 늘 기록한다 (작업 공간이 없으면 null). 이 필드가 없는 멤버 배정은 예전 형식이라 완료를 받지 않는다.
    */
-  | { type: "claim"; id: string; token: string; by?: string; session?: string; workspace?: string | null; base?: string; takeover?: boolean }
+  | { type: "claim"; id: string; token: string; by?: string; session?: string; client?: string; workspace?: string | null; base?: string; takeover?: boolean }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */

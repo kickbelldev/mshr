@@ -1,0 +1,80 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { CLIENT_TIERS, modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+
+/**
+ * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
+ * 서브에이전트는 Claude Code 화면에 보이고, 끝날 때 직접 msh done/fail을 부른다.
+ */
+
+/** 서브에이전트 정의 이름. msh connect claude-code가 .claude/agents/에 쓴다 (플러그인으로 설치하면 mshr:mshr-step). */
+export const AGENT_NAME = "mshr-step";
+export const AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+
+/** 모델 등급 → Agent 도구의 model 값. default는 지정하지 않는다 (서브에이전트 기본값 = 리드와 같은 모델). */
+export const TIERS = CLIENT_TIERS.claude;
+
+/** Agent 도구가 받는 model 값. 모델 이름을 직접 쓴 노드는 이름에 든 계열로 맞춘다 (claude-opus-... → opus). */
+const FAMILIES = ["haiku", "sonnet", "opus"] as const;
+
+export function agentModel(model: string | undefined): string | undefined {
+  const c = modelChoice(model, TIERS);
+  if (!c.model) return undefined;
+  return FAMILIES.find((f) => c.model!.toLowerCase().includes(f));
+}
+
+const AGENT_MD = `---
+name: ${AGENT_NAME}
+description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
+---
+
+You run exactly one step of a task graph managed by msh. The prompt you receive is the whole task:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Do not run msh commands other than the msh done / msh fail call the prompt gives you at the end.
+- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Keep your final reply short: the same summary you passed to msh done.
+`;
+
+export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
+  const model = agentModel(task.model);
+  const own = existsSync(join(ctx.root, AGENT_FILE));
+  return {
+    tool: "Agent",
+    // 정의 파일이 없으면 어디에나 있는 general-purpose를 쓴다 (프롬프트에 필요한 것이 다 들어 있다).
+    subagent_type: own ? AGENT_NAME : "general-purpose",
+    description: `msh ${task.id}`,
+    ...(model ? { model } : {}),
+    run_in_background: true,
+    prompt: task.prompt,
+  };
+}
+
+export const guide = `Claude Code: hand agent nodes to subagents so they show up in the session.
+
+1. msh run, then msh wait.
+2. When msh wait says "agent node ready": msh next --all --client claude-code --json
+3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
+   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
+4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
+   record it yourself with that task's claim token (a node that has since been taken over is not touched):
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
+
+model: fast → haiku, deep → opus, default → same model as you.
+Install the named subagent (shows as ${AGENT_NAME} instead of general-purpose): msh connect claude-code`;
+
+const connector: ClientConnector = {
+  name: "claude-code",
+  description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
+  dispatch,
+  setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  guide,
+  hint: (n) =>
+    n > 1
+      ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. Then msh wait.`
+      : "Call the Agent tool with the task's dispatch fields. Then msh wait.",
+};
+
+export default connector;

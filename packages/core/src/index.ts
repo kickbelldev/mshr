@@ -1,9 +1,9 @@
-export { mshCommand } from "./commands.js";
+export { finishCommands, mshCommand, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, TimedEvent } from "./events.js";
 export { graphName, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
-export { deriveState, depOutputs, hasStarted, isOk, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type Transition } from "./state.js";
+export { deriveState, depOutputs, hasStarted, holderOf, isOk, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type Transition } from "./state.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
@@ -95,3 +95,5 @@ export { readCursor } from "./cursor.js";
 export { pollWait, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, editTeam, updateBudget } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
+export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";
+export { claimForClient, clientWorking, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext } from "./client.js";

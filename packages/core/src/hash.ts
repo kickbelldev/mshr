@@ -32,6 +32,7 @@ export interface KeyMaterial {
   deps: [string, string][];
   inputs: [string, string][];
   outputs?: string[];
+  model?: string;
 }
 
 /**
@@ -68,5 +69,7 @@ export function keyMaterial(
     inputs: hashInputs(root, node.inputs ?? []),
     // 선언한 산출물 위치가 바뀌면 다른 노드다 (선언이 없으면 키를 예전과 같게 둔다).
     ...(node.outputs ? { outputs: node.outputs } : {}),
+    // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
+    ...(node.model ? { model: node.model } : {}),
   };
 }

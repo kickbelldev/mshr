@@ -49,6 +49,7 @@ import {
   retryKeptWorktrees,
   sharePaths,
   projectRoot,
+  finishCommands,
 } from "@mshr/core";
 import { stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
@@ -58,7 +59,8 @@ import { planCommand } from "./plan.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
-import { finishCommands, renderMermaid, renderStatus, renderTask, statusJson } from "./render.js";
+import { connect, nextForClient } from "./clients.js";
+import { renderMermaid, renderStatus, renderTask, statusJson } from "./render.js";
 import {
   adapterFor,
   memberAdapters,
@@ -99,7 +101,7 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--team t] [--role r] [--review role]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
@@ -113,6 +115,8 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
+  msh next --all [--client claude-code|codex]   claim every ready node meant for you, each with a subagent prompt
+                               and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
@@ -139,8 +143,9 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (only those: live members and runs are not touched)
 
 Setup
-  msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
-                               'teams' prints the guide for teams of interactive members
+  msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
+                               'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
+  msh connect [claude-code|codex] [--replace]   install the client's subagent definitions and print how to hand nodes to them
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
@@ -279,6 +284,9 @@ async function main(argv: string[]): Promise<number> {
       );
       return 0;
     }
+
+    case "connect":
+      return connect(rest[0], values.replace === true, out);
 
     case "skill": {
       const path = skillPath(rest[0]);
@@ -557,6 +565,7 @@ async function main(argv: string[]): Promise<number> {
 
     case "next": {
       const store = requireStore();
+      if (values.all) return nextForClient(store, values.client, out);
       const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });

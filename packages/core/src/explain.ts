@@ -47,6 +47,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (before.runner !== after.runner) out.push("the runner command changed");
   if (JSON.stringify(before.env) !== JSON.stringify(after.env)) out.push("env changed");
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null)) out.push("declared outputs changed");
+  if ((before.model ?? null) !== (after.model ?? null)) out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
   const b = new Map(before.deps);
   const a = new Map(after.deps);
   for (const [dep, h] of a) {

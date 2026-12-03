@@ -17,6 +17,8 @@ export interface NodeState {
   /** claim한 멤버 이름과 그 세션 id (리드면 없음). 배정 회수와 확인은 세션 id로 한다. */
   claimedBy?: string;
   claimSession?: string;
+  /** 리드가 클라이언트 서브에이전트에게 넘긴 배정이면 그 클라이언트 이름 (서브에이전트가 직접 msh done을 부른다). */
+  claimClient?: string;
   claimedAt?: string;
   /** 이 배정의 작업 공간(멤버 worktree 경로)과 맞춘 커밋 (claim 때 확정). 반영의 시작점. null: 작업 공간 없음, undefined: 예전 형식의 배정. */
   claimWorkspace?: string | null;
@@ -50,6 +52,12 @@ export interface GraphState {
   nodes: Map<string, NodeState>;
   /** 그래프 판: 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
   rev: number;
+}
+
+/** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
+export function holderOf(ns: NodeState): string | undefined {
+  if (ns.status !== "claimed") return undefined;
+  return ns.claimedBy ?? (ns.claimClient ? `${ns.claimClient} subagent` : undefined);
 }
 
 /**
@@ -201,6 +209,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           claimedAt: e.ts,
           ...(e.by ? { claimedBy: e.by } : {}),
           ...(e.session ? { claimSession: e.session } : {}),
+          ...(e.client ? { claimClient: e.client } : {}),
           ...(e.workspace !== undefined ? { claimWorkspace: e.workspace } : {}),
           ...(e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
         });

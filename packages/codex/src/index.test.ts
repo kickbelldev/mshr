@@ -1,0 +1,37 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import connector from "./index.js";
+
+let root: string;
+beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mshr-codex-"))));
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "deep" };
+
+describe("codex connector", () => {
+  it("falls back to the built-in worker agent until the agent types are installed", () => {
+    expect(connector.dispatch(task, { root })).toEqual({
+      action: "spawn_agent",
+      agent: "worker",
+      title: "msh impl",
+      reasoning_effort: "high",
+      message: task.prompt,
+    });
+  });
+
+  it("writes one agent type per model tier and dispatches to the matching one", () => {
+    const files = connector.setupFiles();
+    expect(Object.keys(files).sort()).toEqual([".codex/agents/mshr_step.toml", ".codex/agents/mshr_step_deep.toml", ".codex/agents/mshr_step_fast.toml"]);
+    expect(files[".codex/agents/mshr_step_deep.toml"]).toContain('model_reasoning_effort = "high"');
+    expect(files[".codex/agents/mshr_step.toml"]).not.toContain("model_reasoning_effort");
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), content);
+    }
+    expect(connector.dispatch(task, { root })).toMatchObject({ agent: "mshr_step_deep" });
+    expect(connector.dispatch({ ...task, model: undefined }, { root })).toMatchObject({ agent: "mshr_step" });
+    expect(connector.dispatch(task, { root })).not.toHaveProperty("reasoning_effort");
+  });
+});

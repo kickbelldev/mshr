@@ -6,10 +6,14 @@ export const DEFAULT_RUNNER_MAX = 3;
 /**
  * 내장 러너. 기본값은 보수적이다: claude는 파일 편집만 허용하고 셸 명령은 막는다.
  * 검증(테스트, 빌드)은 run 노드가 맡는 것이 mshr의 전제다. 셸이 필요하면 그래프의 runners에서 덮어쓴다.
+ * 노드의 model은 환경 변수로 받는다 (model.ts의 runnerModelEnv: 등급은 러너 이름의 등급표대로).
  */
 export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
-  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"' },
-  codex: { command: 'codex exec --full-auto "$(cat "$MSHR_PROMPT_FILE")"' },
+  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
+  codex: {
+    command:
+      'codex exec --full-auto ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} "$(cat "$MSHR_PROMPT_FILE")"',
+  },
 };
 
 /**
@@ -85,6 +89,11 @@ export interface PromptInput {
   roleNotes?: Record<string, string>;
   /** 에이전트가 일하는 디렉터리 (절대 경로). 파일 도구가 절대 경로를 요구하는 러너가 있어 알려 준다. */
   cwd?: string;
+  /**
+   * 끝낼 때 부를 명령 (commands.ts의 finishCommands). 리드 클라이언트의 서브에이전트처럼 스스로 배정을 끝내는 쪽에만 준다.
+   * 없으면 헤드리스 러너: msh를 부르지 않고 마지막 줄(DONE / FAILED)로 알린다.
+   */
+  finish?: { done: string; fail: string };
 }
 
 const RESULT_IN_PROMPT = 4000;
@@ -94,7 +103,9 @@ export function buildPrompt(input: PromptInput): string {
   const lines = [
     `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
-    "so change only the files this step needs. Do not run msh commands.",
+    input.finish
+      ? "so change only the files this step needs. Do not run msh commands other than the one that finishes this step (below)."
+      : "so change only the files this step needs. Do not run msh commands.",
     ...(input.cwd
       ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`]
       : []),
@@ -121,6 +132,18 @@ export function buildPrompt(input: PromptInput): string {
       `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`,
       "Later steps read it as data, so keep the shape exactly as described.",
     );
+  }
+  if (input.finish) {
+    lines.push(
+      "",
+      "## When you finish",
+      "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)",
+      "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.",
+      `- done: ${input.finish.done}`,
+      `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`,
+      "Then end your reply with the same short summary.",
+    );
+    return lines.join("\n") + "\n";
   }
   lines.push(
     "",

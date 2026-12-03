@@ -67,7 +67,7 @@ nodes:
 | `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
+그 밖의 필드(`retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
 
 노드 id는 `[a-z0-9][a-z0-9-_]*`. 그래프는 사이클이 없어야 한다.
 
@@ -168,14 +168,16 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `moveTeamSessions`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |
-| 배정(claim) | 배정 token | `core/assign.ts` (`decide`/`transition`) | `claimNext`가 `decide`로 | `viewTask`(token은 쥔 세션만), `finishable`, `held` | stage, applied | finish, fail, revoke(노드 id 또는 세션 id), takeover | `agent.ts`, `session.ts`, CLI `msh release` |
+| 배정(claim) | 배정 token | `core/assign.ts` (`decide`/`transition`) | `claimNext`가 `decide`로 (리드의 클라이언트 몫은 `claimForClient`가 `claimNext`로) | `viewTask`(token은 쥔 세션만), `finishable`, `held` | stage, applied | finish, fail, revoke(노드 id 또는 세션 id), takeover | `agent.ts`, `session.ts`, CLI `msh release` |
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | claim 때 `syncWorktree` | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/` | | 사람이 직접 (`git update-ref -d`) | 멤버, 헤드리스 실행 |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `engine.ts` |
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/patch.ts` (그래프) | `msh team add` (patch) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
-| 안내 명령 | 그래프 이름 | `core/commands.ts` (`mshCommand`) | | | | | 모든 출력·오류·멤버 알림 |
+| 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
+| 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터 |
+| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양과 설치 파일은 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`) | | CLI `connectors.ts` (`connectorFor`, `detectClient`) | | | `msh next --all`, `msh connect` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
 
@@ -195,6 +197,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh run` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 |
 | `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 타임아웃) |
 | `msh next` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
+| `msh next --all [--client c]` | 리드 몫으로 준비된 agent 노드를 모두 claim하고, 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
+| `msh connect [client]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> [--summary "..."] [--output file]` | agent 노드 완료 |
 | `msh fail <id> [--reason "..."]` | agent 노드 실패 |
 | `msh status` | 그래프 전체 한 화면 요약 |
@@ -237,6 +241,10 @@ v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어�
 ### 헤드리스 러너 (구현됨)
 
 agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --permission-mode acceptEdits`), `codex`(`codex exec --full-auto`)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 출력 마지막 줄들이 요약이 되고, `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+
+노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. `model`은 캐시 키에 들어가 바꾸면 노드가 다시 돈다.
+
+리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client claude-code|codex`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. 그동안 `msh wait`는 idle로 알리지 않는다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `msh release`로 돌려놓는다.
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
@@ -360,6 +368,7 @@ pnpm 모노레포:
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
 | `@mshr/cli` | `msh` 명령, MCP 서버, 지도 UI |
 | `@mshr/term-*` | 터미널별 멤버 세션 연결 |
+| `@mshr/claude-code`, `@mshr/codex` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일 |
 
 `skills/mshr/SKILL.md`는 에이전트에게 언제 그래프를 쓰는지, 위 루프, 실패 시 patch 하는 법을 가르친다.
 

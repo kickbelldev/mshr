@@ -12,6 +12,7 @@ import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
 import { detectTouched } from "./members.js";
 import { applyWorktree, ensureWorktree, isolationOf, keptRef, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
+import { runnerModelEnv } from "./model.js";
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph, StaleGraph } from "./patch.js";
@@ -204,7 +205,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...dataEnv(store, state, id) },
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runnerModelEnv(rname, node.model), ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, stop),
@@ -265,9 +266,12 @@ function failNow(store: Store, rev: number, id: string, reason: string): void {
   recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
 
-/** 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다. */
-export function resultFile(store: Store, id: string): string {
-  return join(store.runDir(id), "result.json");
+/**
+ * 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다.
+ * claim을 주면 그 배정의 파일 (클라이언트 서브에이전트): 배정이 넘어간 뒤 이전 담당자가 늦게 써도 새 담당자의 결과를 덮지 않는다.
+ */
+export function resultFile(store: Store, id: string, claim?: string): string {
+  return join(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
 }
 
 /** $MSHR_RESULT (이 노드가 쓸 결과 파일)와 $MSHR_UPSTREAM (직접 의존 노드의 상태·요약·결과 JSON 파일). */
