@@ -1,0 +1,141 @@
+import { rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { claimNext, type AgentTask } from "./agent.js";
+import { decide } from "./assign.js";
+import { finishCommands } from "./commands.js";
+import { resultFile, writeUpstream } from "./engine.js";
+import { readNotes } from "./notes.js";
+import { buildPrompt } from "./runners.js";
+import { deriveState, type GraphState } from "./state.js";
+import type { Store } from "./store.js";
+
+/**
+ * 클라이언트 커넥터: 리드가 일하는 클라이언트(Claude Code, Codex 등)의 기능으로 리드 몫 agent 노드를 처리한다.
+ * msh가 백그라운드에서 claude -p / codex exec를 띄우는 대신, 리드가 노드마다 그 클라이언트의 서브에이전트를 띄운다.
+ * 그래서 작업이 클라이언트 화면에 보이고, 사람이 중간에 보고 끼어들 수 있다.
+ *
+ * 코어는 클라이언트를 모른다: 배정과 프롬프트(이 파일), 모델 등급(model.ts)까지만 맡는다.
+ * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex)가 이 인터페이스로 구현한다.
+ */
+export interface ClientConnector {
+  readonly name: string;
+  /** 한 줄 설명 (msh connect 목록). */
+  readonly description: string;
+  /**
+   * 노드 하나를 서브에이전트로 넘길 때 리드가 쓸 값. 보통 그 클라이언트의 도구 인자 모양
+   * (Claude Code면 Agent 도구의 subagent_type, model, description, prompt).
+   */
+  dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown>;
+  /** msh connect <name>이 프로젝트에 쓰는 파일 (프로젝트 루트 기준 경로 → 내용). 서브에이전트 정의 등. */
+  setupFiles(): Record<string, string>;
+  /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
+  readonly guide: string;
+  /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
+  hint(n: number): string;
+}
+
+export interface DispatchContext {
+  /** 프로젝트 루트 (절대 경로). 커넥터가 설치된 정의 파일이 있는지 볼 때 쓴다. */
+  root: string;
+}
+
+/** 서브에이전트에게 넘길 노드 하나. */
+export interface ClientTask {
+  id: string;
+  /** 지시문 첫 줄을 줄인 것 (클라이언트 화면의 작업 이름). */
+  title: string;
+  /** 노드의 model (등급 또는 모델 이름). 없으면 default. */
+  model?: string;
+  /** 이 배정의 claim 토큰. 서브에이전트가 끝내지 못하고 멈췄을 때 리드가 이것으로 대신 끝낸다. */
+  claim: string;
+  /** 서브에이전트에게 그대로 줄 프롬프트. 끝에 이 배정을 끝내는 msh done/fail 명령이 들어 있다. */
+  prompt: string;
+  team?: string;
+  role?: string;
+}
+
+export interface ClaimForClientOptions {
+  /** 한 번에 가져갈 최대 개수. 없으면 준비된 리드 몫 전부. */
+  limit?: number;
+}
+
+/**
+ * 리드 몫으로 준비된 agent 노드를 모두 claim하고, 노드마다 서브에이전트에게 줄 작업을 만든다.
+ * 한 번에 준비된 노드들은 서로 기다리지 않으므로 한꺼번에 병렬로 넘겨도 된다.
+ * claim은 리드의 것이고 클라이언트 이름이 붙는다: msh wait는 그동안 idle로 보지 않고, 리드는 토큰으로 대신 끝낼 수 있다.
+ */
+export function claimForClient(store: Store, client: string, opts: ClaimForClientOptions = {}): ClientTask[] {
+  const tasks: ClientTask[] = [];
+  const limit = opts.limit ?? Infinity;
+  try {
+    while (tasks.length < limit) {
+      const task = claimNext(store, { client });
+      if (!task) break;
+      try {
+        tasks.push(clientTask(store, task));
+      } catch (e) {
+        release(store, [task]);
+        throw e;
+      }
+    }
+  } catch (e) {
+    // 중간에 실패하면 이번 호출에서 잡은 배정을 모두 돌려놓는다: 호출자는 토큰을 받지 못했으니 서브에이전트에게 넘길 수 없다.
+    release(store, tasks);
+    throw e;
+  }
+  return tasks;
+}
+
+/** 이번 호출에서 잡은 배정을 푼다. 그 사이 다른 배정이 됐으면(토큰이 다르면) 그대로 둔다. */
+function release(store: Store, tasks: { id: string; claim?: string }[]): void {
+  if (tasks.length === 0) return;
+  store.withLock(() => {
+    const state = deriveState(store.events());
+    const ids = tasks.filter((t) => t.claim && state.nodes.get(t.id)?.claimToken === t.claim).map((t) => t.id);
+    if (ids.length === 0) return;
+    for (const e of decide(state, { type: "revoke", ids, reason: "could not hand over to the client" })) store.append(e);
+  });
+}
+
+/** claim한 노드를 서브에이전트용 작업으로 (스스로 msh done/fail로 끝내는 프롬프트). */
+function clientTask(store: Store, task: AgentTask): ClientTask {
+  if (!task.claim) throw new Error(`${task.id}: no claim to hand over`);
+  // cwd와 model은 claim 때 지시문과 함께 확정한 값(task)을 쓴다. 지금 그래프를 다시 읽지 않는다.
+  const resultPath = resultFile(store, task.id, task.claim);
+  // 지난 시도의 결과 파일이 남아 있으면 서브에이전트가 그것을 그대로 넘길 수 있다.
+  if (task.result) rmSync(resultPath, { force: true });
+  // 서브에이전트는 노드의 cwd(프로젝트 밖일 수도 있다)에서, 다른 MSHR_GRAPH를 물려받은 채로 부를 수 있다: -C와 -g를 박는다.
+  const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath })!;
+  const upstreamPath = join(store.runDir(task.id), `upstream-${task.claim}.json`);
+  if (task.upstream.some((dep) => dep.result !== undefined)) writeUpstream(upstreamPath, task.upstream);
+  const prompt = buildPrompt({
+    id: task.id,
+    instruction: task.instruction,
+    upstream: task.upstream,
+    upstreamPath,
+    note: task.note,
+    roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
+    cwd: resolve(store.root, task.cwd ?? "."),
+    ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),
+    finish,
+  });
+  return {
+    id: task.id,
+    title: titleOf(task.instruction),
+    claim: task.claim,
+    ...(task.model ? { model: task.model } : {}),
+    prompt,
+    ...(task.team ? { team: task.team } : {}),
+    ...(task.role ? { role: task.role } : {}),
+  };
+}
+
+function titleOf(instruction: string): string {
+  const first = instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+}
+
+/** 클라이언트 서브에이전트가 쥐고 있는 노드가 있는가 (msh wait가 idle로 보지 않는다). */
+export function clientWorking(state: GraphState): boolean {
+  return [...state.nodes.values()].some((ns) => ns.status === "claimed" && ns.claimClient !== undefined);
+}

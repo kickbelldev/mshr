@@ -26,6 +26,8 @@
     "typecheck": "node ../../scripts/build-ui.mjs && tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json"
   },
   "dependencies": {
+    "@mshr/claude-code": "workspace:*",
+    "@mshr/codex": "workspace:*",
     "@mshr/core": "workspace:*",
     "@mshr/term-cmux": "workspace:*",
     "@mshr/term-herdr": "workspace:*",

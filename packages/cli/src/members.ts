@@ -23,6 +23,7 @@ import {
   routeOf,
   currentSession,
   touchedSince,
+  finishCommands,
   startSessions,
   stopSessions,
   viewTask,
@@ -31,7 +32,7 @@ import {
   type Store,
   type TerminalAdapter,
 } from "@mshr/core";
-import { finishCommands, renderTask } from "./render.js";
+import { renderTask } from "./render.js";
 import cmux from "@mshr/term-cmux";
 import herdr from "@mshr/term-herdr";
 import orca from "@mshr/term-orca";

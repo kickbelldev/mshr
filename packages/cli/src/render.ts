@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -28,6 +28,7 @@ export function statusJson(state: GraphState) {
             summary: ns.summary,
             ...(route ? { route, owner: ownerLabel(route) } : {}),
             ...(ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
+            ...(ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}),
           },
         ];
       }),
@@ -49,7 +50,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[]): string {
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
-      const who = ns.status === "claimed" && ns.claimedBy ? `${ns.claimedBy}: ` : node.agent !== undefined ? `${ownerLabel(routeOf(state.graph!, node))}: ` : "";
+      const who = holderOf(ns) ? `${holderOf(ns)}: ` : node.agent !== undefined ? `${ownerLabel(routeOf(state.graph!, node))}: ` : "";
       detail = `${who}${oneLine(node.agent ?? "")}`;
     }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
@@ -71,18 +72,6 @@ export function budgetLine(state: GraphState, events: TimedEvent[]): string {
   const over = overBudget(state.graph?.budget, use);
   const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
   return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget")})` : " (reached)") : ""}`;
-}
-
-/**
- * 마무리 명령. token은 그 배정을 받은 쪽(task.claim)에게만 나온다.
- * token이 없다고 --takeover로 바꿔 주지 않는다: takeover는 쥔 쪽 배정을 끝내는 별개의 결정이라 따로 표시한다.
- */
-export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">): { done: string; fail: string } | null {
-  if (!task.claim) return null;
-  return {
-    done: mshCommand(`done ${task.id} --claim ${task.claim} --summary "..."${task.result ? " --result-file result.json" : ""}`),
-    fail: mshCommand(`fail ${task.id} --claim ${task.claim} --reason "..."`),
-  };
 }
 
 /** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */

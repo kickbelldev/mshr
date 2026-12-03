@@ -49,6 +49,41 @@ describe("headless agent runners", () => {
     expect(deriveState(store.events()).nodes.get("a")?.summary).toContain("done a");
   });
 
+  it("keys a shared wrapper by its effective runner settings", async () => {
+    const command = 'echo "$MSHR_MODEL/$MSHR_REASONING_EFFORT"';
+    const graph: GraphSpec = {
+      version: 1, runner: "claude", runners: { claude: command, codex: command },
+      nodes: { a: { agent: "review", model: "fast" } },
+    };
+    for (const [runner, expected] of [["claude", "haiku/"], ["codex", "/low"]] as const) {
+      store.append({ type: "plan", graph: { ...graph, runner } });
+      await runWorker(store, { pollMs: 20 });
+      expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "succeeded", summary: expected });
+    }
+  });
+
+  it("passes the node's model to the runner as env, mapped by the runner's tiers", async () => {
+    const graph: GraphSpec = {
+      version: 1,
+      runners: { claude: 'echo "tier=$MSHR_MODEL_TIER model=$MSHR_MODEL"', mine: 'echo "tier=$MSHR_MODEL_TIER model=$MSHR_MODEL"' },
+      nodes: { a: { agent: "a", runner: "claude", model: "deep" }, b: { agent: "b", runner: "mine", model: "fast" }, c: { agent: "c", runner: "mine" } },
+    };
+    expect(validateGraph(graph)).toEqual([]);
+    expect(validateGraph({ version: 1, nodes: { r: { run: "true", model: "fast" } } })).toEqual([{ node: "r", message: "`model` only applies to agent nodes" }]);
+    store.append({ type: "plan", graph });
+    // 워커가 물려받은 값은 노드에 새지 않는다.
+    process.env.MSHR_MODEL = "inherited";
+    try {
+      await runWorker(store, { pollMs: 20 });
+    } finally {
+      delete process.env.MSHR_MODEL;
+    }
+    const summary = (id: string) => deriveState(store.events()).nodes.get(id)?.summary;
+    expect(summary("a")).toContain("tier=deep model=opus");
+    expect(summary("b")).toContain("tier=fast model=");
+    expect(summary("c")).toContain("tier= model=");
+  });
+
   it("passes the instruction and upstream summaries in the prompt", async () => {
     store.append({
       type: "plan",

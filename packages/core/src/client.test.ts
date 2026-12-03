@@ -1,0 +1,97 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { completeAgent } from "./agent.js";
+import { claimForClient, clientWorking } from "./client.js";
+import { finishCommands, mshCommand } from "./commands.js";
+import { runWorker } from "./engine.js";
+import { runnerModelEnv } from "./model.js";
+import { deriveState, holderOf } from "./state.js";
+import { Store } from "./store.js";
+import { pollWait } from "./wait.js";
+
+let root: string;
+let store: Store;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "mshr client-"));
+  store = Store.init(root);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("handing lead nodes to a client's subagents", () => {
+  it("gives the subagent a claim-specific snapshot of long upstream results", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: {
+      a: { agent: "collect", result: "text" }, b: { agent: "review", needs: ["a"] },
+    } } });
+    await runWorker(store);
+    const [a] = claimForClient(store, "codex");
+    const result = { text: "x".repeat(5000) + "END" };
+    completeAgent(store, "a", { claim: a!.claim, summary: "collected", result });
+    await runWorker(store);
+    const [b] = claimForClient(store, "codex");
+    const path = join(store.runDir("b"), `upstream-${b!.claim}.json`);
+    expect(b!.prompt).toContain(path);
+    expect(b!.prompt).not.toContain("END");
+    expect(JSON.parse(readFileSync(path, "utf8")).a.result).toEqual(result);
+  });
+
+  it("claims every ready lead node at once, each with a prompt that finishes its own assignment", async () => {
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        nodes: {
+          a: { agent: "do a\nmore detail", model: "fast" },
+          b: { agent: "do b", result: "{ n: number }" },
+          after: { agent: "after a", needs: ["a"] },
+        },
+      },
+    });
+    await runWorker(store, { pollMs: 20 });
+    const tasks = claimForClient(store, "claude-code");
+    // 준비된 리드 몫 전부. 의존이 남은 노드는 아직 아니다.
+    expect(tasks.map((t) => t.id).sort()).toEqual(["a", "b"]);
+    const a = tasks.find((t) => t.id === "a")!;
+    expect(a).toMatchObject({ title: "do a", model: "fast" });
+    // 서브에이전트는 다른 폴더·다른 그래프 환경에서 불러도 이 프로젝트와 그래프를 가리키는 명령을 받는다.
+    expect(a.prompt).toContain(`msh -C '${store.root}' -g main done a --claim ${a.claim} --summary "..."`);
+    expect(a.prompt).toContain(`fail a --claim ${a.claim}`);
+    expect(a.prompt).not.toContain("DONE\n");
+    const b = tasks.find((t) => t.id === "b")!;
+    expect(b.prompt).toMatch(new RegExp(`--result-file '[^']*result-${b.claim.slice(0, 12)}\\.json'`));
+
+    const state = deriveState(store.events());
+    expect(state.nodes.get("a")).toMatchObject({ status: "claimed", claimClient: "claude-code" });
+    expect(holderOf(state.nodes.get("a")!)).toBe("claude-code subagent");
+    expect(clientWorking(state)).toBe(true);
+    // 서브에이전트가 쥔 동안 msh wait는 idle로 깨우지 않는다.
+    expect(pollWait(store, store.events().length, Date.now() + 60_000)).toBeNull();
+    expect(claimForClient(store, "claude-code")).toEqual([]);
+
+    // 서브에이전트가 받은 토큰으로 끝내면 다음 노드가 리드 몫으로 준비된다.
+    completeAgent(store, "a", { claim: a.claim, summary: "did a" });
+    completeAgent(store, "b", { claim: b.claim, summary: "did b", result: { n: 1 } });
+    await runWorker(store, { pollMs: 20 });
+    expect(deriveState(store.events()).nodes.get("after")?.status).toBe("ready");
+  });
+});
+
+describe("finish commands", () => {
+  it("pins the project and graph only when given a target", () => {
+    const task = { id: "x", claim: "tok", result: "json" };
+    expect(finishCommands({ id: "x" })).toBeNull();
+    expect(finishCommands(task)!.done).toBe(`${mshCommand("done x --claim tok")} --summary "..." --result-file result.json`);
+    expect(finishCommands(task, { root: "/p q", graph: "review team", resultPath: "/r.json" })!.fail).toBe(`msh -C '/p q' -g 'review team' fail x --claim tok --reason "..."`);
+  });
+});
+
+describe("model env for built-in runners", () => {
+  it("maps tiers per runner and clears what does not apply", () => {
+    expect(runnerModelEnv("claude", "deep")).toEqual({ MSHR_MODEL_TIER: "deep", MSHR_MODEL: "opus", MSHR_REASONING_EFFORT: "" });
+    expect(runnerModelEnv("codex", "fast")).toEqual({ MSHR_MODEL_TIER: "fast", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "low" });
+    expect(runnerModelEnv("mine", "fast")).toEqual({ MSHR_MODEL_TIER: "fast", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" });
+    expect(runnerModelEnv("claude", "claude-sonnet-5-5")).toEqual({ MSHR_MODEL_TIER: "", MSHR_MODEL: "claude-sonnet-5-5", MSHR_REASONING_EFFORT: "" });
+    expect(runnerModelEnv("claude", undefined)).toEqual({ MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" });
+  });
+});

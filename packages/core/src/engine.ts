@@ -6,13 +6,13 @@ import { basename, resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
-import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
+import { deriveState, depOutputs, launchable, upstreamOf, type Upstream, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
 import { detectTouched } from "./members.js";
 import { applyWorktree, ensureWorktree, isolationOf, keptRef, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
-import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveRunner, runnerName } from "./runners.js";
+import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { describeCondition, evalCondition, heldForList, nextReshape, planOps, resultSpec } from "./reshape.js";
@@ -108,9 +108,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         progressed = true;
         continue;
       }
-      const rname = node.agent !== undefined ? runnerName(graph, node) : null;
-      const runner = rname ? resolveRunner(graph, rname) : null;
-      const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+      const runner = resolveNodeRunner(graph, node);
+      const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
       const key = keyOf(material);
       // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
       const forced = state.nodes.get(id)?.force === true;
@@ -141,8 +140,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       }
       if (running.size >= concurrency) continue;
       let job: Promise<void>;
-      if (runner && rname) {
-        const used = perRunner.get(rname) ?? 0;
+      if (runner) {
+        const used = perRunner.get(runner.name) ?? 0;
         if (used >= (runner.max ?? DEFAULT_RUNNER_MAX)) continue;
         // 상한에 닿았으면 새 agent 실행을 시작하지 않는다 (한 번만 알리고, 리드가 budget을 올리면 이어 간다).
         if (graph.budget) {
@@ -154,7 +153,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             continue;
           }
         }
-        perRunner.set(rname, used + 1);
+        perRunner.set(runner.name, used + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         // 격리: 실행 시도마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
         // 경로는 시도 id에서 나오고, 만드는 일은 start가 승인된 뒤에 한다 (거절된 시도가 worktree를 남기지 않게).
@@ -166,6 +165,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             id,
             instruction: node.agent!,
             upstream,
+            upstreamPath: join(store.runDir(id), "upstream.json"),
             note: state.nodes.get(id)?.note,
             roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
             cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
@@ -174,7 +174,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         // 잠금 안에서 시작이 승인됐을 때만 실행한다 (그 사이 그래프가 바뀌었으면 옛 명령을 돌리지 않는다).
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
           // 그래프가 바뀌었다: 이 판에서 고른 나머지도 낡았으니 새로 읽고 다시 고른다.
-          perRunner.set(rname, used);
+          perRunner.set(runner.name, used);
           progressed = true;
           break;
         }
@@ -194,7 +194,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             recordIf(store, (now) => now.nodes.get(id)?.status === "running" && now.nodes.get(id)?.key === key, {
               type: "finish", id, status: "failed", key, summary: `could not prepare the worktree: ${(e as Error).message}${left}`,
             });
-            perRunner.set(rname, used);
+            perRunner.set(runner.name, used);
             progressed = true;
             continue;
           }
@@ -204,13 +204,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...dataEnv(store, state, id) },
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, stop),
         }).finally(() => {
           stops.delete(id);
-          perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
+          perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
         });
       } else {
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
@@ -265,9 +265,12 @@ function failNow(store: Store, rev: number, id: string, reason: string): void {
   recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
 
-/** 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다. */
-export function resultFile(store: Store, id: string): string {
-  return join(store.runDir(id), "result.json");
+/**
+ * 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다.
+ * claim을 주면 그 배정의 파일 (클라이언트 서브에이전트): 배정이 넘어간 뒤 이전 담당자가 늦게 써도 새 담당자의 결과를 덮지 않는다.
+ */
+export function resultFile(store: Store, id: string, claim?: string): string {
+  return join(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
 }
 
 /** $MSHR_RESULT (이 노드가 쓸 결과 파일)와 $MSHR_UPSTREAM (직접 의존 노드의 상태·요약·결과 JSON 파일). */
@@ -275,8 +278,13 @@ function dataEnv(store: Store, state: GraphState, id: string): Record<string, st
   const result = resultFile(store, id);
   rmSync(result, { force: true });
   const upstream = join(store.runDir(id), "upstream.json");
-  writeFileSync(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
+  writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+
+/** Direct dependency results, keyed by node ID, as exposed in MSHR_UPSTREAM. */
+export function writeUpstream(path: string, upstream: Upstream[]): void {
+  writeFileSync(path, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
 }
 
 /** 결과 파일을 읽는다. 없으면 undefined, JSON이 아니면 오류 문자열. */

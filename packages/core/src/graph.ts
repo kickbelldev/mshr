@@ -84,6 +84,9 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.outputs !== undefined && !(Array.isArray(node.outputs) && node.outputs.length > 0 && node.outputs.every((o) => typeof o === "string")))
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
     if (node.optional !== undefined && typeof node.optional !== "boolean") errors.push({ node: id, message: "`optional` must be true or false" });
+    if (node.model !== undefined && (typeof node.model !== "string" || node.model.trim() === "")) {
+      errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
+    } else if (node.model !== undefined && node.agent === undefined) errors.push({ node: id, message: "`model` only applies to agent nodes" });
     if (node.result !== undefined && typeof node.result !== "string") errors.push({ node: id, message: "`result` must be a description of the JSON this node hands over" });
     if (node.report !== undefined) {
       if (typeof node.report !== "string") errors.push({ node: id, message: "`report` must be a regex string" });

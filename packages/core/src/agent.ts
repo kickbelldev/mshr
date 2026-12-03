@@ -36,6 +36,10 @@ export interface AgentTask {
   holding?: true;
   /** 이 배정의 작업 공간 (멤버 worktree). 없으면 본 트리에서 일한다. */
   workspace?: string;
+  /** 노드의 model (등급 또는 모델 이름). 클라이언트 커넥터가 서브에이전트 모델로 바꾼다. */
+  model?: string;
+  /** 노드의 cwd (프로젝트 루트 기준). */
+  cwd?: string;
 }
 
 export interface ClaimOptions {
@@ -47,6 +51,8 @@ export interface ClaimOptions {
    * 그 세션이 더 이상 등록돼 있지 않으면(멈췄거나 같은 이름의 새 세션으로 바뀌었으면) 아무것도 받지 않고 거절한다.
    */
   member?: SessionRef;
+  /** 리드가 이 클라이언트의 서브에이전트에게 넘기려고 쥔다 (client.ts). 멤버 claim과 함께 쓰지 않는다. */
+  client?: string;
 }
 
 /**
@@ -57,7 +63,8 @@ export interface ClaimOptions {
  * 그래서 쥔 배정이 있는 동안 그 worktree가 다른 배정을 위해 다시 맞춰지는 일은 없다.
  */
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
-  const { only, member } = opts;
+  const { only, member, client } = opts;
+  if (member && client) throw new Error("a claim is either a member's or the lead's client's, not both");
   const token = randomUUID();
   return store.withLock(() => {
     const state = deriveState(store.events());
@@ -90,7 +97,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
     if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
+    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(client ? { client } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
     return { ...task, claim: token, ...(workspace ? { workspace } : {}), ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
   });
 }
@@ -128,6 +135,8 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
       ...(node.role ? { role: node.role } : {}),
       ...(resultSpec(node) ? { result: resultSpec(node) } : {}),
+      ...(node.model ? { model: node.model } : {}),
+      ...(node.cwd ? { cwd: node.cwd } : {}),
       upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep))),
     };
   }

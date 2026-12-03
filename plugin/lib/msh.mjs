@@ -9190,7 +9190,11 @@ var CLI_OPTIONS = {
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
   dir: { type: "string", short: "C" },
-  path: { type: "boolean" }
+  path: { type: "boolean" },
+  all: { type: "boolean" },
+  limit: { type: "string" },
+  client: { type: "string" },
+  model: { type: "string" }
 };
 var parseCli = (argv) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
 function commandOf(argv) {
@@ -9235,142 +9239,9 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync10, readFileSync as readFileSync20, writeFileSync as writeFileSync11 } from "node:fs";
-import { join as join17, relative as relative3, resolve as resolve8 } from "node:path";
+import { existsSync as existsSync13, readFileSync as readFileSync21, writeFileSync as writeFileSync12 } from "node:fs";
+import { join as join21, relative as relative3, resolve as resolve9 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-
-// packages/core/dist/commands.js
-function graphName() {
-  const g = process.env.MSHR_GRAPH;
-  return g && g !== "main" ? g : void 0;
-}
-function mshCommand(args = "", graph = graphName()) {
-  const prefix = graph ? `msh -g ${graph}` : "msh";
-  return args ? `${prefix} ${args}` : prefix;
-}
-
-// packages/core/dist/runners.js
-var HOST = "host";
-var DEFAULT_RUNNER_MAX = 3;
-var PRESET_RUNNERS = {
-  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"' },
-  codex: { command: 'codex exec --full-auto "$(cat "$MSHR_PROMPT_FILE")"' }
-};
-function runnerName(graph, node) {
-  if (node.runner)
-    return node.runner;
-  if (node.team)
-    return graph.teams?.[node.team]?.runner ?? HOST;
-  return graph.runner ?? HOST;
-}
-function routeOf(graph, node) {
-  if (node.agent === void 0)
-    return { kind: "run" };
-  const r = runnerName(graph, node);
-  if (r !== HOST)
-    return { kind: "headless", runner: r };
-  if (node.team)
-    return { kind: "team", team: node.team, ...node.role ? { role: node.role } : {} };
-  if (node.role)
-    return { kind: "role", role: node.role, ...node.reviewOf ? { exceptTeam: graph.nodes[node.reviewOf]?.team } : {} };
-  return { kind: "lead" };
-}
-function ownerLabel(route) {
-  switch (route.kind) {
-    case "run":
-      return "msh";
-    case "headless":
-      return route.runner;
-    case "team":
-      return `team ${route.team}${route.role ? `/${route.role}` : ""}`;
-    case "role":
-      return `role ${route.role}`;
-    case "lead":
-      return "lead agent";
-  }
-}
-function canTake(graph, node, member) {
-  if (member.name && node.askedBy === member.name)
-    return false;
-  const route = routeOf(graph, node);
-  if (route.kind === "role")
-    return member.roles.includes(route.role) && member.team !== route.exceptTeam;
-  return route.kind === "team" && route.team === member.team && (!route.role || member.roles.includes(route.role));
-}
-function resolveRunner(graph, name) {
-  if (name === HOST)
-    return null;
-  const custom = graph.runners?.[name];
-  if (typeof custom === "string")
-    return { command: custom };
-  return custom ?? PRESET_RUNNERS[name] ?? null;
-}
-var RESULT_IN_PROMPT = 4e3;
-var clip = (s) => s.length > RESULT_IN_PROMPT ? `${s.slice(0, RESULT_IN_PROMPT)}
-... (cut; full result: msh show <id> --json)` : s;
-function buildPrompt(input) {
-  const lines = [
-    `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
-    "Do only this step. Other steps may be running at the same time in the same directory,",
-    "so change only the files this step needs. Do not run msh commands.",
-    ...input.cwd ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`] : [],
-    "",
-    "## Task",
-    input.instruction
-  ];
-  if (input.upstream.length > 0) {
-    lines.push("", "## Results of the steps this depends on");
-    for (const u of input.upstream) {
-      lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
-      if (u.log)
-        lines.push("", `Full output (the summary above is cut): ${u.log}`);
-      if (u.result !== void 0)
-        lines.push("", "Result (JSON):", "```json", clip(JSON.stringify(u.result, null, 2)), "```");
-    }
-  }
-  if (input.note)
-    lines.push("", "## Feedback on a previous attempt", input.note);
-  for (const [role, text2] of Object.entries(input.roleNotes ?? {})) {
-    if (text2)
-      lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text2);
-  }
-  if (input.result) {
-    lines.push("", "## Result to hand to later steps", `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`, "Later steps read it as data, so keep the shape exactly as described.");
-  }
-  lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
-  return lines.join("\n") + "\n";
-}
-var AGENT_SUMMARY_LINES = 8;
-var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
-var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
-function agentSummary(log2) {
-  let text2 = log2;
-  let costUsd;
-  let isError = false;
-  const trimmed = log2.trim();
-  const jsonStart = trimmed.lastIndexOf("\n{");
-  const candidate = trimmed.startsWith("{") ? trimmed : jsonStart >= 0 ? trimmed.slice(jsonStart + 1) : "";
-  if (candidate) {
-    try {
-      const j = JSON.parse(candidate);
-      if (typeof j.result === "string")
-        text2 = j.result;
-      if (typeof j.total_cost_usd === "number")
-        costUsd = j.total_cost_usd;
-      isError = j.is_error === true;
-    } catch {
-    }
-  }
-  const lines = text2.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
-  const last2 = strip(lines.at(-1) ?? "");
-  const failedLine = FAILED_LINE.test(last2);
-  const body = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
-  const tail = body.slice(-AGENT_SUMMARY_LINES);
-  const failed = failedLine || isError;
-  const reason = failedLine ? last2 : isError ? "the agent reported an error" : void 0;
-  const summary = [...reason ? [reason] : [], ...tail].join("\n");
-  return { summary, failed, ...reason ? { reason } : {}, ...costUsd !== void 0 ? { costUsd } : {} };
-}
 
 // packages/core/dist/terminal.js
 import { isAbsolute, resolve } from "node:path";
@@ -9473,6 +9344,192 @@ function parseJson(text2) {
   }
 }
 
+// packages/core/dist/commands.js
+function graphName() {
+  const g = process.env.MSHR_GRAPH;
+  return g && g !== "main" ? g : void 0;
+}
+function mshCommand(args = "", graph = graphName(), root) {
+  const prefix = ["msh", ...root ? [`-C ${shellQuote(root)}`] : [], ...graph ? [`-g ${shellQuote(graph)}`] : []].join(" ");
+  return args ? `${prefix} ${args}` : prefix;
+}
+function finishCommands(task, target = {}) {
+  if (!task.claim)
+    return null;
+  const cmd = (args) => target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
+  const result = task.result ? ` --result-file ${shellQuote(target.resultPath ?? "result.json")}` : "";
+  return {
+    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
+    fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`)
+  };
+}
+
+// packages/core/dist/model.js
+var CLIENT_TIERS = {
+  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
+};
+function modelChoice(model, tiers) {
+  if (!model || model === "default")
+    return { tier: "default" };
+  if (model === "fast" || model === "deep")
+    return { tier: model, ...tiers[model] ?? {} };
+  return { model };
+}
+function runnerModelEnv(runner, model) {
+  const none = { MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" };
+  if (model === void 0)
+    return none;
+  const tiers = Object.hasOwn(CLIENT_TIERS, runner) ? CLIENT_TIERS[runner] : {};
+  const c = modelChoice(model, tiers);
+  return {
+    ...none,
+    ...c.tier ? { MSHR_MODEL_TIER: c.tier } : {},
+    ...c.model ? { MSHR_MODEL: c.model } : {},
+    ...c.effort ? { MSHR_REASONING_EFFORT: c.effort } : {}
+  };
+}
+
+// packages/core/dist/runners.js
+var HOST = "host";
+var DEFAULT_RUNNER_MAX = 3;
+var PRESET_RUNNERS = {
+  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
+  codex: {
+    command: 'codex exec --full-auto ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} "$(cat "$MSHR_PROMPT_FILE")"'
+  }
+};
+function runnerName(graph, node) {
+  if (node.runner)
+    return node.runner;
+  if (node.team)
+    return graph.teams?.[node.team]?.runner ?? HOST;
+  return graph.runner ?? HOST;
+}
+function routeOf(graph, node) {
+  if (node.agent === void 0)
+    return { kind: "run" };
+  const r = runnerName(graph, node);
+  if (r !== HOST)
+    return { kind: "headless", runner: r };
+  if (node.team)
+    return { kind: "team", team: node.team, ...node.role ? { role: node.role } : {} };
+  if (node.role)
+    return { kind: "role", role: node.role, ...node.reviewOf ? { exceptTeam: graph.nodes[node.reviewOf]?.team } : {} };
+  return { kind: "lead" };
+}
+function ownerLabel(route) {
+  switch (route.kind) {
+    case "run":
+      return "msh";
+    case "headless":
+      return route.runner;
+    case "team":
+      return `team ${route.team}${route.role ? `/${route.role}` : ""}`;
+    case "role":
+      return `role ${route.role}`;
+    case "lead":
+      return "lead agent";
+  }
+}
+function canTake(graph, node, member) {
+  if (member.name && node.askedBy === member.name)
+    return false;
+  const route = routeOf(graph, node);
+  if (route.kind === "role")
+    return member.roles.includes(route.role) && member.team !== route.exceptTeam;
+  return route.kind === "team" && route.team === member.team && (!route.role || member.roles.includes(route.role));
+}
+function resolveRunner(graph, name) {
+  if (name === HOST)
+    return null;
+  const custom = graph.runners?.[name];
+  if (typeof custom === "string")
+    return { command: custom };
+  return custom ?? PRESET_RUNNERS[name] ?? null;
+}
+function resolveNodeRunner(graph, node) {
+  if (node.agent === void 0)
+    return null;
+  const name = runnerName(graph, node);
+  const spec = resolveRunner(graph, name);
+  return spec && { ...spec, name, modelEnv: runnerModelEnv(name, node.model) };
+}
+var RESULT_IN_PROMPT = 4e3;
+function buildPrompt(input) {
+  const lines = [
+    `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
+    "Do only this step. Other steps may be running at the same time in the same directory,",
+    input.finish ? "so change only the files this step needs. Do not run msh commands other than the one that finishes this step (below)." : "so change only the files this step needs. Do not run msh commands.",
+    ...input.cwd ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`] : [],
+    "",
+    "## Task",
+    input.instruction
+  ];
+  if (input.upstream.length > 0) {
+    lines.push("", "## Results of the steps this depends on");
+    for (const u of input.upstream) {
+      lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
+      if (u.log)
+        lines.push("", `Full output (the summary above is cut): ${u.log}`);
+      if (u.result !== void 0) {
+        const json = JSON.stringify(u.result, null, 2);
+        if (input.upstreamPath && json.length > RESULT_IN_PROMPT) {
+          lines.push("", `Result preview (full JSON in ${input.upstreamPath}, entry ${u.id}.result):`, json.slice(0, RESULT_IN_PROMPT));
+        } else {
+          lines.push("", "Result (JSON):", "```json", json, "```");
+        }
+      }
+    }
+  }
+  if (input.note)
+    lines.push("", "## Feedback on a previous attempt", input.note);
+  for (const [role, text2] of Object.entries(input.roleNotes ?? {})) {
+    if (text2)
+      lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text2);
+  }
+  if (input.result) {
+    lines.push("", "## Result to hand to later steps", `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`, "Later steps read it as data, so keep the shape exactly as described.");
+  }
+  if (input.finish) {
+    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "Then end your reply with the same short summary.");
+    return lines.join("\n") + "\n";
+  }
+  lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
+  return lines.join("\n") + "\n";
+}
+var AGENT_SUMMARY_LINES = 8;
+var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
+var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
+function agentSummary(log2) {
+  let text2 = log2;
+  let costUsd;
+  let isError = false;
+  const trimmed = log2.trim();
+  const jsonStart = trimmed.lastIndexOf("\n{");
+  const candidate = trimmed.startsWith("{") ? trimmed : jsonStart >= 0 ? trimmed.slice(jsonStart + 1) : "";
+  if (candidate) {
+    try {
+      const j = JSON.parse(candidate);
+      if (typeof j.result === "string")
+        text2 = j.result;
+      if (typeof j.total_cost_usd === "number")
+        costUsd = j.total_cost_usd;
+      isError = j.is_error === true;
+    } catch {
+    }
+  }
+  const lines = text2.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  const last2 = strip(lines.at(-1) ?? "");
+  const failedLine = FAILED_LINE.test(last2);
+  const body = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
+  const tail = body.slice(-AGENT_SUMMARY_LINES);
+  const failed = failedLine || isError;
+  const reason = failedLine ? last2 : isError ? "the agent reported an error" : void 0;
+  const summary = [...reason ? [reason] : [], ...tail].join("\n");
+  return { summary, failed, ...reason ? { reason } : {}, ...costUsd !== void 0 ? { costUsd } : {} };
+}
+
 // packages/core/dist/graph.js
 var ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 var TEMPLATE_ID = /^[a-z0-9{][a-z0-9_{}-]*$/;
@@ -9559,6 +9616,10 @@ function validateGraph(graph) {
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
     if (node.optional !== void 0 && typeof node.optional !== "boolean")
       errors.push({ node: id, message: "`optional` must be true or false" });
+    if (node.model !== void 0 && (typeof node.model !== "string" || node.model.trim() === "")) {
+      errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
+    } else if (node.model !== void 0 && node.agent === void 0)
+      errors.push({ node: id, message: "`model` only applies to agent nodes" });
     if (node.result !== void 0 && typeof node.result !== "string")
       errors.push({ node: id, message: "`result` must be a description of the JSON this node hands over" });
     if (node.report !== void 0) {
@@ -10155,7 +10216,7 @@ function readWorker(path2) {
 }
 function recoveryCommand(store, corrupt = false) {
   const cmd = corrupt ? "unlock --corrupt-worker" : "unlock";
-  return `${mshCommand(cmd, shellQuote(store.graph ?? "main"))} -C ${shellQuote(store.root)}`;
+  return mshCommand(cmd, store.graph ?? "main", store.root);
 }
 function corruptWarning(store) {
   return `invalid worker.pid; confirm all workers have stopped before using ${recoveryCommand(store, true)}`;
@@ -10451,6 +10512,11 @@ function assertPlan(actual, expected) {
 }
 
 // packages/core/dist/state.js
+function holderOf(ns) {
+  if (ns.status !== "claimed")
+    return void 0;
+  return ns.claimedBy ?? (ns.claimClient ? `${ns.claimClient} subagent` : void 0);
+}
 function publicNodeState(ns) {
   const { claimToken: _token, stagedPlan: _plan, ...rest } = ns;
   return rest;
@@ -10583,6 +10649,7 @@ function deriveState(events, observe, observeFrom = 0) {
           claimedAt: e.ts,
           ...e.by ? { claimedBy: e.by } : {},
           ...e.session ? { claimSession: e.session } : {},
+          ...e.client ? { claimClient: e.client } : {},
           ...e.workspace !== void 0 ? { claimWorkspace: e.workspace } : {},
           ...e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}
         });
@@ -11513,18 +11580,23 @@ function hashOutputs(root, patterns) {
 function keyOf(material) {
   return sha256(JSON.stringify(material));
 }
-function keyMaterial(root, node, depOutputs2, runnerCommand = null) {
+function keyMaterial(root, node, depOutputs2, runner = null) {
+  const command = typeof runner === "string" ? runner : runner?.command ?? null;
+  const modelEnv = typeof runner === "string" ? node.runner && node.model ? runnerModelEnv(node.runner, node.model) : void 0 : runner?.modelEnv;
   return {
     v: 1,
     run: node.run ?? null,
     agent: node.agent ?? null,
     cwd: node.cwd ?? null,
-    runner: runnerCommand,
+    runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,
     deps: Object.entries(depOutputs2).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
     // 선언한 산출물 위치가 바뀌면 다른 노드다 (선언이 없으면 키를 예전과 같게 둔다).
-    ...node.outputs ? { outputs: node.outputs } : {}
+    ...node.outputs ? { outputs: node.outputs } : {},
+    // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
+    ...node.model ? { model: node.model } : {},
+    ...node.model && modelEnv ? { modelEnv } : {}
   };
 }
 
@@ -11560,6 +11632,10 @@ function diffMaterial(before, after) {
     out.push("env changed");
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null))
     out.push("declared outputs changed");
+  if ((before.model ?? null) !== (after.model ?? null))
+    out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
+  if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv))
+    out.push("runner model settings changed");
   const b = new Map(before.deps);
   const a = new Map(after.deps);
   for (const [dep, h] of a) {
@@ -11615,9 +11691,8 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
   const ns = state.nodes.get(id);
   const last2 = readKeyRecord(store, id);
   const waitingFor = (node.needs ?? []).filter((d) => !["succeeded", "cached", "skipped"].includes(state.nodes.get(d)?.status ?? "pending"));
-  const rname = node.agent !== void 0 ? runnerName(graph, node) : null;
-  const runner = rname ? resolveRunner(graph, rname) : null;
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+  const runner = resolveNodeRunner(graph, node);
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
   const key = keyOf(material);
   const reasons = [];
   let upToDate = false;
@@ -11770,6 +11845,7 @@ function decide(state, cmd) {
           id: cmd.id,
           token: cmd.token,
           ...cmd.by ? { by: cmd.by.name, session: cmd.by.session } : {},
+          ...cmd.client ? { client: cmd.client } : {},
           // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
           workspace: cmd.workspace ?? null,
           ...cmd.workspace ? { base: cmd.base } : {}
@@ -13194,9 +13270,8 @@ ${summary}`;
         progressed = true;
         continue;
       }
-      const rname = node.agent !== void 0 ? runnerName(graph, node) : null;
-      const runner = rname ? resolveRunner(graph, rname) : null;
-      const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+      const runner = resolveNodeRunner(graph, node);
+      const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
       const key = keyOf(material);
       const forced = state.nodes.get(id)?.force === true;
       const cacheable = node.agent !== void 0 || node.inputs !== void 0;
@@ -13225,8 +13300,8 @@ ${summary}`;
       if (running.size >= concurrency)
         continue;
       let job;
-      if (runner && rname) {
-        const used2 = perRunner.get(rname) ?? 0;
+      if (runner) {
+        const used2 = perRunner.get(runner.name) ?? 0;
         if (used2 >= (runner.max ?? DEFAULT_RUNNER_MAX))
           continue;
         if (graph.budget) {
@@ -13239,7 +13314,7 @@ ${summary}`;
             continue;
           }
         }
-        perRunner.set(rname, used2 + 1);
+        perRunner.set(runner.name, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
         const owner = { run: id, attempt: randomUUID8() };
@@ -13249,13 +13324,14 @@ ${summary}`;
           id,
           instruction: node.agent,
           upstream,
+          upstreamPath: join11(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
           cwd: resolve5(wtPath ?? store.root, node.cwd ?? "."),
           ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
         }));
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
-          perRunner.set(rname, used2);
+          perRunner.set(runner.name, used2);
           progressed = true;
           break;
         }
@@ -13280,7 +13356,7 @@ ${r.message}`;
               key,
               summary: `could not prepare the worktree: ${e.message}${left}`
             });
-            perRunner.set(rname, used2);
+            perRunner.set(runner.name, used2);
             progressed = true;
             continue;
           }
@@ -13290,13 +13366,13 @@ ${r.message}`;
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...dataEnv(store, state, id) },
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, stop)
         }).finally(() => {
           stops.delete(id);
-          perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
+          perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
         });
       } else {
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
@@ -13340,15 +13416,18 @@ ${e.message}`;
 function failNow(store, rev, id, reason) {
   recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
 }
-function resultFile(store, id) {
-  return join11(store.runDir(id), "result.json");
+function resultFile(store, id, claim) {
+  return join11(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
   rmSync5(result, { force: true });
   const upstream = join11(store.runDir(id), "upstream.json");
-  writeFileSync6(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
+  writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+function writeUpstream(path2, upstream) {
+  writeFileSync6(path2, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
 }
 function readResult(path2) {
   if (!existsSync8(path2))
@@ -13603,7 +13682,9 @@ ${summary}`;
 import { randomUUID as randomUUID9 } from "node:crypto";
 import { readFileSync as readFileSync13, writeFileSync as writeFileSync7 } from "node:fs";
 function claimNext(store, opts = {}) {
-  const { only, member } = opts;
+  const { only, member, client } = opts;
+  if (member && client)
+    throw new Error("a claim is either a member's or the lead's client's, not both");
   const token = randomUUID9();
   return store.withLock(() => {
     const state = deriveState(store.events());
@@ -13633,7 +13714,7 @@ function claimNext(store, opts = {}) {
     const team = graph.nodes[id].team;
     if (!sync2 && team && graph.teams && isolationOf(graph, team) === "shared")
       snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...member ? { by: member } : {}, ...sync2 ? { base: sync2.base, workspace } : {} }))
+    for (const e of decide(state, { type: "claim", id, token, ...member ? { by: member } : {}, ...client ? { client } : {}, ...sync2 ? { base: sync2.base, workspace } : {} }))
       store.append(e);
     return { ...task, claim: token, ...workspace ? { workspace } : {}, ...sync2?.leftover ? { leftover: sync2.leftover } : {} };
   });
@@ -13661,6 +13742,8 @@ function describeTask(state, id, store) {
       ...node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {},
       ...node.role ? { role: node.role } : {},
       ...resultSpec(node) ? { result: resultSpec(node) } : {},
+      ...node.model ? { model: node.model } : {},
+      ...node.cwd ? { cwd: node.cwd } : {},
       upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep)))
     };
   }
@@ -13889,7 +13972,7 @@ function modelOf(command) {
   return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
 var SUMMARY_LINES2 = 6;
-var clip2 = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
+var clip = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
 var LIVE = { running: "run", claimed: "work", ready: "wait" };
 function buildMapData(events, graphName2, now = Date.now()) {
   const current = currentPlan(events);
@@ -13949,7 +14032,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
     if (e.type === "budget")
       reachedAt ??= t;
     for (const { id, from, to } of changes) {
-      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: clip2(e.summary), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
+      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: clip(e.summary), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
       const s = from && LIVE[from] ? open(id) : void 0;
       if (s?.kind === "wait") {
         s.end = t;
@@ -13963,7 +14046,8 @@ function buildMapData(events, graphName2, now = Date.now()) {
         push(id, { kind: "work", start: t, end: t, ...result });
       const kind = to && LIVE[to];
       if (kind) {
-        const by = kind === "work" ? nodes2.get(id)?.claimedBy : void 0;
+        const ns = nodes2.get(id);
+        const by = kind === "work" && ns ? holderOf(ns) : void 0;
         push(id, { kind, start: t, status: kind === "wait" ? "waiting" : "running", ...by ? { by } : {} });
       }
     }
@@ -13983,11 +14067,11 @@ function buildMapData(events, graphName2, now = Date.now()) {
     const command = runner && runner !== "host" ? commandOf2(runner) : void 0;
     if (runner && command)
       runners[runner] = command;
-    const model = command ? modelOf(command) : void 0;
+    const model = n.model ?? (command ? modelOf(command) : void 0);
     const ns = state.nodes.get(id);
     const status = ns?.status ?? "removed";
     const done = ns && isTerminal(ns.status) ? ns : void 0;
-    const summary = done?.summary ? clip2(done.summary) : void 0;
+    const summary = done?.summary ? clip(done.summary) : void 0;
     const route = n.agent !== void 0 ? routeOf(graph, n) : void 0;
     return {
       id,
@@ -14000,7 +14084,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
       ...runner ? { runner } : {},
       ...model ? { model } : {},
       ...route ? { route, owner: ownerLabel(route) } : {},
-      ...ns?.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {},
+      ...ns && holderOf(ns) ? { claimedBy: holderOf(ns) } : {},
       ...n.optional ? { optional: true } : {},
       ...n.outputs ? { outputs: n.outputs } : {},
       status,
@@ -14043,7 +14127,84 @@ function writeCursor(store, n) {
 
 // packages/core/dist/wait.js
 import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
+
+// packages/core/dist/client.js
+import { rmSync as rmSync6 } from "node:fs";
+import { join as join13, resolve as resolve6 } from "node:path";
+function claimForClient(store, client, opts = {}) {
+  const tasks = [];
+  const limit = opts.limit ?? Infinity;
+  try {
+    while (tasks.length < limit) {
+      const task = claimNext(store, { client });
+      if (!task)
+        break;
+      try {
+        tasks.push(clientTask(store, task));
+      } catch (e) {
+        release2(store, [task]);
+        throw e;
+      }
+    }
+  } catch (e) {
+    release2(store, tasks);
+    throw e;
+  }
+  return tasks;
+}
+function release2(store, tasks) {
+  if (tasks.length === 0)
+    return;
+  store.withLock(() => {
+    const state = deriveState(store.events());
+    const ids = tasks.filter((t) => t.claim && state.nodes.get(t.id)?.claimToken === t.claim).map((t) => t.id);
+    if (ids.length === 0)
+      return;
+    for (const e of decide(state, { type: "revoke", ids, reason: "could not hand over to the client" }))
+      store.append(e);
+  });
+}
+function clientTask(store, task) {
+  if (!task.claim)
+    throw new Error(`${task.id}: no claim to hand over`);
+  const resultPath = resultFile(store, task.id, task.claim);
+  if (task.result)
+    rmSync6(resultPath, { force: true });
+  const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath });
+  const upstreamPath = join13(store.runDir(task.id), `upstream-${task.claim}.json`);
+  if (task.upstream.some((dep) => dep.result !== void 0))
+    writeUpstream(upstreamPath, task.upstream);
+  const prompt = buildPrompt({
+    id: task.id,
+    instruction: task.instruction,
+    upstream: task.upstream,
+    upstreamPath,
+    note: task.note,
+    roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : void 0,
+    cwd: resolve6(store.root, task.cwd ?? "."),
+    ...task.result ? { result: { describe: task.result, path: resultPath } } : {},
+    finish
+  });
+  return {
+    id: task.id,
+    title: titleOf(task.instruction),
+    claim: task.claim,
+    ...task.model ? { model: task.model } : {},
+    prompt,
+    ...task.team ? { team: task.team } : {},
+    ...task.role ? { role: task.role } : {}
+  };
+}
+function titleOf(instruction) {
+  const first = instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+}
+function clientWorking(state) {
+  return [...state.nodes.values()].some((ns) => ns.status === "claimed" && ns.claimClient !== void 0);
+}
+
+// packages/core/dist/wait.js
 function waitReason(state, events, start, idle) {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
@@ -14077,7 +14238,7 @@ function waitReason(state, events, start, idle) {
     return "idle";
   return null;
 }
-var signalsPath = (store) => join13(store.dir, "signals.json");
+var signalsPath = (store) => join14(store.dir, "signals.json");
 function touchedSince(events) {
   return eventsSincePlan(events).filter((e) => e.type === "touched");
 }
@@ -14114,7 +14275,7 @@ function pollWait(store, start, deadline, warn) {
   const worker = workerStatus(store);
   if ("warning" in worker)
     warn?.(worker.warning);
-  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members);
+  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members) && !clientWorking(state);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0)
@@ -14277,6 +14438,8 @@ function editOps(command, rest, values) {
       node.timeout = Number(values.timeout);
     if (values.runner !== void 0)
       node.runner = values.runner;
+    if (values.model !== void 0)
+      node.model = values.model;
     if (values.team !== void 0)
       node.team = values.team;
     if (values.role !== void 0)
@@ -14325,7 +14488,7 @@ function editOps(command, rest, values) {
 }
 
 // packages/cli/dist/plan.js
-import { basename as basename5, relative as relative2, resolve as resolve6 } from "node:path";
+import { basename as basename5, relative as relative2, resolve as resolve7 } from "node:path";
 var import_yaml2 = __toESM(require_dist(), 1);
 function loadGraph(file4) {
   const text2 = readInput(file4);
@@ -14351,7 +14514,7 @@ function planCommand(file4, replace, json, openOrInit2, out) {
     return 1;
   }
   const store = openOrInit2();
-  const source = file4 === "-" ? "-" : relative2(store.root, resolve6(file4));
+  const source = file4 === "-" ? "-" : relative2(store.root, resolve7(file4));
   const result = installPlan2(store, graph, source, replace);
   if ("warning" in result)
     throw new UsageError(result.warning);
@@ -14384,12 +14547,12 @@ import { createInterface } from "node:readline";
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync7, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join14(process.env.XDG_STATE_HOME || join14(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join14(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join15(process.env.XDG_STATE_HOME || join15(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join15(stateHome(), "projects.json");
 function load() {
   try {
     const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
@@ -14410,7 +14573,7 @@ function locked(fn) {
     } catch {
       try {
         if (Date.now() - statSync5(lock).mtimeMs > 5e3)
-          rmSync6(lock, { force: true });
+          rmSync7(lock, { force: true });
       } catch {
       }
       sleepSync(20);
@@ -14419,7 +14582,7 @@ function locked(fn) {
     try {
       fn();
     } finally {
-      rmSync6(lock, { force: true });
+      rmSync7(lock, { force: true });
     }
     return;
   }
@@ -14522,7 +14685,7 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
-var clip3 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
+var clip2 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
 var parseJson2 = (s) => {
   try {
     return s.trim() ? JSON.parse(s) : null;
@@ -14559,13 +14722,13 @@ function mcpHandler({ version, run }) {
     });
     if (status.code !== 0) {
       const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
-      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip3(text2(status), 4e3), { isError: true, open: false });
+      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip2(text2(status), 4e3), { isError: true, open: false });
     }
     const map = parseJson2(page.code === 0 ? page.stdout : "");
     if (!Array.isArray(map?.nodes)) {
-      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip3(page.stderr.trim(), 2e3)}` : ""}`;
+      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip2(page.stderr.trim(), 2e3)}` : ""}`;
       const message = `Could not build the map (${why})`;
-      return failed(message, { isError: true, open: true, text: `${clip3(text2(status), 4e3)}
+      return failed(message, { isError: true, open: true, text: `${clip2(text2(status), 4e3)}
 
 ${message}` });
     }
@@ -14650,15 +14813,15 @@ function mapView(version) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync7, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join15 } from "node:path";
-var DIR = () => join15(stateHome(), "sessions");
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync8, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { join as join16 } from "node:path";
+var DIR = () => join16(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join15(DIR(), `${session}.json`);
+var recordPath2 = (session) => join16(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync6(DIR(), { recursive: true });
@@ -14668,9 +14831,9 @@ function recordCall(session, call, at = Date.now()) {
     writeFileSync9(tmp, JSON.stringify(rec) + "\n");
     renameSync4(tmp, file4);
     for (const f of readdirSync3(DIR())) {
-      const p = join15(DIR(), f);
+      const p = join16(DIR(), f);
       if (at - statSync6(p).mtimeMs > KEEP_MS)
-        rmSync7(p, { force: true });
+        rmSync8(p, { force: true });
     }
   } catch {
   }
@@ -14682,6 +14845,229 @@ function lastCall(session) {
   } catch {
     return void 0;
   }
+}
+
+// packages/cli/dist/clients.js
+import { existsSync as existsSync12, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname5, join as join19 } from "node:path";
+
+// packages/claude-code/dist/index.js
+import { existsSync as existsSync10 } from "node:fs";
+import { join as join17 } from "node:path";
+var AGENT_NAME = "mshr-step";
+var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+var TIERS = CLIENT_TIERS.claude;
+var FAMILIES = ["haiku", "sonnet", "opus"];
+function agentModel(model) {
+  const c = modelChoice(model, TIERS);
+  if (!c.model)
+    return void 0;
+  return FAMILIES.find((f) => c.model.toLowerCase().includes(f));
+}
+var AGENT_MD = `---
+name: ${AGENT_NAME}
+description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
+---
+
+You run exactly one step of a task graph managed by msh. The prompt you receive is the whole task:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Do not run msh commands other than the msh done / msh fail call the prompt gives you at the end.
+- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Keep your final reply short: the same summary you passed to msh done.
+`;
+function dispatch(task, ctx) {
+  const model = agentModel(task.model);
+  const own = existsSync10(join17(ctx.root, AGENT_FILE));
+  return {
+    tool: "Agent",
+    // 정의 파일이 없으면 어디에나 있는 general-purpose를 쓴다 (프롬프트에 필요한 것이 다 들어 있다).
+    subagent_type: own ? AGENT_NAME : "general-purpose",
+    description: `msh ${task.id}`,
+    ...model ? { model } : {},
+    run_in_background: true,
+    prompt: task.prompt
+  };
+}
+var guide = `Claude Code: hand agent nodes to subagents so they show up in the session.
+
+1. msh run, then msh wait.
+2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
+3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
+   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
+   record it yourself with that task's claim token (a node that has since been taken over is not touched):
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
+
+model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
+Install the named subagent (shows as ${AGENT_NAME} instead of general-purpose): msh connect claude-code`;
+var connector = {
+  name: "claude-code",
+  description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
+  dispatch,
+  setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  guide,
+  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
+};
+var dist_default = connector;
+
+// packages/codex/dist/index.js
+import { existsSync as existsSync11 } from "node:fs";
+import { join as join18 } from "node:path";
+var AGENTS = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
+var TIERS2 = CLIENT_TIERS.codex;
+var agentFile = (name) => `.codex/agents/${name}.toml`;
+var INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The message you receive is the whole task:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Do not run msh commands other than the msh done / msh fail call the message gives you at the end.
+- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Keep your final reply short: the same summary you passed to msh done.`;
+function toml(name, effort) {
+  return [
+    `name = "${name}"`,
+    `description = "Runs one step of an msh task graph and records the result with msh done.${effort ? ` Reasoning effort: ${effort}.` : ""}"`,
+    ...effort ? [`model_reasoning_effort = "${effort}"`] : [],
+    `developer_instructions = """`,
+    INSTRUCTIONS,
+    `"""`,
+    ""
+  ].join("\n");
+}
+function dispatch2(task, ctx) {
+  const c = modelChoice(task.model, TIERS2);
+  const tier = c.tier ?? "default";
+  const name = AGENTS[tier];
+  const own = existsSync11(join18(ctx.root, agentFile(name)));
+  return {
+    action: "spawn_agent",
+    // 정의 파일이 없으면 내장 worker 에이전트 (등급은 지킬 수 없다).
+    agent: own ? name : "worker",
+    title: `msh ${task.id}`,
+    ...c.model ? { model: c.model } : {},
+    ...!own && c.effort ? { reasoning_effort: c.effort } : {},
+    message: task.prompt
+  };
+}
+var guide2 = `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).
+
+1. msh run, then msh wait.
+2. When msh wait says "agent node ready": msh next --all --client codex --limit <free slots> --json
+3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
+   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
+   record it yourself with that task's claim token (a node that has since been taken over is not touched):
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
+
+model: fast \u2192 ${AGENTS.fast} (low reasoning effort), deep \u2192 ${AGENTS.deep} (high), default \u2192 ${AGENTS.default}.
+Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
+Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`;
+var connector2 = {
+  name: "codex",
+  description: "agent nodes run as Codex subagents, visible as threads in the app and CLI",
+  dispatch: dispatch2,
+  setupFiles: () => ({
+    [agentFile(AGENTS.default)]: toml(AGENTS.default),
+    [agentFile(AGENTS.fast)]: toml(AGENTS.fast, TIERS2.fast.effort),
+    [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS2.deep.effort)
+  }),
+  guide: guide2,
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
+};
+var dist_default2 = connector2;
+
+// packages/cli/dist/connectors.js
+var CONNECTORS = {
+  [dist_default.name]: dist_default,
+  [dist_default2.name]: dist_default2
+};
+function connectorFor(name) {
+  const c = Object.hasOwn(CONNECTORS, name) ? CONNECTORS[name] : void 0;
+  if (!c)
+    throw new Error(`unknown client: ${name} (known: ${Object.keys(CONNECTORS).join(", ")})`);
+  return c;
+}
+function detectClient(env = process.env) {
+  if (env.MSHR_CLIENT)
+    return env.MSHR_CLIENT;
+  if (env.CLAUDECODE === "1")
+    return "claude-code";
+  if (env.CODEX_SANDBOX || env.CODEX_THREAD_ID)
+    return "codex";
+  return void 0;
+}
+
+// packages/cli/dist/clients.js
+function nextForClient(store, given, limitArg, out) {
+  const name = given ?? detectClient();
+  if (!name) {
+    throw new UsageError(`--all hands nodes to your client's subagents: give --client ${Object.keys(CONNECTORS).join("|")} (or set MSHR_CLIENT)`);
+  }
+  let connector3;
+  try {
+    connector3 = connectorFor(name);
+  } catch (e) {
+    throw new UsageError(e.message);
+  }
+  const limit = limitArg === void 0 ? void 0 : Number(limitArg);
+  if (limitArg !== void 0 && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
+    throw new UsageError("--limit must be a non-negative integer");
+  }
+  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
+  if (tasks.length === 0) {
+    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector3.name, tasks: [] });
+    return 0;
+  }
+  const hint = `${connector3.hint(tasks.length)} If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`;
+  const text2 = [
+    `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector3.name} subagents:`,
+    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
+    "",
+    hint,
+    `Each subagent finishes its node with msh done; if one stops without it, finish it yourself with its claim: ${mshCommand('done <id> --claim <claim> --summary "..."')}`
+  ].join("\n");
+  out(text2, { client: connector3.name, tasks, hint });
+  return 0;
+}
+function connect(given, replace, out) {
+  const detected = detectClient();
+  if (!given) {
+    const rows = Object.values(CONNECTORS).map((c) => `  ${c.name.padEnd(12)} ${c.description}${c.name === detected ? "  (this session)" : ""}`);
+    out(["clients:", ...rows, "", `install one: ${mshCommand("connect")} <client>`].join("\n"), {
+      clients: Object.values(CONNECTORS).map((c) => ({ name: c.name, description: c.description })),
+      ...detected ? { detected } : {}
+    });
+    return 0;
+  }
+  let connector3;
+  try {
+    connector3 = connectorFor(given);
+  } catch (e) {
+    throw new UsageError(e.message);
+  }
+  const root = projectRoot(process.cwd()) ?? process.cwd();
+  const files = [];
+  for (const [rel, content] of Object.entries(connector3.setupFiles())) {
+    const path2 = join19(root, rel);
+    const now = existsSync12(path2) ? readFileSync19(path2, "utf8") : void 0;
+    if (now === content)
+      files.push({ path: rel, state: "unchanged" });
+    else if (now !== void 0 && !replace)
+      files.push({ path: rel, state: "kept" });
+    else {
+      mkdirSync7(dirname5(path2), { recursive: true });
+      writeFileSync10(path2, content);
+      files.push({ path: rel, state: "written" });
+    }
+  }
+  const lines = files.map((f) => f.state === "kept" ? `kept ${f.path} (it differs from the one msh writes; ${mshCommand(`connect ${connector3.name} --replace`)} overwrites it)` : `${f.state} ${f.path}`);
+  out([...lines, "", connector3.guide].join("\n"), { client: connector3.name, root, files, guide: connector3.guide });
+  return 0;
 }
 
 // packages/cli/dist/render.js
@@ -14709,7 +15095,8 @@ function statusJson(state) {
           exitCode: ns.exitCode,
           summary: ns.summary,
           ...route ? { route, owner: ownerLabel(route) } : {},
-          ...ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}
+          ...ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {},
+          ...ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}
         }
       ];
     }))
@@ -14731,7 +15118,7 @@ function renderStatus(state, events) {
     if (ns.status === "blocked")
       detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      const who = ns.status === "claimed" && ns.claimedBy ? `${ns.claimedBy}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
+      const who = holderOf(ns) ? `${holderOf(ns)}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
       detail = `${who}${oneLine(node.agent ?? "")}`;
     } else if (ns.status === "running" && ns.startedAt)
       detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
@@ -14751,14 +15138,6 @@ function budgetLine(state, events) {
   const over = overBudget(state.graph?.budget, use);
   const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
   return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget")})` : " (reached)" : ""}`;
-}
-function finishCommands(task) {
-  if (!task.claim)
-    return null;
-  return {
-    done: mshCommand(`done ${task.id} --claim ${task.claim} --summary "..."${task.result ? " --result-file result.json" : ""}`),
-    fail: mshCommand(`fail ${task.id} --claim ${task.claim} --reason "..."`)
-  };
 }
 function renderTask(task, status) {
   const lines = [`node: ${task.id}`, ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
@@ -14811,9 +15190,9 @@ function renderMermaid(state) {
 }
 
 // packages/cli/dist/members.js
-import { chmodSync, mkdirSync as mkdirSync7, writeFileSync as writeFileSync10 } from "node:fs";
+import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync11 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname5, join as join16, resolve as resolve7 } from "node:path";
+import { basename as basename6, dirname as dirname6, join as join20, resolve as resolve8 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -14874,7 +15253,7 @@ var adapter = {
     return "look at the cmux window (each member is a split)";
   }
 };
-var dist_default = adapter;
+var dist_default3 = adapter;
 
 // packages/term-herdr/dist/index.js
 import { randomBytes } from "node:crypto";
@@ -14960,7 +15339,7 @@ var adapter2 = {
     return "hc ls, then hc attach <address> (ctrl+\\ detaches)";
   }
 };
-var dist_default2 = adapter2;
+var dist_default4 = adapter2;
 
 // packages/term-orca/dist/index.js
 var bin3 = () => process.env.MSHR_ORCA_BIN ?? "orca";
@@ -15059,11 +15438,11 @@ var adapter3 = {
     return "open Orca (each member is a terminal named after it)";
   }
 };
-var dist_default3 = adapter3;
+var dist_default5 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { readFileSync as readFileSync19 } from "node:fs";
+import { readFileSync as readFileSync20 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -15105,7 +15484,7 @@ function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
   if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync19(file4, "utf8");
+  const text2 = readFileSync20(file4, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -15199,10 +15578,10 @@ var adapter4 = {
     return "open the thread in T3 Code (desktop app or web app on http://localhost:3773); `t3 thread list --project <folder>` shows ids";
   }
 };
-var dist_default4 = adapter4;
+var dist_default6 = adapter4;
 
 // packages/cli/dist/members.js
-var BUNDLED = { cmux: dist_default, herdr: dist_default2, orca: dist_default3, t3code: dist_default4 };
+var BUNDLED = { cmux: dist_default3, herdr: dist_default4, orca: dist_default5, t3code: dist_default6 };
 async function adapterFor(name) {
   return BUNDLED[name] ?? loadAdapter(name);
 }
@@ -15287,11 +15666,11 @@ async function membersUp(store, opts) {
   const graph = deriveState(store.events()).graph;
   const owns = graph?.teams?.[opts.team]?.owns ?? [];
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
-  const term = opts.term.startsWith(".") ? resolve7(opts.term) : opts.term;
+  const term = opts.term.startsWith(".") ? resolve8(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join16(store.runDir(`_member-${who.name}`), "boot.md");
-      writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      const bootFile = join20(store.runDir(`_member-${who.name}`), "boot.md");
+      writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
         name: who.name,
@@ -15366,12 +15745,12 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join16(store.dir, "bin");
-  mkdirSync7(dir2, { recursive: true });
+  const dir2 = join20(store.dir, "bin");
+  mkdirSync8(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join16(dirname5(self), "index.js") : self;
-  const shim = join16(dir2, "msh");
-  writeFileSync10(shim, `#!/bin/sh
+  const cli = basename6(self) === "members.js" ? join20(dirname6(self), "index.js") : self;
+  const shim = join20(dir2, "msh");
+  writeFileSync11(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -15379,11 +15758,11 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync20(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync21(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file4 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
-  const found = candidates.find((p) => existsSync10(p));
+  const found = candidates.find((p) => existsSync13(p));
   if (!found)
     throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
   return found;
@@ -15398,7 +15777,7 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--team t] [--role r] [--review role]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
@@ -15412,6 +15791,8 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
+  msh next --all [--client claude-code|codex] [--limit N]   claim ready nodes up to your free slots, each with a subagent prompt
+                               and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
@@ -15438,8 +15819,9 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (only those: live members and runs are not touched)
 
 Setup
-  msh skill [teams] [--path]   print the agent skill (SKILL.md) to give your agent, or its file path;
-                               'teams' prints the guide for teams of interactive members
+  msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
+                               'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
+  msh connect [claude-code|codex] [--replace]   install the client's subagent definitions and print how to hand nodes to them
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
@@ -15503,7 +15885,7 @@ async function main(argv) {
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
   if (values.dir !== void 0) {
-    process.chdir(resolve8(values.dir));
+    process.chdir(resolve9(values.dir));
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }
@@ -15514,7 +15896,7 @@ async function main(argv) {
       delete process.env.MSHR_GRAPH;
   }
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync20(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync21(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const workerWarnings = /* @__PURE__ */ new Set();
@@ -15552,12 +15934,14 @@ async function main(argv) {
       out([call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call, project, file: session ? recordPath2(session) : null });
       return 0;
     }
+    case "connect":
+      return connect(rest[0], values.replace === true, out);
     case "skill": {
       const path2 = skillPath(rest[0]);
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync20(path2, "utf8"));
+        process.stdout.write(readFileSync21(path2, "utf8"));
       return 0;
     }
     case "init": {
@@ -15817,7 +16201,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
       const yamlText = (0, import_yaml3.stringify)({ ...graph, nodes });
       if (rest[0]) {
-        writeFileSync11(rest[0], yamlText);
+        writeFileSync12(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
@@ -15830,6 +16214,10 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     }
     case "next": {
       const store = requireStore();
+      if (values.all)
+        return nextForClient(store, values.client, values.limit, out);
+      if (values.limit !== void 0)
+        throw new UsageError("--limit requires next --all");
       const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });
@@ -15846,7 +16234,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
       const summary = fileText() ?? values.summary;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync20(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync21(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -15894,8 +16282,8 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve8(values.out ?? join17(store.dir, "map.html"));
-      writeFileSync11(file4, html);
+      const file4 = resolve9(values.out ?? join21(store.dir, "map.html"));
+      writeFileSync12(file4, html);
       if (values.open)
         openFile(file4);
       out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
@@ -15954,7 +16342,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync20(store.logPath(id), "utf8");
+          log2 = readFileSync21(store.logPath(id), "utf8");
         } catch {
         }
         if (json)

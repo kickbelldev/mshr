@@ -50,6 +50,10 @@ export const CLI_OPTIONS = {
   graph: { type: "string", short: "g" },
   dir: { type: "string", short: "C" },
   path: { type: "boolean" },
+  all: { type: "boolean" },
+  limit: { type: "string" },
+  client: { type: "string" },
+  model: { type: "string" },
 } as const;
 
 export const parseCli = (argv: string[]) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
