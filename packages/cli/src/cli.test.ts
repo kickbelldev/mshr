@@ -454,14 +454,14 @@ it("warns once on wait and after completion without losing the result or mixing 
   writeFileSync(file, JSON.stringify({ host: "other-host", id: "old", pid: process.pid, started: "old" }));
   const wait = call("wait", "--timeout", "0.5");
   expect(wait.status).toBe(0);
-  expect(JSON.parse(wait.stdout)).toMatchObject({ reason: "timeout", workerWarnings: [expect.stringContaining("msh -g g unlock")] });
+  expect(JSON.parse(wait.stdout)).toMatchObject({ reason: "timeout", workerWarnings: [expect.stringMatching(/msh -C .* -g g unlock/)] });
   expect(wait.stderr.match(/another host/g)).toHaveLength(1);
   const done = call("done", "x", "--claim", task.claim);
   expect(done.status).toBe(0);
   expect(JSON.parse(done.stdout).workerWarnings[0]).toContain("worker not started");
   expect(json("-g", "g", "status").nodes.x.status).toBe("succeeded");
   writeFileSync(file, "{");
-  expect(call("unlock").stderr).toContain("msh -g g unlock --corrupt-worker");
+  expect(call("unlock").stderr).toMatch(/msh -C .* -g g unlock --corrupt-worker/);
   expect(call("unlock", "--corrupt-worker").status).toBe(0);
   expect(existsSync(file)).toBe(false);
 });
@@ -478,7 +478,7 @@ it.each(["main", "review team"])("pins recovery to the requested project and gra
   const env = { ...process.env, MSHR_GRAPH: "other", MSHR_ROOT: dir };
   const call = spawnSync(process.execPath, [CLI, "-C", target, "-g", graph, "unlock"], { cwd: dir, env, encoding: "utf8" });
   const command = call.stderr.trim().split("before using ").at(-1)!;
-  expect(command).toContain("unlock --corrupt-worker -C ");
+  expect(command).toMatch(/^msh -C .* unlock --corrupt-worker$/);
   execFileSync("sh", ["-c", 'msh() { "$NODE" "$ENTRY" "$@"; }; ' + command], {
     cwd: dir, env: { ...env, NODE: process.execPath, ENTRY: CLI },
   });

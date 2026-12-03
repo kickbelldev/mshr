@@ -2,6 +2,7 @@ import { currentPlan, eventsSincePlan } from "./plan.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFile } from "./atomic-file.js";
+import { clientWorking } from "./client.js";
 import { writeCursor } from "./cursor.js";
 import { type TimedEvent } from "./events.js";
 import { workerStatus } from "./worker-file.js";
@@ -92,7 +93,8 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const members = loadMembers(store);
   const worker = workerStatus(store);
   if ("warning" in worker) warn?.(worker.warning);
-  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members);
+  // 클라이언트 서브에이전트가 쥔 노드는 곧 그쪽이 msh done으로 끝낸다: 리드에게 idle로 알리지 않는다.
+  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members) && !clientWorking(state);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0) reason = "org";

@@ -25,8 +25,9 @@ export type Command =
   /**
    * 준비된 노드를 쥔다. by, session: 멤버 이름과 그 세션 id (리드면 둘 다 없음).
    * workspace, base: 멤버 worktree 경로와 맞춘 커밋. 완료 때 이 배정에 확정된 값을 그대로 쓴다 (members.json을 다시 찾지 않는다).
+   * client: 리드가 자기 클라이언트의 서브에이전트에게 넘기려고 쥔 배정이면 그 클라이언트 이름 (client.ts).
    */
-  | { type: "claim"; id: string; token: string; by?: { name: string; session: string }; workspace?: string; base?: string }
+  | { type: "claim"; id: string; token: string; by?: { name: string; session: string }; client?: string; workspace?: string; base?: string }
   /** 리드가 노드를 직접 맡는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
   | { type: "takeover"; id: string; token: string; planId: string }
   /**
@@ -101,6 +102,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
           id: cmd.id,
           token: cmd.token,
           ...(cmd.by ? { by: cmd.by.name, session: cmd.by.session } : {}),
+          ...(cmd.client ? { client: cmd.client } : {}),
           // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
           workspace: cmd.workspace ?? null,
           ...(cmd.workspace ? { base: cmd.base! } : {}),

@@ -1,4 +1,3 @@
-import { shellQuote } from "./terminal.js";
 import { mshCommand } from "./commands.js";
 import { readFileSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
@@ -52,7 +51,7 @@ type Status = { kind: "free" } | { kind: "live"; pid: number }
 
 function recoveryCommand(store: Store, corrupt = false): string {
   const cmd = corrupt ? "unlock --corrupt-worker" : "unlock";
-  return `${mshCommand(cmd, shellQuote(store.graph ?? "main"))} -C ${shellQuote(store.root)}`;
+  return mshCommand(cmd, store.graph ?? "main", store.root);
 }
 
 function corruptWarning(store: Store): string {

@@ -1,0 +1,51 @@
+# mshr: agent nodes as subagents of your client
+
+Read this when you run inside a client that has subagents (Claude Code, Codex) and the graph has several agent nodes.
+
+Instead of doing agent nodes one at a time (`msh next`) or letting msh start hidden background agents (`runner: claude`), hand every ready agent node to a **subagent of your own client**. The subagents run in parallel, show up in the client where a person can watch them, and record their own result with `msh done`.
+
+Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to you instead of starting background agents.
+
+## Loop
+
+```sh
+msh run
+msh wait                                         # "agent node ready"
+msh next --all --client claude-code --limit 2 --json       # or --client codex
+```
+
+Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
+- `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
+- `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
+
+`--client` can be left out inside Claude Code or Codex (msh recognizes them) or when `MSHR_CLIENT` is set.
+
+Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+
+Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows such a node as `claimed` by `<client> subagent`.
+
+If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from `msh next --all`: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, `msh release <id>` makes it ready again.
+
+## Claude Code
+
+For each task, call the **Agent** tool with the fields of `dispatch`: `subagent_type`, `description`, `model` (when present), `run_in_background: true`, `prompt`. Put all the Agent calls in one message.
+
+`msh connect claude-code` installs a named subagent (`.claude/agents/mshr-step.md`); without it, `dispatch` uses `general-purpose`.
+
+## Codex
+
+For each task, spawn one subagent of the type in `dispatch.agent` and give it `dispatch.message` as its task, word for word. If `dispatch.model` or `dispatch.reasoning_effort` is present, set that model and reasoning effort on the spawn too. Spawn them all at once.
+
+`msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
+
+## Models
+
+Give an agent node `model: fast | default | deep` (or a model name). Connectors map it to the client:
+
+| model | Claude Code (Agent tool) | Codex (agent type) | headless `claude` / `codex` runners |
+|---|---|---|---|
+| fast | haiku | `mshr_step_fast` (low reasoning effort) | `--model haiku` / `-c model_reasoning_effort=low` |
+| default | same as you | `mshr_step` | runner default |
+| deep | opus | `mshr_step_deep` (high reasoning effort) | `--model opus` / `-c model_reasoning_effort=high` |
+
+Use `fast` for mechanical steps (renames, formatting, small docs) and `deep` for design and tricky debugging. Changing a node's model reruns it.

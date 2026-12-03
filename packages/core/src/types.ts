@@ -72,6 +72,11 @@ export interface NodeSpec {
   when?: Condition;
   /** 실패해도 아래 노드를 막지 않는다 (아래에서는 끝난 것으로 본다). */
   optional?: boolean;
+  /**
+   * agent 노드의 모델: 등급(fast | default | deep) 또는 모델 이름. 등급은 클라이언트 커넥터와 내장 러너가
+   * 그 클라이언트의 모델(또는 추론 강도)로 바꾼다 (model.ts). 바꾸면 노드를 다시 돌린다.
+   */
+  model?: string;
   /** 지시문, 명령, inputs, needs 안의 {이름}을 바꾼다. {id}는 노드 id. */
   vars?: Record<string, string>;
   /**

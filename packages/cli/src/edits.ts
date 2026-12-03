@@ -16,6 +16,7 @@ export function editOps(command: string, rest: string[], values: ReturnType<type
     if (values.cwd !== undefined) node.cwd = values.cwd;
     if (values.timeout !== undefined) node.timeout = Number(values.timeout);
     if (values.runner !== undefined) node.runner = values.runner;
+    if (values.model !== undefined) node.model = values.model;
     if (values.team !== undefined) node.team = values.team;
     if (values.role !== undefined) node.role = values.role;
     if (values.review !== undefined) node.review = values.review;

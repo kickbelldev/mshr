@@ -1,7 +1,7 @@
 import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
-import { deriveState, isTerminal, type NodeState, type Transition } from "./state.js";
+import { deriveState, holderOf, isTerminal, type NodeState, type Transition } from "./state.js";
 import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
 
@@ -189,7 +189,8 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       else if (result) push(id, { kind: "work", start: t, end: t, ...result }); // 맡은 기록 없이 결과만 (msh done)
       const kind = to && LIVE[to];
       if (kind) {
-        const by = kind === "work" ? nodes.get(id)?.claimedBy : undefined;
+        const ns = nodes.get(id);
+        const by = kind === "work" && ns ? holderOf(ns) : undefined;
         push(id, { kind, start: t, status: kind === "wait" ? "waiting" : "running", ...(by ? { by } : {}) });
       }
     }
@@ -209,7 +210,8 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     const runner = n.agent !== undefined ? runnerName(graph, n) : undefined;
     const command = runner && runner !== "host" ? commandOf(runner) : undefined;
     if (runner && command) runners[runner] = command;
-    const model = command ? modelOf(command) : undefined;
+    // 노드의 model이 먼저 (러너가 환경 변수로 받는다), 없으면 러너 명령에 적힌 모델.
+    const model = n.model ?? (command ? modelOf(command) : undefined);
     const ns = state.nodes.get(id);
     const status = ns?.status ?? "removed";
     // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
@@ -227,7 +229,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       ...(runner ? { runner } : {}),
       ...(model ? { model } : {}),
       ...(route ? { route, owner: ownerLabel(route) } : {}),
-      ...(ns?.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
+      ...(ns && holderOf(ns) ? { claimedBy: holderOf(ns) } : {}),
       ...(n.optional ? { optional: true } : {}),
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
