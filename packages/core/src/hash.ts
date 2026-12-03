@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { globSync } from "tinyglobby";
+import { runnerModelEnv } from "./model.js";
 import type { NodeSpec } from "./types.js";
 
 export function sha256(data: string | Buffer): string {
@@ -33,6 +34,7 @@ export interface KeyMaterial {
   inputs: [string, string][];
   outputs?: string[];
   model?: string;
+  modelEnv?: Record<string, string>;
 }
 
 /**
@@ -44,8 +46,9 @@ export function cacheKey(
   node: NodeSpec,
   depOutputs: Record<string, string>,
   runnerCommand: string | null = null,
+  runner: string | null = node.runner ?? null,
 ): string {
-  return keyOf(keyMaterial(root, node, depOutputs, runnerCommand));
+  return keyOf(keyMaterial(root, node, depOutputs, runnerCommand, runner));
 }
 
 export function keyOf(material: KeyMaterial): string {
@@ -57,6 +60,7 @@ export function keyMaterial(
   node: NodeSpec,
   depOutputs: Record<string, string>,
   runnerCommand: string | null = null,
+  runner: string | null = node.runner ?? null,
 ): KeyMaterial {
   return {
     v: 1,
@@ -71,5 +75,6 @@ export function keyMaterial(
     ...(node.outputs ? { outputs: node.outputs } : {}),
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
     ...(node.model ? { model: node.model } : {}),
+    ...(node.model && runnerCommand && runner ? { modelEnv: runnerModelEnv(runner, node.model) } : {}),
   };
 }

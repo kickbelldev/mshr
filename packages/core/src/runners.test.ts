@@ -49,6 +49,19 @@ describe("headless agent runners", () => {
     expect(deriveState(store.events()).nodes.get("a")?.summary).toContain("done a");
   });
 
+  it("keys a shared wrapper by its effective runner settings", async () => {
+    const command = 'echo "$MSHR_MODEL/$MSHR_REASONING_EFFORT"';
+    const graph: GraphSpec = {
+      version: 1, runner: "claude", runners: { claude: command, codex: command },
+      nodes: { a: { agent: "review", model: "fast" } },
+    };
+    for (const [runner, expected] of [["claude", "haiku/"], ["codex", "/low"]] as const) {
+      store.append({ type: "plan", graph: { ...graph, runner } });
+      await runWorker(store, { pollMs: 20 });
+      expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "succeeded", summary: expected });
+    }
+  });
+
   it("passes the node's model to the runner as env, mapped by the runner's tiers", async () => {
     const graph: GraphSpec = {
       version: 1,

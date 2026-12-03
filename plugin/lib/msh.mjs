@@ -11526,6 +11526,32 @@ function globSync(globInput, options) {
   return crawler ? formatPaths(crawler.sync(), relative4) : [];
 }
 
+// packages/core/dist/model.js
+var CLIENT_TIERS = {
+  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
+};
+function modelChoice(model, tiers) {
+  if (!model || model === "default")
+    return { tier: "default" };
+  if (model === "fast" || model === "deep")
+    return { tier: model, ...tiers[model] ?? {} };
+  return { model };
+}
+function runnerModelEnv(runner, model) {
+  const none = { MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" };
+  if (model === void 0)
+    return none;
+  const tiers = Object.hasOwn(CLIENT_TIERS, runner) ? CLIENT_TIERS[runner] : {};
+  const c = modelChoice(model, tiers);
+  return {
+    ...none,
+    ...c.tier ? { MSHR_MODEL_TIER: c.tier } : {},
+    ...c.model ? { MSHR_MODEL: c.model } : {},
+    ...c.effort ? { MSHR_REASONING_EFFORT: c.effort } : {}
+  };
+}
+
 // packages/core/dist/hash.js
 function sha256(data) {
   return createHash2("sha256").update(data).digest("hex");
@@ -11543,7 +11569,7 @@ function hashOutputs(root, patterns) {
 function keyOf(material) {
   return sha256(JSON.stringify(material));
 }
-function keyMaterial(root, node, depOutputs2, runnerCommand = null) {
+function keyMaterial(root, node, depOutputs2, runnerCommand = null, runner = node.runner ?? null) {
   return {
     v: 1,
     run: node.run ?? null,
@@ -11556,7 +11582,8 @@ function keyMaterial(root, node, depOutputs2, runnerCommand = null) {
     // 선언한 산출물 위치가 바뀌면 다른 노드다 (선언이 없으면 키를 예전과 같게 둔다).
     ...node.outputs ? { outputs: node.outputs } : {},
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
-    ...node.model ? { model: node.model } : {}
+    ...node.model ? { model: node.model } : {},
+    ...node.model && runnerCommand && runner ? { modelEnv: runnerModelEnv(runner, node.model) } : {}
   };
 }
 
@@ -11594,6 +11621,8 @@ function diffMaterial(before, after) {
     out.push("declared outputs changed");
   if ((before.model ?? null) !== (after.model ?? null))
     out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
+  if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv))
+    out.push("runner model settings changed");
   const b = new Map(before.deps);
   const a = new Map(after.deps);
   for (const [dep, h] of a) {
@@ -11651,7 +11680,7 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
   const waitingFor = (node.needs ?? []).filter((d) => !["succeeded", "cached", "skipped"].includes(state.nodes.get(d)?.status ?? "pending"));
   const rname = node.agent !== void 0 ? runnerName(graph, node) : null;
   const runner = rname ? resolveRunner(graph, rname) : null;
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null, rname);
   const key = keyOf(material);
   const reasons = [];
   let upToDate = false;
@@ -13019,32 +13048,6 @@ function membersActive(state, members) {
   return false;
 }
 
-// packages/core/dist/model.js
-var CLIENT_TIERS = {
-  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
-  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
-};
-function modelChoice(model, tiers) {
-  if (!model || model === "default")
-    return { tier: "default" };
-  if (model === "fast" || model === "deep")
-    return { tier: model, ...tiers[model] ?? {} };
-  return { model };
-}
-function runnerModelEnv(runner, model) {
-  const none = { MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" };
-  if (model === void 0)
-    return none;
-  const tiers = Object.hasOwn(CLIENT_TIERS, runner) ? CLIENT_TIERS[runner] : {};
-  const c = modelChoice(model, tiers);
-  return {
-    ...none,
-    ...c.tier ? { MSHR_MODEL_TIER: c.tier } : {},
-    ...c.model ? { MSHR_MODEL: c.model } : {},
-    ...c.effort ? { MSHR_REASONING_EFFORT: c.effort } : {}
-  };
-}
-
 // packages/core/dist/reshape.js
 function valueAt(result, path2) {
   if (!path2)
@@ -13257,7 +13260,7 @@ ${summary}`;
       }
       const rname = node.agent !== void 0 ? runnerName(graph, node) : null;
       const runner = rname ? resolveRunner(graph, rname) : null;
-      const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null);
+      const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null, rname);
       const key = keyOf(material);
       const forced = state.nodes.get(id)?.force === true;
       const cacheable = node.agent !== void 0 || node.inputs !== void 0;
