@@ -11,16 +11,16 @@ Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to y
 ```sh
 msh run
 msh wait                                         # "agent node ready"
-msh next --all --client claude-code --json       # or --client codex
+msh next --all --client claude-code --limit 2 --json       # or --client codex
 ```
 
-`msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
+Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
 - `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
 
 `--client` can be left out inside Claude Code or Codex (msh recognizes them) or when `MSHR_CLIENT` is set.
 
-Start one subagent per task, all in the same turn (one message with every call) so they run in parallel, then go back to `msh wait`. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. Do not wait for the subagents yourself; `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+Start one subagent per task, all in the same turn (one message with every call) so they run in parallel, then go back to `msh wait`. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
 Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows such a node as `claimed` by `<client> subagent`.
 

@@ -51,6 +51,7 @@ export const CLI_OPTIONS = {
   dir: { type: "string", short: "C" },
   path: { type: "boolean" },
   all: { type: "boolean" },
+  limit: { type: "string" },
   client: { type: "string" },
   model: { type: "string" },
 } as const;

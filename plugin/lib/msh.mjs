@@ -9192,6 +9192,7 @@ var CLI_OPTIONS = {
   dir: { type: "string", short: "C" },
   path: { type: "boolean" },
   all: { type: "boolean" },
+  limit: { type: "string" },
   client: { type: "string" },
   model: { type: "string" }
 };
@@ -14870,10 +14871,10 @@ function dispatch(task, ctx) {
 var guide = `Claude Code: hand agent nodes to subagents so they show up in the session.
 
 1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client claude-code --json
+2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
 3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
    model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
-4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
 5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
    record it yourself with that task's claim token (a node that has since been taken over is not touched):
    msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
@@ -14932,11 +14933,11 @@ function dispatch2(task, ctx) {
 var guide2 = `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).
 
 1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client codex --json
+2. When msh wait says "agent node ready": msh next --all --client codex --limit <free slots> --json
 3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
    as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
    reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.
-4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
 5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
    record it yourself with that task's claim token (a node that has since been taken over is not touched):
    msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
@@ -14980,7 +14981,7 @@ function detectClient(env = process.env) {
 }
 
 // packages/cli/dist/clients.js
-function nextForClient(store, given, out) {
+function nextForClient(store, given, limitArg, out) {
   const name = given ?? detectClient();
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${Object.keys(CONNECTORS).join("|")} (or set MSHR_CLIENT)`);
@@ -14991,9 +14992,13 @@ function nextForClient(store, given, out) {
   } catch (e) {
     throw new UsageError(e.message);
   }
-  const tasks = claimForClient(store, connector3.name).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
+  const limit = limitArg === void 0 ? void 0 : Number(limitArg);
+  if (limitArg !== void 0 && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
+    throw new UsageError("--limit must be a non-negative integer");
+  }
+  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
   if (tasks.length === 0) {
-    out("no agent node is ready", { client: connector3.name, tasks: [] });
+    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector3.name, tasks: [] });
     return 0;
   }
   const hint = connector3.hint(tasks.length);
@@ -15764,7 +15769,7 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client claude-code|codex]   claim every ready node meant for you, each with a subagent prompt
+  msh next --all [--client claude-code|codex] [--limit N]   claim ready nodes up to your free slots, each with a subagent prompt
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -16188,7 +16193,9 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     case "next": {
       const store = requireStore();
       if (values.all)
-        return nextForClient(store, values.client, out);
+        return nextForClient(store, values.client, values.limit, out);
+      if (values.limit !== void 0)
+        throw new UsageError("--limit requires next --all");
       const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });

@@ -54,10 +54,10 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
 export const guide = `Claude Code: hand agent nodes to subagents so they show up in the session.
 
 1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client claude-code --json
+2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
 3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
    model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
-4. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
 5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
    record it yourself with that task's claim token (a node that has since been taken over is not touched):
    msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."

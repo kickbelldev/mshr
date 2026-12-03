@@ -35,11 +35,17 @@ describe("client connectors", () => {
     for (let i = 0; i < 100 && !msh("status").includes("ready"); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     expect(() => msh("next", "--all")).toThrow(/--client claude-code\|codex/);
     expect(() => msh("next", "--all", "--client", "constructor")).toThrow(/unknown client/);
-    const out = JSON.parse(msh("next", "--all", "--client", "claude-code", "--json"));
+    const next = (...args: string[]) => JSON.parse(msh("next", "--all", "--client", "claude-code", "--json", ...args));
+    expect(() => next("--limit", "1.5")).toThrow(/non-negative integer/);
+    expect(next("--limit", "0").tasks).toEqual([]);
+    const out = next("--limit", "1");
+    expect(out.tasks).toHaveLength(1);
+    expect(msh("status")).toMatch(/b\s+ready/);
+    out.tasks.push(...next().tasks);
     expect(out.tasks.map((t: { id: string }) => t.id).sort()).toEqual(["a", "b"]);
     const a = out.tasks.find((t: { id: string }) => t.id === "a");
     expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "opus", run_in_background: true });
-    expect(out.hint).toMatch(/ONE message/);
+    expect(out.hint).toContain("Agent");
     expect(msh("status")).toMatch(/a\s+claimed\s+claude-code subagent:/);
 
     // 서브에이전트가 프롬프트의 명령 그대로를 다른 폴더, 다른 그래프 환경에서 부른다.

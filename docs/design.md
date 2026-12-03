@@ -197,7 +197,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh run` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 |
 | `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 타임아웃) |
 | `msh next` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
-| `msh next --all [--client c]` | 리드 몫으로 준비된 agent 노드를 모두 claim하고, 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
+| `msh next --all [--client c] [--limit N]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고 (생략하면 전부),, 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
 | `msh connect [client]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> [--summary "..."] [--output file]` | agent 노드 완료 |
 | `msh fail <id> [--reason "..."]` | agent 노드 실패 |

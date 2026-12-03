@@ -115,7 +115,7 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client claude-code|codex]   claim every ready node meant for you, each with a subagent prompt
+  msh next --all [--client claude-code|codex] [--limit N]   claim ready nodes up to your free slots, each with a subagent prompt
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -565,7 +565,8 @@ async function main(argv: string[]): Promise<number> {
 
     case "next": {
       const store = requireStore();
-      if (values.all) return nextForClient(store, values.client, out);
+      if (values.all) return nextForClient(store, values.client, values.limit, out);
+      if (values.limit !== undefined) throw new UsageError("--limit requires next --all");
       const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });
