@@ -91,12 +91,12 @@ export class MapState {
    */
   take(result: MapResult): { map: MapData | null; live: boolean; message?: string; again: number } {
     const data = result.structuredContent ?? {};
-    const { fellBack } = this.aim(result);
     if (result.isError) {
       const reason = data.error || result.content?.map((item) => item.text).join("\n") || "tool call failed";
       const again = this.failed(reason);
       return { ...this.view, again };
     }
+    const { fellBack } = this.aim(result);
     const map = data.map ?? null;
     const ok = !!map && Array.isArray(map.nodes);
     const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || "No graph yet.";

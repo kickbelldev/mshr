@@ -42,6 +42,9 @@ describe("MapState", () => {
     expect(r).toMatchObject({ map: null, again: 10000 });
     expect(r.message).toContain("offline");
     expect(r.message).toContain("B status");
+    s.take({ isError: true, structuredContent: { cwd: "/a", graph: "stale", error: "failed" } });
+    expect(s.args).toEqual({ cwd: "/b", graph: "" });
+    expect(s.view.message).toContain("B status");
     s.take({ structuredContent: { cwd: "/b", graph: "", map: map as never } });
     s.pick("/c");
     expect(s.view.map).toBeNull();
