@@ -4,7 +4,7 @@
 
 ```sh
 msh connect claude-code                       # .claude/agents/mshr-step.md (선택: 없으면 general-purpose)
-msh next --all --client claude-code --json    # 준비된 agent 노드 전부 + 노드마다 Agent 호출 인자
+msh next --all --client claude-code --limit 2 --json    # 빈 슬롯 2개에 배정할 노드 + 노드마다 Agent 호출 인자
 ```
 
 - 모델 등급: `model: fast` → haiku, `deep` → opus, `default`(생략) → 리드와 같은 모델. 모델 이름을 직접 쓰면 이름에 든 계열(haiku/sonnet/opus)로 맞춘다.

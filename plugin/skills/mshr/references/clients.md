@@ -20,7 +20,7 @@ Set `--limit` to the number of free subagent slots (two in the example). With no
 
 `--client` can be left out inside Claude Code or Codex (msh recognizes them) or when `MSHR_CLIENT` is set.
 
-Start one subagent per task, all in the same turn (one message with every call) so they run in parallel, then go back to `msh wait`. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
 Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows such a node as `claimed` by `<client> subagent`.
 

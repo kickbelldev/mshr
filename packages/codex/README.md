@@ -4,7 +4,7 @@
 
 ```sh
 msh connect codex                        # .codex/agents/mshr_step{,_fast,_deep}.toml
-msh next --all --client codex --json     # 준비된 agent 노드 전부 + 노드마다 띄울 에이전트 종류와 메시지
+msh next --all --client codex --limit 2 --json     # 빈 슬롯 2개에 배정할 노드 + 노드마다 띄울 에이전트 종류와 메시지
 ```
 
 - 모델 등급: 등급마다 사용자 정의 에이전트를 따로 둔다 (`fast` → 추론 강도 low, `deep` → high). 서브에이전트를 띄울 때 모델을 고르는 기능이 버전에 따라 막혀 있다는 보고가 있어서다.

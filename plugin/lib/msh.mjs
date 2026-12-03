@@ -14902,7 +14902,7 @@ var connector = {
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
   guide,
-  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. Then msh wait.` : "Call the Agent tool with the task's dispatch fields. Then msh wait."
+  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
 };
 var dist_default = connector;
 
@@ -14970,7 +14970,7 @@ var connector2 = {
     [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS2.deep.effort)
   }),
   guide: guide2,
-  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel. Then msh wait.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present). Then msh wait."
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
 };
 var dist_default2 = connector2;
 
@@ -15016,7 +15016,7 @@ function nextForClient(store, given, limitArg, out) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector3.name, tasks: [] });
     return 0;
   }
-  const hint = connector3.hint(tasks.length);
+  const hint = `${connector3.hint(tasks.length)} If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`;
   const text2 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector3.name} subagents:`,
     ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),

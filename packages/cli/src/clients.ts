@@ -31,7 +31,7 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;
   }
-  const hint = connector.hint(tasks.length);
+  const hint = `${connector.hint(tasks.length)} If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
     ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),

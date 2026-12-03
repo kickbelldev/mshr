@@ -46,6 +46,7 @@ describe("client connectors", () => {
     const a = out.tasks.find((t: { id: string }) => t.id === "a");
     expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "opus", run_in_background: true });
     expect(out.hint).toContain("Agent");
+    expect(out.hint).toContain("If all slots are busy, wait for a subagent to finish");
     expect(msh("status")).toMatch(/a\s+claimed\s+claude-code subagent:/);
 
     // 서브에이전트가 프롬프트의 명령 그대로를 다른 폴더, 다른 그래프 환경에서 부른다.

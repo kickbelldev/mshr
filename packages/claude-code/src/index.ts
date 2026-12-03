@@ -73,8 +73,8 @@ const connector: ClientConnector = {
   guide,
   hint: (n) =>
     n > 1
-      ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. Then msh wait.`
-      : "Call the Agent tool with the task's dispatch fields. Then msh wait.",
+      ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.`
+      : "Call the Agent tool with the task's dispatch fields.",
 };
 
 export default connector;
