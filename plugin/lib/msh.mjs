@@ -9364,6 +9364,32 @@ function finishCommands(task, target = {}) {
   };
 }
 
+// packages/core/dist/model.js
+var CLIENT_TIERS = {
+  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
+};
+function modelChoice(model, tiers) {
+  if (!model || model === "default")
+    return { tier: "default" };
+  if (model === "fast" || model === "deep")
+    return { tier: model, ...tiers[model] ?? {} };
+  return { model };
+}
+function runnerModelEnv(runner, model) {
+  const none = { MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" };
+  if (model === void 0)
+    return none;
+  const tiers = Object.hasOwn(CLIENT_TIERS, runner) ? CLIENT_TIERS[runner] : {};
+  const c = modelChoice(model, tiers);
+  return {
+    ...none,
+    ...c.tier ? { MSHR_MODEL_TIER: c.tier } : {},
+    ...c.model ? { MSHR_MODEL: c.model } : {},
+    ...c.effort ? { MSHR_REASONING_EFFORT: c.effort } : {}
+  };
+}
+
 // packages/core/dist/runners.js
 var HOST = "host";
 var DEFAULT_RUNNER_MAX = 3;
@@ -9421,6 +9447,13 @@ function resolveRunner(graph, name) {
   if (typeof custom === "string")
     return { command: custom };
   return custom ?? PRESET_RUNNERS[name] ?? null;
+}
+function resolveNodeRunner(graph, node) {
+  if (node.agent === void 0)
+    return null;
+  const name = runnerName(graph, node);
+  const spec = resolveRunner(graph, name);
+  return spec && { ...spec, name, modelEnv: runnerModelEnv(name, node.model) };
 }
 var RESULT_IN_PROMPT = 4e3;
 function buildPrompt(input) {
@@ -11530,32 +11563,6 @@ function globSync(globInput, options) {
   return crawler ? formatPaths(crawler.sync(), relative4) : [];
 }
 
-// packages/core/dist/model.js
-var CLIENT_TIERS = {
-  claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
-  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
-};
-function modelChoice(model, tiers) {
-  if (!model || model === "default")
-    return { tier: "default" };
-  if (model === "fast" || model === "deep")
-    return { tier: model, ...tiers[model] ?? {} };
-  return { model };
-}
-function runnerModelEnv(runner, model) {
-  const none = { MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" };
-  if (model === void 0)
-    return none;
-  const tiers = Object.hasOwn(CLIENT_TIERS, runner) ? CLIENT_TIERS[runner] : {};
-  const c = modelChoice(model, tiers);
-  return {
-    ...none,
-    ...c.tier ? { MSHR_MODEL_TIER: c.tier } : {},
-    ...c.model ? { MSHR_MODEL: c.model } : {},
-    ...c.effort ? { MSHR_REASONING_EFFORT: c.effort } : {}
-  };
-}
-
 // packages/core/dist/hash.js
 function sha256(data) {
   return createHash2("sha256").update(data).digest("hex");
@@ -11573,13 +11580,15 @@ function hashOutputs(root, patterns) {
 function keyOf(material) {
   return sha256(JSON.stringify(material));
 }
-function keyMaterial(root, node, depOutputs2, runnerCommand = null, runner = node.runner ?? null) {
+function keyMaterial(root, node, depOutputs2, runner = null) {
+  const command = typeof runner === "string" ? runner : runner?.command ?? null;
+  const modelEnv = typeof runner === "string" ? node.runner && node.model ? runnerModelEnv(node.runner, node.model) : void 0 : runner?.modelEnv;
   return {
     v: 1,
     run: node.run ?? null,
     agent: node.agent ?? null,
     cwd: node.cwd ?? null,
-    runner: runnerCommand,
+    runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,
     deps: Object.entries(depOutputs2).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
@@ -11587,7 +11596,7 @@ function keyMaterial(root, node, depOutputs2, runnerCommand = null, runner = nod
     ...node.outputs ? { outputs: node.outputs } : {},
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
     ...node.model ? { model: node.model } : {},
-    ...node.model && runnerCommand && runner ? { modelEnv: runnerModelEnv(runner, node.model) } : {}
+    ...node.model && modelEnv ? { modelEnv } : {}
   };
 }
 
@@ -11682,9 +11691,8 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
   const ns = state.nodes.get(id);
   const last2 = readKeyRecord(store, id);
   const waitingFor = (node.needs ?? []).filter((d) => !["succeeded", "cached", "skipped"].includes(state.nodes.get(d)?.status ?? "pending"));
-  const rname = node.agent !== void 0 ? runnerName(graph, node) : null;
-  const runner = rname ? resolveRunner(graph, rname) : null;
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null, rname);
+  const runner = resolveNodeRunner(graph, node);
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
   const key = keyOf(material);
   const reasons = [];
   let upToDate = false;
@@ -13262,9 +13270,8 @@ ${summary}`;
         progressed = true;
         continue;
       }
-      const rname = node.agent !== void 0 ? runnerName(graph, node) : null;
-      const runner = rname ? resolveRunner(graph, rname) : null;
-      const material = keyMaterial(store.root, node, depOutputs(state, id), runner?.command ?? null, rname);
+      const runner = resolveNodeRunner(graph, node);
+      const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
       const key = keyOf(material);
       const forced = state.nodes.get(id)?.force === true;
       const cacheable = node.agent !== void 0 || node.inputs !== void 0;
@@ -13293,8 +13300,8 @@ ${summary}`;
       if (running.size >= concurrency)
         continue;
       let job;
-      if (runner && rname) {
-        const used2 = perRunner.get(rname) ?? 0;
+      if (runner) {
+        const used2 = perRunner.get(runner.name) ?? 0;
         if (used2 >= (runner.max ?? DEFAULT_RUNNER_MAX))
           continue;
         if (graph.budget) {
@@ -13307,7 +13314,7 @@ ${summary}`;
             continue;
           }
         }
-        perRunner.set(rname, used2 + 1);
+        perRunner.set(runner.name, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
         const owner = { run: id, attempt: randomUUID8() };
@@ -13324,7 +13331,7 @@ ${summary}`;
           ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
         }));
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
-          perRunner.set(rname, used2);
+          perRunner.set(runner.name, used2);
           progressed = true;
           break;
         }
@@ -13349,7 +13356,7 @@ ${r.message}`;
               key,
               summary: `could not prepare the worktree: ${e.message}${left}`
             });
-            perRunner.set(rname, used2);
+            perRunner.set(runner.name, used2);
             progressed = true;
             continue;
           }
@@ -13359,13 +13366,13 @@ ${r.message}`;
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runnerModelEnv(rname, node.model), ...dataEnv(store, state, id) },
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, stop)
         }).finally(() => {
           stops.delete(id);
-          perRunner.set(rname, (perRunner.get(rname) ?? 1) - 1);
+          perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
         });
       } else {
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { globSync } from "tinyglobby";
 import { runnerModelEnv } from "./model.js";
+import type { ResolvedRunner } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 
 export function sha256(data: string | Buffer): string {
@@ -45,10 +46,9 @@ export function cacheKey(
   root: string,
   node: NodeSpec,
   depOutputs: Record<string, string>,
-  runnerCommand: string | null = null,
-  runner: string | null = node.runner ?? null,
+  runner: Pick<ResolvedRunner, "command" | "modelEnv"> | string | null = null,
 ): string {
-  return keyOf(keyMaterial(root, node, depOutputs, runnerCommand, runner));
+  return keyOf(keyMaterial(root, node, depOutputs, runner));
 }
 
 export function keyOf(material: KeyMaterial): string {
@@ -59,15 +59,19 @@ export function keyMaterial(
   root: string,
   node: NodeSpec,
   depOutputs: Record<string, string>,
-  runnerCommand: string | null = null,
-  runner: string | null = node.runner ?? null,
+  runner: Pick<ResolvedRunner, "command" | "modelEnv"> | string | null = null,
 ): KeyMaterial {
+  // The public command-only overload predates graph/team runner inheritance.
+  const command = typeof runner === "string" ? runner : runner?.command ?? null;
+  const modelEnv = typeof runner === "string"
+    ? (node.runner && node.model ? runnerModelEnv(node.runner, node.model) : undefined)
+    : runner?.modelEnv;
   return {
     v: 1,
     run: node.run ?? null,
     agent: node.agent ?? null,
     cwd: node.cwd ?? null,
-    runner: runnerCommand,
+    runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,
     deps: Object.entries(depOutputs).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
@@ -75,6 +79,6 @@ export function keyMaterial(
     ...(node.outputs ? { outputs: node.outputs } : {}),
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
     ...(node.model ? { model: node.model } : {}),
-    ...(node.model && runnerCommand && runner ? { modelEnv: runnerModelEnv(runner, node.model) } : {}),
+    ...(node.model && modelEnv ? { modelEnv } : {}),
   };
 }

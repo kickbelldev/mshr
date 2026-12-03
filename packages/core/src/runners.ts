@@ -1,3 +1,4 @@
+import { runnerModelEnv } from "./model.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 
 export const HOST = "host";
@@ -76,6 +77,19 @@ export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null
   const custom = graph.runners?.[name];
   if (typeof custom === "string") return { command: custom };
   return custom ?? PRESET_RUNNERS[name] ?? null;
+}
+
+/** The headless invocation shared by scheduling, execution and cache decisions. */
+export interface ResolvedRunner extends RunnerSpec {
+  name: string;
+  modelEnv: Record<string, string>;
+}
+
+export function resolveNodeRunner(graph: GraphSpec, node: NodeSpec): ResolvedRunner | null {
+  if (node.agent === undefined) return null;
+  const name = runnerName(graph, node);
+  const spec = resolveRunner(graph, name);
+  return spec && { ...spec, name, modelEnv: runnerModelEnv(name, node.model) };
 }
 
 export interface PromptInput {

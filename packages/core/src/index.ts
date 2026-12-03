@@ -23,7 +23,7 @@ export { workerMain } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, StaleGraph, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
 export { summarize } from "./engine.js";
-export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
+export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveNodeRunner, resolveRunner, runnerName, type ResolvedRunner } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, checkAssignment, MissingResult, viewTask, type ClaimOptions } from "./agent.js";
 export { canTake, ownerLabel, routeOf, type Route } from "./runners.js";
