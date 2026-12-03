@@ -50,6 +50,31 @@ describe("MapState", () => {
     expect(s.view.map).toBeNull();
   });
 
+  it("preserves the rendered target until an omitted argument resolves", () => {
+    const s = new MapState();
+    s.take({ structuredContent: { cwd: "/a", graph: "build", map: map as never } });
+    s.target({ cwd: "/a" });
+    expect(s.view.target).toEqual({ cwd: "/a", graph: "build" });
+    expect(s.view.map).toBe(map);
+    s.heard({ structuredContent: { cwd: "/a", graph: "build" } });
+    expect(s.view.map).toBe(map);
+    s.target({});
+    expect(s.view.target?.cwd).toBe("/a");
+    s.heard({ structuredContent: { cwd: "/b", graph: "build" } });
+    expect(s.view.map).toBeNull();
+  });
+
+  it.each(["build", ""])("keeps looking for a project with requested graph %j", (graph) => {
+    const s = new MapState();
+    const empty = { structuredContent: { cwd: "/plugin", picked: false, graph, error: "No graph" } };
+    s.heard(empty);
+    expect(s.args).toEqual({ graph });
+    expect(s.take(empty).again).toBe(5000);
+    expect(s.args).toEqual({ graph });
+    s.take({ structuredContent: { cwd: "/new", picked: false, graph, map: map as never } });
+    expect(s.view.target).toEqual({ cwd: "/new", graph });
+  });
+
   it("keeps discovering a graph until the server identifies one", () => {
     const s = new MapState();
     const empty = { structuredContent: { cwd: "/new", picked: true, graph: null, open: true, error: "No graph yet" } };

@@ -20,7 +20,7 @@ export interface MapResult {
   structuredContent?: { cwd?: string; picked?: boolean; graph?: string | null; live?: boolean; open?: boolean; error?: string; projects?: string[]; map?: MapData | null };
 }
 type Target = { cwd?: string; graph?: string };
-type MapView = { map: MapData | null; live: boolean; message?: string };
+type MapView = { target?: Target; map: MapData | null; live: boolean; message?: string };
 
 interface Host {
   theme?: string;
@@ -44,6 +44,10 @@ export class MapState {
     if (args.cwd === this.args.cwd && args.graph === this.args.graph) return;
     this.args = args;
     this.reads.supersede();
+    // An omitted input is still being resolved. Keep the current map (and its node
+    // selection) until the host identifies another project or graph.
+    const shown = this.view.target;
+    if (shown && (args.cwd === undefined || args.cwd === shown.cwd) && (args.graph === undefined || args.graph === shown.graph)) return;
     this.hostText = this.hostError = undefined;
     this.view = { map: null, live: false, message: "Loading the map…" };
   }
@@ -57,9 +61,9 @@ export class MapState {
   aim(result: MapResult): { fellBack: boolean } {
     const data = result.structuredContent ?? {};
     // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
-    const fellBack = !!data.error && data.picked === false && data.graph == null;
+    const fellBack = !!data.error && data.picked === false;
     // 보고 있는 그래프를 다음 조회에도 그대로 보낸다. 기본 그래프는 ""로: 서버가 최근 그래프로 바꾸지 않게.
-    if (fellBack) this.target({});
+    if (fellBack) this.target(data.graph == null ? {} : { graph: data.graph });
     else if (data.cwd) this.target(data.graph == null ? { cwd: data.cwd } : { cwd: data.cwd, graph: data.graph });
     if (Array.isArray(data.projects)) this.projects = data.projects;
     return { fellBack };
@@ -71,7 +75,7 @@ export class MapState {
     this.aim(result);
     this.hostError = data.error || undefined;
     this.hostText = data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || undefined;
-    if (!this.view.map) this.view = { map: null, live: false, message: this.hostError ?? "Loading the map…" };
+    if (!this.view.map || this.hostError) this.view = { map: null, live: false, message: this.hostError ?? "Loading the map…" };
   }
 
   /** 지도 데이터를 부르지 못했을 때 보일 글 */
@@ -100,7 +104,7 @@ export class MapState {
     const map = data.map ?? null;
     const ok = !!map && Array.isArray(map.nodes);
     const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || "No graph yet.";
-    this.view = { map: ok ? map : null, live: !!data.live, message };
+    this.view = { map: ok ? map : null, target: ok ? { ...this.args } : undefined, live: !!data.live, message };
     return { ...this.view, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
   }
 }
@@ -140,7 +144,7 @@ export function connect(el: HTMLElement, version: string): void {
     return {
       live: state.view.live,
       projects: state.projects,
-      cwd: state.args.cwd,
+      cwd: state.view.target?.cwd ?? state.args.cwd,
       message: state.view.message,
       onPick: (p) => {
         state.pick(p);
