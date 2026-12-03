@@ -81,6 +81,7 @@ export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null
 export interface PromptInput {
   id: string;
   instruction: string;
+  upstreamPath?: string;
   upstream: { id: string; status: string; summary: string; result?: unknown; log?: string }[];
   note?: string;
   /** 이 노드가 남길 결과(JSON)의 설명과, 그 JSON을 쓸 파일. */
@@ -97,7 +98,6 @@ export interface PromptInput {
 }
 
 const RESULT_IN_PROMPT = 4000;
-const clip = (s: string) => (s.length > RESULT_IN_PROMPT ? `${s.slice(0, RESULT_IN_PROMPT)}\n... (cut; full result: msh show <id> --json)` : s);
 
 export function buildPrompt(input: PromptInput): string {
   const lines = [
@@ -118,7 +118,14 @@ export function buildPrompt(input: PromptInput): string {
     for (const u of input.upstream) {
       lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
       if (u.log) lines.push("", `Full output (the summary above is cut): ${u.log}`);
-      if (u.result !== undefined) lines.push("", "Result (JSON):", "```json", clip(JSON.stringify(u.result, null, 2)), "```");
+      if (u.result !== undefined) {
+        const json = JSON.stringify(u.result, null, 2);
+        if (input.upstreamPath && json.length > RESULT_IN_PROMPT) {
+          lines.push("", `Result preview (full JSON in ${input.upstreamPath}, entry ${u.id}.result):`, json.slice(0, RESULT_IN_PROMPT));
+        } else {
+          lines.push("", "Result (JSON):", "```json", json, "```");
+        }
+      }
     }
   }
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);

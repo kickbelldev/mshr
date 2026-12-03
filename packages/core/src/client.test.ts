@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +20,22 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("handing lead nodes to a client's subagents", () => {
+  it("gives the subagent a claim-specific snapshot of long upstream results", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: {
+      a: { agent: "collect", result: "text" }, b: { agent: "review", needs: ["a"] },
+    } } });
+    await runWorker(store);
+    const [a] = claimForClient(store, "codex");
+    const result = { text: "x".repeat(5000) + "END" };
+    completeAgent(store, "a", { claim: a!.claim, summary: "collected", result });
+    await runWorker(store);
+    const [b] = claimForClient(store, "codex");
+    const path = join(store.runDir("b"), `upstream-${b!.claim}.json`);
+    expect(b!.prompt).toContain(path);
+    expect(b!.prompt).not.toContain("END");
+    expect(JSON.parse(readFileSync(path, "utf8")).a.result).toEqual(result);
+  });
+
   it("claims every ready lead node at once, each with a prompt that finishes its own assignment", async () => {
     store.append({
       type: "plan",

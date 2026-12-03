@@ -1,9 +1,9 @@
 import { rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { claimNext, type AgentTask } from "./agent.js";
 import { decide } from "./assign.js";
 import { finishCommands } from "./commands.js";
-import { resultFile } from "./engine.js";
+import { resultFile, writeUpstream } from "./engine.js";
 import { readNotes } from "./notes.js";
 import { buildPrompt } from "./runners.js";
 import { deriveState, type GraphState } from "./state.js";
@@ -106,10 +106,13 @@ function clientTask(store: Store, task: AgentTask): ClientTask {
   if (task.result) rmSync(resultPath, { force: true });
   // 서브에이전트는 노드의 cwd(프로젝트 밖일 수도 있다)에서, 다른 MSHR_GRAPH를 물려받은 채로 부를 수 있다: -C와 -g를 박는다.
   const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath })!;
+  const upstreamPath = join(store.runDir(task.id), `upstream-${task.claim}.json`);
+  if (task.upstream.some((dep) => dep.result !== undefined)) writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
     id: task.id,
     instruction: task.instruction,
     upstream: task.upstream,
+    upstreamPath,
     note: task.note,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
     cwd: resolve(store.root, task.cwd ?? "."),

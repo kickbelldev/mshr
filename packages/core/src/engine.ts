@@ -6,7 +6,7 @@ import { basename, resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
-import { deriveState, depOutputs, launchable, upstreamOf, type GraphState } from "./state.js";
+import { deriveState, depOutputs, launchable, upstreamOf, type Upstream, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
@@ -167,6 +167,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             id,
             instruction: node.agent!,
             upstream,
+            upstreamPath: join(store.runDir(id), "upstream.json"),
             note: state.nodes.get(id)?.note,
             roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
             cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
@@ -279,8 +280,13 @@ function dataEnv(store: Store, state: GraphState, id: string): Record<string, st
   const result = resultFile(store, id);
   rmSync(result, { force: true });
   const upstream = join(store.runDir(id), "upstream.json");
-  writeFileSync(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
+  writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+
+/** Direct dependency results, keyed by node ID, as exposed in MSHR_UPSTREAM. */
+export function writeUpstream(path: string, upstream: Upstream[]): void {
+  writeFileSync(path, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
 }
 
 /** 결과 파일을 읽는다. 없으면 undefined, JSON이 아니면 오류 문자열. */

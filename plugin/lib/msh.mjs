@@ -9240,7 +9240,7 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync13, readFileSync as readFileSync21, writeFileSync as writeFileSync12 } from "node:fs";
-import { join as join20, relative as relative3, resolve as resolve9 } from "node:path";
+import { join as join21, relative as relative3, resolve as resolve9 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/terminal.js
@@ -9423,8 +9423,6 @@ function resolveRunner(graph, name) {
   return custom ?? PRESET_RUNNERS[name] ?? null;
 }
 var RESULT_IN_PROMPT = 4e3;
-var clip = (s) => s.length > RESULT_IN_PROMPT ? `${s.slice(0, RESULT_IN_PROMPT)}
-... (cut; full result: msh show <id> --json)` : s;
 function buildPrompt(input) {
   const lines = [
     `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
@@ -9441,8 +9439,14 @@ function buildPrompt(input) {
       lines.push("", `### ${u.id} (${u.status})`, u.summary || "(no summary)");
       if (u.log)
         lines.push("", `Full output (the summary above is cut): ${u.log}`);
-      if (u.result !== void 0)
-        lines.push("", "Result (JSON):", "```json", clip(JSON.stringify(u.result, null, 2)), "```");
+      if (u.result !== void 0) {
+        const json = JSON.stringify(u.result, null, 2);
+        if (input.upstreamPath && json.length > RESULT_IN_PROMPT) {
+          lines.push("", `Result preview (full JSON in ${input.upstreamPath}, entry ${u.id}.result):`, json.slice(0, RESULT_IN_PROMPT));
+        } else {
+          lines.push("", "Result (JSON):", "```json", json, "```");
+        }
+      }
     }
   }
   if (input.note)
@@ -13313,6 +13317,7 @@ ${summary}`;
           id,
           instruction: node.agent,
           upstream,
+          upstreamPath: join11(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
           cwd: resolve5(wtPath ?? store.root, node.cwd ?? "."),
@@ -13411,8 +13416,11 @@ function dataEnv(store, state, id) {
   const result = resultFile(store, id);
   rmSync5(result, { force: true });
   const upstream = join11(store.runDir(id), "upstream.json");
-  writeFileSync6(upstream, JSON.stringify(Object.fromEntries(upstreamOf(state, id).map(({ id: dep, ...rest }) => [dep, rest])), null, 2));
+  writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+function writeUpstream(path2, upstream) {
+  writeFileSync6(path2, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
 }
 function readResult(path2) {
   if (!existsSync8(path2))
@@ -13957,7 +13965,7 @@ function modelOf(command) {
   return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
 var SUMMARY_LINES2 = 6;
-var clip2 = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
+var clip = (summary) => summary.split("\n").slice(0, SUMMARY_LINES2).join("\n");
 var LIVE = { running: "run", claimed: "work", ready: "wait" };
 function buildMapData(events, graphName2, now = Date.now()) {
   const current = currentPlan(events);
@@ -14017,7 +14025,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
     if (e.type === "budget")
       reachedAt ??= t;
     for (const { id, from, to } of changes) {
-      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: clip2(e.summary), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
+      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: clip(e.summary), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
       const s = from && LIVE[from] ? open(id) : void 0;
       if (s?.kind === "wait") {
         s.end = t;
@@ -14056,7 +14064,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
     const ns = state.nodes.get(id);
     const status = ns?.status ?? "removed";
     const done = ns && isTerminal(ns.status) ? ns : void 0;
-    const summary = done?.summary ? clip2(done.summary) : void 0;
+    const summary = done?.summary ? clip(done.summary) : void 0;
     const route = n.agent !== void 0 ? routeOf(graph, n) : void 0;
     return {
       id,
@@ -14112,11 +14120,11 @@ function writeCursor(store, n) {
 
 // packages/core/dist/wait.js
 import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 
 // packages/core/dist/client.js
 import { rmSync as rmSync6 } from "node:fs";
-import { resolve as resolve6 } from "node:path";
+import { join as join13, resolve as resolve6 } from "node:path";
 function claimForClient(store, client, opts = {}) {
   const tasks = [];
   const limit = opts.limit ?? Infinity;
@@ -14157,10 +14165,14 @@ function clientTask(store, task) {
   if (task.result)
     rmSync6(resultPath, { force: true });
   const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath });
+  const upstreamPath = join13(store.runDir(task.id), `upstream-${task.claim}.json`);
+  if (task.upstream.some((dep) => dep.result !== void 0))
+    writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
     id: task.id,
     instruction: task.instruction,
     upstream: task.upstream,
+    upstreamPath,
     note: task.note,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : void 0,
     cwd: resolve6(store.root, task.cwd ?? "."),
@@ -14219,7 +14231,7 @@ function waitReason(state, events, start, idle) {
     return "idle";
   return null;
 }
-var signalsPath = (store) => join13(store.dir, "signals.json");
+var signalsPath = (store) => join14(store.dir, "signals.json");
 function touchedSince(events) {
   return eventsSincePlan(events).filter((e) => e.type === "touched");
 }
@@ -14530,10 +14542,10 @@ var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" widt
 // packages/cli/dist/recent.js
 import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync7, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join14(process.env.XDG_STATE_HOME || join14(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join14(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join15(process.env.XDG_STATE_HOME || join15(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join15(stateHome(), "projects.json");
 function load() {
   try {
     const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
@@ -14666,7 +14678,7 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
-var clip3 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
+var clip2 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
 var parseJson2 = (s) => {
   try {
     return s.trim() ? JSON.parse(s) : null;
@@ -14703,13 +14715,13 @@ function mcpHandler({ version, run }) {
     });
     if (status.code !== 0) {
       const noGraph = /no \.mshr\/ found|no graph/.test(text2(status));
-      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip3(text2(status), 4e3), { isError: true, open: false });
+      return noGraph ? failed(`No msh graph in ${cwd} yet. Ask the agent to plan and run one with msh; the map shows the most recent project here.`, { isError: false, open: false }) : failed(clip2(text2(status), 4e3), { isError: true, open: false });
     }
     const map = parseJson2(page.code === 0 ? page.stdout : "");
     if (!Array.isArray(map?.nodes)) {
-      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip3(page.stderr.trim(), 2e3)}` : ""}`;
+      const why = page.code === 0 ? "unreadable output" : `exit ${page.code}${page.stderr.trim() ? `: ${clip2(page.stderr.trim(), 2e3)}` : ""}`;
       const message = `Could not build the map (${why})`;
-      return failed(message, { isError: true, open: true, text: `${clip3(text2(status), 4e3)}
+      return failed(message, { isError: true, open: true, text: `${clip2(text2(status), 4e3)}
 
 ${message}` });
     }
@@ -14795,14 +14807,14 @@ function mapView(version) {
 
 // packages/cli/dist/trace.js
 import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync8, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
-import { join as join15 } from "node:path";
-var DIR = () => join15(stateHome(), "sessions");
+import { join as join16 } from "node:path";
+var DIR = () => join16(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join15(DIR(), `${session}.json`);
+var recordPath2 = (session) => join16(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync6(DIR(), { recursive: true });
@@ -14812,7 +14824,7 @@ function recordCall(session, call, at = Date.now()) {
     writeFileSync9(tmp, JSON.stringify(rec) + "\n");
     renameSync4(tmp, file4);
     for (const f of readdirSync3(DIR())) {
-      const p = join15(DIR(), f);
+      const p = join16(DIR(), f);
       if (at - statSync6(p).mtimeMs > KEEP_MS)
         rmSync8(p, { force: true });
     }
@@ -14830,11 +14842,11 @@ function lastCall(session) {
 
 // packages/cli/dist/clients.js
 import { existsSync as existsSync12, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname5, join as join18 } from "node:path";
+import { dirname as dirname5, join as join19 } from "node:path";
 
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync10 } from "node:fs";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 var TIERS = CLIENT_TIERS.claude;
@@ -14860,7 +14872,7 @@ the instruction, the results of the steps it depends on, and how to finish.
 `;
 function dispatch(task, ctx) {
   const model = agentModel(task.model);
-  const own = existsSync10(join16(ctx.root, AGENT_FILE));
+  const own = existsSync10(join17(ctx.root, AGENT_FILE));
   return {
     tool: "Agent",
     // 정의 파일이 없으면 어디에나 있는 general-purpose를 쓴다 (프롬프트에 필요한 것이 다 들어 있다).
@@ -14896,7 +14908,7 @@ var dist_default = connector;
 
 // packages/codex/dist/index.js
 import { existsSync as existsSync11 } from "node:fs";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 var AGENTS = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
 var TIERS2 = CLIENT_TIERS.codex;
 var agentFile = (name) => `.codex/agents/${name}.toml`;
@@ -14922,7 +14934,7 @@ function dispatch2(task, ctx) {
   const c = modelChoice(task.model, TIERS2);
   const tier = c.tier ?? "default";
   const name = AGENTS[tier];
-  const own = existsSync11(join17(ctx.root, agentFile(name)));
+  const own = existsSync11(join18(ctx.root, agentFile(name)));
   return {
     action: "spawn_agent",
     // 정의 파일이 없으면 내장 worker 에이전트 (등급은 지킬 수 없다).
@@ -15034,7 +15046,7 @@ function connect(given, replace, out) {
   const root = projectRoot(process.cwd()) ?? process.cwd();
   const files = [];
   for (const [rel, content] of Object.entries(connector3.setupFiles())) {
-    const path2 = join18(root, rel);
+    const path2 = join19(root, rel);
     const now = existsSync12(path2) ? readFileSync19(path2, "utf8") : void 0;
     if (now === content)
       files.push({ path: rel, state: "unchanged" });
@@ -15173,7 +15185,7 @@ function renderMermaid(state) {
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync11 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname6, join as join19, resolve as resolve8 } from "node:path";
+import { basename as basename6, dirname as dirname6, join as join20, resolve as resolve8 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -15650,7 +15662,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve8(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join19(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join20(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -15726,11 +15738,11 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join19(store.dir, "bin");
+  const dir2 = join20(store.dir, "bin");
   mkdirSync8(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join19(dirname6(self), "index.js") : self;
-  const shim = join19(dir2, "msh");
+  const cli = basename6(self) === "members.js" ? join20(dirname6(self), "index.js") : self;
+  const shim = join20(dir2, "msh");
   writeFileSync11(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -16263,7 +16275,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve9(values.out ?? join20(store.dir, "map.html"));
+      const file4 = resolve9(values.out ?? join21(store.dir, "map.html"));
       writeFileSync12(file4, html);
       if (values.open)
         openFile(file4);
