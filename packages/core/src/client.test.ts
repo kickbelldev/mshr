@@ -39,7 +39,7 @@ describe("handing lead nodes to a client's subagents", () => {
     const a = tasks.find((t) => t.id === "a")!;
     expect(a).toMatchObject({ title: "do a", model: "fast" });
     // 서브에이전트는 다른 폴더·다른 그래프 환경에서 불러도 이 프로젝트와 그래프를 가리키는 명령을 받는다.
-    expect(a.prompt).toContain(`msh -C '${root}' -g main done a --claim ${a.claim} --summary "..."`);
+    expect(a.prompt).toContain(`msh -C '${store.root}' -g main done a --claim ${a.claim} --summary "..."`);
     expect(a.prompt).toContain(`fail a --claim ${a.claim}`);
     expect(a.prompt).not.toContain("DONE\n");
     const b = tasks.find((t) => t.id === "b")!;
