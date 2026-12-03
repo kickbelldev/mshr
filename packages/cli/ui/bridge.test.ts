@@ -7,10 +7,26 @@ const map = { source: "x", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes
 describe("MapState", () => {
   it("follows the shown project and its graph, and polls while live", () => {
     const s = new MapState();
-    const r = s.take({ structuredContent: { cwd: "/a", picked: false, graph: "build", live: true, projects: ["/a", "/b"] }, _meta: { "mshr/map": map as never } });
+    const r = s.take({ structuredContent: { cwd: "/a", picked: false, graph: "build", live: true, projects: ["/a", "/b"], map: map as never } });
     expect(r).toMatchObject({ live: true, again: 3000, message: undefined });
     expect(s.args).toEqual({ cwd: "/a", graph: "build" });
     expect(s.projects).toEqual(["/a", "/b"]);
+  });
+
+  it("takes only the target from the agent's mshr_map result, which has no map data", () => {
+    const s = new MapState();
+    s.aim({ content: [{ type: "text", text: "1 nodes: 1 pending" }], structuredContent: { cwd: "/a", picked: false, graph: "build", projects: ["/a"] } });
+    expect(s.args).toEqual({ cwd: "/a", graph: "build" });
+    expect(s.projects).toEqual(["/a"]);
+  });
+
+  it("keeps the host's text to show when the screen cannot read the map itself", () => {
+    const s = new MapState();
+    s.heard({ content: [{ type: "text", text: "9 nodes: 3 claimed" }], structuredContent: { cwd: "/a", picked: true, graph: "" } });
+    expect(s.args).toEqual({ cwd: "/a", graph: "" });
+    expect(s.unreadable({ code: -32601, message: "tools/call is not allowed" })).toBe("Could not read the map data from this app (tools/call is not allowed).\n\n9 nodes: 3 claimed");
+    s.pick("/b");
+    expect(s.unreadable(new Error("no answer to tools/call"))).toBe("Could not read the map data from this app (no answer to tools/call).");
   });
 
   it("keeps the project list and a message when there is no graph", () => {
@@ -31,7 +47,7 @@ describe("MapState", () => {
 
   it("asks for the default graph again instead of letting the server switch to the recent one", () => {
     const s = new MapState();
-    const r = s.take({ structuredContent: { cwd: "/a", picked: true, graph: "", open: true }, _meta: { "mshr/map": map as never } });
+    const r = s.take({ structuredContent: { cwd: "/a", picked: true, graph: "", open: true, map: map as never } });
     expect(s.args).toEqual({ cwd: "/a", graph: "" });
     expect(r.again).toBe(10000); // 시작 전 노드가 있으면 덜 자주 다시 읽는다
   });

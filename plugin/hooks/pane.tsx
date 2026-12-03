@@ -106,7 +106,7 @@ export const headline = (nodes: NodeRow[]): string => {
     [count(n => n.status === 'blocked'), 'blocked'],
   ]
   const said = parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`)
-  return `${nodes.length} nodes${said.length ? `: ${said.join(', ')}` : ''}`
+  return `${nodes.length} node${nodes.length === 1 ? '' : 's'}${said.length ? `: ${said.join(', ')}` : ''}`
 }
 
 let tick: { cancel: () => void } | undefined

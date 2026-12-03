@@ -41,7 +41,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[]): string {
   const counts = new Map<string, number>();
   for (const ns of state.nodes.values()) counts.set(ns.status, (counts.get(ns.status) ?? 0) + 1);
   const cost = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
-  const header = `${state.nodes.size} nodes: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}${cost > 0 ? ` · agent cost $${cost.toFixed(2)}` : ""}`;
+  const header = `${state.nodes.size} node${state.nodes.size === 1 ? "" : "s"}: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}${cost > 0 ? ` · agent cost $${cost.toFixed(2)}` : ""}`;
   const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
   const rows = [...state.nodes].map(([id, ns]) => {
     const node = state.graph!.nodes[id]!;

@@ -53,7 +53,7 @@ import {
 import { stringify as stringifyYaml } from "yaml";
 import { renderMapHtml } from "./map.js";
 import { editOps } from "./edits.js";
-import { list, needId, UsageError } from "./input.js";
+import { list, needId, USAGE_EXIT, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
@@ -813,7 +813,7 @@ main(process.argv.slice(2)).then(
   },
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
-    process.exitCode = err instanceof UsageError || err instanceof MissingResult ? 2 : 1;
+    process.exitCode = err instanceof UsageError || err instanceof MissingResult ? USAGE_EXIT : 1;
     traceCall();
   },
 );
