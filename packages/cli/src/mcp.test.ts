@@ -165,7 +165,9 @@ describe("no graph to show", () => {
     for (const name of ["mshr_map", "mshr_map_data"]) {
       const res = await call(run, name, { cwd: "/p", graph: "" });
       expect(res.isError).toBeUndefined();
-      expect(res.structuredContent).toMatchObject({ cwd: "/p", open: true });
+      expect(res.structuredContent).toMatchObject({ cwd: "/p", graph: "", open: true });
+      const auto = await call(run, name, { cwd: "/p" });
+      expect(auto.structuredContent.graph).toBeNull();
       expect(res.structuredContent.error).toContain("No msh graph in /p yet. no default graph");
     }
   });

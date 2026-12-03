@@ -185,7 +185,7 @@ export function mcpHandler({ version, run }: Deps) {
       graph = undefined;
       r = await read(undefined);
     }
-    const base = { cwd, picked: given(args.cwd), graph: graph ?? "", projects: projects() };
+    const base = { cwd, picked: given(args.cwd), graph: absent(r) && typeof args.graph !== "string" ? null : graph ?? "", projects: projects() };
     // 실패는 한 모양으로: 이유(error), 오류인지. 그래프가 생기거나 일시적 실패가 풀리면 보이도록 화면은 계속 다시 읽는다.
     const failed = (message: string, isError: boolean) => ({
       content: [{ type: "text", text: message }],

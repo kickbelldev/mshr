@@ -29,6 +29,35 @@ describe("MapState", () => {
     expect(s.unreadable(new Error("no answer to tools/call"))).toBe("Could not read the map data from this app (no answer to tools/call).");
   });
 
+  it("drops the last map on a host target change, even when the next read fails", () => {
+    const s = new MapState();
+    s.take({ structuredContent: { cwd: "/a", graph: "", map: map as never } });
+    s.heard({ structuredContent: { cwd: "/a", graph: "" } });
+    expect(s.view.map).toBe(map);
+    s.heard({ structuredContent: { cwd: "/b", graph: "" }, content: [{ type: "text", text: "B status" }] });
+    expect(s.view.map).toBeNull();
+    expect(s.failed(new Error("denied"))).toBe(10000);
+    expect(s.view.message).toContain("B status");
+    const r = s.take({ isError: true, content: [{ type: "text", text: "offline" }] });
+    expect(r).toMatchObject({ map: null, again: 10000 });
+    expect(r.message).toContain("offline");
+    expect(r.message).toContain("B status");
+    s.take({ structuredContent: { cwd: "/b", graph: "", map: map as never } });
+    s.pick("/c");
+    expect(s.view.map).toBeNull();
+  });
+
+  it("keeps discovering a graph until the server identifies one", () => {
+    const s = new MapState();
+    const empty = { structuredContent: { cwd: "/new", picked: true, graph: null, open: true, error: "No graph yet" } };
+    s.heard(empty);
+    expect(s.args).toEqual({ cwd: "/new" });
+    expect(s.take(empty).again).toBe(10000);
+    expect(s.args).toEqual({ cwd: "/new" });
+    s.take({ structuredContent: { cwd: "/new", graph: "build", map: map as never } });
+    expect(s.args).toEqual({ cwd: "/new", graph: "build" });
+  });
+
   it("keeps the project list and a message when there is no graph", () => {
     const s = new MapState();
     s.pick("/b");

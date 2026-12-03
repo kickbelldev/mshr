@@ -15,9 +15,13 @@ type Json = Record<string, unknown>;
 const MAP_DATA_TOOL = "mshr_map_data";
 /** mshr_map·mshr_map_data 결과 (packages/cli/src/mcp.ts). map은 mshr_map_data에만 있다. */
 export interface MapResult {
+  isError?: boolean;
   content?: { type: string; text?: string }[];
   structuredContent?: { cwd?: string; picked?: boolean; graph?: string | null; live?: boolean; open?: boolean; error?: string; projects?: string[]; map?: MapData | null };
 }
+type Target = { cwd?: string; graph?: string };
+type MapView = { map: MapData | null; live: boolean; message?: string };
+
 interface Host {
   theme?: string;
   displayMode?: string;
@@ -26,15 +30,22 @@ interface Host {
 
 /** 화면 상태. 호스트와 떼어 시험할 수 있게 따로 둔다. */
 export class MapState {
-  args: { cwd?: string; graph?: string } = {};
+  args: Target = {};
+  view: MapView = { map: null, live: false, message: "Waiting for the graph…" };
   projects: string[] = [];
   /** 마지막 조회만 화면과 타이머를 바꾼다 (패널과 같은 규칙, @mshr/core/latest). */
   readonly reads = new Latest();
 
   pick(project: string): void {
-    this.args = { cwd: project };
-    this.hostText = this.hostError = undefined; // 호스트가 준 글은 그 전 프로젝트의 것이다
+    this.target({ cwd: project });
+  }
+
+  target(args: Target): void {
+    if (args.cwd === this.args.cwd && args.graph === this.args.graph) return;
+    this.args = args;
     this.reads.supersede();
+    this.hostText = this.hostError = undefined;
+    this.view = { map: null, live: false, message: "Loading the map…" };
   }
 
   /** 호스트가 넘긴 mshr_map 결과의 글: 오류면 이유, 아니면 상태 글. 화면이 지도를 못 읽을 때 대신 보인다. */
@@ -46,9 +57,10 @@ export class MapState {
   aim(result: MapResult): { fellBack: boolean } {
     const data = result.structuredContent ?? {};
     // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
-    const fellBack = !!data.error && data.picked === false;
+    const fellBack = !!data.error && data.picked === false && data.graph == null;
     // 보고 있는 그래프를 다음 조회에도 그대로 보낸다. 기본 그래프는 ""로: 서버가 최근 그래프로 바꾸지 않게.
-    if (data.cwd && !fellBack) this.args = { cwd: data.cwd, graph: data.graph ?? "" };
+    if (fellBack) this.target({});
+    else if (data.cwd) this.target(data.graph == null ? { cwd: data.cwd } : { cwd: data.cwd, graph: data.graph });
     if (Array.isArray(data.projects)) this.projects = data.projects;
     return { fellBack };
   }
@@ -56,9 +68,10 @@ export class MapState {
   /** 호스트가 넘긴 mshr_map 결과: 볼 대상을 정하고, 지도를 못 읽을 때 대신 보일 글을 둔다. */
   heard(result: MapResult): void {
     const data = result.structuredContent ?? {};
+    this.aim(result);
     this.hostError = data.error || undefined;
     this.hostText = data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || undefined;
-    this.aim(result);
+    if (!this.view.map) this.view = { map: null, live: false, message: this.hostError ?? "Loading the map…" };
   }
 
   /** 지도 데이터를 부르지 못했을 때 보일 글 */
@@ -67,17 +80,28 @@ export class MapState {
     return `Could not read the map data from this app (${why}).${this.hostText ? `\n\n${this.hostText}` : ""}`;
   }
 
+  failed(err: unknown): number {
+    if (!this.view.map) this.view = { map: null, live: false, message: this.unreadable(err) };
+    return 10000;
+  }
+
   /**
    * mshr_map_data 결과를 받아 다음에 볼 대상을 고친다. 다시 부를 간격(ms, 0이면 안 부름)과 그릴 내용을 돌려준다.
    * 도는 노드가 있으면 3초, 시작 전이거나 에이전트를 기다리는 노드가 있으면 10초마다 (msh run 직후에도 멈추지 않게).
    */
   take(result: MapResult): { map: MapData | null; live: boolean; message?: string; again: number } {
     const data = result.structuredContent ?? {};
-    const map = data.map ?? null;
     const { fellBack } = this.aim(result);
+    if (result.isError) {
+      const reason = data.error || result.content?.map((item) => item.text).join("\n") || "tool call failed";
+      const again = this.failed(reason);
+      return { ...this.view, again };
+    }
+    const map = data.map ?? null;
     const ok = !!map && Array.isArray(map.nodes);
     const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || "No graph yet.";
-    return { map: ok ? map : null, live: !!data.live, message, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
+    this.view = { map: ok ? map : null, live: !!data.live, message };
+    return { ...this.view, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
   }
 }
 
@@ -88,7 +112,6 @@ export function connect(el: HTMLElement, version: string): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let view: ReturnType<typeof mount> | null = null;
   let shown = "";
-  let last: { map: MapData | null; live: boolean; message?: string } = { map: null, live: false, message: "Waiting for the graph…" };
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   const post = (m: Json) => window.parent.postMessage(m, "*");
   // 답이 없는 호스트에 묶여 멈추지 않게 기다릴 시간을 둔다 (서버의 조회 한도 30초보다 길게).
@@ -115,12 +138,13 @@ export function connect(el: HTMLElement, version: string): void {
   const controls = (): Controls => {
     const side = (host.availableDisplayModes ?? []).includes("fullscreen") && host.displayMode !== "fullscreen";
     return {
-      live: last.live,
+      live: state.view.live,
       projects: state.projects,
       cwd: state.args.cwd,
-      message: last.message,
+      message: state.view.message,
       onPick: (p) => {
         state.pick(p);
+        draw();
         refresh();
       },
       onRefresh: refresh,
@@ -137,17 +161,16 @@ export function connect(el: HTMLElement, version: string): void {
   };
 
   function draw(force = false) {
-    const key = JSON.stringify([last, state.projects, state.args]);
+    const key = JSON.stringify([state.view, state.projects, state.args]);
     if (key === shown && !force) return;
     shown = key;
-    if (view) view.update(last.map, controls());
-    else view = mount(el, last.map, controls());
+    if (view) view.update(state.view.map, controls());
+    else view = mount(el, state.view.map, controls());
   }
 
   function show(result: MapResult) {
     clearTimeout(timer);
     const r = state.take(result ?? {});
-    last = { map: r.map, live: r.live, message: r.message };
     draw();
     applyTheme();
     resize();
@@ -163,13 +186,9 @@ export function connect(el: HTMLElement, version: string): void {
       })
       .catch((err: unknown) => {
         if (!state.reads.current(mine)) return;
-        // 화면이 도구를 부르지 못한다 (호스트가 거절하거나 답이 없다): 그린 지도가 없으면 이유와 호스트가 준 상태 글을 보인다.
-        if (!last.map) {
-          last = { map: null, live: false, message: state.unreadable(err) };
-          draw();
-          resize();
-        }
-        timer = setTimeout(refresh, 10000);
+        timer = setTimeout(refresh, state.failed(err));
+        draw();
+        resize();
       });
   }
 
@@ -186,18 +205,14 @@ export function connect(el: HTMLElement, version: string): void {
     // 그 전에 보낸 조회의 늦은 응답은 refresh가 새 조회를 시작하며 버린다 (reads.ask).
     if (m.method === "ui/notifications/tool-result") {
       state.heard((m.params ?? {}) as MapResult);
-      if (!last.map) {
-        last = { map: null, live: false, message: state.hostError ?? "Loading the map…" };
-        draw();
-      }
+      draw();
       return refresh();
     }
     if (m.method === "ui/notifications/tool-input") {
-      const a = m.params?.arguments as { cwd?: string; graph?: string } | undefined;
-      if (a?.cwd) {
-        state.args = a;
-        state.reads.supersede();
-      }
+      clearTimeout(timer);
+      state.reads.supersede();
+      state.target((m.params?.arguments ?? {}) as Target);
+      draw();
       return;
     }
     if (m.method === "ui/notifications/host-context-changed") {
