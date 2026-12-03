@@ -1,4 +1,5 @@
-import type { TimedEvent } from "./events.js";
+import { eventsSincePlan } from "./plan.js";
+import { type TimedEvent } from "./events.js";
 import type { Budget, GraphSpec } from "./types.js";
 
 /**
@@ -11,17 +12,10 @@ export interface BudgetUse {
 }
 
 export function budgetUse(events: TimedEvent[]): BudgetUse {
-  let start = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i]!.type === "plan") {
-      start = i;
-      break;
-    }
-  }
   let graph: GraphSpec | null = null;
   let usd = 0;
   let runs = 0;
-  for (const e of events.slice(start)) {
+  for (const e of eventsSincePlan(events)) {
     if (e.type === "plan" || e.type === "patch") graph = e.graph;
     // msh가 띄운 agent 실행만 start가 있다 (호스트·멤버 노드는 ready → claim).
     else if (e.type === "start" && e.key !== "" && graph?.nodes[e.id]?.agent !== undefined) runs++;

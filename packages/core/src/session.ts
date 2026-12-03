@@ -1,6 +1,7 @@
+import { replaceFile } from "./atomic-file.js";
 import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Refusal, transition } from "./assign.js";
 import { deriveState, type GraphState } from "./state.js";
@@ -89,9 +90,7 @@ export function editMembers<T>(store: Store, fn: (members: Members, state: Graph
   return store.withLock(() => {
     const members = loadMembers(store);
     const out = fn(members, deriveState(store.events()));
-    const tmp = `${file(store)}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(members, null, 2) + "\n");
-    renameSync(tmp, file(store));
+    replaceFile(file(store), JSON.stringify(members, null, 2) + "\n");
     return out;
   });
 }

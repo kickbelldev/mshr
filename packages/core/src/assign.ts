@@ -1,3 +1,4 @@
+import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import type { Event } from "./events.js";
 import { deriveState, type GraphState, type NodeState } from "./state.js";
@@ -27,7 +28,7 @@ export type Command =
    */
   | { type: "claim"; id: string; token: string; by?: { name: string; session: string }; workspace?: string; base?: string }
   /** 리드가 노드를 직접 맡는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
-  | { type: "takeover"; id: string; token: string }
+  | { type: "takeover"; id: string; token: string; planId: string }
   /**
    * 배정을 거둔다. ids를 주면 그 노드들, session을 주면 그 멤버 세션이 쥔 노드 전부 (같은 이름의 다른 세션 것은 아니다).
    * token은 잠금 안에서 본 것을 쓴다.
@@ -107,6 +108,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       ];
     }
     case "takeover": {
+      assertPlan(state.planId, cmd.planId);
       if (!isAgent(state, cmd.id)) throw new Refusal("not-agent", `not an agent node: ${cmd.id}`);
       const ns = state.nodes.get(cmd.id)!;
       if (!["ready", "failed", "claimed"].includes(ns.status)) {

@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,7 +25,7 @@ const alive = (pid: number) => {
 };
 function workerPids(root: string): number[] {
   const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith("worker.pid"));
-  return files.map((f) => Number(readFileSync(join(root, f), "utf8").trim())).filter((pid) => pid > 0 && alive(pid));
+  return files.map((f) => Number(JSON.parse(readFileSync(join(root, f), "utf8")).pid)).filter((pid) => pid > 0 && alive(pid));
 }
 afterEach(() => {
   for (const until = Date.now() + 8_000; Date.now() < until; ) {
@@ -368,4 +368,121 @@ nodes:
     for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`ask-${i}:`);
     for (const i of [1, 2, 3, 4, 5, 6]) expect(graph).toContain(`askedBy: m${i}`);
   });
+});
+
+it("keeps exactly one of two concurrent plans from different files", async () => {
+  const attempts = ["a", "b"].map((id) => {
+    writeFileSync(join(dir, id + ".yaml"), JSON.stringify({ version: 1, nodes: { [id]: { run: "pwd" } } }));
+    return new Promise<{ id: string; ok: boolean; stderr: string }>((resolve) => {
+      execFile(process.execPath, [CLI, "plan", id + ".yaml"], { cwd: dir }, (error, _, stderr) => {
+        resolve({ id, ok: !error, stderr });
+      });
+    });
+  });
+  const results = await Promise.all(attempts);
+  const winners = results.filter((r) => r.ok);
+  expect(winners).toHaveLength(1);
+  expect(results.find((r) => !r.ok)?.stderr).toContain("--replace");
+  const events = readFileSync(join(dir, ".mshr", "events.jsonl"), "utf8").trim().split("\n");
+  expect(events).toHaveLength(1);
+  expect(JSON.parse(events[0]!).source).toBe(winners[0]!.id + ".yaml");
+});
+
+it("reports the first failure again after replanning the same node", () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { check: { run: "exit 1" } } }));
+  for (let i = 0; i < 2; i++) {
+    msh("plan");
+    msh("run", "--foreground");
+    expect(json("wait", "--timeout", "5").reason).toBe("failed");
+    expect(json("map").nodes[0].status).toBe("failed");
+  }
+});
+
+it("requires the reviewed plan ID for takeover even when the command starts after replacement", () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { x: { agent: "review" } } }));
+  msh("plan");
+  msh("run", "--foreground");
+  const old = json("task", "x").task.planId;
+  msh("plan");
+  msh("run", "--foreground");
+  const id = json("task", "x").task.planId;
+  expect(id).not.toBe(old);
+  expect(msh("task", "x")).toContain("--takeover --plan " + id);
+  for (const verb of ["done", "fail"]) {
+    expect(() => msh(verb, "x", "--takeover")).toThrow(/requires --plan/);
+    expect(() => msh(verb, "x", "--takeover", "--plan", old, "--file", "missing")).toThrow(/plan was replaced/);
+  }
+  expect(() => msh("__worker", "abc")).toThrow(/valid plan ID/);
+  expect(json("status").nodes.x.status).toBe("ready");
+  msh("done", "x", "--takeover", "--plan", id, "--summary", "current");
+  expect(json("status").nodes.x.summary).toBe("current");
+});
+
+it("merges concurrent budget edits across a run and refreshes graph.json", async () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { x: { agent: "review" } } }));
+  msh("plan");
+  const commands = [["budget", "--usd", "7"], ["run", "--foreground"], ["budget", "--runs", "3"]];
+  await Promise.all(commands.map(args => new Promise<void>((resolve, reject) => {
+    execFile(process.execPath, [CLI, ...args], { cwd: dir }, err => err ? reject(err) : resolve());
+  })));
+  const expected = { usd: 7, agentRuns: 3 };
+  expect(json("budget").budget).toEqual(expected);
+  expect(JSON.parse(readFileSync(join(dir, ".mshr", "graph.json"), "utf8")).budget).toEqual(expected);
+});
+
+it("reports committed edits even when the graph snapshot cannot be refreshed", () => {
+  msh("add", "a", "--run", "pwd");
+  const path = join(dir, ".mshr", "graph.json");
+  rmSync(path);
+  mkdirSync(path);
+  const edit = spawnSync(process.execPath, [CLI, "add", "b", "--run", "pwd", "--json"], { cwd: dir, encoding: "utf8" });
+  expect(edit.status).toBe(0);
+  expect(JSON.parse(edit.stdout).ok).toBe(true);
+  expect(edit.stderr).toContain("MSHR_SNAPSHOT");
+  expect(json("status").nodes.b.status).toBe("pending");
+  rmSync(path, { recursive: true });
+  msh("add", "c", "--run", "pwd");
+  expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).nodes)).toEqual(["a", "b", "c"]);
+});
+
+it("warns once on wait and after completion without losing the result or mixing graphs", () => {
+  const call = (...args: string[]) => spawnSync(process.execPath, [CLI, "-g", "g", ...args, "--json"], { cwd: dir, encoding: "utf8" });
+  msh("-g", "g", "add", "x", "--agent", "review");
+  msh("-g", "g", "run", "--foreground");
+  const { task } = json("-g", "g", "next");
+  const file = join(dir, ".mshr", "graphs", "g", "worker.pid");
+  writeFileSync(file, JSON.stringify({ host: "other-host", id: "old", pid: process.pid, started: "old" }));
+  const wait = call("wait", "--timeout", "0.5");
+  expect(wait.status).toBe(0);
+  expect(JSON.parse(wait.stdout)).toMatchObject({ reason: "timeout", workerWarnings: [expect.stringContaining("msh -g g unlock")] });
+  expect(wait.stderr.match(/another host/g)).toHaveLength(1);
+  const done = call("done", "x", "--claim", task.claim);
+  expect(done.status).toBe(0);
+  expect(JSON.parse(done.stdout).workerWarnings[0]).toContain("worker not started");
+  expect(json("-g", "g", "status").nodes.x.status).toBe("succeeded");
+  writeFileSync(file, "{");
+  expect(call("unlock").stderr).toContain("msh -g g unlock --corrupt-worker");
+  expect(call("unlock", "--corrupt-worker").status).toBe(0);
+  expect(existsSync(file)).toBe(false);
+});
+
+it.each(["main", "review team"])("pins recovery to the requested project and graph %s despite inherited settings", (graph) => {
+  const target = join(dir, "Bob's project");
+  mkdirSync(target);
+  msh("-C", target, "-g", graph, "init");
+  msh("-C", dir, "-g", "other", "init");
+  const other = join(dir, ".mshr", "graphs", "other", "worker.pid");
+  const damaged = join(target, ".mshr", ...(graph === "main" ? [] : ["graphs", graph]), "worker.pid");
+  writeFileSync(other, "{");
+  writeFileSync(damaged, "{");
+  const env = { ...process.env, MSHR_GRAPH: "other", MSHR_ROOT: dir };
+  const call = spawnSync(process.execPath, [CLI, "-C", target, "-g", graph, "unlock"], { cwd: dir, env, encoding: "utf8" });
+  const command = call.stderr.trim().split("before using ").at(-1)!;
+  expect(command).toContain("unlock --corrupt-worker -C ");
+  execFileSync("sh", ["-c", 'msh() { "$NODE" "$ENTRY" "$@"; }; ' + command], {
+    cwd: dir, env: { ...env, NODE: process.execPath, ENTRY: CLI },
+  });
+  expect(existsSync(damaged)).toBe(false);
+  expect(existsSync(other)).toBe(true);
+  rmSync(other);
 });

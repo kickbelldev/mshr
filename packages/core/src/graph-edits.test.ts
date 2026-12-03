@@ -1,0 +1,65 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { addQuestion, applyEdits, questionState, updateBudget } from "./graph-edits.js";
+import { beginRun, installPlan } from "./lifecycle.js";
+import { readCursor } from "./cursor.js";
+import { deriveState } from "./state.js";
+import { Store } from "./store.js";
+import { pollWait, touchedSince } from "./wait.js";
+
+let store: Store;
+const graph = { version: 1 as const, nodes: { a: { agent: "review" } } };
+beforeEach(() => {
+  store = Store.init(mkdtempSync(join(tmpdir(), "mshr-edits-")));
+  installPlan(store, graph, "plan.yaml");
+});
+afterEach(() => rmSync(store.root, { recursive: true, force: true }));
+
+it("returns the released session and resumes only a started plan, including the first plan", () => {
+  const ops = [{ op: "rerun" as const, id: "a" }];
+  expect(applyEdits(store, ops).resume).toBeUndefined();
+  const { planId } = beginRun(store)!;
+  store.append({ type: "ready", id: "a", key: "k" });
+  store.append({ type: "claim", id: "a", token: "secret", by: "alice", session: "s1" });
+  expect(applyEdits(store, ops)).toMatchObject({ source: "plan.yaml", resume: planId, released: [["a", "alice", "s1"]] });
+  expect(updateBudget(store, { usd: 5 })).toBe(planId);
+  beginRun(store);
+  expect(updateBudget(store, { agentRuns: 2 })).toBe(planId);
+  expect(deriveState(store.events()).graph?.budget).toEqual({ usd: 5, agentRuns: 2 });
+});
+
+it("never returns a different question's answer when an ID is reused", () => {
+  const first = addQuestion(store, "dev", "first")!;
+  applyEdits(store, [{ op: "remove", id: first.id }]);
+  const next = addQuestion(store, "dev", "second")!;
+  expect(next.id).toBe(first.id);
+  expect(questionState(store, first).kind).toBe("removed");
+  expect(questionState(store, next).kind).toBe("current");
+  installPlan(store, graph, "plan.yaml");
+  expect(questionState(store, next).kind).toBe("replanned");
+});
+
+it("prioritizes a ready agent over timeout and records the delivered cursor", () => {
+  beginRun(store);
+  store.append({ type: "ready", id: "a", key: "k" });
+  expect(pollWait(store, readCursor(store), 0)?.reason).toBe("agent");
+  expect(readCursor(store)).toBe(store.events().length);
+});
+
+it("returns cached answers and limits file warnings to the active plan", () => {
+  const q = addQuestion(store, "dev", "question")!;
+  store.append({ type: "finish", id: q.id, status: "cached", summary: "answer" });
+  expect(questionState(store, q)).toMatchObject({ answered: true, summary: "answer" });
+  store.append({ type: "touched", node: q.id, team: "dev", files: ["a"], outside: [{ file: "a", owner: "ops" }] });
+  installPlan(store, graph, "plan.yaml");
+  expect(touchedSince(store.events())).toEqual([]);
+});
+
+it("replaces the question identity even when a patch copies the old spec", () => {
+  const q = addQuestion(store, "dev", "first")!;
+  const node = deriveState(store.events()).graph!.nodes[q.id]!;
+  applyEdits(store, [{ op: "replace", id: q.id, node: { ...node, agent: "second" } }]);
+  expect(questionState(store, q).kind).toBe("removed");
+});

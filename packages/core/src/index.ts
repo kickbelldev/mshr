@@ -19,13 +19,13 @@ export {
   type FailOptions,
 } from "./agent.js";
 export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
-export { workerMain, workerPid } from "./worker.js";
+export { workerMain } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, StaleGraph, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
 export { summarize } from "./engine.js";
 export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveRunner, runnerName } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
-export { claimNext as claimAgentNode, describeTask, viewTask, type ClaimOptions } from "./agent.js";
+export { claimNext as claimAgentNode, describeTask, checkAssignment, MissingResult, viewTask, type ClaimOptions } from "./agent.js";
 export { canTake, ownerLabel, routeOf, type Route } from "./runners.js";
 export { globsOverlap } from "./graph.js";
 export {
@@ -82,10 +82,16 @@ export {
   type TerminalAdapter,
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
-export { expandReviews, expandTemplates, fillVars, planWarnings } from "./graph.js";
+export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).
 export { isGitRepo, isolationOf, keptWorktrees, retryKeptWorktrees, RETRY_KEPT_COMMAND, sharePaths, worktreePath, type KeptWorktree, type ApplyPlan, type WorktreeOwner, type SyncResult } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch, type Pace, paceOf } from "./map.js";
 export { Latest } from "./latest.js";
+export { beginRun, installPlan, workerPid } from "./lifecycle.js";
+export { currentPlan, validPlanId } from "./plan.js";
+export { readCursor } from "./cursor.js";
+export { pollWait, touchedSince } from "./wait.js";
+export { addQuestion, questionState, applyEdits, editTeam, updateBudget } from "./graph-edits.js";
+export { workerStatus } from "./worker-file.js";

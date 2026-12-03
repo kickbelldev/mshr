@@ -1,5 +1,6 @@
+import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
-import type { FinishStatus, TimedEvent } from "./events.js";
+import { type FinishStatus, type TimedEvent } from "./events.js";
 import { deriveState, isTerminal, type NodeState, type Transition } from "./state.js";
 import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
@@ -69,6 +70,7 @@ export interface MapPatch {
 export interface MapData {
   source?: string;
   graph?: string;
+  planId?: string;
   startedAt: string;
   /**
    * 계획부터의 초. 아직 열린 구간(도는 중, 기다리는 중)이 있으면 조회 시각까지, 다 끝났으면 마지막 이벤트까지.
@@ -112,16 +114,9 @@ const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "r
 
 /** now: 조회 시각 (ms). 열린 구간은 여기까지 잰다. */
 export function buildMapData(events: TimedEvent[], graphName?: string, now = Date.now()): MapData | null {
-  let first = -1;
-  for (let i = events.length - 1; i >= 0; i--) {
-    if (events[i]!.type === "plan") {
-      first = i;
-      break;
-    }
-  }
-  if (first < 0) return null;
-  const evs = events.slice(first);
-  const plan = evs[0] as Extract<TimedEvent, { type: "plan" }>;
+  const current = currentPlan(events);
+  if (!current) return null;
+  const { index: first, event: plan } = current;
   const t0 = Date.parse(plan.ts);
   const at = (e: TimedEvent) => Math.max(0, (Date.parse(e.ts) - t0) / 1000);
 
@@ -199,9 +194,9 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       }
     }
   };
-  const state = deriveState(evs, follow);
+  const state = deriveState(events, follow, first);
 
-  const last = evs.at(-1)!;
+  const last = events.at(-1)!;
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
   const runners: Record<string, string> = {};
@@ -247,6 +242,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
   return {
     ...(plan.source ? { source: plan.source } : {}),
     ...(graphName ? { graph: graphName } : {}),
+    planId: current.id,
     startedAt: plan.ts,
     duration,
     nodes,

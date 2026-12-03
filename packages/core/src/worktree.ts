@@ -1,7 +1,8 @@
+import { replaceFile } from "./atomic-file.js";
 import { mshCommand } from "./commands.js";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { sha256 } from "./hash.js";
@@ -386,9 +387,7 @@ export function keptWorktrees(store: Store): KeptWorktree[] {
 
 function editKept(store: Store, fn: (list: KeptWorktree[]) => KeptWorktree[]): void {
   store.withLock(() => {
-    const tmp = `${keptFile(store)}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
-    renameSync(tmp, keptFile(store));
+    replaceFile(keptFile(store), JSON.stringify(fn(keptWorktrees(store)), null, 2) + "\n");
   });
 }
 

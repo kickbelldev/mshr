@@ -64,10 +64,10 @@ const who = (n: MapNode) => {
 };
 
 /**
- * 같은 이름으로 계획을 교체하면 startedAt이 바뀐다. 같은 계획을 다시 읽을 때만 화면 상태를 유지한다.
+ * 같은 이름으로 계획을 교체하면 planId이 바뀐다. 같은 계획을 다시 읽을 때만 화면 상태를 유지한다.
  */
 export const targetOf = (data: MapData, controls: Controls): string =>
-  JSON.stringify([controls.cwd ?? "", data.graph ?? "", data.startedAt]);
+  JSON.stringify([controls.cwd ?? "", data.graph ?? "", data.planId ?? data.startedAt]);
 
 type Selection = Pick<MapNode, "id" | "origin" | "removed">;
 

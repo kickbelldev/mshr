@@ -1,8 +1,8 @@
 # mshr 설계
 
-작성: 2026-11-26 · 갱신: 2026-11-30 · 상태: 0.x (아래 "범위"에 구현된 것과 나중 것을 정리)
+작성: 2026-11-26 · 갱신: 2026-12-02 · 상태: 0.x (아래 "범위"에 구현된 것과 나중 것을 정리)
 
-mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 가져다 쓰는 **작업 그래프 런타임**이다. 에이전트 자체가 아니라, 에이전트가 셸에서 부르는 CLI(`msh`)와 그 사용법을 알려주는 스킬로 제공한다. MCP 서버는 나중에 같은 엔진 위의 얇은 래퍼로 추가한다.
+mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 가져다 쓰는 **작업 그래프 런타임**이다. 에이전트 자체가 아니라, 에이전트가 셸에서 부르는 CLI(`msh`)와 그 사용법을 알려주는 스킬로 제공한다. MCP 서버도 CLI에 포함되며 같은 엔진을 사용한다.
 
 ## 왜 만드나
 
@@ -16,6 +16,21 @@ mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 �
 | 수정 연산으로 재계획 | 그래프 전체를 다시 쓰지 않고 노드 추가, 삭제, 연결 변경 연산만 적용한다. |
 | 요약만 반환 | 에이전트에게는 짧은 요약만 돌려주고, 원문 로그는 필요할 때만 조회한다. |
 | 에이전트 비종속 | 특정 에이전트나 모델 API에 묶이지 않는다. v0의 런타임은 LLM을 직접 부르지 않는다. |
+
+## 설계 원칙
+
+같은 그래프 기록과 요청에는 어느 클라이언트에서든 같은 실행·배정 결과가 나와야 한다. 그래프 상태를 보고 무엇을 허용하거나 계속할지 정하는 규칙은 `@mshr/core`에 둔다. CLI는 인자·파일을 해석하고 Core가 반환한 결과를 터미널, JSON, MCP에 전달한다. 지도와 플러그인은 Core가 계산한 상태를 표시한다.
+
+| 요청 | Core가 결정하는 것 | 호출자가 하는 일 |
+|---|---|---|
+| 계획 등록과 실행 | 계획 검증, 교체 허용 여부, 워커가 이어갈 계획과 소유권 | 파일 읽기, 워커 프로세스 시작 |
+| 편집·팀·예산 변경 | 변경 기록, 해제된 배정, 재실행할 계획 | 명령을 연산으로 변환, 해당 세션에 알림 |
+| 질문과 완료·실패 | 질문의 유효성, 배정 토큰과 인계 권한, 결과 수락 여부 | 입력 파일 읽기 전 Core에 사전 확인 요청, 결과 전달 |
+| 대기와 조회 | 실패·예산·조직 신호의 우선순위, 대기 종료 사유, 지도에 표시할 전이 | 터미널 동기화, 대기 간격과 출력 형식 선택 |
+
+편집 전 상태를 읽고 변경을 기록한 뒤 재실행 대상을 정하는 과정은 Core가 한 그래프 잠금 안에서 끝낸다. 호출자는 반환된 계획 ID를 그대로 전달한다. 워커가 늦게 시작하면 Core가 소유권을 얻을 때 계획 ID를 다시 확인한다.
+
+새 규칙은 Core API만으로 허용·거절 조건을 시험한다. 계획 교체나 배정 변경을 다룰 때는 같은 노드 ID를 다시 쓴 경우도 포함한다. CLI와 번들에서는 같은 요청의 종료 코드와 JSON, 지도와 상태 조회가 일치하는지 확인한다.
 
 ## 1. 그래프 파일
 
@@ -77,7 +92,7 @@ agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/s
 | 지금 | 명령 | 조건 | 다음 |
 | --- | --- | --- | --- |
 | ready | claim | 리드 또는 멤버 | claimed (새 token; 멤버 worktree를 맞춘 커밋 base) |
-| ready, failed, claimed | takeover | 리드 (`--takeover`) | claimed (새 token, 이전 배정은 끝남) |
+| ready, failed, claimed | takeover | 리드 (`--takeover --plan <id>`) | claimed (새 token, 이전 배정은 끝남) |
 | claimed | revoke | msh release, 멤버 종료, 재배정 (잠금 안에서 본 token으로) | ready |
 | claimed | stage | 같은 token | claimed (반영 예정 커밋과 반영 계획) |
 | claimed | applied | 같은 token, stage한 커밋 | claimed (체크포인트) |
@@ -85,7 +100,7 @@ agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/s
 | claimed | fail | 같은 token | failed |
 | 무엇이든 | plan, patch, reset, rerun, requeue | | pending (이전 token은 죽음, 그래프 판이 오름) |
 
-- **토큰 없이 배정을 끝내는 길은 없다.** `msh next`, `msh work`가 받은 token이 든 `msh done/fail --claim <token>` 명령을 그대로 출력한다. 리드가 직접 끝낼 때는 `--takeover`로 자기 token을 받는다. 그래서 늦게 도착한 이전 담당자의 완료는 늘 거절되고 아무것도 기록되지 않는다. 마무리 명령은 CLI가 만들고, token은 그 배정을 쥔 세션에게만 보인다 (`msh task <id>`: 멤버 터미널의 세션 id가 배정의 세션일 때, 리드는 리드가 쥔 배정). token이 없다고 `--takeover`로 바꿔 내밀지 않는다: takeover는 쥔 멤버의 배정을 끝내고 그 worktree를 반영하지 않는 별개의 결정이라 따로 표시한다. `msh done/fail`은 `--file`, `--result-file`을 읽기 전에 배정부터 확인하고, core가 잠금 안에서 한 번 더 확인한다.
+- **토큰 없이 배정을 끝내는 길은 없다.** `msh next`, `msh work`가 받은 token이 든 `msh done/fail --claim <token>` 명령을 그대로 출력한다. 리드가 직접 끝낼 때는 `--takeover --plan <id>`로 자기 token을 받는다. 그래서 늦게 도착한 이전 담당자의 완료는 늘 거절되고 아무것도 기록되지 않는다. 마무리 명령은 CLI가 만들고, token은 그 배정을 쥔 세션에게만 보인다 (`msh task <id>`: 멤버 터미널의 세션 id가 배정의 세션일 때, 리드는 리드가 쥔 배정). token이 없다고 `--takeover --plan <id>`로 바꿔 내밀지 않는다: takeover는 쥔 멤버의 배정을 끝내고 그 worktree를 반영하지 않는 별개의 결정이라 따로 표시한다. `msh done/fail`은 `--file`, `--result-file`을 읽기 전에 배정부터 확인하고, core가 잠금 안에서 한 번 더 확인한다.
 - **배정이 쓸 작업 공간은 claim 때 확정된다.** claim 이벤트에 멤버 worktree 경로와 맞춘 커밋(base)이 함께 기록되고(없으면 null), 완료는 members.json을 다시 찾지 않고 이 값을 그대로 쓴다. 이 필드가 없는 멤버 배정은 예전 형식이라 완료를 받지 않는다 (아직 배포 전이라 이관하지 않는다: `msh release` 후 다시 받는다).
 - **완료는 잠금 하나 안에서 한다.** `msh done`은 배정 확인, 작업 공간 커밋, 산출물 확인, 반영, 완료 기록을 그래프 잠금 하나 안에서 한 번 읽은 상태로 한다. 그 사이 배정이 넘어가거나 노드가 바뀌거나 그래프가 초기화될 수 없다.
 - **멤버가 하는 일은 배정에서 나온다.** members.json에는 세션 정보(세션 id, 팀, 역할, 터미널)만 있고, worktree 경로는 세션 id에서 나오며, 지금 쥔 노드와 반영 기준 커밋은 이벤트 로그의 claim에 있다.
@@ -107,7 +122,7 @@ agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/s
    - 계획을 세울 때 이미 겹치면(사용자 편집 포함): 아무것도 쓰지 않고 노드를 실패로 기록한다. 멤버의 변경은 커밋으로 남는다.
    - stage 뒤 설치하려는데 누가 같은 경로를 바꿔 전도 후도 아니면: 아무것도 더 기록하지 않고 배정과 stage를 그대로 둔다. 안내대로 `git restore`로 경로를 되돌리면 같은 `msh done`이 이어서 설치한다.
 6. **작업 공간은 배정에, 배정은 세션에 묶인다.** 반영할 worktree와 기준 커밋은 claim 때 기록된 값만 쓴다. 멤버는 배정을 하나만 쥔다: 쥔 배정이 있으면 `msh work`는 새 노드를 주지 않고 그 배정을 다시 보여 주므로, 끝나기 전에 그 worktree가 다른 배정을 위해 맞춰지지 않는다. 멤버 세션은 core의 `session.ts`가 만들고 찾고 끝낸다: 등록할 때 고유 세션 id를 주고, 세션과 worktree를 기록·준비한 뒤에만 터미널을 띄워 `MSHR_SESSION`으로 넘긴다 (그래서 등록이 끝나기 전에 그 세션으로 배정받을 길이 없다). 세션 id를 준 호출은 그 세션이 지금 등록돼 있을 때만 무엇이든 바꾸고, 주지 않은 호출은 새 세션 등록뿐이다 (살아 있는 같은 이름이 있으면 거절). claim은 이름과 세션을 함께 기록하고, 회수는 세션 단위로 하며, 멈췄거나 바뀐 세션은 claim하지도 token을 보지도 못한다. 세션 id가 없는 예전 members.json은 거절한다. worktree 경로도 고유 id로 나눈다 (`<그래프>/members/<멤버>/<세션>`, 헤드리스는 `<그래프>/runs/<노드>/<시도 id>`). 그래서 같은 이름으로 다시 띄운 멤버와 러너가 옛 세션의 배정이나 worktree를 건드리지 않는다. 세션은 등록할 때 일할 곳(자기 worktree 또는 본 트리)이 정해지고 바뀌지 않는다: 배정의 작업 공간은 팀의 지금 설정이 아니라 세션에서 나오고, 격리 방식이 다른 팀으로의 이동(`msh move`, `msh work --team`, 팀 합치기)은 거절한다 (열린 터미널이 그 자리에서 일하기 때문). 작업 보존 규칙은 `preserveWork` 하나다: 커밋하지 않은 수정과, 마지막으로 본 트리와 같았던 지점(`refs/mshr/clean/<id>`: 맞춘 스냅숏이나 반영된 커밋) 이후의 커밋은 `refs/mshr/kept/<세션 또는 시도 id>/<커밋>`에 붙잡는다. worktree를 다시 맞추기 전(`syncWorktree`), 지우기 전(`retireWorktree`, 지우는 길은 이것 하나), 반영이 충돌해 커밋을 알리는 때 이 규칙을 쓰고, 멤버와 헤드리스 실행이 같이 쓴다. 보존하지 못하면 맞추거나 지우지 않고 그 경로와 이유를 알리며, 그 worktree는 주인(멤버 세션 또는 실행 시도)과 함께 `.mshr/kept-worktrees.json`에 남고, 고친 뒤 `msh worktrees clean`이 남긴 것만 다시 정리한다 (살아 있는 세션과 실행은 건드리지 않는다). 기록과 재시도는 `worktree.ts`가 맡아 멤버와 헤드리스 실행이 같이 쓴다. 헤드리스 시도의 worktree는 start가 승인된 뒤에 만든다. 작업 공간 기록이 없는 예전 형식의 멤버 배정은 완료를 받지 않는다.
-7. **token은 쥔 쪽만 본다.** 상태 조회 출력(`msh show --json` 등)은 token과 반영 계획을 뺀 상태를 낸다. core API는 문자열 token이나 `takeover: true`만 받고, 토큰 없는 finish 기록은 워커의 실행 결과(running)와 대기 중 노드의 캐시·건너뛰기만 받는다. `msh task`는 `--as`가 없으면 멤버 터미널의 `MSHR_MEMBER`로 보고, 호출한 터미널의 세션 id(`MSHR_SESSION` 또는 `--session`)가 그 배정의 세션일 때만 token을 보여 준다 (core의 `viewTask`).
+7. **token은 쥔 쪽만 본다.** 상태 조회 출력(`msh show --json` 등)은 token과 반영 계획을 뺀 상태를 낸다. core API는 문자열 token이나 `takeover: true`와 `planId`의 조합만 받고, 토큰 없는 finish 기록은 워커의 실행 결과(running)와 대기 중 노드의 캐시·건너뛰기만 받는다. `msh task`는 `--as`가 없으면 멤버 터미널의 `MSHR_MEMBER`로 보고, 호출한 터미널의 세션 id(`MSHR_SESSION` 또는 `--session`)가 그 배정의 세션일 때만 token을 보여 준다 (core의 `viewTask`).
 
 보장하지 않는 것: Git이 파일 하나를 쓰는 도중에 프로세스가 죽어 그 파일이 비거나 일부만 남은 경우. 다시 done하면 충돌로 멈추고 (배정은 그대로 남는다), 안내에 나오는 `git restore --source=refs/mshr/plans/... --worktree -- <경로>`로 계획한 내용을 되돌려 놓은 뒤 다시 done한다. 설치 중에 멈추면 다시 done할 때까지 일부 경로만 바뀐 본 트리가 보인다. msh 밖에서 본 트리를 고치는 것은 잠금을 거치지 않으므로, Git이 확인한 직후와 쓰기 사이의 아주 짧은 틈은 막지 못한다 (그 밖의 겹침은 충돌로 알릴 뿐 합치지 않는다). 기존 파일의 0600 같은 권한은 `git checkout`처럼 umask로 바뀐다.
 
@@ -142,7 +157,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 13. `msh members down`, 같은 이름 재등록, 띄우기 실패, 헤드리스 실행의 끝이 각자 worktree를 지웠다: `retireWorktree` 하나로 모으고, 반영 안 된 작업은 `preserveWork`로 ref에 남긴다. 남기지 못하면(예: `index.lock`) 지우지 않고 경로와 이유를 알린다.
 15. worktree를 다시 맞출 때(`syncWorktree`) 남은 작업을 따로 커밋만 하고 ref 없이 버렸다: 같은 `preserveWork`로 붙잡는다.
 16. `msh team rm`도 살아 있는 멤버 검사와 그래프 수정이 따로였다: 합치기와 함께 core(`removeTeam`, `mergeTeams`)가 한 잠금 안에서 한다.
-17. 오류 메시지와 멤버 터미널로 보내는 알림의 msh 명령에는 `-g`가 붙지 않았다: 출력, 오류, 알림, JSON의 `commands`가 모두 `render.ts`의 `qualify`/`mshCommand` 하나를 거친다.
+17. 오류 메시지와 멤버 터미널로 보내는 알림의 msh 명령에는 `-g`가 붙지 않았다: 출력, 오류, 알림, JSON의 `commands`가 모두 `core/commands.ts`의 `mshCommand` 하나를 거친다.
 18. 남긴 worktree의 기록과 재시도가 멤버 세션 쪽에만 있어, 헤드리스 실행이 남긴 것은 다시 찾을 수 없었고 재시도 안내가 다른 멤버까지 멈추는 `msh members down`이었다: `worktree.ts`의 `retireWorktree`가 모든 주인의 것을 기록하고, `msh worktrees clean`이 남긴 것만 다시 정리한다.
 14. T3 Code 어댑터는 env를 넘기지 못해 부트 메시지에 변수를 적는다: `MSHR_SESSION`도 함께 적는다.
 
@@ -160,9 +175,9 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `engine.ts` |
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/patch.ts` (그래프) | `msh team add` (patch) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
-| 안내 명령 | 그래프 이름 | `cli/render.ts` (`mshCommand`, `qualify`) | | | | | 모든 출력·오류·멤버 알림 |
-| 잠금 | 잠금 id | `core/store.ts` | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
-| 그래프와 판 | 그래프 이름, rev | `core/store.ts`(파일), `core/patch.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
+| 안내 명령 | 그래프 이름 | `core/commands.ts` (`mshCommand`) | | | | | 모든 출력·오류·멤버 알림 |
+| 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
+| 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
 
 남겨 둔 것: 질문을 물은 쪽과 답 노트의 작성자는 이름으로 남긴다 (보여 주기와 "자기 질문에는 답하지 않는다" 규칙). 팀 합치기의 인원 검사는 그래프 수정 전에 한다 (한도 안내일 뿐 배정과 본 트리에 영향이 없다).
 
@@ -305,17 +320,32 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 
 ```
 .mshr/
-  graph.json        현재 그래프 스냅샷
+  graph.json        plan·patch 뒤 갱신하는 그래프 사본
   events.jsonl      모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
   runs/<node>/      노드별 출력(log), 프롬프트, 결과, 캐시 판단 이유(key.json)
   cache/<hash>      콘텐츠 주소 캐시
-  worker.pid        백그라운드 워커
+  worker.pid        워커 소유권 JSON (pid, host, id, started)
   graph.lock/       그래프 수정 잠금 (msh 프로세스끼리). 안에 소유자(pid, 호스트, 잠금 id)를 적는다
   tree.lock/        본 트리 쓰기 잠금 (저장소에 하나, 이름 있는 그래프들이 함께 쓴다)
   map.html          msh map이 쓰는 실행 지도
 ```
 
 DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다.
+
+### 계획 교체와 워커 실행
+
+- CLI는 입력을 해석하고 결과를 표시한다. Core의 `lifecycle.ts`는 같은 그래프 잠금 안에서 기존 계획과 워커를 확인하고 새 계획을 기록한다. 워커도 이 잠금 안에서 소유권을 얻고 반납한다. 명령 실행 중에는 잠금을 놓는다.
+- 계획을 등록할 때마다 UUID를 발급한다. `plan.ts`의 `currentPlan`은 ID와 기록 위치를 함께 반환한다. 위치는 현재 계획의 기록을 조회할 때만 쓴다. UUID가 없는 이전 로그는 계획 내용과 기록 시각으로 식별한다. 늦게 시작한 워커는 계획이 교체됐으면 실행하지 않는다. 그래프 버전은 계획을 교체해도 계속 증가한다. 지도는 전체 기록으로 버전을 계산하고 현재 계획의 상태 변화만 표시한다.
+- 리드는 검토한 `msh task <node>`의 ID를 `--takeover --plan <id>`로 전달한다. 같은 노드 ID로 재계획했더라도 옛 ID는 거절한다. 동일 계획 내 재배정까지 구분해야 하는 작업은 `--claim`으로 완료한다.
+- `worker-owner.ts`는 호스트·PID·OS 시작 시각으로 살아 있는 워커를 확인한다. 소유권을 얻을 때마다 별도 UUID를 발급하고, 같은 잠금 안에서 죽은 워커의 실행을 다시 대기열에 넣는다. Linux는 부팅 ID와 프로세스 시작 틱, macOS는 `ps`의 초 단위 시작 시각, Windows는 PowerShell에서 조회한 UTC 시작 틱을 쓴다. 숫자만 남긴 구버전 파일은 살아 있는 PID를 보호한다. 구버전은 새 소유권 JSON을 읽지 못한다. 같은 그래프의 워커를 모두 종료한 뒤 CLI와 플러그인을 함께 갱신한다.
+- `worker-file.ts`는 소유권 파일과 OS 조회를 연결한다. 시작 시각은 잠금 밖에서 조회하고 잠금 안에서 파일의 소유자가 그대로인지 확인한다. 호스트 이름이 다르면 조회와 대기는 계속하되 워커를 새로 띄우지 않는다. 다른 호스트의 실행이 끝났는지 확인한 뒤 `msh unlock`으로 기록을 회수한다. 같은 PID와 시작 시각의 로컬 프로세스가 살아 있으면 회수를 거절한다.
+- 다른 호스트 또는 손상된 워커 기록을 만나면 `wait`와 후속 워커 시작 경로는 표준 오류에 복구 안내를 한 번 표시한다. 복구 명령에는 프로젝트 절대 경로와 그래프 이름을 명시한다. JSON에는 `workerWarnings`를 추가한다. 이미 기록한 완료·실패와 기존 대기 종료 사유는 유지한다.
+- 손상된 `worker.pid`는 자동 회수하지 않는다. 워커가 모두 멈췄는지 확인한 뒤 `msh unlock --corrupt-worker`를 실행한다. 이 옵션은 잠금 안에서 기록이 그대로인지 확인하고 손상된 파일만 지운다. 정상 기록이나 살아 있는 PID가 확인된 기록은 지우지 않는다.
+- 질문 번호는 재사용할 수 있다. 질문을 추가하거나 교체할 때는 새 `questionId`를 발급한다. 대기하던 쪽은 계획 ID와 질문 ID가 모두 일치할 때만 답을 받는다.
+- 예산은 잠금 안에서 최신 값과 요청 필드를 합친다. `wait`는 현재 계획의 실패와 파일 변경만 알린다. `wait.cursor`는 Core가 원자적으로 교체한다.
+- 그래프 변경이 확정되는 시점은 `events.jsonl`에 이벤트를 기록했을 때다. `graph.json`은 조회용 사본이다. 사본 갱신 실패는 경고로 알리고 다음 계획 등록이나 편집 때 다시 만든다. 계획 등록은 대기 커서를 쓰지 않는다. 대기할 때 최신 계획의 시작 위치를 적용한다.
+- `Store`는 그래프별 파일 경로를 관리한다. 잠금 획득과 회수는 `dir-lock.ts`, 이벤트 읽기와 추가는 `journal.ts`에 둔다. 마지막 줄의 쓰기가 끊기면 다음 이벤트를 새 줄에 쓴다. 불완전한 이벤트 자체는 복구할 수 없다.
+
 
 이벤트는 늘 그래프 잠금 안에서 기록한다. 잠금은 한 호스트 안의 msh 프로세스끼리를 위한 것이다: 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않고, 같은 호스트에서 소유자 프로세스가 죽었을 때만 회수한다. 다른 호스트가 쥔 잠금은 살았는지 알 수 없어 회수하지 않으며, `.mshr/`를 공유 파일 시스템에 두고 여러 호스트가 함께 쓰는 것은 지원하지 않는다. 소유자가 사라진 것을 사람이 확인했으면 `msh unlock`으로 지운다. 잠금은 소유자를 먼저 적은 임시 디렉터리를 제자리로 rename해 잡으므로 소유자 없는 잠금이 생기지 않고, 지울 때도 다른 이름으로 rename한 뒤 지워 빈 디렉터리가 남지 않는다. 죽은 소유자의 잠금 X는 `X.reclaim-<id>` 잠금을 잡은 쪽만 지운다 (`msh unlock`도 같다). 그 회수자가 죽으면 같은 방식으로 한 단계 아래에서 치운다. 본 트리에 쓰는 일은 저장소에 하나인 `.mshr/tree.lock` 안에서 한다 (그래프 잠금 → 본 트리 잠금 순서).
 
@@ -328,8 +358,8 @@ pnpm 모노레포:
 | 패키지 | 역할 |
 |---|---|
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
-| `@mshr/cli` | `msh` 명령. core의 얇은 래퍼 |
-| `@mshr/mcp` (나중) | 같은 엔진을 MCP 도구로 노출 |
+| `@mshr/cli` | `msh` 명령, MCP 서버, 지도 UI |
+| `@mshr/term-*` | 터미널별 멤버 세션 연결 |
 
 `skills/mshr/SKILL.md`는 에이전트에게 언제 그래프를 쓰는지, 위 루프, 실패 시 patch 하는 법을 가르친다.
 
@@ -339,4 +369,4 @@ pnpm 모노레포:
 
 그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`).
 
-나중: MCP 래퍼, 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.
+나중: 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.

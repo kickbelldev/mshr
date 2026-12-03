@@ -444,3 +444,11 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
   }
   return out;
 }
+
+/** 템플릿과 리뷰 노드를 펼친 최종 그래프를 검증한다. */
+export function preparePlan(spec: GraphSpec) {
+  const expanded = expandTemplates(spec);
+  const graph = expandReviews(expanded.graph);
+  const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  return { graph, errors };
+}
