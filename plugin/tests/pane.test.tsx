@@ -309,7 +309,7 @@ test('the pane keeps checking now and then while a teammate holds the last node'
   await clock.advance(10_000)
   expect(msh.reads.length).toBeGreaterThan(before)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /nodes/ }))?.text).toBe('1 nodes: 1 done')
+  expect((await ui.find({ type: 'Text', text: /^\d+ nodes?\b/ }))?.text).toBe('1 node: 1 done')
   await ui.unmount()
 })
 

@@ -1,26 +1,46 @@
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./testdir.js";
 
-import { mapView, mcpHandler } from "./mcp.js";
+import { MAP_DATA_TOOL, MAP_URI, mapView, mcpHandler, TOOLS } from "./mcp.js";
+import { MAP_UI_JS } from "./ui.generated.js";
 
 describe("mshr_map", () => {
-  it("gives the view the map data in _meta, not the model", async () => {
-    const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], pace: "fast", patches: [] };
-    const handle = mcpHandler({
-      version: "0.0.0",
-      run: async (argv) => {
-        if (argv.includes("map")) return { code: 0, stdout: JSON.stringify(map), stderr: "" };
-        if (argv.includes("--json")) return { code: 0, stdout: JSON.stringify({ nodes: { a: { status: "running" } } }), stderr: "" };
-        return { code: 0, stdout: "1 node: 1 running", stderr: "" };
-      },
-    });
-    const res = (await handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: { cwd: "/p" } } })) as any;
-    expect(res.result._meta["mshr/map"]).toEqual(map);
-    expect(res.result.structuredContent).toMatchObject({ cwd: "/p", picked: true, live: true });
-    expect(JSON.stringify(res.result.content)).not.toContain("startedAt");
+  const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], pace: "fast", patches: [] };
+  const handle = mcpHandler({
+    version: "0.0.0",
+    run: async (argv) => (argv.includes("map") ? { code: 0, stdout: JSON.stringify(map), stderr: "" } : { code: 0, stdout: "1 node: 1 running", stderr: "" }),
+  });
+  const call = async (name: string) => ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { cwd: "/p" } } })) as any).result;
+
+  it("gives the agent the status and the screen what to look at, without the map data", async () => {
+    const res = await call("mshr_map");
+    expect(res.content[0].text).toBe("1 node: 1 running");
+    expect(res.structuredContent).toMatchObject({ cwd: "/p", picked: true, graph: "" });
+    expect(JSON.stringify(res)).not.toContain("startedAt");
   });
 
-  it("embeds the shared map UI in the view", () => {
+  // ChatGPT·Codex는 화면에 넘기는 결과에서 _meta를 버린다: 지도 데이터는 화면이 부르는 도구의 structuredContent로만 간다.
+  it("hands the map data to the screen in structuredContent of an app-only tool", async () => {
+    const res = await call("mshr_map_data");
+    expect(res.structuredContent).toMatchObject({ cwd: "/p", picked: true, live: true, open: true, map });
+    expect(res._meta).toBeUndefined();
+    const tool = TOOLS.find((t) => t.name === "mshr_map_data")!;
+    expect(tool._meta).toMatchObject({ ui: { visibility: ["app"] }, "openai/visibility": "private" });
+  });
+
+  it("names the screen by its code so hosts that cache screens by address load a new one", async () => {
+    expect(MAP_URI).toMatch(/^ui:\/\/mshr\/map-[0-9a-f]{12}\.html$/);
+    const handle = mcpHandler({ version: "0", run: async () => ({ code: 0, stdout: "", stderr: "" }) });
+    const tools = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })) as any).result.tools;
+    expect(tools.find((t: any) => t.name === "mshr_map")._meta).toMatchObject({ ui: { resourceUri: MAP_URI }, "openai/outputTemplate": MAP_URI });
+    for (const uri of [MAP_URI, "ui://mshr/map.html"]) {
+      const res = (await handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri } })) as any;
+      expect(res.result.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
+    }
+  });
+
+  it("embeds the shared map UI in the view, which reads the map through the app-only tool", () => {
+    expect(MAP_UI_JS).toContain(JSON.stringify(MAP_DATA_TOOL));
     const html = mapView("1.2.3");
     expect(html).toContain("mshrMap.connect");
     expect(html).not.toMatch(/<\/script(?![>])/i);
@@ -121,18 +141,50 @@ describe("mshr_map graph choice", () => {
   });
 });
 
-describe("mshr_map when only the map fails", () => {
+describe("mshr_map_data when the map fails", () => {
   it("tells the view why and asks it to read again", async () => {
     const h = mcpHandler({
       version: "0",
-      run: async (argv) =>
-        argv.includes("map") ? { code: 1, stdout: "x".repeat(1_000_000), stderr: "stdout maxBuffer length exceeded" } : { code: 0, stdout: "1 node", stderr: "" },
+      run: async () => ({ code: 1, stdout: "x".repeat(1_000_000), stderr: "stdout maxBuffer length exceeded" }),
     });
-    const res = (await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: { cwd: "/p", graph: "" } } })) as any;
+    const res = (await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map_data", arguments: { cwd: "/p", graph: "" } } })) as any;
     expect(res.result.isError).toBe(true);
     expect(res.result.structuredContent).toMatchObject({ cwd: "/p", open: true, live: false });
     expect(res.result.structuredContent.error).toContain("maxBuffer");
     // 잘린 지도 출력은 응답에 싣지 않는다
     expect(JSON.stringify(res).length).toBeLessThan(10_000);
+  });
+});
+
+describe("no graph to show", () => {
+  const call = async (run: Parameters<typeof mcpHandler>[0]["run"], name: string, args: Record<string, unknown>) =>
+    ((await mcpHandler({ version: "0", run })({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as any).result;
+
+  it("is decided by the usage exit code the same way for both tools, and the screen keeps reading", async () => {
+    const run = async () => ({ code: 2, stdout: "", stderr: "msh: no default graph in /p; named graphs: build" });
+    for (const name of ["mshr_map", "mshr_map_data"]) {
+      const res = await call(run, name, { cwd: "/p", graph: "" });
+      expect(res.isError).toBeUndefined();
+      expect(res.structuredContent).toMatchObject({ cwd: "/p", graph: "", open: true });
+      const auto = await call(run, name, { cwd: "/p" });
+      expect(auto.structuredContent.graph).toBeNull();
+      expect(res.structuredContent.error).toContain("No msh graph in /p yet. no default graph");
+    }
+  });
+
+  it("does not leave the recorded graph when reading it only failed for a while", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { recordProject } = await import("./recent.js");
+    const proj = tempDir("mshr-mcp-");
+    mkdirSync(join(proj, ".mshr", "graphs", "build"), { recursive: true });
+    writeFileSync(join(proj, ".mshr", "graphs", "build", "events.jsonl"), "");
+    recordProject(proj, Date.now(), "build");
+    const seen: string[][] = [];
+    const run = async (argv: string[]) => (seen.push(argv), { code: 1, stdout: "", stderr: "stdout maxBuffer length exceeded" });
+    const res = await call(run, "mshr_map_data", { cwd: proj });
+    expect(res.structuredContent).toMatchObject({ graph: "build", open: true });
+    expect(res.isError).toBe(true);
+    expect(seen).toHaveLength(1);
   });
 });

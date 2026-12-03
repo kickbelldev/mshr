@@ -7,7 +7,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 | `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh. 설치하면 `bin/`이 PATH에 올라가 npm 설치 없이 `msh`가 된다 (Node.js 24+) | Claude Code |
 | `skills/mshr/` | 에이전트용 사용법 (skills/mshr/ 사본) | 전부 |
 | `hooks/pane.tsx` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 노드가 도는 동안 2초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
-| `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령)와 `mshr_map` 도구(실행 지도 화면) | 셸 없는 앱, 화면을 그리는 앱 |
+| `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령), `mshr_map` 도구(실행 지도 화면을 띄우고 상태 글을 돌려줌), 화면만 부르는 `mshr_map_data`(지도 데이터) | 셸 없는 앱, 화면을 그리는 앱 |
 | `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
 | `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |
 
@@ -19,8 +19,10 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 - **Claude 데스크톱·웹 채팅**: `mshr_map`의 MCP Apps 화면이 대화 안에 뜨고, "Side panel" 버튼으로 사이드 패널(전체 화면 모드)로 옮긴다.
 - **ChatGPT**: 같은 화면에 `entrypoints: [{ type: "global" }]`를 달아 사이드바 앱으로 뜨게 했다 (Plugin Extensions). 로컬 stdio 서버로 뜨는지는 아직 확인하지 못했다.
 - **Codex 앱**: MCP Apps 렌더링이 버전에 따라 안 된다는 보고가 있다 (openai/codex#21019). 화면이 안 떠도 `mshr_map`은 상태를 텍스트로 돌려준다.
+- **지도 데이터 전달**: ChatGPT·Codex의 MCP Apps 브리지는 화면에 넘기는 도구 결과에서 `_meta`를 버린다. 그래서 `mshr_map`은 상태 글과 볼 대상(프로젝트·그래프)만 돌려주고, 화면이 앱 전용 도구 `mshr_map_data`(`_meta.ui.visibility: ["app"]`, `openai/visibility: private`)를 직접 불러 `structuredContent.map`으로 지도 데이터를 받는다. 호스트마다 길이 다르지 않게 Claude에서도 같은 길을 쓴다. 볼 그래프가 없는지(msh 종료 코드 2)는 두 도구가 같은 기준으로 가리고, 화면이 도구를 부르지 못하면 그 이유와 `mshr_map`의 상태 글을 대신 보인다.
+- **화면 주소**: ChatGPT·Codex는 화면 HTML을 주소(`ui://…`)로 캐시해 플러그인을 다시 설치해도 옛 화면을 띄운다. 그래서 주소에 화면 코드의 해시를 넣는다(`ui://mshr/map-<해시>.html`). 옛 주소 `ui://mshr/map.html`도 지금 화면을 돌려준다.
 
-화면은 `msh map`의 HTML을 그대로 그린다. 사이드바처럼 프로젝트 없이 열리면 최근에 msh를 쓴 프로젝트(`~/.local/state/mshr/projects.json`, msh 명령이 성공할 때마다 기록)를 보여 주고, 위쪽 목록에서 다른 프로젝트로 바꿀 수 있다. 실행 중인 노드가 있으면 3초마다 `mshr_map`을 다시 불러 갱신한다.
+화면은 `msh map`의 HTML을 그대로 그린다. 사이드바처럼 프로젝트 없이 열리면 최근에 msh를 쓴 프로젝트(`~/.local/state/mshr/projects.json`, msh 명령이 성공할 때마다 기록)를 보여 주고, 위쪽 목록에서 다른 프로젝트로 바꿀 수 있다. 실행 중인 노드가 있으면 3초마다 `mshr_map_data`를 다시 불러 갱신한다.
 
 ## 고친 뒤 플러그인에 반영하기
 

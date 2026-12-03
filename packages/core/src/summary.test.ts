@@ -36,4 +36,10 @@ describe("summarize", () => {
     expect(summarize(0, "a\nb", "ZZZ")).toBe(summarize(0, "a\nb"));
     expect(summarize(0, "a\nb", "(")).toBe(summarize(0, "a\nb"));
   });
+  it("drops terminal colors so timing lines are still recognized", () => {
+    const s = summarize(0, "\x1b[32m✓\x1b[39m 3 passed\n\x1b[2m Duration \x1b[22m 85.36s\x1b[2m (transform 10.90s)\x1b[22m\n");
+    expect(s).toBe("exit 0\n✓ 3 passed");
+    expect(summarize(0, "\x1b[31mred\x1b(B\x1b[m \x1b=\x1b]0;title\x07ok\r\n")).toBe("exit 0\nred ok");
+    expect(summarize(0, "10%\r50%\r100% done\n")).toBe("exit 0\n100% done");
+  });
 });

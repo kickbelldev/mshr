@@ -348,6 +348,8 @@ function killTree(pid: number | undefined): void {
 }
 
 const SUMMARY_LINES = 5;
+// CSI(색·커서), OSC(제목·링크, BEL이나 ST로 끝남), 그 밖의 ESC 시퀀스(문자 집합 지정 ESC ( B, 키패드 ESC = 등)
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g;
 const MAX_ERROR_LINES = 8;
 const ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback|denied)\b|not found|no such file|✗|×|✖/i;
 /** 테스트 러너가 마지막에 찍는 시간·집계 줄. 요약에 넣어도 정보가 없다. */
@@ -358,7 +360,9 @@ const NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|sk
  * 마지막 줄만으로는 실패 원인이 안 보이는 경우가 많다 (테스트 러너는 끝에 시간을 찍는다).
  */
 export function summarize(exitCode: number, log: string, report?: string): string {
-  const lines = log.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  // 색·커서 제어(ANSI)는 터미널용이다: 요약은 지도·상태·에이전트에게 글로 가므로 지운다 (시간 줄 걸러내기도 이래야 맞는다).
+  // 진행 표시처럼 \r로 덮어쓴 줄은 마지막으로 보인 글만 남긴다.
+  const lines = log.replace(ANSI, "").split("\n").map((l) => l.replace(/\r+$/, "").split("\r").pop()!.trimEnd()).filter((l) => l.trim() !== "");
   if (report) {
     // 노드가 고른 줄 (예: SMOKE OK). 하나도 없으면 기본 요약으로.
     let pattern: RegExp | null = null;
