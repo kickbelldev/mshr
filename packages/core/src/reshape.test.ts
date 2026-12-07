@@ -458,7 +458,91 @@ describe("pending reshapes and runnable work", () => {
     expect(waitLater()?.reason).toBe("idle");
   });
 
-  it("still evaluates skipped and cached headless nodes after budget is reached, even in a pre-release race", async () => {
+  it("still notifies wait of a reshape failure even if an unrelated requeue advances rev", async () => {
+    writeList("a");
+    plan({
+      version: 1,
+      nodes: {
+        list: { run: 'cat list.json > "$MSHR_RESULT"', inputs: ["list.json"], result: "{ items: { name }[] }" },
+        "work-{name}": { run: "echo working on {name}", inputs: [], each: { from: "list", path: "items" } },
+        other: { agent: "other task" },
+      },
+    });
+    await main();
+    completeAgent(store, "other", { claim: claimNext(store)!.claim!, summary: "ok" });
+    patchGraph(store, [{ op: "add", id: "work-b", node: { run: "echo manual b" } }]);
+    writeList("a", "b");
+    const mark = store.events().length;
+    store.append({ type: "reset" });
+    await main(spinGuard().tick);
+
+    // 다른 노드 requeue로 rev가 올라도, 아직 읽지 않은 reshape-failed를 첫 wait에서 그대로 알린다.
+    store.append({ type: "requeue", ids: ["other"] });
+    await main();
+    completeAgent(store, "other", { claim: claimNext(store)!.claim!, summary: "ok2" });
+    expect(state().failedReshapes.size).toBe(1);
+    expect(pollWait(store, mark, Date.now() + 60_000)?.reason).toBe("failed");
+    expect(waitLater()?.reason).toBe("idle");
+  });
+
+  it("records a failed re-expansion when each.from stops returning a list and recovers once fixed", async () => {
+    writeList("a");
+    plan(listGraph());
+    await main();
+
+    const mark = store.events().length;
+    writeFileSync(join(root, "list.json"), JSON.stringify({ nope: 1 }));
+    store.append({ type: "reset" });
+    await main(spinGuard().tick);
+
+    expect(failures()).toHaveLength(1);
+    expect(failures()[0]).toMatchObject({ reason: expect.stringContaining("expected a list") });
+    expect(state().failedReshapes.size).toBe(1);
+    expect(hasPendingReshape(state())).toBe(false);
+    expect(pollWait(store, mark, Date.now() + 60_000)?.reason).toBe("failed");
+    expect(waitLater()?.reason).toBe("idle");
+    expect(buildMapData(store.events())!.pace).toBe("stop");
+
+    await main(spinGuard().tick);
+    expect(failures()).toHaveLength(1);
+
+    writeList("a", "b");
+    store.append({ type: "reset" });
+    await main(spinGuard().tick);
+    expect(statuses()).toMatchObject({ "work-a": "cached", "work-b": "succeeded", join: "succeeded" });
+    expect(waitReason(state(), store.events(), 0, true)).toBe("done");
+  });
+
+  it("still evaluates a when-skipped headless node after budget is reached, even in a pre-release race", async () => {
+    const runners = { cat: "cat > /dev/null; echo DONE" };
+    plan({
+      version: 1,
+      budget: { agentRuns: 1 },
+      runners,
+      nodes: {
+        a: { agent: "uses budget", runner: "cat" },
+        b: { agent: "blocked by budget", runner: "cat", needs: ["a"] },
+        gate: { agent: "decide", result: "{ go }" },
+        skip_node: { agent: "skipped headless", runner: "cat", needs: ["gate"], when: { from: "gate", path: "go", equals: true } },
+      },
+    });
+    let raced = false;
+    const guard = spinGuard();
+    await main(() => {
+      guard.tick();
+      if (raced) return;
+      if (state().nodes.get("gate")?.status !== "ready") return;
+      if (!store.events().some((e) => e.type === "budget")) return;
+      raced = true;
+      completeAgent(store, "gate", { claim: claimNext(store)!.claim!, summary: "gate ok", result: { go: false } });
+    });
+    expect(raced).toBe(true);
+    expect(statuses()).toEqual({ a: "succeeded", b: "pending", gate: "succeeded", skip_node: "skipped" });
+    expect(hasPendingWork(state(), store.events(), store)).toBe(false);
+    expect(waitLater()?.reason).toBe("idle");
+  });
+
+  it("still evaluates a cached headless node after budget is reached, even in a pre-release race", async () => {
     const runners = { cat: "cat > /dev/null; echo DONE" };
     // 먼저 hit_node의 캐시를 채운다.
     plan({
@@ -474,7 +558,7 @@ describe("pending reshapes and runnable work", () => {
     await main();
     expect(statuses().hit_node).toBe("succeeded");
 
-    // 이제 budget이 찬 뒤 잠금 해제 직전에 gate가 끝나면, 무료로 처리되는 skip/cache 후속 노드를 놓치지 않는다.
+    // hit_node가 유일한 실행 가능 무료 노드일 때도 budget 이후 워커 재진입이 캐시 적중을 처리한다.
     plan({
       version: 1,
       budget: { agentRuns: 1 },
@@ -483,7 +567,6 @@ describe("pending reshapes and runnable work", () => {
         a: { agent: "uses budget", runner: "cat" },
         b: { agent: "blocked by budget", runner: "cat", needs: ["a"] },
         gate: { agent: "decide", result: "{ go }" },
-        skip_node: { agent: "skipped headless", runner: "cat", needs: ["gate"], when: { from: "gate", path: "go", equals: true } },
         hit_node: { agent: "cached job", runner: "cat", needs: ["gate"] },
       },
     });
@@ -498,7 +581,7 @@ describe("pending reshapes and runnable work", () => {
       completeAgent(store, "gate", { claim: claimNext(store)!.claim!, summary: "gate ok", result: { go: false } });
     });
     expect(raced).toBe(true);
-    expect(statuses()).toEqual({ a: "succeeded", b: "pending", gate: "succeeded", skip_node: "skipped", hit_node: "cached" });
+    expect(statuses()).toEqual({ a: "succeeded", b: "pending", gate: "succeeded", hit_node: "cached" });
     expect(hasPendingWork(state(), store.events(), store)).toBe(false);
     expect(waitLater()?.reason).toBe("idle");
   });

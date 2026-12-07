@@ -54,6 +54,8 @@ export interface GraphState {
   rev: number;
   /** 이 판에서 적용에 실패한 모양 변경 (열쇠 → 이유, reshape-failed). 워커는 이것을 다시 시도하지 않는다. */
   failedReshapes: ReadonlyMap<string, string>;
+  /** 현재 failedReshapes 항목이 events 로그에서 처음 받아들여진 인덱스 (requeue 뒤에도 wait가 새 실패를 놓치지 않게). */
+  failedReshapeIndex: ReadonlyMap<string, number>;
 }
 
 /** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
@@ -115,6 +117,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   let nodes = new Map<string, NodeState>();
   let rev = 0;
   const failedReshapes = new Map<string, string>();
+  const failedReshapeIndex = new Map<string, number>();
   const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
@@ -130,11 +133,12 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
 
   // 상태가 같아도 새 시도를 시작한 경우 그 노드를 관찰자에게 알린다.
-  const apply = (e: TimedEvent): string | undefined => {
+  const apply = (e: TimedEvent, index: number): string | undefined => {
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
       failedReshapes.clear();
+      failedReshapeIndex.clear();
       nodes = fresh(graph);
       tally.clear();
       return;
@@ -143,6 +147,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (e.type === "reset") {
       rev++;
       failedReshapes.clear();
+      failedReshapeIndex.clear();
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns] of prev) {
@@ -157,6 +162,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       graph = e.graph;
       rev++;
       failedReshapes.clear();
+      failedReshapeIndex.clear();
       const next = new Map<string, NodeState>();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
@@ -170,7 +176,10 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
     if (e.type === "touched" || e.type === "budget") return;
     if (e.type === "reshape-failed") {
-      if (e.rev === rev) failedReshapes.set(e.key, e.reason);
+      if (e.rev === rev && !failedReshapes.has(e.key)) {
+        failedReshapes.set(e.key, e.reason);
+        failedReshapeIndex.set(e.key, index);
+      }
       return;
     }
     if (e.type === "release") {
@@ -273,14 +282,14 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   for (let i = 0; i < events.length; i++) {
     const e = events[i]!;
     if (!observe || i < observeFrom) {
-      apply(e);
+      apply(e, i);
       continue;
     }
     // 이 이벤트가 바꿀 수 있는 노드만 비교한다 (큰 그래프에서 이벤트마다 전체를 훑지 않게). 그래프 전체가 바뀌는 것만 전부 본다.
     const ids = reach(e);
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    const restarted = apply(e);
+    const restarted = apply(e, i);
     const changes: Transition[] = [];
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
@@ -295,7 +304,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, rev, failedReshapes, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

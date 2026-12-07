@@ -46,9 +46,7 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   const freshFailure = newEvents.some(
     (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k),
   );
-  const freshReshapeFailure = newEvents.some(
-    (e) => e.type === "reshape-failed" && e.rev === state.rev && state.failedReshapes.has(e.key),
-  );
+  const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
   if (freshFailure || freshReshapeFailure) {
     return "failed";
   }

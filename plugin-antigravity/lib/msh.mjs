@@ -10552,6 +10552,7 @@ function deriveState(events, observe, observeFrom = 0) {
   let nodes = /* @__PURE__ */ new Map();
   let rev = 0;
   const failedReshapes = /* @__PURE__ */ new Map();
+  const failedReshapeIndex = /* @__PURE__ */ new Map();
   const tally = /* @__PURE__ */ new Map();
   const fresh = (g) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" }]));
   const requeue = (prev, force, note) => {
@@ -10561,11 +10562,12 @@ function deriveState(events, observe, observeFrom = 0) {
     return { ...prev, ...extra, stale: true, ...force || note ? { restart: true } : {} };
   };
   const unfinishedRerun = (ns) => !!ns?.force && (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
-  const apply = (e) => {
+  const apply = (e, index) => {
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
       failedReshapes.clear();
+      failedReshapeIndex.clear();
       nodes = fresh(graph);
       tally.clear();
       return;
@@ -10575,6 +10577,7 @@ function deriveState(events, observe, observeFrom = 0) {
     if (e.type === "reset") {
       rev++;
       failedReshapes.clear();
+      failedReshapeIndex.clear();
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns2] of prev) {
@@ -10591,6 +10594,7 @@ function deriveState(events, observe, observeFrom = 0) {
       graph = e.graph;
       rev++;
       failedReshapes.clear();
+      failedReshapeIndex.clear();
       const next = /* @__PURE__ */ new Map();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
@@ -10605,8 +10609,10 @@ function deriveState(events, observe, observeFrom = 0) {
     if (e.type === "touched" || e.type === "budget")
       return;
     if (e.type === "reshape-failed") {
-      if (e.rev === rev)
+      if (e.rev === rev && !failedReshapes.has(e.key)) {
         failedReshapes.set(e.key, e.reason);
+        failedReshapeIndex.set(e.key, index);
+      }
       return;
     }
     if (e.type === "release") {
@@ -10710,13 +10716,13 @@ function deriveState(events, observe, observeFrom = 0) {
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (!observe || i < observeFrom) {
-      apply(e);
+      apply(e, i);
       continue;
     }
     const ids = reach(e);
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    const restarted = apply(e);
+    const restarted = apply(e, i);
     const changes = [];
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
@@ -10737,7 +10743,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, rev, failedReshapes, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -12111,7 +12117,14 @@ function nextReshape(state, skip = state.failedReshapes) {
     if (!isDynamicEach(rec.node.each) || !ok(rec.node.each.from))
       continue;
     const r = fromList(state, id, rec.node.each.from, rec.node.each.path);
-    if ("reason" in r || r.listHash === rec.listHash)
+    if ("reason" in r) {
+      const value = valueAt(state.nodes.get(rec.node.each.from)?.result, rec.node.each.path);
+      const key2 = `expand-invalid:${id}:${sha256(JSON.stringify(value) ?? "undefined")}`;
+      if (!skip.has(key2))
+        return { key: key2, reason: r.reason };
+      continue;
+    }
+    if (r.listHash === rec.listHash)
       continue;
     const key = `expand:${id}:${r.listHash}`;
     if (!skip.has(key))
@@ -14365,7 +14378,7 @@ function waitReason(state, events, start, idle) {
     return false;
   };
   const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k));
-  const freshReshapeFailure = newEvents.some((e) => e.type === "reshape-failed" && e.rev === state.rev && state.failedReshapes.has(e.key));
+  const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
   if (freshFailure || freshReshapeFailure) {
     return "failed";
   }

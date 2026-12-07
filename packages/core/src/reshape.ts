@@ -140,7 +140,13 @@ export function nextReshape(state: GraphState, skip: { has(key: string): boolean
   for (const [id, rec] of Object.entries(graph.templates ?? {})) {
     if (!isDynamicEach(rec.node.each) || !ok(rec.node.each.from)) continue;
     const r = fromList(state, id, rec.node.each.from, rec.node.each.path);
-    if ("reason" in r || r.listHash === rec.listHash) continue;
+    if ("reason" in r) {
+      const value = valueAt(state.nodes.get(rec.node.each.from)?.result, rec.node.each.path);
+      const key = `expand-invalid:${id}:${sha256(JSON.stringify(value) ?? "undefined")}`;
+      if (!skip.has(key)) return { key, reason: r.reason };
+      continue;
+    }
+    if (r.listHash === rec.listHash) continue;
     const key = `expand:${id}:${r.listHash}`;
     if (!skip.has(key)) return { key, ops: [{ op: "expand", id, ...r }] };
   }
