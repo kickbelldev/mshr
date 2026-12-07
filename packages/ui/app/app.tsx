@@ -108,7 +108,7 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
   const selected = sel?.id ?? null;
   // 고른 노드가 사라졌으면 선택을 푼다. 그리는 중에 상태를 바꾸지 않고 그린 뒤에 푼다.
   useEffect(() => {
-    if (picked && !sel) setPicked(null);
+    if (picked && !sel) setPicked((cur) => (cur === picked ? null : cur));
   }, [picked, sel]);
   const choose = (id: string, toggle: boolean) => {
     const node = nodes.find((n) => n.id === id);

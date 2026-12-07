@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
 import { runWorker } from "./engine.js";
-import { explainNode, readKeyRecord } from "./explain.js";
+import { explainNode, readKeyRecord, renderExplanation } from "./explain.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
@@ -93,6 +93,44 @@ describe("explainNode", () => {
     expect(e.now.reasons.join(" ")).not.toMatch(/waits for/);
     // 실패한 결과는 캐시되지 않으니 다음 run은 opt를 다시 돌리고, down은 그 출력이 바뀔 때만 다시 돈다.
     expect(e.now.reasons).toEqual(["opt will run again first; this node reruns only if its output changes"]);
+  });
+
+  it("explains when a conditional downstream node was skipped because an optional upstream failed", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        opt: { run: "exit 1", optional: true, result: "approved", inputs: [] },
+        down: { run: "echo d", needs: ["opt"], when: { from: "opt", path: "approved" } },
+      },
+    });
+    await runWorker(store);
+    expect(statuses()).toEqual({ opt: "failed", down: "skipped" });
+    const e = explainNode(store, deriveState(store.events()), "down");
+    expect(e.now.waitingFor).toEqual([]);
+    expect(e.now.upToDate).toBe(false);
+    expect(e.now.skipped).toBeFalsy();
+    expect(e.now.reasons[0]).toMatch(/opt\.approved is set was false/);
+    expect(e.now.reasons[1]).toBe("opt will run again first; this node runs only if its condition becomes true");
+    const rendered = renderExplanation(e);
+    expect(rendered).toContain("it may run again");
+    expect(rendered).not.toContain("will run it again");
+  });
+
+  it("explains when a conditional node will be skipped again on cached upstream", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        gate: { run: 'echo \'{"approved":false}\' > "$MSHR_RESULT"', result: "approved", inputs: [] },
+        down: { run: "echo d", needs: ["gate"], when: { from: "gate", path: "approved" } },
+      },
+    });
+    await runWorker(store);
+    expect(statuses()).toEqual({ gate: "succeeded", down: "skipped" });
+    const e = explainNode(store, deriveState(store.events()), "down");
+    expect(e.now.upToDate).toBe(false);
+    expect(e.now.skipped).toBe(true);
+    expect(e.now.reasons[0]).toMatch(/gate\.approved is set was false/);
+    expect(renderExplanation(e)).toContain("will skip it");
   });
 
   it("says which input changed and whether the next run uses the cache", async () => {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { cacheReuseIssue } from "./cache-reuse.js";
 import { keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { resolveNodeRunner } from "./runners.js";
+import { skipReason } from "./reshape.js";
 import { depOutputs, isDepSatisfied, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
@@ -96,8 +97,8 @@ export interface Explanation {
   id: string;
   status: string;
   last: KeyRecord | null;
-  /** 지금 다시 평가하면 캐시를 쓸지, 아니면 무엇 때문에 다시 도는지. */
-  now: { upToDate: boolean; reasons: string[]; waitingFor: string[] };
+  /** 지금 다시 평가하면 캐시를 쓸지, 건너뛸지, 아니면 무엇 때문에 다시 도는지. */
+  now: { upToDate: boolean; skipped?: boolean; reasons: string[]; waitingFor: string[] };
 }
 
 /** msh why: 마지막 판단의 이유와, 지금 다시 돌리면 어떻게 될지. */
@@ -111,27 +112,44 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   const last = readKeyRecord(store, id);
   // 실행 판단(launchable)과 같은 규칙: optional 노드의 실패는 기다리지 않는다.
   const waitingFor = (node.needs ?? []).filter((d) => !isDepSatisfied(graph, state.nodes, d));
+  const mayRun = (d: string) => {
+    const dep = explainNode(store, state, d, memo).now;
+    return !dep.upToDate && !dep.skipped;
+  };
+  const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
   const runner = resolveNodeRunner(graph, node);
   const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
   const key = keyOf(material);
   const reasons: string[] = [];
   let upToDate = false;
+  let skipped = false;
   if (waitingFor.length > 0) reasons.push(`waits for ${waitingFor.join(", ")}`);
-  else if (node.run !== undefined && node.inputs === undefined) reasons.push("it declares no inputs, so it runs every time");
+  else if (skipWhy) {
+    const upstream = (node.needs ?? []).filter(mayRun);
+    reasons.push(skipWhy);
+    if (upstream.length > 0) {
+      const condSkipped = node.when !== undefined && skipWhy !== "everything it waits for was skipped";
+      reasons.push(
+        `${upstream.join(", ")} will run again first; this node runs only if ${condSkipped ? "its condition becomes true" : "an upstream runs"}`,
+      );
+    } else {
+      skipped = true;
+    }
+  } else if (node.run !== undefined && node.inputs === undefined) reasons.push("it declares no inputs, so it runs every time");
   else if (ns?.force) reasons.push("a rerun is pending (msh rerun)");
   else {
     const hit = store.cacheGet(key);
     if (hit) {
       const issue = cacheReuseIssue(store.root, graph, id, hit);
       // 위쪽이 다시 돌면 그 출력에 따라 이 노드도 다시 돌 수 있다.
-      const upstream = (node.needs ?? []).filter((d) => !explainNode(store, state, d, memo).now.upToDate);
+      const upstream = (node.needs ?? []).filter(mayRun);
       if (issue) reasons.push(issue);
       else if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
       else upToDate = true;
     } else if (last && last.key !== key) reasons.push(...diffMaterial(last.material, material));
     else reasons.push("no successful result with the current inputs (failed runs are not cached)");
   }
-  const e = { id, status: ns?.status ?? "pending", last, now: { upToDate, reasons, waitingFor } };
+  const e = { id, status: ns?.status ?? "pending", last, now: { upToDate, ...(skipped ? { skipped: true } : {}), reasons, waitingFor } };
   memo.set(id, e);
   return e;
 }
@@ -144,7 +162,10 @@ export function renderExplanation(e: Explanation): string {
     for (const r of e.last.reasons) lines.push(`  - ${r}`);
   } else lines.push("it has not been evaluated yet.");
   if (e.now.upToDate) lines.push(`now: up to date; the next ${mshCommand("run")} will use the cache.`);
-  else {
+  else if (e.now.skipped) {
+    lines.push(`now: skipped; the next ${mshCommand("run")} will skip it because:`);
+    for (const r of e.now.reasons) lines.push(`  - ${r}`);
+  } else {
     const maybe = e.now.reasons.some((r) => r.includes("will run again first"));
     lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : `now: the next ${mshCommand("run")} will run it again because:`);
     for (const r of e.now.reasons) lines.push(`  - ${r}`);

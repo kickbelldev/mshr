@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import type { NodeRow } from '../types'
 import { Follow } from '../hooks/follow'
 import { headline, pace, stateText, toRows } from '../hooks/pane'
 import { phaseOf } from '../hooks/phase'
@@ -19,13 +20,16 @@ const PANE = {
 } as const
 
 // msh map --json (core의 MapData)에서 패널이 쓰는 부분. msh는 core의 phaseOf로 정한 phase를 노드마다 싣는다.
-const legacyNode = (id: string, status: string, more: Record<string, unknown> = {}) =>
-  ({ id, kind: 'run' as 'run' | 'agent', status, segments: [] as unknown[], ...more }) as { id: string; kind: 'run' | 'agent'; status: string; route?: { kind: string }; phase?: string; segments: unknown[] }
-const node = (id: string, status: string, more: Record<string, unknown> = {}) => {
+type MapInput = Parameters<typeof toRows>[0]
+type NodeInput = MapInput['nodes'][number]
+type TestNode = NodeInput & { segments: unknown[] }
+const legacyNode = (id: string, status: string, more: Partial<TestNode> = {}): TestNode =>
+  ({ id, kind: 'run', status, segments: [], ...more })
+const node = (id: string, status: string, more: Partial<TestNode> = {}): TestNode => {
   const n = legacyNode(id, status, more)
   return { ...n, phase: n.phase ?? phaseOf(n) }
 }
-const mapOf = (pace: string, ...nodes: ReturnType<typeof legacyNode>[]) => ({ pace, nodes })
+const mapOf = (pace: NonNullable<MapInput['pace']>, ...nodes: NodeInput[]): MapInput => ({ pace, nodes })
 const MAP = mapOf(
   'fast',
   node('build', 'succeeded', { summary: 'exit 0\nbuilt 12 files', segments: [{ summary: 'exit 0\nbuilt 12 files' }] }),
@@ -321,7 +325,7 @@ test('the pane keeps checking now and then while a teammate holds the last node'
 
 test('only nodes routed to the lead say "your turn"', async ($, on) => {
   mock.clock(on)
-  const agent = (id: string, status: string, route: string, owner: string, more = {}) => node(id, status, { kind: 'agent', route: { kind: route }, owner, ...more })
+  const agent = (id: string, status: string, route: NonNullable<NodeRow['route']>, owner: string, more: Partial<TestNode> = {}) => node(id, status, { kind: 'agent', route: { kind: route }, owner, ...more })
   const map = mapOf(
     'fast',
     agent('mine', 'ready', 'lead', 'lead agent'),
@@ -353,7 +357,7 @@ test('reads each node phase from msh map --json, the same one the map view and p
   const map = mapOf(
     'slow',
     node('mine', 'ready', { kind: 'agent', route: { kind: 'lead' }, owner: 'lead agent', phase: 'lead' }),
-    node('qa', 'ready', { kind: 'agent', route: { kind: 'role' }, owner: 'role qa', phase: 'member' }),
+    node('qa', 'ready', { kind: 'agent', route: { kind: 'lead' }, owner: 'role qa', phase: 'member' }),
     node('gate', 'skipped', { phase: 'done' }),
     node('bg', 'ready', { phase: 'queued' }),
     node('later', 'pending', { phase: 'pending' }),
@@ -374,7 +378,7 @@ test('reads each node phase from msh map --json, the same one the map view and p
 test('without a phase from msh, the pane falls back to the same rules as core', () => {
   // 예전 msh의 응답: phase가 없다
   const node = legacyNode
-  const agent = (id: string, status: string, more: Record<string, unknown> = {}) => node(id, status, { kind: 'agent', ...more })
+  const agent = (id: string, status: string, more: Partial<TestNode> = {}) => node(id, status, { kind: 'agent', ...more })
   const rows = toRows(mapOf(
     'fast',
     agent('nobody', 'ready'),
