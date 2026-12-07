@@ -9,6 +9,8 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
 export const CLIENT_TIERS = {
   claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
   codex: { fast: { effort: "low" }, deep: { effort: "high" } },
+  // T3 Code는 여러 프로바이더를 돌린다: 등급은 프로바이더마다 있는 추론 강도 옵션으로만 옮긴다 (모델 이름은 프로바이더마다 달라 짐작하지 않는다).
+  t3code: { fast: { effort: "low" }, deep: { effort: "high" } },
 } as const satisfies Record<string, Partial<Record<"fast" | "deep", ModelChoice>>>;
 
 export interface ModelChoice {

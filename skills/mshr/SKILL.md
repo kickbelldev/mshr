@@ -214,7 +214,7 @@ How to split work for runners:
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
 - Use a cheaper model for simple nodes: give the node `model: fast` (or `deep` for hard ones, or a model name). The `claude` and `codex` presets pass it on (`fast` is haiku or low reasoning effort, `deep` is opus or high); your own runners get `$MSHR_MODEL_TIER` and `$MSHR_MODEL`. Changing a node's model reruns it. The map shows each agent node's runner and model.
 
-Inside Claude Code or Codex you can also keep agent nodes for yourself and hand them to **your own subagents**, so they run in parallel where a person can watch them: `msh next --all --client claude-code|codex --limit <free slots> --json`. Read `references/clients.md` (or `msh skill clients`) first.
+Inside Claude Code, Codex or T3 Code you can also keep agent nodes for yourself and hand them to **your own subagents**, so they run in parallel where a person can watch them: `msh next --all --client claude-code|codex|t3code --limit <free slots> --json`. Read `references/clients.md` (or `msh skill clients`) first.
 
 When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
 

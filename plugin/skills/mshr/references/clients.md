@@ -1,6 +1,6 @@
 # mshr: agent nodes as subagents of your client
 
-Read this when you run inside a client that has subagents (Claude Code, Codex) and the graph has several agent nodes.
+Read this when you run inside a client that has subagents (Claude Code, Codex) or inside T3 Code and the graph has several agent nodes.
 
 Instead of doing agent nodes one at a time (`msh next`) or letting msh start hidden background agents (`runner: claude`), hand every ready agent node to a **subagent of your own client**. The subagents run in parallel, show up in the client where a person can watch them, and record their own result with `msh done`.
 
@@ -11,14 +11,14 @@ Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to y
 ```sh
 msh run
 msh wait                                         # "agent node ready"
-msh next --all --client claude-code --limit 2 --json       # or --client codex
+msh next --all --client claude-code --limit 2 --json       # or --client codex | t3code
 ```
 
 Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
 - `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
 
-`--client` can be left out inside Claude Code or Codex (msh recognizes them) or when `MSHR_CLIENT` is set.
+`--client` can be left out inside Claude Code, Codex or T3 Code (msh recognizes them; inside T3 Code it picks t3code) or when `MSHR_CLIENT` is set.
 
 Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
@@ -38,14 +38,20 @@ For each task, spawn one subagent of the type in `dispatch.agent` and give it `d
 
 `msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
 
+## T3 Code
+
+Inside a T3 Code thread, nodes go to T3 Code's own delegated threads instead of your provider's subagents: call the `delegate_task` tool (of the `t3-code` MCP server) once per task with `dispatch.arguments` as given, all in one turn. Each child runs as a tab beside your thread, and T3 Code wakes your thread when one finishes. So after delegating, **end your turn** instead of running `msh wait`; when you wake, run `msh next --all` again. Run `msh wait` only when no child is running.
+
+Children inherit your provider and model. `--subagent <provider instance id>` (from `orchestrator_capabilities`, e.g. `codex`) runs them on another provider. Children never get more permission than your thread, and their shells lack msh's environment, so each prompt also says how to run msh if it is not on their PATH. `msh connect t3code` installs nothing; it prints this guide. If the mshr MCP server is loaded, call `mshr_map` once so the run map shows in your thread.
+
 ## Models
 
 Give an agent node `model: fast | default | deep` (or a model name). Connectors map it to the client:
 
-| model | Claude Code (Agent tool) | Codex (agent type) | headless `claude` / `codex` runners |
-|---|---|---|---|
-| fast | haiku | `mshr_step_fast` (low reasoning effort) | `--model haiku` / `-c model_reasoning_effort=low` |
-| default | same as you | `mshr_step` | runner default |
-| deep | opus | `mshr_step_deep` (high reasoning effort) | `--model opus` / `-c model_reasoning_effort=high` |
+| model | Claude Code (Agent tool) | Codex (agent type) | T3 Code (delegate_task) | headless `claude` / `codex` runners |
+|---|---|---|---|---|
+| fast | haiku | `mshr_step_fast` (low reasoning effort) | provider's effort option low | `--model haiku` / `-c model_reasoning_effort=low` |
+| default | same as you | `mshr_step` | same as you | runner default |
+| deep | opus | `mshr_step_deep` (high reasoning effort) | provider's effort option high | `--model opus` / `-c model_reasoning_effort=high` |
 
 Use `fast` for mechanical steps (renames, formatting, small docs) and `deep` for design and tricky debugging. Changing a node's model reruns it.

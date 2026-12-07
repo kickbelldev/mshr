@@ -9368,7 +9368,9 @@ function finishCommands(task, target = {}) {
 // packages/core/dist/model.js
 var CLIENT_TIERS = {
   claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
-  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } },
+  // T3 Code는 여러 프로바이더를 돌린다: 등급은 프로바이더마다 있는 추론 강도 옵션으로만 옮긴다 (모델 이름은 프로바이더마다 달라 짐작하지 않는다).
+  t3code: { fast: { effort: "low" }, deep: { effort: "high" } }
 };
 function modelChoice(model, tiers) {
   if (!model || model === "default")
@@ -14939,7 +14941,7 @@ var connector = {
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
   pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),
   guide,
-  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
+  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.` : "Call the Agent tool with the task's dispatch fields. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait."
 };
 var dist_default = connector;
 
@@ -15006,14 +15008,125 @@ var connector2 = {
     [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS2.deep.effort)
   }),
   guide: guide2,
-  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present). If all slots are busy, wait for a subagent to finish. Otherwise run msh wait."
 };
 var dist_default2 = connector2;
+
+// packages/t3code/dist/index.js
+import { createHash as createHash4 } from "node:crypto";
+
+// packages/t3code/dist/provider.js
+var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
+var DEFAULT_MODELS = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
+var EFFORT_OPTIONS = { claudeAgent: "effort", codex: "reasoningEffort" };
+var THREAD_ENV = "T3CODE_THREAD_ID";
+function insideT3(env = process.env) {
+  return Boolean(env[THREAD_ENV]?.trim());
+}
+function providerFromEnv(env = process.env) {
+  if (env.CLAUDECODE === "1")
+    return PROVIDER_IDS.claude;
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX)
+    return PROVIDER_IDS.codex;
+  return void 0;
+}
+
+// packages/t3code/dist/index.js
+var TOOL = "delegate_task";
+var SERVER = "t3-code";
+var TIERS3 = CLIENT_TIERS.t3code;
+var T3_ROLES = ["implementation", "research", "review", "design", "test", "general"];
+var ROLE_ALIASES = {
+  dev: "implementation",
+  developer: "implementation",
+  impl: "implementation",
+  reviewer: "review",
+  qa: "test",
+  tester: "test",
+  researcher: "research",
+  designer: "design"
+};
+function t3Role(role) {
+  if (!role)
+    return void 0;
+  const r = role.toLowerCase();
+  return T3_ROLES.includes(r) ? r : ROLE_ALIASES[r];
+}
+function mshInvocation(argv = process.argv, execPath = process.execPath) {
+  const script = argv[1];
+  return script ? `${shellQuote(execPath)} ${shellQuote(script)}` : void 0;
+}
+function requestId(claim) {
+  return `mshr-${createHash4("sha256").update(claim).digest("hex").slice(0, 32)}`;
+}
+function dispatch3(task, ctx, denv = {}) {
+  const lead = providerFromEnv(denv.env ?? process.env);
+  const provider = ctx.subagent ?? lead;
+  const c = modelChoice(task.model, TIERS3);
+  const target = {};
+  if (ctx.subagent)
+    target.providerInstanceId = ctx.subagent;
+  const model = c.model ?? (ctx.subagent && ctx.subagent !== lead ? DEFAULT_MODELS[ctx.subagent] : void 0);
+  if (model)
+    target.model = model;
+  const effortOption = provider ? EFFORT_OPTIONS[provider] : void 0;
+  if (c.effort && effortOption)
+    target.options = [{ id: effortOption, value: c.effort }];
+  const role = t3Role(task.role);
+  const msh = denv.msh ?? mshInvocation();
+  const prompt = msh ? `${task.prompt}
+
+If \`msh\` is not found in your shell, run it as: ${msh}
+` : task.prompt;
+  return {
+    tool: TOOL,
+    server: SERVER,
+    arguments: {
+      task: prompt,
+      title: `msh ${task.id}: ${task.title}`.slice(0, 512),
+      ...role ? { role } : {},
+      // 리드 몫 노드는 리드와 같은 폴더에서 돈다 (msh가 그렇게 배정했다). worktree는 msh 멤버(worktree 격리)의 몫이다.
+      isolation: "shared",
+      mode: "async",
+      // 같은 배정을 두 번 넘겨도 자식은 하나 (T3가 clientRequestId로 거른다). 토큰 자체는 T3 기록에 남기지 않게 해시로.
+      clientRequestId: requestId(task.claim),
+      ...Object.keys(target).length ? { target } : {}
+    }
+  };
+}
+var guide3 = `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
+Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
+
+1. msh run. If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.
+2. msh next --all --client t3code --json   (add --limit <n> to cap parallel children)
+3. For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.
+4. Then:
+   - If any child is still running, end your turn. T3 Code wakes this thread when a child finishes; then go back to step 2 (msh next --all), and run msh wait only when nothing is ready and no child is running.
+   - If no child is running, run msh wait and go back to step 2 when it says "agent node ready".
+   Each child calls msh done itself; downstream nodes become ready as soon as it does.
+5. If a child finishes without calling msh done (msh status still shows the node claimed by the t3code subagent),
+   record it yourself with that task's claim token (a node that has since been taken over is not touched):
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
+
+Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
+To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent).
+Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`;
+var connector3 = {
+  name: "t3code",
+  description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
+  dispatch: (task, ctx) => dispatch3(task, ctx),
+  // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
+  setupFiles: () => ({}),
+  guide: guide3,
+  hint: (n) => n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel. Then end your turn; T3 Code wakes you when a child finishes.` : "Call delegate_task with dispatch.arguments as given. Then end your turn; T3 Code wakes you when the child finishes."
+};
+var dist_default3 = connector3;
 
 // packages/cli/dist/connectors.js
 var CONNECTORS = {
   [dist_default.name]: dist_default,
-  [dist_default2.name]: dist_default2
+  [dist_default2.name]: dist_default2,
+  [dist_default3.name]: dist_default3
 };
 function connectorFor(name) {
   const c = Object.hasOwn(CONNECTORS, name) ? CONNECTORS[name] : void 0;
@@ -15024,6 +15137,8 @@ function connectorFor(name) {
 function detectClient(env = process.env) {
   if (env.MSHR_CLIENT)
     return env.MSHR_CLIENT;
+  if (insideT3(env))
+    return "t3code";
   if (env.CLAUDECODE === "1")
     return "claude-code";
   if (env.CODEX_SANDBOX || env.CODEX_THREAD_ID)
@@ -15037,9 +15152,9 @@ function nextForClient(store, given, limitArg, subagent, out) {
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${Object.keys(CONNECTORS).join("|")} (or set MSHR_CLIENT)`);
   }
-  let connector3;
+  let connector4;
   try {
-    connector3 = connectorFor(name);
+    connector4 = connectorFor(name);
   } catch (e) {
     throw new UsageError(e.message);
   }
@@ -15050,20 +15165,20 @@ function nextForClient(store, given, limitArg, subagent, out) {
   if (subagent !== void 0 && !subagent.trim())
     throw new UsageError("--subagent needs a subagent type");
   const ctx = { root: store.root, ...subagent !== void 0 ? { subagent: subagent.trim() } : {} };
-  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, ctx) }));
+  const tasks = claimForClient(store, connector4.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector4.dispatch({ ...t, prompt: _prompt }, ctx) }));
   if (tasks.length === 0) {
-    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector3.name, tasks: [] });
+    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector4.name, tasks: [] });
     return 0;
   }
-  const hint = `${connector3.hint(tasks.length)} If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`;
+  const hint = connector4.hint(tasks.length);
   const text2 = [
-    `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector3.name} subagents:`,
+    `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector4.name} subagents:`,
     ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
     "",
     hint,
     `Each subagent finishes its node with msh done; if one stops without it, finish it yourself with its claim: ${mshCommand('done <id> --claim <claim> --summary "..."')}`
   ].join("\n");
-  out(text2, { client: connector3.name, tasks, hint });
+  out(text2, { client: connector4.name, tasks, hint });
   return 0;
 }
 function connect(given, replace, out) {
@@ -15076,15 +15191,15 @@ function connect(given, replace, out) {
     });
     return 0;
   }
-  let connector3;
+  let connector4;
   try {
-    connector3 = connectorFor(given);
+    connector4 = connectorFor(given);
   } catch (e) {
     throw new UsageError(e.message);
   }
   const root = projectRoot(process.cwd()) ?? process.cwd();
   const files = [];
-  for (const [rel, content] of Object.entries(connector3.setupFiles())) {
+  for (const [rel, content] of Object.entries(connector4.setupFiles())) {
     const path2 = join19(root, rel);
     const now = existsSync12(path2) ? readFileSync19(path2, "utf8") : void 0;
     if (now === content)
@@ -15097,8 +15212,8 @@ function connect(given, replace, out) {
       files.push({ path: rel, state: "written" });
     }
   }
-  const lines = files.map((f) => f.state === "kept" ? `kept ${f.path} (it differs from the one msh writes; ${mshCommand(`connect ${connector3.name} --replace`)} overwrites it)` : `${f.state} ${f.path}`);
-  out([...lines, "", connector3.guide].join("\n"), { client: connector3.name, root, files, guide: connector3.guide });
+  const lines = files.map((f) => f.state === "kept" ? `kept ${f.path} (it differs from the one msh writes; ${mshCommand(`connect ${connector4.name} --replace`)} overwrites it)` : `${f.state} ${f.path}`);
+  out([...lines, "", connector4.guide].join("\n"), { client: connector4.name, root, files, guide: connector4.guide });
   return 0;
 }
 
@@ -15285,7 +15400,7 @@ var adapter = {
     return "look at the cmux window (each member is a split)";
   }
 };
-var dist_default3 = adapter;
+var dist_default4 = adapter;
 
 // packages/term-herdr/dist/index.js
 import { randomBytes } from "node:crypto";
@@ -15371,7 +15486,7 @@ var adapter2 = {
     return "hc ls, then hc attach <address> (ctrl+\\ detaches)";
   }
 };
-var dist_default4 = adapter2;
+var dist_default5 = adapter2;
 
 // packages/term-orca/dist/index.js
 var bin3 = () => process.env.MSHR_ORCA_BIN ?? "orca";
@@ -15470,7 +15585,7 @@ var adapter3 = {
     return "open Orca (each member is a terminal named after it)";
   }
 };
-var dist_default5 = adapter3;
+var dist_default6 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -15495,8 +15610,6 @@ function t3(args, input) {
     throw e;
   }
 }
-var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
-var DEFAULT_MODELS = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
 function parseAgentCommand(command) {
   const kind = command.match(/(?:^|[\s/;&|])(claude|codex)(?=\s|$)/)?.[1];
   const model = command.match(/(?:--model|-m)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s"']+))/);
@@ -15610,10 +15723,10 @@ var adapter4 = {
     return "open the thread in T3 Code (desktop app or web app on http://localhost:3773); `t3 thread list --project <folder>` shows ids";
   }
 };
-var dist_default6 = adapter4;
+var dist_default7 = adapter4;
 
 // packages/cli/dist/members.js
-var BUNDLED = { cmux: dist_default3, herdr: dist_default4, orca: dist_default5, t3code: dist_default6 };
+var BUNDLED = { cmux: dist_default4, herdr: dist_default5, orca: dist_default6, t3code: dist_default7 };
 async function adapterFor(name) {
   return BUNDLED[name] ?? loadAdapter(name);
 }
@@ -15823,7 +15936,7 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client claude-code|codex] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
+  msh next --all [--client claude-code|codex|t3code] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -15853,7 +15966,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
 Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
-  msh connect [claude-code|codex] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect [claude-code|codex|t3code] [--replace]   install the client's subagent definitions and print how to hand nodes to them
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph

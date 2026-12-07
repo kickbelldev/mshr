@@ -15,7 +15,7 @@ import type { Store } from "./store.js";
  * 그래서 작업이 클라이언트 화면에 보이고, 사람이 중간에 보고 끼어들 수 있다.
  *
  * 코어는 클라이언트를 모른다: 배정과 프롬프트(이 파일), 모델 등급(model.ts)까지만 맡는다.
- * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex)가 이 인터페이스로 구현한다.
+ * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex, @mshr/t3code)가 이 인터페이스로 구현한다.
  */
 export interface ClientConnector {
   readonly name: string;
@@ -35,7 +35,7 @@ export interface ClientConnector {
   pluginAgents?(): Record<string, string>;
   /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
   readonly guide: string;
-  /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
+  /** msh next --all 결과에 붙는 안내: 지금 받은 작업들을 어떻게 넘기고, 그 뒤 어떻게 기다릴지 (n: 작업 수). */
   hint(n: number): string;
 }
 

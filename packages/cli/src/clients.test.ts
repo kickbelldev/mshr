@@ -11,7 +11,7 @@ let dir: string;
 // 클라이언트를 짐작하는 환경 변수는 지운다 (이 테스트를 Claude Code나 Codex 안에서 돌려도 같게).
 const env = () => {
   const e = { ...process.env };
-  for (const k of ["MSHR_CLIENT", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "MSHR_ROOT", "MSHR_GRAPH"]) delete e[k];
+  for (const k of ["MSHR_CLIENT", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "T3CODE_THREAD_ID", "MSHR_ROOT", "MSHR_GRAPH"]) delete e[k];
   return e;
 };
 const msh = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env: env() });
@@ -83,6 +83,9 @@ describe("client connectors", () => {
     expect(detectClient({ MSHR_CLIENT: "codex", CLAUDECODE: "1" })).toBe("codex");
     expect(detectClient({ CLAUDECODE: "1" })).toBe("claude-code");
     expect(detectClient({ CODEX_THREAD_ID: "t" })).toBe("codex");
+    // T3 Code 스레드의 에이전트는 Claude Code/Codex 표시도 남긴다: T3가 먼저다.
+    expect(detectClient({ T3CODE_THREAD_ID: "th", CLAUDECODE: "1" })).toBe("t3code");
+    expect(detectClient({ T3CODE_THREAD_ID: "th", MSHR_CLIENT: "claude-code" })).toBe("claude-code");
     expect(detectClient({})).toBeUndefined();
   });
 });

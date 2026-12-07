@@ -33,7 +33,8 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;
   }
-  const hint = `${connector.hint(tasks.length)} If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`;
+  // 넘긴 뒤 어떻게 기다릴지는 클라이언트마다 다르다 (msh wait로 기다리거나, T3 Code처럼 턴을 끝내면 클라이언트가 깨운다): 커넥터가 정한다.
+  const hint = connector.hint(tasks.length);
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
     ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),

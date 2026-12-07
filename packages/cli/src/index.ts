@@ -115,7 +115,7 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client claude-code|codex] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
+  msh next --all [--client claude-code|codex|t3code] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -145,7 +145,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
 Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
-  msh connect [claude-code|codex] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect [claude-code|codex|t3code] [--replace]   install the client's subagent definitions and print how to hand nodes to them
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
