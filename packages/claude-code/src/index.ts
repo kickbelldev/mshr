@@ -80,7 +80,7 @@ const connector: ClientConnector = {
   envMarkers: ["CLAUDECODE"],
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
-  pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),
+  plugin: { dir: "plugin", agents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }) },
   guide,
   hint: (n) =>
     n > 1

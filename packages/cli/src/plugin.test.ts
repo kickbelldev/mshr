@@ -28,9 +28,23 @@ describe("plugin folder", () => {
     expect(r.status).toBe(0);
   });
 
-  it("carries the same version in both plugin manifests", () => {
+  it("carries the same version in every plugin manifest", () => {
     expect(JSON.parse(read("plugin/.claude-plugin/plugin.json")).version).toBe(version);
     expect(JSON.parse(read("plugin/.codex-plugin/plugin.json")).version).toBe(version);
+    expect(JSON.parse(read("plugin-antigravity/.antigravity-plugin/plugin.json")).version).toBe(version);
+  });
+
+  it("gives every other client's plugin folder the same msh, icon and skill as plugin/", async () => {
+    const { MIRRORED } = await import(new URL("scripts/plugin-agents.mjs", root).href);
+    const { MAIN_PLUGIN, pluginFolders } = await import("./connectors.js");
+    const others = Object.keys(pluginFolders()).filter((d) => d !== MAIN_PLUGIN);
+    expect(others).toEqual(["plugin-antigravity"]);
+    const bytes = (path: string) => readFileSync(new URL(path, root));
+    for (const dir of others) {
+      for (const rel of MIRRORED as string[]) expect(bytes(`${dir}/${rel}`).equals(bytes(`plugin/${rel}`))).toBe(true);
+    }
+    // 설치된 폴더(PLUGIN_ROOT)의 msh를 Antigravity 내장 Node로 띄운다.
+    expect(JSON.parse(read("plugin-antigravity/mcp_config.json")).mcpServers.mshr).toEqual({ command: "node", args: ["${PLUGIN_ROOT}/lib/msh.mjs", "mcp"] });
   });
 
   it("gives the pane the same latest-read rule as the map view", () => {
@@ -39,14 +53,17 @@ describe("plugin folder", () => {
     );
   });
 
-  it("ships exactly the subagent definitions the client connectors declare", async () => {
-    // 생성물: 원본은 커넥터(ClientConnector.pluginAgents). 고쳤으면 pnpm build && pnpm bundle.
-    const { pluginAgents } = await import("./connectors.js");
-    const files = pluginAgents();
-    expect(Object.keys(files)).toContain("mshr-step.md");
-    const dir = new URL("plugin/agents/", root);
-    expect(existsSync(dir) ? (readdirSync(dir) as string[]).sort() : []).toEqual(Object.keys(files).sort());
-    for (const [name, content] of Object.entries(files)) expect(read(`plugin/agents/${name}`)).toBe(content);
+  it("ships exactly the subagent definitions the client connectors declare, per plugin folder", async () => {
+    // 생성물: 원본은 커넥터(ClientConnector.plugin). 고쳤으면 pnpm build && pnpm bundle.
+    const { pluginFolders } = await import("./connectors.js");
+    const folders = pluginFolders();
+    expect(Object.keys(folders.plugin!)).toEqual(["mshr-step.md"]);
+    expect(Object.keys(folders["plugin-antigravity"]!).sort()).toEqual(["mshr-step-deep.md", "mshr-step-fast.md", "mshr-step.md"]);
+    for (const [folder, files] of Object.entries(folders)) {
+      const dir = new URL(`${folder}/agents/`, root);
+      expect(existsSync(dir) ? (readdirSync(dir) as string[]).sort() : []).toEqual(Object.keys(files).sort());
+      for (const [name, content] of Object.entries(files)) expect(read(`${folder}/agents/${name}`)).toBe(content);
+    }
   });
 
   it("rebuilds plugin/agents/ from scratch, even when no connector ships a definition", async () => {
@@ -64,9 +81,11 @@ describe("plugin folder", () => {
     }
   });
 
-  it("ships the current skill", () => {
+  it("ships the current skill in every plugin folder", () => {
     const files = (dir: string) => (readdirSync(new URL(dir, root), { recursive: true }) as string[]).filter((f) => f.endsWith(".md")).sort();
-    expect(files("plugin/skills/mshr/")).toEqual(files("skills/mshr/"));
-    for (const f of files("skills/mshr/")) expect(read(`plugin/skills/mshr/${f}`)).toBe(read(`skills/mshr/${f}`));
+    for (const folder of ["plugin", "plugin-antigravity"]) {
+      expect(files(`${folder}/skills/mshr/`)).toEqual(files("skills/mshr/"));
+      for (const f of files("skills/mshr/")) expect(read(`${folder}/skills/mshr/${f}`)).toBe(read(`skills/mshr/${f}`));
+    }
   });
 });

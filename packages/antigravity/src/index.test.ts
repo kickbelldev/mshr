@@ -48,6 +48,19 @@ describe("antigravity connector", () => {
     expect(connector.dispatch(task, { root, subagent: "my-agent" })).toMatchObject({ agent: "my-agent", model: "pro" });
   });
 
+  it("picks the tier variant when the lead names the plugin's mshr-step, keeping its namespace", () => {
+    expect(connector.dispatch(task, { root, subagent: "mshr-step" })).toEqual(expect.objectContaining({ agent: "mshr-step-deep" }));
+    expect(connector.dispatch(task, { root, subagent: "mshr:mshr-step" })).toMatchObject({ agent: "mshr:mshr-step-deep" });
+    expect(connector.dispatch(task, { root, subagent: "mshr:mshr-step" })).not.toHaveProperty("model");
+    expect(connector.dispatch({ ...task, model: undefined }, { root, subagent: "mshr:mshr-step" })).toMatchObject({ agent: "mshr:mshr-step" });
+  });
+
+  it("ships the same tier definitions in its own plugin folder", () => {
+    expect(connector.plugin?.dir).toBe("plugin-antigravity");
+    const files = connector.setupFiles();
+    for (const [name, content] of Object.entries(connector.plugin!.agents())) expect(files[`.agents/agents/${name}`]).toBe(content);
+  });
+
   it("maps model names to Antigravity's tiers by family", () => {
     install();
     expect(connector.dispatch({ ...task, model: "gemini-3-flash" }, { root })).toMatchObject({ agent: "mshr-step-fast" });

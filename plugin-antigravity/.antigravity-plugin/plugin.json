@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "mshr",
+  "displayName": "mshr",
+  "version": "0.1.0",
+  "description": "Run multi-step work as a task graph with the msh CLI: parallel shell steps, content-hash caching, agent steps handed to subagents, and a live run map.",
+  "logo": "assets/icon.png",
+  "author": {
+    "name": "kickbelldev",
+    "url": "https://github.com/kickbelldev"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr",
+  "repository": "https://github.com/kickbelldev/mshr",
+  "license": "MIT",
+  "keywords": ["task-graph", "dag", "agents", "build", "mcp"],
+  "suggestedPrompts": [
+    "Run this project's build, lint and tests as an msh task graph",
+    "Show the mshr run map"
+  ]
+}

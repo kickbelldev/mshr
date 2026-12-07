@@ -13,17 +13,27 @@ export const CONNECTORS: Record<string, ClientConnector> = {
 /** 도움말·오류에 쓰는 클라이언트 이름 목록 (claude-code|codex|...). */
 export const CLIENT_NAMES = Object.keys(CONNECTORS).join("|");
 
-/** 모든 커넥터가 플러그인에 싣는 서브에이전트 정의 (plugin/agents/ 기준 파일 이름 → 내용). 같은 이름을 두 커넥터가 쓰면 오류. */
-export function pluginAgents(): Record<string, string> {
-  const files: Record<string, string> = {};
+/** 클라이언트용 플러그인 폴더 (저장소 루트 기준). plugin/이 기본이고 Claude·Codex가 같이 쓴다. lib/msh.mjs는 여기서 만든다. */
+export const MAIN_PLUGIN = "plugin";
+
+/**
+ * 플러그인 폴더마다 싣는 서브에이전트 정의 (폴더 → agents/ 기준 파일 이름 → 내용). 정의가 없는 폴더도 빈 값으로 들어간다
+ * (번들러가 옛 정의를 지우도록). 같은 폴더에 같은 이름을 두 커넥터가 쓰면 오류.
+ */
+export function pluginFolders(): Record<string, Record<string, string>> {
+  const folders: Record<string, Record<string, string>> = { [MAIN_PLUGIN]: {} };
   for (const c of Object.values(CONNECTORS)) {
-    for (const [name, content] of Object.entries(c.pluginAgents?.() ?? {})) {
+    if (!c.plugin) continue;
+    const { dir } = c.plugin;
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(dir)) throw new Error(`plugin folder must be a plain folder name: ${dir}`);
+    const files = (folders[dir] ??= {});
+    for (const [name, content] of Object.entries(c.plugin.agents())) {
       if (name.includes("/") || name.includes("\\")) throw new Error(`plugin agent file must be a plain file name: ${name}`);
-      if (Object.hasOwn(files, name)) throw new Error(`two connectors ship plugin/agents/${name}`);
+      if (Object.hasOwn(files, name)) throw new Error(`two connectors ship ${dir}/agents/${name}`);
       files[name] = content;
     }
   }
-  return files;
+  return folders;
 }
 
 export function connectorFor(name: string): ClientConnector {

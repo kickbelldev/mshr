@@ -1,13 +1,14 @@
 // 플러그인 폴더(plugin/)를 채운다. 플러그인은 그 폴더만 복사되어 설치되므로 필요한 것을 모두 넣는다.
 //  - plugin/lib/msh.mjs: packages/cli를 의존성까지 한 파일로 묶은 msh (Node 20+만 있으면 실행)
-//  - plugin/skills/mshr/: skills/mshr/ 사본 (SKILL.md와 references/)
-//  - plugin/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.pluginAgents). 폴더 전체가 생성물이다
+//  - <폴더>/skills/mshr/: skills/mshr/ 사본 (SKILL.md와 references/)
+//  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
 //  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
-//  - plugin/.claude-plugin/plugin.json, plugin/.codex-plugin/plugin.json의 version을 CLI 버전에 맞춘다
+//  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 아이콘) 사본
+//  - 플러그인 매니페스트(MANIFESTS)의 version을 CLI 버전에 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
 import { build } from "esbuild";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { writePluginAgents } from "./plugin-agents.mjs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { MIRRORED, writePluginAgents } from "./plugin-agents.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
@@ -46,14 +47,25 @@ writeFileSync(
   new URL("plugin/hooks/latest.ts", root),
   `// 생성 파일: scripts/bundle.mjs가 packages/core/src/latest.ts를 복사한다. 고치지 말 것.\n${readFileSync(new URL("packages/core/src/latest.ts", root), "utf8")}`,
 );
-const skill = new URL("plugin/skills/mshr/", root);
-rmSync(skill, { recursive: true, force: true });
-cpSync(new URL("skills/mshr/", root), skill, { recursive: true });
+const { MAIN_PLUGIN, pluginFolders } = await import(new URL("packages/cli/dist/connectors.js", root).href);
+const folders = pluginFolders();
+for (const [dir, agents] of Object.entries(folders)) {
+  const base = new URL(`${dir}/`, root);
+  if (dir !== MAIN_PLUGIN) {
+    for (const rel of MIRRORED) {
+      mkdirSync(new URL(".", new URL(rel, base)), { recursive: true });
+      cpSync(new URL(`${MAIN_PLUGIN}/${rel}`, root), new URL(rel, base));
+    }
+  }
+  const skill = new URL("skills/mshr/", base);
+  rmSync(skill, { recursive: true, force: true });
+  cpSync(new URL("skills/mshr/", root), skill, { recursive: true });
+  writePluginAgents(new URL("agents/", base), agents);
+}
 
-const { pluginAgents } = await import(new URL("packages/cli/dist/connectors.js", root).href);
-writePluginAgents(new URL("plugin/agents/", root), pluginAgents());
-
-for (const path of ["plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"]) {
+// 매니페스트 version은 CLI 버전을 따른다.
+const MANIFESTS = ["plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json", "plugin-antigravity/.antigravity-plugin/plugin.json"];
+for (const path of MANIFESTS) {
   const manifestUrl = new URL(path, root);
   const manifest = JSON.parse(readFileSync(manifestUrl, "utf8"));
   if (manifest.version !== version) {
@@ -61,4 +73,4 @@ for (const path of ["plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/p
     writeFileSync(manifestUrl, JSON.stringify(manifest, null, 2) + "\n");
   }
 }
-console.log(`plugin/ updated (msh ${version})`);
+console.log(`${Object.keys(folders).join("/, ")}/ updated (msh ${version})`);
