@@ -24,6 +24,7 @@ export const CLI_OPTIONS = {
   cwd: { type: "string" },
   fingerprint: { type: "string" },
   replace: { type: "boolean" },
+  workflow: { type: "boolean" },
   runner: { type: "string" },
   note: { type: "string" },
   as: { type: "string" },

@@ -3,6 +3,7 @@ import { clientGuide, shellQuote, type ClientConnector, type ClientTask, type Di
 import { THREAD_ENV, providerFromEnv, selectModel, type T3Selection } from "./provider.js";
 
 export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, TIERS, providerFromEnv, selectModel, type SelectOptions, type T3Selection } from "./provider.js";
+export { WORKFLOW_FILE, WORKFLOW_NAME, startCommand, workflowSource, workflowsDir } from "./workflow.js";
 
 /**
  * T3 Code 커넥터: T3 Code 스레드 안에서 일하는 리드가 agent 노드를 T3 Code의 위임 스레드(delegate_task)로 넘긴다.

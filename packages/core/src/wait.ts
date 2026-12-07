@@ -9,10 +9,14 @@ import { workerStatus } from "./worker-file.js";
 import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord } from "./members.js";
 import { routeOf } from "./runners.js";
 import { loadMembers } from "./session.js";
-import { deriveState, launchable, type GraphState } from "./state.js";
+import { deriveState, isOk, launchable, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "timeout";
+
+function isRequiredFailure(state: GraphState, id: string): boolean {
+  return state.nodes.get(id)?.status === "failed" && state.graph?.nodes[id]?.optional !== true;
+}
 
 /**
  * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
@@ -23,8 +27,6 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   start = Math.max(start, first);
   const newEvents = events.slice(start);
   // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다.
-  const optional = (id: string) => state.graph?.nodes[id]?.optional === true;
-  const statuses = [...state.nodes].map(([id, n]) => (n.status === "failed" && optional(id) ? "succeeded" : n.status));
   const graph = state.graph;
   const hostReady = [...state.nodes].some(
     ([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]!).kind === "lead",
@@ -41,13 +43,13 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
     return false;
   };
   const freshFailure = newEvents.some(
-    (e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !optional(e.id) && !repeat(start + k),
+    (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k),
   );
   if (freshFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget")) return "budget";
-  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped")) return "done";
+  if (state.nodes.size > 0 && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state, id)))) return "done";
   if (idle) return "idle";
   return null;
 }
@@ -101,5 +103,6 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason) return null;
   writeCursor(store, events.length);
-  return { reason, signals, state, events };
+  const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state, id));
+  return { reason, failedRequired, signals, state, events };
 }

@@ -50,6 +50,8 @@ Inside a T3 Code thread, nodes go to T3 Code's own delegated threads instead of 
 
 Children inherit your provider and model. `--subagent <provider instance id>` (from `orchestrator_capabilities`, e.g. `codex`) runs them on another provider; for a provider instance without a known default model, also set `MSHR_T3_MODEL`. Children never get more permission than your thread, and their shells lack msh's environment, so each prompt also says how to run msh if it is not on their PATH. `msh connect t3code` installs nothing; it prints this guide. If the mshr MCP server is loaded, call `mshr_map` once so the run map shows in your thread.
 
+**Experimental: no lead at all.** `msh connect t3code --workflow` installs a T3 Code workflow (`~/.t3/workflows/mshr.ts`, needs Settings → Labs → Workflows) that drives the graph by itself: it runs `msh wait`, claims ready agent nodes with `msh next --all --client t3code`, runs each as a T3 agent thread, and finishes any node a thread left unrecorded with its claim. A failed required node becomes a question under T3's *Needs you*. The graph state stays in `.mshr/`. It is opt-in and may change: nodes claimed together must all finish before the next ones are claimed, and the same graph must not also be driven by a lead.
+
 ## Models
 
 Give an agent node `model: fast | default | deep` (or a model name). Connectors map it to the client:

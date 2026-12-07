@@ -12,6 +12,7 @@ msh next --all --subagent codex --json      # 자식을 다른 프로바이더(p
 - 같은 배정을 두 번 넘겨도 자식은 하나다 (`clientRequestId`가 배정마다 같다).
 - 한계: `delegate_task`는 T3 Code 안의 에이전트만 쓸 수 있다. 자식 권한은 부모를 넘지 못하고, 자식 셸에는 msh 환경 변수가 없다 (프롬프트에 `-C`/`-g`와 msh 실행 경로를 싣는다).
 - T3 프로바이더 표(`PROVIDER_IDS`, `DEFAULT_MODELS`, `EFFORT_OPTIONS`)는 터미널 어댑터 [`@mshr/term-t3code`](../term-t3code)와 같이 쓴다.
+- **실험 기능: 워크플로 드라이버.** `msh connect t3code --workflow`가 T3 워크플로 폴더(`T3CODE_WORKFLOWS` 또는 `~/.t3/workflows`)에 `mshr.ts`를 쓴다. 리드 없이 T3 서버가 `msh wait` → `msh next --all` → 노드마다 agent 스레드 → 못 끝낸 노드는 배정 토큰으로 대신 기록을 되풀이한다. 그래프 상태는 그대로 `.mshr/`에 있다. T3 Labs → Workflows를 켜야 하고, 시작은 `t3 workflow start mshr --input '{"root":"/abs/project"}'`. 입력: `provider`(기본 `claudeAgent`), `model`(기본 모델을 모르는 provider 인스턴스면 필수), `limit`(양의 정수). 한계: 한 회차에 쥔 노드가 다 끝나야 다음 회차. 실패한 노드나 스레드가 끝났는데 쥐인 채 남은 노드는 T3 "Needs you" 질문으로 올라간다.
 - 리드 사용법: `msh skill clients`.
 
 라이선스 MIT.

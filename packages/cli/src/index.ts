@@ -148,6 +148,7 @@ Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
   msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
@@ -288,7 +289,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "connect":
-      return connect(rest[0], values.replace === true, out);
+      return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
 
     case "skill": {
       const path = skillPath(rest[0]);
@@ -478,9 +479,9 @@ async function main(argv: string[]): Promise<number> {
         throttledReconcile(store, ads);
         const result = pollWait(store, start, deadline, warnWorker);
         if (result) {
-          const { reason, signals, events, state } = result;
+          const { reason, failedRequired, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
-          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
+          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
           return 0;
         }
         await sleep(200);
