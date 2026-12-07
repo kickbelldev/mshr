@@ -60,7 +60,7 @@ const STARTING_TOO_LONG_MS = 120_000;
 const RENUDGE_MS = 60_000;
 
 export function nudgeText(name: string): string {
-  return `[msh] Work is ready for you. Run: msh work --as ${name}`;
+  return `[msh] Work is ready for you. Run: ${mshCommand("work")} --as ${name}`;
 }
 
 export interface ReconcileResult {

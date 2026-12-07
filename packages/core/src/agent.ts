@@ -277,7 +277,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
   const summary = opts.summary ?? "done";
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
 
-  let after: { node: NodeSpec; state: GraphState; by?: string; claimedAt?: string; files?: string[] } | undefined;
+  let after: { node: NodeSpec; by?: string } | undefined;
   const outcome = store.withLock((): CompleteResult => {
     const state = assignmentState(store, opts.planId);
     const node = checkCompletable(state, id, opts);
@@ -312,17 +312,17 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
     if (takingOver) transition(store, { type: "takeover", id, token, planId: opts.planId! });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
+    if (!takingOver && ns0.claimedAt && node.team) {
+      const t = detectTouched(store, state, id, ns0.claimedAt, files);
+      if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
+    }
     // 인수했으면 답한 쪽은 리드다 (이전 담당자가 아니다).
-    after = { node, state, files, ...(takingOver ? {} : { by: ns.claimedBy, claimedAt: ns.claimedAt }) };
+    after = { node, by: takingOver ? undefined : ns0.claimedBy };
     return {};
   });
   if (outcome.failed || !after) return outcome;
-  const { node, state, by, claimedAt, files } = after;
+  const { node, by } = after;
   if (node.askedBy && node.role) addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${by ?? "lead"}: ${summary}`, by ?? "lead");
-  if (claimedAt && node.team) {
-    const t = detectTouched(store, state, id, claimedAt, files);
-    if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
-  }
   return {};
 }
 

@@ -1,8 +1,8 @@
 import { currentPlan } from "./plan.js";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, fstatSync, mkdtempSync, readdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
 import { patchGraph } from "./patch.js";
@@ -21,6 +21,71 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const statuses = () => Object.fromEntries([...deriveState(store.events()).nodes].map(([id, ns]) => [id, ns.status]));
 
 describe("headless agent runners", () => {
+  it.each(["cached", "handed-over", "runner", "run"])("preserves artifacts when a stale %s decision is rejected", async (mode) => {
+    const node = mode === "runner" ? { agent: "old instruction", runner: "fake" }
+      : mode === "handed-over" ? { agent: "old instruction" } : { run: "echo ok", inputs: [] };
+    store.append({ type: "plan", graph: { version: 1, runners: { fake: "cat" }, nodes: { a: node } } });
+    if (mode === "cached") {
+      await runWorker(store);
+      store.append({ type: "reset" });
+    }
+    const key = join(store.runDir("a"), "key.json");
+    const prompt = join(store.runDir("a"), "prompt.md");
+    writeFileSync(key, "last approved key");
+    writeFileSync(prompt, "last approved prompt");
+    const lock = store.withLock.bind(store);
+    vi.spyOn(store, "withLock").mockImplementationOnce((fn) => {
+      store.append({ type: "plan", graph: { version: 1, nodes: {} } });
+      return lock(fn);
+    });
+    await runWorker(store);
+    expect(readFileSync(key, "utf8")).toBe("last approved key");
+    expect(readFileSync(prompt, "utf8")).toBe("last approved prompt");
+  });
+
+  it("validates planner ops against the graph at finish lock acquisition", async () => {
+    const ops = JSON.stringify([{ op: "remove", id: "obsolete" }]);
+    store.append({ type: "plan", graph: { version: 1, nodes: {
+      plan: { run: `echo '${ops}' > "$MSHR_RESULT"`, planner: true },
+    } } });
+    const lock = store.withLock.bind(store);
+    const result = join(store.runDir("plan"), "result.json");
+    let edited = false;
+    store.withLock = (fn) => {
+      if (!edited && existsSync(result)) {
+        edited = true;
+        patchGraph(store, [{ op: "add", id: "obsolete", node: { run: "true", needs: ["plan"] } }]);
+      }
+      return lock(fn);
+    };
+    await runWorker(store);
+    expect(edited).toBe(true);
+    expect(statuses()).toEqual({ plan: "succeeded" });
+  });
+
+  it("records one finish when a child emits both spawn error and close", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "true", cwd: "missing" } } } });
+    await runWorker(store);
+    // Let the child close its stdio after the error callback has completed.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(store.events().filter(e => e.type === "finish")).toMatchObject([{ exitCode: 127, status: "failed" }]);
+  });
+
+  it.skipIf(!existsSync("/dev/fd"))("closes the prompt descriptor when spawn throws synchronously", async () => {
+    store.append({ type: "plan", graph: { version: 1, runners: { bad: "bad\0command" }, nodes: { a: { agent: "go", runner: "bad" } } } });
+    await expect(runWorker(store)).rejects.toThrow(/null bytes/i);
+    const prompt = statSync(join(store.runDir("a"), "prompt.md"));
+    const open = readdirSync("/dev/fd").filter(fd => {
+      try {
+        const file = fstatSync(Number(fd));
+        return file.dev === prompt.dev && file.ino === prompt.ino;
+      } catch {
+        return false; // readdir already closed its own descriptor
+      }
+    });
+    expect(open).toEqual([]);
+  });
+
   it("runs agent nodes in parallel up to the runner's max", async () => {
     const graph: GraphSpec = {
       version: 1,
@@ -180,6 +245,24 @@ describe("agentSummary", async () => {
 });
 
 describe("retries and overrides", () => {
+  it("keeps a retry across worker restarts and renews it on reset and rerun", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { run: "exit 1", retries: 1 } } } });
+    const requeues = () => store.events().filter(e => e.type === "requeue");
+    await expect(runWorker(store, { onTick: () => {
+      if (requeues().length) throw new Error("stop after requeue");
+    } })).rejects.toThrow("stop after requeue");
+    await runWorker(new Store(store.root));
+    expect(requeues()).toHaveLength(1);
+    expect(statuses().a).toBe("failed");
+
+    store.append({ type: "reset" });
+    await runWorker(store);
+    expect(requeues()).toHaveLength(2);
+    patchGraph(store, [{ op: "rerun", id: "a" }]);
+    await runWorker(store);
+    expect(requeues()).toHaveLength(3);
+  });
+
   it("retries a failing node with the failure as feedback", async () => {
     const counter = join(root, "n");
     store.append({
@@ -294,13 +377,14 @@ describe("retries and overrides", () => {
     const graph: GraphSpec = {
       version: 1,
       runners: { w: "echo DONE" },
-      nodes: { write: { agent: "write", runner: "w" }, check: { run: "echo nope; exit 1", needs: ["write"], fixes: "write", retries: 1 } },
+      nodes: { write: { agent: "write", runner: "w" }, check: { run: 'echo x >> tries; n=$(wc -l < tries); echo "$n"; [ "$n" -ge 3 ]', needs: ["write"], fixes: "write", retries: 1 } },
     };
     store.append({ type: "plan", graph });
     await runWorker(store, { pollMs: 20 });
     const st = deriveState(store.events());
     expect(st.nodes.get("check")).toMatchObject({ status: "failed", attempts: 2 });
     expect(st.nodes.get("write")!.attempts).toBe(2);
+    expect(store.events().filter(e => e.type === "patch")).toMatchObject([{ reset: expect.arrayContaining(["check"]) }]);
   });
 
   it("counts send-back rounds again after the check has passed", async () => {

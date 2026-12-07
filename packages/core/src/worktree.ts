@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { shellQuote } from "./terminal.js";
 import { sha256 } from "./hash.js";
 import type { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
@@ -71,10 +72,7 @@ export function worktreePath(root: string, graph: string | undefined, owner: Wor
  */
 export function snapshotCommit(store: Store): string {
   const root = store.root;
-  const index = join(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
-  mkdirSync(dirname(index), { recursive: true });
-  const env = { GIT_INDEX_FILE: index };
-  try {
+  return withTempIndex(store, (env) => {
     let head: string | null = null;
     try {
       head = git(root, ["rev-parse", "--verify", "HEAD"]);
@@ -85,9 +83,7 @@ export function snapshotCommit(store: Store): string {
     git(root, ["add", "-A", "--", ".", ...excludes(root, [".mshr"])], env);
     const tree = git(root, ["write-tree"], env);
     return git(root, ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", "mshr snapshot"], IDENT);
-  } finally {
-    rmSync(index, { force: true });
-  }
+  });
 }
 
 /** 멤버 worktree를 만든다 (detached, 브랜치를 만들지 않는다). share 경로(node_modules 등)는 본 트리로 링크한다. */
@@ -96,7 +92,7 @@ export function ensureWorktree(store: Store, owner: WorktreeOwner, share: string
   if (!existsSync(join(path, ".git"))) {
     rmSync(path, { recursive: true, force: true });
     mkdirSync(dirname(path), { recursive: true });
-    const snap = snapshotCommit(store);
+    const snap = store.withTreeLock(() => snapshotCommit(store));
     git(store.root, ["worktree", "add", "--detach", path, snap]);
     markClean(store, path, snap);
   }
@@ -307,7 +303,7 @@ export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok:
             ok: false,
             error:
               `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, ` +
-              `restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.join(" ")}`,
+              `restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.map(shellQuote).join(" ")}`,
           };
         }
         gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
