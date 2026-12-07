@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { claimForClient, mshCommand, projectRoot, type Store } from "@mshr/core";
+import { claimForClient, clientFinishHint, clientWaitHint, mshCommand, projectRoot, type Store } from "@mshr/core";
 import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient } from "./connectors.js";
 import { UsageError } from "./input.js";
 
@@ -33,13 +33,12 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;
   }
-  const hint = `${connector.hint(tasks.length)} If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`;
+  const hint = `${connector.hint(tasks.length)} ${clientWaitHint} ${clientFinishHint}`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
     ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
     "",
     hint,
-    `Each subagent finishes its node with msh done; if one stops without it, finish it yourself with its claim: ${mshCommand("done <id> --claim <claim> --summary \"...\"")}`,
   ].join("\n");
   out(text, { client: connector.name, tasks, hint });
   return 0;

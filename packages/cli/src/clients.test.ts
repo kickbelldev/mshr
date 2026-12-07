@@ -51,6 +51,7 @@ describe("client connectors", () => {
     // --subagent 없이 받은 작업은 짐작하지 않고 general-purpose (플러그인 등록 여부는 리드만 안다).
     expect(out.tasks[1].dispatch.subagent_type).toBe("general-purpose");
     expect(out.hint).toContain("Agent");
+    expect(out.hint).toContain("Supply the required JSON");
     expect(out.hint).toContain("If all slots are busy, wait for a subagent to finish");
     expect(msh("status")).toMatch(/a\s+claimed\s+claude-code subagent:/);
 

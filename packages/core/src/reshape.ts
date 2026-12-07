@@ -55,18 +55,6 @@ export function describeCondition(cond: Condition): string {
   return `${where} is set`;
 }
 
-/** 계획 노드가 결과로 낼 것 (result를 따로 적지 않았을 때). */
-export const PLAN_RESULT =
-  '{ "ops": [ ... ] } — changes to the rest of the graph, as msh patch operations: ' +
-  '{ "op": "add", "id": "<new-id>", "node": { "agent": "..." | "run": "...", "needs": [...], ... } }, ' +
-  '{ "op": "replace", "id": "...", "node": {...} }, { "op": "remove", "id": "..." }, { "op": "rewire", "id": "...", "needs": [...] }. ' +
-  "You cannot change this node or the nodes before it. Node ids: lowercase letters, digits, - and _.";
-
-/** 노드가 남겨야 할 결과의 설명 (없으면 결과를 요구하지 않는다). */
-export function resultSpec(node: { result?: string; planner?: boolean }): string | undefined {
-  return node.result ?? (node.planner ? PLAN_RESULT : undefined);
-}
-
 /** 계획 노드가 쓸 수 있는 연산. */
 const PLAN_OPS = new Set(["add", "replace", "remove", "rewire"]);
 
@@ -93,6 +81,12 @@ export function planOps(graph: GraphSpec, id: string, result: unknown): { ops?: 
     throw e;
   }
   return { ops };
+}
+
+/** 이미 반영한 수정안은 현재 그래프에 두 번 적용하지 않는다 (예: 노드 삭제). */
+export function unappliedPlanHash(graph: GraphSpec, id: string, result: unknown): string | null {
+  const hash = sha256(JSON.stringify(result));
+  return graph.planned?.[id] === hash ? null : hash;
 }
 
 export interface Reshape {
@@ -132,8 +126,8 @@ export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Resha
     if (!node.planner || !ok(id)) continue;
     const result = state.nodes.get(id)?.result;
     if (result === undefined) continue;
-    const hash = sha256(JSON.stringify(result));
-    if (graph.planned?.[id] === hash) continue;
+    const hash = unappliedPlanHash(graph, id, result);
+    if (!hash) continue;
     const key = `plan:${id}:${hash}`;
     if (skip.has(key)) continue;
     const p = planOps(graph, id, result);

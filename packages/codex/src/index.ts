@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, clientGuide, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Codex 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(/subagents)에 스레드로 보이고,
@@ -43,21 +43,16 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   };
 }
 
-export const guide = `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).
-
-1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client codex --limit <free slots> --json
-3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
+export const guide = clientGuide(
+  "codex",
+  `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`,
+  `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
    as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
-   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.
-4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
-   record it yourself with that task's claim token (a node that has since been taken over is not touched):
-   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
-
-model: fast → ${AGENTS.fast} (low reasoning effort), deep → ${AGENTS.deep} (high), default → ${AGENTS.default}.
+   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`,
+  `model: fast → ${AGENTS.fast} (low reasoning effort), deep → ${AGENTS.deep} (high), default → ${AGENTS.default}.
 Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
-Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`;
+Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`,
+);
 
 const connector: ClientConnector = {
   name: "codex",

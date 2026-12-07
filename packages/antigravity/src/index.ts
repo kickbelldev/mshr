@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { clientGuide, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Google Antigravity 커넥터: agent 노드를 Antigravity 서브에이전트(invoke_subagent)로 처리한다.
@@ -67,20 +67,15 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
 
 const invokeHint = "Call invoke_subagent once with a Subagents array. For each task, set TypeName to dispatch.agent, Role to dispatch.title, Workspace to dispatch.workspace and Prompt to dispatch.prompt verbatim.";
 
-export const guide = `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).
-
-1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client antigravity --limit <free slots> --json
-3. ${invokeHint}
-4. If an invocation is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent goes idle without calling msh done (msh status still shows the node held by the subagent),
-   record it yourself with that task's claim token (a node that has since been taken over is not touched):
-   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
-
-model: fast → ${AGENTS.fast} (flash), deep → ${AGENTS.deep} (pro), default → ${AGENTS.default} (same model as you).
+export const guide = clientGuide(
+  "antigravity",
+  `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).`,
+  invokeHint,
+  `model: fast → ${AGENTS.fast} (flash), deep → ${AGENTS.deep} (pro), default → ${AGENTS.default} (same model as you).
 Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
 Named subagent: --subagent <name> picks one you can invoke. Its definition controls the model. dispatch.model records the requested tier for the lead.
-Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`;
+Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`,
+);
 
 const connector: ClientConnector = {
   name: "antigravity",

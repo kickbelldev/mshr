@@ -44,6 +44,24 @@ export interface ClientConnector {
   hint(n: number): string;
 }
 
+/** Shared instructions for the lead after claiming host tasks. */
+export const clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
+export const clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
+
+export function clientGuide(name: string, intro: string, dispatch: string, setup: string): string {
+  return [
+    intro,
+    "",
+    "1. msh run, then msh wait.",
+    `2. When an agent node is ready: msh next --all --client ${name} --limit <free slots> --json`,
+    `3. ${dispatch}`,
+    `4. ${clientWaitHint}`,
+    `5. ${clientFinishHint}`,
+    "",
+    setup,
+  ].join("\n");
+}
+
 /**
  * 노드 하나를 맡는 서브에이전트 정의의 본문 (커넥터마다 정의 파일 형식은 달라도 지시는 같다).
  * 서브에이전트가 받는 작업(프롬프트) 자체에 할 일과 끝내는 명령이 다 들어 있으니, 여기서는 지켜야 할 규칙만 말한다.

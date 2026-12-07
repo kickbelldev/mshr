@@ -2,7 +2,7 @@ import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
 import { deriveState, holderOf, isTerminal, type NodeState, type Transition } from "./state.js";
-import { ownerLabel, PRESET_RUNNERS, type Route, routeOf, runnerName } from "./runners.js";
+import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
 
 /**
@@ -38,8 +38,10 @@ export interface MapNode {
   team?: string;
   role?: string;
   runner?: string;
-  /** 러너 명령에서 읽은 모델 (--model, -m). */
+  /** Requested model/tier, or a model explicitly named by the runner command. */
   model?: string;
+  /** Model settings passed to the runner process. A custom command may ignore them. */
+  modelEnv?: Record<string, string>;
   /** 누가 처리하나 (core의 routeOf). 에이전트 노드만. */
   route?: Route;
   /** route를 사람이 읽는 이름으로 (ownerLabel): lead agent, team a/backend, role qa, 러너 이름. */
@@ -201,14 +203,12 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
   const runners: Record<string, string> = {};
-  const commandOf = (name: string): string | undefined => {
-    const r = graph.runners?.[name] ?? PRESET_RUNNERS[name];
-    return typeof r === "string" ? r : r?.command;
-  };
   const nodes: MapNode[] = [...specs].map(([id, n]) => {
     const segs = segments.get(id) ?? [];
-    const runner = n.agent !== undefined ? runnerName(graph, n) : undefined;
-    const command = runner && runner !== "host" ? commandOf(runner) : undefined;
+    const resolved = resolveNodeRunner(graph, n);
+    const route = n.agent !== undefined ? routeOf(graph, n) : undefined;
+    const runner = route?.kind === "headless" ? route.runner : route ? "host" : undefined;
+    const command = resolved?.command;
     if (runner && command) runners[runner] = command;
     // 노드의 model이 먼저 (러너가 환경 변수로 받는다), 없으면 러너 명령에 적힌 모델.
     const model = n.model ?? (command ? modelOf(command) : undefined);
@@ -217,7 +217,6 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
     const done = ns && isTerminal(ns.status) ? ns : undefined;
     const summary = done?.summary ? clip(done.summary) : undefined;
-    const route = n.agent !== undefined ? routeOf(graph, n) : undefined;
     return {
       id,
       ...(n.title ? { title: n.title } : {}),
@@ -228,6 +227,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       ...(n.role ? { role: n.role } : {}),
       ...(runner ? { runner } : {}),
       ...(model ? { model } : {}),
+      ...(resolved && n.model ? { modelEnv: resolved.modelEnv } : {}),
       ...(route ? { route, owner: ownerLabel(route) } : {}),
       ...(ns && holderOf(ns) ? { claimedBy: holderOf(ns) } : {}),
       ...(n.optional ? { optional: true } : {}),

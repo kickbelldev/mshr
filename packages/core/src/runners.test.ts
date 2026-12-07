@@ -132,6 +132,11 @@ describe("headless agent runners", () => {
     expect(statuses()).toEqual({ h: "ready", r: "cached" });
   });
 
+  it("reports an invalid graph default at the declaration even when a team overrides it", () => {
+    expect(validateGraph({ version: 1, runner: "missing", teams: { t: { runner: "codex" } },
+      nodes: { review: { agent: "check", team: "t" } } })).toEqual([{ message: "unknown runner: missing (graph default)" }]);
+  });
+
   it("rejects unknown runners", () => {
     expect(validateGraph({ version: 1, nodes: { a: { agent: "x", runner: "nope" } } })[0]?.message).toContain(
       "unknown runner",
@@ -247,6 +252,24 @@ describe("retries and overrides", () => {
     expect(finishes.some((e) => /^stopped/.test((e as { summary: string }).summary))).toBe(false);
     // 재평가는 방금 결과를 캐시에서 받는다 (다시 돌지 않는다).
     expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "cached", attempts: 2 });
+  });
+
+  it("keeps the rerun feedback if a reset overlaps a failed headless review", async () => {
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        runners: { review: 'if grep -q "check again" "$MSHR_PROMPT_FILE"; then echo "FAILED: new finding"; else echo DONE; fi' },
+        nodes: { a: { agent: "audit", runner: "review" } },
+      },
+    });
+    await runWorker(store);
+    patchGraph(store, [{ op: "rerun", id: "a", note: "check again" }]);
+    const worker = runWorker(store);
+    expect(deriveState(store.events()).nodes.get("a")?.status).toBe("running");
+    store.append({ type: "reset" });
+    await worker;
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "failed", summary: "FAILED: new finding" });
   });
 
   it("sends a failed check back to the node it fixes, with the check output as the note", async () => {
