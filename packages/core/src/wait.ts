@@ -9,26 +9,24 @@ import { workerStatus } from "./worker-file.js";
 import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord } from "./members.js";
 import { routeOf } from "./runners.js";
 import { loadMembers } from "./session.js";
-import { deriveState, launchable, type GraphState } from "./state.js";
+import { deriveState, isOk, launchable, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "timeout";
 
-/** 실패가 현재 그래프의 진행을 막는 노드. 새 이벤트 여부와 관계없이 같은 관찰 시점에서 구한다. */
-function requiredFailures(state: GraphState): string[] {
-  return [...state.nodes].filter(([id, n]) => n.status === "failed" && !state.graph?.nodes[id]?.optional).map(([id]) => id);
+function isRequiredFailure(state: GraphState, id: string): boolean {
+  return state.nodes.get(id)?.status === "failed" && state.graph?.nodes[id]?.optional !== true;
 }
 
 /**
  * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
  * 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것은 새 소식이 아니므로 깨우지 않는다 (msh status에는 보인다).
  */
-export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean, failures = requiredFailures(state)): WaitReason | null {
+export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
   const newEvents = events.slice(start);
   // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다.
-  const statuses = [...state.nodes.values()].map((n) => n.status);
   const graph = state.graph;
   const hostReady = [...state.nodes].some(
     ([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]!).kind === "lead",
@@ -45,13 +43,13 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
     return false;
   };
   const freshFailure = newEvents.some(
-    (e, k) => e.type === "finish" && e.status === "failed" && failures.includes(e.id) && !repeat(start + k),
+    (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k),
   );
   if (freshFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget")) return "budget";
-  if (failures.length === 0 && statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped" || s === "failed")) return "done";
+  if (state.nodes.size > 0 && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state, id)))) return "done";
   if (idle) return "idle";
   return null;
 }
@@ -99,12 +97,12 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   if ("warning" in worker) warn?.(worker.warning);
   // 클라이언트 서브에이전트가 쥔 노드는 곧 그쪽이 msh done으로 끝낸다: 리드에게 idle로 알리지 않는다.
   const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members) && !clientWorking(state);
-  const failedRequired = requiredFailures(state);
-  let reason = waitReason(state, events, start, idle, failedRequired);
+  let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0) reason = "org";
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason) return null;
   writeCursor(store, events.length);
+  const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state, id));
   return { reason, failedRequired, signals, state, events };
 }

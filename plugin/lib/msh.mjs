@@ -11686,7 +11686,7 @@ function decide(state, cmd) {
       return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
-      if ("session" in cmd && (typeof cmd.session !== "string" || cmd.session === ""))
+      if (!("ids" in cmd) && !("claims" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
         throw new Error("revoke by session needs a session id");
       const ids = [...state.nodes].filter(([id, ns]) => {
         if (ns.status !== "claimed")
@@ -14264,14 +14264,13 @@ function clientWorking(state) {
 }
 
 // packages/core/dist/wait.js
-function requiredFailures(state) {
-  return [...state.nodes].filter(([id, n]) => n.status === "failed" && !state.graph?.nodes[id]?.optional).map(([id]) => id);
+function isRequiredFailure(state, id) {
+  return state.nodes.get(id)?.status === "failed" && state.graph?.nodes[id]?.optional !== true;
 }
-function waitReason(state, events, start, idle, failures = requiredFailures(state)) {
+function waitReason(state, events, start, idle) {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
   const newEvents = events.slice(start);
-  const statuses = [...state.nodes.values()].map((n) => n.status);
   const graph = state.graph;
   const hostReady = [...state.nodes].some(([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]).kind === "lead");
   if (hostReady)
@@ -14287,13 +14286,13 @@ function waitReason(state, events, start, idle, failures = requiredFailures(stat
     }
     return false;
   };
-  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && failures.includes(e.id) && !repeat(start + k));
+  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k));
   if (freshFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget"))
     return "budget";
-  if (failures.length === 0 && statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped" || s === "failed"))
+  if (state.nodes.size > 0 && [...state.nodes].every(([id, ns]) => isOk(ns.status) || ns.status === "failed" && !isRequiredFailure(state, id)))
     return "done";
   if (idle)
     return "idle";
@@ -14337,8 +14336,7 @@ function pollWait(store, start, deadline, warn) {
   if ("warning" in worker)
     warn?.(worker.warning);
   const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members) && !clientWorking(state);
-  const failedRequired = requiredFailures(state);
-  let reason = waitReason(state, events, start, idle, failedRequired);
+  let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0)
     reason = "org";
@@ -14346,6 +14344,7 @@ function pollWait(store, start, deadline, warn) {
   if (!reason)
     return null;
   writeCursor(store, events.length);
+  const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state, id));
   return { reason, failedRequired, signals, state, events };
 }
 
