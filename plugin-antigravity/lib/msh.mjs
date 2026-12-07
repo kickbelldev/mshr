@@ -12443,10 +12443,7 @@ function worktreePath(root, graph, owner) {
 }
 function snapshotCommit(store) {
   const root = store.root;
-  const index = join8(store.dir, "tmp", `index-${process.pid}-${Date.now()}`);
-  mkdirSync4(dirname4(index), { recursive: true });
-  const env = { GIT_INDEX_FILE: index };
-  try {
+  return withTempIndex(store, (env) => {
     let head = null;
     try {
       head = git(root, ["rev-parse", "--verify", "HEAD"]);
@@ -12457,16 +12454,14 @@ function snapshotCommit(store) {
     git(root, ["add", "-A", "--", ".", ...excludes(root, [".mshr"])], env);
     const tree = git(root, ["write-tree"], env);
     return git(root, ["commit-tree", tree, ...head ? ["-p", head] : [], "-m", "mshr snapshot"], IDENT);
-  } finally {
-    rmSync4(index, { force: true });
-  }
+  });
 }
 function ensureWorktree(store, owner, share) {
   const path2 = worktreePath(store.root, store.graph, owner);
   if (!existsSync6(join8(path2, ".git"))) {
     rmSync4(path2, { recursive: true, force: true });
     mkdirSync4(dirname4(path2), { recursive: true });
-    const snap = snapshotCommit(store);
+    const snap = store.withTreeLock(() => snapshotCommit(store));
     git(store.root, ["worktree", "add", "--detach", path2, snap]);
     markClean(store, path2, snap);
   }
@@ -12604,7 +12599,7 @@ function installPlan(store, plan) {
       if (moved.length > 0) {
         return {
           ok: false,
-          error: `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.join(" ")}`
+          error: `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.map(shellQuote).join(" ")}`
         };
       }
       gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
@@ -13030,8 +13025,8 @@ function attentionLine(screen) {
 var NUDGE_AFTER_MS = 3e3;
 var STARTING_TOO_LONG_MS = 12e4;
 var RENUDGE_MS = 6e4;
-function nudgeText(name) {
-  return `[msh] Work is ready for you. Run: msh work --as ${name}`;
+function nudgeText(name, graph) {
+  return `[msh] Work is ready for you. Run: ${mshCommand("work", graph)} --as ${name}`;
 }
 function reconcileMembers(store, adapters2) {
   const result = { released: [], nudged: [], dead: [], moved: [] };
@@ -13123,7 +13118,7 @@ function reconcileMembers(store, adapters2) {
       continue;
     if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS)
       continue;
-    adapters2[m.term].send(m.target, nudgeText(name));
+    adapters2[m.term].send(m.target, nudgeText(name, store.graph ?? ""));
     note(name, m.session, { state: "nudged", nudgedAt: (/* @__PURE__ */ new Date()).toISOString() });
     result.nudged.push(name);
   }
@@ -13347,15 +13342,15 @@ async function runWorker(store, opts = {}) {
   const concurrency = opts.concurrency ?? availableParallelism();
   const pollMs = opts.pollMs ?? 200;
   const running = /* @__PURE__ */ new Map();
-  const retried = /* @__PURE__ */ new Map();
   const onFail = (id, node) => (summary) => {
     if (node.fixes !== void 0)
       return sendBack(store, id, node, summary);
-    const n = retried.get(id) ?? 0;
-    if (n >= (node.retries ?? 0))
+    if (!node.retries)
       return;
-    retried.set(id, n + 1);
-    const note = `Attempt ${n + 1} failed:
+    const failures = consecutiveFailures(store.events(), id, { resetOnPatch: true });
+    if (failures > node.retries)
+      return;
+    const note = `Attempt ${failures} failed:
 ${summary}`;
     recordIf(store, (now) => now.nodes.get(id)?.status === "failed", { type: "requeue", ids: [id], notes: node.agent !== void 0 ? { [id]: note } : void 0 });
   };
@@ -13416,15 +13411,17 @@ ${summary}`;
       };
       if (hit) {
         const { outputs: _files, ...entry } = hit;
-        decide2("cached");
-        if (recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "cached", key, ...entry, rev: state.rev }))
+        if (recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "cached", key, ...entry, rev: state.rev })) {
+          decide2("cached");
           store.restoreLog(key, id);
+        }
         progressed = true;
         continue;
       }
       if (node.agent !== void 0 && !runner) {
-        decide2("handed-over");
-        recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev });
+        if (recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev })) {
+          decide2("handed-over");
+        }
         progressed = true;
         continue;
       }
@@ -13444,11 +13441,14 @@ ${summary}`;
             continue;
           }
         }
-        perRunner.set(runner.name, used2 + 1);
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
         const owner = { run: id, attempt: randomUUID8() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          progressed = true;
+          break;
+        }
         const promptFile = join11(store.runDir(id), "prompt.md");
         writeFileSync6(promptFile, buildPrompt({
           id,
@@ -13460,11 +13460,8 @@ ${summary}`;
           cwd: resolve5(wtPath ?? store.root, node.cwd ?? "."),
           ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
         }));
-        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
-          perRunner.set(runner.name, used2);
-          progressed = true;
-          break;
-        }
+        perRunner.set(runner.name, used2 + 1);
+        decide2("ran");
         let worktree;
         if (wtPath) {
           const share = sharePaths(graph);
@@ -13491,7 +13488,6 @@ ${r.message}`;
             continue;
           }
         }
-        decide2("ran");
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -13583,18 +13579,36 @@ function failedSameWay(store, id, summary) {
   }
   return false;
 }
-function sendBack(store, id, node, summary) {
-  const events = store.events();
+function consecutiveFailures(events, id, opts) {
+  const from = currentPlan(events)?.index ?? 0;
   let failures = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.type === "plan")
-      break;
-    if (e.type === "finish" && e.id === id && e.status !== "failed")
-      break;
-    if (e.type === "finish" && e.id === id && e.status === "failed")
+  deriveState(events, (e, changes) => {
+    if (e.type === "plan") {
+      failures = 0;
+      return;
+    }
+    if (e.type === "patch" && !(id in e.graph.nodes)) {
+      failures = 0;
+      return;
+    }
+    if (opts.resetOnPatch && (e.type === "reset" || e.type === "patch" && e.reset.includes(id))) {
+      failures = 0;
+      return;
+    }
+    if (e.type !== "finish" || e.id !== id)
+      return;
+    const change = changes.find((c) => c.id === id);
+    if (!change)
+      return;
+    if (change.to === "failed")
       failures++;
-  }
+    else if (change.to === "succeeded" || change.to === "cached" || change.to === "skipped")
+      failures = 0;
+  }, from);
+  return failures;
+}
+function sendBack(store, id, node, summary) {
+  const failures = consecutiveFailures(store.events(), id, { resetOnPatch: false });
   const rounds = node.retries ?? DEFAULT_FIX_ROUNDS;
   if (failures > rounds)
     return;
@@ -13646,18 +13660,40 @@ var cost = (c) => c === void 0 ? {} : { costUsd: c };
 function execCommand(store, id, node, key, exec) {
   const logPath = store.logPath(id);
   return new Promise((done) => {
+    let child;
+    try {
+      let stdinFd;
+      try {
+        stdinFd = exec.stdinFile ? openSync2(exec.stdinFile, "r") : void 0;
+        child = spawn(exec.command, {
+          shell: true,
+          cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
+          env: { ...process.env, ...node.env, ...exec.env },
+          stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
+          // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
+          detached: process.platform !== "win32"
+        });
+      } finally {
+        if (stdinFd !== void 0)
+          closeSync2(stdinFd);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.withLock(() => {
+        const now = deriveState(store.events());
+        const ns = now.nodes.get(id);
+        if (ns?.status !== "running" || ns.key !== key)
+          return;
+        const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+        const summary = `spawn error: ${msg}${left}`;
+        store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
+        if (!ns.stale)
+          exec.onFail?.(summary);
+      });
+      done();
+      return;
+    }
     const log2 = createWriteStream(logPath);
-    const stdinFd = exec.stdinFile ? openSync2(exec.stdinFile, "r") : void 0;
-    const child = spawn(exec.command, {
-      shell: true,
-      cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-      env: { ...process.env, ...node.env, ...exec.env },
-      stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
-      // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
-      detached: process.platform !== "win32"
-    });
-    if (stdinFd !== void 0)
-      closeSync2(stdinFd);
     child.stdout.pipe(log2, { end: false });
     child.stderr.pipe(log2, { end: false });
     let timedOut = false;
@@ -13672,7 +13708,11 @@ function execCommand(store, id, node, key, exec) {
       timedOut = true;
       killTree(child.pid);
     }, node.timeout * 1e3) : void 0;
+    let settled = false;
     const finish = (exitCode, note) => {
+      if (settled)
+        return;
+      settled = true;
       if (timer)
         clearTimeout(timer);
       log2.end(() => {
@@ -13703,15 +13743,6 @@ ${summary}`;
           ok = false;
           summary = `this node must write its result as JSON to $MSHR_RESULT (${node.planner ? "planner ops" : node.result}), and did not
 ${summary}`;
-        }
-        if (ok && node.planner && result !== void 0) {
-          const g = deriveState(store.events()).graph;
-          const p = g ? planOps(g, id, result) : { error: "no graph" };
-          if (p.error) {
-            ok = false;
-            summary = `${p.error}
-${summary}`;
-          }
         }
         if (!ok)
           result = void 0;
@@ -13790,7 +13821,7 @@ ${JSON.stringify(result)}`);
               summary = `${SAME_FAILURE}
 ${summary}`;
             store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-            if (!same)
+            if (!same && !ns.stale)
               exec.onFail?.(summary);
           }
         });
@@ -13963,16 +13994,16 @@ function completeAgent(store, id, opts) {
   const output = opts.outputFile ? readFileSync13(opts.outputFile, "utf8") : "";
   let after;
   const outcome = store.withLock(() => {
-    const state2 = assignmentState(store, opts.planId);
-    const node2 = checkCompletable(state2, id, opts);
+    const state = assignmentState(store, opts.planId);
+    const node2 = checkCompletable(state, id, opts);
     const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
     const c = claimOf(opts);
     const takingOver = "takeover" in c;
     const token = "token" in c ? c.token : randomUUID9();
-    const ns0 = state2.nodes.get(id);
-    let files2;
+    const ns0 = state.nodes.get(id);
+    let files;
     if (!takingOver && ns0.claimWorkspace) {
-      const share = sharePaths(state2.graph);
+      const share = sharePaths(state.graph);
       const commit = commitWorkspace(ns0.claimWorkspace, `${id}: ${summary.split("\n")[0]}`, share);
       if (node2.outputs && hashOutputs(ns0.claimWorkspace, node2.outputs) === null)
         throw missing();
@@ -13981,7 +14012,7 @@ function completeAgent(store, id, opts) {
         transition(store, { type: "fail", id, token, reason: r.failed });
         return { failed: r.failed };
       }
-      files2 = r.files;
+      files = r.files;
     }
     const ns = deriveState(store.events()).nodes.get(id);
     const outputs = node2.outputs ? hashOutputs(store.root, node2.outputs) : void 0;
@@ -13999,20 +14030,20 @@ outputs ${outputs}` : ""}`);
     if (takingOver)
       transition(store, { type: "takeover", id, token, planId: opts.planId });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
-    after = { node: node2, state: state2, files: files2, ...takingOver ? {} : { by: ns.claimedBy, claimedAt: ns.claimedAt } };
+    if (!takingOver && ns0.claimedAt && node2.team) {
+      const t = detectTouched(store, state, id, ns0.claimedAt, files);
+      if (t && t.outside.length > 0)
+        store.append({ type: "touched", ...t });
+    }
+    after = { node: node2, by: takingOver ? void 0 : ns0.claimedBy };
     return {};
   });
   if (outcome.failed || !after)
     return outcome;
-  const { node, state, by, claimedAt, files } = after;
+  const { node, by } = after;
   if (node.askedBy && node.role)
     addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}
 A from ${by ?? "lead"}: ${summary}`, by ?? "lead");
-  if (claimedAt && node.team) {
-    const t = detectTouched(store, state, id, claimedAt, files);
-    if (t && t.outside.length > 0)
-      store.append({ type: "touched", ...t });
-  }
   return {};
 }
 function failAgent(store, id, opts) {
@@ -16078,7 +16109,7 @@ function bootMessage(env) {
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
-  const shim = env.PATH?.split(":").find((d) => d.endsWith("/.mshr/bin"));
+  const shim = env.PATH?.split(":").find((d) => /(?:^|\/)\.mshr(?:\/graphs\/[^/]+)?\/bin$/.test(d));
   if (vars.length === 0 && !shim)
     return text2;
   const msh = shim ? shellQuote(`${shim}/msh`) : "msh";
@@ -16739,8 +16770,11 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
         } catch (err) {
           if (!(err instanceof PatchError))
             throw err;
-          for (const e of err.errors)
-            console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+          if (json)
+            console.log(JSON.stringify({ ok: false, errors: err.errors }));
+          else
+            for (const e of err.errors)
+              console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
         const { merged, resume: resume2 } = change;
@@ -16795,12 +16829,14 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
       if (!graph)
         throw new UsageError("no graph");
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
-      const yamlText = (0, import_yaml3.stringify)({ ...graph, nodes });
+      const { templates: _templates, planned: _planned, ...clean } = graph;
+      const exported = { ...clean, nodes };
+      const yamlText = (0, import_yaml3.stringify)(exported);
       if (rest[0]) {
         writeFileSync12(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
-        process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
+        process.stdout.write(json ? JSON.stringify(exported) + "\n" : yamlText);
       return 0;
     }
     case "graph": {

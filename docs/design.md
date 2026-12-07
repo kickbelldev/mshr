@@ -73,7 +73,7 @@ nodes:
 
 노드 id는 `[a-z0-9][a-z0-9_-]*`(`each.from` 템플릿 노드는 `[a-z0-9{][a-z0-9_{}-]*`이며 `{이름}`을 포함한다). 그래프는 사이클이 없어야 한다.
 
-노드가 실패하면 하위 노드는 막힌 상태로 남고(`optional` 노드는 막지 않는다), `msh wait`가 에이전트를 깨운다. 에이전트는 수정 연산으로 그래프를 고친다(예: 수정 노드를 추가하고 재실행). 검사 노드의 `fixes`는 실패를 위쪽 노드로 자동으로 돌려보낸다.
+노드가 실패하면 하위 노드는 막힌 상태로 남고(`optional` 노드는 막지 않는다), `msh wait`가 에이전트를 깨운다. 에이전트는 수정 연산으로 그래프를 고친다(예: 수정 노드를 추가하고 재실행). `retries`는 이벤트 로그에서 해당 노드의 연속 실패를 세므로 워커를 다시 띄워도 한도가 유지된다. 실행 중 중단되거나 폐기된 시도는 세지 않으며, 새 계획, 전체 `reset`, 해당 노드를 초기화하는 `patch`에서 다시 센다. 검사 노드의 `fixes`는 실패를 위쪽 노드로 돌려보낸다. 수정 회차는 돌려보내기가 만든 `patch.reset`을 지나서도 누적되며, 새 계획이나 검사의 실패 외 종료에서 다시 센다.
 
 분기는 처음(v0)에는 없었고 지금은 데이터로 한다: 노드가 구조화된 결과(`result`)를 남기면, 아래 노드는 `when`으로 그 값에 따라 돌거나 건너뛰고(`skipped`), `each: { from }`은 결과 목록의 항목마다 노드를 펼치며, `planner` 노드는 결과로 그래프 수정안을 낸다. 자유로운 if/else 문법은 두지 않는다.
 
@@ -173,7 +173,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |
 | 배정(claim) | 배정 token | `core/assign.ts` (`decide`/`transition`), `core/agent.ts` (`claimNext`, `viewTask`, `completeAgent`, `failAgent`), `core/client.ts` (`claimForClient`) | `claimNext`가 `decide`로 (리드의 클라이언트 몫은 `claimForClient`가 `claimNext`로) | `viewTask`(token은 쥔 세션만), `finishable`, `held` | `stage`, `applied` (`transition`) | `finish`, `fail`, `revoke`(노드 id 또는 세션 id), `takeover` | `agent.ts`, `client.ts`, `session.ts`, CLI `msh release` |
-| 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | claim 때 `syncWorktree` | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
+| 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/` | | 사람이 직접 (`git update-ref -d`) | 멤버, 헤드리스 실행 |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
@@ -217,7 +217,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh graph` | Mermaid flowchart 출력 (`--json`은 그래프 객체) |
 | `msh why <id>` | 노드가 지난번에 왜 돌았는지(또는 캐시를 썼는지), 다음 실행에 다시 돌지 |
 | `msh map [--out file\|-] [--open]` | 실행 지도: 그래프, 시도별 시간 막대, 요약·비용을 HTML 한 장으로 |
-| `msh export [file]` | 편집을 반영한 현재 그래프를 YAML로 출력 또는 저장 |
+| `msh export [file]` | 편집·펼치기를 반영한 현재 노드를 YAML로 저장하거나 YAML·JSON으로 출력. 실행 기록인 `templates`와 `planned`는 제외 |
 | `msh budget [--usd n] [--runs n] [--clear]` | 헤드리스 agent 실행 상한 보기·바꾸기·지우기 |
 | `msh skill [teams\|clients] [--path]` | 에이전트용 스킬(`SKILL.md`)이나 부록 또는 그 파일 경로 출력 |
 | `msh mcp` | stdio 기반 로컬 MCP 서버 실행 (데스크톱 앱 및 실행 지도 화면 제공) |
@@ -293,7 +293,7 @@ nodes:
 - 팀이 없는 agent 노드가 준비됨 (`agent` 이유)
 - 질문(`msh ask`)을 아무도 안 가져감: 답할 멤버가 모두 바빠 1분이 넘었거나, 답할 멤버가 모두 자기 질문의 답을 `--wait`로 기다리는 교착(바로 알림). 리드가 `msh next ask-N`으로 직접 답한다.
 
-쏠림 신호는 옮겨 와서 그 노드를 실제로 맡을 수 있는(역할이 맞는) 멤버만 놀고 있는 멤버로 꼽는다. 경계 신호는 같은 폴더에서 일할 때 claim 시점에 이미 바뀌어 있던 파일을 적어 두고(`claim-files.json`) 그 뒤 바뀐 파일만 노드의 변경으로 센다. 같은 시간에 일하던 팀의 자기 영역 변경과는 구별할 수 없어 그런 경우는 알리지 않는다(놓칠 수는 있어도 엉뚱한 노드를 짚지는 않는다). 정확히 잡으려면 `isolation: worktree`.
+쏠림 신호는 옮겨 와서 그 노드를 실제로 맡을 수 있는(역할이 맞는) 멤버만 놀고 있는 멤버로 꼽는다. 멤버 배정을 완료할 때는 `finish`를 기록한 그래프 잠금 안에서 경계 위반을 확인하고 `touched`를 기록한다. 같은 폴더에서 일할 때는 claim 시점에 이미 바뀌어 있던 파일을 적어 두고(`claim-files.json`) 그 뒤 바뀐 파일만 노드의 변경으로 센다. 같은 시간에 일하던 팀의 자기 영역 변경과는 구별할 수 없어 그런 경우는 알리지 않는다(놓칠 수는 있어도 엉뚱한 노드를 짚지는 않는다). 정확히 잡으려면 `isolation: worktree`.
 
 안전장치: 살아 있는 멤버가 있는 팀은 `msh team rm`이 거부한다. `msh team merge a --into b`는 a의 `owns`를 b에 더하고 a의 노드와 멤버를 b로 옮긴 뒤 a를 지운다. 진행 중인 claim은 풀지 않는다(멤버와 노드가 같이 옮겨 가므로). 합친 팀의 멤버 수가 `maxPerTeam`을 넘으면 거부한다.
 

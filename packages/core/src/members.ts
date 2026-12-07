@@ -59,8 +59,8 @@ const NUDGE_AFTER_MS = 3_000;
 const STARTING_TOO_LONG_MS = 120_000;
 const RENUDGE_MS = 60_000;
 
-export function nudgeText(name: string): string {
-  return `[msh] Work is ready for you. Run: msh work --as ${name}`;
+export function nudgeText(name: string, graph?: string): string {
+  return `[msh] Work is ready for you. Run: ${mshCommand("work", graph)} --as ${name}`;
 }
 
 export interface ReconcileResult {
@@ -157,7 +157,7 @@ export function reconcileMembers(store: Store, adapters: Record<string, Terminal
     if (memberWork(state, { name, ...m }).ready.length === 0) continue;
     if (now - Date.parse(m.lastSeen) < NUDGE_AFTER_MS) continue;
     if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS) continue;
-    adapters[m.term]!.send(m.target, nudgeText(name));
+    adapters[m.term]!.send(m.target, nudgeText(name, store.graph ?? ""));
     note(name, m.session, { state: "nudged", nudgedAt: new Date().toISOString() });
     result.nudged.push(name);
   }

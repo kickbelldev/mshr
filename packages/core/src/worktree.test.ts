@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { Worker } from "node:worker_threads";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Store } from "./store.js";
-import { applyWorktree, ensureWorktree, removeWorktree, snapshotCommit, syncWorktree } from "./worktree.js";
+import { applyWorktree, commitWorkspace, ensureWorktree, installPlan, planApply, removeWorktree, snapshotCommit, syncWorktree } from "./worktree.js";
 
 let root: string;
 let cache: string;
@@ -68,6 +69,55 @@ describe("member worktrees", () => {
     expect(again.leftover).toMatch(/^[0-9a-f]{40}$/);
     expect(readFileSync(join(wt, "a.txt"), "utf8")).toBe("main version\n");
     expect(again.base).not.toBe(base);
+  });
+
+  it("quotes drifted paths in the restore command", () => {
+    const store = Store.init(root);
+    const path = "dir with space/file.txt";
+    mkdirSync(join(root, "dir with space"));
+    writeFileSync(join(root, path), "before");
+    const wt = ensureWorktree(store, { member: "m1", session: "s" }, []);
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: wt, encoding: "utf8" }).trim();
+    writeFileSync(join(wt, path), "after");
+    const plan = planApply(store, wt, base, commitWorkspace(wt, "edit", []), "test");
+    if (!plan.ok) throw new Error(plan.error);
+    writeFileSync(join(root, path), "drift");
+    expect(installPlan(store, plan.plan)).toMatchObject({
+      ok: false, error: expect.stringContaining("git restore --source=refs/mshr/plans/test/after --worktree -- 'dir with space/file.txt'"),
+    });
+  });
+
+  it("takes the initial worktree snapshot under the main tree lock", () => {
+    const store = Store.init(root);
+    const lock = vi.spyOn(store, "withTreeLock");
+    ensureWorktree(store, { member: "m1", session: "s" }, []);
+    expect(lock).toHaveBeenCalledOnce();
+  });
+
+  it("uses independent git indexes for concurrent snapshots in the same millisecond", async () => {
+    const store = Store.init(root);
+    git("config", "filter.capture.clean", 'echo "$GIT_INDEX_FILE" >> .mshr/indexes; cat');
+    writeFileSync(join(root, ".gitattributes"), "new.txt filter=capture\n");
+    writeFileSync(join(root, "new.txt"), "new");
+    // Worker threads share the PID. Freeze the timestamp and capture each index used by git add.
+    const source = `
+      import { workerData, parentPort } from "node:worker_threads";
+      import { Store } from "${new URL("../dist/store.js", import.meta.url)}";
+      import { snapshotCommit } from "${new URL("../dist/worktree.js", import.meta.url)}";
+      Date.now = () => 42;
+      parentPort.postMessage(snapshotCommit(new Store(workerData)));
+    `;
+    const snapshot = () => new Promise<string>((resolve, reject) => {
+      const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(source)}`), { workerData: store.root });
+      worker.once("message", resolve);
+      worker.once("error", reject);
+    });
+    const snapshots = await Promise.allSettled([snapshot(), snapshot()]);
+    for (const outcome of snapshots) {
+      if (outcome.status === "rejected") throw outcome.reason;
+      expect(git("show", `${outcome.value}:new.txt`)).toBe("new");
+    }
+    expect(new Set(readFileSync(join(store.dir, "indexes"), "utf8").trim().split("\n")).size).toBe(2);
   });
 
   it("snapshots without .mshr and removes worktrees", () => {
