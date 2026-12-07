@@ -260,11 +260,8 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
   const lay = lays[direction];
   // 방향이 바뀐 그림에서는 노드 이동 애니메이션을 끈다: 넘길 자리가 움직이는 중이지 않게. 버튼은 그대로 두어 키보드 포커스가 남는다.
   // 애니메이션은 같은 방향 안에서 노드가 옮겨 갈 때만 (그래프 수정으로 모양이 바뀔 때).
-  const drawn = useRef(direction);
-  const turned = drawn.current !== direction;
-  useEffect(() => {
-    drawn.current = direction;
-  });
+  const settledDirection = useRef(direction);
+  const turned = settledDirection.current !== direction;
   const room = avail > 0 ? avail / lay.width : 1;
   const scale = fit ? Math.min(1, Math.max(MIN_SCALE, room)) : 1;
   const near = useMemo(() => {
@@ -276,16 +273,21 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
     }
     return s;
   }, [selected, nodes]);
-  // 보여 달라는 요청(할 일 줄)이 올 때만 그 노드로 넘긴다. 선택이 바뀌었다고 넘기지 않는다.
-  // 요청은 최종 배치에서 한 번만 쓴다: 고르면서 상세 패널이 열려 그래프 칸 폭이 바뀌면 배치(방향·축소)가 다시 정해지므로,
-  // 지금 폭이 배치에 쓴 폭과 같을 때까지 미뤘다가(폭이 바뀌면 avail이 바뀌어 다시 온다) 넘기고 처리했다고 적는다.
+  // 요청한 노드는 최종 폭에서 한 번만 보여 준다. 방향 전환으로 키보드 포커스가 화면 밖으로
+  // 밀릴 때도 같은 스크롤을 쓴다. 타임라인에서 선택만 바꿨을 때는 이동하지 않는다.
   const revealed = useRef(0);
   useEffect(() => {
-    if (!reveal || revealed.current === reveal.seq || !settled()) return;
-    revealed.current = reveal.seq;
-    const el = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(reveal.id)}"]`);
-    el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [reveal, avail]);
+    if (!settled()) return;
+    settledDirection.current = direction;
+    let target: HTMLElement | null | undefined;
+    if (reveal && revealed.current !== reveal.seq) {
+      revealed.current = reveal.seq;
+      target = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(reveal.id)}"]`);
+    } else if (turned) {
+      target = box.current?.querySelector<HTMLElement>("[data-node]:focus-visible");
+    }
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [reveal, avail, direction]);
 
   return (
     <div class={`mm-scroll d-${direction}`} ref={box}>
