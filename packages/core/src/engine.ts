@@ -8,6 +8,7 @@ import { cacheLookup } from "./cache-reuse.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { deriveState, launchable, upstreamOf, type Upstream, type GraphState } from "./state.js";
+import { currentPlan } from "./plan.js";
 import type { Store } from "./store.js";
 import type { Event, TimedEvent } from "./events.js";
 import { readNotes } from "./notes.js";
@@ -164,6 +165,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
         }));
         perRunner.set(runner.name, used + 1);
+        decide("ran");
         let worktree: ExecSpec["worktree"];
         if (wtPath) {
           const share = sharePaths(graph);
@@ -185,7 +187,6 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             continue;
           }
         }
-        decide("ran");
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -305,15 +306,31 @@ function failedSameWay(store: Store, id: string, summary: string): boolean {
 
 /** 재시도는 노드를 초기화하면 다시 세고, 자동 수정 회차는 그 수정이 만든 초기화도 이어서 센다. */
 export function consecutiveFailures(events: TimedEvent[], id: string, opts: { resetOnPatch: boolean }): number {
+  const from = currentPlan(events)?.index ?? 0;
   let failures = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i]!;
-    if (e.type === "plan") break;
-    if (opts.resetOnPatch && (e.type === "reset" || (e.type === "patch" && e.reset.includes(id)))) break;
-    if (e.type !== "finish" || e.id !== id) continue;
-    if (e.status !== "failed") break;
-    failures++;
-  }
+  deriveState(
+    events,
+    (e, changes) => {
+      if (e.type === "plan") {
+        failures = 0;
+        return;
+      }
+      if (e.type === "patch" && !(id in e.graph.nodes)) {
+        failures = 0;
+        return;
+      }
+      if (opts.resetOnPatch && (e.type === "reset" || (e.type === "patch" && e.reset.includes(id)))) {
+        failures = 0;
+        return;
+      }
+      if (e.type !== "finish" || e.id !== id) return;
+      const change = changes.find((c) => c.id === id);
+      if (!change) return;
+      if (change.to === "failed") failures++;
+      else if (change.to === "succeeded" || change.to === "cached" || change.to === "skipped") failures = 0;
+    },
+    from,
+  );
   return failures;
 }
 
@@ -394,20 +411,35 @@ interface ExecSpec {
 function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
   const logPath = store.logPath(id);
   return new Promise((done) => {
-    let stdinFd: number | undefined;
     let child;
     try {
-      stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
-      child = spawn(exec.command, {
-        shell: true,
-        cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-        env: { ...process.env, ...node.env, ...exec.env },
-        stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
-        // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
-        detached: process.platform !== "win32",
+      let stdinFd: number | undefined;
+      try {
+        stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
+        child = spawn(exec.command, {
+          shell: true,
+          cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
+          env: { ...process.env, ...node.env, ...exec.env },
+          stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
+          // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
+          detached: process.platform !== "win32",
+        });
+      } finally {
+        if (stdinFd !== undefined) closeSync(stdinFd);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.withLock(() => {
+        const now = deriveState(store.events());
+        const ns = now.nodes.get(id);
+        if (ns?.status !== "running" || ns.key !== key) return;
+        const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+        const summary = `spawn error: ${msg}${left}`;
+        store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
+        if (!ns.stale) exec.onFail?.(summary);
       });
-    } finally {
-      if (stdinFd !== undefined) closeSync(stdinFd);
+      done();
+      return;
     }
     const log = createWriteStream(logPath);
     child.stdout!.pipe(log, { end: false });
@@ -528,7 +560,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
             const same = node.fixes !== undefined && failedSameWay(store, id, summary);
             if (same) summary = `${SAME_FAILURE}\n${summary}`;
             store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-            if (!same) exec.onFail?.(summary);
+            if (!same && !ns.stale) exec.onFail?.(summary);
           }
         });
         done();

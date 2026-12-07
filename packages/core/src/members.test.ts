@@ -50,6 +50,9 @@ describe("routing by team and role", () => {
     try {
       process.env.MSHR_GRAPH = "api";
       expect(nudgeText("m1")).toContain("msh -g api work --as m1");
+      expect(nudgeText("m1", "")).toContain("msh work --as m1");
+      delete process.env.MSHR_GRAPH;
+      expect(nudgeText("m1", "api")).toContain("msh -g api work --as m1");
     } finally {
       if (previous === undefined) delete process.env.MSHR_GRAPH;
       else process.env.MSHR_GRAPH = previous;
@@ -202,6 +205,28 @@ describe("reconcileMembers", () => {
     expect(loadMembers(store)["s1"]!.team).toBe("checkout");
     // s1은 이제 checkout(역할 x)이라 api(backend)는 못 맡는다 → 깨우지 않음
     expect(sent).toEqual([]);
+  });
+
+  it("nudges with store.graph even when MSHR_GRAPH is unset", async () => {
+    const previous = process.env.MSHR_GRAPH;
+    try {
+      process.env.MSHR_GRAPH = "api";
+      const named = Store.init(root);
+      delete process.env.MSHR_GRAPH;
+      named.append({ type: "plan", graph: org });
+      await runWorker(named);
+      updateMember(named, "co-be", { team: "checkout", roles: ["backend"], term: "fake", target: "t1", state: "idle" });
+      editMembers(named, (members) => {
+        members["co-be"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
+      });
+      const sent: string[] = [];
+      const r = reconcileMembers(named, { fake: fake(new Set(["t1"]), sent) });
+      expect(r.nudged).toEqual(["co-be"]);
+      expect(sent[0]).toContain("msh -g api work --as co-be");
+    } finally {
+      if (previous === undefined) delete process.env.MSHR_GRAPH;
+      else process.env.MSHR_GRAPH = previous;
+    }
   });
 
   it("trusts an adapter's status(): exited means dead, waiting sets attention, working is not nudged", async () => {

@@ -13025,8 +13025,8 @@ function attentionLine(screen) {
 var NUDGE_AFTER_MS = 3e3;
 var STARTING_TOO_LONG_MS = 12e4;
 var RENUDGE_MS = 6e4;
-function nudgeText(name) {
-  return `[msh] Work is ready for you. Run: ${mshCommand("work")} --as ${name}`;
+function nudgeText(name, graph) {
+  return `[msh] Work is ready for you. Run: ${mshCommand("work", graph)} --as ${name}`;
 }
 function reconcileMembers(store, adapters2) {
   const result = { released: [], nudged: [], dead: [], moved: [] };
@@ -13118,7 +13118,7 @@ function reconcileMembers(store, adapters2) {
       continue;
     if (m.state === "nudged" && m.nudgedAt && now - Date.parse(m.nudgedAt) < RENUDGE_MS)
       continue;
-    adapters2[m.term].send(m.target, nudgeText(name));
+    adapters2[m.term].send(m.target, nudgeText(name, store.graph ?? ""));
     note(name, m.session, { state: "nudged", nudgedAt: (/* @__PURE__ */ new Date()).toISOString() });
     result.nudged.push(name);
   }
@@ -13461,6 +13461,7 @@ ${summary}`;
           ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
         }));
         perRunner.set(runner.name, used2 + 1);
+        decide2("ran");
         let worktree;
         if (wtPath) {
           const share = sharePaths(graph);
@@ -13487,7 +13488,6 @@ ${r.message}`;
             continue;
           }
         }
-        decide2("ran");
         job = execCommand(store, id, node, key, {
           worktree,
           command: runner.command,
@@ -13580,19 +13580,31 @@ function failedSameWay(store, id, summary) {
   return false;
 }
 function consecutiveFailures(events, id, opts) {
+  const from = currentPlan(events)?.index ?? 0;
   let failures = 0;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.type === "plan")
-      break;
-    if (opts.resetOnPatch && (e.type === "reset" || e.type === "patch" && e.reset.includes(id)))
-      break;
+  deriveState(events, (e, changes) => {
+    if (e.type === "plan") {
+      failures = 0;
+      return;
+    }
+    if (e.type === "patch" && !(id in e.graph.nodes)) {
+      failures = 0;
+      return;
+    }
+    if (opts.resetOnPatch && (e.type === "reset" || e.type === "patch" && e.reset.includes(id))) {
+      failures = 0;
+      return;
+    }
     if (e.type !== "finish" || e.id !== id)
-      continue;
-    if (e.status !== "failed")
-      break;
-    failures++;
-  }
+      return;
+    const change = changes.find((c) => c.id === id);
+    if (!change)
+      return;
+    if (change.to === "failed")
+      failures++;
+    else if (change.to === "succeeded" || change.to === "cached" || change.to === "skipped")
+      failures = 0;
+  }, from);
   return failures;
 }
 function sendBack(store, id, node, summary) {
@@ -13648,21 +13660,38 @@ var cost = (c) => c === void 0 ? {} : { costUsd: c };
 function execCommand(store, id, node, key, exec) {
   const logPath = store.logPath(id);
   return new Promise((done) => {
-    let stdinFd;
     let child;
     try {
-      stdinFd = exec.stdinFile ? openSync2(exec.stdinFile, "r") : void 0;
-      child = spawn(exec.command, {
-        shell: true,
-        cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-        env: { ...process.env, ...node.env, ...exec.env },
-        stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
-        // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
-        detached: process.platform !== "win32"
+      let stdinFd;
+      try {
+        stdinFd = exec.stdinFile ? openSync2(exec.stdinFile, "r") : void 0;
+        child = spawn(exec.command, {
+          shell: true,
+          cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
+          env: { ...process.env, ...node.env, ...exec.env },
+          stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
+          // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
+          detached: process.platform !== "win32"
+        });
+      } finally {
+        if (stdinFd !== void 0)
+          closeSync2(stdinFd);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.withLock(() => {
+        const now = deriveState(store.events());
+        const ns = now.nodes.get(id);
+        if (ns?.status !== "running" || ns.key !== key)
+          return;
+        const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+        const summary = `spawn error: ${msg}${left}`;
+        store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
+        if (!ns.stale)
+          exec.onFail?.(summary);
       });
-    } finally {
-      if (stdinFd !== void 0)
-        closeSync2(stdinFd);
+      done();
+      return;
     }
     const log2 = createWriteStream(logPath);
     child.stdout.pipe(log2, { end: false });
@@ -13792,7 +13821,7 @@ ${JSON.stringify(result)}`);
               summary = `${SAME_FAILURE}
 ${summary}`;
             store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-            if (!same)
+            if (!same && !ns.stale)
               exec.onFail?.(summary);
           }
         });
@@ -16080,7 +16109,7 @@ function bootMessage(env) {
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
-  const shim = env.PATH?.split(":").find((d) => /(?:^|[\\/])\.mshr(?:[\\/]graphs[\\/][^\\/]+)?[\\/]bin$/.test(d));
+  const shim = env.PATH?.split(":").find((d) => /(?:^|\/)\.mshr(?:\/graphs\/[^/]+)?\/bin$/.test(d));
   if (vars.length === 0 && !shim)
     return text2;
   const msh = shim ? shellQuote(`${shim}/msh`) : "msh";

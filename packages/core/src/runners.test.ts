@@ -71,9 +71,13 @@ describe("headless agent runners", () => {
     expect(store.events().filter(e => e.type === "finish")).toMatchObject([{ exitCode: 127, status: "failed" }]);
   });
 
-  it.skipIf(!existsSync("/dev/fd"))("closes the prompt descriptor when spawn throws synchronously", async () => {
+  it.skipIf(!existsSync("/dev/fd"))("fails cleanly and closes the prompt descriptor when spawn throws synchronously", async () => {
     store.append({ type: "plan", graph: { version: 1, runners: { bad: "bad\0command" }, nodes: { a: { agent: "go", runner: "bad" } } } });
-    await expect(runWorker(store)).rejects.toThrow(/null bytes/i);
+    await runWorker(store);
+    expect(statuses()).toEqual({ a: "failed" });
+    expect(store.events().filter((e) => e.type === "finish")).toMatchObject([
+      { status: "failed", exitCode: 127, summary: expect.stringMatching(/spawn error:.*null bytes/i) },
+    ]);
     const prompt = statSync(join(store.runDir("a"), "prompt.md"));
     const open = readdirSync("/dev/fd").filter(fd => {
       try {
@@ -261,6 +265,68 @@ describe("retries and overrides", () => {
     patchGraph(store, [{ op: "rerun", id: "a" }]);
     await runWorker(store);
     expect(requeues()).toHaveLength(3);
+  });
+
+  it("keeps the configured retry when a running headless agent node is rerun", async () => {
+    const started = join(root, "started");
+    const count = join(root, "count");
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        runners: {
+          slow: `echo x >> "${count}"; if [ ! -f "${started}" ]; then touch "${started}"; sleep 5; fi; echo "FAILED: boom"`,
+        },
+        nodes: { a: { agent: "go", runner: "slow", retries: 1 } },
+      },
+    });
+    let reran = false;
+    await runWorker(store, {
+      pollMs: 20,
+      onTick: () => {
+        if (!reran && existsSync(started)) {
+          reran = true;
+          patchGraph(store, [{ op: "rerun", id: "a" }]);
+        }
+      },
+    });
+    expect(reran).toBe(true);
+    expect(store.events().filter((e) => e.type === "requeue")).toHaveLength(1);
+    expect(statuses().a).toBe("failed");
+    expect(readFileSync(count, "utf8").trim().split("\n")).toHaveLength(3);
+  });
+
+  it("keeps the configured retry when a running run node is rerun", async () => {
+    const started = join(root, "started");
+    const release = join(root, "release");
+    const count = join(root, "count");
+    store.append({
+      type: "plan",
+      graph: {
+        version: 1,
+        nodes: {
+          a: {
+            run: `echo x >> "${count}"; if [ ! -f "${started}" ]; then touch "${started}"; while [ ! -f "${release}" ]; do sleep 0.02; done; fi; exit 1`,
+            retries: 1,
+          },
+        },
+      },
+    });
+    let reran = false;
+    await runWorker(store, {
+      pollMs: 20,
+      onTick: () => {
+        if (!reran && existsSync(started)) {
+          reran = true;
+          patchGraph(store, [{ op: "rerun", id: "a" }]);
+          writeFileSync(release, "go");
+        }
+      },
+    });
+    expect(reran).toBe(true);
+    expect(store.events().filter((e) => e.type === "requeue")).toHaveLength(1);
+    expect(statuses().a).toBe("failed");
+    expect(readFileSync(count, "utf8").trim().split("\n")).toHaveLength(3);
   });
 
   it("retries a failing node with the failure as feedback", async () => {
