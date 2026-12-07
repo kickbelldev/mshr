@@ -258,6 +258,13 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
   const [fit, setFit] = useState(true);
   const direction = pickDirection(avail, lays.right, lays.down);
   const lay = lays[direction];
+  // 방향이 바뀐 그림에서는 노드 이동 애니메이션을 끈다: 넘길 자리가 움직이는 중이지 않게. 버튼은 그대로 두어 키보드 포커스가 남는다.
+  // 애니메이션은 같은 방향 안에서 노드가 옮겨 갈 때만 (그래프 수정으로 모양이 바뀔 때).
+  const drawn = useRef(direction);
+  const turned = drawn.current !== direction;
+  useEffect(() => {
+    drawn.current = direction;
+  });
   const room = avail > 0 ? avail / lay.width : 1;
   const scale = fit ? Math.min(1, Math.max(MIN_SCALE, room)) : 1;
   const near = useMemo(() => {
@@ -288,8 +295,7 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
         </button>
       )}
       <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
-      {/* 방향이 바뀌면 새로 그린다: 노드 이동 애니메이션은 같은 배치 안에서 노드가 옮겨 갈 때만 (넘길 자리가 움직이는 중이지 않게) */}
-      <div key={direction} class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
+      <div class={`mm-canvas${turned ? " turned" : ""}`} style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
         <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
           {lay.edges.map((e) => {
             const hot = selected !== null && (e.from === selected || e.to === selected);

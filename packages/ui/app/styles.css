@@ -148,6 +148,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
   background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 9px; cursor: pointer; overflow: hidden;
   transition: transform 0.25s ease, opacity 0.15s, border-color 0.15s, box-shadow 0.15s; }
 .mm-node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--mm-phase, var(--mm-cache)); }
+.mm-canvas.turned .mm-node { transition: none; }
 .mm-node.k-agent { background: var(--mm-agent-tint); }
 .mm-node.added { border-style: dashed; }
 .mm-node:hover { border-color: var(--mm-muted); }
