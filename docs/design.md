@@ -167,6 +167,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다.
 
+멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
+
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |

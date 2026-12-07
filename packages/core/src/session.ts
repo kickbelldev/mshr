@@ -145,6 +145,21 @@ export function checkHire(graph: GraphSpec, members: Members, team: string, coun
   if (inTeam + count > perTeam) throw new Error(`team ${team} limit: ${inTeam}/${perTeam} already (org.maxPerTeam)`);
 }
 
+function checkSessionMove(graph: GraphSpec, members: Members, name: string, m: MemberInfo, team: string): void {
+  checkMove(graph, name, m, team);
+  checkHire(graph, members, team, 1, name);
+}
+
+/** 살아 있는 멤버를 해당 팀으로 옮길 수 있는지 이동 명령과 같은 조건으로 검사한다. */
+export function canMove(graph: GraphSpec, members: Members, name: string, m: MemberInfo, team: string): boolean {
+  try {
+    checkSessionMove(graph, members, name, m, team);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 그 세션의 worktree 경로. 세션 id에서만 나온다 (따로 기록하지 않는다). */
 export function memberWorktree(store: Store, ref: SessionRef): string {
   return worktreePath(store.root, store.graph, { member: ref.name, session: ref.session });
@@ -188,8 +203,7 @@ export function joinSession(store: Store, caller: Caller, reg: { team?: string; 
       const cur = currentSession(members, caller);
       if (!cur) throw new Refusal("not-yours", `this terminal belongs to an earlier session of ${name}, which was stopped or replaced. Nothing was changed; stop here.`);
       if (reg.team && reg.team !== cur.team) {
-        checkMove(graph, name, cur, reg.team);
-        checkHire(graph, members, reg.team, 1, name);
+        checkSessionMove(graph, members, name, cur, reg.team);
       }
       Object.assign(cur, { ...(reg.team ? { team: reg.team } : {}), ...(reg.roles?.length ? { roles: reg.roles } : {}), state: "idle", lastSeen: new Date().toISOString() });
       return { ref: { name, session: cur.session }, info: structuredClone(cur), replaced: undefined };
@@ -342,8 +356,7 @@ export function moveSession(store: Store, name: string, team: string, roles?: st
     if (!state.graph) throw new Error("no graph");
     const m = members[name];
     if (!m || !alive(m)) throw new Error(`no such member: ${name}`);
-    checkMove(state.graph, name, m, team);
-    checkHire(state.graph, members, team, 1, name);
+    checkSessionMove(state.graph, members, name, m, team);
     if (heldBy(state, m)) {
       Object.assign(m, { moveTo: team, ...(roles ? { roles } : {}) });
       return { deferred: true };

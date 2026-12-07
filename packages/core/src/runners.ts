@@ -65,8 +65,8 @@ export function ownerLabel(route: Route): string {
 }
 
 /** 멤버가 이 노드를 맡을 수 있는가. */
-export function canTake(graph: GraphSpec, node: NodeSpec, member: { name?: string; team: string; roles: string[] }): boolean {
-  if (member.name && node.askedBy === member.name) return false; // 자기 질문에는 자기가 답하지 않는다
+export function canTake(graph: GraphSpec, node: NodeSpec, member: { name: string; team: string; roles: string[] }): boolean {
+  if (node.askedBy === member.name) return false; // 자기 질문에는 자기가 답하지 않는다
   const route = routeOf(graph, node);
   if (route.kind === "role") return member.roles.includes(route.role) && member.team !== route.exceptTeam;
   return route.kind === "team" && route.team === member.team && (!route.role || member.roles.includes(route.role));

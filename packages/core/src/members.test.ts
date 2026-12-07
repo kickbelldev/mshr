@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
-import { orgSignals, reconcileMembers } from "./members.js";
+import { membersActive, memberWork, orgSignals, reconcileMembers } from "./members.js";
 import { checkHire, editMembers, loadMembers, updateMember } from "./session.js";
 import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { SessionStatus, TerminalAdapter } from "./terminal.js";
 import type { GraphSpec } from "./types.js";
+import { pollWait } from "./wait.js";
 
 let root: string;
 let store: Store;
@@ -214,8 +215,26 @@ describe("attentionLine", () => {
 });
 
 describe("waiting on members", () => {
+  it("lets the asker go idle until another member takes the question", async () => {
+    store.append({ type: "plan", graph: {
+      version: 1, teams: { a: {}, b: {} },
+      nodes: { question: { agent: "error format?", role: "be", askedBy: "m1" }, elsewhere: { agent: "build", team: "b" } },
+    } });
+    await runWorker(store);
+    const m = updateMember(store, "m1", { team: "a", roles: ["be"] });
+    const state = deriveState(store.events());
+    const members = loadMembers(store);
+    expect(memberWork(state, { name: "m1", ...m })).toEqual({ ready: [], open: [] });
+    expect(membersActive(state, members)).toBe(false);
+    expect(orgSignals(state, members)).toContainEqual({ kind: "idle-members", members: ["m1"] });
+    const deadline = Date.now() + 10_000;
+    // The first poll reports the unstaffed work. Once reported, wait can return idle.
+    expect(pollWait(store, 0, deadline)?.reason).toBe("org");
+    expect(pollWait(store, 0, deadline)?.reason).toBe("idle");
+    expect(claimNext(store, { member: hire({ name: "m2", team: "b", roles: ["be"] }), only: "question" })?.id).toBe("question");
+  });
+
   it("counts busy members as activity and flags members with nothing left", async () => {
-    const { membersActive } = await import("./members.js");
     store.append({ type: "plan", graph: org });
     await runWorker(store);
     updateMember(store, "co-be", { team: "checkout", roles: ["backend"], state: "idle" });
@@ -311,6 +330,23 @@ describe("questions nobody answers", () => {
 });
 
 describe("imbalance lists only members who could help", () => {
+  it.each([
+    { isolation: "worktree", maxPerTeam: 3 },
+    { isolation: "shared", maxPerTeam: 2 },
+  ] as const)("omits an ineligible move from $isolation to a shared team with capacity $maxPerTeam", async ({ isolation, maxPerTeam }) => {
+    const task = { agent: "build", team: "a" };
+    store.append({ type: "plan", graph: {
+      version: 1, teams: { a: {}, b: { isolation } }, org: { maxPerTeam },
+      nodes: { a1: task, a2: task, a3: task, a4: task },
+    } });
+    await runWorker(store);
+    for (const name of ["a-be1", "a-be2"]) {
+      expect(claimNext(store, { member: hire({ name, team: "a", roles: ["be"] }) })).toBeTruthy();
+    }
+    updateMember(store, "b-be", { team: "b", roles: ["be"] });
+    expect(orgSignals(deriveState(store.events()), loadMembers(store)).some((s) => s.kind === "imbalance")).toBe(false);
+  });
+
   it("leaves out idle members whose roles do not fit the waiting nodes", async () => {
     const g: GraphSpec = {
       version: 1,
