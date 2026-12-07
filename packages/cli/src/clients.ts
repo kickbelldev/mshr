@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { claimForClient, mshCommand, projectRoot, type Store } from "@mshr/core";
 import { CONNECTORS, connectorFor, detectClient } from "./connectors.js";
 import { UsageError } from "./input.js";
+import { runningPlugin } from "./plugin-root.js";
 
 type Out = (text: string, data: unknown) => void;
 
@@ -26,7 +27,8 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
     throw new UsageError("--limit must be a non-negative integer");
   }
   // 프롬프트는 dispatch 안에 한 번만 싣는다 (클라이언트 도구 인자 그대로).
-  const tasks = claimForClient(store, connector.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
+  const ctx = { root: store.root, plugin: runningPlugin() };
+  const tasks = claimForClient(store, connector.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector.dispatch({ ...t, prompt: _prompt }, ctx) }));
   if (tasks.length === 0) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;

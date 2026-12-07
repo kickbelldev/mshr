@@ -28,6 +28,11 @@ export interface ClientConnector {
   dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown>;
   /** msh connect <name>이 프로젝트에 쓰는 파일 (프로젝트 루트 기준 경로 → 내용). 서브에이전트 정의 등. */
   setupFiles(): Record<string, string>;
+  /**
+   * mshr 플러그인 폴더(plugin/)에 함께 싣는 파일 (플러그인 루트 기준 경로 → 내용). 플러그인을 설치하면
+   * msh connect 없이도 쓰인다. scripts/bundle.mjs가 이 값으로 plugin/을 채운다.
+   */
+  pluginFiles?(): Record<string, string>;
   /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
   readonly guide: string;
   /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
@@ -37,6 +42,15 @@ export interface ClientConnector {
 export interface DispatchContext {
   /** 프로젝트 루트 (절대 경로). 커넥터가 설치된 정의 파일이 있는지 볼 때 쓴다. */
   root: string;
+  /** 이 msh가 mshr 플러그인 폴더에서 돌 때 그 플러그인. 플러그인이 싣는 서브에이전트 정의를 찾을 때 쓴다. */
+  plugin?: PluginInfo;
+}
+
+export interface PluginInfo {
+  /** 플러그인 폴더 (절대 경로). */
+  root: string;
+  /** 매니페스트의 name. 클라이언트는 플러그인이 싣는 것을 이 이름으로 묶는다 (Claude Code: <name>:<agent>). */
+  name: string;
 }
 
 /** 서브에이전트에게 넘길 노드 하나. */

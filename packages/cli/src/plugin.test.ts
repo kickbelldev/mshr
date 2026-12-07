@@ -37,6 +37,17 @@ describe("plugin folder", () => {
     );
   });
 
+  it("ships the files the client connectors put in the plugin", async () => {
+    // 생성물: 원본은 커넥터(ClientConnector.pluginFiles). 고쳤으면 pnpm build && pnpm bundle.
+    const { pluginFiles } = await import("./connectors.js");
+    const files = pluginFiles();
+    expect(Object.keys(files)).toContain("agents/mshr-step.md");
+    for (const [rel, content] of Object.entries(files)) expect(read(`plugin/${rel}`)).toBe(content);
+    expect((readdirSync(new URL("plugin/agents/", root)) as string[]).map((f) => `agents/${f}`).sort()).toEqual(
+      Object.keys(files).filter((f) => f.startsWith("agents/")).sort(),
+    );
+  });
+
   it("ships the current skill", () => {
     const files = (dir: string) => (readdirSync(new URL(dir, root), { recursive: true }) as string[]).filter((f) => f.endsWith(".md")).sort();
     expect(files("plugin/skills/mshr/")).toEqual(files("skills/mshr/"));

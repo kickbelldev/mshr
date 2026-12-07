@@ -96,4 +96,4 @@ export { pollWait, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, editTeam, updateBudget } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
 export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";
-export { claimForClient, clientWorking, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext } from "./client.js";
+export { claimForClient, clientWorking, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginInfo } from "./client.js";

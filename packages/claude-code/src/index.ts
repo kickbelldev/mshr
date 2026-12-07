@@ -7,9 +7,14 @@ import { CLIENT_TIERS, modelChoice, type ClientConnector, type ClientTask, type 
  * 서브에이전트는 Claude Code 화면에 보이고, 끝날 때 직접 msh done/fail을 부른다.
  */
 
-/** 서브에이전트 정의 이름. msh connect claude-code가 .claude/agents/에 쓴다 (플러그인으로 설치하면 mshr:mshr-step). */
+/**
+ * 서브에이전트 정의 이름. 같은 정의를 두 곳에 싣는다:
+ * msh connect claude-code가 프로젝트의 .claude/agents/에 쓰고 (이름 mshr-step),
+ * mshr 플러그인이 agents/에 싣는다 (Claude Code가 플러그인 이름으로 묶어 mshr:mshr-step).
+ */
 export const AGENT_NAME = "mshr-step";
 export const AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+export const PLUGIN_AGENT_FILE = `agents/${AGENT_NAME}.md`;
 
 /** 모델 등급 → Agent 도구의 model 값. default는 지정하지 않는다 (서브에이전트 기본값 = 리드와 같은 모델). */
 export const TIERS = CLIENT_TIERS.claude;
@@ -37,13 +42,21 @@ the instruction, the results of the steps it depends on, and how to finish.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
 
+/**
+ * 노드를 맡길 서브에이전트 종류. 프로젝트에 설치한 정의(사용자가 고쳤을 수 있다)가 먼저, 다음은 msh가 도는 플러그인이
+ * 싣는 정의, 둘 다 없으면 어디에나 있는 general-purpose (프롬프트에 필요한 것이 다 들어 있다).
+ */
+export function subagentType(ctx: DispatchContext): string {
+  if (existsSync(join(ctx.root, AGENT_FILE))) return AGENT_NAME;
+  if (ctx.plugin && existsSync(join(ctx.plugin.root, PLUGIN_AGENT_FILE))) return `${ctx.plugin.name}:${AGENT_NAME}`;
+  return "general-purpose";
+}
+
 export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
   const model = agentModel(task.model);
-  const own = existsSync(join(ctx.root, AGENT_FILE));
   return {
     tool: "Agent",
-    // 정의 파일이 없으면 어디에나 있는 general-purpose를 쓴다 (프롬프트에 필요한 것이 다 들어 있다).
-    subagent_type: own ? AGENT_NAME : "general-purpose",
+    subagent_type: subagentType(ctx),
     description: `msh ${task.id}`,
     ...(model ? { model } : {}),
     run_in_background: true,
@@ -63,13 +76,15 @@ export const guide = `Claude Code: hand agent nodes to subagents so they show up
    msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
 
 model: fast → haiku, deep → opus, default → same model as you.
-Install the named subagent (shows as ${AGENT_NAME} instead of general-purpose): msh connect claude-code`;
+Named subagent: the mshr plugin ships it (mshr:${AGENT_NAME}); without the plugin, msh connect claude-code installs it
+into the project (${AGENT_NAME}). With neither, dispatch uses general-purpose.`;
 
 const connector: ClientConnector = {
   name: "claude-code",
   description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  pluginFiles: () => ({ [PLUGIN_AGENT_FILE]: AGENT_MD }),
   guide,
   hint: (n) =>
     n > 1

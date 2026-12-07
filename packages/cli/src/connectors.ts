@@ -8,6 +8,18 @@ export const CONNECTORS: Record<string, ClientConnector> = {
   [codex.name]: codex,
 };
 
+/** 모든 커넥터가 플러그인 폴더에 싣는 파일 (플러그인 루트 기준 경로 → 내용). 두 커넥터가 같은 경로를 쓰면 오류. */
+export function pluginFiles(): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const c of Object.values(CONNECTORS)) {
+    for (const [rel, content] of Object.entries(c.pluginFiles?.() ?? {})) {
+      if (Object.hasOwn(files, rel)) throw new Error(`two connectors ship plugin/${rel}`);
+      files[rel] = content;
+    }
+  }
+  return files;
+}
+
 export function connectorFor(name: string): ClientConnector {
   // 상속된 이름(constructor 등)은 커넥터가 아니다. 노드를 claim하기 전에 거른다.
   const c = Object.hasOwn(CONNECTORS, name) ? CONNECTORS[name] : undefined;

@@ -9239,9 +9239,9 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync13, readFileSync as readFileSync21, writeFileSync as writeFileSync12 } from "node:fs";
-import { join as join21, relative as relative3, resolve as resolve9 } from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { existsSync as existsSync13, readFileSync as readFileSync22, writeFileSync as writeFileSync12 } from "node:fs";
+import { join as join22, relative as relative3, resolve as resolve9 } from "node:path";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // packages/core/dist/terminal.js
 import { isAbsolute, resolve } from "node:path";
@@ -14862,14 +14862,15 @@ function lastCall(session) {
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync12, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname5, join as join19 } from "node:path";
+import { existsSync as existsSync12, mkdirSync as mkdirSync7, readFileSync as readFileSync20, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname6, join as join20 } from "node:path";
 
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync10 } from "node:fs";
 import { join as join17 } from "node:path";
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+var PLUGIN_AGENT_FILE = `agents/${AGENT_NAME}.md`;
 var TIERS = CLIENT_TIERS.claude;
 var FAMILIES = ["haiku", "sonnet", "opus"];
 function agentModel(model) {
@@ -14891,13 +14892,18 @@ the instruction, the results of the steps it depends on, and how to finish.
 - Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
+function subagentType(ctx) {
+  if (existsSync10(join17(ctx.root, AGENT_FILE)))
+    return AGENT_NAME;
+  if (ctx.plugin && existsSync10(join17(ctx.plugin.root, PLUGIN_AGENT_FILE)))
+    return `${ctx.plugin.name}:${AGENT_NAME}`;
+  return "general-purpose";
+}
 function dispatch(task, ctx) {
   const model = agentModel(task.model);
-  const own = existsSync10(join17(ctx.root, AGENT_FILE));
   return {
     tool: "Agent",
-    // 정의 파일이 없으면 어디에나 있는 general-purpose를 쓴다 (프롬프트에 필요한 것이 다 들어 있다).
-    subagent_type: own ? AGENT_NAME : "general-purpose",
+    subagent_type: subagentType(ctx),
     description: `msh ${task.id}`,
     ...model ? { model } : {},
     run_in_background: true,
@@ -14916,12 +14922,14 @@ var guide = `Claude Code: hand agent nodes to subagents so they show up in the s
    msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
 
 model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
-Install the named subagent (shows as ${AGENT_NAME} instead of general-purpose): msh connect claude-code`;
+Named subagent: the mshr plugin ships it (mshr:${AGENT_NAME}); without the plugin, msh connect claude-code installs it
+into the project (${AGENT_NAME}). With neither, dispatch uses general-purpose.`;
 var connector = {
   name: "claude-code",
   description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  pluginFiles: () => ({ [PLUGIN_AGENT_FILE]: AGENT_MD }),
   guide,
   hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
 };
@@ -15016,6 +15024,20 @@ function detectClient(env = process.env) {
   return void 0;
 }
 
+// packages/cli/dist/plugin-root.js
+import { readFileSync as readFileSync19 } from "node:fs";
+import { dirname as dirname5, join as join19 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+function runningPlugin(from = import.meta.url) {
+  const root = dirname5(dirname5(fileURLToPath2(from)));
+  try {
+    const { name } = JSON.parse(readFileSync19(join19(root, ".claude-plugin", "plugin.json"), "utf8"));
+    return typeof name === "string" && name ? { root, name } : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
 // packages/cli/dist/clients.js
 function nextForClient(store, given, limitArg, out) {
   const name = given ?? detectClient();
@@ -15032,7 +15054,8 @@ function nextForClient(store, given, limitArg, out) {
   if (limitArg !== void 0 && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
-  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
+  const ctx = { root: store.root, plugin: runningPlugin() };
+  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, ctx) }));
   if (tasks.length === 0) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector3.name, tasks: [] });
     return 0;
@@ -15067,14 +15090,14 @@ function connect(given, replace, out) {
   const root = projectRoot(process.cwd()) ?? process.cwd();
   const files = [];
   for (const [rel, content] of Object.entries(connector3.setupFiles())) {
-    const path2 = join19(root, rel);
-    const now = existsSync12(path2) ? readFileSync19(path2, "utf8") : void 0;
+    const path2 = join20(root, rel);
+    const now = existsSync12(path2) ? readFileSync20(path2, "utf8") : void 0;
     if (now === content)
       files.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
       files.push({ path: rel, state: "kept" });
     else {
-      mkdirSync7(dirname5(path2), { recursive: true });
+      mkdirSync7(dirname6(path2), { recursive: true });
       writeFileSync10(path2, content);
       files.push({ path: rel, state: "written" });
     }
@@ -15205,8 +15228,8 @@ function renderMermaid(state) {
 
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync11 } from "node:fs";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname6, join as join20, resolve as resolve8 } from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { basename as basename6, dirname as dirname7, join as join21, resolve as resolve8 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -15456,7 +15479,7 @@ var dist_default5 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { readFileSync as readFileSync20 } from "node:fs";
+import { readFileSync as readFileSync21 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -15498,7 +15521,7 @@ function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
   if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync20(file4, "utf8");
+  const text2 = readFileSync21(file4, "utf8");
   if (text2.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -15683,7 +15706,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve8(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join20(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join21(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -15759,11 +15782,11 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join20(store.dir, "bin");
+  const dir2 = join21(store.dir, "bin");
   mkdirSync8(dir2, { recursive: true });
-  const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join20(dirname6(self), "index.js") : self;
-  const shim = join20(dir2, "msh");
+  const self = fileURLToPath3(import.meta.url);
+  const cli = basename6(self) === "members.js" ? join21(dirname7(self), "index.js") : self;
+  const shim = join21(dir2, "msh");
   writeFileSync11(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -15772,10 +15795,10 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync21(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync22(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file4 = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
+  const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath4(new URL(p, import.meta.url)));
   const found = candidates.find((p) => existsSync13(p));
   if (!found)
     throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
@@ -15891,7 +15914,7 @@ function spawnWorker(store, plan, warn) {
     warn(`worker not started: ${worker.warning}`);
   if (worker.kind !== "free")
     return;
-  const cli = fileURLToPath3(import.meta.url);
+  const cli = fileURLToPath4(import.meta.url);
   spawn2(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
 }
 var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -15910,7 +15933,7 @@ async function main(argv) {
       delete process.env.MSHR_GRAPH;
   }
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync21(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync22(values.file, "utf8").trim() : void 0;
   const text2 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const workerWarnings = /* @__PURE__ */ new Set();
@@ -15933,7 +15956,7 @@ async function main(argv) {
     return console.log(helpFor(command)), 0;
   switch (command) {
     case "mcp": {
-      await serveMcp(fileURLToPath3(import.meta.url), VERSION);
+      await serveMcp(fileURLToPath4(import.meta.url), VERSION);
       return 0;
     }
     case "projects": {
@@ -15955,7 +15978,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync21(path2, "utf8"));
+        process.stdout.write(readFileSync22(path2, "utf8"));
       return 0;
     }
     case "init": {
@@ -16248,7 +16271,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
       const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
       const summary = fileText() ?? values.summary;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync21(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync22(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -16296,7 +16319,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve9(values.out ?? join21(store.dir, "map.html"));
+      const file4 = resolve9(values.out ?? join22(store.dir, "map.html"));
       writeFileSync12(file4, html);
       if (values.open)
         openFile(file4);
@@ -16356,7 +16379,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync21(store.logPath(id), "utf8");
+          log2 = readFileSync22(store.logPath(id), "utf8");
         } catch {
         }
         if (json)

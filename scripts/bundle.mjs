@@ -1,11 +1,13 @@
 // 플러그인 폴더(plugin/)를 채운다. 플러그인은 그 폴더만 복사되어 설치되므로 필요한 것을 모두 넣는다.
 //  - plugin/lib/msh.mjs: packages/cli를 의존성까지 한 파일로 묶은 msh (Node 20+만 있으면 실행)
 //  - plugin/skills/mshr/: skills/mshr/ 사본 (SKILL.md와 references/)
+//  - plugin/agents/ 등: 클라이언트 커넥터가 플러그인에 싣는 파일 (ClientConnector.pluginFiles, 예: Claude Code 서브에이전트 정의)
 //  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
 //  - plugin/.claude-plugin/plugin.json, plugin/.codex-plugin/plugin.json의 version을 CLI 버전에 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
 import { build } from "esbuild";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
@@ -47,6 +49,16 @@ writeFileSync(
 const skill = new URL("plugin/skills/mshr/", root);
 rmSync(skill, { recursive: true, force: true });
 cpSync(new URL("skills/mshr/", root), skill, { recursive: true });
+
+// 커넥터가 싣는 파일. 그 폴더들은 통째로 생성물이라 지우고 다시 쓴다 (커넥터가 빼면 플러그인에서도 빠진다).
+const { pluginFiles } = await import(new URL("packages/cli/dist/connectors.js", root).href);
+const files = pluginFiles();
+for (const dir of new Set(Object.keys(files).map((rel) => rel.split("/")[0]))) rmSync(new URL(`plugin/${dir}/`, root), { recursive: true, force: true });
+for (const [rel, content] of Object.entries(files)) {
+  const url = new URL(`plugin/${rel}`, root);
+  mkdirSync(dirname(fileURLToPath(url)), { recursive: true });
+  writeFileSync(url, content);
+}
 
 for (const path of ["plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"]) {
   const manifestUrl = new URL(path, root);
