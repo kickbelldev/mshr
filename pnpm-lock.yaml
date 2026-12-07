@@ -21,6 +21,12 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@24.19.4)(yaml@2.9.1)
 
+  packages/antigravity:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/claude-code:
     dependencies:
       '@mshr/core':
@@ -29,6 +35,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@mshr/antigravity':
+        specifier: workspace:*
+        version: link:../antigravity
       '@mshr/claude-code':
         specifier: workspace:*
         version: link:../claude-code

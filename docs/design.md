@@ -177,7 +177,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/patch.ts` (그래프) | `msh team add` (patch) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
 | 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터 |
-| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양과 설치 파일은 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`) | | CLI `connectors.ts` (`connectorFor`, `detectClient`) | | | `msh next --all`, `msh connect` |
+| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 본다) | | | `msh next --all`, `msh connect` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
 
@@ -244,7 +244,7 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
-리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client claude-code|codex`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. 그동안 `msh wait`는 idle로 알리지 않는다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `msh release`로 돌려놓는다.
+리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client claude-code|codex|antigravity`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. 그동안 `msh wait`는 idle로 알리지 않는다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `msh release`로 돌려놓는다.
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
@@ -369,7 +369,7 @@ pnpm 모노레포:
 | `@mshr/cli` | `msh` 명령, MCP 서버 |
 | `@mshr/ui` | 실행 지도 화면 (`msh map` HTML, MCP Apps 화면), 화면과 MCP 서버의 약속(`MAP_DATA_TOOL`, `MapResult`) |
 | `@mshr/term-*` | 터미널별 멤버 세션 연결 |
-| `@mshr/claude-code`, `@mshr/codex` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일 |
+| `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일 |
 
 `skills/mshr/SKILL.md`는 에이전트에게 언제 그래프를 쓰는지, 위 루프, 실패 시 patch 하는 법을 가르친다.
 

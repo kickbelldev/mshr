@@ -165,7 +165,7 @@ nodes:
 | [`@mshr/core`](packages/core) | 그래프 모델, 검증, 스케줄러, 캐시 |
 | [`@mshr/ui`](packages/ui) | 실행 지도 화면: `msh map`의 HTML과 MCP Apps 화면(Claude 사이드 패널, ChatGPT·Codex 사이드바) (cli에 포함) |
 | [`@mshr/term-cmux`](packages/term-cmux), [`@mshr/term-herdr`](packages/term-herdr), [`@mshr/term-orca`](packages/term-orca), [`@mshr/term-t3code`](packages/term-t3code) | 대화형 멤버용 터미널 어댑터 (cli에 포함). tmux는 core에 내장. |
-| [`@mshr/claude-code`](packages/claude-code), [`@mshr/codex`](packages/codex) | 클라이언트 커넥터: 리드 몫 agent 노드를 Claude Code·Codex 서브에이전트로 넘긴다 (`msh next --all`, `msh connect`; cli에 포함). |
+| [`@mshr/claude-code`](packages/claude-code), [`@mshr/codex`](packages/codex), [`@mshr/antigravity`](packages/antigravity) | 클라이언트 커넥터: 리드 몫 agent 노드를 Claude Code·Codex·Antigravity 서브에이전트로 넘긴다 (`msh next --all`, `msh connect`; cli에 포함). |
 
 ## 개발
 
