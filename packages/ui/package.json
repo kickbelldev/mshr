@@ -1,0 +1,50 @@
+{
+  "name": "@mshr/ui",
+  "version": "0.1.0",
+  "description": "Run map screen for mshr: the task graph, timeline and node details as a self-contained HTML page and an MCP Apps view.",
+  "keywords": [
+    "mshr",
+    "task-graph",
+    "mcp-apps",
+    "ui"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build-app.mjs && tsc -p tsconfig.json",
+    "typecheck": "node build-app.mjs && tsc -p tsconfig.json --noEmit && tsc -p app/tsconfig.json"
+  },
+  "dependencies": {
+    "@mshr/core": "workspace:*"
+  },
+  "devDependencies": {
+    "preact": "^10.29.8"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kickbelldev/mshr.git",
+    "directory": "packages/ui"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/ui#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
+  }
+}

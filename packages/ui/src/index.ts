@@ -1,0 +1,5 @@
+// @mshr/ui: mshr 실행 지도 화면. Node 쪽에서 HTML로 싣는 함수와 MCP 서버와의 약속을 내보낸다.
+// 브라우저 코드는 app/에 있고, 빌드가 한 덩어리 JS·CSS로 묶어 src/app.generated.ts에 넣는다.
+export { MAP_DATA_TOOL } from "./contract.js";
+export type { MapContent, MapResult } from "./contract.js";
+export { LEGACY_MAP_VIEW_URI, MAP_VIEW_MIME, MAP_VIEW_URI, mapViewHtml, renderMapHtml } from "./page.js";

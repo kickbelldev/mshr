@@ -2,23 +2,17 @@
  * MCP Apps 화면의 호스트 연결 (Claude 사이드 패널, ChatGPT·Codex 사이드바, 대화 안 화면).
  * 호스트와 postMessage(JSON-RPC)로 말한다: ui/initialize → 도구 결과 알림을 받아 지도 UI에 데이터만 넘긴다.
  * 처음 한 번 그리고 그 뒤로는 update()로 바뀐 곳만 고친다 (스크롤, 고른 노드가 남는다).
- * 지도 데이터는 언제나 이 화면이 mshr_map_data를 직접 불러 받는다 (packages/cli/src/mcp.ts의 MAP_DATA_TOOL).
+ * 지도 데이터는 언제나 이 화면이 MAP_DATA_TOOL을 직접 불러 받는다 (서버와의 약속은 src/contract.ts).
  * 호스트가 넘겨 주는 mshr_map 결과는 무엇을 볼지만 정한다: ChatGPT·Codex는 그 결과의 _meta를 버리고 넘긴다.
  * 실행 중인 노드가 있으면 3초마다 다시 읽는다.
  */
 import type { MapData } from "@mshr/core";
 import { Latest } from "@mshr/core/latest";
 
+import { MAP_DATA_TOOL, type MapResult } from "../src/contract.js";
 import { type Controls, mount } from "./app.js";
 
 type Json = Record<string, unknown>;
-const MAP_DATA_TOOL = "mshr_map_data";
-/** mshr_map·mshr_map_data 결과 (packages/cli/src/mcp.ts). map은 mshr_map_data에만 있다. */
-export interface MapResult {
-  isError?: boolean;
-  content?: { type: string; text?: string }[];
-  structuredContent?: { cwd?: string; picked?: boolean; graph?: string | null; live?: boolean; open?: boolean; error?: string; projects?: string[]; map?: MapData | null };
-}
 type Target = { cwd?: string; graph?: string };
 type MapView = { target?: Target; map: MapData | null; live: boolean; message?: string };
 

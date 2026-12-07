@@ -22,8 +22,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "node ../../scripts/build-ui.mjs && tsc -p tsconfig.json && node ../../scripts/copy-skill.mjs",
-    "typecheck": "node ../../scripts/build-ui.mjs && tsc -p tsconfig.json --noEmit && tsc -p ui/tsconfig.json"
+    "build": "tsc -p tsconfig.json && node ../../scripts/copy-skill.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@mshr/claude-code": "workspace:*",
@@ -33,6 +33,7 @@
     "@mshr/term-herdr": "workspace:*",
     "@mshr/term-orca": "workspace:*",
     "@mshr/term-t3code": "workspace:*",
+    "@mshr/ui": "workspace:*",
     "yaml": "^2.6.0"
   },
   "license": "MIT",
@@ -48,8 +49,5 @@
   "author": "kickbelldev",
   "publishConfig": {
     "access": "public"
-  },
-  "devDependencies": {
-    "preact": "^10.29.8"
   }
 }

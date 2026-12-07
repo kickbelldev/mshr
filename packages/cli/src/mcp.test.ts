@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./testdir.js";
 
-import { MAP_DATA_TOOL, MAP_URI, mapView, mcpHandler, TOOLS } from "./mcp.js";
-import { MAP_UI_JS } from "./ui.generated.js";
+import { MAP_VIEW_URI as MAP_URI } from "@mshr/ui";
+
+import { mcpHandler, TOOLS } from "./mcp.js";
 
 describe("mshr_map", () => {
   const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], pace: "fast", patches: [] };
@@ -37,13 +38,6 @@ describe("mshr_map", () => {
       const res = (await handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri } })) as any;
       expect(res.result.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
     }
-  });
-
-  it("embeds the shared map UI in the view, which reads the map through the app-only tool", () => {
-    expect(MAP_UI_JS).toContain(JSON.stringify(MAP_DATA_TOOL));
-    const html = mapView("1.2.3");
-    expect(html).toContain("mshrMap.connect");
-    expect(html).not.toMatch(/<\/script(?![>])/i);
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * mshr 실행 지도 UI (Preact). msh map의 HTML 한 장과 MCP 앱 화면(Claude 사이드 패널, ChatGPT·Codex 사이드바)이 같이 쓴다.
  * 데이터(MapData)가 바뀌면 update()로 넘긴다: 바뀐 부분만 다시 그리고, 스크롤·고른 노드·펼침 상태는 그대로 둔다.
- * 이 폴더(packages/cli/ui)는 CLI 코드에 기대지 않는다. 나중에 별도 UI 패키지로 옮길 수 있다.
+ * 이 폴더(@mshr/ui의 app/)는 브라우저 코드만 둔다. HTML에 싣는 쪽은 src/page.ts.
  */
 import type { MapData, MapNode, MapSegment } from "@mshr/core";
 import { render } from "preact";

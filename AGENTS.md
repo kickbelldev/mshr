@@ -3,6 +3,7 @@
 ## 변경할 위치
 
 - 그래프의 실행·배정·편집·대기 규칙은 `packages/core/src`에서 바꾼다. `packages/cli/src`는 인자와 파일을 읽고 Core의 결과에 따라 워커를 띄우거나 터미널에 알린다. MCP, 지도 UI, 플러그인에서 같은 규칙을 다시 구현하지 않는다.
+- 지도 화면은 `packages/ui`가 맡는다. 브라우저 코드는 `app/`, HTML에 싣는 함수와 화면 주소는 `src/page.ts`, MCP 서버와 주고받는 도구 이름과 결과 모양은 `src/contract.ts` 한 곳에 둔다. `packages/cli/src/mcp.ts`는 이것을 가져다 쓰고 따로 정의하지 않는다.
 - 계획과 워커 소유권은 `lifecycle.ts`, 편집 후 재실행과 배정 해제 알림 대상은 `graph-edits.ts`, 대기 종료 사유는 `wait.ts`가 결정한다. CLI에서 그래프 잠금을 잡거나 `events.jsonl`에 직접 쓰지 않는다.
 - 배정 전이는 `assign.ts`, 멤버 세션은 `session.ts`가 관리한다. 완료·실패는 현재 배정 토큰 또는 검토한 작업의 `--takeover --plan <id>`로만 처리한다. 토큰을 상태·지도 출력에 노출하지 않는다.
 - 그래프 변경은 `events.jsonl`을 기준으로 확정한다. `graph.json` 갱신 실패 때문에 이미 기록한 연산을 다시 실행하지 않는다.
