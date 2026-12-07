@@ -121,7 +121,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
     }
     case "revoke": {
       // 세션으로 거둘 때는 명시적인 세션 id만 받는다 (없음을 "세션 없는 배정 = 리드"와 같게 읽지 않는다).
-      if ("session" in cmd && (typeof cmd.session !== "string" || cmd.session === "")) throw new Error("revoke by session needs a session id");
+      if (!("ids" in cmd) && !("claims" in cmd) && (typeof cmd.session !== "string" || cmd.session === "")) throw new Error("revoke by session needs a session id");
       const ids = [...state.nodes]
         .filter(([id, ns]) => {
           if (ns.status !== "claimed") return false;

@@ -11685,7 +11685,7 @@ function decide(state, cmd) {
       return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
-      if ("session" in cmd && (typeof cmd.session !== "string" || cmd.session === ""))
+      if (!("ids" in cmd) && !("claims" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
         throw new Error("revoke by session needs a session id");
       const ids = [...state.nodes].filter(([id, ns]) => {
         if (ns.status !== "claimed")
