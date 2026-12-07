@@ -24,6 +24,6 @@ export async function workerMain(store: Store, opts: WorkerOptions = {}, planId 
       releaseWorker(store, owner);
     }
     const afterEvents = store.events();
-    if (afterEvents.length <= before || !hasPendingWork(deriveState(afterEvents), afterEvents)) return;
+    if (afterEvents.length <= before || !hasPendingWork(deriveState(afterEvents), afterEvents, store)) return;
   }
 }

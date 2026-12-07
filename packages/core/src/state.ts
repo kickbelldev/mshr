@@ -52,8 +52,8 @@ export interface GraphState {
   nodes: Map<string, NodeState>;
   /** 그래프 판: 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
   rev: number;
-  /** 이 판에서 적용에 실패한 모양 변경의 열쇠 (reshape-failed). 워커는 이것을 다시 시도하지 않는다. */
-  failedReshapes: ReadonlySet<string>;
+  /** 이 판에서 적용에 실패한 모양 변경 (열쇠 → 이유, reshape-failed). 워커는 이것을 다시 시도하지 않는다. */
+  failedReshapes: ReadonlyMap<string, string>;
 }
 
 /** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
@@ -114,7 +114,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
   let rev = 0;
-  const failedReshapes = new Set<string>();
+  const failedReshapes = new Map<string, string>();
   const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
@@ -170,7 +170,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
     if (e.type === "touched" || e.type === "budget") return;
     if (e.type === "reshape-failed") {
-      if (e.rev === rev) failedReshapes.add(e.key);
+      if (e.rev === rev) failedReshapes.set(e.key, e.reason);
       return;
     }
     if (e.type === "release") {

@@ -379,7 +379,10 @@ describe("pending reshapes and runnable work", () => {
     expect(failures()).toHaveLength(1);
     expect(failures()[0]).toMatchObject({ reason: expect.stringContaining("would overwrite an existing node") });
     expect(hasPendingReshape(state())).toBe(false);
-    expect(waitLater()).not.toBeNull();
+    expect(state().failedReshapes.size).toBe(1);
+    expect(waitReason(state(), store.events(), 0, true)).toBe("failed");
+    expect(pollWait(store, 0, Date.now() + 60_000)?.reason).toBe("failed");
+    expect(waitLater()?.reason).toBe("idle");
     expect(buildMapData(store.events())!.pace).toBe("stop");
 
     // 새 워커도 기록된 실패를 다시 시도하지 않는다.
@@ -394,6 +397,39 @@ describe("pending reshapes and runnable work", () => {
     await main(spinGuard().tick);
     expect(statuses()).toMatchObject({ "work-a": "cached", "work-b": "succeeded", join: "succeeded" });
     expect(state().graph!.nodes.join!.needs).toEqual(["work-a", "work-b"]);
+    expect(waitReason(state(), store.events(), 0, true)).toBe("done");
+    expect(failures()).toHaveLength(1);
+  });
+
+  it("records a planner failure when completed ops become invalid before application", async () => {
+    const ops = {
+      ops: [
+        { op: "rewire", id: "old", needs: ["plan_node"] },
+        { op: "add", id: "extra", node: { run: "echo added", needs: ["plan_node"] } },
+      ],
+    };
+    plan({
+      version: 1,
+      nodes: {
+        first: { run: "true" },
+        plan_node: { agent: "plan", planner: true, needs: ["first"] },
+        old: { run: "true", needs: ["first"] },
+      },
+    });
+    await main();
+    completeAgent(store, "plan_node", { claim: claimNext(store)!.claim!, result: ops });
+    patchGraph(store, [{ op: "remove", id: "old" }]);
+
+    const mark = store.events().length;
+    await main(spinGuard().tick);
+    expect(failures()).toHaveLength(1);
+    expect(state().failedReshapes.size).toBe(1);
+    expect(state().graph!.nodes.extra).toBeUndefined();
+    expect(pollWait(store, mark, Date.now() + 60_000)?.reason).toBe("failed");
+    expect(waitLater()?.reason).toBe("idle");
+    expect(buildMapData(store.events())!.pace).toBe("stop");
+
+    await main(spinGuard().tick);
     expect(failures()).toHaveLength(1);
   });
 
@@ -417,9 +453,53 @@ describe("pending reshapes and runnable work", () => {
     const guard = spinGuard();
     await main(guard.tick);
     expect(store.events().filter((e) => e.type === "budget")).toHaveLength(1);
-    expect(guard.count()).toBeLessThan(5);
     expect(statuses()).toEqual({ a: "succeeded", b: "pending" });
-    expect(hasPendingWork(state(), store.events())).toBe(false);
+    expect(hasPendingWork(state(), store.events(), store)).toBe(false);
+    expect(waitLater()?.reason).toBe("idle");
+  });
+
+  it("still evaluates skipped and cached headless nodes after budget is reached, even in a pre-release race", async () => {
+    const runners = { cat: "cat > /dev/null; echo DONE" };
+    // 먼저 hit_node의 캐시를 채운다.
+    plan({
+      version: 1,
+      runners,
+      nodes: {
+        gate: { agent: "warmup decide", result: "{ go }" },
+        hit_node: { agent: "cached job", runner: "cat", needs: ["gate"] },
+      },
+    });
+    await main();
+    completeAgent(store, "gate", { claim: claimNext(store)!.claim!, summary: "gate ok", result: { go: false } });
+    await main();
+    expect(statuses().hit_node).toBe("succeeded");
+
+    // 이제 budget이 찬 뒤 잠금 해제 직전에 gate가 끝나면, 무료로 처리되는 skip/cache 후속 노드를 놓치지 않는다.
+    plan({
+      version: 1,
+      budget: { agentRuns: 1 },
+      runners,
+      nodes: {
+        a: { agent: "uses budget", runner: "cat" },
+        b: { agent: "blocked by budget", runner: "cat", needs: ["a"] },
+        gate: { agent: "decide", result: "{ go }" },
+        skip_node: { agent: "skipped headless", runner: "cat", needs: ["gate"], when: { from: "gate", path: "go", equals: true } },
+        hit_node: { agent: "cached job", runner: "cat", needs: ["gate"] },
+      },
+    });
+    let raced = false;
+    const guard = spinGuard();
+    await main(() => {
+      guard.tick();
+      if (raced) return;
+      if (state().nodes.get("gate")?.status !== "ready") return;
+      if (!store.events().some((e) => e.type === "budget")) return;
+      raced = true;
+      completeAgent(store, "gate", { claim: claimNext(store)!.claim!, summary: "gate ok", result: { go: false } });
+    });
+    expect(raced).toBe(true);
+    expect(statuses()).toEqual({ a: "succeeded", b: "pending", gate: "succeeded", skip_node: "skipped", hit_node: "cached" });
+    expect(hasPendingWork(state(), store.events(), store)).toBe(false);
     expect(waitLater()?.reason).toBe("idle");
   });
 

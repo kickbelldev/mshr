@@ -1,10 +1,12 @@
 import { budgetUse, overBudget } from "./budget.js";
+import { cacheLookup } from "./cache-reuse.js";
 import type { TimedEvent } from "./events.js";
 import { ancestors, isDynamicEach } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { applyPatch, PatchError } from "./patch.js";
 import { resolveNodeRunner } from "./runners.js";
 import { isOk, launchable, type GraphState } from "./state.js";
+import type { Store } from "./store.js";
 import type { Condition, GraphSpec, PatchOp } from "./types.js";
 
 // 실행 중에 그래프 모양을 다시 짜는 일: 앞 노드의 결과로 템플릿을 펼치고(each.from), 계획 노드의 수정안을 적용하고,
@@ -50,12 +52,19 @@ export function evalCondition(cond: Condition, state: GraphState): { pass: boole
   return { pass, value };
 }
 
-export function describeCondition(cond: Condition): string {
-  const where = `${cond.from}${cond.path ? `.${cond.path}` : ""}`;
-  if ("equals" in cond) return `${where} == ${JSON.stringify(cond.equals)}`;
-  if ("notEquals" in cond) return `${where} != ${JSON.stringify(cond.notEquals)}`;
-  if (Array.isArray(cond.in)) return `${where} in ${JSON.stringify(cond.in)}`;
-  return `${where} is set`;
+/** 노드를 건너뛸 수 있는 이유 (상위가 모두 skipped이거나 when 조건이 거짓). */
+export function skipReason(state: GraphState, id: string): string | null {
+  const node = state.graph?.nodes[id];
+  if (!node) return null;
+  const needs = node.needs ?? [];
+  if (needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")) {
+    return "everything it waits for was skipped";
+  }
+  if (node.when) {
+    const cond = evalCondition(node.when, state);
+    if (!cond.pass) return `${describeCondition(node.when)} was false (value: ${JSON.stringify(cond.value) ?? "none"})`;
+  }
+  return null;
 }
 
 /** 계획 노드가 쓸 수 있는 연산. */
@@ -100,11 +109,19 @@ export interface Reshape {
   failNode?: string;
 }
 
+export function describeCondition(cond: Condition): string {
+  const where = `${cond.from}${cond.path ? `.${cond.path}` : ""}`;
+  if ("equals" in cond) return `${where} == ${JSON.stringify(cond.equals)}`;
+  if ("notEquals" in cond) return `${where} != ${JSON.stringify(cond.notEquals)}`;
+  if (Array.isArray(cond.in)) return `${where} in ${JSON.stringify(cond.in)}`;
+  return `${where} is set`;
+}
+
 /**
  * 지금 적용할 모양 변경 하나 (없으면 null). 펼치기를 먼저, 그다음 계획 노드.
  * skip: 다시 시도하지 않을 열쇠. 기본은 이 판에서 실패가 기록된 것 (reshape-failed).
  */
-export function nextReshape(state: GraphState, skip: ReadonlySet<string> = state.failedReshapes): Reshape | { failNode: string; key: string; reason: string } | null {
+export function nextReshape(state: GraphState, skip: { has(key: string): boolean } = state.failedReshapes): Reshape | { failNode?: string; key: string; reason: string } | null {
   const graph = state.graph;
   if (!graph) return null;
   const ok = (id: string) => isOk(state.nodes.get(id)?.status ?? "pending");
@@ -138,6 +155,7 @@ export function nextReshape(state: GraphState, skip: ReadonlySet<string> = state
     if (skip.has(key)) continue;
     const p = planOps(graph, id, result);
     if (p.ops) return { key, ops: [...p.ops, { op: "planned", id, hash }] };
+    return { key, reason: p.error ?? `cannot apply planner ops from ${id}` };
   }
   return null;
 }
@@ -150,10 +168,10 @@ export function hasPendingReshape(state: GraphState): boolean {
 /**
  * 워커가 지금 할 일이 있다: 적용할 모양 변경, 또는 워커가 평가할 노드.
  * 펼치기를 기다리는 템플릿, 목록을 다시 내는 동안 묶인 노드, budget에 멈춘 헤드리스 노드는 할 일이 아니다.
- * budget에 닿았지만 아직 budget 기록이 없으면 할 일로 본다 (워커가 한 번 돌아 기록하게).
+ * 단, 건너뛰기(when·전체 skipped)와 유효한 캐시 적중은 비용 없이 처리할 수 있고 budget에 닿아도 기록 전이면 한 번 돌린다.
  * 워커의 재진입, wait의 idle 판정이 이 판단을 함께 쓴다.
  */
-export function hasPendingWork(state: GraphState, events: TimedEvent[]): boolean {
+export function hasPendingWork(state: GraphState, events: TimedEvent[], store?: Store): boolean {
   if (hasPendingReshape(state)) return true;
   const graph = state.graph;
   if (!graph) return false;
@@ -161,7 +179,10 @@ export function hasPendingWork(state: GraphState, events: TimedEvent[]): boolean
   return launchable(state).some((id) => {
     const node = graph.nodes[id]!;
     if (isDynamicEach(node.each) || heldForList(state, id)) return false;
-    return !(halted && resolveNodeRunner(graph, node));
+    if (skipReason(state, id) !== null) return true;
+    const runner = resolveNodeRunner(graph, node);
+    if (!(halted && runner)) return true;
+    return store !== undefined && cacheLookup(store, state, id, runner).hit !== null;
   });
 }
 

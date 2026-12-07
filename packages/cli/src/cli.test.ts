@@ -498,3 +498,29 @@ it.each(["main", "review team"])("pins recovery to the requested project and gra
   expect(existsSync(other)).toBe(true);
   rmSync(other);
 });
+
+it("surfaces reshape failures in status and wait instead of reporting done", () => {
+  writeFileSync(join(dir, "list.json"), JSON.stringify(["a"]));
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({
+    version: 1,
+    nodes: {
+      list: { run: 'cat list.json > "$MSHR_RESULT"', inputs: ["list.json"], result: "names" },
+      "work-{item}": { run: "echo {item}", inputs: [], each: { from: "list" } },
+    },
+  }));
+  msh("plan");
+  msh("run", "--foreground");
+  msh("add", "work-b", "--run", "echo manual");
+  writeFileSync(join(dir, "list.json"), JSON.stringify(["a", "b"]));
+  msh("run", "--foreground");
+
+  expect(json("wait", "--timeout", "1").reason).toBe("failed");
+  expect(json("wait", "--timeout", "1").reason).toBe("idle");
+  expect(msh("status")).toMatch(/✗ reshape \[expand:work-\{item\}:.*\]:.*work-b/);
+  expect(Object.values(json("status").failedReshapes)).toEqual([expect.stringContaining("work-b")]);
+
+  msh("rm", "work-b");
+  msh("run", "--foreground");
+  expect(json("wait", "--timeout", "1").reason).toBe("done");
+  expect(json("status").failedReshapes).toBeUndefined();
+});

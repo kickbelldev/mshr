@@ -46,12 +46,15 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   const freshFailure = newEvents.some(
     (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k),
   );
-  if (freshFailure) {
+  const freshReshapeFailure = newEvents.some(
+    (e) => e.type === "reshape-failed" && e.rev === state.rev && state.failedReshapes.has(e.key),
+  );
+  if (freshFailure || freshReshapeFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget")) return "budget";
-  // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이 있으면 아직 끝나지 않았다.
-  if (state.nodes.size > 0 && !hasPendingReshape(state) && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state, id)))) return "done";
+  // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이나 적용 실패한 변경이 있으면 아직 완료가 아니다.
+  if (state.nodes.size > 0 && state.failedReshapes.size === 0 && !hasPendingReshape(state) && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state, id)))) return "done";
   if (idle) return "idle";
   return null;
 }
@@ -98,7 +101,7 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const worker = workerStatus(store);
   if ("warning" in worker) warn?.(worker.warning);
   // 클라이언트 서브에이전트가 쥔 노드는 곧 그쪽이 msh done으로 끝낸다: 리드에게 idle로 알리지 않는다.
-  const idle = worker.kind === "free" && !hasPendingWork(state, events) && !membersActive(state, members) && !clientWorking(state);
+  const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0) reason = "org";
