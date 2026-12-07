@@ -16,7 +16,8 @@ msh --version
 ## 에이전트에게 사용법 알려주기
 
 - **Claude Code**: `/plugin marketplace add kickbelldev/mshr` 후 `/plugin install mshr@mshr`. 또는 `mkdir -p .claude/skills/mshr && msh skill > .claude/skills/mshr/SKILL.md`.
-- **Codex, Cursor 등**: `msh skill >> AGENTS.md`처럼 규칙 파일에 넣는다.
+- **Codex, ChatGPT 데스크톱**: `codex plugin marketplace add kickbelldev/mshr` 후 `codex plugin add mshr@mshr` ([플러그인 안내](https://github.com/kickbelldev/mshr/blob/main/docs/plugins.md)).
+- **Codex, Cursor 등**: `msh skill >> AGENTS.md`처럼 규칙 파일에 넣거나 `msh skill --path`가 알려 주는 파일을 참조하게 한다.
 
 ## 써 보기
 
@@ -25,8 +26,8 @@ msh --version
 version: 1
 nodes:
   install: { run: npm ci, inputs: [package.json, package-lock.json] }
-  lint:    { run: npm run lint, needs: [install], inputs: ["src/**"] }
-  test:    { run: npm test, needs: [install], inputs: ["src/**", "test/**"], fingerprint: exit }
+  lint:    { run: npm run lint, needs: [install], inputs: ["src/**"], optional: true }
+  test:    { run: npm test, needs: [install], inputs: ["src/**", "test/**"], optional: true }
   review:  { agent: "Read the test and lint summaries and list the root causes of any failures.", needs: [test, lint] }
 ```
 
@@ -35,7 +36,7 @@ msh plan            # 검증하고 불러오기
 msh run             # 백그라운드에서 시작
 msh wait            # 에이전트가 나설 일이 생기면 돌아온다
 msh next            # agent 노드 받기
-msh done review --summary "..."
+msh done review --claim <token> --summary "..."   # msh next가 출력한 명령
 ```
 
 노드 필드와 그래프 필드 전체 설명은 [저장소 README](https://github.com/kickbelldev/mshr#그래프-파일), 명령은 `msh --help`.

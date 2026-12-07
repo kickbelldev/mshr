@@ -2,7 +2,7 @@
 
 Read this only when the work is large enough for several long-lived agent sessions working at once. For most work, headless runners (section 4b of the main skill) are enough.
 
-For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`; with cmux, run msh and yourself from a cmux terminal, since cmux only accepts control from processes inside it by default), each in one team with one or more roles. A human can watch and step into any member.
+For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`, `t3code`; with cmux, run msh and yourself from a cmux terminal, since cmux only accepts control from processes inside it by default), each in one team with one or more roles. A human can watch and step into any member.
 
 Decide the shape from the size of the work:
 - small: no teams; do agent nodes yourself or use headless runners
@@ -44,7 +44,7 @@ When `msh wait` says the team setup needs a decision, read the signals and act:
 
 Before the first `msh members up` in a folder, tell the user: a new agent session usually asks them to trust the folder once per member, and they need to answer it (the hint `msh members up` prints says where to look).
 
-Isolation: by default members share the project folder. With `org: { isolation: worktree }` (or `isolation: worktree` on one team) each member, and each headless agent node, works in its own git worktree outside the project; its changes reach the project folder only when the task finishes (`msh done`), all at once. If they conflict with what changed meanwhile, the node fails with the conflicting files and you decide (usually `msh rerun <id>`, which starts again from the current tree). `org.share` lists paths linked into each worktree (default `node_modules`).
+Isolation: by default members share the project folder. With `org: { isolation: worktree }` (or `isolation: worktree` on one team) each member, and each headless agent node, works in its own git worktree outside the project; its changes reach the project folder only when the task finishes (`msh done`), all at once. If they conflict with what changed meanwhile, the node fails with the conflicting files and you decide (usually `msh rerun <id>`, which starts again from the current tree). `org.share` lists paths linked into each worktree (default `node_modules`). If preserving unapplied changes fails during cleanup, msh keeps that worktree in `.mshr/kept-worktrees.json`; list them with `msh worktrees` and retry cleanup after fixing the issue with `msh worktrees clean`.
 
 `msh wait` keeps waiting while members are working on claimed nodes, so you do not need your own polling loop. Start enough members up front for the parallel work you planned (a member started later only helps with nodes nobody has claimed yet).
 
