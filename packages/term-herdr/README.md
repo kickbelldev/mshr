@@ -8,5 +8,6 @@ msh members up --team app --role dev --term herdr
 
 - 환경 변수: `MSHR_HERDR_BIN`(바이너리 경로, 기본 `hc`).
 - 어댑터는 자기가 만든 터미널만 다룬다.
+- `status()`는 `hc get --json`이 알려 주는 상태(`working`, `idle`, `done`, `blocked`, `error`, `finished`)를 msh 세션 상태로 바로 전달한다.
 
 라이선스 MIT.
