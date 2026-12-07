@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
+import { readCursor } from "./cursor.js";
 import { explainNode } from "./explain.js";
 import { runWorker } from "./engine.js";
 import { expandTemplates, validateGraph } from "./graph.js";
@@ -511,6 +512,33 @@ describe("pending reshapes and runnable work", () => {
     await main(spinGuard().tick);
     expect(statuses()).toMatchObject({ "work-a": "cached", "work-b": "succeeded", join: "succeeded" });
     expect(waitReason(state(), store.events(), 0, true)).toBe("done");
+  });
+
+  it("preserves an unread reshape failure across an intervening agent wait until the lead finishes it", async () => {
+    writeList("a");
+    plan({
+      version: 1,
+      nodes: {
+        list: { run: 'cat list.json > "$MSHR_RESULT"', inputs: ["list.json"], result: "{ items: { name }[] }" },
+        "work-{name}": { run: "echo working on {name}", inputs: [], each: { from: "list", path: "items" } },
+        other: { agent: "other lead task", needs: ["list"] },
+      },
+    });
+    await main();
+    completeAgent(store, "other", { claim: claimNext(store)!.claim!, summary: "ok" });
+
+    writeFileSync(join(root, "list.json"), "42");
+    store.append({ type: "reset" });
+    await main(spinGuard().tick);
+    expect(failures()).toHaveLength(1);
+    expect(state().nodes.get("other")?.status).toBe("ready");
+
+    const first = pollWait(store, readCursor(store), Date.now() + 60_000);
+    expect(first?.reason).toBe("agent");
+
+    completeAgent(store, "other", { claim: claimNext(store)!.claim!, summary: "ok2" });
+    expect(pollWait(store, readCursor(store), Date.now() + 60_000)?.reason).toBe("failed");
+    expect(pollWait(store, readCursor(store), Date.now() + 60_000)?.reason).toBe("idle");
   });
 
   it("still evaluates a when-skipped headless node after budget is reached, even in a pre-release race", async () => {

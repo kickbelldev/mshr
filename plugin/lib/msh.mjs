@@ -14435,7 +14435,11 @@ function pollWait(store, start, deadline, warn) {
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason)
     return null;
-  writeCursor(store, events.length);
+  const first = (currentPlan(events)?.index ?? -1) + 1;
+  const effectiveStart = Math.max(start, first);
+  const unreadReshape = [...state.failedReshapeIndex.values()].filter((i) => i >= effectiveStart);
+  const cursor = reason === "agent" && unreadReshape.length > 0 ? Math.min(events.length, ...unreadReshape) : events.length;
+  writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state, id));
   return { reason, failedRequired, signals, state, events };
 }
