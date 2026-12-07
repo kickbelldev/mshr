@@ -357,6 +357,18 @@ nodes:
     msh("team", "add", "spare");
     msh("team", "rm", "spare");
   });
+  it("returns promptly when the only open work is the member's own question", () => {
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, teams: { t1: {}, t2: {} }, nodes: { setup: { run: "true" } } }));
+    msh("plan");
+    msh("run", "--foreground");
+    msh("ask", "--role", "be", "error format?", "--as", "m1");
+    const answer = execFileSync(process.execPath, [CLI, "work", "--as", "m1", "--team", "t1", "--role", "be", "--timeout", "10"], {
+      cwd: dir, encoding: "utf8", timeout: 5_000,
+    });
+    expect(answer).toContain("nothing left for you in team t1");
+    expect(json("work", "--as", "m2", "--team", "t2", "--role", "be", "--timeout", "1").task.id).toBe("ask-1");
+  });
+
   it("gives questions asked at the same moment their own ids", async () => {
     writeFileSync(join(dir, "mshr.yaml"), "version: 1\nnodes:\n  a: { run: \"true\", inputs: [] }\n");
     msh("plan");

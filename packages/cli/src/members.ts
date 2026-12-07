@@ -113,7 +113,7 @@ export async function work(store: Store, caller: Caller, reg: { team?: string; r
       const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or ${mshCommand("fail")}) before you get another task.\n` : "";
       return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
-    const { open } = memberWork(deriveState(store.events()), me);
+    const { open } = memberWork(deriveState(store.events()), { name: ref.name, ...me });
     if (open.length === 0 || Date.now() >= deadline) {
       markIdle(store, ref);
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
