@@ -1,0 +1,65 @@
+# mshr: agent nodes as subagents of your client
+
+Read this when you run inside a client that has subagents (Claude Code, Codex, Antigravity) or inside T3 Code and the graph has several agent nodes.
+
+Instead of doing agent nodes one at a time (`msh next`) or letting msh start hidden background agents (`runner: claude`), hand every ready agent node to a **subagent of your own client**. The subagents run in parallel, show up in the client where a person can watch them, and record their own result with `msh done`.
+
+Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to you instead of starting background agents.
+
+## Loop
+
+```sh
+msh run
+msh wait                                         # "agent node ready"
+msh next --all --client claude-code --limit 2 --json       # or --client codex | antigravity | t3code
+```
+
+Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
+- `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
+- `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
+
+`--client` can be left out inside Claude Code, Codex, Antigravity or T3 Code (msh recognizes them; inside T3 Code it picks t3code) or when `MSHR_CLIENT` is set.
+
+Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+
+Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows such a node as `claimed` by `<client> subagent`.
+
+If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from `msh next --all`: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
+
+## Claude Code
+
+For each task, call the **Agent** tool with the fields of `dispatch`: `subagent_type`, `description`, `model` (when present), `run_in_background: true`, `prompt`. Put all the Agent calls in one message.
+
+The mshr plugin ships a named subagent. If your Agent tool lists `mshr:mshr-step`, add `--subagent mshr:mshr-step` to `msh next --all` (msh cannot see which plugins this session loaded, so it never assumes). Without it, `dispatch` uses the project's `mshr-step` when `msh connect claude-code` installed `.claude/agents/mshr-step.md`, else `general-purpose`. `--subagent <type>` works the same for Codex (the tier then goes in `reasoning_effort`).
+
+## Codex
+
+For each task, spawn one subagent of the type in `dispatch.agent` and give it `dispatch.message` as its task, word for word. If `dispatch.model` or `dispatch.reasoning_effort` is present, set that model and reasoning effort on the spawn too. Spawn them all at once.
+
+`msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
+
+## Antigravity
+
+Call **invoke_subagent** once with a `Subagents` array. For each task, add one entry using `TypeName` from `dispatch.agent`, `Role` from `dispatch.title`, `Workspace` from `dispatch.workspace`, and `Prompt` from `dispatch.prompt` verbatim. The selected agent definition controls the model. For a custom agent or the built-in fallback, `dispatch.model` records the requested tier for the lead.
+
+`msh connect antigravity` installs one agent per model tier in `.agents/agents/` (`mshr-step`, `mshr-step-fast`, `mshr-step-deep`); without them, `dispatch` uses the built-in `self`. To use a plugin agent, pass its exact listed name with `--subagent`. Every node in that batch uses the selected definition and its model. For automatic per-node tier selection, install the project agents and omit `--subagent`. Keep workspace `inherit`: msh manages worktrees per node, so do not use Antigravity's `branch`. Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write `.mshr/` in the project. If a subagent goes idle without calling `msh done`, finish the node yourself with its claim as above.
+
+## T3 Code
+
+Inside a T3 Code thread, nodes go to T3 Code's own delegated threads instead of your provider's subagents: call the `delegate_task` tool (of the `t3-code` MCP server) once per task with `dispatch.arguments` as given, all in one turn. Each child runs as a tab beside your thread, and T3 Code wakes your thread when one finishes. So after delegating, **end your turn** instead of running `msh wait`; when you wake, run `msh next --all` again. Run `msh wait` only when no child is running. If `delegate_task` refuses a task, run its `releaseCommand` right away: no child will wake you for it, and `msh wait` would keep counting it as running. If a child ends without recording its node, finish it as above with the done or fail command from its task prompt.
+
+Children inherit your provider and model. `--subagent <provider instance id>` (from `orchestrator_capabilities`, e.g. `codex`) runs them on another provider; for a provider instance without a known default model, also set `MSHR_T3_MODEL`. Children never get more permission than your thread, and their shells lack msh's environment, so each prompt also says how to run msh if it is not on their PATH. `msh connect t3code` installs nothing; it prints this guide. If the mshr MCP server is loaded, call `mshr_map` once so the run map shows in your thread.
+
+**Experimental: no lead at all.** `msh connect t3code --workflow` installs a T3 Code workflow (`~/.t3/workflows/mshr.ts`, needs Settings → Labs → Workflows) that drives the graph by itself: it runs `msh wait`, claims ready agent nodes with `msh next --all --client t3code`, runs each as a T3 agent thread, and finishes any node a thread left unrecorded with its claim. A failed required node becomes a question under T3's *Needs you*. The graph state stays in `.mshr/`. It is opt-in and may change: nodes claimed together must all finish before the next ones are claimed, and the same graph must not also be driven by a lead.
+
+## Models
+
+Give an agent node `model: fast | default | deep` (or a model name). Connectors map it to the client:
+
+| model | Claude Code (Agent tool) | Codex (agent type) | Antigravity (agent) | T3 Code (delegate_task) | headless `claude` / `codex` runners |
+|---|---|---|---|---|---|
+| fast | haiku | `mshr_step_fast` (low reasoning effort) | `mshr-step-fast` (flash) | provider's effort option low | `--model haiku` / `-c model_reasoning_effort=low` |
+| default | same as you | `mshr_step` | `mshr-step` (same as you) | same as you | runner default |
+| deep | opus | `mshr_step_deep` (high reasoning effort) | `mshr-step-deep` (pro) | provider's effort option high | `--model opus` / `-c model_reasoning_effort=high` |
+
+Use `fast` for mechanical steps (renames, formatting, small docs) and `deep` for design and tricky debugging. Changing a node's model reruns it.

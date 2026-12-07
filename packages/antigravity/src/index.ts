@@ -47,13 +47,10 @@ function agentMd(name: string, model?: string): string {
   ].join("\n");
 }
 
-/**
- * 노드를 맡길 서브에이전트 종류. 리드가 고른 종류(--subagent)가 먼저, 다음은 프로젝트에 설치한 등급별 정의,
- * 둘 다 없으면 내장 self. 리드가 고른 종류나 self는 등급 정의가 없으니 등급을 dispatch.model로 싣는다.
- */
+/** 명시한 이름을 그대로 사용한다. 자동 배정은 설치된 등급별 정의를 확인하고, 없으면 self를 쓴다. */
 export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
   const { name, model } = agentProfile(task.model);
-  const own = !ctx.subagent && existsSync(join(ctx.root, agentFile(name)));
+  const own = ctx.subagent === undefined && existsSync(join(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: ctx.subagent ?? (own ? name : BUILTIN),
@@ -65,6 +62,13 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   };
 }
 
+/** 등급별 정의 (msh connect가 프로젝트에 쓰고, mshr 플러그인이 agents/에 싣는다). */
+const definitions = (path: (name: string) => string) => ({
+  [path(AGENTS.default)]: agentMd(AGENTS.default),
+  [path(AGENTS.fast)]: agentMd(AGENTS.fast, TIERS.fast.model),
+  [path(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS.deep.model),
+});
+
 const invokeHint = "Call invoke_subagent once with a Subagents array. For each task, set TypeName to dispatch.agent, Role to dispatch.title, Workspace to dispatch.workspace and Prompt to dispatch.prompt verbatim.";
 
 export const guide = clientGuide(
@@ -73,7 +77,8 @@ export const guide = clientGuide(
   invokeHint,
   `model: fast → ${AGENTS.fast} (flash), deep → ${AGENTS.deep} (pro), default → ${AGENTS.default} (same model as you).
 Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
-Named subagent: --subagent <name> picks one you can invoke. Its definition controls the model. dispatch.model records the requested tier for the lead.
+To use a plugin agent, pass its exact name as listed with --subagent <name>. This selects that agent for every node in the batch.
+Its definition controls the model. For explicit names and the built-in fallback, dispatch.model records the requested tier.
 Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`,
 );
 
@@ -82,11 +87,9 @@ const connector: ClientConnector = {
   description: "agent nodes run as Antigravity subagents, visible in the app's subagent panel and /agents",
   envMarkers: ["ANTIGRAVITY_AGENT"],
   dispatch,
-  setupFiles: () => ({
-    [agentFile(AGENTS.default)]: agentMd(AGENTS.default),
-    [agentFile(AGENTS.fast)]: agentMd(AGENTS.fast, TIERS.fast.model),
-    [agentFile(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS.deep.model),
-  }),
+  setupFiles: () => definitions(agentFile),
+  // Claude Code도 plugin/agents/*.md를 읽는데 형식(tools 이름 등)이 달라, Antigravity 플러그인은 폴더를 따로 쓴다.
+  plugin: { dir: "plugin-antigravity", agents: () => definitions((name) => `${name}.md`) },
   guide,
   hint: () => invokeHint,
 };

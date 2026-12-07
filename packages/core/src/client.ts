@@ -34,10 +34,12 @@ export interface ClientConnector {
   /** msh connect <name>이 프로젝트에 쓰는 파일 (프로젝트 루트 기준 경로 → 내용). 서브에이전트 정의 등. */
   setupFiles(): Record<string, string>;
   /**
-   * mshr 플러그인 폴더에 싣는 서브에이전트 정의 (plugin/agents/ 기준 파일 이름 → 내용). scripts/bundle.mjs가
-   * plugin/agents/를 통째로 이 값으로 다시 만든다. 플러그인을 등록한 세션에서 리드가 --subagent로 고를 수 있다.
+   * 이 클라이언트가 설치하는 mshr 플러그인 폴더와 거기 싣는 서브에이전트 정의.
+   * 클라이언트마다 같은 agents/ 폴더를 다른 형식으로 읽어서(Claude Code와 Antigravity 모두 agents/*.md) 정의가 있는
+   * 클라이언트는 폴더를 따로 쓸 수 있다. scripts/bundle.mjs가 <dir>/agents/를 통째로 agents()로 다시 만든다.
+   * 플러그인을 등록한 세션에서 리드가 --subagent로 고를 수 있다.
    */
-  pluginAgents?(): Record<string, string>;
+  readonly plugin?: PluginFolder;
   /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
   readonly guide: string;
   /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
@@ -79,6 +81,13 @@ the instruction, the results of the steps it depends on, and how to finish.
 - Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
+
+export interface PluginFolder {
+  /** 저장소 루트 기준 플러그인 폴더 (plugin, plugin-antigravity). */
+  dir: string;
+  /** agents/ 기준 파일 이름 → 내용. */
+  agents(): Record<string, string>;
+}
 
 export interface DispatchContext {
   /** 프로젝트 루트 (절대 경로). 커넥터가 설치된 정의 파일이 있는지 볼 때 쓴다. */

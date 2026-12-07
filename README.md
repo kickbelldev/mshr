@@ -42,6 +42,7 @@ mshr는 에이전트가 아니라 에이전트가 쓰는 도구라서, 에이전
   ```
   또는 프로젝트에 직접 넣는다: `mkdir -p .claude/skills/mshr && msh skill > .claude/skills/mshr/SKILL.md`
 - **Codex, ChatGPT 데스크톱**: `codex plugin marketplace add kickbelldev/mshr` 후 `codex plugin add mshr@mshr`. 실행 지도는 MCP 앱 화면(`msh mcp`)으로 뜬다. 자세한 내용은 [docs/plugins.md](docs/plugins.md).
+- **Antigravity**: 저장소를 받은 뒤 `agy plugin install <저장소>/plugin-antigravity` (앱은 Customizations > Marketplace에서 로컬 폴더 추가). 서브에이전트 정의 3개와 스킬이 들어 있고, 실행 지도는 대화 옆 패널(aux_pane)로 뜬다. 자세한 내용은 [docs/plugins.md](docs/plugins.md).
 - **Codex, Cursor 등**: `msh skill >> AGENTS.md` 처럼 규칙 파일에 넣거나, `msh skill --path`가 알려 주는 파일을 참조하게 한다.
 
 그다음 에이전트에게 "빌드와 테스트를 mshr로 돌려 줘"처럼 말하면 에이전트가 그래프를 쓰고 실행한다.

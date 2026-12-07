@@ -37,6 +37,8 @@ const mapMeta = {
   // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
   // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
   "openai/ui": { entrypoints: [{ type: "global" }] },
+  // Antigravity 앱: 대화 옆 패널(aux_pane, 에이전트가 다시 부르면 열린 탭을 갱신)과 왼쪽 Plugins의 전체 화면(global).
+  "com.google.antigravity/ui": { entrypoints: [{ type: "aux_pane", title: "mshr map" }, { type: "global", title: "mshr map" }] },
   "ui/resourceUri": MAP_VIEW_URI,
   "openai/outputTemplate": MAP_VIEW_URI,
   "openai/widgetAccessible": true,

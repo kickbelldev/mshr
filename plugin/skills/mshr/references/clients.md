@@ -42,7 +42,7 @@ For each task, spawn one subagent of the type in `dispatch.agent` and give it `d
 
 Call **invoke_subagent** once with a `Subagents` array. For each task, add one entry using `TypeName` from `dispatch.agent`, `Role` from `dispatch.title`, `Workspace` from `dispatch.workspace`, and `Prompt` from `dispatch.prompt` verbatim. The selected agent definition controls the model. For a custom agent or the built-in fallback, `dispatch.model` records the requested tier for the lead.
 
-`msh connect antigravity` installs one agent per model tier in `.agents/agents/` (`mshr-step`, `mshr-step-fast`, `mshr-step-deep`); without them, `dispatch` uses the built-in `self`. Keep workspace `inherit`: msh manages worktrees per node, so do not use Antigravity's `branch`. Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write `.mshr/` in the project. If a subagent goes idle without calling `msh done`, finish the node yourself with its claim as above.
+`msh connect antigravity` installs one agent per model tier in `.agents/agents/` (`mshr-step`, `mshr-step-fast`, `mshr-step-deep`); without them, `dispatch` uses the built-in `self`. To use a plugin agent, pass its exact listed name with `--subagent`. Every node in that batch uses the selected definition and its model. For automatic per-node tier selection, install the project agents and omit `--subagent`. Keep workspace `inherit`: msh manages worktrees per node, so do not use Antigravity's `branch`. Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write `.mshr/` in the project. If a subagent goes idle without calling `msh done`, finish the node yourself with its claim as above.
 
 ## T3 Code
 

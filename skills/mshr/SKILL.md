@@ -85,6 +85,14 @@ Node fields:
 
 Prefer `run` nodes. Every step msh runs is a step you do not spend tokens on.
 
+### Assigning an agent task
+
+The lead writes the scope and completion criteria in the node's `agent` instruction. For example, “Review PR #15 for cases where dispatch changes an explicitly selected agent name. Report the input, the resulting name, and the impact.”
+
+When a review criterion applies across tasks, give the nodes a shared `role` such as `reviewer` and record the criterion with `msh note --role reviewer "Check which package owns each policy and where it is duplicated."` With the host runner, a node with a role waits for a member who has that role (see `msh skill teams`). A headless runner can use the same role notes.
+
+For a one-off review delegated by the lead, use `runner: host` (or inherit it), leave `team` and `role` unset, and put the review criteria in the instruction. Choose the client agent and model separately: Claude Code can run `mshr-step` with `model: deep`. msh assembles the prompt and completion command, the connector prepares the host call, and the assigned agent performs the review and records its findings.
+
 ### Splitting work
 
 A graph that is too coarse runs one agent at a time and redoes everything when one part fails. Split agent work like this:

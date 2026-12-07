@@ -1,0 +1,5 @@
+#!/bin/sh
+# 플러그인용 msh. 플러그인을 설치하면 이 bin/이 PATH에 올라간다.
+# lib/msh.mjs는 packages/cli를 한 파일로 묶은 것이다 (pnpm bundle). Node.js 20+만 있으면 된다.
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec node "$DIR/lib/msh.mjs" "$@"

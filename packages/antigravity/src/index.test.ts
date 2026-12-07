@@ -9,10 +9,10 @@ beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mshr-antigravity-"))));
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "deep" };
-const install = (content?: string) => {
+const install = () => {
   for (const [rel, body] of Object.entries(connector.setupFiles())) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
-    writeFileSync(join(root, rel), content ?? body);
+    writeFileSync(join(root, rel), body);
   }
 };
 
@@ -43,9 +43,18 @@ describe("antigravity connector", () => {
     expect(connector.dispatch(task, { root })).not.toHaveProperty("model");
   });
 
-  it("uses the subagent the lead picked, carrying the tier", () => {
-    install("x");
-    expect(connector.dispatch(task, { root, subagent: "my-agent" })).toMatchObject({ agent: "my-agent", model: "pro" });
+  it.each(["my-agent", "mshr-step", "mshr:mshr-step", "team-mshr-step", "mshr:mshr-step-fast"])(
+    "preserves the explicit name %s even when a different tier is installed",
+    (subagent) => {
+      install();
+      expect(connector.dispatch(task, { root, subagent })).toMatchObject({ agent: subagent, model: "pro" });
+    },
+  );
+
+  it("ships the same tier definitions in its own plugin folder", () => {
+    expect(connector.plugin?.dir).toBe("plugin-antigravity");
+    const files = connector.setupFiles();
+    for (const [name, content] of Object.entries(connector.plugin!.agents())) expect(files[`.agents/agents/${name}`]).toBe(content);
   });
 
   it("maps model names to Antigravity's tiers by family", () => {

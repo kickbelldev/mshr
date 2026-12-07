@@ -14718,6 +14718,8 @@ var mapMeta = {
   // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
   // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
   "openai/ui": { entrypoints: [{ type: "global" }] },
+  // Antigravity 앱: 대화 옆 패널(aux_pane, 에이전트가 다시 부르면 열린 탭을 갱신)과 왼쪽 Plugins의 전체 화면(global).
+  "com.google.antigravity/ui": { entrypoints: [{ type: "aux_pane", title: "mshr map" }, { type: "global", title: "mshr map" }] },
   "ui/resourceUri": MAP_VIEW_URI,
   "openai/outputTemplate": MAP_VIEW_URI,
   "openai/widgetAccessible": true
@@ -15303,7 +15305,7 @@ function agentMd(name, model) {
 }
 function dispatch2(task, ctx) {
   const { name, model } = agentProfile(task.model);
-  const own = !ctx.subagent && existsSync10(join18(ctx.root, agentFile(name)));
+  const own = ctx.subagent === void 0 && existsSync10(join18(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: ctx.subagent ?? (own ? name : BUILTIN),
@@ -15314,21 +15316,25 @@ function dispatch2(task, ctx) {
     prompt: task.prompt
   };
 }
+var definitions = (path2) => ({
+  [path2(AGENTS.default)]: agentMd(AGENTS.default),
+  [path2(AGENTS.fast)]: agentMd(AGENTS.fast, TIERS2.fast.model),
+  [path2(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS2.deep.model)
+});
 var invokeHint = "Call invoke_subagent once with a Subagents array. For each task, set TypeName to dispatch.agent, Role to dispatch.title, Workspace to dispatch.workspace and Prompt to dispatch.prompt verbatim.";
 var guide2 = clientGuide("antigravity", `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).`, invokeHint, `model: fast \u2192 ${AGENTS.fast} (flash), deep \u2192 ${AGENTS.deep} (pro), default \u2192 ${AGENTS.default} (same model as you).
 Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
-Named subagent: --subagent <name> picks one you can invoke. Its definition controls the model. dispatch.model records the requested tier for the lead.
+To use a plugin agent, pass its exact name as listed with --subagent <name>. This selects that agent for every node in the batch.
+Its definition controls the model. For explicit names and the built-in fallback, dispatch.model records the requested tier.
 Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`);
 var connector2 = {
   name: "antigravity",
   description: "agent nodes run as Antigravity subagents, visible in the app's subagent panel and /agents",
   envMarkers: ["ANTIGRAVITY_AGENT"],
   dispatch: dispatch2,
-  setupFiles: () => ({
-    [agentFile(AGENTS.default)]: agentMd(AGENTS.default),
-    [agentFile(AGENTS.fast)]: agentMd(AGENTS.fast, TIERS2.fast.model),
-    [agentFile(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS2.deep.model)
-  }),
+  setupFiles: () => definitions(agentFile),
+  // Claude Code도 plugin/agents/*.md를 읽는데 형식(tools 이름 등)이 달라, Antigravity 플러그인은 폴더를 따로 쓴다.
+  plugin: { dir: "plugin-antigravity", agents: () => definitions((name) => `${name}.md`) },
   guide: guide2,
   hint: () => invokeHint
 };
@@ -15382,7 +15388,7 @@ var connector3 = {
   envMarkers: ["CLAUDECODE"],
   dispatch: dispatch3,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
-  pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),
+  plugin: { dir: "plugin", agents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }) },
   guide: guide3,
   hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
 };

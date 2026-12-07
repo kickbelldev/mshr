@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mshr": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/lib/msh.mjs", "mcp"]
+    }
+  }
+}
