@@ -38,13 +38,17 @@ describe("client connectors", () => {
     const next = (...args: string[]) => JSON.parse(msh("next", "--all", "--client", "claude-code", "--json", ...args));
     expect(() => next("--limit", "1.5")).toThrow(/non-negative integer/);
     expect(next("--limit", "0").tasks).toEqual([]);
-    const out = next("--limit", "1");
+    expect(() => next("--subagent", " ")).toThrow(/needs a subagent type/);
+    const out = next("--limit", "1", "--subagent", "mshr:mshr-step");
+    expect(out.tasks[0].dispatch.subagent_type).toBe("mshr:mshr-step");
     expect(out.tasks).toHaveLength(1);
     expect(msh("status")).toMatch(/b\s+ready/);
     out.tasks.push(...next().tasks);
     expect(out.tasks.map((t: { id: string }) => t.id).sort()).toEqual(["a", "b"]);
     const a = out.tasks.find((t: { id: string }) => t.id === "a");
-    expect(a.dispatch).toMatchObject({ tool: "Agent", subagent_type: "general-purpose", model: "opus", run_in_background: true });
+    expect(a.dispatch).toMatchObject({ tool: "Agent", model: "opus", run_in_background: true });
+    // --subagent 없이 받은 작업은 짐작하지 않고 general-purpose (플러그인 등록 여부는 리드만 안다).
+    expect(out.tasks[1].dispatch.subagent_type).toBe("general-purpose");
     expect(out.hint).toContain("Agent");
     expect(out.hint).toContain("If all slots are busy, wait for a subagent to finish");
     expect(msh("status")).toMatch(/a\s+claimed\s+claude-code subagent:/);
