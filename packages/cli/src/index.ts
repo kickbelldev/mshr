@@ -138,6 +138,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
   msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
@@ -147,6 +148,7 @@ Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
   msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
@@ -287,7 +289,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "connect":
-      return connect(rest[0], values.replace === true, out);
+      return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
 
     case "skill": {
       const path = skillPath(rest[0]);
@@ -348,9 +350,12 @@ async function main(argv: string[]): Promise<number> {
     case "release": {
       const store = requireStore();
       if (rest.length === 0) needId(rest);
-      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const claim = values.claim;
+      if (claim !== undefined && (!claim || rest.length !== 1)) throw new UsageError("release --claim needs one node id and a nonempty token");
+      const target = claim === undefined ? { ids: rest } : { claims: [{ id: rest[0]!, claim }] };
+      const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
       const released = events.flatMap((e) => (e.type === "release" ? e.ids : []));
-      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
       return 0;
     }
 
@@ -474,9 +479,9 @@ async function main(argv: string[]): Promise<number> {
         throttledReconcile(store, ads);
         const result = pollWait(store, start, deadline, warnWorker);
         if (result) {
-          const { reason, signals, events, state } = result;
+          const { reason, failedRequired, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
-          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
+          out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
           return 0;
         }
         await sleep(200);

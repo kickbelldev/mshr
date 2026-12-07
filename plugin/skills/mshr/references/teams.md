@@ -28,7 +28,7 @@ msh wait                     # also returns when the org needs your decision
 Cross-team work:
 - A node with `role` but no `team` goes to any member with that role (work that spans teams).
 - `review: <role>` on a node adds `<id>-review`, done by a member with that role from **another** team. A failed review means: send the work back (`msh rerun <id> --note "<review findings>"`).
-- `msh note --role <r> "convention"` shares a decision with every member of that role; it is attached to their tasks.
+- `msh note --role <r> "convention"` records a convention for that role. For example, `msh note --role reviewer "Check which package owns each policy."` Use `msh notes --role reviewer` to see existing conventions. Put criteria specific to one review in that node's `agent` instruction.
 - Members can `msh ask --role <r> "question" --as <name> --wait`; a member with that role in another team answers, and the answer goes into the role notes.
 - For long or multi-line text (an interface description, a question, a summary), write it to a file and pass `--file <path>` to `note`, `ask`, `done` or `fail`. Shell arguments containing `>`, quotes or newlines make the member's agent stop for a permission prompt.
 

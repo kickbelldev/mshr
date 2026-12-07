@@ -34,7 +34,7 @@ describe("client connectors", () => {
     msh("run");
     // 노드가 준비될 때까지 (워커가 ready로 표시한다)
     for (let i = 0; i < 100 && !msh("status").includes("ready"); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-    expect(() => msh("next", "--all")).toThrow(/--client claude-code\|codex\|antigravity/);
+    expect(() => msh("next", "--all")).toThrow(/--client t3code\|claude-code\|codex\|antigravity/);
     expect(() => msh("next", "--all", "--client", "constructor")).toThrow(/unknown client/);
     const next = (...args: string[]) => JSON.parse(msh("next", "--all", "--client", "claude-code", "--json", ...args));
     expect(() => next("--limit", "1.5")).toThrow(/non-negative integer/);
@@ -51,6 +51,7 @@ describe("client connectors", () => {
     // --subagent 없이 받은 작업은 짐작하지 않고 general-purpose (플러그인 등록 여부는 리드만 안다).
     expect(out.tasks[1].dispatch.subagent_type).toBe("general-purpose");
     expect(out.hint).toContain("Agent");
+    expect(out.hint).toContain("Supply the required JSON");
     expect(out.hint).toContain("If all slots are busy, wait for a subagent to finish");
     expect(msh("status")).toMatch(/a\s+claimed\s+claude-code subagent:/);
 
@@ -65,6 +66,26 @@ describe("client connectors", () => {
     }
     msh("wait", "--timeout", "20");
     expect(msh("status")).toMatch(/after\s+succeeded/);
+  });
+
+  it("releases only the returned project, graph and claim", () => {
+    writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n');
+    const next = (graph: string) => JSON.parse(msh("-g", graph, "next", "--all", "--client", "t3code", "--json")).tasks[0];
+    for (const graph of ["main", "review"]) {
+      msh("-g", graph, "plan");
+      msh("-g", graph, "run");
+      msh("-g", graph, "wait", "--timeout", "10");
+    }
+    const other = next("main");
+    const task = next("review");
+    const release = () => execFileSync("sh", ["-c", `msh() { "$NODE" "$ENTRY" "$@"; }; ${task.releaseCommand}`], {
+      cwd: join(dir, ".."), env: { ...env(), NODE: process.execPath, ENTRY: CLI, MSHR_GRAPH: "main" }, encoding: "utf8",
+    });
+    expect(release()).toContain("released a");
+    const replacement = next("review");
+    expect(release()).toContain("nothing to release");
+    msh("-g", "review", "done", "a", "--claim", replacement.claim, "--summary", "new assignment");
+    msh("-g", "main", "done", "a", "--claim", other.claim, "--summary", "other graph");
   });
 
   it("installs subagent definitions without overwriting edited ones", () => {
@@ -95,6 +116,9 @@ describe("client connectors", () => {
     expect(detectClient({ MSHR_CLIENT: "codex", CLAUDECODE: "1" })).toBe("codex");
     expect(detectClient({ CLAUDECODE: "1" })).toBe("claude-code");
     expect(detectClient({ CODEX_THREAD_ID: "t" })).toBe("codex");
+    // T3 Code 스레드의 에이전트는 Claude Code/Codex 표시도 남긴다: T3가 먼저다.
+    expect(detectClient({ T3CODE_THREAD_ID: "th", CLAUDECODE: "1" })).toBe("t3code");
+    expect(detectClient({ T3CODE_THREAD_ID: "th", MSHR_CLIENT: "claude-code" })).toBe("claude-code");
     expect(detectClient({ ANTIGRAVITY_AGENT: "1" })).toBe("antigravity");
     expect(detectClient({})).toBeUndefined();
   });

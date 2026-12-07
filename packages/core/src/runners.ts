@@ -74,9 +74,9 @@ export function canTake(graph: GraphSpec, node: NodeSpec, member: { name?: strin
 
 export function resolveRunner(graph: GraphSpec, name: string): RunnerSpec | null {
   if (name === HOST) return null;
-  const custom = graph.runners?.[name];
+  const custom = graph.runners && Object.hasOwn(graph.runners, name) ? graph.runners[name] : undefined;
   if (typeof custom === "string") return { command: custom };
-  return custom ?? PRESET_RUNNERS[name] ?? null;
+  return custom ?? (Object.hasOwn(PRESET_RUNNERS, name) ? PRESET_RUNNERS[name]! : null);
 }
 
 /** The headless invocation shared by scheduling, execution and cache decisions. */

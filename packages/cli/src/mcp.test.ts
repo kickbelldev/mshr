@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./testdir.js";
 
-import { MAP_VIEW_URI as MAP_URI } from "@mshr/ui";
+import { MAP_DATA_TOOL, MAP_VIEW_URI as MAP_URI } from "@mshr/ui";
 
 import { mcpHandler, TOOLS } from "./mcp.js";
 
@@ -108,7 +108,7 @@ describe("mshr_map graph choice", () => {
     const h = mcpHandler({ version: "0", run: async (argv) => (seen.push(argv), ok) });
     const map = async (args: Record<string, unknown>) =>
       ((await h({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mshr_map", arguments: args } })) as any).result.structuredContent;
-    expect((await map({ cwd: proj })).graph).toBe("build");
+    expect(await map({ cwd: proj })).toMatchObject({ graph: "build", nextQuery: { cwd: proj, graph: "build" } });
     expect(seen.at(-1)!.slice(0, 4)).toEqual(["-C", proj, "-g", "build"]);
     expect((await map({ cwd: proj, graph: "" })).graph).toBe("");
     expect(seen.at(-1)!).not.toContain("-g");
@@ -159,6 +159,16 @@ describe("no graph to show", () => {
   const call = async (run: Parameters<typeof mcpHandler>[0]["run"], name: string, args: Record<string, unknown>) =>
     ((await mcpHandler({ version: "0", run })({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as any).result;
 
+  it("keeps the selected project and graph together on a transient read failure", async () => {
+    const run = async () => ({ code: 1, stdout: "", stderr: "timed out" });
+    for (const name of ["mshr_map", MAP_DATA_TOOL]) {
+      const response = await call(run, name, {});
+      const { cwd, graph, nextQuery } = response.structuredContent;
+      expect(response.isError).toBe(true);
+      expect(nextQuery).toEqual({ cwd, graph });
+    }
+  });
+
   it("is decided by the usage exit code the same way for both tools, and the screen keeps reading", async () => {
     const run = async () => ({ code: 2, stdout: "", stderr: "msh: no default graph in /p; named graphs: build" });
     for (const name of ["mshr_map", "mshr_map_data"]) {
@@ -166,7 +176,9 @@ describe("no graph to show", () => {
       expect(res.isError).toBeUndefined();
       expect(res.structuredContent).toMatchObject({ cwd: "/p", graph: "", open: true });
       const auto = await call(run, name, { cwd: "/p" });
-      expect(auto.structuredContent.graph).toBeNull();
+      expect(auto.structuredContent).toMatchObject({ graph: null, nextQuery: { cwd: "/p" } });
+      expect(auto.structuredContent.nextQuery).not.toHaveProperty("graph");
+      expect(res.structuredContent.nextQuery).toEqual({ cwd: "/p", graph: "" });
       expect(res.structuredContent.error).toContain("No msh graph in /p yet. no default graph");
     }
   });

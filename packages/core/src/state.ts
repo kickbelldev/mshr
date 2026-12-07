@@ -121,6 +121,10 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     return { ...prev, ...extra, stale: true, ...(force || note ? { restart: true } : {}) };
   };
 
+  // 재실행을 끝내기 전에는 재평가·재배정으로 이전 성공 캐시가 되살아나면 안 된다.
+  const unfinishedRerun = (ns?: NodeState) => !!ns?.force &&
+    (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
+
   // 상태가 같아도 새 시도를 시작한 경우 그 노드를 관찰자에게 알린다.
   const apply = (e: TimedEvent): string | undefined => {
     if (e.type === "plan") {
@@ -139,7 +143,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         if (!nodes.has(id)) continue;
         if (ns.status === "running") nodes.set(id, requeue(ns, false));
         // 아직 시작하지 않은 rerun(force, note)은 msh run의 재평가로 잃지 않는다.
-        else if (ns.status === "pending" && (ns.force || ns.note)) nodes.set(id, requeue(undefined, ns.force === true, ns.note));
+        else if (unfinishedRerun(ns)) nodes.set(id, requeue(undefined, true, ns.note));
       }
       return;
     }
@@ -151,7 +155,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       const force = new Set(e.force ?? []);
       for (const id of Object.keys(graph.nodes)) {
         const prev = nodes.get(id);
-        const keep = prev?.status === "pending" && prev.force === true; // 앞선 rerun을 이어지는 편집이 지우지 않게
+        const keep = unfinishedRerun(prev);
         next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id) || keep, e.notes?.[id] ?? (keep ? prev?.note : undefined)));
       }
       nodes = next;
@@ -164,15 +168,17 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         if (ns?.status !== "claimed") continue;
         // 토큰을 남긴 해제는 그 배정일 때만 (그 사이 다시 넘어간 배정을 늦게 풀지 않게).
         if (e.tokens && e.tokens[id] !== ns.claimToken) continue;
-        nodes.set(id, { status: "ready", key: ns.key, note: ns.note, readyAt: e.ts });
+        nodes.set(id, { status: "ready", key: ns.key, ...(ns.force ? { force: true } : {}), note: ns.note, readyAt: e.ts });
       }
       return;
     }
     if (e.type === "requeue") {
       rev++;
       for (const id of e.ids) {
-        if (!nodes.has(id)) continue;
-        const note = e.notes?.[id];
+        const previous = nodes.get(id);
+        if (!previous) continue;
+        // 워커가 중단된 실행을 복구할 때도 그 시도에 붙은 피드백을 넘긴다.
+        const note = e.notes?.[id] ?? (previous.status === "running" ? previous.note : undefined);
         nodes.set(id, note ? { status: "pending", force: true, note } : { status: "pending", force: true });
       }
       return;
@@ -202,6 +208,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         if (!from.includes(ns.status)) break;
         nodes.set(e.id, {
           status: "claimed",
+          ...(unfinishedRerun(ns) ? { force: true } : {}),
           key: ns.key,
           note: ns.note,
           readyAt: ns.readyAt,
@@ -230,10 +237,12 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });
         }
         if (ns.stale) {
-          // rerun이 들어왔으면 그 요청(force, note)으로 다시. 단순 재평가면 방금 결과가 캐시에 있으니 강제하지 않는다.
-          nodes.set(e.id, ns.restart ? requeue(undefined, ns.force === true, ns.note) : requeue(undefined, false));
+          // 성공한 시도만 캐시에 기록된다. 실패하거나 폐기한 재실행은 이전 성공을 되살리지 않는다.
+          const retryFresh = ns.restart === true || (ns.force === true && e.status !== "succeeded");
+          nodes.set(e.id, requeue(undefined, retryFresh, retryFresh ? ns.note : undefined));
           break;
         }
+        delete ns.force;
         Object.assign(ns, {
           status: e.status satisfies FinishStatus,
           key: e.key ?? ns.key,

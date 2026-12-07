@@ -20,7 +20,7 @@ Claude Code와 Antigravity는 둘 다 플러그인의 `agents/*.md`를 서브에
 | --- | --- |
 | `.antigravity-plugin/plugin.json` | 손으로 쓴 매니페스트 (version만 번들러가 맞춘다) |
 | `mcp_config.json` | `node ${PLUGIN_ROOT}/lib/msh.mjs mcp` (Antigravity는 `command: "node"`면 내장 Node로 띄운다) |
-| `agents/mshr-step{,-fast,-deep}.md` | `@mshr/antigravity`의 `plugin.agents()` (`msh connect antigravity`와 같은 내용). 리드가 `--subagent <목록에 보이는 mshr-step 이름>`을 주면 노드 등급에 맞는 `-fast`/`-deep`으로 바꾼다 |
+| `agents/mshr-step{,-fast,-deep}.md` | `@mshr/antigravity`의 `plugin.agents()` (`msh connect antigravity`와 같은 내용). 리드가 `--subagent`에 목록의 이름을 지정하면 그 정의와 모델을 그대로 쓴다 |
 | `skills/mshr/` | skills/mshr/ 사본 |
 | `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | `plugin/`의 사본 (`scripts/plugin-agents.mjs`의 `MIRRORED`) |
 

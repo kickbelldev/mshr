@@ -85,6 +85,14 @@ Node fields:
 
 Prefer `run` nodes. Every step msh runs is a step you do not spend tokens on.
 
+### Assigning an agent task
+
+The lead writes the scope and completion criteria in the node's `agent` instruction. For example, “Review PR #15 for cases where dispatch changes an explicitly selected agent name. Report the input, the resulting name, and the impact.”
+
+When a review criterion applies across tasks, give the nodes a shared `role` such as `reviewer` and record the criterion with `msh note --role reviewer "Check which package owns each policy and where it is duplicated."` With the host runner, a node with a role waits for a member who has that role (see `msh skill teams`). A headless runner can use the same role notes.
+
+For a one-off review delegated by the lead, leave `team` and `role` unset and put the review criteria in the instruction. Choose the client agent and model separately: Claude Code can run `mshr-step` with `model: deep`. msh assembles the prompt and completion command, the connector prepares the host call, and the assigned agent performs the review and records its findings.
+
 ### Splitting work
 
 A graph that is too coarse runs one agent at a time and redoes everything when one part fails. Split agent work like this:
@@ -215,7 +223,7 @@ How to split work for runners:
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
 - Use a cheaper model for simple nodes: give the node `model: fast` (or `deep` for hard ones, or a model name). The `claude` and `codex` presets pass it on (`fast` is haiku or low reasoning effort, `deep` is opus or high); your own runners get `$MSHR_MODEL_TIER` and `$MSHR_MODEL`. Changing a node's model reruns it. The map shows each agent node's runner and model.
 
-Inside Claude Code, Codex or Antigravity you can also keep agent nodes for yourself and hand them to **your own subagents**, so they run in parallel where a person can watch them: `msh next --all --client claude-code|codex|antigravity --limit <free slots> --json`. Read `references/clients.md` (or `msh skill clients`) first.
+Inside Claude Code, Codex, Antigravity or T3 Code you can also keep agent nodes for yourself and hand them to **your own subagents**, so they run in parallel where a person can watch them: `msh next --all --client claude-code|codex|antigravity|t3code --limit <free slots> --json`. Read `references/clients.md` (or `msh skill clients`) first.
 
 When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
 

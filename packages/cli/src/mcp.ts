@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
 import type { MapData } from "@mshr/core";
-import { isMapViewUri, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml } from "@mshr/ui";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { USAGE_EXIT } from "./input.js";
@@ -173,7 +173,8 @@ export function mcpHandler({ version, run }: Deps) {
       graph = undefined;
       r = await read(undefined);
     }
-    const base = { cwd, picked: given(args.cwd), graph: absent(r) && typeof args.graph !== "string" ? null : graph ?? "", projects: projects() };
+    const selection = { cwd, picked: given(args.cwd), graph: absent(r) && typeof args.graph !== "string" ? null : graph ?? "" };
+    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, absent(r)) };
     // 실패는 한 모양으로: 이유(error), 오류인지. 그래프가 생기거나 일시적 실패가 풀리면 보이도록 화면은 계속 다시 읽는다.
     const failed = (message: string, isError: boolean) => ({
       content: [{ type: "text", text: message }],

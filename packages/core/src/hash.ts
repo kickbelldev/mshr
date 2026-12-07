@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { globSync } from "tinyglobby";
 import { runnerModelEnv } from "./model.js";
 import type { ResolvedRunner } from "./runners.js";
+import { resultSpec } from "./result-spec.js";
 import type { NodeSpec } from "./types.js";
 
 export function sha256(data: string | Buffer): string {
@@ -34,12 +35,15 @@ export interface KeyMaterial {
   deps: [string, string][];
   inputs: [string, string][];
   outputs?: string[];
+  result?: string;
+  planner?: true;
   model?: string;
   modelEnv?: Record<string, string>;
 }
 
 /**
  * 캐시 키 = 노드 정의 + 입력 파일 내용 + 상위 노드 출력 해시.
+ * CLI/worker callers pass the resolved runner. A command string alone cannot identify an inherited model environment.
  * 상위 노드를 다시 돌려도 출력이 같으면 키가 같으므로 하위는 캐시로 건너뛴다.
  */
 export function cacheKey(
@@ -66,6 +70,7 @@ export function keyMaterial(
   const modelEnv = typeof runner === "string"
     ? (node.runner && node.model ? runnerModelEnv(node.runner, node.model) : undefined)
     : runner?.modelEnv;
+  const result = resultSpec(node);
   return {
     v: 1,
     run: node.run ?? null,
@@ -75,6 +80,8 @@ export function keyMaterial(
     env: node.env ? Object.entries(node.env).sort() : null,
     deps: Object.entries(depOutputs).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
+    ...(result ? { result } : {}),
+    ...(node.planner ? { planner: true as const } : {}),
     // 선언한 산출물 위치가 바뀌면 다른 노드다 (선언이 없으면 키를 예전과 같게 둔다).
     ...(node.outputs ? { outputs: node.outputs } : {}),
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).

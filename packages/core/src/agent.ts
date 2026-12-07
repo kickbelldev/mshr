@@ -9,7 +9,8 @@ import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberI
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
-import { planOps, resultSpec } from "./reshape.js";
+import { planOps } from "./reshape.js";
+import { resultSpec } from "./result-spec.js";
 import type { Store } from "./store.js";
 import type { NodeSpec, NodeStatus } from "./types.js";
 import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, keptRef, markClean, planApply, preserveWork, sharePaths, syncWorktree } from "./worktree.js";
