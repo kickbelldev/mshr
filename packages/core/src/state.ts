@@ -79,6 +79,20 @@ const TERMINAL: ReadonlySet<NodeStatus> = new Set(["succeeded", "cached", "faile
 export const isOk = (s: NodeStatus): boolean => OK.has(s);
 export const isTerminal = (s: NodeStatus): boolean => TERMINAL.has(s);
 
+/**
+ * 아래 노드가 dep를 다 기다린 것으로 보나: 성공·캐시·건너뜀, 또는 optional 노드의 실패.
+ * 실행 판단(launchable)과 설명(msh why)이 같은 규칙을 쓴다.
+ */
+export function isDepSatisfied(graph: GraphSpec, nodes: ReadonlyMap<string, NodeState>, dep: string): boolean {
+  const s = nodes.get(dep)?.status ?? "pending";
+  return isOk(s) || (s === "failed" && graph.nodes[dep]?.optional === true);
+}
+
+/** 아래를 막는 실패: optional이 아닌 노드의 실패. 막힘 표시(markBlocked)와 대기 종료(wait)가 같은 규칙을 쓴다. */
+export function isRequiredFailure(graph: GraphSpec | null, nodes: ReadonlyMap<string, NodeState>, id: string): boolean {
+  return nodes.get(id)?.status === "failed" && graph?.nodes[id]?.optional !== true;
+}
+
 /** 한 이벤트가 바꾼 노드 상태. from이 없으면 새로 생김, to가 없으면 지워짐. 같은 상태로 다시 시작(start)한 것도 들어간다. */
 export interface Transition {
   id: string;
@@ -316,7 +330,7 @@ function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {
     const result = (graph.nodes[id]?.needs ?? []).some((dep) => {
       const s = nodes.get(dep)?.status;
       if (s === "failed" && graph.nodes[dep]?.optional) return false;
-      return s === "failed" || failedUpstream(dep);
+      return isRequiredFailure(graph, nodes, dep) || failedUpstream(dep);
     });
     memo.set(id, result);
     return result;
@@ -332,10 +346,7 @@ export function launchable(state: GraphState): string[] {
   if (!graph) return [];
   return Object.keys(graph.nodes).filter((id) => {
     if (nodes.get(id)?.status !== "pending") return false;
-    return (graph.nodes[id]!.needs ?? []).every((dep) => {
-      const s = nodes.get(dep)?.status ?? "pending";
-      return isOk(s) || (s === "failed" && graph.nodes[dep]?.optional === true);
-    });
+    return (graph.nodes[id]!.needs ?? []).every((dep) => isDepSatisfied(graph, nodes, dep));
   });
 }
 

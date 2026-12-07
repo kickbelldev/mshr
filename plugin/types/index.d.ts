@@ -13,6 +13,8 @@ export type NodeRow = {
   owner?: string
   /** 지금 맡은 쪽 */
   claimedBy?: string
+  /** 화면에 보일 단계 (msh map --json의 phase, core의 phaseOf). 상태 글과 머리말은 이 값만 본다 */
+  phase: 'done' | 'failed' | 'blocked' | 'working' | 'queued' | 'lead' | 'member' | 'pending' | 'removed'
 }
 
 export type Board = {

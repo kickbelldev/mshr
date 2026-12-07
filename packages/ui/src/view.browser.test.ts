@@ -3,6 +3,7 @@
  * 브라우저는 Playwright가 받아 둔 Chromium을 먼저 쓰고, 없으면 로컬에 설치된 Chrome을 쓴다.
  */
 import type { MapData, MapNode } from "@mshr/core";
+import { phaseOf } from "@mshr/core/phase";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -20,17 +21,21 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const node = (id: string, needs: string[], extra: Partial<MapNode> = {}): MapNode => ({
-  id,
-  title: `Step ${id.toUpperCase()}`,
-  kind: "run",
-  text: `echo ${id}`,
-  needs,
-  status: "succeeded",
-  origin: 0,
-  segments: [{ kind: "run", start: needs.length, end: needs.length + 1, status: "succeeded" }],
-  ...extra,
-});
+const node = (id: string, needs: string[], extra: Partial<MapNode> = {}): MapNode => {
+  const n = {
+    id,
+    title: `Step ${id.toUpperCase()}`,
+    kind: "run" as const,
+    text: `echo ${id}`,
+    needs,
+    status: "succeeded",
+    origin: 0,
+    segments: [{ kind: "run" as const, start: needs.length, end: needs.length + 1, status: "succeeded" as const }],
+    ...extra,
+  };
+  // msh map --json처럼 core가 정한 단계를 싣는다 (extra로 바꾼 status·kind·route까지 반영해서).
+  return { ...n, phase: extra.phase ?? phaseOf(n) };
+};
 
 /** 직렬 다섯 단계, 마지막은 리드 에이전트를 기다린다. 넓은 화면에서 상세 패널이 열리면 그래프가 세로로 바뀐다. */
 const serial: MapData = {
@@ -147,6 +152,52 @@ describe("map view in a browser", () => {
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.node)).toBe("c");
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.node)).toBe("d");
+    await page.close();
+  });
+
+  it("keeps a newly clicked selection when a refresh removes the previously selected node", async () => {
+    const initial: MapData = {
+      ...serial,
+      nodes: [node("a", []), node("b", ["a"]), node("c", ["b"])],
+    };
+    const refreshed: MapData = {
+      ...serial,
+      nodes: [node("b", []), node("c", ["b"])],
+    };
+    const page = await open(1060, 550, initial);
+    await page.click('[data-node="a"]');
+    await page.locator('.mm-node.sel[data-node="a"]').waitFor();
+    await page.evaluate((next) => {
+      const api = (window as unknown as { mshrMap: { mount: (el: Element | null, d: MapData) => void } }).mshrMap;
+      api.mount(document.getElementById("app"), next);
+      (document.querySelector('[data-node="b"]') as HTMLElement).click();
+    }, refreshed);
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 20)));
+    }));
+    expect(await page.locator('.mm-node.sel[data-node="b"]').count()).toBe(1);
+    expect(await page.locator(".mm-detail h2").textContent()).toBe("Step B");
+    await page.close();
+  });
+
+  it("trusts the server-provided phase even when it differs from status and route", async () => {
+    const data: MapData = {
+      ...serial,
+      nodes: [
+        node("a", [], {
+          kind: "agent",
+          status: "ready",
+          route: { kind: "lead" },
+          owner: "role qa",
+          phase: "member",
+          segments: [{ kind: "wait", start: 0, status: "waiting" }],
+        }),
+      ],
+    };
+    const page = await open(1060, 550, data);
+    expect(await page.locator('[data-node="a"].p-member').count()).toBe(1);
+    expect(await page.locator('[data-node="a"].p-lead').count()).toBe(0);
+    expect(await page.locator(".mm-progress-key").textContent()).toContain("1 waiting for members");
     await page.close();
   });
 });

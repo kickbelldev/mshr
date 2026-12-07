@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
 import { runWorker } from "./engine.js";
-import { buildMapData } from "./map.js";
+import { buildMapData, paceOf, phaseOf, type NodePhase } from "./map.js";
 import { patchGraph } from "./patch.js";
 import { Store } from "./store.js";
 
@@ -252,4 +252,82 @@ it("shows only the latest plan while preserving revisions from earlier plans", (
   const map = buildMapData(store.events())!;
   expect(Object.fromEntries(map.nodes.map(n => [n.id, n.status]))).toEqual({ a: "running", b: "ready", c: "cached" });
   expect(map.nodes.every(n => n.segments.length === 1)).toBe(true);
+});
+
+describe("phase", () => {
+  it("attaches the phase every view reads, derived from status and route in one place", () => {
+    const t0 = Date.parse("2026-12-01T00:00:00Z");
+    const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
+    const graph = {
+      version: 1,
+      teams: { t: {} },
+      nodes: {
+        ok: { run: "true" },
+        skip: { run: "true" },
+        bad: { run: "false" },
+        blk: { run: "true", needs: ["bad"] },
+        work: { run: "sleep 9" },
+        held: { agent: "hold", team: "t" },
+        q: { agent: "headless", runner: "codex" },
+        lead: { agent: "lead" },
+        mem: { agent: "team", team: "t" },
+        role: { agent: "role", role: "qa" },
+        wait: { run: "true", needs: ["lead"] },
+        gone: { run: "true" },
+      },
+    };
+    const { gone: _gone, ...rest } = graph.nodes;
+    const events = [
+      { type: "plan", ts: ts(0), graph },
+      { type: "patch", ts: ts(1), graph: { ...graph, nodes: rest }, ops: [{ op: "remove", id: "gone" }], reset: [] },
+      { type: "start", ts: ts(2), id: "ok", key: "k" },
+      { type: "finish", ts: ts(3), id: "ok", key: "k", status: "succeeded", summary: "ok" },
+      { type: "finish", ts: ts(3), id: "skip", status: "skipped", summary: "skipped" },
+      { type: "start", ts: ts(2), id: "bad", key: "k" },
+      { type: "finish", ts: ts(3), id: "bad", key: "k", status: "failed", summary: "no" },
+      { type: "start", ts: ts(4), id: "work", key: "k" },
+      { type: "ready", ts: ts(4), id: "held", key: "k" },
+      { type: "claim", ts: ts(5), id: "held", token: "t", by: "m1" },
+      { type: "ready", ts: ts(4), id: "q", key: "k" },
+      { type: "ready", ts: ts(4), id: "lead", key: "k" },
+      { type: "ready", ts: ts(4), id: "mem", key: "k" },
+      { type: "ready", ts: ts(4), id: "role", key: "k" },
+    ] as never[];
+    const data = buildMapData(events, undefined, t0 + 10_000)!;
+    const phases = Object.fromEntries(data.nodes.map((n) => [n.id, n.phase]));
+    expect(phases).toEqual({
+      ok: "done",
+      skip: "done",
+      bad: "failed",
+      blk: "blocked",
+      work: "working",
+      held: "working",
+      q: "queued",
+      lead: "lead",
+      mem: "member",
+      role: "member",
+      wait: "pending",
+      gone: "removed",
+    } satisfies Record<string, NodePhase>);
+    for (const n of data.nodes) expect(n.phase).toBe(phaseOf(n));
+    expect(data.pace).toBe("fast");
+  });
+
+  it("derives the pace from the phases, and a pending reshape keeps it fast", () => {
+    const node = (status: string, kind: "run" | "agent", route?: { kind: "lead" } | { kind: "headless"; runner: string } | { kind: "role"; role: string }) => {
+      const n = { status, kind, ...(route ? { route } : {}) };
+      return { ...n, phase: phaseOf(n) };
+    };
+    expect(paceOf([node("running", "run"), node("pending", "run")])).toBe("fast");
+    expect(paceOf([node("ready", "agent", { kind: "headless", runner: "codex" })])).toBe("fast");
+    expect(paceOf([node("ready", "agent", { kind: "lead" }), node("succeeded", "run")])).toBe("slow");
+    expect(paceOf([node("ready", "agent", { kind: "role", role: "qa" })])).toBe("slow");
+    expect(paceOf([node("pending", "run"), node("failed", "run")])).toBe("slow");
+    expect(paceOf([node("skipped", "run"), node("failed", "run"), node("blocked", "run"), node("removed", "run")])).toBe("stop");
+    expect(paceOf([node("succeeded", "run")], true)).toBe("fast");
+    // phase가 있으면 그것을 따른다 (Core가 붙인 값이 기준이다).
+    expect(paceOf([{ status: "pending", kind: "run", phase: "done" }])).toBe("stop");
+    // phase가 없는 예전 데이터는 status와 route에서 계산한다.
+    expect(paceOf([{ status: "ready", kind: "agent", route: { kind: "lead" } }])).toBe("slow");
+  });
 });

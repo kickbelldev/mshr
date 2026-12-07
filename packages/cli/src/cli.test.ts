@@ -552,3 +552,66 @@ it("prints a team removal patch error as JSON", () => {
   expect(call.status).toBe(1);
   expect(JSON.parse(call.stdout)).toEqual({ ok: false, errors: [{ node: "a", message: "unknown runner: missing" }] });
 });
+
+describe("node state", () => {
+  // judge가 { go: false }를 남겨서 when이 걸린 노드는 모두 건너뛴다.
+  const judge = { run: `printf '{"go":false}' > "$MSHR_RESULT"`, result: "go flag", inputs: [] };
+  const when = { from: "judge", path: "go", truthy: true };
+
+  it("does not report a failed optional dependency as something msh why waits for", () => {
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: {
+      opt: { run: "exit 1", optional: true, inputs: [] },
+      down: { run: "echo d", needs: ["opt"], inputs: [] },
+    } }));
+    msh("plan");
+    msh("run", "--foreground");
+    expect(json("status").nodes).toMatchObject({ opt: { status: "failed" }, down: { status: "succeeded" } });
+    const why = msh("why", "down");
+    expect(why).not.toMatch(/waits for opt|not ready yet/);
+    expect(why).toContain("opt will run again first");
+  });
+
+  it("counts skipped nodes as done in msh org and leaves them out of open work", () => {
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, teams: { core: { owns: ["src/**"] } }, nodes: {
+      judge,
+      impl: { agent: "build it", team: "core", needs: ["judge"], when },
+      check: { agent: "review it", role: "qa", needs: ["judge"], when },
+      host: { agent: "decide", needs: ["judge"], when },
+    } }));
+    msh("plan");
+    msh("run", "--foreground");
+    expect(json("status").nodes).toMatchObject({ impl: { status: "skipped" }, check: { status: "skipped" }, host: { status: "skipped" } });
+    const org = msh("org");
+    expect(org).toContain("nodes: 1 (0 ready, 0 in progress, 1 done)");
+    expect(org).not.toContain("role work");
+    expect(org).not.toContain("lead (unassigned)");
+  });
+
+  it("puts the phase on every node of msh map --json", () => {
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, teams: { core: { owns: ["src/**"] } }, nodes: {
+      judge,
+      skip: { run: "echo s", needs: ["judge"], when },
+      bad: { run: "exit 1", inputs: [] },
+      blk: { run: "echo b", needs: ["bad"] },
+      opt: { run: "exit 1", optional: true, inputs: [] },
+      host: { agent: "decide", needs: ["opt"] },
+      impl: { agent: "build it", team: "core" },
+      check: { agent: "review it", role: "qa" },
+      after: { run: "echo a", needs: ["host"] },
+    } }));
+    msh("plan");
+    msh("run", "--foreground");
+    const phases = Object.fromEntries(json("map").nodes.map((n: { id: string; phase: string }) => [n.id, n.phase]));
+    expect(phases).toEqual({
+      judge: "done",
+      skip: "done",
+      bad: "failed",
+      blk: "blocked",
+      opt: "failed",
+      host: "lead",
+      impl: "member",
+      check: "member",
+      after: "pending",
+    });
+  });
+});

@@ -10,14 +10,10 @@ import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord }
 import { routeOf } from "./runners.js";
 import { loadMembers } from "./session.js";
 import { hasPendingReshape, hasPendingWork } from "./reshape.js";
-import { deriveState, isOk, type GraphState } from "./state.js";
+import { deriveState, isOk, isRequiredFailure, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "timeout";
-
-function isRequiredFailure(state: GraphState, id: string): boolean {
-  return state.nodes.get(id)?.status === "failed" && state.graph?.nodes[id]?.optional !== true;
-}
 
 /**
  * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
@@ -44,7 +40,7 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
     return false;
   };
   const freshFailure = newEvents.some(
-    (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k),
+    (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state.graph, state.nodes, e.id) && !repeat(start + k),
   );
   const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
   if (freshFailure || freshReshapeFailure) {
@@ -52,7 +48,7 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   }
   if (newEvents.some((e) => e.type === "budget")) return "budget";
   // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이나 적용 실패한 변경이 있으면 아직 완료가 아니다.
-  if (state.nodes.size > 0 && state.failedReshapes.size === 0 && !hasPendingReshape(state) && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state, id)))) return "done";
+  if (state.nodes.size > 0 && state.failedReshapes.size === 0 && !hasPendingReshape(state) && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state.graph, state.nodes, id)))) return "done";
   if (idle) return "idle";
   return null;
 }
@@ -110,6 +106,6 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const unreadReshape = [...state.failedReshapeIndex.values()].filter((i) => i >= effectiveStart);
   const cursor = reason === "agent" && unreadReshape.length > 0 ? Math.min(events.length, ...unreadReshape) : events.length;
   writeCursor(store, cursor);
-  const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state, id));
+  const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   return { reason, failedRequired, signals, state, events };
 }

@@ -2,9 +2,12 @@ import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
 import { deriveState, holderOf, isTerminal, type NodeState, type Transition } from "./state.js";
+import { phaseOf, type NodePhase } from "./phase.js";
 import { hasPendingReshape } from "./reshape.js";
 import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
+
+export { phaseOf, type NodePhase } from "./phase.js";
 
 /**
  * msh map에 쓸 실행 기록: 마지막 plan 이후 이벤트를 노드별 시간 구간으로 묶는다.
@@ -53,6 +56,8 @@ export interface MapNode {
   outputs?: string[];
   /** 마지막 상태 (지워진 노드는 removed). */
   status: string;
+  /** 화면에 보일 단계 (phaseOf: status와 route에서). 지도 화면, 다시 읽을 속도, Claude 패널이 모두 이 값을 쓴다. */
+  phase: NodePhase;
   /** 몇 번째 그래프 수정에서 생겼나 (0이면 plan). */
   origin: number;
   /** 몇 번째 그래프 수정에서 지워졌나. */
@@ -96,13 +101,16 @@ export interface MapData {
 
 export type Pace = "fast" | "slow" | "stop";
 
-/** pendingReshape: 워커가 적용할 모양 변경이 남았다 (곧 노드가 생기거나 바뀐다). */
-export function paceOf(nodes: Pick<MapNode, "status" | "kind" | "route">[], pendingReshape = false): Pace {
+/**
+ * 노드 단계(phase)에서 정한다. working·queued가 있으면 fast, 사람·에이전트·멤버나 앞 노드를 기다리면 slow, 나머지는 stop.
+ * phase가 없으면(예전 데이터) status와 route에서 계산한다.
+ * pendingReshape: 워커가 적용할 모양 변경이 남았다 (곧 노드가 생기거나 바뀐다).
+ */
+export function paceOf(nodes: (Pick<MapNode, "status" | "kind" | "route"> & { phase?: NodePhase })[], pendingReshape = false): Pace {
   if (pendingReshape) return "fast";
-  const soon = (n: Pick<MapNode, "status" | "kind" | "route">) =>
-    n.status === "running" || n.status === "claimed" || (n.status === "ready" && (n.kind === "run" || n.route?.kind === "headless"));
-  if (nodes.some(soon)) return "fast";
-  if (nodes.some((n) => n.status === "pending" || n.status === "ready")) return "slow";
+  const phases = nodes.map((n) => n.phase ?? phaseOf(n));
+  if (phases.some((p) => p === "working" || p === "queued")) return "fast";
+  if (phases.some((p) => p === "pending" || p === "lead" || p === "member")) return "slow";
   return "stop";
 }
 
@@ -220,10 +228,11 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
     const done = ns && isTerminal(ns.status) ? ns : undefined;
     const summary = done?.summary ? clip(done.summary) : undefined;
+    const kind = n.agent !== undefined ? "agent" : "run";
     return {
       id,
       ...(n.title ? { title: n.title } : {}),
-      kind: n.agent !== undefined ? "agent" : "run",
+      kind,
       text: n.agent ?? n.run ?? "",
       needs: n.needs ?? [],
       ...(n.team ? { team: n.team } : {}),
@@ -236,6 +245,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       ...(n.optional ? { optional: true } : {}),
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
+      phase: phaseOf({ status, kind, ...(route ? { route } : {}) }),
       origin: origin.get(id) ?? 0,
       ...(removedAt.has(id) ? { removed: removedAt.get(id) } : {}),
       ...(done?.result !== undefined ? { result: done.result } : {}),

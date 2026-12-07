@@ -52,6 +52,14 @@ export function evalCondition(cond: Condition, state: GraphState): { pass: boole
   return { pass, value };
 }
 
+/** when 조건이 거짓이라 건너뛰어야 하는 이유. 조건이 없거나 참이면 null. */
+export function whenSkipReason(state: GraphState, id: string): string | null {
+  const cond = state.graph?.nodes[id]?.when;
+  if (!cond) return null;
+  const res = evalCondition(cond, state);
+  return res.pass ? null : `${describeCondition(cond)} was false (value: ${JSON.stringify(res.value) ?? "none"})`;
+}
+
 /** 노드를 건너뛸 수 있는 이유 (상위가 모두 skipped이거나 when 조건이 거짓). */
 export function skipReason(state: GraphState, id: string): string | null {
   const node = state.graph?.nodes[id];
@@ -60,11 +68,7 @@ export function skipReason(state: GraphState, id: string): string | null {
   if (needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")) {
     return "everything it waits for was skipped";
   }
-  if (node.when) {
-    const cond = evalCondition(node.when, state);
-    if (!cond.pass) return `${describeCondition(node.when)} was false (value: ${JSON.stringify(cond.value) ?? "none"})`;
-  }
-  return null;
+  return whenSkipReason(state, id);
 }
 
 /** 계획 노드가 쓸 수 있는 연산. */

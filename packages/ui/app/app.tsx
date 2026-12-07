@@ -58,9 +58,12 @@ function useWidth<T extends HTMLElement>() {
 const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
+/** core가 정해 실어 준 단계. 예전 데이터(phase 없음)만 같은 규칙(phaseOf)으로 계산한다. */
+const phaseIn = (n: MapNode): Phase => n.phase ?? phaseOf(n);
+
 /** 상세 칩의 상태: 단계에 누가 맡았는지·누구를 기다리는지를 붙인다. */
 const statusLabel = (n: MapNode) => {
-  const p = phaseOf(n);
+  const p = phaseIn(n);
   if (p === "lead" || p === "member") return `waiting for ${n.owner ?? "agent"}`;
   if (p === "working" && n.claimedBy) return `working · ${n.claimedBy}`;
   if (p === "done") return n.status === "succeeded" ? "done" : n.status;
@@ -103,7 +106,10 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
   // 그래프·상세·타임라인·할 일 줄은 모두 이 값 하나를 쓴다.
   const sel = selectionIn(nodes, picked);
   const selected = sel?.id ?? null;
-  if (picked && !sel) setPicked(null);
+  // 고른 노드가 사라졌으면 선택을 푼다. 그리는 중에 상태를 바꾸지 않고 그린 뒤에 푼다.
+  useEffect(() => {
+    if (picked && !sel) setPicked((cur) => (cur === picked ? null : cur));
+  }, [picked, sel]);
   const choose = (id: string, toggle: boolean) => {
     const node = nodes.find((n) => n.id === id);
     if (!node) return;
@@ -161,7 +167,7 @@ function Header({ data, controls, selected, onGoTo }: { data: MapData; controls:
   const live = data.nodes.filter((n) => n.status !== "removed");
   const byPhase = new Map<Phase, MapNode[]>();
   for (const n of live) {
-    const p = phaseOf(n);
+    const p = phaseIn(n);
     byPhase.set(p, [...(byPhase.get(p) ?? []), n]);
   }
   const count = (p: Phase) => byPhase.get(p)?.length ?? 0;
@@ -312,7 +318,7 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
           if (!b) return null;
           const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
           const by = handler(n);
-          const p = phaseOf(n);
+          const p = phaseIn(n);
           return (
             <button
               key={n.id}
@@ -442,7 +448,7 @@ function Detail({ node: n, data, onClose }: { node: MapNode; data: MapData; onCl
         </button>
       </div>
       <div class="mm-chips">
-        <span class={`mm-chip p-${phaseOf(n)}`}>{statusLabel(n)}</span>
+        <span class={`mm-chip p-${phaseIn(n)}`}>{statusLabel(n)}</span>
         <span class="mm-chip">{n.kind === "agent" ? "agent" : "run"}</span>
         {who(n) && <span class="mm-chip" title={command}>{who(n)}</span>}
         {n.optional && <span class="mm-chip">optional</span>}

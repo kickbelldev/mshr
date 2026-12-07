@@ -3,6 +3,7 @@
 //  - <폴더>/skills/mshr/: skills/mshr/ 사본 (SKILL.md와 references/)
 //  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
 //  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
+//  - plugin/hooks/phase.ts: packages/core/src/phase.ts 사본 (msh map --json에 phase가 없을 때 패널도 core와 같은 단계를 쓴다)
 //  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 아이콘) 사본
 //  - 플러그인 매니페스트(MANIFESTS)의 version을 CLI 버전에 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
@@ -42,11 +43,13 @@ if (check) {
   console.log("plugin/lib/msh.mjs is current");
   process.exit(0);
 }
-// 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: 지도 화면과 같은 "마지막 조회만" 규칙을 복사해 둔다.
-writeFileSync(
-  new URL("plugin/hooks/latest.ts", root),
-  `// 생성 파일: scripts/bundle.mjs가 packages/core/src/latest.ts를 복사한다. 고치지 말 것.\n${readFileSync(new URL("packages/core/src/latest.ts", root), "utf8")}`,
-);
+// 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: 지도 화면과 같은 규칙("마지막 조회만", 노드 단계)을 복사해 둔다.
+for (const name of ["latest.ts", "phase.ts"]) {
+  writeFileSync(
+    new URL(`plugin/hooks/${name}`, root),
+    `// 생성 파일: scripts/bundle.mjs가 packages/core/src/${name}를 복사한다. 고치지 말 것.\n${readFileSync(new URL(`packages/core/src/${name}`, root), "utf8")}`,
+  );
+}
 const { MAIN_PLUGIN, pluginFolders } = await import(new URL("packages/cli/dist/connectors.js", root).href);
 const folders = pluginFolders();
 for (const [dir, agents] of Object.entries(folders)) {

@@ -19,6 +19,10 @@
     "./latest": {
       "types": "./dist/latest.d.ts",
       "import": "./dist/latest.js"
+    },
+    "./phase": {
+      "types": "./dist/phase.d.ts",
+      "import": "./dist/phase.js"
     }
   },
   "files": [
