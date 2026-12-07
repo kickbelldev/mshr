@@ -11686,9 +11686,15 @@ function decide(state, cmd) {
       return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
-      if (!("ids" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
+      if ("session" in cmd && (typeof cmd.session !== "string" || cmd.session === ""))
         throw new Error("revoke by session needs a session id");
-      const ids = [...state.nodes].filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session)).map(([id]) => id);
+      const ids = [...state.nodes].filter(([id, ns]) => {
+        if (ns.status !== "claimed")
+          return false;
+        if ("claims" in cmd)
+          return cmd.claims.some((t) => t.id === id && !!t.claim && t.claim === ns.claimToken);
+        return "ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session;
+      }).map(([id]) => id);
       if (ids.length === 0)
         return [];
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id).claimToken ?? ""]));
@@ -14213,16 +14219,9 @@ function claimForClient(store, client, opts = {}) {
   return tasks;
 }
 function release2(store, tasks) {
-  if (tasks.length === 0)
-    return;
-  store.withLock(() => {
-    const state = deriveState(store.events());
-    const ids = tasks.filter((t) => t.claim && state.nodes.get(t.id)?.claimToken === t.claim).map((t) => t.id);
-    if (ids.length === 0)
-      return;
-    for (const e of decide(state, { type: "revoke", ids, reason: "could not hand over to the client" }))
-      store.append(e);
-  });
+  const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
+  if (claims.length)
+    transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
 }
 function clientTask(store, task) {
   if (!task.claim)
@@ -14249,6 +14248,7 @@ function clientTask(store, task) {
     id: task.id,
     title: titleOf(task.instruction),
     claim: task.claim,
+    releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...task.model ? { model: task.model } : {},
     prompt,
     ...task.team ? { team: task.team } : {},
@@ -14264,12 +14264,14 @@ function clientWorking(state) {
 }
 
 // packages/core/dist/wait.js
-function waitReason(state, events, start, idle) {
+function requiredFailures(state) {
+  return [...state.nodes].filter(([id, n]) => n.status === "failed" && !state.graph?.nodes[id]?.optional).map(([id]) => id);
+}
+function waitReason(state, events, start, idle, failures = requiredFailures(state)) {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
   const newEvents = events.slice(start);
-  const optional = (id) => state.graph?.nodes[id]?.optional === true;
-  const statuses = [...state.nodes].map(([id, n]) => n.status === "failed" && optional(id) ? "succeeded" : n.status);
+  const statuses = [...state.nodes.values()].map((n) => n.status);
   const graph = state.graph;
   const hostReady = [...state.nodes].some(([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]).kind === "lead");
   if (hostReady)
@@ -14285,13 +14287,13 @@ function waitReason(state, events, start, idle) {
     }
     return false;
   };
-  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && state.nodes.get(e.id)?.status === "failed" && !optional(e.id) && !repeat(start + k));
+  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && failures.includes(e.id) && !repeat(start + k));
   if (freshFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget"))
     return "budget";
-  if (statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped"))
+  if (failures.length === 0 && statuses.length > 0 && statuses.every((s) => s === "succeeded" || s === "cached" || s === "skipped" || s === "failed"))
     return "done";
   if (idle)
     return "idle";
@@ -14335,7 +14337,8 @@ function pollWait(store, start, deadline, warn) {
   if ("warning" in worker)
     warn?.(worker.warning);
   const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members) && !clientWorking(state);
-  let reason = waitReason(state, events, start, idle);
+  const failedRequired = requiredFailures(state);
+  let reason = waitReason(state, events, start, idle, failedRequired);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0)
     reason = "org";
@@ -14343,7 +14346,7 @@ function pollWait(store, start, deadline, warn) {
   if (!reason)
     return null;
   writeCursor(store, events.length);
-  return { reason, signals, state, events };
+  return { reason, failedRequired, signals, state, events };
 }
 
 // packages/core/dist/graph-edits.js
@@ -14959,7 +14962,7 @@ function selectModel(nodeModel, opts = {}) {
   const provider = chosen ?? opts.lead;
   const c = modelChoice(nodeModel, TIERS);
   const needModel = opts.complete === true || chosen !== void 0 && chosen !== opts.lead;
-  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? (needModel && provider ? DEFAULT_MODELS[provider] : void 0);
+  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider ? DEFAULT_MODELS[provider] : void 0);
   const instanceId2 = opts.complete ? provider : chosen;
   const effortOption = provider ? EFFORT_OPTIONS[provider] : void 0;
   const sel = {
@@ -15034,7 +15037,7 @@ function runMsh(p: Input, args: string[]): Promise<string> {
   const env: Record<string, string | undefined> = { ...process.env, MSHR_CLIENT: "t3code", MSHR_T3_PROVIDER: p.provider ?? "claudeAgent" };
   if (p.model) env.MSHR_T3_MODEL = p.model;
   else delete env.MSHR_T3_MODEL;
-  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
+  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
   return new Promise<string>((resolve, reject) =>
     execFile(
       cmd[0]!,
@@ -15052,7 +15055,7 @@ function msh(p: Input, args: string[]) {
 /**
  * Finish a node the thread may have left unrecorded. The thread normally ran msh done itself; then both calls are refused
  * because the claim is used up. A done the graph refuses (say, a required JSON result is missing) is recorded as a failure,
- * so the node never stays claimed with nobody working on it.
+ * return true only if recording failed and the driver still owns this assignment.
  */
 function finish(p: Input, t: { id: string; claim: string }, r: { outcome: string; value?: unknown; reason?: unknown }) {
   return Effect.tryPromise({
@@ -15060,29 +15063,42 @@ function finish(p: Input, t: { id: string; claim: string }, r: { outcome: string
       let why = \`T3 agent step failed: \${String(r.reason)}\`;
       if (r.outcome === "done") {
         try {
-          return await runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
+          await runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
+          return false;
         } catch (e) {
           why = \`the thread ended without recording the node, and recording its reply was refused: \${String(e)}\`;
         }
       }
       try {
-        return await runMsh(p, ["fail", t.id, "--claim", t.claim, "--reason", why.slice(0, 2000)]);
-      } catch (e) {
-        return \`not recorded here (already recorded or taken over): \${String(e)}\`;
+        await runMsh(p, ["fail", t.id, "--claim", t.claim, "--reason", why.slice(0, 2000)]);
+        return false;
+      } catch {
+        // A child may already have recorded its result, or a new holder may own the same id.
+        try {
+          const current = JSON.parse(await runMsh(p, ["task", t.id, "--json"]));
+          return current.task.claim === t.claim;
+        } catch (error) {
+          // task cannot describe a node removed by a concurrent replan.
+          const { nodes } = JSON.parse(await runMsh(p, ["status", "--json"]));
+          if (nodes[t.id]?.status === "claimed") throw error;
+          return false;
+        }
       }
     },
     catch: (e) => e,
   });
 }
 
-function waitReason(out: string): string {
-  return String(JSON.parse(out).reason);
-}
+type Assignment = { id: string; claim: string };
 
-/** Node ids in a given status, from msh status --json. */
-function nodesIn(out: string, status: string): string[] {
-  const nodes = JSON.parse(out).nodes ?? {};
-  return Object.keys(nodes).filter((id) => nodes[id]?.status === status);
+function releaseClaims(p: Input, tasks: readonly Assignment[]) {
+  return Effect.tryPromise({
+    try: async () => {
+      for (const t of tasks) await runMsh(p, ["release", t.id, "--claim", t.claim]);
+      return "checked all assignments";
+    },
+    catch: (e) => e,
+  });
 }
 
 function toTasks(out: string) {
@@ -15103,23 +15119,25 @@ function summary(value: unknown): string {
 
 export default workflow(
   "${WORKFLOW_NAME}",
-  { version: 1, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed" } },
+  { version: 2, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed" } },
   Effect.fn(function* (p: Input) {
     const graph = p.graph ?? "main";
     yield* title(\`mshr \${graph} \xB7 \${p.root}\`);
     if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit > 0)) return yield* stop("limit must be a positive integer");
     yield* step("run", { returns: Schema.String }, msh(p, ["run"]));
     for (let round = 1; round <= MAX_ROUNDS; round++) {
-      const reason = yield* step(\`wait/\${round}\`, { returns: Schema.String }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), waitReason));
+      const { reason, failedRequired } = yield* step(\`wait/\${round}\`, {
+        returns: Schema.Struct({ reason: Schema.String, failedRequired: Schema.Array(Schema.String) }),
+      }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), (out) => {
+        const { reason, failedRequired } = JSON.parse(out);
+        return { reason, failedRequired };
+      }));
       if (reason === "done") return "all nodes finished";
       if (reason === "timeout") continue;
       if (reason === "failed" || reason === "idle") {
-        // msh wait reports each failure once, and an agent node that became ready at the same moment can take that turn.
-        // So before giving up on an idle graph, look for failed nodes nobody has dealt with.
-        const failed = yield* step(\`failed-nodes/\${round}\`, { returns: Schema.Array(Schema.String) }, Effect.map(msh(p, ["status", "--json"]), (out) => nodesIn(out, "failed")));
-        if (reason === "idle" && failed.length === 0) return yield* stop("msh wait stopped: nothing is running and nothing can start");
+        if (failedRequired.length === 0) return yield* stop("msh wait stopped: nothing is running and nothing can start");
         const answer = yield* ask(\`failed/\${round}\`, {
-          title: \`Failed in \${p.root} (graph \${graph}): \${failed.join(", ") || "a node"}. Inspect with msh show <id> --log, fix or rerun it (msh rerun <id>), then continue.\`,
+          title: \`Failed in \${p.root} (graph \${graph}): \${failedRequired.join(", ")}. Inspect with msh show <id> --log, fix or rerun it (msh rerun <id>), then continue.\`,
           choices: ["continue", "stop"],
           kind: "failed",
         });
@@ -15133,7 +15151,7 @@ export default workflow(
       if (tasks.length === 0) continue;
       if (tasks.some((t) => t.selection === "null")) {
         // Hand the claims back before stopping, so the graph is not left with nodes nobody works on.
-        yield* step(\`release/\${round}\`, { returns: Schema.String }, msh(p, ["release", ...tasks.map((t) => t.id)]));
+        yield* step(\`release/\${round}\`, { returns: Schema.String }, releaseClaims(p, tasks));
         return yield* stop(\`no model for T3 provider "\${p.provider ?? "claudeAgent"}": pass "model" in the input\`);
       }
       const results = yield* Effect.all(
@@ -15148,19 +15166,20 @@ export default workflow(
         ),
         { concurrency: "unbounded" },
       );
+      const stuck: Assignment[] = [];
       for (let i = 0; i < tasks.length; i++) {
-        yield* step(\`finish/\${round}/\${tasks[i]!.id}\`, { returns: Schema.String }, finish(p, tasks[i]!, results[i]!));
+        const task = tasks[i]!;
+        const stillHeld = yield* step(\`finish/\${round}/\${task.id}\`, { returns: Schema.Boolean }, finish(p, task, results[i]!));
+        if (stillHeld) stuck.push(task);
       }
-      // A node of this round that is still claimed has nobody working on it any more: ask a person.
-      const stuck = yield* step(\`stuck-nodes/\${round}\`, { returns: Schema.Array(Schema.String) }, Effect.map(msh(p, ["status", "--json"]), (out) => nodesIn(out, "claimed").filter((id) => tasks.some((t) => t.id === id))));
       if (stuck.length > 0) {
         const answer = yield* ask(\`stuck/\${round}\`, {
-          title: \`Still claimed after their threads ended in \${p.root} (graph \${graph}): \${stuck.join(", ")}. Release them to run again, or stop.\`,
+          title: \`Still claimed after their threads ended in \${p.root} (graph \${graph}): \${stuck.map((t) => t.id).join(", ")}. Release them to run again, or stop.\`,
           choices: ["release", "stop"],
           kind: "stuck",
         });
-        if (Option.isNone(answer) || answer.value.choice !== "release") return yield* stop(\`nodes still claimed: \${stuck.join(", ")}\`);
-        yield* step(\`release-stuck/\${round}\`, { returns: Schema.String }, msh(p, ["release", ...stuck]));
+        if (Option.isNone(answer) || answer.value.choice !== "release") return yield* stop(\`nodes still claimed: \${stuck.map((t) => t.id).join(", ")}\`);
+        yield* step(\`release-stuck/\${round}\`, { returns: Schema.String }, releaseClaims(p, stuck));
       }
     }
     return yield* stop("gave up after too many rounds");
@@ -15235,7 +15254,7 @@ If \`msh\` is not found in your shell, run it as: ${msh}
     selection
   };
 }
-var waitHint = "If delegate_task refuses a task, run msh release <id> for that node right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
+var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
 var guide = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
 If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`, `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`, `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
@@ -15470,7 +15489,7 @@ function nextForClient(store, given, limitArg, subagent, out) {
   const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text2 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
-    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
+    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2), `releaseCommand: ${t.releaseCommand}`]),
     "",
     hint
   ].join("\n");
@@ -15945,7 +15964,7 @@ function modelArgs(command) {
   if (!process.env.MSHR_T3_PROVIDER?.trim() && !parsed.provider) {
     throw new Error(`cannot derive a T3 provider from command "${command}": use claude/codex or set MSHR_T3_PROVIDER`);
   }
-  const sel = selectModel(process.env.MSHR_T3_MODEL?.trim() || parsed.model, { lead: parsed.provider, complete: true });
+  const sel = selectModel(void 0, { lead: parsed.provider, fallbackModel: parsed.model, complete: true });
   return ["--provider", sel.instanceId, "--model", sel.model];
 }
 function bootMessage(env) {
@@ -16281,6 +16300,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
   msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
@@ -16462,9 +16482,13 @@ async function main(argv) {
       const store = requireStore();
       if (rest.length === 0)
         needId(rest);
-      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const claim = values.claim;
+      if (claim !== void 0 && (!claim || rest.length !== 1))
+        throw new UsageError("release --claim needs one node id and a nonempty token");
+      const target = claim === void 0 ? { ids: rest } : { claims: [{ id: rest[0], claim }] };
+      const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
       const released = events.flatMap((e) => e.type === "release" ? e.ids : []);
-      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
       return 0;
     }
     case "worktrees": {
@@ -16586,11 +16610,11 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
         throttledReconcile(store, ads);
         const result = pollWait(store, start, deadline, warnWorker);
         if (result) {
-          const { reason, signals, events, state } = result;
+          const { reason, failedRequired, signals, events, state } = result;
           const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
           out(`${reasonText(reason)}${sig ? `
 ${sig}` : ""}
-${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
+${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
           return 0;
         }
         await sleep3(200);

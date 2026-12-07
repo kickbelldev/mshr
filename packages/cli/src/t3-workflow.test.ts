@@ -55,7 +55,7 @@ async function drive(gen: Generator<Eff, unknown, unknown>): Promise<unknown> {
 class Stopped extends Error {}
 
 /** 흉내 T3 런타임과 생성된 워크플로를 싣는다. agentDoes: 노드 id → 자식 스레드가 할 일. */
-type Answers = (name: string) => string;
+type Answers = (name: string, title: string) => string;
 async function loadWorkflow(
   agentDoes: (id: string, brief: string) => { recordsItself: boolean; reply: string },
   answer: Answers = (name) => (name.startsWith("stuck/") ? "release" : "continue"),
@@ -96,7 +96,7 @@ async function loadWorkflow(
     workflow: (name: string, _o: unknown, body: (p: unknown) => Eff) => (def = { name, body }),
     step,
     agent: { try: agentTry },
-    ask: (name: string) => eff(async () => (once(name), asked.push(name), { _tag: "Some", value: { choice: answer(name) } })),
+    ask: (name: string, options: { title: string }) => eff(async () => (once(name), asked.push(name), { _tag: "Some", value: { choice: answer(name, options.title) } })),
     stop: (reason: string) => eff(async () => Promise.reject(new Stopped(reason))),
     title: () => eff(async () => undefined),
   };
@@ -190,6 +190,53 @@ describe("T3 Code workflow driver (experimental)", () => {
     // 실패가 independent 노드 준비와 겹쳐 wait가 agent를 먼저 알려도, 끝내기 전에 남은 실패를 다시 묻는다.
     expect(asked.filter((a) => a.startsWith("failed/"))).toHaveLength(2);
     expect(JSON.parse(msh("status", "--json")).nodes.free.status).toBe("succeeded");
+  }, 60_000);
+
+  it("asks about required failures only, including when the graph later goes idle", async () => {
+    writeFileSync(join(dir, "mshr.yaml"), [
+      "version: 1", "nodes:", '  advisory: { run: "exit 1", optional: true }',
+      '  mandatory: { run: "exit 1" }', '  after: { agent: "continue", needs: [mandatory] }',
+    ].join("\n"));
+    msh("plan");
+    const titles: string[] = [];
+    const { def } = await loadWorkflow(() => ({ recordsItself: false, reply: "" }), (_name, title) => {
+      titles.push(title);
+      return titles.length === 1 ? "continue" : "stop";
+    });
+    await expect(def.body({ root: dir }).run()).rejects.toThrow(/a node failed/);
+    expect(titles).toHaveLength(2);
+    for (const title of titles) {
+      expect(title).toContain("mandatory");
+      expect(title).not.toContain("advisory");
+    }
+  }, 60_000);
+
+  it("keeps a replacement claim made while the recovery question is open", async () => {
+    msh("add", "a", "--agent", "Review");
+    const wrapper = join(dir, "fault.mjs");
+    const tokenFile = join(dir, "replacement");
+    // Force the driver to ask for recovery. After its release, the new holder records its own result.
+    writeFileSync(wrapper, `
+      import { execFileSync } from "node:child_process";
+      import { existsSync, readFileSync } from "node:fs";
+      const args = process.argv.slice(2);
+      const call = (argv) => execFileSync(process.execPath, [${JSON.stringify(CLI)}, ...argv], { encoding: "utf8" });
+      const command = args[4]; // -C <root> -g <graph>
+      if (command === "fail" || command === "done") process.exit(1);
+      process.stdout.write(call(args));
+      if (command === "release" && existsSync(${JSON.stringify(tokenFile)})) {
+        call([...args.slice(0, 4), "done", "a", "--claim", readFileSync(${JSON.stringify(tokenFile)}, "utf8"), "--summary", "replacement finished"]);
+      }
+    `);
+    const { def, asked } = await loadWorkflow(() => ({ recordsItself: false, reply: "reviewed" }), () => {
+      msh("release", "a");
+      const next = JSON.parse(msh("next", "--all", "--client", "codex", "--json"));
+      writeFileSync(tokenFile, next.tasks[0].claim);
+      return "release";
+    });
+    await expect(def.body({ root: dir, msh: [process.execPath, wrapper] }).run()).resolves.toBe("all nodes finished");
+    expect(asked).toEqual(["stuck/1"]);
+    expect(msh("show", "a")).toContain("replacement finished");
   }, 60_000);
 
   it("writes the workflow only on the explicit opt-in, and marks it experimental", () => {

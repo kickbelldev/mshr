@@ -79,7 +79,7 @@ export function modelArgs(command: string): string[] {
   if (!process.env.MSHR_T3_PROVIDER?.trim() && !parsed.provider) {
     throw new Error(`cannot derive a T3 provider from command "${command}": use claude/codex or set MSHR_T3_PROVIDER`);
   }
-  const sel = selectModel(process.env.MSHR_T3_MODEL?.trim() || parsed.model, { lead: parsed.provider, complete: true });
+  const sel = selectModel(undefined, { lead: parsed.provider, fallbackModel: parsed.model, complete: true });
   return ["--provider", sel.instanceId!, "--model", sel.model!];
 }
 

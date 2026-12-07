@@ -11,7 +11,7 @@ import { join } from "node:path";
  * 한계 (실험 기능인 이유):
  * - 한 회차에 쥔 노드가 모두 끝나야 다음 회차로 간다 (일찍 끝난 노드의 후속은 그 회차 끝까지 기다린다).
  * - T3 워크플로는 Labs 기능이고 서버가 켜져 있을 때만 나아간다.
- * - 실패한 노드는 T3의 "Needs you"에 질문으로 올라간다: 고친 뒤 continue, 아니면 stop. 할 일이 없어도 처리 안 된 실패가 있으면
+ * - 실패한 필수 노드는 T3의 "Needs you"에 질문으로 올라간다: 고친 뒤 continue, 아니면 stop. 할 일이 없어도 처리 안 된 실패가 있으면
  *   조용히 끝내지 않고 다시 묻는다 (wait는 실패를 한 번만 알리고, 같은 순간 준비된 노드가 그 차례를 가져갈 수 있다).
  * - 스레드가 끝났는데 노드를 기록하지 못했으면 같은 토큰으로 done, 그것도 거절되면 fail로 기록한다. 그래도 쥐인 채 남은 노드는 사람에게 묻는다.
  * - provider·모델 선택은 msh(@mshr/t3code selectModel)가 정한 dispatch.selection을 그대로 쓴다. 입력의 provider·model은 환경 변수로 넘긴다.
@@ -85,7 +85,7 @@ function runMsh(p: Input, args: string[]): Promise<string> {
   const env: Record<string, string | undefined> = { ...process.env, MSHR_CLIENT: "t3code", MSHR_T3_PROVIDER: p.provider ?? "claudeAgent" };
   if (p.model) env.MSHR_T3_MODEL = p.model;
   else delete env.MSHR_T3_MODEL;
-  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
+  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
   return new Promise<string>((resolve, reject) =>
     execFile(
       cmd[0]!,
@@ -103,7 +103,7 @@ function msh(p: Input, args: string[]) {
 /**
  * Finish a node the thread may have left unrecorded. The thread normally ran msh done itself; then both calls are refused
  * because the claim is used up. A done the graph refuses (say, a required JSON result is missing) is recorded as a failure,
- * so the node never stays claimed with nobody working on it.
+ * return true only if recording failed and the driver still owns this assignment.
  */
 function finish(p: Input, t: { id: string; claim: string }, r: { outcome: string; value?: unknown; reason?: unknown }) {
   return Effect.tryPromise({
@@ -111,29 +111,42 @@ function finish(p: Input, t: { id: string; claim: string }, r: { outcome: string
       let why = \`T3 agent step failed: \${String(r.reason)}\`;
       if (r.outcome === "done") {
         try {
-          return await runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
+          await runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
+          return false;
         } catch (e) {
           why = \`the thread ended without recording the node, and recording its reply was refused: \${String(e)}\`;
         }
       }
       try {
-        return await runMsh(p, ["fail", t.id, "--claim", t.claim, "--reason", why.slice(0, 2000)]);
-      } catch (e) {
-        return \`not recorded here (already recorded or taken over): \${String(e)}\`;
+        await runMsh(p, ["fail", t.id, "--claim", t.claim, "--reason", why.slice(0, 2000)]);
+        return false;
+      } catch {
+        // A child may already have recorded its result, or a new holder may own the same id.
+        try {
+          const current = JSON.parse(await runMsh(p, ["task", t.id, "--json"]));
+          return current.task.claim === t.claim;
+        } catch (error) {
+          // task cannot describe a node removed by a concurrent replan.
+          const { nodes } = JSON.parse(await runMsh(p, ["status", "--json"]));
+          if (nodes[t.id]?.status === "claimed") throw error;
+          return false;
+        }
       }
     },
     catch: (e) => e,
   });
 }
 
-function waitReason(out: string): string {
-  return String(JSON.parse(out).reason);
-}
+type Assignment = { id: string; claim: string };
 
-/** Node ids in a given status, from msh status --json. */
-function nodesIn(out: string, status: string): string[] {
-  const nodes = JSON.parse(out).nodes ?? {};
-  return Object.keys(nodes).filter((id) => nodes[id]?.status === status);
+function releaseClaims(p: Input, tasks: readonly Assignment[]) {
+  return Effect.tryPromise({
+    try: async () => {
+      for (const t of tasks) await runMsh(p, ["release", t.id, "--claim", t.claim]);
+      return "checked all assignments";
+    },
+    catch: (e) => e,
+  });
 }
 
 function toTasks(out: string) {
@@ -154,23 +167,25 @@ function summary(value: unknown): string {
 
 export default workflow(
   "${WORKFLOW_NAME}",
-  { version: 1, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed" } },
+  { version: 2, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed" } },
   Effect.fn(function* (p: Input) {
     const graph = p.graph ?? "main";
     yield* title(\`mshr \${graph} · \${p.root}\`);
     if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit > 0)) return yield* stop("limit must be a positive integer");
     yield* step("run", { returns: Schema.String }, msh(p, ["run"]));
     for (let round = 1; round <= MAX_ROUNDS; round++) {
-      const reason = yield* step(\`wait/\${round}\`, { returns: Schema.String }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), waitReason));
+      const { reason, failedRequired } = yield* step(\`wait/\${round}\`, {
+        returns: Schema.Struct({ reason: Schema.String, failedRequired: Schema.Array(Schema.String) }),
+      }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), (out) => {
+        const { reason, failedRequired } = JSON.parse(out);
+        return { reason, failedRequired };
+      }));
       if (reason === "done") return "all nodes finished";
       if (reason === "timeout") continue;
       if (reason === "failed" || reason === "idle") {
-        // msh wait reports each failure once, and an agent node that became ready at the same moment can take that turn.
-        // So before giving up on an idle graph, look for failed nodes nobody has dealt with.
-        const failed = yield* step(\`failed-nodes/\${round}\`, { returns: Schema.Array(Schema.String) }, Effect.map(msh(p, ["status", "--json"]), (out) => nodesIn(out, "failed")));
-        if (reason === "idle" && failed.length === 0) return yield* stop("msh wait stopped: nothing is running and nothing can start");
+        if (failedRequired.length === 0) return yield* stop("msh wait stopped: nothing is running and nothing can start");
         const answer = yield* ask(\`failed/\${round}\`, {
-          title: \`Failed in \${p.root} (graph \${graph}): \${failed.join(", ") || "a node"}. Inspect with msh show <id> --log, fix or rerun it (msh rerun <id>), then continue.\`,
+          title: \`Failed in \${p.root} (graph \${graph}): \${failedRequired.join(", ")}. Inspect with msh show <id> --log, fix or rerun it (msh rerun <id>), then continue.\`,
           choices: ["continue", "stop"],
           kind: "failed",
         });
@@ -184,7 +199,7 @@ export default workflow(
       if (tasks.length === 0) continue;
       if (tasks.some((t) => t.selection === "null")) {
         // Hand the claims back before stopping, so the graph is not left with nodes nobody works on.
-        yield* step(\`release/\${round}\`, { returns: Schema.String }, msh(p, ["release", ...tasks.map((t) => t.id)]));
+        yield* step(\`release/\${round}\`, { returns: Schema.String }, releaseClaims(p, tasks));
         return yield* stop(\`no model for T3 provider "\${p.provider ?? "claudeAgent"}": pass "model" in the input\`);
       }
       const results = yield* Effect.all(
@@ -199,19 +214,20 @@ export default workflow(
         ),
         { concurrency: "unbounded" },
       );
+      const stuck: Assignment[] = [];
       for (let i = 0; i < tasks.length; i++) {
-        yield* step(\`finish/\${round}/\${tasks[i]!.id}\`, { returns: Schema.String }, finish(p, tasks[i]!, results[i]!));
+        const task = tasks[i]!;
+        const stillHeld = yield* step(\`finish/\${round}/\${task.id}\`, { returns: Schema.Boolean }, finish(p, task, results[i]!));
+        if (stillHeld) stuck.push(task);
       }
-      // A node of this round that is still claimed has nobody working on it any more: ask a person.
-      const stuck = yield* step(\`stuck-nodes/\${round}\`, { returns: Schema.Array(Schema.String) }, Effect.map(msh(p, ["status", "--json"]), (out) => nodesIn(out, "claimed").filter((id) => tasks.some((t) => t.id === id))));
       if (stuck.length > 0) {
         const answer = yield* ask(\`stuck/\${round}\`, {
-          title: \`Still claimed after their threads ended in \${p.root} (graph \${graph}): \${stuck.join(", ")}. Release them to run again, or stop.\`,
+          title: \`Still claimed after their threads ended in \${p.root} (graph \${graph}): \${stuck.map((t) => t.id).join(", ")}. Release them to run again, or stop.\`,
           choices: ["release", "stop"],
           kind: "stuck",
         });
-        if (Option.isNone(answer) || answer.value.choice !== "release") return yield* stop(\`nodes still claimed: \${stuck.join(", ")}\`);
-        yield* step(\`release-stuck/\${round}\`, { returns: Schema.String }, msh(p, ["release", ...stuck]));
+        if (Option.isNone(answer) || answer.value.choice !== "release") return yield* stop(\`nodes still claimed: \${stuck.map((t) => t.id).join(", ")}\`);
+        yield* step(\`release-stuck/\${round}\`, { returns: Schema.String }, releaseClaims(p, stuck));
       }
     }
     return yield* stop("gave up after too many rounds");

@@ -51,6 +51,8 @@ export interface SelectOptions {
   provider?: string;
   /** 리드(지금 셸)의 provider. 고른 것이 없으면 자식이 이것을 물려받는다. */
   lead?: string;
+  /** 터미널 명령의 --model 리터럴. MSHR_T3_MODEL 다음 우선순위. */
+  fallbackModel?: string;
   env?: NodeJS.ProcessEnv;
   /**
    * true면 instanceId와 model을 늘 채운다 (워크플로 agent, thread start는 둘 다 필요하다). 채울 수 없으면 던진다.
@@ -69,7 +71,7 @@ export function selectModel(nodeModel: string | undefined, opts: SelectOptions =
   const c = modelChoice(nodeModel, TIERS);
   // 다른 프로바이더로 넘기거나(리드의 모델이 맞지 않는다) 전부 채워야 하면 기본 모델까지 정한다.
   const needModel = opts.complete === true || (chosen !== undefined && chosen !== opts.lead);
-  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? (needModel && provider ? DEFAULT_MODELS[provider] : undefined);
+  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider ? DEFAULT_MODELS[provider] : undefined);
   const instanceId = opts.complete ? provider : chosen;
   const effortOption = provider ? EFFORT_OPTIONS[provider] : undefined;
   const sel: T3Selection = {

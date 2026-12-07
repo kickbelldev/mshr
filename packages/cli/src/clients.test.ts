@@ -68,6 +68,26 @@ describe("client connectors", () => {
     expect(msh("status")).toMatch(/after\s+succeeded/);
   });
 
+  it("releases only the returned project, graph and claim", () => {
+    writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n');
+    const next = (graph: string) => JSON.parse(msh("-g", graph, "next", "--all", "--client", "t3code", "--json")).tasks[0];
+    for (const graph of ["main", "review"]) {
+      msh("-g", graph, "plan");
+      msh("-g", graph, "run");
+      msh("-g", graph, "wait", "--timeout", "10");
+    }
+    const other = next("main");
+    const task = next("review");
+    const release = () => execFileSync("sh", ["-c", `msh() { "$NODE" "$ENTRY" "$@"; }; ${task.releaseCommand}`], {
+      cwd: join(dir, ".."), env: { ...env(), NODE: process.execPath, ENTRY: CLI, MSHR_GRAPH: "main" }, encoding: "utf8",
+    });
+    expect(release()).toContain("released a");
+    const replacement = next("review");
+    expect(release()).toContain("nothing to release");
+    msh("-g", "review", "done", "a", "--claim", replacement.claim, "--summary", "new assignment");
+    msh("-g", "main", "done", "a", "--claim", other.claim, "--summary", "other graph");
+  });
+
   it("installs subagent definitions without overwriting edited ones", () => {
     expect(msh("connect")).toMatch(/claude-code .*\n\s+codex .*\n\s+antigravity /);
     expect(msh("connect", "claude-code")).toMatch(/written \.claude\/agents\/mshr-step\.md[\s\S]*Agent tool/);

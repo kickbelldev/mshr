@@ -91,7 +91,7 @@ describe("t3code connector", () => {
   it("installs nothing, releases refused delegations and ends the turn while children run", () => {
     expect(connector.setupFiles()).toEqual({});
     expect(connector.hint(2)).toMatch(/delegate_task 2 times/);
-    expect(connector.waitHint).toMatch(/refuses a task, run msh release <id>/);
+    expect(connector.waitHint).toMatch(/refuses a task, run that task's releaseCommand/);
     expect(connector.waitHint).toMatch(/end your turn/);
     expect(connector.guide).toContain(connector.waitHint);
     // 완료 복구는 공통 안내 (자식 프롬프트의 done/fail 명령과 결과 파일).
