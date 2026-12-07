@@ -1,6 +1,6 @@
 import { mshCommand } from "./commands.js";
 import { transition } from "./assign.js";
-import { alive, editMembers, heldBy, loadMembers, type MemberInfo, type Members } from "./session.js";
+import { alive, canMove, editMembers, heldBy, loadMembers, type MemberInfo, type Members } from "./session.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import type { SessionStatus, TerminalAdapter } from "./terminal.js";
 import type { GraphSpec } from "./types.js";
 
 /** 멤버가 지금 맡을 수 있는 준비된 노드, 그리고 팀에 아직 안 끝난 노드. */
-export function memberWork(state: GraphState, m: { name?: string; team: string; roles: string[] }): { ready: string[]; open: string[] } {
+export function memberWork(state: GraphState, m: { name: string; team: string; roles: string[] }): { ready: string[]; open: string[] } {
   const graph = state.graph;
   const ready: string[] = [];
   const open: string[] = [];
@@ -257,7 +257,10 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
       // 옮겨 와서 실제로 맡을 수 있는 멤버만 (역할이 맞아야 한다).
       const couldTake = (n: string, m: MemberInfo) => nodes.some((id) => canTake(graph, graph.nodes[id]!, { name: n, ...m, team }));
       const idleElsewhere = live
-        .filter(([n, m]) => m.team !== team && !heldBy(state, m) && memberWork(state, m).ready.length === 0 && couldTake(n, m))
+        .filter(([n, m]) =>
+          m.team !== team && !heldBy(state, m) && memberWork(state, { name: n, ...m }).ready.length === 0 &&
+          couldTake(n, m) && canMove(graph, members, n, m, team),
+        )
         .map(([n]) => n);
       if (idleElsewhere.length > 0) signals.push({ kind: "imbalance", team, waiting: nodes.length, idle: idleElsewhere });
     }
@@ -274,7 +277,7 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
   const anyOpen = [...state.nodes].some(([id, ns]) => graph.nodes[id]?.agent !== undefined && !isTerminal(ns.status));
   if (anyOpen) {
     const idle = live
-      .filter(([n, m]) => m.state !== "starting" && !heldBy(state, m) && memberWork(state, m).open.length === 0)
+      .filter(([n, m]) => m.state !== "starting" && !heldBy(state, m) && memberWork(state, { name: n, ...m }).open.length === 0)
       .map(([n]) => n);
     if (idle.length > 0) signals.push({ kind: "idle-members", members: idle });
   }
@@ -433,7 +436,7 @@ export function membersActive(state: GraphState, members: Members): boolean {
   for (const [name, m] of Object.entries(members)) {
     if (!alive(m)) continue;
     if (heldBy(state, m)) return true;
-    if (memberWork(state, m).ready.length > 0) return true; // 곧 가져가거나 깨워질 것
+    if (memberWork(state, { name, ...m }).ready.length > 0) return true; // 곧 가져가거나 깨워질 것
   }
   return false;
 }

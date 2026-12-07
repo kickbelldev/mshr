@@ -9435,7 +9435,7 @@ function ownerLabel(route) {
   }
 }
 function canTake(graph, node, member) {
-  if (member.name && node.askedBy === member.name)
+  if (node.askedBy === member.name)
     return false;
   const route = routeOf(graph, node);
   if (route.kind === "role")
@@ -12673,6 +12673,18 @@ function checkHire(graph, members, team, count, except) {
   if (inTeam + count > perTeam)
     throw new Error(`team ${team} limit: ${inTeam}/${perTeam} already (org.maxPerTeam)`);
 }
+function checkSessionMove(graph, members, name, m, team) {
+  checkMove(graph, name, m, team);
+  checkHire(graph, members, team, 1, name);
+}
+function canMove(graph, members, name, m, team) {
+  try {
+    checkSessionMove(graph, members, name, m, team);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function memberWorktree(store, ref) {
   return worktreePath(store.root, store.graph, { member: ref.name, session: ref.session });
 }
@@ -12704,8 +12716,7 @@ function joinSession(store, caller, reg) {
       if (!cur)
         throw new Refusal("not-yours", `this terminal belongs to an earlier session of ${name}, which was stopped or replaced. Nothing was changed; stop here.`);
       if (reg.team && reg.team !== cur.team) {
-        checkMove(graph, name, cur, reg.team);
-        checkHire(graph, members, reg.team, 1, name);
+        checkSessionMove(graph, members, name, cur, reg.team);
       }
       Object.assign(cur, { ...reg.team ? { team: reg.team } : {}, ...reg.roles?.length ? { roles: reg.roles } : {}, state: "idle", lastSeen: (/* @__PURE__ */ new Date()).toISOString() });
       return { ref: { name, session: cur.session }, info: structuredClone(cur), replaced: void 0 };
@@ -12830,8 +12841,7 @@ function moveSession(store, name, team, roles) {
     const m = members[name];
     if (!m || !alive(m))
       throw new Error(`no such member: ${name}`);
-    checkMove(state.graph, name, m, team);
-    checkHire(state.graph, members, team, 1, name);
+    checkSessionMove(state.graph, members, name, m, team);
     if (heldBy(state, m)) {
       Object.assign(m, { moveTo: team, ...roles ? { roles } : {} });
       return { deferred: true };
@@ -13102,7 +13112,7 @@ function orgSignals(state, members, touched = [], now = Date.now()) {
     const freeHere = inTeam.filter(([, m]) => !heldBy(state, m));
     if (nodes.length >= 2 && freeHere.length === 0) {
       const couldTake = (n, m) => nodes.some((id) => canTake(graph, graph.nodes[id], { name: n, ...m, team }));
-      const idleElsewhere = live.filter(([n, m]) => m.team !== team && !heldBy(state, m) && memberWork(state, m).ready.length === 0 && couldTake(n, m)).map(([n]) => n);
+      const idleElsewhere = live.filter(([n, m]) => m.team !== team && !heldBy(state, m) && memberWork(state, { name: n, ...m }).ready.length === 0 && couldTake(n, m) && canMove(graph, members, n, m, team)).map(([n]) => n);
       if (idleElsewhere.length > 0)
         signals.push({ kind: "imbalance", team, waiting: nodes.length, idle: idleElsewhere });
     }
@@ -13116,7 +13126,7 @@ function orgSignals(state, members, touched = [], now = Date.now()) {
   }
   const anyOpen = [...state.nodes].some(([id, ns]) => graph.nodes[id]?.agent !== void 0 && !isTerminal(ns.status));
   if (anyOpen) {
-    const idle = live.filter(([n, m]) => m.state !== "starting" && !heldBy(state, m) && memberWork(state, m).open.length === 0).map(([n]) => n);
+    const idle = live.filter(([n, m]) => m.state !== "starting" && !heldBy(state, m) && memberWork(state, { name: n, ...m }).open.length === 0).map(([n]) => n);
     if (idle.length > 0)
       signals.push({ kind: "idle-members", members: idle });
   }
@@ -13240,7 +13250,7 @@ function membersActive(state, members) {
       continue;
     if (heldBy(state, m))
       return true;
-    if (memberWork(state, m).ready.length > 0)
+    if (memberWork(state, { name, ...m }).ready.length > 0)
       return true;
   }
   return false;
@@ -16127,7 +16137,7 @@ You work in your own copy: ${task.workspace} (${task.holding ? "your edits so fa
       return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}
 then run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
-    const { open } = memberWork(deriveState(store.events()), me);
+    const { open } = memberWork(deriveState(store.events()), { name: ref.name, ...me });
     if (open.length === 0 || Date.now() >= deadline) {
       markIdle(store, ref);
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;

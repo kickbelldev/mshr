@@ -47,6 +47,7 @@ export {
 } from "./members.js";
 export {
   checkHire,
+  canMove,
   checkMove,
   mergeTeams,
   removeTeam,
