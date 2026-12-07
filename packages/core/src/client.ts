@@ -40,8 +40,31 @@ export interface ClientConnector {
   pluginAgents?(): Record<string, string>;
   /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
   readonly guide: string;
-  /** msh next --all 결과에 붙는 안내: 지금 받은 작업들을 어떻게 넘기고, 그 뒤 어떻게 기다릴지 (n: 작업 수). */
+  /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
   hint(n: number): string;
+  /**
+   * 넘긴 뒤 리드가 기다리는 법과, 넘기기가 거절됐을 때 할 일. 없으면 clientWaitHint (슬롯이 빌 때까지 들고 있다가 msh wait).
+   * 클라이언트가 리드를 깨워 주는 경우(T3 Code)처럼 공통 안내가 맞지 않을 때만 준다.
+   */
+  readonly waitHint?: string;
+}
+
+/** Shared instructions for the lead after claiming host tasks. */
+export const clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
+export const clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
+
+export function clientGuide(name: string, intro: string, dispatch: string, setup: string, wait: string = clientWaitHint): string {
+  return [
+    intro,
+    "",
+    "1. msh run, then msh wait.",
+    `2. When an agent node is ready: msh next --all --client ${name} --limit <free slots> --json`,
+    `3. ${dispatch}`,
+    `4. ${wait}`,
+    `5. ${clientFinishHint}`,
+    "",
+    setup,
+  ].join("\n");
 }
 
 /**

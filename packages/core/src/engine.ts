@@ -4,6 +4,7 @@ import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSyn
 import { availableParallelism } from "node:os";
 import { basename, resolve } from "node:path";
 import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
+import { cacheReuseIssue } from "./cache-reuse.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { deriveState, depOutputs, launchable, upstreamOf, type Upstream, type GraphState } from "./state.js";
@@ -15,7 +16,8 @@ import { applyWorktree, ensureWorktree, isolationOf, keptRef, retireWorktree, sh
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph, StaleGraph } from "./patch.js";
-import { describeCondition, evalCondition, heldForList, nextReshape, planOps, resultSpec } from "./reshape.js";
+import { describeCondition, evalCondition, heldForList, nextReshape, planOps } from "./reshape.js";
+import { resultSpec } from "./result-spec.js";
 import { isDynamicEach } from "./graph.js";
 import { join } from "node:path";
 
@@ -115,14 +117,13 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       const forced = state.nodes.get(id)?.force === true;
       const cacheable = node.agent !== undefined || node.inputs !== undefined;
       let hit = cacheable && !forced ? store.cacheGet(key) : null;
-      // 산출물을 선언한 노드: 캐시된 결과가 있어도 지금 파일이 그때와 다르면(지워졌거나 고쳐졌으면) 다시 만든다.
-      const outputsChanged = hit !== null && node.outputs !== undefined && hit.outputs !== hashOutputs(store.root, node.outputs);
-      if (outputsChanged) hit = null;
+      const reuseIssue = hit ? cacheReuseIssue(store.root, graph, id, hit) : undefined;
+      if (reuseIssue) hit = null;
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
             ? ["its command, inputs and upstream outputs match an earlier successful run"]
-            : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, outputsChanged });
+            : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
         writeKeyRecord(store, id, { key, material, decision, reasons });
       };
       if (hit) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import connector, { dispatch, mshInvocation, providerFromEnv, requestId, t3Role } from "./index.js";
+import connector, { dispatch, mshInvocation, providerFromEnv, requestId, selectModel, t3Role } from "./index.js";
 
 const root = "/proj";
 const task = { id: "impl", title: "Implement it", claim: "tok", prompt: "do it\nmsh done impl", model: "fast", role: "dev" };
@@ -21,6 +21,8 @@ describe("t3code connector", () => {
         // 등급은 리드 프로바이더(Claude)의 추론 강도 옵션으로. 프로바이더와 모델은 T3가 리드 것을 물려준다.
         target: { options: [{ id: "effort", value: "low" }] },
       },
+      // 리드 없는 워크플로용: 같은 선택을 provider·모델까지 채운 것.
+      selection: { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "low" }] },
     });
   });
 
@@ -56,6 +58,22 @@ describe("t3code connector", () => {
     expect(requestId("tok")).not.toContain("tok");
   });
 
+  it("decides the T3 provider and model once, for every call path", () => {
+    // 사용자 정의 인스턴스: 모델을 모르면 채운 선택은 없다 (provider를 버리지 않고 null로 알린다).
+    const custom = dispatch({ ...task, model: undefined }, { root, subagent: "my-claude" }, { env: {}, msh: "m" });
+    expect((custom.arguments as { target: unknown }).target).toEqual({ providerInstanceId: "my-claude" });
+    expect(custom.selection).toBeNull();
+    // 모델을 주면 provider와 함께 그대로 간다.
+    expect(selectModel(undefined, { provider: "my-claude", env: { MSHR_T3_MODEL: "claude-x" }, complete: true })).toEqual({ instanceId: "my-claude", model: "claude-x" });
+    expect(selectModel("deep", { env: { MSHR_T3_PROVIDER: "codex" }, complete: true })).toEqual({
+      instanceId: "codex",
+      model: "gpt-6-astra",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    });
+    expect(() => selectModel(undefined, { env: {}, complete: true })).toThrow(/MSHR_T3_PROVIDER/);
+    expect(() => selectModel(undefined, { provider: "my-claude", env: {}, complete: true })).toThrow(/MSHR_T3_MODEL/);
+  });
+
   it("maps free-form mshr roles onto T3 roles only when they clearly match", () => {
     expect(t3Role("review")).toBe("review");
     expect(t3Role("QA")).toBe("test");
@@ -70,9 +88,14 @@ describe("t3code connector", () => {
     expect(mshInvocation(["node", "/a b/msh.mjs"], "/usr/bin/node")).toBe("/usr/bin/node '/a b/msh.mjs'");
   });
 
-  it("installs nothing and tells the lead to end its turn while children run", () => {
+  it("installs nothing, releases refused delegations and ends the turn while children run", () => {
     expect(connector.setupFiles()).toEqual({});
-    expect(connector.hint(2)).toMatch(/delegate_task 2 times.*end your turn/);
+    expect(connector.hint(2)).toMatch(/delegate_task 2 times/);
+    expect(connector.waitHint).toMatch(/refuses a task, run msh release <id>/);
+    expect(connector.waitHint).toMatch(/end your turn/);
+    expect(connector.guide).toContain(connector.waitHint);
+    // 완료 복구는 공통 안내 (자식 프롬프트의 done/fail 명령과 결과 파일).
+    expect(connector.guide).toMatch(/use the done or fail command in its task prompt/);
     expect(connector.guide).toMatch(/mshr_map/);
   });
 });

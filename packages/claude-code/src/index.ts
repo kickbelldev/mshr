@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, clientGuide, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
@@ -58,21 +58,15 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   };
 }
 
-export const guide = `Claude Code: hand agent nodes to subagents so they show up in the session.
-
-1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
-   If your Agent tool lists the ${PLUGIN_AGENT} subagent (the mshr plugin ships it), add --subagent ${PLUGIN_AGENT}.
-3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
-   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
-4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
-   record it yourself with that task's claim token (a node that has since been taken over is not touched):
-   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
-
-model: fast → haiku, deep → opus, default → same model as you.
+export const guide = clientGuide(
+  "claude-code",
+  `Claude Code: hand agent nodes to subagents so they show up in the session.`,
+  `If your Agent tool lists the ${PLUGIN_AGENT} subagent, add --subagent ${PLUGIN_AGENT} when claiming. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
+   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.`,
+  `model: fast → haiku, deep → opus, default → same model as you.
 Named subagent: --subagent <type> picks one your Agent tool lists (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
-dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`;
+dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`,
+);
 
 const connector: ClientConnector = {
   name: "claude-code",
@@ -84,8 +78,8 @@ const connector: ClientConnector = {
   guide,
   hint: (n) =>
     n > 1
-      ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.`
-      : "Call the Agent tool with the task's dispatch fields. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.",
+      ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.`
+      : "Call the Agent tool with the task's dispatch fields.",
 };
 
 export default connector;

@@ -1,7 +1,8 @@
 import { mshCommand } from "./commands.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
+import { cacheReuseIssue } from "./cache-reuse.js";
+import { keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { resolveNodeRunner } from "./runners.js";
 import { depOutputs, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
@@ -43,6 +44,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   const out: string[] = [];
   if (before.run !== after.run) out.push("the command changed");
   if (before.agent !== after.agent) out.push("the instruction changed");
+  if (before.result !== after.result || before.planner !== after.planner) out.push("the required JSON result changed");
   if (before.cwd !== after.cwd) out.push("cwd changed");
   if (before.runner !== after.runner) out.push("the runner command changed");
   if (JSON.stringify(before.env) !== JSON.stringify(after.env)) out.push("env changed");
@@ -78,11 +80,11 @@ export function missReasons(opts: {
   key: string;
   forced: boolean;
   cacheable: boolean;
-  outputsChanged: boolean;
+  reuseIssue?: string;
 }): string[] {
   if (opts.forced) return ["msh rerun (or an automatic retry or send-back) asked for a fresh run"];
   if (!opts.cacheable) return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
-  if (opts.outputsChanged) return ["a cached result exists, but its declared outputs were changed or removed since then"];
+  if (opts.reuseIssue) return [opts.reuseIssue];
   const prev = opts.previous;
   if (!prev) return ["first run: nothing cached for it yet"];
   if (prev.key === opts.key) return ["nothing it depends on changed, but there is no successful result to reuse (failed and stopped runs are not cached)"];
@@ -119,10 +121,10 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   else {
     const hit = store.cacheGet(key);
     if (hit) {
-      const changed = node.outputs ? hit.outputs !== hashOutputs(store.root, node.outputs) : false;
+      const issue = cacheReuseIssue(store.root, graph, id, hit);
       // 위쪽이 다시 돌면 그 출력에 따라 이 노드도 다시 돌 수 있다.
       const upstream = (node.needs ?? []).filter((d) => !explainNode(store, state, d, memo).now.upToDate);
-      if (changed) reasons.push("its declared outputs were changed or removed since the cached run");
+      if (issue) reasons.push(issue);
       else if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
       else upToDate = true;
     } else if (last && last.key !== key) reasons.push(...diffMaterial(last.material, material));

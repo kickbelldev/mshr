@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { CLIENT_TIERS, modelChoice, shellQuote, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
-import { DEFAULT_MODELS, EFFORT_OPTIONS, THREAD_ENV, providerFromEnv } from "./provider.js";
+import { clientGuide, shellQuote, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { THREAD_ENV, providerFromEnv, selectModel, type T3Selection } from "./provider.js";
 
-export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, providerFromEnv } from "./provider.js";
+export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, TIERS, providerFromEnv, selectModel, type SelectOptions, type T3Selection } from "./provider.js";
 
 /**
  * T3 Code 커넥터: T3 Code 스레드 안에서 일하는 리드가 agent 노드를 T3 Code의 위임 스레드(delegate_task)로 넘긴다.
@@ -21,7 +21,6 @@ export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, providerFromE
 export const TOOL = "delegate_task";
 /** T3 Code가 자기 MCP 서버에 붙이는 이름 (도구는 클라이언트에 mcp__t3-code__delegate_task처럼 보인다). */
 export const SERVER = "t3-code";
-export const TIERS = CLIENT_TIERS.t3code;
 
 /** T3 delegate_task의 role 값. */
 const T3_ROLES = ["implementation", "research", "review", "design", "test", "general"] as const;
@@ -64,21 +63,30 @@ export interface DispatchEnv {
   msh?: string;
 }
 
+/** delegate_task의 target 모양 (T3 contracts OrchestratorMcpTarget). */
+export function delegateTarget(sel: T3Selection): Record<string, unknown> {
+  return {
+    ...(sel.instanceId ? { providerInstanceId: sel.instanceId } : {}),
+    ...(sel.model ? { model: sel.model } : {}),
+    ...(sel.options ? { options: sel.options } : {}),
+  };
+}
+
 /**
- * 노드 하나 → delegate_task 인자. target은 바꿀 것이 있을 때만 싣는다 (생략하면 T3가 리드의 프로바이더·모델을 물려준다).
- * 등급은 그 프로바이더의 추론 강도 옵션으로 옮긴다. 프로바이더를 모르면(리드를 알아내지 못했고 --subagent도 없음) 등급을 싣지 않는다.
+ * 노드 하나 → delegate_task 인자. 모델 선택은 selectModel 한 번으로 정하고, 그 결과를 두 모양으로 싣는다:
+ * - arguments.target: 바꿀 것만 (생략하면 T3가 리드의 프로바이더·모델을 물려준다).
+ * - selection: provider와 모델을 다 채운 선택 (리드가 없는 실험 워크플로가 agent 단계에 그대로 쓴다). 채울 수 없으면 null.
  */
 export function dispatch(task: ClientTask, ctx: DispatchContext, denv: DispatchEnv = {}): Record<string, unknown> {
-  const lead = providerFromEnv(denv.env ?? process.env);
-  const provider = ctx.subagent ?? lead;
-  const c = modelChoice(task.model, TIERS);
-  const target: Record<string, unknown> = {};
-  if (ctx.subagent) target.providerInstanceId = ctx.subagent;
-  // 다른 프로바이더로 넘기면 리드의 모델이 맞지 않는다: 이름을 직접 쓴 노드가 아니면 그 프로바이더의 기본 모델.
-  const model = c.model ?? (ctx.subagent && ctx.subagent !== lead ? DEFAULT_MODELS[ctx.subagent] : undefined);
-  if (model) target.model = model;
-  const effortOption = provider ? EFFORT_OPTIONS[provider] : undefined;
-  if (c.effort && effortOption) target.options = [{ id: effortOption, value: c.effort }];
+  const env = denv.env ?? process.env;
+  const pick = { provider: ctx.subagent, lead: providerFromEnv(env), env };
+  const target = delegateTarget(selectModel(task.model, pick));
+  let selection: T3Selection | null;
+  try {
+    selection = selectModel(task.model, { ...pick, complete: true });
+  } catch {
+    selection = null;
+  }
   const role = t3Role(task.role);
   const msh = denv.msh ?? mshInvocation();
   const prompt = msh ? `${task.prompt}\n\nIf \`msh\` is not found in your shell, run it as: ${msh}\n` : task.prompt;
@@ -96,26 +104,28 @@ export function dispatch(task: ClientTask, ctx: DispatchContext, denv: DispatchE
       clientRequestId: requestId(task.claim),
       ...(Object.keys(target).length ? { target } : {}),
     },
+    selection,
   };
 }
 
-export const guide = `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
+/**
+ * 넘긴 뒤 기다리는 법. 공통 안내(슬롯이 빌 때까지 들고 있기)와 다르다: T3는 자식이 끝날 때 리드를 깨우지만,
+ * 거절된 위임에는 깨울 자식이 없고 msh wait는 그 배정을 진행 중으로 본다. 그래서 거절된 노드는 바로 돌려놓는다.
+ */
+export const waitHint =
+  "If delegate_task refuses a task, run msh release <id> for that node right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
+
+export const guide = clientGuide(
+  "t3code",
+  `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
-
-1. msh run. If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.
-2. msh next --all --client t3code --json   (add --limit <n> to cap parallel children)
-3. For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.
-4. Then:
-   - If any child is still running, end your turn. T3 Code wakes this thread when a child finishes; then go back to step 2 (msh next --all), and run msh wait only when nothing is ready and no child is running.
-   - If no child is running, run msh wait and go back to step 2 when it says "agent node ready".
-   Each child calls msh done itself; downstream nodes become ready as soon as it does.
-5. If a child finishes without calling msh done (msh status still shows the node claimed by the t3code subagent),
-   record it yourself with that task's claim token (a node that has since been taken over is not touched):
-   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
-
-Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
-To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent).
-Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`;
+If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`,
+  `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`,
+  `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
+To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
+Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`,
+  waitHint,
+);
 
 const connector: ClientConnector = {
   name: "t3code",
@@ -126,9 +136,8 @@ const connector: ClientConnector = {
   setupFiles: () => ({}),
   guide,
   hint: (n) =>
-    n > 1
-      ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel. Then end your turn; T3 Code wakes you when a child finishes.`
-      : "Call delegate_task with dispatch.arguments as given. Then end your turn; T3 Code wakes you when the child finishes.",
+    n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel.` : "Call delegate_task with dispatch.arguments as given.",
+  waitHint,
 };
 
 export default connector;

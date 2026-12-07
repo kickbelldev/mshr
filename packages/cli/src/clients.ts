@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { claimForClient, mshCommand, projectRoot, type Store } from "@mshr/core";
+import { claimForClient, clientFinishHint, clientWaitHint, mshCommand, projectRoot, type Store } from "@mshr/core";
 import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient } from "./connectors.js";
 import { UsageError } from "./input.js";
 
@@ -33,14 +33,13 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;
   }
-  // 넘긴 뒤 어떻게 기다릴지는 클라이언트마다 다르다 (msh wait로 기다리거나, T3 Code처럼 턴을 끝내면 클라이언트가 깨운다): 커넥터가 정한다.
-  const hint = connector.hint(tasks.length);
+  // 넘긴 뒤 기다리는 법은 클라이언트마다 다를 수 있다 (T3 Code는 턴을 끝내면 깨운다): 커넥터가 정하지 않으면 공통 안내.
+  const hint = `${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
     ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
     "",
     hint,
-    `Each subagent finishes its node with msh done; if one stops without it, finish it yourself with its claim: ${mshCommand("done <id> --claim <claim> --summary \"...\"")}`,
   ].join("\n");
   out(text, { client: connector.name, tasks, hint });
   return 0;

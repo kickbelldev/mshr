@@ -5,6 +5,15 @@ import { MapState } from "./bridge.js";
 const map = { source: "x", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [] };
 
 describe("MapState", () => {
+  it("retries the graph the server selected on a map read error", () => {
+    const s = new MapState();
+    s.pick("/chosen");
+    const nextQuery = { cwd: "/chosen", graph: "build" };
+    const r = s.take({ isError: true, structuredContent: { error: "unreadable", nextQuery } });
+    expect(s.args).toEqual(nextQuery);
+    expect(r.again).toBe(10000);
+  });
+
   it("follows the shown project and its graph, and polls while live", () => {
     const s = new MapState();
     const r = s.take({ structuredContent: { cwd: "/a", picked: false, graph: "build", live: true, projects: ["/a", "/b"], map: map as never } });
@@ -73,6 +82,12 @@ describe("MapState", () => {
     expect(s.args).toEqual({ graph });
     s.take({ structuredContent: { cwd: "/new", picked: false, graph, map: map as never } });
     expect(s.view.target).toEqual({ cwd: "/new", graph });
+  });
+
+  it("uses the next query supplied by the server independently of display metadata", () => {
+    const s = new MapState();
+    s.heard({ structuredContent: { cwd: "/fallback", graph: "", nextQuery: { graph: "build" }, error: "waiting" } });
+    expect(s.args).toEqual({ graph: "build" });
   });
 
   it("keeps discovering a graph until the server identifies one", () => {

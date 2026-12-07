@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
+import { explainNode } from "./explain.js";
 import { runWorker } from "./engine.js";
 import { expandTemplates, validateGraph } from "./graph.js";
 import { deriveState } from "./state.js";
@@ -28,6 +29,25 @@ const statuses = () => Object.fromEntries([...state().nodes].map(([id, ns]) => [
 const run = () => runWorker(store, { pollMs: 20 });
 
 describe("results", () => {
+  it("re-evaluates changed JSON requirements and reuses matching results", async () => {
+    const set = (result?: string) => plan({ version: 1, nodes: { a: { agent: "review", result } } });
+    set();
+    await run();
+    completeAgent(store, "a", { claim: claimNext(store)!.claim!, summary: "reviewed" });
+    set("findings");
+    expect(explainNode(store, state(), "a").now.reasons).toContain("the required JSON result changed");
+    await run();
+    const token = claimNext(store)!.claim!;
+    expect(() => completeAgent(store, "a", { claim: token })).toThrow(/must hand over a result/);
+    completeAgent(store, "a", { claim: token, result: [] });
+    set("findings");
+    await run();
+    expect(state().nodes.get("a")).toMatchObject({ status: "cached", result: [] });
+    set("findings and impact");
+    await run();
+    expect(statuses().a).toBe("ready");
+  });
+
   it("hands a run node's JSON result to the next node", async () => {
     plan({
       version: 1,
@@ -176,6 +196,40 @@ describe("each.from across two templates", () => {
 });
 
 describe("planner nodes", () => {
+  it("only reuses a cached plan if its operations still apply or were already applied", async () => {
+    const result = JSON.stringify({ ops: [{ op: "remove", id: "obsolete" }] });
+    const planner = { run: `echo '${result}' > "$MSHR_RESULT"`, planner: true, inputs: [] };
+    const release = { run: "echo released", needs: ["planner"] };
+    plan({ version: 1, nodes: { planner, release, obsolete: { run: "echo old", needs: ["planner"] } } });
+    await run();
+    expect(state().graph!.nodes.obsolete).toBeUndefined();
+    store.append({ type: "reset" });
+    await run();
+    expect(statuses().planner).toBe("cached");
+
+    plan({ version: 1, nodes: { planner, release } });
+    expect(explainNode(store, state(), "planner").now.upToDate).toBe(false);
+    await run();
+    expect(statuses()).toEqual({ planner: "failed", release: "blocked" });
+    expect(explainNode(store, state(), "planner").last!.reasons.join(" ")).toContain("obsolete");
+  });
+
+  it("checks planner operations when an ordinary result becomes a plan", async () => {
+    const node = { run: `echo '{}' > "$MSHR_RESULT"`, inputs: [], result: "a JSON object" };
+    plan({ version: 1, nodes: { a: node } });
+    await run();
+    expect(statuses().a).toBe("succeeded");
+    plan({ version: 1, nodes: { a: { ...node, planner: true } } });
+    await run();
+    expect(statuses().a).toBe("failed");
+  });
+
+  it("still requires planner operations with an empty result description", async () => {
+    plan({ version: 1, nodes: { a: { run: "true", planner: true, result: "" } } });
+    await run();
+    expect(state().nodes.get("a")).toMatchObject({ status: "failed", summary: expect.stringContaining("planner ops") });
+  });
+
   it("applies the planner's ops to the graph below it", async () => {
     const ops = { ops: [{ op: "add", id: "extra", node: { run: "echo extra ran", needs: ["planner"] } }] };
     plan({ version: 1, nodes: { planner: { run: `echo '${JSON.stringify(ops)}' > "$MSHR_RESULT"`, planner: true } } });

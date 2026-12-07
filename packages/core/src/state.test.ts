@@ -20,6 +20,38 @@ describe("deriveState", () => {
     expect(s.nodes.get("b")).toMatchObject({ status: "pending", force: true, note: "try again" });
   });
 
+  it("keeps a requested host rerun until a new review finishes", () => {
+    const ready: Event[] = [
+      { type: "plan", graph },
+      { type: "requeue", ids: ["b"], notes: { b: "check dependencies" } },
+      { type: "ready", id: "b", key: "same" },
+    ];
+    const claimed: Event[] = [...ready, { type: "claim", id: "b", token: "new" }];
+    const released: Event[] = [...claimed, { type: "release", ids: ["b"] }];
+    for (const events of [ready, claimed, released]) {
+      for (const edit of [{ type: "reset" }, { type: "patch", graph, ops: [], reset: ["b"] }] satisfies Event[]) {
+        expect(deriveState(at([...events, edit])).nodes.get("b")).toMatchObject({
+          status: "pending", force: true, note: "check dependencies",
+        });
+      }
+    }
+    const finished: Event[] = [...claimed, { type: "finish", id: "b", claim: "new", status: "succeeded", summary: "reviewed" }];
+    expect(deriveState(at(finished)).nodes.get("b")?.force).toBeUndefined();
+    expect(deriveState(at([...finished, { type: "reset" }])).nodes.get("b")).toMatchObject({ status: "pending" });
+    expect(deriveState(at([...finished, { type: "reset" }])).nodes.get("b")?.force).toBeUndefined();
+  });
+
+  it("recovers an interrupted runner with its rerun feedback", () => {
+    const state = deriveState(at([
+      { type: "plan", graph },
+      { type: "requeue", ids: ["a"], notes: { a: "check dependencies" } },
+      { type: "start", id: "a", key: "k" },
+      { type: "reset" },
+      { type: "requeue", ids: ["a"] },
+    ]));
+    expect(state.nodes.get("a")).toMatchObject({ status: "pending", force: true, note: "check dependencies" });
+  });
+
   it("keeps a pending rerun through a later patch that does not touch the node", () => {
     const g2: GraphSpec = { nodes: { ...graph.nodes, c: { run: "true" } } };
     const s = deriveState(
