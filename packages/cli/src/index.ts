@@ -138,6 +138,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
   msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
@@ -348,9 +349,12 @@ async function main(argv: string[]): Promise<number> {
     case "release": {
       const store = requireStore();
       if (rest.length === 0) needId(rest);
-      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const claim = values.claim;
+      if (claim !== undefined && (!claim || rest.length !== 1)) throw new UsageError("release --claim needs one node id and a nonempty token");
+      const target = claim === undefined ? { ids: rest } : { claims: [{ id: rest[0]!, claim }] };
+      const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
       const released = events.flatMap((e) => (e.type === "release" ? e.ids : []));
-      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
       return 0;
     }
 

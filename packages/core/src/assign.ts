@@ -35,6 +35,7 @@ export type Command =
    * token은 잠금 안에서 본 것을 쓴다.
    */
   | { type: "revoke"; ids: string[]; reason: string }
+  | { type: "revoke"; claims: { id: string; claim: string }[]; reason: string }
   | { type: "revoke"; session: string; reason: string }
   | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   | { type: "applied"; id: string; token: string; to: string }
@@ -120,9 +121,13 @@ export function decide(state: GraphState, cmd: Command): Event[] {
     }
     case "revoke": {
       // 세션으로 거둘 때는 명시적인 세션 id만 받는다 (없음을 "세션 없는 배정 = 리드"와 같게 읽지 않는다).
-      if (!("ids" in cmd) && (typeof cmd.session !== "string" || cmd.session === "")) throw new Error("revoke by session needs a session id");
+      if ("session" in cmd && (typeof cmd.session !== "string" || cmd.session === "")) throw new Error("revoke by session needs a session id");
       const ids = [...state.nodes]
-        .filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session))
+        .filter(([id, ns]) => {
+          if (ns.status !== "claimed") return false;
+          if ("claims" in cmd) return cmd.claims.some((t) => t.id === id && !!t.claim && t.claim === ns.claimToken);
+          return "ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session;
+        })
         .map(([id]) => id);
       if (ids.length === 0) return [];
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id)!.claimToken ?? ""]));

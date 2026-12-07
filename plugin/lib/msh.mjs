@@ -11685,9 +11685,15 @@ function decide(state, cmd) {
       return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
-      if (!("ids" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
+      if ("session" in cmd && (typeof cmd.session !== "string" || cmd.session === ""))
         throw new Error("revoke by session needs a session id");
-      const ids = [...state.nodes].filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session)).map(([id]) => id);
+      const ids = [...state.nodes].filter(([id, ns]) => {
+        if (ns.status !== "claimed")
+          return false;
+        if ("claims" in cmd)
+          return cmd.claims.some((t) => t.id === id && !!t.claim && t.claim === ns.claimToken);
+        return "ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session;
+      }).map(([id]) => id);
       if (ids.length === 0)
         return [];
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id).claimToken ?? ""]));
@@ -14212,16 +14218,9 @@ function claimForClient(store, client, opts = {}) {
   return tasks;
 }
 function release2(store, tasks) {
-  if (tasks.length === 0)
-    return;
-  store.withLock(() => {
-    const state = deriveState(store.events());
-    const ids = tasks.filter((t) => t.claim && state.nodes.get(t.id)?.claimToken === t.claim).map((t) => t.id);
-    if (ids.length === 0)
-      return;
-    for (const e of decide(state, { type: "revoke", ids, reason: "could not hand over to the client" }))
-      store.append(e);
-  });
+  const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
+  if (claims.length)
+    transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
 }
 function clientTask(store, task) {
   if (!task.claim)
@@ -14248,6 +14247,7 @@ function clientTask(store, task) {
     id: task.id,
     title: titleOf(task.instruction),
     claim: task.claim,
+    releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...task.model ? { model: task.model } : {},
     prompt,
     ...task.team ? { team: task.team } : {},
@@ -15126,7 +15126,7 @@ function selectModel(nodeModel, opts = {}) {
   const provider = chosen ?? opts.lead;
   const c = modelChoice(nodeModel, TIERS4);
   const needModel = opts.complete === true || chosen !== void 0 && chosen !== opts.lead;
-  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? (needModel && provider ? DEFAULT_MODELS[provider] : void 0);
+  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider ? DEFAULT_MODELS[provider] : void 0);
   const instanceId2 = opts.complete ? provider : chosen;
   const effortOption = provider ? EFFORT_OPTIONS[provider] : void 0;
   const sel = {
@@ -15210,7 +15210,7 @@ If \`msh\` is not found in your shell, run it as: ${msh}
     selection
   };
 }
-var waitHint = "If delegate_task refuses a task, run msh release <id> for that node right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
+var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
 var guide4 = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
 If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`, `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`, `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
@@ -15277,7 +15277,7 @@ function nextForClient(store, given, limitArg, subagent, out) {
   const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text2 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
-    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
+    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2), `releaseCommand: ${t.releaseCommand}`]),
     "",
     hint
   ].join("\n");
@@ -15723,7 +15723,7 @@ function modelArgs(command) {
   if (!process.env.MSHR_T3_PROVIDER?.trim() && !parsed.provider) {
     throw new Error(`cannot derive a T3 provider from command "${command}": use claude/codex or set MSHR_T3_PROVIDER`);
   }
-  const sel = selectModel(process.env.MSHR_T3_MODEL?.trim() || parsed.model, { lead: parsed.provider, complete: true });
+  const sel = selectModel(void 0, { lead: parsed.provider, fallbackModel: parsed.model, complete: true });
   return ["--provider", sel.instanceId, "--model", sel.model];
 }
 function bootMessage(env) {
@@ -16059,6 +16059,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
   msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
@@ -16239,9 +16240,13 @@ async function main(argv) {
       const store = requireStore();
       if (rest.length === 0)
         needId(rest);
-      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const claim = values.claim;
+      if (claim !== void 0 && (!claim || rest.length !== 1))
+        throw new UsageError("release --claim needs one node id and a nonempty token");
+      const target = claim === void 0 ? { ids: rest } : { claims: [{ id: rest[0], claim }] };
+      const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
       const released = events.flatMap((e) => e.type === "release" ? e.ids : []);
-      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
       return 0;
     }
     case "worktrees": {
