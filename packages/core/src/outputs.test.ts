@@ -133,6 +133,32 @@ describe("explainNode", () => {
     expect(renderExplanation(e)).toContain("will skip it");
   });
 
+  it("checks only when.from when explaining a skipped conditional node with multiple dependencies", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        gate: { run: 'echo \'{"approved":false}\' > "$MSHR_RESULT"', result: "approved", inputs: [] },
+        tick: { run: "echo tick" },
+        down: { run: "echo d", needs: ["gate", "tick"], when: { from: "gate", path: "approved" } },
+      },
+    });
+    await runWorker(store);
+    expect(statuses()).toEqual({ gate: "succeeded", tick: "succeeded", down: "skipped" });
+    const e = explainNode(store, deriveState(store.events()), "down");
+    expect(e.now.waitingFor).toEqual([]);
+    expect(e.now.upToDate).toBe(false);
+    expect(e.now.skipped).toBe(true);
+    expect(e.now.reasons).toHaveLength(1);
+    expect(e.now.reasons[0]).toMatch(/gate\.approved is set was false/);
+    const rendered = renderExplanation(e);
+    expect(rendered).toContain("will skip it");
+    expect(rendered).not.toContain("it may run again");
+    expect(rendered).not.toContain("tick");
+
+    await rerunAll();
+    expect(statuses()).toEqual({ gate: "cached", tick: "succeeded", down: "skipped" });
+  });
+
   it("says which input changed and whether the next run uses the cache", async () => {
     writeFileSync(join(root, "a.txt"), "1");
     plan({ version: 1, nodes: { check: { run: "cat a.txt", inputs: ["*.txt"] }, loose: { run: "echo x" } } });

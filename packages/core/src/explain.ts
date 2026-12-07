@@ -125,10 +125,10 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   let skipped = false;
   if (waitingFor.length > 0) reasons.push(`waits for ${waitingFor.join(", ")}`);
   else if (skipWhy) {
-    const upstream = (node.needs ?? []).filter(mayRun);
+    const condSkipped = node.when !== undefined && skipWhy !== "everything it waits for was skipped";
+    const upstream = (condSkipped ? [node.when!.from] : (node.needs ?? [])).filter(mayRun);
     reasons.push(skipWhy);
     if (upstream.length > 0) {
-      const condSkipped = node.when !== undefined && skipWhy !== "everything it waits for was skipped";
       reasons.push(
         `${upstream.join(", ")} will run again first; this node runs only if ${condSkipped ? "its condition becomes true" : "an upstream runs"}`,
       );
