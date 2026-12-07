@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { findField, parseJson, shellQuote, type SessionStatus, type TerminalAdapter } from "@mshr/core";
+import { PROVIDER_IDS, selectModel } from "@mshr/t3code";
 
 // T3 Code (https://github.com/pingdotgg/t3code): 터미널이 아니라 로컬 서버(데스크톱 앱 또는 `t3 serve`, 기본 포트 3773)가
 // 스레드 안에서 에이전트(Claude, Codex ...)를 돌린다. 멤버 하나 = 스레드 하나. t3 v0.1.13 실측 CLI:
@@ -62,11 +63,8 @@ function t3(args: string[], input?: string): string {
   }
 }
 
-// provider 인스턴스 id는 드라이버 종류와 같다 (t3 contracts providerInstance.ts): Claude = "claudeAgent", Codex = "codex".
-// 기본 모델은 contracts model.ts의 DEFAULT_MODEL_BY_PROVIDER. 새로 등록한 프로젝트는 기본 모델이 없어서
+// provider 인스턴스 id와 기본 모델은 @mshr/t3code의 프로바이더 표(커넥터와 공용)를 쓴다. 새로 등록한 프로젝트는 기본 모델이 없어서
 // thread start가 "Pass modelSelection"으로 실패하므로 --provider/--model을 항상 넘긴다.
-const PROVIDER_IDS: Record<string, string> = { claude: "claudeAgent", codex: "codex" };
-const DEFAULT_MODELS: Record<string, string> = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
 
 /** 에이전트 명령줄에서 provider와 --model을 읽는다. */
 export function parseAgentCommand(command: string): { provider?: string; model?: string } {
@@ -75,14 +73,14 @@ export function parseAgentCommand(command: string): { provider?: string; model?:
   return { provider: kind ? PROVIDER_IDS[kind] : undefined, model: model?.[1] ?? model?.[2] ?? model?.[3] };
 }
 
-/** 우선순위: MSHR_T3_PROVIDER/MSHR_T3_MODEL > 명령줄 > 기본값. 알 수 없으면 던진다 (생략하면 t3가 실패한다). */
+/** 우선순위: MSHR_T3_PROVIDER/MSHR_T3_MODEL > 명령줄 > 기본값. 선택은 @mshr/t3code의 selectModel이 정한다 (커넥터·워크플로와 같은 규칙). */
 export function modelArgs(command: string): string[] {
   const parsed = parseAgentCommand(command);
-  const provider = process.env.MSHR_T3_PROVIDER ?? parsed.provider;
-  if (!provider) throw new Error(`cannot derive a T3 provider from command "${command}": use claude/codex or set MSHR_T3_PROVIDER`);
-  const model = process.env.MSHR_T3_MODEL ?? parsed.model ?? DEFAULT_MODELS[provider];
-  if (!model) throw new Error(`no default model for T3 provider "${provider}": set MSHR_T3_MODEL`);
-  return ["--provider", provider, "--model", model];
+  if (!process.env.MSHR_T3_PROVIDER?.trim() && !parsed.provider) {
+    throw new Error(`cannot derive a T3 provider from command "${command}": use claude/codex or set MSHR_T3_PROVIDER`);
+  }
+  const sel = selectModel(undefined, { lead: parsed.provider, fallbackModel: parsed.model, complete: true });
+  return ["--provider", sel.instanceId!, "--model", sel.model!];
 }
 
 /**

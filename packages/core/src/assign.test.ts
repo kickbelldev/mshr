@@ -40,6 +40,16 @@ const lead: GraphSpec = {
 const status = (id: string) => deriveState(store.events()).nodes.get(id)?.status;
 
 describe("one writer for assignments", () => {
+  it("requires an explicit revoke selector even from untyped callers", async () => {
+    store.append({ type: "plan", graph: lead });
+    await runWorker(store);
+    const task = claimNext(store)!;
+    // JavaScript or JSON callers can omit the selector despite the TypeScript union.
+    // @ts-expect-error missing selection
+    expect(() => transition(store, { type: "revoke", reason: "session unavailable" })).toThrow(/needs a session id/);
+    expect(status(task.id)).toBe("claimed");
+  });
+
   it("writes claim, release, stage and applied events only in assign.ts", () => {
     const offenders: string[] = [];
     const dirs = [SRC, join(SRC, "..", "..", "cli", "src")];

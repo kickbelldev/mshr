@@ -27,7 +27,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@mshr/core": "workspace:*"
+    "@mshr/core": "workspace:*",
+    "@mshr/t3code": "workspace:*"
   },
   "license": "MIT",
   "repository": {

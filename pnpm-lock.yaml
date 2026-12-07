@@ -50,6 +50,9 @@ importers:
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
+      '@mshr/t3code':
+        specifier: workspace:*
+        version: link:../t3code
       '@mshr/term-cmux':
         specifier: workspace:*
         version: link:../term-cmux
@@ -88,6 +91,12 @@ importers:
         specifier: ^4.0.3
         version: 4.0.3
 
+  packages/t3code:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/term-cmux:
     dependencies:
       '@mshr/core':
@@ -111,6 +120,9 @@ importers:
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
+      '@mshr/t3code':
+        specifier: workspace:*
+        version: link:../t3code
 
   packages/ui:
     dependencies:

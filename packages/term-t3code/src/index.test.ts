@@ -103,6 +103,12 @@ describe("t3code adapter", () => {
     expect(starts[4]).toBe(starts[3]);
   });
 
+  it.each(["fast", "default", "deep"])("passes the terminal model alias %s verbatim", (alias) => {
+    process.env.MSHR_T3_PROVIDER = "my-provider";
+    adapter.spawn({ group: "g", name: "m1", cwd: "/w", env: { MSHR_BOOT_FILE: boot }, command: `claude --model ${alias}` });
+    expect(calls()[1]).toContain(`--provider my-provider --model ${alias} `);
+  });
+
   it("fails when the provider cannot be derived", () => {
     const args = { group: "g", name: "m1", cwd: "/w", env: { MSHR_BOOT_FILE: boot }, command: "bash" };
     expect(() => adapter.spawn(args)).toThrow(/MSHR_T3_PROVIDER/);

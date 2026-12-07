@@ -33,10 +33,11 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;
   }
-  const hint = `${connector.hint(tasks.length)} ${clientWaitHint} ${clientFinishHint}`;
+  // 넘긴 뒤 기다리는 법은 클라이언트마다 다를 수 있다 (T3 Code는 턴을 끝내면 깨운다): 커넥터가 정하지 않으면 공통 안내.
+  const hint = `${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
-    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
+    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2), `releaseCommand: ${t.releaseCommand}`]),
     "",
     hint,
   ].join("\n");

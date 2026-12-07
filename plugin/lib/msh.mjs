@@ -4798,18 +4798,18 @@ var require_set = __commonJS({
       }
       static from(schema, iterable, ctx) {
         const { replacer } = ctx;
-        const set2 = new this(schema);
+        const set3 = new this(schema);
         if (iterable && Symbol.iterator in Object(iterable))
           for (let value of iterable) {
             if (typeof replacer === "function")
               value = replacer.call(iterable, value, value);
-            set2.items.push(Pair.createPair(value, null, ctx));
+            set3.items.push(Pair.createPair(value, null, ctx));
           }
-        return set2;
+        return set3;
       }
     };
     YAMLSet.tag = "tag:yaml.org,2002:set";
-    var set = {
+    var set2 = {
       collection: "map",
       identify: (value) => value instanceof Set,
       nodeClass: YAMLSet,
@@ -4828,7 +4828,7 @@ var require_set = __commonJS({
       }
     };
     exports.YAMLSet = YAMLSet;
-    exports.set = set;
+    exports.set = set2;
   }
 });
 
@@ -4935,7 +4935,7 @@ var require_schema3 = __commonJS({
     var merge = require_merge();
     var omap = require_omap();
     var pairs = require_pairs();
-    var set = require_set();
+    var set2 = require_set();
     var timestamp = require_timestamp();
     var schema = [
       map.map,
@@ -4955,7 +4955,7 @@ var require_schema3 = __commonJS({
       merge.merge,
       omap.omap,
       pairs.pairs,
-      set.set,
+      set2.set,
       timestamp.intTime,
       timestamp.floatTime,
       timestamp.timestamp
@@ -4982,7 +4982,7 @@ var require_tags = __commonJS({
     var omap = require_omap();
     var pairs = require_pairs();
     var schema$2 = require_schema3();
-    var set = require_set();
+    var set2 = require_set();
     var timestamp = require_timestamp();
     var schemas = /* @__PURE__ */ new Map([
       ["core", schema.schema],
@@ -5008,7 +5008,7 @@ var require_tags = __commonJS({
       omap: omap.omap,
       pairs: pairs.pairs,
       seq: seq.seq,
-      set: set.set,
+      set: set2.set,
       timestamp: timestamp.timestamp
     };
     var coreKnownTags = {
@@ -5016,7 +5016,7 @@ var require_tags = __commonJS({
       "tag:yaml.org,2002:merge": merge.merge,
       "tag:yaml.org,2002:omap": omap.omap,
       "tag:yaml.org,2002:pairs": pairs.pairs,
-      "tag:yaml.org,2002:set": set.set,
+      "tag:yaml.org,2002:set": set2.set,
       "tag:yaml.org,2002:timestamp": timestamp.timestamp
     };
     function getTags(customTags, schemaName, addMergeTag) {
@@ -11685,9 +11685,15 @@ function decide(state, cmd) {
       return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
     }
     case "revoke": {
-      if (!("ids" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
+      if (!("ids" in cmd) && !("claims" in cmd) && (typeof cmd.session !== "string" || cmd.session === ""))
         throw new Error("revoke by session needs a session id");
-      const ids = [...state.nodes].filter(([id, ns]) => ns.status === "claimed" && ("ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session)).map(([id]) => id);
+      const ids = [...state.nodes].filter(([id, ns]) => {
+        if (ns.status !== "claimed")
+          return false;
+        if ("claims" in cmd)
+          return cmd.claims.some((t) => t.id === id && !!t.claim && t.claim === ns.claimToken);
+        return "ids" in cmd ? cmd.ids.includes(id) : ns.claimSession === cmd.session;
+      }).map(([id]) => id);
       if (ids.length === 0)
         return [];
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id).claimToken ?? ""]));
@@ -14169,14 +14175,14 @@ import { rmSync as rmSync6 } from "node:fs";
 import { join as join13, resolve as resolve6 } from "node:path";
 var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
-function clientGuide(name, intro, dispatch4, setup) {
+function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
   return [
     intro,
     "",
     "1. msh run, then msh wait.",
     `2. When an agent node is ready: msh next --all --client ${name} --limit <free slots> --json`,
-    `3. ${dispatch4}`,
-    `4. ${clientWaitHint}`,
+    `3. ${dispatch5}`,
+    `4. ${wait}`,
     `5. ${clientFinishHint}`,
     "",
     setup
@@ -14212,16 +14218,9 @@ function claimForClient(store, client, opts = {}) {
   return tasks;
 }
 function release2(store, tasks) {
-  if (tasks.length === 0)
-    return;
-  store.withLock(() => {
-    const state = deriveState(store.events());
-    const ids = tasks.filter((t) => t.claim && state.nodes.get(t.id)?.claimToken === t.claim).map((t) => t.id);
-    if (ids.length === 0)
-      return;
-    for (const e of decide(state, { type: "revoke", ids, reason: "could not hand over to the client" }))
-      store.append(e);
-  });
+  const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
+  if (claims.length)
+    transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
 }
 function clientTask(store, task) {
   if (!task.claim)
@@ -14248,6 +14247,7 @@ function clientTask(store, task) {
     id: task.id,
     title: titleOf(task.instruction),
     claim: task.claim,
+    releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...task.model ? { model: task.model } : {},
     prompt,
     ...task.team ? { team: task.team } : {},
@@ -15103,8 +15103,135 @@ var connector3 = {
 };
 var dist_default3 = connector3;
 
+// packages/t3code/dist/index.js
+import { createHash as createHash4 } from "node:crypto";
+
+// packages/t3code/dist/provider.js
+var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
+var DEFAULT_MODELS = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
+var EFFORT_OPTIONS = { claudeAgent: "effort", codex: "reasoningEffort" };
+var TIERS4 = { fast: { effort: "low" }, deep: { effort: "high" } };
+var THREAD_ENV = "T3CODE_THREAD_ID";
+function providerFromEnv(env = process.env) {
+  if (env.CLAUDECODE === "1")
+    return PROVIDER_IDS.claude;
+  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX)
+    return PROVIDER_IDS.codex;
+  return void 0;
+}
+var set = (v) => v?.trim() ? v.trim() : void 0;
+function selectModel(nodeModel, opts = {}) {
+  const env = opts.env ?? process.env;
+  const chosen = set(opts.provider) ?? set(env.MSHR_T3_PROVIDER);
+  const provider = chosen ?? opts.lead;
+  const c = modelChoice(nodeModel, TIERS4);
+  const needModel = opts.complete === true || chosen !== void 0 && chosen !== opts.lead;
+  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider ? DEFAULT_MODELS[provider] : void 0);
+  const instanceId2 = opts.complete ? provider : chosen;
+  const effortOption = provider ? EFFORT_OPTIONS[provider] : void 0;
+  const sel = {
+    ...instanceId2 ? { instanceId: instanceId2 } : {},
+    ...model ? { model } : {},
+    ...c.effort && effortOption ? { options: [{ id: effortOption, value: c.effort }] } : {}
+  };
+  if (opts.complete) {
+    if (!sel.instanceId)
+      throw new Error("no T3 provider: pass a provider instance id or set MSHR_T3_PROVIDER");
+    if (!sel.model)
+      throw new Error(`no default model for T3 provider "${sel.instanceId}": pass a model or set MSHR_T3_MODEL`);
+  }
+  return sel;
+}
+
+// packages/t3code/dist/index.js
+var TOOL = "delegate_task";
+var SERVER = "t3-code";
+var T3_ROLES = ["implementation", "research", "review", "design", "test", "general"];
+var ROLE_ALIASES = {
+  dev: "implementation",
+  developer: "implementation",
+  impl: "implementation",
+  reviewer: "review",
+  qa: "test",
+  tester: "test",
+  researcher: "research",
+  designer: "design"
+};
+function t3Role(role) {
+  if (!role)
+    return void 0;
+  const r = role.toLowerCase();
+  return T3_ROLES.includes(r) ? r : ROLE_ALIASES[r];
+}
+function mshInvocation(argv = process.argv, execPath = process.execPath) {
+  const script = argv[1];
+  return script ? `${shellQuote(execPath)} ${shellQuote(script)}` : void 0;
+}
+function requestId(claim) {
+  return `mshr-${createHash4("sha256").update(claim).digest("hex").slice(0, 32)}`;
+}
+function delegateTarget(sel) {
+  return {
+    ...sel.instanceId ? { providerInstanceId: sel.instanceId } : {},
+    ...sel.model ? { model: sel.model } : {},
+    ...sel.options ? { options: sel.options } : {}
+  };
+}
+function dispatch4(task, ctx, denv = {}) {
+  const env = denv.env ?? process.env;
+  const pick = { provider: ctx.subagent, lead: providerFromEnv(env), env };
+  const target = delegateTarget(selectModel(task.model, pick));
+  let selection;
+  try {
+    selection = selectModel(task.model, { ...pick, complete: true });
+  } catch {
+    selection = null;
+  }
+  const role = t3Role(task.role);
+  const msh = denv.msh ?? mshInvocation();
+  const prompt = msh ? `${task.prompt}
+
+If \`msh\` is not found in your shell, run it as: ${msh}
+` : task.prompt;
+  return {
+    tool: TOOL,
+    server: SERVER,
+    arguments: {
+      task: prompt,
+      title: `msh ${task.id}: ${task.title}`.slice(0, 512),
+      ...role ? { role } : {},
+      // 리드 몫 노드는 리드와 같은 폴더에서 돈다 (msh가 그렇게 배정했다). worktree는 msh 멤버(worktree 격리)의 몫이다.
+      isolation: "shared",
+      mode: "async",
+      // 같은 배정을 두 번 넘겨도 자식은 하나 (T3가 clientRequestId로 거른다). 토큰 자체는 T3 기록에 남기지 않게 해시로.
+      clientRequestId: requestId(task.claim),
+      ...Object.keys(target).length ? { target } : {}
+    },
+    selection
+  };
+}
+var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
+var guide4 = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
+Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
+If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`, `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`, `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
+To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
+Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`, waitHint);
+var connector4 = {
+  name: "t3code",
+  description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
+  envMarkers: [THREAD_ENV],
+  dispatch: (task, ctx) => dispatch4(task, ctx),
+  // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
+  setupFiles: () => ({}),
+  guide: guide4,
+  hint: (n) => n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel.` : "Call delegate_task with dispatch.arguments as given.",
+  waitHint
+};
+var dist_default4 = connector4;
+
 // packages/cli/dist/connectors.js
 var CONNECTORS = {
+  [dist_default4.name]: dist_default4,
   [dist_default2.name]: dist_default2,
   [dist_default3.name]: dist_default3,
   [dist_default.name]: dist_default
@@ -15129,9 +15256,9 @@ function nextForClient(store, given, limitArg, subagent, out) {
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${CLIENT_NAMES} (or set MSHR_CLIENT)`);
   }
-  let connector4;
+  let connector5;
   try {
-    connector4 = connectorFor(name);
+    connector5 = connectorFor(name);
   } catch (e) {
     throw new UsageError(e.message);
   }
@@ -15142,19 +15269,19 @@ function nextForClient(store, given, limitArg, subagent, out) {
   if (subagent !== void 0 && !subagent.trim())
     throw new UsageError("--subagent needs a subagent type");
   const ctx = { root: store.root, ...subagent !== void 0 ? { subagent: subagent.trim() } : {} };
-  const tasks = claimForClient(store, connector4.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector4.dispatch({ ...t, prompt: _prompt }, ctx) }));
+  const tasks = claimForClient(store, connector5.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector5.dispatch({ ...t, prompt: _prompt }, ctx) }));
   if (tasks.length === 0) {
-    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector4.name, tasks: [] });
+    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector5.name, tasks: [] });
     return 0;
   }
-  const hint = `${connector4.hint(tasks.length)} ${clientWaitHint} ${clientFinishHint}`;
+  const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text2 = [
-    `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector4.name} subagents:`,
-    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2)]),
+    `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
+    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2), `releaseCommand: ${t.releaseCommand}`]),
     "",
     hint
   ].join("\n");
-  out(text2, { client: connector4.name, tasks, hint });
+  out(text2, { client: connector5.name, tasks, hint });
   return 0;
 }
 function connect(given, replace, out) {
@@ -15167,15 +15294,15 @@ function connect(given, replace, out) {
     });
     return 0;
   }
-  let connector4;
+  let connector5;
   try {
-    connector4 = connectorFor(given);
+    connector5 = connectorFor(given);
   } catch (e) {
     throw new UsageError(e.message);
   }
   const root = projectRoot(process.cwd()) ?? process.cwd();
   const files = [];
-  for (const [rel, content] of Object.entries(connector4.setupFiles())) {
+  for (const [rel, content] of Object.entries(connector5.setupFiles())) {
     const path2 = join20(root, rel);
     const now = existsSync13(path2) ? readFileSync19(path2, "utf8") : void 0;
     if (now === content)
@@ -15188,8 +15315,8 @@ function connect(given, replace, out) {
       files.push({ path: rel, state: "written" });
     }
   }
-  const lines = files.map((f) => f.state === "kept" ? `kept ${f.path} (it differs from the one msh writes; ${mshCommand(`connect ${connector4.name} --replace`)} overwrites it)` : `${f.state} ${f.path}`);
-  out([...lines, "", connector4.guide].join("\n"), { client: connector4.name, root, files, guide: connector4.guide });
+  const lines = files.map((f) => f.state === "kept" ? `kept ${f.path} (it differs from the one msh writes; ${mshCommand(`connect ${connector5.name} --replace`)} overwrites it)` : `${f.state} ${f.path}`);
+  out([...lines, "", connector5.guide].join("\n"), { client: connector5.name, root, files, guide: connector5.guide });
   return 0;
 }
 
@@ -15376,7 +15503,7 @@ var adapter = {
     return "look at the cmux window (each member is a split)";
   }
 };
-var dist_default4 = adapter;
+var dist_default5 = adapter;
 
 // packages/term-herdr/dist/index.js
 import { randomBytes } from "node:crypto";
@@ -15462,7 +15589,7 @@ var adapter2 = {
     return "hc ls, then hc attach <address> (ctrl+\\ detaches)";
   }
 };
-var dist_default5 = adapter2;
+var dist_default6 = adapter2;
 
 // packages/term-orca/dist/index.js
 var bin3 = () => process.env.MSHR_ORCA_BIN ?? "orca";
@@ -15561,7 +15688,7 @@ var adapter3 = {
     return "open Orca (each member is a terminal named after it)";
   }
 };
-var dist_default6 = adapter3;
+var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -15586,8 +15713,6 @@ function t3(args, input) {
     throw e;
   }
 }
-var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
-var DEFAULT_MODELS = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
 function parseAgentCommand(command) {
   const kind = command.match(/(?:^|[\s/;&|])(claude|codex)(?=\s|$)/)?.[1];
   const model = command.match(/(?:--model|-m)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s"']+))/);
@@ -15595,13 +15720,11 @@ function parseAgentCommand(command) {
 }
 function modelArgs(command) {
   const parsed = parseAgentCommand(command);
-  const provider = process.env.MSHR_T3_PROVIDER ?? parsed.provider;
-  if (!provider)
+  if (!process.env.MSHR_T3_PROVIDER?.trim() && !parsed.provider) {
     throw new Error(`cannot derive a T3 provider from command "${command}": use claude/codex or set MSHR_T3_PROVIDER`);
-  const model = process.env.MSHR_T3_MODEL ?? parsed.model ?? DEFAULT_MODELS[provider];
-  if (!model)
-    throw new Error(`no default model for T3 provider "${provider}": set MSHR_T3_MODEL`);
-  return ["--provider", provider, "--model", model];
+  }
+  const sel = selectModel(void 0, { lead: parsed.provider, fallbackModel: parsed.model, complete: true });
+  return ["--provider", sel.instanceId, "--model", sel.model];
 }
 function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
@@ -15701,10 +15824,10 @@ var adapter4 = {
     return "open the thread in T3 Code (desktop app or web app on http://localhost:3773); `t3 thread list --project <folder>` shows ids";
   }
 };
-var dist_default7 = adapter4;
+var dist_default8 = adapter4;
 
 // packages/cli/dist/members.js
-var BUNDLED = { cmux: dist_default4, herdr: dist_default5, orca: dist_default6, t3code: dist_default7 };
+var BUNDLED = { cmux: dist_default5, herdr: dist_default6, orca: dist_default7, t3code: dist_default8 };
 async function adapterFor(name) {
   return BUNDLED[name] ?? loadAdapter(name);
 }
@@ -15936,6 +16059,7 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
   msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
   msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
   msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
@@ -16116,9 +16240,13 @@ async function main(argv) {
       const store = requireStore();
       if (rest.length === 0)
         needId(rest);
-      const events = transition(store, { type: "revoke", ids: rest, reason: "msh release" });
+      const claim = values.claim;
+      if (claim !== void 0 && (!claim || rest.length !== 1))
+        throw new UsageError("release --claim needs one node id and a nonempty token");
+      const target = claim === void 0 ? { ids: rest } : { claims: [{ id: rest[0], claim }] };
+      const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
       const released = events.flatMap((e) => e.type === "release" ? e.ids : []);
-      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (not claimed)", { ok: true, released });
+      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
       return 0;
     }
     case "worktrees": {

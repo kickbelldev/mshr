@@ -1,10 +1,16 @@
 import antigravity from "@mshr/antigravity";
 import claudeCode from "@mshr/claude-code";
 import codex from "@mshr/codex";
+import t3code from "@mshr/t3code";
 import type { ClientConnector } from "@mshr/core";
 
-/** 클라이언트 커넥터. 이름 → 구현 (정적으로 가져와 번들에도 들어가게 한다). */
+/**
+ * 클라이언트 커넥터. 이름 → 구현 (정적으로 가져와 번들에도 들어가게 한다).
+ * 순서가 detectClient의 우선순위다: T3 Code가 맨 앞이다. T3 스레드의 에이전트는 Claude Code·Codex·Antigravity라서 그 표시도 함께 남기지만,
+ * T3 안에서는 노드를 T3의 위임 스레드로 넘긴다.
+ */
 export const CONNECTORS: Record<string, ClientConnector> = {
+  [t3code.name]: t3code,
   [claudeCode.name]: claudeCode,
   [codex.name]: codex,
   [antigravity.name]: antigravity,

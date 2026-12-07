@@ -1,12 +1,12 @@
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { claimNext, type AgentTask } from "./agent.js";
-import { decide } from "./assign.js";
-import { finishCommands } from "./commands.js";
+import { transition } from "./assign.js";
+import { finishCommands, mshCommand } from "./commands.js";
 import { resultFile, writeUpstream } from "./engine.js";
 import { readNotes } from "./notes.js";
 import { buildPrompt } from "./runners.js";
-import { deriveState, type GraphState } from "./state.js";
+import type { GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
@@ -15,7 +15,7 @@ import type { Store } from "./store.js";
  * 그래서 작업이 클라이언트 화면에 보이고, 사람이 중간에 보고 끼어들 수 있다.
  *
  * 코어는 클라이언트를 모른다: 배정과 프롬프트(이 파일), 모델 등급(model.ts)까지만 맡는다.
- * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex, @mshr/antigravity)가 이 인터페이스로 구현한다.
+ * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex, @mshr/antigravity, @mshr/t3code)가 이 인터페이스로 구현한다.
  */
 export interface ClientConnector {
   readonly name: string;
@@ -42,20 +42,25 @@ export interface ClientConnector {
   readonly guide: string;
   /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
   hint(n: number): string;
+  /**
+   * 넘긴 뒤 리드가 기다리는 법과, 넘기기가 거절됐을 때 할 일. 없으면 clientWaitHint (슬롯이 빌 때까지 들고 있다가 msh wait).
+   * 클라이언트가 리드를 깨워 주는 경우(T3 Code)처럼 공통 안내가 맞지 않을 때만 준다.
+   */
+  readonly waitHint?: string;
 }
 
 /** Shared instructions for the lead after claiming host tasks. */
 export const clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 export const clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
 
-export function clientGuide(name: string, intro: string, dispatch: string, setup: string): string {
+export function clientGuide(name: string, intro: string, dispatch: string, setup: string, wait: string = clientWaitHint): string {
   return [
     intro,
     "",
     "1. msh run, then msh wait.",
     `2. When an agent node is ready: msh next --all --client ${name} --limit <free slots> --json`,
     `3. ${dispatch}`,
-    `4. ${clientWaitHint}`,
+    `4. ${wait}`,
     `5. ${clientFinishHint}`,
     "",
     setup,
@@ -101,6 +106,8 @@ export interface ClientTask {
   role?: string;
 }
 
+type ClaimedClientTask = ClientTask & { releaseCommand: string };
+
 export interface ClaimForClientOptions {
   /** 한 번에 가져갈 최대 개수. 없으면 준비된 리드 몫 전부. */
   limit?: number;
@@ -111,8 +118,8 @@ export interface ClaimForClientOptions {
  * 한 번에 준비된 노드들은 서로 기다리지 않으므로 한꺼번에 병렬로 넘겨도 된다.
  * claim은 리드의 것이고 클라이언트 이름이 붙는다: msh wait는 그동안 idle로 보지 않고, 리드는 토큰으로 대신 끝낼 수 있다.
  */
-export function claimForClient(store: Store, client: string, opts: ClaimForClientOptions = {}): ClientTask[] {
-  const tasks: ClientTask[] = [];
+export function claimForClient(store: Store, client: string, opts: ClaimForClientOptions = {}): ClaimedClientTask[] {
+  const tasks: ClaimedClientTask[] = [];
   const limit = opts.limit ?? Infinity;
   try {
     while (tasks.length < limit) {
@@ -135,17 +142,12 @@ export function claimForClient(store: Store, client: string, opts: ClaimForClien
 
 /** 이번 호출에서 잡은 배정을 푼다. 그 사이 다른 배정이 됐으면(토큰이 다르면) 그대로 둔다. */
 function release(store: Store, tasks: { id: string; claim?: string }[]): void {
-  if (tasks.length === 0) return;
-  store.withLock(() => {
-    const state = deriveState(store.events());
-    const ids = tasks.filter((t) => t.claim && state.nodes.get(t.id)?.claimToken === t.claim).map((t) => t.id);
-    if (ids.length === 0) return;
-    for (const e of decide(state, { type: "revoke", ids, reason: "could not hand over to the client" })) store.append(e);
-  });
+  const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
+  if (claims.length) transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
 }
 
 /** claim한 노드를 서브에이전트용 작업으로 (스스로 msh done/fail로 끝내는 프롬프트). */
-function clientTask(store: Store, task: AgentTask): ClientTask {
+function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
   if (!task.claim) throw new Error(`${task.id}: no claim to hand over`);
   // cwd와 model은 claim 때 지시문과 함께 확정한 값(task)을 쓴다. 지금 그래프를 다시 읽지 않는다.
   const resultPath = resultFile(store, task.id, task.claim);
@@ -170,6 +172,7 @@ function clientTask(store: Store, task: AgentTask): ClientTask {
     id: task.id,
     title: titleOf(task.instruction),
     claim: task.claim,
+    releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...(task.model ? { model: task.model } : {}),
     prompt,
     ...(task.team ? { team: task.team } : {}),
