@@ -35,8 +35,14 @@ mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById
  * 같은 주소면 플러그인을 다시 설치해도 옛 화면을 그대로 띄운다.
  */
 export const MAP_VIEW_URI = `ui://mshr/map-${createHash("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
-/** 옛 주소. 이 주소를 기억하는 호스트에도 지금 화면을 준다. */
-export const LEGACY_MAP_VIEW_URI = "ui://mshr/map.html";
+/**
+ * 지도 화면의 주소인지. 주소는 화면 코드마다 바뀌지만 가리키는 화면은 하나다:
+ * 호스트가 예전 대화에 저장해 둔 옛 주소(이전 버전의 해시, 해시 없는 ui://mshr/map.html)로 다시 읽어도 지금 화면을 준다.
+ * 그래서 주소 목록을 쌓지 않고 모양으로 판정한다. 화면을 내주는 쪽(msh mcp)은 이것만 쓴다.
+ */
+export function isMapViewUri(uri: unknown): uri is string {
+  return typeof uri === "string" && /^ui:\/\/mshr\/map(?:-[0-9a-f]{12})?\.html$/.test(uri);
+}
 export const MAP_VIEW_MIME = "text/html;profile=mcp-app";
 
 /** MCP Apps 화면 (Claude 사이드 패널·대화 안 화면, ChatGPT·Codex 사이드바). */

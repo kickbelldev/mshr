@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { MAP_UI_JS } from "./app.generated.js";
 import { MAP_DATA_TOOL } from "./contract.js";
-import { MAP_VIEW_URI, mapViewHtml, renderMapHtml, scriptJson } from "./page.js";
+import { isMapViewUri, MAP_VIEW_URI, mapViewHtml, renderMapHtml, scriptJson } from "./page.js";
 
 describe("map pages", () => {
   it("names the view by its code so hosts that cache screens by address load a new one", () => {
     expect(MAP_VIEW_URI).toMatch(/^ui:\/\/mshr\/map-[0-9a-f]{12}\.html$/);
+  });
+
+  it("serves the current view at any address a host saved from an earlier version", () => {
+    // ui://mshr/map-799d414d0585.html: main(ef41b00)이 알려 주던 주소. 예전 대화가 이 주소로 다시 읽는다.
+    for (const uri of [MAP_VIEW_URI, "ui://mshr/map-799d414d0585.html", "ui://mshr/map.html"]) expect(isMapViewUri(uri)).toBe(true);
+    for (const uri of ["ui://mshr/other.html", "ui://mshr/map-xyz.html", "ui://other/map.html", "ui://mshr/map.html?x", undefined]) expect(isMapViewUri(uri)).toBe(false);
   });
 
   it("embeds the map UI in the view, which reads the map through the app-only tool", () => {

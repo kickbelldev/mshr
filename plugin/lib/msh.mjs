@@ -14393,7 +14393,9 @@ mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById
 `;
 }
 var MAP_VIEW_URI = `ui://mshr/map-${createHash3("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
-var LEGACY_MAP_VIEW_URI = "ui://mshr/map.html";
+function isMapViewUri(uri) {
+  return typeof uri === "string" && /^ui:\/\/mshr\/map(?:-[0-9a-f]{12})?\.html$/.test(uri);
+}
 var MAP_VIEW_MIME = "text/html;profile=mcp-app";
 function mapViewHtml(version) {
   return `<!doctype html>
@@ -14812,7 +14814,7 @@ function mcpHandler({ version, run }) {
       case "resources/templates/list":
         return ok({ resourceTemplates: [] });
       case "resources/read":
-        if (params.uri !== MAP_VIEW_URI && params.uri !== LEGACY_MAP_VIEW_URI)
+        if (!isMapViewUri(params.uri))
           return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
         return ok({
           contents: [

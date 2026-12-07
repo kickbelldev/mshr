@@ -34,10 +34,13 @@ describe("mshr_map", () => {
     const handle = mcpHandler({ version: "0", run: async () => ({ code: 0, stdout: "", stderr: "" }) });
     const tools = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })) as any).result.tools;
     expect(tools.find((t: any) => t.name === "mshr_map")._meta).toMatchObject({ ui: { resourceUri: MAP_URI }, "openai/outputTemplate": MAP_URI });
-    for (const uri of [MAP_URI, "ui://mshr/map.html"]) {
+    // 799d414d0585: 이전 버전(main ef41b00)의 화면 주소. 예전 대화가 저장해 둔 주소로 다시 읽어도 지금 화면이 열린다.
+    for (const uri of [MAP_URI, "ui://mshr/map-799d414d0585.html", "ui://mshr/map.html"]) {
       const res = (await handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri } })) as any;
       expect(res.result.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
     }
+    const other = (await handle({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://mshr/other.html" } })) as any;
+    expect(other.error.code).toBe(-32002);
   });
 });
 

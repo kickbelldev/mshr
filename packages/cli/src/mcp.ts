@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 
 import type { MapData } from "@mshr/core";
-import { LEGACY_MAP_VIEW_URI, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml } from "@mshr/ui";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { USAGE_EXIT } from "./input.js";
@@ -243,7 +243,7 @@ export function mcpHandler({ version, run }: Deps) {
       case "resources/templates/list":
         return ok({ resourceTemplates: [] });
       case "resources/read":
-        if (params.uri !== MAP_VIEW_URI && params.uri !== LEGACY_MAP_VIEW_URI) return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
+        if (!isMapViewUri(params.uri)) return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
         return ok({
           contents: [
             {
