@@ -180,8 +180,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
 | 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터. 헤드리스 러너가 없는 Antigravity의 flash/pro 매핑은 해당 커넥터가 소유한다. |
 | 헤드리스 러너 해석 | 러너 이름 | `core/runners.ts` (`resolveNodeRunner`, `resolveRunner`, `routeOf`, `ownerLabel`) | `resolveNodeRunner` | `routeOf`, `runnerName` | | | `engine.ts`, `explain.ts`, `map.ts`, `render.ts` |
-| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법(`hint`)도 커넥터가 정한다 | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저) | | | `msh next --all`, `msh connect` |
-| T3 Code 프로바이더 표 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (인스턴스 id, 기본 모델, 추론 강도 옵션 id, 리드 프로바이더 감지) | | | | | T3 커넥터, `@mshr/term-t3code` |
+| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 `msh release`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저) | | | `msh next --all`, `msh connect` |
+| T3 프로바이더·모델 선택 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (`selectModel`: 인스턴스 id·기본 모델·추론 강도 옵션·T3 등급표 `TIERS`, 리드 프로바이더 감지). Core `CLIENT_TIERS`에는 넣지 않는다 (러너 이름으로도 찾는 표라 같은 이름의 사용자 러너에 번진다) | `selectModel` | | | | T3 커넥터(`delegate_task` target), `@mshr/term-t3code` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
@@ -324,6 +324,8 @@ nodes:
 cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출력 해시)
 ```
 
+- 필수 JSON 결과 설명과 planner 여부는 프롬프트·완료 검증과 같은 의미로 키에 반영한다. 결과 요구가 없는 기존 노드는 키가 유지된다. planner 캐시는 현재 그래프에 이미 반영된 수정안이거나 지금도 적용할 수 있는 수정안일 때 재사용한다.
+- 호스트 작업은 배정 전에 캐시를 조회하므로 Claude Code, Codex, Antigravity가 같은 캐시를 공유한다. 역할 메모를 바꾼 뒤 이미 끝난 리뷰에 새 지침을 적용하려면 해당 노드를 명시적으로 다시 실행한다.
 - 키가 같은 성공 결과가 있으면 실행하지 않고 `cached`로 표시한다.
 - 상위 노드를 다시 돌렸는데 출력 해시가 같으면 하위 노드의 키도 같으므로 자연히 건너뛴다.
 - run 노드의 출력 해시는 종료 코드 + stdout/stderr 기준(`fingerprint: exit`면 종료 코드만). 결과(`result`)가 있으면 그것도 넣는다.

@@ -55,7 +55,12 @@ async function drive(gen: Generator<Eff, unknown, unknown>): Promise<unknown> {
 class Stopped extends Error {}
 
 /** 흉내 T3 런타임과 생성된 워크플로를 싣는다. agentDoes: 노드 id → 자식 스레드가 할 일. */
-async function loadWorkflow(agentDoes: (id: string, brief: string) => { recordsItself: boolean; reply: string }) {
+type Answers = (name: string) => string;
+async function loadWorkflow(
+  agentDoes: (id: string, brief: string) => { recordsItself: boolean; reply: string },
+  answer: Answers = (name) => (name.startsWith("stuck/") ? "release" : "continue"),
+) {
+  const models: unknown[] = [];
   const names: string[] = [];
   const asked: string[] = [];
   const once = (name: string) => {
@@ -74,9 +79,10 @@ async function loadWorkflow(agentDoes: (id: string, brief: string) => { recordsI
         return { outcome: "failed", reason: String(err) };
       }
     });
-  const agentTry = (name: string, o: { brief: string; title: string }) =>
+  const agentTry = (name: string, o: { brief: string; title: string; model?: unknown }) =>
     eff(async () => {
       once(name);
+      models.push(o.model);
       const id = o.title.match(/^msh ([^:]+):/)![1]!;
       const job = agentDoes(id, o.brief);
       if (job.recordsItself) {
@@ -90,7 +96,7 @@ async function loadWorkflow(agentDoes: (id: string, brief: string) => { recordsI
     workflow: (name: string, _o: unknown, body: (p: unknown) => Eff) => (def = { name, body }),
     step,
     agent: { try: agentTry },
-    ask: (name: string) => eff(async () => (once(name), asked.push(name), { _tag: "Some", value: { choice: "continue" } })),
+    ask: (name: string) => eff(async () => (once(name), asked.push(name), { _tag: "Some", value: { choice: answer(name) } })),
     stop: (reason: string) => eff(async () => Promise.reject(new Stopped(reason))),
     title: () => eff(async () => undefined),
   };
@@ -114,7 +120,7 @@ async function loadWorkflow(agentDoes: (id: string, brief: string) => { recordsI
   const file = join(dir, `wf-${names.length}-${Date.now()}.mjs`);
   writeFileSync(file, js);
   await import(pathToFileURL(file).href);
-  return { def: def!, names, asked };
+  return { def: def!, names, asked, models };
 }
 
 describe("T3 Code workflow driver (experimental)", () => {
@@ -123,7 +129,7 @@ describe("T3 Code workflow driver (experimental)", () => {
     msh("add", "c", "--agent", "Write c");
     msh("add", "b", "--agent", "Combine a", "--needs", "a");
     const seen: string[] = [];
-    const { def, names } = await loadWorkflow((id) => {
+    const { def, names, models } = await loadWorkflow((id) => {
       seen.push(id);
       // c는 msh done을 잊는다: 드라이버가 배정 토큰으로 대신 끝낸다.
       return { recordsItself: id !== "c", reply: `${id} reply` };
@@ -139,14 +145,51 @@ describe("T3 Code workflow driver (experimental)", () => {
     expect(msh("show", "c")).toContain("c reply");
     expect(names[0]).toBe("run");
     expect(names.filter((n) => n.startsWith("node/"))).toHaveLength(3);
+    // 모델 선택은 msh(@mshr/t3code)가 한 번 정한 것을 그대로 쓴다.
+    expect(models).toEqual([0, 1, 2].map(() => ({ instanceId: "claudeAgent", model: "claude-opus-5-5" })));
   }, 60_000);
 
-  it("asks a person when a node fails, and stops once nothing can run", async () => {
+  it("never leaves a node claimed: a refused fallback done becomes a failure a person is asked about", async () => {
+    // 결과(JSON)가 필요한 노드에서 스레드가 msh done을 잊으면, 드라이버의 done은 결과가 없어 거절된다.
+    writeFileSync(join(dir, "mshr.yaml"), "version: 1\nnodes:\n  pick:\n    agent: Pick a color\n    result: \"the color as a JSON object with key color\"\n");
+    msh("plan");
+    const { def, asked } = await loadWorkflow(() => ({ recordsItself: false, reply: "blue" }), (name) => (name.startsWith("failed/") ? "stop" : "release"));
+    await expect(def.body({ root: dir }).run()).rejects.toThrow(/a node failed/);
+    expect(asked).toEqual(["failed/2"]);
+    const status = JSON.parse(msh("status", "--json")) as { nodes: Record<string, { status: string }> };
+    expect(status.nodes.pick!.status).toBe("failed");
+  }, 60_000);
+
+  it("keeps the chosen provider instance, and stops with the claims handed back when it has no model", async () => {
+    msh("add", "a", "--agent", "Write a");
+    const custom = await loadWorkflow(() => ({ recordsItself: true, reply: "" }));
+    await expect(custom.def.body({ root: dir, provider: "my-claude" }).run()).rejects.toThrow(/no model for T3 provider "my-claude"/);
+    expect(JSON.parse(msh("status", "--json")).nodes.a.status).toBe("ready");
+    const given = await loadWorkflow(() => ({ recordsItself: true, reply: "" }));
+    await expect(given.def.body({ root: dir, provider: "my-claude", model: "claude-x" }).run()).resolves.toBe("all nodes finished");
+    expect(given.models).toEqual([{ instanceId: "my-claude", model: "claude-x" }]);
+  }, 60_000);
+
+  it("refuses a limit that could never claim anything", async () => {
+    msh("add", "a", "--agent", "Write a");
+    const { def, names } = await loadWorkflow(() => ({ recordsItself: true, reply: "" }));
+    await expect(def.body({ root: dir, limit: 0 }).run()).rejects.toThrow(/positive integer/);
+    expect(names).toEqual([]);
+  });
+
+  it("asks a person when a node fails, and asks again instead of stopping on an idle graph that still has a failure", async () => {
     msh("add", "broken", "--run", "exit 3");
     msh("add", "after", "--agent", "Use broken", "--needs", "broken");
-    const { def, asked } = await loadWorkflow(() => ({ recordsItself: true, reply: "" }));
-    await expect(def.body({ root: dir }).run()).rejects.toThrow(/stopped: idle/);
-    expect(asked).toEqual(["failed/1"]);
+    msh("add", "free", "--agent", "Independent work");
+    let n = 0;
+    const { def, asked } = await loadWorkflow(
+      () => ({ recordsItself: true, reply: "" }),
+      (name) => (name.startsWith("failed/") && n++ > 0 ? "stop" : "continue"),
+    );
+    await expect(def.body({ root: dir }).run()).rejects.toThrow(/a node failed/);
+    // 실패가 independent 노드 준비와 겹쳐 wait가 agent를 먼저 알려도, 끝내기 전에 남은 실패를 다시 묻는다.
+    expect(asked.filter((a) => a.startsWith("failed/"))).toHaveLength(2);
+    expect(JSON.parse(msh("status", "--json")).nodes.free.status).toBe("succeeded");
   }, 60_000);
 
   it("writes the workflow only on the explicit opt-in, and marks it experimental", () => {

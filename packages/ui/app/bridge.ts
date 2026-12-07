@@ -9,12 +9,11 @@
 import type { MapData } from "@mshr/core";
 import { Latest } from "@mshr/core/latest";
 
-import { MAP_DATA_TOOL, type MapResult } from "../src/contract.js";
+import { MAP_DATA_TOOL, nextMapQuery, type MapResult, type MapTarget } from "../src/contract.js";
 import { type Controls, mount } from "./app.js";
 
 type Json = Record<string, unknown>;
-type Target = { cwd?: string; graph?: string };
-type MapView = { target?: Target; map: MapData | null; live: boolean; message?: string };
+type MapView = { target?: MapTarget; map: MapData | null; live: boolean; message?: string };
 
 interface Host {
   theme?: string;
@@ -24,7 +23,7 @@ interface Host {
 
 /** 화면 상태. 호스트와 떼어 시험할 수 있게 따로 둔다. */
 export class MapState {
-  args: Target = {};
+  args: MapTarget = {};
   view: MapView = { map: null, live: false, message: "Waiting for the graph…" };
   projects: string[] = [];
   /** 마지막 조회만 화면과 타이머를 바꾼다 (패널과 같은 규칙, @mshr/core/latest). */
@@ -34,7 +33,7 @@ export class MapState {
     this.target({ cwd: project });
   }
 
-  target(args: Target): void {
+  target(args: MapTarget): void {
     if (args.cwd === this.args.cwd && args.graph === this.args.graph) return;
     this.args = args;
     this.reads.supersede();
@@ -54,11 +53,11 @@ export class MapState {
   /** 결과가 가리키는 프로젝트·그래프를 다음 조회 대상으로 삼는다. */
   aim(result: MapResult): { fellBack: boolean } {
     const data = result.structuredContent ?? {};
-    // 최근 프로젝트를 못 찾아 기본 폴더를 본 결과에는 묶이지 않는다: 다음 새로 고침도 인자 없이 최근 프로젝트를 찾는다.
-    const fellBack = !!data.error && data.picked === false;
-    // 보고 있는 그래프를 다음 조회에도 그대로 보낸다. 기본 그래프는 ""로: 서버가 최근 그래프로 바꾸지 않게.
-    if (fellBack) this.target(data.graph == null ? {} : { graph: data.graph });
-    else if (data.cwd) this.target(data.graph == null ? { cwd: data.cwd } : { cwd: data.cwd, graph: data.graph });
+    // 이전 서버의 결과에는 다음 조회 인자가 없어 선택 정보로 복원한다.
+    const missing = !!data.error && data.picked === false;
+    const next = data.nextQuery ?? (data.cwd || missing ? nextMapQuery(data, missing) : undefined);
+    if (next) this.target(next);
+    const fellBack = !!data.error && next !== undefined && next.cwd === undefined;
     if (Array.isArray(data.projects)) this.projects = data.projects;
     return { fellBack };
   }
@@ -90,6 +89,7 @@ export class MapState {
   take(result: MapResult): { map: MapData | null; live: boolean; message?: string; again: number } {
     const data = result.structuredContent ?? {};
     if (result.isError) {
+      if (data.nextQuery) this.target(data.nextQuery);
       const reason = data.error || result.content?.map((item) => item.text).join("\n") || "tool call failed";
       const again = this.failed(reason);
       return { ...this.view, again };
@@ -209,7 +209,7 @@ export function connect(el: HTMLElement, version: string): void {
     if (m.method === "ui/notifications/tool-input") {
       clearTimeout(timer);
       state.reads.supersede();
-      state.target((m.params?.arguments ?? {}) as Target);
+      state.target((m.params?.arguments ?? {}) as MapTarget);
       draw();
       return;
     }

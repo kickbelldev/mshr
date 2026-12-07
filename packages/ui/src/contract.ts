@@ -9,6 +9,8 @@ import type { MapData } from "@mshr/core";
  */
 export const MAP_DATA_TOOL = "mshr_map_data";
 
+export type MapTarget = { cwd?: string; graph?: string };
+
 /** mshr_map·MAP_DATA_TOOL 결과의 structuredContent. */
 export interface MapContent {
   /** 본 프로젝트 폴더 */
@@ -17,6 +19,8 @@ export interface MapContent {
   picked?: boolean;
   /** 본 그래프. ""는 기본 그래프, null은 볼 그래프가 아직 없음 */
   graph?: string | null;
+  /** 다음 조회에 그대로 보낼 인자. 이전 서버는 이 필드를 생략한다. */
+  nextQuery?: MapTarget;
   /** 실행 중인 노드가 있어 자주 다시 읽어야 한다 */
   live?: boolean;
   /** 아직 끝나지 않았다 (가끔 다시 읽는다) */
@@ -36,4 +40,12 @@ export interface MapResult {
   isError?: boolean;
   content?: { type: string; text?: string }[];
   structuredContent?: MapContent;
+}
+
+/** 그래프가 없고 프로젝트를 자동으로 골랐으면 다음 조회에서도 최근 프로젝트를 찾는다. */
+export function nextMapQuery(selection: Pick<MapContent, "cwd" | "picked" | "graph">, missing: boolean): MapTarget {
+  return {
+    ...(selection.cwd && !(missing && selection.picked === false) ? { cwd: selection.cwd } : {}),
+    ...(selection.graph != null ? { graph: selection.graph } : {}),
+  };
 }

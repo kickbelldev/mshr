@@ -74,7 +74,10 @@ const handler = (n: MapNode) => {
 };
 const who = (n: MapNode) => {
   if (n.kind !== "agent" || !n.owner) return undefined;
-  return n.model ? `${n.owner} · ${n.model}` : n.owner;
+  const settings = Object.entries(n.modelEnv ?? {})
+    .filter(([name, value]) => value && name !== "MSHR_MODEL_TIER")
+    .map(([name, value]) => `${name}=${value}`);
+  return [n.owner, n.model, ...settings].filter(Boolean).join(" · ");
 };
 
 /**

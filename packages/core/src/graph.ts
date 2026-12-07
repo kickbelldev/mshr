@@ -1,4 +1,4 @@
-import { HOST, PRESET_RUNNERS } from "./runners.js";
+import { HOST, resolveRunner } from "./runners.js";
 import { shellQuote } from "./terminal.js";
 import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
@@ -29,6 +29,9 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     errors.push({ message: "graph must have a `nodes` map" });
     return errors;
   }
+  if (graph.runner !== undefined && graph.runner !== HOST && !resolveRunner(graph, graph.runner)) {
+    errors.push({ message: `unknown runner: ${graph.runner} (graph default)` });
+  }
   const ids = Object.keys(graph.nodes);
   for (const id of ids) {
     const node = graph.nodes[id]!;
@@ -51,9 +54,9 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.timeout !== undefined && !(typeof node.timeout === "number" && node.timeout > 0)) {
       errors.push({ node: id, message: "timeout must be a positive number of seconds" });
     }
-    const runner = node.runner ?? graph.runner;
+    const runner = node.runner;
     if (node.runner !== undefined && hasRun) errors.push({ node: id, message: "`runner` only applies to agent nodes" });
-    if (runner !== undefined && runner !== HOST && !(runner in PRESET_RUNNERS) && !(runner in (graph.runners ?? {}))) {
+    if (runner !== undefined && runner !== HOST && !resolveRunner(graph, runner)) {
       errors.push({ node: id, message: `unknown runner: ${runner}` });
     }
     if (node.retries !== undefined && !(Number.isInteger(node.retries) && node.retries >= 0)) {
@@ -185,7 +188,7 @@ function validateTeams(graph: GraphSpec): ValidationError[] {
   const teams = Object.entries(graph.teams ?? {});
   for (const [name, team] of teams) {
     if (!ID_PATTERN.test(name)) errors.push({ message: `invalid team name: ${name}` });
-    if (team.runner !== undefined && team.runner !== HOST && !(team.runner in PRESET_RUNNERS) && !(team.runner in (graph.runners ?? {}))) {
+    if (team.runner !== undefined && team.runner !== HOST && !resolveRunner(graph, team.runner)) {
       errors.push({ message: `team ${name}: unknown runner ${team.runner}` });
     }
     if (team.isolation !== undefined && !ISOLATIONS.includes(team.isolation)) {
