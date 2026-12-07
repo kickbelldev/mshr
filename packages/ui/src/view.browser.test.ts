@@ -3,6 +3,7 @@
  * 브라우저는 Playwright가 받아 둔 Chromium을 먼저 쓰고, 없으면 로컬에 설치된 Chrome을 쓴다.
  */
 import type { MapData, MapNode } from "@mshr/core";
+import { phaseOf } from "@mshr/core/phase";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -20,17 +21,21 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const node = (id: string, needs: string[], extra: Partial<MapNode> = {}): MapNode => ({
-  id,
-  title: `Step ${id.toUpperCase()}`,
-  kind: "run",
-  text: `echo ${id}`,
-  needs,
-  status: "succeeded",
-  origin: 0,
-  segments: [{ kind: "run", start: needs.length, end: needs.length + 1, status: "succeeded" }],
-  ...extra,
-});
+const node = (id: string, needs: string[], extra: Partial<MapNode> = {}): MapNode => {
+  const n = {
+    id,
+    title: `Step ${id.toUpperCase()}`,
+    kind: "run" as const,
+    text: `echo ${id}`,
+    needs,
+    status: "succeeded",
+    origin: 0,
+    segments: [{ kind: "run" as const, start: needs.length, end: needs.length + 1, status: "succeeded" as const }],
+    ...extra,
+  };
+  // msh map --json처럼 core가 정한 단계를 싣는다 (extra로 바꾼 status·kind·route까지 반영해서).
+  return { ...n, phase: phaseOf(n) };
+};
 
 /** 직렬 다섯 단계, 마지막은 리드 에이전트를 기다린다. 넓은 화면에서 상세 패널이 열리면 그래프가 세로로 바뀐다. */
 const serial: MapData = {

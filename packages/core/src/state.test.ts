@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Event, TimedEvent } from "./events.js";
-import { deriveState } from "./state.js";
+import { deriveState, isDepSatisfied, isRequiredFailure, launchable } from "./state.js";
 import type { GraphSpec } from "./types.js";
 
 const graph: GraphSpec = { nodes: { a: { run: "true" }, b: { agent: "do b", needs: ["a"] } } };
@@ -76,5 +76,41 @@ describe("deriveState", () => {
       ]),
     );
     expect(s.nodes.get("a")).toMatchObject({ status: "succeeded", attempts: 2, totalCostUsd: 0.35 });
+  });
+});
+
+describe("dependency rules", () => {
+  const g: GraphSpec = {
+    nodes: {
+      ok: { run: "true" },
+      skip: { run: "true" },
+      opt: { run: "false", optional: true },
+      req: { run: "false" },
+      run: { run: "sleep 9" },
+      down: { run: "true", needs: ["ok", "skip", "opt"] },
+      stuck: { run: "true", needs: ["req"] },
+    },
+  };
+  const s = deriveState(at([
+    { type: "plan", graph: g },
+    { type: "start", id: "ok", key: "k" },
+    { type: "finish", id: "ok", status: "succeeded", key: "k", summary: "" },
+    { type: "finish", id: "skip", status: "skipped", summary: "" },
+    { type: "start", id: "opt", key: "k" },
+    { type: "finish", id: "opt", status: "failed", key: "k", summary: "" },
+    { type: "start", id: "req", key: "k" },
+    { type: "finish", id: "req", status: "failed", key: "k", summary: "" },
+    { type: "start", id: "run", key: "k" },
+  ]));
+
+  it("treats ok results and a failed optional node as satisfied, like launchable", () => {
+    expect(["ok", "skip", "opt", "req", "run", "missing"].filter((d) => isDepSatisfied(g, s.nodes, d))).toEqual(["ok", "skip", "opt"]);
+    expect(launchable(s)).toEqual(["down"]);
+  });
+
+  it("counts only a failed non-optional node as a required failure", () => {
+    expect(Object.keys(g.nodes).filter((id) => isRequiredFailure(g, s.nodes, id))).toEqual(["req"]);
+    expect(isRequiredFailure(null, s.nodes, "opt")).toBe(true);
+    expect(s.nodes.get("stuck")?.status).toBe("blocked");
   });
 });

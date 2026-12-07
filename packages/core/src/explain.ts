@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cacheReuseIssue } from "./cache-reuse.js";
 import { keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { resolveNodeRunner } from "./runners.js";
-import { depOutputs, type GraphState } from "./state.js";
+import { depOutputs, isDepSatisfied, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
@@ -109,7 +109,8 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   if (!graph || !node) throw new Error(`unknown node: ${id}`);
   const ns = state.nodes.get(id);
   const last = readKeyRecord(store, id);
-  const waitingFor = (node.needs ?? []).filter((d) => !["succeeded", "cached", "skipped"].includes(state.nodes.get(d)?.status ?? "pending"));
+  // 실행 판단(launchable)과 같은 규칙: optional 노드의 실패는 기다리지 않는다.
+  const waitingFor = (node.needs ?? []).filter((d) => !isDepSatisfied(graph, state.nodes, d));
   const runner = resolveNodeRunner(graph, node);
   const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
   const key = keyOf(material);

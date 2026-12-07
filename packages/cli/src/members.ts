@@ -14,7 +14,9 @@ import {
   memberStatus,
   orgSignals,
   isGitRepo,
+  isOk,
   isolationOf,
+  isTerminal,
   joinSession,
   markIdle,
   moveSession,
@@ -218,17 +220,17 @@ export function orgView(store: Store): CmdResult {
     const count = (s: string) => nodes.filter(([id]) => state.nodes.get(id)?.status === s).length;
     lines.push(
       `team ${name}${t.runner ? ` (runner ${t.runner})` : ""}  owns ${(t.owns ?? []).join(" ") || "-"}  ` +
-        `nodes: ${nodes.length} (${count("ready")} ready, ${count("claimed")} in progress, ${nodes.filter(([id]) => ["succeeded", "cached"].includes(state.nodes.get(id)?.status ?? "")).length} done)`,
+        `nodes: ${nodes.length} (${count("ready")} ready, ${count("claimed")} in progress, ${nodes.filter(([id]) => isOk(state.nodes.get(id)?.status ?? "pending")).length} done)`,
     );
     for (const [mname, m] of Object.entries(view).filter(([, m]) => m.team === name)) {
       const task = m.task;
       lines.push(`  ${mname.padEnd(16)} ${m.roles.join(",").padEnd(16)} ${m.state.padEnd(8)} ${task ? `on ${task}` : ""}${m.moveTo ? ` -> moving to ${m.moveTo}` : ""}${m.attention ? ` [waiting for a person: ${m.attention}]` : ""}`.trimEnd());
     }
   }
-  // 아직 끝나지 않은 노드만 센다. 역할만 정한 노드(리뷰, 질문)는 팀 바깥 일로 따로 보여 준다.
+  // 아직 끝나지 않은 노드만 센다 (건너뛴 노드도 끝난 것). 역할만 정한 노드(리뷰, 질문)는 팀 바깥 일로 따로 보여 준다.
   const open = Object.entries(graph.nodes).filter(([id]) => {
     const st = state.nodes.get(id)?.status;
-    return st !== undefined && !["succeeded", "cached", "failed", "blocked"].includes(st);
+    return st !== undefined && !isTerminal(st);
   });
   const roleWork = open.filter(([, n]) => routeOf(graph, n).kind === "role").map(([id, n]) => `${id} (${n.role})`);
   const lead = open.filter(([, n]) => routeOf(graph, n).kind === "lead").map(([id]) => id);

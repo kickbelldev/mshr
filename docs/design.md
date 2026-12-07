@@ -88,6 +88,10 @@ pending → ready → running → succeeded
 when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성공과 같이 취급)
 ```
 
+상태를 읽는 규칙은 `core/state.ts`에 하나씩만 있다. `isDepSatisfied`는 아래 노드가 그 상위를 다 기다린 것으로 보는지(`succeeded`·`cached`·`skipped`, 또는 `optional` 노드의 실패)를 정하고, 실행 판단(`launchable`)과 `msh why`의 기다리는 노드(`explainNode`)가 같이 쓴다. `isRequiredFailure`는 아래를 막는 실패(`optional`이 아닌 노드의 실패)를 정하고, 막힘 표시(`markBlocked`)와 `msh wait`의 실패·완료 판정이 같이 쓴다. 끝났는지는 `isTerminal`, 성공처럼 보는지는 `isOk`로 보며, `msh org`의 완료 수와 남은 일(건너뛴 노드는 끝난 것)도 이것을 쓴다.
+
+화면에 보일 단계(`NodePhase`: done, failed, blocked, working, queued, lead, member, pending, removed)는 `core/phase.ts`의 `phaseOf`가 상태와 담당(`routeOf`)만 보고 정한다. `buildMapData`가 노드마다 `MapNode.phase`로 싣고, 다시 읽을 속도(`paceOf`), 지도 화면(`packages/ui/app/phase.ts`는 표시 순서와 이름만 둔다), Claude 패널(`plugin/hooks/pane.tsx`의 상태 글과 머리말)이 모두 이 값을 읽는다. `phase.ts`는 아무것도 import하지 않아 지도 화면은 브라우저용 하위 경로 `@mshr/core/phase`로, 패널은 `scripts/bundle.mjs`가 복사한 `plugin/hooks/phase.ts`로 같은 코드를 쓴다 (phase가 없는 예전 응답만 직접 계산한다).
+
 ### 배정 상태 기계
 
 agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/src/assign.ts`의 전이표 하나로 정한다. 배정을 바꾸는 이벤트(claim, release, stage, applied, 배정의 finish)는 `decide(state, command)`만 만들고 `transition`만 그래프 잠금 안에서 기록한다. 다른 코드가 이 이벤트를 직접 기록하면 테스트(`assign.test.ts`)가 실패한다.
@@ -189,7 +193,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 적용할 모양 변경과 남은 일 | `Reshape.key` (`expand:<템플릿>:<목록 해시>`, `plan:<노드>:<수정안 해시>`) | `core/reshape.ts` (`nextReshape`, `hasPendingReshape`, `hasPendingWork`), 실패 기록은 `core/state.ts` (`failedReshapes` 맵) | 끝난 계획 노드의 결과, 바뀐 `each.from` 목록 | `nextReshape`, `hasPendingReshape`, `hasPendingWork` | 워커가 `patchGraph`로 적용, 실패는 `reshape-failed` 기록 (처음 펼치기는 템플릿 실패) | 적용됨, 또는 `plan`·`reset`·`patch`가 실패 기록을 지움 | `engine.ts`, `worker.ts`, `wait.ts`, `map.ts`, `render.ts` |
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
-| 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`, `paceOf`), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
+| 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
+| 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 
 남겨 둔 것: 질문을 물은 쪽과 답 노트의 작성자는 이름으로 남긴다 (보여 주기와 "자기 질문에는 답하지 않는다" 규칙). 팀 합치기의 인원 검사는 그래프 수정 전에 한다 (한도 안내일 뿐 배정과 본 트리에 영향이 없다).
 

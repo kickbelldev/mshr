@@ -8,6 +8,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Board, NodeRow } from '../types'
 import { Follow, type Ticket } from './follow'
+import { phaseOf } from './phase'
 
 const PANE = 'mshr'
 const TITLE = 'mshr'
@@ -22,7 +23,7 @@ const SLOW_EVERY = 5
 export const pace = (b: Board): 'fast' | 'slow' | 'stop' => (b.error ? 'stop' : (b.pace ?? 'stop'))
 
 // 필드를 바꾸면 태그도 바꾼다: 이전 버전이 저장한 값은 리로드 후에도 남는다.
-const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'board-3' })
+const board = atom({ plugin: 'mshr', key: 'board' } as const, null, { shape: 'board-4' })
 
 /** msh map --json에서 패널이 쓰는 부분 (core의 MapData). 상태·담당·제목·요약을 한 번에, 같은 순간의 것으로 읽는다. */
 type MapJson = {
@@ -36,6 +37,8 @@ type MapJson = {
     route?: { kind: NonNullable<NodeRow['route']> }
     owner?: string
     claimedBy?: string
+    /** 화면에 보일 단계 (core의 phaseOf). 지도 화면·pace와 같은 값. */
+    phase?: NodeRow['phase']
     /** 지금 상태를 만든 시도의 요약 (core가 정한다. 다시 도는 중이면 없다). */
     summary?: string
   }[]
@@ -52,7 +55,8 @@ export const toRows = (map: MapJson): NodeRow[] =>
     .filter(n => n.status !== 'removed')
     .map(n => {
       const line = n.kind === 'agent' && n.status !== 'succeeded' ? lastLine(n.text) : lastLine(n.summary)
-      // 누가 처리하는지는 msh가 정한 그대로 쓴다 (core의 routeOf). 패널이 따로 짐작하지 않는다.
+      // 누가 처리하는지와 단계는 msh가 정한 그대로 쓴다 (core의 routeOf, phaseOf). 패널이 따로 짐작하지 않는다.
+      // phase가 없는 예전 msh의 응답만 core에서 복사해 온 같은 규칙(./phase)으로 계산한다.
       return {
         id: n.id,
         kind: n.kind,
@@ -62,14 +66,24 @@ export const toRows = (map: MapJson): NodeRow[] =>
         ...(n.route ? { route: n.route.kind } : {}),
         ...(n.owner ? { owner: n.owner } : {}),
         ...(n.claimedBy ? { claimedBy: n.claimedBy } : {}),
+        phase: n.phase ?? phaseOf(n),
       }
     })
 
-/** 상태 글: 리드 몫의 대기 노드만 "your turn". 팀·역할 몫은 누구를 기다리는지, 헤드리스는 곧 시작(queued). */
+/** 상태 글 (단계로 정한다): 리드 몫의 대기 노드만 "your turn". 팀·역할 몫은 누구를 기다리는지, 곧 시작하면 queued. */
 export const stateText = (n: NodeRow): string => {
-  if (n.kind === 'agent' && n.status === 'ready') return n.route === 'lead' || n.route === undefined ? 'your turn' : n.route === 'headless' ? 'queued' : `waiting for ${n.owner}`
-  if (n.status === 'claimed' && n.claimedBy) return `working · ${n.claimedBy}`
-  return n.status
+  switch (n.phase) {
+    case 'lead':
+      return 'your turn'
+    case 'member':
+      return `waiting for ${n.owner ?? 'members'}`
+    case 'queued':
+      return 'queued'
+    case 'working':
+      return n.status === 'claimed' && n.claimedBy ? `working · ${n.claimedBy}` : n.status
+    default:
+      return n.status
+  }
 }
 
 const ICON: Record<string, string> = {
@@ -96,14 +110,14 @@ const COLOR: Record<string, string | undefined> = {
 
 /** "6 nodes: 3 succeeded, 1 running, 1 waiting for you, 1 failed" */
 export const headline = (nodes: NodeRow[]): string => {
-  const count = (pred: (n: NodeRow) => boolean) => nodes.filter(pred).length
+  const count = (phase: NodeRow['phase']) => nodes.filter(n => n.phase === phase).length
   const parts: [number, string][] = [
-    [count(n => n.status === 'succeeded' || n.status === 'cached' || n.status === 'skipped'), 'done'],
-    [count(n => n.status === 'running' || n.status === 'claimed'), 'running'],
-    [count(n => n.status === 'ready' && n.kind === 'agent' && (n.route === 'lead' || n.route === undefined)), 'waiting for you'],
-    [count(n => n.status === 'ready' && (n.route === 'team' || n.route === 'role')), 'waiting for members'],
-    [count(n => n.status === 'failed'), 'failed'],
-    [count(n => n.status === 'blocked'), 'blocked'],
+    [count('done'), 'done'],
+    [count('working'), 'running'],
+    [count('lead'), 'waiting for you'],
+    [count('member'), 'waiting for members'],
+    [count('failed'), 'failed'],
+    [count('blocked'), 'blocked'],
   ]
   const said = parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`)
   return `${nodes.length} node${nodes.length === 1 ? '' : 's'}${said.length ? `: ${said.join(', ')}` : ''}`

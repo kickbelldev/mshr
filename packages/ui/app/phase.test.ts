@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { phaseOf as corePhaseOf } from "@mshr/core/phase";
+
 import { phaseOf } from "./phase.js";
 
 describe("node phase", () => {
@@ -18,5 +20,10 @@ describe("node phase", () => {
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "headless", runner: "claude" } })).toBe("queued");
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "lead" } })).toBe("lead");
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "team", team: "a" } })).toBe("member");
+  });
+
+  it("is core's phaseOf, so the map view, pace and the Claude pane read the same phase", () => {
+    expect(phaseOf).toBe(corePhaseOf);
+    expect(phaseOf({ status: "ready", kind: "agent" })).toBe("member");
   });
 });

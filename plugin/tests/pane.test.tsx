@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { Follow } from '../hooks/follow'
-import { pace, toRows } from '../hooks/pane'
+import { headline, pace, stateText, toRows } from '../hooks/pane'
+import { phaseOf } from '../hooks/phase'
 
 const PANE = {
   plugin: 'mshr',
@@ -17,9 +18,14 @@ const PANE = {
   },
 } as const
 
-// msh map --json (core의 MapData)에서 패널이 쓰는 부분
-const node = (id: string, status: string, more: Record<string, unknown> = {}) => ({ id, kind: 'run', status, segments: [], ...more })
-const mapOf = (pace: string, ...nodes: ReturnType<typeof node>[]) => ({ pace, nodes })
+// msh map --json (core의 MapData)에서 패널이 쓰는 부분. msh는 core의 phaseOf로 정한 phase를 노드마다 싣는다.
+const legacyNode = (id: string, status: string, more: Record<string, unknown> = {}) =>
+  ({ id, kind: 'run' as 'run' | 'agent', status, segments: [] as unknown[], ...more }) as { id: string; kind: 'run' | 'agent'; status: string; route?: { kind: string }; phase?: string; segments: unknown[] }
+const node = (id: string, status: string, more: Record<string, unknown> = {}) => {
+  const n = legacyNode(id, status, more)
+  return { ...n, phase: n.phase ?? phaseOf(n) }
+}
+const mapOf = (pace: string, ...nodes: ReturnType<typeof legacyNode>[]) => ({ pace, nodes })
 const MAP = mapOf(
   'fast',
   node('build', 'succeeded', { summary: 'exit 0\nbuilt 12 files', segments: [{ summary: 'exit 0\nbuilt 12 files' }] }),
@@ -339,4 +345,65 @@ test("does not put a past attempt's summary on a node that runs again", () => {
   // 성공했던 노드를 다시 시작: 지난 시도의 요약은 구간에 남아 있지만 지금 실행의 것이 아니다
   const rows = toRows(mapOf('fast', node('test', 'running', { segments: [{ summary: 'all passed', status: 'succeeded' }, { status: 'running' }] })))
   expect(rows[0]!.line).toBeUndefined()
+})
+
+test('reads each node phase from msh map --json, the same one the map view and pace use', async ($, on) => {
+  mock.clock(on)
+  // msh map --json은 core의 phaseOf로 정한 phase를 노드마다 싣는다
+  const map = mapOf(
+    'slow',
+    node('mine', 'ready', { kind: 'agent', route: { kind: 'lead' }, owner: 'lead agent', phase: 'lead' }),
+    node('qa', 'ready', { kind: 'agent', route: { kind: 'role' }, owner: 'role qa', phase: 'member' }),
+    node('gate', 'skipped', { phase: 'done' }),
+    node('bg', 'ready', { phase: 'queued' }),
+    node('later', 'pending', { phase: 'pending' }),
+  )
+  expect(toRows(map).map(r => r.phase)).toEqual(['lead', 'member', 'done', 'queued', 'pending'])
+  const msh = fakeMsh(on, { map: () => map })
+  msh.ran('/proj')
+  await $.tool.call({ tool: 'Bash', command: 'msh status' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^\d+ nodes?\b/ }))?.text).toBe('5 nodes: 1 done, 1 waiting for you, 1 waiting for members')
+  expect((await ui.find({ type: 'Text', text: /\bmine\s/ }))?.text).toContain('your turn')
+  expect((await ui.find({ type: 'Text', text: /\bqa\s/ }))?.text).toContain('waiting for role qa')
+  expect((await ui.find({ type: 'Text', text: /\bgate\s/ }))?.text).toContain('skipped')
+  expect((await ui.find({ type: 'Text', text: /\bbg\s/ }))?.text).toContain('queued')
+  await ui.unmount()
+})
+
+test('without a phase from msh, the pane falls back to the same rules as core', () => {
+  // 예전 msh의 응답: phase가 없다
+  const node = legacyNode
+  const agent = (id: string, status: string, more: Record<string, unknown> = {}) => node(id, status, { kind: 'agent', ...more })
+  const rows = toRows(mapOf(
+    'fast',
+    agent('nobody', 'ready'),
+    agent('mine', 'ready', { route: { kind: 'lead' } }),
+    agent('team', 'ready', { route: { kind: 'team' }, owner: 'team a' }),
+    agent('bg', 'ready', { route: { kind: 'headless' } }),
+    node('cmd', 'ready'),
+    agent('held', 'claimed', { route: { kind: 'team' }, claimedBy: 'u-a' }),
+    node('gate', 'skipped'),
+    node('bad', 'failed'),
+    node('stuck', 'blocked'),
+    node('later', 'pending'),
+    node('gone', 'removed'),
+  ))
+  expect(Object.fromEntries(rows.map(r => [r.id, r.phase]))).toEqual({
+    nobody: 'member',
+    mine: 'lead',
+    team: 'member',
+    bg: 'queued',
+    cmd: 'queued',
+    held: 'working',
+    gate: 'done',
+    bad: 'failed',
+    stuck: 'blocked',
+    later: 'pending',
+  })
+  // 담당이 없는 대기 노드는 리드 몫이 아니다 (core와 지도 화면처럼 멤버를 기다린다)
+  expect(stateText(rows[0]!)).toBe('waiting for members')
+  expect(stateText(rows[2]!)).toBe('waiting for team a')
+  expect(stateText(rows[5]!)).toBe('working · u-a')
+  expect(headline(rows)).toBe('10 nodes: 1 done, 1 running, 1 waiting for you, 2 waiting for members, 1 failed, 1 blocked')
 })
