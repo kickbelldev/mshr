@@ -8,6 +8,13 @@
   "homepage": "https://github.com/kickbelldev/mshr",
   "repository": "https://github.com/kickbelldev/mshr",
   "license": "MIT",
+  "keywords": [
+    "task-graph",
+    "dag",
+    "agents",
+    "build",
+    "mcp"
+  ],
   "types": "./types/index.d.ts",
   "mcpServers": {
     "mshr": {

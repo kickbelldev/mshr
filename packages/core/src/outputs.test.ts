@@ -167,12 +167,12 @@ describe("explainNode", () => {
         stable: { run: "echo stable", needs: ["gate"], when: { from: "gate", path: "approved" }, result: "approved" },
         trigger: { run: 'if [ -f go ]; then echo \'{"ok":true}\' > "$MSHR_RESULT"; else echo \'{"ok":false}\' > "$MSHR_RESULT"; fi', result: "ok" },
         maybe: { run: "echo maybe", needs: ["trigger"], when: { from: "trigger", path: "ok" } },
-        onlyIfStable: { run: "echo final", needs: ["stable", "maybe"], when: { from: "stable", path: "approved" } },
+        "only-if-stable": { run: "echo final", needs: ["stable", "maybe"], when: { from: "stable", path: "approved" } },
       },
     });
     await runWorker(store);
-    expect(statuses()).toEqual({ gate: "succeeded", stable: "skipped", trigger: "succeeded", maybe: "skipped", onlyIfStable: "skipped" });
-    const e = explainNode(store, deriveState(store.events()), "onlyIfStable");
+    expect(statuses()).toEqual({ gate: "succeeded", stable: "skipped", trigger: "succeeded", maybe: "skipped", "only-if-stable": "skipped" });
+    const e = explainNode(store, deriveState(store.events()), "only-if-stable");
     expect(e.now.waitingFor).toEqual([]);
     expect(e.now.upToDate).toBe(false);
     expect(e.now.skipped).toBe(true);
@@ -185,7 +185,7 @@ describe("explainNode", () => {
 
     writeFileSync(join(root, "go"), "1");
     await rerunAll();
-    expect(statuses()).toEqual({ gate: "cached", stable: "skipped", trigger: "succeeded", maybe: "succeeded", onlyIfStable: "skipped" });
+    expect(statuses()).toEqual({ gate: "cached", stable: "skipped", trigger: "succeeded", maybe: "succeeded", "only-if-stable": "skipped" });
   });
 
   it("says which input changed and whether the next run uses the cache", async () => {

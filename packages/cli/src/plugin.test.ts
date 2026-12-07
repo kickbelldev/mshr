@@ -28,10 +28,97 @@ describe("plugin folder", () => {
     expect(r.status).toBe(0);
   });
 
-  it("carries the same version in every plugin manifest", () => {
-    expect(JSON.parse(read("plugin/.claude-plugin/plugin.json")).version).toBe(version);
-    expect(JSON.parse(read("plugin/.codex-plugin/plugin.json")).version).toBe(version);
-    expect(JSON.parse(read("plugin-antigravity/.antigravity-plugin/plugin.json")).version).toBe(version);
+  it("carries the same version and shared metadata in every plugin manifest", async () => {
+    const { MANIFESTS, PLUGIN_META, syncManifest } = await import(new URL("scripts/plugin-meta.mjs", root).href);
+    expect(MANIFESTS).toEqual([
+      "plugin/.claude-plugin/plugin.json",
+      "plugin/.codex-plugin/plugin.json",
+      "plugin-antigravity/.antigravity-plugin/plugin.json",
+    ]);
+    for (const path of MANIFESTS as string[]) {
+      const raw = read(path);
+      const manifest = JSON.parse(raw);
+      expect(manifest).toMatchObject({
+        name: PLUGIN_META.name,
+        version,
+        author: { name: PLUGIN_META.author },
+        homepage: PLUGIN_META.homepage,
+        repository: PLUGIN_META.repository,
+        license: PLUGIN_META.license,
+        keywords: PLUGIN_META.keywords,
+      });
+      if (path === "plugin/.codex-plugin/plugin.json") {
+        expect(manifest.interface).toMatchObject({
+          developerName: PLUGIN_META.author,
+          websiteURL: PLUGIN_META.homepage,
+          defaultPrompt: PLUGIN_META.prompts,
+        });
+      }
+      if (path === "plugin-antigravity/.antigravity-plugin/plugin.json") {
+        expect(manifest.suggestedPrompts).toEqual(PLUGIN_META.prompts);
+      }
+      // 매니페스트가 syncManifest 결과와 바이트 단위로 일치해야 pnpm bundle 뒤 git status가 깨끗하다.
+      expect(raw.endsWith("\n")).toBe(true);
+      expect(raw).toBe(JSON.stringify(syncManifest(manifest, version), null, 2) + "\n");
+    }
+  });
+
+  it("syncs shared manifest metadata while preserving platform-specific fields", async () => {
+    const { PLUGIN_META, syncManifest } = await import(new URL("scripts/plugin-meta.mjs", root).href);
+    const antigravity = syncManifest(
+      {
+        $schema: "https://antigravity.google/schemas/v1/plugin.json",
+        name: "old",
+        version: "0.0.1",
+        description: "custom",
+        logo: "assets/icon.png",
+        author: { name: "old-author", url: "https://github.com/kickbelldev" },
+        homepage: "https://old.example",
+        repository: "https://old.example",
+        license: "Apache-2.0",
+        keywords: ["old"],
+        suggestedPrompts: ["old prompt"],
+      },
+      "1.2.3",
+    );
+    expect(antigravity).toEqual({
+      $schema: "https://antigravity.google/schemas/v1/plugin.json",
+      name: PLUGIN_META.name,
+      version: "1.2.3",
+      description: "custom",
+      logo: "assets/icon.png",
+      author: { name: PLUGIN_META.author, url: "https://github.com/kickbelldev" },
+      homepage: PLUGIN_META.homepage,
+      repository: PLUGIN_META.repository,
+      license: PLUGIN_META.license,
+      keywords: PLUGIN_META.keywords,
+      suggestedPrompts: PLUGIN_META.prompts,
+    });
+    const codex = syncManifest(
+      {
+        name: "old",
+        version: "0.0.1",
+        skills: "./skills/",
+        mcpServers: "./.mcp.json",
+        interface: {
+          displayName: "mshr",
+          developerName: "old",
+          websiteURL: "https://old.example",
+          defaultPrompt: ["old"],
+          brandColor: "#F25C1F",
+        },
+      },
+      "1.2.3",
+    );
+    expect(codex.interface).toEqual({
+      displayName: "mshr",
+      developerName: PLUGIN_META.author,
+      websiteURL: PLUGIN_META.homepage,
+      defaultPrompt: PLUGIN_META.prompts,
+      brandColor: "#F25C1F",
+    });
+    expect(codex.skills).toBe("./skills/");
+    expect(codex.mcpServers).toBe("./.mcp.json");
   });
 
   it("gives every other client's plugin folder the same msh, icon and skill as plugin/", async () => {
