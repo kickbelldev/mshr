@@ -78,19 +78,47 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--mm-line-strong); border-radius: var(--mm-radius); color: var(--mm-muted); font-size: 0.86rem; white-space: pre-wrap; }
 .mm-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 .mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.mm-stats { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.mm-stats li { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border: 1px solid var(--mm-line); border-radius: 999px; background: var(--mm-panel); font-size: 0.8rem; }
+/* 단계(phase.ts)의 색: 진행 막대, 할 일 줄, 노드 카드, 상세 칩이 같이 쓴다 */
+.p-done { --mm-phase: var(--mm-ok); }
+.p-failed { --mm-phase: var(--mm-fail); }
+.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }
+.p-working { --mm-phase: var(--mm-work); }
+.p-lead, .p-member { --mm-phase: var(--mm-wait); }
+.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 35%, var(--mm-cache)); }
+.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }
+
+/* 진행: 몇 개 끝났나 + 단계별 막대 + 나머지 수치 */
+.mm-progress { grid-column: 1 / -1; display: grid; gap: 6px; }
+.mm-progress-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 0.86rem; }
+.mm-progress-top > b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mm-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; }
 .mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .mm-stats span { color: var(--mm-muted); }
 .mm-stats .t-fail b { color: var(--mm-fail); }
-.mm-stats .t-work b { color: var(--mm-work); }
-.mm-stats .t-wait b { color: var(--mm-wait); }
+.mm-bar-track { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--mm-sunken); }
+.mm-bar-track i { min-width: 4px; background: var(--mm-phase); }
+.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--mm-muted); }
+.mm-progress-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; background: var(--mm-phase); }
+
+/* 할 일 줄: 사람이 손쓸 노드 (실패, 리드·멤버 대기) */
+.mm-todo { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mm-todo-head { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-muted); margin-right: 2px; }
+.mm-todo-item { font: inherit; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px 3px 8px; border-radius: 999px; cursor: pointer;
+  color: var(--mm-ink); background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); border: 1px solid color-mix(in srgb, var(--mm-phase) 40%, transparent); }
+.mm-todo-item:hover { border-color: var(--mm-phase); }
+.mm-todo-item.sel { box-shadow: 0 0 0 1px var(--mm-phase); border-color: var(--mm-phase); }
+.mm-todo-item:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.mm-todo-item i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase); }
+.mm-todo-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mm-todo-why { color: var(--mm-muted); white-space: nowrap; }
 .mm-live { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-accent); display: inline-flex; align-items: center; gap: 5px; }
 .mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mm-accent); animation: mm-pulse 1.6s ease-in-out infinite; }
 .mm-btn, .mm-select { font: inherit; font-size: 0.8rem; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--mm-line); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }
 .mm-btn:hover, .mm-select:hover { border-color: var(--mm-line-strong); }
 .mm-select { max-width: 180px; }
 .mm-close { padding: 0 8px; font-size: 1rem; line-height: 1.6; }
+/* 좁은 화면(사이드 패널·사이드바): 조작 버튼을 제목 아래 줄로 */
+@media (max-width: 520px) { .mm-head { grid-template-columns: minmax(0, 1fr); } .mm-actions { justify-content: flex-start; } }
 
 /* cards */
 .mm-main { display: grid; gap: 14px; min-width: 0; }
@@ -103,6 +131,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 
 /* graph */
 .mm-scroll { overflow: auto; max-height: 70vh; margin: 0 -4px; padding: 0 4px; }
+.mm-scroll.d-down { max-height: none; }
 .mm-scroll { position: relative; }
 .mm-sizer { position: relative; }
 .mm-canvas { position: relative; transform-origin: 0 0; }
@@ -111,10 +140,10 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.4; transition: stroke 0.15s, opacity 0.15s; }
 .mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 1.8; }
 .mm-edges path.dim { opacity: 0.25; }
-.mm-node { position: absolute; left: 0; top: 0; display: grid; align-content: center; gap: 2px; padding: 7px 10px 7px 12px; text-align: left; font: inherit; color: inherit;
+.mm-node { position: absolute; left: 0; top: 0; display: grid; align-content: center; gap: 1px; padding: 6px 10px 6px 12px; text-align: left; font: inherit; color: inherit;
   background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 9px; cursor: pointer; overflow: hidden;
   transition: transform 0.25s ease, opacity 0.15s, border-color 0.15s, box-shadow 0.15s; }
-.mm-node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--mm-cache); }
+.mm-node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--mm-phase, var(--mm-cache)); }
 .mm-node.k-agent { background: var(--mm-agent-tint); }
 .mm-node.added { border-style: dashed; }
 .mm-node:hover { border-color: var(--mm-muted); }
@@ -123,32 +152,29 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-node.dim { opacity: 0.35; }
 .mm-node-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .mm-node-title { font-weight: 600; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-node-title.mm-mono { font-size: 0.8rem; }
 .mm-node-meta { display: flex; gap: 6px; font-size: 0.72rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 14px; }
 .mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
-.mm-node-meta .mm-mono { font-size: 0.7rem; color: var(--mm-faint); flex: 0 4 auto; min-width: 2ch; }
-.mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; color: var(--mm-work); }
+.mm-node-meta .mm-state { color: var(--mm-phase, var(--mm-muted)); }
+.p-done .mm-node-meta .mm-state, .p-pending .mm-node-meta .mm-state, .p-queued .mm-node-meta .mm-state { color: var(--mm-muted); }
+.mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; }
 .mm-node-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--mm-faint); }
-.mm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-cache); }
-.s-succeeded .mm-dot, .s-succeeded::before { background: var(--mm-ok); }
-.s-cached .mm-dot, .s-cached::before { background: var(--mm-cache); }
-.s-failed .mm-dot, .s-failed::before { background: var(--mm-fail); }
-.s-running .mm-dot, .s-running::before, .s-claimed .mm-dot, .s-claimed::before { background: var(--mm-work); }
-.s-running .mm-dot, .s-claimed .mm-dot { animation: mm-pulse 1.4s ease-in-out infinite; }
-.k-agent.s-ready .mm-dot, .k-agent.s-ready::before { background: var(--mm-wait); }
-.s-pending .mm-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mm-faint); }
-.s-blocked .mm-dot, .s-blocked::before { background: var(--mm-fail); opacity: 0.5; }
+.mm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase, var(--mm-cache)); }
+.s-cached .mm-dot, .s-cached::before, .s-skipped .mm-dot, .s-skipped::before { background: var(--mm-cache); }
+.p-working .mm-dot { animation: mm-pulse 1.4s ease-in-out infinite; }
+.p-pending .mm-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mm-faint); }
 .s-removed { opacity: 0.45; }
 @keyframes mm-pulse { 50% { opacity: 0.35; } }
 
 /* timeline */
 .mm-tl { display: grid; font-size: 0.78rem; overflow-x: auto; }
-.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: minmax(110px, 200px) minmax(320px, 1fr); gap: 10px; align-items: center; }
+.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: minmax(72px, min(28%, 200px)) minmax(0, 1fr); gap: 10px; align-items: center; }
 .mm-tl-axis { height: 20px; color: var(--mm-faint); }
 .mm-tl-row { height: 24px; cursor: pointer; border-radius: 5px; }
 .mm-tl-row:hover, .mm-tl-row.sel { background: var(--mm-sunken); }
 .mm-tl-row.gone .mm-tl-label { text-decoration: line-through; color: var(--mm-faint); }
 .mm-tl-label { padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mm-tl-track { position: relative; height: 100%; margin-right: 24px; }
+.mm-tl-track { position: relative; height: 100%; margin-right: 18px; }
 .mm-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mm-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mm-line); opacity: 0.6; }
 .mm-budget { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--mm-fail); opacity: 0.8; }
@@ -162,15 +188,15 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .k-work { background: var(--mm-work) !important; }
 .k-stop { background: color-mix(in srgb, var(--mm-muted) 55%, transparent) !important; }
 .k-wait { background: color-mix(in srgb, var(--mm-wait) 45%, transparent) !important; }
+/* 기다린 구간은 일한 구간보다 눈에 덜 띄게: 얇은 줄 */
+.mm-bar.k-wait { top: 10px; height: 4px; }
 
 /* detail */
 .mm-detail { align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 .mm-detail h2 { font-size: 0.95rem; color: var(--mm-ink); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
 .mm-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .mm-chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mm-line); color: var(--mm-muted); }
-.mm-chip.s-succeeded { color: var(--mm-ok); border-color: currentColor; }
-.mm-chip.s-failed { color: var(--mm-fail); border-color: currentColor; }
-.mm-chip.s-running, .mm-chip.s-claimed { color: var(--mm-work); border-color: currentColor; }
+.mm-chip.p-done, .mm-chip.p-failed, .mm-chip.p-working, .mm-chip.p-lead, .mm-chip.p-member { color: var(--mm-phase); border-color: currentColor; }
 .mm pre { font-family: var(--mm-mono); font-size: 0.76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 7px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
 .mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.8rem; }
 .mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
