@@ -16,7 +16,7 @@ import { applyWorktree, ensureWorktree, isolationOf, keptRef, retireWorktree, sh
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph, StaleGraph } from "./patch.js";
-import { describeCondition, evalCondition, heldForList, nextReshape, planOps } from "./reshape.js";
+import { budgetRecorded, describeCondition, evalCondition, heldForList, nextReshape, planOps } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import { isDynamicEach } from "./graph.js";
 import { join } from "node:path";
@@ -55,8 +55,6 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   const perRunner = new Map<string, number>();
   /** 실행 중인 헤드리스 agent 노드를 멈추는 함수. */
   const stops = new Map<string, () => void>();
-  /** 적용에 실패한 모양 변경 (같은 것을 계속 시도하지 않게). */
-  const reshapeFailed = new Set<string>();
 
   for (;;) {
     opts.onTick?.();
@@ -73,19 +71,19 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     }
 
     // 실행 중 모양 변경: 펼치기, 계획 노드의 수정안. 하나 적용할 때마다 상태를 다시 읽는다.
-    const reshape = nextReshape(state, reshapeFailed);
+    // 적용하지 못한 것은 로그에 남겨(reshape-failed, 처음 펼치기는 템플릿 실패) 다음 워커도 다시 시도하지 않는다.
+    const reshape = nextReshape(state, state.failedReshapes);
     if (reshape) {
       if ("reason" in reshape) {
         failNow(store, state.rev, reshape.failNode, reshape.reason);
-        reshapeFailed.add(reshape.key);
       } else {
         try {
           // 이 판에서 계산한 모양 변경이다. 그 사이 그래프가 바뀌었으면 적용하지 않고 새 판으로 다시 계산한다.
           patchGraph(store, reshape.ops, { rev: state.rev });
         } catch (e) {
           if (e instanceof StaleGraph) continue;
-          reshapeFailed.add(reshape.key);
           if (reshape.failNode) failNow(store, state.rev, reshape.failNode, `could not expand: ${(e as Error).message}`);
+          else recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: (e as Error).message, rev: state.rev });
         }
       }
       continue;
@@ -149,8 +147,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           const spent = budgetUse(store.events());
           const why = overBudget(graph.budget, spent);
           if (why) {
-            const last = [...store.events()].reverse().find((e) => e.type === "budget" || e.type === "plan" || (e.type === "patch" && e.ops.some((o) => o.op === "budget")));
-            if (last?.type !== "budget") recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
+            if (!budgetRecorded(store.events())) recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
             continue;
           }
         }

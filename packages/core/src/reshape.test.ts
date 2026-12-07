@@ -6,8 +6,13 @@ import { claimNext, completeAgent } from "./agent.js";
 import { explainNode } from "./explain.js";
 import { runWorker } from "./engine.js";
 import { expandTemplates, validateGraph } from "./graph.js";
+import { buildMapData } from "./map.js";
+import { patchGraph } from "./patch.js";
+import { hasPendingReshape, hasPendingWork } from "./reshape.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
+import { pollWait, waitReason } from "./wait.js";
+import { workerMain } from "./worker.js";
 import type { GraphSpec } from "./types.js";
 
 let root: string;
@@ -295,5 +300,145 @@ describe("the triage pattern from the skill", () => {
     expect(prompt).toMatch(/Full output \(the summary above is cut\): \/.*runs\/tests\/log/);
     expect(statuses()).toMatchObject({ tests: "failed", triage: "succeeded", "fix-src-a-js": "succeeded", "check-src-b-js": "succeeded", all: "succeeded" });
     expect(state().nodes.get("check-src-a-js")!.summary).toContain("checked src/a.js");
+  });
+});
+
+describe("pending reshapes and runnable work", () => {
+  const main = (onTick?: () => void) => workerMain(store, { pollMs: 20, onTick });
+  /** 워커가 같은 일을 끝없이 반복하면 테스트를 멈춘다. */
+  const spinGuard = () => {
+    let ticks = 0;
+    const tick = () => {
+      if (++ticks > 50) throw new Error("worker kept looping");
+    };
+    return { tick, count: () => ticks };
+  };
+  const failures = () => store.events().filter((e) => e.type === "reshape-failed");
+  const waitLater = () => pollWait(store, store.events().length, Date.now() + 60_000);
+  const listGraph = (): GraphSpec => ({
+    version: 1,
+    nodes: {
+      list: { run: 'cat list.json > "$MSHR_RESULT"', inputs: ["list.json"], result: "{ items: { name }[] }" },
+      "work-{name}": { run: "echo working on {name}", inputs: [], each: { from: "list", path: "items" } },
+      join: { run: "echo joined", needs: ["work-{name}"] },
+    },
+  });
+  const writeList = (...names: string[]) => writeFileSync(join(root, "list.json"), JSON.stringify({ items: names.map((name) => ({ name })) }));
+
+  it("keeps a finished planner's unapplied ops as pending work until the worker applies them", async () => {
+    const ops = { ops: [{ op: "add", id: "extra", node: { run: "echo extra ran", needs: ["plan_node"] } }] };
+    plan({ version: 1, nodes: { plan_node: { agent: "plan the rest", planner: true } } });
+    await run();
+    completeAgent(store, "plan_node", { claim: claimNext(store)!.claim!, result: ops });
+
+    const st = state();
+    expect(hasPendingReshape(st)).toBe(true);
+    expect(waitReason(st, store.events(), 0, false)).not.toBe("done");
+    expect(waitLater()).toBeNull();
+    expect(buildMapData(store.events())!.pace).toBe("fast");
+
+    await main();
+    expect(statuses()).toEqual({ plan_node: "succeeded", extra: "succeeded" });
+    expect(waitReason(state(), store.events(), 0, false)).toBe("done");
+    expect(buildMapData(store.events())!.pace).toBe("stop");
+  });
+
+  it("keeps an unexpanded each.from list as pending work until the worker expands it", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        list: { agent: "list the items", result: "names" },
+        "work-{item}": { run: "echo working on {item}", each: { from: "list" } },
+      },
+    });
+    await run();
+    completeAgent(store, "list", { claim: claimNext(store)!.claim!, result: ["a"] });
+
+    const st = state();
+    expect(hasPendingReshape(st)).toBe(true);
+    expect(waitReason(st, store.events(), 0, false)).not.toBe("done");
+    expect(waitLater()).toBeNull();
+    expect(buildMapData(store.events())!.pace).toBe("fast");
+
+    await main();
+    expect(statuses()).toEqual({ list: "succeeded", "work-a": "succeeded" });
+    expect(waitReason(state(), store.events(), 0, false)).toBe("done");
+    expect(buildMapData(store.events())!.pace).toBe("stop");
+  });
+
+  it("records a failed re-expansion once, keeps it across workers, and retries after the graph changes", async () => {
+    writeList("a");
+    plan(listGraph());
+    await main();
+    patchGraph(store, [{ op: "add", id: "work-b", node: { run: "echo manual b" } }]);
+    writeList("a", "b");
+    store.append({ type: "reset" });
+
+    const guard = spinGuard();
+    await main(guard.tick);
+    expect(failures()).toHaveLength(1);
+    expect(failures()[0]).toMatchObject({ reason: expect.stringContaining("would overwrite an existing node") });
+    expect(hasPendingReshape(state())).toBe(false);
+    expect(waitLater()).not.toBeNull();
+    expect(buildMapData(store.events())!.pace).toBe("stop");
+
+    // 새 워커도 기록된 실패를 다시 시도하지 않는다.
+    await main(spinGuard().tick);
+    expect(failures()).toHaveLength(1);
+    expect(state().failedReshapes.size).toBe(1);
+
+    // 충돌을 치우면 다시 펼친다.
+    patchGraph(store, [{ op: "remove", id: "work-b" }]);
+    expect(state().failedReshapes.size).toBe(0);
+    expect(hasPendingReshape(state())).toBe(true);
+    await main(spinGuard().tick);
+    expect(statuses()).toMatchObject({ "work-a": "cached", "work-b": "succeeded", join: "succeeded" });
+    expect(state().graph!.nodes.join!.needs).toEqual(["work-a", "work-b"]);
+    expect(failures()).toHaveLength(1);
+  });
+
+  it("still fails the template when its first expansion cannot be applied", async () => {
+    writeList("a");
+    const g = listGraph();
+    g.nodes["work-a"] = { run: "echo already here" };
+    plan(g);
+    await main(spinGuard().tick);
+    expect(state().nodes.get("work-{name}")).toMatchObject({ status: "failed", summary: expect.stringContaining("could not expand") });
+    expect(failures()).toHaveLength(0);
+  });
+
+  it("stops after recording the budget once while a headless node waits on it", async () => {
+    plan({
+      version: 1,
+      budget: { agentRuns: 1 },
+      runners: { cat: "cat > /dev/null; echo DONE" },
+      nodes: { a: { agent: "first", runner: "cat" }, b: { agent: "second", runner: "cat", needs: ["a"] } },
+    });
+    const guard = spinGuard();
+    await main(guard.tick);
+    expect(store.events().filter((e) => e.type === "budget")).toHaveLength(1);
+    expect(guard.count()).toBeLessThan(5);
+    expect(statuses()).toEqual({ a: "succeeded", b: "pending" });
+    expect(hasPendingWork(state(), store.events())).toBe(false);
+    expect(waitLater()?.reason).toBe("idle");
+  });
+
+  it("goes around again when msh done lands just before the worker lets go", async () => {
+    const ops = { ops: [{ op: "add", id: "extra", node: { run: "echo raced", needs: ["plan_node"] } }] };
+    plan({ version: 1, nodes: { plan_node: { agent: "plan the rest", planner: true } } });
+    let seenReady = false;
+    const guard = spinGuard();
+    await main(() => {
+      guard.tick();
+      if (state().nodes.get("plan_node")?.status !== "ready") return;
+      // 처음 ready를 본 것은 runWorker 안이다. 두 번째는 runWorker가 돌아온 뒤, 잠금을 놓기 직전이다.
+      if (!seenReady) {
+        seenReady = true;
+        return;
+      }
+      completeAgent(store, "plan_node", { claim: claimNext(store)!.claim!, result: ops });
+    });
+    expect(statuses()).toEqual({ plan_node: "succeeded", extra: "succeeded" });
+    expect(state().nodes.get("extra")!.summary).toContain("raced");
   });
 });

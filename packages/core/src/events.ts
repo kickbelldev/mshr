@@ -27,6 +27,11 @@ export type Event =
   | { type: "claim"; id: string; token: string; by?: string; session?: string; client?: string; workspace?: string | null; base?: string; takeover?: boolean }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
+  /**
+   * 워커가 적용하지 못한 모양 변경 (Reshape.key). 같은 그래프 판(rev)에서는 다시 시도하지 않는다.
+   * plan, reset, patch가 그래프를 다시 평가하면 잊는다 (충돌을 치우면 다시 시도한다).
+   */
+  | { type: "reshape-failed"; key: string; reason: string; rev: number }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */
   | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
   /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). tokens: 노드별로 푼 배정 (다른 배정이면 무시). */

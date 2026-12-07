@@ -52,6 +52,8 @@ export interface GraphState {
   nodes: Map<string, NodeState>;
   /** 그래프 판: 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
   rev: number;
+  /** 이 판에서 적용에 실패한 모양 변경의 열쇠 (reshape-failed). 워커는 이것을 다시 시도하지 않는다. */
+  failedReshapes: ReadonlySet<string>;
 }
 
 /** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
@@ -100,6 +102,7 @@ function reach(e: TimedEvent): string[] | undefined {
       return e.ids;
     case "touched":
     case "budget":
+    case "reshape-failed":
       return [];
     default:
       return [e.id];
@@ -111,6 +114,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
   let rev = 0;
+  const failedReshapes = new Set<string>();
   const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
@@ -130,6 +134,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
+      failedReshapes.clear();
       nodes = fresh(graph);
       tally.clear();
       return;
@@ -137,6 +142,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (!graph) return;
     if (e.type === "reset") {
       rev++;
+      failedReshapes.clear();
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns] of prev) {
@@ -150,6 +156,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (e.type === "patch") {
       graph = e.graph;
       rev++;
+      failedReshapes.clear();
       const next = new Map<string, NodeState>();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
@@ -162,6 +169,10 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       return;
     }
     if (e.type === "touched" || e.type === "budget") return;
+    if (e.type === "reshape-failed") {
+      if (e.rev === rev) failedReshapes.add(e.key);
+      return;
+    }
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
@@ -284,7 +295,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, rev, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, failedReshapes, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

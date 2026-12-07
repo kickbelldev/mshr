@@ -2,6 +2,7 @@ import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
 import { deriveState, holderOf, isTerminal, type NodeState, type Transition } from "./state.js";
+import { hasPendingReshape } from "./reshape.js";
 import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
 import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
 
@@ -95,7 +96,9 @@ export interface MapData {
 
 export type Pace = "fast" | "slow" | "stop";
 
-export function paceOf(nodes: Pick<MapNode, "status" | "kind" | "route">[]): Pace {
+/** pendingReshape: 워커가 적용할 모양 변경이 남았다 (곧 노드가 생기거나 바뀐다). */
+export function paceOf(nodes: Pick<MapNode, "status" | "kind" | "route">[], pendingReshape = false): Pace {
+  if (pendingReshape) return "fast";
   const soon = (n: Pick<MapNode, "status" | "kind" | "route">) =>
     n.status === "running" || n.status === "claimed" || (n.status === "ready" && (n.kind === "run" || n.route?.kind === "headless"));
   if (nodes.some(soon)) return "fast";
@@ -248,7 +251,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     startedAt: plan.ts,
     duration,
     nodes,
-    pace: paceOf(nodes),
+    pace: paceOf(nodes, hasPendingReshape(state)),
     patches,
     ...(Object.keys(runners).length ? { runners } : {}),
     ...(budget || reachedAt !== undefined

@@ -1,7 +1,10 @@
+import { budgetUse, overBudget } from "./budget.js";
+import type { TimedEvent } from "./events.js";
 import { ancestors, isDynamicEach } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { applyPatch, PatchError } from "./patch.js";
-import { isOk, type GraphState } from "./state.js";
+import { resolveNodeRunner } from "./runners.js";
+import { isOk, launchable, type GraphState } from "./state.js";
 import type { Condition, GraphSpec, PatchOp } from "./types.js";
 
 // 실행 중에 그래프 모양을 다시 짜는 일: 앞 노드의 결과로 템플릿을 펼치고(each.from), 계획 노드의 수정안을 적용하고,
@@ -97,8 +100,11 @@ export interface Reshape {
   failNode?: string;
 }
 
-/** 지금 적용할 모양 변경 하나 (없으면 null). 펼치기를 먼저, 그다음 계획 노드. */
-export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Reshape | { failNode: string; key: string; reason: string } | null {
+/**
+ * 지금 적용할 모양 변경 하나 (없으면 null). 펼치기를 먼저, 그다음 계획 노드.
+ * skip: 다시 시도하지 않을 열쇠. 기본은 이 판에서 실패가 기록된 것 (reshape-failed).
+ */
+export function nextReshape(state: GraphState, skip: ReadonlySet<string> = state.failedReshapes): Reshape | { failNode: string; key: string; reason: string } | null {
   const graph = state.graph;
   if (!graph) return null;
   const ok = (id: string) => isOk(state.nodes.get(id)?.status ?? "pending");
@@ -134,6 +140,39 @@ export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Resha
     if (p.ops) return { key, ops: [...p.ops, { op: "planned", id, hash }] };
   }
   return null;
+}
+
+/** 워커가 적용할 모양 변경이 남았다 (끝난 계획 노드의 수정안, 펼칠 목록). 실패가 기록된 것은 뺀다. */
+export function hasPendingReshape(state: GraphState): boolean {
+  return nextReshape(state, state.failedReshapes) !== null;
+}
+
+/**
+ * 워커가 지금 할 일이 있다: 적용할 모양 변경, 또는 워커가 평가할 노드.
+ * 펼치기를 기다리는 템플릿, 목록을 다시 내는 동안 묶인 노드, budget에 멈춘 헤드리스 노드는 할 일이 아니다.
+ * budget에 닿았지만 아직 budget 기록이 없으면 할 일로 본다 (워커가 한 번 돌아 기록하게).
+ * 워커의 재진입, wait의 idle 판정이 이 판단을 함께 쓴다.
+ */
+export function hasPendingWork(state: GraphState, events: TimedEvent[]): boolean {
+  if (hasPendingReshape(state)) return true;
+  const graph = state.graph;
+  if (!graph) return false;
+  const halted = graph.budget !== undefined && overBudget(graph.budget, budgetUse(events)) !== null && budgetRecorded(events);
+  return launchable(state).some((id) => {
+    const node = graph.nodes[id]!;
+    if (isDynamicEach(node.each) || heldForList(state, id)) return false;
+    return !(halted && resolveNodeRunner(graph, node));
+  });
+}
+
+/** 마지막 plan 또는 budget 변경 뒤에 budget 도달이 이미 기록됐다 (워커는 한 번만 알린다). */
+export function budgetRecorded(events: TimedEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "budget") return true;
+    if (e.type === "plan" || (e.type === "patch" && e.ops.some((o) => o.op === "budget"))) return false;
+  }
+  return false;
 }
 
 /**
