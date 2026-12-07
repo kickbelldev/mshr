@@ -12045,6 +12045,13 @@ function evalCondition(cond, state) {
     pass = Array.isArray(value) ? value.length > 0 : !!value;
   return { pass, value };
 }
+function whenSkipReason(state, id) {
+  const cond = state.graph?.nodes[id]?.when;
+  if (!cond)
+    return null;
+  const res = evalCondition(cond, state);
+  return res.pass ? null : `${describeCondition(cond)} was false (value: ${JSON.stringify(res.value) ?? "none"})`;
+}
 function skipReason(state, id) {
   const node = state.graph?.nodes[id];
   if (!node)
@@ -12053,12 +12060,7 @@ function skipReason(state, id) {
   if (needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")) {
     return "everything it waits for was skipped";
   }
-  if (node.when) {
-    const cond = evalCondition(node.when, state);
-    if (!cond.pass)
-      return `${describeCondition(node.when)} was false (value: ${JSON.stringify(cond.value) ?? "none"})`;
-  }
-  return null;
+  return whenSkipReason(state, id);
 }
 var PLAN_OPS = /* @__PURE__ */ new Set(["add", "replace", "remove", "rewire"]);
 function planOps(graph, id, result) {
@@ -12326,6 +12328,7 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
     return !dep.upToDate && !dep.skipped;
   };
   const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
+  const whenWhy = waitingFor.length === 0 ? whenSkipReason(state, id) : null;
   const runner = resolveNodeRunner(graph, node);
   const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
   const key = keyOf(material);
@@ -12335,13 +12338,21 @@ function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
   if (waitingFor.length > 0)
     reasons.push(`waits for ${waitingFor.join(", ")}`);
   else if (skipWhy) {
-    const condSkipped = node.when !== void 0 && skipWhy !== "everything it waits for was skipped";
-    const upstream = (condSkipped ? [node.when.from] : node.needs ?? []).filter(mayRun);
-    reasons.push(skipWhy);
-    if (upstream.length > 0) {
-      reasons.push(`${upstream.join(", ")} will run again first; this node runs only if ${condSkipped ? "its condition becomes true" : "an upstream runs"}`);
+    if (whenWhy) {
+      reasons.push(whenWhy);
+      if (mayRun(node.when.from)) {
+        reasons.push(`${node.when.from} will run again first; this node runs only if its condition becomes true`);
+      } else {
+        skipped = true;
+      }
     } else {
-      skipped = true;
+      const upstream = (node.needs ?? []).filter(mayRun);
+      reasons.push(skipWhy);
+      if (upstream.length > 0) {
+        reasons.push(`${upstream.join(", ")} will run again first; this node runs only if an upstream runs`);
+      } else {
+        skipped = true;
+      }
     }
   } else if (node.run !== void 0 && node.inputs === void 0)
     reasons.push("it declares no inputs, so it runs every time");

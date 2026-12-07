@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cacheReuseIssue } from "./cache-reuse.js";
 import { keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { resolveNodeRunner } from "./runners.js";
-import { skipReason } from "./reshape.js";
+import { skipReason, whenSkipReason } from "./reshape.js";
 import { depOutputs, isDepSatisfied, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
@@ -117,6 +117,7 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
     return !dep.upToDate && !dep.skipped;
   };
   const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
+  const whenWhy = waitingFor.length === 0 ? whenSkipReason(state, id) : null;
   const runner = resolveNodeRunner(graph, node);
   const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
   const key = keyOf(material);
@@ -125,15 +126,21 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   let skipped = false;
   if (waitingFor.length > 0) reasons.push(`waits for ${waitingFor.join(", ")}`);
   else if (skipWhy) {
-    const condSkipped = node.when !== undefined && skipWhy !== "everything it waits for was skipped";
-    const upstream = (condSkipped ? [node.when!.from] : (node.needs ?? [])).filter(mayRun);
-    reasons.push(skipWhy);
-    if (upstream.length > 0) {
-      reasons.push(
-        `${upstream.join(", ")} will run again first; this node runs only if ${condSkipped ? "its condition becomes true" : "an upstream runs"}`,
-      );
+    if (whenWhy) {
+      reasons.push(whenWhy);
+      if (mayRun(node.when!.from)) {
+        reasons.push(`${node.when!.from} will run again first; this node runs only if its condition becomes true`);
+      } else {
+        skipped = true;
+      }
     } else {
-      skipped = true;
+      const upstream = (node.needs ?? []).filter(mayRun);
+      reasons.push(skipWhy);
+      if (upstream.length > 0) {
+        reasons.push(`${upstream.join(", ")} will run again first; this node runs only if an upstream runs`);
+      } else {
+        skipped = true;
+      }
     }
   } else if (node.run !== undefined && node.inputs === undefined) reasons.push("it declares no inputs, so it runs every time");
   else if (ns?.force) reasons.push("a rerun is pending (msh rerun)");

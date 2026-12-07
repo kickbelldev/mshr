@@ -159,6 +159,35 @@ describe("explainNode", () => {
     expect(statuses()).toEqual({ gate: "cached", tick: "succeeded", down: "skipped" });
   });
 
+  it("predicts skip when all dependencies were skipped and the node's own when source cannot rerun", async () => {
+    plan({
+      version: 1,
+      nodes: {
+        gate: { run: 'echo \'{"approved":false}\' > "$MSHR_RESULT"', result: "approved", inputs: [] },
+        stable: { run: "echo stable", needs: ["gate"], when: { from: "gate", path: "approved" }, result: "approved" },
+        trigger: { run: 'if [ -f go ]; then echo \'{"ok":true}\' > "$MSHR_RESULT"; else echo \'{"ok":false}\' > "$MSHR_RESULT"; fi', result: "ok" },
+        maybe: { run: "echo maybe", needs: ["trigger"], when: { from: "trigger", path: "ok" } },
+        onlyIfStable: { run: "echo final", needs: ["stable", "maybe"], when: { from: "stable", path: "approved" } },
+      },
+    });
+    await runWorker(store);
+    expect(statuses()).toEqual({ gate: "succeeded", stable: "skipped", trigger: "succeeded", maybe: "skipped", onlyIfStable: "skipped" });
+    const e = explainNode(store, deriveState(store.events()), "onlyIfStable");
+    expect(e.now.waitingFor).toEqual([]);
+    expect(e.now.upToDate).toBe(false);
+    expect(e.now.skipped).toBe(true);
+    expect(e.now.reasons).toHaveLength(1);
+    expect(e.now.reasons[0]).toMatch(/stable\.approved is set was false/);
+    const rendered = renderExplanation(e);
+    expect(rendered).toContain("will skip it");
+    expect(rendered).not.toContain("it may run again");
+    expect(rendered).not.toContain("maybe");
+
+    writeFileSync(join(root, "go"), "1");
+    await rerunAll();
+    expect(statuses()).toEqual({ gate: "cached", stable: "skipped", trigger: "succeeded", maybe: "succeeded", onlyIfStable: "skipped" });
+  });
+
   it("says which input changed and whether the next run uses the cache", async () => {
     writeFileSync(join(root, "a.txt"), "1");
     plan({ version: 1, nodes: { check: { run: "cat a.txt", inputs: ["*.txt"] }, loose: { run: "echo x" } } });
