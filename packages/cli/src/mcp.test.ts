@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { tempDir } from "./testdir.js";
 
-import { MAP_DATA_TOOL, MAP_URI, mapView, mcpHandler, TOOLS } from "./mcp.js";
-import { MAP_UI_JS } from "./ui.generated.js";
+import { MAP_VIEW_URI as MAP_URI } from "@mshr/ui";
+
+import { mcpHandler, TOOLS } from "./mcp.js";
 
 describe("mshr_map", () => {
   const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], pace: "fast", patches: [] };
@@ -33,17 +34,13 @@ describe("mshr_map", () => {
     const handle = mcpHandler({ version: "0", run: async () => ({ code: 0, stdout: "", stderr: "" }) });
     const tools = ((await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })) as any).result.tools;
     expect(tools.find((t: any) => t.name === "mshr_map")._meta).toMatchObject({ ui: { resourceUri: MAP_URI }, "openai/outputTemplate": MAP_URI });
-    for (const uri of [MAP_URI, "ui://mshr/map.html"]) {
+    // 799d414d0585: 이전 버전(main ef41b00)의 화면 주소. 예전 대화가 저장해 둔 주소로 다시 읽어도 지금 화면이 열린다.
+    for (const uri of [MAP_URI, "ui://mshr/map-799d414d0585.html", "ui://mshr/map.html"]) {
       const res = (await handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri } })) as any;
       expect(res.result.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
     }
-  });
-
-  it("embeds the shared map UI in the view, which reads the map through the app-only tool", () => {
-    expect(MAP_UI_JS).toContain(JSON.stringify(MAP_DATA_TOOL));
-    const html = mapView("1.2.3");
-    expect(html).toContain("mshrMap.connect");
-    expect(html).not.toMatch(/<\/script(?![>])/i);
+    const other = (await handle({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://mshr/other.html" } })) as any;
+    expect(other.error.code).toBe(-32002);
   });
 });
 

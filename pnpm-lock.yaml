@@ -50,13 +50,12 @@ importers:
       '@mshr/term-t3code':
         specifier: workspace:*
         version: link:../term-t3code
+      '@mshr/ui':
+        specifier: workspace:*
+        version: link:../ui
       yaml:
         specifier: ^2.6.0
         version: 2.9.1
-    devDependencies:
-      preact:
-        specifier: ^10.29.8
-        version: 10.29.8
 
   packages/codex:
     dependencies:
@@ -100,6 +99,16 @@ importers:
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/ui:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      preact:
+        specifier: ^10.29.8
+        version: 10.29.8
 
 packages:
 

@@ -1,35 +1,21 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
+
+import type { MapData } from "@mshr/core";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { USAGE_EXIT } from "./input.js";
-import { scriptJson, scriptSafe } from "./map.js";
 import { APP_ICON } from "./mcp-icons.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
-import { MAP_UI_CSS, MAP_UI_JS } from "./ui.generated.js";
 
 /**
  * msh mcp: msh CLI를 감싼 얇은 로컬 MCP 서버 (stdio, 한 줄에 JSON-RPC 메시지 하나).
  *
  * 셸이 없는 데스크톱 앱(Claude 데스크톱의 채팅, ChatGPT 데스크톱)에서도 msh를 쓰게 하고,
- * 실행 지도(msh map)를 MCP Apps 화면으로 내려준다. Claude는 이 화면을 대화 안이나 사이드 패널에,
+ * 실행 지도(msh map)를 MCP Apps 화면(@mshr/ui)으로 내려준다. Claude는 이 화면을 대화 안이나 사이드 패널에,
  * ChatGPT는 사이드바 앱으로 띄운다. 도구는 모두 msh 명령을 그대로 부른다 (상태·규칙은 CLI 한 곳에만).
  */
-
-/**
- * 지도 화면의 주소. 화면 코드가 바뀌면 주소도 바뀐다: ChatGPT·Codex는 화면 HTML을 주소로 캐시해서,
- * 같은 주소면 플러그인을 다시 설치해도 옛 화면을 그대로 띄운다.
- */
-export const MAP_URI = `ui://mshr/map-${createHash("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
-/** 옛 주소를 기억하는 호스트에도 지금 화면을 준다. */
-const LEGACY_MAP_URI = "ui://mshr/map.html";
-/**
- * 지도 화면이 그릴 데이터를 받는 유일한 길. 화면(ui/bridge.ts)이 직접 불러 structuredContent.map으로 받는다.
- * 도구 결과의 _meta에 싣지 않는다: ChatGPT·Codex의 MCP Apps 브리지는 화면에 넘기는 결과에서 _meta를 버린다.
- */
-export const MAP_DATA_TOOL = "mshr_map_data";
-const UI_MIME = "text/html;profile=mcp-app";
 
 type Json = Record<string, unknown>;
 type RunResult = { code: number; stdout: string; stderr: string };
@@ -47,12 +33,12 @@ const svg = (text: string) => `data:image/svg+xml;base64,${Buffer.from(text).toS
 export const ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
 
 const mapMeta = {
-  ui: { resourceUri: MAP_URI },
+  ui: { resourceUri: MAP_VIEW_URI },
   // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
   // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
   "openai/ui": { entrypoints: [{ type: "global" }] },
-  "ui/resourceUri": MAP_URI,
-  "openai/outputTemplate": MAP_URI,
+  "ui/resourceUri": MAP_VIEW_URI,
+  "openai/outputTemplate": MAP_VIEW_URI,
   "openai/widgetAccessible": true,
 };
 
@@ -173,7 +159,7 @@ export function mcpHandler({ version, run }: Deps) {
    * mshr_map은 에이전트가 부르는 도구다: 상태 글과 볼 대상만 돌려주고 화면을 띄운다.
    * 화면은 그 결과로 볼 대상을 정한 뒤 MAP_DATA_TOOL을 불러 지도 데이터(structuredContent.map)와 다시 읽을 간격을 받는다.
    */
-  async function mapTool(args: Json, withMap: boolean): Promise<Json> {
+  async function mapTool(args: Json, withMap: boolean): Promise<MapResult> {
     const picked = target(args.cwd, args.graph);
     const { cwd } = picked;
     const read = (gr: string | undefined) => run(["-C", cwd, ...graphArgs(gr), ...(withMap ? ["map", "--json"] : ["status"])], cwd, 30_000, undefined, true);
@@ -198,7 +184,8 @@ export function mcpHandler({ version, run }: Deps) {
       if (r.code !== 0) return failed(clip(text(r), 4000), true);
       return { content: [{ type: "text", text: text(r) }], structuredContent: { ...base, status: text(r) } };
     }
-    const map = parseJson(r.code === 0 ? r.stdout : "") as { nodes?: unknown[]; pace?: string } | null;
+    // msh map --json의 출력이다 (core의 buildMapData). 잘린 출력은 nodes가 없어 아래에서 걸러진다.
+    const map = parseJson(r.code === 0 ? r.stdout : "") as MapData | null;
     if (!Array.isArray(map?.nodes)) {
       // 지도를 못 만들었다 (출력이 너무 큼 등). stdout(잘린 지도일 수 있다)은 싣지 않는다.
       const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip(r.stderr.trim(), 2000)}` : ""}`;
@@ -211,7 +198,7 @@ export function mcpHandler({ version, run }: Deps) {
     };
   }
 
-  async function callTool(name: string, args: Json): Promise<Json> {
+  async function callTool(name: string, args: Json): Promise<Json | MapResult> {
     if (name === "msh") {
       // 명령은 받은 폴더나 서버의 작업 폴더에서 돈다. 최근 프로젝트로 넘어가지 않는다 (다른 그래프를 바꾸지 않게).
       const cwd = given(args.cwd) ? args.cwd : process.cwd();
@@ -232,7 +219,7 @@ export function mcpHandler({ version, run }: Deps) {
     const { id, method } = msg;
     const params = (msg.params ?? {}) as Json;
     if (id === undefined || id === null) return undefined; // 알림 (notifications/initialized 등)
-    const ok = (result: Json) => ({ jsonrpc: "2.0", id, result });
+    const ok = (result: Json | MapResult) => ({ jsonrpc: "2.0", id, result });
     switch (method) {
       case "initialize":
         return ok({
@@ -252,17 +239,17 @@ export function mcpHandler({ version, run }: Deps) {
         return ok(await callTool(name, (params.arguments ?? {}) as Json));
       }
       case "resources/list":
-        return ok({ resources: [{ uri: MAP_URI, name: "mshr map", mimeType: UI_MIME, description: "Live run map of an msh task graph" }] });
+        return ok({ resources: [{ uri: MAP_VIEW_URI, name: "mshr map", mimeType: MAP_VIEW_MIME, description: "Live run map of an msh task graph" }] });
       case "resources/templates/list":
         return ok({ resourceTemplates: [] });
       case "resources/read":
-        if (params.uri !== MAP_URI && params.uri !== LEGACY_MAP_URI) return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
+        if (!isMapViewUri(params.uri)) return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
         return ok({
           contents: [
             {
               uri: params.uri,
-              mimeType: UI_MIME,
-              text: mapView(version),
+              mimeType: MAP_VIEW_MIME,
+              text: mapViewHtml(version),
               _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false },
             },
           ],
@@ -271,18 +258,4 @@ export function mcpHandler({ version, run }: Deps) {
         return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${String(method)}` } };
     }
   };
-}
-
-/** MCP Apps 화면: 지도 UI(packages/cli/ui)와 호스트 연결(ui/bridge.ts)을 한 장에 싣는다. */
-export function mapView(version: string): string {
-  return `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>mshr map</title>
-<style>${MAP_UI_CSS}</style>
-</head>
-<body><div id="app"></div>
-<script>${scriptSafe(MAP_UI_JS)}</script>
-<script>mshrMap.connect(document.getElementById("app"), ${scriptJson(version)});</script>
-</body></html>
-`;
 }

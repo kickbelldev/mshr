@@ -1,0 +1,39 @@
+import type { MapData } from "@mshr/core";
+
+/**
+ * 지도 화면과 MCP 서버(@mshr/cli의 msh mcp) 사이의 약속. 양쪽이 이 파일만 보고 맞춘다.
+ *
+ * 화면은 MAP_DATA_TOOL을 직접 불러 structuredContent.map으로 지도 데이터를 받는다.
+ * 도구 결과의 _meta에 싣지 않는다: ChatGPT·Codex의 MCP Apps 브리지는 화면에 넘기는 결과에서 _meta를 버린다.
+ * 에이전트가 부르는 mshr_map 결과는 무엇을 볼지(cwd, graph)만 정하고 map은 싣지 않는다.
+ */
+export const MAP_DATA_TOOL = "mshr_map_data";
+
+/** mshr_map·MAP_DATA_TOOL 결과의 structuredContent. */
+export interface MapContent {
+  /** 본 프로젝트 폴더 */
+  cwd?: string;
+  /** 호출이 폴더를 직접 줬는지 (아니면 최근 프로젝트로 골랐다) */
+  picked?: boolean;
+  /** 본 그래프. ""는 기본 그래프, null은 볼 그래프가 아직 없음 */
+  graph?: string | null;
+  /** 실행 중인 노드가 있어 자주 다시 읽어야 한다 */
+  live?: boolean;
+  /** 아직 끝나지 않았다 (가끔 다시 읽는다) */
+  open?: boolean;
+  /** 그리지 못한 이유 */
+  error?: string;
+  /** 고를 수 있는 최근 프로젝트 */
+  projects?: string[];
+  /** mshr_map만: 상태 글 */
+  status?: string;
+  /** MAP_DATA_TOOL만: 지도 데이터 */
+  map?: MapData | null;
+}
+
+/** 도구 결과 (MCP tools/call result) */
+export interface MapResult {
+  isError?: boolean;
+  content?: { type: string; text?: string }[];
+  structuredContent?: MapContent;
+}

@@ -366,7 +366,8 @@ pnpm 모노레포:
 | 패키지 | 역할 |
 |---|---|
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
-| `@mshr/cli` | `msh` 명령, MCP 서버, 지도 UI |
+| `@mshr/cli` | `msh` 명령, MCP 서버 |
+| `@mshr/ui` | 실행 지도 화면 (`msh map` HTML, MCP Apps 화면), 화면과 MCP 서버의 약속(`MAP_DATA_TOOL`, `MapResult`) |
 | `@mshr/term-*` | 터미널별 멤버 세션 연결 |
 | `@mshr/claude-code`, `@mshr/codex` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일 |
 

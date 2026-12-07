@@ -51,8 +51,8 @@ import {
   projectRoot,
   finishCommands,
 } from "@mshr/core";
+import { renderMapHtml } from "@mshr/ui";
 import { stringify as stringifyYaml } from "yaml";
-import { renderMapHtml } from "./map.js";
 import { editOps } from "./edits.js";
 import { list, needId, USAGE_EXIT, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";

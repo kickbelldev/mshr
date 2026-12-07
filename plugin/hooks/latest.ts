@@ -1,6 +1,6 @@
 // 생성 파일: scripts/bundle.mjs가 packages/core/src/latest.ts를 복사한다. 고치지 말 것.
 /**
- * "마지막 조회만 화면을 바꾼다"는 규칙. 지도 화면(packages/cli/ui/bridge.ts)과 Claude 패널(plugin/hooks)이 같이 쓴다.
+ * "마지막 조회만 화면을 바꾼다"는 규칙. 지도 화면(packages/ui/app/bridge.ts)과 Claude 패널(plugin/hooks)이 같이 쓴다.
  * 패널 쪽 plugin/hooks/latest.ts는 scripts/bundle.mjs가 이 파일을 그대로 복사한 것이다 (고치려면 이 파일을).
  *
  * 조회를 보낼 때 번호를 받고(ask), 응답이 오면 그 번호가 아직 마지막인지(current) 본다.
