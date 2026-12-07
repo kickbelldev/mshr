@@ -85,7 +85,7 @@ function runMsh(p: Input, args: string[]): Promise<string> {
   const env: Record<string, string | undefined> = { ...process.env, MSHR_CLIENT: "t3code", MSHR_T3_PROVIDER: p.provider ?? "claudeAgent" };
   if (p.model) env.MSHR_T3_MODEL = p.model;
   else delete env.MSHR_T3_MODEL;
-  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
+  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "T3CODE_THREAD_ID"]) delete env[k];
   return new Promise<string>((resolve, reject) =>
     execFile(
       cmd[0]!,
@@ -193,7 +193,7 @@ export default workflow(
         continue;
       }
       if (reason !== "agent") return yield* stop(\`msh wait stopped: \${reason}\`);
-      const args = ["next", "--all", "--client", "t3code", "--json"];
+      const args = ["next", "--all", "--client", "t3code", "--workflow", "--json"];
       if (p.limit !== undefined) args.push("--limit", String(p.limit));
       const tasks = yield* step(\`claim/\${round}\`, { returns: Schema.Array(Task) }, Effect.map(msh(p, args), toTasks));
       if (tasks.length === 0) continue;

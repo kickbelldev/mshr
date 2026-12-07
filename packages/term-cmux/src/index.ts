@@ -49,9 +49,9 @@ const workspaceArgs = (): string[] => {
 
 const adapter: TerminalAdapter = {
   name: "cmux",
-  spawn({ name, cwd, command, env }) {
+  spawn({ name, cwd, command, env, unsetEnv }) {
     const direction = process.env.MSHR_CMUX_DIRECTION ?? "right";
-    const out = cmux(["new-split", direction, ...workspaceArgs(), "--focus", "false", "--command", commandLine({ cwd, env, command })]);
+    const out = cmux(["new-split", direction, ...workspaceArgs(), "--focus", "false", "--command", commandLine({ cwd, env, unsetEnv, command })]);
     const surface = parseSurface(out);
     if (!surface) throw new Error(`cmux new-split did not print a surface for ${name}: ${out.trim()}`);
     return surface;

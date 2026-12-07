@@ -1,3 +1,4 @@
+import { CLIENT_ENV } from "./connectors.js";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join, resolve } from "node:path";
@@ -170,6 +171,7 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
         name: who.name,
         cwd: who.worktree ?? store.root,
         command,
+        unsetEnv: CLIENT_ENV,
         env: {
           MSHR_BOOT_FILE: bootFile,
           MSHR_MEMBER: who.name,

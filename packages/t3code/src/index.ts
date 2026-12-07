@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { clientGuide, shellQuote, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
-import { THREAD_ENV, providerFromEnv, selectModel, type T3Selection } from "./provider.js";
+import { THREAD_ENV, providerForClient, providerFromEnv, selectModel, type T3Selection } from "./provider.js";
 
-export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, TIERS, providerFromEnv, selectModel, type SelectOptions, type T3Selection } from "./provider.js";
+export { CLIENT_PROVIDERS, providerForClient, DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, TIERS, providerFromEnv, selectModel, type SelectOptions, type T3Selection } from "./provider.js";
 export { WORKFLOW_FILE, WORKFLOW_NAME, startCommand, workflowSource, workflowsDir } from "./workflow.js";
 
 /**
@@ -12,7 +12,7 @@ export { WORKFLOW_FILE, WORKFLOW_NAME, startCommand, workflowSource, workflowsDi
  *
  * - 자식 스레드는 T3 화면 오른쪽 패널에 탭으로 보이고, 사람이 그 스레드에서 끼어들 수 있다. 끝나면 T3가 부모(리드) 스레드를 깨운다.
  * - 자식은 끝날 때 직접 msh done/fail을 부른다 (프롬프트 끝의 명령, -C/-g 박힘). 그래프 상태는 늘 mshr 한 곳에 있다.
- * - 노드마다 다른 프로바이더를 쓸 수 있다: --subagent <provider 인스턴스 id> (예: Claude 리드가 codex에 맡김).
+ * - 노드마다 다른 프로바이더를 쓸 수 있다: --provider <provider 인스턴스 id> (예: Claude 리드가 codex에 맡김).
  * - 자식 권한은 부모 스레드를 넘을 수 없다 (T3 규칙). 자식 셸에는 msh 환경 변수가 없다.
  *
  * delegate_task 입력 모양: t3 contracts orchestratorMcp.ts OrchestratorMcpDelegateTaskInput
@@ -57,13 +57,6 @@ export function requestId(claim: string): string {
   return `mshr-${createHash("sha256").update(claim).digest("hex").slice(0, 32)}`;
 }
 
-export interface DispatchEnv {
-  /** 리드 셸의 환경 (리드 프로바이더를 알아낼 때). */
-  env?: NodeJS.ProcessEnv;
-  /** msh를 부르는 대체 명령 (mshInvocation). */
-  msh?: string;
-}
-
 /** delegate_task의 target 모양 (T3 contracts OrchestratorMcpTarget). */
 export function delegateTarget(sel: T3Selection): Record<string, unknown> {
   return {
@@ -78,18 +71,25 @@ export function delegateTarget(sel: T3Selection): Record<string, unknown> {
  * - arguments.target: 바꿀 것만 (생략하면 T3가 리드의 프로바이더·모델을 물려준다).
  * - selection: provider와 모델을 다 채운 선택 (리드가 없는 실험 워크플로가 agent 단계에 그대로 쓴다). 채울 수 없으면 null.
  */
-export function dispatch(task: ClientTask, ctx: DispatchContext, denv: DispatchEnv = {}): Record<string, unknown> {
-  const env = denv.env ?? process.env;
-  const pick = { provider: ctx.subagent, lead: providerFromEnv(env), env };
-  const target = delegateTarget(selectModel(task.model, pick));
-  let selection: T3Selection | null;
-  try {
-    selection = selectModel(task.model, { ...pick, complete: true });
-  } catch {
-    selection = null;
+export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
+  const env = ctx.env ?? process.env;
+  const lead = providerForClient(ctx.leadClient) ?? (ctx.leadClient === undefined ? providerFromEnv(env) : undefined);
+  const pick = { provider: ctx.provider, lead, env };
+  const selected = selectModel(task.model, pick);
+  const target = delegateTarget(selected);
+  if ((task.model === "fast" || task.model === "deep") && !selected.options) {
+    ctx.onNotice?.(`The ${task.model} effort option could not be applied without a known T3 provider.`);
+  }
+  let selection: T3Selection | null | undefined;
+  if (ctx.includeSelection === true) {
+    try {
+      selection = selectModel(task.model, { ...pick, complete: true });
+    } catch {
+      selection = null;
+    }
   }
   const role = t3Role(task.role);
-  const msh = denv.msh ?? mshInvocation();
+  const msh = ctx.msh ?? mshInvocation();
   const prompt = msh ? `${task.prompt}\n\nIf \`msh\` is not found in your shell, run it as: ${msh}\n` : task.prompt;
   return {
     tool: TOOL,
@@ -105,7 +105,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext, denv: DispatchE
       clientRequestId: requestId(task.claim),
       ...(Object.keys(target).length ? { target } : {}),
     },
-    selection,
+    ...(selection !== undefined ? { selection } : {}),
   };
 }
 
@@ -123,7 +123,8 @@ Each node runs in its own child thread, shown as a tab in the right panel where 
 If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`,
   `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`,
   `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
-To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
+To run the children on another provider, add --provider <id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
+The workflow driver adds --workflow to next --all to request a complete dispatch.selection.
 Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`,
   waitHint,
 );
@@ -132,7 +133,7 @@ const connector: ClientConnector = {
   name: "t3code",
   description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
   envMarkers: [THREAD_ENV],
-  dispatch: (task, ctx) => dispatch(task, ctx),
+  dispatch,
   // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
   setupFiles: () => ({}),
   guide,

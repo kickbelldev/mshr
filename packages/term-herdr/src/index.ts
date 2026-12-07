@@ -45,7 +45,7 @@ export function herdrStatus(st: unknown): SessionStatus | undefined {
 
 const adapter: TerminalAdapter = {
   name: "herdr",
-  spawn({ name, cwd, command, env }) {
+  spawn({ name, cwd, command, env, unsetEnv }) {
     const unique = hcName(name);
     const out = hc([
       "run",
@@ -59,7 +59,7 @@ const adapter: TerminalAdapter = {
       "--",
       "sh",
       "-c",
-      commandLine({ cwd, env, command }),
+      commandLine({ cwd, env, unsetEnv, command }),
     ]);
     return findField(parseJson(out), ["address"]) ?? unique;
   },

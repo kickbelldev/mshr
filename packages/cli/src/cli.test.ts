@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CLIENT_ENV } from "./connectors.js";
 import { tempDir } from "./testdir.js";
 
 // 빌드된 CLI로 실제 백그라운드 워커까지 포함한 흐름을 확인한다 (pnpm test가 먼저 빌드한다).
@@ -146,7 +147,8 @@ nodes:
     run("git", "init", "-q");
     writeFileSync(join(dir, ".gitignore"), ".mshr\n");
     writeFileSync(join(dir, "a.txt"), "one\n");
-    writeFileSync(join(dir, "fake-term.mjs"), `export default { name: "fake", spawn: (o) => o.name, send() {}, read: () => "", alive: () => true, close() {}, attachHint: () => "" };\n`);
+    writeFileSync(join(dir, "fake-term.mjs"), `import { writeFileSync } from "node:fs";
+export default { name: "fake", spawn(o) { writeFileSync("unset.json", JSON.stringify(o.unsetEnv)); return o.name; }, send() {}, read: () => "", alive: () => true, close() {}, attachHint: () => "" };\n`);
     run("git", "add", "-A");
     run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
     writeFileSync(
@@ -166,6 +168,7 @@ nodes:
       execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env: { ...env, MSHR_ROOT: dir } });
     m(dir, "plan");
     m(dir, "members", "up", "--team", "t", "--role", "dev", "--agent", "true", "--term", "./fake-term.mjs");
+    expect(JSON.parse(readFileSync(join(dir, "unset.json"), "utf8"))).toEqual(CLIENT_ENV);
     const member = JSON.parse(m(dir, "members", "--json")).members;
     const session = member["t-dev-1"].session as string;
     // 띄운 터미널처럼: 이름과 세션 id를 환경으로 받는다. 세션 id 없이 같은 이름으로 부르면 거절된다.
@@ -614,4 +617,14 @@ describe("node state", () => {
       after: "pending",
     });
   });
+});
+
+it("starts the detached worker without the lead's client environment", () => {
+  const markers = { MSHR_CLIENT: "codex", CLAUDECODE: "yes", T3CODE_THREAD_ID: "thread" };
+  const command = 'printf "%s/%s/%s/%s" "${MSHR_CLIENT-unset}" "${CLAUDECODE-unset}" "${T3CODE_THREAD_ID-unset}" "$KEEP" > observed';
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { check: { run: command } } }));
+  msh("plan");
+  execFileSync(process.execPath, [CLI, "run"], { cwd: dir, env: { ...process.env, ...markers, KEEP: "kept" } });
+  msh("wait", "--timeout", "10");
+  expect(readFileSync(join(dir, "observed"), "utf8")).toBe("unset/unset/unset/kept");
 });

@@ -11,6 +11,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "deep" };
 
 describe("codex connector", () => {
+  it("keeps the effort for explicit and fallback mappings", () => {
+    expect(connector.dispatch(task, { root, subagent: { deep: "expert" } })).toMatchObject({ agent: "expert", reasoning_effort: "high" });
+    expect(connector.dispatch(task, { root, subagent: { default: "regular" } })).toMatchObject({ agent: "regular", reasoning_effort: "high" });
+  });
+
   it("falls back to the built-in worker agent until the agent types are installed", () => {
     expect(connector.dispatch(task, { root })).toEqual({
       action: "spawn_agent",

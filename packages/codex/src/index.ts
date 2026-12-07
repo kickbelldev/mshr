@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, clientGuide, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Codex 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(/subagents)에 스레드로 보이고,
@@ -32,10 +32,11 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   const tier = c.tier ?? "default";
   const name = AGENTS[tier];
   // 리드가 고른 종류가 먼저. 그 종류나 내장 worker는 등급 정의가 없으니 등급을 spawn 인자로 싣는다.
-  const own = !ctx.subagent && existsSync(join(ctx.root, agentFile(name)));
+  const picked = pickSubagent(ctx.subagent, tier);
+  const own = !picked && existsSync(join(ctx.root, agentFile(name)));
   return {
     action: "spawn_agent",
-    agent: ctx.subagent ?? (own ? name : "worker"),
+    agent: picked ?? (own ? name : "worker"),
     title: `msh ${task.id}`,
     ...(c.model ? { model: c.model } : {}),
     ...(!own && c.effort ? { reasoning_effort: c.effort } : {}),
@@ -50,6 +51,7 @@ export const guide = clientGuide(
    as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
    reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`,
   `model: fast → ${AGENTS.fast} (low reasoning effort), deep → ${AGENTS.deep} (high), default → ${AGENTS.default}.
+Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
 Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
 Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`,
 );

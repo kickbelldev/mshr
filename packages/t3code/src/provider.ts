@@ -17,6 +17,13 @@ import { modelChoice, type ModelChoice } from "@mshr/core";
 /** 에이전트 종류(명령 이름) → T3 provider 인스턴스 id. */
 export const PROVIDER_IDS: Readonly<Record<string, string>> = { claude: "claudeAgent", codex: "codex" };
 
+/** Connector name → default T3 provider instance. */
+export const CLIENT_PROVIDERS: Readonly<Record<string, string>> = { "claude-code": "claudeAgent", codex: "codex" };
+
+export function providerForClient(client?: string): string | undefined {
+  return client && Object.hasOwn(CLIENT_PROVIDERS, client) ? CLIENT_PROVIDERS[client] : undefined;
+}
+
 /** provider 인스턴스 id → 기본 모델 slug. */
 export const DEFAULT_MODELS: Readonly<Record<string, string>> = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
 
@@ -31,10 +38,10 @@ export const THREAD_ENV = "T3CODE_THREAD_ID";
 
 /**
  * 이 셸을 띄운 에이전트의 프로바이더 (T3 안에서도 에이전트는 자기 표시를 남긴다). 모르면 undefined.
- * Claude Code는 CLAUDECODE=1, Codex는 CODEX_THREAD_ID 또는 CODEX_SANDBOX.
+ * Claude Code는 CLAUDECODE, Codex는 CODEX_THREAD_ID 또는 CODEX_SANDBOX.
  */
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env.CLAUDECODE === "1") return PROVIDER_IDS.claude;
+  if (env.CLAUDECODE) return PROVIDER_IDS.claude;
   if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return PROVIDER_IDS.codex;
   return undefined;
 }
@@ -47,7 +54,7 @@ export interface T3Selection {
 }
 
 export interface SelectOptions {
-  /** 고른 provider 인스턴스 id (--subagent 등). 없으면 MSHR_T3_PROVIDER. */
+  /** 고른 provider 인스턴스 id (--provider). 없으면 MSHR_T3_PROVIDER. */
   provider?: string;
   /** 리드(지금 셸)의 provider. 고른 것이 없으면 자식이 이것을 물려받는다. */
   lead?: string;
@@ -71,9 +78,9 @@ export function selectModel(nodeModel: string | undefined, opts: SelectOptions =
   const c = modelChoice(nodeModel, TIERS);
   // 다른 프로바이더로 넘기거나(리드의 모델이 맞지 않는다) 전부 채워야 하면 기본 모델까지 정한다.
   const needModel = opts.complete === true || (chosen !== undefined && chosen !== opts.lead);
-  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider ? DEFAULT_MODELS[provider] : undefined);
+  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider && Object.hasOwn(DEFAULT_MODELS, provider) ? DEFAULT_MODELS[provider] : undefined);
   const instanceId = opts.complete ? provider : chosen;
-  const effortOption = provider ? EFFORT_OPTIONS[provider] : undefined;
+  const effortOption = provider && Object.hasOwn(EFFORT_OPTIONS, provider) ? EFFORT_OPTIONS[provider] : undefined;
   const sel: T3Selection = {
     ...(instanceId ? { instanceId } : {}),
     ...(model ? { model } : {}),

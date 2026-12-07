@@ -60,7 +60,7 @@ import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { connect, nextForClient } from "./clients.js";
-import { CLIENT_NAMES } from "./connectors.js";
+import { CLIENT_NAMES, stripClientEnv } from "./connectors.js";
 import { renderMermaid, renderStatus, renderTask, statusJson } from "./render.js";
 import {
   adapterFor,
@@ -116,7 +116,9 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client ${CLIENT_NAMES}] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
+  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+                               --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
+                               T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -220,7 +222,7 @@ function spawnWorker(store: Store, plan: string | undefined, warn: (message: str
   if ("warning" in worker) warn(`worker not started: ${worker.warning}`);
   if (worker.kind !== "free") return;
   const cli = fileURLToPath(import.meta.url);
-  spawn(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
+  spawn(process.execPath, [cli, "__worker", plan], { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -574,7 +576,11 @@ async function main(argv: string[]): Promise<number> {
 
     case "next": {
       const store = requireStore();
-      if (values.all) return nextForClient(store, values.client, values.limit, values.subagent, out);
+      if (values.all) return nextForClient(store, {
+        client: values.client, limit: values.limit, subagent: values.subagent, provider: values.provider, workflow: values.workflow === true,
+      }, out);
+      if (values.provider !== undefined) throw new UsageError("--provider requires next --all");
+      if (values.workflow) throw new UsageError("--workflow requires next --all --client t3code");
       if (values.limit !== undefined) throw new UsageError("--limit requires next --all");
       if (values.subagent !== undefined) throw new UsageError("--subagent requires next --all");
       const task = claimNext(store, { only: rest[0] });

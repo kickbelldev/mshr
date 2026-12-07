@@ -17,6 +17,15 @@ const install = () => {
 };
 
 describe("antigravity connector", () => {
+  it("lets an exact tier definition supply the model and reports the tier for a fallback", () => {
+    install();
+    const exact = connector.dispatch(task, { root, subagent: { deep: "expert" } });
+    expect(exact.agent).toBe("expert");
+    expect(exact).not.toHaveProperty("model");
+    expect(connector.dispatch(task, { root, subagent: { default: "regular" } })).toMatchObject({ agent: "regular", model: "pro" });
+    expect(connector.dispatch(task, { root, subagent: { fast: "quick" } }).agent).toBe("mshr-step-deep");
+  });
+
   it("falls back to the built-in self subagent until the agents are installed, carrying the tier", () => {
     expect(connector.dispatch(task, { root })).toEqual({
       tool: "invoke_subagent",

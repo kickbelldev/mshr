@@ -54,9 +54,23 @@ export function connectorFor(name: string): ClientConnector {
  * 여럿이 겹치면(한 클라이언트 안에서 다른 클라이언트를 띄운 경우) CONNECTORS 순서로 앞선 쪽.
  */
 export function detectClient(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env.MSHR_CLIENT) return env.MSHR_CLIENT;
-  return Object.values(CONNECTORS).find((c) => c.envMarkers.some((k) => env[k]))?.name;
+  return env.MSHR_CLIENT ?? detectClients(env)[0];
 }
 
-/** 클라이언트를 알아보는 데 쓰는 환경 변수 전부 (테스트가 지운다). */
+export function detectClients(env: NodeJS.ProcessEnv = process.env): string[] {
+  return Object.values(CONNECTORS).filter(c => c.envMarkers.some(k => env[k])).map(c => c.name);
+}
+
+/** Inside a T3 thread the underlying lead still advertises its native client. */
+export function leadClientOf(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return detectClients(env).find(name => name !== t3code.name);
+}
+
+/** 클라이언트를 알아보는 데 쓰는 환경 변수 전부 (별도 워커나 멤버에게 넘기지 않는다). */
 export const CLIENT_ENV = ["MSHR_CLIENT", ...Object.values(CONNECTORS).flatMap((c) => c.envMarkers)];
+
+export function stripClientEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const child = { ...env };
+  for (const key of CLIENT_ENV) delete child[key];
+  return child;
+}
