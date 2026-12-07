@@ -30,18 +30,29 @@ const LAYER_GAP: Record<Direction, number> = { right: 40, down: 28 };
 /** 맞춤 보기에서 이보다 작게는 줄이지 않는다 (글자가 안 읽힌다): 그때는 가로로 넘긴다. */
 const MIN_SCALE = 0.6;
 
-/** 요소의 내용 폭(안쪽 여백 제외)을 따라간다. 처음 그릴 때는 0. */
+/** 요소의 내용 폭 (안쪽 여백·스크롤바 제외). 따라가는 값과 지금 값을 같은 식으로 잰다. */
+function contentWidth(el: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+}
+
+/**
+ * 요소의 내용 폭을 따라간다. 처음 그릴 때는 0.
+ * settled(): 지금 화면의 폭이 따라간 값과 같은지 — 같으면 이 폭으로 그린 배치가 최종이다.
+ * 다르면 곧 크기 변화 알림이 와서 다시 그린다 (예: 상세 패널이 열려 그래프 칸이 좁아진 직후).
+ */
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? el.clientWidth));
+    const ro = new ResizeObserver(() => setWidth(contentWidth(el)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return [ref, width] as const;
+  const settled = () => !!ref.current && Math.abs(contentWidth(ref.current) - width) < 0.5;
+  return [ref, width, settled] as const;
 }
 
 const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
@@ -243,7 +254,7 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
   const shape = nodes.map((n) => `${n.id}<${n.needs.join(",")}`).join("|");
   const lays = useMemo(() => ({ right: layoutFor(nodes, "right"), down: layoutFor(nodes, "down") }), [shape]);
   // 맞춤: 가로 폭에 그래프 전체가 들어오게 줄인다 (흐름이 한눈에 보이게).
-  const [box, avail] = useWidth<HTMLDivElement>();
+  const [box, avail, settled] = useWidth<HTMLDivElement>();
   const [fit, setFit] = useState(true);
   const direction = pickDirection(avail, lays.right, lays.down);
   const lay = lays[direction];
@@ -259,11 +270,15 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
     return s;
   }, [selected, nodes]);
   // 보여 달라는 요청(할 일 줄)이 올 때만 그 노드로 넘긴다. 선택이 바뀌었다고 넘기지 않는다.
+  // 요청은 최종 배치에서 한 번만 쓴다: 고르면서 상세 패널이 열려 그래프 칸 폭이 바뀌면 배치(방향·축소)가 다시 정해지므로,
+  // 지금 폭이 배치에 쓴 폭과 같을 때까지 미뤘다가(폭이 바뀌면 avail이 바뀌어 다시 온다) 넘기고 처리했다고 적는다.
+  const revealed = useRef(0);
   useEffect(() => {
-    if (!reveal) return;
+    if (!reveal || revealed.current === reveal.seq || !settled()) return;
+    revealed.current = reveal.seq;
     const el = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(reveal.id)}"]`);
     el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [reveal]);
+  }, [reveal, avail]);
 
   return (
     <div class={`mm-scroll d-${direction}`} ref={box}>
@@ -273,7 +288,8 @@ function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected
         </button>
       )}
       <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
-      <div class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
+      {/* 방향이 바뀌면 새로 그린다: 노드 이동 애니메이션은 같은 배치 안에서 노드가 옮겨 갈 때만 (넘길 자리가 움직이는 중이지 않게) */}
+      <div key={direction} class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
         <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
           {lay.edges.map((e) => {
             const hot = selected !== null && (e.from === selected || e.to === selected);
