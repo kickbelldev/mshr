@@ -8,13 +8,14 @@ export const CONNECTORS: Record<string, ClientConnector> = {
   [codex.name]: codex,
 };
 
-/** 모든 커넥터가 플러그인 폴더에 싣는 파일 (플러그인 루트 기준 경로 → 내용). 두 커넥터가 같은 경로를 쓰면 오류. */
-export function pluginFiles(): Record<string, string> {
+/** 모든 커넥터가 플러그인에 싣는 서브에이전트 정의 (plugin/agents/ 기준 파일 이름 → 내용). 같은 이름을 두 커넥터가 쓰면 오류. */
+export function pluginAgents(): Record<string, string> {
   const files: Record<string, string> = {};
   for (const c of Object.values(CONNECTORS)) {
-    for (const [rel, content] of Object.entries(c.pluginFiles?.() ?? {})) {
-      if (Object.hasOwn(files, rel)) throw new Error(`two connectors ship plugin/${rel}`);
-      files[rel] = content;
+    for (const [name, content] of Object.entries(c.pluginAgents?.() ?? {})) {
+      if (name.includes("/") || name.includes("\\")) throw new Error(`plugin agent file must be a plain file name: ${name}`);
+      if (Object.hasOwn(files, name)) throw new Error(`two connectors ship plugin/agents/${name}`);
+      files[name] = content;
     }
   }
   return files;

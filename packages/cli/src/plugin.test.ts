@@ -1,7 +1,9 @@
 // 플러그인 폴더(plugin/)가 CLI·스킬과 맞는지 본다. 어긋나면 pnpm build && pnpm bundle로 다시 만든다.
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const root = new URL("../../../", import.meta.url);
@@ -37,15 +39,29 @@ describe("plugin folder", () => {
     );
   });
 
-  it("ships the files the client connectors put in the plugin", async () => {
-    // 생성물: 원본은 커넥터(ClientConnector.pluginFiles). 고쳤으면 pnpm build && pnpm bundle.
-    const { pluginFiles } = await import("./connectors.js");
-    const files = pluginFiles();
-    expect(Object.keys(files)).toContain("agents/mshr-step.md");
-    for (const [rel, content] of Object.entries(files)) expect(read(`plugin/${rel}`)).toBe(content);
-    expect((readdirSync(new URL("plugin/agents/", root)) as string[]).map((f) => `agents/${f}`).sort()).toEqual(
-      Object.keys(files).filter((f) => f.startsWith("agents/")).sort(),
-    );
+  it("ships exactly the subagent definitions the client connectors declare", async () => {
+    // 생성물: 원본은 커넥터(ClientConnector.pluginAgents). 고쳤으면 pnpm build && pnpm bundle.
+    const { pluginAgents } = await import("./connectors.js");
+    const files = pluginAgents();
+    expect(Object.keys(files)).toContain("mshr-step.md");
+    const dir = new URL("plugin/agents/", root);
+    expect(existsSync(dir) ? (readdirSync(dir) as string[]).sort() : []).toEqual(Object.keys(files).sort());
+    for (const [name, content] of Object.entries(files)) expect(read(`plugin/agents/${name}`)).toBe(content);
+  });
+
+  it("rebuilds plugin/agents/ from scratch, even when no connector ships a definition", async () => {
+    const { writePluginAgents } = await import(new URL("scripts/plugin-agents.mjs", root).href);
+    const dir = mkdtempSync(join(tmpdir(), "mshr-agents-"));
+    const agents = pathToFileURL(join(dir, "agents") + "/");
+    try {
+      writePluginAgents(agents, { "old.md": "old", "keep.md": "a" });
+      writePluginAgents(agents, { "keep.md": "b" });
+      expect(readdirSync(agents).sort()).toEqual(["keep.md"]);
+      writePluginAgents(agents, {});
+      expect(existsSync(agents)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("ships the current skill", () => {

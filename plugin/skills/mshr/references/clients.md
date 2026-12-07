@@ -30,7 +30,7 @@ If a subagent ends without calling `msh done` (the node still shows `claimed` in
 
 For each task, call the **Agent** tool with the fields of `dispatch`: `subagent_type`, `description`, `model` (when present), `run_in_background: true`, `prompt`. Put all the Agent calls in one message.
 
-The mshr plugin ships a named subagent, so with the plugin installed `dispatch` uses `mshr:mshr-step`. Without the plugin, `msh connect claude-code` installs the same subagent into the project (`.claude/agents/mshr-step.md`, used as `mshr-step`, and preferred over the plugin's so you can edit it). With neither, `dispatch` uses `general-purpose`.
+The mshr plugin ships a named subagent. If your Agent tool lists `mshr:mshr-step`, add `--subagent mshr:mshr-step` to `msh next --all` (msh cannot see which plugins this session loaded, so it never assumes). Without it, `dispatch` uses the project's `mshr-step` when `msh connect claude-code` installed `.claude/agents/mshr-step.md`, else `general-purpose`. `--subagent <type>` works the same for Codex (the tier then goes in `reasoning_effort`).
 
 ## Codex
 

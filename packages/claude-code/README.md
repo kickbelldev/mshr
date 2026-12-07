@@ -8,7 +8,7 @@ msh next --all --client claude-code --limit 2 --json    # 빈 슬롯 2개에 배
 ```
 
 - 모델 등급: `model: fast` → haiku, `deep` → opus, `default`(생략) → 리드와 같은 모델. 모델 이름을 직접 쓰면 이름에 든 계열(haiku/sonnet/opus)로 맞춘다.
-- 서브에이전트 종류: 프로젝트의 `.claude/agents/mshr-step.md`(`mshr-step`) → mshr 플러그인이 싣는 정의(`mshr:mshr-step`) → `general-purpose` 순. 플러그인은 msh가 플러그인 폴더에서 돌 때 알아본다.
+- 서브에이전트 종류: 리드가 준 `--subagent`(예: 플러그인이 싣는 `mshr:mshr-step`, 리드의 Agent 도구 목록에 보일 때) → 프로젝트의 `.claude/agents/mshr-step.md`(`mshr-step`) → `general-purpose` 순. 세션에 어떤 플러그인이 등록됐는지는 msh가 알 수 없어 짐작하지 않는다.
 - 리드 사용법: `msh skill clients`.
 
 라이선스 MIT.
