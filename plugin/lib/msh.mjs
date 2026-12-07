@@ -15724,7 +15724,7 @@ function connectorFor(name) {
   return c;
 }
 function detectClient(env = process.env) {
-  return env.MSHR_CLIENT ?? detectClients(env)[0];
+  return env.MSHR_CLIENT?.trim() || detectClients(env)[0];
 }
 function detectClients(env = process.env) {
   return Object.values(CONNECTORS).filter((c) => c.envMarkers.some((k) => env[k])).map((c) => c.name);
@@ -16590,9 +16590,9 @@ Run
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+                               and the call that starts it in your client (they finish with msh done themselves)
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
-                               and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]

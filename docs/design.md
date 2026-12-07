@@ -171,8 +171,6 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다.
 
-멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
-
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |
@@ -186,7 +184,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
 | 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터. 헤드리스 러너가 없는 Antigravity의 flash/pro 매핑은 해당 커넥터가 소유한다. |
 | 헤드리스 러너 해석 | 러너 이름 | `core/runners.ts` (`resolveNodeRunner`, `resolveRunner`, `routeOf`, `ownerLabel`) | `resolveNodeRunner` | `routeOf`, `runnerName` | | | `engine.ts`, `explain.ts`, `map.ts`, `render.ts` |
-| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`. `claimForClient`가 노드마다 디스패치와 알림을 만들고 실패 시 이번 호출의 배정을 모두 돌려놓는다, 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 프로젝트·그래프·토큰을 고정한 `releaseCommand`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저). `leadClientOf`는 T3 안쪽 클라이언트를 찾고, 워커와 로컬 멤버 셸은 리드의 클라이언트 표시를 지운다 | | | `msh next --all`, `msh connect` |
+| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`. `claimForClient`가 노드마다 디스패치와 알림을 만들고 실패 시 이번 호출의 배정을 모두 돌려놓는다. 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 프로젝트·그래프·토큰을 고정한 `releaseCommand`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저). `leadClientOf`는 T3 안쪽 클라이언트를 찾고, 워커와 로컬 멤버 셸은 리드의 클라이언트 표시를 지운다 | | | `msh next --all`, `msh connect` |
 | T3 프로바이더·모델 선택 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (`selectModel`: 인스턴스 id·기본 모델·추론 강도 옵션·T3 등급표 `TIERS`, 리드 프로바이더 감지). Core `CLIENT_TIERS`에는 넣지 않는다 (러너 이름으로도 찾는 표라 같은 이름의 사용자 러너에 번진다) | `selectModel` | | | | T3 커넥터(`delegate_task` target), `@mshr/term-t3code` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
@@ -195,6 +193,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
+
+멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
 
 남겨 둔 것: 질문을 물은 쪽과 답 노트의 작성자는 이름으로 남긴다 (보여 주기와 "자기 질문에는 답하지 않는다" 규칙). 팀 합치기의 인원 검사는 그래프 수정 전에 한다 (한도 안내일 뿐 배정과 본 트리에 영향이 없다).
 
@@ -213,7 +213,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
 | `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 예산 상한, 조직 신호, 타임아웃) |
 | `msh next [id]` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
-| `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
+| `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
 | `msh connect [client] [--replace]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
@@ -266,7 +266,7 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
-리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client claude-code|codex|antigravity|t3code [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID]`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. `msh connect [claude-code|codex|antigravity|t3code]`는 프로젝트에 서브에이전트 정의 파일을 설치해 두고(플러그인을 쓰는 Claude Code 세션에서는 `--subagent mshr:mshr-step` 선택 가능), 그동안 `msh wait`는 idle로 알리지 않는다. 단일 `--subagent <type>`은 모든 노드에 적용한다. 등급별 매핑은 해당 등급, default 항목, 커넥터 기본 선택 순서로 적용한다. T3는 `--provider <id>`로 인스턴스를 고르고 워크플로에서만 `--workflow`로 완전한 `dispatch.selection`을 요청한다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `release <id> --claim <token>`으로 해당 배정만 돌려놓는다. T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다. 드라이버는 같은 대기 응답의 `failedRequired`만 복구 대상으로 안내하고, 돌려줄 때는 회차에서 받은 배정 토큰을 확인한다.
+리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client t3code|claude-code|codex|antigravity [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. `msh connect [claude-code|codex|antigravity|t3code]`는 프로젝트에 서브에이전트 정의 파일을 설치해 두고(플러그인을 쓰는 Claude Code 세션에서는 `--subagent mshr:mshr-step` 선택 가능), 그동안 `msh wait`는 idle로 알리지 않는다. 단일 `--subagent <type>`은 모든 노드에 적용한다. 등급별 매핑은 해당 등급, default 항목, 커넥터 기본 선택 순서로 적용한다. T3는 `--provider <id>`로 인스턴스를 고르고 워크플로에서만 `--workflow`로 완전한 `dispatch.selection`을 요청한다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `release <id> --claim <token>`으로 해당 배정만 돌려놓는다. T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다. 드라이버는 같은 대기 응답의 `failedRequired`만 복구 대상으로 안내하고, 돌려줄 때는 회차에서 받은 배정 토큰을 확인한다.
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
@@ -333,7 +333,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 ```
 
 - 필수 JSON 결과 설명과 planner 여부는 프롬프트·완료 검증과 같은 의미로 키에 반영한다. 결과 요구가 없는 기존 노드는 키가 유지된다. planner 캐시는 현재 그래프에 이미 반영된 수정안이거나 지금도 적용할 수 있는 수정안일 때 재사용한다.
-- 호스트 작업은 배정 전에 캐시를 조회하므로 Claude Code, Codex, Antigravity가 같은 캐시를 공유한다. 역할 메모를 바꾼 뒤 이미 끝난 리뷰에 새 지침을 적용하려면 해당 노드를 명시적으로 다시 실행한다.
+- 호스트 작업은 배정 전에 캐시를 조회하므로 Claude Code, Codex, Antigravity, T3 Code가 같은 캐시를 공유한다. 역할 메모를 바꾼 뒤 이미 끝난 리뷰에 새 지침을 적용하려면 해당 노드를 명시적으로 다시 실행한다.
 - 키가 같은 성공 결과가 있으면 실행하지 않고 `cached`로 표시한다.
 - 상위 노드를 다시 돌렸는데 출력 해시가 같으면 하위 노드의 키도 같으므로 자연히 건너뛴다.
 - run 노드의 출력 해시는 종료 코드 + stdout/stderr 기준(`fingerprint: exit`면 종료 코드만). 결과(`result`)가 있으면 그것도 넣는다.
@@ -409,6 +409,6 @@ pnpm 모노레포:
 
 처음(v0) 범위: 그래프 파일 검증, 수정 연산, run 노드 병렬 실행, wait/next/done 루프, 캐시, 이벤트 로그 기반 재개, 스킬.
 
-그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `msh next --all`, `msh connect`), MCP 서버(`msh mcp`), 데스크톱 앱 플러그인(`plugin/`).
+그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), MCP 서버(`msh mcp`), 데스크톱 앱 플러그인(`plugin/`, `plugin-antigravity/`).
 
 나중: 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.

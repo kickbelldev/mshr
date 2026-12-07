@@ -4,7 +4,7 @@
 
 - **mshr**: musher(썰매꾼)에서 모음을 뺀 이름. 읽을 때는 "머셔".
 - **msh**: CLI 명령. 썰매꾼이 개 팀에게 외치는 "mush!"이기도 하다.
-- **@mshr**: npm 스코프. 패키지는 `@mshr/cli`, `@mshr/core`, `@mshr/ui`, `@mshr/claude-code`, `@mshr/codex`, `@mshr/term-<name>`.
+- **@mshr**: npm 스코프. 패키지는 `@mshr/cli`, `@mshr/core`, `@mshr/ui`, `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `@mshr/term-<name>`.
 - 문장 안에서도 항상 소문자로 쓴다 (`mshr`, `msh`). 문장 첫머리여도 대문자로 바꾸지 않는다.
 
 ## 이야기

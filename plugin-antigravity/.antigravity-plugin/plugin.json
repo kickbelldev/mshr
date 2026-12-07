@@ -12,7 +12,13 @@
   "homepage": "https://github.com/kickbelldev/mshr",
   "repository": "https://github.com/kickbelldev/mshr",
   "license": "MIT",
-  "keywords": ["task-graph", "dag", "agents", "build", "mcp"],
+  "keywords": [
+    "task-graph",
+    "dag",
+    "agents",
+    "build",
+    "mcp"
+  ],
   "suggestedPrompts": [
     "Run this project's build, lint and tests as an msh task graph",
     "Show the mshr run map"

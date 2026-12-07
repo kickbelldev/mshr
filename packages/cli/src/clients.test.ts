@@ -114,6 +114,8 @@ describe("client connectors", () => {
 
   it("guesses the client from the session's environment", () => {
     expect(detectClient({ MSHR_CLIENT: "codex", CLAUDECODE: "1" })).toBe("codex");
+    expect(detectClient({ MSHR_CLIENT: "", CLAUDECODE: "1" })).toBe("claude-code");
+    expect(detectClient({ MSHR_CLIENT: "  ", CLAUDECODE: "1" })).toBe("claude-code");
     expect(detectClient({ CLAUDECODE: "1" })).toBe("claude-code");
     expect(detectClient({ CODEX_THREAD_ID: "t" })).toBe("codex");
     // T3 Code 스레드의 에이전트는 Claude Code/Codex 표시도 남긴다: T3가 먼저다.

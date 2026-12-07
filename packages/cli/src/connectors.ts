@@ -54,7 +54,7 @@ export function connectorFor(name: string): ClientConnector {
  * 여럿이 겹치면(한 클라이언트 안에서 다른 클라이언트를 띄운 경우) CONNECTORS 순서로 앞선 쪽.
  */
 export function detectClient(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.MSHR_CLIENT ?? detectClients(env)[0];
+  return env.MSHR_CLIENT?.trim() || detectClients(env)[0];
 }
 
 export function detectClients(env: NodeJS.ProcessEnv = process.env): string[] {
