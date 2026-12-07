@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { completeAgent } from "./agent.js";
-import { claimForClient, clientWorking } from "./client.js";
+import { claimForClient, clientWorking, parseSubagent, pickSubagent, type ClientConnector } from "./client.js";
 import { finishCommands, mshCommand } from "./commands.js";
 import { runWorker } from "./engine.js";
 import { runnerModelEnv } from "./model.js";
@@ -20,6 +20,25 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("handing lead nodes to a client's subagents", () => {
+  it("releases every acquired claim when the second dispatch fails", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "A" }, b: { agent: "B" }, c: { agent: "C" } } } });
+    await runWorker(store);
+    const calls: string[] = [];
+    const connector: ClientConnector = {
+      name: "test", description: "", guide: "", envMarkers: [], setupFiles: () => ({}), hint: () => "",
+      dispatch(task) {
+        calls.push(task.id);
+        if (calls.length === 2) throw new Error("dispatch failed");
+        return { prompt: task.prompt };
+      },
+    };
+    expect(() => claimForClient(store, connector, { ctx: { root } })).toThrow("dispatch failed");
+    expect(calls).toEqual(["a", "b"]);
+    const events = store.events();
+    expect(events.filter(e => e.type === "release").flatMap(e => e.ids)).toEqual(calls);
+    expect([...deriveState(events).nodes.values()].map(n => n.status)).toEqual(["ready", "ready", "ready"]);
+  });
+
   it("gives the subagent a claim-specific snapshot of long upstream results", async () => {
     store.append({ type: "plan", graph: { version: 1, nodes: {
       a: { agent: "collect", result: "text" }, b: { agent: "review", needs: ["a"] },
@@ -93,5 +112,21 @@ describe("model env for built-in runners", () => {
     expect(runnerModelEnv("mine", "fast")).toEqual({ MSHR_MODEL_TIER: "fast", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" });
     expect(runnerModelEnv("claude", "claude-sonnet-5-5")).toEqual({ MSHR_MODEL_TIER: "", MSHR_MODEL: "claude-sonnet-5-5", MSHR_REASONING_EFFORT: "" });
     expect(runnerModelEnv("claude", undefined)).toEqual({ MSHR_MODEL_TIER: "", MSHR_MODEL: "", MSHR_REASONING_EFFORT: "" });
+  });
+});
+
+describe("subagent choices", () => {
+  it("accepts a plain name or a partial tier map, falling back through default", () => {
+    expect(pickSubagent("", "fast")).toBeUndefined();
+    expect(pickSubagent(parseSubagent("  my-agent  "), "deep")).toBe("my-agent");
+    const map = parseSubagent(" fast = quick , default = agent=v2 ");
+    expect(map).toEqual({ fast: "quick", default: "agent=v2" });
+    expect(pickSubagent(map, "fast")).toBe("quick");
+    expect(pickSubagent(map, "deep")).toBe("agent=v2");
+    expect(pickSubagent({ fast: "quick" }, "deep")).toBeUndefined();
+  });
+
+  it.each([" ", "quick=x", "constructor=x", "fast= ", "fast=a,", "fast=a,deep", "fast=a,fast=b"])("rejects %j", raw => {
+    expect(() => parseSubagent(raw)).toThrow(/subagent/);
   });
 });

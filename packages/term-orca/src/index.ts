@@ -78,10 +78,10 @@ function findTail(value: unknown): string | undefined {
 
 const adapter: TerminalAdapter = {
   name: "orca",
-  spawn({ name, cwd, command, env }) {
+  spawn({ name, cwd, command, env, unsetEnv }) {
     const forced = process.env.MSHR_ORCA_WORKTREE;
     const selectors = forced ? [forced] : [`path:${cwd}`, "active"];
-    const rest = ["--title", name, "--command", commandLine({ cwd, env, command }), "--keep-open"];
+    const rest = ["--title", name, "--command", commandLine({ cwd, env, unsetEnv, command }), "--keep-open"];
     let out: unknown;
     for (const [i, selector] of selectors.entries()) {
       try {

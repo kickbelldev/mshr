@@ -11,6 +11,14 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const task = { id: "impl", title: "Implement", claim: "tok", prompt: "do it\nmsh done impl", model: "fast" };
 
 describe("claude-code connector", () => {
+  it.each([
+    ["fast", "quick"], ["claude-3-haiku", "quick"], ["claude-opus-5", "heavy"],
+    ["claude-sonnet-5", "regular"], ["default", "regular"],
+  ])("uses the subagent for the model family of %s", (model, agent) => {
+    const subagent = { fast: "quick", default: "regular", deep: "heavy" };
+    expect(connector.dispatch({ ...task, model }, { root, subagent }).subagent_type).toBe(agent);
+  });
+
   it("dispatches a node as a background Agent call, with the model tier mapped", () => {
     expect(connector.dispatch(task, { root })).toEqual({
       tool: "Agent",

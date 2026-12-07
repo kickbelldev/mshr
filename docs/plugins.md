@@ -28,6 +28,8 @@ Claude Code와 Antigravity는 둘 다 플러그인의 `agents/*.md`를 서브에
 
 마켓플레이스 파일은 저장소 루트에 있다: `.claude-plugin/marketplace.json`(Claude), `.agents/plugins/marketplace.json`(Codex).
 
+Claude Code·Codex·Antigravity에서는 `--subagent <type>`으로 전체 작업에 한 종류를 쓰거나 `--subagent fast=quick,deep=expert,default=regular`에 세션의 에이전트 이름을 넣어 등급별로 고른다. 빠진 등급은 default 항목을 거쳐 프로젝트·내장 에이전트로 대체한다. T3 Code에서는 `--provider <id>`로 자식 스레드의 인스턴스를 고른다.
+
 ## 화면은 어디에 뜨나
 
 - **Claude Code**: 플러그인 패널(`hooks/pane.tsx`)이 사이드 패널로 뜬다. 터미널은 144칸 이상일 때 스스로 열리고, 좁으면 `/mshr-pane`으로 연다.

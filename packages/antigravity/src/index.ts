@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { clientGuide, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Google Antigravity 커넥터: agent 노드를 Antigravity 서브에이전트(invoke_subagent)로 처리한다.
@@ -24,7 +24,7 @@ function agentProfile(model: string | undefined) {
   const choice = modelChoice(model, TIERS);
   const parts = choice.model?.toLowerCase().split("/").pop()?.split(/[^a-z0-9]+/);
   const tier = choice.tier ?? MODEL_TIERS.find((tier) => parts?.includes(TIERS[tier].model)) ?? "default";
-  return { name: AGENTS[tier], model: tier === "default" ? undefined : TIERS[tier].model };
+  return { tier, name: AGENTS[tier], model: tier === "default" ? undefined : TIERS[tier].model };
 }
 
 export function agentModel(model: string | undefined): string | undefined {
@@ -49,15 +49,20 @@ function agentMd(name: string, model?: string): string {
 
 /** 명시한 이름을 그대로 사용한다. 자동 배정은 설치된 등급별 정의를 확인하고, 없으면 self를 쓴다. */
 export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
-  const { name, model } = agentProfile(task.model);
-  const own = ctx.subagent === undefined && existsSync(join(ctx.root, agentFile(name)));
+  const { tier, name, model } = agentProfile(task.model);
+  if (task.model && task.model !== "default" && !model) {
+    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Antigravity's flash/pro tiers. Using the default (inherit) tier.`);
+  }
+  const picked = pickSubagent(ctx.subagent, tier);
+  const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== undefined;
+  const own = !picked && existsSync(join(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
-    agent: ctx.subagent ?? (own ? name : BUILTIN),
+    agent: picked ?? (own ? name : BUILTIN),
     title: `msh ${task.id}`,
     // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
     workspace: "inherit",
-    ...(!own && model ? { model } : {}),
+    ...(!own && !exactTier && model ? { model } : {}),
     prompt: task.prompt,
   };
 }
@@ -78,7 +83,8 @@ export const guide = clientGuide(
   `model: fast → ${AGENTS.fast} (flash), deep → ${AGENTS.deep} (pro), default → ${AGENTS.default} (same model as you).
 Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
 To use a plugin agent, pass its exact name as listed with --subagent <name>. This selects that agent for every node in the batch.
-Its definition controls the model. For explicit names and the built-in fallback, dispatch.model records the requested tier.
+Use --subagent fast=quick,deep=expert,default=regular to select definitions by tier. An exact match supplies its model.
+A missing tier uses the default entry, then the project agent or self. For a single name, a default fallback or self, dispatch.model records the requested tier.
 Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`,
 );
 

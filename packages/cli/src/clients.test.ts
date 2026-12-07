@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { CLIENT_ENV, detectClient } from "./connectors.js";
+import { CLIENT_ENV, detectClient, detectClients, leadClientOf, stripClientEnv } from "./connectors.js";
 import { tempDir } from "./testdir.js";
 
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -12,7 +12,7 @@ let dir: string;
 // 클라이언트를 짐작하는 환경 변수는 지운다 (이 테스트를 Claude Code나 Codex 안에서 돌려도 같게).
 const env = () => {
   const e = { ...process.env };
-  for (const k of [...CLIENT_ENV, "MSHR_ROOT", "MSHR_GRAPH"]) delete e[k];
+  for (const k of [...CLIENT_ENV, "MSHR_ROOT", "MSHR_GRAPH", "MSHR_T3_PROVIDER", "MSHR_T3_MODEL"]) delete e[k];
   return e;
 };
 const msh = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env: env() });
@@ -122,4 +122,89 @@ describe("client connectors", () => {
     expect(detectClient({ ANTIGRAVITY_AGENT: "1" })).toBe("antigravity");
     expect(detectClient({})).toBeUndefined();
   });
+});
+
+it("detects all nested clients independently of the explicit override and strips only the markers", () => {
+  const nested = Object.fromEntries(CLIENT_ENV.map(key => [key, "set"]));
+  const source = { ...nested, MSHR_CLIENT: "codex", MSHR_MEMBER: "a" };
+  expect(detectClient(source)).toBe("codex");
+  expect(detectClients(source)).toEqual(["t3code", "claude-code", "codex", "antigravity"]);
+  expect(leadClientOf(source)).toBe("claude-code");
+  expect(stripClientEnv(source)).toEqual({ MSHR_MEMBER: "a" });
+  expect(source.MSHR_CLIENT).toBe("codex");
+});
+
+it.each([
+  ["claude-code", { tool: "Agent", subagent_type: "heavy", model: "opus" }, "Agent tool"],
+  ["codex", { action: "spawn_agent", agent: "heavy", reasoning_effort: "high" }, "Spawn one subagent"],
+  ["antigravity", { tool: "invoke_subagent", agent: "heavy", workspace: "inherit" }, "invoke_subagent"],
+  ["t3code", { tool: "delegate_task", server: "t3-code" }, "end your turn"],
+] as const)("hands off, releases and finishes a claim through %s", (client, shape, hint) => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a", model: deep }\n');
+  msh("plan");
+  msh("run", "--foreground");
+  const t3 = client === "t3code";
+  const next = (...args: string[]) => JSON.parse(msh("next", "--all", "--client", client, "--json",
+    ...(t3 ? ["--provider", "codex"] : ["--subagent", "fast=quick,deep=heavy,default=regular"]), ...args));
+  const out = next();
+  const [task] = out.tasks;
+  expect(out.client).toBe(client);
+  expect(out.hint).toContain(hint);
+  expect(out.hint).toContain("msh done");
+  expect(task.dispatch).toMatchObject(shape);
+  expect(task).not.toHaveProperty("prompt");
+  expect(task.releaseCommand).toContain(`--claim ${task.claim}`);
+  expect(task.dispatch.prompt ?? task.dispatch.message ?? task.dispatch.arguments.task).toContain(`--claim ${task.claim}`);
+  for (const args of [["status"], ["show", "a"], ["map"]]) expect(msh(...args, "--json")).not.toContain(task.claim);
+  if (t3) {
+    expect(Object.keys(task.dispatch).sort()).toEqual(["arguments", "server", "tool"]);
+    expect(task.dispatch.arguments.clientRequestId).not.toContain(task.claim);
+  }
+  msh("release", "a", "--claim", task.claim);
+  const [again] = next(...(t3 ? ["--workflow"] : [])).tasks;
+  if (t3) expect(again.dispatch.selection).toMatchObject({ instanceId: "codex" });
+  msh("done", "a", "--claim", again.claim, "--summary", "finished");
+  expect(msh("status")).toMatch(/a\s+succeeded/);
+});
+
+it("rejects incompatible client flags before claiming a node", () => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n');
+  msh("plan");
+  msh("run", "--foreground");
+  expect(() => msh("next", "--provider", "codex")).toThrow(/--provider requires next --all/);
+  expect(() => msh("next", "--workflow")).toThrow(/--workflow requires next --all --client t3code/);
+  const next = (client: string, ...args: string[]) => msh("next", "--all", "--client", client, ...args);
+  expect(() => next("codex", "--workflow")).toThrow(/--workflow is only used with --client t3code/);
+  expect(() => next("codex", "--provider", "p")).toThrow(/--provider is only used with --client t3code/);
+  expect(() => next("t3code", "--provider", " ")).toThrow(/provider instance id/);
+  expect(() => next("t3code", "--subagent", "codex")).toThrow(/uses --provider/);
+  expect(() => next("codex", "--subagent", "fast=quick,")).toThrow(/subagent/);
+  expect(msh("status")).toMatch(/a\s+ready/);
+});
+
+it.each(["claude-code", "antigravity", "codex", "t3code"])("reports dropped model names only for limited model families in %s", client => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a", model: custom-model }\n');
+  msh("plan");
+  msh("run", "--foreground");
+  const next = (...args: string[]) => msh("next", "--all", "--client", client, ...args);
+  const [task] = JSON.parse(next("--json")).tasks;
+  if (client === "claude-code" || client === "antigravity") {
+    expect(task.notices).toEqual([expect.stringContaining("custom-model")]);
+    msh("release", "a", "--claim", task.claim);
+    expect(next()).toContain(`note: ${task.notices[0]}`);
+  } else {
+    expect(task).not.toHaveProperty("notices");
+    expect(task.dispatch.model ?? task.dispatch.arguments.target.model).toBe("custom-model");
+  }
+});
+
+it("selects T3 from nested markers and uses the underlying lead provider's effort option", () => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a", model: fast }\n');
+  msh("plan");
+  msh("run", "--foreground");
+  const out = JSON.parse(execFileSync(process.execPath, [CLI, "next", "--all", "--json"], {
+    cwd: dir, encoding: "utf8", env: { ...env(), T3CODE_THREAD_ID: "t3", CLAUDECODE: "enabled" },
+  }));
+  expect(out.client).toBe("t3code");
+  expect(out.tasks[0].dispatch.arguments.target).toEqual({ options: [{ id: "effort", value: "low" }] });
 });

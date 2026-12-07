@@ -9195,6 +9195,7 @@ var CLI_OPTIONS = {
   all: { type: "boolean" },
   limit: { type: "string" },
   client: { type: "string" },
+  provider: { type: "string" },
   subagent: { type: "string" },
   model: { type: "string" }
 };
@@ -9252,7 +9253,7 @@ import { execFileSync } from "node:child_process";
 var tmux = (args, input) => execFileSync("tmux", args, { encoding: "utf8", stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"], input });
 var tmuxAdapter = {
   name: "tmux",
-  spawn({ group, name, cwd, command, env }) {
+  spawn({ group, name, cwd, command, env, unsetEnv }) {
     const envArgs = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
     let exists = true;
     try {
@@ -9262,7 +9263,7 @@ var tmuxAdapter = {
     }
     const base = exists ? ["new-window", "-d", "-t", `=${group}:`, "-n", name] : ["new-session", "-d", "-s", group, "-n", name, "-x", "200", "-y", "50"];
     const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
-    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, run]).trim();
+    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, unsetPrefix(unsetEnv) + run]).trim();
   },
   send(target, text2) {
     tmux(["send-keys", "-t", target, "-l", text2]);
@@ -9303,9 +9304,13 @@ async function loadAdapter(name) {
 function shellQuote(s) {
   return /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
+function unsetPrefix(keys) {
+  return keys?.length ? `unset ${keys.map(shellQuote).join(" ")}; ` : "";
+}
 function commandLine(opts) {
   const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shellQuote(v)}`);
-  const run = env.length > 0 ? `env ${env.join(" ")} sh -c ${shellQuote(opts.command)}` : opts.command;
+  const unset = unsetPrefix(opts.unsetEnv);
+  const run = env.length || unset ? ["env", ...env, "sh", "-c", shellQuote(unset + opts.command)].join(" ") : opts.command;
   return `cd ${shellQuote(opts.cwd)} && ${run}`;
 }
 function runTool(bin5, args) {
@@ -9367,6 +9372,7 @@ function finishCommands(task, target = {}) {
 }
 
 // packages/core/dist/model.js
+var MODEL_TIERS = ["fast", "default", "deep"];
 var CLIENT_TIERS = {
   claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
   codex: { fast: { effort: "low" }, deep: { effort: "high" } }
@@ -14380,26 +14386,72 @@ the instruction, the results of the steps it depends on, and how to finish.
 - Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
+function parseSubagent(raw) {
+  if (!raw.trim())
+    throw new Error("--subagent needs a subagent type");
+  if (!raw.includes("="))
+    return raw.trim();
+  const map = {};
+  for (const entry of raw.split(",")) {
+    const separator = entry.indexOf("=");
+    if (separator < 0)
+      throw new Error(`--subagent expected tier=name, got "${entry.trim()}"`);
+    const key = entry.slice(0, separator).trim();
+    const tier = MODEL_TIERS.find((t) => t === key);
+    if (!tier)
+      throw new Error(`--subagent unknown tier "${key}" (expected ${MODEL_TIERS.join(", ")})`);
+    const name = entry.slice(separator + 1).trim();
+    if (!name)
+      throw new Error(`--subagent needs a name for ${tier}`);
+    if (map[tier] !== void 0)
+      throw new Error(`--subagent repeats tier ${tier}`);
+    map[tier] = name;
+  }
+  return map;
+}
+function pickSubagent(choice, tier) {
+  if (!choice)
+    return void 0;
+  return typeof choice === "string" ? choice : choice[tier] ?? choice.default;
+}
 function claimForClient(store, client, opts = {}) {
-  const tasks = [];
+  const claimed = [];
+  const dispatched = [];
+  const name = typeof client === "string" ? client : client.name;
   const limit = opts.limit ?? Infinity;
   try {
-    while (tasks.length < limit) {
-      const task = claimNext(store, { client });
-      if (!task)
+    while (claimed.length < limit) {
+      const raw = claimNext(store, { client: name });
+      if (!raw)
         break;
+      let task;
       try {
-        tasks.push(clientTask(store, task));
+        task = clientTask(store, raw);
       } catch (e) {
-        release2(store, [task]);
+        release2(store, [raw]);
         throw e;
       }
+      claimed.push(task);
+      if (typeof client !== "string")
+        dispatched.push(dispatchTask(client, task, opts.ctx));
     }
   } catch (e) {
-    release2(store, tasks);
+    release2(store, claimed);
     throw e;
   }
-  return tasks;
+  return typeof client === "string" ? claimed : dispatched;
+}
+function dispatchTask(connector5, task, ctx) {
+  const notices = [];
+  const dispatch5 = connector5.dispatch(task, {
+    ...ctx,
+    onNotice(message) {
+      notices.push(message);
+      ctx.onNotice?.(message);
+    }
+  });
+  const { prompt: _prompt, ...claim } = task;
+  return { ...claim, dispatch: dispatch5, ...notices.length ? { notices } : {} };
 }
 function release2(store, tasks) {
   const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
@@ -15130,12 +15182,16 @@ import { createHash as createHash4 } from "node:crypto";
 
 // packages/t3code/dist/provider.js
 var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
+var CLIENT_PROVIDERS = { "claude-code": "claudeAgent", codex: "codex" };
+function providerForClient(client) {
+  return client && Object.hasOwn(CLIENT_PROVIDERS, client) ? CLIENT_PROVIDERS[client] : void 0;
+}
 var DEFAULT_MODELS = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
 var EFFORT_OPTIONS = { claudeAgent: "effort", codex: "reasoningEffort" };
 var TIERS = { fast: { effort: "low" }, deep: { effort: "high" } };
 var THREAD_ENV = "T3CODE_THREAD_ID";
 function providerFromEnv(env = process.env) {
-  if (env.CLAUDECODE === "1")
+  if (env.CLAUDECODE)
     return PROVIDER_IDS.claude;
   if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX)
     return PROVIDER_IDS.codex;
@@ -15148,9 +15204,9 @@ function selectModel(nodeModel, opts = {}) {
   const provider = chosen ?? opts.lead;
   const c = modelChoice(nodeModel, TIERS);
   const needModel = opts.complete === true || chosen !== void 0 && chosen !== opts.lead;
-  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider ? DEFAULT_MODELS[provider] : void 0);
+  const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider && Object.hasOwn(DEFAULT_MODELS, provider) ? DEFAULT_MODELS[provider] : void 0);
   const instanceId2 = opts.complete ? provider : chosen;
-  const effortOption = provider ? EFFORT_OPTIONS[provider] : void 0;
+  const effortOption = provider && Object.hasOwn(EFFORT_OPTIONS, provider) ? EFFORT_OPTIONS[provider] : void 0;
   const sel = {
     ...instanceId2 ? { instanceId: instanceId2 } : {},
     ...model ? { model } : {},
@@ -15223,7 +15279,7 @@ function runMsh(p: Input, args: string[]): Promise<string> {
   const env: Record<string, string | undefined> = { ...process.env, MSHR_CLIENT: "t3code", MSHR_T3_PROVIDER: p.provider ?? "claudeAgent" };
   if (p.model) env.MSHR_T3_MODEL = p.model;
   else delete env.MSHR_T3_MODEL;
-  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
+  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "T3CODE_THREAD_ID"]) delete env[k];
   return new Promise<string>((resolve, reject) =>
     execFile(
       cmd[0]!,
@@ -15331,7 +15387,7 @@ export default workflow(
         continue;
       }
       if (reason !== "agent") return yield* stop(\`msh wait stopped: \${reason}\`);
-      const args = ["next", "--all", "--client", "t3code", "--json"];
+      const args = ["next", "--all", "--client", "t3code", "--workflow", "--json"];
       if (p.limit !== undefined) args.push("--limit", String(p.limit));
       const tasks = yield* step(\`claim/\${round}\`, { returns: Schema.Array(Task) }, Effect.map(msh(p, args), toTasks));
       if (tasks.length === 0) continue;
@@ -15407,18 +15463,25 @@ function delegateTarget(sel) {
     ...sel.options ? { options: sel.options } : {}
   };
 }
-function dispatch(task, ctx, denv = {}) {
-  const env = denv.env ?? process.env;
-  const pick = { provider: ctx.subagent, lead: providerFromEnv(env), env };
-  const target = delegateTarget(selectModel(task.model, pick));
+function dispatch(task, ctx) {
+  const env = ctx.env ?? process.env;
+  const lead = providerForClient(ctx.leadClient) ?? (ctx.leadClient === void 0 ? providerFromEnv(env) : void 0);
+  const pick = { provider: ctx.provider, lead, env };
+  const selected = selectModel(task.model, pick);
+  const target = delegateTarget(selected);
+  if ((task.model === "fast" || task.model === "deep") && !selected.options) {
+    ctx.onNotice?.(`The ${task.model} effort option could not be applied without a known T3 provider.`);
+  }
   let selection;
-  try {
-    selection = selectModel(task.model, { ...pick, complete: true });
-  } catch {
-    selection = null;
+  if (ctx.includeSelection === true) {
+    try {
+      selection = selectModel(task.model, { ...pick, complete: true });
+    } catch {
+      selection = null;
+    }
   }
   const role = t3Role(task.role);
-  const msh = denv.msh ?? mshInvocation();
+  const msh = ctx.msh ?? mshInvocation();
   const prompt = msh ? `${task.prompt}
 
 If \`msh\` is not found in your shell, run it as: ${msh}
@@ -15437,20 +15500,21 @@ If \`msh\` is not found in your shell, run it as: ${msh}
       clientRequestId: requestId(task.claim),
       ...Object.keys(target).length ? { target } : {}
     },
-    selection
+    ...selection !== void 0 ? { selection } : {}
   };
 }
 var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
 var guide = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
 If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`, `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`, `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
-To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
+To run the children on another provider, add --provider <id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
+The workflow driver adds --workflow to next --all to request a complete dispatch.selection.
 Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`, waitHint);
 var connector = {
   name: "t3code",
   description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
   envMarkers: [THREAD_ENV],
-  dispatch: (task, ctx) => dispatch(task, ctx),
+  dispatch,
   // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
   setupFiles: () => ({}),
   guide,
@@ -15471,7 +15535,7 @@ function agentProfile(model) {
   const choice = modelChoice(model, TIERS2);
   const parts = choice.model?.toLowerCase().split("/").pop()?.split(/[^a-z0-9]+/);
   const tier = choice.tier ?? MODEL_TIERS2.find((tier2) => parts?.includes(TIERS2[tier2].model)) ?? "default";
-  return { name: AGENTS[tier], model: tier === "default" ? void 0 : TIERS2[tier].model };
+  return { tier, name: AGENTS[tier], model: tier === "default" ? void 0 : TIERS2[tier].model };
 }
 function agentMd(name, model) {
   return [
@@ -15489,15 +15553,20 @@ function agentMd(name, model) {
   ].join("\n");
 }
 function dispatch2(task, ctx) {
-  const { name, model } = agentProfile(task.model);
-  const own = ctx.subagent === void 0 && existsSync10(join18(ctx.root, agentFile(name)));
+  const { tier, name, model } = agentProfile(task.model);
+  if (task.model && task.model !== "default" && !model) {
+    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Antigravity's flash/pro tiers. Using the default (inherit) tier.`);
+  }
+  const picked = pickSubagent(ctx.subagent, tier);
+  const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
+  const own = !picked && existsSync10(join18(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
-    agent: ctx.subagent ?? (own ? name : BUILTIN),
+    agent: picked ?? (own ? name : BUILTIN),
     title: `msh ${task.id}`,
     // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
     workspace: "inherit",
-    ...!own && model ? { model } : {},
+    ...!own && !exactTier && model ? { model } : {},
     prompt: task.prompt
   };
 }
@@ -15510,7 +15579,8 @@ var invokeHint = "Call invoke_subagent once with a Subagents array. For each tas
 var guide2 = clientGuide("antigravity", `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).`, invokeHint, `model: fast \u2192 ${AGENTS.fast} (flash), deep \u2192 ${AGENTS.deep} (pro), default \u2192 ${AGENTS.default} (same model as you).
 Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
 To use a plugin agent, pass its exact name as listed with --subagent <name>. This selects that agent for every node in the batch.
-Its definition controls the model. For explicit names and the built-in fallback, dispatch.model records the requested tier.
+Use --subagent fast=quick,deep=expert,default=regular to select definitions by tier. An exact match supplies its model.
+A missing tier uses the default entry, then the project agent or self. For a single name, a default fallback or self, dispatch.model records the requested tier.
 Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`);
 var connector2 = {
   name: "antigravity",
@@ -15545,18 +15615,23 @@ description: Runs one step of an msh (mshr) task graph. The lead starts one per 
 ---
 
 ${STEP_AGENT_INSTRUCTIONS}`;
-function subagentType(ctx) {
-  if (ctx.subagent)
-    return ctx.subagent;
+function subagentType(ctx, tier = "default") {
+  const picked = pickSubagent(ctx.subagent, tier);
+  if (picked)
+    return picked;
   if (existsSync11(join19(ctx.root, AGENT_FILE)))
     return AGENT_NAME;
   return "general-purpose";
 }
 function dispatch3(task, ctx) {
   const model = agentModel(task.model);
+  const tier = model === "haiku" ? "fast" : model === "opus" ? "deep" : "default";
+  if (task.model && task.model !== "default" && !model) {
+    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Claude Code's haiku/sonnet/opus models. Using the lead's default model.`);
+  }
   return {
     tool: "Agent",
-    subagent_type: subagentType(ctx),
+    subagent_type: subagentType(ctx, tier),
     description: `msh ${task.id}`,
     ...model ? { model } : {},
     run_in_background: true,
@@ -15565,7 +15640,8 @@ function dispatch3(task, ctx) {
 }
 var guide3 = clientGuide("claude-code", `Claude Code: hand agent nodes to subagents so they show up in the session.`, `If your Agent tool lists the ${PLUGIN_AGENT} subagent, add --subagent ${PLUGIN_AGENT} when claiming. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
    model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.`, `model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
-Named subagent: --subagent <type> picks one your Agent tool lists (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
+Use --subagent fast=quick,deep=expert,default=regular to pick types per tier (haiku \u2192 fast, opus \u2192 deep, sonnet \u2192 default).
+Missing tiers use the default entry, then the project or built-in agent. --subagent <type> picks one type for every task (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
 dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`);
 var connector3 = {
   name: "claude-code",
@@ -15600,10 +15676,11 @@ function dispatch4(task, ctx) {
   const c = modelChoice(task.model, TIERS4);
   const tier = c.tier ?? "default";
   const name = AGENTS2[tier];
-  const own = !ctx.subagent && existsSync12(join20(ctx.root, agentFile2(name)));
+  const picked = pickSubagent(ctx.subagent, tier);
+  const own = !picked && existsSync12(join20(ctx.root, agentFile2(name)));
   return {
     action: "spawn_agent",
-    agent: ctx.subagent ?? (own ? name : "worker"),
+    agent: picked ?? (own ? name : "worker"),
     title: `msh ${task.id}`,
     ...c.model ? { model: c.model } : {},
     ...!own && c.effort ? { reasoning_effort: c.effort } : {},
@@ -15613,6 +15690,7 @@ function dispatch4(task, ctx) {
 var guide4 = clientGuide("codex", `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`, `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
    as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
    reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`, `model: fast \u2192 ${AGENTS2.fast} (low reasoning effort), deep \u2192 ${AGENTS2.deep} (high), default \u2192 ${AGENTS2.default}.
+Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
 Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
 Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`);
 var connector4 = {
@@ -15646,15 +15724,50 @@ function connectorFor(name) {
   return c;
 }
 function detectClient(env = process.env) {
-  if (env.MSHR_CLIENT)
-    return env.MSHR_CLIENT;
-  return Object.values(CONNECTORS).find((c) => c.envMarkers.some((k) => env[k]))?.name;
+  return env.MSHR_CLIENT ?? detectClients(env)[0];
+}
+function detectClients(env = process.env) {
+  return Object.values(CONNECTORS).filter((c) => c.envMarkers.some((k) => env[k])).map((c) => c.name);
+}
+function leadClientOf(env = process.env) {
+  return detectClients(env).find((name) => name !== dist_default.name);
 }
 var CLIENT_ENV = ["MSHR_CLIENT", ...Object.values(CONNECTORS).flatMap((c) => c.envMarkers)];
+function stripClientEnv(env = process.env) {
+  const child = { ...env };
+  for (const key of CLIENT_ENV)
+    delete child[key];
+  return child;
+}
 
 // packages/cli/dist/clients.js
-function nextForClient(store, given, limitArg, subagent, out) {
-  const name = given ?? detectClient();
+function dispatchContext(root, client, opts) {
+  const ctx = { root, leadClient: leadClientOf() };
+  if (opts.subagent !== void 0) {
+    try {
+      ctx.subagent = parseSubagent(opts.subagent);
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+    if (client === dist_default.name)
+      throw new UsageError("--client t3code uses --provider <instance id>, not --subagent");
+  }
+  if (opts.provider !== void 0) {
+    ctx.provider = opts.provider.trim();
+    if (!ctx.provider)
+      throw new UsageError("--provider needs a provider instance id");
+    if (client !== dist_default.name)
+      throw new UsageError("--provider is only used with --client t3code");
+  }
+  if (opts.workflow) {
+    if (client !== dist_default.name)
+      throw new UsageError("--workflow is only used with --client t3code");
+    ctx.includeSelection = true;
+  }
+  return ctx;
+}
+function nextForClient(store, opts, out) {
+  const name = opts.client ?? detectClient();
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${CLIENT_NAMES} (or set MSHR_CLIENT)`);
   }
@@ -15664,14 +15777,13 @@ function nextForClient(store, given, limitArg, subagent, out) {
   } catch (e) {
     throw new UsageError(e.message);
   }
+  const limitArg = opts.limit;
   const limit = limitArg === void 0 ? void 0 : Number(limitArg);
   if (limitArg !== void 0 && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
-  if (subagent !== void 0 && !subagent.trim())
-    throw new UsageError("--subagent needs a subagent type");
-  const ctx = { root: store.root, ...subagent !== void 0 ? { subagent: subagent.trim() } : {} };
-  const tasks = claimForClient(store, connector5.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector5.dispatch({ ...t, prompt: _prompt }, ctx) }));
+  const ctx = dispatchContext(store.root, connector5.name, opts);
+  const tasks = claimForClient(store, connector5, { limit, ctx });
   if (tasks.length === 0) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector5.name, tasks: [] });
     return 0;
@@ -15679,7 +15791,13 @@ function nextForClient(store, given, limitArg, subagent, out) {
   const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text2 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
-    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2), `releaseCommand: ${t.releaseCommand}`]),
+    ...tasks.flatMap((t) => [
+      "",
+      `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`,
+      ...(t.notices ?? []).map((n) => `note: ${n}`),
+      JSON.stringify(t.dispatch, null, 2),
+      `releaseCommand: ${t.releaseCommand}`
+    ]),
     "",
     hint
   ].join("\n");
@@ -15902,9 +16020,9 @@ var workspaceArgs = () => {
 };
 var adapter = {
   name: "cmux",
-  spawn({ name, cwd, command, env }) {
+  spawn({ name, cwd, command, env, unsetEnv }) {
     const direction = process.env.MSHR_CMUX_DIRECTION ?? "right";
-    const out = cmux(["new-split", direction, ...workspaceArgs(), "--focus", "false", "--command", commandLine({ cwd, env, command })]);
+    const out = cmux(["new-split", direction, ...workspaceArgs(), "--focus", "false", "--command", commandLine({ cwd, env, unsetEnv, command })]);
     const surface = parseSurface(out);
     if (!surface)
       throw new Error(`cmux new-split did not print a surface for ${name}: ${out.trim()}`);
@@ -15965,7 +16083,7 @@ function herdrStatus(st) {
 }
 var adapter2 = {
   name: "herdr",
-  spawn({ name, cwd, command, env }) {
+  spawn({ name, cwd, command, env, unsetEnv }) {
     const unique = hcName(name);
     const out = hc([
       "run",
@@ -15979,7 +16097,7 @@ var adapter2 = {
       "--",
       "sh",
       "-c",
-      commandLine({ cwd, env, command })
+      commandLine({ cwd, env, unsetEnv, command })
     ]);
     return findField(parseJson(out), ["address"]) ?? unique;
   },
@@ -16071,10 +16189,10 @@ function findTail(value) {
 }
 var adapter3 = {
   name: "orca",
-  spawn({ name, cwd, command, env }) {
+  spawn({ name, cwd, command, env, unsetEnv }) {
     const forced = process.env.MSHR_ORCA_WORKTREE;
     const selectors = forced ? [forced] : [`path:${cwd}`, "active"];
-    const rest = ["--title", name, "--command", commandLine({ cwd, env, command }), "--keep-open"];
+    const rest = ["--title", name, "--command", commandLine({ cwd, env, unsetEnv, command }), "--keep-open"];
     let out;
     for (const [i, selector] of selectors.entries()) {
       try {
@@ -16355,6 +16473,7 @@ async function membersUp(store, opts) {
         name: who.name,
         cwd: who.worktree ?? store.root,
         command,
+        unsetEnv: CLIENT_ENV,
         env: {
           MSHR_BOOT_FILE: bootFile,
           MSHR_MEMBER: who.name,
@@ -16470,7 +16589,9 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client ${CLIENT_NAMES}] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
+  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+                               --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
+                               T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -16559,7 +16680,7 @@ function spawnWorker(store, plan, warn) {
   if (worker.kind !== "free")
     return;
   const cli = fileURLToPath3(import.meta.url);
-  spawn2(process.execPath, [cli, "__worker", plan], { cwd: store.root, detached: true, stdio: "ignore" }).unref();
+  spawn2(process.execPath, [cli, "__worker", plan], { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
 }
 var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main(argv) {
@@ -16905,7 +17026,17 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
     case "next": {
       const store = requireStore();
       if (values.all)
-        return nextForClient(store, values.client, values.limit, values.subagent, out);
+        return nextForClient(store, {
+          client: values.client,
+          limit: values.limit,
+          subagent: values.subagent,
+          provider: values.provider,
+          workflow: values.workflow === true
+        }, out);
+      if (values.provider !== void 0)
+        throw new UsageError("--provider requires next --all");
+      if (values.workflow)
+        throw new UsageError("--workflow requires next --all --client t3code");
       if (values.limit !== void 0)
         throw new UsageError("--limit requires next --all");
       if (values.subagent !== void 0)

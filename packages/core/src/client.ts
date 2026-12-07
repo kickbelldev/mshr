@@ -4,6 +4,7 @@ import { claimNext, type AgentTask } from "./agent.js";
 import { transition } from "./assign.js";
 import { finishCommands, mshCommand } from "./commands.js";
 import { resultFile, writeUpstream } from "./engine.js";
+import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
 import { buildPrompt } from "./runners.js";
 import type { GraphState } from "./state.js";
@@ -89,15 +90,49 @@ export interface PluginFolder {
   agents(): Record<string, string>;
 }
 
+export type SubagentMap = Partial<Record<ModelTier, string>>;
+export type SubagentChoice = string | SubagentMap;
+
+/** A single agent type applies to all tasks. Tier maps may omit any tier. */
+export function parseSubagent(raw: string): SubagentChoice {
+  if (!raw.trim()) throw new Error("--subagent needs a subagent type");
+  if (!raw.includes("=")) return raw.trim();
+  const map: SubagentMap = {};
+  for (const entry of raw.split(",")) {
+    const separator = entry.indexOf("=");
+    if (separator < 0) throw new Error(`--subagent expected tier=name, got "${entry.trim()}"`);
+    const key = entry.slice(0, separator).trim();
+    const tier = MODEL_TIERS.find(t => t === key);
+    if (!tier) throw new Error(`--subagent unknown tier "${key}" (expected ${MODEL_TIERS.join(", ")})`);
+    const name = entry.slice(separator + 1).trim();
+    if (!name) throw new Error(`--subagent needs a name for ${tier}`);
+    if (map[tier] !== undefined) throw new Error(`--subagent repeats tier ${tier}`);
+    map[tier] = name;
+  }
+  return map;
+}
+
+export function pickSubagent(choice: SubagentChoice | undefined, tier: ModelTier): string | undefined {
+  if (!choice) return undefined;
+  return typeof choice === "string" ? choice : choice[tier] ?? choice.default;
+}
+
 export interface DispatchContext {
   /** 프로젝트 루트 (절대 경로). 커넥터가 설치된 정의 파일이 있는지 볼 때 쓴다. */
   root: string;
   /**
    * 리드가 고른 서브에이전트 종류 (msh next --all --subagent). 지금 세션에 어떤 종류가 등록됐는지는 클라이언트만 알고
    * msh는 알 수 없다 (플러그인 등록은 세션마다 다르다). 그래서 msh는 짐작하지 않고, 리드가 자기 도구 목록에서 본 이름을 받는다.
-   * 주면 커넥터는 그 종류를 그대로 쓴다.
+   * 종류 하나 또는 모델 등급별 종류를 지정한다.
    */
-  subagent?: string;
+  subagent?: SubagentChoice;
+  provider?: string;
+  leadClient?: string;
+  env?: NodeJS.ProcessEnv;
+  msh?: string;
+  /** T3 workflows need a complete provider/model selection for each agent step. */
+  includeSelection?: boolean;
+  onNotice?: (message: string) => void;
 }
 
 /** 서브에이전트에게 넘길 노드 하나. */
@@ -115,7 +150,8 @@ export interface ClientTask {
   role?: string;
 }
 
-type ClaimedClientTask = ClientTask & { releaseCommand: string };
+export type ClaimedClientTask = ClientTask & { releaseCommand: string };
+export type DispatchedClientTask = Omit<ClaimedClientTask, "prompt"> & { dispatch: Record<string, unknown>; notices?: string[] };
 
 export interface ClaimForClientOptions {
   /** 한 번에 가져갈 최대 개수. 없으면 준비된 리드 몫 전부. */
@@ -127,26 +163,46 @@ export interface ClaimForClientOptions {
  * 한 번에 준비된 노드들은 서로 기다리지 않으므로 한꺼번에 병렬로 넘겨도 된다.
  * claim은 리드의 것이고 클라이언트 이름이 붙는다: msh wait는 그동안 idle로 보지 않고, 리드는 토큰으로 대신 끝낼 수 있다.
  */
-export function claimForClient(store: Store, client: string, opts: ClaimForClientOptions = {}): ClaimedClientTask[] {
-  const tasks: ClaimedClientTask[] = [];
+export function claimForClient(store: Store, client: string, opts?: ClaimForClientOptions): ClaimedClientTask[];
+export function claimForClient(store: Store, connector: ClientConnector, opts: ClaimForClientOptions & { ctx: DispatchContext }): DispatchedClientTask[];
+export function claimForClient(store: Store, client: string | ClientConnector, opts: ClaimForClientOptions & { ctx?: DispatchContext } = {}): ClaimedClientTask[] | DispatchedClientTask[] {
+  const claimed: ClaimedClientTask[] = [];
+  const dispatched: DispatchedClientTask[] = [];
+  const name = typeof client === "string" ? client : client.name;
   const limit = opts.limit ?? Infinity;
   try {
-    while (tasks.length < limit) {
-      const task = claimNext(store, { client });
-      if (!task) break;
+    while (claimed.length < limit) {
+      const raw = claimNext(store, { client: name });
+      if (!raw) break;
+      let task: ClaimedClientTask;
       try {
-        tasks.push(clientTask(store, task));
+        task = clientTask(store, raw);
       } catch (e) {
-        release(store, [task]);
+        release(store, [raw]);
         throw e;
       }
+      claimed.push(task);
+      if (typeof client !== "string") dispatched.push(dispatchTask(client, task, opts.ctx!));
     }
   } catch (e) {
     // 중간에 실패하면 이번 호출에서 잡은 배정을 모두 돌려놓는다: 호출자는 토큰을 받지 못했으니 서브에이전트에게 넘길 수 없다.
-    release(store, tasks);
+    release(store, claimed);
     throw e;
   }
-  return tasks;
+  return typeof client === "string" ? claimed : dispatched;
+}
+
+function dispatchTask(connector: ClientConnector, task: ClaimedClientTask, ctx: DispatchContext): DispatchedClientTask {
+  const notices: string[] = [];
+  const dispatch = connector.dispatch(task, {
+    ...ctx,
+    onNotice(message) {
+      notices.push(message);
+      ctx.onNotice?.(message);
+    },
+  });
+  const { prompt: _prompt, ...claim } = task;
+  return { ...claim, dispatch, ...(notices.length ? { notices } : {}) };
 }
 
 /** 이번 호출에서 잡은 배정을 푼다. 그 사이 다른 배정이 됐으면(토큰이 다르면) 그대로 둔다. */

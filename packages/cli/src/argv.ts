@@ -54,6 +54,7 @@ export const CLI_OPTIONS = {
   all: { type: "boolean" },
   limit: { type: "string" },
   client: { type: "string" },
+  provider: { type: "string" },
   subagent: { type: "string" },
   model: { type: "string" },
 } as const;

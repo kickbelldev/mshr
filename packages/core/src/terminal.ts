@@ -45,6 +45,7 @@ export interface SpawnOptions {
   cwd: string;
   command: string;
   env: Record<string, string>;
+  unsetEnv?: readonly string[];
 }
 
 const tmux = (args: string[], input?: string): string =>
@@ -52,7 +53,7 @@ const tmux = (args: string[], input?: string): string =>
 
 export const tmuxAdapter: TerminalAdapter = {
   name: "tmux",
-  spawn({ group, name, cwd, command, env }) {
+  spawn({ group, name, cwd, command, env, unsetEnv }) {
     const envArgs = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
     let exists = true;
     try {
@@ -65,7 +66,7 @@ export const tmuxAdapter: TerminalAdapter = {
       : ["new-session", "-d", "-s", group, "-n", name, "-x", "200", "-y", "50"];
     // 셸 시작 파일이 PATH를 새로 짜는 환경이 있다 (-e로 준 PATH가 사라져 멤버가 msh를 못 찾는다). 명령 앞에서 다시 정한다.
     const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
-    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, run]).trim();
+    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, unsetPrefix(unsetEnv) + run]).trim();
   },
   send(target, text) {
     tmux(["send-keys", "-t", target, "-l", text]);
@@ -115,13 +116,18 @@ export function shellQuote(s: string): string {
   return /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+function unsetPrefix(keys?: readonly string[]): string {
+  return keys?.length ? `unset ${keys.map(shellQuote).join(" ")}; ` : "";
+}
+
 /** cwd와 env를 명령줄 자체에 담는다 (env를 넘길 수 없는 터미널용). */
 // 대화형 셸에 입력되는 줄이라, `env K=V cmd`로 쓰면 셸이 cmd 안의 $K나 $(..)를 env가 적용되기 전에 풀어 버린다
 // (예: "$(cat "$MSHR_BOOT_FILE")"가 빈 문자열이 된다). 그래서 변수가 있으면 cmd를 sh -c 안에서 실행한다.
 // 그러므로 --agent 문자열은 POSIX sh 문법이어야 한다 (bash/zsh 전용인 <(..), $(<f)는 안 된다).
-export function commandLine(opts: { cwd: string; env: Record<string, string>; command: string }): string {
+export function commandLine(opts: Pick<SpawnOptions, "cwd" | "env" | "unsetEnv" | "command">): string {
   const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shellQuote(v)}`);
-  const run = env.length > 0 ? `env ${env.join(" ")} sh -c ${shellQuote(opts.command)}` : opts.command;
+  const unset = unsetPrefix(opts.unsetEnv);
+  const run = env.length || unset ? ["env", ...env, "sh", "-c", shellQuote(unset + opts.command)].join(" ") : opts.command;
   return `cd ${shellQuote(opts.cwd)} && ${run}`;
 }
 

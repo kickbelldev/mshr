@@ -1,18 +1,48 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { claimForClient, clientFinishHint, clientWaitHint, mshCommand, projectRoot, type Store } from "@mshr/core";
+import { claimForClient, clientFinishHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type DispatchContext, type Store } from "@mshr/core";
 import t3code, { startCommand, WORKFLOW_FILE, workflowSource, workflowsDir } from "@mshr/t3code";
-import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient } from "./connectors.js";
+import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient, leadClientOf } from "./connectors.js";
 import { UsageError } from "./input.js";
 
 type Out = (text: string, data: unknown) => void;
+
+interface NextOptions {
+  client?: string;
+  limit?: string;
+  subagent?: string;
+  provider?: string;
+  workflow?: boolean;
+}
+
+function dispatchContext(root: string, client: string, opts: NextOptions): DispatchContext {
+  const ctx: DispatchContext = { root: root, leadClient: leadClientOf() };
+  if (opts.subagent !== undefined) {
+    try {
+      ctx.subagent = parseSubagent(opts.subagent);
+    } catch (error) {
+      throw new UsageError((error as Error).message);
+    }
+    if (client === t3code.name) throw new UsageError("--client t3code uses --provider <instance id>, not --subagent");
+  }
+  if (opts.provider !== undefined) {
+    ctx.provider = opts.provider.trim();
+    if (!ctx.provider) throw new UsageError("--provider needs a provider instance id");
+    if (client !== t3code.name) throw new UsageError("--provider is only used with --client t3code");
+  }
+  if (opts.workflow) {
+    if (client !== t3code.name) throw new UsageError("--workflow is only used with --client t3code");
+    ctx.includeSelection = true;
+  }
+  return ctx;
+}
 
 /**
  * msh next --all: 리드 몫으로 준비된 노드를 모두 쥐고, 노드마다 그 클라이언트의 서브에이전트를 띄울 값을 돌려준다.
  * 클라이언트를 먼저 확인한다: 모르는 이름이면 아무것도 쥐지 않는다.
  */
-export function nextForClient(store: Store, given: string | undefined, limitArg: string | undefined, subagent: string | undefined, out: Out): number {
-  const name = given ?? detectClient();
+export function nextForClient(store: Store, opts: NextOptions, out: Out): number {
+  const name = opts.client ?? detectClient();
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${CLIENT_NAMES} (or set MSHR_CLIENT)`);
   }
@@ -22,14 +52,13 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
   } catch (e) {
     throw new UsageError((e as Error).message);
   }
+  const limitArg = opts.limit;
   const limit = limitArg === undefined ? undefined : Number(limitArg);
   if (limitArg !== undefined && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
-  if (subagent !== undefined && !subagent.trim()) throw new UsageError("--subagent needs a subagent type");
-  // 프롬프트는 dispatch 안에 한 번만 싣는다 (클라이언트 도구 인자 그대로).
-  const ctx = { root: store.root, ...(subagent !== undefined ? { subagent: subagent.trim() } : {}) };
-  const tasks = claimForClient(store, connector.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector.dispatch({ ...t, prompt: _prompt }, ctx) }));
+  const ctx = dispatchContext(store.root, connector.name, opts);
+  const tasks = claimForClient(store, connector, { limit, ctx });
   if (tasks.length === 0) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;
@@ -38,7 +67,12 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
   const hint = `${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
-    ...tasks.flatMap((t) => ["", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`, JSON.stringify(t.dispatch, null, 2), `releaseCommand: ${t.releaseCommand}`]),
+    ...tasks.flatMap((t) => [
+      "", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`,
+      ...(t.notices ?? []).map(n => `note: ${n}`),
+      JSON.stringify(t.dispatch, null, 2),
+      `releaseCommand: ${t.releaseCommand}`,
+    ]),
     "",
     hint,
   ].join("\n");

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, clientGuide, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, type ModelTier, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
@@ -40,17 +40,22 @@ ${STEP_AGENT_INSTRUCTIONS}`;
  * 다음은 프로젝트에 설치한 정의 (프로젝트에서 연 세션이면 늘 보인다), 둘 다 없으면 어디에나 있는 general-purpose
  * (프롬프트에 필요한 것이 다 들어 있다). 플러그인이 싣는 정의는 플러그인 등록이 세션마다 달라 짐작하지 않는다.
  */
-export function subagentType(ctx: DispatchContext): string {
-  if (ctx.subagent) return ctx.subagent;
+export function subagentType(ctx: DispatchContext, tier: ModelTier = "default"): string {
+  const picked = pickSubagent(ctx.subagent, tier);
+  if (picked) return picked;
   if (existsSync(join(ctx.root, AGENT_FILE))) return AGENT_NAME;
   return "general-purpose";
 }
 
 export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
   const model = agentModel(task.model);
+  const tier = model === "haiku" ? "fast" : model === "opus" ? "deep" : "default";
+  if (task.model && task.model !== "default" && !model) {
+    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Claude Code's haiku/sonnet/opus models. Using the lead's default model.`);
+  }
   return {
     tool: "Agent",
-    subagent_type: subagentType(ctx),
+    subagent_type: subagentType(ctx, tier),
     description: `msh ${task.id}`,
     ...(model ? { model } : {}),
     run_in_background: true,
@@ -64,7 +69,8 @@ export const guide = clientGuide(
   `If your Agent tool lists the ${PLUGIN_AGENT} subagent, add --subagent ${PLUGIN_AGENT} when claiming. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
    model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.`,
   `model: fast → haiku, deep → opus, default → same model as you.
-Named subagent: --subagent <type> picks one your Agent tool lists (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
+Use --subagent fast=quick,deep=expert,default=regular to pick types per tier (haiku → fast, opus → deep, sonnet → default).
+Missing tiers use the default entry, then the project or built-in agent. --subagent <type> picks one type for every task (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
 dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`,
 );
 
