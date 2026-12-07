@@ -19,11 +19,6 @@ export const EFFORT_OPTIONS: Readonly<Record<string, string>> = { claudeAgent: "
 /** T3 Code가 자기 스레드의 에이전트 셸에 넣는 변수 (t3 server preview/PortScanner.ts AGENT_THREAD_ENV). */
 export const THREAD_ENV = "T3CODE_THREAD_ID";
 
-/** 지금 셸이 T3 Code 스레드 안인가. */
-export function insideT3(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env[THREAD_ENV]?.trim());
-}
-
 /**
  * 이 셸을 띄운 에이전트의 프로바이더 (T3 안에서도 에이전트는 자기 표시를 남긴다). 모르면 undefined.
  * Claude Code는 CLAUDECODE=1, Codex는 CODEX_THREAD_ID 또는 CODEX_SANDBOX.

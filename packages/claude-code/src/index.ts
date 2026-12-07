@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
@@ -33,14 +33,7 @@ name: ${AGENT_NAME}
 description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
 ---
 
-You run exactly one step of a task graph managed by msh. The prompt you receive is the whole task:
-the instruction, the results of the steps it depends on, and how to finish.
-
-- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Do not run msh commands other than the msh done / msh fail call the prompt gives you at the end.
-- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
-- Keep your final reply short: the same summary you passed to msh done.
-`;
+${STEP_AGENT_INSTRUCTIONS}`;
 
 /**
  * 노드를 맡길 서브에이전트 종류. 지금 세션에 등록된 종류는 Claude Code만 안다: 리드가 고른 종류(--subagent)가 먼저,
@@ -84,6 +77,7 @@ dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it),
 const connector: ClientConnector = {
   name: "claude-code",
   description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
+  envMarkers: ["CLAUDECODE"],
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
   pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { claimForClient, mshCommand, projectRoot, type Store } from "@mshr/core";
-import { CONNECTORS, connectorFor, detectClient } from "./connectors.js";
+import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient } from "./connectors.js";
 import { UsageError } from "./input.js";
 
 type Out = (text: string, data: unknown) => void;
@@ -13,7 +13,7 @@ type Out = (text: string, data: unknown) => void;
 export function nextForClient(store: Store, given: string | undefined, limitArg: string | undefined, subagent: string | undefined, out: Out): number {
   const name = given ?? detectClient();
   if (!name) {
-    throw new UsageError(`--all hands nodes to your client's subagents: give --client ${Object.keys(CONNECTORS).join("|")} (or set MSHR_CLIENT)`);
+    throw new UsageError(`--all hands nodes to your client's subagents: give --client ${CLIENT_NAMES} (or set MSHR_CLIENT)`);
   }
   let connector;
   try {

@@ -54,7 +54,7 @@ msh plan mshr.yaml   # 그래프 검증하고 불러오기 (예: examples/basic.
 msh run              # 백그라운드에서 시작, 바로 돌아온다
 msh wait             # agent 노드 준비, 실패, 완료 때 돌아온다
 msh next             # agent 노드 받기
-msh done review --summary "..."
+msh done review --claim <token> --summary "..."   # msh next가 출력한 명령
 msh run && msh wait  # 코드 수정 후 다시: 바뀐 노드만 실행
 msh status           # 노드마다 한 줄
 msh why test         # 왜 다시 돌았는지(또는 캐시를 썼는지), 다음에 다시 돌지
@@ -82,7 +82,7 @@ nodes:
     run: pnpm test
     needs: [build]
     inputs: ["src/**", "test/**"]
-    fingerprint: exit
+    optional: true           # 실패해도 review가 원인을 정리할 수 있게 막지 않는다
   review:
     agent: 테스트 결과를 보고 실패 원인을 정리해라.
     needs: [test]
@@ -98,12 +98,13 @@ nodes:
 |---|---|---|
 | `run` | 문자열 | 셸 명령. msh가 직접 실행한다. |
 | `agent` | 문자열 | 에이전트에게 줄 지시문. |
+| `title` | 문자열 | 지도·패널에 id 대신 크게 보이는 짧은 이름. 바꿔도 캐시를 무효화하지 않는다. |
 | `needs` | id 목록 | 먼저 끝나야 하는 노드. 진짜 의존만 적는다 (불필요한 연결은 병렬성을 줄인다). |
 | `inputs` | glob 목록 | 결과에 영향을 주는 파일. 캐시 키에 들어간다. **run 노드는 `inputs`가 있어야 캐시된다.** `needs`에만 의존하면 `inputs: []`. 테스트나 검사 노드는 읽는 소스와 테스트 파일을 적는다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세 등)을 적어야 그 파일을 고쳤을 때 다시 돈다. |
 | `cwd` | 경로 | 실행 폴더 (프로젝트 루트 기준). |
 | `env` | 맵 | 추가 환경 변수. |
 | `timeout` | 초 | run 노드 제한 시간. 서버, watch 모드, 네트워크처럼 멈출 수 있는 명령에 건다. |
-| `fingerprint` | `log`(기본) \| `exit` | 하위 노드 캐시에 쓸 출력 해시. `exit`는 종료 코드만 본다. 실행 시간이 찍히는 테스트처럼 출력이 매번 바뀌는 명령에 쓴다. |
+| `fingerprint` | `log`(기본) \| `exit` | 하위 노드 캐시에 쓸 출력 해시. `exit`는 종료 코드만 본다. 실행 시간이 찍히는 테스트처럼 출력이 매번 바뀌는 명령에 쓴다. 출력을 읽는 하위 agent 노드 앞에서는 쓰지 않는다(`msh plan`이 경고한다). |
 | `outputs` | glob 목록 | 이 노드가 만드는 파일 (예: `["dist/**"]`). 하나도 안 생기면 실패, 내용이 바뀌면 로그가 같아도 아래 노드가 다시 돌고, 캐시가 있어도 파일이 지워지거나 바뀌었으면 다시 실행한다. agent 노드에도 쓸 수 있다. |
 | `report` | 정규식 | 요약에 넣을 줄을 고른다 (예: `"PASS\|FAIL"`). 없으면 마지막 몇 줄. |
 
@@ -137,7 +138,7 @@ nodes:
 
 | 필드 | 값 | 설명 |
 |---|---|---|
-| `runner` | 러너 이름 \| `host` | agent 노드를 누가 처리할지. `claude`, `codex` 또는 그래프의 `runners`에 정의한 이름이면 msh가 헤드리스 에이전트를 띄워 병렬로 돌린다. `host`면 호스트 에이전트가 `msh next`로 받는다. 생략하면 그래프의 `runner`, 그것도 없으면 `host`. |
+| `runner` | 러너 이름 \| `host` | agent 노드를 누가 처리할지. `claude`, `codex` 또는 그래프의 `runners`에 정의한 이름이면 msh가 헤드리스 에이전트를 띄워 병렬로 돌린다. `host`면 호스트 에이전트가 `msh next`로 받는다. 생략하면 팀의 `runner`(팀이 있을 때) 또는 그래프의 `runner`(팀이 없을 때), 없으면 `host`. |
 | `model` | `fast` \| `default` \| `deep` \| 모델 이름 | agent 노드의 모델. 내장 러너는 `claude`면 fast→haiku, deep→opus, `codex`면 추론 강도 low/high로 바꾸고, 직접 정의한 러너는 `$MSHR_MODEL_TIER`·`$MSHR_MODEL`로 받는다. 리드 클라이언트의 서브에이전트(`msh next --all`)도 같은 등급을 쓴다. 바꾸면 노드를 다시 돌린다. |
 | `team` | 팀 이름 | 이 노드를 맡는 팀 (기능 단위). 그 팀 멤버가 처리한다. |
 | `role` | 역할 이름 | 필요한 역할 (frontend, backend 같은 직무). 팀이 없으면 이 역할을 가진 어느 팀 멤버든 맡는다. |
@@ -155,7 +156,7 @@ nodes:
 | `teams` | 팀 이름 → `{ owns: [glob], runner, isolation, description }`. `owns`는 팀끼리 겹칠 수 없다. |
 | `org` | 조직 안전장치: `maxMembers`(기본 8), `maxPerTeam`(기본 4), `isolation`(`shared` 기본 \| `worktree`), `share`(worktree에 링크할 경로, 기본 `node_modules`). |
 
-예시는 [examples/basic.yaml](examples/basic.yaml)과 [graphs/](graphs/), 에이전트가 그래프를 쪼개는 지침은 [skills/mshr/SKILL.md](skills/mshr/SKILL.md), 여러 대화형 세션을 팀으로 돌리는 지침은 [skills/mshr/references/teams.md](skills/mshr/references/teams.md) (`msh skill teams`).
+예시는 [examples/basic.yaml](examples/basic.yaml)과 [graphs/](graphs/), 에이전트가 그래프를 쪼개는 지침은 [skills/mshr/SKILL.md](skills/mshr/SKILL.md), 클라이언트 서브에이전트 연동은 [skills/mshr/references/clients.md](skills/mshr/references/clients.md) (`msh skill clients`), 여러 대화형 세션을 팀으로 돌리는 지침은 [skills/mshr/references/teams.md](skills/mshr/references/teams.md) (`msh skill teams`).
 
 ## 패키지
 
@@ -165,19 +166,19 @@ nodes:
 | [`@mshr/core`](packages/core) | 그래프 모델, 검증, 스케줄러, 캐시 |
 | [`@mshr/ui`](packages/ui) | 실행 지도 화면: `msh map`의 HTML과 MCP Apps 화면(Claude 사이드 패널, ChatGPT·Codex 사이드바) (cli에 포함) |
 | [`@mshr/term-cmux`](packages/term-cmux), [`@mshr/term-herdr`](packages/term-herdr), [`@mshr/term-orca`](packages/term-orca), [`@mshr/term-t3code`](packages/term-t3code) | 대화형 멤버용 터미널 어댑터 (cli에 포함). tmux는 core에 내장. |
-| [`@mshr/claude-code`](packages/claude-code), [`@mshr/codex`](packages/codex), [`@mshr/t3code`](packages/t3code) | 클라이언트 커넥터: 리드 몫 agent 노드를 Claude Code·Codex 서브에이전트, T3 Code 위임 스레드로 넘긴다 (`msh next --all`, `msh connect`; cli에 포함). |
+| [`@mshr/claude-code`](packages/claude-code), [`@mshr/codex`](packages/codex), [`@mshr/antigravity`](packages/antigravity), [`@mshr/t3code`](packages/t3code) | 클라이언트 커넥터: 리드 몫 agent 노드를 Claude Code·Codex·Antigravity 서브에이전트, T3 Code 위임 스레드로 넘긴다 (`msh next --all`, `msh connect`; cli에 포함). |
 
 ## 개발
 
 ```sh
 git clone https://github.com/kickbelldev/mshr && cd mshr
 pnpm install
-pnpm build
-pnpm test
+pnpm verify       # 빌드 → 플러그인 번들 갱신 → 테스트
+pnpm typecheck
 export PATH="$PWD/bin:$PATH"   # 저장소의 msh를 바로 쓰기
 ```
 
-배포 방법은 [docs/releasing.md](docs/releasing.md).
+저장소 작업 규칙은 [AGENTS.md](AGENTS.md), 배포 방법은 [docs/releasing.md](docs/releasing.md). 그 밖의 문서는 [docs/README.md](docs/README.md)([설계](docs/design.md), [플러그인](docs/plugins.md), [브랜드](docs/brand.md))에 있다.
 
 ## 라이선스
 

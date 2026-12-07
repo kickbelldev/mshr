@@ -39,11 +39,12 @@ nodes:
     run: npm run lint
     needs: [install]
     inputs: ["src/**"]
+    optional: true
   test:
     run: npm test
     needs: [build]
     inputs: ["src/**", "test/**"]
-    fingerprint: exit
+    optional: true                  # so review still runs to summarize failures
   review:
     agent: Read the test and lint summaries and list the root causes of any failures.
     needs: [test, lint]
@@ -57,7 +58,7 @@ Node fields:
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
 - `outputs`: file globs the node produces (`outputs: ["dist/**"]`). Declare them on build and codegen nodes whose files later nodes read. Then a run that produces none of them fails, later nodes rerun when the files change even if the log is the same, and a cached node runs again when its files were deleted or edited. Agent nodes can declare them too (`msh done` is refused until the files exist).
 - For agent nodes, list the files the instruction works from (a spec, a brief) in `inputs`. Agent nodes are cached by their instruction and upstream results, so without it an edited SPEC.md reuses the old result. Do not list the files the node writes.
-- `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners.
+- `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners. Do not use it in front of an agent node that reads the output (`msh plan` warns).
 - `fixes: <node>` on a check: when the check fails, msh reruns that upstream node with the check's output as its note, up to `retries` times (default 2), then leaves the failure to you. It also stops early when the check fails exactly as on the previous try, since then the check itself is usually wrong. Use it for checks whose output tells the agent what to fix (length limits, missing headings, failing tests).
 - `each` and `vars`: write one node for many similar ones. `{name}` in the text, command, `inputs`, `needs` and `fixes` is replaced; `{id}` is the node id; unknown `{...}` is left alone.
   ```yaml
@@ -203,7 +204,7 @@ nodes:
   review:      { agent: "Review the combined result.", runner: host, needs: [test-parser, impl-docs] }
 ```
 
-- Presets: `claude` (`claude -p --permission-mode acceptEdits`, file edits only, no shell) and `codex` (`codex exec --full-auto`). `runner: host` keeps a node for you.
+- Presets: `claude` (`claude -p --output-format json --permission-mode acceptEdits`, file edits only, no shell) and `codex` (`codex exec --full-auto`). `runner: host` keeps a node for you.
 - The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its last lines become the summary. A line starting `FAILED:` or a non-zero exit fails the node.
 - `max` caps concurrent nodes per runner (default 3).
 - `budget: { usd: 5, agentRuns: 30 }` at the top of the graph caps what headless agent runs may spend since `msh plan` (retries and automatic send-backs count; cached nodes do not). When it is reached, runs already going finish, no new agent run starts, and `msh wait` returns `the budget is used up`. Then decide: `msh budget --usd 10` (or `--runs n`) to go on, or stop and report. `msh budget` shows what was spent. Set one whenever agents run unattended. `usd` needs a runner that reports cost (the `claude` preset does); otherwise use `agentRuns`.
@@ -214,7 +215,7 @@ How to split work for runners:
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
 - Use a cheaper model for simple nodes: give the node `model: fast` (or `deep` for hard ones, or a model name). The `claude` and `codex` presets pass it on (`fast` is haiku or low reasoning effort, `deep` is opus or high); your own runners get `$MSHR_MODEL_TIER` and `$MSHR_MODEL`. Changing a node's model reruns it. The map shows each agent node's runner and model.
 
-Inside Claude Code, Codex or T3 Code you can also keep agent nodes for yourself and hand them to **your own subagents**, so they run in parallel where a person can watch them: `msh next --all --client claude-code|codex|t3code --limit <free slots> --json`. Read `references/clients.md` (or `msh skill clients`) first.
+Inside Claude Code, Codex, Antigravity or T3 Code you can also keep agent nodes for yourself and hand them to **your own subagents**, so they run in parallel where a person can watch them: `msh next --all --client claude-code|codex|antigravity|t3code --limit <free slots> --json`. Read `references/clients.md` (or `msh skill clients`) first.
 
 When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
 
@@ -254,6 +255,7 @@ Add `--json` to any command for machine-readable output. When the user wants to 
 - State lives in `.mshr/` at the project root. Add it to `.gitignore`.
 - `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then. Planning a graph from a different file than the current one is refused unless you pass `--replace`.
 - Several graphs side by side (e.g. the project's build graph plus a graph for one task): `msh plan graphs/task.yaml -g task`, then `msh -g task <command>` or `export MSHR_GRAPH=task`. Each named graph has its own state, cache and members.
+- `msh -C <dir> <command>` targets the project at `<dir>`, ignoring inherited `MSHR_ROOT`/`MSHR_GRAPH` from the environment.
 - `msh <command> --help` shows just that command's usage.
 - Edit commands change the loaded graph, not your YAML file. `msh export <file>` writes the current graph back when you want to keep the edits.
 - `msh wait` reports a failure once; the same node failing again with the same output does not wake it again (it still shows in `msh status`).

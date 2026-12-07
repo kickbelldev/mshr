@@ -1,0 +1,46 @@
+{
+  "name": "@mshr/antigravity",
+  "version": "0.1.0",
+  "description": "Google Antigravity connector for mshr: agent nodes run as Antigravity subagents you can see",
+  "keywords": [
+    "mshr",
+    "client-connector",
+    "antigravity"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@mshr/core": "workspace:*"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kickbelldev/mshr.git",
+    "directory": "packages/antigravity"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/antigravity#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
+  }
+}

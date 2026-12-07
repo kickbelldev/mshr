@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, modelChoice, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, modelChoice, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Codex 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(/subagents)에 스레드로 보이고,
@@ -15,21 +15,13 @@ export const TIERS = CLIENT_TIERS.codex;
 
 const agentFile = (name: string) => `.codex/agents/${name}.toml`;
 
-const INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The message you receive is the whole task:
-the instruction, the results of the steps it depends on, and how to finish.
-
-- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Do not run msh commands other than the msh done / msh fail call the message gives you at the end.
-- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
-- Keep your final reply short: the same summary you passed to msh done.`;
-
 function toml(name: string, effort?: string): string {
   return [
     `name = "${name}"`,
     `description = "Runs one step of an msh task graph and records the result with msh done.${effort ? ` Reasoning effort: ${effort}.` : ""}"`,
     ...(effort ? [`model_reasoning_effort = "${effort}"`] : []),
     `developer_instructions = """`,
-    INSTRUCTIONS,
+    STEP_AGENT_INSTRUCTIONS.trimEnd(),
     `"""`,
     "",
   ].join("\n");
@@ -70,6 +62,8 @@ Subagents inherit your sandbox and approval settings, so msh must be allowed to 
 const connector: ClientConnector = {
   name: "codex",
   description: "agent nodes run as Codex subagents, visible as threads in the app and CLI",
+  // CODEX_SANDBOX는 샌드박스 안에서, CODEX_THREAD_ID는 늘 남는다.
+  envMarkers: ["CODEX_SANDBOX", "CODEX_THREAD_ID"],
   dispatch,
   setupFiles: () => ({
     [agentFile(AGENTS.default)]: toml(AGENTS.default),

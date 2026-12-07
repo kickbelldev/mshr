@@ -7,7 +7,8 @@ import type { MapData, MapNode, MapSegment } from "@mshr/core";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import { layout } from "./layout.js";
+import { layout, type Direction, type Layout } from "./layout.js";
+import { ATTENTION, PHASE_LABEL, PHASE_SHORT, PROGRESS, phaseOf, type Phase } from "./phase.js";
 
 /** 화면을 띄운 쪽(MCP 앱)이 주는 조작. msh map HTML 한 장에는 없다. */
 export interface Controls {
@@ -21,38 +22,51 @@ export interface Controls {
   message?: string;
 }
 
-const NODE_W = 164;
-const NODE_H = 56;
-const GAP_X = 40;
+/** 노드 카드 폭: 위에서 아래로 쌓을 때는 한 층이 가로로 늘어서므로 좁게. */
+const NODE_W: Record<Direction, number> = { right: 164, down: 140 };
+const NODE_H = 52;
+/** 층 사이 간격: 옆으로 쌓을 때는 간선이 꺾일 자리가 더 필요하다. */
+const LAYER_GAP: Record<Direction, number> = { right: 40, down: 28 };
 /** 맞춤 보기에서 이보다 작게는 줄이지 않는다 (글자가 안 읽힌다): 그때는 가로로 넘긴다. */
 const MIN_SCALE = 0.6;
+
+/** 요소의 내용 폭 (안쪽 여백·스크롤바 제외). 따라가는 값과 지금 값을 같은 식으로 잰다. */
+function contentWidth(el: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+}
+
+/**
+ * 요소의 내용 폭을 따라간다. 처음 그릴 때는 0.
+ * settled(): 지금 화면의 폭이 따라간 값과 같은지 — 같으면 이 폭으로 그린 배치가 최종이다.
+ * 다르면 곧 크기 변화 알림이 와서 다시 그린다 (예: 상세 패널이 열려 그래프 칸이 좁아진 직후).
+ */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(contentWidth(el)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const settled = () => !!ref.current && Math.abs(contentWidth(ref.current) - width) < 0.5;
+  return [ref, width, settled] as const;
+}
 
 const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: "pending",
-  ready: "ready",
-  running: "running",
-  claimed: "working",
-  succeeded: "done",
-  cached: "cached",
-  failed: "failed",
-  blocked: "blocked",
-  skipped: "skipped",
-  removed: "removed",
-};
-/** 에이전트 노드를 기다리는 쪽: 헤드리스 러너는 곧 시작하고(queued), 나머지는 그 담당자를 기다린다. 판정은 core(routeOf)가 한다. */
+/** 상세 칩의 상태: 단계에 누가 맡았는지·누구를 기다리는지를 붙인다. */
 const statusLabel = (n: MapNode) => {
-  if (n.kind === "agent" && n.status === "ready") return n.route?.kind === "headless" ? "queued" : `waiting for ${n.owner ?? "agent"}`;
-  if (n.status === "claimed" && n.claimedBy) return `working · ${n.claimedBy}`;
-  return STATUS_LABEL[n.status] ?? n.status;
+  const p = phaseOf(n);
+  if (p === "lead" || p === "member") return `waiting for ${n.owner ?? "agent"}`;
+  if (p === "working" && n.claimedBy) return `working · ${n.claimedBy}`;
+  if (p === "done") return n.status === "succeeded" ? "done" : n.status;
+  return PHASE_SHORT[p];
 };
-/** 노드 카드는 좁아서 상태는 짧게, 누가 맡는지는 따로 적는다(모델은 상세에서). */
-const shortStatus = (n: MapNode) => {
-  if (n.kind === "agent" && n.status === "ready") return n.route?.kind === "headless" ? "queued" : "waiting";
-  return STATUS_LABEL[n.status] ?? n.status;
-};
+/** 카드에 적는 담당: 맡은 쪽, 없으면 맡을 쪽. */
 const handler = (n: MapNode) => {
   if (n.status === "claimed" && n.claimedBy) return n.claimedBy;
   if (n.kind !== "agent") return undefined;
@@ -70,6 +84,8 @@ export const targetOf = (data: MapData, controls: Controls): string =>
   JSON.stringify([controls.cwd ?? "", data.graph ?? "", data.planId ?? data.startedAt]);
 
 type Selection = Pick<MapNode, "id" | "origin" | "removed">;
+/** 그래프에 이 노드를 보여 달라는 요청. seq는 요청마다 늘어난다. */
+type Reveal = { id: string; seq: number };
 
 /** 조회 사이에 삭제 후 같은 ID로 다시 추가한 노드는 origin이 다르다. */
 export function selectionIn<T extends Selection>(nodes: T[], picked: Selection | null): T | null {
@@ -81,20 +97,28 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
   const [picked, setPicked] = useState<Selection | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const nodes = useMemo(() => data.nodes.filter((n) => showRemoved || n.status !== "removed"), [data, showRemoved]);
-  // 그래프·상세·타임라인은 모두 이 값 하나를 쓴다.
+  // 그래프·상세·타임라인·할 일 줄은 모두 이 값 하나를 쓴다.
   const sel = selectionIn(nodes, picked);
   const selected = sel?.id ?? null;
   if (picked && !sel) setPicked(null);
-  const pick = (id: string) => {
+  const choose = (id: string, toggle: boolean) => {
     const node = nodes.find((n) => n.id === id);
     if (!node) return;
     const { origin, removed } = node;
-    setPicked((cur) => (cur?.id === id ? null : { id, origin, removed }));
+    setPicked((cur) => (toggle && cur?.id === id ? null : { id, origin, removed }));
+  };
+  const pick = (id: string) => choose(id, true);
+  // 선택과 보여 주기는 따로: 고르기만 하는 곳(그래프·타임라인)은 화면을 옮기지 않고, 할 일 줄처럼 "그 노드로 가기"인 곳만
+  // 보여 달라고 요청한다. 요청마다 번호가 달라서 같은 노드를 다시 눌러도 다시 넘긴다.
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const goTo = (id: string) => {
+    choose(id, false);
+    setReveal((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
   };
 
   return (
     <div class="mm">
-      <Header data={data} controls={controls} />
+      <Header data={data} controls={controls} selected={selected} onGoTo={goTo} />
       <div class={`mm-main${sel ? " has-detail" : ""}`}>
         <section class="mm-card mm-graph">
           <div class="mm-card-head">
@@ -106,7 +130,7 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
               </label>
             )}
           </div>
-          <Graph nodes={nodes} selected={selected} onPick={pick} />
+          <Graph nodes={nodes} selected={selected} reveal={reveal} onPick={pick} />
         </section>
         {sel && <Detail node={sel} data={data} onClose={() => setPicked(null)} />}
       </div>
@@ -127,20 +151,20 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
   );
 }
 
-function Header({ data, controls }: { data: MapData; controls: Controls }) {
+/** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
+const ATTENTION_MAX = 4;
+
+function Header({ data, controls, selected, onGoTo }: { data: MapData; controls: Controls; selected: string | null; onGoTo: (id: string) => void }) {
   const live = data.nodes.filter((n) => n.status !== "removed");
-  const count = (...st: string[]) => live.filter((n) => st.includes(n.status)).length;
-  const waitingFor = (lead: boolean) =>
-    live.filter((n) => n.kind === "agent" && n.status === "ready" && n.route?.kind !== "headless" && (n.route?.kind === "lead") === lead).length;
+  const byPhase = new Map<Phase, MapNode[]>();
+  for (const n of live) {
+    const p = phaseOf(n);
+    byPhase.set(p, [...(byPhase.get(p) ?? []), n]);
+  }
+  const count = (p: Phase) => byPhase.get(p)?.length ?? 0;
+  const attention = ATTENTION.flatMap((p) => (byPhase.get(p) ?? []).map((n) => ({ n, p })));
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
-  const stats: [string, string, string?][] = [
-    [String(live.length), "nodes"],
-    [String(count("succeeded", "cached", "skipped")), "done"],
-  ];
-  if (count("running", "claimed")) stats.push([String(count("running", "claimed")), "running", "work"]);
-  if (waitingFor(true)) stats.push([String(waitingFor(true)), "waiting for lead agent", "wait"]);
-  if (waitingFor(false)) stats.push([String(waitingFor(false)), "waiting for members", "wait"]);
-  if (count("failed")) stats.push([String(count("failed")), "failed", "fail"]);
+  const stats: [string, string, string?][] = [];
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
   if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
   if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
@@ -159,41 +183,85 @@ function Header({ data, controls }: { data: MapData; controls: Controls }) {
         </p>
       </div>
       <Actions controls={controls} />
-      <ul class="mm-stats">
-        {stats.map(([v, l, tone]) => (
-          <li class={tone ? `t-${tone}` : ""}>
-            <b>{v}</b>
-            <span>{l}</span>
-          </li>
-        ))}
-      </ul>
+      <div class="mm-progress">
+        <div class="mm-progress-top">
+          <b>
+            {count("done")} of {live.length} done
+          </b>
+          <ul class="mm-stats">
+            {stats.map(([v, l, tone]) => (
+              <li class={tone ? `t-${tone}` : ""}>
+                <b>{v}</b> <span>{l}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div class="mm-bar-track" role="img" aria-label={PROGRESS.filter(count).map((p) => `${count(p)} ${PHASE_LABEL[p]}`).join(", ")}>
+          {PROGRESS.filter(count).map((p) => (
+            <i class={`p-${p}`} style={{ flexGrow: count(p) }} title={`${count(p)} ${PHASE_LABEL[p]}`} />
+          ))}
+        </div>
+        <ul class="mm-progress-key">
+          {PROGRESS.filter((p) => p !== "done" && count(p)).map((p) => (
+            <li class={`p-${p}`}>
+              <i />
+              {count(p)} {PHASE_LABEL[p]}
+            </li>
+          ))}
+        </ul>
+      </div>
+      {attention.length > 0 && (
+        <div class="mm-todo">
+          <span class="mm-todo-head">Needs attention</span>
+          {attention.slice(0, ATTENTION_MAX).map(({ n, p }) => (
+            <button class={`mm-todo-item p-${p}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={`${n.id}: ${PHASE_LABEL[p]}`}>
+              <i />
+              <span class="mm-todo-name">{n.title ?? n.id}</span>
+              <span class="mm-todo-why">{p === "failed" ? "failed" : `waiting for ${n.owner ?? "agent"}`}</span>
+            </button>
+          ))}
+          {attention.length > ATTENTION_MAX && <span class="mm-muted mm-small">+{attention.length - ATTENTION_MAX} more</span>}
+        </div>
+      )}
     </header>
   );
 }
 
-function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string | null; onPick: (id: string) => void }) {
+const layoutFor = (nodes: MapNode[], direction: Direction) => {
+  // 같은 층 안에서는 먼저 시작한 노드가 앞에 오게, 시작 시각 순으로 넘긴다.
+  const t = (n: MapNode) => n.segments[0]?.start ?? Infinity;
+  const ordered = nodes.map((n, i) => ({ n, i })).sort((a, b) => t(a.n) - t(b.n) || a.i - b.i);
+  return layout(
+    ordered.map(({ n }) => ({ id: n.id, needs: n.needs })),
+    { nodeWidth: NODE_W[direction], nodeHeight: NODE_H, layerGap: LAYER_GAP[direction], siblingGap: 12, pad: 12, direction },
+  );
+};
+
+/** 옆으로 쌓은 그래프를 이만큼까지는 줄여서라도 그대로 쓴다: 흐름은 왼쪽 → 오른쪽이 읽기 쉽다. */
+const KEEP_RIGHT_SCALE = 0.8;
+
+/**
+ * 폭에 맞는 방향: 옆으로(right) 쌓은 그래프가 조금만 줄여도 들어오면 그대로, 아니면 위에서 아래로(down) 쌓은 쪽이
+ * 덜 줄여도 되면 그쪽을 쓴다. 사이드 패널처럼 좁은 화면에서 층이 많은 그래프가 잘리지 않게.
+ */
+export function pickDirection(avail: number, right: Pick<Layout, "width">, down: Pick<Layout, "width">): Direction {
+  if (avail <= 0 || right.width * KEEP_RIGHT_SCALE <= avail) return "right";
+  return down.width < right.width ? "down" : "right";
+}
+
+function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected: string | null; reveal: Reveal | null; onPick: (id: string) => void }) {
   // 모양(노드와 의존)이 같으면 배치를 다시 계산하지 않는다: 상태만 바뀌는 새로 고침에 노드가 움직이지 않게.
   const shape = nodes.map((n) => `${n.id}<${n.needs.join(",")}`).join("|");
-  // 같은 층 안에서는 먼저 시작한 노드가 위에 오게, 시작 시각 순으로 넘긴다.
-  const lay = useMemo(() => {
-    const t = (n: MapNode) => n.segments[0]?.start ?? Infinity;
-    const ordered = nodes.map((n, i) => ({ n, i })).sort((a, b) => t(a.n) - t(b.n) || a.i - b.i);
-    return layout(
-      ordered.map(({ n }) => ({ id: n.id, needs: n.needs })),
-      { nodeWidth: NODE_W, nodeHeight: NODE_H, gapX: GAP_X, gapY: 12, pad: 12 },
-    );
-  }, [shape]);
-  // 맞춤: 가로 폭에 그래프 전체가 들어오게 줄인다 (왼쪽에서 오른쪽 흐름이 한눈에 보이게).
-  const box = useRef<HTMLDivElement>(null);
-  const [avail, setAvail] = useState(0);
+  const lays = useMemo(() => ({ right: layoutFor(nodes, "right"), down: layoutFor(nodes, "down") }), [shape]);
+  // 맞춤: 가로 폭에 그래프 전체가 들어오게 줄인다 (흐름이 한눈에 보이게).
+  const [box, avail, settled] = useWidth<HTMLDivElement>();
   const [fit, setFit] = useState(true);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setAvail(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const direction = pickDirection(avail, lays.right, lays.down);
+  const lay = lays[direction];
+  // 방향이 바뀐 그림에서는 노드 이동 애니메이션을 끈다: 넘길 자리가 움직이는 중이지 않게. 버튼은 그대로 두어 키보드 포커스가 남는다.
+  // 애니메이션은 같은 방향 안에서 노드가 옮겨 갈 때만 (그래프 수정으로 모양이 바뀔 때).
+  const settledDirection = useRef(direction);
+  const turned = settledDirection.current !== direction;
   const room = avail > 0 ? avail / lay.width : 1;
   const scale = fit ? Math.min(1, Math.max(MIN_SCALE, room)) : 1;
   const near = useMemo(() => {
@@ -205,16 +273,31 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
     }
     return s;
   }, [selected, nodes]);
+  // 요청한 노드는 최종 폭에서 한 번만 보여 준다. 방향 전환으로 키보드 포커스가 화면 밖으로
+  // 밀릴 때도 같은 스크롤을 쓴다. 타임라인에서 선택만 바꿨을 때는 이동하지 않는다.
+  const revealed = useRef(0);
+  useEffect(() => {
+    if (!settled()) return;
+    settledDirection.current = direction;
+    let target: HTMLElement | null | undefined;
+    if (reveal && revealed.current !== reveal.seq) {
+      revealed.current = reveal.seq;
+      target = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(reveal.id)}"]`);
+    } else if (turned) {
+      target = box.current?.querySelector<HTMLElement>("[data-node]:focus-visible");
+    }
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [reveal, avail, direction]);
 
   return (
-    <div class="mm-scroll" ref={box}>
+    <div class={`mm-scroll d-${direction}`} ref={box}>
       {room < 1 && (
         <button class="mm-btn mm-fit" onClick={() => setFit(!fit)} title={fit ? "Show at full size" : "Fit the graph to the width"}>
           {fit ? "100%" : "Fit"}
         </button>
       )}
       <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
-      <div class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
+      <div class={`mm-canvas${turned ? " turned" : ""}`} style={{ width: lay.width, height: lay.height, transform: scale < 1 ? `scale(${scale})` : undefined }}>
         <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
           {lay.edges.map((e) => {
             const hot = selected !== null && (e.from === selected || e.to === selected);
@@ -226,21 +309,22 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
           if (!b) return null;
           const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
           const by = handler(n);
+          const p = phaseOf(n);
           return (
             <button
               key={n.id}
-              class={`mm-node k-${n.kind} s-${n.status}${n.origin > 0 ? " added" : ""}${selected === n.id ? " sel" : ""}${near && !near.has(n.id) ? " dim" : ""}`}
-              style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: NODE_W, height: NODE_H }}
+              data-node={n.id}
+              class={`mm-node k-${n.kind} s-${n.status} p-${p}${n.origin > 0 ? " added" : ""}${selected === n.id ? " sel" : ""}${near && !near.has(n.id) ? " dim" : ""}`}
+              style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: NODE_W[direction], height: NODE_H }}
               onClick={() => onPick(n.id)}
-              title={n.text}
+              title={n.title ? `${n.title} (${n.id})\n${n.text}` : n.text}
             >
               <span class="mm-node-top">
                 <span class="mm-dot" />
-                <span class="mm-node-title">{n.title ?? n.id}</span>
+                <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
               </span>
               <span class="mm-node-meta">
-                {n.title && <span class="mm-mono">{n.id}</span>}
-                <span class="mm-state">{shortStatus(n)}{tries > 1 ? ` · ${tries} tries` : ""}</span>
+                <span class="mm-state">{PHASE_SHORT[p]}{tries > 1 ? ` · ${tries} tries` : ""}</span>
                 {by && <span class="mm-by">{by}</span>}
               </span>
             </button>
@@ -264,22 +348,48 @@ const SEG_TONE: Record<MapSegment["status"], string> = {
 };
 const segTone = (s: MapSegment) => SEG_TONE[s.status] ?? "cache";
 
+/** 눈금 사이를 이만큼은 띄운다 (px). 폭을 아직 모르면 8칸. */
+const TICK_SPACE = 64;
+const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
+
+/**
+ * 눈금 시각. 간격은 축 폭에 들어가는 만큼 둥근 값으로 고르고, 그 간격으로는 0 하나만 남을 때(간격이 실행 시간보다 길 때)는
+ * 끝 시각을 눈금으로 둔다: 축에 늘 소요 시간이 읽히게.
+ */
+export function ticksFor(span: number, width: number): number[] {
+  const most = width > 0 ? Math.max(2, Math.floor(width / TICK_SPACE)) : 8;
+  const step = TICK_STEPS.find((s) => span / s <= most) ?? Math.ceil(span / most / 3600) * 3600;
+  const ticks: number[] = [];
+  for (let t = 0; t <= span + 1e-6; t += step) ticks.push(t);
+  if (ticks.length < 2) ticks.push(span);
+  return ticks;
+}
+
+/** 눈금 글자: 초 단위로 반올림해 소수점 없이 (30s, 1m, 1m 30s, 2h). */
+export function tickLabel(seconds: number): string {
+  const t = Math.round(seconds);
+  if (t < 60) return `${t}s`;
+  if (t < 3600) return t % 60 ? `${Math.floor(t / 60)}m ${t % 60}s` : `${t / 60}m`;
+  const m = Math.round((t % 3600) / 60);
+  return m ? `${Math.floor(t / 3600)}h ${m}m` : `${t / 3600}h`;
+}
+
 function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: MapData; selected: string | null; onPick: (id: string) => void }) {
   const span = Math.max(data.duration, 1);
   const rows = [...nodes].sort((a, b) => (a.segments[0]?.start ?? 1e9) - (b.segments[0]?.start ?? 1e9) || a.id.localeCompare(b.id));
-  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].find((s) => span / s <= 8) ?? 7200;
-  const ticks: number[] = [];
-  for (let t = 0; t <= span + 1e-6; t += step) ticks.push(t);
+  // 눈금 수는 축 폭에 맞춘다: 좁은 사이드 패널에서 글자가 겹치지 않게.
+  const [axis, axisWidth] = useWidth<HTMLDivElement>();
+  const ticks = ticksFor(span, axisWidth);
   const pct = (t: number) => `${(Math.min(t, span) / span) * 100}%`;
 
   return (
     <div class="mm-tl">
       <div class="mm-tl-axis">
         <span />
-        <div class="mm-tl-track">
+        <div class="mm-tl-track" ref={axis}>
           {ticks.map((t) => (
             <span class="mm-tick" style={{ left: pct(t) }}>
-              {secs(t)}
+              {tickLabel(t)}
             </span>
           ))}
         </div>
@@ -329,7 +439,7 @@ function Detail({ node: n, data, onClose }: { node: MapNode; data: MapData; onCl
         </button>
       </div>
       <div class="mm-chips">
-        <span class={`mm-chip s-${n.status}`}>{statusLabel(n)}</span>
+        <span class={`mm-chip p-${phaseOf(n)}`}>{statusLabel(n)}</span>
         <span class="mm-chip">{n.kind === "agent" ? "agent" : "run"}</span>
         {who(n) && <span class="mm-chip" title={command}>{who(n)}</span>}
         {n.optional && <span class="mm-chip">optional</span>}
