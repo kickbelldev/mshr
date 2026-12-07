@@ -64,6 +64,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }
+/* 세로 스크롤바가 생겼다 사라져도 폭이 그대로이게: 폭에 맞춘 그래프가 다시 줄어들며 노드가 움직이지 않는다 */
+html { scrollbar-gutter: stable; }
 body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm { max-width: 1280px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }
 .mm h1 { font-size: 1.15rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }
@@ -86,6 +88,8 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .p-lead, .p-member { --mm-phase: var(--mm-wait); }
 .p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 35%, var(--mm-cache)); }
 .p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }
+/* 단계 색으로 쓰는 글자: 점·막대·테두리용 단계 색은 작은 글자로는 대비가 모자라서(노랑 대기색 등), 글자색 쪽으로 섞는다 */
+.p-done, .p-failed, .p-blocked, .p-working, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 65%, var(--mm-ink)); }
 
 /* 진행: 몇 개 끝났나 + 단계별 막대 + 나머지 수치 */
 .mm-progress { grid-column: 1 / -1; display: grid; gap: 6px; }
@@ -155,7 +159,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-node-title.mm-mono { font-size: 0.8rem; }
 .mm-node-meta { display: flex; gap: 6px; font-size: 0.72rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 14px; }
 .mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
-.mm-node-meta .mm-state { color: var(--mm-phase, var(--mm-muted)); }
+.mm-node-meta .mm-state { color: var(--mm-phase-text, var(--mm-muted)); }
 .p-done .mm-node-meta .mm-state, .p-pending .mm-node-meta .mm-state, .p-queued .mm-node-meta .mm-state { color: var(--mm-muted); }
 .mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; }
 .mm-node-meta > * + *::before { content: "·"; margin-right: 6px; color: var(--mm-faint); }
@@ -196,7 +200,7 @@ body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 .mm-detail h2 { font-size: 0.95rem; color: var(--mm-ink); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
 .mm-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .mm-chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mm-line); color: var(--mm-muted); }
-.mm-chip.p-done, .mm-chip.p-failed, .mm-chip.p-working, .mm-chip.p-lead, .mm-chip.p-member { color: var(--mm-phase); border-color: currentColor; }
+.mm-chip.p-done, .mm-chip.p-failed, .mm-chip.p-working, .mm-chip.p-lead, .mm-chip.p-member { color: var(--mm-phase-text); border-color: var(--mm-phase); }
 .mm pre { font-family: var(--mm-mono); font-size: 0.76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 7px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }
 .mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.8rem; }
 .mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }

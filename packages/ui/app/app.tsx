@@ -73,6 +73,8 @@ export const targetOf = (data: MapData, controls: Controls): string =>
   JSON.stringify([controls.cwd ?? "", data.graph ?? "", data.planId ?? data.startedAt]);
 
 type Selection = Pick<MapNode, "id" | "origin" | "removed">;
+/** 그래프에 이 노드를 보여 달라는 요청. seq는 요청마다 늘어난다. */
+type Reveal = { id: string; seq: number };
 
 /** 조회 사이에 삭제 후 같은 ID로 다시 추가한 노드는 origin이 다르다. */
 export function selectionIn<T extends Selection>(nodes: T[], picked: Selection | null): T | null {
@@ -95,10 +97,17 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
     setPicked((cur) => (toggle && cur?.id === id ? null : { id, origin, removed }));
   };
   const pick = (id: string) => choose(id, true);
+  // 선택과 보여 주기는 따로: 고르기만 하는 곳(그래프·타임라인)은 화면을 옮기지 않고, 할 일 줄처럼 "그 노드로 가기"인 곳만
+  // 보여 달라고 요청한다. 요청마다 번호가 달라서 같은 노드를 다시 눌러도 다시 넘긴다.
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const goTo = (id: string) => {
+    choose(id, false);
+    setReveal((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
+  };
 
   return (
     <div class="mm">
-      <Header data={data} controls={controls} selected={selected} onPick={(id) => choose(id, false)} />
+      <Header data={data} controls={controls} selected={selected} onGoTo={goTo} />
       <div class={`mm-main${sel ? " has-detail" : ""}`}>
         <section class="mm-card mm-graph">
           <div class="mm-card-head">
@@ -110,7 +119,7 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
               </label>
             )}
           </div>
-          <Graph nodes={nodes} selected={selected} onPick={pick} />
+          <Graph nodes={nodes} selected={selected} reveal={reveal} onPick={pick} />
         </section>
         {sel && <Detail node={sel} data={data} onClose={() => setPicked(null)} />}
       </div>
@@ -134,7 +143,7 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
 const ATTENTION_MAX = 4;
 
-function Header({ data, controls, selected, onPick }: { data: MapData; controls: Controls; selected: string | null; onPick: (id: string) => void }) {
+function Header({ data, controls, selected, onGoTo }: { data: MapData; controls: Controls; selected: string | null; onGoTo: (id: string) => void }) {
   const live = data.nodes.filter((n) => n.status !== "removed");
   const byPhase = new Map<Phase, MapNode[]>();
   for (const n of live) {
@@ -194,7 +203,7 @@ function Header({ data, controls, selected, onPick }: { data: MapData; controls:
         <div class="mm-todo">
           <span class="mm-todo-head">Needs attention</span>
           {attention.slice(0, ATTENTION_MAX).map(({ n, p }) => (
-            <button class={`mm-todo-item p-${p}${selected === n.id ? " sel" : ""}`} onClick={() => onPick(n.id)} title={`${n.id}: ${PHASE_LABEL[p]}`}>
+            <button class={`mm-todo-item p-${p}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={`${n.id}: ${PHASE_LABEL[p]}`}>
               <i />
               <span class="mm-todo-name">{n.title ?? n.id}</span>
               <span class="mm-todo-why">{p === "failed" ? "failed" : `waiting for ${n.owner ?? "agent"}`}</span>
@@ -229,7 +238,7 @@ export function pickDirection(avail: number, right: Pick<Layout, "width">, down:
   return down.width < right.width ? "down" : "right";
 }
 
-function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string | null; onPick: (id: string) => void }) {
+function Graph({ nodes, selected, reveal, onPick }: { nodes: MapNode[]; selected: string | null; reveal: Reveal | null; onPick: (id: string) => void }) {
   // 모양(노드와 의존)이 같으면 배치를 다시 계산하지 않는다: 상태만 바뀌는 새로 고침에 노드가 움직이지 않게.
   const shape = nodes.map((n) => `${n.id}<${n.needs.join(",")}`).join("|");
   const lays = useMemo(() => ({ right: layoutFor(nodes, "right"), down: layoutFor(nodes, "down") }), [shape]);
@@ -249,12 +258,12 @@ function Graph({ nodes, selected, onPick }: { nodes: MapNode[]; selected: string
     }
     return s;
   }, [selected, nodes]);
-  // 다른 곳(할 일 줄, 타임라인)에서 고른 노드가 그래프 밖에 있으면 보이게 넘긴다.
+  // 보여 달라는 요청(할 일 줄)이 올 때만 그 노드로 넘긴다. 선택이 바뀌었다고 넘기지 않는다.
   useEffect(() => {
-    if (!selected) return;
-    const el = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(selected)}"]`);
+    if (!reveal) return;
+    const el = box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(reveal.id)}"]`);
     el?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [selected, direction]);
+  }, [reveal]);
 
   return (
     <div class={`mm-scroll d-${direction}`} ref={box}>
@@ -319,16 +328,22 @@ const segTone = (s: MapSegment) => SEG_TONE[s.status] ?? "cache";
 const TICK_SPACE = 64;
 const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
 
+/**
+ * 눈금 시각. 간격은 축 폭에 들어가는 만큼 둥근 값으로 고르고, 그 간격으로는 0 하나만 남을 때(간격이 실행 시간보다 길 때)는
+ * 끝 시각을 눈금으로 둔다: 축에 늘 소요 시간이 읽히게.
+ */
 export function ticksFor(span: number, width: number): number[] {
   const most = width > 0 ? Math.max(2, Math.floor(width / TICK_SPACE)) : 8;
   const step = TICK_STEPS.find((s) => span / s <= most) ?? Math.ceil(span / most / 3600) * 3600;
   const ticks: number[] = [];
   for (let t = 0; t <= span + 1e-6; t += step) ticks.push(t);
+  if (ticks.length < 2) ticks.push(span);
   return ticks;
 }
 
-/** 눈금 글자: 눈금은 정수 초라서 소수점 없이 (30s, 1m, 1m 30s, 2h). */
-export function tickLabel(t: number): string {
+/** 눈금 글자: 초 단위로 반올림해 소수점 없이 (30s, 1m, 1m 30s, 2h). */
+export function tickLabel(seconds: number): string {
+  const t = Math.round(seconds);
   if (t < 60) return `${t}s`;
   if (t < 3600) return t % 60 ? `${Math.floor(t / 60)}m ${t % 60}s` : `${t / 60}m`;
   const m = Math.round((t % 3600) / 60);
