@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformSync } from "esbuild";
 import { startCommand, workflowSource } from "@mshr/t3code";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CLIENT_ENV } from "./connectors.js";
 import { tempDir } from "./testdir.js";
 
 // 실험 기능: T3 Code 워크플로 드라이버(생성된 mshr.ts)를 흉내 낸 T3 런타임에서 진짜 msh와 함께 끝까지 돌려 본다.
@@ -13,7 +14,7 @@ import { tempDir } from "./testdir.js";
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const env = () => {
   const e = { ...process.env };
-  for (const k of ["MSHR_CLIENT", "CLAUDECODE", "CODEX_SANDBOX", "CODEX_THREAD_ID", "T3CODE_THREAD_ID", "MSHR_ROOT", "MSHR_GRAPH"]) delete e[k];
+  for (const k of [...CLIENT_ENV, "MSHR_ROOT", "MSHR_GRAPH"]) delete e[k];
   return e;
 };
 let dir: string;

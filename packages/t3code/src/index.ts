@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { CLIENT_TIERS, modelChoice, shellQuote, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
-import { DEFAULT_MODELS, EFFORT_OPTIONS, providerFromEnv } from "./provider.js";
+import { DEFAULT_MODELS, EFFORT_OPTIONS, THREAD_ENV, providerFromEnv } from "./provider.js";
 
-export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, insideT3, providerFromEnv } from "./provider.js";
+export { DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, providerFromEnv } from "./provider.js";
 export { WORKFLOW_FILE, WORKFLOW_NAME, startCommand, workflowSource, workflowsDir } from "./workflow.js";
 
 /**
@@ -121,6 +121,7 @@ Children never get more permission than this thread, and their shells do not hav
 const connector: ClientConnector = {
   name: "t3code",
   description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
+  envMarkers: [THREAD_ENV],
   dispatch: (task, ctx) => dispatch(task, ctx),
   // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
   setupFiles: () => ({}),

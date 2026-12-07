@@ -1,14 +1,23 @@
+import antigravity from "@mshr/antigravity";
 import claudeCode from "@mshr/claude-code";
 import codex from "@mshr/codex";
-import t3code, { insideT3 } from "@mshr/t3code";
+import t3code from "@mshr/t3code";
 import type { ClientConnector } from "@mshr/core";
 
-/** 클라이언트 커넥터. 이름 → 구현 (정적으로 가져와 번들에도 들어가게 한다). */
+/**
+ * 클라이언트 커넥터. 이름 → 구현 (정적으로 가져와 번들에도 들어가게 한다).
+ * 순서가 detectClient의 우선순위다: T3 Code가 맨 앞이다. T3 스레드의 에이전트는 Claude Code·Codex·Antigravity라서 그 표시도 함께 남기지만,
+ * T3 안에서는 노드를 T3의 위임 스레드로 넘긴다.
+ */
 export const CONNECTORS: Record<string, ClientConnector> = {
+  [t3code.name]: t3code,
   [claudeCode.name]: claudeCode,
   [codex.name]: codex,
-  [t3code.name]: t3code,
+  [antigravity.name]: antigravity,
 };
+
+/** 도움말·오류에 쓰는 클라이언트 이름 목록 (claude-code|codex|...). */
+export const CLIENT_NAMES = Object.keys(CONNECTORS).join("|");
 
 /** 모든 커넥터가 플러그인에 싣는 서브에이전트 정의 (plugin/agents/ 기준 파일 이름 → 내용). 같은 이름을 두 커넥터가 쓰면 오류. */
 export function pluginAgents(): Record<string, string> {
@@ -31,14 +40,13 @@ export function connectorFor(name: string): ClientConnector {
 }
 
 /**
- * 지금 어느 클라이언트 안에서 도는지. MSHR_CLIENT가 우선이고, 없으면 클라이언트가 셸에 남기는 환경 변수로 짐작한다.
- * Claude Code는 CLAUDECODE=1, Codex는 CODEX_SANDBOX(샌드박스 안) 또는 CODEX_THREAD_ID.
- * T3 Code가 먼저다: T3 스레드의 에이전트도 Claude Code나 Codex라 그 표시를 함께 남기지만, 노드는 T3의 위임 스레드로 넘긴다.
+ * 지금 어느 클라이언트 안에서 도는지. MSHR_CLIENT가 우선이고, 없으면 커넥터마다 밝힌 환경 변수(envMarkers)로 알아본다.
+ * 여럿이 겹치면(한 클라이언트 안에서 다른 클라이언트를 띄운 경우) CONNECTORS 순서로 앞선 쪽.
  */
 export function detectClient(env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (env.MSHR_CLIENT) return env.MSHR_CLIENT;
-  if (insideT3(env)) return "t3code";
-  if (env.CLAUDECODE === "1") return "claude-code";
-  if (env.CODEX_SANDBOX || env.CODEX_THREAD_ID) return "codex";
-  return undefined;
+  return Object.values(CONNECTORS).find((c) => c.envMarkers.some((k) => env[k]))?.name;
 }
+
+/** 클라이언트를 알아보는 데 쓰는 환경 변수 전부 (테스트가 지운다). */
+export const CLIENT_ENV = ["MSHR_CLIENT", ...Object.values(CONNECTORS).flatMap((c) => c.envMarkers)];

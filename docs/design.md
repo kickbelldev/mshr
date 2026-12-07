@@ -1,6 +1,6 @@
 # mshr 설계
 
-작성: 2026-11-26 · 갱신: 2026-12-02 · 상태: 0.x (아래 "범위"에 구현된 것과 나중 것을 정리)
+작성: 2026-11-26 · 갱신: 2026-12-07 · 상태: 0.x (아래 "범위"에 구현된 것과 나중 것을 정리)
 
 mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 가져다 쓰는 **작업 그래프 런타임**이다. 에이전트 자체가 아니라, 에이전트가 셸에서 부르는 CLI(`msh`)와 그 사용법을 알려주는 스킬로 제공한다. MCP 서버도 CLI에 포함되며 같은 엔진을 사용한다.
 
@@ -15,7 +15,7 @@ mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 �
 | 결과 기반 캐시 | 상위 노드 출력이 같으면 하위 노드 재실행을 생략한다 (early cutoff). |
 | 수정 연산으로 재계획 | 그래프 전체를 다시 쓰지 않고 노드 추가, 삭제, 연결 변경 연산만 적용한다. |
 | 요약만 반환 | 에이전트에게는 짧은 요약만 돌려주고, 원문 로그는 필요할 때만 조회한다. |
-| 에이전트 비종속 | 특정 에이전트나 모델 API에 묶이지 않는다. v0의 런타임은 LLM을 직접 부르지 않는다. |
+| 에이전트 비종속 | 특정 에이전트나 모델 API에 묶이지 않는다. 런타임이 LLM API를 직접 부르지 않는다(기본 `host` 모드는 호출한 에이전트에게 넘기고, 헤드리스 러너도 외부 에이전트 CLI를 실행한다). |
 
 ## 설계 원칙
 
@@ -46,9 +46,11 @@ nodes:
     run: pnpm test
     needs: [install]
     inputs: ["src/**", "test/**"]
+    optional: true
   lint:
     run: pnpm lint
     needs: [install]
+    optional: true
   review:
     agent: 테스트와 린트 결과를 보고 실패 원인을 정리해라
     needs: [test, lint]
@@ -64,12 +66,12 @@ nodes:
 | `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. |
 | `cwd`, `env` | run 노드의 작업 디렉터리와 환경 변수. |
 | `timeout` | run 노드 제한 시간(초). |
-| `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. |
+| `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. 출력을 읽는 하위 agent 노드 앞에서는 쓰지 않는다(`msh plan`이 경고한다). |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
+그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
 
-노드 id는 `[a-z0-9][a-z0-9-_]*`. 그래프는 사이클이 없어야 한다.
+노드 id는 `[a-z0-9][a-z0-9_-]*`(`each.from` 템플릿 노드는 `[a-z0-9{][a-z0-9_{}-]*`이며 `{이름}`을 포함한다). 그래프는 사이클이 없어야 한다.
 
 노드가 실패하면 하위 노드는 막힌 상태로 남고(`optional` 노드는 막지 않는다), `msh wait`가 에이전트를 깨운다. 에이전트는 수정 연산으로 그래프를 고친다(예: 수정 노드를 추가하고 재실행). 검사 노드의 `fixes`는 실패를 위쪽 노드로 자동으로 돌려보낸다.
 
@@ -83,6 +85,7 @@ pending → ready → running → succeeded
        (agent 노드) ready → claimed → succeeded / failed
 상위가 실패하면: blocked
 캐시 적중: cached (succeeded와 같이 취급)
+when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성공과 같이 취급)
 ```
 
 ### 배정 상태 기계
@@ -152,14 +155,13 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 9. 토큰 없는 finish 기록이 배정된(claimed) 노드도 끝낼 수 있던 상태 규칙.
 10. 멤버 맞추기(reconcile)가 읽은 멤버 기록 전체를 다시 써서, 그 사이 다른 명령이 바꾼 상태를 되돌릴 수 있었다: 같은 세션일 때 바뀐 칸만 고친다.
 11. `msh members up`의 예약, `msh work`의 등록 확인, 멤버 이동이 이름만 봤다: 모두 세션까지 확인한다.
-
 12. `msh ask`로 물은 질문의 답, 위쪽 변경으로 풀린 배정의 알림이 이름의 지금 터미널로 갔다: 물은 세션(`askedSession`), 배정을 쥐었던 세션에만 보낸다.
 13. `msh members down`, 같은 이름 재등록, 띄우기 실패, 헤드리스 실행의 끝이 각자 worktree를 지웠다: `retireWorktree` 하나로 모으고, 반영 안 된 작업은 `preserveWork`로 ref에 남긴다. 남기지 못하면(예: `index.lock`) 지우지 않고 경로와 이유를 알린다.
+14. T3 Code 어댑터는 env를 넘기지 못해 부트 메시지에 변수를 적는다: `MSHR_SESSION`도 함께 적는다.
 15. worktree를 다시 맞출 때(`syncWorktree`) 남은 작업을 따로 커밋만 하고 ref 없이 버렸다: 같은 `preserveWork`로 붙잡는다.
 16. `msh team rm`도 살아 있는 멤버 검사와 그래프 수정이 따로였다: 합치기와 함께 core(`removeTeam`, `mergeTeams`)가 한 잠금 안에서 한다.
 17. 오류 메시지와 멤버 터미널로 보내는 알림의 msh 명령에는 `-g`가 붙지 않았다: 출력, 오류, 알림, JSON의 `commands`가 모두 `core/commands.ts`의 `mshCommand` 하나를 거친다.
 18. 남긴 worktree의 기록과 재시도가 멤버 세션 쪽에만 있어, 헤드리스 실행이 남긴 것은 다시 찾을 수 없었고 재시도 안내가 다른 멤버까지 멈추는 `msh members down`이었다: `worktree.ts`의 `retireWorktree`가 모든 주인의 것을 기록하고, `msh worktrees clean`이 남긴 것만 다시 정리한다.
-14. T3 Code 어댑터는 env를 넘기지 못해 부트 메시지에 변수를 적는다: `MSHR_SESSION`도 함께 적는다.
 
 ### 엔티티와 주인 모듈
 
@@ -167,20 +169,24 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `moveTeamSessions`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |
-| 배정(claim) | 배정 token | `core/assign.ts` (`decide`/`transition`) | `claimNext`가 `decide`로 (리드의 클라이언트 몫은 `claimForClient`가 `claimNext`로) | `viewTask`(token은 쥔 세션만), `finishable`, `held` | stage, applied | finish, fail, revoke(노드 id 또는 세션 id), takeover | `agent.ts`, `session.ts`, CLI `msh release` |
+| 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |
+| 배정(claim) | 배정 token | `core/assign.ts` (`decide`/`transition`), `core/agent.ts` (`claimNext`, `viewTask`, `completeAgent`, `failAgent`), `core/client.ts` (`claimForClient`) | `claimNext`가 `decide`로 (리드의 클라이언트 몫은 `claimForClient`가 `claimNext`로) | `viewTask`(token은 쥔 세션만), `finishable`, `held` | `stage`, `applied` (`transition`) | `finish`, `fail`, `revoke`(노드 id 또는 세션 id), `takeover` | `agent.ts`, `client.ts`, `session.ts`, CLI `msh release` |
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | claim 때 `syncWorktree` | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/` | | 사람이 직접 (`git update-ref -d`) | 멤버, 헤드리스 실행 |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `engine.ts` |
-| 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/patch.ts` (그래프) | `msh team add` (patch) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
+| 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/graph-edits.ts` (`editTeam`), `core/patch.ts` (그래프) | `msh team add` (`applyEdits` / `patchGraph`) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
-| 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터 |
-| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양·설치 파일·넘긴 뒤 기다리는 법(`hint`)은 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/t3code`) | | CLI `connectors.ts` (`connectorFor`, `detectClient`) | | | `msh next --all`, `msh connect` |
+| 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터. 헤드리스 러너가 없는 Antigravity의 flash/pro 매핑은 해당 커넥터가 소유한다. |
+| 헤드리스 러너 해석 | 러너 이름 | `core/runners.ts` (`resolveNodeRunner`, `resolveRunner`, `routeOf`, `ownerLabel`) | `resolveNodeRunner` | `routeOf`, `runnerName` | | | `engine.ts`, `explain.ts`, `map.ts`, `render.ts` |
+| 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법(`hint`)도 커넥터가 정한다 | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저) | | | `msh next --all`, `msh connect` |
 | T3 Code 프로바이더 표 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (인스턴스 id, 기본 모델, 추론 강도 옵션 id, 리드 프로바이더 감지) | | | | | T3 커넥터, `@mshr/term-t3code` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
+| 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
+| 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
+| 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`, `paceOf`), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 
 남겨 둔 것: 질문을 물은 쪽과 답 노트의 작성자는 이름으로 남긴다 (보여 주기와 "자기 질문에는 답하지 않는다" 규칙). 팀 합치기의 인원 검사는 그래프 수정 전에 한다 (한도 안내일 뿐 배정과 본 트리에 영향이 없다).
 
@@ -189,25 +195,32 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 명령 | 하는 일 |
 |---|---|
 | `msh init` | `.mshr/` 상태 디렉터리 생성 |
-| `msh plan <file>` | 그래프 파일 검증 후 현재 그래프로 적재 |
-| `msh add <id> --run "..." / --agent "..." [--needs a,b]` | 노드 추가 |
-| `msh rm <id>` | 노드 삭제 |
-| `msh dep <id> --needs a,b` | 의존 관계 변경 |
-| `msh rerun <id>` | 캐시를 무시하고 다시 실행 |
-| `msh patch <ops.json>` | 여러 수정 연산을 검사 후 원자적으로 적용 (`-`는 stdin) |
-| `msh run` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 |
-| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 타임아웃) |
-| `msh next` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
-| `msh next --all [--client c] [--limit N]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
-| `msh connect [client]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
-| `msh done <id> [--summary "..."] [--output file]` | agent 노드 완료 |
-| `msh fail <id> [--reason "..."]` | agent 노드 실패 |
+| `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
+| `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
+| `msh add <id> --run "..." / --agent "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
+| `msh rm <id>...` | 노드 삭제 |
+| `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
+| `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
+| `msh patch [file|-]` | 여러 수정 연산을 검사 후 원자적으로 적용 (기본 stdin) |
+| `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
+| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 예산 상한, 조직 신호, 타임아웃) |
+| `msh next [id]` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
+| `msh next --all [--client c] [--limit N] [--subagent TYPE]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
+| `msh connect [client] [--replace]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
+| `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
+| `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
 | `msh status` | 그래프 전체 한 화면 요약 |
 | `msh show <id> [--log]` | 노드 상세, `--log`는 원문 출력 |
-| `msh graph [--format mermaid]` | 그래프 출력 |
+| `msh graph` | Mermaid flowchart 출력 (`--json`은 그래프 객체) |
 | `msh why <id>` | 노드가 지난번에 왜 돌았는지(또는 캐시를 썼는지), 다음 실행에 다시 돌지 |
-| `msh map [--out f] [--open]` | 실행 지도: 그래프, 시도별 시간 막대, 요약·비용을 HTML 한 장으로 |
-| `msh budget [--usd n] [--runs n]` | 헤드리스 agent 실행 상한 보기·바꾸기 |
+| `msh map [--out file\|-] [--open]` | 실행 지도: 그래프, 시도별 시간 막대, 요약·비용을 HTML 한 장으로 |
+| `msh export [file]` | 편집을 반영한 현재 그래프를 YAML로 출력 또는 저장 |
+| `msh budget [--usd n] [--runs n] [--clear]` | 헤드리스 agent 실행 상한 보기·바꾸기·지우기 |
+| `msh skill [teams\|clients] [--path]` | 에이전트용 스킬(`SKILL.md`)이나 부록 또는 그 파일 경로 출력 |
+| `msh mcp` | stdio 기반 로컬 MCP 서버 실행 (데스크톱 앱 및 실행 지도 화면 제공) |
+| `msh projects` / `msh last` | 최근 사용한 프로젝트 목록 / 현재 세션·프로젝트의 마지막 대상 조회 |
+| `msh unlock [--corrupt-worker]` | 죽은 잠금·워커 소유권 기록 정리 (`--corrupt-worker`는 손상된 `worker.pid`만 정리) |
+| `msh worktrees [clean]` | 보존에 실패해 남긴 worktree 목록 조회 및 `clean`으로 재정리 |
 
 `msh run`은 실패/막힘 상태를 지우고 그래프 전체를 다시 평가한다. 캐시가 같은 노드를 건너뛰므로, 코드를 고친 뒤 다시 실행하면 바뀐 부분만 돈다. 워커는 실행할 노드가 없으면(agent 노드 대기 포함) 종료하고, `msh done`이 다시 띄운다.
 
@@ -229,7 +242,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ## 4. 에이전트 노드 처리
 
-v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어떤 에이전트에도 붙는다.
+런타임은 LLM API를 직접 부르지 않는다. API 키 설정이 따로 필요 없고 어떤 에이전트에도 붙는다(기본 `host` 모드는 호출한 에이전트에게 넘기고, 헤드리스 러너는 외부 에이전트 CLI를 띄운다).
 
 기본 루프:
 
@@ -241,11 +254,11 @@ v0에서 런타임은 LLM을 부르지 않는다. API 키가 필요 없고 어�
 
 ### 헤드리스 러너 (구현됨)
 
-agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --permission-mode acceptEdits`), `codex`(`codex exec --full-auto`)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 출력 마지막 줄들이 요약이 되고, `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 모델 환경 변수 반영), `codex`(`codex exec --full-auto`, 모델·추론 강도 환경 변수 반영)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 출력 마지막 줄들이 요약이 되고, `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
 
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
-리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client claude-code|codex|t3code`). T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다. 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. 그동안 `msh wait`는 idle로 알리지 않는다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `msh release`로 돌려놓는다.
+리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client claude-code|codex|antigravity|t3code [--limit N] [--subagent TYPE]`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. `msh connect [claude-code|codex|antigravity|t3code]`는 프로젝트에 서브에이전트 정의 파일을 설치해 두고(플러그인을 쓰는 Claude Code 세션에서는 `--subagent mshr:mshr-step` 선택 가능), 그동안 `msh wait`는 idle로 알리지 않는다. 기한(lease)은 두지 않는다: 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `msh release`로 돌려놓는다. T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다.
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
@@ -291,7 +304,7 @@ nodes:
 
 ### 작업 공간 분리
 
-`org.isolation: worktree`(팀별로 `isolation`도 가능)면 멤버와 헤드리스 agent 노드가 각자 git worktree(프로젝트 밖 캐시 폴더)에서 일한다. 작업을 받을 때 본 트리 작업 디렉터리의 지금 내용(커밋 안 된 것 포함, 임시 인덱스로 스냅숏)으로 맞추고, 끝나면 그 기준 이후 변경만 본 트리에 `git apply`로 한 번에 반영한다. 충돌하면 아무것도 적용하지 않고 노드를 실패로 두며, 변경은 커밋으로 남겨 둔다.
+`org.isolation: worktree`(팀별로 `isolation`도 가능)면 멤버와 헤드리스 agent 노드가 각자 git worktree(프로젝트 밖 캐시 폴더)에서 일한다. 작업을 받을 때 본 트리 작업 디렉터리의 지금 내용(커밋 안 된 것 포함, 임시 인덱스로 스냅숏)으로 맞추고, 끝나면 그 기준 이후 변경만 임시 인덱스에서 `git apply --cached`로 반영 전후 트리를 만든 뒤 `git read-tree -m -u`로 본 트리에 한 번에 설치한다. 충돌하면 아무것도 적용하지 않고 노드를 실패로 두며, 변경은 커밋으로 남겨 둔다.
 
 멤버의 반영은 배정의 일부로 저널을 남긴다: 검증(worktree를 커밋하고 선언한 산출물이 그 안에 있는지, 기록 없음) → 계획 → stage(반영 예정 커밋과 계획) → 설치 → applied(체크포인트) → finish. 파일을 쓰는 일은 Git에 맡긴다. 계획(`worktree.ts`의 `planApply`)은 바뀌는 경로만 담은 임시 인덱스에 본 트리의 지금 상태를 넣어 트리(before)를 만들고, 패치를 `git apply --cached`로 얹은 트리(after)를 만든다. 설치(`installPlan`)는 지금 상태를 다시 트리(cur)로 만들어 경로마다 before나 after인지 확인하고 `git read-tree -m -u cur after`로 바꾼다. 그래서 설치는 몇 번을 다시 해도 같고, 처음 반영과 복구가 같은 길을 쓴다. 경로는 `-z`로 원래 이름을 읽는다. 멤버가 더 고친 뒤 다시 done하면 체크포인트 이후 변경만 반영한다. 사용자의 HEAD, 인덱스, 브랜치는 건드리지 않는다. 바뀐 파일을 정확히 알기 때문에 경계 신호도 추정 없이 낸다. `org.share`(기본 `node_modules`)는 worktree에 링크한다.
 
@@ -329,17 +342,24 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 
 ```
 .mshr/
-  graph.json        plan·patch 뒤 갱신하는 그래프 사본
-  events.jsonl      모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
-  runs/<node>/      노드별 출력(log), 프롬프트, 결과, 캐시 판단 이유(key.json)
-  cache/<hash>      콘텐츠 주소 캐시
-  worker.pid        워커 소유권 JSON (pid, host, id, started)
-  graph.lock/       그래프 수정 잠금 (msh 프로세스끼리). 안에 소유자(pid, 호스트, 잠금 id)를 적는다
-  tree.lock/        본 트리 쓰기 잠금 (저장소에 하나, 이름 있는 그래프들이 함께 쓴다)
-  map.html          msh map이 쓰는 실행 지도
+  graph.json               plan·patch 뒤 갱신하는 그래프 사본
+  events.jsonl             모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
+  runs/<node>/             노드별 출력(log), 프롬프트, 결과, 캐시 판단 이유(key.json), claim-files.json, _member-<name>/boot.md
+  cache/<hash>.{json,log}  콘텐츠 주소 캐시 항목과 저장된 로그
+  graphs/<name>/           이름 있는 그래프별 상태 (같은 구조)
+  members.json             팀 멤버 세션 정보
+  notes/                   역할별 공유 노트
+  signals.json             이미 알린 조직 신호와 마지막 확인 시각
+  wait.cursor              msh wait의 마지막 확인 이벤트 위치
+  kept-worktrees.json      보존에 실패해 남긴 worktree 목록
+  bin/msh                  멤버 터미널 PATH에 올리는 msh shim
+  worker.pid               워커 소유권 JSON (pid, host, id, started)
+  graph.lock/              그래프 수정 잠금 (msh 프로세스끼리). 안에 소유자(pid, 호스트, 잠금 id)를 적는다
+  tree.lock/               본 트리 쓰기 잠금 (저장소에 하나, 이름 있는 그래프들이 함께 쓴다)
+  map.html                 msh map이 쓰는 실행 지도
 ```
 
-DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다.
+DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다. 사용자별 최근 프로젝트와 세션 추적 기록은 `$MSHR_STATE_DIR`(없으면 `$XDG_STATE_HOME/mshr`, 기본 `~/.local/state/mshr/`) 아래의 `projects.json`, `sessions/<session>.json`에 저장한다.
 
 ### 계획 교체와 워커 실행
 
@@ -355,7 +375,6 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 - 그래프 변경이 확정되는 시점은 `events.jsonl`에 이벤트를 기록했을 때다. `graph.json`은 조회용 사본이다. 사본 갱신 실패는 경고로 알리고 다음 계획 등록이나 편집 때 다시 만든다. 계획 등록은 대기 커서를 쓰지 않는다. 대기할 때 최신 계획의 시작 위치를 적용한다.
 - `Store`는 그래프별 파일 경로를 관리한다. 잠금 획득과 회수는 `dir-lock.ts`, 이벤트 읽기와 추가는 `journal.ts`에 둔다. 마지막 줄의 쓰기가 끊기면 다음 이벤트를 새 줄에 쓴다. 불완전한 이벤트 자체는 복구할 수 없다.
 
-
 이벤트는 늘 그래프 잠금 안에서 기록한다. 잠금은 한 호스트 안의 msh 프로세스끼리를 위한 것이다: 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않고, 같은 호스트에서 소유자 프로세스가 죽었을 때만 회수한다. 다른 호스트가 쥔 잠금은 살았는지 알 수 없어 회수하지 않으며, `.mshr/`를 공유 파일 시스템에 두고 여러 호스트가 함께 쓰는 것은 지원하지 않는다. 소유자가 사라진 것을 사람이 확인했으면 `msh unlock`으로 지운다. 잠금은 소유자를 먼저 적은 임시 디렉터리를 제자리로 rename해 잡으므로 소유자 없는 잠금이 생기지 않고, 지울 때도 다른 이름으로 rename한 뒤 지워 빈 디렉터리가 남지 않는다. 죽은 소유자의 잠금 X는 `X.reclaim-<id>` 잠금을 잡은 쪽만 지운다 (`msh unlock`도 같다). 그 회수자가 죽으면 같은 방식으로 한 단계 아래에서 치운다. 본 트리에 쓰는 일은 저장소에 하나인 `.mshr/tree.lock` 안에서 한다 (그래프 잠금 → 본 트리 잠금 순서).
 
 ## 7. 언어와 패키지 구성
@@ -368,9 +387,9 @@ pnpm 모노레포:
 |---|---|
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
 | `@mshr/cli` | `msh` 명령, MCP 서버 |
-| `@mshr/ui` | 실행 지도 화면 (`msh map` HTML, MCP Apps 화면), 화면과 MCP 서버의 약속(`MAP_DATA_TOOL`, `MapResult`) |
+| `@mshr/ui` | 실행 지도 화면 (`msh map` HTML `renderMapHtml`, MCP Apps 화면 `mapViewHtml`, 주소 `MAP_VIEW_URI`·`isMapViewUri`), 화면과 MCP 서버의 약속(`MAP_DATA_TOOL`, `MapContent`, `MapResult`) |
 | `@mshr/term-*` | 터미널별 멤버 세션 연결 |
-| `@mshr/claude-code`, `@mshr/codex`, `@mshr/t3code` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트(T3 Code는 위임 스레드)로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일. `@mshr/t3code`는 T3 프로바이더 표도 갖는다 |
+| `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트(T3 Code는 위임 스레드)로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일. `@mshr/t3code`는 T3 프로바이더 표도 갖는다 |
 
 `skills/mshr/SKILL.md`는 에이전트에게 언제 그래프를 쓰는지, 위 루프, 실패 시 patch 하는 법을 가르친다.
 
@@ -378,6 +397,6 @@ pnpm 모노레포:
 
 처음(v0) 범위: 그래프 파일 검증, 수정 연산, run 노드 병렬 실행, wait/next/done 루프, 캐시, 이벤트 로그 기반 재개, 스킬.
 
-그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`).
+그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `msh next --all`, `msh connect`), MCP 서버(`msh mcp`), 데스크톱 앱 플러그인(`plugin/`).
 
 나중: 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.

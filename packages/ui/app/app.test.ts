@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { selectionIn, targetOf } from "./app.js";
+import { pickDirection, selectionIn, targetOf, tickLabel, ticksFor } from "./app.js";
 
 const map = (graph?: string) => ({ ...(graph ? { graph } : {}), startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [], pace: "stop" as const });
 
@@ -28,5 +28,24 @@ describe("map view selection", () => {
     expect(selectionIn([removed], picked)).toBeNull();
     expect(selectionIn([removed], removed)).toBe(removed);
     expect(selectionIn([{ id: "b", origin: 2 }], picked)).toBeNull();
+  });
+});
+
+describe("map view sizing", () => {
+  it("keeps the left-to-right graph unless it would shrink too much, then turns it top to bottom if that is narrower", () => {
+    expect(pickDirection(0, { width: 2000 }, { width: 500 })).toBe("right");
+    expect(pickDirection(900, { width: 1000 }, { width: 600 })).toBe("right");
+    expect(pickDirection(400, { width: 1000 }, { width: 600 })).toBe("down");
+    expect(pickDirection(400, { width: 600 }, { width: 900 })).toBe("right");
+  });
+
+  it("spaces timeline ticks by the axis width, labelled in whole units", () => {
+    expect(ticksFor(250, 230)).toEqual([0, 120, 240]);
+    expect(ticksFor(250, 1000).length).toBeGreaterThan(5);
+    expect(ticksFor(7, 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    // 간격이 실행 시간보다 길면 끝 시각을 눈금으로: 좁은 축에도 소요 시간이 남는다
+    expect(ticksFor(250, 160)).toEqual([0, 250]);
+    expect(tickLabel(250.4)).toBe("4m 10s");
+    expect([0, 30, 60, 90, 3600, 5400].map(tickLabel)).toEqual(["0s", "30s", "1m", "1m 30s", "1h", "1h 30m"]);
   });
 });

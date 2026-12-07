@@ -1,5 +1,6 @@
 /**
- * 의존 그래프 배치 (왼쪽 → 오른쪽 층).
+ * 의존 그래프 배치. 층은 왼쪽 → 오른쪽(right) 또는 위 → 아래(down)로 쌓는다.
+ * 계산은 방향과 상관없이 "깊이 축(층)"과 "옆 축(층 안 자리)"으로 하고, 마지막에 화면 좌표로 옮긴다.
  *
  * 1. 층: 뿌리에서의 가장 긴 경로.
  * 2. 여러 층을 건너뛰는 간선에는 빈 점(dummy)을 넣어 자리를 잡는다 (간선이 노드를 가로지르지 않게).
@@ -36,12 +37,18 @@ export interface Layout {
   edges: Edge[];
 }
 
+export type Direction = "right" | "down";
+
 export interface LayoutOptions {
   nodeWidth: number;
   nodeHeight: number;
-  gapX: number;
-  gapY: number;
+  /** 층 사이 간격 (간선이 꺾이는 자리) */
+  layerGap: number;
+  /** 같은 층 안 노드 사이 간격 */
+  siblingGap: number;
   pad: number;
+  /** 층을 쌓는 방향. 기본 right */
+  direction?: Direction;
   /** 간선 모서리 둥글기 */
   radius?: number;
 }
@@ -49,6 +56,12 @@ export interface LayoutOptions {
 type Item = { id: string; dummy: boolean; layer: number; h: number; up: string[]; down: string[] };
 
 export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
+  const right = (o.direction ?? "right") === "right";
+  // 깊이 축으로 노드가 차지하는 길이와, 옆 축으로 차지하는 길이
+  const deep = right ? o.nodeWidth : o.nodeHeight;
+  const side = right ? o.nodeHeight : o.nodeWidth;
+  // (깊이, 옆) → 화면 좌표
+  const at = (d: number, c: number) => (right ? `${d},${c}` : `${c},${d}`);
   const ids = new Set(nodes.map((n) => n.id));
   const needs = new Map(nodes.map((n) => [n.id, n.needs.filter((d) => ids.has(d) && d !== n.id)]));
 
@@ -69,7 +82,7 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
 
   // 2. 항목과 빈 점
   const items = new Map<string, Item>();
-  for (const n of nodes) items.set(n.id, { id: n.id, dummy: false, layer: layerOf.get(n.id)!, h: o.nodeHeight, up: [], down: [] });
+  for (const n of nodes) items.set(n.id, { id: n.id, dummy: false, layer: layerOf.get(n.id)!, h: side, up: [], down: [] });
   const chains: { from: string; to: string; path: string[] }[] = [];
   for (const n of nodes) {
     for (const dep of needs.get(n.id) ?? []) {
@@ -121,15 +134,15 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
     }
   }
 
-  // 4. 세로 위치
+  // 4. 옆 축 위치 (right면 세로, down이면 가로)
   const y = new Map<string, number>();
   const half = (it: Item) => it.h / 2;
-  const gap = (a: Item, b: Item) => (a.dummy && b.dummy ? 8 : a.dummy || b.dummy ? o.gapY / 2 + 4 : o.gapY);
+  const gap = (a: Item, b: Item) => (a.dummy && b.dummy ? 8 : a.dummy || b.dummy ? o.siblingGap / 2 + 4 : o.siblingGap);
   for (const layer of layers) {
     let cur = 0;
     for (const it of layer) {
       y.set(it.id, cur + half(it));
-      cur += it.h + o.gapY;
+      cur += it.h + o.siblingGap;
     }
   }
   const settle = (layer: Item[], want: (it: Item) => number | undefined) => {
@@ -158,16 +171,18 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   for (let li = 1; li < layers.length; li++) settle(layers[li]!, (it) => mean(it.up));
 
   const minY = Math.min(0, ...[...items.values()].map((it) => y.get(it.id)! - half(it)));
-  const maxY = Math.max(o.nodeHeight, ...[...items.values()].map((it) => y.get(it.id)! + half(it)));
-  const colX = (layer: number) => o.pad + layer * (o.nodeWidth + o.gapX);
+  const maxY = Math.max(side, ...[...items.values()].map((it) => y.get(it.id)! + half(it)));
+  const colX = (layer: number) => o.pad + layer * (deep + o.layerGap);
 
   const boxes = new Map<string, Box>();
   for (const n of nodes) {
     const it = items.get(n.id)!;
-    boxes.set(n.id, { id: n.id, layer: it.layer, x: colX(it.layer), y: o.pad + y.get(n.id)! - minY - o.nodeHeight / 2 });
+    const d = colX(it.layer);
+    const c = o.pad + y.get(n.id)! - minY - side / 2;
+    boxes.set(n.id, { id: n.id, layer: it.layer, x: right ? d : c, y: right ? c : d });
   }
 
-  // 간선: 출발 노드 오른쪽 → 빈 점들(그 층을 곧게 지난다) → 도착 노드 왼쪽
+  // 간선: 출발 노드 끝(오른쪽·아래) → 빈 점들(그 층을 곧게 지난다) → 도착 노드 앞(왼쪽·위). 좌표는 (깊이, 옆)
   const edges: Edge[] = chains.map(({ from, to, path }) => {
     const pts: [number, number][] = [];
     const ends: [Item, Item][] = []; // 각 구간의 출발·도착 항목
@@ -176,16 +191,16 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
       const it = items.get(id)!;
       const cy = o.pad + y.get(id)! - minY;
       const x0 = colX(it.layer);
-      if (i === 0) pts.push([x0 + o.nodeWidth, cy]);
+      if (i === 0) pts.push([x0 + deep, cy]);
       else if (i === path.length - 1) pts.push([x0, cy]);
-      else pts.push([x0, cy], [x0 + o.nodeWidth, cy]);
+      else pts.push([x0, cy], [x0 + deep, cy]);
     });
-    let d = `M${pts[0]![0]},${pts[0]![1]}`;
+    let d = `M${at(pts[0]![0], pts[0]![1])}`;
     for (let i = 1; i < pts.length; i++) {
       const [px, py] = pts[i - 1]!;
       const [qx, qy] = pts[i]!;
       const [a, b] = ends[Math.floor((i - 1) / 2)]!;
-      if (Math.abs(py - qy) < 0.5) d += ` L${qx},${qy}`;
+      if (Math.abs(py - qy) < 0.5) d += ` L${at(qx, qy)}`;
       else {
         // 직각으로 꺾는다. 갈라지는 간선은 출발 쪽에, 모이는 간선은 도착 쪽에 세로줄을 둔다:
         // 같은 노드의 간선끼리 줄을 같이 써서 가지처럼 보이고, 갈라짐과 모임이 한 줄에 섞이지 않는다.
@@ -193,13 +208,13 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
         const mx = a.down.length > 1 ? px + g * 0.35 : b.up.length > 1 ? qx - g * 0.35 : px + g / 2;
         const dir = qy > py ? 1 : -1;
         const r = Math.min(o.radius ?? 8, Math.abs(qy - py) / 2, (qx - px) / 2);
-        d += ` L${mx - r},${py} Q${mx},${py} ${mx},${py + dir * r} L${mx},${qy - dir * r} Q${mx},${qy} ${mx + r},${qy} L${qx},${qy}`;
+        d += ` L${at(mx - r, py)} Q${at(mx, py)} ${at(mx, py + dir * r)} L${at(mx, qy - dir * r)} Q${at(mx, qy)} ${at(mx + r, qy)} L${at(qx, qy)}`;
       }
     }
     return { from, to, d };
   });
 
-  const width = o.pad * 2 + Math.max(1, layers.length) * (o.nodeWidth + o.gapX) - o.gapX;
-  const height = o.pad * 2 + (maxY - minY);
-  return { width, height, boxes, edges };
+  const length = o.pad * 2 + Math.max(1, layers.length) * (deep + o.layerGap) - o.layerGap;
+  const breadth = o.pad * 2 + (maxY - minY);
+  return { width: right ? length : breadth, height: right ? breadth : length, boxes, edges };
 }
