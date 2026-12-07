@@ -8,6 +8,7 @@
     "dag",
     "claude-code",
     "codex",
+    "antigravity",
     "cli"
   ],
   "type": "module",
@@ -26,6 +27,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@mshr/antigravity": "workspace:*",
     "@mshr/claude-code": "workspace:*",
     "@mshr/codex": "workspace:*",
     "@mshr/core": "workspace:*",

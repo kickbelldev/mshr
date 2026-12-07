@@ -15,12 +15,17 @@ import type { Store } from "./store.js";
  * 그래서 작업이 클라이언트 화면에 보이고, 사람이 중간에 보고 끼어들 수 있다.
  *
  * 코어는 클라이언트를 모른다: 배정과 프롬프트(이 파일), 모델 등급(model.ts)까지만 맡는다.
- * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex)가 이 인터페이스로 구현한다.
+ * 서브에이전트를 띄우는 모양과 설치 파일은 커넥터 패키지(@mshr/claude-code, @mshr/codex, @mshr/antigravity)가 이 인터페이스로 구현한다.
  */
 export interface ClientConnector {
   readonly name: string;
   /** 한 줄 설명 (msh connect 목록). */
   readonly description: string;
+  /**
+   * 이 클라이언트가 자기 셸(에이전트가 부르는 명령)에 남기는 환경 변수. 하나라도 값이 있으면 그 클라이언트 안에서 도는 것으로 본다
+   * (MSHR_CLIENT가 없을 때 msh next --all, msh connect가 클라이언트를 알아보는 데 쓴다). 클라이언트를 알아보는 지식은 커넥터에만 둔다.
+   */
+  readonly envMarkers: readonly string[];
   /**
    * 노드 하나를 서브에이전트로 넘길 때 리드가 쓸 값. 보통 그 클라이언트의 도구 인자 모양
    * (Claude Code면 Agent 도구의 subagent_type, model, description, prompt).
@@ -38,6 +43,19 @@ export interface ClientConnector {
   /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
   hint(n: number): string;
 }
+
+/**
+ * 노드 하나를 맡는 서브에이전트 정의의 본문 (커넥터마다 정의 파일 형식은 달라도 지시는 같다).
+ * 서브에이전트가 받는 작업(프롬프트) 자체에 할 일과 끝내는 명령이 다 들어 있으니, 여기서는 지켜야 할 규칙만 말한다.
+ */
+export const STEP_AGENT_INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The task you receive is the whole job:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Do not run msh commands other than the msh done / msh fail call the task gives you at the end.
+- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Keep your final reply short: the same summary you passed to msh done.
+`;
 
 export interface DispatchContext {
   /** 프로젝트 루트 (절대 경로). 커넥터가 설치된 정의 파일이 있는지 볼 때 쓴다. */

@@ -1,6 +1,6 @@
 # mshr: agent nodes as subagents of your client
 
-Read this when you run inside a client that has subagents (Claude Code, Codex) and the graph has several agent nodes.
+Read this when you run inside a client that has subagents (Claude Code, Codex, Antigravity) and the graph has several agent nodes.
 
 Instead of doing agent nodes one at a time (`msh next`) or letting msh start hidden background agents (`runner: claude`), hand every ready agent node to a **subagent of your own client**. The subagents run in parallel, show up in the client where a person can watch them, and record their own result with `msh done`.
 
@@ -11,14 +11,14 @@ Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to y
 ```sh
 msh run
 msh wait                                         # "agent node ready"
-msh next --all --client claude-code --limit 2 --json       # or --client codex
+msh next --all --client claude-code --limit 2 --json       # or --client codex | antigravity
 ```
 
 Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
 - `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
 
-`--client` can be left out inside Claude Code or Codex (msh recognizes them) or when `MSHR_CLIENT` is set.
+`--client` can be left out inside Claude Code, Codex or Antigravity (msh recognizes them) or when `MSHR_CLIENT` is set.
 
 Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
@@ -38,14 +38,20 @@ For each task, spawn one subagent of the type in `dispatch.agent` and give it `d
 
 `msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
 
+## Antigravity
+
+Call **invoke_subagent** once with a `Subagents` array. For each task, add one entry using `TypeName` from `dispatch.agent`, `Role` from `dispatch.title`, `Workspace` from `dispatch.workspace`, and `Prompt` from `dispatch.prompt` verbatim. The selected agent definition controls the model. For a custom agent or the built-in fallback, `dispatch.model` records the requested tier for the lead.
+
+`msh connect antigravity` installs one agent per model tier in `.agents/agents/` (`mshr-step`, `mshr-step-fast`, `mshr-step-deep`); without them, `dispatch` uses the built-in `self`. Keep workspace `inherit`: msh manages worktrees per node, so do not use Antigravity's `branch`. Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write `.mshr/` in the project. If a subagent goes idle without calling `msh done`, finish the node yourself with its claim as above.
+
 ## Models
 
 Give an agent node `model: fast | default | deep` (or a model name). Connectors map it to the client:
 
-| model | Claude Code (Agent tool) | Codex (agent type) | headless `claude` / `codex` runners |
-|---|---|---|---|
-| fast | haiku | `mshr_step_fast` (low reasoning effort) | `--model haiku` / `-c model_reasoning_effort=low` |
-| default | same as you | `mshr_step` | runner default |
-| deep | opus | `mshr_step_deep` (high reasoning effort) | `--model opus` / `-c model_reasoning_effort=high` |
+| model | Claude Code (Agent tool) | Codex (agent type) | Antigravity (agent) | headless `claude` / `codex` runners |
+|---|---|---|---|---|
+| fast | haiku | `mshr_step_fast` (low reasoning effort) | `mshr-step-fast` (flash) | `--model haiku` / `-c model_reasoning_effort=low` |
+| default | same as you | `mshr_step` | `mshr-step` (same as you) | runner default |
+| deep | opus | `mshr_step_deep` (high reasoning effort) | `mshr-step-deep` (pro) | `--model opus` / `-c model_reasoning_effort=high` |
 
 Use `fast` for mechanical steps (renames, formatting, small docs) and `deep` for design and tricky debugging. Changing a node's model reruns it.
