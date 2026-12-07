@@ -3,11 +3,11 @@ import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename, resolve } from "node:path";
-import { hashOutputs, keyMaterial, keyOf, sha256 } from "./hash.js";
-import { cacheReuseIssue } from "./cache-reuse.js";
+import { hashOutputs, sha256 } from "./hash.js";
+import { cacheLookup } from "./cache-reuse.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
-import { deriveState, depOutputs, launchable, upstreamOf, type Upstream, type GraphState } from "./state.js";
+import { deriveState, launchable, upstreamOf, type Upstream, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { Event } from "./events.js";
 import { readNotes } from "./notes.js";
@@ -16,7 +16,7 @@ import { applyWorktree, ensureWorktree, isolationOf, keptRef, retireWorktree, sh
 import { agentSummary, buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
 import type { NodeSpec } from "./types.js";
 import { patchGraph, StaleGraph } from "./patch.js";
-import { describeCondition, evalCondition, heldForList, nextReshape, planOps } from "./reshape.js";
+import { budgetRecorded, heldForList, nextReshape, planOps, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import { isDynamicEach } from "./graph.js";
 import { join } from "node:path";
@@ -55,8 +55,6 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   const perRunner = new Map<string, number>();
   /** 실행 중인 헤드리스 agent 노드를 멈추는 함수. */
   const stops = new Map<string, () => void>();
-  /** 적용에 실패한 모양 변경 (같은 것을 계속 시도하지 않게). */
-  const reshapeFailed = new Set<string>();
 
   for (;;) {
     opts.onTick?.();
@@ -73,19 +71,20 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     }
 
     // 실행 중 모양 변경: 펼치기, 계획 노드의 수정안. 하나 적용할 때마다 상태를 다시 읽는다.
-    const reshape = nextReshape(state, reshapeFailed);
+    // 적용하지 못한 것은 로그에 남겨(reshape-failed, 처음 펼치기는 템플릿 실패) 다음 워커도 다시 시도하지 않는다.
+    const reshape = nextReshape(state, state.failedReshapes);
     if (reshape) {
       if ("reason" in reshape) {
-        failNow(store, state.rev, reshape.failNode, reshape.reason);
-        reshapeFailed.add(reshape.key);
+        if (reshape.failNode) failNow(store, state.rev, reshape.failNode, reshape.reason);
+        else recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: reshape.reason, rev: state.rev });
       } else {
         try {
           // 이 판에서 계산한 모양 변경이다. 그 사이 그래프가 바뀌었으면 적용하지 않고 새 판으로 다시 계산한다.
           patchGraph(store, reshape.ops, { rev: state.rev });
         } catch (e) {
           if (e instanceof StaleGraph) continue;
-          reshapeFailed.add(reshape.key);
           if (reshape.failNode) failNow(store, state.rev, reshape.failNode, `could not expand: ${(e as Error).message}`);
+          else recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: (e as Error).message, rev: state.rev });
         }
       }
       continue;
@@ -98,27 +97,14 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (isDynamicEach(node.each)) continue; // 위의 펼치기가 처리한다
       if (heldForList(state, id)) continue; // 목록을 다시 내는 중: 새 목록으로 펼친 뒤에 돈다
       // 건너뛰기: 기다리던 것이 모두 건너뛰어졌거나, 조건이 거짓.
-      const needs = node.needs ?? [];
-      const skipWhy =
-        needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")
-          ? "everything it waits for was skipped"
-          : node.when && !evalCondition(node.when, state).pass
-            ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})`
-            : null;
+      const skipWhy = skipReason(state, id);
       if (skipWhy) {
         recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
         progressed = true;
         continue;
       }
       const runner = resolveNodeRunner(graph, node);
-      const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
-      const key = keyOf(material);
-      // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
-      const forced = state.nodes.get(id)?.force === true;
-      const cacheable = node.agent !== undefined || node.inputs !== undefined;
-      let hit = cacheable && !forced ? store.cacheGet(key) : null;
-      const reuseIssue = hit ? cacheReuseIssue(store.root, graph, id, hit) : undefined;
-      if (reuseIssue) hit = null;
+      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
@@ -149,8 +135,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           const spent = budgetUse(store.events());
           const why = overBudget(graph.budget, spent);
           if (why) {
-            const last = [...store.events()].reverse().find((e) => e.type === "budget" || e.type === "plan" || (e.type === "patch" && e.ops.some((o) => o.op === "budget")));
-            if (last?.type !== "budget") recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
+            if (!budgetRecorded(store.events())) recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
             continue;
           }
         }

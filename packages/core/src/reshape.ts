@@ -1,7 +1,12 @@
+import { budgetUse, overBudget } from "./budget.js";
+import { cacheLookup } from "./cache-reuse.js";
+import type { TimedEvent } from "./events.js";
 import { ancestors, isDynamicEach } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { applyPatch, PatchError } from "./patch.js";
-import { isOk, type GraphState } from "./state.js";
+import { resolveNodeRunner } from "./runners.js";
+import { isOk, launchable, type GraphState } from "./state.js";
+import type { Store } from "./store.js";
 import type { Condition, GraphSpec, PatchOp } from "./types.js";
 
 // 실행 중에 그래프 모양을 다시 짜는 일: 앞 노드의 결과로 템플릿을 펼치고(each.from), 계획 노드의 수정안을 적용하고,
@@ -47,12 +52,19 @@ export function evalCondition(cond: Condition, state: GraphState): { pass: boole
   return { pass, value };
 }
 
-export function describeCondition(cond: Condition): string {
-  const where = `${cond.from}${cond.path ? `.${cond.path}` : ""}`;
-  if ("equals" in cond) return `${where} == ${JSON.stringify(cond.equals)}`;
-  if ("notEquals" in cond) return `${where} != ${JSON.stringify(cond.notEquals)}`;
-  if (Array.isArray(cond.in)) return `${where} in ${JSON.stringify(cond.in)}`;
-  return `${where} is set`;
+/** 노드를 건너뛸 수 있는 이유 (상위가 모두 skipped이거나 when 조건이 거짓). */
+export function skipReason(state: GraphState, id: string): string | null {
+  const node = state.graph?.nodes[id];
+  if (!node) return null;
+  const needs = node.needs ?? [];
+  if (needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")) {
+    return "everything it waits for was skipped";
+  }
+  if (node.when) {
+    const cond = evalCondition(node.when, state);
+    if (!cond.pass) return `${describeCondition(node.when)} was false (value: ${JSON.stringify(cond.value) ?? "none"})`;
+  }
+  return null;
 }
 
 /** 계획 노드가 쓸 수 있는 연산. */
@@ -97,8 +109,19 @@ export interface Reshape {
   failNode?: string;
 }
 
-/** 지금 적용할 모양 변경 하나 (없으면 null). 펼치기를 먼저, 그다음 계획 노드. */
-export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Reshape | { failNode: string; key: string; reason: string } | null {
+export function describeCondition(cond: Condition): string {
+  const where = `${cond.from}${cond.path ? `.${cond.path}` : ""}`;
+  if ("equals" in cond) return `${where} == ${JSON.stringify(cond.equals)}`;
+  if ("notEquals" in cond) return `${where} != ${JSON.stringify(cond.notEquals)}`;
+  if (Array.isArray(cond.in)) return `${where} in ${JSON.stringify(cond.in)}`;
+  return `${where} is set`;
+}
+
+/**
+ * 지금 적용할 모양 변경 하나 (없으면 null). 펼치기를 먼저, 그다음 계획 노드.
+ * skip: 다시 시도하지 않을 열쇠. 기본은 이 판에서 실패가 기록된 것 (reshape-failed).
+ */
+export function nextReshape(state: GraphState, skip: { has(key: string): boolean } = state.failedReshapes): Reshape | { failNode?: string; key: string; reason: string } | null {
   const graph = state.graph;
   if (!graph) return null;
   const ok = (id: string) => isOk(state.nodes.get(id)?.status ?? "pending");
@@ -117,7 +140,13 @@ export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Resha
   for (const [id, rec] of Object.entries(graph.templates ?? {})) {
     if (!isDynamicEach(rec.node.each) || !ok(rec.node.each.from)) continue;
     const r = fromList(state, id, rec.node.each.from, rec.node.each.path);
-    if ("reason" in r || r.listHash === rec.listHash) continue;
+    if ("reason" in r) {
+      const value = valueAt(state.nodes.get(rec.node.each.from)?.result, rec.node.each.path);
+      const key = `expand-invalid:${id}:${sha256(JSON.stringify(value) ?? "undefined")}`;
+      if (!skip.has(key)) return { key, reason: r.reason };
+      continue;
+    }
+    if (r.listHash === rec.listHash) continue;
     const key = `expand:${id}:${r.listHash}`;
     if (!skip.has(key)) return { key, ops: [{ op: "expand", id, ...r }] };
   }
@@ -132,8 +161,45 @@ export function nextReshape(state: GraphState, skip: ReadonlySet<string>): Resha
     if (skip.has(key)) continue;
     const p = planOps(graph, id, result);
     if (p.ops) return { key, ops: [...p.ops, { op: "planned", id, hash }] };
+    return { key, reason: p.error ?? `cannot apply planner ops from ${id}` };
   }
   return null;
+}
+
+/** 워커가 적용할 모양 변경이 남았다 (끝난 계획 노드의 수정안, 펼칠 목록). 실패가 기록된 것은 뺀다. */
+export function hasPendingReshape(state: GraphState): boolean {
+  return nextReshape(state, state.failedReshapes) !== null;
+}
+
+/**
+ * 워커가 지금 할 일이 있다: 적용할 모양 변경, 또는 워커가 평가할 노드.
+ * 펼치기를 기다리는 템플릿, 목록을 다시 내는 동안 묶인 노드, budget에 멈춘 헤드리스 노드는 할 일이 아니다.
+ * 단, 건너뛰기(when·전체 skipped)와 유효한 캐시 적중은 비용 없이 처리할 수 있고 budget에 닿아도 기록 전이면 한 번 돌린다.
+ * 워커의 재진입, wait의 idle 판정이 이 판단을 함께 쓴다.
+ */
+export function hasPendingWork(state: GraphState, events: TimedEvent[], store?: Store): boolean {
+  if (hasPendingReshape(state)) return true;
+  const graph = state.graph;
+  if (!graph) return false;
+  const halted = graph.budget !== undefined && overBudget(graph.budget, budgetUse(events)) !== null && budgetRecorded(events);
+  return launchable(state).some((id) => {
+    const node = graph.nodes[id]!;
+    if (isDynamicEach(node.each) || heldForList(state, id)) return false;
+    if (skipReason(state, id) !== null) return true;
+    const runner = resolveNodeRunner(graph, node);
+    if (!(halted && runner)) return true;
+    return store !== undefined && cacheLookup(store, state, id, runner).hit !== null;
+  });
+}
+
+/** 마지막 plan 또는 budget 변경 뒤에 budget 도달이 이미 기록됐다 (워커는 한 번만 알린다). */
+export function budgetRecorded(events: TimedEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "budget") return true;
+    if (e.type === "plan" || (e.type === "patch" && e.ops.some((o) => o.op === "budget"))) return false;
+  }
+  return false;
 }
 
 /**

@@ -84,7 +84,7 @@ export {
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
-export { evalCondition, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
+export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).
 export { isGitRepo, isolationOf, keptWorktrees, retryKeptWorktrees, RETRY_KEPT_COMMAND, sharePaths, worktreePath, type KeptWorktree, type ApplyPlan, type WorktreeOwner, type SyncResult } from "./worktree.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";

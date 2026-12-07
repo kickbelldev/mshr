@@ -10541,6 +10541,7 @@ function reach(e) {
       return e.ids;
     case "touched":
     case "budget":
+    case "reshape-failed":
       return [];
     default:
       return [e.id];
@@ -10550,6 +10551,8 @@ function deriveState(events, observe, observeFrom = 0) {
   let graph = null;
   let nodes = /* @__PURE__ */ new Map();
   let rev = 0;
+  const failedReshapes = /* @__PURE__ */ new Map();
+  const failedReshapeIndex = /* @__PURE__ */ new Map();
   const tally = /* @__PURE__ */ new Map();
   const fresh = (g) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" }]));
   const requeue = (prev, force, note) => {
@@ -10559,10 +10562,12 @@ function deriveState(events, observe, observeFrom = 0) {
     return { ...prev, ...extra, stale: true, ...force || note ? { restart: true } : {} };
   };
   const unfinishedRerun = (ns) => !!ns?.force && (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
-  const apply = (e) => {
+  const apply = (e, index) => {
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
+      failedReshapes.clear();
+      failedReshapeIndex.clear();
       nodes = fresh(graph);
       tally.clear();
       return;
@@ -10571,6 +10576,8 @@ function deriveState(events, observe, observeFrom = 0) {
       return;
     if (e.type === "reset") {
       rev++;
+      failedReshapes.clear();
+      failedReshapeIndex.clear();
       const prev = nodes;
       nodes = fresh(graph);
       for (const [id, ns2] of prev) {
@@ -10586,6 +10593,8 @@ function deriveState(events, observe, observeFrom = 0) {
     if (e.type === "patch") {
       graph = e.graph;
       rev++;
+      failedReshapes.clear();
+      failedReshapeIndex.clear();
       const next = /* @__PURE__ */ new Map();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
@@ -10599,6 +10608,13 @@ function deriveState(events, observe, observeFrom = 0) {
     }
     if (e.type === "touched" || e.type === "budget")
       return;
+    if (e.type === "reshape-failed") {
+      if (e.rev === rev && !failedReshapes.has(e.key)) {
+        failedReshapes.set(e.key, e.reason);
+        failedReshapeIndex.set(e.key, index);
+      }
+      return;
+    }
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns2 = nodes.get(id);
@@ -10700,13 +10716,13 @@ function deriveState(events, observe, observeFrom = 0) {
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (!observe || i < observeFrom) {
-      apply(e);
+      apply(e, i);
       continue;
     }
     const ids = reach(e);
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    const restarted = apply(e);
+    const restarted = apply(e, i);
     const changes = [];
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
@@ -10727,7 +10743,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, rev, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -11623,6 +11639,38 @@ function keyMaterial(root, node, depOutputs2, runner = null) {
 import { existsSync as existsSync4, readFileSync as readFileSync7, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join6 } from "node:path";
 
+// packages/core/dist/budget.js
+function budgetUse(events) {
+  let graph = null;
+  let usd = 0;
+  let runs = 0;
+  for (const e of eventsSincePlan(events)) {
+    if (e.type === "plan" || e.type === "patch")
+      graph = e.graph;
+    else if (e.type === "start" && e.key !== "" && graph?.nodes[e.id]?.agent !== void 0)
+      runs++;
+    else if (e.type === "finish" && e.costUsd)
+      usd += e.costUsd;
+  }
+  return { usd: Math.round(usd * 1e4) / 1e4, runs };
+}
+function overBudget(budget, use) {
+  if (!budget)
+    return null;
+  if (budget.usd !== void 0 && use.usd >= budget.usd)
+    return `agent cost $${use.usd.toFixed(2)} reached the budget of $${budget.usd}`;
+  if (budget.agentRuns !== void 0 && use.runs >= budget.agentRuns)
+    return `${use.runs} agent runs reached the budget of ${budget.agentRuns}`;
+  return null;
+}
+function describeBudget(budget, use) {
+  const parts = [
+    `$${use.usd.toFixed(2)}${budget?.usd !== void 0 ? ` of $${budget.usd}` : ""}`,
+    `${use.runs}${budget?.agentRuns !== void 0 ? ` of ${budget.agentRuns}` : ""} agent runs`
+  ];
+  return `${parts.join(", ")}${budget ? "" : " (no budget set)"}`;
+}
+
 // packages/core/dist/patch.js
 import { randomUUID as randomUUID5 } from "node:crypto";
 
@@ -11993,15 +12041,20 @@ function evalCondition(cond, state) {
     pass = Array.isArray(value) ? value.length > 0 : !!value;
   return { pass, value };
 }
-function describeCondition(cond) {
-  const where = `${cond.from}${cond.path ? `.${cond.path}` : ""}`;
-  if ("equals" in cond)
-    return `${where} == ${JSON.stringify(cond.equals)}`;
-  if ("notEquals" in cond)
-    return `${where} != ${JSON.stringify(cond.notEquals)}`;
-  if (Array.isArray(cond.in))
-    return `${where} in ${JSON.stringify(cond.in)}`;
-  return `${where} is set`;
+function skipReason(state, id) {
+  const node = state.graph?.nodes[id];
+  if (!node)
+    return null;
+  const needs = node.needs ?? [];
+  if (needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped")) {
+    return "everything it waits for was skipped";
+  }
+  if (node.when) {
+    const cond = evalCondition(node.when, state);
+    if (!cond.pass)
+      return `${describeCondition(node.when)} was false (value: ${JSON.stringify(cond.value) ?? "none"})`;
+  }
+  return null;
 }
 var PLAN_OPS = /* @__PURE__ */ new Set(["add", "replace", "remove", "rewire"]);
 function planOps(graph, id, result) {
@@ -12033,7 +12086,17 @@ function unappliedPlanHash(graph, id, result) {
   const hash = sha256(JSON.stringify(result));
   return graph.planned?.[id] === hash ? null : hash;
 }
-function nextReshape(state, skip) {
+function describeCondition(cond) {
+  const where = `${cond.from}${cond.path ? `.${cond.path}` : ""}`;
+  if ("equals" in cond)
+    return `${where} == ${JSON.stringify(cond.equals)}`;
+  if ("notEquals" in cond)
+    return `${where} != ${JSON.stringify(cond.notEquals)}`;
+  if (Array.isArray(cond.in))
+    return `${where} in ${JSON.stringify(cond.in)}`;
+  return `${where} is set`;
+}
+function nextReshape(state, skip = state.failedReshapes) {
   const graph = state.graph;
   if (!graph)
     return null;
@@ -12054,7 +12117,14 @@ function nextReshape(state, skip) {
     if (!isDynamicEach(rec.node.each) || !ok(rec.node.each.from))
       continue;
     const r = fromList(state, id, rec.node.each.from, rec.node.each.path);
-    if ("reason" in r || r.listHash === rec.listHash)
+    if ("reason" in r) {
+      const value = valueAt(state.nodes.get(rec.node.each.from)?.result, rec.node.each.path);
+      const key2 = `expand-invalid:${id}:${sha256(JSON.stringify(value) ?? "undefined")}`;
+      if (!skip.has(key2))
+        return { key: key2, reason: r.reason };
+      continue;
+    }
+    if (r.listHash === rec.listHash)
       continue;
     const key = `expand:${id}:${r.listHash}`;
     if (!skip.has(key))
@@ -12075,8 +12145,41 @@ function nextReshape(state, skip) {
     const p = planOps(graph, id, result);
     if (p.ops)
       return { key, ops: [...p.ops, { op: "planned", id, hash }] };
+    return { key, reason: p.error ?? `cannot apply planner ops from ${id}` };
   }
   return null;
+}
+function hasPendingReshape(state) {
+  return nextReshape(state, state.failedReshapes) !== null;
+}
+function hasPendingWork(state, events, store) {
+  if (hasPendingReshape(state))
+    return true;
+  const graph = state.graph;
+  if (!graph)
+    return false;
+  const halted = graph.budget !== void 0 && overBudget(graph.budget, budgetUse(events)) !== null && budgetRecorded(events);
+  return launchable(state).some((id) => {
+    const node = graph.nodes[id];
+    if (isDynamicEach(node.each) || heldForList(state, id))
+      return false;
+    if (skipReason(state, id) !== null)
+      return true;
+    const runner = resolveNodeRunner(graph, node);
+    if (!(halted && runner))
+      return true;
+    return store !== void 0 && cacheLookup(store, state, id, runner).hit !== null;
+  });
+}
+function budgetRecorded(events) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.type === "budget")
+      return true;
+    if (e.type === "plan" || e.type === "patch" && e.ops.some((o) => o.op === "budget"))
+      return false;
+  }
+  return false;
 }
 function heldForList(state, id) {
   for (const rec of Object.values(state.graph?.templates ?? {})) {
@@ -12108,6 +12211,19 @@ function cacheReuseIssue(root, graph, id, entry) {
     return "the cached run has no required JSON result";
   if (node.planner && unappliedPlanHash(graph, id, entry.result))
     return planOps(graph, id, entry.result).error;
+}
+function cacheLookup(store, state, id, runner) {
+  const graph = state.graph;
+  const node = graph.nodes[id];
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
+  const key = keyOf(material);
+  const forced = state.nodes.get(id)?.force === true;
+  const cacheable = node.agent !== void 0 || node.inputs !== void 0;
+  let hit = cacheable && !forced ? store.cacheGet(key) : null;
+  const reuseIssue = hit ? cacheReuseIssue(store.root, graph, id, hit) : void 0;
+  if (reuseIssue)
+    hit = null;
+  return { key, material, forced, cacheable, hit, reuseIssue };
 }
 
 // packages/core/dist/explain.js
@@ -12258,38 +12374,6 @@ import { spawn } from "node:child_process";
 import { closeSync as closeSync2, createWriteStream, existsSync as existsSync8, openSync as openSync2, readFileSync as readFileSync12, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename as basename4, resolve as resolve5 } from "node:path";
-
-// packages/core/dist/budget.js
-function budgetUse(events) {
-  let graph = null;
-  let usd = 0;
-  let runs = 0;
-  for (const e of eventsSincePlan(events)) {
-    if (e.type === "plan" || e.type === "patch")
-      graph = e.graph;
-    else if (e.type === "start" && e.key !== "" && graph?.nodes[e.id]?.agent !== void 0)
-      runs++;
-    else if (e.type === "finish" && e.costUsd)
-      usd += e.costUsd;
-  }
-  return { usd: Math.round(usd * 1e4) / 1e4, runs };
-}
-function overBudget(budget, use) {
-  if (!budget)
-    return null;
-  if (budget.usd !== void 0 && use.usd >= budget.usd)
-    return `agent cost $${use.usd.toFixed(2)} reached the budget of $${budget.usd}`;
-  if (budget.agentRuns !== void 0 && use.runs >= budget.agentRuns)
-    return `${use.runs} agent runs reached the budget of ${budget.agentRuns}`;
-  return null;
-}
-function describeBudget(budget, use) {
-  const parts = [
-    `$${use.usd.toFixed(2)}${budget?.usd !== void 0 ? ` of $${budget.usd}` : ""}`,
-    `${use.runs}${budget?.agentRuns !== void 0 ? ` of ${budget.agentRuns}` : ""} agent runs`
-  ];
-  return `${parts.join(", ")}${budget ? "" : " (no budget set)"}`;
-}
 
 // packages/core/dist/notes.js
 import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync8 } from "node:fs";
@@ -13277,7 +13361,6 @@ ${summary}`;
   };
   const perRunner = /* @__PURE__ */ new Map();
   const stops = /* @__PURE__ */ new Map();
-  const reshapeFailed = /* @__PURE__ */ new Set();
   for (; ; ) {
     opts.onTick?.();
     const state = deriveState(store.events());
@@ -13289,20 +13372,23 @@ ${summary}`;
       if (ns?.status === "running" && ns.restart)
         stop();
     }
-    const reshape = nextReshape(state, reshapeFailed);
+    const reshape = nextReshape(state, state.failedReshapes);
     if (reshape) {
       if ("reason" in reshape) {
-        failNow(store, state.rev, reshape.failNode, reshape.reason);
-        reshapeFailed.add(reshape.key);
+        if (reshape.failNode)
+          failNow(store, state.rev, reshape.failNode, reshape.reason);
+        else
+          recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: reshape.reason, rev: state.rev });
       } else {
         try {
           patchGraph(store, reshape.ops, { rev: state.rev });
         } catch (e) {
           if (e instanceof StaleGraph)
             continue;
-          reshapeFailed.add(reshape.key);
           if (reshape.failNode)
             failNow(store, state.rev, reshape.failNode, `could not expand: ${e.message}`);
+          else
+            recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: e.message, rev: state.rev });
         }
       }
       continue;
@@ -13316,22 +13402,14 @@ ${summary}`;
         continue;
       if (heldForList(state, id))
         continue;
-      const needs = node.needs ?? [];
-      const skipWhy = needs.length > 0 && needs.every((d) => state.nodes.get(d)?.status === "skipped") ? "everything it waits for was skipped" : node.when && !evalCondition(node.when, state).pass ? `${describeCondition(node.when)} was false (value: ${JSON.stringify(evalCondition(node.when, state).value) ?? "none"})` : null;
+      const skipWhy = skipReason(state, id);
       if (skipWhy) {
         recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
         progressed = true;
         continue;
       }
       const runner = resolveNodeRunner(graph, node);
-      const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
-      const key = keyOf(material);
-      const forced = state.nodes.get(id)?.force === true;
-      const cacheable = node.agent !== void 0 || node.inputs !== void 0;
-      let hit = cacheable && !forced ? store.cacheGet(key) : null;
-      const reuseIssue = hit ? cacheReuseIssue(store.root, graph, id, hit) : void 0;
-      if (reuseIssue)
-        hit = null;
+      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
       const decide2 = (decision) => {
         const reasons = decision === "cached" ? ["its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
         writeKeyRecord(store, id, { key, material, decision, reasons });
@@ -13361,8 +13439,7 @@ ${summary}`;
           const spent = budgetUse(store.events());
           const why = overBudget(graph.budget, spent);
           if (why) {
-            const last2 = [...store.events()].reverse().find((e) => e.type === "budget" || e.type === "plan" || e.type === "patch" && e.ops.some((o) => o.op === "budget"));
-            if (last2?.type !== "budget")
+            if (!budgetRecorded(store.events()))
               recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
             continue;
           }
@@ -14002,19 +14079,23 @@ async function workerMain(store, opts = {}, planId = currentPlan(store.events())
     const owner = acquireWorker(store, planId);
     if (!owner)
       return;
+    const before = store.events().length;
     try {
       await runWorker(store, opts);
       opts.onTick?.();
     } finally {
       releaseWorker(store, owner);
     }
-    if (launchable(deriveState(store.events())).length === 0)
+    const afterEvents = store.events();
+    if (afterEvents.length <= before || !hasPendingWork(deriveState(afterEvents), afterEvents, store))
       return;
   }
 }
 
 // packages/core/dist/map.js
-function paceOf(nodes) {
+function paceOf(nodes, pendingReshape = false) {
+  if (pendingReshape)
+    return "fast";
   const soon = (n) => n.status === "running" || n.status === "claimed" || n.status === "ready" && (n.kind === "run" || n.route?.kind === "headless");
   if (nodes.some(soon))
     return "fast";
@@ -14155,7 +14236,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
     startedAt: plan.ts,
     duration,
     nodes,
-    pace: paceOf(nodes),
+    pace: paceOf(nodes, hasPendingReshape(state)),
     patches,
     ...Object.keys(runners).length ? { runners } : {},
     ...budget || reachedAt !== void 0 ? { budget: { ...budget ?? {}, spent: budgetUse(events), ...reachedAt !== void 0 ? { reachedAt } : {} } } : {}
@@ -14297,12 +14378,13 @@ function waitReason(state, events, start, idle) {
     return false;
   };
   const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state, e.id) && !repeat(start + k));
-  if (freshFailure) {
+  const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
+  if (freshFailure || freshReshapeFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget"))
     return "budget";
-  if (state.nodes.size > 0 && [...state.nodes].every(([id, ns]) => isOk(ns.status) || ns.status === "failed" && !isRequiredFailure(state, id)))
+  if (state.nodes.size > 0 && state.failedReshapes.size === 0 && !hasPendingReshape(state) && [...state.nodes].every(([id, ns]) => isOk(ns.status) || ns.status === "failed" && !isRequiredFailure(state, id)))
     return "done";
   if (idle)
     return "idle";
@@ -14345,7 +14427,7 @@ function pollWait(store, start, deadline, warn) {
   const worker = workerStatus(store);
   if ("warning" in worker)
     warn?.(worker.warning);
-  const idle = worker.kind === "free" && launchable(state).length === 0 && !membersActive(state, members) && !clientWorking(state);
+  const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0)
@@ -14353,7 +14435,11 @@ function pollWait(store, start, deadline, warn) {
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason)
     return null;
-  writeCursor(store, events.length);
+  const first = (currentPlan(events)?.index ?? -1) + 1;
+  const effectiveStart = Math.max(start, first);
+  const unreadReshape = [...state.failedReshapeIndex.values()].filter((i) => i >= effectiveStart);
+  const cursor = reason === "agent" && unreadReshape.length > 0 ? Math.min(events.length, ...unreadReshape) : events.length;
+  writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state, id));
   return { reason, failedRequired, signals, state, events };
 }
@@ -15591,6 +15677,7 @@ var MARK = {
 function statusJson(state) {
   return {
     planId: state.planId,
+    ...state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {},
     nodes: Object.fromEntries([...state.nodes].map(([id, ns]) => {
       const spec = state.graph?.nodes[id];
       const route = spec && spec.agent !== void 0 ? routeOf(state.graph, spec) : void 0;
@@ -15637,7 +15724,8 @@ function renderStatus(state, events) {
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
   });
-  return [header, ...budget ? [budget] : [], ...rows].join("\n");
+  const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `\u2717 reshape [${key}]: ${oneLine(reason, 200)}`);
+  return [header, ...budget ? [budget] : [], ...rows, ...reshapeFailures].join("\n");
 }
 function budgetLine(state, events) {
   const use = budgetUse(events);
