@@ -146,6 +146,7 @@ Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
   msh connect [claude-code|codex|t3code] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
@@ -286,7 +287,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "connect":
-      return connect(rest[0], values.replace === true, out);
+      return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
 
     case "skill": {
       const path = skillPath(rest[0]);

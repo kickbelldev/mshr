@@ -9165,6 +9165,7 @@ var CLI_OPTIONS = {
   cwd: { type: "string" },
   fingerprint: { type: "string" },
   replace: { type: "boolean" },
+  workflow: { type: "boolean" },
   runner: { type: "string" },
   note: { type: "string" },
   as: { type: "string" },
@@ -9241,7 +9242,7 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync13, readFileSync as readFileSync21, writeFileSync as writeFileSync12 } from "node:fs";
-import { join as join21, relative as relative3, resolve as resolve9 } from "node:path";
+import { join as join22, relative as relative3, resolve as resolve9 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/terminal.js
@@ -14872,145 +14873,7 @@ function lastCall(session) {
 
 // packages/cli/dist/clients.js
 import { existsSync as existsSync12, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname5, join as join19 } from "node:path";
-
-// packages/claude-code/dist/index.js
-import { existsSync as existsSync10 } from "node:fs";
-import { join as join17 } from "node:path";
-var AGENT_NAME = "mshr-step";
-var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
-var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
-var TIERS = CLIENT_TIERS.claude;
-var FAMILIES = ["haiku", "sonnet", "opus"];
-function agentModel(model) {
-  const c = modelChoice(model, TIERS);
-  if (!c.model)
-    return void 0;
-  return FAMILIES.find((f) => c.model.toLowerCase().includes(f));
-}
-var AGENT_MD = `---
-name: ${AGENT_NAME}
-description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
----
-
-You run exactly one step of a task graph managed by msh. The prompt you receive is the whole task:
-the instruction, the results of the steps it depends on, and how to finish.
-
-- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Do not run msh commands other than the msh done / msh fail call the prompt gives you at the end.
-- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
-- Keep your final reply short: the same summary you passed to msh done.
-`;
-function subagentType(ctx) {
-  if (ctx.subagent)
-    return ctx.subagent;
-  if (existsSync10(join17(ctx.root, AGENT_FILE)))
-    return AGENT_NAME;
-  return "general-purpose";
-}
-function dispatch(task, ctx) {
-  const model = agentModel(task.model);
-  return {
-    tool: "Agent",
-    subagent_type: subagentType(ctx),
-    description: `msh ${task.id}`,
-    ...model ? { model } : {},
-    run_in_background: true,
-    prompt: task.prompt
-  };
-}
-var guide = `Claude Code: hand agent nodes to subagents so they show up in the session.
-
-1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
-   If your Agent tool lists the ${PLUGIN_AGENT} subagent (the mshr plugin ships it), add --subagent ${PLUGIN_AGENT}.
-3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
-   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
-4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
-   record it yourself with that task's claim token (a node that has since been taken over is not touched):
-   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
-
-model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
-Named subagent: --subagent <type> picks one your Agent tool lists (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
-dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`;
-var connector = {
-  name: "claude-code",
-  description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
-  dispatch,
-  setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
-  pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),
-  guide,
-  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.` : "Call the Agent tool with the task's dispatch fields. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait."
-};
-var dist_default = connector;
-
-// packages/codex/dist/index.js
-import { existsSync as existsSync11 } from "node:fs";
-import { join as join18 } from "node:path";
-var AGENTS = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
-var TIERS2 = CLIENT_TIERS.codex;
-var agentFile = (name) => `.codex/agents/${name}.toml`;
-var INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The message you receive is the whole task:
-the instruction, the results of the steps it depends on, and how to finish.
-
-- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Do not run msh commands other than the msh done / msh fail call the message gives you at the end.
-- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
-- Keep your final reply short: the same summary you passed to msh done.`;
-function toml(name, effort) {
-  return [
-    `name = "${name}"`,
-    `description = "Runs one step of an msh task graph and records the result with msh done.${effort ? ` Reasoning effort: ${effort}.` : ""}"`,
-    ...effort ? [`model_reasoning_effort = "${effort}"`] : [],
-    `developer_instructions = """`,
-    INSTRUCTIONS,
-    `"""`,
-    ""
-  ].join("\n");
-}
-function dispatch2(task, ctx) {
-  const c = modelChoice(task.model, TIERS2);
-  const tier = c.tier ?? "default";
-  const name = AGENTS[tier];
-  const own = !ctx.subagent && existsSync11(join18(ctx.root, agentFile(name)));
-  return {
-    action: "spawn_agent",
-    agent: ctx.subagent ?? (own ? name : "worker"),
-    title: `msh ${task.id}`,
-    ...c.model ? { model: c.model } : {},
-    ...!own && c.effort ? { reasoning_effort: c.effort } : {},
-    message: task.prompt
-  };
-}
-var guide2 = `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).
-
-1. msh run, then msh wait.
-2. When msh wait says "agent node ready": msh next --all --client codex --limit <free slots> --json
-3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
-   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
-   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.
-4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
-5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
-   record it yourself with that task's claim token (a node that has since been taken over is not touched):
-   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
-
-model: fast \u2192 ${AGENTS.fast} (low reasoning effort), deep \u2192 ${AGENTS.deep} (high), default \u2192 ${AGENTS.default}.
-Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
-Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`;
-var connector2 = {
-  name: "codex",
-  description: "agent nodes run as Codex subagents, visible as threads in the app and CLI",
-  dispatch: dispatch2,
-  setupFiles: () => ({
-    [agentFile(AGENTS.default)]: toml(AGENTS.default),
-    [agentFile(AGENTS.fast)]: toml(AGENTS.fast, TIERS2.fast.effort),
-    [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS2.deep.effort)
-  }),
-  guide: guide2,
-  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present). If all slots are busy, wait for a subagent to finish. Otherwise run msh wait."
-};
-var dist_default2 = connector2;
+import { dirname as dirname5, join as join20 } from "node:path";
 
 // packages/t3code/dist/index.js
 import { createHash as createHash4 } from "node:crypto";
@@ -15031,10 +14894,154 @@ function providerFromEnv(env = process.env) {
   return void 0;
 }
 
+// packages/t3code/dist/workflow.js
+import { homedir as homedir3 } from "node:os";
+import { join as join17 } from "node:path";
+var WORKFLOW_NAME = "mshr";
+var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
+function workflowsDir(env = process.env) {
+  return env.T3CODE_WORKFLOWS?.trim() || join17(homedir3(), ".t3", "workflows");
+}
+function startCommand(root, graph = "main") {
+  const input = JSON.stringify({ root, graph });
+  return `t3 workflow start ${WORKFLOW_NAME} --input ${shq(input)} --key ${shq(`mshr/${root}/${graph}/`)}`;
+}
+function shq(s) {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+function workflowSource(msh) {
+  return TEMPLATE.replace("__MSH__", JSON.stringify(msh));
+}
+var TEMPLATE = `// mshr task graph driver for T3 Code workflows. EXPERIMENTAL.
+// Generated by \`msh connect t3code --workflow\`; running that again overwrites it only with --replace.
+// The graph lives in the project's .mshr/ as always: this workflow only waits (msh wait), claims ready agent nodes
+// (msh next --all --client t3code), runs each as a T3 agent thread, and finishes nodes a thread left unrecorded.
+// Start: t3 workflow start ${WORKFLOW_NAME} --input '{"root":"/abs/project","graph":"main"}' --key 'mshr/<root>/<graph>/'
+import { execFile } from "node:child_process";
+
+const { workflow, step, agent, ask, stop, title } = T3;
+
+const DEFAULT_MSH = __MSH__;
+const MAX_ROUNDS = 1000;
+const WAIT_SECONDS = 600;
+
+const Payload = Schema.Struct({
+  root: Schema.String,
+  graph: Schema.optional(Schema.String),
+  msh: Schema.optional(Schema.Array(Schema.String)),
+  provider: Schema.optional(Schema.String),
+  limit: Schema.optional(Schema.Number),
+  agentTimeout: Schema.optional(Schema.String),
+});
+
+const Task = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  claim: Schema.String,
+  brief: Schema.String,
+  model: Schema.String,
+});
+
+type Input = { root: string; graph?: string; msh?: readonly string[]; provider?: string; limit?: number; agentTimeout?: string };
+
+function msh(p: Input, args: string[]) {
+  const cmd = p.msh && p.msh.length > 0 ? p.msh : DEFAULT_MSH;
+  const env = { ...process.env, MSHR_CLIENT: "t3code" };
+  for (const k of ["MSHR_ROOT", "MSHR_GRAPH", "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SANDBOX"]) delete env[k];
+  return Effect.tryPromise({
+    try: () =>
+      new Promise<string>((resolve, reject) =>
+        execFile(
+          cmd[0]!,
+          [...cmd.slice(1), "-C", p.root, "-g", p.graph ?? "main", ...args],
+          { env, maxBuffer: 64 * 1024 * 1024, timeout: (WAIT_SECONDS + 120) * 1000 },
+          (err, stdout, stderr) => (err ? reject(new Error(\`msh \${args[0]}: \${String(stderr || err.message).trim()}\`)) : resolve(stdout)),
+        ),
+      ),
+    catch: (e) => e,
+  });
+}
+
+function waitReason(out: string): string {
+  return String(JSON.parse(out).reason);
+}
+
+function toTasks(out: string) {
+  const data = JSON.parse(out);
+  return (data.tasks ?? []).map((t: any) => {
+    const a = t.dispatch?.arguments ?? {};
+    const target = a.target ?? {};
+    const model =
+      target.providerInstanceId && target.model
+        ? { instanceId: target.providerInstanceId, model: target.model, ...(target.options ? { options: target.options } : {}) }
+        : null;
+    return { id: String(t.id), title: String(t.title ?? t.id), claim: String(t.claim), brief: String(a.task), model: JSON.stringify(model) };
+  });
+}
+
+function summary(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return (text || "done").slice(-2000);
+}
+
+export default workflow(
+  "${WORKFLOW_NAME}",
+  { version: 1, payload: Payload, asks: { failed: "mshr node failed" } },
+  Effect.fn(function* (p: Input) {
+    const graph = p.graph ?? "main";
+    yield* title(\`mshr \${graph} \xB7 \${p.root}\`);
+    yield* step("run", { returns: Schema.String }, msh(p, ["run"]));
+    for (let round = 1; round <= MAX_ROUNDS; round++) {
+      const reason = yield* step(\`wait/\${round}\`, { returns: Schema.String }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), waitReason));
+      if (reason === "done") return "all nodes finished";
+      if (reason === "timeout") continue;
+      if (reason === "failed") {
+        const answer = yield* ask(\`failed/\${round}\`, {
+          title: \`A node failed in \${p.root} (graph \${graph}). Inspect it with msh status / msh show <id> --log, fix or rerun it, then continue.\`,
+          choices: ["continue", "stop"],
+          kind: "failed",
+        });
+        if (Option.isNone(answer) || answer.value.choice !== "continue") return yield* stop("a node failed");
+        continue;
+      }
+      if (reason !== "agent") return yield* stop(\`msh wait stopped: \${reason}\`);
+      const args = ["next", "--all", "--client", "t3code", "--subagent", p.provider ?? "claudeAgent", "--json"];
+      if (p.limit !== undefined) args.push("--limit", String(p.limit));
+      const tasks = yield* step(\`claim/\${round}\`, { returns: Schema.Array(Task) }, Effect.map(msh(p, args), toTasks));
+      if (tasks.length === 0) continue;
+      const results = yield* Effect.all(
+        tasks.map((t) => {
+          const model = JSON.parse(t.model);
+          return agent.try(\`node/\${round}/\${t.id}\`, {
+            project: p.root,
+            brief: t.brief,
+            title: \`msh \${t.id}: \${t.title}\`,
+            timeout: p.agentTimeout ?? "2 hours",
+            ...(model ? { model } : {}),
+          });
+        }),
+        { concurrency: "unbounded" },
+      );
+      for (let i = 0; i < tasks.length; i++) {
+        const t = tasks[i]!;
+        const r = results[i]!;
+        // The thread normally recorded its node itself; then this call is refused (the claim is used up) and that is fine.
+        const finish =
+          r.outcome === "done"
+            ? ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]
+            : ["fail", t.id, "--claim", t.claim, "--reason", \`T3 agent step failed: \${String(r.reason)}\`.slice(0, 2000)];
+        yield* step.try(\`finish/\${round}/\${t.id}\`, { returns: Schema.String }, msh(p, finish));
+      }
+    }
+    return yield* stop("gave up after too many rounds");
+  }),
+);
+`;
+
 // packages/t3code/dist/index.js
 var TOOL = "delegate_task";
 var SERVER = "t3-code";
-var TIERS3 = CLIENT_TIERS.t3code;
+var TIERS = CLIENT_TIERS.t3code;
 var T3_ROLES = ["implementation", "research", "review", "design", "test", "general"];
 var ROLE_ALIASES = {
   dev: "implementation",
@@ -15059,10 +15066,10 @@ function mshInvocation(argv = process.argv, execPath = process.execPath) {
 function requestId(claim) {
   return `mshr-${createHash4("sha256").update(claim).digest("hex").slice(0, 32)}`;
 }
-function dispatch3(task, ctx, denv = {}) {
+function dispatch(task, ctx, denv = {}) {
   const lead = providerFromEnv(denv.env ?? process.env);
   const provider = ctx.subagent ?? lead;
-  const c = modelChoice(task.model, TIERS3);
+  const c = modelChoice(task.model, TIERS);
   const target = {};
   if (ctx.subagent)
     target.providerInstanceId = ctx.subagent;
@@ -15094,7 +15101,7 @@ If \`msh\` is not found in your shell, run it as: ${msh}
     }
   };
 }
-var guide3 = `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
+var guide = `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
 
 1. msh run. If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.
@@ -15111,22 +15118,160 @@ Each node runs in its own child thread, shown as a tab in the right panel where 
 Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
 To run the children on another provider, add --subagent <provider instance id> (from orchestrator_capabilities, e.g. codex or claudeAgent).
 Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`;
-var connector3 = {
+var connector = {
   name: "t3code",
   description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
-  dispatch: (task, ctx) => dispatch3(task, ctx),
+  dispatch: (task, ctx) => dispatch(task, ctx),
   // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
   setupFiles: () => ({}),
-  guide: guide3,
+  guide,
   hint: (n) => n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel. Then end your turn; T3 Code wakes you when a child finishes.` : "Call delegate_task with dispatch.arguments as given. Then end your turn; T3 Code wakes you when the child finishes."
+};
+var dist_default = connector;
+
+// packages/claude-code/dist/index.js
+import { existsSync as existsSync10 } from "node:fs";
+import { join as join18 } from "node:path";
+var AGENT_NAME = "mshr-step";
+var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
+var TIERS2 = CLIENT_TIERS.claude;
+var FAMILIES = ["haiku", "sonnet", "opus"];
+function agentModel(model) {
+  const c = modelChoice(model, TIERS2);
+  if (!c.model)
+    return void 0;
+  return FAMILIES.find((f) => c.model.toLowerCase().includes(f));
+}
+var AGENT_MD = `---
+name: ${AGENT_NAME}
+description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
+---
+
+You run exactly one step of a task graph managed by msh. The prompt you receive is the whole task:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Do not run msh commands other than the msh done / msh fail call the prompt gives you at the end.
+- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Keep your final reply short: the same summary you passed to msh done.
+`;
+function subagentType(ctx) {
+  if (ctx.subagent)
+    return ctx.subagent;
+  if (existsSync10(join18(ctx.root, AGENT_FILE)))
+    return AGENT_NAME;
+  return "general-purpose";
+}
+function dispatch2(task, ctx) {
+  const model = agentModel(task.model);
+  return {
+    tool: "Agent",
+    subagent_type: subagentType(ctx),
+    description: `msh ${task.id}`,
+    ...model ? { model } : {},
+    run_in_background: true,
+    prompt: task.prompt
+  };
+}
+var guide2 = `Claude Code: hand agent nodes to subagents so they show up in the session.
+
+1. msh run, then msh wait.
+2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
+   If your Agent tool lists the ${PLUGIN_AGENT} subagent (the mshr plugin ships it), add --subagent ${PLUGIN_AGENT}.
+3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
+   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
+   record it yourself with that task's claim token (a node that has since been taken over is not touched):
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
+
+model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
+Named subagent: --subagent <type> picks one your Agent tool lists (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
+dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`;
+var connector2 = {
+  name: "claude-code",
+  description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
+  dispatch: dispatch2,
+  setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),
+  guide: guide2,
+  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.` : "Call the Agent tool with the task's dispatch fields. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait."
+};
+var dist_default2 = connector2;
+
+// packages/codex/dist/index.js
+import { existsSync as existsSync11 } from "node:fs";
+import { join as join19 } from "node:path";
+var AGENTS = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
+var TIERS3 = CLIENT_TIERS.codex;
+var agentFile = (name) => `.codex/agents/${name}.toml`;
+var INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The message you receive is the whole task:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Do not run msh commands other than the msh done / msh fail call the message gives you at the end.
+- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Keep your final reply short: the same summary you passed to msh done.`;
+function toml(name, effort) {
+  return [
+    `name = "${name}"`,
+    `description = "Runs one step of an msh task graph and records the result with msh done.${effort ? ` Reasoning effort: ${effort}.` : ""}"`,
+    ...effort ? [`model_reasoning_effort = "${effort}"`] : [],
+    `developer_instructions = """`,
+    INSTRUCTIONS,
+    `"""`,
+    ""
+  ].join("\n");
+}
+function dispatch3(task, ctx) {
+  const c = modelChoice(task.model, TIERS3);
+  const tier = c.tier ?? "default";
+  const name = AGENTS[tier];
+  const own = !ctx.subagent && existsSync11(join19(ctx.root, agentFile(name)));
+  return {
+    action: "spawn_agent",
+    agent: ctx.subagent ?? (own ? name : "worker"),
+    title: `msh ${task.id}`,
+    ...c.model ? { model: c.model } : {},
+    ...!own && c.effort ? { reasoning_effort: c.effort } : {},
+    message: task.prompt
+  };
+}
+var guide3 = `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).
+
+1. msh run, then msh wait.
+2. When msh wait says "agent node ready": msh next --all --client codex --limit <free slots> --json
+3. For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
+   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.
+4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
+5. If a subagent finishes without calling msh done (msh status still shows the node held by the subagent),
+   record it yourself with that task's claim token (a node that has since been taken over is not touched):
+   msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
+
+model: fast \u2192 ${AGENTS.fast} (low reasoning effort), deep \u2192 ${AGENTS.deep} (high), default \u2192 ${AGENTS.default}.
+Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
+Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`;
+var connector3 = {
+  name: "codex",
+  description: "agent nodes run as Codex subagents, visible as threads in the app and CLI",
+  dispatch: dispatch3,
+  setupFiles: () => ({
+    [agentFile(AGENTS.default)]: toml(AGENTS.default),
+    [agentFile(AGENTS.fast)]: toml(AGENTS.fast, TIERS3.fast.effort),
+    [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS3.deep.effort)
+  }),
+  guide: guide3,
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present). If all slots are busy, wait for a subagent to finish. Otherwise run msh wait."
 };
 var dist_default3 = connector3;
 
 // packages/cli/dist/connectors.js
 var CONNECTORS = {
-  [dist_default.name]: dist_default,
   [dist_default2.name]: dist_default2,
-  [dist_default3.name]: dist_default3
+  [dist_default3.name]: dist_default3,
+  [dist_default.name]: dist_default
 };
 function connectorFor(name) {
   const c = Object.hasOwn(CONNECTORS, name) ? CONNECTORS[name] : void 0;
@@ -15181,7 +15326,25 @@ function nextForClient(store, given, limitArg, subagent, out) {
   out(text2, { client: connector4.name, tasks, hint });
   return 0;
 }
-function connect(given, replace, out) {
+function writeSetupFiles(base, files, replace) {
+  const states = [];
+  for (const [rel, content] of Object.entries(files)) {
+    const path2 = join20(base, rel);
+    const now = existsSync12(path2) ? readFileSync19(path2, "utf8") : void 0;
+    if (now === content)
+      states.push({ path: rel, state: "unchanged" });
+    else if (now !== void 0 && !replace)
+      states.push({ path: rel, state: "kept" });
+    else {
+      mkdirSync7(dirname5(path2), { recursive: true });
+      writeFileSync10(path2, content);
+      states.push({ path: rel, state: "written" });
+    }
+  }
+  return states;
+}
+function connect(given, opts, out) {
+  const replace = opts.replace === true;
   const detected = detectClient();
   if (!given) {
     const rows = Object.values(CONNECTORS).map((c) => `  ${c.name.padEnd(12)} ${c.description}${c.name === detected ? "  (this session)" : ""}`);
@@ -15198,22 +15361,33 @@ function connect(given, replace, out) {
     throw new UsageError(e.message);
   }
   const root = projectRoot(process.cwd()) ?? process.cwd();
-  const files = [];
-  for (const [rel, content] of Object.entries(connector4.setupFiles())) {
-    const path2 = join19(root, rel);
-    const now = existsSync12(path2) ? readFileSync19(path2, "utf8") : void 0;
-    if (now === content)
-      files.push({ path: rel, state: "unchanged" });
-    else if (now !== void 0 && !replace)
-      files.push({ path: rel, state: "kept" });
-    else {
-      mkdirSync7(dirname5(path2), { recursive: true });
-      writeFileSync10(path2, content);
-      files.push({ path: rel, state: "written" });
-    }
+  if (opts.workflow) {
+    if (connector4.name !== dist_default.name)
+      throw new UsageError(`--workflow is a T3 Code feature: ${mshCommand(`connect ${dist_default.name} --workflow`)}`);
+    return connectT3Workflow(root, replace, out);
   }
+  const files = writeSetupFiles(root, connector4.setupFiles(), replace);
   const lines = files.map((f) => f.state === "kept" ? `kept ${f.path} (it differs from the one msh writes; ${mshCommand(`connect ${connector4.name} --replace`)} overwrites it)` : `${f.state} ${f.path}`);
   out([...lines, "", connector4.guide].join("\n"), { client: connector4.name, root, files, guide: connector4.guide });
+  return 0;
+}
+function connectT3Workflow(root, replace, out) {
+  const dir2 = workflowsDir();
+  const msh = [process.execPath, process.argv[1]];
+  const [file4] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
+  const path2 = join20(dir2, WORKFLOW_FILE);
+  const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
+  const lines = [
+    "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
+    file4.state === "kept" ? `kept ${path2} (it differs from the one msh writes; ${mshCommand(`connect ${dist_default.name} --workflow --replace`)} overwrites it)` : `${file4.state} ${path2}`,
+    "",
+    "1. Turn on Settings \u2192 Labs \u2192 Workflows in T3 Code (workflows are a T3 Labs feature).",
+    `2. Start a run for this project:  ${start}`,
+    "   input also takes provider (T3 provider instance id, default claudeAgent), limit (parallel nodes), agentTimeout, msh (argv).",
+    "3. Follow it under Open workflows; a failed node shows up under Needs you (continue after fixing it, or stop).",
+    "The graph state stays in .mshr/: msh status and msh map show the same run. Do not drive the same graph from a lead at the same time."
+  ];
+  out(lines.join("\n"), { client: dist_default.name, experimental: true, workflow: { path: path2, state: file4.state, start } });
   return 0;
 }
 
@@ -15339,7 +15513,7 @@ function renderMermaid(state) {
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync11 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname6, join as join20, resolve as resolve8 } from "node:path";
+import { basename as basename6, dirname as dirname6, join as join21, resolve as resolve8 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -15814,7 +15988,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve8(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join20(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join21(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -15890,11 +16064,11 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join20(store.dir, "bin");
+  const dir2 = join21(store.dir, "bin");
   mkdirSync8(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join20(dirname6(self), "index.js") : self;
-  const shim = join20(dir2, "msh");
+  const cli = basename6(self) === "members.js" ? join21(dirname6(self), "index.js") : self;
+  const shim = join21(dir2, "msh");
   writeFileSync11(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -15967,6 +16141,7 @@ Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
                                'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
   msh connect [claude-code|codex|t3code] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
@@ -16080,7 +16255,7 @@ async function main(argv) {
       return 0;
     }
     case "connect":
-      return connect(rest[0], values.replace === true, out);
+      return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
     case "skill": {
       const path2 = skillPath(rest[0]);
       if (values.path)
@@ -16429,7 +16604,7 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve9(values.out ?? join21(store.dir, "map.html"));
+      const file4 = resolve9(values.out ?? join22(store.dir, "map.html"));
       writeFileSync12(file4, html);
       if (values.open)
         openFile(file4);
