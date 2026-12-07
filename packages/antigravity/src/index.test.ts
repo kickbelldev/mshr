@@ -49,8 +49,14 @@ describe("antigravity connector", () => {
   });
 
   it("maps model names to Antigravity's tiers by family", () => {
+    install();
+    expect(connector.dispatch({ ...task, model: "gemini-3-flash" }, { root })).toMatchObject({ agent: "mshr-step-fast" });
+    expect(connector.dispatch({ ...task, model: "Gemini-3-Pro-Preview" }, { root })).toMatchObject({ agent: "mshr-step-deep" });
     expect(agentModel("gemini-3-flash")).toBe("flash");
     expect(agentModel("Gemini-3-Pro-Preview")).toBe("pro");
+    expect(agentModel("my-provider-default")).toBeUndefined();
+    expect(agentModel("projects/pro/locations/us/models/custom")).toBeUndefined();
+    expect(agentModel("projects/acme/models/gemini-3-flash")).toBe("flash");
     expect(agentModel("some-other-model")).toBeUndefined();
     expect(agentModel("default")).toBeUndefined();
   });

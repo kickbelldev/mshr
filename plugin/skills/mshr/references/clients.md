@@ -40,7 +40,7 @@ For each task, spawn one subagent of the type in `dispatch.agent` and give it `d
 
 ## Antigravity
 
-For each task, call **invoke_subagent** with the agent (role) in `dispatch.agent`, workspace `inherit`, and `dispatch.prompt` as its initial prompt, word for word. If `dispatch.model` is present, ask for that model tier. Invoke them all at once; they show up in the app's subagent panel and in `/agents` in the CLI.
+Call **invoke_subagent** once with a `Subagents` array. For each task, add one entry using `TypeName` from `dispatch.agent`, `Role` from `dispatch.title`, `Workspace` from `dispatch.workspace`, and `Prompt` from `dispatch.prompt` verbatim. The selected agent definition controls the model. For a custom agent or the built-in fallback, `dispatch.model` records the requested tier for the lead.
 
 `msh connect antigravity` installs one agent per model tier in `.agents/agents/` (`mshr-step`, `mshr-step-fast`, `mshr-step-deep`); without them, `dispatch` uses the built-in `self`. Keep workspace `inherit`: msh manages worktrees per node, so do not use Antigravity's `branch`. Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write `.mshr/` in the project. If a subagent goes idle without calling `msh done`, finish the node yourself with its claim as above.
 

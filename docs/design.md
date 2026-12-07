@@ -178,7 +178,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `engine.ts` |
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/graph-edits.ts` (`editTeam`), `core/patch.ts` (그래프) | `msh team add` (`applyEdits` / `patchGraph`) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
-| 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터 |
+| 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터. 헤드리스 러너가 없는 Antigravity의 flash/pro 매핑은 해당 커넥터가 소유한다. |
 | 헤드리스 러너 해석 | 러너 이름 | `core/runners.ts` (`resolveNodeRunner`, `resolveRunner`, `routeOf`, `ownerLabel`) | `resolveNodeRunner` | `routeOf`, `runnerName` | | | `engine.ts`, `explain.ts`, `map.ts`, `render.ts` |
 | 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`, 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 본다) | | | `msh next --all`, `msh connect` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |

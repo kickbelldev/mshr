@@ -5,12 +5,10 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
 /**
  * 클라이언트별 모델 등급표 (한곳에서 관리). 커넥터와 내장 러너가 같이 쓴다.
  * claude: Claude Code 서브에이전트의 model과 claude -p --model. codex: 추론 강도 (서브에이전트 정의와 codex exec -c).
- * antigravity: Antigravity 서브에이전트 정의의 model 등급 (inherit | flash | pro).
  */
 export const CLIENT_TIERS = {
   claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
   codex: { fast: { effort: "low" }, deep: { effort: "high" } },
-  antigravity: { fast: { model: "flash" }, deep: { model: "pro" } },
 } as const satisfies Record<string, Partial<Record<"fast" | "deep", ModelChoice>>>;
 
 export interface ModelChoice {

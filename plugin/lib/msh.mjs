@@ -9368,8 +9368,7 @@ function finishCommands(task, target = {}) {
 // packages/core/dist/model.js
 var CLIENT_TIERS = {
   claude: { fast: { model: "haiku" }, deep: { model: "opus" } },
-  codex: { fast: { effort: "low" }, deep: { effort: "high" } },
-  antigravity: { fast: { model: "flash" }, deep: { model: "pro" } }
+  codex: { fast: { effort: "low" }, deep: { effort: "high" } }
 };
 function modelChoice(model, tiers) {
   if (!model || model === "default")
@@ -14885,24 +14884,25 @@ import { dirname as dirname5, join as join20 } from "node:path";
 import { existsSync as existsSync10 } from "node:fs";
 import { join as join17 } from "node:path";
 var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
-var TIERS = CLIENT_TIERS.antigravity;
+var TIERS = { fast: { model: "flash" }, deep: { model: "pro" } };
 var BUILTIN = "self";
 var agentFile = (name) => `.agents/agents/${name}.md`;
-var GRADES = ["flash", "pro"];
-function agentModel(model) {
-  const c = modelChoice(model, TIERS);
-  if (!c.model)
-    return void 0;
-  return GRADES.find((g) => c.model.toLowerCase().includes(g));
+var MODEL_TIERS2 = ["fast", "deep"];
+function agentProfile(model) {
+  const choice = modelChoice(model, TIERS);
+  const parts = choice.model?.toLowerCase().split("/").pop()?.split(/[^a-z0-9]+/);
+  const tier = choice.tier ?? MODEL_TIERS2.find((tier2) => parts?.includes(TIERS[tier2].model)) ?? "default";
+  return { name: AGENTS[tier], model: tier === "default" ? void 0 : TIERS[tier].model };
 }
 function agentMd(name, model) {
   return [
     "---",
     `name: ${name}`,
-    `description: Runs one step of an msh (mshr) task graph and records the result with msh done.${model ? ` Model tier: ${model}.` : ""}`,
+    `description: Runs one step of an msh (mshr) task graph and records the result with msh done.${model ? ` Uses the ${model} model tier.` : ""}`,
     // 리드가 노드마다 띄우는 용도: 사람이 대화 상대로 고를 일은 없다.
     "mainAgent: false",
     "subagent: true",
+    "tools: [read_file, edit_file, write_file, run_command, manage_task]",
     ...model ? [`model: ${model}`] : [],
     "---",
     "",
@@ -14910,9 +14910,7 @@ function agentMd(name, model) {
   ].join("\n");
 }
 function dispatch(task, ctx) {
-  const model = agentModel(task.model);
-  const tier = modelChoice(task.model, TIERS).tier ?? "default";
-  const name = AGENTS[tier];
+  const { name, model } = agentProfile(task.model);
   const own = !ctx.subagent && existsSync10(join17(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
@@ -14924,13 +14922,12 @@ function dispatch(task, ctx) {
     prompt: task.prompt
   };
 }
+var invokeHint = "Call invoke_subagent once with a Subagents array. For each task, set TypeName to dispatch.agent, Role to dispatch.title, Workspace to dispatch.workspace and Prompt to dispatch.prompt verbatim.";
 var guide = `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).
 
 1. msh run, then msh wait.
 2. When msh wait says "agent node ready": msh next --all --client antigravity --limit <free slots> --json
-3. For every task in "tasks", call invoke_subagent: the agent (role) in dispatch.agent, workspace "inherit",
-   and dispatch.prompt as its initial prompt, word for word. When dispatch.model is present, ask for that model tier.
-   Invoke them all at once; they are independent and run in parallel.
+3. ${invokeHint}
 4. If an invocation is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
 5. If a subagent goes idle without calling msh done (msh status still shows the node held by the subagent),
    record it yourself with that task's claim token (a node that has since been taken over is not touched):
@@ -14938,7 +14935,7 @@ var guide = `Antigravity: hand agent nodes to subagents so they show up in the s
 
 model: fast \u2192 ${AGENTS.fast} (flash), deep \u2192 ${AGENTS.deep} (pro), default \u2192 ${AGENTS.default} (same model as you).
 Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
-Named subagent: --subagent <name> picks one you can invoke (dispatch then carries the tier in dispatch.model).
+Named subagent: --subagent <name> picks one you can invoke. Its definition controls the model. dispatch.model records the requested tier for the lead.
 Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`;
 var connector = {
   name: "antigravity",
@@ -14951,7 +14948,7 @@ var connector = {
     [agentFile(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS.deep.model)
   }),
   guide,
-  hint: (n) => n > 1 ? `Call invoke_subagent ${n} times at once (agent dispatch.agent, workspace "inherit", initial prompt dispatch.prompt word for word, plus dispatch.model when present), so they run in parallel.` : 'Call invoke_subagent once (agent dispatch.agent, workspace "inherit", initial prompt dispatch.prompt word for word, plus dispatch.model when present).'
+  hint: () => invokeHint
 };
 var dist_default = connector;
 
@@ -14963,7 +14960,7 @@ var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
 var TIERS2 = CLIENT_TIERS.claude;
 var FAMILIES = ["haiku", "sonnet", "opus"];
-function agentModel2(model) {
+function agentModel(model) {
   const c = modelChoice(model, TIERS2);
   if (!c.model)
     return void 0;
@@ -14983,7 +14980,7 @@ function subagentType(ctx) {
   return "general-purpose";
 }
 function dispatch2(task, ctx) {
-  const model = agentModel2(task.model);
+  const model = agentModel(task.model);
   return {
     tool: "Agent",
     subagent_type: subagentType(ctx),

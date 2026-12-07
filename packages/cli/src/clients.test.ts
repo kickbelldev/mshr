@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { CLIENT_ENV, detectClient } from "./connectors.js";
 import { tempDir } from "./testdir.js";
 
@@ -78,7 +79,16 @@ describe("client connectors", () => {
     msh("connect", "codex");
     expect(readdirSync(join(dir, ".codex/agents")).sort()).toEqual(["mshr_step.toml", "mshr_step_deep.toml", "mshr_step_fast.toml"]);
     msh("connect", "antigravity");
-    expect(readdirSync(join(dir, ".agents/agents")).sort()).toEqual(["mshr-step-deep.md", "mshr-step-fast.md", "mshr-step.md"]);
+    const agentDir = join(dir, ".agents/agents");
+    expect(readdirSync(agentDir).sort()).toEqual(["mshr-step-deep.md", "mshr-step-fast.md", "mshr-step.md"]);
+    for (const file of readdirSync(agentDir)) {
+      const frontmatter = readFileSync(join(agentDir, file), "utf8").split("---\n")[1]!;
+      expect(parse(frontmatter)).toMatchObject({
+        name: file.slice(0, -3),
+        subagent: true,
+        tools: expect.arrayContaining(["run_command", "manage_task"]),
+      });
+    }
   });
 
   it("guesses the client from the session's environment", () => {

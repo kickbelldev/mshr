@@ -65,8 +65,8 @@ describe("headless agent runners", () => {
   it("passes the node's model to the runner as env, mapped by the runner's tiers", async () => {
     const graph: GraphSpec = {
       version: 1,
-      runners: { claude: 'echo "tier=$MSHR_MODEL_TIER model=$MSHR_MODEL"', mine: 'echo "tier=$MSHR_MODEL_TIER model=$MSHR_MODEL"' },
-      nodes: { a: { agent: "a", runner: "claude", model: "deep" }, b: { agent: "b", runner: "mine", model: "fast" }, c: { agent: "c", runner: "mine" } },
+      runners: { claude: 'echo "tier=$MSHR_MODEL_TIER model=$MSHR_MODEL"', antigravity: 'echo "tier=$MSHR_MODEL_TIER model=$MSHR_MODEL"' },
+      nodes: { a: { agent: "a", runner: "claude", model: "deep" }, b: { agent: "b", runner: "antigravity", model: "fast" }, c: { agent: "c", runner: "antigravity" } },
     };
     expect(validateGraph(graph)).toEqual([]);
     expect(validateGraph({ version: 1, nodes: { r: { run: "true", model: "fast" } } })).toEqual([{ node: "r", message: "`model` only applies to agent nodes" }]);
@@ -80,7 +80,7 @@ describe("headless agent runners", () => {
     }
     const summary = (id: string) => deriveState(store.events()).nodes.get(id)?.summary;
     expect(summary("a")).toContain("tier=deep model=opus");
-    expect(summary("b")).toContain("tier=fast model=");
+    expect(summary("b")?.trim()).toBe("tier=fast model=");
     expect(summary("c")).toContain("tier= model=");
   });
 
