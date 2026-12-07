@@ -8,6 +8,19 @@ export const CONNECTORS: Record<string, ClientConnector> = {
   [codex.name]: codex,
 };
 
+/** 모든 커넥터가 플러그인에 싣는 서브에이전트 정의 (plugin/agents/ 기준 파일 이름 → 내용). 같은 이름을 두 커넥터가 쓰면 오류. */
+export function pluginAgents(): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const c of Object.values(CONNECTORS)) {
+    for (const [name, content] of Object.entries(c.pluginAgents?.() ?? {})) {
+      if (name.includes("/") || name.includes("\\")) throw new Error(`plugin agent file must be a plain file name: ${name}`);
+      if (Object.hasOwn(files, name)) throw new Error(`two connectors ship plugin/agents/${name}`);
+      files[name] = content;
+    }
+  }
+  return files;
+}
+
 export function connectorFor(name: string): ClientConnector {
   // 상속된 이름(constructor 등)은 커넥터가 아니다. 노드를 claim하기 전에 거른다.
   const c = Object.hasOwn(CONNECTORS, name) ? CONNECTORS[name] : undefined;

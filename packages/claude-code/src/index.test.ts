@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import connector, { AGENT_FILE, agentModel } from "./index.js";
+import connector, { AGENT_FILE, PLUGIN_AGENT, agentModel } from "./index.js";
 
 let root: string;
 beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mshr-cc-"))));
@@ -33,5 +33,17 @@ describe("claude-code connector", () => {
     mkdirSync(dirname(join(root, AGENT_FILE)), { recursive: true });
     writeFileSync(join(root, AGENT_FILE), files[AGENT_FILE]!);
     expect(connector.dispatch(task, { root }).subagent_type).toBe("mshr-step");
+  });
+
+  it("uses the subagent type the lead picked, and never guesses the plugin's", () => {
+    // 플러그인이 정의를 싣지만, 지금 세션에 등록됐는지는 리드만 안다: 리드가 고르지 않으면 쓰지 않는다.
+    expect(connector.dispatch(task, { root }).subagent_type).toBe("general-purpose");
+    expect(connector.pluginAgents!()).toEqual({ "mshr-step.md": connector.setupFiles()[AGENT_FILE] });
+    expect(connector.dispatch(task, { root, subagent: PLUGIN_AGENT }).subagent_type).toBe("mshr:mshr-step");
+    // 리드가 고른 것이 프로젝트 정의보다 먼저다.
+    mkdirSync(dirname(join(root, AGENT_FILE)), { recursive: true });
+    writeFileSync(join(root, AGENT_FILE), "custom");
+    expect(connector.dispatch(task, { root }).subagent_type).toBe("mshr-step");
+    expect(connector.dispatch(task, { root, subagent: PLUGIN_AGENT }).subagent_type).toBe("mshr:mshr-step");
   });
 });

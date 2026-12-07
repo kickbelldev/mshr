@@ -39,11 +39,11 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   const c = modelChoice(task.model, TIERS);
   const tier = c.tier ?? "default";
   const name = AGENTS[tier];
-  const own = existsSync(join(ctx.root, agentFile(name)));
+  // 리드가 고른 종류가 먼저. 그 종류나 내장 worker는 등급 정의가 없으니 등급을 spawn 인자로 싣는다.
+  const own = !ctx.subagent && existsSync(join(ctx.root, agentFile(name)));
   return {
     action: "spawn_agent",
-    // 정의 파일이 없으면 내장 worker 에이전트 (등급은 지킬 수 없다).
-    agent: own ? name : "worker",
+    agent: ctx.subagent ?? (own ? name : "worker"),
     title: `msh ${task.id}`,
     ...(c.model ? { model: c.model } : {}),
     ...(!own && c.effort ? { reasoning_effort: c.effort } : {}),

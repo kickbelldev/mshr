@@ -34,4 +34,12 @@ describe("codex connector", () => {
     expect(connector.dispatch({ ...task, model: undefined }, { root })).toMatchObject({ agent: "mshr_step" });
     expect(connector.dispatch(task, { root })).not.toHaveProperty("reasoning_effort");
   });
+
+  it("uses the agent type the lead picked, carrying the tier as spawn settings", () => {
+    for (const rel of Object.keys(connector.setupFiles())) {
+      mkdirSync(dirname(join(root, rel)), { recursive: true });
+      writeFileSync(join(root, rel), "x");
+    }
+    expect(connector.dispatch(task, { root, subagent: "my_agent" })).toMatchObject({ agent: "my_agent", reasoning_effort: "high" });
+  });
 });

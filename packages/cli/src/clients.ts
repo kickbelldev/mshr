@@ -10,7 +10,7 @@ type Out = (text: string, data: unknown) => void;
  * msh next --all: 리드 몫으로 준비된 노드를 모두 쥐고, 노드마다 그 클라이언트의 서브에이전트를 띄울 값을 돌려준다.
  * 클라이언트를 먼저 확인한다: 모르는 이름이면 아무것도 쥐지 않는다.
  */
-export function nextForClient(store: Store, given: string | undefined, limitArg: string | undefined, out: Out): number {
+export function nextForClient(store: Store, given: string | undefined, limitArg: string | undefined, subagent: string | undefined, out: Out): number {
   const name = given ?? detectClient();
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${Object.keys(CONNECTORS).join("|")} (or set MSHR_CLIENT)`);
@@ -25,8 +25,10 @@ export function nextForClient(store: Store, given: string | undefined, limitArg:
   if (limitArg !== undefined && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
+  if (subagent !== undefined && !subagent.trim()) throw new UsageError("--subagent needs a subagent type");
   // 프롬프트는 dispatch 안에 한 번만 싣는다 (클라이언트 도구 인자 그대로).
-  const tasks = claimForClient(store, connector.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
+  const ctx = { root: store.root, ...(subagent !== undefined ? { subagent: subagent.trim() } : {}) };
+  const tasks = claimForClient(store, connector.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector.dispatch({ ...t, prompt: _prompt }, ctx) }));
   if (tasks.length === 0) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
     return 0;

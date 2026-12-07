@@ -9194,6 +9194,7 @@ var CLI_OPTIONS = {
   all: { type: "boolean" },
   limit: { type: "string" },
   client: { type: "string" },
+  subagent: { type: "string" },
   model: { type: "string" }
 };
 var parseCli = (argv) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
@@ -14870,6 +14871,7 @@ import { existsSync as existsSync10 } from "node:fs";
 import { join as join17 } from "node:path";
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
 var TIERS = CLIENT_TIERS.claude;
 var FAMILIES = ["haiku", "sonnet", "opus"];
 function agentModel(model) {
@@ -14891,13 +14893,18 @@ the instruction, the results of the steps it depends on, and how to finish.
 - Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
+function subagentType(ctx) {
+  if (ctx.subagent)
+    return ctx.subagent;
+  if (existsSync10(join17(ctx.root, AGENT_FILE)))
+    return AGENT_NAME;
+  return "general-purpose";
+}
 function dispatch(task, ctx) {
   const model = agentModel(task.model);
-  const own = existsSync10(join17(ctx.root, AGENT_FILE));
   return {
     tool: "Agent",
-    // 정의 파일이 없으면 어디에나 있는 general-purpose를 쓴다 (프롬프트에 필요한 것이 다 들어 있다).
-    subagent_type: own ? AGENT_NAME : "general-purpose",
+    subagent_type: subagentType(ctx),
     description: `msh ${task.id}`,
     ...model ? { model } : {},
     run_in_background: true,
@@ -14908,6 +14915,7 @@ var guide = `Claude Code: hand agent nodes to subagents so they show up in the s
 
 1. msh run, then msh wait.
 2. When msh wait says "agent node ready": msh next --all --client claude-code --limit <free slots> --json
+   If your Agent tool lists the ${PLUGIN_AGENT} subagent (the mshr plugin ships it), add --subagent ${PLUGIN_AGENT}.
 3. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
    model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.
 4. If a spawn is refused, keep its dispatch and start it when a slot opens. When all slots are busy, wait for a subagent to finish before claiming more. Go back to msh wait. Each subagent calls msh done itself; downstream nodes start as soon as it does.
@@ -14916,12 +14924,14 @@ var guide = `Claude Code: hand agent nodes to subagents so they show up in the s
    msh done <id> --claim <tasks[].claim> --summary "<its reply>"   or   msh fail <id> --claim <tasks[].claim> --reason "..."
 
 model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
-Install the named subagent (shows as ${AGENT_NAME} instead of general-purpose): msh connect claude-code`;
+Named subagent: --subagent <type> picks one your Agent tool lists (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
+dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`;
 var connector = {
   name: "claude-code",
   description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  pluginAgents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }),
   guide,
   hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
 };
@@ -14955,11 +14965,10 @@ function dispatch2(task, ctx) {
   const c = modelChoice(task.model, TIERS2);
   const tier = c.tier ?? "default";
   const name = AGENTS[tier];
-  const own = existsSync11(join18(ctx.root, agentFile(name)));
+  const own = !ctx.subagent && existsSync11(join18(ctx.root, agentFile(name)));
   return {
     action: "spawn_agent",
-    // 정의 파일이 없으면 내장 worker 에이전트 (등급은 지킬 수 없다).
-    agent: own ? name : "worker",
+    agent: ctx.subagent ?? (own ? name : "worker"),
     title: `msh ${task.id}`,
     ...c.model ? { model: c.model } : {},
     ...!own && c.effort ? { reasoning_effort: c.effort } : {},
@@ -15017,7 +15026,7 @@ function detectClient(env = process.env) {
 }
 
 // packages/cli/dist/clients.js
-function nextForClient(store, given, limitArg, out) {
+function nextForClient(store, given, limitArg, subagent, out) {
   const name = given ?? detectClient();
   if (!name) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${Object.keys(CONNECTORS).join("|")} (or set MSHR_CLIENT)`);
@@ -15032,7 +15041,10 @@ function nextForClient(store, given, limitArg, out) {
   if (limitArg !== void 0 && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
-  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, { root: store.root }) }));
+  if (subagent !== void 0 && !subagent.trim())
+    throw new UsageError("--subagent needs a subagent type");
+  const ctx = { root: store.root, ...subagent !== void 0 ? { subagent: subagent.trim() } : {} };
+  const tasks = claimForClient(store, connector3.name, { limit }).map(({ prompt: _prompt, ...t }) => ({ ...t, dispatch: connector3.dispatch({ ...t, prompt: _prompt }, ctx) }));
   if (tasks.length === 0) {
     out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector3.name, tasks: [] });
     return 0;
@@ -15805,7 +15817,7 @@ Run
   msh run [--foreground]       evaluate the graph; ready nodes run in parallel
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
-  msh next --all [--client claude-code|codex] [--limit N]   claim ready nodes up to your free slots, each with a subagent prompt
+  msh next --all [--client claude-code|codex] [--limit N] [--subagent TYPE]   claim ready nodes up to your free slots, each with a subagent prompt
                                and the call that starts it in your client (they finish with msh done themselves)
   msh done <id> --claim <token> [--summary s | --file f] [--output file]
                                finish a node you claimed (msh next and msh work print the exact command)
@@ -16229,9 +16241,11 @@ ${renderStatus(state, events)}`, { reason, signals, ...statusJson(state) });
     case "next": {
       const store = requireStore();
       if (values.all)
-        return nextForClient(store, values.client, values.limit, out);
+        return nextForClient(store, values.client, values.limit, values.subagent, out);
       if (values.limit !== void 0)
         throw new UsageError("--limit requires next --all");
+      if (values.subagent !== void 0)
+        throw new UsageError("--subagent requires next --all");
       const task = claimNext(store, { only: rest[0] });
       if (!task) {
         out("no agent node is ready", { task: null });
