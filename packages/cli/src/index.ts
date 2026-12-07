@@ -503,7 +503,8 @@ async function main(argv: string[]): Promise<number> {
           change = editTeam(store, rest[1]!, rest[0] === "merge" ? { into: values.into! } : "remove");
         } catch (err) {
           if (!(err instanceof PatchError)) throw err;
-          for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+          if (json) console.log(JSON.stringify({ ok: false, errors: err.errors }));
+          else for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
           return 1;
         }
         const { merged, resume } = change;
@@ -555,11 +556,13 @@ async function main(argv: string[]): Promise<number> {
       const graph = deriveState(store.events()).graph;
       if (!graph) throw new UsageError("no graph");
       const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === undefined));
-      const yamlText = stringifyYaml({ ...graph, nodes });
+      const { templates: _templates, planned: _planned, ...clean } = graph;
+      const exported = { ...clean, nodes };
+      const yamlText = stringifyYaml(exported);
       if (rest[0]) {
         writeFileSync(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
-      } else process.stdout.write(json ? JSON.stringify({ ...graph, nodes }) + "\n" : yamlText);
+      } else process.stdout.write(json ? JSON.stringify(exported) + "\n" : yamlText);
       return 0;
     }
 

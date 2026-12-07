@@ -1,3 +1,5 @@
+import { Store } from "@mshr/core";
+import { parse as parseYaml } from "yaml";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -523,6 +525,32 @@ it("surfaces reshape failures in status and wait instead of reporting done", () 
   msh("run", "--foreground");
   expect(json("wait", "--timeout", "1").reason).toBe("done");
   expect(json("status").failedReshapes).toBeUndefined();
+});
+
+it("exports expanded nodes without runtime templates and planner hashes", () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({
+    version: 1, nodes: {
+      list: { run: `echo '["api"]' > "$MSHR_RESULT"`, result: "names" },
+      "work-{item}": { run: "echo {item}", each: { from: "list" } },
+      planner: { run: `echo '[{"op":"add","id":"later","node":{"run":"true"}}]' > "$MSHR_RESULT"`, planner: true },
+    },
+  }));
+  msh("plan");
+  msh("run", "--foreground");
+  expect(json("graph").graph).toMatchObject({ templates: { "work-{item}": {} }, planned: { planner: expect.any(String) } });
+  for (const graph of [parseYaml(msh("export")), json("export")]) {
+    expect(graph.nodes).toMatchObject({ "work-api": { run: "echo api" }, later: { run: "true" } });
+    expect(graph).not.toHaveProperty("templates");
+    expect(graph).not.toHaveProperty("planned");
+  }
+});
+
+it("prints a team removal patch error as JSON", () => {
+  // Revalidation can reject a persisted graph created before the current validation rules.
+  Store.init(dir).append({ type: "plan", graph: { version: 1, teams: { api: {} }, nodes: { a: { agent: "review", runner: "missing" } } } });
+  const call = spawnSync(process.execPath, [CLI, "team", "rm", "api", "--json"], { cwd: dir, encoding: "utf8" });
+  expect(call.status).toBe(1);
+  expect(JSON.parse(call.stdout)).toEqual({ ok: false, errors: [{ node: "a", message: "unknown runner: missing" }] });
 });
 
 describe("node state", () => {

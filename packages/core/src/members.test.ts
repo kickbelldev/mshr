@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
-import { membersActive, memberWork, orgSignals, reconcileMembers } from "./members.js";
+import { membersActive, memberWork, nudgeText, orgSignals, reconcileMembers } from "./members.js";
 import { checkHire, editMembers, loadMembers, updateMember } from "./session.js";
 import { patchGraph } from "./patch.js";
 import { deriveState } from "./state.js";
@@ -45,6 +45,20 @@ const fe = { name: "co-fe", team: "checkout", roles: ["frontend"] };
 const be = { name: "co-be", team: "checkout", roles: ["backend"] };
 
 describe("routing by team and role", () => {
+  it("nudges a member with the named graph command", () => {
+    const previous = process.env.MSHR_GRAPH;
+    try {
+      process.env.MSHR_GRAPH = "api";
+      expect(nudgeText("m1")).toContain("msh -g api work --as m1");
+      expect(nudgeText("m1", "")).toContain("msh work --as m1");
+      delete process.env.MSHR_GRAPH;
+      expect(nudgeText("m1", "api")).toContain("msh -g api work --as m1");
+    } finally {
+      if (previous === undefined) delete process.env.MSHR_GRAPH;
+      else process.env.MSHR_GRAPH = previous;
+    }
+  });
+
   it("gives a node only to a member of its team with the right role", async () => {
     store.append({ type: "plan", graph: org });
     await runWorker(store);
@@ -122,9 +136,22 @@ describe("signals for the lead", () => {
     const api = claimNext(store, { member: hire(be) })!;
     writeFileSync(join(root, "src/checkout/cart.js"), "x");
     writeFileSync(join(root, "src/search/index.js"), "y");
+    // A waiting replacement takes the graph lock immediately after completion releases it.
+    const lock = store.withLock.bind(store);
+    let replaced = false;
+    store.withLock = (fn) => {
+      const result = lock(fn);
+      if (!store.locked && !replaced && deriveState(store.events()).nodes.get("api")?.status === "succeeded") {
+        replaced = true;
+        store.append({ type: "plan", graph: org });
+      }
+      return result;
+    };
     completeAgent(store, "api", { claim: api.claim!, summary: "done" });
     const touched = store.events().filter((e) => e.type === "touched");
     expect(touched).toHaveLength(1);
+    expect(replaced).toBe(true);
+    expect(store.events().at(-1)?.type).toBe("plan");
     expect(touched[0]).toMatchObject({ node: "api", outside: [{ file: "src/search/index.js", owner: "search" }] });
   });
 });
@@ -178,6 +205,28 @@ describe("reconcileMembers", () => {
     expect(loadMembers(store)["s1"]!.team).toBe("checkout");
     // s1은 이제 checkout(역할 x)이라 api(backend)는 못 맡는다 → 깨우지 않음
     expect(sent).toEqual([]);
+  });
+
+  it("nudges with store.graph even when MSHR_GRAPH is unset", async () => {
+    const previous = process.env.MSHR_GRAPH;
+    try {
+      process.env.MSHR_GRAPH = "api";
+      const named = Store.init(root);
+      delete process.env.MSHR_GRAPH;
+      named.append({ type: "plan", graph: org });
+      await runWorker(named);
+      updateMember(named, "co-be", { team: "checkout", roles: ["backend"], term: "fake", target: "t1", state: "idle" });
+      editMembers(named, (members) => {
+        members["co-be"]!.lastSeen = new Date(Date.now() - 10_000).toISOString();
+      });
+      const sent: string[] = [];
+      const r = reconcileMembers(named, { fake: fake(new Set(["t1"]), sent) });
+      expect(r.nudged).toEqual(["co-be"]);
+      expect(sent[0]).toContain("msh -g api work --as co-be");
+    } finally {
+      if (previous === undefined) delete process.env.MSHR_GRAPH;
+      else process.env.MSHR_GRAPH = previous;
+    }
   });
 
   it("trusts an adapter's status(): exited means dead, waiting sets attention, working is not nudged", async () => {
