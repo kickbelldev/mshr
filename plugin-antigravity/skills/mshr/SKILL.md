@@ -91,7 +91,7 @@ The lead writes the scope and completion criteria in the node's `agent` instruct
 
 When a review criterion applies across tasks, give the nodes a shared `role` such as `reviewer` and record the criterion with `msh note --role reviewer "Check which package owns each policy and where it is duplicated."` With the host runner, a node with a role waits for a member who has that role (see `msh skill teams`). A headless runner can use the same role notes.
 
-For a one-off review delegated by the lead, leave `team` and `role` unset and put the review criteria in the instruction. Choose the client agent and model separately: Claude Code can run `mshr-step` with `model: deep`. msh assembles the prompt and completion command, the connector prepares the host call, and the assigned agent performs the review and records its findings.
+For a one-off review delegated by the lead, use `runner: host` (or inherit it), leave `team` and `role` unset, and put the review criteria in the instruction. Choose the client agent and model separately: Claude Code can run `mshr-step` with `model: deep`. msh assembles the prompt and completion command, the connector prepares the host call, and the assigned agent performs the review and records its findings.
 
 ### Splitting work
 
