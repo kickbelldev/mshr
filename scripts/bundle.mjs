@@ -71,7 +71,7 @@ for (const [dir, agents] of Object.entries(folders)) {
 for (const path of MANIFESTS) {
   const manifestUrl = new URL(path, root);
   const current = readFileSync(manifestUrl, "utf8");
-  const next = JSON.stringify(syncManifest(JSON.parse(current), version, PLUGIN_META), null, 2) + "\n";
+  const next = JSON.stringify(syncManifest(JSON.parse(current), version, path, PLUGIN_META), null, 2) + "\n";
   if (current !== next) writeFileSync(manifestUrl, next);
 }
 console.log(`${Object.keys(folders).join("/, ")}/ updated (msh ${version})`);
