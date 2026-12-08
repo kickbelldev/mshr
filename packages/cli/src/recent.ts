@@ -1,8 +1,8 @@
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { isProject, physical, projectRoot, Store } from "@mshr/core";
+import { isProject, physical, projectRoot, replaceFile, Store } from "@mshr/core";
 
 /**
  * 최근에 msh를 쓴 프로젝트 목록 (~/.local/state/mshr/projects.json).
@@ -73,9 +73,7 @@ export function recordProject(path: string, at = Date.now(), graph?: string): vo
     locked(() => {
       const key = physical(path);
       const list = [{ path: key, at, ...(graph ? { graph } : {}) }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
-      const tmp = `${file()}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(list, null, 1) + "\n");
-      renameSync(tmp, file());
+      replaceFile(file(), JSON.stringify(list, null, 1) + "\n");
     });
   } catch {
     // 기록 못 해도 괜찮다.

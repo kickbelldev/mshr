@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { fileChunks } from "./file-chunks.js";
 import { join } from "node:path";
 import { globSync } from "tinyglobby";
 import { runnerModelEnv } from "./model.js";
@@ -11,11 +11,18 @@ export function sha256(data: string | Buffer): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
+export function sha256File(path: string, prefix?: string | Buffer): string {
+  const hash = createHash("sha256");
+  if (prefix !== undefined) hash.update(prefix);
+  for (const chunk of fileChunks(path)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
 /** inputs glob에 걸리는 파일들의 [경로, 내용 해시] 목록 (정렬됨). */
 export function hashInputs(root: string, patterns: string[]): [string, string][] {
   if (patterns.length === 0) return [];
   const files = globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
-  return files.map((f) => [f, sha256(readFileSync(join(root, f)))]);
+  return files.map((f) => [f, sha256File(join(root, f))]);
 }
 
 /** outputs glob에 걸리는 파일 전체의 해시. 걸리는 파일이 없으면 null. */

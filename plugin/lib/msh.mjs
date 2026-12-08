@@ -2777,14 +2777,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text3, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text2;
+        return text3;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text2.length <= endStep)
-        return text2;
+      if (text3.length <= endStep)
+        return text3;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -2801,14 +2801,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text2, i, indent.length);
+        i = consumeMoreIndentedLines(text3, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text2[i += 1]; ) {
+      for (let ch; ch = text3[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text2[i + 1]) {
+          switch (text3[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -2825,12 +2825,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text2, i, indent.length);
+            i = consumeMoreIndentedLines(text3, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text2[i + 1];
+            const next = text3[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -2842,12 +2842,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text2[i += 1];
+                ch = text3[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text2;
+                return text3;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -2862,39 +2862,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text2;
+        return text3;
       if (onFold)
         onFold();
-      let res = text2.slice(0, folds[0]);
+      let res = text3.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text2.length;
+        const end2 = folds[i2 + 1] || text3.length;
         if (fold === 0)
           res = `
-${indent}${text2.slice(0, end2)}`;
+${indent}${text3.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text2[fold]}\\`;
+            res += `${text3[fold]}\\`;
           res += `
-${indent}${text2.slice(fold + 1, end2)}`;
+${indent}${text3.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text2, i, indent) {
+    function consumeMoreIndentedLines(text3, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text2[start];
+      let ch = text3[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text2[++i];
+          ch = text3[++i];
         } else {
           do {
-            ch = text2[++i];
+            ch = text3[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text2[start];
+          ch = text3[start];
         }
       }
       return end;
@@ -9242,8 +9242,8 @@ var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why"
 
 // packages/cli/dist/index.js
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync14, readFileSync as readFileSync21, writeFileSync as writeFileSync12 } from "node:fs";
-import { join as join23, relative as relative3, resolve as resolve9 } from "node:path";
+import { existsSync as existsSync14, readFileSync as readFileSync20, writeFileSync as writeFileSync10 } from "node:fs";
+import { join as join23, relative as relative3, resolve as resolve10 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // packages/core/dist/terminal.js
@@ -9265,8 +9265,8 @@ var tmuxAdapter = {
     const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
     return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, unsetPrefix(unsetEnv) + run]).trim();
   },
-  send(target, text2) {
-    tmux(["send-keys", "-t", target, "-l", text2]);
+  send(target, text3) {
+    tmux(["send-keys", "-t", target, "-l", text3]);
     execFileSync("sleep", ["0.3"]);
     tmux(["send-keys", "-t", target, "Enter"]);
   },
@@ -9343,9 +9343,9 @@ function findField(value, keys) {
   }
   return void 0;
 }
-function parseJson(text2) {
+function parseJson(text3) {
   try {
-    return JSON.parse(text2);
+    return JSON.parse(text3);
   } catch {
     return void 0;
   }
@@ -9492,9 +9492,9 @@ function buildPrompt(input) {
   }
   if (input.note)
     lines.push("", "## Feedback on a previous attempt", input.note);
-  for (const [role, text2] of Object.entries(input.roleNotes ?? {})) {
-    if (text2)
-      lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text2);
+  for (const [role, text3] of Object.entries(input.roleNotes ?? {})) {
+    if (text3)
+      lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text3);
   }
   if (input.result) {
     lines.push("", "## Result to hand to later steps", `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`, "Later steps read it as data, so keep the shape exactly as described.");
@@ -9510,7 +9510,7 @@ var AGENT_SUMMARY_LINES = 8;
 var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
 var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
 function agentSummary(log2) {
-  let text2 = log2;
+  let text3 = log2;
   let costUsd;
   let isError = false;
   const trimmed = log2.trim();
@@ -9520,14 +9520,14 @@ function agentSummary(log2) {
     try {
       const j = JSON.parse(candidate);
       if (typeof j.result === "string")
-        text2 = j.result;
+        text3 = j.result;
       if (typeof j.total_cost_usd === "number")
         costUsd = j.total_cost_usd;
       isError = j.is_error === true;
     } catch {
     }
   }
-  const lines = text2.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  const lines = text3.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
   const last2 = strip(lines.at(-1) ?? "");
   const failedLine = FAILED_LINE.test(last2);
   const body = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
@@ -9754,8 +9754,8 @@ function validateTeams(graph) {
   return errors;
 }
 var PLACEHOLDER = /\{([A-Za-z_][\w-]*)\}/g;
-function fillVars(text2, vars) {
-  return text2.replace(PLACEHOLDER, (m, name) => name in vars ? vars[name] : m);
+function fillVars(text3, vars) {
+  return text3.replace(PLACEHOLDER, (m, name) => name in vars ? vars[name] : m);
 }
 function slugId(value) {
   return value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "x";
@@ -9884,9 +9884,9 @@ Look at the files it changed (git diff). If it is acceptable, finish with a shor
 }
 var AGENT_TEXT_LONG = 700;
 var FILE_RE = /[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g;
-function filesToChange(text2) {
+function filesToChange(text3) {
   const out = /* @__PURE__ */ new Set();
-  for (const clause of text2.split(/[.;:()\n]\s|[;()\n]/)) {
+  for (const clause of text3.split(/[.;:()\n]\s|[;()\n]/)) {
     if (/\b(do not|don't|never|only read|read-only|already|without (?:editing|changing|touching))\b/i.test(clause))
       continue;
     for (const f of clause.match(FILE_RE) ?? [])
@@ -9899,10 +9899,10 @@ var READ_RE = [
   /\b(?:per|from|according to|based on|following|follow|read|see|using|described in|in line with)\s+(?:the\s+)?`?([\w./-]+\.\w+)/gi,
   /`?([\w./-]+\.\w+)`?\s*(?:을|를|의|에)?\s*(?:보고|따라|참고|읽고|기준으로|바탕으로)/g
 ];
-function filesToRead(text2) {
+function filesToRead(text3) {
   const out = /* @__PURE__ */ new Set();
   for (const re of READ_RE)
-    for (const m of text2.matchAll(re))
+    for (const m of text3.matchAll(re))
       if (/\.(md|txt|json|ya?ml|toml|csv|html|ts|js|mjs|py|go|rs|sql)$/i.test(m[1]))
         out.add(m[1].replace(/^\.\//, ""));
   return out;
@@ -9911,10 +9911,10 @@ function globMatches(glob, path2) {
   const re = glob.replace(/^\.\//, "").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*");
   return new RegExp(`^${re}$`).test(path2);
 }
-function changesThings(text2) {
-  if (filesToChange(text2).size > 0)
+function changesThings(text3) {
+  if (filesToChange(text3).size > 0)
     return true;
-  const said = text2.split(/[.;:()\n]\s|[;()\n]/).filter((c) => !/\b(do not|don't|never|without)\b|지 ?마|지 ?말|금지/i.test(c)).join(" ");
+  const said = text3.split(/[.;:()\n]\s|[;()\n]/).filter((c) => !/\b(do not|don't|never|without)\b|지 ?마|지 ?말|금지/i.test(c)).join(" ");
   return /\b(fix|implement|write|edit|add|create|change|update|refactor|build|make|rename|remove|delete|port|migrate)\b|고쳐|고치|구현|작성|추가|수정|만들|바꿔|바꾸|변경|삭제|옮겨/i.test(said);
 }
 function planWarnings(graph) {
@@ -9925,11 +9925,11 @@ function planWarnings(graph) {
     const checked = Object.values(nodes).some((m) => m.run !== void 0 && (m.needs ?? []).includes(id));
     if (!checked && !isDynamicEach(node.each) && changesThings(node.agent ?? ""))
       out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
-    const text2 = node.agent ?? "";
-    const files = filesToChange(text2);
-    const numbered = (text2.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
-    if (files.size >= 3 || numbered >= 3 || text2.length > AGENT_TEXT_LONG) {
-      const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text2.length} characters`;
+    const text3 = node.agent ?? "";
+    const files = filesToChange(text3);
+    const numbered = (text3.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
+    if (files.size >= 3 || numbered >= 3 || text3.length > AGENT_TEXT_LONG) {
+      const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text3.length} characters`;
       out.push({ node: id, message: `this agent node asks for several things (${why}); one agent node per deliverable runs in parallel and reruns less. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
     }
   }
@@ -10318,10 +10318,10 @@ function refreshSnapshot(dir2, graph) {
 
 // packages/core/dist/store.js
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, readdirSync, realpathSync, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, readdirSync, realpathSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
 
 // packages/core/dist/journal.js
-import { appendFileSync, closeSync, existsSync as existsSync2, fstatSync, openSync, readFileSync as readFileSync4, readSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync as existsSync2, fstatSync, openSync, readFileSync as readFileSync4, readSync, statSync as statSync2 } from "node:fs";
 function appendEvent(path2, event) {
   const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
   const fd = openSync(path2, "a+");
@@ -10336,29 +10336,143 @@ function appendEvent(path2, event) {
     closeSync(fd);
   }
 }
-function readEvents(path2) {
-  if (!existsSync2(path2))
-    return [];
-  const events = [];
-  for (const line of readFileSync4(path2, "utf8").split("\n")) {
-    if (!line)
-      continue;
+var EventReader = class {
+  path;
+  ino;
+  dev;
+  birthtimeMs;
+  offset = 0;
+  size = 0;
+  mtimeMs = 0;
+  ctimeMs = 0;
+  head = Buffer.alloc(0);
+  tail = Buffer.alloc(0);
+  events = [];
+  constructor(path2) {
+    this.path = path2;
+  }
+  reset(st) {
+    this.ino = st?.ino;
+    this.dev = st?.dev;
+    this.birthtimeMs = st?.birthtimeMs;
+    this.offset = 0;
+    this.size = 0;
+    this.mtimeMs = 0;
+    this.ctimeMs = 0;
+    this.head = Buffer.alloc(0);
+    this.tail = Buffer.alloc(0);
+    this.events = [];
+  }
+  sameFile(st) {
+    return st.ino === this.ino && st.dev === this.dev && st.birthtimeMs === this.birthtimeMs;
+  }
+  changed(st) {
+    return st.mtimeMs !== this.mtimeMs || st.ctimeMs !== this.ctimeMs;
+  }
+  checkFile(st) {
+    if (!this.sameFile(st) || st.size < this.size || st.size === this.size && this.changed(st))
+      this.reset(st);
+  }
+  remember(st) {
+    this.size = st.size;
+    this.mtimeMs = st.mtimeMs;
+    this.ctimeMs = st.ctimeMs;
+  }
+  /** Returns a shallow copy of cached `TimedEvent` objects; callers must treat each event object as read-only. */
+  read() {
+    let st;
+    try {
+      st = statSync2(this.path);
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        throw error;
+      this.reset();
+      return [];
+    }
+    if (this.sameFile(st) && st.size === this.offset && !this.changed(st))
+      return [...this.events];
+    this.checkFile(st);
+    if (st.size <= this.offset) {
+      this.remember(st);
+      return [...this.events];
+    }
+    let fd;
+    try {
+      fd = openSync(this.path, "r");
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        throw error;
+      this.reset();
+      return [];
+    }
+    try {
+      const fst = fstatSync(fd);
+      this.checkFile(fst);
+      if (fst.size <= this.offset) {
+        this.remember(fst);
+        return [...this.events];
+      }
+      let chunk = Buffer.alloc(0);
+      if (this.offset > 0) {
+        const { buffer: headBuf, length: headLen } = this.readRange(fd, 0, this.head.length);
+        const tailStart = this.offset - this.tail.length;
+        const { buffer: tailAndNew, length: tailAndNewLen } = this.readRange(fd, tailStart, fst.size - tailStart);
+        const valid = headLen === this.head.length && tailAndNewLen >= this.tail.length && headBuf.subarray(0, headLen).equals(this.head) && tailAndNew.subarray(0, this.tail.length).equals(this.tail);
+        if (valid)
+          chunk = tailAndNew.subarray(this.tail.length, tailAndNewLen);
+        else
+          this.reset(fst);
+      }
+      if (this.offset === 0) {
+        const { buffer, length } = this.readRange(fd, 0, fst.size);
+        chunk = buffer.subarray(0, length);
+      }
+      const end = chunk.lastIndexOf(10) + 1;
+      for (const line of chunk.toString("utf8", 0, end).split("\n")) {
+        if (line)
+          this.parseInto(line, this.events);
+      }
+      if (end > 0) {
+        const committed = chunk.subarray(0, end);
+        if (this.head.length < 64) {
+          this.head = Buffer.concat([this.head, committed.subarray(0, 64 - this.head.length)]);
+        }
+        this.tail = end >= 64 ? Buffer.from(committed.subarray(end - 64, end)) : Buffer.from(Buffer.concat([this.tail, committed]).subarray(Math.max(0, this.tail.length + end - 64)));
+        this.offset += end;
+      }
+      this.remember(fst);
+      const out = [...this.events];
+      if (end < chunk.length)
+        this.parseInto(chunk.toString("utf8", end), out);
+      return out;
+    } finally {
+      closeSync(fd);
+    }
+  }
+  readRange(fd, position, size) {
+    const buffer = Buffer.allocUnsafe(size);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync(fd, buffer, length, buffer.length - length, position + length);
+      if (n <= 0)
+        break;
+      length += n;
+    }
+    return { buffer, length };
+  }
+  parseInto(line, events) {
     try {
       events.push(JSON.parse(line));
     } catch {
     }
   }
-  return events;
-}
+};
 
 // packages/core/dist/store.js
 import { basename, dirname as dirname2, join as join4, resolve as resolve2 } from "node:path";
 var STATE_DIR = ".mshr";
 var EVENTS = "events.jsonl";
 var graphDir = (root, name) => name ? join4(root, STATE_DIR, "graphs", name) : join4(root, STATE_DIR);
-function stateDir(root, name = graphName()) {
-  return graphDir(root, name);
-}
 function physical(path2) {
   const abs = resolve2(path2);
   try {
@@ -10381,10 +10495,13 @@ var Store = class _Store {
   root;
   dir;
   graph;
-  constructor(root, name = graphName()) {
+  reader;
+  /** null explicitly selects the default graph, independent of the process environment. */
+  constructor(root, name = graphName() ?? null) {
     this.root = root;
-    this.graph = name;
-    this.dir = stateDir(root, name);
+    this.graph = name ?? void 0;
+    this.dir = graphDir(root, this.graph);
+    this.reader = new EventReader(this.eventsPath);
   }
   /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
   static has(root, name) {
@@ -10453,8 +10570,9 @@ var Store = class _Store {
     if (event.type === "plan" || event.type === "patch")
       refreshSnapshot(this.dir, event.graph);
   }
+  /** Returns cached read-only `TimedEvent` objects for this graph; callers must not mutate them in place. */
   events() {
-    return readEvents(this.eventsPath);
+    return this.reader.read();
   }
   runDir(id) {
     const dir2 = join4(this.dir, "runs", id);
@@ -10467,7 +10585,7 @@ var Store = class _Store {
   /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
   outputLog(id) {
     const path2 = resolve2(this.dir, "runs", id, "log");
-    return existsSync3(path2) && statSync2(path2).size > 0 ? path2 : void 0;
+    return existsSync3(path2) && statSync3(path2).size > 0 ? path2 : void 0;
   }
   cacheGet(key) {
     const path2 = join4(this.dir, "cache", `${key}.json`);
@@ -10822,11 +10940,26 @@ function hasStarted(events) {
 
 // packages/core/dist/hash.js
 import { createHash as createHash2 } from "node:crypto";
-import { readFileSync as readFileSync6 } from "node:fs";
+
+// packages/core/dist/file-chunks.js
+import { closeSync as closeSync2, openSync as openSync2, readSync as readSync2 } from "node:fs";
+function* fileChunks(path2) {
+  const fd = openSync2(path2, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let n;
+    while ((n = readSync2(fd, buffer, 0, buffer.length, null)) > 0)
+      yield buffer.subarray(0, n);
+  } finally {
+    closeSync2(fd);
+  }
+}
+
+// packages/core/dist/hash.js
 import { join as join5 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
-import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync3 } from "fs";
+import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync4 } from "fs";
 import { isAbsolute as isAbsolute2, posix, resolve as resolve4 } from "path";
 import { fileURLToPath } from "url";
 
@@ -11581,7 +11714,7 @@ function getOptions(options) {
     realpath: opts.fs.realpath || realpath,
     realpathSync: opts.fs.realpathSync || realpathSync2,
     stat: opts.fs.stat || stat,
-    statSync: opts.fs.statSync || statSync3
+    statSync: opts.fs.statSync || statSync4
   });
   if (opts.debug) log("globbing with options:", opts);
   return opts;
@@ -11609,11 +11742,19 @@ function resultSpec(node) {
 function sha256(data) {
   return createHash2("sha256").update(data).digest("hex");
 }
+function sha256File(path2, prefix) {
+  const hash = createHash2("sha256");
+  if (prefix !== void 0)
+    hash.update(prefix);
+  for (const chunk of fileChunks(path2))
+    hash.update(chunk);
+  return hash.digest("hex");
+}
 function hashInputs(root, patterns) {
   if (patterns.length === 0)
     return [];
   const files = globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
-  return files.map((f) => [f, sha256(readFileSync6(join5(root, f)))]);
+  return files.map((f) => [f, sha256File(join5(root, f))]);
 }
 function hashOutputs(root, patterns) {
   const files = hashInputs(root, patterns);
@@ -11646,7 +11787,7 @@ function keyMaterial(root, node, depOutputs2, runner = null) {
 }
 
 // packages/core/dist/explain.js
-import { existsSync as existsSync4, readFileSync as readFileSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { existsSync as existsSync4, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join6 } from "node:path";
 
 // packages/core/dist/budget.js
@@ -12245,7 +12386,7 @@ function readKeyRecord(store, id) {
   if (!existsSync4(p))
     return null;
   try {
-    return JSON.parse(readFileSync7(p, "utf8"));
+    return JSON.parse(readFileSync6(p, "utf8"));
   } catch {
     return null;
   }
@@ -12411,41 +12552,42 @@ function renderExplanation(e) {
 // packages/core/dist/engine.js
 import { randomUUID as randomUUID8 } from "node:crypto";
 import { spawn } from "node:child_process";
-import { closeSync as closeSync2, createWriteStream, existsSync as existsSync8, openSync as openSync2, readFileSync as readFileSync12, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { closeSync as closeSync3, createWriteStream, existsSync as existsSync8, fstatSync as fstatSync2, openSync as openSync3, readFileSync as readFileSync11, readSync as readSync3, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { availableParallelism } from "node:os";
 import { basename as basename4, resolve as resolve5 } from "node:path";
 
 // packages/core/dist/notes.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync8 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync7 } from "node:fs";
 import { join as join7 } from "node:path";
 var dir = (store) => join7(store.dir, "notes");
 var file = (store, role) => join7(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
-function addNote(store, role, text2, by = "lead") {
+function addNote(store, role, text3, by = "lead") {
   mkdirSync3(dir(store), { recursive: true });
-  appendFileSync3(file(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text2.trim().replace(/\n/g, "\n  ")}
+  appendFileSync3(file(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
 `);
 }
 function readNotes(store, role, maxChars = 2e3) {
   const path2 = file(store, role);
   if (!existsSync5(path2))
     return "";
-  const text2 = readFileSync8(path2, "utf8");
-  if (text2.length <= maxChars)
-    return text2.trimEnd();
-  const cut = text2.slice(-maxChars);
+  const text3 = readFileSync7(path2, "utf8");
+  if (text3.length <= maxChars)
+    return text3.trimEnd();
+  const cut = text3.slice(-maxChars);
   return `...
 ${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
 }
 
 // packages/core/dist/session.js
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { existsSync as existsSync7, readFileSync as readFileSync10 } from "node:fs";
+import { existsSync as existsSync7, readFileSync as readFileSync9 } from "node:fs";
 import { join as join9 } from "node:path";
 
 // packages/core/dist/worktree.js
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync9, rmSync as rmSync4, symlinkSync } from "node:fs";
+import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, rmSync as rmSync4, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename as basename3, dirname as dirname4, join as join8 } from "node:path";
 function git(cwd, args, env, input) {
@@ -12692,7 +12834,7 @@ function removeWorktree(store, path2) {
 var keptFile = (store) => join8(store.dir, "kept-worktrees.json");
 function keptWorktrees(store) {
   try {
-    return JSON.parse(readFileSync9(keptFile(store), "utf8"));
+    return JSON.parse(readFileSync8(keptFile(store), "utf8"));
   } catch {
     return [];
   }
@@ -12746,7 +12888,7 @@ function loadMembers(store) {
     return {};
   let raw;
   try {
-    raw = JSON.parse(readFileSync10(file2(store), "utf8"));
+    raw = JSON.parse(readFileSync9(file2(store), "utf8"));
   } catch {
     return {};
   }
@@ -13024,7 +13166,7 @@ function heldBy(state, m) {
 // packages/core/dist/members.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { readFileSync as readFileSync11, statSync as statSync4, writeFileSync as writeFileSync5 } from "node:fs";
+import { readFileSync as readFileSync10, statSync as statSync5, writeFileSync as writeFileSync5 } from "node:fs";
 import { join as join10 } from "node:path";
 function memberWork(state, m) {
   const graph = state.graph;
@@ -13309,7 +13451,7 @@ function dirtyFiles(root) {
 }
 var mtime = (root, f) => {
   try {
-    return statSync4(join10(root, f)).mtimeMs;
+    return statSync5(join10(root, f)).mtimeMs;
   } catch {
     return void 0;
   }
@@ -13328,7 +13470,7 @@ function changedFiles(store, id, sinceMs) {
     return [];
   let snap;
   try {
-    snap = JSON.parse(readFileSync11(snapshotPath(store, id), "utf8"));
+    snap = JSON.parse(readFileSync10(snapshotPath(store, id), "utf8"));
   } catch {
     snap = void 0;
   }
@@ -13598,11 +13740,11 @@ function writeUpstream(path2, upstream) {
 function readResult(path2) {
   if (!existsSync8(path2))
     return {};
-  const text2 = readFileSync12(path2, "utf8");
+  const text3 = readFileSync11(path2, "utf8");
   try {
-    return { result: JSON.parse(text2) };
+    return { result: JSON.parse(text3) };
   } catch (e) {
-    return { error: `result file is not valid JSON (${e.message}): ${text2.slice(0, 200)}` };
+    return { error: `result file is not valid JSON (${e.message}): ${text3.slice(0, 200)}` };
   }
 }
 var DEFAULT_FIX_ROUNDS = 2;
@@ -13676,25 +13818,91 @@ var ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*
 var MAX_ERROR_LINES = 8;
 var ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback|denied)\b|not found|no such file|✗|×|✖/i;
 var NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
-function summarize(exitCode, log2, report2) {
-  const lines = log2.replace(ANSI, "").split("\n").map((l) => l.replace(/\r+$/, "").split("\r").pop().trimEnd()).filter((l) => l.trim() !== "");
+function createSummaryAccumulator(exitCode, report2) {
+  let pattern;
   if (report2) {
-    let pattern = null;
     try {
       pattern = new RegExp(report2, "i");
     } catch {
-      pattern = null;
     }
-    const picked = pattern ? lines.filter((l) => pattern.test(l)).slice(-SUMMARY_LINES) : [];
-    if (picked.length > 0)
-      return [`exit ${exitCode}`, ...picked].join("\n");
   }
-  const useful = lines.filter((l) => !NOISE_LINE.test(l.trim()));
-  if (exitCode === 0)
-    return [`exit 0`, ...useful.slice(-SUMMARY_LINES)].join("\n");
-  const errors = [...new Set(useful.filter((l) => ERROR_LINE.test(l)).map((l) => l.trim()))].slice(0, MAX_ERROR_LINES);
-  const tail = useful.slice(-3).filter((l) => !errors.includes(l.trim()));
-  return [`exit ${exitCode}`, ...errors, ...errors.length > 0 && tail.length > 0 ? ["..."] : [], ...tail].join("\n");
+  const picked = [];
+  const useful = [];
+  const errors = /* @__PURE__ */ new Set();
+  const recent = (lines, line, limit) => {
+    lines.push(line);
+    if (lines.length > limit)
+      lines.shift();
+  };
+  return {
+    line(raw) {
+      const visible = raw.slice(-MAX_LINE_LENGTH).replace(ANSI, "").replace(/\r+$/, "");
+      const line = visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+      const trimmed = line.trimStart();
+      if (!trimmed)
+        return;
+      if (pattern?.test(line))
+        recent(picked, line, SUMMARY_LINES);
+      if (NOISE_LINE.test(trimmed))
+        return;
+      recent(useful, line, exitCode === 0 ? SUMMARY_LINES : 3);
+      if (exitCode !== 0 && errors.size < MAX_ERROR_LINES && ERROR_LINE.test(line))
+        errors.add(trimmed);
+    },
+    result() {
+      const header = `exit ${exitCode}`;
+      if (picked.length)
+        return [header, ...picked].join("\n");
+      const tail = useful.filter((line) => !errors.has(line.trim()));
+      return [header, ...errors, ...errors.size && tail.length ? ["..."] : [], ...tail].join("\n");
+    }
+  };
+}
+var MAX_LINE_LENGTH = 1024 * 1024;
+function summarizeFile(path2, exitCode, report2) {
+  const summary = createSummaryAccumulator(exitCode, report2);
+  const decoder = new StringDecoder("utf8");
+  let carry = "";
+  for (const chunk of fileChunks(path2)) {
+    const lines = decoder.write(chunk).split("\n");
+    if (lines.length === 1) {
+      carry = (carry + lines[0]).slice(-MAX_LINE_LENGTH);
+      continue;
+    }
+    summary.line(carry + lines[0]);
+    for (let i = 1; i < lines.length - 1; i++)
+      summary.line(lines[i]);
+    carry = lines.at(-1);
+  }
+  summary.line(carry + decoder.end());
+  return summary.result();
+}
+function readTailForAgent(path2, maxBytes = 4 * 1024 * 1024) {
+  const fd = openSync3(path2, "r");
+  try {
+    const { size } = fstatSync2(fd);
+    const start = Math.max(0, size - maxBytes);
+    const buffer = Buffer.allocUnsafe(size - start);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync3(fd, buffer, length, buffer.length - length, start + length);
+      if (!n)
+        break;
+      length += n;
+    }
+    let first = 0;
+    if (start > 0) {
+      const nl = buffer.indexOf(10, 0);
+      if (nl !== -1 && nl + 1 < length)
+        first = nl + 1;
+      else
+        while (first < length && (buffer[first] & 192) === 128)
+          first++;
+    }
+    return buffer.toString("utf8", first, length);
+  } finally {
+    closeSync3(fd);
+  }
 }
 var cost = (c) => c === void 0 ? {} : { costUsd: c };
 function execCommand(store, id, node, key, exec) {
@@ -13704,7 +13912,7 @@ function execCommand(store, id, node, key, exec) {
     try {
       let stdinFd;
       try {
-        stdinFd = exec.stdinFile ? openSync2(exec.stdinFile, "r") : void 0;
+        stdinFd = exec.stdinFile ? openSync3(exec.stdinFile, "r") : void 0;
         child = spawn(exec.command, {
           shell: true,
           cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
@@ -13715,7 +13923,7 @@ function execCommand(store, id, node, key, exec) {
         });
       } finally {
         if (stdinFd !== void 0)
-          closeSync2(stdinFd);
+          closeSync3(stdinFd);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -13756,19 +13964,18 @@ function execCommand(store, id, node, key, exec) {
       if (timer)
         clearTimeout(timer);
       log2.end(() => {
-        const text2 = readFileSync12(logPath, "utf8");
-        let outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}
-${text2}`);
+        let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}
+`);
         let summary;
         let ok = exitCode === 0;
         let costUsd;
         if (exec.agent) {
-          const a = agentSummary(text2);
-          summary = exitCode === 0 ? a.summary : summarize(exitCode, text2);
+          const a = agentSummary(readTailForAgent(logPath));
+          summary = exitCode === 0 ? a.summary : summarizeFile(logPath, exitCode);
           ok = ok && !a.failed;
           costUsd = a.costUsd;
         } else {
-          summary = summarize(exitCode, text2, node.report);
+          summary = summarizeFile(logPath, exitCode, node.report);
         }
         if (note)
           summary = `${note}
@@ -13882,7 +14089,7 @@ ${summary}`;
 
 // packages/core/dist/agent.js
 import { randomUUID as randomUUID9 } from "node:crypto";
-import { readFileSync as readFileSync13, writeFileSync as writeFileSync7 } from "node:fs";
+import { readFileSync as readFileSync12, writeFileSync as writeFileSync7 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member, client } = opts;
   if (member && client)
@@ -14031,7 +14238,7 @@ function checkCompletable(state, id, opts) {
 function completeAgent(store, id, opts) {
   checkCompletable(assignmentState(store, opts.planId), id, opts);
   const summary = opts.summary ?? "done";
-  const output = opts.outputFile ? readFileSync13(opts.outputFile, "utf8") : "";
+  const output = opts.outputFile ? readFileSync12(opts.outputFile, "utf8") : "";
   let after;
   const outcome = store.withLock(() => {
     const state = assignmentState(store, opts.planId);
@@ -14342,12 +14549,12 @@ function buildMapData(events, graphName2, now = Date.now()) {
 }
 
 // packages/core/dist/cursor.js
-import { readFileSync as readFileSync14 } from "node:fs";
+import { readFileSync as readFileSync13 } from "node:fs";
 import { join as join12 } from "node:path";
 var cursorPath = (store) => join12(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
-    return Number(readFileSync14(cursorPath(store), "utf8")) || 0;
+    return Number(readFileSync13(cursorPath(store), "utf8")) || 0;
   } catch {
     return 0;
   }
@@ -14357,7 +14564,7 @@ function writeCursor(store, n) {
 }
 
 // packages/core/dist/wait.js
-import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
+import { existsSync as existsSync9, readFileSync as readFileSync14 } from "node:fs";
 import { join as join14 } from "node:path";
 
 // packages/core/dist/client.js
@@ -14545,7 +14752,7 @@ function newSignals(store, events, state, members) {
   let seen = {};
   try {
     if (existsSync9(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync15(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync14(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -14619,7 +14826,7 @@ function updateBudget(store, changes) {
     return resumePlan(store.events());
   });
 }
-function addQuestion(store, role, text2, caller, wait = false) {
+function addQuestion(store, role, text3, caller, wait = false) {
   return store.withLock(() => {
     const events = store.events();
     const graph = deriveState(events).graph;
@@ -14634,7 +14841,7 @@ function addQuestion(store, role, text2, caller, wait = false) {
       op: "add",
       id,
       node: {
-        agent: `Question from ${asker} for the ${role} role: ${text2}
+        agent: `Question from ${asker} for the ${role} role: ${text3}
 Answer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
         role,
         askedBy: asker,
@@ -14729,12 +14936,22 @@ var import_yaml3 = __toESM(require_dist(), 1);
 var import_yaml = __toESM(require_dist(), 1);
 
 // packages/cli/dist/input.js
-import { readFileSync as readFileSync16 } from "node:fs";
+import { readFileSync as readFileSync15 } from "node:fs";
 var USAGE_EXIT = 2;
 var UsageError = class extends Error {
 };
+function missingGraphMessage(root, name, source) {
+  if (root === null)
+    return `no .mshr/ found. run \`${mshCommand("plan", name ?? "")} <file>\` first`;
+  const names = Store.graphs(root);
+  if (name && Store.has(root)) {
+    const from = source ? ` (from ${source})` : "";
+    return `named graph "${name}"${from} not found in ${root}; this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`;
+  }
+  return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
+}
 function readInput(file4) {
-  return readFileSync16(file4 === "-" ? 0 : file4, "utf8");
+  return readFileSync15(file4 === "-" ? 0 : file4, "utf8");
 }
 var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function needId(rest) {
@@ -14819,12 +15036,12 @@ function editOps(command, rest, values) {
 import { basename as basename5, relative as relative2, resolve as resolve7 } from "node:path";
 var import_yaml2 = __toESM(require_dist(), 1);
 function loadGraph(file4) {
-  const text2 = readInput(file4);
+  const text3 = readInput(file4);
   try {
-    return (0, import_yaml2.parse)(text2);
+    return (0, import_yaml2.parse)(text3);
   } catch (e) {
     const msg = e.message;
-    if (/\[[^\]\n]*\{\w+\}/.test(text2) && /flow|Missing ,/i.test(msg)) {
+    if (/\[[^\]\n]*\{\w+\}/.test(text3) && /flow|Missing ,/i.test(msg)) {
       throw new UsageError(`${msg}
 hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
     }
@@ -14869,13 +15086,136 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
 
 // packages/cli/dist/mcp.js
 import { execFile } from "node:child_process";
+import { statSync as statSync7 } from "node:fs";
+import { resolve as resolve8 } from "node:path";
 import { createInterface } from "node:readline";
+
+// packages/cli/dist/render.js
+var MARK = {
+  pending: " ",
+  ready: "?",
+  claimed: "@",
+  running: "~",
+  succeeded: "\u2713",
+  cached: "\u2713",
+  failed: "\u2717",
+  blocked: "-",
+  skipped: "\xB7"
+};
+function statusJson(state) {
+  return {
+    planId: state.planId,
+    ...state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {},
+    nodes: Object.fromEntries([...state.nodes].map(([id, ns]) => {
+      const spec = state.graph?.nodes[id];
+      const route = spec && spec.agent !== void 0 ? routeOf(state.graph, spec) : void 0;
+      return [
+        id,
+        {
+          status: ns.status,
+          exitCode: ns.exitCode,
+          summary: ns.summary,
+          ...route ? { route, owner: ownerLabel(route) } : {},
+          ...ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {},
+          ...ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}
+        }
+      ];
+    }))
+  };
+}
+function renderStatus(state, events, graph) {
+  if (!state.graph)
+    return "no graph";
+  const budget = state.graph.budget && events ? budgetLine(state, events, graph) : "";
+  const counts = /* @__PURE__ */ new Map();
+  for (const ns of state.nodes.values())
+    counts.set(ns.status, (counts.get(ns.status) ?? 0) + 1);
+  const cost2 = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
+  const header = `${state.nodes.size} node${state.nodes.size === 1 ? "" : "s"}: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}${cost2 > 0 ? ` \xB7 agent cost $${cost2.toFixed(2)}` : ""}`;
+  const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
+  const rows = [...state.nodes].map(([id, ns]) => {
+    const node = state.graph.nodes[id];
+    let detail = "";
+    if (ns.status === "blocked")
+      detail = `needs ${(node.needs ?? []).join(", ")}`;
+    else if (ns.status === "ready" || ns.status === "claimed") {
+      const who = holderOf(ns) ? `${holderOf(ns)}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
+      detail = `${who}${oneLine(node.agent ?? "")}`;
+    } else if (ns.status === "running" && ns.startedAt)
+      detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
+    else if (ns.status === "failed" && ns.summary) {
+      const [first = "", ...more] = ns.summary.split("\n");
+      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${oneLine(first)}`, ...extra].join("\n");
+    } else if (ns.summary)
+      detail = lastLine(ns.summary);
+    const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
+    return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
+  });
+  const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `\u2717 reshape [${key}]: ${oneLine(reason, 200)}`);
+  return [header, ...budget ? [budget] : [], ...rows, ...reshapeFailures].join("\n");
+}
+function budgetLine(state, events, graph) {
+  const use = budgetUse(events);
+  const over = overBudget(state.graph?.budget, use);
+  const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
+  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget", graph)})` : " (reached)" : ""}`;
+}
+function renderTask(task, status) {
+  const lines = [`node: ${task.id}`, ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
+  if (task.team)
+    lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
+  if (task.note)
+    lines.push(`feedback on a previous attempt: ${task.note}`);
+  if (task.upstream.length > 0) {
+    lines.push("upstream:");
+    for (const u of task.upstream) {
+      lines.push(`  ${u.id} (${u.status}):`, ...u.summary.split("\n").map((l) => `    ${l}`));
+      if (u.result !== void 0)
+        lines.push(`    result: ${JSON.stringify(u.result)}`);
+      if (u.log)
+        lines.push(`    full output: ${u.log}`);
+    }
+  }
+  if (task.result)
+    lines.push(`result to hand over (JSON): ${task.result}`);
+  const cmd = finishCommands(task);
+  if (cmd) {
+    lines.push(`when finished: ${cmd.done}${task.result ? "  (or --result '<json>')" : ""}`, `if you cannot finish it: ${cmd.fail}`);
+  } else if (status) {
+    const holder = status.status === "claimed" ? `held by ${status.claimedBy ?? "the lead"}` : status.status;
+    lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
+    if (task.planId && ["ready", "failed", "claimed"].includes(status.status)) {
+      lines.push(`lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --plan ${task.planId} --summary "..."`)}` + (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""));
+    }
+  }
+  return lines.join("\n");
+}
+var oneLine = (s, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
+var lastLine = (s) => oneLine(s.split("\n").at(-1) ?? "");
+function renderMermaid(state) {
+  if (!state.graph)
+    return "flowchart TD";
+  const safe = (id) => `n_${id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  const lines = ["flowchart TD"];
+  for (const [id, node] of Object.entries(state.graph.nodes)) {
+    const status = state.nodes.get(id)?.status ?? "pending";
+    const label = `${id}<br/>${node.agent !== void 0 ? "agent" : "run"} \xB7 ${status}`;
+    lines.push(`  ${safe(id)}${node.agent !== void 0 ? `{{"${label}"}}` : `["${label}"]`}:::${status}`);
+  }
+  for (const [id, node] of Object.entries(state.graph.nodes)) {
+    for (const dep of node.needs ?? [])
+      lines.push(`  ${safe(dep)} --> ${safe(id)}`);
+  }
+  lines.push("  classDef succeeded fill:#d4f7dc,stroke:#2b8a3e", "  classDef cached fill:#e7f5ff,stroke:#1971c2", "  classDef failed fill:#ffe3e3,stroke:#c92a2a", "  classDef blocked fill:#f1f3f5,stroke:#868e96,stroke-dasharray:4", "  classDef running fill:#fff3bf,stroke:#e67700", "  classDef ready fill:#f3d9fa,stroke:#9c36b5", "  classDef claimed fill:#f3d9fa,stroke:#9c36b5", "  classDef pending fill:#fff,stroke:#adb5bd");
+  return lines.join("\n");
+}
 
 // packages/cli/dist/mcp-icons.js
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync3, mkdirSync as mkdirSync5, openSync as openSync3, readFileSync as readFileSync17, renameSync as renameSync3, rmSync as rmSync7, statSync as statSync5, writeFileSync as writeFileSync8 } from "node:fs";
+import { closeSync as closeSync4, mkdirSync as mkdirSync5, openSync as openSync4, readFileSync as readFileSync16, rmSync as rmSync7, statSync as statSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { join as join15 } from "node:path";
 var MAX = 20;
@@ -14883,7 +15223,7 @@ var stateHome = () => process.env.MSHR_STATE_DIR || join15(process.env.XDG_STATE
 var file3 = () => join15(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
+    const list2 = JSON.parse(readFileSync16(file3(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -14897,10 +15237,10 @@ function locked(fn) {
   const lock = `${file3()}.lock`;
   for (let tries = 0; tries < 50; tries++) {
     try {
-      closeSync3(openSync3(lock, "wx"));
+      closeSync4(openSync4(lock, "wx"));
     } catch {
       try {
-        if (Date.now() - statSync5(lock).mtimeMs > 5e3)
+        if (Date.now() - statSync6(lock).mtimeMs > 5e3)
           rmSync7(lock, { force: true });
       } catch {
       }
@@ -14921,9 +15261,7 @@ function recordProject(path2, at = Date.now(), graph) {
     locked(() => {
       const key = physical(path2);
       const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
-      const tmp = `${file3()}.${process.pid}.tmp`;
-      writeFileSync8(tmp, JSON.stringify(list2, null, 1) + "\n");
-      renameSync3(tmp, file3());
+      replaceFile(file3(), JSON.stringify(list2, null, 1) + "\n");
     });
   } catch {
   }
@@ -14948,7 +15286,7 @@ var GRAPH_PROP = {
   type: "string",
   description: 'Named graph (msh -g <name>). "" for the default graph. Leave out to show the graph last used in that project.'
 };
-var svg = (text2) => `data:image/svg+xml;base64,${Buffer.from(text2).toString("base64")}`;
+var svg = (text3) => `data:image/svg+xml;base64,${Buffer.from(text3).toString("base64")}`;
 var ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
 var mapMeta = {
   ui: { resourceUri: MAP_VIEW_URI },
@@ -15007,7 +15345,7 @@ async function serveMcp(cli, version) {
     child.stdin?.end(input ?? "");
   });
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run });
+  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader() });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "")
@@ -15022,6 +15360,38 @@ async function serveMcp(cli, version) {
     void handler(msg).then((reply) => reply && send(reply));
   }
 }
+function createInProcessMapReader() {
+  const stores = /* @__PURE__ */ new Map();
+  return (cwd, graph, withMap) => {
+    try {
+      const dir2 = resolve8(cwd);
+      if (!statSync7(dir2).isDirectory())
+        return { kind: "error", message: `not a directory: ${dir2}` };
+      const root = projectRoot(dir2);
+      const name = graph && graph !== "main" ? graph : void 0;
+      if (root === null || !Store.has(root, name)) {
+        if (root !== null)
+          stores.delete(`${root}\0${name ?? ""}`);
+        return { kind: "absent", message: missingGraphMessage(root, name) };
+      }
+      const key = `${root}\0${name ?? ""}`;
+      let store = stores.get(key);
+      if (!store) {
+        store = new Store(root, name ?? null);
+        if (stores.size >= 64)
+          stores.delete(stores.keys().next().value);
+        stores.set(key, store);
+      }
+      const events = store.events();
+      if (!withMap)
+        return { kind: "status", text: renderStatus(deriveState(events), events, name ?? "") };
+      const map = buildMapData(events, store.graph);
+      return map ? { kind: "map", map } : { kind: "absent", message: `no graph: ${mshCommand("plan", name ?? "")} first` };
+    } catch (error) {
+      return { kind: "error", message: clip2(error instanceof Error ? error.message : String(error), 4e3) };
+    }
+  };
+}
 var clip2 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
 var parseJson2 = (s) => {
   try {
@@ -15030,8 +15400,23 @@ var parseJson2 = (s) => {
     return null;
   }
 };
-function mcpHandler({ version, run }) {
-  const graphArgs = (graph) => typeof graph === "string" && graph !== "" ? ["-g", graph] : [];
+var text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
+function commandMapReader(run) {
+  return async (cwd, graph, withMap) => {
+    const args = ["-C", cwd, ...graph ? ["-g", graph] : [], ...withMap ? ["map", "--json"] : ["status"]];
+    const r = await run(args, cwd, 3e4, void 0, true);
+    if (r.code === USAGE_EXIT)
+      return { kind: "absent", message: text2(r).split("\n")[0].replace(/^msh: /, "") };
+    if (!withMap)
+      return r.code === 0 ? { kind: "status", text: text2(r) } : { kind: "error", message: clip2(text2(r), 4e3) };
+    const map = parseJson2(r.code === 0 ? r.stdout : "");
+    if (Array.isArray(map?.nodes))
+      return { kind: "map", map };
+    const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip2(r.stderr.trim(), 2e3)}` : ""}`;
+    return { kind: "error", message: `Could not build the map (${why})` };
+  };
+}
+function mcpHandler({ version, run, readMap = commandMapReader(run) }) {
   const given = (cwd) => typeof cwd === "string" && cwd !== "";
   const target = (cwd, graph) => {
     const chosen = typeof graph === "string";
@@ -15040,38 +15425,29 @@ function mcpHandler({ version, run }) {
     return { cwd: dir2, graph: chosen ? g : recentFor(dir2)?.graph };
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
-  const absent = (r) => r.code === USAGE_EXIT;
-  const firstLine = (t) => t.split("\n")[0].replace(/^msh: /, "");
-  const text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
   async function mapTool(args, withMap) {
     const picked = target(args.cwd, args.graph);
     const { cwd } = picked;
-    const read = (gr) => run(["-C", cwd, ...graphArgs(gr), ...withMap ? ["map", "--json"] : ["status"]], cwd, 3e4, void 0, true);
     let graph = picked.graph;
-    let r = await read(graph);
-    if (absent(r) && graph !== void 0 && typeof args.graph !== "string") {
+    let r = await readMap(cwd, graph, withMap);
+    if (r.kind === "absent" && graph !== void 0 && typeof args.graph !== "string") {
       graph = void 0;
-      r = await read(void 0);
+      r = await readMap(cwd, void 0, withMap);
     }
-    const selection = { cwd, picked: given(args.cwd), graph: absent(r) && typeof args.graph !== "string" ? null : graph ?? "" };
-    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, absent(r)) };
+    const selection = { cwd, picked: given(args.cwd), graph: r.kind === "absent" && typeof args.graph !== "string" ? null : graph ?? "" };
+    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, r.kind === "absent") };
     const failed = (message, isError) => ({
       content: [{ type: "text", text: message }],
       structuredContent: { ...base, live: false, open: true, error: message },
       ...isError ? { isError: true } : {}
     });
-    if (absent(r))
-      return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${firstLine(text2(r))}`, false);
-    if (!withMap) {
-      if (r.code !== 0)
-        return failed(clip2(text2(r), 4e3), true);
-      return { content: [{ type: "text", text: text2(r) }], structuredContent: { ...base, status: text2(r) } };
-    }
-    const map = parseJson2(r.code === 0 ? r.stdout : "");
-    if (!Array.isArray(map?.nodes)) {
-      const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip2(r.stderr.trim(), 2e3)}` : ""}`;
-      return failed(`Could not build the map (${why})`, true);
-    }
+    if (r.kind === "absent")
+      return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${r.message}`, false);
+    if (r.kind === "error")
+      return failed(r.message, true);
+    if (r.kind === "status")
+      return { content: [{ type: "text", text: r.text }], structuredContent: { ...base, status: r.text } };
+    const { map } = r;
     return {
       content: [{ type: "text", text: `Map data for ${cwd}${graph ? ` (graph ${graph})` : ""}: ${map.nodes.length} node${map.nodes.length === 1 ? "" : "s"}.` }],
       structuredContent: { ...base, live: map.pace === "fast", open: map.pace !== "stop", map }
@@ -15139,7 +15515,7 @@ function mcpHandler({ version, run }) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync18, renameSync as renameSync4, rmSync as rmSync8, statSync as statSync6, writeFileSync as writeFileSync9 } from "node:fs";
+import { mkdirSync as mkdirSync6, readdirSync as readdirSync3, readFileSync as readFileSync17, rmSync as rmSync8, statSync as statSync8 } from "node:fs";
 import { join as join16 } from "node:path";
 var DIR = () => join16(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
@@ -15153,12 +15529,10 @@ function recordCall(session, call, at = Date.now()) {
     mkdirSync6(DIR(), { recursive: true });
     const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
     const file4 = recordPath2(session);
-    const tmp = `${file4}.${process.pid}.tmp`;
-    writeFileSync9(tmp, JSON.stringify(rec) + "\n");
-    renameSync4(tmp, file4);
+    replaceFile(file4, JSON.stringify(rec) + "\n");
     for (const f of readdirSync3(DIR())) {
       const p = join16(DIR(), f);
-      if (at - statSync6(p).mtimeMs > KEEP_MS)
+      if (at - statSync8(p).mtimeMs > KEEP_MS)
         rmSync8(p, { force: true });
     }
   } catch {
@@ -15166,7 +15540,7 @@ function recordCall(session, call, at = Date.now()) {
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync18(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync17(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -15174,7 +15548,7 @@ function lastCall(session) {
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync13, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync10 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync7, readFileSync as readFileSync18, writeFileSync as writeFileSync8 } from "node:fs";
 import { dirname as dirname5, join as join21 } from "node:path";
 
 // packages/t3code/dist/index.js
@@ -15789,7 +16163,7 @@ function nextForClient(store, opts, out) {
     return 0;
   }
   const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
-  const text2 = [
+  const text3 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
     ...tasks.flatMap((t) => [
       "",
@@ -15801,21 +16175,21 @@ function nextForClient(store, opts, out) {
     "",
     hint
   ].join("\n");
-  out(text2, { client: connector5.name, tasks, hint });
+  out(text3, { client: connector5.name, tasks, hint });
   return 0;
 }
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
     const path2 = join21(base, rel);
-    const now = existsSync13(path2) ? readFileSync19(path2, "utf8") : void 0;
+    const now = existsSync13(path2) ? readFileSync18(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
       states.push({ path: rel, state: "kept" });
     else {
       mkdirSync7(dirname5(path2), { recursive: true });
-      writeFileSync10(path2, content);
+      writeFileSync8(path2, content);
       states.push({ path: rel, state: "written" });
     }
   }
@@ -15869,131 +16243,10 @@ function connectT3Workflow(root, replace, out) {
   return 0;
 }
 
-// packages/cli/dist/render.js
-var MARK = {
-  pending: " ",
-  ready: "?",
-  claimed: "@",
-  running: "~",
-  succeeded: "\u2713",
-  cached: "\u2713",
-  failed: "\u2717",
-  blocked: "-",
-  skipped: "\xB7"
-};
-function statusJson(state) {
-  return {
-    planId: state.planId,
-    ...state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {},
-    nodes: Object.fromEntries([...state.nodes].map(([id, ns]) => {
-      const spec = state.graph?.nodes[id];
-      const route = spec && spec.agent !== void 0 ? routeOf(state.graph, spec) : void 0;
-      return [
-        id,
-        {
-          status: ns.status,
-          exitCode: ns.exitCode,
-          summary: ns.summary,
-          ...route ? { route, owner: ownerLabel(route) } : {},
-          ...ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {},
-          ...ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}
-        }
-      ];
-    }))
-  };
-}
-function renderStatus(state, events) {
-  if (!state.graph)
-    return "no graph";
-  const budget = state.graph.budget && events ? budgetLine(state, events) : "";
-  const counts = /* @__PURE__ */ new Map();
-  for (const ns of state.nodes.values())
-    counts.set(ns.status, (counts.get(ns.status) ?? 0) + 1);
-  const cost2 = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
-  const header = `${state.nodes.size} node${state.nodes.size === 1 ? "" : "s"}: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}${cost2 > 0 ? ` \xB7 agent cost $${cost2.toFixed(2)}` : ""}`;
-  const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
-  const rows = [...state.nodes].map(([id, ns]) => {
-    const node = state.graph.nodes[id];
-    let detail = "";
-    if (ns.status === "blocked")
-      detail = `needs ${(node.needs ?? []).join(", ")}`;
-    else if (ns.status === "ready" || ns.status === "claimed") {
-      const who = holderOf(ns) ? `${holderOf(ns)}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
-      detail = `${who}${oneLine(node.agent ?? "")}`;
-    } else if (ns.status === "running" && ns.startedAt)
-      detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
-    else if (ns.status === "failed" && ns.summary) {
-      const [first = "", ...more] = ns.summary.split("\n");
-      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
-      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${oneLine(first)}`, ...extra].join("\n");
-    } else if (ns.summary)
-      detail = lastLine(ns.summary);
-    const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
-    return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
-  });
-  const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `\u2717 reshape [${key}]: ${oneLine(reason, 200)}`);
-  return [header, ...budget ? [budget] : [], ...rows, ...reshapeFailures].join("\n");
-}
-function budgetLine(state, events) {
-  const use = budgetUse(events);
-  const over = overBudget(state.graph?.budget, use);
-  const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
-  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget")})` : " (reached)" : ""}`;
-}
-function renderTask(task, status) {
-  const lines = [`node: ${task.id}`, ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
-  if (task.team)
-    lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
-  if (task.note)
-    lines.push(`feedback on a previous attempt: ${task.note}`);
-  if (task.upstream.length > 0) {
-    lines.push("upstream:");
-    for (const u of task.upstream) {
-      lines.push(`  ${u.id} (${u.status}):`, ...u.summary.split("\n").map((l) => `    ${l}`));
-      if (u.result !== void 0)
-        lines.push(`    result: ${JSON.stringify(u.result)}`);
-      if (u.log)
-        lines.push(`    full output: ${u.log}`);
-    }
-  }
-  if (task.result)
-    lines.push(`result to hand over (JSON): ${task.result}`);
-  const cmd = finishCommands(task);
-  if (cmd) {
-    lines.push(`when finished: ${cmd.done}${task.result ? "  (or --result '<json>')" : ""}`, `if you cannot finish it: ${cmd.fail}`);
-  } else if (status) {
-    const holder = status.status === "claimed" ? `held by ${status.claimedBy ?? "the lead"}` : status.status;
-    lines.push(`assignment: ${holder}; you do not hold it, so there is no finish command for you.`);
-    if (task.planId && ["ready", "failed", "claimed"].includes(status.status)) {
-      lines.push(`lead only, to finish it yourself instead: ${mshCommand(`done ${task.id} --takeover --plan ${task.planId} --summary "..."`)}` + (status.status === "claimed" && status.claimedBy ? ` (ends ${status.claimedBy}'s assignment; their worktree changes are NOT applied)` : ""));
-    }
-  }
-  return lines.join("\n");
-}
-var oneLine = (s, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
-var lastLine = (s) => oneLine(s.split("\n").at(-1) ?? "");
-function renderMermaid(state) {
-  if (!state.graph)
-    return "flowchart TD";
-  const safe = (id) => `n_${id.replace(/[^a-zA-Z0-9_]/g, "_")}`;
-  const lines = ["flowchart TD"];
-  for (const [id, node] of Object.entries(state.graph.nodes)) {
-    const status = state.nodes.get(id)?.status ?? "pending";
-    const label = `${id}<br/>${node.agent !== void 0 ? "agent" : "run"} \xB7 ${status}`;
-    lines.push(`  ${safe(id)}${node.agent !== void 0 ? `{{"${label}"}}` : `["${label}"]`}:::${status}`);
-  }
-  for (const [id, node] of Object.entries(state.graph.nodes)) {
-    for (const dep of node.needs ?? [])
-      lines.push(`  ${safe(dep)} --> ${safe(id)}`);
-  }
-  lines.push("  classDef succeeded fill:#d4f7dc,stroke:#2b8a3e", "  classDef cached fill:#e7f5ff,stroke:#1971c2", "  classDef failed fill:#ffe3e3,stroke:#c92a2a", "  classDef blocked fill:#f1f3f5,stroke:#868e96,stroke-dasharray:4", "  classDef running fill:#fff3bf,stroke:#e67700", "  classDef ready fill:#f3d9fa,stroke:#9c36b5", "  classDef claimed fill:#f3d9fa,stroke:#9c36b5", "  classDef pending fill:#fff,stroke:#adb5bd");
-  return lines.join("\n");
-}
-
 // packages/cli/dist/members.js
-import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync11 } from "node:fs";
+import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync9 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname6, join as join22, resolve as resolve8 } from "node:path";
+import { basename as basename6, dirname as dirname6, join as join22, resolve as resolve9 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -16028,8 +16281,8 @@ var adapter = {
       throw new Error(`cmux new-split did not print a surface for ${name}: ${out.trim()}`);
     return surface;
   },
-  send(target, text2) {
-    cmux(["send", "--surface", target, "--paste", text2]);
+  send(target, text3) {
+    cmux(["send", "--surface", target, "--paste", text3]);
     execFileSync5("sleep", ["0.3"]);
     cmux(["send-key", "--surface", target, "enter"]);
   },
@@ -16101,8 +16354,8 @@ var adapter2 = {
     ]);
     return findField(parseJson(out), ["address"]) ?? unique;
   },
-  send(target, text2) {
-    hc(["send", "--json", "--", target, text2]);
+  send(target, text3) {
+    hc(["send", "--json", "--", target, text3]);
   },
   read(target, lines = 200) {
     const out = hc(["read", "--json", "--lines", String(lines), target]);
@@ -16158,8 +16411,8 @@ function orca(args) {
     raw = runTool(bin3(), [...args, "--json"]);
   } catch (err) {
     const e = err;
-    const text2 = [e.stdout, e.stderr].map((x) => x == null ? "" : String(x)).join("\n");
-    throw new OrcaError(`${e.message ?? "orca failed"} ${text2}`.trim(), /selector_not_found/.test(text2) ? "selector_not_found" : void 0);
+    const text3 = [e.stdout, e.stderr].map((x) => x == null ? "" : String(x)).join("\n");
+    throw new OrcaError(`${e.message ?? "orca failed"} ${text3}`.trim(), /selector_not_found/.test(text3) ? "selector_not_found" : void 0);
   }
   const env = parseJson(raw);
   if (env && env.ok === false)
@@ -16208,13 +16461,13 @@ var adapter3 = {
       throw new Error(`orca terminal create did not return a terminal handle for ${name}`);
     return handle;
   },
-  send(target, text2) {
-    orca(["terminal", "send", "--terminal", target, "--text", text2, "--enter"]);
+  send(target, text3) {
+    orca(["terminal", "send", "--terminal", target, "--text", text3, "--enter"]);
   },
   read(target, lines = 200) {
     const out = orca(["terminal", "read", "--terminal", target, "--screen"]);
-    const text2 = findTail(out) ?? findField(out, ["text", "screen", "content", "output", "preview"]) ?? "";
-    return text2.split("\n").slice(-lines).join("\n");
+    const text3 = findTail(out) ?? findField(out, ["text", "screen", "content", "output", "preview"]) ?? "";
+    return text3.split("\n").slice(-lines).join("\n");
   },
   alive(target) {
     try {
@@ -16243,7 +16496,7 @@ var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
-import { readFileSync as readFileSync20 } from "node:fs";
+import { readFileSync as readFileSync19 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -16281,28 +16534,28 @@ function bootMessage(env) {
   const file4 = env.MSHR_BOOT_FILE;
   if (!file4)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text2 = readFileSync20(file4, "utf8");
-  if (text2.trim().length === 0)
+  const text3 = readFileSync19(file4, "utf8");
+  if (text3.trim().length === 0)
     throw new Error(`boot file ${file4} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
   const shim = env.PATH?.split(":").find((d) => /(?:^|\/)\.mshr(?:\/graphs\/[^/]+)?\/bin$/.test(d));
   if (vars.length === 0 && !shim)
-    return text2;
+    return text3;
   const msh = shim ? shellQuote(`${shim}/msh`) : "msh";
   return `Your shell does not have mshr's environment. Wherever these instructions say \`msh\`, run:
   env ${vars.join(" ")} ${msh}
 (for example: env ${vars.join(" ")} ${msh} status)
 
-` + text2;
+` + text3;
 }
 var WORKING = /* @__PURE__ */ new Set(["preparing", "queued", "starting", "running"]);
 var ENDED_RUN = /* @__PURE__ */ new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
-function threadStatus(thread, text2 = "") {
+function threadStatus(thread, text3 = "") {
   const t = typeof thread === "string" || thread === void 0 ? { status: thread } : thread;
   if (t.archived === true)
     return { state: "exited" };
   const s = (t.status ?? "").toLowerCase();
-  const asked = text2.match(/Waiting for \d+ answers?\.?/i)?.[0];
+  const asked = text3.match(/Waiting for \d+ answers?\.?/i)?.[0];
   if (s === "waiting" || (t.pendingRequestCount ?? 0) > 0 || asked) {
     return { state: "waiting", detail: `${asked ?? "waiting for an answer"} (answer it in T3 Code)` };
   }
@@ -16322,8 +16575,8 @@ function parseThreadId(out) {
   const json = parseJson(out);
   if (json !== void 0)
     return findField(json, ["threadId", "id"]);
-  const text2 = out.trim();
-  return /^\S+$/.test(text2) ? text2 : text2.match(/\b(?:thread[ :_-]*)?([0-9a-f]{8}-[0-9a-f-]{27})\b/i)?.[1];
+  const text3 = out.trim();
+  return /^\S+$/.test(text3) ? text3 : text3.match(/\b(?:thread[ :_-]*)?([0-9a-f]{8}-[0-9a-f-]{27})\b/i)?.[1];
 }
 var adapter4 = {
   name: "t3code",
@@ -16344,8 +16597,8 @@ var adapter4 = {
       throw new Error(`t3 thread start did not print a thread id for ${name}: ${out.trim()}`);
     return id;
   },
-  send(target, text2) {
-    t3(["thread", "send", "--json", target, "-"], text2);
+  send(target, text3) {
+    t3(["thread", "send", "--json", target, "-"], text3);
   },
   read(target, lines = 200) {
     const messages = Math.min(Math.max(lines, 10), 200);
@@ -16463,11 +16716,11 @@ async function membersUp(store, opts) {
   const graph = deriveState(store.events()).graph;
   const owns = graph?.teams?.[opts.team]?.owns ?? [];
   const command = MEMBER_AGENTS[opts.agent] ?? opts.agent;
-  const term = opts.term.startsWith(".") ? resolve8(opts.term) : opts.term;
+  const term = opts.term.startsWith(".") ? resolve9(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
       const bootFile = join22(store.runDir(`_member-${who.name}`), "boot.md");
-      writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      writeFileSync9(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
         name: who.name,
@@ -16548,7 +16801,7 @@ function mshShimDir(store) {
   const self = fileURLToPath2(import.meta.url);
   const cli = basename6(self) === "members.js" ? join22(dirname6(self), "index.js") : self;
   const shim = join22(dir2, "msh");
-  writeFileSync11(shim, `#!/bin/sh
+  writeFileSync9(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
@@ -16556,7 +16809,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync21(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync20(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file4 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
@@ -16659,15 +16912,8 @@ var openForEdit = () => Store.find(process.cwd()) || projectRoot(process.cwd()) 
 function requireStore() {
   const store = Store.find(process.cwd());
   if (!store) {
-    const root = projectRoot(process.cwd());
-    if (root !== null) {
-      const names = Store.graphs(root);
-      if (graphName() && Store.has(root)) {
-        throw new UsageError(`named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${root}; this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`);
-      }
-      throw new UsageError(`no ${graphName() ? `graph ${graphName()}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`);
-    }
-    throw new UsageError(`no .mshr/ found. run \`${mshCommand("plan")} <file>\` first`);
+    const source = process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH";
+    throw new UsageError(missingGraphMessage(projectRoot(process.cwd()), graphName(), source));
   }
   return opened(store);
 }
@@ -16687,7 +16933,7 @@ async function main(argv) {
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
   if (values.dir !== void 0) {
-    process.chdir(resolve9(values.dir));
+    process.chdir(resolve10(values.dir));
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }
@@ -16698,8 +16944,8 @@ async function main(argv) {
       delete process.env.MSHR_GRAPH;
   }
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync21(values.file, "utf8").trim() : void 0;
-  const text2 = () => fileText() ?? rest.join(" ");
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync20(values.file, "utf8").trim() : void 0;
+  const text3 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const workerWarnings = /* @__PURE__ */ new Set();
   const warnWorker = (message) => {
@@ -16709,9 +16955,9 @@ async function main(argv) {
     console.error(`msh: ${message}`);
   };
   const startWorker = (store, plan) => spawnWorker(store, plan, warnWorker);
-  const out = (text3, data) => {
+  const out = (text4, data) => {
     const output = workerWarnings.size && data && typeof data === "object" ? { ...data, workerWarnings: [...workerWarnings] } : data;
-    console.log(json ? JSON.stringify(output) : text3);
+    console.log(json ? JSON.stringify(output) : text4);
   };
   if (values.version)
     return console.log(VERSION), 0;
@@ -16743,7 +16989,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync21(path2, "utf8"));
+        process.stdout.write(readFileSync20(path2, "utf8"));
       return 0;
     }
     case "init": {
@@ -16852,9 +17098,9 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
     }
     case "note": {
       const store = requireStore();
-      if (!values.role || !text2())
+      if (!values.role || !text3())
         throw new UsageError(`usage: ${mshCommand("note")} --role <r> "text"|--file f [--as me]`);
-      addNote(store, values.role, text2(), values.as ?? "lead");
+      addNote(store, values.role, text3(), values.as ?? "lead");
       out(`noted for role ${values.role}`, { ok: true });
       return 0;
     }
@@ -16862,15 +17108,15 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       const store = requireStore();
       if (!values.role)
         throw new UsageError(`usage: ${mshCommand("notes")} --role <r>`);
-      const text3 = readNotes(store, values.role, 1e5);
-      out(text3 || `no notes for role ${values.role}`, { role: values.role, notes: text3 });
+      const text4 = readNotes(store, values.role, 1e5);
+      out(text4 || `no notes for role ${values.role}`, { role: values.role, notes: text4 });
       return 0;
     }
     case "ask": {
       const store = requireStore();
-      if (!values.role || !text2())
+      if (!values.role || !text3())
         throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
-      const question = addQuestion(store, values.role, text2(), callerOf(values.as, values.session), values.wait);
+      const question = addQuestion(store, values.role, text3(), callerOf(values.as, values.session), values.wait);
       if (!question)
         throw new UsageError("no graph");
       const { id, planId: plan } = question;
@@ -17012,7 +17258,7 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
       const exported = { ...clean, nodes };
       const yamlText = (0, import_yaml3.stringify)(exported);
       if (rest[0]) {
-        writeFileSync12(rest[0], yamlText);
+        writeFileSync10(rest[0], yamlText);
         out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
       } else
         process.stdout.write(json ? JSON.stringify(exported) + "\n" : yamlText);
@@ -17057,7 +17303,7 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
       const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
       const summary = fileText() ?? values.summary;
       let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync21(values["result-file"], "utf8") : values.result;
+      const raw = values["result-file"] !== void 0 ? readFileSync20(values["result-file"], "utf8") : values.result;
       if (raw !== void 0) {
         try {
           result = JSON.parse(raw);
@@ -17105,8 +17351,8 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
         process.stdout.write(html);
         return 0;
       }
-      const file4 = resolve9(values.out ?? join23(store.dir, "map.html"));
-      writeFileSync12(file4, html);
+      const file4 = resolve10(values.out ?? join23(store.dir, "map.html"));
+      writeFileSync10(file4, html);
       if (values.open)
         openFile(file4);
       out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
@@ -17165,7 +17411,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       if (values.log) {
         let log2 = "";
         try {
-          log2 = readFileSync21(store.logPath(id), "utf8");
+          log2 = readFileSync20(store.logPath(id), "utf8");
         } catch {
         }
         if (json)

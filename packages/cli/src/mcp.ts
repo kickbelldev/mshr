@@ -1,20 +1,23 @@
 import { execFile } from "node:child_process";
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import type { MapData } from "@mshr/core";
+import { buildMapData, deriveState, mshCommand, projectRoot, Store, type MapData } from "@mshr/core";
 import { isMapViewUri, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
-import { USAGE_EXIT } from "./input.js";
+import { renderStatus } from "./render.js";
+import { missingGraphMessage, USAGE_EXIT } from "./input.js";
 import { APP_ICON } from "./mcp-icons.js";
-import { recentFor, recentProjects, recordProject } from "./recent.js";
+import { recentFor, recentProjects } from "./recent.js";
 
 /**
  * msh mcp: msh CLI를 감싼 얇은 로컬 MCP 서버 (stdio, 한 줄에 JSON-RPC 메시지 하나).
  *
  * 셸이 없는 데스크톱 앱(Claude 데스크톱의 채팅, ChatGPT 데스크톱)에서도 msh를 쓰게 하고,
  * 실행 지도(msh map)를 MCP Apps 화면(@mshr/ui)으로 내려준다. Claude는 이 화면을 대화 안이나 사이드 패널에,
- * ChatGPT는 사이드바 앱으로 띄운다. 도구는 모두 msh 명령을 그대로 부른다 (상태·규칙은 CLI 한 곳에만).
+ * ChatGPT는 사이드바 앱으로 띄운다. 명령은 CLI로 실행하고 지도 조회는 같은 Core와 상태 렌더러를 쓴다.
  */
 
 type Json = Record<string, unknown>;
@@ -99,7 +102,7 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
     });
 
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run });
+  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader() });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "") continue;
@@ -115,7 +118,45 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
   }
 }
 
+export type MapReadResult =
+  | { kind: "status"; text: string }
+  | { kind: "map"; map: MapData }
+  | { kind: "absent"; message: string }
+  | { kind: "error"; message: string };
+export type MapReader = (cwd: string, graph: string | undefined, withMap: boolean) => Promise<MapReadResult> | MapReadResult;
+
+export function createInProcessMapReader(): MapReader {
+  const stores = new Map<string, Store>();
+  return (cwd, graph, withMap) => {
+    try {
+      const dir = resolve(cwd);
+      if (!statSync(dir).isDirectory()) return { kind: "error", message: `not a directory: ${dir}` };
+      const root = projectRoot(dir);
+      const name = graph && graph !== "main" ? graph : undefined;
+      if (root === null || !Store.has(root, name)) {
+        if (root !== null) stores.delete(`${root}\0${name ?? ""}`);
+        return { kind: "absent", message: missingGraphMessage(root, name) };
+      }
+
+      const key = `${root}\0${name ?? ""}`;
+      let store = stores.get(key);
+      if (!store) {
+        store = new Store(root, name ?? null);
+        if (stores.size >= 64) stores.delete(stores.keys().next().value!);
+        stores.set(key, store);
+      }
+      const events = store.events();
+      if (!withMap) return { kind: "status", text: renderStatus(deriveState(events), events, name ?? "") };
+      const map = buildMapData(events, store.graph);
+      return map ? { kind: "map", map } : { kind: "absent", message: `no graph: ${mshCommand("plan", name ?? "")} first` };
+    } catch (error) {
+      return { kind: "error", message: clip(error instanceof Error ? error.message : String(error), 4000) };
+    }
+  };
+}
+
 type Deps = {
+  readMap?: MapReader;
   version: string;
   /** peek: 화면이 스스로 읽는 조회 (에이전트의 호출로 적지 않는다) */
   run: (args: string[], cwd: string, timeoutMs: number, input?: string, peek?: boolean) => Promise<RunResult>;
@@ -132,9 +173,23 @@ const parseJson = (s: string): unknown => {
   }
 };
 
-/** 메시지 하나에 대한 응답 (알림이면 undefined). 테스트에서 run을 바꿔 끼운다. */
-export function mcpHandler({ version, run }: Deps) {
-  const graphArgs = (graph: unknown) => (typeof graph === "string" && graph !== "" ? ["-g", graph] : []);
+const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
+
+function commandMapReader(run: Deps["run"]): MapReader {
+  return async (cwd, graph, withMap) => {
+    const args = ["-C", cwd, ...(graph ? ["-g", graph] : []), ...(withMap ? ["map", "--json"] : ["status"])];
+    const r = await run(args, cwd, 30_000, undefined, true);
+    if (r.code === USAGE_EXIT) return { kind: "absent", message: text(r).split("\n")[0]!.replace(/^msh: /, "") };
+    if (!withMap) return r.code === 0 ? { kind: "status", text: text(r) } : { kind: "error", message: clip(text(r), 4000) };
+    const map = parseJson(r.code === 0 ? r.stdout : "") as MapData | null;
+    if (Array.isArray(map?.nodes)) return { kind: "map", map };
+    const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip(r.stderr.trim(), 2000)}` : ""}`;
+    return { kind: "error", message: `Could not build the map (${why})` };
+  };
+}
+
+/** 메시지 하나에 대한 응답 (알림이면 undefined). */
+export function mcpHandler({ version, run, readMap = commandMapReader(run) }: Deps) {
   // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
   const given = (cwd: unknown): cwd is string => typeof cwd === "string" && cwd !== "";
   // 지도가 볼 프로젝트와 그래프: 받은 것, 아니면 최근에 msh를 쓴 프로젝트.
@@ -149,14 +204,6 @@ export function mcpHandler({ version, run }: Deps) {
   };
   const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   /**
-   * 볼 그래프가 없다: 프로젝트(.mshr/)나 그래프가 없거나 아직 계획 전이다. msh는 이런 사용 오류를 종료 코드 2로 끝낸다.
-   * 두 도구가 이 한 가지 판정만 쓴다 (기본 그래프로 돌아갈지, 오류로 보일지).
-   */
-  const absent = (r: RunResult) => r.code === USAGE_EXIT;
-  const firstLine = (t: string) => t.split("\n")[0]!.replace(/^msh: /, "");
-  const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
-
-  /**
    * 지도 조회. 무엇을 볼지(target) → 읽기(물려받은 환경 없이) → 결과 한 가지 모양으로.
    * mshr_map은 에이전트가 부르는 도구다: 상태 글과 볼 대상만 돌려주고 화면을 띄운다.
    * 화면은 그 결과로 볼 대상을 정한 뒤 MAP_DATA_TOOL을 불러 지도 데이터(structuredContent.map)와 다시 읽을 간격을 받는다.
@@ -164,17 +211,16 @@ export function mcpHandler({ version, run }: Deps) {
   async function mapTool(args: Json, withMap: boolean): Promise<MapResult> {
     const picked = target(args.cwd, args.graph);
     const { cwd } = picked;
-    const read = (gr: string | undefined) => run(["-C", cwd, ...graphArgs(gr), ...(withMap ? ["map", "--json"] : ["status"])], cwd, 30_000, undefined, true);
     let graph = picked.graph;
-    let r = await read(graph);
+    let r = await readMap(cwd, graph, withMap);
     // 최근 기록에서 고른 그래프가 그새 지워졌으면 기본 그래프로 다시 본다 (없는 그래프에 묶여 오류만 보이지 않게).
     // 그래프가 없을 때만이다: 큰 그래프를 읽다 시간이 넘친 것 같은 일시적 실패로는 보던 그래프를 바꾸지 않는다.
-    if (absent(r) && graph !== undefined && typeof args.graph !== "string") {
+    if (r.kind === "absent" && graph !== undefined && typeof args.graph !== "string") {
       graph = undefined;
-      r = await read(undefined);
+      r = await readMap(cwd, undefined, withMap);
     }
-    const selection = { cwd, picked: given(args.cwd), graph: absent(r) && typeof args.graph !== "string" ? null : graph ?? "" };
-    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, absent(r)) };
+    const selection = { cwd, picked: given(args.cwd), graph: r.kind === "absent" && typeof args.graph !== "string" ? null : graph ?? "" };
+    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, r.kind === "absent") };
     // 실패는 한 모양으로: 이유(error), 오류인지. 그래프가 생기거나 일시적 실패가 풀리면 보이도록 화면은 계속 다시 읽는다.
     const failed = (message: string, isError: boolean) => ({
       content: [{ type: "text", text: message }],
@@ -182,18 +228,10 @@ export function mcpHandler({ version, run }: Deps) {
       ...(isError ? { isError: true } : {}),
     });
     // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때, 계획 전 등).
-    if (absent(r)) return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${firstLine(text(r))}`, false);
-    if (!withMap) {
-      if (r.code !== 0) return failed(clip(text(r), 4000), true);
-      return { content: [{ type: "text", text: text(r) }], structuredContent: { ...base, status: text(r) } };
-    }
-    // msh map --json의 출력이다 (core의 buildMapData). 잘린 출력은 nodes가 없어 아래에서 걸러진다.
-    const map = parseJson(r.code === 0 ? r.stdout : "") as MapData | null;
-    if (!Array.isArray(map?.nodes)) {
-      // 지도를 못 만들었다 (출력이 너무 큼 등). stdout(잘린 지도일 수 있다)은 싣지 않는다.
-      const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip(r.stderr.trim(), 2000)}` : ""}`;
-      return failed(`Could not build the map (${why})`, true);
-    }
+    if (r.kind === "absent") return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${r.message}`, false);
+    if (r.kind === "error") return failed(r.message, true);
+    if (r.kind === "status") return { content: [{ type: "text", text: r.text }], structuredContent: { ...base, status: r.text } };
+    const { map } = r;
     // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터가 정한다 (core의 paceOf: Claude 패널도 같은 값을 쓴다).
     return {
       content: [{ type: "text", text: `Map data for ${cwd}${graph ? ` (graph ${graph})` : ""}: ${map.nodes.length} node${map.nodes.length === 1 ? "" : "s"}.` }],

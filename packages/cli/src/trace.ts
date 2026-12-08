@@ -1,6 +1,7 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { replaceFile } from "@mshr/core";
 import { stateHome } from "./recent.js";
 
 /**
@@ -28,9 +29,7 @@ export function recordCall(session: string, call: Omit<CallRecord, "id" | "at">,
     mkdirSync(DIR(), { recursive: true });
     const rec: CallRecord = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
     const file = recordPath(session);
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(rec) + "\n");
-    renameSync(tmp, file); // 한 번에 바뀐다: 읽는 쪽이 반쯤 쓴 기록을 보지 않는다
+    replaceFile(file, JSON.stringify(rec) + "\n");
     for (const f of readdirSync(DIR())) {
       const p = join(DIR(), f);
       if (at - statSync(p).mtimeMs > KEEP_MS) rmSync(p, { force: true });
