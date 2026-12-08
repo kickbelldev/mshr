@@ -121,14 +121,14 @@ agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/s
 2. **잠금은 빼앗기지 않는다.** 잠금은 그래프마다 하나(graph.lock)와 본 트리에 하나(tree.lock)다. 둘 다 소유자를 적은 디렉터리를 rename해 원자적으로 잡힌다. 살아 있는 소유자의 것은 얼마나 오래 쥐고 있든 누구도 지우지 않고, 각자 자기 것만 푼다. 같은 호스트에서 소유자 프로세스가 죽었을 때만 치우며, 죽은 잠금 X를 지울 권리는 `X.reclaim-<그 소유자 id>` 잠금을 잡은 한 프로세스에게만 있다: 확인한 잠금과 지우는 잠금이 늘 같다.
 3. **결과는 지금 배정만 낸다.** 완료와 실패는 지금 배정의 token(또는 리드의 takeover)으로만 기록된다. `msh done`은 배정 확인부터 완료 기록까지 잠금 하나 안에서 한 번 읽은 상태로 하므로, 그 사이 배정, 노드 정의, 그래프 판이 바뀔 수 없다.
 4. **옛 판의 결정은 실행되지 않는다.** 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)은 그래프 판을 올린다. 워커는 고른 판이 그대로이고 노드가 아직 pending일 때만 start를 기록하고, 그 뒤에만 프로세스를 띄운다.
-5. **본 트리는 Git이 쓰고, 다시 해도 같다.** 멤버 worktree의 변경은 계획(바뀌는 경로와, 지금 본 트리에 얹기 전후의 트리 객체)을 stage에 기록한 뒤 `git read-tree -m -u`로 설치한다. 줄 끝 변환, 심볼릭 링크와 상위 경로, 디렉터리와 파일 교체, 추적하지 않는 파일 보호, 파일 권한(실행 비트는 계획대로, 나머지는 umask)은 `git checkout`과 같은 규칙을 따른다. msh는 파일을 직접 쓰거나 chmod하지 않는다. 계획의 두 트리는 반영이 확인될 때까지 배정마다 따로 `refs/mshr/plans/<token>/<커밋>`에 ref로 붙잡아 둬 `git gc`가 치우지 않는다. 계획과 설치는 본 트리 잠금 안에서 하므로 이름 있는 그래프들도 차례로 쓴다. 중단 지점별로:
+5. **본 트리는 Git이 쓰고, 다시 해도 같다.** 멤버 worktree의 변경은 계획(바뀌는 경로와, 지금 본 트리에 얹기 전후의 트리 객체)을 stage에 기록한 뒤 `git read-tree -m -u`로 설치한다. 줄 끝 변환, 심볼릭 링크와 상위 경로, 디렉터리와 파일 교체, 추적하지 않는 파일 보호, 파일 권한(실행 비트는 계획대로, 나머지는 umask)은 `git checkout`과 같은 규칙을 따른다. msh는 파일을 직접 쓰거나 chmod하지 않는다. 계획의 두 트리는 반영이 확인될 때까지 배정마다 따로 `refs/mshr/plans/<프로젝트>/<token>/<커밋>`에 ref로 붙잡아 둬 `git gc`가 치우지 않는다. 계획과 설치는 본 트리 잠금 안에서 하므로 이름 있는 그래프들도 차례로 쓴다. 중단 지점별로:
    - 커밋이나 산출물 확인 중에 멈춤: 아무것도 기록되지 않았고 본 트리는 그대로다.
    - stage 뒤, 설치 전에 멈춤, 또는 Git이 경로들을 차례로 바꾸는 사이에 멈춤: 본 트리의 각 경로는 계획의 전이거나 후다. 다시 done하면 나머지를 설치한다.
    - 설치 뒤, applied 전에 멈춤: 다시 done하면 이미 후라서 건너뛰고 체크포인트만 남긴다.
    - applied 뒤, finish 전에 멈춤: 다시 done하면 그 뒤 변경만 반영하고 끝낸다.
    - 계획을 세울 때 이미 겹치면(사용자 편집 포함): 아무것도 쓰지 않고 노드를 실패로 기록한다. 멤버의 변경은 커밋으로 남는다.
    - stage 뒤 설치하려는데 누가 같은 경로를 바꿔 전도 후도 아니면: 아무것도 더 기록하지 않고 배정과 stage를 그대로 둔다. 안내대로 `git restore`로 경로를 되돌리면 같은 `msh done`이 이어서 설치한다.
-6. **작업 공간은 배정에, 배정은 세션에 묶인다.** 반영할 worktree와 기준 커밋은 claim 때 기록된 값만 쓴다. 멤버는 배정을 하나만 쥔다: 쥔 배정이 있으면 `msh work`는 새 노드를 주지 않고 그 배정을 다시 보여 주므로, 끝나기 전에 그 worktree가 다른 배정을 위해 맞춰지지 않는다. 멤버 세션은 core의 `session.ts`가 만들고 찾고 끝낸다: 등록할 때 고유 세션 id를 주고, 세션과 worktree를 기록·준비한 뒤에만 터미널을 띄워 `MSHR_SESSION`으로 넘긴다 (그래서 등록이 끝나기 전에 그 세션으로 배정받을 길이 없다). 세션 id를 준 호출은 그 세션이 지금 등록돼 있을 때만 무엇이든 바꾸고, 주지 않은 호출은 새 세션 등록뿐이다 (살아 있는 같은 이름이 있으면 거절). claim은 이름과 세션을 함께 기록하고, 회수는 세션 단위로 하며, 멈췄거나 바뀐 세션은 claim하지도 token을 보지도 못한다. 세션 id가 없는 예전 members.json은 거절한다. worktree 경로도 고유 id로 나눈다 (`<그래프>/members/<멤버>/<세션>`, 헤드리스는 `<그래프>/runs/<노드>/<시도 id>`). 그래서 같은 이름으로 다시 띄운 멤버와 러너가 옛 세션의 배정이나 worktree를 건드리지 않는다. 세션은 등록할 때 일할 곳(자기 worktree 또는 본 트리)이 정해지고 바뀌지 않는다: 배정의 작업 공간은 팀의 지금 설정이 아니라 세션에서 나오고, 격리 방식이 다른 팀으로의 이동(`msh move`, `msh work --team`, 팀 합치기)은 거절한다 (열린 터미널이 그 자리에서 일하기 때문). 작업 보존 규칙은 `preserveWork` 하나다: 커밋하지 않은 수정과, 마지막으로 본 트리와 같았던 지점(`refs/mshr/clean/<id>`: 맞춘 스냅숏이나 반영된 커밋) 이후의 커밋은 `refs/mshr/kept/<세션 또는 시도 id>/<커밋>`에 붙잡는다. worktree를 다시 맞추기 전(`syncWorktree`), 지우기 전(`retireWorktree`, 지우는 길은 이것 하나), 반영이 충돌해 커밋을 알리는 때 이 규칙을 쓰고, 멤버와 헤드리스 실행이 같이 쓴다. 보존하지 못하면 맞추거나 지우지 않고 그 경로와 이유를 알리며, 그 worktree는 주인(멤버 세션 또는 실행 시도)과 함께 `.mshr/kept-worktrees.json`에 남고, 고친 뒤 `msh worktrees clean`이 남긴 것만 다시 정리한다 (살아 있는 세션과 실행은 건드리지 않는다). 기록과 재시도는 `worktree.ts`가 맡아 멤버와 헤드리스 실행이 같이 쓴다. 헤드리스 시도의 worktree는 start가 승인된 뒤에 만든다. 작업 공간 기록이 없는 예전 형식의 멤버 배정은 완료를 받지 않는다.
+6. **작업 공간은 배정에, 배정은 세션에 묶인다.** 반영할 worktree와 기준 커밋은 claim 때 기록된 값만 쓴다. 멤버는 배정을 하나만 쥔다: 쥔 배정이 있으면 `msh work`는 새 노드를 주지 않고 그 배정을 다시 보여 주므로, 끝나기 전에 그 worktree가 다른 배정을 위해 맞춰지지 않는다. 멤버 세션은 core의 `session.ts`가 만들고 찾고 끝낸다: 등록할 때 고유 세션 id를 주고, 세션과 worktree를 기록·준비한 뒤에만 터미널을 띄워 `MSHR_SESSION`으로 넘긴다 (그래서 등록이 끝나기 전에 그 세션으로 배정받을 길이 없다). 세션 id를 준 호출은 그 세션이 지금 등록돼 있을 때만 무엇이든 바꾸고, 주지 않은 호출은 새 세션 등록뿐이다 (살아 있는 같은 이름이 있으면 거절). claim은 이름과 세션을 함께 기록하고, 회수는 세션 단위로 하며, 멈췄거나 바뀐 세션은 claim하지도 token을 보지도 못한다. 세션 id가 없는 예전 members.json은 거절한다. worktree 경로도 고유 id로 나눈다 (`<그래프>/members/<멤버>/<세션>`, 헤드리스는 `<그래프>/runs/<노드>/<시도 id>`). 그래서 같은 이름으로 다시 띄운 멤버와 러너가 옛 세션의 배정이나 worktree를 건드리지 않는다. 세션은 등록할 때 일할 곳(자기 worktree 또는 본 트리)이 정해지고 바뀌지 않는다: 배정의 작업 공간은 팀의 지금 설정이 아니라 세션에서 나오고, 격리 방식이 다른 팀으로의 이동(`msh move`, `msh work --team`, 팀 합치기)은 거절한다 (열린 터미널이 그 자리에서 일하기 때문). 작업 보존 규칙은 `preserveWork` 하나다: 커밋하지 않은 수정과, 마지막으로 본 트리와 같았던 지점(`refs/mshr/clean/<프로젝트>/<id>`: 맞춘 스냅숏이나 반영된 커밋) 이후의 커밋은 `refs/mshr/kept/<프로젝트>/<세션 또는 시도 id>/<커밋>`에 붙잡는다. worktree를 다시 맞추기 전(`syncWorktree`), 지우기 전(`retireWorktree`, 지우는 길은 이것 하나), 반영이 충돌해 커밋을 알리는 때 이 규칙을 쓰고, 멤버와 헤드리스 실행이 같이 쓴다. 보존하지 못하면 맞추거나 지우지 않고 그 경로와 이유를 알리며, 그 worktree는 주인(멤버 세션 또는 실행 시도)과 함께 `.mshr/kept-worktrees.json`에 남고, 고친 뒤 `msh worktrees clean`이 남긴 것만 다시 정리한다 (살아 있는 세션과 실행은 건드리지 않는다). 기록과 재시도는 `worktree.ts`가 맡아 멤버와 헤드리스 실행이 같이 쓴다. 헤드리스 시도의 worktree는 start가 승인된 뒤에 만든다. 작업 공간 기록이 없는 예전 형식의 멤버 배정은 완료를 받지 않는다.
 7. **token은 쥔 쪽만 본다.** 상태 조회 출력(`msh show --json` 등)은 token과 반영 계획을 뺀 상태를 낸다. core API는 문자열 token이나 `takeover: true`와 `planId`의 조합만 받고, 토큰 없는 finish 기록은 워커의 실행 결과(running)와 대기 중 노드의 캐시·건너뛰기만 받는다. `msh task`는 `--as`가 없으면 멤버 터미널의 `MSHR_MEMBER`로 보고, 호출한 터미널의 세션 id(`MSHR_SESSION` 또는 `--session`)가 그 배정의 세션일 때만 token을 보여 준다 (core의 `viewTask`).
 
 보장하지 않는 것: Git이 파일 하나를 쓰는 도중에 프로세스가 죽어 그 파일이 비거나 일부만 남은 경우. 다시 done하면 충돌로 멈추고 (배정은 그대로 남는다), 안내에 나오는 `git restore --source=refs/mshr/plans/... --worktree -- <경로>`로 계획한 내용을 되돌려 놓은 뒤 다시 done한다. 설치 중에 멈추면 다시 done할 때까지 일부 경로만 바뀐 본 트리가 보인다. msh 밖에서 본 트리를 고치는 것은 잠금을 거치지 않으므로, Git이 확인한 직후와 쓰기 사이의 아주 짧은 틈은 막지 못한다 (그 밖의 겹침은 충돌로 알릴 뿐 합치지 않는다). 기존 파일의 0600 같은 권한은 `git checkout`처럼 umask로 바뀐다.
@@ -176,7 +176,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 세션 | 세션 id | `core/session.ts` | `joinSession`(msh work), `startSessions`(members up) | `currentSession`, `loadMembers`(읽기 전용) | `joinSession`(팀·역할), `moveSession`, `markIdle`, 맞추기(`reconcileMembers`가 `editMembers`로 같은 세션의 바뀐 칸만) | `stopSessions`, 같은 이름 재등록 | CLI는 터미널 띄우기·닫기 콜백과 출력만 |
 | 배정(claim) | 배정 token | `core/assign.ts` (`decide`/`transition`), `core/agent.ts` (`claimNext`, `viewTask`, `completeAgent`, `failAgent`), `core/client.ts` (`claimForClient`) | `claimNext`가 `decide`로 (리드의 클라이언트 몫은 `claimForClient`가 `claimNext`로) | `viewTask`(token은 쥔 세션만), `finishable`, `held` | `stage`, `applied` (`transition`) | `finish`, `fail`, `revoke`(노드 id 또는 세션 id), `takeover` | `agent.ts`, `client.ts`, `session.ts`, CLI `msh release` |
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
-| 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/` | | 사람이 직접 (`git update-ref -d`) | 멤버, 헤드리스 실행 |
+| 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
+| 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `engine.ts` |
@@ -229,6 +230,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh projects` / `msh last` | 최근 사용한 프로젝트 목록 / 현재 세션·프로젝트의 마지막 대상 조회 |
 | `msh unlock [--corrupt-worker]` | 죽은 잠금·워커 소유권 기록 정리 (`--corrupt-worker`는 손상된 `worker.pid`만 정리) |
 | `msh worktrees [clean]` | 보존에 실패해 남긴 worktree 목록 조회 및 `clean`으로 재정리 |
+| `msh gc [--dry-run] [--kept] [--days 7]` | 참조 없는 오래된 캐시 항목, 지워진 노드의 실행 폴더, 지난 배정 파일, 남은 임시 파일, 주인 없는 `refs/mshr/clean/*`·`refs/mshr/plans/*`를 정리하고 `git worktree prune` 실행 (`--dry-run`은 목록만, `--kept`는 `refs/mshr/kept/*`도 삭제) |
 
 `msh run`은 실패/막힘 상태를 지우고 그래프 전체를 다시 평가한다. 캐시가 같은 노드를 건너뛰므로, 코드를 고친 뒤 다시 실행하면 바뀐 부분만 돈다. 워커는 실행할 노드가 없으면(agent 노드 대기 포함) 종료하고, `msh done`이 다시 띄운다.
 
@@ -318,7 +320,7 @@ nodes:
 
 ### 여러 그래프
 
-`msh plan <file> -g <name>`으로 이름 있는 그래프를 나란히 둔다. 상태는 `.mshr/graphs/<name>/`에 따로 있고, 명령은 `msh -g <name> ...` 또는 `MSHR_GRAPH`로 고른다. 다른 파일에서 온 그래프를 덮어쓰는 plan은 `--replace` 없이는 거부한다.
+`msh plan <file> -g <name>`으로 이름 있는 그래프를 나란히 둔다. 그래프 이름은 경로 구분자(`/`, `\`), `.`, `..`, 제어 문자가 없는 단일 이름만 허용한다. 상태는 `.mshr/graphs/<name>/`에 따로 있고, 명령은 `msh -g <name> ...` 또는 `MSHR_GRAPH`로 고른다. 다른 파일에서 온 그래프를 덮어쓰는 plan은 `--replace` 없이는 거부한다.
 
 ### 터미널 어댑터
 
@@ -355,7 +357,8 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
   graph.json               plan·patch 뒤 갱신하는 그래프 사본
   events.jsonl             모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
   runs/<node>/             노드별 출력(log), 프롬프트, 결과, 캐시 판단 이유(key.json), claim-files.json, _member-<name>/boot.md
-  cache/<hash>.{json,log}  콘텐츠 주소 캐시 항목과 저장된 로그
+  cache/<hash>.{json,log}  콘텐츠 주소 캐시 항목과 저장된 로그 (참조 없는 오래된 항목은 msh gc가 지운다)
+  tmp/                     Git 임시 인덱스(index-*)와 멤버 임시 메모 파일
   graphs/<name>/           이름 있는 그래프별 상태 (같은 구조)
   members.json             팀 멤버 세션 정보
   notes/                   역할별 공유 노트

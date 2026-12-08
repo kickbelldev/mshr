@@ -30,7 +30,9 @@ import {
   addNote,
   readNotes,
   loadAdapter,
+  assertValidGraphName,
   graphName,
+  InvalidGraphNameError,
   explainNode,
   renderExplanation,
   budgetUse,
@@ -45,9 +47,13 @@ import {
   type Caller,
   currentSession,
   editTeam,
+  keptRefPrefix,
   keptWorktrees,
   retryKeptWorktrees,
+  gcStore,
+  type GcResult,
   sharePaths,
+  shellQuote,
   projectRoot,
   finishCommands,
 } from "@mshr/core";
@@ -145,6 +151,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
   msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
   msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
                                (only those: live members and runs are not touched)
+  msh gc [--dry-run] [--kept] [--days 7]   prune old cache entries, stale run files, and orphaned git refs
+                               (--kept also removes refs/mshr/kept/*, the saved unapplied work)
 
 Setup
   msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
@@ -184,6 +192,7 @@ function helpFor(command: string): string {
  * 도움말처럼 그래프를 열지 않은 명령은 아무것도 남기지 않는다.
  */
 let used: Store | undefined;
+let skipBookkeeping = false;
 const opened = (store: Store): Store => (used = store);
 
 /** plan: 그래프를 열거나, 없으면 이 프로젝트(가장 가까운 루트, 없으면 지금 폴더)에 만든다. */
@@ -204,6 +213,30 @@ function requireStore(): Store {
   return opened(store);
 }
 
+/** msh gc의 사람용 출력. */
+function gcText(r: GcResult, store: Store, opts: { kept: boolean; days?: string; dir?: string; pinGraph: boolean }): string {
+  const parts: [number, string, string][] = [
+    [r.cacheRemoved.length, "cache entry", "cache entries"],
+    [r.runDirsRemoved.length, "run folder of a removed node", "run folders of removed nodes"],
+    [r.claimFilesRemoved.length, "file of an earlier claim", "files of earlier claims"],
+    [r.tmpFilesRemoved.length, "temp file", "temp files"],
+    [r.cleanRefsRemoved.length, "orphaned refs/mshr/clean ref", "orphaned refs/mshr/clean refs"],
+    [r.planRefsRemoved.length, "orphaned refs/mshr/plans ref", "orphaned refs/mshr/plans refs"],
+    [r.keptRefsRemoved.length, "refs/mshr/kept ref", "refs/mshr/kept refs"],
+  ];
+  const graphArg = opts.pinGraph ? (store.graph ?? "main") : store.graph;
+  const baseCmd = opts.dir ? mshCommand("gc", store.graph ?? "main", opts.dir) : mshCommand("gc", graphArg);
+  const gitCmd = opts.dir ? `git -C ${shellQuote(opts.dir)}` : "git";
+  const daysFlag = opts.days !== undefined ? ` --days ${shellQuote(opts.days)}` : "";
+  const found = parts.filter(([n]) => n > 0).map(([n, one, many]) => `  ${n} ${n === 1 ? one : many}`);
+  const lines = found.length === 0 ? ["nothing to clean"] : [r.dryRun ? "would remove:" : "removed:", ...found];
+  if (r.dryRun && found.length > 0) lines.push(`run ${baseCmd}${daysFlag}${opts.kept ? " --kept" : ""} without --dry-run to remove them`);
+  if (r.keptRefs.length > 0 && !opts.kept) {
+    lines.push(`kept refs: ${r.keptRefs.length} preserved (inspect with \`${gitCmd} for-each-ref ${keptRefPrefix(store.root)}\`, or run \`${baseCmd}${daysFlag} --kept\` to delete)`);
+  }
+  return lines.join("\n");
+}
+
 function spawnWorker(store: Store, plan: string | undefined, warn: (message: string) => void): void {
   if (!plan) return;
   const worker = workerStatus(store);
@@ -216,18 +249,23 @@ function spawnWorker(store: Store, plan: string | undefined, warn: (message: str
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function main(argv: string[]): Promise<number> {
+  used = undefined;
+  skipBookkeeping = false;
   const { values, positionals } = parseCli(argv);
   const [command, ...rest] = positionals;
+  const explicitDir = values.dir !== undefined ? resolve(values.dir) : undefined;
+  const hasInheritedGraph = Boolean(process.env.MSHR_GRAPH);
+  const explicitGraph = values.graph !== undefined;
   // 명시한 것이 물려받은 것을 이긴다. -C <폴더>: 그 폴더의 프로젝트를 본다 (물려받은 MSHR_ROOT·MSHR_GRAPH는 쓰지 않는다).
   // 패널·MCP처럼 대상을 정해서 부르는 쪽은 늘 -C를 넘긴다: 멤버 세션 등에서 물려받은 환경이 그 대상을 덮지 못하게.
-  if (values.dir !== undefined) {
-    process.chdir(resolve(values.dir));
+  if (explicitDir !== undefined) {
+    process.chdir(explicitDir);
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }
   // 이름 있는 그래프: 하위 프로세스(워커, 멤버)도 같은 그래프를 보도록 환경 변수로 넘긴다. -g ""·-g main은 기본 그래프.
   if (values.graph !== undefined) {
-    if (values.graph && values.graph !== "main") process.env.MSHR_GRAPH = values.graph;
+    if (values.graph && values.graph !== "main") process.env.MSHR_GRAPH = assertValidGraphName(values.graph);
     else delete process.env.MSHR_GRAPH;
   }
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
@@ -253,6 +291,7 @@ async function main(argv: string[]): Promise<number> {
   if (values.version) return console.log(VERSION), 0;
   if (!command) return console.log(HELP), 0;
   if (values.help) return console.log(helpFor(command)), 0;
+  graphName();
 
   switch (command) {
     case "mcp": {
@@ -361,6 +400,19 @@ async function main(argv: string[]): Promise<number> {
       }
       const kept = keptWorktrees(store);
       out(kept.length === 0 ? "no kept worktrees" : kept.map((k) => `${k.path}  (${k.owner}): ${k.error}`).join("\n") + `\nretry: ${mshCommand("worktrees clean")}`, { kept });
+      return 0;
+    }
+
+    case "gc": {
+      if (values["dry-run"]) skipBookkeeping = true;
+      const store = requireStore();
+      let days: number | undefined;
+      if (values.days !== undefined) {
+        days = Number(values.days);
+        if (values.days.trim() === "" || !Number.isFinite(days) || days < 0) throw new UsageError("--days must be a non-negative number");
+      }
+      const r = gcStore(store, { dryRun: values["dry-run"] === true, kept: values.kept === true, ...(days !== undefined ? { days } : {}) });
+      out(gcText(r, store, { kept: values.kept === true, days: values.days, dir: explicitDir, pinGraph: explicitGraph || hasInheritedGraph || explicitDir !== undefined }), r);
       return 0;
     }
 
@@ -810,7 +862,7 @@ const NOT_A_CALL = new Set(["skill", "help", "projects", "mcp", "__worker", "las
 function traceCall(): void {
   const command = commandOf(process.argv.slice(2));
   const session = sessionOf();
-  if (!session || !used || command === undefined || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1") return;
+  if (skipBookkeeping || !session || !used || command === undefined || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1") return;
   recordCall(session, { dir: used.root, ...(used.graph ? { graph: used.graph } : {}), command });
 }
 
@@ -821,13 +873,14 @@ main(process.argv.slice(2)).then(
     // 그래프를 쓰거나 바꾸는 명령이 그래프가 있는 곳에서 끝나면 최근 프로젝트로 기록한다 (데스크톱 앱 사이드바가 쓴다).
     // 보기만 하는 명령은 기록하지 않는다: 열어 둔 화면의 자동 갱신이 다른 프로젝트를 맨 앞으로 올리지 않게.
     const command = commandOf(process.argv.slice(2));
-    if (code === 0 && used && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
+    if (!skipBookkeeping && code === 0 && used && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
       recordProject(used.root, Date.now(), used.graph);
     }
   },
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
-    process.exitCode = err instanceof UsageError || err instanceof MissingResult ? USAGE_EXIT : 1;
+    const parseError = err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS_");
+    process.exitCode = err instanceof UsageError || err instanceof MissingResult || err instanceof InvalidGraphNameError || parseError ? USAGE_EXIT : 1;
     traceCall();
   },
 );

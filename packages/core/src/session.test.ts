@@ -10,7 +10,7 @@ import { completeAgent } from "./agent.js";
 import { joinSession, mergeTeams, loadMembers, memberWorktree, moveSession, startSessions, stopSessions } from "./session.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
-import { keptWorktrees, retireWorktree, retryKeptWorktrees } from "./worktree.js";
+import { keptRefPrefix, keptWorktrees, retireWorktree, retryKeptWorktrees } from "./worktree.js";
 import type { GraphSpec } from "./types.js";
 
 let root: string;
@@ -107,7 +107,7 @@ describe("member sessions are owned by one module", () => {
     const { released } = stopSessions(store, { names: ["m"] }, () => {});
     expect(released).toEqual([task.id]);
     expect(existsSync(task.workspace!)).toBe(false);
-    const kept = git("for-each-ref", "--format=%(objectname)", `refs/mshr/kept/${first.session}/`).trim();
+    const kept = git("for-each-ref", "--format=%(objectname)", `${keptRefPrefix(store.root)}/${first.session}/`).trim();
     expect(git("show", `${kept}:a.txt`)).toBe("one\nunfinished\n");
   });
 
@@ -152,7 +152,7 @@ describe("member sessions are owned by one module", () => {
     expect(loadMembers(store)["o"]?.session).toBe(other.session);
     expect(deriveState(store.events()).nodes.get(busy.id)).toMatchObject({ status: "claimed", claimSession: other.session });
     expect(existsSync(busy.workspace!)).toBe(true);
-    const kept = git("for-each-ref", "--format=%(objectname)", `refs/mshr/kept/${first.session}/`).trim();
+    const kept = git("for-each-ref", "--format=%(objectname)", `${keptRefPrefix(store.root)}/${first.session}/`).trim();
     expect(git("show", `${kept}:a.txt`)).toBe("one\nunfinished\n");
   });
 

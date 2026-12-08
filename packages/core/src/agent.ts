@@ -213,7 +213,7 @@ function applyWorkspace(store: Store, id: string, token: string, wsPath: string,
         return {
           failed:
             `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. ` +
-            `They are kept as commit ${kept.slice(0, 10)} (${keptRef(wsPath, kept)}); rerun the node to redo it on the current tree.`,
+            `They are kept as commit ${kept.slice(0, 10)} (${keptRef(store.root, wsPath, kept)}); rerun the node to redo it on the current tree.`,
           files: [],
         };
       }

@@ -59,6 +59,40 @@ export const DEFAULT_MAX_PER_TEAM = 4;
 
 const file = (store: Store) => join(store.dir, "members.json");
 
+function validateMembers(raw: unknown): Members {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(".mshr/members.json is corrupted: expected a JSON object");
+  }
+  const members = raw as Members;
+  for (const [name, m] of Object.entries(members)) {
+    if (typeof m?.session !== "string" || m.session === "" || (m.workspace !== "worktree" && m.workspace !== "shared")) {
+      throw new Error(
+        `.mshr/members.json was written by an older msh (member ${name} has no session id). Close those members' terminals, delete .mshr/members.json and start them again.`,
+      );
+    }
+  }
+  return members;
+}
+
+/** 등록부를 엄격히 읽는다: 파일이 없을 때만 빈 객체이고, 손상·읽기 오류는 던진다. */
+export function readMembersStrict(store: Store): Members {
+  const path = file(store);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`corrupted ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return validateMembers(raw);
+}
+
 /**
  * 등록부를 읽는다 (읽기 전용). 세션 id가 없는 예전 기록은 이관하지 않고 거절한다: 세션이 없으면 리드의 배정과
  * 같은 주인으로 보일 수 있다.
@@ -71,15 +105,8 @@ export function loadMembers(store: Store): Members {
   } catch {
     return {};
   }
-  const members = (raw && typeof raw === "object" ? raw : {}) as Members;
-  for (const [name, m] of Object.entries(members)) {
-    if (typeof m?.session !== "string" || m.session === "" || (m.workspace !== "worktree" && m.workspace !== "shared")) {
-      throw new Error(
-        `.mshr/members.json was written by an older msh (member ${name} has no session id). Close those members' terminals, delete .mshr/members.json and start them again.`,
-      );
-    }
-  }
-  return members;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return validateMembers(raw);
 }
 
 /**

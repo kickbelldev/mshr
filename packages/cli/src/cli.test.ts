@@ -1,4 +1,4 @@
-import { Store } from "@mshr/core";
+import { claimNext, cleanRefPrefix, keptRefPrefix, planRefPrefix, Store, transition } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -251,6 +251,123 @@ nodes:
     rmSync(lock);
     m("worktrees", "clean");
     expect(existsSync(kept[0].path)).toBe(false);
+  });
+  it("gc previews, prunes stale state and orphaned refs, and keeps refs/mshr/kept unless --kept", () => {
+    const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" }).trim();
+    run("git", "init", "-q");
+    writeFileSync(join(dir, ".gitignore"), ".mshr\nstate\n");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    run("git", "add", "-A");
+    run("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
+    const head = run("git", "rev-parse", "HEAD");
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { run: "echo a", inputs: [] }\n  b: { agent: "review" }\n`);
+    writeFileSync(join(dir, "side.yaml"), `version: 1\nnodes:\n  b: { run: "echo b", inputs: [] }\n`);
+    msh("plan");
+    msh("run", "--foreground");
+    msh("-g", "side", "plan", "side.yaml");
+    writeFileSync(join(dir, ".mshr", "cache", "stale.json"), "{}");
+    mkdirSync(join(dir, ".mshr", "runs", "gone"), { recursive: true });
+    mkdirSync(join(dir, ".mshr", "tmp"), { recursive: true });
+    writeFileSync(join(dir, ".mshr", "tmp", "handoff.md"), "member summary\n");
+
+    const cleanP = cleanRefPrefix(dir);
+    const planP = planRefPrefix(dir);
+    const keptP = keptRefPrefix(dir);
+    const defaultStore = new Store(dir, null);
+    const claimToken = claimNext(defaultStore, { only: "b" })!.claim!;
+    const defaultPlanRef = `${planP}/${claimToken}/${head}`;
+    transition(defaultStore, { type: "stage", id: "b", token: claimToken, to: head, plan: { paths: ["a.txt"], before: head, after: head, ref: defaultPlanRef } });
+    run("git", "update-ref", `${defaultPlanRef}/before`, head);
+    run("git", "update-ref", `${defaultPlanRef}/after`, head);
+    run("git", "update-ref", `${cleanP}/dead`, head);
+    run("git", "update-ref", `${keptP}/dead/${head}`, head);
+    const refs = () => run("git", "for-each-ref", "--format=%(refname)", "refs/mshr").split("\n").filter(Boolean);
+
+    // -g side로 실행해도 기본 그래프의 staged plan ref는 살아 있다
+    expect(json("-g", "side", "gc", "--dry-run")).toMatchObject({ planRefsRemoved: [], cleanRefsRemoved: [`${cleanP}/dead`] });
+
+    // --dry-run은 잠금 회수와 projects/sessions 기록을 전혀 남기지 않고, --days와 -C를 안내에 이어 준다
+    const stateDir = join(dir, "state");
+    const staleLock = join(dir, ".mshr", "graph.lock");
+    mkdirSync(staleLock, { recursive: true });
+    const dryEnv = { ...process.env, MSHR_STATE_DIR: stateDir, MSHR_SESSION: "gc-dry-sess" };
+    const dry = spawnSync(process.execPath, [CLI, "-C", dir, "gc", "--dry-run", "--days", "30"], { cwd: dir, env: dryEnv, encoding: "utf8" });
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toContain("would remove:");
+    expect(dry.stdout).toContain(`msh -C ${dir} -g main gc --days 30 without --dry-run`);
+    expect(dry.stdout).toContain(`git -C ${dir} for-each-ref ${keptP}`);
+    expect(dry.stdout).toContain(`msh -C ${dir} -g main gc --days 30 --kept`);
+    expect(existsSync(staleLock)).toBe(true);
+    expect(existsSync(stateDir)).toBe(false);
+    rmSync(staleLock, { recursive: true, force: true });
+
+    // MSHR_GRAPH=side 환경에서 -g main을 주면 안내 명령도 -g main을 유지한다
+    const pinned = spawnSync(process.execPath, [CLI, "-g", "main", "gc", "--dry-run", "--days", "0"], {
+      cwd: dir,
+      env: { ...process.env, MSHR_GRAPH: "side" },
+      encoding: "utf8",
+    });
+    expect(pinned.status).toBe(0);
+    expect(pinned.stdout).toContain("msh -g main gc --days 0 without --dry-run");
+    expect(pinned.stdout).toContain(`git for-each-ref ${keptP}`);
+    expect(pinned.stdout).toContain("msh -g main gc --days 0 --kept");
+
+    // MSHR_GRAPH=main만 물려받아도 안내 명령에 -g main을 유지한다
+    const inheritedMain = spawnSync(process.execPath, [CLI, "gc", "--dry-run"], {
+      cwd: dir,
+      env: { ...process.env, MSHR_GRAPH: "main" },
+      encoding: "utf8",
+    });
+    expect(inheritedMain.status).toBe(0);
+    expect(inheritedMain.stdout).toContain("run msh -g main gc without --dry-run");
+    expect(inheritedMain.stdout).toContain("msh -g main gc --kept");
+
+    const preview = json("gc", "--dry-run");
+    expect(preview).toMatchObject({ dryRun: true, cacheRemoved: [], runDirsRemoved: ["gone"], cleanRefsRemoved: [`${cleanP}/dead`], keptRefs: [`${keptP}/dead/${head}`], keptRefsRemoved: [], worktreePruned: false });
+    const text = msh("gc", "--dry-run");
+    expect(text).toContain("msh gc --kept");
+    expect(refs()).toHaveLength(4);
+
+    const r = json("gc", "--days", "0");
+    expect(r).toMatchObject({ dryRun: false, cacheRemoved: ["stale"], runDirsRemoved: ["gone"], cleanRefsRemoved: [`${cleanP}/dead`], planRefsRemoved: [], keptRefsRemoved: [], worktreePruned: true });
+    expect(existsSync(join(dir, ".mshr", "cache", "stale.json"))).toBe(false);
+    expect(existsSync(join(dir, ".mshr", "tmp", "handoff.md"))).toBe(true);
+    expect(refs()).toEqual([`${keptP}/dead/${head}`, `${defaultPlanRef}/after`, `${defaultPlanRef}/before`].sort());
+    expect(msh("status")).toContain("a ");
+
+    const kept = msh("gc", "--kept");
+    expect(kept).toContain("removed:");
+    expect(kept).toContain("1 refs/mshr/kept ref");
+    expect(refs()).toEqual([`${defaultPlanRef}/after`, `${defaultPlanRef}/before`].sort());
+    expect(msh("gc")).toContain("nothing to clean");
+
+    for (const bad of [["--days=-1"], ["--days=abc"], ["--days", "-1"]]) {
+      const out = spawnSync(process.execPath, [CLI, "gc", ...bad], { cwd: dir, encoding: "utf8" });
+      expect(out.status).toBe(2);
+    }
+  });
+  it("rejects non-single-segment graph names with exit code 2", () => {
+    for (const badGraph of ["feature/ui", "../escape", "a\\b", "..", "bad\u0085name"]) {
+      const out = spawnSync(process.execPath, [CLI, "-g", badGraph, "init"], { cwd: dir, encoding: "utf8" });
+      expect(out.status).toBe(2);
+      expect(out.stderr).toMatch(/invalid graph name/i);
+    }
+    expect(existsSync(join(dir, ".mshr", "graphs", "feature"))).toBe(false);
+    expect(existsSync(join(dir, ".mshr", "escape"))).toBe(false);
+    expect(existsSync(join(dir, ".mshr", "graphs", "bad\u0085name"))).toBe(false);
+
+    const badEnv = spawnSync(process.execPath, [CLI, "gc"], { cwd: dir, env: { ...process.env, MSHR_GRAPH: "feature/ui" }, encoding: "utf8" });
+    expect(badEnv.status).toBe(2);
+    expect(badEnv.stderr).toMatch(/invalid graph name/i);
+
+    const badConnect = spawnSync(process.execPath, [CLI, "connect", "t3code", "--workflow"], {
+      cwd: dir,
+      env: { ...process.env, MSHR_GRAPH: "feature/ui" },
+      encoding: "utf8",
+    });
+    expect(badConnect.status).toBe(2);
+    expect(badConnect.stderr).toMatch(/invalid graph name/i);
+    expect(existsSync(join(dir, ".t3"))).toBe(false);
   });
   it("keeps a second graph side by side under a name instead of replacing the first", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { run: "echo a" }\n`);

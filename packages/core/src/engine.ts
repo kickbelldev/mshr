@@ -115,11 +115,22 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       };
       if (hit) {
         const { outputs: _files, ...entry } = hit;
-        if (recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "cached", key, ...entry, rev: state.rev })) {
-          decide("cached");
+        const outcome = store.withLock<"cached" | "stale" | "evicted">(() => {
+          const now = deriveState(store.events());
+          if (now.rev !== state.rev || now.nodes.get(id)?.status !== "pending") return "stale";
+          const liveHit = store.cacheGet(key);
+          if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
           store.restoreLog(key, id);
+          store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
+          return "cached";
+        });
+        if (outcome === "cached") {
+          decide("cached");
+          progressed = true;
+          continue;
         }
         progressed = true;
+        if (outcome === "stale") break;
         continue;
       }
       if (node.agent !== undefined && !runner) {
@@ -596,7 +607,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
                 result = undefined;
                 summary =
                   `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}\n` +
-                  `kept as commit ${applied.commit.slice(0, 10)} (${keptRef(w.path, applied.commit)}); rerun the node to redo it on the current tree.\n${summary}`;
+                  `kept as commit ${applied.commit.slice(0, 10)} (${keptRef(store.root, w.path, applied.commit)}); rerun the node to redo it on the current tree.\n${summary}`;
               }
             }
             // 반영하지 못한 커밋과 남은 수정은 preserveWork가 refs/mshr/kept/<시도 id>/에 남긴다.

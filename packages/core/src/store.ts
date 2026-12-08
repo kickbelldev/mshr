@@ -1,7 +1,7 @@
 import { unlockWorker } from "./worker-file.js";
 import { refreshSnapshot } from "./graph-snapshot.js";
 import { randomUUID } from "node:crypto";
-import { graphName } from "./commands.js";
+import { assertValidGraphName, graphName } from "./commands.js";
 import {
   appendFileSync,
   copyFileSync,
@@ -31,10 +31,11 @@ export interface CacheEntry {
 export const STATE_DIR = ".mshr";
 const EVENTS = "events.jsonl";
 
-export { graphName } from "./commands.js";
+export { assertValidGraphName, graphName, InvalidGraphNameError } from "./commands.js";
 
 /** name 그래프의 폴더. name이 없으면 기본 그래프 (환경을 보지 않는다). */
-const graphDir = (root: string, name: string | undefined): string => (name ? join(root, STATE_DIR, "graphs", name) : join(root, STATE_DIR));
+const graphDir = (root: string, name: string | undefined): string =>
+  name ? join(root, STATE_DIR, "graphs", assertValidGraphName(name)) : join(root, STATE_DIR);
 
 /** 지금 고른 그래프(-g, MSHR_GRAPH)의 폴더. */
 export function stateDir(root: string, name = graphName()): string {
@@ -79,14 +80,19 @@ export class Store {
 
   /** null explicitly selects the default graph, independent of the process environment. */
   constructor(readonly root: string, name: string | null = graphName() ?? null) {
-    this.graph = name ?? undefined;
+    this.graph = name || undefined;
     this.dir = graphDir(root, this.graph);
     this.reader = new EventReader(this.eventsPath);
   }
 
   /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
   static has(root: string, name?: string): boolean {
-    return existsSync(join(graphDir(root, name), EVENTS));
+    const path = join(graphDir(root, name), EVENTS);
+    try {
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
   }
 
   /** 이 프로젝트에 있는 이름 있는 그래프들. */
@@ -181,11 +187,10 @@ export class Store {
 
   cacheGet(key: string): CacheEntry | null {
     const path = join(this.dir, "cache", `${key}.json`);
-    if (!existsSync(path)) return null;
     try {
       return JSON.parse(readFileSync(path, "utf8")) as CacheEntry;
     } catch (err) {
-      if (err instanceof SyntaxError) return null; // 이전 버전의 쓰기가 중단된 캐시는 다시 계산한다.
+      if (err instanceof SyntaxError || (err as NodeJS.ErrnoException)?.code === "ENOENT") return null; // 없거나 이전 버전의 쓰기가 중단된 캐시는 다시 계산한다.
       throw err;
     }
   }

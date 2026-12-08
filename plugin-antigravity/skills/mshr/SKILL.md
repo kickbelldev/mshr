@@ -261,6 +261,7 @@ Add `--json` to any command for machine-readable output. When the user wants to 
 ## Notes
 
 - State lives in `.mshr/` at the project root. Add it to `.gitignore`.
+- `msh gc` prunes cache entries no node uses (older than `--days`, default 7), run files of removed nodes and earlier claims, and orphaned `refs/mshr/clean`/`refs/mshr/plans` git refs. Run `msh gc --dry-run` first to see the list. It keeps `refs/mshr/kept/*` (unapplied work saved from member or runner worktrees) and only counts them; pass `--kept` only after checking them with `git for-each-ref refs/mshr/kept`, or when the user says to drop them.
 - `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then. Planning a graph from a different file than the current one is refused unless you pass `--replace`.
 - Several graphs side by side (e.g. the project's build graph plus a graph for one task): `msh plan graphs/task.yaml -g task`, then `msh -g task <command>` or `export MSHR_GRAPH=task`. Each named graph has its own state, cache and members.
 - `msh -C <dir> <command>` targets the project at `<dir>`, ignoring inherited `MSHR_ROOT`/`MSHR_GRAPH` from the environment.

@@ -57,6 +57,9 @@ export const CLI_OPTIONS = {
   provider: { type: "string" },
   subagent: { type: "string" },
   model: { type: "string" },
+  "dry-run": { type: "boolean" },
+  kept: { type: "boolean" },
+  days: { type: "string" },
 } as const;
 
 export const parseCli = (argv: string[]) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });

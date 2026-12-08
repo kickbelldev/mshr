@@ -94,7 +94,7 @@ export function ensureWorktree(store: Store, owner: WorktreeOwner, share: string
     mkdirSync(dirname(path), { recursive: true });
     const snap = store.withTreeLock(() => snapshotCommit(store));
     git(store.root, ["worktree", "add", "--detach", path, snap]);
-    markClean(store, path, snap);
+    markClean(store, path, snap, false);
   }
   for (const rel of share) {
     const src = join(store.root, rel);
@@ -115,19 +115,52 @@ export interface SyncResult {
 
 /** worktree의 id: 경로의 마지막 구성요소 (멤버면 세션 id, 헤드리스면 시도 id). 고유하다. */
 const worktreeId = (path: string) => basename(path);
-const cleanRef = (path: string) => `refs/mshr/clean/${worktreeId(path)}`;
+/** 같은 Git 저장소를 여러 프로젝트(`.mshr/`)나 연결된 worktree가 공유할 때 ref가 겹치지 않게 프로젝트별로 나눈다. */
+export const projectRefKey = (root: string): string => sha256(root).slice(0, 12);
+export const cleanRefPrefix = (root: string): string => `refs/mshr/clean/${projectRefKey(root)}`;
+export const planRefPrefix = (root: string): string => `refs/mshr/plans/${projectRefKey(root)}`;
+export const keptRefPrefix = (root: string): string => `refs/mshr/kept/${projectRefKey(root)}`;
+const cleanRef = (root: string, path: string) => `${cleanRefPrefix(root)}/${worktreeId(path)}`;
+const legacyCleanRef = (path: string) => `refs/mshr/clean/${worktreeId(path)}`;
+
+function readCleanRef(root: string, path: string): { ref: string; commit: string } | undefined {
+  for (const ref of [cleanRef(root, path), legacyCleanRef(path)]) {
+    try {
+      return { ref, commit: git(root, ["rev-parse", "--verify", "--quiet", ref]) };
+    } catch {
+      // 다음 후보 확인
+    }
+  }
+  return undefined;
+}
+
+function matchedLegacyCleanRef(root: string, path: string): { ref: string; commit: string } | undefined {
+  const found = readCleanRef(root, path);
+  return found?.ref === legacyCleanRef(path) ? found : undefined;
+}
+
+function dropLegacyCleanRef(root: string, legacy: { ref: string; commit: string } | undefined): void {
+  if (!legacy) return;
+  try {
+    git(root, ["update-ref", "-d", legacy.ref, legacy.commit]);
+  } catch {
+    // 이미 바뀌었거나 없음
+  }
+}
 
 /** 이 worktree의 commit이 본 트리와 같은 지점(맞춘 스냅숏이나 반영된 커밋)이라고 적는다. 보존 판단의 기준이다. */
-export function markClean(store: Store, path: string, commit: string): void {
-  git(store.root, ["update-ref", cleanRef(path), commit]);
+export function markClean(store: Store, path: string, commit: string, migrateLegacy = true): void {
+  const legacy = migrateLegacy ? matchedLegacyCleanRef(store.root, path) : undefined;
+  git(store.root, ["update-ref", cleanRef(store.root, path), commit]);
+  dropLegacyCleanRef(store.root, legacy);
 }
 
 /** 남긴 작업의 ref 이름. */
-export const keptRef = (path: string, commit: string) => `refs/mshr/kept/${worktreeId(path)}/${commit}`;
+export const keptRef = (root: string, path: string, commit: string) => `${keptRefPrefix(root)}/${worktreeId(path)}/${commit}`;
 
 /**
  * 작업 보존 규칙 하나 (멤버와 헤드리스 실행이 같이 쓴다). worktree에 본 트리에 반영되지 않은 작업이 있으면
- * 커밋으로 남기고 `refs/mshr/kept/<worktree id>/<커밋>`에 붙잡아 둔다 (`git gc`가 치우지 않게).
+ * 커밋으로 남기고 `refs/mshr/kept/<프로젝트>/<worktree id>/<커밋>`에 붙잡아 둔다 (`git gc`가 치우지 않게).
  * 반영되지 않은 작업 = 커밋하지 않은 수정, 그리고 마지막으로 본 트리와 같았던 지점(markClean) 이후의 커밋
  * (반영하다 충돌한 커밋 포함). 남긴 커밋을 돌려주고, 남길 것이 없으면 undefined.
  * 실패하면 던진다: 부른 쪽은 그 worktree를 맞추거나 지우지 않는다.
@@ -139,14 +172,9 @@ export function preserveWork(store: Store, path: string, share: string[]): strin
     git(path, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
   }
   const head = git(path, ["rev-parse", "HEAD"]);
-  let clean: string | undefined;
-  try {
-    clean = git(store.root, ["rev-parse", "--verify", "--quiet", cleanRef(path)]);
-  } catch {
-    clean = undefined;
-  }
+  const clean = readCleanRef(store.root, path)?.commit;
   if (head === clean) return undefined;
-  git(store.root, ["update-ref", keptRef(path, head), head]);
+  git(store.root, ["update-ref", keptRef(store.root, path, head), head]);
   return head;
 }
 
@@ -252,7 +280,7 @@ export function planApply(store: Store, path: string, from: string, to: string, 
         const patch = gitRaw(path, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
         if (patch.length > 0) gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
         const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
-        const plan = { paths: files, before, after, ref: `refs/mshr/plans/${key}` };
+        const plan = { paths: files, before, after, ref: `${planRefPrefix(store.root)}/${key}` };
         keepPlan(store, plan);
         return { ok: true, files, plan };
       } catch (e) {
@@ -355,11 +383,7 @@ export function removeWorktree(store: Store, path: string): void {
     git(store.root, ["worktree", "remove", "--force", path]);
   } catch {
     rmSync(path, { recursive: true, force: true });
-    try {
-      git(store.root, ["worktree", "prune"]);
-    } catch {
-      // 무시
-    }
+    pruneWorktrees(store.root);
   }
 }
 
@@ -372,13 +396,35 @@ export interface KeptWorktree {
 }
 const keptFile = (store: Store) => join(store.dir, "kept-worktrees.json");
 
-/** 남겨 둔 worktree 목록 (읽기 전용). */
+/** 남겨 둔 worktree 목록 (읽기 전용). 손상됐으면 빈 목록. */
 export function keptWorktrees(store: Store): KeptWorktree[] {
   try {
-    return JSON.parse(readFileSync(keptFile(store), "utf8")) as KeptWorktree[];
+    return readKeptWorktreesStrict(store);
   } catch {
     return [];
   }
+}
+
+/** 남겨 둔 worktree 목록을 엄격히 읽는다: 파일이 없을 때만 빈 목록이고, 손상·읽기 오류는 던진다. */
+export function readKeptWorktreesStrict(store: Store): KeptWorktree[] {
+  const path = keptFile(store);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error(`could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`corrupted ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!Array.isArray(raw) || raw.some((x) => !x || typeof x !== "object" || typeof (x as KeptWorktree).path !== "string")) {
+    throw new Error(`corrupted ${path}: expected an array of kept worktree records`);
+  }
+  return raw as KeptWorktree[];
 }
 
 function editKept(store: Store, fn: (list: KeptWorktree[]) => KeptWorktree[]): void {
@@ -399,9 +445,12 @@ export const RETRY_KEPT_COMMAND = "msh worktrees clean";
  */
 export function retireWorktree(store: Store, path: string, share: string[] = [], owner = path): string | undefined {
   let kept: string | undefined;
+  let legacy: { ref: string; commit: string } | undefined;
   if (existsSync(join(path, ".git"))) {
     try {
+      const found = matchedLegacyCleanRef(store.root, path);
       kept = preserveWork(store, path, share);
+      legacy = found;
     } catch (e) {
       const k: KeptWorktree = { owner, path, error: gitError(e) };
       editKept(store, (list) => [...list.filter((x) => x.path !== path), k]);
@@ -410,10 +459,11 @@ export function retireWorktree(store: Store, path: string, share: string[] = [],
   }
   removeWorktree(store, path);
   try {
-    git(store.root, ["update-ref", "-d", cleanRef(path)]);
+    git(store.root, ["update-ref", "-d", cleanRef(store.root, path)]);
   } catch {
     // 없음
   }
+  dropLegacyCleanRef(store.root, legacy);
   if (keptWorktrees(store).some((x) => x.path === path)) editKept(store, (list) => list.filter((x) => x.path !== path));
   return kept;
 }
@@ -434,4 +484,60 @@ export function retryKeptWorktrees(store: Store, share: string[] = []): { cleane
     }
   }
   return { cleaned, still };
+}
+
+// ---------------------------------------------------------------------------
+// 정리(gc.ts)가 쓰는 Git 조회와 삭제. Git 호출과 오류 처리는 이 모듈에만 둔다.
+// ---------------------------------------------------------------------------
+
+/** prefix(예: refs/mshr/clean) 아래의 ref 이름들 (정렬). */
+export function listMshrRefs(root: string, prefix: string): string[] {
+  const out = git(root, ["for-each-ref", "--format=%(refname)", prefix.replace(/\/+$/, "")]);
+  return out === "" ? [] : out.split("\n").filter(Boolean).sort();
+}
+
+/** ref 하나를 지운다. 이미 없으면 그대로 둔다 (그 사이 다른 정리가 지웠다). 남아 있는데 못 지웠으면 던진다. */
+export function deleteRef(root: string, ref: string): void {
+  try {
+    git(root, ["update-ref", "-d", ref]);
+  } catch (e) {
+    try {
+      git(root, ["rev-parse", "--verify", "--quiet", ref]);
+    } catch {
+      return;
+    }
+    throw new Error(`could not delete ${ref}: ${gitError(e)}`);
+  }
+}
+
+/**
+ * git worktree list --porcelain(-z) 출력에서 경로를 꺼낸다.
+ * -z 없는 구버전 Git 출력은 경로 안의 줄바꿈(`…\nlocked archive`)과 속성을 구분할 수 없으므로 exact: false를 반환한다.
+ */
+export function parsePorcelainWorktrees(output: string, nul = false): { paths: string[]; exact: boolean } {
+  const paths = output
+    .split(nul ? "\0" : "\n")
+    .filter((line) => line.startsWith("worktree "))
+    .map((line) => line.slice("worktree ".length));
+  return { paths, exact: nul };
+}
+
+/** 이 저장소에 등록된 worktree들의 경로 (본 트리 포함). */
+export function listWorktreePaths(root: string): { paths: string[]; exact: boolean } {
+  try {
+    return parsePorcelainWorktrees(gitRaw(root, ["worktree", "list", "--porcelain", "-z"]).toString("utf8"), true);
+  } catch {
+    // -z가 없는 예전 Git (2.36 미만): 줄 단위로 읽는다.
+    return parsePorcelainWorktrees(git(root, ["worktree", "list", "--porcelain"]), false);
+  }
+}
+
+/** 경로가 사라진 worktree의 기록을 치운다 (git worktree prune). 실패해도 던지지 않는다. 실행했으면 true. */
+export function pruneWorktrees(root: string): boolean {
+  try {
+    git(root, ["worktree", "prune"]);
+    return true;
+  } catch {
+    return false;
+  }
 }

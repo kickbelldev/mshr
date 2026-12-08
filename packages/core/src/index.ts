@@ -2,7 +2,7 @@ export { finishCommands, mshCommand, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, TimedEvent } from "./events.js";
-export { graphName, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
+export { assertValidGraphName, graphName, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
 export { deriveState, depOutputs, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type Transition } from "./state.js";
 export { replaceFile } from "./atomic-file.js";
 export { EventReader } from "./journal.js";
@@ -88,7 +88,25 @@ export { addNote, readNotes } from "./notes.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).
-export { isGitRepo, isolationOf, keptWorktrees, retryKeptWorktrees, RETRY_KEPT_COMMAND, sharePaths, worktreePath, type KeptWorktree, type ApplyPlan, type WorktreeOwner, type SyncResult } from "./worktree.js";
+export {
+  cleanRefPrefix,
+  isGitRepo,
+  isolationOf,
+  keptRefPrefix,
+  keptWorktrees,
+  parsePorcelainWorktrees,
+  planRefPrefix,
+  projectRefKey,
+  retryKeptWorktrees,
+  RETRY_KEPT_COMMAND,
+  sharePaths,
+  worktreePath,
+  type KeptWorktree,
+  type ApplyPlan,
+  type WorktreeOwner,
+  type SyncResult,
+} from "./worktree.js";
+export { gcStore, type GcOptions, type GcResult } from "./gc.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch, type NodePhase, type Pace, paceOf, phaseOf } from "./map.js";
 export { Latest } from "./latest.js";

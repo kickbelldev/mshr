@@ -1,10 +1,31 @@
 import type { AgentTask } from "./agent.js";
 import { shellQuote } from "./terminal.js";
 
+export class InvalidGraphNameError extends Error {
+  constructor(name: string) {
+    super(`invalid graph name "${name}": must be a single name without path separators (/ or \\), "." or ".."`);
+    this.name = "InvalidGraphNameError";
+  }
+}
+
+export function assertValidGraphName(name: string): string {
+  if (
+    name.trim() === "" ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    /\p{Cc}/u.test(name)
+  ) {
+    throw new InvalidGraphNameError(name);
+  }
+  return name;
+}
+
 /** 이름 있는 그래프의 상태는 .mshr/graphs/<name>/ 에 따로 둔다 (MSHR_GRAPH 또는 msh -g). */
 export function graphName(): string | undefined {
   const g = process.env.MSHR_GRAPH;
-  return g && g !== "main" ? g : undefined;
+  return g && g !== "main" ? assertValidGraphName(g) : undefined;
 }
 
 /**

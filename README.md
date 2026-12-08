@@ -65,6 +65,8 @@ msh map --open       # 실행 지도: 그래프, 시도별 시간 막대, 요약
 
 상태는 프로젝트의 `.mshr/`에 저장된다. `.gitignore`에 넣어 두자. 명령 전체는 `msh --help`, 명령 하나는 `msh <명령> --help`.
 
+오래된 캐시 항목, 지운 노드의 실행 파일, 주인 없는 Git ref(`refs/mshr/clean/*`, `refs/mshr/plans/*`)는 `msh gc`로 정리한다. `msh gc --dry-run`으로 지울 목록을 먼저 볼 수 있고, 참조 없는 캐시는 `--days`(기본 7일)보다 오래된 것만 지운다. worktree에서 반영되지 못하고 남은 작업(`refs/mshr/kept/*`)은 개수만 알려 주고, `msh gc --kept`를 줄 때만 지운다.
+
 ## 그래프 파일
 
 기본 파일은 프로젝트 루트의 `mshr.yaml`이다 (JSON도 된다).
