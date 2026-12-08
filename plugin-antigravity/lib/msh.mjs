@@ -10339,34 +10339,46 @@ function appendEvent(path2, event) {
 var EventReader = class {
   path;
   ino;
+  dev;
+  birthtimeMs;
   offset = 0;
   size = 0;
   mtimeMs = 0;
   ctimeMs = 0;
+  head = Buffer.alloc(0);
+  tail = Buffer.alloc(0);
   events = [];
   constructor(path2) {
     this.path = path2;
   }
-  reset(ino) {
-    this.ino = ino;
+  reset(st) {
+    this.ino = st?.ino;
+    this.dev = st?.dev;
+    this.birthtimeMs = st?.birthtimeMs;
     this.offset = 0;
     this.size = 0;
     this.mtimeMs = 0;
     this.ctimeMs = 0;
+    this.head = Buffer.alloc(0);
+    this.tail = Buffer.alloc(0);
     this.events = [];
+  }
+  sameFile(st) {
+    return st.ino === this.ino && st.dev === this.dev && st.birthtimeMs === this.birthtimeMs;
   }
   changed(st) {
     return st.mtimeMs !== this.mtimeMs || st.ctimeMs !== this.ctimeMs;
   }
   checkFile(st) {
-    if (st.ino !== this.ino || st.size < this.size || st.size === this.size && this.changed(st))
-      this.reset(st.ino);
+    if (!this.sameFile(st) || st.size < this.size || st.size === this.size && this.changed(st))
+      this.reset(st);
   }
   remember(st) {
     this.size = st.size;
     this.mtimeMs = st.mtimeMs;
     this.ctimeMs = st.ctimeMs;
   }
+  /** Returns a shallow copy of cached `TimedEvent` objects; callers must treat each event object as read-only. */
   read() {
     let st;
     try {
@@ -10377,40 +10389,76 @@ var EventReader = class {
       this.reset();
       return [];
     }
-    if (st.ino === this.ino && st.size === this.offset && !this.changed(st))
+    if (this.sameFile(st) && st.size === this.offset && !this.changed(st))
       return [...this.events];
     this.checkFile(st);
     if (st.size <= this.offset) {
       this.remember(st);
       return [...this.events];
     }
-    const fd = openSync(this.path, "r");
+    let fd;
+    try {
+      fd = openSync(this.path, "r");
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        throw error;
+      this.reset();
+      return [];
+    }
     try {
       const fst = fstatSync(fd);
       this.checkFile(fst);
-      const buffer = Buffer.allocUnsafe(fst.size - this.offset);
-      let length = 0;
-      while (length < buffer.length) {
-        const n = readSync(fd, buffer, length, buffer.length - length, this.offset + length);
-        if (n <= 0)
-          break;
-        length += n;
+      if (fst.size <= this.offset) {
+        this.remember(fst);
+        return [...this.events];
       }
-      const chunk = buffer.subarray(0, length);
+      let chunk = Buffer.alloc(0);
+      if (this.offset > 0) {
+        const { buffer: headBuf, length: headLen } = this.readRange(fd, 0, this.head.length);
+        const tailStart = this.offset - this.tail.length;
+        const { buffer: tailAndNew, length: tailAndNewLen } = this.readRange(fd, tailStart, fst.size - tailStart);
+        const valid = headLen === this.head.length && tailAndNewLen >= this.tail.length && headBuf.subarray(0, headLen).equals(this.head) && tailAndNew.subarray(0, this.tail.length).equals(this.tail);
+        if (valid)
+          chunk = tailAndNew.subarray(this.tail.length, tailAndNewLen);
+        else
+          this.reset(fst);
+      }
+      if (this.offset === 0) {
+        const { buffer, length } = this.readRange(fd, 0, fst.size);
+        chunk = buffer.subarray(0, length);
+      }
       const end = chunk.lastIndexOf(10) + 1;
       for (const line of chunk.toString("utf8", 0, end).split("\n")) {
         if (line)
           this.parseInto(line, this.events);
       }
-      this.offset += end;
+      if (end > 0) {
+        const committed = chunk.subarray(0, end);
+        if (this.head.length < 64) {
+          this.head = Buffer.concat([this.head, committed.subarray(0, 64 - this.head.length)]);
+        }
+        this.tail = end >= 64 ? Buffer.from(committed.subarray(end - 64, end)) : Buffer.from(Buffer.concat([this.tail, committed]).subarray(Math.max(0, this.tail.length + end - 64)));
+        this.offset += end;
+      }
       this.remember(fst);
       const out = [...this.events];
-      if (end < length)
+      if (end < chunk.length)
         this.parseInto(chunk.toString("utf8", end), out);
       return out;
     } finally {
       closeSync(fd);
     }
+  }
+  readRange(fd, position, size) {
+    const buffer = Buffer.allocUnsafe(size);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync(fd, buffer, length, buffer.length - length, position + length);
+      if (n <= 0)
+        break;
+      length += n;
+    }
+    return { buffer, length };
   }
   parseInto(line, events) {
     try {
@@ -10522,6 +10570,7 @@ var Store = class _Store {
     if (event.type === "plan" || event.type === "patch")
       refreshSnapshot(this.dir, event.graph);
   }
+  /** Returns cached read-only `TimedEvent` objects for this graph; callers must not mutate them in place. */
   events() {
     return this.reader.read();
   }
@@ -13843,8 +13892,12 @@ function readTailForAgent(path2, maxBytes = 4 * 1024 * 1024) {
     }
     let first = 0;
     if (start > 0) {
-      while (first < length && (buffer[first] & 192) === 128)
-        first++;
+      const nl = buffer.indexOf(10, 0);
+      if (nl !== -1 && nl + 1 < length)
+        first = nl + 1;
+      else
+        while (first < length && (buffer[first] & 192) === 128)
+          first++;
     }
     return buffer.toString("utf8", first, length);
   } finally {
@@ -15316,8 +15369,11 @@ function createInProcessMapReader() {
         return { kind: "error", message: `not a directory: ${dir2}` };
       const root = projectRoot(dir2);
       const name = graph && graph !== "main" ? graph : void 0;
-      if (root === null || !Store.has(root, name))
+      if (root === null || !Store.has(root, name)) {
+        if (root !== null)
+          stores.delete(`${root}\0${name ?? ""}`);
         return { kind: "absent", message: missingGraphMessage(root, name) };
+      }
       const key = `${root}\0${name ?? ""}`;
       let store = stores.get(key);
       if (!store) {

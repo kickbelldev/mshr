@@ -133,7 +133,10 @@ export function createInProcessMapReader(): MapReader {
       if (!statSync(dir).isDirectory()) return { kind: "error", message: `not a directory: ${dir}` };
       const root = projectRoot(dir);
       const name = graph && graph !== "main" ? graph : undefined;
-      if (root === null || !Store.has(root, name)) return { kind: "absent", message: missingGraphMessage(root, name) };
+      if (root === null || !Store.has(root, name)) {
+        if (root !== null) stores.delete(`${root}\0${name ?? ""}`);
+        return { kind: "absent", message: missingGraphMessage(root, name) };
+      }
 
       const key = `${root}\0${name ?? ""}`;
       let store = stores.get(key);

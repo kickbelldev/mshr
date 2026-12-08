@@ -158,6 +158,7 @@ export class Store {
     if (event.type === "plan" || event.type === "patch") refreshSnapshot(this.dir, event.graph);
   }
 
+  /** Returns cached read-only `TimedEvent` objects for this graph; callers must not mutate them in place. */
   events(): TimedEvent[] {
     return this.reader.read();
   }

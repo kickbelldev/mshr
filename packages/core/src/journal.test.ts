@@ -68,6 +68,31 @@ it("resets after truncation and a same-size rewrite with new timestamps", () => 
   expect(reader.read()).toEqual([]);
 });
 
+it("resets when an in-place overwrite keeps the same inode and grows larger", () => {
+  const rec = (event: Record<string, unknown>) => JSON.stringify({ ...event, ts: "t" }) + "\n";
+  writeFileSync(path, rec({ type: "ready", id: "old", key: "k1" }));
+  expect(reader.read()).toMatchObject([{ id: "old" }]);
+
+  // Same inode (writeFileSync in place) with larger content and a different first line.
+  writeFileSync(path, rec({ type: "ready", id: "fresh1", key: "k1" }) + rec({ type: "start", id: "fresh2", key: "k2" }));
+  expect(reader.read()).toMatchObject([
+    { type: "ready", id: "fresh1" },
+    { type: "start", id: "fresh2" },
+  ]);
+
+  // Same inode with identical 64+ byte first line prefix but overwritten tail before previous offset.
+  const longKey = "a".repeat(80);
+  const first = rec({ type: "ready", id: "shared-prefix", key: longKey, rev: 1 });
+  const second = rec({ type: "start", id: "shared-prefix", key: "z".repeat(80), rev: 2 });
+  writeFileSync(path, first);
+  expect(reader.read()).toMatchObject([{ id: "shared-prefix", rev: 1 }]);
+  writeFileSync(path, first.replace('"rev":1', '"rev":9') + second);
+  expect(reader.read()).toMatchObject([
+    { id: "shared-prefix", rev: 9 },
+    { type: "start", id: "shared-prefix", rev: 2 },
+  ]);
+});
+
 it("detects replacement and deletion, and can read a recreated journal", () => {
   expect(reader.read()).toEqual([]);
   appendEvent(path, { type: "reset" });

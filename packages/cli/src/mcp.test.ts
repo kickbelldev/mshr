@@ -284,4 +284,18 @@ describe("in-process map reads", () => {
     expect(explicit.structuredContent.error).toContain('named graph "build" not found');
     expect(explicit.structuredContent.nextQuery).toEqual({ cwd, graph: "build" });
   });
+
+  it("evicts an absent store cache entry so recreating .mshr returns fresh events", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { old: { run: "true" } } } });
+    expect((await call(MAP_DATA_TOOL)).structuredContent.map.nodes).toMatchObject([{ id: "old" }]);
+    rmSync(store.dir, { recursive: true });
+    expect((await call(MAP_DATA_TOOL)).structuredContent.error).toContain("no .mshr/ found");
+    const fresh = Store.init(cwd);
+    fresh.append({ type: "plan", graph: { version: 1, nodes: { fresh1: { run: "true" }, fresh2: { run: "true" } } } });
+    fresh.append({ type: "start", id: "fresh1", key: "k" });
+    expect((await call(MAP_DATA_TOOL)).structuredContent.map.nodes).toMatchObject([
+      { id: "fresh1", status: "running" },
+      { id: "fresh2", status: "pending" },
+    ]);
+  });
 });

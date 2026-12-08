@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { readTailForAgent, summarize, summarizeFile } from "./engine.js";
 import { hashInputs, sha256, sha256File } from "./hash.js";
+import { agentSummary } from "./runners.js";
 
 let dir: string;
 let path: string;
@@ -61,4 +62,18 @@ it("reads the full agent output up to the byte limit and drops only an incomplet
   writeFileSync(path, "before🙂" + end);
   expect(readTailForAgent(path)).toBe(end);
   expect(readTailForAgent(path, end.length + 4)).toBe("🙂" + end);
+});
+
+it("drops a truncated leading line so a cut on '{' does not break trailing agent JSON parsing", () => {
+  const resultJson = JSON.stringify({ result: "done ok", total_cost_usd: 1.5, is_error: true });
+  const target = '{"k":' + "z".repeat(4 * 1024 * 1024 - resultJson.length - 7) + "\n" + resultJson + "\n";
+  writeFileSync(path, "earlier line\n" + target);
+  const tail = readTailForAgent(path);
+  expect(tail).toBe(resultJson + "\n");
+  expect(agentSummary(tail)).toEqual({
+    summary: "the agent reported an error\ndone ok",
+    failed: true,
+    reason: "the agent reported an error",
+    costUsd: 1.5,
+  });
 });

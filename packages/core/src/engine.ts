@@ -447,7 +447,9 @@ export function readTailForAgent(path: string, maxBytes = 4 * 1024 * 1024): stri
     }
     let first = 0;
     if (start > 0) {
-      while (first < length && (buffer[first]! & 0xc0) === 0x80) first++;
+      const nl = buffer.indexOf(0x0a, 0);
+      if (nl !== -1 && nl + 1 < length) first = nl + 1;
+      else while (first < length && (buffer[first]! & 0xc0) === 0x80) first++;
     }
     return buffer.toString("utf8", first, length);
   } finally {
