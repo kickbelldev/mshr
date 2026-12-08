@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, createWriteStream, existsSync, fstatSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
+import { fileChunks } from "./file-chunks.js";
 import { availableParallelism } from "node:os";
 import { basename, resolve } from "node:path";
-import { hashOutputs, sha256 } from "./hash.js";
+import { hashOutputs, sha256, sha256File } from "./hash.js";
 import { cacheLookup } from "./cache-reuse.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
 import { budgetUse, overBudget } from "./budget.js";
@@ -369,26 +371,88 @@ const NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|sk
  * 성공이면 마지막 몇 줄. 실패면 오류처럼 보이는 줄을 먼저 골라 주고 마지막 몇 줄을 붙인다.
  * 마지막 줄만으로는 실패 원인이 안 보이는 경우가 많다 (테스트 러너는 끝에 시간을 찍는다).
  */
-export function summarize(exitCode: number, log: string, report?: string): string {
-  // 색·커서 제어(ANSI)는 터미널용이다: 요약은 지도·상태·에이전트에게 글로 가므로 지운다 (시간 줄 걸러내기도 이래야 맞는다).
-  // 진행 표시처럼 \r로 덮어쓴 줄은 마지막으로 보인 글만 남긴다.
-  const lines = log.replace(ANSI, "").split("\n").map((l) => l.replace(/\r+$/, "").split("\r").pop()!.trimEnd()).filter((l) => l.trim() !== "");
+function createSummaryAccumulator(exitCode: number, report?: string) {
+  let pattern: RegExp | undefined;
   if (report) {
-    // 노드가 고른 줄 (예: SMOKE OK). 하나도 없으면 기본 요약으로.
-    let pattern: RegExp | null = null;
     try {
       pattern = new RegExp(report, "i");
     } catch {
-      pattern = null;
+      // An invalid report pattern uses the default summary.
     }
-    const picked = pattern ? lines.filter((l) => pattern.test(l)).slice(-SUMMARY_LINES) : [];
-    if (picked.length > 0) return [`exit ${exitCode}`, ...picked].join("\n");
   }
-  const useful = lines.filter((l) => !NOISE_LINE.test(l.trim()));
-  if (exitCode === 0) return [`exit 0`, ...useful.slice(-SUMMARY_LINES)].join("\n");
-  const errors = [...new Set(useful.filter((l) => ERROR_LINE.test(l)).map((l) => l.trim()))].slice(0, MAX_ERROR_LINES);
-  const tail = useful.slice(-3).filter((l) => !errors.includes(l.trim()));
-  return [`exit ${exitCode}`, ...errors, ...(errors.length > 0 && tail.length > 0 ? ["..."] : []), ...tail].join("\n");
+  const picked: string[] = [];
+  const useful: string[] = [];
+  const errors = new Set<string>();
+  const recent = (lines: string[], line: string, limit: number) => {
+    lines.push(line);
+    if (lines.length > limit) lines.shift();
+  };
+  return {
+    line(raw: string) {
+      const visible = raw.slice(-MAX_LINE_LENGTH).replace(ANSI, "").replace(/\r+$/, "");
+      const line = visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+      const trimmed = line.trimStart();
+      if (!trimmed) return;
+      if (pattern?.test(line)) recent(picked, line, SUMMARY_LINES);
+      if (NOISE_LINE.test(trimmed)) return;
+      recent(useful, line, exitCode === 0 ? SUMMARY_LINES : 3);
+      if (exitCode !== 0 && errors.size < MAX_ERROR_LINES && ERROR_LINE.test(line)) errors.add(trimmed);
+    },
+    result() {
+      const header = `exit ${exitCode}`;
+      if (picked.length) return [header, ...picked].join("\n");
+      const tail = useful.filter((line) => !errors.has(line.trim()));
+      return [header, ...errors, ...(errors.size && tail.length ? ["..."] : []), ...tail].join("\n");
+    },
+  };
+}
+
+const MAX_LINE_LENGTH = 1024 * 1024;
+
+export function summarize(exitCode: number, log: string, report?: string): string {
+  const summary = createSummaryAccumulator(exitCode, report);
+  for (const line of log.split("\n")) summary.line(line);
+  return summary.result();
+}
+
+export function summarizeFile(path: string, exitCode: number, report?: string): string {
+  const summary = createSummaryAccumulator(exitCode, report);
+  const decoder = new StringDecoder("utf8");
+  let carry = "";
+  for (const chunk of fileChunks(path)) {
+    const lines = decoder.write(chunk).split("\n");
+    if (lines.length === 1) {
+      carry = (carry + lines[0]!).slice(-MAX_LINE_LENGTH);
+      continue;
+    }
+    summary.line(carry + lines[0]!);
+    for (let i = 1; i < lines.length - 1; i++) summary.line(lines[i]!);
+    carry = lines.at(-1)!;
+  }
+  summary.line(carry + decoder.end());
+  return summary.result();
+}
+
+export function readTailForAgent(path: string, maxBytes = 4 * 1024 * 1024): string {
+  const fd = openSync(path, "r");
+  try {
+    const { size } = fstatSync(fd);
+    const start = Math.max(0, size - maxBytes);
+    const buffer = Buffer.allocUnsafe(size - start);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync(fd, buffer, length, buffer.length - length, start + length);
+      if (!n) break;
+      length += n;
+    }
+    let first = 0;
+    if (start > 0) {
+      while (first < length && (buffer[first]! & 0xc0) === 0x80) first++;
+    }
+    return buffer.toString("utf8", first, length);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 const cost = (c: number | undefined) => (c === undefined ? {} : { costUsd: c });
@@ -465,18 +529,17 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
       settled = true;
       if (timer) clearTimeout(timer);
       log.end(() => {
-        const text = readFileSync(logPath, "utf8");
-        let outputHash = sha256(node.fingerprint === "exit" ? `${exitCode}` : `${exitCode}\n${text}`);
+        let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}\n`);
         let summary: string;
         let ok = exitCode === 0;
         let costUsd: number | undefined;
         if (exec.agent) {
-          const a = agentSummary(text);
-          summary = exitCode === 0 ? a.summary : summarize(exitCode, text);
+          const a = agentSummary(readTailForAgent(logPath));
+          summary = exitCode === 0 ? a.summary : summarizeFile(logPath, exitCode);
           ok = ok && !a.failed;
           costUsd = a.costUsd;
         } else {
-          summary = summarize(exitCode, text, node.report);
+          summary = summarizeFile(logPath, exitCode, node.report);
         }
         if (note) summary = `${note}\n${summary}`;
         const read = readResult(resultFile(store, id));

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { replaceFile } from "./atomic-file.js";
 import { holdsDirLock, unlockDirs, withDirLock } from "./dir-lock.js";
-import { appendEvent, readEvents } from "./journal.js";
+import { appendEvent, EventReader } from "./journal.js";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Event, TimedEvent } from "./events.js";
 
@@ -75,9 +75,13 @@ export class Store {
   readonly dir: string;
   readonly graph: string | undefined;
 
-  constructor(readonly root: string, name = graphName()) {
-    this.graph = name;
-    this.dir = stateDir(root, name);
+  private readonly reader: EventReader;
+
+  /** null explicitly selects the default graph, independent of the process environment. */
+  constructor(readonly root: string, name: string | null = graphName() ?? null) {
+    this.graph = name ?? undefined;
+    this.dir = graphDir(root, this.graph);
+    this.reader = new EventReader(this.eventsPath);
   }
 
   /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
@@ -155,7 +159,7 @@ export class Store {
   }
 
   events(): TimedEvent[] {
-    return readEvents(this.eventsPath);
+    return this.reader.read();
   }
 
   runDir(id: string): string {

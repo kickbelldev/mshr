@@ -4,7 +4,9 @@ export { findCycle, nodeKind, validateGraph, type ValidationError } from "./grap
 export type { Event, FinishStatus, TimedEvent } from "./events.js";
 export { graphName, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
 export { deriveState, depOutputs, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type Transition } from "./state.js";
-export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, type KeyMaterial } from "./hash.js";
+export { replaceFile } from "./atomic-file.js";
+export { EventReader } from "./journal.js";
+export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
 export {
@@ -22,7 +24,7 @@ export { decide, finishable, held, Refusal, transition, type Command } from "./a
 export { workerMain } from "./worker.js";
 export { applyPatch, patchGraph, PatchError, StaleGraph, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
-export { summarize } from "./engine.js";
+export { summarize, summarizeFile } from "./engine.js";
 export { agentSummary, buildPrompt, HOST, PRESET_RUNNERS, resolveNodeRunner, resolveRunner, runnerName, type ResolvedRunner } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, checkAssignment, MissingResult, viewTask, type ClaimOptions } from "./agent.js";

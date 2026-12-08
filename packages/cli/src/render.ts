@@ -37,9 +37,9 @@ export function statusJson(state: GraphState) {
   };
 }
 
-export function renderStatus(state: GraphState, events?: TimedEvent[]): string {
+export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: string): string {
   if (!state.graph) return "no graph";
-  const budget = state.graph.budget && events ? budgetLine(state, events) : "";
+  const budget = state.graph.budget && events ? budgetLine(state, events, graph) : "";
   const counts = new Map<string, number>();
   for (const ns of state.nodes.values()) counts.set(ns.status, (counts.get(ns.status) ?? 0) + 1);
   const cost = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
@@ -69,11 +69,11 @@ export function renderStatus(state: GraphState, events?: TimedEvent[]): string {
 }
 
 /** budget이 있으면 쓴 만큼과 한도. 닿았으면 그렇다고. */
-export function budgetLine(state: GraphState, events: TimedEvent[]): string {
+export function budgetLine(state: GraphState, events: TimedEvent[], graph?: string): string {
   const use = budgetUse(events);
   const over = overBudget(state.graph?.budget, use);
   const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
-  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget")})` : " (reached)") : ""}`;
+  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? (waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget", graph)})` : " (reached)") : ""}`;
 }
 
 /** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */

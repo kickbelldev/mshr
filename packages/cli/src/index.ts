@@ -54,7 +54,7 @@ import {
 import { renderMapHtml } from "@mshr/ui";
 import { stringify as stringifyYaml } from "yaml";
 import { editOps } from "./edits.js";
-import { list, needId, USAGE_EXIT, UsageError } from "./input.js";
+import { missingGraphMessage, list, needId, USAGE_EXIT, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
@@ -198,20 +198,8 @@ function requireStore(): Store {
   const store = Store.find(process.cwd());
   if (!store) {
     // 프로젝트 경계 안에서만 본다 (projectRoot): 하위 프로젝트에서 상위 프로젝트의 그래프로 넘어가지 않는다.
-    const root = projectRoot(process.cwd());
-    if (root !== null) {
-      const names = Store.graphs(root);
-      if (graphName() && Store.has(root)) {
-        throw new UsageError(
-          `named graph "${graphName()}" (from ${process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH"}) not found in ${root}; ` +
-            `this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`,
-        );
-      }
-      throw new UsageError(
-        `no ${graphName() ? `graph ${graphName()}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`,
-      );
-    }
-    throw new UsageError(`no .mshr/ found. run \`${mshCommand("plan")} <file>\` first`);
+    const source = process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH";
+    throw new UsageError(missingGraphMessage(projectRoot(process.cwd()), graphName(), source));
   }
   return opened(store);
 }

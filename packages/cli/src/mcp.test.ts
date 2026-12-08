@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Store } from "@mshr/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordProject, stateHome } from "./recent.js";
 import { tempDir } from "./testdir.js";
 
 import { MAP_DATA_TOOL, MAP_VIEW_URI as MAP_URI } from "@mshr/ui";
 
-import { mcpHandler, TOOLS } from "./mcp.js";
+import { createInProcessMapReader, mcpHandler, TOOLS } from "./mcp.js";
 
 describe("mshr_map", () => {
   const map = { source: "mshr.yaml", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [{ id: "a", title: "A", status: "running" }], pace: "fast", patches: [] };
@@ -197,5 +201,87 @@ describe("no graph to show", () => {
     expect(res.structuredContent).toMatchObject({ graph: "build", open: true });
     expect(res.isError).toBe(true);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("in-process map reads", () => {
+  let cwd: string;
+  let store: Store;
+  const run = vi.fn(async (): Promise<never> => { throw new Error("unexpected subprocess"); });
+  let handle: ReturnType<typeof mcpHandler>;
+  const call = async (name: string, args: Record<string, unknown> = { cwd }) =>
+    ((await handle({ id: 1, method: "tools/call", params: { name, arguments: args } })) as any).result;
+
+  beforeEach(() => {
+    cwd = tempDir("mshr-map-read-");
+    vi.stubEnv("MSHR_STATE_DIR", join(cwd, "state"));
+    vi.stubEnv("MSHR_GRAPH", undefined);
+    store = Store.init(cwd);
+    handle = mcpHandler({ version: "0", run, readMap: createInProcessMapReader() });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(cwd, { recursive: true, force: true });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("reads appends from the selected project without inheriting the server graph or changing trace state", async () => {
+    store.append({ type: "plan", graph: { version: 1, budget: { agentRuns: 0 }, nodes: { step: { run: "echo ok" } } } });
+    recordProject(cwd, 42);
+    const recent = join(stateHome(), "projects.json");
+    const before = readFileSync(recent, "utf8");
+    const originalCwd = process.cwd();
+    vi.stubEnv("MSHR_ROOT", join(cwd, "other"));
+    vi.stubEnv("MSHR_GRAPH", "unrelated");
+    vi.stubEnv("MSHR_SESSION", "test-session");
+    expect((await call("mshr_map")).content[0].text).toContain("raise it with msh budget");
+    const first = await call(MAP_DATA_TOOL, { cwd, graph: "main" });
+    expect(first.structuredContent.map.nodes).toMatchObject([{ id: "step", status: "pending" }]);
+    store.append({ type: "start", id: "step", key: "k" });
+    expect((await call(MAP_DATA_TOOL)).structuredContent.map.nodes).toMatchObject([{ id: "step", status: "running" }]);
+    expect((await call("mshr_map")).structuredContent.status).toContain("1 running");
+    expect(process.cwd()).toBe(originalCwd);
+    expect(process.env.MSHR_ROOT).toBe(join(cwd, "other"));
+    expect(process.env.MSHR_GRAPH).toBe("unrelated");
+    expect(readFileSync(recent, "utf8")).toBe(before);
+    expect(() => readFileSync(join(stateHome(), "sessions", "test-session.json"))).toThrow(/ENOENT/);
+  });
+
+  it("distinguishes an empty journal, a missing project, and an invalid working directory", async () => {
+    expect((await call("mshr_map")).structuredContent.status).toBe("no graph");
+    const empty = await call(MAP_DATA_TOOL);
+    expect(empty.structuredContent.error).toContain("no graph: msh plan first");
+    expect(empty.isError).toBeUndefined();
+    rmSync(store.dir, { recursive: true });
+    for (const name of ["mshr_map", MAP_DATA_TOOL]) {
+      const absent = await call(name);
+      expect(absent.isError).toBeUndefined();
+      expect(absent.structuredContent.error).toContain("no .mshr/ found");
+      const missing = await call(name, { cwd: join(cwd, "missing") });
+      expect(missing.isError).toBe(true);
+      expect(missing.structuredContent.error).toContain("ENOENT");
+    }
+    const file = join(cwd, "file");
+    writeFileSync(file, "");
+    expect((await call(MAP_DATA_TOOL, { cwd: file })).structuredContent.error).toContain("not a directory");
+  });
+
+  it("keeps a recorded named graph on read errors and follows the default when the named graph disappears", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { main: { run: "true" } } } });
+    const named = new Store(cwd, "build");
+    mkdirSync(named.dir, { recursive: true });
+    named.append({ type: "plan", graph: { version: 1, nodes: { build: { run: "true" } } } });
+    recordProject(cwd, 42, "build");
+    expect((await call(MAP_DATA_TOOL)).structuredContent.map.nodes).toMatchObject([{ id: "build" }]);
+    // A present journal with unreadable graph data is a runtime error.
+    named.append({ type: "plan", graph: { version: 1, nodes: null as never } });
+    const error = await call(MAP_DATA_TOOL);
+    expect(error.isError).toBe(true);
+    expect(error.structuredContent.nextQuery).toEqual({ cwd, graph: "build" });
+    rmSync(named.dir, { recursive: true });
+    expect((await call(MAP_DATA_TOOL)).structuredContent).toMatchObject({ graph: "", map: { nodes: [{ id: "main" }] } });
+    const explicit = await call(MAP_DATA_TOOL, { cwd, graph: "build" });
+    expect(explicit.structuredContent.error).toContain('named graph "build" not found');
+    expect(explicit.structuredContent.nextQuery).toEqual({ cwd, graph: "build" });
   });
 });
