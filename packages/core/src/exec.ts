@@ -1,0 +1,263 @@
+import { spawn } from "node:child_process";
+import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { hashOutputs, sha256, sha256File } from "./hash.js";
+import { detectTouched } from "./members.js";
+import { planOps } from "./reshape.js";
+import { resultSpec } from "./result-spec.js";
+import { agentSummary } from "./runners.js";
+import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
+import type { Store } from "./store.js";
+import { readTailForAgent, summarizeFile } from "./summarize.js";
+import type { NodeSpec } from "./types.js";
+import { applyWorktree, keptRef, retireWorktree } from "./worktree.js";
+
+/** 실행이 끝난 worktree를 치운다. 남은 작업을 보존하지 못해 남겨 뒀으면 그 안내를 돌려준다 (결과 요약에 붙인다). */
+function retire(store: Store, id: string, w: { path: string; share: string[] }): string {
+  try {
+    retireWorktree(store, w.path, w.share, `run ${id} (attempt ${basename(w.path)})`);
+    return "";
+  } catch (e) {
+    return `\n${(e as Error).message}`;
+  }
+}
+
+/**
+ * 노드가 결과(JSON)를 쓰는 파일. 실행마다 지우고 시작한다.
+ * claim을 주면 그 배정의 파일 (클라이언트 서브에이전트): 배정이 넘어간 뒤 이전 담당자가 늦게 써도 새 담당자의 결과를 덮지 않는다.
+ */
+export function resultFile(store: Store, id: string, claim?: string): string {
+  return join(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
+}
+
+/** $MSHR_RESULT (이 노드가 쓸 결과 파일)와 $MSHR_UPSTREAM (직접 의존 노드의 상태·요약·결과 JSON 파일). */
+export function dataEnv(store: Store, state: GraphState, id: string): Record<string, string> {
+  const result = resultFile(store, id);
+  rmSync(result, { force: true });
+  const upstream = join(store.runDir(id), "upstream.json");
+  writeUpstream(upstream, upstreamOf(state, id));
+  return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+
+/** Direct dependency results, keyed by node ID, as exposed in MSHR_UPSTREAM. */
+export function writeUpstream(path: string, upstream: Upstream[]): void {
+  writeFileSync(path, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
+}
+
+/** 결과 파일을 읽는다. 없으면 undefined, JSON이 아니면 오류 문자열. */
+export function readResult(path: string): { result?: unknown; error?: string } {
+  if (!existsSync(path)) return {};
+  const text = readFileSync(path, "utf8");
+  try {
+    return { result: JSON.parse(text) };
+  } catch (e) {
+    return { error: `result file is not valid JSON (${(e as Error).message}): ${text.slice(0, 200)}` };
+  }
+}
+
+const SAME_FAILURE = "failed exactly as on the previous try, so it was not sent back again; the check itself may be wrong (see its log)";
+
+/** 지난 계획 이후 이 노드의 바로 전 실패와 요약이 같은가. */
+function failedSameWay(store: Store, id: string, summary: string): boolean {
+  const events = store.events();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "plan") return false;
+    if (e.type === "finish" && e.id === id) return e.status === "failed" && e.summary.replace(`${SAME_FAILURE}\n`, "") === summary;
+  }
+  return false;
+}
+
+function killTree(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    if (process.platform === "win32") process.kill(pid, "SIGTERM");
+    else process.kill(-pid, "SIGTERM");
+  } catch {
+    // 이미 종료됨
+  }
+}
+
+const cost = (c: number | undefined) => (c === undefined ? {} : { costUsd: c });
+
+export interface ExecSpec {
+  /** 실패로 끝났을 때 (자동 재시도 판단). */
+  onFail?: (summary: string) => void;
+  command: string;
+  env: Record<string, string>;
+  /** 이 파일을 stdin으로 넘긴다. */
+  stdinFile?: string;
+  /** 헤드리스 에이전트 실행: 요약과 실패 판정이 다르다. */
+  agent: boolean;
+  /** 이 worktree에서 실행하고, 성공하면 base 이후 변경을 본 트리에 반영한다. */
+  worktree?: { path: string; base: string; share: string[] };
+  /** 실행을 멈추는 함수를 받는다. 멈춘 실행은 변경을 반영하지 않고, 캐시하지 않고, 재시도하지 않는다. */
+  onStop?: (stop: () => void) => void;
+}
+
+export function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
+  const logPath = store.logPath(id);
+  return new Promise((done) => {
+    let child;
+    try {
+      let stdinFd: number | undefined;
+      try {
+        stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
+        child = spawn(exec.command, {
+          shell: true,
+          cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
+          env: { ...process.env, ...node.env, ...exec.env },
+          stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
+          // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
+          detached: process.platform !== "win32",
+        });
+      } finally {
+        if (stdinFd !== undefined) closeSync(stdinFd);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      store.withLock(() => {
+        const now = deriveState(store.events());
+        const ns = now.nodes.get(id);
+        if (ns?.status !== "running" || ns.key !== key) return;
+        const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+        const summary = `spawn error: ${msg}${left}`;
+        store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
+        if (!ns.stale) exec.onFail?.(summary);
+      });
+      done();
+      return;
+    }
+    const log = createWriteStream(logPath);
+    child.stdout!.pipe(log, { end: false });
+    child.stderr!.pipe(log, { end: false });
+
+    let timedOut = false;
+    let stopped = false;
+    exec.onStop?.(() => {
+      if (stopped) return;
+      stopped = true;
+      killTree(child.pid);
+    });
+    const timer = node.timeout
+      ? setTimeout(() => {
+          timedOut = true;
+          killTree(child.pid);
+        }, node.timeout * 1000)
+      : undefined;
+
+    let settled = false;
+    const finish = (exitCode: number, note?: string) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      log.end(() => {
+        let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}\n`);
+        let summary: string;
+        let ok = exitCode === 0;
+        let costUsd: number | undefined;
+        if (exec.agent) {
+          const a = agentSummary(readTailForAgent(logPath));
+          summary = exitCode === 0 ? a.summary : summarizeFile(logPath, exitCode);
+          ok = ok && !a.failed;
+          costUsd = a.costUsd;
+        } else {
+          summary = summarizeFile(logPath, exitCode, node.report);
+        }
+        if (note) summary = `${note}\n${summary}`;
+        const read = readResult(resultFile(store, id));
+        let result = read.result;
+        if (ok && read.error) {
+          ok = false;
+          summary = `${read.error}\n${summary}`;
+        } else if (ok && resultSpec(node) && result === undefined) {
+          ok = false;
+          summary = `this node must write its result as JSON to $MSHR_RESULT (${node.planner ? "planner ops" : node.result}), and did not\n${summary}`;
+        }
+        if (!ok) result = undefined;
+        // 결과를 기록하는 일(본 트리 반영, 캐시, finish)은 잠금 하나 안에서, 이 실행이 지금도 그 노드의 실행일 때만 한다.
+        // 실행 중에 노드가 바뀌었으면 결과를 버린다. 다시 평가로 넘어간(stale) 실행은 캐시에 남기되,
+        // worktree 실행이면 본 트리에 반영하지 않고 버린다 (반영 없이 캐시만 남으면 다음 평가가 변경 없이 넘어간다).
+        store.withLock(() => {
+          const now = deriveState(store.events());
+          const ns = now.nodes.get(id);
+          const current = ns?.status === "running" && ns.key === key;
+          if (stopped || !current || (ns.stale && exec.worktree)) {
+            // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
+            const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+            const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
+            store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}\n${summary}`, ...cost(costUsd) });
+            return;
+          }
+          if (ok && node.planner && result !== undefined) {
+            const p = now.graph ? planOps(now.graph, id, result) : { error: "no graph" };
+            if (p.error) {
+              ok = false;
+              result = undefined;
+              summary = `${p.error}\n${summary}`;
+            }
+          }
+          if (exec.worktree) {
+            const w = exec.worktree;
+            if (ok) {
+              let applied: ReturnType<typeof applyWorktree> | undefined;
+              try {
+                applied = applyWorktree(store, w.path, w.base, `${id}: ${summary.split("\n")[0]}`, w.share);
+              } catch (error) {
+                ok = false;
+                result = undefined;
+                summary = `could not finish applying the changes to the main tree: ${error instanceof Error ? error.message : String(error)}\n${summary}`;
+              }
+              if (applied?.ok) {
+                if (applied.warning) summary += `\n${applied.warning}`;
+                const t = detectTouched(store, now, id, ns.startedAt ?? new Date().toISOString(), applied.files);
+                if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
+              } else if (applied) {
+                ok = false;
+                result = undefined;
+                summary =
+                  `could not apply the changes to the main tree (${applied.files.join(", ")}): ${applied.error}\n` +
+                  `kept as commit ${applied.commit.slice(0, 10)} (${keptRef(store.root, w.path, applied.commit)}); rerun the node to redo it on the current tree.\n${summary}`;
+              }
+            }
+            // 반영하지 못한 커밋과 남은 수정은 preserveWork가 refs/mshr/kept/<시도 id>/에 남긴다.
+            summary += retire(store, id, w);
+          }
+          // 선언한 산출물: 없으면 실패, 있으면 그 내용이 출력 해시에 들어간다 (로그가 같아도 산출물이 바뀌면 아래 노드가 안다).
+          let files: string | undefined;
+          if (ok && node.outputs) {
+            const h = hashOutputs(store.root, node.outputs);
+            if (h === null) {
+              ok = false;
+              summary = `declared outputs were not produced: no file matches ${node.outputs.join(", ")}\n${summary}`;
+            } else {
+              files = h;
+              outputHash = sha256(`${outputHash}\noutputs ${h}`);
+            }
+          }
+          if (ok) {
+            // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
+            if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
+            const withResult = result !== undefined ? { result } : {};
+            store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+            store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
+          } else {
+            // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
+            const same = node.fixes !== undefined && failedSameWay(store, id, summary);
+            if (same) summary = `${SAME_FAILURE}\n${summary}`;
+            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
+            if (!same && !ns.stale) exec.onFail?.(summary);
+          }
+        });
+        done();
+      });
+    };
+
+    child.on("error", (err) => finish(127, `spawn error: ${err.message}`));
+    child.on("close", (code, signal) => {
+      if (stopped) finish(130, "stopped for a rerun");
+      else if (timedOut) finish(124, `timed out after ${node.timeout}s`);
+      else finish(code ?? (signal ? 128 : 1), signal ? `killed by ${signal}` : undefined);
+    });
+  });
+}
