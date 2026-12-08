@@ -59,8 +59,106 @@ describe("plugin folder", () => {
       }
       // 매니페스트가 syncManifest 결과와 바이트 단위로 일치해야 pnpm bundle 뒤 git status가 깨끗하다.
       expect(raw.endsWith("\n")).toBe(true);
-      expect(raw).toBe(JSON.stringify(syncManifest(manifest, version), null, 2) + "\n");
+      expect(raw).toBe(JSON.stringify(syncManifest(manifest, version, path), null, 2) + "\n");
     }
+  });
+
+  it("recovers missing platform-managed fields by manifest path while preserving platform-specific fields", async () => {
+    const { PLUGIN_META, syncManifest } = await import(new URL("scripts/plugin-meta.mjs", root).href);
+    const codexWithoutInterface = syncManifest(
+      {
+        name: "mshr",
+        version: "0.0.1",
+        description: "codex custom",
+        skills: "./skills/",
+        mcpServers: "./.mcp.json",
+        author: { name: "old", url: "https://github.com/kickbelldev" },
+      },
+      "1.2.3",
+      "plugin/.codex-plugin/plugin.json",
+    );
+    expect(codexWithoutInterface).toEqual({
+      name: PLUGIN_META.name,
+      version: "1.2.3",
+      description: "codex custom",
+      skills: "./skills/",
+      mcpServers: "./.mcp.json",
+      author: { name: PLUGIN_META.author, url: "https://github.com/kickbelldev" },
+      homepage: PLUGIN_META.homepage,
+      repository: PLUGIN_META.repository,
+      license: PLUGIN_META.license,
+      keywords: PLUGIN_META.keywords,
+      interface: {
+        developerName: PLUGIN_META.author,
+        websiteURL: PLUGIN_META.homepage,
+        defaultPrompt: PLUGIN_META.prompts,
+      },
+    });
+    const codexPartialInterface = syncManifest(
+      {
+        name: "mshr",
+        version: "0.0.1",
+        description: "codex custom",
+        interface: {
+          displayName: "mshr",
+          brandColor: "#F25C1F",
+        },
+      },
+      "1.2.3",
+      "plugin/.codex-plugin/plugin.json",
+    );
+    expect(codexPartialInterface.interface).toEqual({
+      displayName: "mshr",
+      brandColor: "#F25C1F",
+      developerName: PLUGIN_META.author,
+      websiteURL: PLUGIN_META.homepage,
+      defaultPrompt: PLUGIN_META.prompts,
+    });
+
+    const antigravityMissingFields = syncManifest(
+      {
+        $schema: "https://antigravity.google/schemas/v1/plugin.json",
+        name: "old",
+        version: "0.0.1",
+        description: "antigravity custom",
+        logo: "assets/icon.png",
+        author: { name: "old", url: "https://github.com/kickbelldev" },
+      },
+      "1.2.3",
+      "plugin-antigravity/.antigravity-plugin/plugin.json",
+    );
+    expect(antigravityMissingFields).toEqual({
+      $schema: "https://antigravity.google/schemas/v1/plugin.json",
+      name: PLUGIN_META.name,
+      version: "1.2.3",
+      description: "antigravity custom",
+      logo: "assets/icon.png",
+      author: { name: PLUGIN_META.author, url: "https://github.com/kickbelldev" },
+      homepage: PLUGIN_META.homepage,
+      repository: PLUGIN_META.repository,
+      license: PLUGIN_META.license,
+      keywords: PLUGIN_META.keywords,
+      suggestedPrompts: PLUGIN_META.prompts,
+    });
+
+    const claude = syncManifest(
+      {
+        name: "old",
+        version: "0.0.1",
+        description: "claude custom",
+        icon: "./assets/icon.png",
+      },
+      "1.2.3",
+      "plugin/.claude-plugin/plugin.json",
+    );
+    expect(claude).not.toHaveProperty("interface");
+    expect(claude).not.toHaveProperty("suggestedPrompts");
+
+    // 3번째 인자로 meta 객체를 바로 넘기는 기존 호출도 유지한다.
+    const customMeta = { ...PLUGIN_META, author: "custom-author", prompts: ["custom prompt"] };
+    const withMetaAsThirdArg = syncManifest({ name: "old", suggestedPrompts: [] }, "1.2.3", customMeta);
+    expect(withMetaAsThirdArg.author).toEqual({ name: "custom-author" });
+    expect(withMetaAsThirdArg.suggestedPrompts).toEqual(["custom prompt"]);
   });
 
   it("syncs shared manifest metadata while preserving platform-specific fields", async () => {

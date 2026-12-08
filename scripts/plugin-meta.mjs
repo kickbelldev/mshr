@@ -21,7 +21,12 @@ export const MANIFESTS = [
 ];
 
 /** 매니페스트 객체에 CLI version과 PLUGIN_META의 공통 필드를 반영한다. 플랫폼 고유 필드는 보존한다. */
-export function syncManifest(manifest, version, meta = PLUGIN_META) {
+export function syncManifest(manifest, version, path, meta = PLUGIN_META) {
+  if (path && typeof path === "object") {
+    meta = path;
+    path = undefined;
+  }
+  const hasInterface = Boolean(manifest.interface && typeof manifest.interface === "object");
   const next = {
     ...manifest,
     name: meta.name,
@@ -35,15 +40,15 @@ export function syncManifest(manifest, version, meta = PLUGIN_META) {
     license: meta.license,
     keywords: [...meta.keywords],
   };
-  if (manifest.interface && typeof manifest.interface === "object") {
+  if (path === "plugin/.codex-plugin/plugin.json" || hasInterface) {
     next.interface = {
-      ...manifest.interface,
+      ...(hasInterface ? manifest.interface : {}),
       developerName: meta.author,
       websiteURL: meta.homepage,
       defaultPrompt: [...meta.prompts],
     };
   }
-  if (Object.hasOwn(manifest, "suggestedPrompts")) {
+  if (path === "plugin-antigravity/.antigravity-plugin/plugin.json" || Object.hasOwn(manifest, "suggestedPrompts")) {
     next.suggestedPrompts = [...meta.prompts];
   }
   return next;
