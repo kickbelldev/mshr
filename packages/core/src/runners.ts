@@ -1,3 +1,4 @@
+import { limitSummary } from "./summary-limit.js";
 import { runnerModelEnv } from "./model.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 
@@ -223,6 +224,6 @@ export function agentSummary(log: string): AgentResult {
   const tail = body.slice(-AGENT_SUMMARY_LINES);
   const failed = failedLine || isError;
   const reason = failedLine ? last : isError ? "the agent reported an error" : undefined;
-  const summary = [...(reason ? [reason] : []), ...tail].join("\n");
+  const summary = limitSummary([...(reason ? [reason] : []), ...tail].join("\n"));
   return { summary, failed, ...(reason ? { reason } : {}), ...(costUsd !== undefined ? { costUsd } : {}) };
 }

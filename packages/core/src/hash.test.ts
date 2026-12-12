@@ -43,9 +43,13 @@ it("preserves report priority, useful tails, and the first eight unique errors a
 it("decodes across a chunk boundary and keeps bounded tails for oversized lines", () => {
   const split = " ".repeat(65534) + "\r한🙂";
   const long = "x".repeat(2 ** 21);
+  writeFileSync(path, long);
+  expect(summarizeFile(path, 0)).toBe(summarize(0, long));
+  expect(summarizeFile(path, 0).length).toBeLessThanOrEqual(4096);
+  expect(summarizeFile(path, 0)).toContain("chars omitted");
   for (const [log, expected] of [
     [split, "한🙂"],
-    [long, "x".repeat(2 ** 20)],
+
     [long + "\r\x1b[32mcomplete\x1b[0m\r\n", "complete"],
     ["", ""],
   ] as const) {

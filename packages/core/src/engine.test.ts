@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -194,4 +194,27 @@ describe("cache identity", () => {
     expect(upstream[0]?.status).toBe("skipped");
     expect(upstream[0]?.log).toBeUndefined();
   });
+});
+
+it.runIf(process.platform !== "win32")("escalates when a process group ignores the timeout signal", async () => {
+  plan({ version: 1, nodes: { a: { run: "trap '' TERM; sleep 3; echo too-late", timeout: 0.2 } } });
+  await runWorker(store, { pollMs: 20 });
+  const node = deriveState(store.events()).nodes.get("a")!;
+  expect(node).toMatchObject({ status: "failed", exitCode: 124 });
+  expect(node.summary).not.toContain("too-late");
+  expect(node.summary).toContain("timed out");
+});
+
+it("limits combined summaries for agents without truncating the log on disk", async () => {
+  const ids = Array.from({ length: 6 }, (_, i) => "step-" + i);
+  const steps = Object.fromEntries(ids.map((id) => [id, { run: "node -e 'console.log(\"한🙂\".repeat(100000))'" }]));
+  plan({ version: 1, nodes: { ...steps, review: { agent: "compare", needs: ids } } });
+  await runWorker(store);
+  const task = claimNext(store)!;
+  expect(task.upstream.reduce((n, u) => n + u.summary.length, 0)).toBeLessThanOrEqual(16384);
+  for (const u of task.upstream) {
+    expect(u.summary).toContain("omitted");
+    expect(u.summary.isWellFormed()).toBe(true);
+    expect(readFileSync(u.log!, "utf8")).toHaveLength(300001);
+  }
 });

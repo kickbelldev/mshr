@@ -1,3 +1,4 @@
+import { limitSummary } from "./summary-limit.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
@@ -274,7 +275,8 @@ function checkCompletable(state: GraphState, id: string, opts: CompleteOptions):
 export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
   // 잠금 밖의 빠른 거절: 지난 배정이면 출력 파일도 읽지 않는다. 판정은 아래 잠금 안에서 다시 한다.
   checkCompletable(assignmentState(store, opts.planId), id, opts);
-  const summary = opts.summary ?? "done";
+  const original = opts.summary ?? "done";
+  const summary = limitSummary(original);
   const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
 
   let after: { node: NodeSpec; by?: string } | undefined;
@@ -304,9 +306,9 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다 (반영 뒤의 본 트리 기준).
     const outputs = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
     if (outputs === null) throw missing();
-    const outputHash = sha256(`${summary}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}`);
+    const outputHash = sha256(`${original}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}`);
     const logPath = store.logPath(id);
-    writeFileSync(logPath, output || summary);
+    writeFileSync(logPath, output || original);
     const withResult = opts.result !== undefined ? { result: opts.result } : {};
     // 캐시는 내용 주소라 finish 전에 써도 무해하다.
     if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);

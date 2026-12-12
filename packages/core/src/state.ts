@@ -1,3 +1,4 @@
+import { limitSummary } from "./summary-limit.js";
 import { sha256 } from "./hash.js";
 import { currentPlan } from "./plan.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
@@ -294,7 +295,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           key: e.key ?? ns.key,
           outputHash: e.outputHash,
           exitCode: e.exitCode,
-          summary: e.summary,
+          summary: limitSummary(e.summary ?? ""),
           costUsd: e.costUsd,
           result: e.result,
           finishedAt: e.ts,
@@ -379,13 +380,16 @@ export function hasCurrentLog(ns: NodeState): boolean {
 
 /** 노드가 기다리는 노드들의 상태·요약·결과. logOf를 주면 run 노드의 출력 파일 경로도 붙인다. */
 export function upstreamOf(state: GraphState, id: string, logOf?: (dep: string) => string | undefined): Upstream[] {
-  return (state.graph?.nodes[id]?.needs ?? []).map((dep) => {
+  const needs = state.graph?.nodes[id]?.needs ?? [];
+  // 에이전트에 직접 건네는 요약은 합쳐서 16,384 UTF-16 코드 단위으로 제한한다. 구조화 결과와 실행 파일은 유지한다.
+  const budget = logOf ? Math.floor(16_384 / Math.max(1, needs.length)) : undefined;
+  return needs.map((dep) => {
     const ns = state.nodes.get(dep);
     const log = logOf && ns && hasCurrentLog(ns) && state.graph?.nodes[dep]?.run !== undefined ? logOf(dep) : undefined;
     return {
       id: dep,
       status: ns?.status ?? "pending",
-      summary: ns?.summary ?? "",
+      summary: limitSummary(ns?.summary ?? "", budget),
       ...(ns?.result !== undefined ? { result: ns.result } : {}),
       ...(log ? { log } : {}),
     };

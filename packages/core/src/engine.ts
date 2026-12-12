@@ -1,3 +1,4 @@
+import { limitSummary } from "./summary-limit.js";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, fstatSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
@@ -360,11 +361,10 @@ function sendBack(store: Store, id: string, node: NodeSpec, summary: string): vo
   }
 }
 
-function killTree(pid: number | undefined): void {
+function killTree(pid: number | undefined, signal: NodeJS.Signals): void {
   if (pid === undefined) return;
   try {
-    if (process.platform === "win32") process.kill(pid, "SIGTERM");
-    else process.kill(-pid, "SIGTERM");
+    process.kill(process.platform === "win32" ? pid : -pid, signal);
   } catch {
     // 이미 종료됨
   }
@@ -411,9 +411,9 @@ function createSummaryAccumulator(exitCode: number, report?: string) {
     },
     result() {
       const header = `exit ${exitCode}`;
-      if (picked.length) return [header, ...picked].join("\n");
+      if (picked.length) return limitSummary([header, ...picked].join("\n"));
       const tail = useful.filter((line) => !errors.has(line.trim()));
-      return [header, ...errors, ...(errors.size && tail.length ? ["..."] : []), ...tail].join("\n");
+      return limitSummary([header, ...errors, ...(errors.size && tail.length ? ["..."] : []), ...tail].join("\n"));
     },
   };
 }
@@ -488,7 +488,7 @@ interface ExecSpec {
 function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
   const logPath = store.logPath(id);
   return new Promise((done) => {
-    let child;
+    let child: ReturnType<typeof spawn>;
     try {
       let stdinFd: number | undefined;
       try {
@@ -524,23 +524,30 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
 
     let timedOut = false;
     let stopped = false;
+    let settled = false;
+    let escalation: ReturnType<typeof setTimeout> | undefined;
+    const terminate = () => {
+      if (settled || escalation || child.pid === undefined) return;
+      killTree(child.pid, "SIGTERM");
+      escalation = setTimeout(() => killTree(child.pid, "SIGKILL"), 500);
+    };
     exec.onStop?.(() => {
-      if (stopped) return;
+      if (stopped || settled) return;
       stopped = true;
-      killTree(child.pid);
+      terminate();
     });
     const timer = node.timeout
       ? setTimeout(() => {
           timedOut = true;
-          killTree(child.pid);
+          terminate();
         }, node.timeout * 1000)
       : undefined;
 
-    let settled = false;
     const finish = (exitCode: number, note?: string) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      if (escalation) clearTimeout(escalation);
       log.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}\n`);
         let summary: string;
@@ -625,6 +632,7 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
               outputHash = sha256(`${outputHash}\noutputs ${h}`);
             }
           }
+          summary = limitSummary(summary);
           if (ok) {
             // 같은 로그라도 report가 선택한 요약이 바뀌면 하위가 읽는 값이 달라진다.
             if (node.report && node.fingerprint !== "exit") outputHash = sha256(JSON.stringify([outputHash, summary]));
