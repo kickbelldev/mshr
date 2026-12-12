@@ -381,7 +381,7 @@ export function hasCurrentLog(ns: NodeState): boolean {
 /** 노드가 기다리는 노드들의 상태·요약·결과. logOf를 주면 run 노드의 출력 파일 경로도 붙인다. */
 export function upstreamOf(state: GraphState, id: string, logOf?: (dep: string) => string | undefined): Upstream[] {
   const needs = state.graph?.nodes[id]?.needs ?? [];
-  // 에이전트에 직접 건네는 요약은 합쳐서 16,384 UTF-16 코드 단위으로 제한한다. 구조화 결과와 실행 파일은 유지한다.
+  // 에이전트에 직접 건네는 요약은 합쳐서 16,384 UTF-16 코드 단위로 제한한다. 구조화 결과와 실행 파일은 유지한다.
   const budget = logOf ? Math.floor(16_384 / Math.max(1, needs.length)) : undefined;
   return needs.map((dep) => {
     const ns = state.nodes.get(dep);

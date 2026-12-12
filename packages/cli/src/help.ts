@@ -1,0 +1,118 @@
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { mshCommand } from "@mshr/core";
+import { UsageError } from "./input.js";
+import { CLIENT_NAMES } from "./connectors.js";
+
+// 플러그인용 단일 파일 번들(plugin/lib/msh.mjs)에서는 빌드 때 버전을 넣는다.
+declare const __MSH_VERSION__: string | undefined;
+export const VERSION: string =
+  typeof __MSH_VERSION__ === "string"
+    ? __MSH_VERSION__
+    : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+
+/**
+ * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소와 플러그인 번들(plugin/lib)은 skills/mshr/를 본다.
+ */
+export function skillPath(part?: string): string {
+  const file = part ? `references/${part}.md` : "SKILL.md";
+  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`, `../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+  const found = candidates.find((p) => existsSync(p));
+  if (!found) throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
+  return found;
+}
+
+function buildHelp(version: string): string {
+  return `msh ${version}: task graph runtime for AI agents
+
+Plan
+  msh init                     create .mshr/ state directory
+  msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
+                               --strict rejects unknown node fields
+  msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
+  msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
+
+Edit (applied atomically; only changed nodes and their descendants re-run)
+  msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
+               [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
+               [--fingerprint exit] [--replace]
+  msh rm <id>...               remove nodes
+  msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
+  msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
+  msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
+                               feedback for the retry (e.g. why the last attempt failed)
+  msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
+
+Run
+  msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
+                               --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
+  msh wait [--timeout 60]      block until the agent is needed
+  msh next [id]                claim the next agent node meant for you (no pool)
+  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+                               and the call that starts it in your client (they finish with msh done themselves)
+                               --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
+                               T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
+  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
+                               finish a node you claimed (msh next and msh work print the exact command)
+  msh fail <id> --claim <token> [--reason s | --file f]
+  msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
+
+Org (teams own features; members are interactive agent sessions in a team, with roles)
+  msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
+  msh team merge <name> --into <t>   owns, nodes and members move to t (work in progress kept)
+  msh assign <node> --team t [--role r] | --lead      route an agent node
+  msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"]
+               [--term tmux|cmux|herdr|orca|./adapter.mjs]
+  msh members [down [--team t] [name...]]
+  msh move <member> --team t [--role r]   (after its current node, if busy)
+  msh org                      teams, members, workload and signals for the lead
+  msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
+  msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
+  msh work --as <member> [--session id] [--team t --role r]   (inside a member session) wait for and claim your next node
+                               (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
+  msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
+  msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
+  msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
+  msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
+  msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
+                               (only those: live members and runs are not touched)
+  msh gc [--dry-run] [--kept] [--days 7]   prune old cache entries, stale run files, and orphaned git refs
+                               (--kept also removes refs/mshr/kept/*, the saved unapplied work)
+
+Setup
+  msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
+                               'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
+  msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
+  msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
+  msh projects                 projects where msh was used lately, with the graph last used there
+  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
+
+Inspect
+  msh status                   one-screen summary
+  msh show <id> [--log]        node details / raw output
+  msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
+  msh graph                    Mermaid flowchart with node status
+  msh map [--out file|-] [--open]   write the run map (graph, timeline, attempts) as one HTML page
+  msh export [file]            write the current graph (after edits) as YAML
+
+Most commands accept --json. msh <command> --help shows just that command.`;
+}
+
+export const HELP = buildHelp(VERSION);
+
+/** msh <command> --help: HELP에서 그 명령 줄(과 이어지는 줄)만. */
+export function helpFor(command: string): string {
+  const lines = HELP.split("\n");
+  const picked: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!new RegExp(`\\bmsh ${command}\\b`).test(line)) continue;
+    picked.push(line);
+    while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]!) && !/^\s+msh /.test(lines[i + 1]!)) picked.push(lines[++i]!);
+  }
+  if (picked.length === 0) return HELP;
+  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
+}
