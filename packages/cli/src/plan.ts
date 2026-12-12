@@ -24,8 +24,9 @@ export function planCommand(
   json: boolean,
   openOrInit: () => Store,
   out: (text: string, data: unknown) => void,
+  strict = false,
 ): number {
-  const { graph, errors } = preparePlan(loadGraph(file));
+  const { graph, errors } = preparePlan(loadGraph(file), strict);
   if (errors.length > 0) {
     if (json) console.log(JSON.stringify({ ok: false, errors }));
     else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);

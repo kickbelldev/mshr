@@ -745,3 +745,26 @@ it("starts the detached worker without the lead's client environment", () => {
   msh("wait", "--timeout", "10");
   expect(readFileSync(join(dir, "observed"), "utf8")).toBe("unset/unset/unset/kept");
 });
+
+it("warns on misspelled fields and refuses to install them in strict mode", () => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: {run: "echo a", need: [], input: []}\n');
+  expect(() => msh("plan", "--strict")).toThrow(/unknown node field.*need/);
+  expect(existsSync(join(dir, ".mshr", "events.jsonl"))).toBe(false);
+  const warnings = json("plan").warnings;
+  expect(warnings.map((w: {message: string}) => w.message).join(" ")).toMatch(/needs.*inputs/);
+});
+
+it("offers CI exit codes without changing the default foreground behavior", () => {
+  for (const [node, exit, outcome] of [
+    [{ run: "exit 1", optional: true }, 0, "done"],
+    [{ run: "exit 1" }, 1, "failed"],
+    [{ agent: "review" }, 3, "incomplete"],
+  ] as const) {
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { a: node } }));
+    msh("plan");
+    const r = spawnSync(process.execPath, [CLI, "run", "--foreground", "--strict", "--json"], { cwd: dir, encoding: "utf8" });
+    expect(r.status).toBe(exit);
+    expect(JSON.parse(r.stdout).outcome).toBe(outcome);
+    if (exit === 1) expect(json("run", "--foreground").nodes.a.status).toBe("failed");
+  }
+}, 15_000);

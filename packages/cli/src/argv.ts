@@ -6,6 +6,7 @@ export const CLI_OPTIONS = {
   version: { type: "boolean", short: "v" },
   json: { type: "boolean" },
   foreground: { type: "boolean" },
+  strict: { type: "boolean" },
   timeout: { type: "string" },
   summary: { type: "string" },
   output: { type: "string" },

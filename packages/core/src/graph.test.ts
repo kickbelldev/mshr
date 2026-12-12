@@ -99,3 +99,10 @@ describe("planWarnings", () => {
     expect(w.at(-1)).toMatch(/only run one at a time/);
   });
 });
+
+it("validates runner commands and concurrency before scheduling", () => {
+  for (const max of [0, -1, 1.5]) {
+    expect(validateGraph({ version: 1, nodes: {}, runners: { fake: { command: "echo ok", max } } })[0]?.message).toMatch(/fake.*max/);
+  }
+  expect(validateGraph({ version: 1, nodes: {}, runners: { bad: " " } })[0]?.message).toMatch(/command/);
+});

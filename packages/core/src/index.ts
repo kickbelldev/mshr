@@ -113,7 +113,7 @@ export { Latest } from "./latest.js";
 export { beginRun, installPlan, workerPid } from "./lifecycle.js";
 export { currentPlan, validPlanId } from "./plan.js";
 export { readCursor } from "./cursor.js";
-export { pollWait, touchedSince } from "./wait.js";
+export { pollWait, runOutcome, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, editTeam, updateBudget } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
 export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";

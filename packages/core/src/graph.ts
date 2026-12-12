@@ -29,6 +29,15 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     errors.push({ message: "graph must have a `nodes` map" });
     return errors;
   }
+  if (graph.runners !== undefined && (!graph.runners || typeof graph.runners !== "object" || Array.isArray(graph.runners))) {
+    errors.push({ message: "runners must be a map" });
+  }
+  for (const [name, spec] of Object.entries(graph.runners ?? {})) {
+    const command = typeof spec === "string" ? spec : spec?.command;
+    if (typeof command !== "string" || !command.trim()) errors.push({ message: `runner ${name}: command must be a non-empty string` });
+    if (typeof spec === "object" && spec?.max !== undefined && (!Number.isSafeInteger(spec.max) || spec.max < 1))
+      errors.push({ message: `runner ${name}: max must be a positive integer` });
+  }
   if (graph.runner !== undefined && graph.runner !== HOST && !resolveRunner(graph, graph.runner)) {
     errors.push({ message: `unknown runner: ${graph.runner} (graph default)` });
   }
@@ -271,13 +280,24 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
   const errors: ValidationError[] = [];
   const nodes: Record<string, NodeSpec> = {};
   const instances = new Map<string, string[]>();
+  if (!graph?.nodes || typeof graph.nodes !== "object" || Array.isArray(graph.nodes)) {
+    return { graph: { ...graph, nodes }, errors: [{ message: "graph must have a nodes map" }] };
+  }
   for (const [id, node] of Object.entries(graph.nodes)) {
-    if (!node || typeof node !== "object") {
-      nodes[id] = node;
+    if (!node || typeof node !== "object" || Array.isArray(node)) {
+      errors.push({ node: id, message: "node must be a map" });
+      continue;
+    }
+    const invalidList = (["inputs", "needs", "outputs"] as const).find((key) => {
+      const value = node[key];
+      return value !== undefined && (!Array.isArray(value) || value.some((item) => typeof item !== "string"));
+    });
+    if (invalidList) {
+      errors.push({ node: id, message: `${invalidList} must be a list of strings` });
       continue;
     }
     const base = node.vars ?? {};
-    if (node.vars !== undefined && (typeof node.vars !== "object" || Array.isArray(node.vars) || Object.values(node.vars).some((v) => typeof v !== "string"))) {
+    if (node.vars !== undefined && (!node.vars || typeof node.vars !== "object" || Array.isArray(node.vars) || Object.values(node.vars).some((v) => typeof v !== "string"))) {
       errors.push({ node: id, message: "`vars` must be a map of strings" });
       continue;
     }
@@ -406,8 +426,27 @@ function changesThings(text: string): boolean {
   return /\b(fix|implement|write|edit|add|create|change|update|refactor|build|make|rename|remove|delete|port|migrate)\b|고쳐|고치|구현|작성|추가|수정|만들|바꿔|바꾸|변경|삭제|옮겨/i.test(said);
 }
 
-export function planWarnings(graph: GraphSpec): PlanWarning[] {
+const nodeFields = {
+  title: true, run: true, agent: true, needs: true, inputs: true, outputs: true, cwd: true, env: true,
+  timeout: true, fingerprint: true, runner: true, team: true, role: true, review: true, reviewOf: true,
+  askedBy: true, questionId: true, askedSession: true, askWaits: true, retries: true, report: true,
+  fixes: true, result: true, planner: true, when: true, optional: true, model: true, vars: true, each: true,
+} satisfies Record<keyof NodeSpec, true>;
+
+function unknownFields(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    for (const key of Object.keys(node)) {
+      if (Object.hasOwn(nodeFields, key)) continue;
+      const suggestion = Object.hasOwn(nodeFields, key + "s") ? `; did you mean ${key}s?` : "";
+      out.push({ node: id, message: `unknown node field: ${key}${suggestion}` });
+    }
+  }
+  return out;
+}
+
+export function planWarnings(graph: GraphSpec): PlanWarning[] {
+  const out = unknownFields(graph);
   const nodes = graph.nodes;
   const agents = Object.entries(nodes).filter(([, n]) => n.agent !== undefined && !n.reviewOf && !n.planner && !n.askedBy);
   for (const [id, node] of agents) {
@@ -452,9 +491,10 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
 }
 
 /** 템플릿과 리뷰 노드를 펼친 최종 그래프를 검증한다. */
-export function preparePlan(spec: GraphSpec) {
+export function preparePlan(spec: GraphSpec, strict = false) {
   const expanded = expandTemplates(spec);
   const graph = expandReviews(expanded.graph);
   const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  if (strict && !errors.length) errors.push(...unknownFields(graph));
   return { graph, errors };
 }

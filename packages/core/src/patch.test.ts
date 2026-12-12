@@ -60,6 +60,21 @@ describe("patchGraph", () => {
 
   const statuses = () => Object.fromEntries([...deriveState(store.events()).nodes].map(([id, ns]) => [id, ns.status]));
 
+  it.each(["assign", "team"])("schedules a ready host task after a %s edit selects a runner", async (kind) => {
+    store.append({ type: "plan", graph: {
+      version: 1, teams: { qa: kind === "team" ? {} : { runner: "fake" } }, runners: { fake: "echo reviewed; echo DONE" },
+      nodes: { a: { agent: "review", team: kind === "team" ? "qa" : undefined }, keep: { run: "echo keep" } },
+    } });
+    await runWorker(store);
+    expect(statuses().a).toBe("ready");
+    const result = patchGraph(store, [kind === "team"
+      ? { op: "team", name: "qa", team: { runner: "fake" } }
+      : { op: "assign", id: "a", team: "qa" }]);
+    expect(result.reset).toEqual(["a"]);
+    await runWorker(store);
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "succeeded", summary: "reviewed" });
+  });
+
   it("fixes a failed node and resumes without touching unrelated nodes", async () => {
     store.append({
       type: "plan",

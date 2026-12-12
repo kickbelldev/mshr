@@ -10,6 +10,7 @@ import {
   deriveState,
   failAgent,
   pollWait,
+  runOutcome,
   readCursor,
   applyEdits,
   questionState,
@@ -103,7 +104,8 @@ const HELP = `msh ${VERSION}: task graph runtime for AI agents
 
 Plan
   msh init                     create .mshr/ state directory
-  msh plan [file|-] [--replace]   validate and load a graph (YAML or JSON, default mshr.yaml)
+  msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
+                               --strict rejects unknown node fields
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
   msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
@@ -120,14 +122,15 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
   msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
 
 Run
-  msh run [--foreground]       evaluate the graph; ready nodes run in parallel
+  msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
+                               --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
                                and the call that starts it in your client (they finish with msh done themselves)
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
-  msh done <id> --claim <token> [--summary s | --file f] [--output file]
+  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
@@ -292,6 +295,10 @@ async function main(argv: string[]): Promise<number> {
   if (values.version) return console.log(VERSION), 0;
   if (!command) return console.log(HELP), 0;
   if (values.help) return console.log(helpFor(command)), 0;
+  if (values.strict && command !== "plan" && !(command === "run" && values.foreground))
+    throw new UsageError("--strict requires plan or run --foreground");
+  if (values.timeout !== undefined && (!Number.isFinite(Number(values.timeout)) || Number(values.timeout) < 0))
+    throw new UsageError("--timeout must be a non-negative number of seconds");
   graphName();
 
   switch (command) {
@@ -335,7 +342,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case "plan":
-      return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out);
+      return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out, values.strict);
 
     case "run": {
       const store = requireStore();
@@ -346,6 +353,11 @@ async function main(argv: string[]): Promise<number> {
         await workerMain(store, {}, plan);
         const events = store.events();
         const state = deriveState(events);
+        if (values.strict) {
+          const outcome = runOutcome(state);
+          out(renderStatus(state, events), { ...statusJson(state), outcome });
+          return outcome === "done" ? 0 : outcome === "failed" ? 1 : 3;
+        }
         out(renderStatus(state, events), statusJson(state));
       } else {
         startWorker(store, plan);
