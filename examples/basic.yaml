@@ -2,17 +2,16 @@
 version: 1
 nodes:
   install:
-    run: pnpm install
-    inputs: [package.json, pnpm-lock.yaml]
+    run: pnpm install --frozen-lockfile  # 설치 폴더가 지워져도 복원하도록 매번 확인
   test:
     run: pnpm test
     needs: [install]
-    inputs: ["src/**", "test/**"]
+    inputs: ["src/**", "test/**", package.json, pnpm-lock.yaml]
     optional: true        # 실패해도 review는 돈다 (실패를 정리하는 게 review의 일)
   typecheck:
     run: pnpm typecheck
     needs: [install]
-    inputs: ["src/**", "tsconfig.json"]
+    inputs: ["src/**", "tsconfig.json", package.json, pnpm-lock.yaml]
     optional: true
   review:
     agent: 테스트와 타입 검사 결과를 보고 실패 원인을 정리해라. 코드는 고치지 마라.
