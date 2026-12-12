@@ -9244,10 +9244,10 @@ function waitBudgetMs(argv) {
 var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
 
 // packages/cli/dist/index.js
-import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync14, readFileSync as readFileSync21, writeFileSync as writeFileSync10 } from "node:fs";
-import { join as join24, relative as relative3, resolve as resolve11 } from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { spawn as spawn3 } from "node:child_process";
+import { readFileSync as readFileSync24 } from "node:fs";
+import { resolve as resolve13 } from "node:path";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // packages/core/dist/terminal.js
 import { isAbsolute, resolve } from "node:path";
@@ -12569,45 +12569,26 @@ function renderExplanation(e) {
 
 // packages/core/dist/engine.js
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { spawn } from "node:child_process";
-import { closeSync as closeSync3, createWriteStream, existsSync as existsSync8, fstatSync as fstatSync2, openSync as openSync3, readFileSync as readFileSync11, readSync as readSync3, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
-import { StringDecoder } from "node:string_decoder";
+import { writeFileSync as writeFileSync7 } from "node:fs";
 import { availableParallelism } from "node:os";
-import { basename as basename4, resolve as resolve5 } from "node:path";
+import { join as join12, resolve as resolve6 } from "node:path";
 
-// packages/core/dist/notes.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync5, mkdirSync as mkdirSync3, readFileSync as readFileSync7 } from "node:fs";
-import { join as join7 } from "node:path";
-var dir = (store) => join7(store.dir, "notes");
-var file = (store, role) => join7(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
-function addNote(store, role, text3, by = "lead") {
-  mkdirSync3(dir(store), { recursive: true });
-  appendFileSync3(file(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
-`);
-}
-function readNotes(store, role, maxChars = 2e3) {
-  const path2 = file(store, role);
-  if (!existsSync5(path2))
-    return "";
-  const text3 = readFileSync7(path2, "utf8");
-  if (text3.length <= maxChars)
-    return text3.trimEnd();
-  const cut = text3.slice(-maxChars);
-  return `...
-${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
-}
+// packages/core/dist/exec.js
+import { spawn } from "node:child_process";
+import { closeSync as closeSync4, createWriteStream, existsSync as existsSync7, openSync as openSync4, readFileSync as readFileSync10, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename as basename4, join as join10, resolve as resolve5 } from "node:path";
 
 // packages/core/dist/session.js
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { existsSync as existsSync7, readFileSync as readFileSync9 } from "node:fs";
-import { join as join9 } from "node:path";
+import { existsSync as existsSync6, readFileSync as readFileSync8 } from "node:fs";
+import { join as join8 } from "node:path";
 
 // packages/core/dist/worktree.js
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { existsSync as existsSync6, lstatSync, mkdirSync as mkdirSync4, readFileSync as readFileSync8, rmSync as rmSync4, symlinkSync } from "node:fs";
+import { existsSync as existsSync5, lstatSync, mkdirSync as mkdirSync3, readFileSync as readFileSync7, rmSync as rmSync4, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename as basename3, dirname as dirname4, join as join8 } from "node:path";
+import { basename as basename3, dirname as dirname4, join as join7 } from "node:path";
 function git(cwd, args, env, input) {
   return execFileSync3("git", args, {
     cwd,
@@ -12637,9 +12618,9 @@ function isGitRepo(root) {
   }
 }
 function worktreePath(root, graph, owner) {
-  const base = process.env.MSHR_WORKTREES ?? join8(process.env.XDG_CACHE_HOME ?? join8(homedir(), ".cache"), "mshr", "worktrees");
+  const base = process.env.MSHR_WORKTREES ?? join7(process.env.XDG_CACHE_HOME ?? join7(homedir(), ".cache"), "mshr", "worktrees");
   const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
-  return join8(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
+  return join7(base, `${basename3(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
 }
 function snapshotCommit(store) {
   const root = store.root;
@@ -12658,18 +12639,18 @@ function snapshotCommit(store) {
 }
 function ensureWorktree(store, owner, share) {
   const path2 = worktreePath(store.root, store.graph, owner);
-  if (!existsSync6(join8(path2, ".git"))) {
+  if (!existsSync5(join7(path2, ".git"))) {
     rmSync4(path2, { recursive: true, force: true });
-    mkdirSync4(dirname4(path2), { recursive: true });
+    mkdirSync3(dirname4(path2), { recursive: true });
     const snap = store.withTreeLock(() => snapshotCommit(store));
     git(store.root, ["worktree", "add", "--detach", path2, snap]);
     markClean(store, path2, snap, false);
   }
   for (const rel of share) {
-    const src = join8(store.root, rel);
-    const dst = join8(path2, rel);
-    if (existsSync6(src) && !existsSync6(dst)) {
-      mkdirSync4(dirname4(dst), { recursive: true });
+    const src = join7(store.root, rel);
+    const dst = join7(path2, rel);
+    if (existsSync5(src) && !existsSync5(dst)) {
+      mkdirSync3(dirname4(dst), { recursive: true });
       symlinkSync(src, dst);
     }
   }
@@ -12744,8 +12725,8 @@ function gitRaw(cwd, args, env, input) {
 }
 var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 function withTempIndex(store, fn) {
-  const index = join8(store.dir, "tmp", `index-${process.pid}-${randomUUID6()}`);
-  mkdirSync4(dirname4(index), { recursive: true });
+  const index = join7(store.dir, "tmp", `index-${process.pid}-${randomUUID6()}`);
+  mkdirSync3(dirname4(index), { recursive: true });
   try {
     return fn({ GIT_INDEX_FILE: index });
   } finally {
@@ -12756,7 +12737,7 @@ function loadMain(store, env, paths) {
   gitRaw(store.root, ["read-tree", "--empty"], env);
   const files = paths.filter((p) => {
     try {
-      return !lstatSync(join8(store.root, p)).isDirectory();
+      return !lstatSync(join7(store.root, p)).isDirectory();
     } catch {
       return true;
     }
@@ -12860,7 +12841,7 @@ function sharePaths(graph) {
   return graph.org?.share ?? ["node_modules"];
 }
 function removeWorktree(store, path2) {
-  if (!existsSync6(path2))
+  if (!existsSync5(path2))
     return;
   try {
     git(store.root, ["worktree", "remove", "--force", path2]);
@@ -12869,7 +12850,7 @@ function removeWorktree(store, path2) {
     pruneWorktrees(store.root);
   }
 }
-var keptFile = (store) => join8(store.dir, "kept-worktrees.json");
+var keptFile = (store) => join7(store.dir, "kept-worktrees.json");
 function keptWorktrees(store) {
   try {
     return readKeptWorktreesStrict(store);
@@ -12881,7 +12862,7 @@ function readKeptWorktreesStrict(store) {
   const path2 = keptFile(store);
   let text3;
   try {
-    text3 = readFileSync8(path2, "utf8");
+    text3 = readFileSync7(path2, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -12906,7 +12887,7 @@ function editKept(store, fn) {
 function retireWorktree(store, path2, share = [], owner = path2) {
   let kept;
   let legacy;
-  if (existsSync6(join8(path2, ".git"))) {
+  if (existsSync5(join7(path2, ".git"))) {
     try {
       const found = matchedLegacyCleanRef(store.root, path2);
       kept = preserveWork(store, path2, share);
@@ -12980,7 +12961,7 @@ function pruneWorktrees(root) {
 // packages/core/dist/session.js
 var DEFAULT_MAX_MEMBERS = 8;
 var DEFAULT_MAX_PER_TEAM = 4;
-var file2 = (store) => join9(store.dir, "members.json");
+var file = (store) => join8(store.dir, "members.json");
 function validateMembers(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(".mshr/members.json is corrupted: expected a JSON object");
@@ -12994,10 +12975,10 @@ function validateMembers(raw) {
   return members;
 }
 function readMembersStrict(store) {
-  const path2 = file2(store);
+  const path2 = file(store);
   let text3;
   try {
-    text3 = readFileSync9(path2, "utf8");
+    text3 = readFileSync8(path2, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return {};
@@ -13012,11 +12993,11 @@ function readMembersStrict(store) {
   return validateMembers(raw);
 }
 function loadMembers(store) {
-  if (!existsSync7(file2(store)))
+  if (!existsSync6(file(store)))
     return {};
   let raw;
   try {
-    raw = JSON.parse(readFileSync9(file2(store), "utf8"));
+    raw = JSON.parse(readFileSync8(file(store), "utf8"));
   } catch {
     return {};
   }
@@ -13028,7 +13009,7 @@ function editMembers(store, fn) {
   return store.withLock(() => {
     const members = loadMembers(store);
     const out = fn(members, deriveState(store.events()));
-    replaceFile(file2(store), JSON.stringify(members, null, 2) + "\n");
+    replaceFile(file(store), JSON.stringify(members, null, 2) + "\n");
     return out;
   });
 }
@@ -13290,8 +13271,8 @@ function heldBy(state, m) {
 // packages/core/dist/members.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { readFileSync as readFileSync10, statSync as statSync5, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join10 } from "node:path";
+import { readFileSync as readFileSync9, statSync as statSync5, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join9 } from "node:path";
 function memberWork(state, m) {
   const graph = state.graph;
   const ready = [];
@@ -13575,12 +13556,12 @@ function dirtyFiles(root) {
 }
 var mtime = (root, f) => {
   try {
-    return statSync5(join10(root, f)).mtimeMs;
+    return statSync5(join9(root, f)).mtimeMs;
   } catch {
     return void 0;
   }
 };
-var snapshotPath = (store, id) => join10(store.runDir(id), "claim-files.json");
+var snapshotPath = (store, id) => join9(store.runDir(id), "claim-files.json");
 function snapshotClaim(store, id) {
   const files = dirtyFiles(store.root);
   if (!files)
@@ -13594,7 +13575,7 @@ function changedFiles(store, id, sinceMs) {
     return [];
   let snap;
   try {
-    snap = JSON.parse(readFileSync10(snapshotPath(store, id), "utf8"));
+    snap = JSON.parse(readFileSync9(snapshotPath(store, id), "utf8"));
   } catch {
     snap = void 0;
   }
@@ -13641,316 +13622,9 @@ function membersActive(state, members) {
   return false;
 }
 
-// packages/core/dist/engine.js
-import { join as join11 } from "node:path";
-var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function runWorker(store, opts = {}) {
-  const concurrency = opts.concurrency ?? availableParallelism();
-  const pollMs = opts.pollMs ?? 200;
-  const running = /* @__PURE__ */ new Map();
-  const onFail = (id, node) => (summary) => {
-    if (node.fixes !== void 0)
-      return sendBack(store, id, node, summary);
-    if (!node.retries)
-      return;
-    const failures = consecutiveFailures(store.events(), id, { resetOnPatch: true });
-    if (failures > node.retries)
-      return;
-    const note = `Attempt ${failures} failed:
-${summary}`;
-    recordIf(store, (now) => now.nodes.get(id)?.status === "failed", { type: "requeue", ids: [id], notes: node.agent !== void 0 ? { [id]: note } : void 0 });
-  };
-  const perRunner = /* @__PURE__ */ new Map();
-  const stops = /* @__PURE__ */ new Map();
-  for (; ; ) {
-    opts.onTick?.();
-    const state = deriveState(store.events());
-    const graph = state.graph;
-    if (!graph)
-      return;
-    for (const [id, stop] of stops) {
-      const ns = state.nodes.get(id);
-      if (ns?.status === "running" && ns.restart)
-        stop();
-    }
-    const reshape = nextReshape(state, state.failedReshapes);
-    if (reshape) {
-      if ("reason" in reshape) {
-        if (reshape.failNode)
-          failNow(store, state.rev, reshape.failNode, reshape.reason);
-        else
-          recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: reshape.reason, rev: state.rev });
-      } else {
-        try {
-          patchGraph(store, reshape.ops, { rev: state.rev });
-        } catch (e) {
-          if (e instanceof StaleGraph)
-            continue;
-          if (reshape.failNode)
-            failNow(store, state.rev, reshape.failNode, `could not expand: ${e.message}`);
-          else
-            recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: e.message, rev: state.rev });
-        }
-      }
-      continue;
-    }
-    let progressed = false;
-    for (const id of launchable(state)) {
-      if (running.has(id))
-        continue;
-      const node = graph.nodes[id];
-      if (isDynamicEach(node.each))
-        continue;
-      if (heldForList(state, id))
-        continue;
-      const skipWhy = skipReason(state, id);
-      if (skipWhy) {
-        recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
-        progressed = true;
-        continue;
-      }
-      const runner = resolveNodeRunner(graph, node);
-      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
-      const decide2 = (decision) => {
-        const reasons = decision === "cached" ? ["its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
-        writeKeyRecord(store, id, { key, material, decision, reasons });
-      };
-      if (hit) {
-        const { outputs: _files, ...entry } = hit;
-        const outcome = store.withLock(() => {
-          const now = deriveState(store.events());
-          if (now.rev !== state.rev || now.nodes.get(id)?.status !== "pending")
-            return "stale";
-          const liveHit = store.cacheGet(key);
-          if (!liveHit || node.outputs && liveHit.outputs !== hit.outputs)
-            return "evicted";
-          store.restoreLog(key, id);
-          store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
-          return "cached";
-        });
-        if (outcome === "cached") {
-          decide2("cached");
-          progressed = true;
-          continue;
-        }
-        progressed = true;
-        if (outcome === "stale")
-          break;
-        continue;
-      }
-      if (node.agent !== void 0 && !runner) {
-        if (recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev })) {
-          decide2("handed-over");
-        }
-        progressed = true;
-        continue;
-      }
-      if (running.size >= concurrency)
-        continue;
-      let job;
-      if (runner) {
-        const used2 = perRunner.get(runner.name) ?? 0;
-        if (used2 >= (runner.max ?? DEFAULT_RUNNER_MAX))
-          continue;
-        if (graph.budget) {
-          const spent = budgetUse(store.events());
-          const why = overBudget(graph.budget, spent);
-          if (why) {
-            if (!budgetRecorded(store.events()))
-              recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
-            continue;
-          }
-        }
-        const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
-        const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
-        const owner = { run: id, attempt: randomUUID8() };
-        const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
-        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
-          progressed = true;
-          break;
-        }
-        const promptFile = join11(store.runDir(id), "prompt.md");
-        writeFileSync6(promptFile, buildPrompt({
-          id,
-          instruction: node.agent,
-          upstream,
-          upstreamPath: join11(store.runDir(id), "upstream.json"),
-          note: state.nodes.get(id)?.note,
-          roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
-          cwd: resolve5(wtPath ?? store.root, node.cwd ?? "."),
-          ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
-        }));
-        perRunner.set(runner.name, used2 + 1);
-        decide2("ran");
-        let worktree;
-        if (wtPath) {
-          const share = sharePaths(graph);
-          try {
-            const path2 = ensureWorktree(store, owner, share);
-            worktree = { path: path2, base: syncWorktree(store, path2, share).base, share };
-          } catch (e) {
-            let left = "";
-            try {
-              retireWorktree(store, wtPath, share, `run ${id} (attempt ${owner.attempt})`);
-            } catch (r) {
-              left = `
-${r.message}`;
-            }
-            recordIf(store, (now) => now.nodes.get(id)?.status === "running" && now.nodes.get(id)?.key === key, {
-              type: "finish",
-              id,
-              status: "failed",
-              key,
-              summary: `could not prepare the worktree: ${e.message}${left}`
-            });
-            perRunner.set(runner.name, used2);
-            progressed = true;
-            continue;
-          }
-        }
-        job = execCommand(store, id, node, key, {
-          worktree,
-          command: runner.command,
-          stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
-          agent: true,
-          onFail: onFail(id, node),
-          onStop: (stop) => stops.set(id, stop)
-        }).finally(() => {
-          stops.delete(id);
-          perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
-        });
-      } else {
-        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
-          progressed = true;
-          break;
-        }
-        decide2("ran");
-        job = execCommand(store, id, node, key, { command: node.run, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
-      }
-      running.set(id, job.finally(() => running.delete(id)));
-      progressed = true;
-    }
-    if (progressed)
-      continue;
-    if (running.size === 0)
-      return;
-    await Promise.race([...running.values(), sleep(pollMs)]);
-  }
-}
-function recordIf(store, cond, ...events) {
-  return store.withLock(() => {
-    if (!cond(deriveState(store.events())))
-      return false;
-    for (const e of events)
-      store.append(e);
-    return true;
-  });
-}
-function recordIfCurrent(store, rev, id, event) {
-  return recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", event);
-}
-function retire(store, id, w) {
-  try {
-    retireWorktree(store, w.path, w.share, `run ${id} (attempt ${basename4(w.path)})`);
-    return "";
-  } catch (e) {
-    return `
-${e.message}`;
-  }
-}
-function failNow(store, rev, id, reason) {
-  recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
-}
-function resultFile(store, id, claim) {
-  return join11(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
-}
-function dataEnv(store, state, id) {
-  const result = resultFile(store, id);
-  rmSync5(result, { force: true });
-  const upstream = join11(store.runDir(id), "upstream.json");
-  writeUpstream(upstream, upstreamOf(state, id));
-  return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
-}
-function writeUpstream(path2, upstream) {
-  writeFileSync6(path2, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
-}
-function readResult(path2) {
-  if (!existsSync8(path2))
-    return {};
-  const text3 = readFileSync11(path2, "utf8");
-  try {
-    return { result: JSON.parse(text3) };
-  } catch (e) {
-    return { error: `result file is not valid JSON (${e.message}): ${text3.slice(0, 200)}` };
-  }
-}
-var DEFAULT_FIX_ROUNDS = 2;
-var SAME_FAILURE = "failed exactly as on the previous try, so it was not sent back again; the check itself may be wrong (see its log)";
-function failedSameWay(store, id, summary) {
-  const events = store.events();
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.type === "plan")
-      return false;
-    if (e.type === "finish" && e.id === id)
-      return e.status === "failed" && e.summary.replace(`${SAME_FAILURE}
-`, "") === summary;
-  }
-  return false;
-}
-function consecutiveFailures(events, id, opts) {
-  const from = currentPlan(events)?.index ?? 0;
-  let failures = 0;
-  deriveState(events, (e, changes) => {
-    if (e.type === "plan") {
-      failures = 0;
-      return;
-    }
-    if (e.type === "patch" && !(id in e.graph.nodes)) {
-      failures = 0;
-      return;
-    }
-    if (opts.resetOnPatch && (e.type === "reset" || e.type === "patch" && e.reset.includes(id))) {
-      failures = 0;
-      return;
-    }
-    if (e.type !== "finish" || e.id !== id)
-      return;
-    const change = changes.find((c) => c.id === id);
-    if (!change)
-      return;
-    if (change.to === "failed")
-      failures++;
-    else if (change.to === "succeeded" || change.to === "cached" || change.to === "skipped")
-      failures = 0;
-  }, from);
-  return failures;
-}
-function sendBack(store, id, node, summary) {
-  const failures = consecutiveFailures(store.events(), id, { resetOnPatch: false });
-  const rounds = node.retries ?? DEFAULT_FIX_ROUNDS;
-  if (failures > rounds)
-    return;
-  const targets = Array.isArray(node.fixes) ? node.fixes : [node.fixes];
-  const note = `${id} failed after your change (automatic send-back ${failures}/${rounds}). Fix it:
-${summary}`;
-  try {
-    patchGraph(store, targets.map((t) => ({ op: "rerun", id: t, note })));
-  } catch {
-  }
-}
-function killTree(pid) {
-  if (pid === void 0)
-    return;
-  try {
-    if (process.platform === "win32")
-      process.kill(pid, "SIGTERM");
-    else
-      process.kill(-pid, "SIGTERM");
-  } catch {
-  }
-}
+// packages/core/dist/summarize.js
+import { closeSync as closeSync3, fstatSync as fstatSync2, openSync as openSync3, readSync as readSync3 } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 var SUMMARY_LINES = 5;
 var ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g;
 var MAX_ERROR_LINES = 8;
@@ -14001,16 +13675,23 @@ function summarizeFile(path2, exitCode, report2) {
   const summary = createSummaryAccumulator(exitCode, report2);
   const decoder = new StringDecoder("utf8");
   let carry = "";
-  for (const chunk of fileChunks(path2)) {
-    const lines = decoder.write(chunk).split("\n");
-    if (lines.length === 1) {
-      carry = (carry + lines[0]).slice(-MAX_LINE_LENGTH);
-      continue;
+  const fd = openSync3(path2, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let length;
+    while ((length = readSync3(fd, buffer, 0, buffer.length, null)) > 0) {
+      const lines = decoder.write(buffer.subarray(0, length)).split("\n");
+      if (lines.length === 1) {
+        carry = (carry + lines[0]).slice(-MAX_LINE_LENGTH);
+        continue;
+      }
+      summary.line(carry + lines[0]);
+      for (let i = 1; i < lines.length - 1; i++)
+        summary.line(lines[i]);
+      carry = lines.at(-1);
     }
-    summary.line(carry + lines[0]);
-    for (let i = 1; i < lines.length - 1; i++)
-      summary.line(lines[i]);
-    carry = lines.at(-1);
+  } finally {
+    closeSync3(fd);
   }
   summary.line(carry + decoder.end());
   return summary.result();
@@ -14042,6 +13723,64 @@ function readTailForAgent(path2, maxBytes = 4 * 1024 * 1024) {
     closeSync3(fd);
   }
 }
+
+// packages/core/dist/exec.js
+function retire(store, id, w) {
+  try {
+    retireWorktree(store, w.path, w.share, `run ${id} (attempt ${basename4(w.path)})`);
+    return "";
+  } catch (e) {
+    return `
+${e.message}`;
+  }
+}
+function resultFile(store, id, claim) {
+  return join10(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
+}
+function dataEnv(store, state, id) {
+  const result = resultFile(store, id);
+  rmSync5(result, { force: true });
+  const upstream = join10(store.runDir(id), "upstream.json");
+  writeUpstream(upstream, upstreamOf(state, id));
+  return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
+}
+function writeUpstream(path2, upstream) {
+  writeFileSync6(path2, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
+}
+function readResult(path2) {
+  if (!existsSync7(path2))
+    return {};
+  const text3 = readFileSync10(path2, "utf8");
+  try {
+    return { result: JSON.parse(text3) };
+  } catch (e) {
+    return { error: `result file is not valid JSON (${e.message}): ${text3.slice(0, 200)}` };
+  }
+}
+var SAME_FAILURE = "failed exactly as on the previous try, so it was not sent back again; the check itself may be wrong (see its log)";
+function failedSameWay(store, id, summary) {
+  const events = store.events();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.type === "plan")
+      return false;
+    if (e.type === "finish" && e.id === id)
+      return e.status === "failed" && e.summary.replace(`${SAME_FAILURE}
+`, "") === summary;
+  }
+  return false;
+}
+function killTree(pid) {
+  if (pid === void 0)
+    return;
+  try {
+    if (process.platform === "win32")
+      process.kill(pid, "SIGTERM");
+    else
+      process.kill(-pid, "SIGTERM");
+  } catch {
+  }
+}
 var cost = (c) => c === void 0 ? {} : { costUsd: c };
 function execCommand(store, id, node, key, exec) {
   const logPath = store.logPath(id);
@@ -14050,7 +13789,7 @@ function execCommand(store, id, node, key, exec) {
     try {
       let stdinFd;
       try {
-        stdinFd = exec.stdinFile ? openSync3(exec.stdinFile, "r") : void 0;
+        stdinFd = exec.stdinFile ? openSync4(exec.stdinFile, "r") : void 0;
         child = spawn(exec.command, {
           shell: true,
           cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
@@ -14061,7 +13800,7 @@ function execCommand(store, id, node, key, exec) {
         });
       } finally {
         if (stdinFd !== void 0)
-          closeSync3(stdinFd);
+          closeSync4(stdinFd);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -14225,9 +13964,285 @@ ${summary}`;
   });
 }
 
+// packages/core/dist/notes.js
+import { appendFileSync as appendFileSync3, existsSync as existsSync8, mkdirSync as mkdirSync4, readFileSync as readFileSync11 } from "node:fs";
+import { join as join11 } from "node:path";
+var dir = (store) => join11(store.dir, "notes");
+var file2 = (store, role) => join11(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
+function addNote(store, role, text3, by = "lead") {
+  mkdirSync4(dir(store), { recursive: true });
+  appendFileSync3(file2(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
+`);
+}
+function readNotes(store, role, maxChars = 2e3) {
+  const path2 = file2(store, role);
+  if (!existsSync8(path2))
+    return "";
+  const text3 = readFileSync11(path2, "utf8");
+  if (text3.length <= maxChars)
+    return text3.trimEnd();
+  const cut = text3.slice(-maxChars);
+  return `...
+${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
+}
+
+// packages/core/dist/engine.js
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function runWorker(store, opts = {}) {
+  const concurrency = opts.concurrency ?? availableParallelism();
+  const pollMs = opts.pollMs ?? 200;
+  const running = /* @__PURE__ */ new Map();
+  const onFail = (id, node) => (summary) => {
+    if (node.fixes !== void 0)
+      return sendBack(store, id, node, summary);
+    if (!node.retries)
+      return;
+    const failures = consecutiveFailures(store.events(), id, { resetOnPatch: true });
+    if (failures > node.retries)
+      return;
+    const note = `Attempt ${failures} failed:
+${summary}`;
+    recordIf(store, (now) => now.nodes.get(id)?.status === "failed", { type: "requeue", ids: [id], notes: node.agent !== void 0 ? { [id]: note } : void 0 });
+  };
+  const perRunner = /* @__PURE__ */ new Map();
+  const stops = /* @__PURE__ */ new Map();
+  for (; ; ) {
+    opts.onTick?.();
+    const state = deriveState(store.events());
+    const graph = state.graph;
+    if (!graph)
+      return;
+    for (const [id, stop] of stops) {
+      const ns = state.nodes.get(id);
+      if (ns?.status === "running" && ns.restart)
+        stop();
+    }
+    const reshape = nextReshape(state, state.failedReshapes);
+    if (reshape) {
+      if ("reason" in reshape) {
+        if (reshape.failNode)
+          failNow(store, state.rev, reshape.failNode, reshape.reason);
+        else
+          recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: reshape.reason, rev: state.rev });
+      } else {
+        try {
+          patchGraph(store, reshape.ops, { rev: state.rev });
+        } catch (e) {
+          if (e instanceof StaleGraph)
+            continue;
+          if (reshape.failNode)
+            failNow(store, state.rev, reshape.failNode, `could not expand: ${e.message}`);
+          else
+            recordIf(store, (now) => now.rev === state.rev, { type: "reshape-failed", key: reshape.key, reason: e.message, rev: state.rev });
+        }
+      }
+      continue;
+    }
+    let progressed = false;
+    for (const id of launchable(state)) {
+      if (running.has(id))
+        continue;
+      const node = graph.nodes[id];
+      if (isDynamicEach(node.each))
+        continue;
+      if (heldForList(state, id))
+        continue;
+      const skipWhy = skipReason(state, id);
+      if (skipWhy) {
+        recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
+        progressed = true;
+        continue;
+      }
+      const runner = resolveNodeRunner(graph, node);
+      const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
+      const decide2 = (decision) => {
+        const reasons = decision === "cached" ? ["its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
+        writeKeyRecord(store, id, { key, material, decision, reasons });
+      };
+      if (hit) {
+        const { outputs: _files, ...entry } = hit;
+        const outcome = store.withLock(() => {
+          const now = deriveState(store.events());
+          if (now.rev !== state.rev || now.nodes.get(id)?.status !== "pending")
+            return "stale";
+          const liveHit = store.cacheGet(key);
+          if (!liveHit || node.outputs && liveHit.outputs !== hit.outputs)
+            return "evicted";
+          store.restoreLog(key, id);
+          store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
+          return "cached";
+        });
+        if (outcome === "cached") {
+          decide2("cached");
+          progressed = true;
+          continue;
+        }
+        progressed = true;
+        if (outcome === "stale")
+          break;
+        continue;
+      }
+      if (node.agent !== void 0 && !runner) {
+        if (recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev })) {
+          decide2("handed-over");
+        }
+        progressed = true;
+        continue;
+      }
+      if (running.size >= concurrency)
+        continue;
+      let job;
+      if (runner) {
+        const used2 = perRunner.get(runner.name) ?? 0;
+        if (used2 >= (runner.max ?? DEFAULT_RUNNER_MAX))
+          continue;
+        if (graph.budget) {
+          const spent = budgetUse(store.events());
+          const why = overBudget(graph.budget, spent);
+          if (why) {
+            if (!budgetRecorded(store.events()))
+              recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
+            continue;
+          }
+        }
+        const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
+        const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
+        const owner = { run: id, attempt: randomUUID8() };
+        const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          progressed = true;
+          break;
+        }
+        const promptFile = join12(store.runDir(id), "prompt.md");
+        writeFileSync7(promptFile, buildPrompt({
+          id,
+          instruction: node.agent,
+          upstream,
+          upstreamPath: join12(store.runDir(id), "upstream.json"),
+          note: state.nodes.get(id)?.note,
+          roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
+          cwd: resolve6(wtPath ?? store.root, node.cwd ?? "."),
+          ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
+        }));
+        perRunner.set(runner.name, used2 + 1);
+        decide2("ran");
+        let worktree;
+        if (wtPath) {
+          const share = sharePaths(graph);
+          try {
+            const path2 = ensureWorktree(store, owner, share);
+            worktree = { path: path2, base: syncWorktree(store, path2, share).base, share };
+          } catch (e) {
+            let left = "";
+            try {
+              retireWorktree(store, wtPath, share, `run ${id} (attempt ${owner.attempt})`);
+            } catch (r) {
+              left = `
+${r.message}`;
+            }
+            recordIf(store, (now) => now.nodes.get(id)?.status === "running" && now.nodes.get(id)?.key === key, {
+              type: "finish",
+              id,
+              status: "failed",
+              key,
+              summary: `could not prepare the worktree: ${e.message}${left}`
+            });
+            perRunner.set(runner.name, used2);
+            progressed = true;
+            continue;
+          }
+        }
+        job = execCommand(store, id, node, key, {
+          worktree,
+          command: runner.command,
+          stdinFile: promptFile,
+          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
+          agent: true,
+          onFail: onFail(id, node),
+          onStop: (stop) => stops.set(id, stop)
+        }).finally(() => {
+          stops.delete(id);
+          perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
+        });
+      } else {
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+          progressed = true;
+          break;
+        }
+        decide2("ran");
+        job = execCommand(store, id, node, key, { command: node.run, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
+      }
+      running.set(id, job.finally(() => running.delete(id)));
+      progressed = true;
+    }
+    if (progressed)
+      continue;
+    if (running.size === 0)
+      return;
+    await Promise.race([...running.values(), sleep(pollMs)]);
+  }
+}
+function recordIf(store, cond, ...events) {
+  return store.withLock(() => {
+    if (!cond(deriveState(store.events())))
+      return false;
+    for (const e of events)
+      store.append(e);
+    return true;
+  });
+}
+function recordIfCurrent(store, rev, id, event) {
+  return recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", event);
+}
+function failNow(store, rev, id, reason) {
+  recordIf(store, (now) => now.rev === rev && now.nodes.get(id)?.status === "pending", { type: "start", id, key: "" }, { type: "finish", id, status: "failed", summary: reason });
+}
+var DEFAULT_FIX_ROUNDS = 2;
+function consecutiveFailures(events, id, opts) {
+  const from = currentPlan(events)?.index ?? 0;
+  let failures = 0;
+  deriveState(events, (e, changes) => {
+    if (e.type === "plan") {
+      failures = 0;
+      return;
+    }
+    if (e.type === "patch" && !(id in e.graph.nodes)) {
+      failures = 0;
+      return;
+    }
+    if (opts.resetOnPatch && (e.type === "reset" || e.type === "patch" && e.reset.includes(id))) {
+      failures = 0;
+      return;
+    }
+    if (e.type !== "finish" || e.id !== id)
+      return;
+    const change = changes.find((c) => c.id === id);
+    if (!change)
+      return;
+    if (change.to === "failed")
+      failures++;
+    else if (change.to === "succeeded" || change.to === "cached" || change.to === "skipped")
+      failures = 0;
+  }, from);
+  return failures;
+}
+function sendBack(store, id, node, summary) {
+  const failures = consecutiveFailures(store.events(), id, { resetOnPatch: false });
+  const rounds = node.retries ?? DEFAULT_FIX_ROUNDS;
+  if (failures > rounds)
+    return;
+  const targets = Array.isArray(node.fixes) ? node.fixes : [node.fixes];
+  const note = `${id} failed after your change (automatic send-back ${failures}/${rounds}). Fix it:
+${summary}`;
+  try {
+    patchGraph(store, targets.map((t) => ({ op: "rerun", id: t, note })));
+  } catch {
+  }
+}
+
 // packages/core/dist/agent.js
 import { randomUUID as randomUUID9 } from "node:crypto";
-import { readFileSync as readFileSync12, writeFileSync as writeFileSync7 } from "node:fs";
+import { readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member, client } = opts;
   if (member && client)
@@ -14408,7 +14423,7 @@ ${output}${opts.result !== void 0 ? `
 ${JSON.stringify(opts.result)}` : ""}${outputs ? `
 outputs ${outputs}` : ""}`);
     const logPath = store.logPath(id);
-    writeFileSync7(logPath, output || summary);
+    writeFileSync8(logPath, output || summary);
     const withResult = opts.result !== void 0 ? { result: opts.result } : {};
     if (ns.key)
       store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
@@ -14510,7 +14525,7 @@ async function workerMain(store, opts = {}, planId = currentPlan(store.events())
 
 // packages/core/dist/gc.js
 import { lstatSync as lstatSync2, readdirSync as readdirSync3, readFileSync as readFileSync13, realpathSync as realpathSync3, rmSync as rmSync6, statSync as statSync6 } from "node:fs";
-import { basename as basename5, dirname as dirname5, join as join12, resolve as resolve6 } from "node:path";
+import { basename as basename5, dirname as dirname5, join as join13, resolve as resolve7 } from "node:path";
 var DAY_MS = 864e5;
 var TMP_GRACE_MS = 36e5;
 var CLAIM_FILE = /^(?:upstream|result)-.+\.json$/;
@@ -14533,16 +14548,16 @@ var mtime2 = (path2) => {
   }
 };
 function canonicalPath(p) {
-  const abs = resolve6(p);
+  const abs = resolve7(p);
   try {
     return realpathSync3.native(abs);
   } catch {
     const parent = dirname5(abs);
-    return parent === abs ? abs : join12(canonicalPath(parent), basename5(abs));
+    return parent === abs ? abs : join13(canonicalPath(parent), basename5(abs));
   }
 }
 function readKeyStrict(runsDir, id) {
-  const path2 = join12(runsDir, id, "key.json");
+  const path2 = join13(runsDir, id, "key.json");
   let text3;
   try {
     text3 = readFileSync13(path2, "utf8");
@@ -14571,7 +14586,7 @@ function planLocal(store, days, now) {
   const state = deriveState(store.events());
   const live = new Set(Object.keys(state.graph?.nodes ?? {}));
   const members = new Set(Object.keys(readMembersStrict(store)));
-  const runsDir = join12(store.dir, "runs");
+  const runsDir = join13(store.dir, "runs");
   const referenced = /* @__PURE__ */ new Set();
   for (const ns of state.nodes.values())
     if (typeof ns.key === "string" && ns.key !== "")
@@ -14582,11 +14597,11 @@ function planLocal(store, days, now) {
       referenced.add(key);
   }
   const cutoff = days * DAY_MS;
-  const cacheDir = join12(store.dir, "cache");
+  const cacheDir = join13(store.dir, "cache");
   const byKey = /* @__PURE__ */ new Map();
   const cacheTmp = [];
   for (const f of entries2(cacheDir)) {
-    const filePath = join12(cacheDir, f);
+    const filePath = join13(cacheDir, f);
     let isFile;
     try {
       isFile = lstatSync2(filePath).isFile();
@@ -14612,14 +14627,14 @@ function planLocal(store, days, now) {
   for (const [key, files] of [...byKey].sort(([a], [b]) => a.localeCompare(b))) {
     if (referenced.has(key))
       continue;
-    const t = mtime2(join12(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
+    const t = mtime2(join13(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
     if (t !== void 0 && now - t >= cutoff)
       cache.push({ key, files });
   }
   const runDirs = [];
   const claimFiles = [];
   for (const entry of entries2(runsDir)) {
-    const entryDir = join12(runsDir, entry);
+    const entryDir = join13(runsDir, entry);
     let isDir;
     try {
       isDir = lstatSync2(entryDir).isDirectory();
@@ -14639,7 +14654,7 @@ function planLocal(store, days, now) {
     const active = ns?.status === "claimed" ? ns.claimToken : void 0;
     const keep = active ? /* @__PURE__ */ new Set([`upstream-${active}.json`, `result-${active.slice(0, 12)}.json`]) : /* @__PURE__ */ new Set();
     for (const f of entries2(entryDir)) {
-      const claimPath = join12(entryDir, f);
+      const claimPath = join13(entryDir, f);
       let isFile;
       try {
         isFile = lstatSync2(claimPath).isFile();
@@ -14659,7 +14674,7 @@ function hasAnyStrict(dir2, files) {
   let found = false;
   for (const f of files) {
     try {
-      if (statSync6(join12(dir2, f)).isFile())
+      if (statSync6(join13(dir2, f)).isFile())
         found = true;
     } catch (error) {
       if (error.code !== "ENOENT")
@@ -14670,10 +14685,10 @@ function hasAnyStrict(dir2, files) {
 }
 function projectStores(store) {
   const all = [store];
-  if (hasAnyStrict(join12(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
+  if (hasAnyStrict(join13(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
     all.push(new Store(store.root, null));
   }
-  const graphsRoot = join12(store.root, STATE_DIR, "graphs");
+  const graphsRoot = join13(store.root, STATE_DIR, "graphs");
   let dirents;
   try {
     dirents = readdirSync3(graphsRoot, { withFileTypes: true });
@@ -14684,7 +14699,7 @@ function projectStores(store) {
     throw error;
   }
   for (const d of dirents) {
-    const dir2 = join12(graphsRoot, d.name);
+    const dir2 = join13(graphsRoot, d.name);
     let isDir;
     try {
       isDir = d.isDirectory() || d.isSymbolicLink() && statSync6(dir2).isDirectory();
@@ -14710,7 +14725,7 @@ function planRepo(store) {
   const plans = git2 ? listMshrRefs(store.root, planPrefix) : [];
   const kept = git2 ? listMshrRefs(store.root, keptPrefix) : [];
   const stores = projectStores(store);
-  const tmpDir = join12(store.dir, "tmp");
+  const tmpDir = join13(store.dir, "tmp");
   const tmpFiles = entries2(tmpDir).filter((f) => TEMP_INDEX.test(f)).map((f) => `tmp/${f}`);
   const liveClean = /* @__PURE__ */ new Set();
   const livePlans = /* @__PURE__ */ new Set();
@@ -14765,23 +14780,23 @@ function gcStore(store, opts = {}) {
       const plan = planRepo(store);
       const local = planLocal(store, days, now);
       for (const f of plan.tmpFiles)
-        rmSync6(join12(store.dir, f), { recursive: true, force: true });
+        rmSync6(join13(store.dir, f), { recursive: true, force: true });
       for (const ref of [...plan.cleanRefs, ...plan.planRefs, ...dropKept ? plan.keptRefs : []])
         deleteRef(store.root, ref);
       const pruned = plan.git ? pruneWorktrees(store.root) : false;
       return { ...plan, pruned, local };
     });
-    const cacheDir = join12(store.dir, "cache");
-    const runsDir = join12(store.dir, "runs");
+    const cacheDir = join13(store.dir, "cache");
+    const runsDir = join13(store.dir, "runs");
     for (const { files } of repo.local.cache)
       for (const f of files)
-        rmSync6(join12(cacheDir, f), { force: true });
+        rmSync6(join13(cacheDir, f), { force: true });
     for (const f of repo.local.cacheTmp)
-      rmSync6(join12(cacheDir, f), { force: true });
+      rmSync6(join13(cacheDir, f), { force: true });
     for (const d of repo.local.runDirs)
-      rmSync6(join12(runsDir, d), { recursive: true, force: true });
+      rmSync6(join13(runsDir, d), { recursive: true, force: true });
     for (const f of repo.local.claimFiles)
-      rmSync6(join12(runsDir, f), { force: true });
+      rmSync6(join13(runsDir, f), { force: true });
     return buildResult(false, dropKept, repo.local, repo);
   });
 }
@@ -14966,8 +14981,8 @@ function buildMapData(events, graphName2, now = Date.now()) {
 
 // packages/core/dist/cursor.js
 import { readFileSync as readFileSync14 } from "node:fs";
-import { join as join13 } from "node:path";
-var cursorPath = (store) => join13(store.dir, "wait.cursor");
+import { join as join14 } from "node:path";
+var cursorPath = (store) => join14(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
     return Number(readFileSync14(cursorPath(store), "utf8")) || 0;
@@ -14981,11 +14996,11 @@ function writeCursor(store, n) {
 
 // packages/core/dist/wait.js
 import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
-import { join as join15 } from "node:path";
+import { join as join16 } from "node:path";
 
 // packages/core/dist/client.js
 import { rmSync as rmSync7 } from "node:fs";
-import { join as join14, resolve as resolve7 } from "node:path";
+import { join as join15, resolve as resolve8 } from "node:path";
 var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
 function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
@@ -15088,7 +15103,7 @@ function clientTask(store, task) {
   if (task.result)
     rmSync7(resultPath, { force: true });
   const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath });
-  const upstreamPath = join14(store.runDir(task.id), `upstream-${task.claim}.json`);
+  const upstreamPath = join15(store.runDir(task.id), `upstream-${task.claim}.json`);
   if (task.upstream.some((dep) => dep.result !== void 0))
     writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
@@ -15098,7 +15113,7 @@ function clientTask(store, task) {
     upstreamPath,
     note: task.note,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : void 0,
-    cwd: resolve7(store.root, task.cwd ?? "."),
+    cwd: resolve8(store.root, task.cwd ?? "."),
     ...task.result ? { result: { describe: task.result, path: resultPath } } : {},
     finish
   });
@@ -15154,7 +15169,7 @@ function waitReason(state, events, start, idle) {
     return "idle";
   return null;
 }
-var signalsPath = (store) => join15(store.dir, "signals.json");
+var signalsPath = (store) => join16(store.dir, "signals.json");
 function touchedSince(events) {
   return eventsSincePlan(events).filter((e) => e.type === "touched");
 }
@@ -15282,6 +15297,38 @@ function questionState(store, question) {
   return { kind: "current", answered, status: node.status, summary: node.summary };
 }
 
+// packages/cli/dist/input.js
+import { readFileSync as readFileSync16 } from "node:fs";
+var USAGE_EXIT = 2;
+var UsageError = class extends Error {
+};
+function missingGraphMessage(root, name, source) {
+  if (root === null)
+    return `no .mshr/ found. run \`${mshCommand("plan", name ?? "")} <file>\` first`;
+  const names = Store.graphs(root);
+  if (name && Store.has(root)) {
+    const from = source ? ` (from ${source})` : "";
+    return `named graph "${name}"${from} not found in ${root}; this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`;
+  }
+  return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
+}
+function readInput(file4) {
+  return readFileSync16(file4 === "-" ? 0 : file4, "utf8");
+}
+var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+function needId(rest) {
+  const id = rest[0];
+  if (!id)
+    throw new UsageError("missing node id");
+  return id;
+}
+
+// packages/cli/dist/mcp.js
+import { execFile } from "node:child_process";
+import { statSync as statSync8 } from "node:fs";
+import { resolve as resolve9 } from "node:path";
+import { createInterface } from "node:readline";
+
 // packages/ui/dist/contract.js
 var MAP_DATA_TOOL = "mshr_map_data";
 function nextMapQuery(selection, missing) {
@@ -15295,7 +15342,7 @@ function nextMapQuery(selection, missing) {
 import { createHash as createHash3 } from "node:crypto";
 
 // packages/ui/dist/app.generated.js
-var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var oe=Object.defineProperty;var Ct=Object.getOwnPropertyDescriptor;var St=Object.getOwnPropertyNames;var Pt=Object.prototype.hasOwnProperty;var Ht=(e,t,n)=>t in e?oe(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var At=(e,t)=>{for(var n in t)oe(e,n,{get:t[n],enumerable:!0})},Rt=(e,t,n,r)=>{if(t&&typeof t=="object"||typeof t=="function")for(let s of St(t))!Pt.call(e,s)&&s!==n&&oe(e,s,{get:()=>t[s],enumerable:!(r=Ct(t,s))||r.enumerable});return e};var Dt=e=>Rt(oe({},"__esModule",{value:!0}),e);var U=(e,t,n)=>Ht(e,typeof t!="symbol"?t+"":t,n);var mn={};At(mn,{MapState:()=>te,connect:()=>$t,mount:()=>ye});var de,$,Be,Lt,B,Fe,Ge,ze,xe,re,X,Ve,Te,Me,$e,Nt,le={},ce=[],jt=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,_e=Array.isArray;function W(e,t){for(var n in t)e[n]=t[n];return e}function Ee(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function It(e,t,n){var r,s,o,u={};for(o in t)o=="key"?r=t[o]:o=="ref"?s=t[o]:u[o]=t[o];if(arguments.length>2&&(u.children=arguments.length>3?de.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(o in e.defaultProps)u[o]===void 0&&(u[o]=e.defaultProps[o]);return ie(e,u,r,s,null)}function ie(e,t,n,r,s){var o={type:e,props:t,key:n,ref:r,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:s??++Be,__i:-1,__u:0};return s==null&&$.vnode!=null&&$.vnode(o),o}function G(e){return e.children}function ae(e,t){this.props=e,this.context=t}function V(e,t){if(t==null)return e.__?V(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?V(e):null}function Ot(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,r=[],s=[],o=W({},t);o.__v=t.__v+1,$.vnode&&$.vnode(o),Ce(e.__P,o,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,r,n??V(t),!!(32&t.__u),s),o.__v=t.__v,o.__.__k[o.__i]=o,Ye(r,o,s),t.__e=t.__=null,o.__e!=n&&Je(o)}}function Je(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Je(e)}function Ue(e){(!e.__d&&(e.__d=!0)&&B.push(e)&&!ue.__r++||Fe!=$.debounceRendering)&&((Fe=$.debounceRendering)||Ge)(ue)}function ue(){try{for(var e,t=1;B.length;)B.length>t&&B.sort(ze),e=B.shift(),t=B.length,Ot(e)}finally{B.length=ue.__r=0}}function Qe(e,t,n,r,s,o,u,_,h,c,f){var l,i,m,v,C,k,E=r&&r.__k||ce,w=t.length;for(h=Ft(n,t,E,h,w),l=0;l<w;l++)(m=n.__k[l])!=null&&(i=m.__i!=-1&&E[m.__i]||le,m.__i=l,k=Ce(e,m,i,s,o,u,_,h,c,f),v=m.__e,m.ref&&i.ref!=m.ref&&(i.ref&&Se(i.ref,null,m),f.push(m.ref,m.__c||v,m)),C==null&&v!=null&&(C=v),4&m.__u?(h=Ke(m,h,e),i.__e&&(i.__e=null)):typeof m.type=="function"&&k!==void 0?h=k:v&&(h=v.nextSibling),m.__u&=-7);return n.__e=C,h}function Ft(e,t,n,r,s){var o,u,_,h,c,f=n.length,l=f,i=0;for(e.__k=new Array(s),o=0;o<s;o++)(u=t[o])!=null&&typeof u!="boolean"&&typeof u!="function"?(typeof u=="string"||typeof u=="number"||typeof u=="bigint"||u.constructor==String?u=e.__k[o]=ie(null,u,null,null,null):_e(u)?u=e.__k[o]=ie(G,{children:u},null,null,null):u.constructor===void 0&&u.__b>0?u=e.__k[o]=ie(u.type,u.props,u.key,u.ref?u.ref:null,u.__v):e.__k[o]=u,h=o+i,u.__=e,u.__b=e.__b+1,_=null,(c=u.__i=Ut(u,n,h,l))!=-1&&(l--,(_=n[c])&&(_.__u|=2)),_==null||_.__v==null?(c==-1&&(s>f?i--:s<f&&i++),typeof u.type!="function"&&(u.__u|=4)):c!=h&&(c==h-1?i--:c==h+1?i++:(c>h?i--:i++,u.__u|=4))):e.__k[o]=null;if(l)for(o=0;o<f;o++)(_=n[o])!=null&&(2&_.__u)==0&&(_.__e==r&&(r=V(_)),et(_,_));return r}function Ke(e,t,n){var r,s;if(typeof e.type=="function"){for(r=e.__k,s=0;r&&s<r.length;s++)r[s]&&(r[s].__=e,t=Ke(r[s],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=V(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Ut(e,t,n,r){var s,o,u,_=e.key,h=e.type,c=t[n],f=c!=null&&(2&c.__u)==0;if(c===null&&_==null||f&&_==c.key&&h==c.type)return n;if(r>(f?1:0)){for(s=n-1,o=n+1;s>=0||o<t.length;)if((c=t[u=s>=0?s--:o++])!=null&&(2&c.__u)==0&&_==c.key&&h==c.type)return u}return-1}function We(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||jt.test(t)?n:n+"px"}function se(e,t,n,r,s){var o,u;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof r=="string"&&(e.style.cssText=r=""),r)for(t in r)n&&t in n||We(e.style,t,"");if(n)for(t in n)r&&n[t]==r[t]||We(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")o=t!=(t=t.replace(Ve,"$1")),u=t.toLowerCase(),t=u in e||t=="onFocusOut"||t=="onFocusIn"?u.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+o]=n,n?r?n[X]=r[X]:(n[X]=Te,e.addEventListener(t,o?$e:Me,o)):e.removeEventListener(t,o?$e:Me,o);else{if(s=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function qe(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[re]==null)t[re]=Te++;else if(t[re]<n[X])return;return n($.event?$.event(t):t)}}}function Ce(e,t,n,r,s,o,u,_,h,c){var f,l,i,m,v,C,k,E,w,p,g,H,N,I,L,z,R=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(h=!!(32&n.__u),o=[_=t.__e=n.__e]),(f=$.__b)&&f(t);e:if(typeof R=="function"){l=u.length;try{if(w=t.props,p=R.prototype&&R.prototype.render,g=(f=R.contextType)&&r[f.__c],H=f?g?g.props.value:f.__:r,n.__c?E=(i=t.__c=n.__c).__=i.__E:(p?t.__c=i=new R(w,H):(t.__c=i=new ae(w,H),i.constructor=R,i.render=qt),g&&g.sub(i),i.state||(i.state={}),i.__n=r,m=i.__d=!0,i.__h=[],i._sb=[]),p&&i.__s==null&&(i.__s=i.state),p&&R.getDerivedStateFromProps!=null&&(i.__s==i.state&&(i.__s=W({},i.__s)),W(i.__s,R.getDerivedStateFromProps(w,i.__s))),v=i.props,C=i.state,i.__v=t,m)p&&R.getDerivedStateFromProps==null&&i.componentWillMount!=null&&i.componentWillMount(),p&&i.componentDidMount!=null&&i.__h.push(i.componentDidMount);else{if(p&&R.getDerivedStateFromProps==null&&w!==v&&i.componentWillReceiveProps!=null&&i.componentWillReceiveProps(w,H),t.__v==n.__v||!i.__e&&i.shouldComponentUpdate!=null&&i.shouldComponentUpdate(w,i.__s,H)===!1){t.__v!=n.__v&&(i.props=w,i.state=i.__s,i.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(O){O&&(O.__=t)}),ce.push.apply(i.__h,i._sb),i._sb=[],i.__h.length&&u.push(i),_=V(n);break e}i.componentWillUpdate!=null&&i.componentWillUpdate(w,i.__s,H),p&&i.componentDidUpdate!=null&&i.__h.push(function(){i.componentDidUpdate(v,C,k)})}if(i.context=H,i.props=w,i.__P=e,i.__e=!1,N=$.__r,I=0,p)i.state=i.__s,i.__d=!1,N&&N(t),f=i.render(i.props,i.state,i.context),ce.push.apply(i.__h,i._sb),i._sb=[];else do i.__d=!1,N&&N(t),f=i.render(i.props,i.state,i.context),i.state=i.__s;while(i.__d&&++I<25);i.state=i.__s,i.getChildContext!=null&&(r=W(W({},r),i.getChildContext())),p&&!m&&i.getSnapshotBeforeUpdate!=null&&(k=i.getSnapshotBeforeUpdate(v,C)),L=f!=null&&f.type===G&&f.key==null?Ze(f.props.children):f,_=Qe(e,_e(L)?L:[L],t,n,r,s,o,u,_,h,c),i.base=t.__e,t.__u&=-161,i.__h.length&&u.push(i),E&&(i.__E=i.__=null)}catch(O){if(u.length=l,t.__v=null,h||o!=null){if(O.then){for(t.__u|=h?160:128;_&&_.nodeType==8&&_.nextSibling;)_=_.nextSibling;o!=null&&(o[o.indexOf(_)]=null),t.__e=_}else if(o!=null)for(z=o.length;z--;)Ee(o[z])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),O.then||Xe(t),$.__e(O,t,n)}}else o==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):_=t.__e=Wt(n.__e,t,n,r,s,o,u,h,c);return(f=$.diffed)&&f(t),128&t.__u?void 0:_}function Xe(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(Xe))}function Ye(e,t,n){for(var r=0;r<n.length;r++)Se(n[r],n[++r],n[++r]);$.__c&&$.__c(t,e),e.some(function(s){try{e=s.__h,s.__h=[],e.some(function(o){o.call(s)})}catch(o){$.__e(o,s.__v)}})}function Ze(e){return typeof e!="object"||e==null||e.__b>0?e:_e(e)?e.map(Ze):e.constructor!==void 0?null:W({},e)}function Wt(e,t,n,r,s,o,u,_,h){var c,f,l,i,m,v,C,k=n.props||le,E=t.props,w=t.type;if(w=="svg"?s="http://www.w3.org/2000/svg":w=="math"?s="http://www.w3.org/1998/Math/MathML":s||(s="http://www.w3.org/1999/xhtml"),o!=null){for(c=0;c<o.length;c++)if((m=o[c])&&"setAttribute"in m==!!w&&(w?m.localName==w:m.nodeType==3)){e=m,o[c]=null;break}}if(e==null){if(w==null)return document.createTextNode(E);e=document.createElementNS(s,w,E.is&&E),_&&($.__m&&$.__m(t,o),_=!1),o=null}if(w==null)k===E||_&&e.data==E||(e.data=E);else{if(o=w=="textarea"&&E.defaultValue!=null?null:o&&de.call(e.childNodes),!_&&o!=null)for(k={},c=0;c<e.attributes.length;c++)k[(m=e.attributes[c]).name]=m.value;for(c in k)m=k[c],c=="dangerouslySetInnerHTML"?l=m:c=="children"||c in E||c=="value"&&"defaultValue"in E||c=="checked"&&"defaultChecked"in E||se(e,c,null,m,s);for(c in E)m=E[c],c=="children"?i=m:c=="dangerouslySetInnerHTML"?f=m:c=="value"?v=m:c=="checked"?C=m:_&&typeof m!="function"||k[c]===m||se(e,c,m,k[c],s);if(f)_||l&&(f.__html==l.__html||f.__html==e.innerHTML)||(e.innerHTML=f.__html),t.__k=[];else if(l&&(e.innerHTML=""),Qe(t.type=="template"?e.content:e,_e(i)?i:[i],t,n,r,w=="foreignObject"?"http://www.w3.org/1999/xhtml":s,o,u,o?o[0]:n.__k&&V(n,0),_,h),o!=null)for(c=o.length;c--;)Ee(o[c]);_&&w!="textarea"||(c="value",w=="progress"&&v==null?e.removeAttribute("value"):v!=null&&(v!==e[c]||w=="progress"&&!v||w=="option"&&v!=k[c])&&se(e,c,v,k[c],s),c="checked",C!=null&&C!=e[c]&&se(e,c,C,k[c],s))}return e}function Se(e,t,n){try{if(typeof e=="function"){var r=typeof e.__u=="function";r&&e.__u(),r&&t==null||(e.__u=e(t))}else e.current=t}catch(s){$.__e(s,n)}}function et(e,t,n){var r,s;if($.unmount&&$.unmount(e),(r=e.ref)&&(r.current&&r.current!=e.__e||Se(r,null,t)),(r=e.__c)!=null){if(r.componentWillUnmount)try{r.componentWillUnmount()}catch(o){$.__e(o,t)}r.base=r.__P=r.__n=null}if(r=e.__k)for(s=0;s<r.length;s++)r[s]&&et(r[s],t,n||typeof e.type!="function");n||Ee(e.__e),e.__c=e.__=e.__e=void 0}function qt(e,t,n){return this.constructor(e,n)}function tt(e,t,n){var r,s,o,u;t==document&&(t=document.documentElement),$.__&&$.__(e,t),s=(r=typeof n=="function")?null:n&&n.__k||t.__k,o=[],u=[],Ce(t,e=(!r&&n||t).__k=It(G,null,[e]),s||le,le,t.namespaceURI,!r&&n?[n]:s?null:t.firstChild?de.call(t.childNodes):null,o,!r&&n?n:s?s.__e:t.firstChild,r,u),Ye(o,e,u),e.props.children=null}de=ce.slice,$={__e:function(e,t,n,r){for(var s,o,u;t=t.__;)if((s=t.__c)&&!s.__)try{if((o=s.constructor)&&o.getDerivedStateFromError!=null&&(s.setState(o.getDerivedStateFromError(e)),u=s.__d),s.componentDidCatch!=null&&(s.componentDidCatch(e,r||{}),u=s.__d),u)return s.__E=s}catch(_){e=_}throw e}},Be=0,Lt=function(e){return e!=null&&e.constructor===void 0},ae.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=W({},this.state),typeof e=="function"&&(e=e(W({},n),this.props)),e&&W(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),Ue(this))},ae.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),Ue(this))},ae.prototype.render=G,B=[],Ge=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,ze=function(e,t){return e.__v.__b-t.__v.__b},ue.__r=0,xe=Math.random().toString(8),re="__d"+xe,X="__a"+xe,Ve=/(PointerCapture)$|Capture$/i,Te=0,Me=qe(!1),$e=qe(!0),Nt=0;var Y,P,Pe,nt,me=0,ut=[],A=$,ot=A.__b,st=A.__r,rt=A.diffed,it=A.__c,at=A.unmount,lt=A.__;function Ae(e,t){A.__h&&A.__h(P,e,me||t),me=0;var n=P.__H||(P.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function Q(e){return me=1,Bt(_t,e)}function Bt(e,t,n){var r=Ae(Y++,2);if(r.t=e,!r.__c&&(r.__=[n?n(t):_t(void 0,t),function(_){var h=r.__N?r.__N[0]:r.__[0],c=r.t(h,_);h!==c&&(r.__N=[c,r.__[1]],r.__c.setState({}))}],r.__c=P,!P.__f)){var s=function(_,h,c){if(!r.__c.__H)return!0;var f=!1,l=r.__c.props!==_;if(r.__c.__H.__.some(function(m){if(m.__N){f=!0;var v=m.__[0];m.__=m.__N,m.__N=void 0,v!==m.__[0]&&(l=!0)}}),o){var i=o.call(this,_,h,c);return f?i||l:i}return!f||l};P.__f=!0;var o=P.shouldComponentUpdate,u=P.componentWillUpdate;P.componentWillUpdate=function(_,h,c){if(this.__e){var f=o;o=void 0,s(_,h,c),o=f}u&&u.call(this,_,h,c)},P.shouldComponentUpdate=s}return r.__N||r.__}function fe(e,t){var n=Ae(Y++,3);!A.__s&&dt(n.__H,t)&&(n.__=e,n.u=t,P.__H.__h.push(n))}function he(e){return me=5,Z(function(){return{current:e}},[])}function Z(e,t){var n=Ae(Y++,7);return dt(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function Gt(){for(var e;e=ut.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(pe),t.__h.some(He),t.__h=[]}catch(n){t.__h=[],A.__e(n,e.__v)}}}A.__b=function(e){P=null,ot&&ot(e)},A.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),lt&&lt(e,t)},A.__r=function(e){st&&st(e),Y=0;var t=(P=e.__c).__H;t&&(Pe===P?(t.__h=[],P.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(pe),t.__h.some(He),t.__h=[],Y=0)),Pe=P},A.diffed=function(e){rt&&rt(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(ut.push(t)!==1&&nt===A.requestAnimationFrame||((nt=A.requestAnimationFrame)||zt)(Gt)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),Pe=P=null},A.__c=function(e,t){t.some(function(n){try{n.__h.some(pe),n.__h=n.__h.filter(function(r){return!r.__||He(r)})}catch(r){t.some(function(s){s.__h&&(s.__h=[])}),t=[],A.__e(r,n.__v)}}),it&&it(e,t)},A.unmount=function(e){at&&at(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(r){try{pe(r)}catch(s){t=s}}),n.__H=void 0,t&&A.__e(t,n.__v))};var ct=typeof requestAnimationFrame=="function";function zt(e){var t,n=function(){clearTimeout(r),ct&&cancelAnimationFrame(t),setTimeout(e)},r=setTimeout(n,35);ct&&(t=requestAnimationFrame(n))}function pe(e){var t=P,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),P=t}function He(e){var t=P;e.__c=e.__(),P=t}function dt(e,t){return!e||e.length!==t.length||t.some(function(n,r){return n!==e[r]})}function _t(e,t){return typeof t=="function"?t(e):t}function pt(e,t){let n=(t.direction??"right")==="right",r=n?t.nodeWidth:t.nodeHeight,s=n?t.nodeHeight:t.nodeWidth,o=(d,y)=>n?`${d},${y}`:`${y},${d}`,u=new Set(e.map(d=>d.id)),_=new Map(e.map(d=>[d.id,d.needs.filter(y=>u.has(y)&&y!==d.id)])),h=new Map,c=new Set,f=d=>{let y=h.get(d);if(y!==void 0)return y;if(c.has(d))return 0;c.add(d);let x=Math.max(-1,...(_.get(d)??[]).map(f))+1;return c.delete(d),h.set(d,x),x};e.forEach(d=>f(d.id));let l=new Map;for(let d of e)l.set(d.id,{id:d.id,dummy:!1,layer:h.get(d.id),h:s,up:[],down:[]});let i=[];for(let d of e)for(let y of _.get(d.id)??[]){let x=l.get(y),S=l.get(d.id),T=[y],D=x;for(let b=x.layer+1;b<S.layer;b++){let M={id:`~${y}>${d.id}@${b}`,dummy:!0,layer:b,h:2,up:[D.id],down:[]};D.down.push(M.id),l.set(M.id,M),T.push(M.id),D=M}D.down.push(S.id),S.up.push(D.id),T.push(S.id),i.push({from:y,to:d.id,path:T})}let m=[],v=new Set,C=d=>{var y;if(!v.has(d.id)){v.add(d.id),(m[y=d.layer]??(m[y]=[])).push(d);for(let x of d.down)C(l.get(x))}};for(let d of e)(_.get(d.id)??[]).length===0&&C(l.get(d.id));for(let d of l.values())C(d);for(let d=0;d<m.length;d++)m[d]??(m[d]=[]);let k=new Map;m.forEach(d=>d.forEach((y,x)=>k.set(y.id,x)));let w=(d,y)=>d.length===0?y:d.reduce((x,S)=>x+k.get(S),0)/d.length;for(let d=0;d<6;d++){let y=d%2===0,x=y?m.map((S,T)=>T).slice(1):m.map((S,T)=>T).reverse().slice(1);for(let S of x){let D=m[S].map((b,M)=>({it:b,k:w(y?b.up:b.down,M),i:M}));D.sort((b,M)=>b.k-M.k||b.i-M.i),m[S]=D.map(b=>b.it),m[S].forEach((b,M)=>k.set(b.id,M))}}let p=new Map,g=d=>d.h/2,H=(d,y)=>d.dummy&&y.dummy?8:d.dummy||y.dummy?t.siblingGap/2+4:t.siblingGap;for(let d of m){let y=0;for(let x of d)p.set(x.id,y+g(x)),y+=x.h+t.siblingGap}let N=(d,y)=>{if(d.length===0)return;let x=[0];for(let b=1;b<d.length;b++)x.push(x[b-1]+g(d[b-1])+H(d[b-1],d[b])+g(d[b]));let S=d.map((b,M)=>(y(b)??p.get(b.id))-x[M]),T=[];for(let b of S)for(T.push({sum:b,n:1});T.length>1&&T[T.length-2].sum/T[T.length-2].n>T[T.length-1].sum/T[T.length-1].n;){let M=T.pop();T[T.length-1].sum+=M.sum,T[T.length-1].n+=M.n}let D=0;for(let b of T)for(let M=0;M<b.n;M++,D++)p.set(d[D].id,b.sum/b.n+x[D])},I=d=>d.length?d.reduce((y,x)=>y+p.get(x),0)/d.length:void 0;for(let d=0;d<8;d++)if(d%2===0)for(let y=1;y<m.length;y++)N(m[y],x=>I(x.up));else for(let y=m.length-2;y>=0;y--)N(m[y],x=>I(x.down));for(let d=1;d<m.length;d++)N(m[d],y=>I(y.up));let L=Math.min(0,...[...l.values()].map(d=>p.get(d.id)-g(d))),z=Math.max(s,...[...l.values()].map(d=>p.get(d.id)+g(d))),R=d=>t.pad+d*(r+t.layerGap),O=new Map;for(let d of e){let y=l.get(d.id),x=R(y.layer),S=t.pad+p.get(d.id)-L-s/2;O.set(d.id,{id:d.id,layer:y.layer,x:n?x:S,y:n?S:x})}let we=i.map(({from:d,to:y,path:x})=>{let S=[],T=[];x.forEach((b,M)=>{M>0&&T.push([l.get(x[M-1]),l.get(b)]);let q=l.get(b),F=t.pad+p.get(b)-L,j=R(q.layer);M===0?S.push([j+r,F]):M===x.length-1?S.push([j,F]):S.push([j,F],[j+r,F])});let D=`M${o(S[0][0],S[0][1])}`;for(let b=1;b<S.length;b++){let[M,q]=S[b-1],[F,j]=S[b],[Tt,Et]=T[Math.floor((b-1)/2)];if(Math.abs(q-j)<.5)D+=` L${o(F,j)}`;else{let ke=F-M,J=Tt.down.length>1?M+ke*.35:Et.up.length>1?F-ke*.35:M+ke/2,Oe=j>q?1:-1,ne=Math.min(t.radius??8,Math.abs(j-q)/2,(F-M)/2);D+=` L${o(J-ne,q)} Q${o(J,q)} ${o(J,q+Oe*ne)} L${o(J,j-Oe*ne)} Q${o(J,j)} ${o(J+ne,j)} L${o(F,j)}`}}return{from:d,to:y,d:D}}),je=t.pad*2+Math.max(1,m.length)*(r+t.layerGap)-t.layerGap,Ie=t.pad*2+(z-L);return{width:n?je:Ie,height:n?Ie:je,boxes:O,edges:we}}function Re(e){switch(e.status){case"succeeded":case"cached":case"skipped":return"done";case"failed":return"failed";case"blocked":return"blocked";case"running":case"claimed":return"working";case"removed":return"removed";case"ready":return e.kind!=="agent"||e.route?.kind==="headless"?"queued":e.route?.kind==="lead"?"lead":"member";default:return"pending"}}var mt=["failed","lead","member"],ge=["done","failed","blocked","working","lead","member","queued","pending"],De={done:"done",failed:"failed",blocked:"blocked",working:"working",queued:"queued",lead:"waiting",member:"waiting",pending:"pending",removed:"removed"},ee={done:"done",failed:"failed",blocked:"blocked",working:"running",queued:"queued",lead:"waiting for lead agent",member:"waiting for members",pending:"pending",removed:"removed"};var Vt=0;function a(e,t,n,r,s,o){t||(t={});var u,_,h=t;if("ref"in h)for(_ in h={},t)_=="ref"?u=t[_]:h[_]=t[_];var c={type:e,props:h,key:n,ref:u,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--Vt,__i:-1,__u:0,__source:s,__self:o};if(typeof e=="function"&&(u=e.defaultProps))for(_ in u)h[_]===void 0&&(h[_]=u[_]);return $.vnode&&$.vnode(c),c}var vt={right:164,down:140},yt=52,Jt={right:40,down:28},Qt=.6;function ft(e){let t=getComputedStyle(e);return e.clientWidth-parseFloat(t.paddingLeft)-parseFloat(t.paddingRight)}function bt(){let e=he(null),[t,n]=Q(0);return fe(()=>{let s=e.current;if(!s)return;let o=new ResizeObserver(()=>n(ft(s)));return o.observe(s),()=>o.disconnect()},[]),[e,t,()=>!!e.current&&Math.abs(ft(e.current)-t)<.5]}var K=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,Ne=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,ve=e=>e.phase??Re(e),Kt=e=>{let t=ve(e);return t==="lead"||t==="member"?`waiting for ${e.owner??"agent"}`:t==="working"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:t==="done"?e.status==="succeeded"?"done":e.status:De[t]},Xt=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},ht=e=>{if(e.kind!=="agent"||!e.owner)return;let t=Object.entries(e.modelEnv??{}).filter(([n,r])=>r&&n!=="MSHR_MODEL_TIER").map(([n,r])=>`${n}=${r}`);return[e.owner,e.model,...t].filter(Boolean).join(" \\xB7 ")},Yt=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function Zt(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}function en({data:e,controls:t}){let[n,r]=Q(null),[s,o]=Q(!1),u=Z(()=>e.nodes.filter(v=>s||v.status!=="removed"),[e,s]),_=Zt(u,n),h=_?.id??null;fe(()=>{n&&!_&&r(v=>v===n?null:v)},[n,_]);let c=(v,C)=>{let k=u.find(p=>p.id===v);if(!k)return;let{origin:E,removed:w}=k;r(p=>C&&p?.id===v?null:{id:v,origin:E,removed:w})},f=v=>c(v,!0),[l,i]=Q(null);return a("div",{class:"mm",children:[a(tn,{data:e,controls:t,selected:h,onGoTo:v=>{c(v,!1),i(C=>({id:v,seq:(C?.seq??0)+1}))}}),a("div",{class:`mm-main${_?" has-detail":""}`,children:[a("section",{class:"mm-card mm-graph",children:[a("div",{class:"mm-card-head",children:[a("h2",{children:"Graph"}),e.nodes.some(v=>v.status==="removed")&&a("label",{class:"mm-toggle",children:[a("input",{type:"checkbox",checked:s,onChange:v=>o(v.target.checked)}),"removed nodes"]})]}),a(sn,{nodes:u,selected:h,reveal:l,onPick:f})]}),_&&a(_n,{node:_,data:e,onClose:()=>r(null)})]}),a("section",{class:"mm-card",children:[a("div",{class:"mm-card-head",children:[a("h2",{children:"Timeline"}),a("div",{class:"mm-legend",children:[a("span",{children:[a("i",{class:"k-ok"}),"done"]}),a("span",{children:[a("i",{class:"k-fail"}),"failed"]}),a("span",{children:[a("i",{class:"k-cache"}),"cached"]}),a("span",{children:[a("i",{class:"k-work"}),"running"]}),a("span",{children:[a("i",{class:"k-wait"}),"waiting"]})]})]}),a(dn,{nodes:u,data:e,selected:h,onPick:f})]})]})}var Le=4;function tn({data:e,controls:t,selected:n,onGoTo:r}){let s=e.nodes.filter(l=>l.status!=="removed"),o=new Map;for(let l of s){let i=ve(l);o.set(i,[...o.get(i)??[],l])}let u=l=>o.get(l)?.length??0,_=mt.flatMap(l=>(o.get(l)??[]).map(i=>({n:i,p:l}))),h=e.nodes.flatMap(l=>l.segments).reduce((l,i)=>l+(i.costUsd??0),0),c=[];(h>0||e.budget?.usd)&&c.push([`$${h.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&c.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&c.push([`at ${K(e.budget.reachedAt)}`,"budget reached","fail"]),c.push([K(e.duration),"elapsed"]);let{cwd:f}=t;return a("header",{class:"mm-head",children:[a("div",{class:"mm-title",children:[a("h1",{children:[e.graph??(f?Ne(f):"mshr map"),t.live&&a("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),a("p",{class:"mm-sub",children:[e.source,`planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),a(kt,{controls:t}),a("div",{class:"mm-progress",children:[a("div",{class:"mm-progress-top",children:[a("b",{children:[u("done")," of ",s.length," done"]}),a("ul",{class:"mm-stats",children:c.map(([l,i,m])=>a("li",{class:m?`t-${m}`:"",children:[a("b",{children:l})," ",a("span",{children:i})]}))})]}),a("div",{class:"mm-bar-track",role:"img","aria-label":ge.filter(u).map(l=>`${u(l)} ${ee[l]}`).join(", "),children:ge.filter(u).map(l=>a("i",{class:`p-${l}`,style:{flexGrow:u(l)},title:`${u(l)} ${ee[l]}`}))}),a("ul",{class:"mm-progress-key",children:ge.filter(l=>l!=="done"&&u(l)).map(l=>a("li",{class:`p-${l}`,children:[a("i",{}),u(l)," ",ee[l]]}))})]}),_.length>0&&a("div",{class:"mm-todo",children:[a("span",{class:"mm-todo-head",children:"Needs attention"}),_.slice(0,Le).map(({n:l,p:i})=>a("button",{class:`mm-todo-item p-${i}${n===l.id?" sel":""}`,onClick:()=>r(l.id),title:`${l.id}: ${ee[i]}`,children:[a("i",{}),a("span",{class:"mm-todo-name",children:l.title??l.id}),a("span",{class:"mm-todo-why",children:i==="failed"?"failed":`waiting for ${l.owner??"agent"}`})]})),_.length>Le&&a("span",{class:"mm-muted mm-small",children:["+",_.length-Le," more"]})]})]})}var gt=(e,t)=>{let n=s=>s.segments[0]?.start??1/0,r=e.map((s,o)=>({n:s,i:o})).sort((s,o)=>n(s.n)-n(o.n)||s.i-o.i);return pt(r.map(({n:s})=>({id:s.id,needs:s.needs})),{nodeWidth:vt[t],nodeHeight:yt,layerGap:Jt[t],siblingGap:12,pad:12,direction:t})},nn=.8;function on(e,t,n){return e<=0||t.width*nn<=e?"right":n.width<t.width?"down":"right"}function sn({nodes:e,selected:t,reveal:n,onPick:r}){let s=e.map(p=>`${p.id}<${p.needs.join(",")}`).join("|"),o=Z(()=>({right:gt(e,"right"),down:gt(e,"down")}),[s]),[u,_,h]=bt(),[c,f]=Q(!0),l=on(_,o.right,o.down),i=o[l],m=he(l),v=m.current!==l,C=_>0?_/i.width:1,k=c?Math.min(1,Math.max(Qt,C)):1,E=Z(()=>{if(!t)return null;let p=new Set([t]);for(let g of e)g.id===t&&g.needs.forEach(H=>p.add(H)),g.needs.includes(t)&&p.add(g.id);return p},[t,e]),w=he(0);return fe(()=>{if(!h())return;m.current=l;let p;n&&w.current!==n.seq?(w.current=n.seq,p=u.current?.querySelector(`[data-node="${CSS.escape(n.id)}"]`)):v&&(p=u.current?.querySelector("[data-node]:focus-visible")),p?.scrollIntoView({block:"nearest",inline:"nearest"})},[n,_,l]),a("div",{class:`mm-scroll d-${l}`,ref:u,children:[C<1&&a("button",{class:"mm-btn mm-fit",onClick:()=>f(!c),title:c?"Show at full size":"Fit the graph to the width",children:c?"100%":"Fit"}),a("div",{class:"mm-sizer",style:{width:i.width*k,height:i.height*k},children:a("div",{class:`mm-canvas${v?" turned":""}`,style:{width:i.width,height:i.height,transform:k<1?`scale(${k})`:void 0},children:[a("svg",{class:"mm-edges",width:i.width,height:i.height,"aria-hidden":"true",children:i.edges.map(p=>{let g=t!==null&&(p.from===t||p.to===t);return a("path",{d:p.d,class:g?"hot":E?"dim":""},`${p.from}>${p.to}`)})}),e.map(p=>{let g=i.boxes.get(p.id);if(!g)return null;let H=p.segments.filter(L=>L.kind==="run"||L.kind==="work").length,N=Xt(p),I=ve(p);return a("button",{"data-node":p.id,class:`mm-node k-${p.kind} s-${p.status} p-${I}${p.origin>0?" added":""}${t===p.id?" sel":""}${E&&!E.has(p.id)?" dim":""}`,style:{transform:`translate(${g.x}px, ${g.y}px)`,width:vt[l],height:yt},onClick:()=>r(p.id),title:p.title?`${p.title} (${p.id})\n${p.text}`:p.text,children:[a("span",{class:"mm-node-top",children:[a("span",{class:"mm-dot"}),a("span",{class:`mm-node-title${p.title?"":" mm-mono"}`,children:p.title??p.id})]}),a("span",{class:"mm-node-meta",children:[a("span",{class:"mm-state",children:[De[I],H>1?` \\xB7 ${H} tries`:""]}),N&&a("span",{class:"mm-by",children:N})]})]},p.id)})]})})]})}var rn={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},wt=e=>rn[e.status]??"cache",an=64,ln=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400];function cn(e,t){let n=t>0?Math.max(2,Math.floor(t/an)):8,r=ln.find(o=>e/o<=n)??Math.ceil(e/n/3600)*3600,s=[];for(let o=0;o<=e+1e-6;o+=r)s.push(o);return s.length<2&&s.push(e),s}function un(e){let t=Math.round(e);if(t<60)return`${t}s`;if(t<3600)return t%60?`${Math.floor(t/60)}m ${t%60}s`:`${t/60}m`;let n=Math.round(t%3600/60);return n?`${Math.floor(t/3600)}h ${n}m`:`${t/3600}h`}function dn({nodes:e,data:t,selected:n,onPick:r}){let s=Math.max(t.duration,1),o=[...e].sort((f,l)=>(f.segments[0]?.start??1e9)-(l.segments[0]?.start??1e9)||f.id.localeCompare(l.id)),[u,_]=bt(),h=cn(s,_),c=f=>`${Math.min(f,s)/s*100}%`;return a("div",{class:"mm-tl",children:[a("div",{class:"mm-tl-axis",children:[a("span",{}),a("div",{class:"mm-tl-track",ref:u,children:h.map(f=>a("span",{class:"mm-tick",style:{left:c(f)},children:un(f)}))})]}),o.map(f=>a("div",{class:`mm-tl-row${n===f.id?" sel":""}${f.status==="removed"?" gone":""}`,onClick:()=>r(f.id),children:[a("span",{class:"mm-tl-label",title:f.id,children:f.title??f.id}),a("div",{class:"mm-tl-track",children:[h.map(l=>a("i",{class:"mm-grid",style:{left:c(l)}})),t.budget?.reachedAt!==void 0&&a("i",{class:"mm-budget",style:{left:c(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((l,i)=>a("i",{class:"mm-patch",style:{left:c(l.t)},title:`edit ${i+1}: ${l.ops.join(", ")}`})),f.segments.map(l=>{let i=l.end??t.duration;return a("i",{class:`mm-bar k-${wt(l)}${l.end===void 0&&l.kind!=="wait"?" open":""}`,style:{left:c(l.start),width:`max(3px, ${(Math.min(i,s)-l.start)/s*100}%)`},title:`${l.status} \\xB7 ${K(l.start)}\\u2013${K(i)}${l.by?` \\xB7 ${l.by}`:""}${l.costUsd?` \\xB7 $${l.costUsd.toFixed(2)}`:""}`})})]})]},f.id))]})}function _n({node:e,data:t,onClose:n}){let r=e.segments.filter(o=>o.kind!=="wait"),s=e.runner?t.runners?.[e.runner]:void 0;return a("aside",{class:"mm-card mm-detail","aria-live":"polite",children:[a("div",{class:"mm-card-head",children:[a("div",{children:[a("h2",{children:e.title??e.id}),e.title&&a("p",{class:"mm-mono mm-muted",children:e.id})]}),a("button",{class:"mm-btn mm-close",onClick:n,"aria-label":"Close",children:"\\xD7"})]}),a("div",{class:"mm-chips",children:[a("span",{class:`mm-chip p-${ve(e)}`,children:Kt(e)}),a("span",{class:"mm-chip",children:e.kind==="agent"?"agent":"run"}),ht(e)&&a("span",{class:"mm-chip",title:s,children:ht(e)}),e.optional&&a("span",{class:"mm-chip",children:"optional"}),e.origin>0&&a("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&a("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.needs.length>0&&a("p",{class:"mm-muted mm-small",children:["needs ",e.needs.join(", ")]}),e.outputs&&a("p",{class:"mm-muted mm-small",children:["outputs ",e.outputs.join(", ")]}),a("pre",{children:e.text}),e.result!==void 0&&a(G,{children:[a("h3",{children:"Result"}),a("pre",{children:JSON.stringify(e.result,null,2)})]}),a("h3",{children:"Attempts"}),r.length===0?a("p",{class:"mm-muted mm-small",children:"Not run yet."}):a("ol",{class:"mm-tries",children:r.map(o=>a("li",{children:[a("span",{class:"mm-muted",children:[K(o.start)," \\u2013 ",o.end===void 0?"\\u2026":K(o.end),o.costUsd?` \\xB7 $${o.costUsd.toFixed(2)}`:"",o.by?` \\xB7 ${o.by}`:""]}),a("span",{class:`mm-st k-${wt(o)}`,children:o.status}),o.summary&&a("pre",{children:o.summary})]}))})]})}function kt({controls:e}){let{projects:t=[],cwd:n}=e,r=n&&!t.includes(n)?[n,...t]:t;return a("div",{class:"mm-actions",children:[r.length>1&&e.onPick&&a("select",{class:"mm-select",title:"Project",value:n,onChange:s=>e.onPick(s.target.value),children:r.map(s=>a("option",{value:s,title:s,children:Ne(s)}))}),e.onSidePanel&&a("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&a("button",{class:"mm-btn",onClick:e.onRefresh,title:"Refresh",children:"Refresh"})]})}function pn({controls:e}){return a("div",{class:"mm",children:[a("header",{class:"mm-head",children:[a("div",{class:"mm-title",children:[a("h1",{children:e.cwd?Ne(e.cwd):"mshr map"}),e.cwd&&a("p",{class:"mm-sub",children:e.cwd})]}),a(kt,{controls:e})]}),a("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}function ye(e,t,n={}){let r={data:t,controls:n},s=()=>tt(r.data?a(en,{data:r.data,controls:r.controls},Yt(r.data,r.controls)):a(pn,{controls:r.controls}),e);return s(),{update(o,u){r={data:o===void 0?r.data:o,controls:u??r.controls},s()}}}var be=class{constructor(){U(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var xt="mshr_map_data";function Mt(e,t){return{...e.cwd&&!(t&&e.picked===!1)?{cwd:e.cwd}:{},...e.graph!=null?{graph:e.graph}:{}}}var te=class{constructor(){U(this,"args",{});U(this,"view",{map:null,live:!1,message:"Waiting for the graph\\u2026"});U(this,"projects",[]);U(this,"reads",new be);U(this,"hostText");U(this,"hostError")}pick(t){this.target({cwd:t})}target(t){if(t.cwd===this.args.cwd&&t.graph===this.args.graph)return;this.args=t,this.reads.supersede();let n=this.view.target;n&&(t.cwd===void 0||t.cwd===n.cwd)&&(t.graph===void 0||t.graph===n.graph)||(this.hostText=this.hostError=void 0,this.view={map:null,live:!1,message:"Loading the map\\u2026"})}aim(t){let n=t.structuredContent??{},r=!!n.error&&n.picked===!1,s=n.nextQuery??(n.cwd||r?Mt(n,r):void 0);s&&this.target(s);let o=!!n.error&&s!==void 0&&s.cwd===void 0;return Array.isArray(n.projects)&&(this.projects=n.projects),{fellBack:o}}heard(t){let n=t.structuredContent??{};this.aim(t),this.hostError=n.error||void 0,this.hostText=n.error||(t.content??[]).map(r=>r.text??"").join(`\n`)||void 0,(!this.view.map||this.hostError)&&(this.view={map:null,live:!1,message:this.hostError??"Loading the map\\u2026"})}unreadable(t){return`Could not read the map data from this app (${t instanceof Error||typeof t?.message=="string"?t.message:String(t)}).${this.hostText?`\n\n${this.hostText}`:""}`}failed(t){return this.view.map||(this.view={map:null,live:!1,message:this.unreadable(t)}),1e4}take(t){let n=t.structuredContent??{};if(t.isError){n.nextQuery&&this.target(n.nextQuery);let _=n.error||t.content?.map(c=>c.text).join(`\n`)||"tool call failed",h=this.failed(_);return{...this.view,again:h}}let{fellBack:r}=this.aim(t),s=n.map??null,o=!!s&&Array.isArray(s.nodes),u=o?void 0:n.error||(t.content??[]).map(_=>_.text??"").join(`\n`)||"No graph yet.";return this.view={map:o?s:null,target:o?{...this.args}:void 0,live:!!n.live,message:u},{...this.view,again:n.live?3e3:r?5e3:n.open?1e4:0}}};function $t(e,t){let n=new te,r=0,s={},o,u=null,_="",h=new Map,c=p=>window.parent.postMessage(p,"*"),f=(p,g,H=45e3)=>new Promise((N,I)=>{let L=++r,z=setTimeout(()=>h.delete(L)&&I(new Error(`no answer to ${p}`)),H),R=O=>we=>(clearTimeout(z),O(we));h.set(L,{resolve:R(N),reject:R(I)}),c({jsonrpc:"2.0",id:L,method:p,params:g})}),l=(p,g)=>c({jsonrpc:"2.0",method:p,params:g}),i=()=>{(s.theme==="light"||s.theme==="dark")&&(document.documentElement.dataset.theme=s.theme)},m=0,v=()=>{let p=Math.ceil(document.documentElement.scrollHeight);p!==m&&l("ui/notifications/size-changed",{height:m=p})};new ResizeObserver(v).observe(document.body);let C=()=>{let p=(s.availableDisplayModes??[]).includes("fullscreen")&&s.displayMode!=="fullscreen";return{live:n.view.live,projects:n.projects,cwd:n.view.target?.cwd??n.args.cwd,message:n.view.message,onPick:g=>{n.pick(g),k(),w()},onRefresh:w,onSidePanel:p?()=>f("ui/request-display-mode",{mode:"fullscreen"}).then(g=>{s.displayMode=g?.mode??s.displayMode,k(!0)}).catch(()=>{}):void 0}};function k(p=!1){let g=JSON.stringify([n.view,n.projects,n.args]);g===_&&!p||(_=g,u?u.update(n.view.map,C()):u=ye(e,n.view.map,C()))}function E(p){clearTimeout(o);let g=n.take(p??{});k(),i(),v(),g.again&&(o=setTimeout(w,g.again))}function w(){clearTimeout(o);let p=n.reads.ask();f("tools/call",{name:xt,arguments:n.args}).then(g=>{n.reads.current(p)&&E(g)}).catch(g=>{n.reads.current(p)&&(o=setTimeout(w,n.failed(g)),k(),v())})}window.addEventListener("message",p=>{let g=p.data;if(!(!g||g.jsonrpc!=="2.0")){if(g.method===void 0){let H=h.get(g.id);return H?(h.delete(g.id),g.error?H.reject(g.error):H.resolve(g.result)):void 0}if(g.method==="ui/notifications/tool-result")return n.heard(g.params??{}),k(),w();if(g.method==="ui/notifications/tool-input"){clearTimeout(o),n.reads.supersede(),n.target(g.params?.arguments??{}),k();return}if(g.method==="ui/notifications/host-context-changed"){Object.assign(s,g.params),i();return}g.id!==void 0&&c({jsonrpc:"2.0",id:g.id,result:{}})}}),k(),f("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(p=>{s=p?.hostContext??{},i(),k(!0),l("ui/notifications/initialized",{})}).catch(()=>{})}return Dt(mn);})();\n';
+var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var ie=Object.defineProperty;var Ft=Object.getOwnPropertyDescriptor;var Ut=Object.getOwnPropertyNames;var Wt=Object.prototype.hasOwnProperty;var qt=(e,t,n)=>t in e?ie(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var Gt=(e,t)=>{for(var n in t)ie(e,n,{get:t[n],enumerable:!0})},Bt=(e,t,n,s)=>{if(t&&typeof t=="object"||typeof t=="function")for(let r of Ut(t))!Wt.call(e,r)&&r!==n&&ie(e,r,{get:()=>t[r],enumerable:!(s=Ft(t,r))||s.enumerable});return e};var zt=e=>Bt(ie({},"__esModule",{value:!0}),e);var U=(e,t,n)=>qt(e,typeof t!="symbol"?t+"":t,n);var mn={};Gt(mn,{MapState:()=>re,connect:()=>It,mount:()=>xe});var me,$,Qe,Vt,B,Be,Ke,Xe,Ee,le,ee,Ye,Pe,Ce,Se,Jt,de={},pe=[],Qt=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,fe=Array.isArray;function W(e,t){for(var n in t)e[n]=t[n];return e}function De(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function Kt(e,t,n){var s,r,o,u={};for(o in t)o=="key"?s=t[o]:o=="ref"?r=t[o]:u[o]=t[o];if(arguments.length>2&&(u.children=arguments.length>3?me.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(o in e.defaultProps)u[o]===void 0&&(u[o]=e.defaultProps[o]);return ce(e,u,s,r,null)}function ce(e,t,n,s,r){var o={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:r??++Qe,__i:-1,__u:0};return r==null&&$.vnode!=null&&$.vnode(o),o}function z(e){return e.children}function ue(e,t){this.props=e,this.context=t}function Q(e,t){if(t==null)return e.__?Q(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?Q(e):null}function Xt(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],r=[],o=W({},t);o.__v=t.__v+1,$.vnode&&$.vnode(o),He(e.__P,o,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??Q(t),!!(32&t.__u),r),o.__v=t.__v,o.__.__k[o.__i]=o,ot(s,o,r),t.__e=t.__=null,o.__e!=n&&Ze(o)}}function Ze(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Ze(e)}function ze(e){(!e.__d&&(e.__d=!0)&&B.push(e)&&!_e.__r++||Be!=$.debounceRendering)&&((Be=$.debounceRendering)||Ke)(_e)}function _e(){try{for(var e,t=1;B.length;)B.length>t&&B.sort(Xe),e=B.shift(),t=B.length,Xt(e)}finally{B.length=_e.__r=0}}function et(e,t,n,s,r,o,u,p,h,c,f){var l,i,m,v,C,k,E=s&&s.__k||pe,w=t.length;for(h=Yt(n,t,E,h,w),l=0;l<w;l++)(m=n.__k[l])!=null&&(i=m.__i!=-1&&E[m.__i]||de,m.__i=l,k=He(e,m,i,r,o,u,p,h,c,f),v=m.__e,m.ref&&i.ref!=m.ref&&(i.ref&&Re(i.ref,null,m),f.push(m.ref,m.__c||v,m)),C==null&&v!=null&&(C=v),4&m.__u?(h=tt(m,h,e),i.__e&&(i.__e=null)):typeof m.type=="function"&&k!==void 0?h=k:v&&(h=v.nextSibling),m.__u&=-7);return n.__e=C,h}function Yt(e,t,n,s,r){var o,u,p,h,c,f=n.length,l=f,i=0;for(e.__k=new Array(r),o=0;o<r;o++)(u=t[o])!=null&&typeof u!="boolean"&&typeof u!="function"?(typeof u=="string"||typeof u=="number"||typeof u=="bigint"||u.constructor==String?u=e.__k[o]=ce(null,u,null,null,null):fe(u)?u=e.__k[o]=ce(z,{children:u},null,null,null):u.constructor===void 0&&u.__b>0?u=e.__k[o]=ce(u.type,u.props,u.key,u.ref?u.ref:null,u.__v):e.__k[o]=u,h=o+i,u.__=e,u.__b=e.__b+1,p=null,(c=u.__i=Zt(u,n,h,l))!=-1&&(l--,(p=n[c])&&(p.__u|=2)),p==null||p.__v==null?(c==-1&&(r>f?i--:r<f&&i++),typeof u.type!="function"&&(u.__u|=4)):c!=h&&(c==h-1?i--:c==h+1?i++:(c>h?i--:i++,u.__u|=4))):e.__k[o]=null;if(l)for(o=0;o<f;o++)(p=n[o])!=null&&(2&p.__u)==0&&(p.__e==s&&(s=Q(p)),st(p,p));return s}function tt(e,t,n){var s,r;if(typeof e.type=="function"){for(s=e.__k,r=0;s&&r<s.length;r++)s[r]&&(s[r].__=e,t=tt(s[r],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=Q(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Zt(e,t,n,s){var r,o,u,p=e.key,h=e.type,c=t[n],f=c!=null&&(2&c.__u)==0;if(c===null&&p==null||f&&p==c.key&&h==c.type)return n;if(s>(f?1:0)){for(r=n-1,o=n+1;r>=0||o<t.length;)if((c=t[u=r>=0?r--:o++])!=null&&(2&c.__u)==0&&p==c.key&&h==c.type)return u}return-1}function Ve(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||Qt.test(t)?n:n+"px"}function ae(e,t,n,s,r){var o,u;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||Ve(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||Ve(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")o=t!=(t=t.replace(Ye,"$1")),u=t.toLowerCase(),t=u in e||t=="onFocusOut"||t=="onFocusIn"?u.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+o]=n,n?s?n[ee]=s[ee]:(n[ee]=Pe,e.addEventListener(t,o?Se:Ce,o)):e.removeEventListener(t,o?Se:Ce,o);else{if(r=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Je(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[le]==null)t[le]=Pe++;else if(t[le]<n[ee])return;return n($.event?$.event(t):t)}}}function He(e,t,n,s,r,o,u,p,h,c){var f,l,i,m,v,C,k,E,w,_,g,D,N,j,L,J,R=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(h=!!(32&n.__u),o=[p=t.__e=n.__e]),(f=$.__b)&&f(t);e:if(typeof R=="function"){l=u.length;try{if(w=t.props,_=R.prototype&&R.prototype.render,g=(f=R.contextType)&&s[f.__c],D=f?g?g.props.value:f.__:s,n.__c?E=(i=t.__c=n.__c).__=i.__E:(_?t.__c=i=new R(w,D):(t.__c=i=new ue(w,D),i.constructor=R,i.render=tn),g&&g.sub(i),i.state||(i.state={}),i.__n=s,m=i.__d=!0,i.__h=[],i._sb=[]),_&&i.__s==null&&(i.__s=i.state),_&&R.getDerivedStateFromProps!=null&&(i.__s==i.state&&(i.__s=W({},i.__s)),W(i.__s,R.getDerivedStateFromProps(w,i.__s))),v=i.props,C=i.state,i.__v=t,m)_&&R.getDerivedStateFromProps==null&&i.componentWillMount!=null&&i.componentWillMount(),_&&i.componentDidMount!=null&&i.__h.push(i.componentDidMount);else{if(_&&R.getDerivedStateFromProps==null&&w!==v&&i.componentWillReceiveProps!=null&&i.componentWillReceiveProps(w,D),t.__v==n.__v||!i.__e&&i.shouldComponentUpdate!=null&&i.shouldComponentUpdate(w,i.__s,D)===!1){t.__v!=n.__v&&(i.props=w,i.state=i.__s,i.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(O){O&&(O.__=t)}),pe.push.apply(i.__h,i._sb),i._sb=[],i.__h.length&&u.push(i),p=Q(n);break e}i.componentWillUpdate!=null&&i.componentWillUpdate(w,i.__s,D),_&&i.componentDidUpdate!=null&&i.__h.push(function(){i.componentDidUpdate(v,C,k)})}if(i.context=D,i.props=w,i.__P=e,i.__e=!1,N=$.__r,j=0,_)i.state=i.__s,i.__d=!1,N&&N(t),f=i.render(i.props,i.state,i.context),pe.push.apply(i.__h,i._sb),i._sb=[];else do i.__d=!1,N&&N(t),f=i.render(i.props,i.state,i.context),i.state=i.__s;while(i.__d&&++j<25);i.state=i.__s,i.getChildContext!=null&&(s=W(W({},s),i.getChildContext())),_&&!m&&i.getSnapshotBeforeUpdate!=null&&(k=i.getSnapshotBeforeUpdate(v,C)),L=f!=null&&f.type===z&&f.key==null?rt(f.props.children):f,p=et(e,fe(L)?L:[L],t,n,s,r,o,u,p,h,c),i.base=t.__e,t.__u&=-161,i.__h.length&&u.push(i),E&&(i.__E=i.__=null)}catch(O){if(u.length=l,t.__v=null,h||o!=null){if(O.then){for(t.__u|=h?160:128;p&&p.nodeType==8&&p.nextSibling;)p=p.nextSibling;o!=null&&(o[o.indexOf(p)]=null),t.__e=p}else if(o!=null)for(J=o.length;J--;)De(o[J])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),O.then||nt(t),$.__e(O,t,n)}}else o==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):p=t.__e=en(n.__e,t,n,s,r,o,u,h,c);return(f=$.diffed)&&f(t),128&t.__u?void 0:p}function nt(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(nt))}function ot(e,t,n){for(var s=0;s<n.length;s++)Re(n[s],n[++s],n[++s]);$.__c&&$.__c(t,e),e.some(function(r){try{e=r.__h,r.__h=[],e.some(function(o){o.call(r)})}catch(o){$.__e(o,r.__v)}})}function rt(e){return typeof e!="object"||e==null||e.__b>0?e:fe(e)?e.map(rt):e.constructor!==void 0?null:W({},e)}function en(e,t,n,s,r,o,u,p,h){var c,f,l,i,m,v,C,k=n.props||de,E=t.props,w=t.type;if(w=="svg"?r="http://www.w3.org/2000/svg":w=="math"?r="http://www.w3.org/1998/Math/MathML":r||(r="http://www.w3.org/1999/xhtml"),o!=null){for(c=0;c<o.length;c++)if((m=o[c])&&"setAttribute"in m==!!w&&(w?m.localName==w:m.nodeType==3)){e=m,o[c]=null;break}}if(e==null){if(w==null)return document.createTextNode(E);e=document.createElementNS(r,w,E.is&&E),p&&($.__m&&$.__m(t,o),p=!1),o=null}if(w==null)k===E||p&&e.data==E||(e.data=E);else{if(o=w=="textarea"&&E.defaultValue!=null?null:o&&me.call(e.childNodes),!p&&o!=null)for(k={},c=0;c<e.attributes.length;c++)k[(m=e.attributes[c]).name]=m.value;for(c in k)m=k[c],c=="dangerouslySetInnerHTML"?l=m:c=="children"||c in E||c=="value"&&"defaultValue"in E||c=="checked"&&"defaultChecked"in E||ae(e,c,null,m,r);for(c in E)m=E[c],c=="children"?i=m:c=="dangerouslySetInnerHTML"?f=m:c=="value"?v=m:c=="checked"?C=m:p&&typeof m!="function"||k[c]===m||ae(e,c,m,k[c],r);if(f)p||l&&(f.__html==l.__html||f.__html==e.innerHTML)||(e.innerHTML=f.__html),t.__k=[];else if(l&&(e.innerHTML=""),et(t.type=="template"?e.content:e,fe(i)?i:[i],t,n,s,w=="foreignObject"?"http://www.w3.org/1999/xhtml":r,o,u,o?o[0]:n.__k&&Q(n,0),p,h),o!=null)for(c=o.length;c--;)De(o[c]);p&&w!="textarea"||(c="value",w=="progress"&&v==null?e.removeAttribute("value"):v!=null&&(v!==e[c]||w=="progress"&&!v||w=="option"&&v!=k[c])&&ae(e,c,v,k[c],r),c="checked",C!=null&&C!=e[c]&&ae(e,c,C,k[c],r))}return e}function Re(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(r){$.__e(r,n)}}function st(e,t,n){var s,r;if($.unmount&&$.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||Re(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(o){$.__e(o,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(r=0;r<s.length;r++)s[r]&&st(s[r],t,n||typeof e.type!="function");n||De(e.__e),e.__c=e.__=e.__e=void 0}function tn(e,t,n){return this.constructor(e,n)}function it(e,t,n){var s,r,o,u;t==document&&(t=document.documentElement),$.__&&$.__(e,t),r=(s=typeof n=="function")?null:n&&n.__k||t.__k,o=[],u=[],He(t,e=(!s&&n||t).__k=Kt(z,null,[e]),r||de,de,t.namespaceURI,!s&&n?[n]:r?null:t.firstChild?me.call(t.childNodes):null,o,!s&&n?n:r?r.__e:t.firstChild,s,u),ot(o,e,u),e.props.children=null}me=pe.slice,$={__e:function(e,t,n,s){for(var r,o,u;t=t.__;)if((r=t.__c)&&!r.__)try{if((o=r.constructor)&&o.getDerivedStateFromError!=null&&(r.setState(o.getDerivedStateFromError(e)),u=r.__d),r.componentDidCatch!=null&&(r.componentDidCatch(e,s||{}),u=r.__d),u)return r.__E=r}catch(p){e=p}throw e}},Qe=0,Vt=function(e){return e!=null&&e.constructor===void 0},ue.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=W({},this.state),typeof e=="function"&&(e=e(W({},n),this.props)),e&&W(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),ze(this))},ue.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),ze(this))},ue.prototype.render=z,B=[],Ke=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Xe=function(e,t){return e.__v.__b-t.__v.__b},_e.__r=0,Ee=Math.random().toString(8),le="__d"+Ee,ee="__a"+Ee,Ye=/(PointerCapture)$|Capture$/i,Pe=0,Ce=Je(!1),Se=Je(!0),Jt=0;var te,P,Ae,at,ge=0,ft=[],H=$,lt=H.__b,ct=H.__r,ut=H.diffed,dt=H.__c,pt=H.unmount,_t=H.__;function Ne(e,t){H.__h&&H.__h(P,e,ge||t),ge=0;var n=P.__H||(P.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function V(e){return ge=1,nn(gt,e)}function nn(e,t,n){var s=Ne(te++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):gt(void 0,t),function(p){var h=s.__N?s.__N[0]:s.__[0],c=s.t(h,p);h!==c&&(s.__N=[c,s.__[1]],s.__c.setState({}))}],s.__c=P,!P.__f)){var r=function(p,h,c){if(!s.__c.__H)return!0;var f=!1,l=s.__c.props!==p;if(s.__c.__H.__.some(function(m){if(m.__N){f=!0;var v=m.__[0];m.__=m.__N,m.__N=void 0,v!==m.__[0]&&(l=!0)}}),o){var i=o.call(this,p,h,c);return f?i||l:i}return!f||l};P.__f=!0;var o=P.shouldComponentUpdate,u=P.componentWillUpdate;P.componentWillUpdate=function(p,h,c){if(this.__e){var f=o;o=void 0,r(p,h,c),o=f}u&&u.call(this,p,h,c)},P.shouldComponentUpdate=r}return s.__N||s.__}function Y(e,t){var n=Ne(te++,3);!H.__s&&ht(n.__H,t)&&(n.__=e,n.u=t,P.__H.__h.push(n))}function ne(e){return ge=5,Z(function(){return{current:e}},[])}function Z(e,t){var n=Ne(te++,7);return ht(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function on(){for(var e;e=ft.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(he),t.__h.some(Le),t.__h=[]}catch(n){t.__h=[],H.__e(n,e.__v)}}}H.__b=function(e){P=null,lt&&lt(e)},H.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),_t&&_t(e,t)},H.__r=function(e){ct&&ct(e),te=0;var t=(P=e.__c).__H;t&&(Ae===P?(t.__h=[],P.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(he),t.__h.some(Le),t.__h=[],te=0)),Ae=P},H.diffed=function(e){ut&&ut(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(ft.push(t)!==1&&at===H.requestAnimationFrame||((at=H.requestAnimationFrame)||rn)(on)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),Ae=P=null},H.__c=function(e,t){t.some(function(n){try{n.__h.some(he),n.__h=n.__h.filter(function(s){return!s.__||Le(s)})}catch(s){t.some(function(r){r.__h&&(r.__h=[])}),t=[],H.__e(s,n.__v)}}),dt&&dt(e,t)},H.unmount=function(e){pt&&pt(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{he(s)}catch(r){t=r}}),n.__H=void 0,t&&H.__e(t,n.__v))};var mt=typeof requestAnimationFrame=="function";function rn(e){var t,n=function(){clearTimeout(s),mt&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);mt&&(t=requestAnimationFrame(n))}function he(e){var t=P,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),P=t}function Le(e){var t=P;e.__c=e.__(),P=t}function ht(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function gt(e,t){return typeof t=="function"?t(e):t}function Ie(e){switch(e.status){case"succeeded":case"cached":case"skipped":return"done";case"failed":return"failed";case"blocked":return"blocked";case"running":case"claimed":return"working";case"removed":return"removed";case"ready":return e.kind!=="agent"||e.route?.kind==="headless"?"queued":e.route?.kind==="lead"?"lead":"member";default:return"pending"}}var vt=["failed","lead","member"],ve=["done","failed","blocked","working","lead","member","queued","pending"],ye={done:"done",failed:"failed",blocked:"blocked",working:"working",queued:"queued",lead:"waiting",member:"waiting",pending:"pending",removed:"removed"},oe={done:"done",failed:"failed",blocked:"blocked",working:"running",queued:"queued",lead:"waiting for lead agent",member:"waiting for members",pending:"pending",removed:"removed"};function yt(e){let t=getComputedStyle(e);return e.clientWidth-parseFloat(t.paddingLeft)-parseFloat(t.paddingRight)}function be(){let e=ne(null),[t,n]=V(0);return Y(()=>{let r=e.current;if(!r)return;let o=new ResizeObserver(()=>n(yt(r)));return o.observe(r),()=>o.disconnect()},[]),[e,t,()=>!!e.current&&Math.abs(yt(e.current)-t)<.5]}var q=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,we=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,K=e=>e.phase??Ie(e),bt=e=>{let t=K(e);return t==="lead"||t==="member"?`waiting for ${e.owner??"agent"}`:t==="working"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:t==="done"?e.status==="succeeded"?"done":e.status:ye[t]},wt=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},je=e=>{if(e.kind!=="agent"||!e.owner)return;let t=Object.entries(e.modelEnv??{}).filter(([n,s])=>s&&n!=="MSHR_MODEL_TIER").map(([n,s])=>`${n}=${s}`);return[e.owner,e.model,...t].filter(Boolean).join(" \\xB7 ")},Oe=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function Fe(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}var sn={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},ke=e=>sn[e.status]??"cache";var an=0;function a(e,t,n,s,r,o){t||(t={});var u,p,h=t;if("ref"in h)for(p in h={},t)p=="ref"?u=t[p]:h[p]=t[p];var c={type:e,props:h,key:n,ref:u,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--an,__i:-1,__u:0,__source:r,__self:o};if(typeof e=="function"&&(u=e.defaultProps))for(p in u)h[p]===void 0&&(h[p]=u[p]);return $.vnode&&$.vnode(c),c}function kt({node:e,data:t,onClose:n}){let s=e.segments.filter(o=>o.kind!=="wait"),r=e.runner?t.runners?.[e.runner]:void 0;return a("aside",{class:"mm-card mm-detail","aria-live":"polite",children:[a("div",{class:"mm-card-head",children:[a("div",{children:[a("h2",{children:e.title??e.id}),e.title&&a("p",{class:"mm-mono mm-muted",children:e.id})]}),a("button",{class:"mm-btn mm-close",onClick:n,"aria-label":"Close",children:"\\xD7"})]}),a("div",{class:"mm-chips",children:[a("span",{class:`mm-chip p-${K(e)}`,children:bt(e)}),a("span",{class:"mm-chip",children:e.kind==="agent"?"agent":"run"}),je(e)&&a("span",{class:"mm-chip",title:r,children:je(e)}),e.optional&&a("span",{class:"mm-chip",children:"optional"}),e.origin>0&&a("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&a("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.needs.length>0&&a("p",{class:"mm-muted mm-small",children:["needs ",e.needs.join(", ")]}),e.outputs&&a("p",{class:"mm-muted mm-small",children:["outputs ",e.outputs.join(", ")]}),a("pre",{children:e.text}),e.result!==void 0&&a(z,{children:[a("h3",{children:"Result"}),a("pre",{children:JSON.stringify(e.result,null,2)})]}),a("h3",{children:"Attempts"}),s.length===0?a("p",{class:"mm-muted mm-small",children:"Not run yet."}):a("ol",{class:"mm-tries",children:s.map(o=>a("li",{children:[a("span",{class:"mm-muted",children:[q(o.start)," \\u2013 ",o.end===void 0?"\\u2026":q(o.end),o.costUsd?` \\xB7 $${o.costUsd.toFixed(2)}`:"",o.by?` \\xB7 ${o.by}`:""]}),a("span",{class:`mm-st k-${ke(o)}`,children:o.status}),o.summary&&a("pre",{children:o.summary})]}))})]})}function xt(e,t){let n=(t.direction??"right")==="right",s=n?t.nodeWidth:t.nodeHeight,r=n?t.nodeHeight:t.nodeWidth,o=(d,y)=>n?`${d},${y}`:`${y},${d}`,u=new Set(e.map(d=>d.id)),p=new Map(e.map(d=>[d.id,d.needs.filter(y=>u.has(y)&&y!==d.id)])),h=new Map,c=new Set,f=d=>{let y=h.get(d);if(y!==void 0)return y;if(c.has(d))return 0;c.add(d);let x=Math.max(-1,...(p.get(d)??[]).map(f))+1;return c.delete(d),h.set(d,x),x};e.forEach(d=>f(d.id));let l=new Map;for(let d of e)l.set(d.id,{id:d.id,dummy:!1,layer:h.get(d.id),h:r,up:[],down:[]});let i=[];for(let d of e)for(let y of p.get(d.id)??[]){let x=l.get(y),S=l.get(d.id),T=[y],A=x;for(let b=x.layer+1;b<S.layer;b++){let M={id:`~${y}>${d.id}@${b}`,dummy:!0,layer:b,h:2,up:[A.id],down:[]};A.down.push(M.id),l.set(M.id,M),T.push(M.id),A=M}A.down.push(S.id),S.up.push(A.id),T.push(S.id),i.push({from:y,to:d.id,path:T})}let m=[],v=new Set,C=d=>{var y;if(!v.has(d.id)){v.add(d.id),(m[y=d.layer]??(m[y]=[])).push(d);for(let x of d.down)C(l.get(x))}};for(let d of e)(p.get(d.id)??[]).length===0&&C(l.get(d.id));for(let d of l.values())C(d);for(let d=0;d<m.length;d++)m[d]??(m[d]=[]);let k=new Map;m.forEach(d=>d.forEach((y,x)=>k.set(y.id,x)));let w=(d,y)=>d.length===0?y:d.reduce((x,S)=>x+k.get(S),0)/d.length;for(let d=0;d<6;d++){let y=d%2===0,x=y?m.map((S,T)=>T).slice(1):m.map((S,T)=>T).reverse().slice(1);for(let S of x){let A=m[S].map((b,M)=>({it:b,k:w(y?b.up:b.down,M),i:M}));A.sort((b,M)=>b.k-M.k||b.i-M.i),m[S]=A.map(b=>b.it),m[S].forEach((b,M)=>k.set(b.id,M))}}let _=new Map,g=d=>d.h/2,D=(d,y)=>d.dummy&&y.dummy?8:d.dummy||y.dummy?t.siblingGap/2+4:t.siblingGap;for(let d of m){let y=0;for(let x of d)_.set(x.id,y+g(x)),y+=x.h+t.siblingGap}let N=(d,y)=>{if(d.length===0)return;let x=[0];for(let b=1;b<d.length;b++)x.push(x[b-1]+g(d[b-1])+D(d[b-1],d[b])+g(d[b]));let S=d.map((b,M)=>(y(b)??_.get(b.id))-x[M]),T=[];for(let b of S)for(T.push({sum:b,n:1});T.length>1&&T[T.length-2].sum/T[T.length-2].n>T[T.length-1].sum/T[T.length-1].n;){let M=T.pop();T[T.length-1].sum+=M.sum,T[T.length-1].n+=M.n}let A=0;for(let b of T)for(let M=0;M<b.n;M++,A++)_.set(d[A].id,b.sum/b.n+x[A])},j=d=>d.length?d.reduce((y,x)=>y+_.get(x),0)/d.length:void 0;for(let d=0;d<8;d++)if(d%2===0)for(let y=1;y<m.length;y++)N(m[y],x=>j(x.up));else for(let y=m.length-2;y>=0;y--)N(m[y],x=>j(x.down));for(let d=1;d<m.length;d++)N(m[d],y=>j(y.up));let L=Math.min(0,...[...l.values()].map(d=>_.get(d.id)-g(d))),J=Math.max(r,...[...l.values()].map(d=>_.get(d.id)+g(d))),R=d=>t.pad+d*(s+t.layerGap),O=new Map;for(let d of e){let y=l.get(d.id),x=R(y.layer),S=t.pad+_.get(d.id)-L-r/2;O.set(d.id,{id:d.id,layer:y.layer,x:n?x:S,y:n?S:x})}let $e=i.map(({from:d,to:y,path:x})=>{let S=[],T=[];x.forEach((b,M)=>{M>0&&T.push([l.get(x[M-1]),l.get(b)]);let G=l.get(b),F=t.pad+_.get(b)-L,I=R(G.layer);M===0?S.push([I+s,F]):M===x.length-1?S.push([I,F]):S.push([I,F],[I+s,F])});let A=`M${o(S[0][0],S[0][1])}`;for(let b=1;b<S.length;b++){let[M,G]=S[b-1],[F,I]=S[b],[jt,Ot]=T[Math.floor((b-1)/2)];if(Math.abs(G-I)<.5)A+=` L${o(F,I)}`;else{let Te=F-M,X=jt.down.length>1?M+Te*.35:Ot.up.length>1?F-Te*.35:M+Te/2,Ge=I>G?1:-1,se=Math.min(t.radius??8,Math.abs(I-G)/2,(F-M)/2);A+=` L${o(X-se,G)} Q${o(X,G)} ${o(X,G+Ge*se)} L${o(X,I-Ge*se)} Q${o(X,I)} ${o(X+se,I)} L${o(F,I)}`}}return{from:d,to:y,d:A}}),We=t.pad*2+Math.max(1,m.length)*(s+t.layerGap)-t.layerGap,qe=t.pad*2+(J-L);return{width:n?We:qe,height:n?qe:We,boxes:O,edges:$e}}var $t={right:164,down:140},Tt=52,ln={right:40,down:28},cn=.6,Mt=(e,t)=>{let n=r=>r.segments[0]?.start??1/0,s=e.map((r,o)=>({n:r,i:o})).sort((r,o)=>n(r.n)-n(o.n)||r.i-o.i);return xt(s.map(({n:r})=>({id:r.id,needs:r.needs})),{nodeWidth:$t[t],nodeHeight:Tt,layerGap:ln[t],siblingGap:12,pad:12,direction:t})},un=.8;function Et(e,t,n){return e<=0||t.width*un<=e?"right":n.width<t.width?"down":"right"}function Ct({nodes:e,selected:t,reveal:n,onPick:s}){let r=e.map(_=>`${_.id}<${_.needs.join(",")}`).join("|"),o=Z(()=>({right:Mt(e,"right"),down:Mt(e,"down")}),[r]),[u,p,h]=be(),[c,f]=V(!0),l=Et(p,o.right,o.down),i=o[l],m=ne(l),v=m.current!==l,C=p>0?p/i.width:1,k=c?Math.min(1,Math.max(cn,C)):1,E=Z(()=>{if(!t)return null;let _=new Set([t]);for(let g of e)g.id===t&&g.needs.forEach(D=>_.add(D)),g.needs.includes(t)&&_.add(g.id);return _},[t,e]),w=ne(0);return Y(()=>{if(!h())return;m.current=l;let _;n&&w.current!==n.seq?(w.current=n.seq,_=u.current?.querySelector(`[data-node="${CSS.escape(n.id)}"]`)):v&&(_=u.current?.querySelector("[data-node]:focus-visible")),_?.scrollIntoView({block:"nearest",inline:"nearest"})},[n,p,l]),a("div",{class:`mm-scroll d-${l}`,ref:u,children:[C<1&&a("button",{class:"mm-btn mm-fit",onClick:()=>f(!c),title:c?"Show at full size":"Fit the graph to the width",children:c?"100%":"Fit"}),a("div",{class:"mm-sizer",style:{width:i.width*k,height:i.height*k},children:a("div",{class:`mm-canvas${v?" turned":""}`,style:{width:i.width,height:i.height,transform:k<1?`scale(${k})`:void 0},children:[a("svg",{class:"mm-edges",width:i.width,height:i.height,"aria-hidden":"true",children:i.edges.map(_=>{let g=t!==null&&(_.from===t||_.to===t);return a("path",{d:_.d,class:g?"hot":E?"dim":""},`${_.from}>${_.to}`)})}),e.map(_=>{let g=i.boxes.get(_.id);if(!g)return null;let D=_.segments.filter(L=>L.kind==="run"||L.kind==="work").length,N=wt(_),j=K(_);return a("button",{"data-node":_.id,class:`mm-node k-${_.kind} s-${_.status} p-${j}${_.origin>0?" added":""}${t===_.id?" sel":""}${E&&!E.has(_.id)?" dim":""}`,style:{transform:`translate(${g.x}px, ${g.y}px)`,width:$t[l],height:Tt},onClick:()=>s(_.id),title:_.title?`${_.title} (${_.id})\n${_.text}`:_.text,children:[a("span",{class:"mm-node-top",children:[a("span",{class:"mm-dot"}),a("span",{class:`mm-node-title${_.title?"":" mm-mono"}`,children:_.title??_.id})]}),a("span",{class:"mm-node-meta",children:[a("span",{class:"mm-state",children:[ye[j],D>1?` \\xB7 ${D} tries`:""]}),N&&a("span",{class:"mm-by",children:N})]})]},_.id)})]})})]})}var Ue=4;function St({data:e,controls:t,selected:n,onGoTo:s}){let r=e.nodes.filter(l=>l.status!=="removed"),o=new Map;for(let l of r){let i=K(l);o.set(i,[...o.get(i)??[],l])}let u=l=>o.get(l)?.length??0,p=vt.flatMap(l=>(o.get(l)??[]).map(i=>({n:i,p:l}))),h=e.nodes.flatMap(l=>l.segments).reduce((l,i)=>l+(i.costUsd??0),0),c=[];(h>0||e.budget?.usd)&&c.push([`$${h.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&c.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&c.push([`at ${q(e.budget.reachedAt)}`,"budget reached","fail"]),c.push([q(e.duration),"elapsed"]);let{cwd:f}=t;return a("header",{class:"mm-head",children:[a("div",{class:"mm-title",children:[a("h1",{children:[e.graph??(f?we(f):"mshr map"),t.live&&a("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),a("p",{class:"mm-sub",children:[e.source,`planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),a(Pt,{controls:t}),a("div",{class:"mm-progress",children:[a("div",{class:"mm-progress-top",children:[a("b",{children:[u("done")," of ",r.length," done"]}),a("ul",{class:"mm-stats",children:c.map(([l,i,m])=>a("li",{class:m?`t-${m}`:"",children:[a("b",{children:l})," ",a("span",{children:i})]}))})]}),a("div",{class:"mm-bar-track",role:"img","aria-label":ve.filter(u).map(l=>`${u(l)} ${oe[l]}`).join(", "),children:ve.filter(u).map(l=>a("i",{class:`p-${l}`,style:{flexGrow:u(l)},title:`${u(l)} ${oe[l]}`}))}),a("ul",{class:"mm-progress-key",children:ve.filter(l=>l!=="done"&&u(l)).map(l=>a("li",{class:`p-${l}`,children:[a("i",{}),u(l)," ",oe[l]]}))})]}),p.length>0&&a("div",{class:"mm-todo",children:[a("span",{class:"mm-todo-head",children:"Needs attention"}),p.slice(0,Ue).map(({n:l,p:i})=>a("button",{class:`mm-todo-item p-${i}${n===l.id?" sel":""}`,onClick:()=>s(l.id),title:`${l.id}: ${oe[i]}`,children:[a("i",{}),a("span",{class:"mm-todo-name",children:l.title??l.id}),a("span",{class:"mm-todo-why",children:i==="failed"?"failed":`waiting for ${l.owner??"agent"}`})]})),p.length>Ue&&a("span",{class:"mm-muted mm-small",children:["+",p.length-Ue," more"]})]})]})}function Pt({controls:e}){let{projects:t=[],cwd:n}=e,s=n&&!t.includes(n)?[n,...t]:t;return a("div",{class:"mm-actions",children:[s.length>1&&e.onPick&&a("select",{class:"mm-select",title:"Project",value:n,onChange:r=>e.onPick(r.target.value),children:s.map(r=>a("option",{value:r,title:r,children:we(r)}))}),e.onSidePanel&&a("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&a("button",{class:"mm-btn",onClick:e.onRefresh,title:"Refresh",children:"Refresh"})]})}function Dt({controls:e}){return a("div",{class:"mm",children:[a("header",{class:"mm-head",children:[a("div",{class:"mm-title",children:[a("h1",{children:e.cwd?we(e.cwd):"mshr map"}),e.cwd&&a("p",{class:"mm-sub",children:e.cwd})]}),a(Pt,{controls:e})]}),a("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}var dn=64,pn=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400];function Ht(e,t){let n=t>0?Math.max(2,Math.floor(t/dn)):8,s=pn.find(o=>e/o<=n)??Math.ceil(e/n/3600)*3600,r=[];for(let o=0;o<=e+1e-6;o+=s)r.push(o);return r.length<2&&r.push(e),r}function Rt(e){let t=Math.round(e);if(t<60)return`${t}s`;if(t<3600)return t%60?`${Math.floor(t/60)}m ${t%60}s`:`${t/60}m`;let n=Math.round(t%3600/60);return n?`${Math.floor(t/3600)}h ${n}m`:`${t/3600}h`}function At({nodes:e,data:t,selected:n,onPick:s}){let r=Math.max(t.duration,1),o=[...e].sort((f,l)=>(f.segments[0]?.start??1e9)-(l.segments[0]?.start??1e9)||f.id.localeCompare(l.id)),[u,p]=be(),h=Ht(r,p),c=f=>`${Math.min(f,r)/r*100}%`;return a("div",{class:"mm-tl",children:[a("div",{class:"mm-tl-axis",children:[a("span",{}),a("div",{class:"mm-tl-track",ref:u,children:h.map(f=>a("span",{class:"mm-tick",style:{left:c(f)},children:Rt(f)}))})]}),o.map(f=>a("div",{class:`mm-tl-row${n===f.id?" sel":""}${f.status==="removed"?" gone":""}`,onClick:()=>s(f.id),children:[a("span",{class:"mm-tl-label",title:f.id,children:f.title??f.id}),a("div",{class:"mm-tl-track",children:[h.map(l=>a("i",{class:"mm-grid",style:{left:c(l)}})),t.budget?.reachedAt!==void 0&&a("i",{class:"mm-budget",style:{left:c(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((l,i)=>a("i",{class:"mm-patch",style:{left:c(l.t)},title:`edit ${i+1}: ${l.ops.join(", ")}`})),f.segments.map(l=>{let i=l.end??t.duration;return a("i",{class:`mm-bar k-${ke(l)}${l.end===void 0&&l.kind!=="wait"?" open":""}`,style:{left:c(l.start),width:`max(3px, ${(Math.min(i,r)-l.start)/r*100}%)`},title:`${l.status} \\xB7 ${q(l.start)}\\u2013${q(i)}${l.by?` \\xB7 ${l.by}`:""}${l.costUsd?` \\xB7 $${l.costUsd.toFixed(2)}`:""}`})})]})]},f.id))]})}function _n({data:e,controls:t}){let[n,s]=V(null),[r,o]=V(!1),u=Z(()=>e.nodes.filter(v=>r||v.status!=="removed"),[e,r]),p=Fe(u,n),h=p?.id??null;Y(()=>{n&&!p&&s(v=>v===n?null:v)},[n,p]);let c=(v,C)=>{let k=u.find(_=>_.id===v);if(!k)return;let{origin:E,removed:w}=k;s(_=>C&&_?.id===v?null:{id:v,origin:E,removed:w})},f=v=>c(v,!0),[l,i]=V(null);return a("div",{class:"mm",children:[a(St,{data:e,controls:t,selected:h,onGoTo:v=>{c(v,!1),i(C=>({id:v,seq:(C?.seq??0)+1}))}}),a("div",{class:`mm-main${p?" has-detail":""}`,children:[a("section",{class:"mm-card mm-graph",children:[a("div",{class:"mm-card-head",children:[a("h2",{children:"Graph"}),e.nodes.some(v=>v.status==="removed")&&a("label",{class:"mm-toggle",children:[a("input",{type:"checkbox",checked:r,onChange:v=>o(v.target.checked)}),"removed nodes"]})]}),a(Ct,{nodes:u,selected:h,reveal:l,onPick:f})]}),p&&a(kt,{node:p,data:e,onClose:()=>s(null)})]}),a("section",{class:"mm-card",children:[a("div",{class:"mm-card-head",children:[a("h2",{children:"Timeline"}),a("div",{class:"mm-legend",children:[a("span",{children:[a("i",{class:"k-ok"}),"done"]}),a("span",{children:[a("i",{class:"k-fail"}),"failed"]}),a("span",{children:[a("i",{class:"k-cache"}),"cached"]}),a("span",{children:[a("i",{class:"k-work"}),"running"]}),a("span",{children:[a("i",{class:"k-wait"}),"waiting"]})]})]}),a(At,{nodes:u,data:e,selected:h,onPick:f})]})]})}function xe(e,t,n={}){let s={data:t,controls:n},r=()=>it(s.data?a(_n,{data:s.data,controls:s.controls},Oe(s.data,s.controls)):a(Dt,{controls:s.controls}),e);return r(),{update(o,u){s={data:o===void 0?s.data:o,controls:u??s.controls},r()}}}var Me=class{constructor(){U(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var Lt="mshr_map_data";function Nt(e,t){return{...e.cwd&&!(t&&e.picked===!1)?{cwd:e.cwd}:{},...e.graph!=null?{graph:e.graph}:{}}}var re=class{constructor(){U(this,"args",{});U(this,"view",{map:null,live:!1,message:"Waiting for the graph\\u2026"});U(this,"projects",[]);U(this,"reads",new Me);U(this,"hostText");U(this,"hostError")}pick(t){this.target({cwd:t})}target(t){if(t.cwd===this.args.cwd&&t.graph===this.args.graph)return;this.args=t,this.reads.supersede();let n=this.view.target;n&&(t.cwd===void 0||t.cwd===n.cwd)&&(t.graph===void 0||t.graph===n.graph)||(this.hostText=this.hostError=void 0,this.view={map:null,live:!1,message:"Loading the map\\u2026"})}aim(t){let n=t.structuredContent??{},s=!!n.error&&n.picked===!1,r=n.nextQuery??(n.cwd||s?Nt(n,s):void 0);r&&this.target(r);let o=!!n.error&&r!==void 0&&r.cwd===void 0;return Array.isArray(n.projects)&&(this.projects=n.projects),{fellBack:o}}heard(t){let n=t.structuredContent??{};this.aim(t),this.hostError=n.error||void 0,this.hostText=n.error||(t.content??[]).map(s=>s.text??"").join(`\n`)||void 0,(!this.view.map||this.hostError)&&(this.view={map:null,live:!1,message:this.hostError??"Loading the map\\u2026"})}unreadable(t){return`Could not read the map data from this app (${t instanceof Error||typeof t?.message=="string"?t.message:String(t)}).${this.hostText?`\n\n${this.hostText}`:""}`}failed(t){return this.view.map||(this.view={map:null,live:!1,message:this.unreadable(t)}),1e4}take(t){let n=t.structuredContent??{};if(t.isError){n.nextQuery&&this.target(n.nextQuery);let p=n.error||t.content?.map(c=>c.text).join(`\n`)||"tool call failed",h=this.failed(p);return{...this.view,again:h}}let{fellBack:s}=this.aim(t),r=n.map??null,o=!!r&&Array.isArray(r.nodes),u=o?void 0:n.error||(t.content??[]).map(p=>p.text??"").join(`\n`)||"No graph yet.";return this.view={map:o?r:null,target:o?{...this.args}:void 0,live:!!n.live,message:u},{...this.view,again:n.live?3e3:s?5e3:n.open?1e4:0}}};function It(e,t){let n=new re,s=0,r={},o,u=null,p="",h=new Map,c=_=>window.parent.postMessage(_,"*"),f=(_,g,D=45e3)=>new Promise((N,j)=>{let L=++s,J=setTimeout(()=>h.delete(L)&&j(new Error(`no answer to ${_}`)),D),R=O=>$e=>(clearTimeout(J),O($e));h.set(L,{resolve:R(N),reject:R(j)}),c({jsonrpc:"2.0",id:L,method:_,params:g})}),l=(_,g)=>c({jsonrpc:"2.0",method:_,params:g}),i=()=>{(r.theme==="light"||r.theme==="dark")&&(document.documentElement.dataset.theme=r.theme)},m=0,v=()=>{let _=Math.ceil(document.documentElement.scrollHeight);_!==m&&l("ui/notifications/size-changed",{height:m=_})};new ResizeObserver(v).observe(document.body);let C=()=>{let _=(r.availableDisplayModes??[]).includes("fullscreen")&&r.displayMode!=="fullscreen";return{live:n.view.live,projects:n.projects,cwd:n.view.target?.cwd??n.args.cwd,message:n.view.message,onPick:g=>{n.pick(g),k(),w()},onRefresh:w,onSidePanel:_?()=>f("ui/request-display-mode",{mode:"fullscreen"}).then(g=>{r.displayMode=g?.mode??r.displayMode,k(!0)}).catch(()=>{}):void 0}};function k(_=!1){let g=JSON.stringify([n.view,n.projects,n.args]);g===p&&!_||(p=g,u?u.update(n.view.map,C()):u=xe(e,n.view.map,C()))}function E(_){clearTimeout(o);let g=n.take(_??{});k(),i(),v(),g.again&&(o=setTimeout(w,g.again))}function w(){clearTimeout(o);let _=n.reads.ask();f("tools/call",{name:Lt,arguments:n.args}).then(g=>{n.reads.current(_)&&E(g)}).catch(g=>{n.reads.current(_)&&(o=setTimeout(w,n.failed(g)),k(),v())})}window.addEventListener("message",_=>{let g=_.data;if(!(!g||g.jsonrpc!=="2.0")){if(g.method===void 0){let D=h.get(g.id);return D?(h.delete(g.id),g.error?D.reject(g.error):D.resolve(g.result)):void 0}if(g.method==="ui/notifications/tool-result")return n.heard(g.params??{}),k(),w();if(g.method==="ui/notifications/tool-input"){clearTimeout(o),n.reads.supersede(),n.target(g.params?.arguments??{}),k();return}if(g.method==="ui/notifications/host-context-changed"){Object.assign(r,g.params),i();return}g.id!==void 0&&c({jsonrpc:"2.0",id:g.id,result:{}})}}),k(),f("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(_=>{r=_?.hostContext??{},i(),k(!0),l("ui/notifications/initialized",{})}).catch(()=>{})}return zt(mn);})();\n';
 var MAP_UI_CSS = '/* mshr \uC2E4\uD589 \uC9C0\uB3C4. \uC0C9\uC740 \uD1A0\uD070\uC73C\uB85C\uB9CC \uC4F4\uB2E4. MCP \uD638\uC2A4\uD2B8\uAC00 \uC8FC\uB294 \uBCC0\uC218(--color-*, --font-*)\uAC00 \uC788\uC73C\uBA74 \uADF8\uAC83\uC744 \uB530\uB978\uB2E4. */\n:root {\n  --mm-bg: var(--color-background-primary, #fbfbfa);\n  --mm-panel: var(--color-background-secondary, #ffffff);\n  --mm-sunken: var(--color-background-tertiary, #f3f3f1);\n  --mm-ink: var(--color-text-primary, #1d1f22);\n  --mm-muted: var(--color-text-secondary, #6b7078);\n  --mm-faint: var(--color-text-tertiary, #9aa0a8);\n  --mm-line: var(--color-border-primary, #e4e4e0);\n  --mm-line-strong: var(--color-border-secondary, #cfd0cc);\n  --mm-accent: #e0561c;\n  --mm-ok: #2e8a5b;\n  --mm-fail: #cf3d2e;\n  --mm-work: #6a55c4;\n  --mm-wait: #c08a12;\n  --mm-cache: #a3a8ad;\n  --mm-agent-tint: #f4f1fb;\n  --mm-sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);\n  --mm-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\n  --mm-radius: 10px;\n  --mm-shadow: 0 1px 2px rgba(20, 20, 20, 0.05);\n  color-scheme: light;\n}\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n    --mm-bg: var(--color-background-primary, #141517);\n    --mm-panel: var(--color-background-secondary, #1b1c1f);\n    --mm-sunken: var(--color-background-tertiary, #222327);\n    --mm-ink: var(--color-text-primary, #e8e8e6);\n    --mm-muted: var(--color-text-secondary, #a0a4aa);\n    --mm-faint: var(--color-text-tertiary, #72767d);\n    --mm-line: var(--color-border-primary, #2c2e32);\n    --mm-line-strong: var(--color-border-secondary, #3a3c41);\n    --mm-accent: #f07a43;\n    --mm-ok: #57c08a;\n    --mm-fail: #f0705f;\n    --mm-work: #a493ef;\n    --mm-wait: #e2b04a;\n    --mm-cache: #6b7077;\n    --mm-agent-tint: #221f2c;\n    --mm-shadow: none;\n    color-scheme: dark;\n  }\n}\n:root[data-theme="dark"] {\n  --mm-bg: var(--color-background-primary, #141517);\n  --mm-panel: var(--color-background-secondary, #1b1c1f);\n  --mm-sunken: var(--color-background-tertiary, #222327);\n  --mm-ink: var(--color-text-primary, #e8e8e6);\n  --mm-muted: var(--color-text-secondary, #a0a4aa);\n  --mm-faint: var(--color-text-tertiary, #72767d);\n  --mm-line: var(--color-border-primary, #2c2e32);\n  --mm-line-strong: var(--color-border-secondary, #3a3c41);\n  --mm-accent: #f07a43;\n  --mm-ok: #57c08a;\n  --mm-fail: #f0705f;\n  --mm-work: #a493ef;\n  --mm-wait: #e2b04a;\n  --mm-cache: #6b7077;\n  --mm-agent-tint: #221f2c;\n  --mm-shadow: none;\n  color-scheme: dark;\n}\n\n* { box-sizing: border-box; }\nhtml, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }\n/* \uC138\uB85C \uC2A4\uD06C\uB864\uBC14\uAC00 \uC0DD\uACBC\uB2E4 \uC0AC\uB77C\uC838\uB3C4 \uD3ED\uC774 \uADF8\uB300\uB85C\uC774\uAC8C: \uD3ED\uC5D0 \uB9DE\uCD98 \uADF8\uB798\uD504\uAC00 \uB2E4\uC2DC \uC904\uC5B4\uB4E4\uBA70 \uB178\uB4DC\uAC00 \uC6C0\uC9C1\uC774\uC9C0 \uC54A\uB294\uB2E4 */\nhtml { scrollbar-gutter: stable; }\nbody { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }\n.mm { max-width: 1280px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }\n.mm h1 { font-size: 1.15rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }\n.mm h2 { font-size: 0.8rem; font-weight: 600; margin: 0; color: var(--mm-muted); text-transform: uppercase; letter-spacing: 0.06em; }\n.mm h3 { font-size: 0.8rem; font-weight: 600; margin: 6px 0 0; color: var(--mm-muted); }\n.mm-mono { font-family: var(--mm-mono); font-size: 0.78rem; }\n.mm-muted { color: var(--mm-muted); margin: 0; }\n.mm-small { font-size: 0.8rem; }\n\n/* header */\n.mm-head { display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; align-items: start; }\n.mm-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--mm-line-strong); border-radius: var(--mm-radius); color: var(--mm-muted); font-size: 0.86rem; white-space: pre-wrap; }\n.mm-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 0.8rem; overflow-wrap: anywhere; }\n.mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }\n/* \uB2E8\uACC4(phase.ts)\uC758 \uC0C9: \uC9C4\uD589 \uB9C9\uB300, \uD560 \uC77C \uC904, \uB178\uB4DC \uCE74\uB4DC, \uC0C1\uC138 \uCE69\uC774 \uAC19\uC774 \uC4F4\uB2E4 */\n.p-done { --mm-phase: var(--mm-ok); }\n.p-failed { --mm-phase: var(--mm-fail); }\n.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }\n.p-working { --mm-phase: var(--mm-work); }\n.p-lead, .p-member { --mm-phase: var(--mm-wait); }\n.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 35%, var(--mm-cache)); }\n.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }\n/* \uB2E8\uACC4 \uC0C9\uC73C\uB85C \uC4F0\uB294 \uAE00\uC790: \uC810\xB7\uB9C9\uB300\xB7\uD14C\uB450\uB9AC\uC6A9 \uB2E8\uACC4 \uC0C9\uC740 \uC791\uC740 \uAE00\uC790\uB85C\uB294 \uB300\uBE44\uAC00 \uBAA8\uC790\uB77C\uC11C(\uB178\uB791 \uB300\uAE30\uC0C9 \uB4F1), \uAE00\uC790\uC0C9 \uCABD\uC73C\uB85C \uC11E\uB294\uB2E4 */\n.p-done, .p-failed, .p-blocked, .p-working, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 65%, var(--mm-ink)); }\n\n/* \uC9C4\uD589: \uBA87 \uAC1C \uB05D\uB0AC\uB098 + \uB2E8\uACC4\uBCC4 \uB9C9\uB300 + \uB098\uBA38\uC9C0 \uC218\uCE58 */\n.mm-progress { grid-column: 1 / -1; display: grid; gap: 6px; }\n.mm-progress-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 0.86rem; }\n.mm-progress-top > b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; }\n.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats span { color: var(--mm-muted); }\n.mm-stats .t-fail b { color: var(--mm-fail); }\n.mm-bar-track { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--mm-sunken); }\n.mm-bar-track i { min-width: 4px; background: var(--mm-phase); }\n.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-progress-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; background: var(--mm-phase); }\n\n/* \uD560 \uC77C \uC904: \uC0AC\uB78C\uC774 \uC190\uC4F8 \uB178\uB4DC (\uC2E4\uD328, \uB9AC\uB4DC\xB7\uBA64\uBC84 \uB300\uAE30) */\n.mm-todo { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\n.mm-todo-head { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-muted); margin-right: 2px; }\n.mm-todo-item { font: inherit; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px 3px 8px; border-radius: 999px; cursor: pointer;\n  color: var(--mm-ink); background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); border: 1px solid color-mix(in srgb, var(--mm-phase) 40%, transparent); }\n.mm-todo-item:hover { border-color: var(--mm-phase); }\n.mm-todo-item.sel { box-shadow: 0 0 0 1px var(--mm-phase); border-color: var(--mm-phase); }\n.mm-todo-item:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }\n.mm-todo-item i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase); }\n.mm-todo-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }\n.mm-todo-why { color: var(--mm-muted); white-space: nowrap; }\n.mm-live { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-accent); display: inline-flex; align-items: center; gap: 5px; }\n.mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mm-accent); animation: mm-pulse 1.6s ease-in-out infinite; }\n.mm-btn, .mm-select { font: inherit; font-size: 0.8rem; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--mm-line); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }\n.mm-btn:hover, .mm-select:hover { border-color: var(--mm-line-strong); }\n.mm-select { max-width: 180px; }\n.mm-close { padding: 0 8px; font-size: 1rem; line-height: 1.6; }\n/* \uC881\uC740 \uD654\uBA74(\uC0AC\uC774\uB4DC \uD328\uB110\xB7\uC0AC\uC774\uB4DC\uBC14): \uC870\uC791 \uBC84\uD2BC\uC744 \uC81C\uBAA9 \uC544\uB798 \uC904\uB85C */\n@media (max-width: 520px) { .mm-head { grid-template-columns: minmax(0, 1fr); } .mm-actions { justify-content: flex-start; } }\n\n/* cards */\n.mm-main { display: grid; gap: 14px; min-width: 0; }\n@media (min-width: 900px) { .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; } }\n.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); box-shadow: var(--mm-shadow); padding: 12px 14px 14px; display: grid; gap: 10px; min-width: 0; align-content: start; }\n.mm-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }\n.mm-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 0.8rem; color: var(--mm-muted); cursor: pointer; }\n.mm-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 5px; }\n\n/* graph */\n/* \uBC29\uD5A5\uC744 \uACE0\uB974\uB294 \uD3ED\uC774 \uC2A4\uD06C\uB864\uBC14\uC758 \uB4F1\uC7A5\xB7\uC18C\uBA78\uB85C \uB2E4\uC2DC \uB2EC\uB77C\uC9C0\uC9C0 \uC54A\uAC8C \uD55C\uB2E4. */\n.mm-scroll { scrollbar-gutter: stable; overflow: auto; max-height: 70vh; margin: 0 -4px; padding: 0 4px; }\n.mm-scroll.d-down { max-height: none; }\n.mm-scroll { position: relative; }\n.mm-sizer { position: relative; }\n.mm-canvas { position: relative; transform-origin: 0 0; }\n.mm-fit { position: sticky; float: right; top: 0; right: 0; z-index: 2; font-size: 0.72rem; padding: 2px 8px; }\n.mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }\n.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.4; transition: stroke 0.15s, opacity 0.15s; }\n.mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 1.8; }\n.mm-edges path.dim { opacity: 0.25; }\n.mm-node { position: absolute; left: 0; top: 0; display: grid; align-content: center; gap: 1px; padding: 6px 10px 6px 12px; text-align: left; font: inherit; color: inherit;\n  background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 9px; cursor: pointer; overflow: hidden;\n  transition: transform 0.25s ease, opacity 0.15s, border-color 0.15s, box-shadow 0.15s; }\n.mm-node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--mm-phase, var(--mm-cache)); }\n.mm-canvas.turned .mm-node { transition: none; }\n.mm-node.k-agent { background: var(--mm-agent-tint); }\n.mm-node.added { border-style: dashed; }\n.mm-node:hover { border-color: var(--mm-muted); }\n.mm-node:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }\n.mm-node.sel { border-color: var(--mm-accent); box-shadow: 0 0 0 1px var(--mm-accent); }\n.mm-node.dim { opacity: 0.35; }\n.mm-node-top { display: flex; align-items: center; gap: 7px; min-width: 0; }\n.mm-node-title { font-weight: 600; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-node-title.mm-mono { font-size: 0.8rem; }\n.mm-node-meta { display: flex; gap: 6px; font-size: 0.72rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 14px; }\n.mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }\n.mm-node-meta .mm-state { color: var(--mm-phase-text, var(--mm-muted)); }\n.p-done .mm-node-meta .mm-state, .p-pending .mm-node-meta .mm-state, .p-queued .mm-node-meta .mm-state { color: var(--mm-muted); }\n.mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; }\n.mm-node-meta > * + *::before { content: "\xB7"; margin-right: 6px; color: var(--mm-faint); }\n.mm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase, var(--mm-cache)); }\n.s-cached .mm-dot, .s-cached::before, .s-skipped .mm-dot, .s-skipped::before { background: var(--mm-cache); }\n.p-working .mm-dot { animation: mm-pulse 1.4s ease-in-out infinite; }\n.p-pending .mm-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mm-faint); }\n.s-removed { opacity: 0.45; }\n@keyframes mm-pulse { 50% { opacity: 0.35; } }\n\n/* timeline */\n.mm-tl { display: grid; font-size: 0.78rem; overflow-x: auto; }\n.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: minmax(72px, min(28%, 200px)) minmax(0, 1fr); gap: 10px; align-items: center; }\n.mm-tl-axis { height: 20px; color: var(--mm-faint); }\n.mm-tl-row { height: 24px; cursor: pointer; border-radius: 5px; }\n.mm-tl-row:hover, .mm-tl-row.sel { background: var(--mm-sunken); }\n.mm-tl-row.gone .mm-tl-label { text-decoration: line-through; color: var(--mm-faint); }\n.mm-tl-label { padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-tl-track { position: relative; height: 100%; margin-right: 18px; }\n.mm-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.mm-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mm-line); opacity: 0.6; }\n.mm-budget { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--mm-fail); opacity: 0.8; }\n.mm-patch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--mm-accent); opacity: 0.35; }\n.mm-bar { position: absolute; top: 7px; height: 10px; border-radius: 3px; background: var(--mm-cache); }\n.mm-bar.open { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }\n@keyframes mm-run { from { background-position: -40px 0; } to { background-position: 40px 0; } }\n.k-ok { background: var(--mm-ok) !important; }\n.k-fail { background: var(--mm-fail) !important; }\n.k-cache { background: var(--mm-cache) !important; }\n.k-work { background: var(--mm-work) !important; }\n.k-stop { background: color-mix(in srgb, var(--mm-muted) 55%, transparent) !important; }\n.k-wait { background: color-mix(in srgb, var(--mm-wait) 45%, transparent) !important; }\n/* \uAE30\uB2E4\uB9B0 \uAD6C\uAC04\uC740 \uC77C\uD55C \uAD6C\uAC04\uBCF4\uB2E4 \uB208\uC5D0 \uB35C \uB744\uAC8C: \uC587\uC740 \uC904 */\n.mm-bar.k-wait { top: 10px; height: 4px; }\n\n/* detail */\n.mm-detail { align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }\n.mm-detail h2 { font-size: 0.95rem; color: var(--mm-ink); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }\n.mm-chips { display: flex; flex-wrap: wrap; gap: 5px; }\n.mm-chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mm-line); color: var(--mm-muted); }\n.mm-chip.p-done, .mm-chip.p-failed, .mm-chip.p-working, .mm-chip.p-lead, .mm-chip.p-member { color: var(--mm-phase-text); border-color: var(--mm-phase); }\n.mm pre { font-family: var(--mm-mono); font-size: 0.76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 7px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }\n.mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.8rem; }\n.mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }\n.mm-tries pre { grid-column: 1 / -1; }\n.mm-st { font-size: 0.72rem; font-weight: 600; background: none !important; }\n.mm-st.k-ok { color: var(--mm-ok); } .mm-st.k-fail { color: var(--mm-fail); } .mm-st.k-work { color: var(--mm-work); } .mm-st.k-cache { color: var(--mm-muted); }\n.mm-empty { padding: 28px 16px; color: var(--mm-muted); text-align: center; }\n';
 
 // packages/ui/dist/page.js
@@ -15344,167 +15391,6 @@ function scriptSafe(js) {
 function escapeHtml(s) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
-
-// packages/cli/dist/index.js
-var import_yaml3 = __toESM(require_dist(), 1);
-
-// packages/cli/dist/edits.js
-var import_yaml = __toESM(require_dist(), 1);
-
-// packages/cli/dist/input.js
-import { readFileSync as readFileSync16 } from "node:fs";
-var USAGE_EXIT = 2;
-var UsageError = class extends Error {
-};
-function missingGraphMessage(root, name, source) {
-  if (root === null)
-    return `no .mshr/ found. run \`${mshCommand("plan", name ?? "")} <file>\` first`;
-  const names = Store.graphs(root);
-  if (name && Store.has(root)) {
-    const from = source ? ` (from ${source})` : "";
-    return `named graph "${name}"${from} not found in ${root}; this project has ${names.length ? `the default graph and ${names.join(", ")}` : "only the default graph"} (unset MSHR_GRAPH, or msh plan <file> -g <name>)`;
-  }
-  return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
-}
-function readInput(file4) {
-  return readFileSync16(file4 === "-" ? 0 : file4, "utf8");
-}
-var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-function needId(rest) {
-  const id = rest[0];
-  if (!id)
-    throw new UsageError("missing node id");
-  return id;
-}
-
-// packages/cli/dist/edits.js
-function editOps(command, rest, values) {
-  let ops;
-  if (command === "add") {
-    const id = needId(rest);
-    const node = {};
-    if (values.run !== void 0)
-      node.run = values.run;
-    if (values.agent !== void 0)
-      node.agent = values.agent;
-    if (values.needs !== void 0)
-      node.needs = list(values.needs);
-    if (values.inputs !== void 0)
-      node.inputs = values.inputs;
-    if (values.outputs !== void 0)
-      node.outputs = values.outputs;
-    if (values.cwd !== void 0)
-      node.cwd = values.cwd;
-    if (values.timeout !== void 0)
-      node.timeout = Number(values.timeout);
-    if (values.runner !== void 0)
-      node.runner = values.runner;
-    if (values.model !== void 0)
-      node.model = values.model;
-    if (values.team !== void 0)
-      node.team = values.team;
-    if (values.role !== void 0)
-      node.role = values.role;
-    if (values.review !== void 0)
-      node.review = values.review;
-    if (values.retries !== void 0)
-      node.retries = Number(values.retries);
-    if (values.fixes !== void 0)
-      node.fixes = values.fixes.flatMap((v) => list(v));
-    if (values.fingerprint !== void 0)
-      node.fingerprint = values.fingerprint;
-    ops = [{ op: values.replace ? "replace" : "add", id, node }];
-  } else if (command === "assign") {
-    const id = needId(rest);
-    if (!values.team && !values.lead)
-      throw new UsageError(`usage: ${mshCommand("assign")} <node> --team <t> [--role r] | --lead`);
-    ops = [{ op: "assign", id, team: values.lead ? null : values.team, ...values.role !== void 0 ? { role: values.role || null } : {} }];
-  } else if (command === "team") {
-    const [sub, name] = rest;
-    if (!name || sub !== "add" && sub !== "rm" && sub !== "merge") {
-      throw new UsageError(`usage: ${mshCommand("team")} add <name> [--owns glob]... [--runner r] | ${mshCommand("team")} rm <name> | ${mshCommand("team")} merge <name> --into <t>`);
-    }
-    if (sub === "merge" && !values.into)
-      throw new UsageError(`usage: ${mshCommand("team")} merge <name> --into <t>`);
-    ops = sub === "add" ? [{ op: "team", name, team: { ...values.owns ? { owns: values.owns } : {}, ...values.runner ? { runner: values.runner } : {} } }] : [];
-  } else if (command === "rm") {
-    if (rest.length === 0)
-      needId(rest);
-    ops = rest.map((id) => ({ op: "remove", id }));
-  } else if (command === "dep") {
-    if (values.needs === void 0)
-      throw new UsageError("missing --needs");
-    ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
-  } else if (command === "rerun") {
-    if (rest.length === 0)
-      needId(rest);
-    ops = rest.map((id) => ({ op: "rerun", id, ...values.note ? { note: values.note } : {} }));
-  } else {
-    const parsed = (0, import_yaml.parse)(readInput(rest[0] ?? "-"));
-    ops = Array.isArray(parsed) ? parsed : parsed?.ops;
-    if (!Array.isArray(ops))
-      throw new UsageError("patch must be a list of ops");
-  }
-  return ops;
-}
-
-// packages/cli/dist/plan.js
-import { basename as basename6, relative as relative2, resolve as resolve8 } from "node:path";
-var import_yaml2 = __toESM(require_dist(), 1);
-function loadGraph(file4) {
-  const text3 = readInput(file4);
-  try {
-    return (0, import_yaml2.parse)(text3);
-  } catch (e) {
-    const msg = e.message;
-    if (/\[[^\]\n]*\{\w+\}/.test(text3) && /flow|Missing ,/i.test(msg)) {
-      throw new UsageError(`${msg}
-hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
-    }
-    throw e;
-  }
-}
-function planCommand(file4, replace, json, openOrInit2, out) {
-  const { graph, errors } = preparePlan(loadGraph(file4));
-  if (errors.length > 0) {
-    if (json)
-      console.log(JSON.stringify({ ok: false, errors }));
-    else
-      for (const e of errors)
-        console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-    return 1;
-  }
-  const store = openOrInit2();
-  const source = file4 === "-" ? "-" : relative2(store.root, resolve8(file4));
-  const result = installPlan2(store, graph, source, replace);
-  if ("warning" in result)
-    throw new UsageError(result.warning);
-  if (result.kind === "running") {
-    throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
-  }
-  if (result.kind === "conflict") {
-    const name = basename6(source).replace(/\.(ya?ml|json)$/, "");
-    throw new UsageError(`this would replace the graph planned from ${result.source}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file4} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file4} --replace`);
-  }
-  const nodes = Object.values(graph.nodes);
-  const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
-  const warnings = planWarnings(graph);
-  const warnText = warnings.length > 0 ? `
-hints (not errors):
-${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
-  out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
-    ok: true,
-    nodes: nodes.length,
-    warnings
-  });
-  return 0;
-}
-
-// packages/cli/dist/mcp.js
-import { execFile } from "node:child_process";
-import { statSync as statSync8 } from "node:fs";
-import { resolve as resolve9 } from "node:path";
-import { createInterface } from "node:readline";
 
 // packages/cli/dist/render.js
 var MARK = {
@@ -15631,12 +15517,12 @@ function renderMermaid(state) {
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync4, mkdirSync as mkdirSync5, openSync as openSync4, readFileSync as readFileSync17, rmSync as rmSync8, statSync as statSync7 } from "node:fs";
+import { closeSync as closeSync5, mkdirSync as mkdirSync5, openSync as openSync5, readFileSync as readFileSync17, rmSync as rmSync8, statSync as statSync7 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join16(process.env.XDG_STATE_HOME || join16(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join16(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join17(process.env.XDG_STATE_HOME || join17(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join17(stateHome(), "projects.json");
 function load() {
   try {
     const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
@@ -15653,7 +15539,7 @@ function locked(fn) {
   const lock = `${file3()}.lock`;
   for (let tries = 0; tries < 50; tries++) {
     try {
-      closeSync4(openSync4(lock, "wx"));
+      closeSync5(openSync5(lock, "wx"));
     } catch {
       try {
         if (Date.now() - statSync7(lock).mtimeMs > 5e3)
@@ -15932,14 +15818,14 @@ function mcpHandler({ version, run, readMap = commandMapReader(run) }) {
 
 // packages/cli/dist/trace.js
 import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync9 } from "node:fs";
-import { join as join17 } from "node:path";
-var DIR = () => join17(stateHome(), "sessions");
+import { join as join18 } from "node:path";
+var DIR = () => join18(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join17(DIR(), `${session}.json`);
+var recordPath2 = (session) => join18(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync6(DIR(), { recursive: true });
@@ -15947,7 +15833,7 @@ function recordCall(session, call, at = Date.now()) {
     const file4 = recordPath2(session);
     replaceFile(file4, JSON.stringify(rec) + "\n");
     for (const f of readdirSync4(DIR())) {
-      const p = join17(DIR(), f);
+      const p = join18(DIR(), f);
       if (at - statSync9(p).mtimeMs > KEEP_MS)
         rmSync9(p, { force: true });
     }
@@ -15964,8 +15850,8 @@ function lastCall(session) {
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync13, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync8 } from "node:fs";
-import { dirname as dirname6, join as join22 } from "node:path";
+import { existsSync as existsSync13, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname6, join as join23 } from "node:path";
 
 // packages/t3code/dist/index.js
 import { createHash as createHash4 } from "node:crypto";
@@ -16013,11 +15899,11 @@ function selectModel(nodeModel, opts = {}) {
 
 // packages/t3code/dist/workflow.js
 import { homedir as homedir3 } from "node:os";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 var WORKFLOW_NAME = "mshr";
 var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
 function workflowsDir(env = process.env) {
-  return env.T3CODE_WORKFLOWS?.trim() || join18(homedir3(), ".t3", "workflows");
+  return env.T3CODE_WORKFLOWS?.trim() || join19(homedir3(), ".t3", "workflows");
 }
 function startCommand(root, graph = "main") {
   const input = JSON.stringify({ root, graph });
@@ -16315,7 +16201,7 @@ var dist_default = connector;
 
 // packages/antigravity/dist/index.js
 import { existsSync as existsSync10 } from "node:fs";
-import { join as join19 } from "node:path";
+import { join as join20 } from "node:path";
 var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
 var TIERS2 = { fast: { model: "flash" }, deep: { model: "pro" } };
 var BUILTIN = "self";
@@ -16349,7 +16235,7 @@ function dispatch2(task, ctx) {
   }
   const picked = pickSubagent(ctx.subagent, tier);
   const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
-  const own = !picked && existsSync10(join19(ctx.root, agentFile(name)));
+  const own = !picked && existsSync10(join20(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
@@ -16387,7 +16273,7 @@ var dist_default2 = connector2;
 
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync11 } from "node:fs";
-import { join as join20 } from "node:path";
+import { join as join21 } from "node:path";
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
@@ -16409,7 +16295,7 @@ function subagentType(ctx, tier = "default") {
   const picked = pickSubagent(ctx.subagent, tier);
   if (picked)
     return picked;
-  if (existsSync11(join20(ctx.root, AGENT_FILE)))
+  if (existsSync11(join21(ctx.root, AGENT_FILE)))
     return AGENT_NAME;
   return "general-purpose";
 }
@@ -16447,7 +16333,7 @@ var dist_default3 = connector3;
 
 // packages/codex/dist/index.js
 import { existsSync as existsSync12 } from "node:fs";
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 var AGENTS2 = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
 var TIERS4 = CLIENT_TIERS.codex;
 var agentFile2 = (name) => `.codex/agents/${name}.toml`;
@@ -16467,7 +16353,7 @@ function dispatch4(task, ctx) {
   const tier = c.tier ?? "default";
   const name = AGENTS2[tier];
   const picked = pickSubagent(ctx.subagent, tier);
-  const own = !picked && existsSync12(join21(ctx.root, agentFile2(name)));
+  const own = !picked && existsSync12(join22(ctx.root, agentFile2(name)));
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
@@ -16597,7 +16483,7 @@ function nextForClient(store, opts, out) {
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
-    const path2 = join22(base, rel);
+    const path2 = join23(base, rel);
     const now = existsSync13(path2) ? readFileSync19(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
@@ -16605,7 +16491,7 @@ function writeSetupFiles(base, files, replace) {
       states.push({ path: rel, state: "kept" });
     else {
       mkdirSync7(dirname6(path2), { recursive: true });
-      writeFileSync8(path2, content);
+      writeFileSync9(path2, content);
       states.push({ path: rel, state: "written" });
     }
   }
@@ -16643,7 +16529,7 @@ function connectT3Workflow(root, replace, out) {
   const dir2 = workflowsDir();
   const msh = [process.execPath, process.argv[1]];
   const [file4] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
-  const path2 = join22(dir2, WORKFLOW_FILE);
+  const path2 = join23(dir2, WORKFLOW_FILE);
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
@@ -16659,10 +16545,13 @@ function connectT3Workflow(root, replace, out) {
   return 0;
 }
 
+// packages/cli/dist/commands-agent.js
+import { readFileSync as readFileSync21 } from "node:fs";
+
 // packages/cli/dist/members.js
-import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync9 } from "node:fs";
+import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync10 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename7, dirname as dirname7, join as join23, resolve as resolve10 } from "node:path";
+import { basename as basename6, dirname as dirname7, join as join24, resolve as resolve10 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync5 } from "node:child_process";
@@ -17135,8 +17024,8 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve10(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join23(store.runDir(`_member-${who.name}`), "boot.md");
-      writeFileSync9(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
+      const bootFile = join24(store.runDir(`_member-${who.name}`), "boot.md");
+      writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
         name: who.name,
@@ -17212,20 +17101,715 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join23(store.dir, "bin");
+  const dir2 = join24(store.dir, "bin");
   mkdirSync8(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename7(self) === "members.js" ? join23(dirname7(self), "index.js") : self;
-  const shim = join23(dir2, "msh");
-  writeFileSync9(shim, `#!/bin/sh
+  const cli = basename6(self) === "members.js" ? join24(dirname7(self), "index.js") : self;
+  const shim = join24(dir2, "msh");
+  writeFileSync10(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
   chmodSync(shim, 493);
   return dir2;
 }
 
-// packages/cli/dist/index.js
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync21(new URL("../package.json", import.meta.url), "utf8")).version;
+// packages/cli/dist/commands-agent.js
+import { setTimeout as sleep3 } from "node:timers/promises";
+var agentCommands = {
+  async work({ values, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    if (!values.as)
+      throw new UsageError(`usage: ${mshCommand("work")} --as <member> [--session id] [--team t --role r]`);
+    const r = await work(store, callerOf(values.as, values.session), { team: values.team, roles: values.role ? list(values.role) : void 0 }, Number(values.timeout ?? 120));
+    out(r.text, r.data);
+    return 0;
+  },
+  task({ rest, values, out, requireStore: requireStore2 }) {
+    const r = taskText(requireStore2(), needId(rest), callerOf(values.as, values.session));
+    out(r.text, r.data);
+    return 0;
+  },
+  release({ rest, values, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    if (rest.length === 0)
+      needId(rest);
+    const claim = values.claim;
+    if (claim !== void 0 && (!claim || rest.length !== 1))
+      throw new UsageError("release --claim needs one node id and a nonempty token");
+    const target = claim === void 0 ? { ids: rest } : { claims: [{ id: rest[0], claim }] };
+    const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
+    const released = events.flatMap((e) => e.type === "release" ? e.ids : []);
+    out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
+    return 0;
+  },
+  async members({ rest, values, out, requireStore: requireStore2, startWorker }) {
+    const store = requireStore2();
+    const sub = rest[0] ?? "list";
+    let r;
+    if (sub === "up") {
+      if (!values.team || !values.role) {
+        throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
+      }
+      const plan = currentPlan(store.events())?.id;
+      r = await membersUp(store, {
+        team: values.team,
+        roles: list(values.role),
+        count: Number(values.count ?? 1),
+        agent: values.agent ?? "claude",
+        term: values.term ?? "tmux",
+        group: values.group ?? defaultGroup(store.root)
+      });
+      startWorker(store, plan);
+    } else if (sub === "down") {
+      r = await membersDown(store, { team: values.team, names: rest.slice(1) });
+    } else {
+      throttledReconcile(store, await memberAdapters(store));
+      r = orgView(store);
+    }
+    out(r.text, r.data);
+    return 0;
+  },
+  note({ values, out, requireStore: requireStore2, text: text3 }) {
+    const store = requireStore2();
+    if (!values.role || !text3())
+      throw new UsageError(`usage: ${mshCommand("note")} --role <r> "text"|--file f [--as me]`);
+    addNote(store, values.role, text3(), values.as ?? "lead");
+    out(`noted for role ${values.role}`, { ok: true });
+    return 0;
+  },
+  notes({ values, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    if (!values.role)
+      throw new UsageError(`usage: ${mshCommand("notes")} --role <r>`);
+    const text3 = readNotes(store, values.role, 1e5);
+    out(text3 || `no notes for role ${values.role}`, { role: values.role, notes: text3 });
+    return 0;
+  },
+  async ask({ values, out, requireStore: requireStore2, startWorker, text: text3 }) {
+    const store = requireStore2();
+    if (!values.role || !text3())
+      throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
+    const question = addQuestion(store, values.role, text3(), callerOf(values.as, values.session), values.wait);
+    if (!question)
+      throw new UsageError("no graph");
+    const { id, planId: plan } = question;
+    startWorker(store, plan);
+    if (!values.wait) {
+      out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
+      return 0;
+    }
+    const deadline = Date.now() + Number(values.timeout ?? 600) * 1e3;
+    for (; ; ) {
+      const ns = questionState(store, question);
+      if (ns.kind === "replanned")
+        throw new UsageError(`the plan was replaced while waiting for ${id}`);
+      if (ns.kind === "removed")
+        throw new UsageError(`question ${id} was removed or replaced while waiting`);
+      if (ns.answered) {
+        out(`${id} ${ns.status}:
+${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
+        return 0;
+      }
+      if (Date.now() >= deadline) {
+        out(`no answer yet for ${id}. check later: ${mshCommand("show")} ${id}`, { id, status: ns?.status });
+        return 0;
+      }
+      await sleep3(1e3);
+    }
+  },
+  async org({ out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    throttledReconcile(store, await memberAdapters(store));
+    const r = orgView(store);
+    out(r.text, r.data);
+    return 0;
+  },
+  move({ rest, values, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    if (!values.team)
+      throw new UsageError(`usage: ${mshCommand("move")} <member> --team <t> [--role r]`);
+    const r = moveMember(store, needId(rest), values.team, values.role ? list(values.role) : void 0);
+    out(r.text, r.data);
+    return 0;
+  },
+  next({ rest, values, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    if (values.all)
+      return nextForClient(store, {
+        client: values.client,
+        limit: values.limit,
+        subagent: values.subagent,
+        provider: values.provider,
+        workflow: values.workflow === true
+      }, out);
+    if (values.provider !== void 0)
+      throw new UsageError("--provider requires next --all");
+    if (values.workflow)
+      throw new UsageError("--workflow requires next --all --client t3code");
+    if (values.limit !== void 0)
+      throw new UsageError("--limit requires next --all");
+    if (values.subagent !== void 0)
+      throw new UsageError("--subagent requires next --all");
+    const task = claimNext(store, { only: rest[0] });
+    if (!task) {
+      out("no agent node is ready", { task: null });
+      return 0;
+    }
+    out(renderTask(task), { task, commands: finishCommands(task) });
+    return 0;
+  },
+  async done({ rest, values, out, requireStore: requireStore2, startWorker, fileText }) {
+    const store = requireStore2();
+    const id = needId(rest);
+    const events = store.events();
+    const before = deriveState(events);
+    const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
+    const summary = fileText() ?? values.summary;
+    let result;
+    const raw = values["result-file"] !== void 0 ? readFileSync21(values["result-file"], "utf8") : values.result;
+    if (raw !== void 0) {
+      try {
+        result = JSON.parse(raw);
+      } catch (e) {
+        throw new UsageError(`--result is not valid JSON: ${e.message}`);
+      }
+    }
+    const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
+    startWorker(store, currentPlan(events)?.id);
+    if (r.failed) {
+      out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
+      return 1;
+    }
+    await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+    out(`${id} done. next: ${mshCommand("wait")}`, { ok: true });
+    return 0;
+  },
+  fail({ rest, values, out, requireStore: requireStore2, startWorker, fileText }) {
+    const store = requireStore2();
+    const id = needId(rest);
+    const events = store.events();
+    const claim = claimOf2(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
+    failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
+    startWorker(store, currentPlan(events)?.id);
+    out(`${id} failed`, { ok: true });
+    return 0;
+  }
+};
+function callerOf(as, session) {
+  const name = as ?? process.env.MSHR_MEMBER;
+  if (name === void 0)
+    return void 0;
+  const sid = session ?? (process.env.MSHR_MEMBER === name ? process.env.MSHR_SESSION : void 0);
+  return { name, ...sid ? { session: sid } : {} };
+}
+async function deliverAnswer(store, node, id, answer) {
+  if (!node?.askedBy)
+    return;
+  const m = currentSession(loadMembers(store), { name: node.askedBy, session: node.askedSession });
+  if (!m?.term || !m.target)
+    return;
+  try {
+    const adapter5 = await adapterFor(m.term);
+    adapter5.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
+  } catch {
+  }
+}
+async function tellReleased(store, id, by, session) {
+  if (!by)
+    return;
+  const m = currentSession(loadMembers(store), { name: by, session });
+  if (!m?.term || !m.target)
+    return;
+  try {
+    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
+  } catch {
+  }
+}
+function claimOf2(state, id, claim, take, planId, verb) {
+  if (state.graph?.nodes[id]?.agent === void 0 || !state.nodes.has(id))
+    throw new UsageError(`not an agent node: ${id}`);
+  if (claim !== void 0 && take)
+    throw new UsageError("give either --claim or --takeover, not both");
+  if (claim !== void 0 || take) {
+    if (take && (!planId || !validPlanId(planId))) {
+      throw new UsageError(`--takeover requires --plan <id> from the task you reviewed. Check ${mshCommand("task")} ${id} before taking it over.`);
+    }
+    if (!take && planId !== void 0)
+      throw new UsageError("--plan is only used with --takeover");
+    const assignment = claim !== void 0 ? { claim } : { takeover: true, planId };
+    checkAssignment(state, id, assignment, verb);
+    return assignment;
+  }
+  const ns = state.nodes.get(id);
+  throw new UsageError(`${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), review ${mshCommand("task")} ${id} and use --takeover --plan <id>.`);
+}
+function defaultGroup(root) {
+  const base = root.split(/[\\/]/).filter(Boolean).pop() ?? "project";
+  return `mshr-${base.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+}
+
+// packages/cli/dist/commands-graph.js
+import { spawn as spawn2 } from "node:child_process";
+import { readFileSync as readFileSync22, writeFileSync as writeFileSync11 } from "node:fs";
+import { join as join25, relative as relative3, resolve as resolve12 } from "node:path";
+var import_yaml3 = __toESM(require_dist(), 1);
+
+// packages/cli/dist/edits.js
+var import_yaml = __toESM(require_dist(), 1);
+function editOps(command, rest, values) {
+  let ops;
+  if (command === "add") {
+    const id = needId(rest);
+    const node = {};
+    if (values.run !== void 0)
+      node.run = values.run;
+    if (values.agent !== void 0)
+      node.agent = values.agent;
+    if (values.needs !== void 0)
+      node.needs = list(values.needs);
+    if (values.inputs !== void 0)
+      node.inputs = values.inputs;
+    if (values.outputs !== void 0)
+      node.outputs = values.outputs;
+    if (values.cwd !== void 0)
+      node.cwd = values.cwd;
+    if (values.timeout !== void 0)
+      node.timeout = Number(values.timeout);
+    if (values.runner !== void 0)
+      node.runner = values.runner;
+    if (values.model !== void 0)
+      node.model = values.model;
+    if (values.team !== void 0)
+      node.team = values.team;
+    if (values.role !== void 0)
+      node.role = values.role;
+    if (values.review !== void 0)
+      node.review = values.review;
+    if (values.retries !== void 0)
+      node.retries = Number(values.retries);
+    if (values.fixes !== void 0)
+      node.fixes = values.fixes.flatMap((v) => list(v));
+    if (values.fingerprint !== void 0)
+      node.fingerprint = values.fingerprint;
+    ops = [{ op: values.replace ? "replace" : "add", id, node }];
+  } else if (command === "assign") {
+    const id = needId(rest);
+    if (!values.team && !values.lead)
+      throw new UsageError(`usage: ${mshCommand("assign")} <node> --team <t> [--role r] | --lead`);
+    ops = [{ op: "assign", id, team: values.lead ? null : values.team, ...values.role !== void 0 ? { role: values.role || null } : {} }];
+  } else if (command === "team") {
+    const [sub, name] = rest;
+    if (!name || sub !== "add" && sub !== "rm" && sub !== "merge") {
+      throw new UsageError(`usage: ${mshCommand("team")} add <name> [--owns glob]... [--runner r] | ${mshCommand("team")} rm <name> | ${mshCommand("team")} merge <name> --into <t>`);
+    }
+    if (sub === "merge" && !values.into)
+      throw new UsageError(`usage: ${mshCommand("team")} merge <name> --into <t>`);
+    ops = sub === "add" ? [{ op: "team", name, team: { ...values.owns ? { owns: values.owns } : {}, ...values.runner ? { runner: values.runner } : {} } }] : [];
+  } else if (command === "rm") {
+    if (rest.length === 0)
+      needId(rest);
+    ops = rest.map((id) => ({ op: "remove", id }));
+  } else if (command === "dep") {
+    if (values.needs === void 0)
+      throw new UsageError("missing --needs");
+    ops = [{ op: "rewire", id: needId(rest), needs: list(values.needs) }];
+  } else if (command === "rerun") {
+    if (rest.length === 0)
+      needId(rest);
+    ops = rest.map((id) => ({ op: "rerun", id, ...values.note ? { note: values.note } : {} }));
+  } else {
+    const parsed = (0, import_yaml.parse)(readInput(rest[0] ?? "-"));
+    ops = Array.isArray(parsed) ? parsed : parsed?.ops;
+    if (!Array.isArray(ops))
+      throw new UsageError("patch must be a list of ops");
+  }
+  return ops;
+}
+
+// packages/cli/dist/plan.js
+import { basename as basename7, relative as relative2, resolve as resolve11 } from "node:path";
+var import_yaml2 = __toESM(require_dist(), 1);
+function loadGraph(file4) {
+  const text3 = readInput(file4);
+  try {
+    return (0, import_yaml2.parse)(text3);
+  } catch (e) {
+    const msg = e.message;
+    if (/\[[^\]\n]*\{\w+\}/.test(text3) && /flow|Missing ,/i.test(msg)) {
+      throw new UsageError(`${msg}
+hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`);
+    }
+    throw e;
+  }
+}
+function planCommand(file4, replace, json, openOrInit2, out) {
+  const { graph, errors } = preparePlan(loadGraph(file4));
+  if (errors.length > 0) {
+    if (json)
+      console.log(JSON.stringify({ ok: false, errors }));
+    else
+      for (const e of errors)
+        console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+    return 1;
+  }
+  const store = openOrInit2();
+  const source = file4 === "-" ? "-" : relative2(store.root, resolve11(file4));
+  const result = installPlan2(store, graph, source, replace);
+  if ("warning" in result)
+    throw new UsageError(result.warning);
+  if (result.kind === "running") {
+    throw new UsageError(`a run is in progress; use ${mshCommand("add")}/rm/dep/patch to change the graph, or wait for it to finish`);
+  }
+  if (result.kind === "conflict") {
+    const name = basename7(source).replace(/\.(ya?ml|json)$/, "");
+    throw new UsageError(`this would replace the graph planned from ${result.source}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file4} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file4} --replace`);
+  }
+  const nodes = Object.values(graph.nodes);
+  const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
+  const warnings = planWarnings(graph);
+  const warnText = warnings.length > 0 ? `
+hints (not errors):
+${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
+  out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
+    ok: true,
+    nodes: nodes.length,
+    warnings
+  });
+  return 0;
+}
+
+// packages/cli/dist/commands-graph.js
+import { setTimeout as sleep4 } from "node:timers/promises";
+var editCommand = async ({ command, rest, values, json, out, openForEdit: openForEdit2, startWorker }) => {
+  const store = openForEdit2();
+  const ops = editOps(command, rest, values);
+  if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
+    let change;
+    try {
+      change = editTeam(store, rest[1], rest[0] === "merge" ? { into: values.into } : "remove");
+    } catch (err) {
+      if (!(err instanceof PatchError))
+        throw err;
+      if (json)
+        console.log(JSON.stringify({ ok: false, errors: err.errors }));
+      else
+        for (const e of err.errors)
+          console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+      return 1;
+    }
+    const { merged, resume: resume2 } = change;
+    if (resume2 !== void 0)
+      startWorker(store, resume2);
+    if (!merged) {
+      out(`removed team ${rest[1]}`, { ok: true });
+      return 0;
+    }
+    out(`merged team ${rest[1]} into ${values.into}: ${merged.nodes} node(s)${merged.moved.length ? `, members ${merged.moved.join(", ")}` : ""} moved (work in progress kept)`, {
+      ok: true,
+      nodes: merged.nodes,
+      members: merged.moved
+    });
+    return 0;
+  }
+  let edit;
+  try {
+    edit = applyEdits(store, ops);
+  } catch (err) {
+    if (!(err instanceof PatchError))
+      throw err;
+    if (json)
+      console.log(JSON.stringify({ ok: false, errors: err.errors }));
+    else
+      for (const e of err.errors)
+        console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+    return 1;
+  }
+  const { result, released, resume, source } = edit;
+  for (const [id, by, session] of released)
+    await tellReleased(store, id, by, session);
+  const releasedText = released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
+  const started = resume !== void 0;
+  if (started)
+    startWorker(store, resume);
+  const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
+  const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
+  const src = source !== "-" ? source : void 0;
+  const changesGraph = ops.some((op) => op.op !== "rerun");
+  const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
+  out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
+    ok: true,
+    reset: result.reset,
+    removed: result.removed
+  });
+  return 0;
+};
+var graphCommands = {
+  init({ out, opened: opened2 }) {
+    const store = opened2(Store.init(process.cwd()));
+    out(`initialized ${store.dir}`, { ok: true, dir: store.dir });
+    return 0;
+  },
+  plan({ rest, values, json, out, openOrInit: openOrInit2 }) {
+    return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit2, out);
+  },
+  async run({ values, out, requireStore: requireStore2, startWorker }) {
+    const store = requireStore2();
+    const run = beginRun(store);
+    if (!run)
+      throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
+    const { planId: plan, wasRunning } = run;
+    if (values.foreground) {
+      await workerMain(store, {}, plan);
+      const events = store.events();
+      const state = deriveState(events);
+      out(renderStatus(state, events), statusJson(state));
+    } else {
+      startWorker(store, plan);
+      out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
+    }
+    return 0;
+  },
+  async __worker({ rest, requireStore: requireStore2 }) {
+    if (rest.length !== 1 || !validPlanId(rest[0]))
+      throw new UsageError("__worker needs a valid plan ID");
+    const store = requireStore2();
+    const ads = await memberAdapters(store);
+    await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
+    return 0;
+  },
+  worktrees({ rest, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    const graph = deriveState(store.events()).graph;
+    if (rest[0] === "clean") {
+      const { cleaned, still } = retryKeptWorktrees(store, graph ? sharePaths(graph) : []);
+      const lines = [`cleaned ${cleaned.length} kept worktree(s)${cleaned.length ? `: ${cleaned.map((k) => k.path).join(", ")}` : ""}`, ...still];
+      out(lines.join("\n"), { ok: still.length === 0, cleaned: cleaned.map((k) => k.path), still });
+      return still.length === 0 ? 0 : 1;
+    }
+    const kept = keptWorktrees(store);
+    out(kept.length === 0 ? "no kept worktrees" : kept.map((k) => `${k.path}  (${k.owner}): ${k.error}`).join("\n") + `
+retry: ${mshCommand("worktrees clean")}`, { kept });
+    return 0;
+  },
+  gc({ values, explicitDir, pinGraph, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    let days;
+    if (values.days !== void 0) {
+      days = Number(values.days);
+      if (values.days.trim() === "" || !Number.isFinite(days) || days < 0)
+        throw new UsageError("--days must be a non-negative number");
+    }
+    const r = gcStore(store, { dryRun: values["dry-run"] === true, kept: values.kept === true, ...days !== void 0 ? { days } : {} });
+    out(gcText(r, store, { kept: values.kept === true, days: values.days, dir: explicitDir, pinGraph }), r);
+    return 0;
+  },
+  unlock({ values, out, requireStore: requireStore2 }) {
+    const who = requireStore2().unlock(values["corrupt-worker"]);
+    out(who ? `removed stale ownership record (${who})` : "no graph lock", { ok: true, removed: who ?? null });
+    return 0;
+  },
+  async wait({ values, out, requireStore: requireStore2, warnWorker }) {
+    const store = requireStore2();
+    const timeoutMs = Number(values.timeout ?? 60) * 1e3;
+    const start = readCursor(store);
+    const deadline = Date.now() + timeoutMs;
+    const ads = await memberAdapters(store);
+    for (; ; ) {
+      throttledReconcile(store, ads);
+      const result = pollWait(store, start, deadline, warnWorker);
+      if (result) {
+        const { reason, failedRequired, signals, events, state } = result;
+        const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
+        out(`${reasonText(reason)}${sig ? `
+${sig}` : ""}
+${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
+        return 0;
+      }
+      await sleep4(200);
+    }
+  },
+  add: editCommand,
+  assign: editCommand,
+  team: editCommand,
+  rm: editCommand,
+  dep: editCommand,
+  rerun: editCommand,
+  patch: editCommand,
+  export({ rest, json, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    const graph = deriveState(store.events()).graph;
+    if (!graph)
+      throw new UsageError("no graph");
+    const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
+    const { templates: _templates, planned: _planned, ...clean } = graph;
+    const exported = { ...clean, nodes };
+    const yamlText = (0, import_yaml3.stringify)(exported);
+    if (rest[0]) {
+      writeFileSync11(rest[0], yamlText);
+      out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
+    } else
+      process.stdout.write(json ? JSON.stringify(exported) + "\n" : yamlText);
+    return 0;
+  },
+  graph({ out, requireStore: requireStore2 }) {
+    const state = deriveState(requireStore2().events());
+    out(renderMermaid(state), { graph: state.graph });
+    return 0;
+  },
+  status({ out, requireStore: requireStore2 }) {
+    const events = requireStore2().events();
+    const state = deriveState(events);
+    out(renderStatus(state, events), statusJson(state));
+    return 0;
+  },
+  map({ values, json, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    const data = buildMapData(store.events(), store.graph);
+    if (!data)
+      throw new UsageError(`no graph: ${mshCommand("plan")} first`);
+    if (json && !values.out) {
+      console.log(JSON.stringify(data));
+      return 0;
+    }
+    const html = renderMapHtml(data);
+    if (values.out === "-") {
+      process.stdout.write(html);
+      return 0;
+    }
+    const file4 = resolve12(values.out ?? join25(store.dir, "map.html"));
+    writeFileSync11(file4, html);
+    if (values.open)
+      openFile(file4);
+    out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
+    return 0;
+  },
+  budget({ values, out, requireStore: requireStore2, startWorker }) {
+    const store = requireStore2();
+    const before = deriveState(store.events());
+    if (!before.graph)
+      throw new UsageError(`no graph: ${mshCommand("plan")} first`);
+    if (values.usd !== void 0 || values.runs !== void 0 || values.clear) {
+      const num = (v, name) => {
+        if (v === void 0)
+          return void 0;
+        const n = Number(v);
+        if (!(n > 0))
+          throw new UsageError(`--${name} must be a positive number`);
+        return n;
+      };
+      const usd = num(values.usd, "usd");
+      const runs = num(values.runs, "runs");
+      const budget = values.clear ? null : { ...usd !== void 0 ? { usd } : {}, ...runs !== void 0 ? { agentRuns: runs } : {} };
+      const resume = updateBudget(store, budget);
+      if (resume !== void 0)
+        startWorker(store, resume);
+    }
+    const after = deriveState(store.events());
+    const use = budgetUse(store.events());
+    const over = overBudget(after.graph?.budget, use);
+    out(`budget: ${describeBudget(after.graph?.budget, use)}${over ? `
+reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("budget")} --usd n / --runs n)` : ""}`, {
+      budget: after.graph?.budget ?? null,
+      spent: use,
+      reached: over
+    });
+    return 0;
+  },
+  why({ rest, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    const id = needId(rest);
+    const state = deriveState(store.events());
+    if (!state.graph?.nodes[id])
+      throw new UsageError(`unknown node: ${id}`);
+    const e = explainNode(store, state, id);
+    out(renderExplanation(e), e);
+    return 0;
+  },
+  show({ rest, values, json, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    const id = needId(rest);
+    const state = deriveState(store.events());
+    const node = state.graph?.nodes[id];
+    const ns = state.nodes.get(id);
+    if (!node || !ns)
+      throw new UsageError(`unknown node: ${id}`);
+    if (values.log) {
+      let log2 = "";
+      try {
+        log2 = readFileSync22(store.logPath(id), "utf8");
+      } catch {
+      }
+      if (json)
+        console.log(JSON.stringify({ id, log: log2 }));
+      else
+        process.stdout.write(log2);
+      return 0;
+    }
+    const lines = [
+      `${id} (${nodeKind(node)}): ${ns.status}`,
+      node.run !== void 0 ? `run: ${node.run}` : `agent: ${node.agent}`,
+      `needs: ${(node.needs ?? []).join(", ") || "-"}`,
+      ...ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : [],
+      `full output: ${mshCommand("show")} ${id} --log`
+    ];
+    out(lines.join("\n"), { id, node, state: publicNodeState(ns) });
+    return 0;
+  }
+};
+function gcText(r, store, opts) {
+  const parts = [
+    [r.cacheRemoved.length, "cache entry", "cache entries"],
+    [r.runDirsRemoved.length, "run folder of a removed node", "run folders of removed nodes"],
+    [r.claimFilesRemoved.length, "file of an earlier claim", "files of earlier claims"],
+    [r.tmpFilesRemoved.length, "temp file", "temp files"],
+    [r.cleanRefsRemoved.length, "orphaned refs/mshr/clean ref", "orphaned refs/mshr/clean refs"],
+    [r.planRefsRemoved.length, "orphaned refs/mshr/plans ref", "orphaned refs/mshr/plans refs"],
+    [r.keptRefsRemoved.length, "refs/mshr/kept ref", "refs/mshr/kept refs"]
+  ];
+  const graphArg = opts.pinGraph ? store.graph ?? "main" : store.graph;
+  const baseCmd = opts.dir ? mshCommand("gc", store.graph ?? "main", opts.dir) : mshCommand("gc", graphArg);
+  const gitCmd = opts.dir ? `git -C ${shellQuote(opts.dir)}` : "git";
+  const daysFlag = opts.days !== void 0 ? ` --days ${shellQuote(opts.days)}` : "";
+  const found = parts.filter(([n]) => n > 0).map(([n, one, many]) => `  ${n} ${n === 1 ? one : many}`);
+  const lines = found.length === 0 ? ["nothing to clean"] : [r.dryRun ? "would remove:" : "removed:", ...found];
+  if (r.dryRun && found.length > 0)
+    lines.push(`run ${baseCmd}${daysFlag}${opts.kept ? " --kept" : ""} without --dry-run to remove them`);
+  if (r.keptRefs.length > 0 && !opts.kept) {
+    lines.push(`kept refs: ${r.keptRefs.length} preserved (inspect with \`${gitCmd} for-each-ref ${keptRefPrefix(store.root)}\`, or run \`${baseCmd}${daysFlag} --kept\` to delete)`);
+  }
+  return lines.join("\n");
+}
+function reasonText(reason) {
+  switch (reason) {
+    case "agent":
+      return `agent node ready. next: ${mshCommand("next")}`;
+    case "failed":
+      return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
+    case "done":
+      return "all nodes finished";
+    case "idle":
+      return "nothing is running and nothing can start";
+    case "org":
+      return `the team setup needs a decision (see signals). check: ${mshCommand("org")}`;
+    case "budget":
+      return `the budget is used up; new agent runs are on hold. raise it (${mshCommand("budget")} --usd n / --runs n) or stop`;
+    default:
+      return `still running (timeout). next: ${mshCommand("wait")}`;
+  }
+}
+function openFile(file4) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [file4]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file4]] : ["xdg-open", [file4]];
+  try {
+    spawn2(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
+    }).unref();
+  } catch {
+  }
+}
+
+// packages/cli/dist/help.js
+import { existsSync as existsSync14, readFileSync as readFileSync23 } from "node:fs";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync23(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const file4 = part ? `references/${part}.md` : "SKILL.md";
   const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
@@ -17234,7 +17818,8 @@ function skillPath(part) {
     throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
   return found;
 }
-var HELP = `msh ${VERSION}: task graph runtime for AI agents
+function buildHelp(version) {
+  return `msh ${version}: task graph runtime for AI agents
 
 Plan
   msh init                     create .mshr/ state directory
@@ -17308,6 +17893,8 @@ Inspect
   msh export [file]            write the current graph (after edits) as YAML
 
 Most commands accept --json. msh <command> --help shows just that command.`;
+}
+var HELP = buildHelp(VERSION);
 function helpFor(command) {
   const lines = HELP.split("\n");
   const picked = [];
@@ -17323,6 +17910,8 @@ function helpFor(command) {
     return HELP;
   return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
+
+// packages/cli/dist/index.js
 var used;
 var skipBookkeeping = false;
 var opened = (store) => used = store;
@@ -17336,29 +17925,6 @@ function requireStore() {
   }
   return opened(store);
 }
-function gcText(r, store, opts) {
-  const parts = [
-    [r.cacheRemoved.length, "cache entry", "cache entries"],
-    [r.runDirsRemoved.length, "run folder of a removed node", "run folders of removed nodes"],
-    [r.claimFilesRemoved.length, "file of an earlier claim", "files of earlier claims"],
-    [r.tmpFilesRemoved.length, "temp file", "temp files"],
-    [r.cleanRefsRemoved.length, "orphaned refs/mshr/clean ref", "orphaned refs/mshr/clean refs"],
-    [r.planRefsRemoved.length, "orphaned refs/mshr/plans ref", "orphaned refs/mshr/plans refs"],
-    [r.keptRefsRemoved.length, "refs/mshr/kept ref", "refs/mshr/kept refs"]
-  ];
-  const graphArg = opts.pinGraph ? store.graph ?? "main" : store.graph;
-  const baseCmd = opts.dir ? mshCommand("gc", store.graph ?? "main", opts.dir) : mshCommand("gc", graphArg);
-  const gitCmd = opts.dir ? `git -C ${shellQuote(opts.dir)}` : "git";
-  const daysFlag = opts.days !== void 0 ? ` --days ${shellQuote(opts.days)}` : "";
-  const found = parts.filter(([n]) => n > 0).map(([n, one, many]) => `  ${n} ${n === 1 ? one : many}`);
-  const lines = found.length === 0 ? ["nothing to clean"] : [r.dryRun ? "would remove:" : "removed:", ...found];
-  if (r.dryRun && found.length > 0)
-    lines.push(`run ${baseCmd}${daysFlag}${opts.kept ? " --kept" : ""} without --dry-run to remove them`);
-  if (r.keptRefs.length > 0 && !opts.kept) {
-    lines.push(`kept refs: ${r.keptRefs.length} preserved (inspect with \`${gitCmd} for-each-ref ${keptRefPrefix(store.root)}\`, or run \`${baseCmd}${daysFlag} --kept\` to delete)`);
-  }
-  return lines.join("\n");
-}
 function spawnWorker(store, plan, warn) {
   if (!plan)
     return;
@@ -17367,31 +17933,12 @@ function spawnWorker(store, plan, warn) {
     warn(`worker not started: ${worker.warning}`);
   if (worker.kind !== "free")
     return;
-  const cli = fileURLToPath3(import.meta.url);
-  spawn2(process.execPath, [cli, "__worker", plan], { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
+  const cli = fileURLToPath4(import.meta.url);
+  spawn3(process.execPath, [cli, "__worker", plan], { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
 }
-var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
-async function main(argv) {
-  used = void 0;
-  skipBookkeeping = false;
-  const { values, positionals } = parseCli(argv);
-  const [command, ...rest] = positionals;
-  const explicitDir = values.dir !== void 0 ? resolve11(values.dir) : void 0;
-  const hasInheritedGraph = Boolean(process.env.MSHR_GRAPH);
-  const explicitGraph = values.graph !== void 0;
-  if (explicitDir !== void 0) {
-    process.chdir(explicitDir);
-    delete process.env.MSHR_ROOT;
-    delete process.env.MSHR_GRAPH;
-  }
-  if (values.graph !== void 0) {
-    if (values.graph && values.graph !== "main")
-      process.env.MSHR_GRAPH = assertValidGraphName(values.graph);
-    else
-      delete process.env.MSHR_GRAPH;
-  }
+function commandContext(command, rest, values, explicitDir, pinGraph) {
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync21(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync24(values.file, "utf8").trim() : void 0;
   const text3 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const workerWarnings = /* @__PURE__ */ new Set();
@@ -17406,6 +17953,28 @@ async function main(argv) {
     const output = workerWarnings.size && data && typeof data === "object" ? { ...data, workerWarnings: [...workerWarnings] } : data;
     console.log(json ? JSON.stringify(output) : text4);
   };
+  return { command, rest, values, json, explicitDir, pinGraph, out, opened, openOrInit, openForEdit, requireStore, startWorker, warnWorker, text: text3, fileText };
+}
+var commands = { ...agentCommands, ...graphCommands };
+async function main(argv) {
+  used = void 0;
+  skipBookkeeping = false;
+  const { values, positionals } = parseCli(argv);
+  const [command, ...rest] = positionals;
+  const explicitDir = values.dir !== void 0 ? resolve13(values.dir) : void 0;
+  const hasInheritedGraph = Boolean(process.env.MSHR_GRAPH);
+  const explicitGraph = values.graph !== void 0;
+  if (explicitDir !== void 0) {
+    process.chdir(explicitDir);
+    delete process.env.MSHR_ROOT;
+    delete process.env.MSHR_GRAPH;
+  }
+  if (values.graph !== void 0) {
+    if (values.graph && values.graph !== "main")
+      process.env.MSHR_GRAPH = assertValidGraphName(values.graph);
+    else
+      delete process.env.MSHR_GRAPH;
+  }
   if (values.version)
     return console.log(VERSION), 0;
   if (!command)
@@ -17413,9 +17982,11 @@ async function main(argv) {
   if (values.help)
     return console.log(helpFor(command)), 0;
   graphName();
+  const context = commandContext(command, rest, values, explicitDir, explicitGraph || hasInheritedGraph || explicitDir !== void 0);
+  const { out } = context;
   switch (command) {
     case "mcp": {
-      await serveMcp(fileURLToPath3(import.meta.url), VERSION);
+      await serveMcp(fileURLToPath4(import.meta.url), VERSION);
       return 0;
     }
     case "projects": {
@@ -17437,530 +18008,14 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync21(path2, "utf8"));
+        process.stdout.write(readFileSync24(path2, "utf8"));
       return 0;
     }
-    case "init": {
-      const store = opened(Store.init(process.cwd()));
-      out(`initialized ${store.dir}`, { ok: true, dir: store.dir });
-      return 0;
-    }
-    case "plan":
-      return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out);
-    case "run": {
-      const store = requireStore();
-      const run = beginRun(store);
-      if (!run)
-        throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-      const { planId: plan, wasRunning } = run;
-      if (values.foreground) {
-        await workerMain(store, {}, plan);
-        const events = store.events();
-        const state = deriveState(events);
-        out(renderStatus(state, events), statusJson(state));
-      } else {
-        startWorker(store, plan);
-        out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
-      }
-      return 0;
-    }
-    case "__worker": {
-      if (rest.length !== 1 || !validPlanId(rest[0]))
-        throw new UsageError("__worker needs a valid plan ID");
-      const store = requireStore();
-      const ads = await memberAdapters(store);
-      await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
-      return 0;
-    }
-    case "work": {
-      const store = requireStore();
-      if (!values.as)
-        throw new UsageError(`usage: ${mshCommand("work")} --as <member> [--session id] [--team t --role r]`);
-      const r = await work(store, callerOf(values.as, values.session), { team: values.team, roles: values.role ? list(values.role) : void 0 }, Number(values.timeout ?? 120));
-      out(r.text, r.data);
-      return 0;
-    }
-    case "task": {
-      const r = taskText(requireStore(), needId(rest), callerOf(values.as, values.session));
-      out(r.text, r.data);
-      return 0;
-    }
-    case "release": {
-      const store = requireStore();
-      if (rest.length === 0)
-        needId(rest);
-      const claim = values.claim;
-      if (claim !== void 0 && (!claim || rest.length !== 1))
-        throw new UsageError("release --claim needs one node id and a nonempty token");
-      const target = claim === void 0 ? { ids: rest } : { claims: [{ id: rest[0], claim }] };
-      const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
-      const released = events.flatMap((e) => e.type === "release" ? e.ids : []);
-      out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
-      return 0;
-    }
-    case "worktrees": {
-      const store = requireStore();
-      const graph = deriveState(store.events()).graph;
-      if (rest[0] === "clean") {
-        const { cleaned, still } = retryKeptWorktrees(store, graph ? sharePaths(graph) : []);
-        const lines = [`cleaned ${cleaned.length} kept worktree(s)${cleaned.length ? `: ${cleaned.map((k) => k.path).join(", ")}` : ""}`, ...still];
-        out(lines.join("\n"), { ok: still.length === 0, cleaned: cleaned.map((k) => k.path), still });
-        return still.length === 0 ? 0 : 1;
-      }
-      const kept = keptWorktrees(store);
-      out(kept.length === 0 ? "no kept worktrees" : kept.map((k) => `${k.path}  (${k.owner}): ${k.error}`).join("\n") + `
-retry: ${mshCommand("worktrees clean")}`, { kept });
-      return 0;
-    }
-    case "gc": {
-      if (values["dry-run"])
-        skipBookkeeping = true;
-      const store = requireStore();
-      let days;
-      if (values.days !== void 0) {
-        days = Number(values.days);
-        if (values.days.trim() === "" || !Number.isFinite(days) || days < 0)
-          throw new UsageError("--days must be a non-negative number");
-      }
-      const r = gcStore(store, { dryRun: values["dry-run"] === true, kept: values.kept === true, ...days !== void 0 ? { days } : {} });
-      out(gcText(r, store, { kept: values.kept === true, days: values.days, dir: explicitDir, pinGraph: explicitGraph || hasInheritedGraph || explicitDir !== void 0 }), r);
-      return 0;
-    }
-    case "unlock": {
-      const who = requireStore().unlock(values["corrupt-worker"]);
-      out(who ? `removed stale ownership record (${who})` : "no graph lock", { ok: true, removed: who ?? null });
-      return 0;
-    }
-    case "members": {
-      const store = requireStore();
-      const sub = rest[0] ?? "list";
-      let r;
-      if (sub === "up") {
-        if (!values.team || !values.role) {
-          throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
-        }
-        const plan = currentPlan(store.events())?.id;
-        r = await membersUp(store, {
-          team: values.team,
-          roles: list(values.role),
-          count: Number(values.count ?? 1),
-          agent: values.agent ?? "claude",
-          term: values.term ?? "tmux",
-          group: values.group ?? defaultGroup(store.root)
-        });
-        startWorker(store, plan);
-      } else if (sub === "down") {
-        r = await membersDown(store, { team: values.team, names: rest.slice(1) });
-      } else {
-        throttledReconcile(store, await memberAdapters(store));
-        r = orgView(store);
-      }
-      out(r.text, r.data);
-      return 0;
-    }
-    case "note": {
-      const store = requireStore();
-      if (!values.role || !text3())
-        throw new UsageError(`usage: ${mshCommand("note")} --role <r> "text"|--file f [--as me]`);
-      addNote(store, values.role, text3(), values.as ?? "lead");
-      out(`noted for role ${values.role}`, { ok: true });
-      return 0;
-    }
-    case "notes": {
-      const store = requireStore();
-      if (!values.role)
-        throw new UsageError(`usage: ${mshCommand("notes")} --role <r>`);
-      const text4 = readNotes(store, values.role, 1e5);
-      out(text4 || `no notes for role ${values.role}`, { role: values.role, notes: text4 });
-      return 0;
-    }
-    case "ask": {
-      const store = requireStore();
-      if (!values.role || !text3())
-        throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
-      const question = addQuestion(store, values.role, text3(), callerOf(values.as, values.session), values.wait);
-      if (!question)
-        throw new UsageError("no graph");
-      const { id, planId: plan } = question;
-      startWorker(store, plan);
-      if (!values.wait) {
-        out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
-        return 0;
-      }
-      const deadline = Date.now() + Number(values.timeout ?? 600) * 1e3;
-      for (; ; ) {
-        const ns = questionState(store, question);
-        if (ns.kind === "replanned")
-          throw new UsageError(`the plan was replaced while waiting for ${id}`);
-        if (ns.kind === "removed")
-          throw new UsageError(`question ${id} was removed or replaced while waiting`);
-        if (ns.answered) {
-          out(`${id} ${ns.status}:
-${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
-          return 0;
-        }
-        if (Date.now() >= deadline) {
-          out(`no answer yet for ${id}. check later: ${mshCommand("show")} ${id}`, { id, status: ns?.status });
-          return 0;
-        }
-        await sleep3(1e3);
-      }
-    }
-    case "org": {
-      const store = requireStore();
-      throttledReconcile(store, await memberAdapters(store));
-      const r = orgView(store);
-      out(r.text, r.data);
-      return 0;
-    }
-    case "move": {
-      const store = requireStore();
-      if (!values.team)
-        throw new UsageError(`usage: ${mshCommand("move")} <member> --team <t> [--role r]`);
-      const r = moveMember(store, needId(rest), values.team, values.role ? list(values.role) : void 0);
-      out(r.text, r.data);
-      return 0;
-    }
-    case "wait": {
-      const store = requireStore();
-      const timeoutMs = Number(values.timeout ?? 60) * 1e3;
-      const start = readCursor(store);
-      const deadline = Date.now() + timeoutMs;
-      const ads = await memberAdapters(store);
-      for (; ; ) {
-        throttledReconcile(store, ads);
-        const result = pollWait(store, start, deadline, warnWorker);
-        if (result) {
-          const { reason, failedRequired, signals, events, state } = result;
-          const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
-          out(`${reasonText(reason)}${sig ? `
-${sig}` : ""}
-${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
-          return 0;
-        }
-        await sleep3(200);
-      }
-    }
-    case "add":
-    case "assign":
-    case "team":
-    case "rm":
-    case "dep":
-    case "rerun":
-    case "patch": {
-      const store = openForEdit();
-      const ops = editOps(command, rest, values);
-      if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
-        let change;
-        try {
-          change = editTeam(store, rest[1], rest[0] === "merge" ? { into: values.into } : "remove");
-        } catch (err) {
-          if (!(err instanceof PatchError))
-            throw err;
-          if (json)
-            console.log(JSON.stringify({ ok: false, errors: err.errors }));
-          else
-            for (const e of err.errors)
-              console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-          return 1;
-        }
-        const { merged, resume: resume2 } = change;
-        if (resume2 !== void 0)
-          startWorker(store, resume2);
-        if (!merged) {
-          out(`removed team ${rest[1]}`, { ok: true });
-          return 0;
-        }
-        out(`merged team ${rest[1]} into ${values.into}: ${merged.nodes} node(s)${merged.moved.length ? `, members ${merged.moved.join(", ")}` : ""} moved (work in progress kept)`, {
-          ok: true,
-          nodes: merged.nodes,
-          members: merged.moved
-        });
-        return 0;
-      }
-      let edit;
-      try {
-        edit = applyEdits(store, ops);
-      } catch (err) {
-        if (!(err instanceof PatchError))
-          throw err;
-        if (json)
-          console.log(JSON.stringify({ ok: false, errors: err.errors }));
-        else
-          for (const e of err.errors)
-            console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-        return 1;
-      }
-      const { result, released, resume, source } = edit;
-      for (const [id, by, session] of released)
-        await tellReleased(store, id, by, session);
-      const releasedText = released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
-      const started = resume !== void 0;
-      if (started)
-        startWorker(store, resume);
-      const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
-      const removed = result.removed.length > 0 ? ` removed: ${result.removed.join(", ")}.` : "";
-      const src = source !== "-" ? source : void 0;
-      const changesGraph = ops.some((op) => op.op !== "rerun");
-      const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
-      out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
-        ok: true,
-        reset: result.reset,
-        removed: result.removed
-      });
-      return 0;
-    }
-    case "export": {
-      const store = requireStore();
-      const graph = deriveState(store.events()).graph;
-      if (!graph)
-        throw new UsageError("no graph");
-      const nodes = Object.fromEntries(Object.entries(graph.nodes).filter(([, n]) => n.reviewOf === void 0));
-      const { templates: _templates, planned: _planned, ...clean } = graph;
-      const exported = { ...clean, nodes };
-      const yamlText = (0, import_yaml3.stringify)(exported);
-      if (rest[0]) {
-        writeFileSync10(rest[0], yamlText);
-        out(`wrote ${rest[0]}`, { ok: true, file: rest[0] });
-      } else
-        process.stdout.write(json ? JSON.stringify(exported) + "\n" : yamlText);
-      return 0;
-    }
-    case "graph": {
-      const state = deriveState(requireStore().events());
-      out(renderMermaid(state), { graph: state.graph });
-      return 0;
-    }
-    case "next": {
-      const store = requireStore();
-      if (values.all)
-        return nextForClient(store, {
-          client: values.client,
-          limit: values.limit,
-          subagent: values.subagent,
-          provider: values.provider,
-          workflow: values.workflow === true
-        }, out);
-      if (values.provider !== void 0)
-        throw new UsageError("--provider requires next --all");
-      if (values.workflow)
-        throw new UsageError("--workflow requires next --all --client t3code");
-      if (values.limit !== void 0)
-        throw new UsageError("--limit requires next --all");
-      if (values.subagent !== void 0)
-        throw new UsageError("--subagent requires next --all");
-      const task = claimNext(store, { only: rest[0] });
-      if (!task) {
-        out("no agent node is ready", { task: null });
-        return 0;
-      }
-      out(renderTask(task), { task, commands: finishCommands(task) });
-      return 0;
-    }
-    case "done": {
-      const store = requireStore();
-      const id = needId(rest);
-      const events = store.events();
-      const before = deriveState(events);
-      const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
-      const summary = fileText() ?? values.summary;
-      let result;
-      const raw = values["result-file"] !== void 0 ? readFileSync21(values["result-file"], "utf8") : values.result;
-      if (raw !== void 0) {
-        try {
-          result = JSON.parse(raw);
-        } catch (e) {
-          throw new UsageError(`--result is not valid JSON: ${e.message}`);
-        }
-      }
-      const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
-      startWorker(store, currentPlan(events)?.id);
-      if (r.failed) {
-        out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
-        return 1;
-      }
-      await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
-      out(`${id} done. next: ${mshCommand("wait")}`, { ok: true });
-      return 0;
-    }
-    case "fail": {
-      const store = requireStore();
-      const id = needId(rest);
-      const events = store.events();
-      const claim = claimOf2(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
-      failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
-      startWorker(store, currentPlan(events)?.id);
-      out(`${id} failed`, { ok: true });
-      return 0;
-    }
-    case "status": {
-      const events = requireStore().events();
-      const state = deriveState(events);
-      out(renderStatus(state, events), statusJson(state));
-      return 0;
-    }
-    case "map": {
-      const store = requireStore();
-      const data = buildMapData(store.events(), store.graph);
-      if (!data)
-        throw new UsageError(`no graph: ${mshCommand("plan")} first`);
-      if (json && !values.out) {
-        console.log(JSON.stringify(data));
-        return 0;
-      }
-      const html = renderMapHtml(data);
-      if (values.out === "-") {
-        process.stdout.write(html);
-        return 0;
-      }
-      const file4 = resolve11(values.out ?? join24(store.dir, "map.html"));
-      writeFileSync10(file4, html);
-      if (values.open)
-        openFile(file4);
-      out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
-      return 0;
-    }
-    case "budget": {
-      const store = requireStore();
-      const before = deriveState(store.events());
-      if (!before.graph)
-        throw new UsageError(`no graph: ${mshCommand("plan")} first`);
-      if (values.usd !== void 0 || values.runs !== void 0 || values.clear) {
-        const num = (v, name) => {
-          if (v === void 0)
-            return void 0;
-          const n = Number(v);
-          if (!(n > 0))
-            throw new UsageError(`--${name} must be a positive number`);
-          return n;
-        };
-        const usd = num(values.usd, "usd");
-        const runs = num(values.runs, "runs");
-        const budget = values.clear ? null : { ...usd !== void 0 ? { usd } : {}, ...runs !== void 0 ? { agentRuns: runs } : {} };
-        const resume = updateBudget(store, budget);
-        if (resume !== void 0)
-          startWorker(store, resume);
-      }
-      const after = deriveState(store.events());
-      const use = budgetUse(store.events());
-      const over = overBudget(after.graph?.budget, use);
-      out(`budget: ${describeBudget(after.graph?.budget, use)}${over ? `
-reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("budget")} --usd n / --runs n)` : ""}`, {
-        budget: after.graph?.budget ?? null,
-        spent: use,
-        reached: over
-      });
-      return 0;
-    }
-    case "why": {
-      const store = requireStore();
-      const id = needId(rest);
-      const state = deriveState(store.events());
-      if (!state.graph?.nodes[id])
-        throw new UsageError(`unknown node: ${id}`);
-      const e = explainNode(store, state, id);
-      out(renderExplanation(e), e);
-      return 0;
-    }
-    case "show": {
-      const store = requireStore();
-      const id = needId(rest);
-      const state = deriveState(store.events());
-      const node = state.graph?.nodes[id];
-      const ns = state.nodes.get(id);
-      if (!node || !ns)
-        throw new UsageError(`unknown node: ${id}`);
-      if (values.log) {
-        let log2 = "";
-        try {
-          log2 = readFileSync21(store.logPath(id), "utf8");
-        } catch {
-        }
-        if (json)
-          console.log(JSON.stringify({ id, log: log2 }));
-        else
-          process.stdout.write(log2);
-        return 0;
-      }
-      const lines = [
-        `${id} (${nodeKind(node)}): ${ns.status}`,
-        node.run !== void 0 ? `run: ${node.run}` : `agent: ${node.agent}`,
-        `needs: ${(node.needs ?? []).join(", ") || "-"}`,
-        ...ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : [],
-        `full output: ${mshCommand("show")} ${id} --log`
-      ];
-      out(lines.join("\n"), { id, node, state: publicNodeState(ns) });
-      return 0;
-    }
-    default:
-      throw new UsageError(`unknown or not yet implemented command: ${command}`);
   }
-}
-function callerOf(as, session) {
-  const name = as ?? process.env.MSHR_MEMBER;
-  if (name === void 0)
-    return void 0;
-  const sid = session ?? (process.env.MSHR_MEMBER === name ? process.env.MSHR_SESSION : void 0);
-  return { name, ...sid ? { session: sid } : {} };
-}
-async function deliverAnswer(store, node, id, answer) {
-  if (!node?.askedBy)
-    return;
-  const m = currentSession(loadMembers(store), { name: node.askedBy, session: node.askedSession });
-  if (!m?.term || !m.target)
-    return;
-  try {
-    const adapter5 = await adapterFor(m.term);
-    adapter5.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
-  } catch {
-  }
-}
-async function tellReleased(store, id, by, session) {
-  if (!by)
-    return;
-  const m = currentSession(loadMembers(store), { name: by, session });
-  if (!m?.term || !m.target)
-    return;
-  try {
-    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
-  } catch {
-  }
-}
-function claimOf2(state, id, claim, take, planId, verb) {
-  if (state.graph?.nodes[id]?.agent === void 0 || !state.nodes.has(id))
-    throw new UsageError(`not an agent node: ${id}`);
-  if (claim !== void 0 && take)
-    throw new UsageError("give either --claim or --takeover, not both");
-  if (claim !== void 0 || take) {
-    if (take && (!planId || !validPlanId(planId))) {
-      throw new UsageError(`--takeover requires --plan <id> from the task you reviewed. Check ${mshCommand("task")} ${id} before taking it over.`);
-    }
-    if (!take && planId !== void 0)
-      throw new UsageError("--plan is only used with --takeover");
-    const assignment = claim !== void 0 ? { claim } : { takeover: true, planId };
-    checkAssignment(state, id, assignment, verb);
-    return assignment;
-  }
-  const ns = state.nodes.get(id);
-  throw new UsageError(`${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), review ${mshCommand("task")} ${id} and use --takeover --plan <id>.`);
-}
-function reasonText(reason) {
-  switch (reason) {
-    case "agent":
-      return `agent node ready. next: ${mshCommand("next")}`;
-    case "failed":
-      return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
-    case "done":
-      return "all nodes finished";
-    case "idle":
-      return "nothing is running and nothing can start";
-    case "org":
-      return `the team setup needs a decision (see signals). check: ${mshCommand("org")}`;
-    case "budget":
-      return `the budget is used up; new agent runs are on hold. raise it (${mshCommand("budget")} --usd n / --runs n) or stop`;
-    default:
-      return `still running (timeout). next: ${mshCommand("wait")}`;
-  }
+  if (!Object.hasOwn(commands, command))
+    throw new UsageError(`unknown or not yet implemented command: ${command}`);
+  skipBookkeeping = command === "gc" && values["dry-run"] === true;
+  return commands[command](context);
 }
 var NOT_A_CALL = /* @__PURE__ */ new Set(["skill", "help", "projects", "mcp", "__worker", "last"]);
 function traceCall() {
@@ -17983,15 +18038,3 @@ main(process.argv.slice(2)).then((code) => {
   process.exitCode = err instanceof UsageError || err instanceof MissingResult || err instanceof InvalidGraphNameError || parseError ? USAGE_EXIT : 1;
   traceCall();
 });
-function openFile(file4) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [file4]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file4]] : ["xdg-open", [file4]];
-  try {
-    spawn2(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
-    }).unref();
-  } catch {
-  }
-}
-function defaultGroup(root) {
-  const base = root.split(/[\\/]/).filter(Boolean).pop() ?? "project";
-  return `mshr-${base.replace(/[^A-Za-z0-9_-]/g, "-")}`;
-}

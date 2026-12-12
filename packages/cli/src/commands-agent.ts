@@ -1,0 +1,272 @@
+import { readFileSync } from "node:fs";
+import {
+  claimNext,
+  completeAgent,
+  deriveState,
+  failAgent,
+  questionState,
+  addQuestion,
+  type Store,
+  currentPlan,
+  validPlanId,
+  type NodeSpec,
+  mshCommand,
+  loadMembers,
+  addNote,
+  readNotes,
+  transition,
+  checkAssignment,
+  type Claim,
+  type Caller,
+  currentSession,
+  finishCommands,
+} from "@mshr/core";
+import { list, needId, UsageError } from "./input.js";
+import { nextForClient } from "./clients.js";
+import { renderTask } from "./render.js";
+import { adapterFor, memberAdapters, membersDown, membersUp, moveMember, orgView, taskText, throttledReconcile, work } from "./members.js";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { CommandHandler } from "./index.js";
+
+export const agentCommands: Record<string, CommandHandler> = {
+  async work({ values, out, requireStore }) {
+    const store = requireStore();
+    if (!values.as) throw new UsageError(`usage: ${mshCommand("work")} --as <member> [--session id] [--team t --role r]`);
+    const r = await work(store, callerOf(values.as, values.session)!, { team: values.team, roles: values.role ? list(values.role) : undefined }, Number(values.timeout ?? 120));
+    out(r.text, r.data);
+    return 0;
+  },
+
+  task({ rest, values, out, requireStore }) {
+    // 멤버 터미널에서는 --as를 생략해도 그 멤버 세션으로 본다 (리드로 보지 않는다).
+    const r = taskText(requireStore(), needId(rest), callerOf(values.as, values.session));
+    out(r.text, r.data);
+    return 0;
+  },
+
+  release({ rest, values, out, requireStore }) {
+    const store = requireStore();
+    if (rest.length === 0) needId(rest);
+    const claim = values.claim;
+    if (claim !== undefined && (!claim || rest.length !== 1)) throw new UsageError("release --claim needs one node id and a nonempty token");
+    const target = claim === undefined ? { ids: rest } : { claims: [{ id: rest[0]!, claim }] };
+    const events = transition(store, { type: "revoke", ...target, reason: "msh release" });
+    const released = events.flatMap((e) => (e.type === "release" ? e.ids : []));
+    out(released.length > 0 ? `released ${released.join(", ")}` : "nothing to release (no matching claim)", { ok: true, released });
+    return 0;
+  },
+
+  async members({ rest, values, out, requireStore, startWorker }) {
+    const store = requireStore();
+    const sub = rest[0] ?? "list";
+    let r;
+    if (sub === "up") {
+      if (!values.team || !values.role) {
+        throw new UsageError(`usage: ${mshCommand("members")} up --team <t> --role <r[,r2]> [-n 1] [--agent claude] [--term tmux]`);
+      }
+      const plan = currentPlan(store.events())?.id;
+      r = await membersUp(store, {
+        team: values.team,
+        roles: list(values.role),
+        count: Number(values.count ?? 1),
+        agent: values.agent ?? "claude",
+        term: values.term ?? "tmux",
+        group: values.group ?? defaultGroup(store.root),
+      });
+      startWorker(store, plan);
+    } else if (sub === "down") {
+      r = await membersDown(store, { team: values.team, names: rest.slice(1) });
+    } else {
+      throttledReconcile(store, await memberAdapters(store));
+      r = orgView(store);
+    }
+    out(r.text, r.data);
+    return 0;
+  },
+
+  note({ values, out, requireStore, text }) {
+    const store = requireStore();
+    if (!values.role || !text()) throw new UsageError(`usage: ${mshCommand("note")} --role <r> "text"|--file f [--as me]`);
+    addNote(store, values.role, text(), values.as ?? "lead");
+    out(`noted for role ${values.role}`, { ok: true });
+    return 0;
+  },
+
+  notes({ values, out, requireStore }) {
+    const store = requireStore();
+    if (!values.role) throw new UsageError(`usage: ${mshCommand("notes")} --role <r>`);
+    const text = readNotes(store, values.role, 100_000);
+    out(text || `no notes for role ${values.role}`, { role: values.role, notes: text });
+    return 0;
+  },
+
+  async ask({ values, out, requireStore, startWorker, text }) {
+    const store = requireStore();
+    if (!values.role || !text()) throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
+    const question = addQuestion(store, values.role, text(), callerOf(values.as, values.session), values.wait);
+    if (!question) throw new UsageError("no graph");
+    const { id, planId: plan } = question;
+    startWorker(store, plan);
+    if (!values.wait) {
+      out(`asked ${id}. the answer is sent to you and added to the ${values.role} notes. check: ${mshCommand("show")} ${id}`, { id });
+      return 0;
+    }
+    const deadline = Date.now() + Number(values.timeout ?? 600) * 1000;
+    for (;;) {
+      const ns = questionState(store, question);
+      if (ns.kind === "replanned") throw new UsageError(`the plan was replaced while waiting for ${id}`);
+      if (ns.kind === "removed") throw new UsageError(`question ${id} was removed or replaced while waiting`);
+      if (ns.answered) {
+        out(`${id} ${ns.status}:\n${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
+        return 0;
+      }
+      if (Date.now() >= deadline) {
+        out(`no answer yet for ${id}. check later: ${mshCommand("show")} ${id}`, { id, status: ns?.status });
+        return 0;
+      }
+      await sleep(1000);
+    }
+  },
+
+  async org({ out, requireStore }) {
+    const store = requireStore();
+    throttledReconcile(store, await memberAdapters(store));
+    const r = orgView(store);
+    out(r.text, r.data);
+    return 0;
+  },
+
+  move({ rest, values, out, requireStore }) {
+    const store = requireStore();
+    if (!values.team) throw new UsageError(`usage: ${mshCommand("move")} <member> --team <t> [--role r]`);
+    const r = moveMember(store, needId(rest), values.team, values.role ? list(values.role) : undefined);
+    out(r.text, r.data);
+    return 0;
+  },
+
+  next({ rest, values, out, requireStore }) {
+    const store = requireStore();
+    if (values.all) return nextForClient(store, {
+      client: values.client, limit: values.limit, subagent: values.subagent, provider: values.provider, workflow: values.workflow === true,
+    }, out);
+    if (values.provider !== undefined) throw new UsageError("--provider requires next --all");
+    if (values.workflow) throw new UsageError("--workflow requires next --all --client t3code");
+    if (values.limit !== undefined) throw new UsageError("--limit requires next --all");
+    if (values.subagent !== undefined) throw new UsageError("--subagent requires next --all");
+    const task = claimNext(store, { only: rest[0] });
+    if (!task) {
+      out("no agent node is ready", { task: null });
+      return 0;
+    }
+    out(renderTask(task), { task, commands: finishCommands(task) });
+    return 0;
+  },
+
+  async done({ rest, values, out, requireStore, startWorker, fileText }) {
+    const store = requireStore();
+    const id = needId(rest);
+    const events = store.events();
+    const before = deriveState(events);
+    // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file을 읽지 않고 끝낸다.
+    const claim = claimOf(before, id, values.claim, values.takeover, values.plan, "done");
+    const summary = fileText() ?? values.summary;
+    let result: unknown;
+    const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
+    if (raw !== undefined) {
+      try {
+        result = JSON.parse(raw);
+      } catch (e) {
+        throw new UsageError(`--result is not valid JSON: ${(e as Error).message}`);
+      }
+    }
+    // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
+    const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
+    startWorker(store, currentPlan(events)?.id);
+    if (r.failed) {
+      out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
+      return 1;
+    }
+    await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+    out(`${id} done. next: ${mshCommand("wait")}`, { ok: true });
+    return 0;
+  },
+
+  fail({ rest, values, out, requireStore, startWorker, fileText }) {
+    const store = requireStore();
+    const id = needId(rest);
+    const events = store.events();
+    const claim = claimOf(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
+    failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
+    startWorker(store, currentPlan(events)?.id);
+    out(`${id} failed`, { ok: true });
+    return 0;
+  },
+};
+
+/**
+ * 명령을 부른 멤버 세션: 이름(--as, 없으면 MSHR_MEMBER)과 세션 id(--session, 없으면 그 멤버 터미널의 MSHR_SESSION).
+ * 둘 다 없으면 리드다. 세션 id의 해석은 core가 한다.
+ */
+function callerOf(as: string | undefined, session: string | undefined): Caller | undefined {
+  const name = as ?? process.env.MSHR_MEMBER;
+  if (name === undefined) return undefined;
+  const sid = session ?? (process.env.MSHR_MEMBER === name ? process.env.MSHR_SESSION : undefined);
+  return { name, ...(sid ? { session: sid } : {}) };
+}
+
+/** msh ask로 만든 질문 노드가 끝나면 물어본 멤버의 터미널에 답을 넣어 준다. */
+async function deliverAnswer(store: Store, node: NodeSpec | undefined, id: string, answer: string): Promise<void> {
+  if (!node?.askedBy) return;
+  // 물어본 그 세션에만 보낸다 (같은 이름의 새 세션은 그 질문을 모른다).
+  const m = currentSession(loadMembers(store), { name: node.askedBy, session: node.askedSession });
+  if (!m?.term || !m.target) return;
+  try {
+    const adapter = await adapterFor(m.term);
+    adapter.send(m.target, `[msh] Answer to your question ${id}: ${answer.replace(/\s+/g, " ").slice(0, 600)}`);
+  } catch {
+    // 전달 실패: msh show로 볼 수 있다
+  }
+}
+
+/** 멤버가 맡은 노드가 풀렸다: 하던 일을 멈추고 다시 받으라고 알린다. */
+export async function tellReleased(store: Store, id: string, by: string | undefined, session: string | undefined): Promise<void> {
+  if (!by) return;
+  // 배정을 쥐었던 그 세션의 터미널에만 알린다.
+  const m = currentSession(loadMembers(store), { name: by, session });
+  if (!m?.term || !m.target) return;
+  try {
+    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
+  } catch {
+    // 전달 실패: 멤버가 done 할 때 거절된다
+  }
+}
+
+/**
+ * done/fail의 배정: --claim의 token, 또는 --takeover(리드가 지금 맡아서 끝낸다).
+ * 노드가 없거나 agent 노드가 아니면 여기서 끝낸다 (파일을 읽기 전에).
+ */
+function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined, planId: string | undefined, verb: "done" | "fail"): Claim {
+  if (state.graph?.nodes[id]?.agent === undefined || !state.nodes.has(id)) throw new UsageError(`not an agent node: ${id}`);
+  if (claim !== undefined && take) throw new UsageError("give either --claim or --takeover, not both");
+  // 파일을 읽기 전에 배정부터 본다 (지난 배정이면 Refusal). core가 잠금 안에서 한 번 더 확인한다.
+  if (claim !== undefined || take) {
+    if (take && (!planId || !validPlanId(planId))) {
+      throw new UsageError(`--takeover requires --plan <id> from the task you reviewed. Check ${mshCommand("task")} ${id} before taking it over.`);
+    }
+    if (!take && planId !== undefined) throw new UsageError("--plan is only used with --takeover");
+    const assignment: Claim = claim !== undefined ? { claim } : { takeover: true, planId: planId! };
+    checkAssignment(state, id, assignment, verb);
+    return assignment;
+  }
+  const ns = state.nodes.get(id)!;
+  throw new UsageError(
+    `${mshCommand("done")}/fail needs the claim token of your assignment: --claim <token> (${mshCommand("next")} and ${mshCommand("work")} print the exact command). ` +
+      `To finish ${id} yourself (it is ${ns.status}${ns.claimedBy ? `, held by ${ns.claimedBy}` : ""}), review ${mshCommand("task")} ${id} and use --takeover --plan <id>.`,
+  );
+}
+
+/** 터미널 그룹 이름: 프로젝트마다 따로 (tmux 세션 이름에 못 쓰는 . 과 : 는 바꾼다). */
+function defaultGroup(root: string): string {
+  const base = root.split(/[\\/]/).filter(Boolean).pop() ?? "project";
+  return `mshr-${base.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+}
