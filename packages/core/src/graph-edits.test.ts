@@ -1,3 +1,5 @@
+import { claimNext, completeAgent } from "./agent.js";
+import { runWorker } from "./engine.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,4 +64,15 @@ it("replaces the question identity even when a patch copies the old spec", () =>
   const node = deriveState(store.events()).graph!.nodes[q.id]!;
   applyEdits(store, [{ op: "replace", id: q.id, node: { ...node, agent: "second" } }]);
   expect(questionState(store, q).kind).toBe("removed");
+});
+
+it("asks a fresh question even when both the id and wording are reused", async () => {
+  const q = addQuestion(store, "qa", "Status?")!;
+  await runWorker(store);
+  completeAgent(store, q.id, { claim: claimNext(store, { only: q.id })!.claim!, summary: "blocked" });
+  applyEdits(store, [{ op: "remove", id: q.id }]);
+  const second = addQuestion(store, "qa", "Status?")!;
+  expect(second.id).toBe(q.id);
+  await runWorker(store);
+  expect(questionState(store, second)).toMatchObject({ status: "ready", answered: false });
 });

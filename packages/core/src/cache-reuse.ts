@@ -29,7 +29,7 @@ export interface CacheLookup {
 export function cacheLookup(store: Store, state: GraphState, id: string, runner: ResolvedRunner | null): CacheLookup {
   const graph = state.graph!;
   const node = graph.nodes[id]!;
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id);
   const key = keyOf(material);
   // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
   const forced = state.nodes.get(id)?.force === true;

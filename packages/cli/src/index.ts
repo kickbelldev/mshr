@@ -42,6 +42,7 @@ import {
   transition,
   checkAssignment,
   MissingResult,
+  hasCurrentLog,
   publicNodeState,
   type Claim,
   type Caller,
@@ -747,7 +748,7 @@ async function main(argv: string[]): Promise<number> {
       if (values.log) {
         let log = "";
         try {
-          log = readFileSync(store.logPath(id), "utf8");
+          if (hasCurrentLog(ns)) log = readFileSync(store.logPath(id), "utf8");
         } catch {
           // 아직 로그 없음
         }

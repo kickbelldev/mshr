@@ -152,3 +152,46 @@ describe("re-evaluation during a run", () => {
     expect(store.events().filter((e) => e.type === "start")).toHaveLength(2);
   });
 });
+
+describe("cache identity", () => {
+  const state = () => deriveState(store.events());
+  it("separates MSHR_NODE, report and fingerprint, but ignores a title change", async () => {
+    const run = 'echo "$MSHR_NODE"; echo AAA; echo BBB';
+    const check = async (id: string, opts: Partial<GraphSpec["nodes"][string]>) => {
+      plan({ version: 1, nodes: { [id]: { run, inputs: [], ...opts } } });
+      await runWorker(store);
+      return state().nodes.get(id)!;
+    };
+    expect((await check("alpha", {})).summary).toContain("alpha");
+    expect((await check("beta", {})).summary).toContain("beta");
+    expect((await check("beta", { title: "Beta" })).status).toBe("cached");
+    expect((await check("beta", { report: "AAA" })).summary).toBe("exit 0\nAAA");
+    expect((await check("beta", { report: "BBB" })).summary).toBe("exit 0\nBBB");
+    expect((await check("beta", { report: "BBB", fingerprint: "exit" })).status).toBe("succeeded");
+  });
+
+  it("updates a cached consumer when only the selected report changes", async () => {
+    for (const report of ["AAA", "BBB"]) {
+      plan({ version: 1, nodes: {
+        a: { run: "echo AAA; echo BBB", report, inputs: [] },
+        b: { run: 'cat "$MSHR_UPSTREAM"', needs: ["a"], inputs: [] },
+      } });
+      await runWorker(store);
+      expect(state().nodes.get("b")!.summary).toContain(report);
+    }
+  });
+
+  it("omits a skipped dependency's output from an earlier plan", async () => {
+    plan({ version: 1, nodes: { a: { run: "echo OLD" } } });
+    await runWorker(store);
+    plan({ version: 1, nodes: {
+      flag: { run: 'echo false > "$MSHR_RESULT"', result: "bool" },
+      a: { run: "echo NEW", needs: ["flag"], when: { from: "flag" } },
+      b: { agent: "review", needs: ["a","flag"] },
+    } });
+    await runWorker(store);
+    const upstream = claimNext(store)!.upstream;
+    expect(upstream[0]?.status).toBe("skipped");
+    expect(upstream[0]?.log).toBeUndefined();
+  });
+});

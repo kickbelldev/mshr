@@ -33,7 +33,11 @@ export function hashOutputs(root: string, patterns: string[]): string | null {
 
 /** 캐시 키를 이루는 것들. msh why가 지난번과 비교해 무엇이 바뀌었는지 보여 준다. */
 export interface KeyMaterial {
-  v: 1;
+  v: 1 | 2;
+  id?: string;
+  questionId?: string;
+  report?: string;
+  fingerprint?: NodeSpec["fingerprint"];
   run: string | null;
   agent: string | null;
   cwd: string | null;
@@ -58,8 +62,9 @@ export function cacheKey(
   node: NodeSpec,
   depOutputs: Record<string, string>,
   runner: Pick<ResolvedRunner, "command" | "modelEnv"> | string | null = null,
+  id?: string,
 ): string {
-  return keyOf(keyMaterial(root, node, depOutputs, runner));
+  return keyOf(keyMaterial(root, node, depOutputs, runner, id));
 }
 
 export function keyOf(material: KeyMaterial): string {
@@ -71,6 +76,7 @@ export function keyMaterial(
   node: NodeSpec,
   depOutputs: Record<string, string>,
   runner: Pick<ResolvedRunner, "command" | "modelEnv"> | string | null = null,
+  id?: string,
 ): KeyMaterial {
   // The public command-only overload predates graph/team runner inheritance.
   const command = typeof runner === "string" ? runner : runner?.command ?? null;
@@ -79,7 +85,12 @@ export function keyMaterial(
     : runner?.modelEnv;
   const result = resultSpec(node);
   return {
-    v: 1,
+    v: 2,
+    // 명령의 MSHR_NODE와 에이전트 프롬프트에 노드 id가 들어간다.
+    id,
+    questionId: node.questionId,
+    report: node.report,
+    fingerprint: node.fingerprint ?? "log",
     run: node.run ?? null,
     agent: node.agent ?? null,
     cwd: node.cwd ?? null,

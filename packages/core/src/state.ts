@@ -1,3 +1,4 @@
+import { sha256 } from "./hash.js";
 import { currentPlan } from "./plan.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
@@ -113,6 +114,8 @@ function reach(e: TimedEvent): string[] | undefined {
     case "reset":
     case "patch":
       return undefined;
+    case "claim":
+      return [e.id, ...(e.reset ?? [])];
     case "release":
     case "requeue":
       return e.ids;
@@ -240,6 +243,15 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         // 리드의 takeover는 실패했거나 누가 쥐고 있던 노드도 가져온다 (이전 배정은 끝난다).
         const from = e.takeover ? ["ready", "failed", "claimed"] : ["ready"];
         if (!from.includes(ns.status)) break;
+        if (e.takeover && e.reset?.length) {
+          rev++;
+          for (const id of e.reset) {
+            const prev = nodes.get(id);
+            if (!prev) continue;
+            const keep = unfinishedRerun(prev);
+            nodes.set(id, requeue(prev, keep, keep ? prev.note : undefined));
+          }
+        }
         nodes.set(e.id, {
           status: "claimed",
           ...(unfinishedRerun(ns) ? { force: true } : {}),
@@ -360,11 +372,16 @@ export interface Upstream {
   log?: string;
 }
 
+/** 지난 계획에서 같은 id가 남긴 파일은 현재 실행의 출력이 아니다. */
+export function hasCurrentLog(ns: NodeState): boolean {
+  return ns.status === "running" || ns.status === "cached" || ns.status === "succeeded" || (ns.status === "failed" && ns.outputHash !== undefined);
+}
+
 /** 노드가 기다리는 노드들의 상태·요약·결과. logOf를 주면 run 노드의 출력 파일 경로도 붙인다. */
 export function upstreamOf(state: GraphState, id: string, logOf?: (dep: string) => string | undefined): Upstream[] {
   return (state.graph?.nodes[id]?.needs ?? []).map((dep) => {
     const ns = state.nodes.get(dep);
-    const log = logOf && state.graph?.nodes[dep]?.run !== undefined ? logOf(dep) : undefined;
+    const log = logOf && ns && hasCurrentLog(ns) && state.graph?.nodes[dep]?.run !== undefined ? logOf(dep) : undefined;
     return {
       id: dep,
       status: ns?.status ?? "pending",
@@ -378,7 +395,14 @@ export function upstreamOf(state: GraphState, id: string, logOf?: (dep: string) 
 export function depOutputs(state: GraphState, id: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const dep of state.graph?.nodes[id]?.needs ?? []) {
-    out[dep] = state.nodes.get(dep)?.outputHash ?? "";
+    const ns = state.nodes.get(dep);
+    // 대화형 실패와 건너뜀은 출력 파일이 없어도 하위에 서로 다른 상태와 요약을 전달한다.
+    if (ns?.status === "failed" || ns?.status === "skipped") {
+      const exitOnly = state.graph?.nodes[dep]?.fingerprint === "exit" && ns.outputHash !== undefined;
+      out[dep] = sha256(JSON.stringify([ns.status, ns.outputHash, exitOnly ? null : ns.summary]));
+    } else {
+      out[dep] = ns?.outputHash ?? "";
+    }
   }
   return out;
 }

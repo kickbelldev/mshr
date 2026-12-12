@@ -43,6 +43,11 @@ const MAX_FILES = 8;
 /** 두 키 재료의 차이를 사람이 읽을 문장으로. */
 export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] {
   const out: string[] = [];
+  if (before.v !== after.v) out.push("the cache key format changed");
+  if (before.id !== after.id) out.push("the node id changed");
+  if (before.questionId !== after.questionId) out.push("a new question was asked");
+  if (before.report !== after.report) out.push("the report pattern changed");
+  if (before.fingerprint !== after.fingerprint) out.push("the output fingerprint changed");
   if (before.run !== after.run) out.push("the command changed");
   if (before.agent !== after.agent) out.push("the instruction changed");
   if (before.result !== after.result || before.planner !== after.planner) out.push("the required JSON result changed");
@@ -119,7 +124,7 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
   const whenWhy = waitingFor.length === 0 ? whenSkipReason(state, id) : null;
   const runner = resolveNodeRunner(graph, node);
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner);
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id);
   const key = keyOf(material);
   const reasons: string[] = [];
   let upToDate = false;

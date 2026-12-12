@@ -626,6 +626,8 @@ function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec
             }
           }
           if (ok) {
+            // 같은 로그라도 report가 선택한 요약이 바뀌면 하위가 읽는 값이 달라진다.
+            if (node.report && node.fingerprint !== "exit") outputHash = sha256(JSON.stringify([outputHash, summary]));
             // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
