@@ -108,6 +108,20 @@ describe("map view in a browser", () => {
     await page.close();
   });
 
+  it("selects timeline rows with the keyboard and announces selection", async () => {
+    const page = await open(400, 600);
+    const row = page.locator(".mm-tl-row").nth(1);
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await page.locator('.mm-node.sel[data-node="b"]').waitFor();
+    expect(await row.getAttribute("aria-pressed")).toBe("true");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await page.locator('.mm-node.sel[data-node="c"]').waitFor();
+    expect(await row.getAttribute("aria-pressed")).toBe("false");
+    await page.close();
+  });
+
   it("keeps the focused last node visible when the details panel changes the graph direction", async () => {
     const page = await open(1060, 550);
     await waitForDirection(page, "right");

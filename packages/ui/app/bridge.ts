@@ -26,6 +26,7 @@ export class MapState {
   args: MapTarget = {};
   view: MapView = { map: null, live: false, message: "Waiting for the graph…" };
   projects: string[] = [];
+  private lastSuccess?: number;
   /** 마지막 조회만 화면과 타이머를 바꾼다 (패널과 같은 규칙, @mshr/core/latest). */
   readonly reads = new Latest();
 
@@ -78,7 +79,12 @@ export class MapState {
   }
 
   failed(err: unknown): number {
-    if (!this.view.map) this.view = { map: null, live: false, message: this.unreadable(err) };
+    if (this.view.map) {
+      const at = this.lastSuccess === undefined ? "" : " Last updated " + new Date(this.lastSuccess).toLocaleTimeString() + ".";
+      this.view = { ...this.view, live: false, message: "Could not refresh." + at + " Retrying in 10 seconds." };
+    } else {
+      this.view = { map: null, live: false, message: this.unreadable(err) };
+    }
     return 10000;
   }
 
@@ -97,6 +103,7 @@ export class MapState {
     const { fellBack } = this.aim(result);
     const map = data.map ?? null;
     const ok = !!map && Array.isArray(map.nodes);
+    if (ok) this.lastSuccess = Date.now();
     const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || "No graph yet.";
     this.view = { map: ok ? map : null, target: ok ? { ...this.args } : undefined, live: !!data.live, message };
     return { ...this.view, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
@@ -216,7 +223,12 @@ export function connect(el: HTMLElement, version: string): void {
     if (m.method === "ui/notifications/host-context-changed") {
       Object.assign(host, m.params);
       applyTheme();
+      draw(true);
       return;
+    }
+    if (m.method === "ui/resource-teardown") {
+      clearTimeout(timer);
+      state.reads.supersede();
     }
     if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} }); // ping, ui/resource-teardown 등
   });

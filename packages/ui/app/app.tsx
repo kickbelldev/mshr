@@ -18,7 +18,7 @@ export interface Controls {
   onPick?: (project: string) => void;
   onRefresh?: () => void;
   onSidePanel?: () => void;
-  /** 그래프를 못 그릴 때 보여 줄 말 (그래프가 아직 없음, 조회 실패). 이때도 프로젝트 선택과 새로 고침은 남는다. */
+  /** 그래프가 없거나 마지막 조회에 실패했을 때 보여 줄 말. 이때도 프로젝트 선택과 새로 고침은 남는다. */
   message?: string;
 }
 
@@ -192,6 +192,7 @@ function Header({ data, controls, selected, onGoTo }: { data: MapData; controls:
         </p>
       </div>
       <Actions controls={controls} />
+      {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
       <div class="mm-progress">
         <div class="mm-progress-top">
           <b>
@@ -404,11 +405,11 @@ function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: M
         </div>
       </div>
       {rows.map((n) => (
-        <div key={n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
+        <button type="button" key={n.id} aria-pressed={selected === n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
           <span class="mm-tl-label" title={n.id}>
             {n.title ?? n.id}
           </span>
-          <div class="mm-tl-track">
+          <span class="mm-tl-track">
             {ticks.map((t) => (
               <i class="mm-grid" style={{ left: pct(t) }} />
             ))}
@@ -426,8 +427,8 @@ function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: M
                 />
               );
             })}
-          </div>
-        </div>
+          </span>
+        </button>
       ))}
     </div>
   );
