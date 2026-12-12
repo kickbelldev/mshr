@@ -5,7 +5,7 @@ import { ancestors, isDynamicEach } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { applyPatch, PatchError } from "./patch.js";
 import { resolveNodeRunner } from "./runners.js";
-import { isOk, launchable, type GraphState } from "./state.js";
+import { isDepSatisfied, isOk, launchable, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { Condition, GraphSpec, PatchOp } from "./types.js";
 
@@ -134,7 +134,7 @@ export function nextReshape(state: GraphState, skip: { has(key: string): boolean
   for (const [id, node] of Object.entries(graph.nodes)) {
     if (!isDynamicEach(node.each) || state.nodes.get(id)?.status !== "pending") continue;
     // {이름}이 든 need는 다른 템플릿: 그 템플릿이 먼저 펼쳐져야 같은 항목의 노드를 가리킬 수 있다.
-    if (!(node.needs ?? []).every((d) => (d.includes("{") ? !(d in graph.nodes) : ok(d)))) continue;
+    if (!(node.needs ?? []).every((d) => (d.includes("{") ? !(d in graph.nodes) : isDepSatisfied(graph, state.nodes, d)))) continue;
     const r = fromList(state, id, node.each.from, node.each.path);
     if ("reason" in r) return { failNode: id, key: `fail:${id}`, reason: r.reason };
     const key = `expand:${id}:${r.listHash}`;
@@ -142,7 +142,7 @@ export function nextReshape(state: GraphState, skip: { has(key: string): boolean
   }
   // 다시 펼치기: from의 목록이 바뀜.
   for (const [id, rec] of Object.entries(graph.templates ?? {})) {
-    if (!isDynamicEach(rec.node.each) || !ok(rec.node.each.from)) continue;
+    if (!isDynamicEach(rec.node.each) || !isDepSatisfied(graph, state.nodes, rec.node.each.from)) continue;
     const r = fromList(state, id, rec.node.each.from, rec.node.each.path);
     if ("reason" in r) {
       const value = valueAt(state.nodes.get(rec.node.each.from)?.result, rec.node.each.path);

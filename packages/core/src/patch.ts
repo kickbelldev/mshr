@@ -144,9 +144,15 @@ function expand(
   }
   const old = record?.instances ?? [];
   const made = new Map<string, NodeSpec>();
-  for (const entry of op.entries) {
+  const positions = new Map<string, number>();
+  for (const [index, entry] of op.entries.entries()) {
     const [nid, node] = instantiate(op.id, spec, entry);
-    if (made.has(nid)) continue; // 같은 id로 모이는 항목은 하나만
+    const first = positions.get(nid);
+    if (first !== undefined) {
+      errors.push({ node: op.id, message: `duplicate node id "${nid}" at items ${first} and ${index + 1}; use a unique field or {index} in the template id` });
+      return;
+    }
+    positions.set(nid, index + 1);
     if (nid in nodes && !old.includes(nid)) {
       errors.push({ node: nid, message: `expanding ${op.id} would overwrite an existing node` });
       return;
