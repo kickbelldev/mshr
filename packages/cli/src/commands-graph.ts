@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 import {
   deriveState,
   pollWait,
+  runOutcome,
   readCursor,
   applyEdits,
   updateBudget,
@@ -21,6 +22,7 @@ import {
   describeBudget,
   overBudget,
   buildMapData,
+  hasCurrentLog,
   publicNodeState,
   editTeam,
   keptRefPrefix,
@@ -106,7 +108,7 @@ export const graphCommands: Record<string, CommandHandler> = {
   },
 
   plan({ rest, values, json, out, openOrInit }) {
-    return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out);
+    return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out, values.strict);
   },
 
   async run({ values, out, requireStore, startWorker }) {
@@ -118,6 +120,11 @@ export const graphCommands: Record<string, CommandHandler> = {
       await workerMain(store, {}, plan);
       const events = store.events();
       const state = deriveState(events);
+      if (values.strict) {
+        const outcome = runOutcome(state);
+        out(renderStatus(state, events), { ...statusJson(state), outcome });
+        return outcome === "done" ? 0 : outcome === "failed" ? 1 : 3;
+      }
       out(renderStatus(state, events), statusJson(state));
     } else {
       startWorker(store, plan);
@@ -292,7 +299,7 @@ export const graphCommands: Record<string, CommandHandler> = {
     if (values.log) {
       let log = "";
       try {
-        log = readFileSync(store.logPath(id), "utf8");
+        if (hasCurrentLog(ns)) log = readFileSync(store.logPath(id), "utf8");
       } catch {
         // 아직 로그 없음
       }

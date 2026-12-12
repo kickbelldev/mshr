@@ -102,6 +102,10 @@ async function main(argv: string[]): Promise<number> {
   if (values.version) return console.log(VERSION), 0;
   if (!command) return console.log(HELP), 0;
   if (values.help) return console.log(helpFor(command)), 0;
+  if (values.strict && command !== "plan" && !(command === "run" && values.foreground))
+    throw new UsageError("--strict requires plan or run --foreground");
+  if (values.timeout !== undefined && (!Number.isFinite(Number(values.timeout)) || Number(values.timeout) < 0))
+    throw new UsageError("--timeout must be a non-negative number of seconds");
   graphName();
 
   const context = commandContext(command, rest, values, explicitDir, explicitGraph || hasInheritedGraph || explicitDir !== undefined);

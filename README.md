@@ -48,6 +48,39 @@ mshr는 에이전트가 아니라 에이전트가 쓰는 도구라서, 에이전
 
 그다음 에이전트에게 "빌드와 테스트를 mshr로 돌려 줘"처럼 말하면 에이전트가 그래프를 쓰고 실행한다.
 
+## 1분 안에 캐시와 실패 복구 확인하기
+
+Node.js와 `msh`가 있으면 빈 임시 폴더에서 바로 실행할 수 있다. 아래 명령은 macOS와 Linux용이다.
+
+```sh
+cd "$(mktemp -d)"
+printf 'ok' > input.txt
+cat > mshr.yaml <<'YAML'
+version: 1
+nodes:
+  read:
+    run: cat input.txt
+    inputs: [input.txt]
+  check:
+    run: grep -q ok input.txt
+    needs: [read]
+    inputs: [input.txt]
+  independent:
+    run: echo independent
+    inputs: []
+YAML
+msh plan --strict
+msh run --foreground                 # 세 노드 모두 실행
+msh run --foreground                 # 세 노드 모두 캐시 적중
+printf 'bad' > input.txt
+msh run --foreground                 # read와 check만 다시 실행하고 check 실패
+msh why check
+printf 'ok again' > input.txt
+msh run --foreground --strict        # check 복구, independent는 계속 캐시 적중
+```
+
+`plan --strict`는 알 수 없는 노드 필드를 오류로 처리한다. 기본 모드에서는 경고만 표시한다. CI에서 `run --foreground --strict --json`을 쓰면 `outcome`에 따라 완료는 0, 필수 작업 또는 그래프 확장 실패는 1, 배정 대기 등 미완료는 3으로 종료한다. 기존 명령의 기본 종료 코드는 유지된다.
+
 ## 써 보기
 
 ```sh
@@ -75,17 +108,16 @@ msh map --open       # 실행 지도: 그래프, 시도별 시간 막대, 요약
 version: 1
 nodes:
   install:
-    run: pnpm install
-    inputs: [package.json, pnpm-lock.yaml]
+    run: pnpm install --frozen-lockfile  # 설치 폴더가 지워져도 복원하도록 매번 확인
   build:
     run: pnpm build
     needs: [install]
-    inputs: ["src/**", tsconfig.json]
+    inputs: ["src/**", tsconfig.json, package.json, pnpm-lock.yaml]
     outputs: ["dist/**"]     # test가 dist/를 읽으므로, 빌드 결과가 바뀌면 test가 다시 돈다
   test:
     run: pnpm test
     needs: [build]
-    inputs: ["src/**", "test/**"]
+    inputs: ["src/**", "test/**", package.json, pnpm-lock.yaml]
     optional: true           # 실패해도 review가 원인을 정리할 수 있게 막지 않는다
   review:
     agent: 테스트 결과를 보고 실패 원인을 정리해라.
@@ -147,6 +179,8 @@ nodes:
 | `team` | 팀 이름 | 이 노드를 맡는 팀 (기능 단위). 그 팀 멤버가 처리한다. |
 | `role` | 역할 이름 | 필요한 역할 (frontend, backend 같은 직무). 팀이 없으면 이 역할을 가진 어느 팀 멤버든 맡는다. |
 | `review` | 역할 이름 | 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 `<id>-review` 노드를 붙인다. |
+
+동적 목록에는 영문 소문자와 숫자 위주의 고유 키를 권장한다. 예를 들어 `src/a.ts`와 `src-a.ts`는 같은 ID로 바뀐다. 충돌하면 두 항목의 순번과 ID를 표시하고 확장을 멈춘다. 순서가 고정된 목록은 `{index}`를 써도 된다.
 
 ### 그래프 필드
 

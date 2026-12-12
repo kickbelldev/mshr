@@ -1,3 +1,4 @@
+import { descendants } from "./graph.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import type { Event } from "./events.js";
@@ -117,7 +118,12 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       if (!["ready", "failed", "claimed"].includes(ns.status)) {
         throw new Refusal("not-ready", `node ${cmd.id} is ${ns.status}; only a ready, claimed or failed node can be taken over`);
       }
-      return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true }];
+      // 선택 노드가 실패한 뒤에는 이미 그 실패를 읽은 작업이 있을 수 있다.
+      // 배정과 무효화를 한 이벤트로 기록해야 도중에 멈춰도 옛 결과가 남지 않는다.
+      const reset = ns.status === "failed" && state.graph!.nodes[cmd.id]!.optional
+        ? [...descendants(state.graph!, [cmd.id])].filter((id) => id !== cmd.id)
+        : [];
+      return [{ type: "claim", id: cmd.id, token: cmd.token, workspace: null, takeover: true, ...(reset.length ? { reset } : {}) }];
     }
     case "revoke": {
       // 세션으로 거둘 때는 명시적인 세션 id만 받는다 (없음을 "세션 없는 배정 = 리드"와 같게 읽지 않는다).

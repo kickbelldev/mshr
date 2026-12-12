@@ -34,6 +34,7 @@ export function Header({ data, controls, selected, onGoTo }: { data: MapData; co
         </p>
       </div>
       <Actions controls={controls} />
+      {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
       <div class="mm-progress">
         <div class="mm-progress-top">
           <b>

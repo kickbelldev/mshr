@@ -29,21 +29,21 @@ version: 1
 nodes:
   install:
     run: npm ci
-    inputs: [package.json, package-lock.json]
+    # Recreate missing dependencies even when the lockfile is unchanged.
   build:
     run: npm run build
     needs: [install]
-    inputs: ["src/**", tsconfig.json]
+    inputs: ["src/**", tsconfig.json, package.json, package-lock.json]
     outputs: ["dist/**"]            # tests read dist/, so they rerun when it changes
   lint:
     run: npm run lint
     needs: [install]
-    inputs: ["src/**"]
+    inputs: ["src/**", package.json, package-lock.json]
     optional: true
   test:
     run: npm test
     needs: [build]
-    inputs: ["src/**", "test/**"]
+    inputs: ["src/**", "test/**", package.json, package-lock.json]
     optional: true                  # so review still runs to summarize failures
   review:
     agent: Read the test and lint summaries and list the root causes of any failures.
@@ -137,7 +137,11 @@ Try one check command by hand before `msh run`: a broken check fails every item 
 
 When the list comes from a command (files matching a pattern, items in a JSON file), make `triage` a `run` node that writes JSON to `"$MSHR_RESULT"` instead of an agent node.
 
+Use a stable unique ASCII key for each dynamic item. Different paths or non-Latin names can produce the same normalized id. A collision stops expansion and names the conflicting positions. Use `{index}` if ordering is stable.
+
 ## 2. Run and wait
+
+Use `msh plan --strict` to reject unknown node fields. For unattended checks, `msh run --foreground --strict --json` exits with 0 on completion, 1 on failure, or 3 for unfinished work such as an agent waiting for a claim. Use `msh show <id> --log` to read full command output if a summary was shortened.
 
 ```sh
 msh plan            # validate and load mshr.yaml

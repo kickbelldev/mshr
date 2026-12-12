@@ -1,3 +1,4 @@
+import { limitSummary } from "./summary-limit.js";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 
@@ -42,9 +43,9 @@ function createSummaryAccumulator(exitCode: number, report?: string) {
     },
     result() {
       const header = `exit ${exitCode}`;
-      if (picked.length) return [header, ...picked].join("\n");
+      if (picked.length) return limitSummary([header, ...picked].join("\n"));
       const tail = useful.filter((line) => !errors.has(line.trim()));
-      return [header, ...errors, ...(errors.size && tail.length ? ["..."] : []), ...tail].join("\n");
+      return limitSummary([header, ...errors, ...(errors.size && tail.length ? ["..."] : []), ...tail].join("\n"));
     },
   };
 }

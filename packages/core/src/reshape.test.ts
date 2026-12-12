@@ -122,6 +122,26 @@ describe("each.from: expanding from a result", () => {
     expect(statuses()).toMatchObject({ join: "succeeded", "work-b": "succeeded" });
   });
 
+  it.each([["한글", "영어"], ["src/a.ts", "src-a.ts"]])("rejects colliding ids for %s and %s before starting any item", async (a, b) => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: a }, { name: b }] }));
+    plan(graph());
+    await run();
+    expect(statuses()).toEqual({ list: "succeeded", "work-{name}": "failed", join: "blocked" });
+    expect(state().nodes.get("work-{name}")!.summary).toMatch(/duplicate node id .*items 1 and 2/);
+    expect(waitReason(state(), store.events(), 0, true)).toBe("failed");
+  });
+
+  it("expands after an optional check fails, but still requires the list", async () => {
+    writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "a" }] }));
+    const g = graph();
+    g.nodes.lint = { run: "exit 1", optional: true };
+    g.nodes["work-{name}"]!.needs = ["lint"];
+    plan(g);
+    await run();
+    expect(statuses()).toMatchObject({ lint: "failed", "work-a": "succeeded", join: "succeeded" });
+    expect(waitReason(state(), store.events(), 0, true)).toBe("done");
+  });
+
   it("re-expands when the list changes, keeping unchanged items cached", async () => {
     writeFileSync(join(root, "list.json"), JSON.stringify({ items: [{ name: "a" }, { name: "b" }] }));
     plan(graph());

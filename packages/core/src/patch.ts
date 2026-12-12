@@ -1,3 +1,4 @@
+import { runnerName } from "./runners.js";
 import { randomUUID } from "node:crypto";
 import { decide } from "./assign.js";
 import { descendants, expandReviews, expandTemplates, instantiate, isDynamicEach, validateGraph, type ValidationError } from "./graph.js";
@@ -144,9 +145,15 @@ function expand(
   }
   const old = record?.instances ?? [];
   const made = new Map<string, NodeSpec>();
-  for (const entry of op.entries) {
+  const positions = new Map<string, number>();
+  for (const [index, entry] of op.entries.entries()) {
     const [nid, node] = instantiate(op.id, spec, entry);
-    if (made.has(nid)) continue; // 같은 id로 모이는 항목은 하나만
+    const first = positions.get(nid);
+    if (first !== undefined) {
+      errors.push({ node: op.id, message: `duplicate node id "${nid}" at items ${first} and ${index + 1}; use a unique field or {index} in the template id` });
+      return;
+    }
+    positions.set(nid, index + 1);
     if (nid in nodes && !old.includes(nid)) {
       errors.push({ node: nid, message: `expanding ${op.id} would overwrite an existing node` });
       return;
@@ -218,6 +225,17 @@ function patchLocked(store: Store, ops: PatchOp[], rev?: number): PatchResult {
     return result;
   }
   const result = applyPatch(state.graph, ops);
+  // 팀 기본 러너를 바꾸는 편집도 포함한다. 이미 끝난 작업과 병합 시 유지할 배정은 그대로 둔다.
+  const reset = new Set(result.reset);
+  const retained = new Set(ops.flatMap((op) => op.op === "assign" && op.keepClaim ? [op.id] : []));
+  for (const [id, ns] of state.nodes) {
+    if (ns.status !== "ready" && ns.status !== "claimed" && ns.status !== "running") continue;
+    if (ns.status === "claimed" && retained.has(id)) continue;
+    const before = state.graph.nodes[id]!;
+    const after = result.graph.nodes[id];
+    if (after && before.agent !== undefined && runnerName(state.graph, before) !== runnerName(result.graph, after)) reset.add(id);
+  }
+  result.reset = [...reset];
   store.append({ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes });
   // 다른 팀으로 옮긴 노드의 배정을 거둔다 (patch 전 상태에서 본 token으로: 같은 잠금 안이라 그대로다).
   if (result.assigned.length > 0) for (const e of decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" })) store.append(e);

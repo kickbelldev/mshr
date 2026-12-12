@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -151,4 +151,70 @@ describe("re-evaluation during a run", () => {
     expect(ns.summary).toContain("2");
     expect(store.events().filter((e) => e.type === "start")).toHaveLength(2);
   });
+});
+
+describe("cache identity", () => {
+  const state = () => deriveState(store.events());
+  it("separates MSHR_NODE, report and fingerprint, but ignores a title change", async () => {
+    const run = 'echo "$MSHR_NODE"; echo AAA; echo BBB';
+    const check = async (id: string, opts: Partial<GraphSpec["nodes"][string]>) => {
+      plan({ version: 1, nodes: { [id]: { run, inputs: [], ...opts } } });
+      await runWorker(store);
+      return state().nodes.get(id)!;
+    };
+    expect((await check("alpha", {})).summary).toContain("alpha");
+    expect((await check("beta", {})).summary).toContain("beta");
+    expect((await check("beta", { title: "Beta" })).status).toBe("cached");
+    expect((await check("beta", { report: "AAA" })).summary).toBe("exit 0\nAAA");
+    expect((await check("beta", { report: "BBB" })).summary).toBe("exit 0\nBBB");
+    expect((await check("beta", { report: "BBB", fingerprint: "exit" })).status).toBe("succeeded");
+  });
+
+  it("updates a cached consumer when only the selected report changes", async () => {
+    for (const report of ["AAA", "BBB"]) {
+      plan({ version: 1, nodes: {
+        a: { run: "echo AAA; echo BBB", report, inputs: [] },
+        b: { run: 'cat "$MSHR_UPSTREAM"', needs: ["a"], inputs: [] },
+      } });
+      await runWorker(store);
+      expect(state().nodes.get("b")!.summary).toContain(report);
+    }
+  });
+
+  it("omits a skipped dependency's output from an earlier plan", async () => {
+    plan({ version: 1, nodes: { a: { run: "echo OLD" } } });
+    await runWorker(store);
+    plan({ version: 1, nodes: {
+      flag: { run: 'echo false > "$MSHR_RESULT"', result: "bool" },
+      a: { run: "echo NEW", needs: ["flag"], when: { from: "flag" } },
+      b: { agent: "review", needs: ["a","flag"] },
+    } });
+    await runWorker(store);
+    const upstream = claimNext(store)!.upstream;
+    expect(upstream[0]?.status).toBe("skipped");
+    expect(upstream[0]?.log).toBeUndefined();
+  });
+});
+
+it.runIf(process.platform !== "win32")("escalates when a process group ignores the timeout signal", async () => {
+  plan({ version: 1, nodes: { a: { run: "trap '' TERM; sleep 3; echo too-late", timeout: 0.2 } } });
+  await runWorker(store, { pollMs: 20 });
+  const node = deriveState(store.events()).nodes.get("a")!;
+  expect(node).toMatchObject({ status: "failed", exitCode: 124 });
+  expect(node.summary).not.toContain("too-late");
+  expect(node.summary).toContain("timed out");
+});
+
+it("limits combined summaries for agents without truncating the log on disk", async () => {
+  const ids = Array.from({ length: 6 }, (_, i) => "step-" + i);
+  const steps = Object.fromEntries(ids.map((id) => [id, { run: "node -e 'console.log(\"한🙂\".repeat(100000))'" }]));
+  plan({ version: 1, nodes: { ...steps, review: { agent: "compare", needs: ids } } });
+  await runWorker(store);
+  const task = claimNext(store)!;
+  expect(task.upstream.reduce((n, u) => n + u.summary.length, 0)).toBeLessThanOrEqual(16384);
+  for (const u of task.upstream) {
+    expect(u.summary).toContain("omitted");
+    expect(u.summary.isWellFormed()).toBe(true);
+    expect(readFileSync(u.log!, "utf8")).toHaveLength(300001);
+  }
 });

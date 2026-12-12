@@ -5,6 +5,16 @@ import { MapState } from "./bridge.js";
 const map = { source: "x", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [] };
 
 describe("MapState", () => {
+  it("keeps the map but suspends live status on a failed refresh, then recovers", () => {
+    const s = new MapState();
+    const ok = { structuredContent: { cwd: "/a", graph: "", live: true, map: map as never } };
+    s.take(ok);
+    const failed = s.take({ isError: true, structuredContent: { error: "offline" } });
+    expect(failed).toMatchObject({ live: false, map, again: 10000 });
+    expect(failed.message).toMatch(/Last updated.*Retrying/);
+    expect(s.take(ok)).toMatchObject({ live: true, message: undefined, again: 3000 });
+  });
+
   it("retries the graph the server selected on a map read error", () => {
     const s = new MapState();
     s.pick("/chosen");

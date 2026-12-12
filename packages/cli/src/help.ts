@@ -27,7 +27,8 @@ function buildHelp(version: string): string {
 
 Plan
   msh init                     create .mshr/ state directory
-  msh plan [file|-] [--replace]   validate and load a graph (YAML or JSON, default mshr.yaml)
+  msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
+                               --strict rejects unknown node fields
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
   msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
@@ -44,14 +45,15 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
   msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
 
 Run
-  msh run [--foreground]       evaluate the graph; ready nodes run in parallel
+  msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
+                               --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim the next agent node meant for you (no pool)
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
                                and the call that starts it in your client (they finish with msh done themselves)
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
-  msh done <id> --claim <token> [--summary s | --file f] [--output file]
+  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)

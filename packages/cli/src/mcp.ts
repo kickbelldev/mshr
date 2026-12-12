@@ -53,7 +53,7 @@ export const TOOLS = [
     title: "Run an msh command",
     description:
       "Run the msh task graph CLI in a project directory and return its output. Pass the arguments after `msh`, for example " +
-      '["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--summary","..."], ["status"]. ' +
+      '["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--claim","<token>","--summary","..."], ["status"]. ' +
       'Read the usage once with ["skill"]. Long-running commands (wait) block up to their timeout.',
     inputSchema: {
       type: "object",

@@ -606,3 +606,43 @@ describe("graph lock", () => {
     expect(existsSync(lockDir())).toBe(true);
   });
 });
+
+describe("correcting optional failures", () => {
+  const graph: GraphSpec = { version: 1, nodes: {
+    a: { agent: "check", optional: true },
+    b: { run: 'cat "$MSHR_UPSTREAM"', needs: ["a"], inputs: [] },
+    c: { agent: "review", needs: ["b"] },
+    independent: { agent: "keep this claim" },
+  } };
+  const state = () => deriveState(store.events());
+
+  it("keys the report by the failure reason, including across resets", async () => {
+    store.append({ type: "plan", graph });
+    for (const reason of ["network", "syntax", "syntax"]) {
+      store.append({ type: "reset" });
+      await runWorker(store);
+      failAgent(store, "a", { claim: claimNext(store, { only: "a" })!.claim!, reason });
+      await runWorker(store);
+      expect(state().nodes.get("b")!.summary).toContain(reason);
+    }
+    expect(status("b")).toBe("cached");
+  });
+
+  it("invalidates the whole affected branch on takeover, including a claim", async () => {
+    store.append({ type: "plan", graph });
+    await runWorker(store);
+    const independent = claimNext(store, { only: "independent" })!;
+    failAgent(store, "a", { claim: claimNext(store, { only: "a" })!.claim!, reason: "network" });
+    await runWorker(store);
+    const old = claimNext(store, { only: "c" })!;
+    const rev = state().rev;
+    completeAgent(store, "a", { takeover: true, planId: state().planId!, summary: "resolved" });
+    expect(state().rev).toBeGreaterThan(rev);
+    expect(status("b")).toBe("pending");
+    expect(() => completeAgent(store, "c", { claim: old.claim! })).toThrow(Refusal);
+    await runWorker(store);
+    expect(state().nodes.get("b")!.summary).toContain("resolved");
+    expect(status("c")).toBe("ready");
+    completeAgent(store, "independent", { claim: independent.claim! });
+  });
+});

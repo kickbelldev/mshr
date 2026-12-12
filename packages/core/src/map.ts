@@ -1,3 +1,4 @@
+import { limitSummary } from "./summary-limit.js";
 import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
@@ -120,7 +121,7 @@ export function modelOf(command: string): string | undefined {
 }
 
 const SUMMARY_LINES = 6;
-const clip = (summary: string) => summary.split("\n").slice(0, SUMMARY_LINES).join("\n");
+const clip = (summary: string) => limitSummary(summary, 1024).split("\n").slice(0, SUMMARY_LINES).join("\n");
 
 /** 열린 구간이 있는 상태와 그 구간의 종류. 노드는 이 상태에 있는 동안만 열린 구간을 가진다. */
 const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "run", claimed: "work", ready: "wait" };

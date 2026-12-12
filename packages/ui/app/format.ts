@@ -10,7 +10,7 @@ export interface Controls {
   onPick?: (project: string) => void;
   onRefresh?: () => void;
   onSidePanel?: () => void;
-  /** 그래프를 못 그릴 때 보여 줄 말 (그래프가 아직 없음, 조회 실패). 이때도 프로젝트 선택과 새로 고침은 남는다. */
+  /** 그래프가 없거나 마지막 조회에 실패했을 때 보여 줄 말. 이때도 프로젝트 선택과 새로 고침은 남는다. */
   message?: string;
 }
 

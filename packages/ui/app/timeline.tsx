@@ -48,11 +48,11 @@ export function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; 
         </div>
       </div>
       {rows.map((n) => (
-        <div key={n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
+        <button type="button" key={n.id} aria-pressed={selected === n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
           <span class="mm-tl-label" title={n.id}>
             {n.title ?? n.id}
           </span>
-          <div class="mm-tl-track">
+          <span class="mm-tl-track">
             {ticks.map((t) => (
               <i class="mm-grid" style={{ left: pct(t) }} />
             ))}
@@ -70,8 +70,8 @@ export function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; 
                 />
               );
             })}
-          </div>
-        </div>
+          </span>
+        </button>
       ))}
     </div>
   );

@@ -13,6 +13,13 @@ import { hasPendingReshape, hasPendingWork } from "./reshape.js";
 import { deriveState, isOk, isRequiredFailure, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
+/** wait의 알림 커서와 무관하게 현재 그래프 전체의 결과를 판단한다. */
+export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" {
+  if (state.failedReshapes.size || [...state.nodes.keys()].some((id) => isRequiredFailure(state.graph, state.nodes, id))) return "failed";
+  if (!state.nodes.size || hasPendingReshape(state)) return "incomplete";
+  return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
+}
+
 export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "timeout";
 
 /**
@@ -48,7 +55,7 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   }
   if (newEvents.some((e) => e.type === "budget")) return "budget";
   // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이나 적용 실패한 변경이 있으면 아직 완료가 아니다.
-  if (state.nodes.size > 0 && state.failedReshapes.size === 0 && !hasPendingReshape(state) && [...state.nodes].every(([id, ns]) => isOk(ns.status) || (ns.status === "failed" && !isRequiredFailure(state.graph, state.nodes, id)))) return "done";
+  if (runOutcome(state) === "done") return "done";
   if (idle) return "idle";
   return null;
 }
