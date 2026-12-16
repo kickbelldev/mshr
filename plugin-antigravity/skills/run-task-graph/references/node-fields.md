@@ -1,0 +1,35 @@
+# Graph node fields
+
+- `run`: shell command, executed by msh. Or `agent`: a task requiring judgment. Exactly one.
+- `title`: a short human-readable name ("Build the parser"). `msh map` and the plugin views show it next to the id. Keep ids short and stable; titles can change without invalidating the cache.
+- `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
+- `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
+  For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
+- `outputs`: file globs the node produces (`outputs: ["dist/**"]`). Declare them on build and codegen nodes whose files later nodes read. Then a run that produces none of them fails, later nodes rerun when the files change even if the log is the same, and a cached node runs again when its files were deleted or edited. Agent nodes can declare them too (`msh done` is refused until the files exist).
+- For agent nodes, list the files the instruction works from (a spec, a brief) in `inputs`. Agent nodes are cached by their instruction and upstream results, so without it an edited SPEC.md reuses the old result. Do not list the files the node writes.
+- `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners. Do not use it in front of an agent node that reads the output (`msh plan` warns).
+- `fixes: <node>` on a check: when the check fails, msh reruns that upstream node with the check's output as its note, up to `retries` times (default 2), then leaves the failure to you. It also stops early when the check fails exactly as on the previous try, since then the check itself is usually wrong. Use it for checks whose output tells the agent what to fix (length limits, missing headings, failing tests).
+- `each` and `vars`: write one node for many similar ones. `{name}` in the text, command, `inputs`, `needs` and `fixes` is replaced; `{id}` is the node id; unknown `{...}` is left alone.
+  ```yaml
+  research-{tool}:
+    agent: "Research {name}; write research/{tool}.md"
+    each: [{ tool: clova, name: Clova Note }, { tool: otter, name: Otter.ai }]
+  check-{tool}:
+    run: node check.mjs {tool}
+    needs: ["research-{tool}"]
+    fixes: research-{tool}
+    each: [{ tool: clova }, { tool: otter }]
+  compare: { agent: "Compare the tools", needs: ["check-{tool}"] }   # waits for every check-*
+  ```
+  Inside `[ ]` and `{ }`, quote anything that contains `{name}`; YAML otherwise reads the braces as a map.
+  The loaded graph holds the expanded nodes (`research-clova`, ...); `msh export` writes them out expanded.
+  In `run`, each value goes in as one quoted shell word.
+- `result: "<shape of the JSON>"`: the node hands structured data to later nodes. A run node writes JSON to `$MSHR_RESULT`; a headless agent is told to; an interactive one passes `msh done <id> --result '<json>'`. Later nodes see it in their prompt, run nodes in the JSON file `$MSHR_UPSTREAM`.
+- `each: { from: <node>, path: items }`: expand at run time, one node per item of that node's result list (object items give `{field}`, every item gives `{item}` and `{index}`). If the list changes on a later run, msh re-expands: new items get nodes, gone items are removed, unchanged items keep their cached result. `needs: ["fix-{file}"]` waits for whatever the list turned out to be.
+- `planner: true`: the node's result is `{ "ops": [...] }` (add, replace, remove, rewire, as in `msh patch`) for the graph after it. msh applies it when the node finishes. It cannot change itself or the nodes before it.
+- `when: { from: <node>, path: verdict, equals: needs-work }` (or `notEquals`, `in: [...]`, or just `from`/`path` for "is set"): run only if true, otherwise the node is `skipped`. A node whose needs were all skipped is skipped too; a node with at least one need that ran still runs.
+- `optional: true`: if it fails, later nodes go on anyway (e.g. an advisory lint).
+- `report`: a regex that picks the lines for the summary (e.g. `report: "SMOKE|PASS|FAIL"`). Use it when the useful line is not near the end of the output.
+- `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.
+
+Shell commands start without inherited `MSHR_ROOT` and `MSHR_GRAPH`. To target another graph from a command, pass `msh -C <dir> -g <name>` or set those variables in the node’s `env`. Headless agents receive their graph context.

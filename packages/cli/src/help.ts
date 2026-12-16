@@ -11,15 +11,18 @@ export const VERSION: string =
     ? __MSH_VERSION__
     : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
-/**
- * 에이전트용 사용법(SKILL.md)과 부록(references/<name>.md). 배포된 패키지에는 skill/에 들어 있고, 저장소와 플러그인 번들(plugin/lib)은 skills/mshr/를 본다.
- */
+/** Resolve guides from the npm package, plugin bundle, or source checkout. */
 export function skillPath(part?: string): string {
-  const file = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file}`, `../../../skills/mshr/${file}`, `../skills/mshr/${file}`].map((p) => fileURLToPath(new URL(p, import.meta.url)));
-  const found = candidates.find((p) => existsSync(p));
-  if (!found) throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
-  return found;
+  const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
+  if (part && !/^[a-z][a-z0-9-]*$/.test(part)) throw missingSection();
+  const file = part === "inspect"
+    ? "inspect-task-graph/SKILL.md"
+    : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
+  for (const base of ["../skill/", "../skills/", "../../../skills/"]) {
+    const path = fileURLToPath(new URL(base + file, import.meta.url));
+    if (existsSync(path)) return path;
+  }
+  throw part ? missingSection() : new UsageError("SKILL.md not found in this installation");
 }
 
 function buildHelp(version: string): string {
@@ -42,7 +45,8 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
   msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
                                feedback for the retry (e.g. why the last attempt failed)
-  msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
+  msh patch [file|-] [--dry-run]   apply a YAML or JSON list of add, replace, rewire, remove, or rerun ops
+                               --dry-run previews the changes to the loaded graph
 
 Run
   msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
@@ -82,8 +86,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (--kept also removes refs/mshr/kept/*, the saved unapplied work)
 
 Setup
-  msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
-                               'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
+  msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
+                               references: teams, clients, node-fields, dynamic-work, runners, graph-state
   msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
@@ -91,6 +95,9 @@ Setup
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
 
 Inspect
+  msh resume                   read the current handoff and suggested next action
+  msh doctor                   check changed files against inputs and inspect cache risks
+  msh impact --rerun <id>      preview which nodes a rerun would affect
   msh status                   one-screen summary
   msh show <id> [--log]        node details / raw output
   msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it

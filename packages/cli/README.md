@@ -15,9 +15,11 @@ msh --version
 
 ## 에이전트에게 사용법 알려주기
 
-- **Claude Code**: `/plugin marketplace add kickbelldev/mshr` 후 `/plugin install mshr@mshr`. 또는 `mkdir -p .claude/skills/mshr && msh skill > .claude/skills/mshr/SKILL.md`.
+- **Claude Code**: `/plugin marketplace add kickbelldev/mshr` 후 `/plugin install mshr@mshr`. 또는 `mkdir -p .claude/skills && cp -R "$(dirname "$(msh skill --path)")" "$(dirname "$(msh skill inspect --path)")" .claude/skills/`.
 - **Codex, ChatGPT 데스크톱**: `codex plugin marketplace add kickbelldev/mshr` 후 `codex plugin add mshr@mshr` ([플러그인 안내](https://github.com/kickbelldev/mshr/blob/main/docs/plugins.md)).
 - **Codex, Cursor 등**: `msh skill >> AGENTS.md`처럼 규칙 파일에 넣거나 `msh skill --path`가 알려 주는 파일을 참조하게 한다.
+
+새 그래프의 계획과 위임은 `msh skill`, 인계·진단과 재실행 범위 확인은 `msh skill inspect`에서 안내한다.
 
 ## 써 보기
 

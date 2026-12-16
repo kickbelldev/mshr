@@ -1,10 +1,11 @@
 import { claimNext, completeAgent } from "./agent.js";
+import type { PatchOp } from "./types.js";
 import { runWorker } from "./engine.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { addQuestion, applyEdits, questionState, updateBudget } from "./graph-edits.js";
+import { addQuestion, applyEdits, previewEdits, questionState, updateBudget } from "./graph-edits.js";
 import { beginRun, installPlan } from "./lifecycle.js";
 import { readCursor } from "./cursor.js";
 import { deriveState } from "./state.js";
@@ -75,4 +76,43 @@ it("asks a fresh question even when both the id and wording are reused", async (
   expect(second.id).toBe(q.id);
   await runWorker(store);
   expect(questionState(store, second)).toMatchObject({ status: "ready", answered: false });
+});
+
+it("previews downstream resets, runner changes, removals and released claims from the same patch as apply", () => {
+  installPlan(store, {
+    version: 1, teams: { qa: {} }, runners: { bot: "echo DONE" },
+    nodes: {
+      build: { run: "echo build" }, review: { agent: "review", needs: ["build"] },
+      qa: { agent: "verify", team: "qa" }, obsolete: { agent: "cleanup" }, docs: { run: "echo docs" },
+    },
+  }, "plan.yaml");
+  store.append({ type: "start", id: "build", key: "b" });
+  for (const id of ["review", "qa", "obsolete"]) {
+    store.append({ type: "ready", id, key: id });
+    store.append({ type: "claim", id, token: "secret", by: "alice" });
+  }
+  const ops: PatchOp[] = [
+    { op: "rerun", id: "build" }, { op: "team", name: "qa", team: { runner: "bot" } },
+    { op: "remove", id: "obsolete" },
+  ];
+  const events = store.events();
+  const preview = previewEdits(events, ops);
+  expect(preview).toMatchObject({
+    reset: ["build", "review", "qa"], force: ["build"], removed: ["obsolete"],
+    released: ["review", "qa", "obsolete"], unchanged: ["docs"],
+  });
+  expect(preview.affected.sort()).toEqual(["build", "obsolete", "qa", "review"]);
+  expect(store.events()).toEqual(events);
+  const applied = applyEdits(store, ops);
+  expect(applied.result.reset).toEqual(preview.reset);
+  expect(applied.released.map(([id]) => id)).toEqual(preview.released);
+  expect(deriveState(store.events()).nodes.get("build")).toMatchObject({ stale: true, status: "running" });
+});
+
+it("previews spec-only assignments and rejects the same invalid graph as apply", () => {
+  const assign: PatchOp[] = [{ op: "team", name: "qa", team: {} }, { op: "assign", id: "a", team: "qa" }];
+  expect(previewEdits(store.events(), assign)).toMatchObject({ affected: ["a"], reset: [], unchanged: [] });
+  const invalid: PatchOp[] = [{ op: "rewire", id: "a", needs: ["a"] }];
+  expect(() => previewEdits(store.events(), invalid)).toThrow(/cycle/);
+  expect(() => applyEdits(store, invalid)).toThrow(/cycle/);
 });

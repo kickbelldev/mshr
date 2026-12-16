@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { budgetUse, overBudget } from "./budget.js";
-import { cacheLookup } from "./cache-reuse.js";
+import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
 import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
@@ -107,17 +107,19 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
-            ? ["its command, inputs and upstream outputs match an earlier successful run"]
+            ? [node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run"]
             : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
         writeKeyRecord(store, id, { key, material, decision, reasons });
       };
       if (hit) {
-        const { outputs: _files, ...entry } = hit;
         const outcome = store.withLock<"cached" | "stale" | "evicted">(() => {
           const now = deriveState(store.events());
           if (now.rev !== state.rev || now.nodes.get(id)?.status !== "pending") return "stale";
+          // A managed worktree may have been applied between lookup and taking the graph lock.
+          if (!reviewKeyMatches(store, now, id, key)) return "evicted";
           const liveHit = store.cacheGet(key);
           if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
+          const { outputs: _files, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";

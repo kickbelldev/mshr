@@ -13,7 +13,7 @@ cd ~/dev/mshr
 git pull --no-rebase origin claude/project-thread-jb0mkj
 export PATH=~/dev/mshr/bin:$PATH MSHR_GRAPH=cmux-adapter
 pnpm install && pnpm build
-cat skills/mshr/SKILL.md      # read this first
+cat skills/run-task-graph/SKILL.md      # read this first
 msh status
 cmux ping                     # must print PONG (or similar) from inside cmux
 ```

@@ -1,7 +1,7 @@
 # cmux 어댑터를 mshr로 만들며 남긴 사용 마찰 기록
 
 작업: `packages/term-cmux`를 실제 cmux CLI에 맞추는 일을 `msh`로 진행했다 (그래프: `graphs/cmux-adapter.yaml`).
-기준: `skills/mshr/SKILL.md`만 보고 일반 사용자처럼 쓴다. 소스를 봐야 했던 곳도 마찰로 적는다.
+기준: `skills/run-task-graph/SKILL.md`만 보고 일반 사용자처럼 쓴다. 소스를 봐야 했던 곳도 마찰로 적는다.
 
 ## 마찰 목록
 

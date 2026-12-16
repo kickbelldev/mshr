@@ -2,6 +2,8 @@ import { HOST, resolveRunner } from "./runners.js";
 import { shellQuote } from "./terminal.js";
 import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
+export { descendants } from "./phase.js";
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 /** 실행 중에 펼칠 템플릿의 id: {이름}이 들어간다. */
 const TEMPLATE_ID = /^[a-z0-9{][a-z0-9_{}-]*$/;
@@ -158,23 +160,6 @@ export function findCycle(graph: GraphSpec): string[] | null {
     if (found) return found;
   }
   return null;
-}
-
-/** 노드와 그 모든 하위 노드 id. */
-export function descendants(graph: GraphSpec, roots: Iterable<string>): Set<string> {
-  const children = new Map<string, string[]>();
-  for (const [id, node] of Object.entries(graph.nodes)) {
-    for (const dep of node.needs ?? []) children.set(dep, [...(children.get(dep) ?? []), id]);
-  }
-  const out = new Set<string>();
-  const stack = [...roots];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (out.has(id) || !(id in graph.nodes)) continue;
-    out.add(id);
-    stack.push(...(children.get(id) ?? []));
-  }
-  return out;
 }
 
 /** glob에서 와일드카드 앞의 고정 경로. */

@@ -1,11 +1,11 @@
 import { mshCommand } from "./commands.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cacheReuseIssue } from "./cache-reuse.js";
-import { keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
+import { cacheLookup } from "./cache-reuse.js";
+import type { KeyMaterial } from "./hash.js";
 import { resolveNodeRunner } from "./runners.js";
 import { skipReason, whenSkipReason } from "./reshape.js";
-import { depOutputs, isDepSatisfied, type GraphState } from "./state.js";
+import { isDepSatisfied, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
@@ -48,6 +48,8 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (before.questionId !== after.questionId) out.push("a new question was asked");
   if (before.report !== after.report) out.push("the report pattern changed");
   if (before.fingerprint !== after.fingerprint) out.push("the output fingerprint changed");
+  if (before.reviewTarget !== after.reviewTarget) out.push("the Git review target changed");
+  if (before.runEnv !== after.runEnv) out.push("the command environment changed");
   if (before.run !== after.run) out.push("the command changed");
   if (before.agent !== after.agent) out.push("the instruction changed");
   if (before.result !== after.result || before.planner !== after.planner) out.push("the required JSON result changed");
@@ -89,8 +91,8 @@ export function missReasons(opts: {
   reuseIssue?: string;
 }): string[] {
   if (opts.forced) return ["msh rerun (or an automatic retry or send-back) asked for a fresh run"];
-  if (!opts.cacheable) return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
   if (opts.reuseIssue) return [opts.reuseIssue];
+  if (!opts.cacheable) return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
   const prev = opts.previous;
   if (!prev) return ["first run: nothing cached for it yet"];
   if (prev.key === opts.key) return ["nothing it depends on changed, but there is no successful result to reuse (failed and stopped runs are not cached)"];
@@ -123,9 +125,6 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
   };
   const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
   const whenWhy = waitingFor.length === 0 ? whenSkipReason(state, id) : null;
-  const runner = resolveNodeRunner(graph, node);
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id);
-  const key = keyOf(material);
   const reasons: string[] = [];
   let upToDate = false;
   let skipped = false;
@@ -147,19 +146,16 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
         skipped = true;
       }
     }
-  } else if (node.run !== undefined && node.inputs === undefined) reasons.push("it declares no inputs, so it runs every time");
-  else if (ns?.force) reasons.push("a rerun is pending (msh rerun)");
-  else {
-    const hit = store.cacheGet(key);
-    if (hit) {
-      const issue = cacheReuseIssue(store.root, graph, id, hit);
+  } else {
+    const lookup = cacheLookup(store, state, id, resolveNodeRunner(graph, node));
+    if (lookup.hit) {
       // 위쪽이 다시 돌면 그 출력에 따라 이 노드도 다시 돌 수 있다.
       const upstream = (node.needs ?? []).filter(mayRun);
-      if (issue) reasons.push(issue);
-      else if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
+      if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
       else upToDate = true;
-    } else if (last && last.key !== key) reasons.push(...diffMaterial(last.material, material));
-    else reasons.push("no successful result with the current inputs (failed runs are not cached)");
+    } else {
+      reasons.push(...missReasons({ previous: last, ...lookup }));
+    }
   }
   const e = { id, status: ns?.status ?? "pending", last, now: { upToDate, ...(skipped ? { skipped: true } : {}), reasons, waitingFor } };
   memo.set(id, e);

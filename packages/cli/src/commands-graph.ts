@@ -7,6 +7,8 @@ import {
   runOutcome,
   readCursor,
   applyEdits,
+  previewEdits,
+  projectRoot,
   updateBudget,
   PatchError,
   nodeKind,
@@ -44,6 +46,34 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
 import { tellReleased } from "./commands-agent.js";
 
+function patchFailure(err: unknown, json: boolean) {
+  if (!(err instanceof PatchError)) throw err;
+  if (json) console.log(JSON.stringify({ ok: false, errors: err.errors }));
+  else for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+  return 1;
+}
+
+const previewCommand: CommandHandler = ({ command, rest, values, json, out, requireStore }) => {
+  if (command === "impact" && (!values.rerun || rest.length))
+    throw new UsageError(`usage: ${mshCommand("impact")} --rerun <node>`);
+  // A first patch may build a graph from scratch. Its preview must not create .mshr.
+  const store = command === "impact" || projectRoot(process.cwd()) !== null ? requireStore() : Store.find(process.cwd());
+  const ops = command === "impact"
+    ? editOps("rerun", [values.rerun!], values)
+    : editOps("patch", rest, values);
+  try {
+    const impact = previewEdits(store?.events() ?? [], ops);
+    const sections = [
+      ["affected", impact.affected], ["re-evaluate", impact.reset], ["force rerun", impact.force],
+      ["removed", impact.removed], ["release claims", impact.released], ["unchanged", impact.unchanged],
+    ] as const;
+    out(sections.map(([label, ids]) => `${label}: ${ids.join(", ") || "(none)"}`).join("\n"), { ok: true, ...impact });
+    return 0;
+  } catch (err) {
+    return patchFailure(err, json);
+  }
+};
+
 const editCommand: CommandHandler = async ({ command, rest, values, json, out, openForEdit, startWorker }) => {
   const store = openForEdit();
   const ops = editOps(command, rest, values);
@@ -52,10 +82,7 @@ const editCommand: CommandHandler = async ({ command, rest, values, json, out, o
     try {
       change = editTeam(store, rest[1]!, rest[0] === "merge" ? { into: values.into! } : "remove");
     } catch (err) {
-      if (!(err instanceof PatchError)) throw err;
-      if (json) console.log(JSON.stringify({ ok: false, errors: err.errors }));
-      else for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-      return 1;
+      return patchFailure(err, json);
     }
     const { merged, resume } = change;
     if (resume !== undefined) startWorker(store, resume);
@@ -74,10 +101,7 @@ const editCommand: CommandHandler = async ({ command, rest, values, json, out, o
   try {
     edit = applyEdits(store, ops);
   } catch (err) {
-    if (!(err instanceof PatchError)) throw err;
-    if (json) console.log(JSON.stringify({ ok: false, errors: err.errors }));
-    else for (const e of err.errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-    return 1;
+    return patchFailure(err, json);
   }
   // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
   const { result, released, resume, source } = edit;
@@ -200,7 +224,8 @@ export const graphCommands: Record<string, CommandHandler> = {
   rm: editCommand,
   dep: editCommand,
   rerun: editCommand,
-  patch: editCommand,
+  impact: previewCommand,
+  patch: context => context.values["dry-run"] ? previewCommand(context) : editCommand(context),
 
   export({ rest, json, out, requireStore }) {
     // 편집 명령(add/dep/rm/patch)으로 바뀐 그래프를 파일로 되돌린다. 리뷰가 펼친 노드는 빼고 review 필드로 남긴다.

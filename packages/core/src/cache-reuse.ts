@@ -1,10 +1,11 @@
 import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { planOps, unappliedPlanHash } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
-import type { ResolvedRunner } from "./runners.js";
+import { resolveNodeRunner, type ResolvedRunner } from "./runners.js";
 import { depOutputs, type GraphState } from "./state.js";
 import type { CacheEntry, Store } from "./store.js";
-import type { GraphSpec } from "./types.js";
+import type { GraphSpec, NodeSpec } from "./types.js";
+import { isolationOf } from "./worktree.js";
 
 /** 키가 같아도 현재 파일·그래프에서 이 결과를 쓸 수 없으면 그 이유를 돌려준다. */
 export function cacheReuseIssue(root: string, graph: GraphSpec, id: string, entry: CacheEntry): string | undefined {
@@ -25,17 +26,50 @@ export interface CacheLookup {
   reuseIssue: string | undefined;
 }
 
+// A role-only host review can be claimed by another team's member after the cache lookup.
+function isolatedReviewPossible(graph: GraphSpec, node: NodeSpec, runner: ResolvedRunner | null): boolean {
+  const subject = node.reviewOf;
+  if (subject === undefined) return false;
+  if (node.team) return isolationOf(graph, node.team) === "worktree";
+  if (graph.org?.isolation === "worktree") return true;
+  return !runner && !!node.role && Object.keys(graph.teams ?? {}).some(team =>
+    team !== graph.nodes[subject]?.team && isolationOf(graph, team) === "worktree");
+}
+
+function currentKey(store: Store, state: GraphState, id: string, runner: ResolvedRunner | null) {
+  const graph = state.graph!;
+  const node = graph.nodes[id]!;
+  const isolated = isolatedReviewPossible(graph, node, runner);
+  const scope = node.reviewOf === undefined ? undefined : { isolated, outputs: graph.nodes[node.reviewOf]?.outputs };
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id, scope);
+  return { isolated, material, key: keyOf(material) };
+}
+
 /** 노드의 실행 캐시 적중 여부와 재사용 불가 이유를 계산한다 (엔진과 남은 일 판정이 같이 쓴다). */
 export function cacheLookup(store: Store, state: GraphState, id: string, runner: ResolvedRunner | null): CacheLookup {
   const graph = state.graph!;
   const node = graph.nodes[id]!;
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id);
-  const key = keyOf(material);
+  const { isolated, material, key } = currentKey(store, state, id, runner);
   // run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = node.agent !== undefined || node.inputs !== undefined;
+  const cacheable = material.reviewTarget !== null && (node.agent !== undefined || node.inputs !== undefined);
   let hit = cacheable && !forced ? store.cacheGet(key) : null;
-  const reuseIssue = hit ? cacheReuseIssue(store.root, graph, id, hit) : undefined;
+  let reuseIssue: string | undefined;
+  if (isolated) reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
+  else if (material.reviewTarget === null) reuseIssue = "the Git review target could not be fingerprinted";
+  else if (hit) reuseIssue = cacheReuseIssue(store.root, graph, id, hit);
   if (reuseIssue) hit = null;
   return { key, material, forced, cacheable, hit, reuseIssue };
+}
+
+// A review may be handed out long after the worker made it ready. Only publish its verdict
+// under the original key if the same target still exists. An isolated reviewer sees a
+// synthetic commit with a different HEAD and index, so cannot attest to the shared Git state.
+export function reviewKeyMatches(store: Store, state: GraphState, id: string, key: string, isolated = false): boolean {
+  const graph = state.graph!;
+  const node = graph.nodes[id]!;
+  if (node.reviewOf === undefined) return true;
+  if (isolated) return false;
+  const current = currentKey(store, state, id, resolveNodeRunner(graph, node));
+  return current.material.reviewTarget != null && current.key === key;
 }

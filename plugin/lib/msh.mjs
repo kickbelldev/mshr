@@ -9154,6 +9154,7 @@ var CLI_OPTIONS = {
   reason: { type: "string" },
   log: { type: "boolean" },
   run: { type: "string" },
+  rerun: { type: "string" },
   agent: { type: "string" },
   needs: { type: "string" },
   inputs: { type: "string", multiple: true },
@@ -9242,7 +9243,7 @@ function waitBudgetMs(argv) {
     return own(600);
   return 6e4;
 }
-var READ_ONLY = /* @__PURE__ */ new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
+var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
 
 // packages/cli/dist/index.js
 import { spawn as spawn3 } from "node:child_process";
@@ -9572,6 +9573,87 @@ function agentSummary(log2) {
   return { summary, failed, ...reason ? { reason } : {}, ...costUsd !== void 0 ? { costUsd } : {} };
 }
 
+// packages/core/dist/phase.js
+function phaseOf(n) {
+  switch (n.status) {
+    case "succeeded":
+    case "cached":
+    case "skipped":
+      return "done";
+    case "failed":
+      return "failed";
+    case "blocked":
+      return "blocked";
+    case "running":
+    case "claimed":
+      return "working";
+    case "removed":
+      return "removed";
+    case "ready":
+      if (n.kind !== "agent" || n.route?.kind === "headless")
+        return "queued";
+      return n.route?.kind === "lead" ? "lead" : "member";
+    default:
+      return "pending";
+  }
+}
+function blockingPaths(nodes) {
+  const causes = /* @__PURE__ */ new Map();
+  const dependents = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    if (node.phase === "blocked")
+      causes.set(node.id, /* @__PURE__ */ new Set());
+    if (node.phase === "removed" || node.phase === "failed")
+      continue;
+    for (const dep of node.needs) {
+      const children = dependents.get(dep);
+      if (children)
+        children.push(node.id);
+      else
+        dependents.set(dep, [node.id]);
+    }
+  }
+  for (const failure of nodes) {
+    if (failure.phase !== "failed" || failure.optional)
+      continue;
+    const pending = [failure.id];
+    const visited = /* @__PURE__ */ new Set();
+    while (pending.length) {
+      const id = pending.pop();
+      if (visited.has(id))
+        continue;
+      visited.add(id);
+      causes.get(id)?.add(failure.id);
+      for (const child of dependents.get(id) ?? [])
+        pending.push(child);
+    }
+  }
+  return causes;
+}
+function descendants(graph, roots) {
+  const children = /* @__PURE__ */ new Map();
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    for (const dep of node.needs ?? []) {
+      const siblings = children.get(dep);
+      if (siblings)
+        siblings.push(id);
+      else
+        children.set(dep, [id]);
+    }
+  }
+  const found = /* @__PURE__ */ new Set();
+  const stack = [...roots];
+  while (stack.length) {
+    const id = stack.pop();
+    if (found.has(id) || !Object.hasOwn(graph.nodes, id))
+      continue;
+    found.add(id);
+    for (const child of children.get(id) ?? [])
+      stack.push(child);
+  }
+  return found;
+}
+
 // packages/core/dist/graph.js
 var ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 var TEMPLATE_ID = /^[a-z0-9{][a-z0-9_{}-]*$/;
@@ -9739,23 +9821,6 @@ function findCycle(graph) {
       return found;
   }
   return null;
-}
-function descendants(graph, roots) {
-  const children = /* @__PURE__ */ new Map();
-  for (const [id, node] of Object.entries(graph.nodes)) {
-    for (const dep of node.needs ?? [])
-      children.set(dep, [...children.get(dep) ?? [], id]);
-  }
-  const out = /* @__PURE__ */ new Set();
-  const stack = [...roots];
-  while (stack.length > 0) {
-    const id = stack.pop();
-    if (out.has(id) || !(id in graph.nodes))
-      continue;
-    out.add(id);
-    stack.push(...children.get(id) ?? []);
-  }
-  return out;
 }
 function staticPrefix(glob) {
   const i = glob.search(/[*?[{]/);
@@ -10718,10 +10783,8 @@ var Store = class _Store {
   }
 };
 
-// packages/core/dist/hash.js
-import { createHash } from "node:crypto";
-
 // packages/core/dist/file-chunks.js
+import { createHash } from "node:crypto";
 import { closeSync as closeSync2, openSync as openSync2, readSync as readSync2 } from "node:fs";
 function* fileChunks(path2) {
   const fd = openSync2(path2, "r");
@@ -10734,18 +10797,94 @@ function* fileChunks(path2) {
     closeSync2(fd);
   }
 }
+function sha256(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+function sha256File(path2, prefix) {
+  const hash = createHash("sha256");
+  if (prefix !== void 0)
+    hash.update(prefix);
+  for (const chunk of fileChunks(path2))
+    hash.update(chunk);
+  return hash.digest("hex");
+}
+
+// packages/core/dist/review-target.js
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { createHash as createHash2 } from "node:crypto";
+import { lstatSync, readlinkSync, realpathSync as realpathSync2 } from "node:fs";
+import { dirname as dirname3, join as join5 } from "node:path";
+var scope = ["--", ".", ":(exclude).mshr"];
+var gitOptions = [
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.untrackedCache=false",
+  "-c",
+  "core.trustctime=true",
+  "-c",
+  "core.checkStat=default",
+  "-c",
+  "core.fileMode=true"
+];
+function reviewTarget(root, subject) {
+  const git2 = (...args) => execFileSync3("git", [...gitOptions, ...args], {
+    cwd: root,
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 32 * 1024 * 1024
+  });
+  try {
+    const top = realpathSync2(root);
+    if (git2("rev-parse", "--show-toplevel").toString().trimEnd() !== top)
+      return null;
+    const head = git2("rev-parse", "--verify", "HEAD").toString().trim();
+    const index = git2("ls-files", "-v", "--stage", "-z", ...scope);
+    const decode = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    for (const record of decode.decode(index).split("\0")) {
+      if (record && !/^H (?:100644|100755|120000) [0-9a-f]+ 0\t/.test(record))
+        return null;
+    }
+    const staged = git2("diff", "--cached", "--raw", "--ita-invisible-in-index", "--no-renames", "-z", head, ...scope);
+    const hash = createHash2("sha256").update(JSON.stringify([subject, head, sha256(index), sha256(staged)]));
+    const dirty = git2("ls-files", "--modified", "--others", "--exclude-standard", "-z", ...scope);
+    for (const name of decode.decode(dirty).split("\0")) {
+      if (!name)
+        continue;
+      const path2 = join5(top, name);
+      const stat2 = lstatSync(path2, { throwIfNoEntry: false });
+      hash.update(name).update("\0");
+      if (!stat2) {
+        hash.update("deleted\0");
+        continue;
+      }
+      if (realpathSync2(dirname3(path2)) !== dirname3(path2))
+        return null;
+      if (stat2.isSymbolicLink())
+        hash.update("link " + sha256(readlinkSync(path2, { encoding: "buffer" })));
+      else if (stat2.isFile())
+        hash.update((stat2.mode & 73 ? "exec " : "file ") + sha256File(path2));
+      else
+        return null;
+      hash.update("\0");
+    }
+    return hash.digest("hex");
+  } catch {
+    return null;
+  }
+}
 
 // packages/core/dist/hash.js
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
-import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync2, stat, statSync as statSync4 } from "fs";
+import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync3, stat, statSync as statSync4 } from "fs";
 import { isAbsolute as isAbsolute2, posix, resolve as resolve4 } from "path";
 import { fileURLToPath } from "url";
 
 // node_modules/.pnpm/fdir@6.5.0_picomatch@4.0.7/node_modules/fdir/dist/index.mjs
 import { createRequire } from "module";
-import { basename as basename2, dirname as dirname3, normalize, relative, resolve as resolve3, sep } from "path";
+import { basename as basename2, dirname as dirname4, normalize, relative, resolve as resolve3, sep } from "path";
 import * as nativeFs from "fs";
 var __require2 = /* @__PURE__ */ createRequire(import.meta.url);
 function cleanPath(path2) {
@@ -10889,13 +11028,13 @@ function build$2(options, isSynchronous) {
 }
 function isRecursive(path2, resolved, state) {
   if (state.options.useRealPaths) return isRecursiveUsingRealPaths(resolved, state);
-  let parent = dirname3(path2);
+  let parent = dirname4(path2);
   let depth = 1;
   while (parent !== state.root && depth < 2) {
     const resolvedPath = state.symlinks.get(parent);
     const isSameRoot = !!resolvedPath && (resolvedPath === resolved || resolvedPath.startsWith(resolved) || resolved.startsWith(resolvedPath));
     if (isSameRoot) depth++;
-    else parent = dirname3(parent);
+    else parent = dirname4(parent);
   }
   state.symlinks.set(path2, resolved);
   return depth > 1;
@@ -11083,7 +11222,7 @@ var Walker = class {
           } else {
             resolvedPath = useRealPaths ? resolvedPath : path2;
             const filename = basename2(resolvedPath);
-            const directoryPath$1 = normalizePath(dirname3(resolvedPath), this.state.options);
+            const directoryPath$1 = normalizePath(dirname4(resolvedPath), this.state.options);
             resolvedPath = this.joinPath(filename, directoryPath$1);
             this.pushFile(resolvedPath, files, this.state.counts, filters);
           }
@@ -11492,7 +11631,7 @@ function getOptions(options) {
     readdir: opts.fs.readdir || readdir,
     readdirSync: opts.fs.readdirSync || readdirSync2,
     realpath: opts.fs.realpath || realpath,
-    realpathSync: opts.fs.realpathSync || realpathSync2,
+    realpathSync: opts.fs.realpathSync || realpathSync3,
     stat: opts.fs.stat || stat,
     statSync: opts.fs.statSync || statSync4
   });
@@ -11519,22 +11658,13 @@ function resultSpec(node) {
 }
 
 // packages/core/dist/hash.js
-function sha256(data) {
-  return createHash("sha256").update(data).digest("hex");
-}
-function sha256File(path2, prefix) {
-  const hash = createHash("sha256");
-  if (prefix !== void 0)
-    hash.update(prefix);
-  for (const chunk of fileChunks(path2))
-    hash.update(chunk);
-  return hash.digest("hex");
-}
 function hashInputs(root, patterns) {
+  return inputPaths(root, patterns).map((f) => [f, sha256File(join6(root, f))]);
+}
+function inputPaths(root, patterns) {
   if (patterns.length === 0)
     return [];
-  const files = globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
-  return files.map((f) => [f, sha256File(join5(root, f))]);
+  return globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
 }
 function hashOutputs(root, patterns) {
   const files = hashInputs(root, patterns);
@@ -11543,7 +11673,20 @@ function hashOutputs(root, patterns) {
 function keyOf(material) {
   return sha256(JSON.stringify(material));
 }
-function keyMaterial(root, node, depOutputs2, runner = null, id) {
+function reviewIdentity(root, subject, scope2) {
+  if (scope2?.isolated)
+    return null;
+  const git2 = reviewTarget(root, subject);
+  if (!git2 || !scope2?.outputs)
+    return git2;
+  try {
+    const artifacts = hashOutputs(root, scope2.outputs);
+    return artifacts && sha256(JSON.stringify([git2, artifacts]));
+  } catch {
+    return null;
+  }
+}
+function keyMaterial(root, node, depOutputs2, runner = null, id, review) {
   const command = typeof runner === "string" ? runner : runner?.command ?? null;
   const modelEnv = typeof runner === "string" ? node.runner && node.model ? runnerModelEnv(node.runner, node.model) : void 0 : runner?.modelEnv;
   const result = resultSpec(node);
@@ -11555,6 +11698,8 @@ function keyMaterial(root, node, depOutputs2, runner = null, id) {
     report: node.report,
     fingerprint: node.fingerprint ?? "log",
     run: node.run ?? null,
+    ...node.run !== void 0 ? { runEnv: "isolated" } : {},
+    ...node.reviewOf !== void 0 ? { reviewTarget: reviewIdentity(root, node.reviewOf, review) } : {},
     agent: node.agent ?? null,
     cwd: node.cwd ?? null,
     runner: command,
@@ -11572,7 +11717,7 @@ function keyMaterial(root, node, depOutputs2, runner = null, id) {
 }
 
 // packages/core/dist/plan.js
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 function validPlanId(value) {
   return /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|legacy-[a-f0-9]{64})$/.test(value);
 }
@@ -11581,7 +11726,7 @@ function currentPlan(events) {
     const event = events[index];
     if (event.type !== "plan")
       continue;
-    const id = event.planId ?? "legacy-" + createHash2("sha256").update(JSON.stringify(event)).digest("hex");
+    const id = event.planId ?? "legacy-" + createHash3("sha256").update(JSON.stringify(event)).digest("hex");
     return { id, index, event };
   }
   return void 0;
@@ -11918,8 +12063,8 @@ function hasStarted(events) {
 }
 
 // packages/core/dist/explain.js
-import { existsSync as existsSync4, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join6 } from "node:path";
+import { existsSync as existsSync5, readFileSync as readFileSync7, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join8 } from "node:path";
 
 // packages/core/dist/budget.js
 function budgetUse(events) {
@@ -12271,17 +12416,21 @@ var StaleGraph = class extends Error {
   }
 };
 function patchGraph(store, ops, opts = {}) {
-  return store.withLock(() => patchLocked(store, ops, opts.rev));
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    if (opts.rev !== void 0 && state.rev !== opts.rev)
+      throw new StaleGraph();
+    const { result, events } = preparePatch(state, ops);
+    for (const event of events)
+      store.append(event);
+    return result;
+  });
 }
-function patchLocked(store, ops, rev) {
-  const state = deriveState(store.events());
-  if (rev !== void 0 && state.rev !== rev)
-    throw new StaleGraph();
+function preparePatch(state, ops) {
   ops = ops.map((op) => (op.op === "add" || op.op === "replace") && (op.node?.askedBy || op.node?.questionId) ? { ...op, node: { ...op.node, questionId: randomUUID5() } } : op);
   if (!state.graph) {
     const result2 = applyPatch({ version: 1, nodes: {} }, ops);
-    store.append({ type: "plan", graph: result2.graph });
-    return result2;
+    return { result: result2, events: [{ type: "plan", graph: result2.graph }] };
   }
   const result = applyPatch(state.graph, ops);
   const reset = new Set(result.reset);
@@ -12297,11 +12446,10 @@ function patchLocked(store, ops, rev) {
       reset.add(id);
   }
   result.reset = [...reset];
-  store.append({ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes });
-  if (result.assigned.length > 0)
-    for (const e of decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" }))
-      store.append(e);
-  return result;
+  const events = [{ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes }];
+  if (result.assigned.length)
+    events.push(...decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" }));
+  return { result, events };
 }
 
 // packages/core/dist/reshape.js
@@ -12504,235 +12652,14 @@ function fromList(state, id, from, path2) {
   return { entries: entries3, listHash: sha256(JSON.stringify(entries3)) };
 }
 
-// packages/core/dist/cache-reuse.js
-function cacheReuseIssue(root, graph, id, entry) {
-  const node = graph.nodes[id];
-  if (node.outputs && entry.outputs !== hashOutputs(root, node.outputs)) {
-    return "its declared outputs were changed or removed since the cached run";
-  }
-  if (resultSpec(node) && entry.result === void 0)
-    return "the cached run has no required JSON result";
-  if (node.planner && unappliedPlanHash(graph, id, entry.result))
-    return planOps(graph, id, entry.result).error;
-}
-function cacheLookup(store, state, id, runner) {
-  const graph = state.graph;
-  const node = graph.nodes[id];
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id);
-  const key = keyOf(material);
-  const forced = state.nodes.get(id)?.force === true;
-  const cacheable = node.agent !== void 0 || node.inputs !== void 0;
-  let hit = cacheable && !forced ? store.cacheGet(key) : null;
-  const reuseIssue = hit ? cacheReuseIssue(store.root, graph, id, hit) : void 0;
-  if (reuseIssue)
-    hit = null;
-  return { key, material, forced, cacheable, hit, reuseIssue };
-}
-
-// packages/core/dist/explain.js
-var recordPath = (store, id) => join6(store.runDir(id), "key.json");
-function readKeyRecord(store, id) {
-  const p = recordPath(store, id);
-  if (!existsSync4(p))
-    return null;
-  try {
-    return JSON.parse(readFileSync6(p, "utf8"));
-  } catch {
-    return null;
-  }
-}
-function writeKeyRecord(store, id, rec) {
-  writeFileSync4(recordPath(store, id), JSON.stringify({ ...rec, at: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
-}
-var MAX_FILES = 8;
-function diffMaterial(before, after) {
-  const out = [];
-  if (before.v !== after.v)
-    out.push("the cache key format changed");
-  if (before.id !== after.id)
-    out.push("the node id changed");
-  if (before.questionId !== after.questionId)
-    out.push("a new question was asked");
-  if (before.report !== after.report)
-    out.push("the report pattern changed");
-  if (before.fingerprint !== after.fingerprint)
-    out.push("the output fingerprint changed");
-  if (before.run !== after.run)
-    out.push("the command changed");
-  if (before.agent !== after.agent)
-    out.push("the instruction changed");
-  if (before.result !== after.result || before.planner !== after.planner)
-    out.push("the required JSON result changed");
-  if (before.cwd !== after.cwd)
-    out.push("cwd changed");
-  if (before.runner !== after.runner)
-    out.push("the runner command changed");
-  if (JSON.stringify(before.env) !== JSON.stringify(after.env))
-    out.push("env changed");
-  if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null))
-    out.push("declared outputs changed");
-  if ((before.model ?? null) !== (after.model ?? null))
-    out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
-  if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv))
-    out.push("runner model settings changed");
-  const b = new Map(before.deps);
-  const a = new Map(after.deps);
-  for (const [dep, h] of a) {
-    if (!b.has(dep))
-      out.push(`now waits for ${dep}`);
-    else if (b.get(dep) !== h)
-      out.push(h === "" ? `${dep} has not finished` : `${dep}'s output changed`);
-  }
-  for (const dep of b.keys())
-    if (!a.has(dep))
-      out.push(`no longer waits for ${dep}`);
-  const bi = new Map(before.inputs);
-  const ai = new Map(after.inputs);
-  const files = [];
-  for (const [f, h] of ai) {
-    if (!bi.has(f))
-      files.push(`${f} (added)`);
-    else if (bi.get(f) !== h)
-      files.push(`${f} (modified)`);
-  }
-  for (const f of bi.keys())
-    if (!ai.has(f))
-      files.push(`${f} (removed)`);
-  if (files.length > 0) {
-    const shown = files.slice(0, MAX_FILES).join(", ");
-    out.push(`inputs changed: ${shown}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`);
-  }
-  return out;
-}
-function missReasons(opts) {
-  if (opts.forced)
-    return ["msh rerun (or an automatic retry or send-back) asked for a fresh run"];
-  if (!opts.cacheable)
-    return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
-  if (opts.reuseIssue)
-    return [opts.reuseIssue];
-  const prev = opts.previous;
-  if (!prev)
-    return ["first run: nothing cached for it yet"];
-  if (prev.key === opts.key)
-    return ["nothing it depends on changed, but there is no successful result to reuse (failed and stopped runs are not cached)"];
-  const diff = diffMaterial(prev.material, opts.material);
-  return diff.length > 0 ? diff : ["its cache key changed"];
-}
-function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
-  const seen = memo.get(id);
-  if (seen)
-    return seen;
-  const graph = state.graph;
-  const node = graph?.nodes[id];
-  if (!graph || !node)
-    throw new Error(`unknown node: ${id}`);
-  const ns = state.nodes.get(id);
-  const last2 = readKeyRecord(store, id);
-  const waitingFor = (node.needs ?? []).filter((d) => !isDepSatisfied(graph, state.nodes, d));
-  const mayRun = (d) => {
-    const dep = explainNode(store, state, d, memo).now;
-    return !dep.upToDate && !dep.skipped;
-  };
-  const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
-  const whenWhy = waitingFor.length === 0 ? whenSkipReason(state, id) : null;
-  const runner = resolveNodeRunner(graph, node);
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id);
-  const key = keyOf(material);
-  const reasons = [];
-  let upToDate = false;
-  let skipped = false;
-  if (waitingFor.length > 0)
-    reasons.push(`waits for ${waitingFor.join(", ")}`);
-  else if (skipWhy) {
-    if (whenWhy) {
-      reasons.push(whenWhy);
-      if (mayRun(node.when.from)) {
-        reasons.push(`${node.when.from} will run again first; this node runs only if its condition becomes true`);
-      } else {
-        skipped = true;
-      }
-    } else {
-      const upstream = (node.needs ?? []).filter(mayRun);
-      reasons.push(skipWhy);
-      if (upstream.length > 0) {
-        reasons.push(`${upstream.join(", ")} will run again first; this node runs only if an upstream runs`);
-      } else {
-        skipped = true;
-      }
-    }
-  } else if (node.run !== void 0 && node.inputs === void 0)
-    reasons.push("it declares no inputs, so it runs every time");
-  else if (ns?.force)
-    reasons.push("a rerun is pending (msh rerun)");
-  else {
-    const hit = store.cacheGet(key);
-    if (hit) {
-      const issue = cacheReuseIssue(store.root, graph, id, hit);
-      const upstream = (node.needs ?? []).filter(mayRun);
-      if (issue)
-        reasons.push(issue);
-      else if (upstream.length > 0)
-        reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
-      else
-        upToDate = true;
-    } else if (last2 && last2.key !== key)
-      reasons.push(...diffMaterial(last2.material, material));
-    else
-      reasons.push("no successful result with the current inputs (failed runs are not cached)");
-  }
-  const e = { id, status: ns?.status ?? "pending", last: last2, now: { upToDate, ...skipped ? { skipped: true } : {}, reasons, waitingFor } };
-  memo.set(id, e);
-  return e;
-}
-function renderExplanation(e) {
-  const lines = [`${e.id}: ${e.status}`];
-  if (e.last) {
-    const what = e.last.decision === "cached" ? "used the cache" : e.last.decision === "ran" ? "ran" : "was handed to an agent";
-    lines.push(`last time (${e.last.at}) it ${what}${e.last.reasons.length > 0 ? " because:" : "."}`);
-    for (const r of e.last.reasons)
-      lines.push(`  - ${r}`);
-  } else
-    lines.push("it has not been evaluated yet.");
-  if (e.now.upToDate)
-    lines.push(`now: up to date; the next ${mshCommand("run")} will use the cache.`);
-  else if (e.now.skipped) {
-    lines.push(`now: skipped; the next ${mshCommand("run")} will skip it because:`);
-    for (const r of e.now.reasons)
-      lines.push(`  - ${r}`);
-  } else {
-    const maybe = e.now.reasons.some((r) => r.includes("will run again first"));
-    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : `now: the next ${mshCommand("run")} will run it again because:`);
-    for (const r of e.now.reasons)
-      lines.push(`  - ${r}`);
-  }
-  return lines.join("\n");
-}
-
-// packages/core/dist/engine.js
-import { randomUUID as randomUUID8 } from "node:crypto";
-import { writeFileSync as writeFileSync7 } from "node:fs";
-import { availableParallelism } from "node:os";
-import { join as join12, resolve as resolve6 } from "node:path";
-
-// packages/core/dist/exec.js
-import { spawn } from "node:child_process";
-import { closeSync as closeSync4, createWriteStream, existsSync as existsSync7, openSync as openSync4, readFileSync as readFileSync10, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename4, join as join10, resolve as resolve5 } from "node:path";
-
-// packages/core/dist/session.js
-import { randomUUID as randomUUID7 } from "node:crypto";
-import { existsSync as existsSync6, readFileSync as readFileSync8 } from "node:fs";
-import { join as join8 } from "node:path";
-
 // packages/core/dist/worktree.js
-import { execFileSync as execFileSync3 } from "node:child_process";
+import { execFileSync as execFileSync4 } from "node:child_process";
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { existsSync as existsSync5, lstatSync, mkdirSync as mkdirSync3, readFileSync as readFileSync7, rmSync as rmSync4, symlinkSync } from "node:fs";
+import { existsSync as existsSync4, lstatSync as lstatSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync6, rmSync as rmSync4, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename as basename3, dirname as dirname4, join as join7 } from "node:path";
+import { basename as basename3, dirname as dirname5, join as join7 } from "node:path";
 function git(cwd, args, env, input) {
-  return execFileSync3("git", args, {
+  return execFileSync4("git", args, {
     cwd,
     encoding: "utf8",
     env: { ...process.env, ...env },
@@ -12781,9 +12708,9 @@ function snapshotCommit(store) {
 }
 function ensureWorktree(store, owner, share) {
   const path2 = worktreePath(store.root, store.graph, owner);
-  if (!existsSync5(join7(path2, ".git"))) {
+  if (!existsSync4(join7(path2, ".git"))) {
     rmSync4(path2, { recursive: true, force: true });
-    mkdirSync3(dirname4(path2), { recursive: true });
+    mkdirSync3(dirname5(path2), { recursive: true });
     const snap = store.withTreeLock(() => snapshotCommit(store));
     git(store.root, ["worktree", "add", "--detach", path2, snap]);
     markClean(store, path2, snap, false);
@@ -12791,8 +12718,8 @@ function ensureWorktree(store, owner, share) {
   for (const rel of share) {
     const src = join7(store.root, rel);
     const dst = join7(path2, rel);
-    if (existsSync5(src) && !existsSync5(dst)) {
-      mkdirSync3(dirname4(dst), { recursive: true });
+    if (existsSync4(src) && !existsSync4(dst)) {
+      mkdirSync3(dirname5(dst), { recursive: true });
       symlinkSync(src, dst);
     }
   }
@@ -12863,12 +12790,12 @@ function changedBetween(path2, from, to) {
   return gitRaw(path2, ["diff", "--name-only", "-z", "--no-renames", from, to]).toString("utf8").split("\0").filter(Boolean);
 }
 function gitRaw(cwd, args, env, input) {
-  return execFileSync3("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+  return execFileSync4("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
 }
 var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 function withTempIndex(store, fn) {
   const index = join7(store.dir, "tmp", `index-${process.pid}-${randomUUID6()}`);
-  mkdirSync3(dirname4(index), { recursive: true });
+  mkdirSync3(dirname5(index), { recursive: true });
   try {
     return fn({ GIT_INDEX_FILE: index });
   } finally {
@@ -12879,7 +12806,7 @@ function loadMain(store, env, paths) {
   gitRaw(store.root, ["read-tree", "--empty"], env);
   const files = paths.filter((p) => {
     try {
-      return !lstatSync(join7(store.root, p)).isDirectory();
+      return !lstatSync2(join7(store.root, p)).isDirectory();
     } catch {
       return true;
     }
@@ -12983,7 +12910,7 @@ function sharePaths(graph) {
   return graph.org?.share ?? ["node_modules"];
 }
 function removeWorktree(store, path2) {
-  if (!existsSync5(path2))
+  if (!existsSync4(path2))
     return;
   try {
     git(store.root, ["worktree", "remove", "--force", path2]);
@@ -13004,7 +12931,7 @@ function readKeptWorktreesStrict(store) {
   const path2 = keptFile(store);
   let text3;
   try {
-    text3 = readFileSync7(path2, "utf8");
+    text3 = readFileSync6(path2, "utf8");
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -13029,7 +12956,7 @@ function editKept(store, fn) {
 function retireWorktree(store, path2, share = [], owner = path2) {
   let kept;
   let legacy;
-  if (existsSync5(join7(path2, ".git"))) {
+  if (existsSync4(join7(path2, ".git"))) {
     try {
       const found = matchedLegacyCleanRef(store.root, path2);
       kept = preserveWork(store, path2, share);
@@ -13100,10 +13027,255 @@ function pruneWorktrees(root) {
   }
 }
 
+// packages/core/dist/cache-reuse.js
+function cacheReuseIssue(root, graph, id, entry) {
+  const node = graph.nodes[id];
+  if (node.outputs && entry.outputs !== hashOutputs(root, node.outputs)) {
+    return "its declared outputs were changed or removed since the cached run";
+  }
+  if (resultSpec(node) && entry.result === void 0)
+    return "the cached run has no required JSON result";
+  if (node.planner && unappliedPlanHash(graph, id, entry.result))
+    return planOps(graph, id, entry.result).error;
+}
+function isolatedReviewPossible(graph, node, runner) {
+  const subject = node.reviewOf;
+  if (subject === void 0)
+    return false;
+  if (node.team)
+    return isolationOf(graph, node.team) === "worktree";
+  if (graph.org?.isolation === "worktree")
+    return true;
+  return !runner && !!node.role && Object.keys(graph.teams ?? {}).some((team) => team !== graph.nodes[subject]?.team && isolationOf(graph, team) === "worktree");
+}
+function currentKey(store, state, id, runner) {
+  const graph = state.graph;
+  const node = graph.nodes[id];
+  const isolated = isolatedReviewPossible(graph, node, runner);
+  const scope2 = node.reviewOf === void 0 ? void 0 : { isolated, outputs: graph.nodes[node.reviewOf]?.outputs };
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id, scope2);
+  return { isolated, material, key: keyOf(material) };
+}
+function cacheLookup(store, state, id, runner) {
+  const graph = state.graph;
+  const node = graph.nodes[id];
+  const { isolated, material, key } = currentKey(store, state, id, runner);
+  const forced = state.nodes.get(id)?.force === true;
+  const cacheable = material.reviewTarget !== null && (node.agent !== void 0 || node.inputs !== void 0);
+  let hit = cacheable && !forced ? store.cacheGet(key) : null;
+  let reuseIssue;
+  if (isolated)
+    reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
+  else if (material.reviewTarget === null)
+    reuseIssue = "the Git review target could not be fingerprinted";
+  else if (hit)
+    reuseIssue = cacheReuseIssue(store.root, graph, id, hit);
+  if (reuseIssue)
+    hit = null;
+  return { key, material, forced, cacheable, hit, reuseIssue };
+}
+function reviewKeyMatches(store, state, id, key, isolated = false) {
+  const graph = state.graph;
+  const node = graph.nodes[id];
+  if (node.reviewOf === void 0)
+    return true;
+  if (isolated)
+    return false;
+  const current = currentKey(store, state, id, resolveNodeRunner(graph, node));
+  return current.material.reviewTarget != null && current.key === key;
+}
+
+// packages/core/dist/explain.js
+var recordPath = (store, id) => join8(store.runDir(id), "key.json");
+function readKeyRecord(store, id) {
+  const p = recordPath(store, id);
+  if (!existsSync5(p))
+    return null;
+  try {
+    return JSON.parse(readFileSync7(p, "utf8"));
+  } catch {
+    return null;
+  }
+}
+function writeKeyRecord(store, id, rec) {
+  writeFileSync4(recordPath(store, id), JSON.stringify({ ...rec, at: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+}
+var MAX_FILES = 8;
+function diffMaterial(before, after) {
+  const out = [];
+  if (before.v !== after.v)
+    out.push("the cache key format changed");
+  if (before.id !== after.id)
+    out.push("the node id changed");
+  if (before.questionId !== after.questionId)
+    out.push("a new question was asked");
+  if (before.report !== after.report)
+    out.push("the report pattern changed");
+  if (before.fingerprint !== after.fingerprint)
+    out.push("the output fingerprint changed");
+  if (before.reviewTarget !== after.reviewTarget)
+    out.push("the Git review target changed");
+  if (before.runEnv !== after.runEnv)
+    out.push("the command environment changed");
+  if (before.run !== after.run)
+    out.push("the command changed");
+  if (before.agent !== after.agent)
+    out.push("the instruction changed");
+  if (before.result !== after.result || before.planner !== after.planner)
+    out.push("the required JSON result changed");
+  if (before.cwd !== after.cwd)
+    out.push("cwd changed");
+  if (before.runner !== after.runner)
+    out.push("the runner command changed");
+  if (JSON.stringify(before.env) !== JSON.stringify(after.env))
+    out.push("env changed");
+  if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null))
+    out.push("declared outputs changed");
+  if ((before.model ?? null) !== (after.model ?? null))
+    out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
+  if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv))
+    out.push("runner model settings changed");
+  const b = new Map(before.deps);
+  const a = new Map(after.deps);
+  for (const [dep, h] of a) {
+    if (!b.has(dep))
+      out.push(`now waits for ${dep}`);
+    else if (b.get(dep) !== h)
+      out.push(h === "" ? `${dep} has not finished` : `${dep}'s output changed`);
+  }
+  for (const dep of b.keys())
+    if (!a.has(dep))
+      out.push(`no longer waits for ${dep}`);
+  const bi = new Map(before.inputs);
+  const ai = new Map(after.inputs);
+  const files = [];
+  for (const [f, h] of ai) {
+    if (!bi.has(f))
+      files.push(`${f} (added)`);
+    else if (bi.get(f) !== h)
+      files.push(`${f} (modified)`);
+  }
+  for (const f of bi.keys())
+    if (!ai.has(f))
+      files.push(`${f} (removed)`);
+  if (files.length > 0) {
+    const shown = files.slice(0, MAX_FILES).join(", ");
+    out.push(`inputs changed: ${shown}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`);
+  }
+  return out;
+}
+function missReasons(opts) {
+  if (opts.forced)
+    return ["msh rerun (or an automatic retry or send-back) asked for a fresh run"];
+  if (opts.reuseIssue)
+    return [opts.reuseIssue];
+  if (!opts.cacheable)
+    return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
+  const prev = opts.previous;
+  if (!prev)
+    return ["first run: nothing cached for it yet"];
+  if (prev.key === opts.key)
+    return ["nothing it depends on changed, but there is no successful result to reuse (failed and stopped runs are not cached)"];
+  const diff = diffMaterial(prev.material, opts.material);
+  return diff.length > 0 ? diff : ["its cache key changed"];
+}
+function explainNode(store, state, id, memo = /* @__PURE__ */ new Map()) {
+  const seen = memo.get(id);
+  if (seen)
+    return seen;
+  const graph = state.graph;
+  const node = graph?.nodes[id];
+  if (!graph || !node)
+    throw new Error(`unknown node: ${id}`);
+  const ns = state.nodes.get(id);
+  const last2 = readKeyRecord(store, id);
+  const waitingFor = (node.needs ?? []).filter((d) => !isDepSatisfied(graph, state.nodes, d));
+  const mayRun = (d) => {
+    const dep = explainNode(store, state, d, memo).now;
+    return !dep.upToDate && !dep.skipped;
+  };
+  const skipWhy = waitingFor.length === 0 ? skipReason(state, id) : null;
+  const whenWhy = waitingFor.length === 0 ? whenSkipReason(state, id) : null;
+  const reasons = [];
+  let upToDate = false;
+  let skipped = false;
+  if (waitingFor.length > 0)
+    reasons.push(`waits for ${waitingFor.join(", ")}`);
+  else if (skipWhy) {
+    if (whenWhy) {
+      reasons.push(whenWhy);
+      if (mayRun(node.when.from)) {
+        reasons.push(`${node.when.from} will run again first; this node runs only if its condition becomes true`);
+      } else {
+        skipped = true;
+      }
+    } else {
+      const upstream = (node.needs ?? []).filter(mayRun);
+      reasons.push(skipWhy);
+      if (upstream.length > 0) {
+        reasons.push(`${upstream.join(", ")} will run again first; this node runs only if an upstream runs`);
+      } else {
+        skipped = true;
+      }
+    }
+  } else {
+    const lookup = cacheLookup(store, state, id, resolveNodeRunner(graph, node));
+    if (lookup.hit) {
+      const upstream = (node.needs ?? []).filter(mayRun);
+      if (upstream.length > 0)
+        reasons.push(`${upstream.join(", ")} will run again first; this node reruns only if ${upstream.length > 1 ? "their outputs change" : "its output changes"}`);
+      else
+        upToDate = true;
+    } else {
+      reasons.push(...missReasons({ previous: last2, ...lookup }));
+    }
+  }
+  const e = { id, status: ns?.status ?? "pending", last: last2, now: { upToDate, ...skipped ? { skipped: true } : {}, reasons, waitingFor } };
+  memo.set(id, e);
+  return e;
+}
+function renderExplanation(e) {
+  const lines = [`${e.id}: ${e.status}`];
+  if (e.last) {
+    const what = e.last.decision === "cached" ? "used the cache" : e.last.decision === "ran" ? "ran" : "was handed to an agent";
+    lines.push(`last time (${e.last.at}) it ${what}${e.last.reasons.length > 0 ? " because:" : "."}`);
+    for (const r of e.last.reasons)
+      lines.push(`  - ${r}`);
+  } else
+    lines.push("it has not been evaluated yet.");
+  if (e.now.upToDate)
+    lines.push(`now: up to date; the next ${mshCommand("run")} will use the cache.`);
+  else if (e.now.skipped) {
+    lines.push(`now: skipped; the next ${mshCommand("run")} will skip it because:`);
+    for (const r of e.now.reasons)
+      lines.push(`  - ${r}`);
+  } else {
+    const maybe = e.now.reasons.some((r) => r.includes("will run again first"));
+    lines.push(e.now.waitingFor.length > 0 ? "now: not ready yet:" : maybe ? "now: it may run again:" : `now: the next ${mshCommand("run")} will run it again because:`);
+    for (const r of e.now.reasons)
+      lines.push(`  - ${r}`);
+  }
+  return lines.join("\n");
+}
+
+// packages/core/dist/engine.js
+import { randomUUID as randomUUID8 } from "node:crypto";
+import { writeFileSync as writeFileSync7 } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join as join13, resolve as resolve6 } from "node:path";
+
+// packages/core/dist/exec.js
+import { spawn } from "node:child_process";
+import { closeSync as closeSync4, createWriteStream, existsSync as existsSync7, openSync as openSync4, readFileSync as readFileSync10, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename as basename4, join as join11, resolve as resolve5 } from "node:path";
+
 // packages/core/dist/session.js
+import { randomUUID as randomUUID7 } from "node:crypto";
+import { existsSync as existsSync6, readFileSync as readFileSync8 } from "node:fs";
+import { join as join9 } from "node:path";
 var DEFAULT_MAX_MEMBERS = 8;
 var DEFAULT_MAX_PER_TEAM = 4;
-var file = (store) => join8(store.dir, "members.json");
+var file = (store) => join9(store.dir, "members.json");
 function validateMembers(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(".mshr/members.json is corrupted: expected a JSON object");
@@ -13412,9 +13584,9 @@ function heldBy(state, m) {
 
 // packages/core/dist/members.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import { execFileSync as execFileSync4 } from "node:child_process";
+import { execFileSync as execFileSync5 } from "node:child_process";
 import { readFileSync as readFileSync9, statSync as statSync5, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 function memberWork(state, m) {
   const graph = state.graph;
   const ready = [];
@@ -13690,7 +13862,7 @@ function describeSignal(s) {
 }
 function dirtyFiles(root) {
   try {
-    const list2 = execFileSync4("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && !f.startsWith(".mshr/"));
+    const list2 = execFileSync5("git", ["ls-files", "-m", "-o", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f && !f.startsWith(".mshr/"));
     return [...new Set(list2)];
   } catch {
     return null;
@@ -13698,12 +13870,12 @@ function dirtyFiles(root) {
 }
 var mtime = (root, f) => {
   try {
-    return statSync5(join9(root, f)).mtimeMs;
+    return statSync5(join10(root, f)).mtimeMs;
   } catch {
     return void 0;
   }
 };
-var snapshotPath = (store, id) => join9(store.runDir(id), "claim-files.json");
+var snapshotPath = (store, id) => join10(store.runDir(id), "claim-files.json");
 function snapshotClaim(store, id) {
   const files = dirtyFiles(store.root);
   if (!files)
@@ -13877,12 +14049,12 @@ ${e.message}`;
   }
 }
 function resultFile(store, id, claim) {
-  return join10(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
+  return join11(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
   rmSync5(result, { force: true });
-  const upstream = join10(store.runDir(id), "upstream.json");
+  const upstream = join11(store.runDir(id), "upstream.json");
   writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
 }
@@ -13929,10 +14101,15 @@ function execCommand(store, id, node, key, exec) {
       let stdinFd;
       try {
         stdinFd = exec.stdinFile ? openSync4(exec.stdinFile, "r") : void 0;
+        const env = { ...process.env };
+        if (!exec.agent) {
+          delete env.MSHR_GRAPH;
+          delete env.MSHR_ROOT;
+        }
         child = spawn(exec.command, {
           shell: true,
           cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-          env: { ...process.env, ...node.env, ...exec.env },
+          env: { ...env, ...node.env, ...exec.env },
           stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
           // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
           detached: process.platform !== "win32"
@@ -14088,7 +14265,9 @@ outputs ${h}`);
               outputHash = sha256(`${outputHash}
 ${JSON.stringify(result)}`);
             const withResult = result !== void 0 ? { result } : {};
-            store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...files ? { outputs: files } : {} }, logPath);
+            if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
+              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...files ? { outputs: files } : {} }, logPath);
+            }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
           } else {
             const same = node.fixes !== void 0 && failedSameWay(store, id, summary);
@@ -14117,9 +14296,9 @@ ${summary}`;
 
 // packages/core/dist/notes.js
 import { appendFileSync as appendFileSync3, existsSync as existsSync8, mkdirSync as mkdirSync4, readFileSync as readFileSync11 } from "node:fs";
-import { join as join11 } from "node:path";
-var dir = (store) => join11(store.dir, "notes");
-var file2 = (store, role) => join11(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
+import { join as join12 } from "node:path";
+var dir = (store) => join12(store.dir, "notes");
+var file2 = (store, role) => join12(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
 function addNote(store, role, text3, by = "lead") {
   mkdirSync4(dir(store), { recursive: true });
   appendFileSync3(file2(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
@@ -14207,18 +14386,20 @@ ${summary}`;
       const runner = resolveNodeRunner(graph, node);
       const { key, material, forced, cacheable, hit, reuseIssue } = cacheLookup(store, state, id, runner);
       const decide2 = (decision) => {
-        const reasons = decision === "cached" ? ["its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
+        const reasons = decision === "cached" ? [node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run"] : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
         writeKeyRecord(store, id, { key, material, decision, reasons });
       };
       if (hit) {
-        const { outputs: _files, ...entry } = hit;
         const outcome = store.withLock(() => {
           const now = deriveState(store.events());
           if (now.rev !== state.rev || now.nodes.get(id)?.status !== "pending")
             return "stale";
+          if (!reviewKeyMatches(store, now, id, key))
+            return "evicted";
           const liveHit = store.cacheGet(key);
           if (!liveHit || node.outputs && liveHit.outputs !== hit.outputs)
             return "evicted";
+          const { outputs: _files, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";
@@ -14264,12 +14445,12 @@ ${summary}`;
           progressed = true;
           break;
         }
-        const promptFile = join12(store.runDir(id), "prompt.md");
+        const promptFile = join13(store.runDir(id), "prompt.md");
         writeFileSync7(promptFile, buildPrompt({
           id,
           instruction: node.agent,
           upstream,
-          upstreamPath: join12(store.runDir(id), "upstream.json"),
+          upstreamPath: join13(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
           cwd: resolve6(wtPath ?? store.root, node.cwd ?? "."),
@@ -14577,8 +14758,9 @@ outputs ${outputs}` : ""}`);
     const logPath = store.logPath(id);
     writeFileSync8(logPath, output || original);
     const withResult = opts.result !== void 0 ? { result: opts.result } : {};
-    if (ns.key)
+    if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
       store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
+    }
     if (takingOver)
       transition(store, { type: "takeover", id, token, planId: opts.planId });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
@@ -14676,8 +14858,8 @@ async function workerMain(store, opts = {}, planId = currentPlan(store.events())
 }
 
 // packages/core/dist/gc.js
-import { lstatSync as lstatSync2, readdirSync as readdirSync3, readFileSync as readFileSync13, realpathSync as realpathSync3, rmSync as rmSync6, statSync as statSync6 } from "node:fs";
-import { basename as basename5, dirname as dirname5, join as join13, resolve as resolve7 } from "node:path";
+import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync13, realpathSync as realpathSync4, rmSync as rmSync6, statSync as statSync6 } from "node:fs";
+import { basename as basename5, dirname as dirname6, join as join14, resolve as resolve7 } from "node:path";
 var DAY_MS = 864e5;
 var TMP_GRACE_MS = 36e5;
 var CLAIM_FILE = /^(?:upstream|result)-.+\.json$/;
@@ -14702,14 +14884,14 @@ var mtime2 = (path2) => {
 function canonicalPath(p) {
   const abs = resolve7(p);
   try {
-    return realpathSync3.native(abs);
+    return realpathSync4.native(abs);
   } catch {
-    const parent = dirname5(abs);
-    return parent === abs ? abs : join13(canonicalPath(parent), basename5(abs));
+    const parent = dirname6(abs);
+    return parent === abs ? abs : join14(canonicalPath(parent), basename5(abs));
   }
 }
 function readKeyStrict(runsDir, id) {
-  const path2 = join13(runsDir, id, "key.json");
+  const path2 = join14(runsDir, id, "key.json");
   let text3;
   try {
     text3 = readFileSync13(path2, "utf8");
@@ -14738,7 +14920,7 @@ function planLocal(store, days, now) {
   const state = deriveState(store.events());
   const live = new Set(Object.keys(state.graph?.nodes ?? {}));
   const members = new Set(Object.keys(readMembersStrict(store)));
-  const runsDir = join13(store.dir, "runs");
+  const runsDir = join14(store.dir, "runs");
   const referenced = /* @__PURE__ */ new Set();
   for (const ns of state.nodes.values())
     if (typeof ns.key === "string" && ns.key !== "")
@@ -14749,14 +14931,14 @@ function planLocal(store, days, now) {
       referenced.add(key);
   }
   const cutoff = days * DAY_MS;
-  const cacheDir = join13(store.dir, "cache");
+  const cacheDir = join14(store.dir, "cache");
   const byKey = /* @__PURE__ */ new Map();
   const cacheTmp = [];
   for (const f of entries2(cacheDir)) {
-    const filePath = join13(cacheDir, f);
+    const filePath = join14(cacheDir, f);
     let isFile;
     try {
-      isFile = lstatSync2(filePath).isFile();
+      isFile = lstatSync3(filePath).isFile();
     } catch (error) {
       if (error.code === "ENOENT")
         continue;
@@ -14779,17 +14961,17 @@ function planLocal(store, days, now) {
   for (const [key, files] of [...byKey].sort(([a], [b]) => a.localeCompare(b))) {
     if (referenced.has(key))
       continue;
-    const t = mtime2(join13(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
+    const t = mtime2(join14(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
     if (t !== void 0 && now - t >= cutoff)
       cache.push({ key, files });
   }
   const runDirs = [];
   const claimFiles = [];
   for (const entry of entries2(runsDir)) {
-    const entryDir = join13(runsDir, entry);
+    const entryDir = join14(runsDir, entry);
     let isDir;
     try {
-      isDir = lstatSync2(entryDir).isDirectory();
+      isDir = lstatSync3(entryDir).isDirectory();
     } catch (error) {
       if (error.code === "ENOENT")
         continue;
@@ -14806,10 +14988,10 @@ function planLocal(store, days, now) {
     const active = ns?.status === "claimed" ? ns.claimToken : void 0;
     const keep = active ? /* @__PURE__ */ new Set([`upstream-${active}.json`, `result-${active.slice(0, 12)}.json`]) : /* @__PURE__ */ new Set();
     for (const f of entries2(entryDir)) {
-      const claimPath = join13(entryDir, f);
+      const claimPath = join14(entryDir, f);
       let isFile;
       try {
-        isFile = lstatSync2(claimPath).isFile();
+        isFile = lstatSync3(claimPath).isFile();
       } catch (error) {
         if (error.code === "ENOENT")
           continue;
@@ -14826,7 +15008,7 @@ function hasAnyStrict(dir2, files) {
   let found = false;
   for (const f of files) {
     try {
-      if (statSync6(join13(dir2, f)).isFile())
+      if (statSync6(join14(dir2, f)).isFile())
         found = true;
     } catch (error) {
       if (error.code !== "ENOENT")
@@ -14837,10 +15019,10 @@ function hasAnyStrict(dir2, files) {
 }
 function projectStores(store) {
   const all = [store];
-  if (hasAnyStrict(join13(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
+  if (hasAnyStrict(join14(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
     all.push(new Store(store.root, null));
   }
-  const graphsRoot = join13(store.root, STATE_DIR, "graphs");
+  const graphsRoot = join14(store.root, STATE_DIR, "graphs");
   let dirents;
   try {
     dirents = readdirSync3(graphsRoot, { withFileTypes: true });
@@ -14851,7 +15033,7 @@ function projectStores(store) {
     throw error;
   }
   for (const d of dirents) {
-    const dir2 = join13(graphsRoot, d.name);
+    const dir2 = join14(graphsRoot, d.name);
     let isDir;
     try {
       isDir = d.isDirectory() || d.isSymbolicLink() && statSync6(dir2).isDirectory();
@@ -14877,7 +15059,7 @@ function planRepo(store) {
   const plans = git2 ? listMshrRefs(store.root, planPrefix) : [];
   const kept = git2 ? listMshrRefs(store.root, keptPrefix) : [];
   const stores = projectStores(store);
-  const tmpDir = join13(store.dir, "tmp");
+  const tmpDir = join14(store.dir, "tmp");
   const tmpFiles = entries2(tmpDir).filter((f) => TEMP_INDEX.test(f)).map((f) => `tmp/${f}`);
   const liveClean = /* @__PURE__ */ new Set();
   const livePlans = /* @__PURE__ */ new Set();
@@ -14932,50 +15114,25 @@ function gcStore(store, opts = {}) {
       const plan = planRepo(store);
       const local = planLocal(store, days, now);
       for (const f of plan.tmpFiles)
-        rmSync6(join13(store.dir, f), { recursive: true, force: true });
+        rmSync6(join14(store.dir, f), { recursive: true, force: true });
       for (const ref of [...plan.cleanRefs, ...plan.planRefs, ...dropKept ? plan.keptRefs : []])
         deleteRef(store.root, ref);
       const pruned = plan.git ? pruneWorktrees(store.root) : false;
       return { ...plan, pruned, local };
     });
-    const cacheDir = join13(store.dir, "cache");
-    const runsDir = join13(store.dir, "runs");
+    const cacheDir = join14(store.dir, "cache");
+    const runsDir = join14(store.dir, "runs");
     for (const { files } of repo.local.cache)
       for (const f of files)
-        rmSync6(join13(cacheDir, f), { force: true });
+        rmSync6(join14(cacheDir, f), { force: true });
     for (const f of repo.local.cacheTmp)
-      rmSync6(join13(cacheDir, f), { force: true });
+      rmSync6(join14(cacheDir, f), { force: true });
     for (const d of repo.local.runDirs)
-      rmSync6(join13(runsDir, d), { recursive: true, force: true });
+      rmSync6(join14(runsDir, d), { recursive: true, force: true });
     for (const f of repo.local.claimFiles)
-      rmSync6(join13(runsDir, f), { force: true });
+      rmSync6(join14(runsDir, f), { force: true });
     return buildResult(false, dropKept, repo.local, repo);
   });
-}
-
-// packages/core/dist/phase.js
-function phaseOf(n) {
-  switch (n.status) {
-    case "succeeded":
-    case "cached":
-    case "skipped":
-      return "done";
-    case "failed":
-      return "failed";
-    case "blocked":
-      return "blocked";
-    case "running":
-    case "claimed":
-      return "working";
-    case "removed":
-      return "removed";
-    case "ready":
-      if (n.kind !== "agent" || n.route?.kind === "headless")
-        return "queued";
-      return n.route?.kind === "lead" ? "lead" : "member";
-    default:
-      return "pending";
-  }
 }
 
 // packages/core/dist/map.js
@@ -14996,6 +15153,9 @@ var SUMMARY_LINES2 = 6;
 var clip = (summary) => limitSummary(summary, 1024).split("\n").slice(0, SUMMARY_LINES2).join("\n");
 var LIVE = { running: "run", claimed: "work", ready: "wait" };
 function buildMapData(events, graphName2, now = Date.now()) {
+  return mapSnapshot(events, graphName2, now)?.map ?? null;
+}
+function mapSnapshot(events, graphName2, now = Date.now()) {
   const current = currentPlan(events);
   if (!current)
     return null;
@@ -15117,7 +15277,7 @@ function buildMapData(events, graphName2, now = Date.now()) {
     };
   });
   const budget = graph.budget;
-  return {
+  const map = {
     ...plan.source ? { source: plan.source } : {},
     ...graphName2 ? { graph: graphName2 } : {},
     planId: current.id,
@@ -15129,12 +15289,13 @@ function buildMapData(events, graphName2, now = Date.now()) {
     ...Object.keys(runners).length ? { runners } : {},
     ...budget || reachedAt !== void 0 ? { budget: { ...budget ?? {}, spent: budgetUse(events), ...reachedAt !== void 0 ? { reachedAt } : {} } } : {}
   };
+  return { map, state };
 }
 
 // packages/core/dist/cursor.js
 import { readFileSync as readFileSync14 } from "node:fs";
-import { join as join14 } from "node:path";
-var cursorPath = (store) => join14(store.dir, "wait.cursor");
+import { join as join15 } from "node:path";
+var cursorPath = (store) => join15(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
     return Number(readFileSync14(cursorPath(store), "utf8")) || 0;
@@ -15148,11 +15309,11 @@ function writeCursor(store, n) {
 
 // packages/core/dist/wait.js
 import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 
 // packages/core/dist/client.js
 import { rmSync as rmSync7 } from "node:fs";
-import { join as join15, resolve as resolve8 } from "node:path";
+import { join as join16, resolve as resolve8 } from "node:path";
 var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
 function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
@@ -15255,7 +15416,7 @@ function clientTask(store, task) {
   if (task.result)
     rmSync7(resultPath, { force: true });
   const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath });
-  const upstreamPath = join15(store.runDir(task.id), `upstream-${task.claim}.json`);
+  const upstreamPath = join16(store.runDir(task.id), `upstream-${task.claim}.json`);
   if (task.upstream.some((dep) => dep.result !== void 0))
     writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
@@ -15328,7 +15489,7 @@ function waitReason(state, events, start, idle) {
     return "idle";
   return null;
 }
-var signalsPath = (store) => join16(store.dir, "signals.json");
+var signalsPath = (store) => join17(store.dir, "signals.json");
 function touchedSince(events) {
   return eventsSincePlan(events).filter((e) => e.type === "touched");
 }
@@ -15383,8 +15544,27 @@ function pollWait(store, start, deadline, warn) {
 }
 
 // packages/core/dist/graph-edits.js
+import { isDeepStrictEqual } from "node:util";
 function resumePlan(events) {
   return hasStarted(events) ? currentPlan(events)?.id : void 0;
+}
+function releasedClaims(before, after) {
+  return [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
+}
+function previewEdits(events, ops) {
+  const before = deriveState(events);
+  const { result, events: proposed } = preparePatch(before, ops);
+  const ts = (/* @__PURE__ */ new Date()).toISOString();
+  const after = deriveState([...events, ...proposed.map((event) => ({ ...event, ts }))]);
+  const released = releasedClaims(before, after).map(([id]) => id);
+  const removed = [...before.nodes.keys()].filter((id) => !after.nodes.has(id));
+  const affected = /* @__PURE__ */ new Set([...result.reset, ...released, ...removed]);
+  for (const [id, node] of Object.entries(result.graph.nodes)) {
+    if (!isDeepStrictEqual(before.graph?.nodes[id], node))
+      affected.add(id);
+  }
+  const unchanged2 = [...after.nodes.keys()].filter((id) => !affected.has(id));
+  return { rev: before.rev, affected: [...affected], reset: result.reset, force: result.force, removed, released, unchanged: unchanged2 };
 }
 function applyEdits(store, ops) {
   return store.withLock(() => {
@@ -15392,7 +15572,7 @@ function applyEdits(store, ops) {
     const result = patchGraph(store, ops);
     const events = store.events();
     const after = deriveState(events);
-    const released = [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
+    const released = releasedClaims(before, after);
     const planned = currentPlan(events)?.event;
     const source = planned?.type === "plan" ? planned.source : void 0;
     return { result, released, source, resume: resumePlan(events) };
@@ -15456,6 +15636,152 @@ function questionState(store, question) {
   return { kind: "current", answered, status: node.status, summary: node.summary };
 }
 
+// packages/core/dist/resume.js
+function resumeGraph(store) {
+  const events = store.events();
+  const snapshot = mapSnapshot(events, store.graph);
+  if (!snapshot)
+    return null;
+  const { map, state } = snapshot;
+  const worker = workerStatus(store);
+  const outcome = runOutcome(state);
+  const started = hasStarted(events);
+  const reached = map.budget ? overBudget(state.graph?.budget, map.budget.spent) : null;
+  const causes = blockingPaths(map.nodes);
+  const open = map.nodes.filter((n) => n.phase !== "removed" && n.phase !== "done");
+  const outstanding = open.map((n) => {
+    const segment = n.segments.at(-1);
+    return {
+      id: n.id,
+      status: n.status,
+      phase: n.phase,
+      owner: n.claimedBy ?? n.owner ?? "msh",
+      optional: n.optional,
+      blockedBy: [...causes.get(n.id) ?? []],
+      attempts: state.nodes.get(n.id)?.attempts ?? 0,
+      activeSeconds: segment && segment.end === void 0 ? Math.max(0, map.duration - segment.start) : void 0
+    };
+  });
+  const next = [];
+  const suggest = (reason, args, mutates = false) => next.push({ reason, command: mshCommand(args, store.graph ?? "main", store.root), mutates });
+  if (state.failedReshapes.size)
+    suggest("graph edit failed", "status");
+  for (const n of outstanding) {
+    if (n.phase === "failed" && !n.optional)
+      suggest("inspect failure", `show ${n.id}`);
+  }
+  if (reached && outcome !== "done")
+    suggest("check headless agent budget", "budget");
+  if (outstanding.some((n) => n.phase === "member"))
+    suggest("reconcile member availability", "org", true);
+  if (outstanding.some((n) => n.phase === "lead"))
+    suggest("claim ready work", "next", true);
+  if (worker.kind === "free" && !started && state.nodes.size)
+    suggest("start plan", "run", true);
+  if (started && worker.kind === "free" && outcome === "incomplete" && !next.length && !outstanding.some((n) => n.status === "claimed")) {
+    suggest("worker idle, inspect before restarting", "status");
+  }
+  if (!next.length && outcome === "incomplete")
+    suggest("check current progress", "status");
+  return {
+    root: store.root,
+    graph: store.graph ?? "main",
+    planId: state.planId,
+    rev: state.rev,
+    started,
+    outcome,
+    worker,
+    duration: map.duration,
+    total: state.nodes.size,
+    outstanding,
+    failedEdits: state.failedReshapes.size,
+    lastPatch: map.patches.at(-1),
+    budget: state.graph?.budget ? { limit: state.graph.budget, spent: map.budget.spent, reached } : void 0,
+    next
+  };
+}
+
+// packages/core/dist/doctor.js
+import { spawnSync } from "node:child_process";
+import { existsSync as existsSync10 } from "node:fs";
+import { join as join18 } from "node:path";
+function changedPaths(root) {
+  const paths = /* @__PURE__ */ new Set();
+  for (const args of [
+    ["diff", "--cached", "--name-only", "--relative", "--no-renames"],
+    ["ls-files", "--modified", "--others", "--exclude-standard"]
+  ]) {
+    const git2 = spawnSync("git", ["--no-optional-locks", ...args, "-z", "--", ".", ":(exclude).mshr"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024
+    });
+    if (git2.status !== 0)
+      return null;
+    for (const file4 of git2.stdout.split("\0"))
+      if (file4)
+        paths.add(file4);
+  }
+  return [...paths].sort();
+}
+function diagnoseGraph(store) {
+  const state = deriveState(store.events());
+  const graph = state.graph;
+  if (!graph)
+    return null;
+  const changed = changedPaths(store.root);
+  const uncovered = [];
+  const removed = [];
+  const covered = /* @__PURE__ */ new Set();
+  const warnings = planWarnings(graph).map((w) => ({ code: "plan", ...w }));
+  const matched = /* @__PURE__ */ new Map();
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (node.inputs?.length) {
+      const key = JSON.stringify(node.inputs);
+      if (!matched.has(key)) {
+        const files = inputPaths(store.root, node.inputs);
+        matched.set(key, files.length);
+        for (const file4 of files)
+          covered.add(file4);
+      }
+      if (!matched.get(key))
+        warnings.push({ code: "empty-inputs", node: id, message: "no files match the declared inputs" });
+    }
+    if (node.reviewOf && !graph.nodes[node.reviewOf]?.outputs && !node.inputs?.length) {
+      warnings.push({
+        code: "review-scope",
+        node: id,
+        message: `no explicit review inputs or outputs from ${node.reviewOf}; declare artifacts outside the Git change set`
+      });
+    }
+    const ns = state.nodes.get(id);
+    if (node.outputs && ns && (ns.status === "succeeded" || ns.status === "cached")) {
+      const actual = hashOutputs(store.root, node.outputs);
+      const previous = ns.key && store.cacheGet(ns.key)?.outputs;
+      if (!actual || previous && previous !== actual) {
+        warnings.push({ code: "output-drift", node: id, message: actual ? "declared outputs changed since success" : "declared outputs are missing" });
+      }
+    }
+  }
+  for (const file4 of changed ?? []) {
+    if (!existsSync10(join18(store.root, file4)))
+      removed.push(file4);
+    else if (!covered.has(file4))
+      uncovered.push(file4);
+  }
+  return {
+    root: store.root,
+    graph: store.graph ?? "main",
+    planId: state.planId,
+    rev: state.rev,
+    git: changed === null ? "unavailable" : "available",
+    changed: changed?.length ?? null,
+    uncovered,
+    removed,
+    warnings
+  };
+}
+
 // packages/cli/dist/input.js
 import { readFileSync as readFileSync16 } from "node:fs";
 var USAGE_EXIT = 2;
@@ -15498,11 +15824,11 @@ function nextMapQuery(selection, missing) {
 }
 
 // packages/ui/dist/page.js
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 
 // packages/ui/dist/app.generated.js
-var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var ie=Object.defineProperty;var Ft=Object.getOwnPropertyDescriptor;var Ut=Object.getOwnPropertyNames;var Wt=Object.prototype.hasOwnProperty;var qt=(e,t,n)=>t in e?ie(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var Gt=(e,t)=>{for(var n in t)ie(e,n,{get:t[n],enumerable:!0})},Bt=(e,t,n,s)=>{if(t&&typeof t=="object"||typeof t=="function")for(let r of Ut(t))!Wt.call(e,r)&&r!==n&&ie(e,r,{get:()=>t[r],enumerable:!(s=Ft(t,r))||s.enumerable});return e};var zt=e=>Bt(ie({},"__esModule",{value:!0}),e);var U=(e,t,n)=>qt(e,typeof t!="symbol"?t+"":t,n);var mn={};Gt(mn,{MapState:()=>re,connect:()=>It,mount:()=>xe});var me,$,Qe,Vt,B,Be,Ke,Xe,Ee,le,ee,Ye,Pe,Se,Ce,Jt,de={},pe=[],Qt=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,fe=Array.isArray;function W(e,t){for(var n in t)e[n]=t[n];return e}function De(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function Kt(e,t,n){var s,r,o,u={};for(o in t)o=="key"?s=t[o]:o=="ref"?r=t[o]:u[o]=t[o];if(arguments.length>2&&(u.children=arguments.length>3?me.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(o in e.defaultProps)u[o]===void 0&&(u[o]=e.defaultProps[o]);return ce(e,u,s,r,null)}function ce(e,t,n,s,r){var o={type:e,props:t,key:n,ref:s,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:r??++Qe,__i:-1,__u:0};return r==null&&$.vnode!=null&&$.vnode(o),o}function z(e){return e.children}function ue(e,t){this.props=e,this.context=t}function Q(e,t){if(t==null)return e.__?Q(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?Q(e):null}function Xt(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,s=[],r=[],o=W({},t);o.__v=t.__v+1,$.vnode&&$.vnode(o),He(e.__P,o,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,s,n??Q(t),!!(32&t.__u),r),o.__v=t.__v,o.__.__k[o.__i]=o,ot(s,o,r),t.__e=t.__=null,o.__e!=n&&Ze(o)}}function Ze(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Ze(e)}function ze(e){(!e.__d&&(e.__d=!0)&&B.push(e)&&!_e.__r++||Be!=$.debounceRendering)&&((Be=$.debounceRendering)||Ke)(_e)}function _e(){try{for(var e,t=1;B.length;)B.length>t&&B.sort(Xe),e=B.shift(),t=B.length,Xt(e)}finally{B.length=_e.__r=0}}function et(e,t,n,s,r,o,u,p,h,c,f){var l,i,m,v,S,k,E=s&&s.__k||pe,w=t.length;for(h=Yt(n,t,E,h,w),l=0;l<w;l++)(m=n.__k[l])!=null&&(i=m.__i!=-1&&E[m.__i]||de,m.__i=l,k=He(e,m,i,r,o,u,p,h,c,f),v=m.__e,m.ref&&i.ref!=m.ref&&(i.ref&&Re(i.ref,null,m),f.push(m.ref,m.__c||v,m)),S==null&&v!=null&&(S=v),4&m.__u?(h=tt(m,h,e),i.__e&&(i.__e=null)):typeof m.type=="function"&&k!==void 0?h=k:v&&(h=v.nextSibling),m.__u&=-7);return n.__e=S,h}function Yt(e,t,n,s,r){var o,u,p,h,c,f=n.length,l=f,i=0;for(e.__k=new Array(r),o=0;o<r;o++)(u=t[o])!=null&&typeof u!="boolean"&&typeof u!="function"?(typeof u=="string"||typeof u=="number"||typeof u=="bigint"||u.constructor==String?u=e.__k[o]=ce(null,u,null,null,null):fe(u)?u=e.__k[o]=ce(z,{children:u},null,null,null):u.constructor===void 0&&u.__b>0?u=e.__k[o]=ce(u.type,u.props,u.key,u.ref?u.ref:null,u.__v):e.__k[o]=u,h=o+i,u.__=e,u.__b=e.__b+1,p=null,(c=u.__i=Zt(u,n,h,l))!=-1&&(l--,(p=n[c])&&(p.__u|=2)),p==null||p.__v==null?(c==-1&&(r>f?i--:r<f&&i++),typeof u.type!="function"&&(u.__u|=4)):c!=h&&(c==h-1?i--:c==h+1?i++:(c>h?i--:i++,u.__u|=4))):e.__k[o]=null;if(l)for(o=0;o<f;o++)(p=n[o])!=null&&(2&p.__u)==0&&(p.__e==s&&(s=Q(p)),st(p,p));return s}function tt(e,t,n){var s,r;if(typeof e.type=="function"){for(s=e.__k,r=0;s&&r<s.length;r++)s[r]&&(s[r].__=e,t=tt(s[r],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=Q(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Zt(e,t,n,s){var r,o,u,p=e.key,h=e.type,c=t[n],f=c!=null&&(2&c.__u)==0;if(c===null&&p==null||f&&p==c.key&&h==c.type)return n;if(s>(f?1:0)){for(r=n-1,o=n+1;r>=0||o<t.length;)if((c=t[u=r>=0?r--:o++])!=null&&(2&c.__u)==0&&p==c.key&&h==c.type)return u}return-1}function Ve(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||Qt.test(t)?n:n+"px"}function ae(e,t,n,s,r){var o,u;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof s=="string"&&(e.style.cssText=s=""),s)for(t in s)n&&t in n||Ve(e.style,t,"");if(n)for(t in n)s&&n[t]==s[t]||Ve(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")o=t!=(t=t.replace(Ye,"$1")),u=t.toLowerCase(),t=u in e||t=="onFocusOut"||t=="onFocusIn"?u.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+o]=n,n?s?n[ee]=s[ee]:(n[ee]=Pe,e.addEventListener(t,o?Ce:Se,o)):e.removeEventListener(t,o?Ce:Se,o);else{if(r=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Je(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[le]==null)t[le]=Pe++;else if(t[le]<n[ee])return;return n($.event?$.event(t):t)}}}function He(e,t,n,s,r,o,u,p,h,c){var f,l,i,m,v,S,k,E,w,_,g,D,N,j,A,J,R=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(h=!!(32&n.__u),o=[p=t.__e=n.__e]),(f=$.__b)&&f(t);e:if(typeof R=="function"){l=u.length;try{if(w=t.props,_=R.prototype&&R.prototype.render,g=(f=R.contextType)&&s[f.__c],D=f?g?g.props.value:f.__:s,n.__c?E=(i=t.__c=n.__c).__=i.__E:(_?t.__c=i=new R(w,D):(t.__c=i=new ue(w,D),i.constructor=R,i.render=tn),g&&g.sub(i),i.state||(i.state={}),i.__n=s,m=i.__d=!0,i.__h=[],i._sb=[]),_&&i.__s==null&&(i.__s=i.state),_&&R.getDerivedStateFromProps!=null&&(i.__s==i.state&&(i.__s=W({},i.__s)),W(i.__s,R.getDerivedStateFromProps(w,i.__s))),v=i.props,S=i.state,i.__v=t,m)_&&R.getDerivedStateFromProps==null&&i.componentWillMount!=null&&i.componentWillMount(),_&&i.componentDidMount!=null&&i.__h.push(i.componentDidMount);else{if(_&&R.getDerivedStateFromProps==null&&w!==v&&i.componentWillReceiveProps!=null&&i.componentWillReceiveProps(w,D),t.__v==n.__v||!i.__e&&i.shouldComponentUpdate!=null&&i.shouldComponentUpdate(w,i.__s,D)===!1){t.__v!=n.__v&&(i.props=w,i.state=i.__s,i.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(O){O&&(O.__=t)}),pe.push.apply(i.__h,i._sb),i._sb=[],i.__h.length&&u.push(i),p=Q(n);break e}i.componentWillUpdate!=null&&i.componentWillUpdate(w,i.__s,D),_&&i.componentDidUpdate!=null&&i.__h.push(function(){i.componentDidUpdate(v,S,k)})}if(i.context=D,i.props=w,i.__P=e,i.__e=!1,N=$.__r,j=0,_)i.state=i.__s,i.__d=!1,N&&N(t),f=i.render(i.props,i.state,i.context),pe.push.apply(i.__h,i._sb),i._sb=[];else do i.__d=!1,N&&N(t),f=i.render(i.props,i.state,i.context),i.state=i.__s;while(i.__d&&++j<25);i.state=i.__s,i.getChildContext!=null&&(s=W(W({},s),i.getChildContext())),_&&!m&&i.getSnapshotBeforeUpdate!=null&&(k=i.getSnapshotBeforeUpdate(v,S)),A=f!=null&&f.type===z&&f.key==null?rt(f.props.children):f,p=et(e,fe(A)?A:[A],t,n,s,r,o,u,p,h,c),i.base=t.__e,t.__u&=-161,i.__h.length&&u.push(i),E&&(i.__E=i.__=null)}catch(O){if(u.length=l,t.__v=null,h||o!=null){if(O.then){for(t.__u|=h?160:128;p&&p.nodeType==8&&p.nextSibling;)p=p.nextSibling;o!=null&&(o[o.indexOf(p)]=null),t.__e=p}else if(o!=null)for(J=o.length;J--;)De(o[J])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),O.then||nt(t),$.__e(O,t,n)}}else o==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):p=t.__e=en(n.__e,t,n,s,r,o,u,h,c);return(f=$.diffed)&&f(t),128&t.__u?void 0:p}function nt(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(nt))}function ot(e,t,n){for(var s=0;s<n.length;s++)Re(n[s],n[++s],n[++s]);$.__c&&$.__c(t,e),e.some(function(r){try{e=r.__h,r.__h=[],e.some(function(o){o.call(r)})}catch(o){$.__e(o,r.__v)}})}function rt(e){return typeof e!="object"||e==null||e.__b>0?e:fe(e)?e.map(rt):e.constructor!==void 0?null:W({},e)}function en(e,t,n,s,r,o,u,p,h){var c,f,l,i,m,v,S,k=n.props||de,E=t.props,w=t.type;if(w=="svg"?r="http://www.w3.org/2000/svg":w=="math"?r="http://www.w3.org/1998/Math/MathML":r||(r="http://www.w3.org/1999/xhtml"),o!=null){for(c=0;c<o.length;c++)if((m=o[c])&&"setAttribute"in m==!!w&&(w?m.localName==w:m.nodeType==3)){e=m,o[c]=null;break}}if(e==null){if(w==null)return document.createTextNode(E);e=document.createElementNS(r,w,E.is&&E),p&&($.__m&&$.__m(t,o),p=!1),o=null}if(w==null)k===E||p&&e.data==E||(e.data=E);else{if(o=w=="textarea"&&E.defaultValue!=null?null:o&&me.call(e.childNodes),!p&&o!=null)for(k={},c=0;c<e.attributes.length;c++)k[(m=e.attributes[c]).name]=m.value;for(c in k)m=k[c],c=="dangerouslySetInnerHTML"?l=m:c=="children"||c in E||c=="value"&&"defaultValue"in E||c=="checked"&&"defaultChecked"in E||ae(e,c,null,m,r);for(c in E)m=E[c],c=="children"?i=m:c=="dangerouslySetInnerHTML"?f=m:c=="value"?v=m:c=="checked"?S=m:p&&typeof m!="function"||k[c]===m||ae(e,c,m,k[c],r);if(f)p||l&&(f.__html==l.__html||f.__html==e.innerHTML)||(e.innerHTML=f.__html),t.__k=[];else if(l&&(e.innerHTML=""),et(t.type=="template"?e.content:e,fe(i)?i:[i],t,n,s,w=="foreignObject"?"http://www.w3.org/1999/xhtml":r,o,u,o?o[0]:n.__k&&Q(n,0),p,h),o!=null)for(c=o.length;c--;)De(o[c]);p&&w!="textarea"||(c="value",w=="progress"&&v==null?e.removeAttribute("value"):v!=null&&(v!==e[c]||w=="progress"&&!v||w=="option"&&v!=k[c])&&ae(e,c,v,k[c],r),c="checked",S!=null&&S!=e[c]&&ae(e,c,S,k[c],r))}return e}function Re(e,t,n){try{if(typeof e=="function"){var s=typeof e.__u=="function";s&&e.__u(),s&&t==null||(e.__u=e(t))}else e.current=t}catch(r){$.__e(r,n)}}function st(e,t,n){var s,r;if($.unmount&&$.unmount(e),(s=e.ref)&&(s.current&&s.current!=e.__e||Re(s,null,t)),(s=e.__c)!=null){if(s.componentWillUnmount)try{s.componentWillUnmount()}catch(o){$.__e(o,t)}s.base=s.__P=s.__n=null}if(s=e.__k)for(r=0;r<s.length;r++)s[r]&&st(s[r],t,n||typeof e.type!="function");n||De(e.__e),e.__c=e.__=e.__e=void 0}function tn(e,t,n){return this.constructor(e,n)}function it(e,t,n){var s,r,o,u;t==document&&(t=document.documentElement),$.__&&$.__(e,t),r=(s=typeof n=="function")?null:n&&n.__k||t.__k,o=[],u=[],He(t,e=(!s&&n||t).__k=Kt(z,null,[e]),r||de,de,t.namespaceURI,!s&&n?[n]:r?null:t.firstChild?me.call(t.childNodes):null,o,!s&&n?n:r?r.__e:t.firstChild,s,u),ot(o,e,u),e.props.children=null}me=pe.slice,$={__e:function(e,t,n,s){for(var r,o,u;t=t.__;)if((r=t.__c)&&!r.__)try{if((o=r.constructor)&&o.getDerivedStateFromError!=null&&(r.setState(o.getDerivedStateFromError(e)),u=r.__d),r.componentDidCatch!=null&&(r.componentDidCatch(e,s||{}),u=r.__d),u)return r.__E=r}catch(p){e=p}throw e}},Qe=0,Vt=function(e){return e!=null&&e.constructor===void 0},ue.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=W({},this.state),typeof e=="function"&&(e=e(W({},n),this.props)),e&&W(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),ze(this))},ue.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),ze(this))},ue.prototype.render=z,B=[],Ke=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Xe=function(e,t){return e.__v.__b-t.__v.__b},_e.__r=0,Ee=Math.random().toString(8),le="__d"+Ee,ee="__a"+Ee,Ye=/(PointerCapture)$|Capture$/i,Pe=0,Se=Je(!1),Ce=Je(!0),Jt=0;var te,P,Le,at,ge=0,ft=[],H=$,lt=H.__b,ct=H.__r,ut=H.diffed,dt=H.__c,pt=H.unmount,_t=H.__;function Ne(e,t){H.__h&&H.__h(P,e,ge||t),ge=0;var n=P.__H||(P.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function V(e){return ge=1,nn(gt,e)}function nn(e,t,n){var s=Ne(te++,2);if(s.t=e,!s.__c&&(s.__=[n?n(t):gt(void 0,t),function(p){var h=s.__N?s.__N[0]:s.__[0],c=s.t(h,p);h!==c&&(s.__N=[c,s.__[1]],s.__c.setState({}))}],s.__c=P,!P.__f)){var r=function(p,h,c){if(!s.__c.__H)return!0;var f=!1,l=s.__c.props!==p;if(s.__c.__H.__.some(function(m){if(m.__N){f=!0;var v=m.__[0];m.__=m.__N,m.__N=void 0,v!==m.__[0]&&(l=!0)}}),o){var i=o.call(this,p,h,c);return f?i||l:i}return!f||l};P.__f=!0;var o=P.shouldComponentUpdate,u=P.componentWillUpdate;P.componentWillUpdate=function(p,h,c){if(this.__e){var f=o;o=void 0,r(p,h,c),o=f}u&&u.call(this,p,h,c)},P.shouldComponentUpdate=r}return s.__N||s.__}function Y(e,t){var n=Ne(te++,3);!H.__s&&ht(n.__H,t)&&(n.__=e,n.u=t,P.__H.__h.push(n))}function ne(e){return ge=5,Z(function(){return{current:e}},[])}function Z(e,t){var n=Ne(te++,7);return ht(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function on(){for(var e;e=ft.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(he),t.__h.some(Ae),t.__h=[]}catch(n){t.__h=[],H.__e(n,e.__v)}}}H.__b=function(e){P=null,lt&&lt(e)},H.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),_t&&_t(e,t)},H.__r=function(e){ct&&ct(e),te=0;var t=(P=e.__c).__H;t&&(Le===P?(t.__h=[],P.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(he),t.__h.some(Ae),t.__h=[],te=0)),Le=P},H.diffed=function(e){ut&&ut(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(ft.push(t)!==1&&at===H.requestAnimationFrame||((at=H.requestAnimationFrame)||rn)(on)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),Le=P=null},H.__c=function(e,t){t.some(function(n){try{n.__h.some(he),n.__h=n.__h.filter(function(s){return!s.__||Ae(s)})}catch(s){t.some(function(r){r.__h&&(r.__h=[])}),t=[],H.__e(s,n.__v)}}),dt&&dt(e,t)},H.unmount=function(e){pt&&pt(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(s){try{he(s)}catch(r){t=r}}),n.__H=void 0,t&&H.__e(t,n.__v))};var mt=typeof requestAnimationFrame=="function";function rn(e){var t,n=function(){clearTimeout(s),mt&&cancelAnimationFrame(t),setTimeout(e)},s=setTimeout(n,35);mt&&(t=requestAnimationFrame(n))}function he(e){var t=P,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),P=t}function Ae(e){var t=P;e.__c=e.__(),P=t}function ht(e,t){return!e||e.length!==t.length||t.some(function(n,s){return n!==e[s]})}function gt(e,t){return typeof t=="function"?t(e):t}function Ie(e){switch(e.status){case"succeeded":case"cached":case"skipped":return"done";case"failed":return"failed";case"blocked":return"blocked";case"running":case"claimed":return"working";case"removed":return"removed";case"ready":return e.kind!=="agent"||e.route?.kind==="headless"?"queued":e.route?.kind==="lead"?"lead":"member";default:return"pending"}}var vt=["failed","lead","member"],ve=["done","failed","blocked","working","lead","member","queued","pending"],ye={done:"done",failed:"failed",blocked:"blocked",working:"working",queued:"queued",lead:"waiting",member:"waiting",pending:"pending",removed:"removed"},oe={done:"done",failed:"failed",blocked:"blocked",working:"running",queued:"queued",lead:"waiting for lead agent",member:"waiting for members",pending:"pending",removed:"removed"};function yt(e){let t=getComputedStyle(e);return e.clientWidth-parseFloat(t.paddingLeft)-parseFloat(t.paddingRight)}function be(){let e=ne(null),[t,n]=V(0);return Y(()=>{let r=e.current;if(!r)return;let o=new ResizeObserver(()=>n(yt(r)));return o.observe(r),()=>o.disconnect()},[]),[e,t,()=>!!e.current&&Math.abs(yt(e.current)-t)<.5]}var q=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,we=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,K=e=>e.phase??Ie(e),bt=e=>{let t=K(e);return t==="lead"||t==="member"?`waiting for ${e.owner??"agent"}`:t==="working"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:t==="done"?e.status==="succeeded"?"done":e.status:ye[t]},wt=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},je=e=>{if(e.kind!=="agent"||!e.owner)return;let t=Object.entries(e.modelEnv??{}).filter(([n,s])=>s&&n!=="MSHR_MODEL_TIER").map(([n,s])=>`${n}=${s}`);return[e.owner,e.model,...t].filter(Boolean).join(" \\xB7 ")},Oe=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function Fe(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}var sn={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},ke=e=>sn[e.status]??"cache";var an=0;function a(e,t,n,s,r,o){t||(t={});var u,p,h=t;if("ref"in h)for(p in h={},t)p=="ref"?u=t[p]:h[p]=t[p];var c={type:e,props:h,key:n,ref:u,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--an,__i:-1,__u:0,__source:r,__self:o};if(typeof e=="function"&&(u=e.defaultProps))for(p in u)h[p]===void 0&&(h[p]=u[p]);return $.vnode&&$.vnode(c),c}function kt({node:e,data:t,onClose:n}){let s=e.segments.filter(o=>o.kind!=="wait"),r=e.runner?t.runners?.[e.runner]:void 0;return a("aside",{class:"mm-card mm-detail","aria-live":"polite",children:[a("div",{class:"mm-card-head",children:[a("div",{children:[a("h2",{children:e.title??e.id}),e.title&&a("p",{class:"mm-mono mm-muted",children:e.id})]}),a("button",{class:"mm-btn mm-close",onClick:n,"aria-label":"Close",children:"\\xD7"})]}),a("div",{class:"mm-chips",children:[a("span",{class:`mm-chip p-${K(e)}`,children:bt(e)}),a("span",{class:"mm-chip",children:e.kind==="agent"?"agent":"run"}),je(e)&&a("span",{class:"mm-chip",title:r,children:je(e)}),e.optional&&a("span",{class:"mm-chip",children:"optional"}),e.origin>0&&a("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&a("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.needs.length>0&&a("p",{class:"mm-muted mm-small",children:["needs ",e.needs.join(", ")]}),e.outputs&&a("p",{class:"mm-muted mm-small",children:["outputs ",e.outputs.join(", ")]}),a("pre",{children:e.text}),e.result!==void 0&&a(z,{children:[a("h3",{children:"Result"}),a("pre",{children:JSON.stringify(e.result,null,2)})]}),a("h3",{children:"Attempts"}),s.length===0?a("p",{class:"mm-muted mm-small",children:"Not run yet."}):a("ol",{class:"mm-tries",children:s.map(o=>a("li",{children:[a("span",{class:"mm-muted",children:[q(o.start)," \\u2013 ",o.end===void 0?"\\u2026":q(o.end),o.costUsd?` \\xB7 $${o.costUsd.toFixed(2)}`:"",o.by?` \\xB7 ${o.by}`:""]}),a("span",{class:`mm-st k-${ke(o)}`,children:o.status}),o.summary&&a("pre",{children:o.summary})]}))})]})}function xt(e,t){let n=(t.direction??"right")==="right",s=n?t.nodeWidth:t.nodeHeight,r=n?t.nodeHeight:t.nodeWidth,o=(d,y)=>n?`${d},${y}`:`${y},${d}`,u=new Set(e.map(d=>d.id)),p=new Map(e.map(d=>[d.id,d.needs.filter(y=>u.has(y)&&y!==d.id)])),h=new Map,c=new Set,f=d=>{let y=h.get(d);if(y!==void 0)return y;if(c.has(d))return 0;c.add(d);let x=Math.max(-1,...(p.get(d)??[]).map(f))+1;return c.delete(d),h.set(d,x),x};e.forEach(d=>f(d.id));let l=new Map;for(let d of e)l.set(d.id,{id:d.id,dummy:!1,layer:h.get(d.id),h:r,up:[],down:[]});let i=[];for(let d of e)for(let y of p.get(d.id)??[]){let x=l.get(y),C=l.get(d.id),T=[y],L=x;for(let b=x.layer+1;b<C.layer;b++){let M={id:`~${y}>${d.id}@${b}`,dummy:!0,layer:b,h:2,up:[L.id],down:[]};L.down.push(M.id),l.set(M.id,M),T.push(M.id),L=M}L.down.push(C.id),C.up.push(L.id),T.push(C.id),i.push({from:y,to:d.id,path:T})}let m=[],v=new Set,S=d=>{var y;if(!v.has(d.id)){v.add(d.id),(m[y=d.layer]??(m[y]=[])).push(d);for(let x of d.down)S(l.get(x))}};for(let d of e)(p.get(d.id)??[]).length===0&&S(l.get(d.id));for(let d of l.values())S(d);for(let d=0;d<m.length;d++)m[d]??(m[d]=[]);let k=new Map;m.forEach(d=>d.forEach((y,x)=>k.set(y.id,x)));let w=(d,y)=>d.length===0?y:d.reduce((x,C)=>x+k.get(C),0)/d.length;for(let d=0;d<6;d++){let y=d%2===0,x=y?m.map((C,T)=>T).slice(1):m.map((C,T)=>T).reverse().slice(1);for(let C of x){let L=m[C].map((b,M)=>({it:b,k:w(y?b.up:b.down,M),i:M}));L.sort((b,M)=>b.k-M.k||b.i-M.i),m[C]=L.map(b=>b.it),m[C].forEach((b,M)=>k.set(b.id,M))}}let _=new Map,g=d=>d.h/2,D=(d,y)=>d.dummy&&y.dummy?8:d.dummy||y.dummy?t.siblingGap/2+4:t.siblingGap;for(let d of m){let y=0;for(let x of d)_.set(x.id,y+g(x)),y+=x.h+t.siblingGap}let N=(d,y)=>{if(d.length===0)return;let x=[0];for(let b=1;b<d.length;b++)x.push(x[b-1]+g(d[b-1])+D(d[b-1],d[b])+g(d[b]));let C=d.map((b,M)=>(y(b)??_.get(b.id))-x[M]),T=[];for(let b of C)for(T.push({sum:b,n:1});T.length>1&&T[T.length-2].sum/T[T.length-2].n>T[T.length-1].sum/T[T.length-1].n;){let M=T.pop();T[T.length-1].sum+=M.sum,T[T.length-1].n+=M.n}let L=0;for(let b of T)for(let M=0;M<b.n;M++,L++)_.set(d[L].id,b.sum/b.n+x[L])},j=d=>d.length?d.reduce((y,x)=>y+_.get(x),0)/d.length:void 0;for(let d=0;d<8;d++)if(d%2===0)for(let y=1;y<m.length;y++)N(m[y],x=>j(x.up));else for(let y=m.length-2;y>=0;y--)N(m[y],x=>j(x.down));for(let d=1;d<m.length;d++)N(m[d],y=>j(y.up));let A=Math.min(0,...[...l.values()].map(d=>_.get(d.id)-g(d))),J=Math.max(r,...[...l.values()].map(d=>_.get(d.id)+g(d))),R=d=>t.pad+d*(s+t.layerGap),O=new Map;for(let d of e){let y=l.get(d.id),x=R(y.layer),C=t.pad+_.get(d.id)-A-r/2;O.set(d.id,{id:d.id,layer:y.layer,x:n?x:C,y:n?C:x})}let $e=i.map(({from:d,to:y,path:x})=>{let C=[],T=[];x.forEach((b,M)=>{M>0&&T.push([l.get(x[M-1]),l.get(b)]);let G=l.get(b),F=t.pad+_.get(b)-A,I=R(G.layer);M===0?C.push([I+s,F]):M===x.length-1?C.push([I,F]):C.push([I,F],[I+s,F])});let L=`M${o(C[0][0],C[0][1])}`;for(let b=1;b<C.length;b++){let[M,G]=C[b-1],[F,I]=C[b],[jt,Ot]=T[Math.floor((b-1)/2)];if(Math.abs(G-I)<.5)L+=` L${o(F,I)}`;else{let Te=F-M,X=jt.down.length>1?M+Te*.35:Ot.up.length>1?F-Te*.35:M+Te/2,Ge=I>G?1:-1,se=Math.min(t.radius??8,Math.abs(I-G)/2,(F-M)/2);L+=` L${o(X-se,G)} Q${o(X,G)} ${o(X,G+Ge*se)} L${o(X,I-Ge*se)} Q${o(X,I)} ${o(X+se,I)} L${o(F,I)}`}}return{from:d,to:y,d:L}}),We=t.pad*2+Math.max(1,m.length)*(s+t.layerGap)-t.layerGap,qe=t.pad*2+(J-A);return{width:n?We:qe,height:n?qe:We,boxes:O,edges:$e}}var $t={right:164,down:140},Tt=52,ln={right:40,down:28},cn=.6,Mt=(e,t)=>{let n=r=>r.segments[0]?.start??1/0,s=e.map((r,o)=>({n:r,i:o})).sort((r,o)=>n(r.n)-n(o.n)||r.i-o.i);return xt(s.map(({n:r})=>({id:r.id,needs:r.needs})),{nodeWidth:$t[t],nodeHeight:Tt,layerGap:ln[t],siblingGap:12,pad:12,direction:t})},un=.8;function Et(e,t,n){return e<=0||t.width*un<=e?"right":n.width<t.width?"down":"right"}function St({nodes:e,selected:t,reveal:n,onPick:s}){let r=e.map(_=>`${_.id}<${_.needs.join(",")}`).join("|"),o=Z(()=>({right:Mt(e,"right"),down:Mt(e,"down")}),[r]),[u,p,h]=be(),[c,f]=V(!0),l=Et(p,o.right,o.down),i=o[l],m=ne(l),v=m.current!==l,S=p>0?p/i.width:1,k=c?Math.min(1,Math.max(cn,S)):1,E=Z(()=>{if(!t)return null;let _=new Set([t]);for(let g of e)g.id===t&&g.needs.forEach(D=>_.add(D)),g.needs.includes(t)&&_.add(g.id);return _},[t,e]),w=ne(0);return Y(()=>{if(!h())return;m.current=l;let _;n&&w.current!==n.seq?(w.current=n.seq,_=u.current?.querySelector(`[data-node="${CSS.escape(n.id)}"]`)):v&&(_=u.current?.querySelector("[data-node]:focus-visible")),_?.scrollIntoView({block:"nearest",inline:"nearest"})},[n,p,l]),a("div",{class:`mm-scroll d-${l}`,ref:u,children:[S<1&&a("button",{class:"mm-btn mm-fit",onClick:()=>f(!c),title:c?"Show at full size":"Fit the graph to the width",children:c?"100%":"Fit"}),a("div",{class:"mm-sizer",style:{width:i.width*k,height:i.height*k},children:a("div",{class:`mm-canvas${v?" turned":""}`,style:{width:i.width,height:i.height,transform:k<1?`scale(${k})`:void 0},children:[a("svg",{class:"mm-edges",width:i.width,height:i.height,"aria-hidden":"true",children:i.edges.map(_=>{let g=t!==null&&(_.from===t||_.to===t);return a("path",{d:_.d,class:g?"hot":E?"dim":""},`${_.from}>${_.to}`)})}),e.map(_=>{let g=i.boxes.get(_.id);if(!g)return null;let D=_.segments.filter(A=>A.kind==="run"||A.kind==="work").length,N=wt(_),j=K(_);return a("button",{"data-node":_.id,class:`mm-node k-${_.kind} s-${_.status} p-${j}${_.origin>0?" added":""}${t===_.id?" sel":""}${E&&!E.has(_.id)?" dim":""}`,style:{transform:`translate(${g.x}px, ${g.y}px)`,width:$t[l],height:Tt},onClick:()=>s(_.id),title:_.title?`${_.title} (${_.id})\n${_.text}`:_.text,children:[a("span",{class:"mm-node-top",children:[a("span",{class:"mm-dot"}),a("span",{class:`mm-node-title${_.title?"":" mm-mono"}`,children:_.title??_.id})]}),a("span",{class:"mm-node-meta",children:[a("span",{class:"mm-state",children:[ye[j],D>1?` \\xB7 ${D} tries`:""]}),N&&a("span",{class:"mm-by",children:N})]})]},_.id)})]})})]})}var Ue=4;function Ct({data:e,controls:t,selected:n,onGoTo:s}){let r=e.nodes.filter(l=>l.status!=="removed"),o=new Map;for(let l of r){let i=K(l);o.set(i,[...o.get(i)??[],l])}let u=l=>o.get(l)?.length??0,p=vt.flatMap(l=>(o.get(l)??[]).map(i=>({n:i,p:l}))),h=e.nodes.flatMap(l=>l.segments).reduce((l,i)=>l+(i.costUsd??0),0),c=[];(h>0||e.budget?.usd)&&c.push([`$${h.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&c.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&c.push([`at ${q(e.budget.reachedAt)}`,"budget reached","fail"]),c.push([q(e.duration),"elapsed"]);let{cwd:f}=t;return a("header",{class:"mm-head",children:[a("div",{class:"mm-title",children:[a("h1",{children:[e.graph??(f?we(f):"mshr map"),t.live&&a("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),a("p",{class:"mm-sub",children:[e.source,`planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),a(Pt,{controls:t}),t.message&&a("p",{class:"mm-stale",role:"status",children:t.message}),a("div",{class:"mm-progress",children:[a("div",{class:"mm-progress-top",children:[a("b",{children:[u("done")," of ",r.length," done"]}),a("ul",{class:"mm-stats",children:c.map(([l,i,m])=>a("li",{class:m?`t-${m}`:"",children:[a("b",{children:l})," ",a("span",{children:i})]}))})]}),a("div",{class:"mm-bar-track",role:"img","aria-label":ve.filter(u).map(l=>`${u(l)} ${oe[l]}`).join(", "),children:ve.filter(u).map(l=>a("i",{class:`p-${l}`,style:{flexGrow:u(l)},title:`${u(l)} ${oe[l]}`}))}),a("ul",{class:"mm-progress-key",children:ve.filter(l=>l!=="done"&&u(l)).map(l=>a("li",{class:`p-${l}`,children:[a("i",{}),u(l)," ",oe[l]]}))})]}),p.length>0&&a("div",{class:"mm-todo",children:[a("span",{class:"mm-todo-head",children:"Needs attention"}),p.slice(0,Ue).map(({n:l,p:i})=>a("button",{class:`mm-todo-item p-${i}${n===l.id?" sel":""}`,onClick:()=>s(l.id),title:`${l.id}: ${oe[i]}`,children:[a("i",{}),a("span",{class:"mm-todo-name",children:l.title??l.id}),a("span",{class:"mm-todo-why",children:i==="failed"?"failed":`waiting for ${l.owner??"agent"}`})]})),p.length>Ue&&a("span",{class:"mm-muted mm-small",children:["+",p.length-Ue," more"]})]})]})}function Pt({controls:e}){let{projects:t=[],cwd:n}=e,s=n&&!t.includes(n)?[n,...t]:t;return a("div",{class:"mm-actions",children:[s.length>1&&e.onPick&&a("select",{class:"mm-select",title:"Project",value:n,onChange:r=>e.onPick(r.target.value),children:s.map(r=>a("option",{value:r,title:r,children:we(r)}))}),e.onSidePanel&&a("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&a("button",{class:"mm-btn",onClick:e.onRefresh,title:"Refresh",children:"Refresh"})]})}function Dt({controls:e}){return a("div",{class:"mm",children:[a("header",{class:"mm-head",children:[a("div",{class:"mm-title",children:[a("h1",{children:e.cwd?we(e.cwd):"mshr map"}),e.cwd&&a("p",{class:"mm-sub",children:e.cwd})]}),a(Pt,{controls:e})]}),a("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}var dn=64,pn=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400];function Ht(e,t){let n=t>0?Math.max(2,Math.floor(t/dn)):8,s=pn.find(o=>e/o<=n)??Math.ceil(e/n/3600)*3600,r=[];for(let o=0;o<=e+1e-6;o+=s)r.push(o);return r.length<2&&r.push(e),r}function Rt(e){let t=Math.round(e);if(t<60)return`${t}s`;if(t<3600)return t%60?`${Math.floor(t/60)}m ${t%60}s`:`${t/60}m`;let n=Math.round(t%3600/60);return n?`${Math.floor(t/3600)}h ${n}m`:`${t/3600}h`}function Lt({nodes:e,data:t,selected:n,onPick:s}){let r=Math.max(t.duration,1),o=[...e].sort((f,l)=>(f.segments[0]?.start??1e9)-(l.segments[0]?.start??1e9)||f.id.localeCompare(l.id)),[u,p]=be(),h=Ht(r,p),c=f=>`${Math.min(f,r)/r*100}%`;return a("div",{class:"mm-tl",children:[a("div",{class:"mm-tl-axis",children:[a("span",{}),a("div",{class:"mm-tl-track",ref:u,children:h.map(f=>a("span",{class:"mm-tick",style:{left:c(f)},children:Rt(f)}))})]}),o.map(f=>a("button",{type:"button","aria-pressed":n===f.id,class:`mm-tl-row${n===f.id?" sel":""}${f.status==="removed"?" gone":""}`,onClick:()=>s(f.id),children:[a("span",{class:"mm-tl-label",title:f.id,children:f.title??f.id}),a("span",{class:"mm-tl-track",children:[h.map(l=>a("i",{class:"mm-grid",style:{left:c(l)}})),t.budget?.reachedAt!==void 0&&a("i",{class:"mm-budget",style:{left:c(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((l,i)=>a("i",{class:"mm-patch",style:{left:c(l.t)},title:`edit ${i+1}: ${l.ops.join(", ")}`})),f.segments.map(l=>{let i=l.end??t.duration;return a("i",{class:`mm-bar k-${ke(l)}${l.end===void 0&&l.kind!=="wait"?" open":""}`,style:{left:c(l.start),width:`max(3px, ${(Math.min(i,r)-l.start)/r*100}%)`},title:`${l.status} \\xB7 ${q(l.start)}\\u2013${q(i)}${l.by?` \\xB7 ${l.by}`:""}${l.costUsd?` \\xB7 $${l.costUsd.toFixed(2)}`:""}`})})]})]},f.id))]})}function _n({data:e,controls:t}){let[n,s]=V(null),[r,o]=V(!1),u=Z(()=>e.nodes.filter(v=>r||v.status!=="removed"),[e,r]),p=Fe(u,n),h=p?.id??null;Y(()=>{n&&!p&&s(v=>v===n?null:v)},[n,p]);let c=(v,S)=>{let k=u.find(_=>_.id===v);if(!k)return;let{origin:E,removed:w}=k;s(_=>S&&_?.id===v?null:{id:v,origin:E,removed:w})},f=v=>c(v,!0),[l,i]=V(null);return a("div",{class:"mm",children:[a(Ct,{data:e,controls:t,selected:h,onGoTo:v=>{c(v,!1),i(S=>({id:v,seq:(S?.seq??0)+1}))}}),a("div",{class:`mm-main${p?" has-detail":""}`,children:[a("section",{class:"mm-card mm-graph",children:[a("div",{class:"mm-card-head",children:[a("h2",{children:"Graph"}),e.nodes.some(v=>v.status==="removed")&&a("label",{class:"mm-toggle",children:[a("input",{type:"checkbox",checked:r,onChange:v=>o(v.target.checked)}),"removed nodes"]})]}),a(St,{nodes:u,selected:h,reveal:l,onPick:f})]}),p&&a(kt,{node:p,data:e,onClose:()=>s(null)})]}),a("section",{class:"mm-card",children:[a("div",{class:"mm-card-head",children:[a("h2",{children:"Timeline"}),a("div",{class:"mm-legend",children:[a("span",{children:[a("i",{class:"k-ok"}),"done"]}),a("span",{children:[a("i",{class:"k-fail"}),"failed"]}),a("span",{children:[a("i",{class:"k-cache"}),"cached"]}),a("span",{children:[a("i",{class:"k-work"}),"running"]}),a("span",{children:[a("i",{class:"k-wait"}),"waiting"]})]})]}),a(Lt,{nodes:u,data:e,selected:h,onPick:f})]})]})}function xe(e,t,n={}){let s={data:t,controls:n},r=()=>it(s.data?a(_n,{data:s.data,controls:s.controls},Oe(s.data,s.controls)):a(Dt,{controls:s.controls}),e);return r(),{update(o,u){s={data:o===void 0?s.data:o,controls:u??s.controls},r()}}}var Me=class{constructor(){U(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var At="mshr_map_data";function Nt(e,t){return{...e.cwd&&!(t&&e.picked===!1)?{cwd:e.cwd}:{},...e.graph!=null?{graph:e.graph}:{}}}var re=class{constructor(){U(this,"args",{});U(this,"view",{map:null,live:!1,message:"Waiting for the graph\\u2026"});U(this,"projects",[]);U(this,"lastSuccess");U(this,"reads",new Me);U(this,"hostText");U(this,"hostError")}pick(t){this.target({cwd:t})}target(t){if(t.cwd===this.args.cwd&&t.graph===this.args.graph)return;this.args=t,this.reads.supersede();let n=this.view.target;n&&(t.cwd===void 0||t.cwd===n.cwd)&&(t.graph===void 0||t.graph===n.graph)||(this.hostText=this.hostError=void 0,this.view={map:null,live:!1,message:"Loading the map\\u2026"})}aim(t){let n=t.structuredContent??{},s=!!n.error&&n.picked===!1,r=n.nextQuery??(n.cwd||s?Nt(n,s):void 0);r&&this.target(r);let o=!!n.error&&r!==void 0&&r.cwd===void 0;return Array.isArray(n.projects)&&(this.projects=n.projects),{fellBack:o}}heard(t){let n=t.structuredContent??{};this.aim(t),this.hostError=n.error||void 0,this.hostText=n.error||(t.content??[]).map(s=>s.text??"").join(`\n`)||void 0,(!this.view.map||this.hostError)&&(this.view={map:null,live:!1,message:this.hostError??"Loading the map\\u2026"})}unreadable(t){return`Could not read the map data from this app (${t instanceof Error||typeof t?.message=="string"?t.message:String(t)}).${this.hostText?`\n\n${this.hostText}`:""}`}failed(t){if(this.view.map){let n=this.lastSuccess===void 0?"":" Last updated "+new Date(this.lastSuccess).toLocaleTimeString()+".";this.view={...this.view,live:!1,message:"Could not refresh."+n+" Retrying in 10 seconds."}}else this.view={map:null,live:!1,message:this.unreadable(t)};return 1e4}take(t){let n=t.structuredContent??{};if(t.isError){n.nextQuery&&this.target(n.nextQuery);let p=n.error||t.content?.map(c=>c.text).join(`\n`)||"tool call failed",h=this.failed(p);return{...this.view,again:h}}let{fellBack:s}=this.aim(t),r=n.map??null,o=!!r&&Array.isArray(r.nodes);o&&(this.lastSuccess=Date.now());let u=o?void 0:n.error||(t.content??[]).map(p=>p.text??"").join(`\n`)||"No graph yet.";return this.view={map:o?r:null,target:o?{...this.args}:void 0,live:!!n.live,message:u},{...this.view,again:n.live?3e3:s?5e3:n.open?1e4:0}}};function It(e,t){let n=new re,s=0,r={},o,u=null,p="",h=new Map,c=_=>window.parent.postMessage(_,"*"),f=(_,g,D=45e3)=>new Promise((N,j)=>{let A=++s,J=setTimeout(()=>h.delete(A)&&j(new Error(`no answer to ${_}`)),D),R=O=>$e=>(clearTimeout(J),O($e));h.set(A,{resolve:R(N),reject:R(j)}),c({jsonrpc:"2.0",id:A,method:_,params:g})}),l=(_,g)=>c({jsonrpc:"2.0",method:_,params:g}),i=()=>{(r.theme==="light"||r.theme==="dark")&&(document.documentElement.dataset.theme=r.theme)},m=0,v=()=>{let _=Math.ceil(document.documentElement.scrollHeight);_!==m&&l("ui/notifications/size-changed",{height:m=_})};new ResizeObserver(v).observe(document.body);let S=()=>{let _=(r.availableDisplayModes??[]).includes("fullscreen")&&r.displayMode!=="fullscreen";return{live:n.view.live,projects:n.projects,cwd:n.view.target?.cwd??n.args.cwd,message:n.view.message,onPick:g=>{n.pick(g),k(),w()},onRefresh:w,onSidePanel:_?()=>f("ui/request-display-mode",{mode:"fullscreen"}).then(g=>{r.displayMode=g?.mode??r.displayMode,k(!0)}).catch(()=>{}):void 0}};function k(_=!1){let g=JSON.stringify([n.view,n.projects,n.args]);g===p&&!_||(p=g,u?u.update(n.view.map,S()):u=xe(e,n.view.map,S()))}function E(_){clearTimeout(o);let g=n.take(_??{});k(),i(),v(),g.again&&(o=setTimeout(w,g.again))}function w(){clearTimeout(o);let _=n.reads.ask();f("tools/call",{name:At,arguments:n.args}).then(g=>{n.reads.current(_)&&E(g)}).catch(g=>{n.reads.current(_)&&(o=setTimeout(w,n.failed(g)),k(),v())})}window.addEventListener("message",_=>{let g=_.data;if(!(!g||g.jsonrpc!=="2.0")){if(g.method===void 0){let D=h.get(g.id);return D?(h.delete(g.id),g.error?D.reject(g.error):D.resolve(g.result)):void 0}if(g.method==="ui/notifications/tool-result")return n.heard(g.params??{}),k(),w();if(g.method==="ui/notifications/tool-input"){clearTimeout(o),n.reads.supersede(),n.target(g.params?.arguments??{}),k();return}if(g.method==="ui/notifications/host-context-changed"){Object.assign(r,g.params),i(),k(!0);return}g.method==="ui/resource-teardown"&&(clearTimeout(o),n.reads.supersede()),g.id!==void 0&&c({jsonrpc:"2.0",id:g.id,result:{}})}}),k(),f("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(_=>{r=_?.hostContext??{},i(),k(!0),l("ui/notifications/initialized",{})}).catch(()=>{})}return zt(mn);})();\n';
-var MAP_UI_CSS = '/* mshr \uC2E4\uD589 \uC9C0\uB3C4. \uC0C9\uC740 \uD1A0\uD070\uC73C\uB85C\uB9CC \uC4F4\uB2E4. MCP \uD638\uC2A4\uD2B8\uAC00 \uC8FC\uB294 \uBCC0\uC218(--color-*, --font-*)\uAC00 \uC788\uC73C\uBA74 \uADF8\uAC83\uC744 \uB530\uB978\uB2E4. */\n:root {\n  --mm-bg: var(--color-background-primary, #fbfbfa);\n  --mm-panel: var(--color-background-secondary, #ffffff);\n  --mm-sunken: var(--color-background-tertiary, #f3f3f1);\n  --mm-ink: var(--color-text-primary, #1d1f22);\n  --mm-muted: var(--color-text-secondary, #6b7078);\n  --mm-faint: var(--color-text-tertiary, #9aa0a8);\n  --mm-line: var(--color-border-primary, #e4e4e0);\n  --mm-line-strong: var(--color-border-secondary, #cfd0cc);\n  --mm-accent: #e0561c;\n  --mm-ok: #2e8a5b;\n  --mm-fail: #cf3d2e;\n  --mm-work: #6a55c4;\n  --mm-wait: #c08a12;\n  --mm-cache: #a3a8ad;\n  --mm-agent-tint: #f4f1fb;\n  --mm-sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);\n  --mm-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\n  --mm-radius: 10px;\n  --mm-shadow: 0 1px 2px rgba(20, 20, 20, 0.05);\n  color-scheme: light;\n}\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n    --mm-bg: var(--color-background-primary, #141517);\n    --mm-panel: var(--color-background-secondary, #1b1c1f);\n    --mm-sunken: var(--color-background-tertiary, #222327);\n    --mm-ink: var(--color-text-primary, #e8e8e6);\n    --mm-muted: var(--color-text-secondary, #a0a4aa);\n    --mm-faint: var(--color-text-tertiary, #72767d);\n    --mm-line: var(--color-border-primary, #2c2e32);\n    --mm-line-strong: var(--color-border-secondary, #3a3c41);\n    --mm-accent: #f07a43;\n    --mm-ok: #57c08a;\n    --mm-fail: #f0705f;\n    --mm-work: #a493ef;\n    --mm-wait: #e2b04a;\n    --mm-cache: #6b7077;\n    --mm-agent-tint: #221f2c;\n    --mm-shadow: none;\n    color-scheme: dark;\n  }\n}\n:root[data-theme="dark"] {\n  --mm-bg: var(--color-background-primary, #141517);\n  --mm-panel: var(--color-background-secondary, #1b1c1f);\n  --mm-sunken: var(--color-background-tertiary, #222327);\n  --mm-ink: var(--color-text-primary, #e8e8e6);\n  --mm-muted: var(--color-text-secondary, #a0a4aa);\n  --mm-faint: var(--color-text-tertiary, #72767d);\n  --mm-line: var(--color-border-primary, #2c2e32);\n  --mm-line-strong: var(--color-border-secondary, #3a3c41);\n  --mm-accent: #f07a43;\n  --mm-ok: #57c08a;\n  --mm-fail: #f0705f;\n  --mm-work: #a493ef;\n  --mm-wait: #e2b04a;\n  --mm-cache: #6b7077;\n  --mm-agent-tint: #221f2c;\n  --mm-shadow: none;\n  color-scheme: dark;\n}\n\n* { box-sizing: border-box; }\nhtml, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }\n/* \uC138\uB85C \uC2A4\uD06C\uB864\uBC14\uAC00 \uC0DD\uACBC\uB2E4 \uC0AC\uB77C\uC838\uB3C4 \uD3ED\uC774 \uADF8\uB300\uB85C\uC774\uAC8C: \uD3ED\uC5D0 \uB9DE\uCD98 \uADF8\uB798\uD504\uAC00 \uB2E4\uC2DC \uC904\uC5B4\uB4E4\uBA70 \uB178\uB4DC\uAC00 \uC6C0\uC9C1\uC774\uC9C0 \uC54A\uB294\uB2E4 */\nhtml { scrollbar-gutter: stable; }\nbody { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }\n.mm { max-width: 1280px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 14px; }\n.mm h1 { font-size: 1.15rem; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }\n.mm h2 { font-size: 0.8rem; font-weight: 600; margin: 0; color: var(--mm-muted); text-transform: uppercase; letter-spacing: 0.06em; }\n.mm h3 { font-size: 0.8rem; font-weight: 600; margin: 6px 0 0; color: var(--mm-muted); }\n.mm-mono { font-family: var(--mm-mono); font-size: 0.78rem; }\n.mm-muted { color: var(--mm-muted); margin: 0; }\n.mm-small { font-size: 0.8rem; }\n\n/* header */\n.mm-head { display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; align-items: start; }\n.mm-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--mm-line-strong); border-radius: var(--mm-radius); color: var(--mm-muted); font-size: 0.86rem; white-space: pre-wrap; }\n.mm-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 0.8rem; overflow-wrap: anywhere; }\n.mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }\n/* \uB2E8\uACC4(phase.ts)\uC758 \uC0C9: \uC9C4\uD589 \uB9C9\uB300, \uD560 \uC77C \uC904, \uB178\uB4DC \uCE74\uB4DC, \uC0C1\uC138 \uCE69\uC774 \uAC19\uC774 \uC4F4\uB2E4 */\n.p-done { --mm-phase: var(--mm-ok); }\n.p-failed { --mm-phase: var(--mm-fail); }\n.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }\n.p-working { --mm-phase: var(--mm-work); }\n.p-lead, .p-member { --mm-phase: var(--mm-wait); }\n.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 35%, var(--mm-cache)); }\n.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }\n/* \uB2E8\uACC4 \uC0C9\uC73C\uB85C \uC4F0\uB294 \uAE00\uC790: \uC810\xB7\uB9C9\uB300\xB7\uD14C\uB450\uB9AC\uC6A9 \uB2E8\uACC4 \uC0C9\uC740 \uC791\uC740 \uAE00\uC790\uB85C\uB294 \uB300\uBE44\uAC00 \uBAA8\uC790\uB77C\uC11C(\uB178\uB791 \uB300\uAE30\uC0C9 \uB4F1), \uAE00\uC790\uC0C9 \uCABD\uC73C\uB85C \uC11E\uB294\uB2E4 */\n.p-done, .p-failed, .p-blocked, .p-working, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 65%, var(--mm-ink)); }\n\n/* \uC9C4\uD589: \uBA87 \uAC1C \uB05D\uB0AC\uB098 + \uB2E8\uACC4\uBCC4 \uB9C9\uB300 + \uB098\uBA38\uC9C0 \uC218\uCE58 */\n.mm-progress { grid-column: 1 / -1; display: grid; gap: 6px; }\n.mm-progress-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 0.86rem; }\n.mm-progress-top > b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; }\n.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats span { color: var(--mm-muted); }\n.mm-stats .t-fail b { color: var(--mm-fail); }\n.mm-bar-track { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--mm-sunken); }\n.mm-bar-track i { min-width: 4px; background: var(--mm-phase); }\n.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-progress-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; background: var(--mm-phase); }\n\n/* \uD560 \uC77C \uC904: \uC0AC\uB78C\uC774 \uC190\uC4F8 \uB178\uB4DC (\uC2E4\uD328, \uB9AC\uB4DC\xB7\uBA64\uBC84 \uB300\uAE30) */\n.mm-todo { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\n.mm-todo-head { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-muted); margin-right: 2px; }\n.mm-todo-item { font: inherit; font-size: 0.8rem; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px 3px 8px; border-radius: 999px; cursor: pointer;\n  color: var(--mm-ink); background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); border: 1px solid color-mix(in srgb, var(--mm-phase) 40%, transparent); }\n.mm-todo-item:hover { border-color: var(--mm-phase); }\n.mm-todo-item.sel { box-shadow: 0 0 0 1px var(--mm-phase); border-color: var(--mm-phase); }\n.mm-todo-item:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }\n.mm-todo-item i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase); }\n.mm-todo-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }\n.mm-todo-why { color: var(--mm-muted); white-space: nowrap; }\n.mm-stale { grid-column: 1 / -1; margin: 0; font-size: 0.83rem; color: var(--mm-ink); border-left: 3px solid var(--mm-fail); padding-inline-start: 8px; }\n.mm-live { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-accent); display: inline-flex; align-items: center; gap: 5px; }\n.mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mm-accent); animation: mm-pulse 1.6s ease-in-out infinite; }\n.mm-btn, .mm-select { font: inherit; font-size: 0.8rem; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--mm-line); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }\n.mm-btn:hover, .mm-select:hover { border-color: var(--mm-line-strong); }\n.mm-select { max-width: 180px; }\n.mm-close { padding: 0 8px; font-size: 1rem; line-height: 1.6; }\n/* \uC881\uC740 \uD654\uBA74(\uC0AC\uC774\uB4DC \uD328\uB110\xB7\uC0AC\uC774\uB4DC\uBC14): \uC870\uC791 \uBC84\uD2BC\uC744 \uC81C\uBAA9 \uC544\uB798 \uC904\uB85C */\n@media (max-width: 520px) { .mm-head { grid-template-columns: minmax(0, 1fr); } .mm-actions { justify-content: flex-start; } }\n\n/* cards */\n.mm-main { display: grid; gap: 14px; min-width: 0; }\n@media (min-width: 900px) { .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; } }\n.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); box-shadow: var(--mm-shadow); padding: 12px 14px 14px; display: grid; gap: 10px; min-width: 0; align-content: start; }\n.mm-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }\n.mm-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 0.8rem; color: var(--mm-muted); cursor: pointer; }\n.mm-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 5px; }\n\n/* graph */\n/* \uBC29\uD5A5\uC744 \uACE0\uB974\uB294 \uD3ED\uC774 \uC2A4\uD06C\uB864\uBC14\uC758 \uB4F1\uC7A5\xB7\uC18C\uBA78\uB85C \uB2E4\uC2DC \uB2EC\uB77C\uC9C0\uC9C0 \uC54A\uAC8C \uD55C\uB2E4. */\n.mm-scroll { scrollbar-gutter: stable; overflow: auto; max-height: 70vh; margin: 0 -4px; padding: 0 4px; }\n.mm-scroll.d-down { max-height: none; }\n.mm-scroll { position: relative; }\n.mm-sizer { position: relative; }\n.mm-canvas { position: relative; transform-origin: 0 0; }\n.mm-fit { position: sticky; float: right; top: 0; right: 0; z-index: 2; font-size: 0.72rem; padding: 2px 8px; }\n.mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }\n.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.4; transition: stroke 0.15s, opacity 0.15s; }\n.mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 1.8; }\n.mm-edges path.dim { opacity: 0.25; }\n.mm-node { position: absolute; left: 0; top: 0; display: grid; align-content: center; gap: 1px; padding: 6px 10px 6px 12px; text-align: left; font: inherit; color: inherit;\n  background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 9px; cursor: pointer; overflow: hidden;\n  transition: transform 0.25s ease, opacity 0.15s, border-color 0.15s, box-shadow 0.15s; }\n.mm-node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--mm-phase, var(--mm-cache)); }\n.mm-canvas.turned .mm-node { transition: none; }\n.mm-node.k-agent { background: var(--mm-agent-tint); }\n.mm-node.added { border-style: dashed; }\n.mm-node:hover { border-color: var(--mm-muted); }\n.mm-node:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }\n.mm-node.sel { border-color: var(--mm-accent); box-shadow: 0 0 0 1px var(--mm-accent); }\n.mm-node.dim { opacity: 0.35; }\n.mm-node-top { display: flex; align-items: center; gap: 7px; min-width: 0; }\n.mm-node-title { font-weight: 600; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-node-title.mm-mono { font-size: 0.8rem; }\n.mm-node-meta { display: flex; gap: 6px; font-size: 0.72rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 14px; }\n.mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }\n.mm-node-meta .mm-state { color: var(--mm-phase-text, var(--mm-muted)); }\n.p-done .mm-node-meta .mm-state, .p-pending .mm-node-meta .mm-state, .p-queued .mm-node-meta .mm-state { color: var(--mm-muted); }\n.mm-node-meta .mm-by { flex: 0 1 auto; min-width: 5ch; }\n.mm-node-meta > * + *::before { content: "\xB7"; margin-right: 6px; color: var(--mm-faint); }\n.mm-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase, var(--mm-cache)); }\n.s-cached .mm-dot, .s-cached::before, .s-skipped .mm-dot, .s-skipped::before { background: var(--mm-cache); }\n.p-working .mm-dot { animation: mm-pulse 1.4s ease-in-out infinite; }\n.p-pending .mm-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--mm-faint); }\n.s-removed { opacity: 0.45; }\n@keyframes mm-pulse { 50% { opacity: 0.35; } }\n\n/* timeline */\n.mm-tl { display: grid; font-size: 0.78rem; overflow-x: auto; }\n.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: minmax(72px, min(28%, 200px)) minmax(0, 1fr); gap: 10px; align-items: center; }\n.mm-tl-axis { height: 20px; color: var(--mm-faint); }\n.mm-tl-row { width: 100%; height: 24px; cursor: pointer; border-radius: 5px; padding: 0; border: 0; font: inherit; text-align: left; color: inherit; background: transparent; }\n.mm-tl-row:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }\n.mm-tl-row:hover, .mm-tl-row.sel { background: var(--mm-sunken); }\n.mm-tl-row.gone .mm-tl-label { text-decoration: line-through; color: var(--mm-faint); }\n.mm-tl-label { padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-tl-track { position: relative; height: 100%; margin-right: 18px; }\n.mm-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.mm-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mm-line); opacity: 0.6; }\n.mm-budget { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--mm-fail); opacity: 0.8; }\n.mm-patch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--mm-accent); opacity: 0.35; }\n.mm-bar { position: absolute; top: 7px; height: 10px; border-radius: 3px; background: var(--mm-cache); }\n.mm-bar.open { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }\n@keyframes mm-run { from { background-position: -40px 0; } to { background-position: 40px 0; } }\n.k-ok { background: var(--mm-ok) !important; }\n.k-fail { background: var(--mm-fail) !important; }\n.k-cache { background: var(--mm-cache) !important; }\n.k-work { background: var(--mm-work) !important; }\n.k-stop { background: color-mix(in srgb, var(--mm-muted) 55%, transparent) !important; }\n.k-wait { background: color-mix(in srgb, var(--mm-wait) 45%, transparent) !important; }\n/* \uAE30\uB2E4\uB9B0 \uAD6C\uAC04\uC740 \uC77C\uD55C \uAD6C\uAC04\uBCF4\uB2E4 \uB208\uC5D0 \uB35C \uB744\uAC8C: \uC587\uC740 \uC904 */\n.mm-bar.k-wait { top: 10px; height: 4px; }\n\n/* detail */\n.mm-detail { align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }\n.mm-detail h2 { font-size: 0.95rem; color: var(--mm-ink); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }\n.mm-chips { display: flex; flex-wrap: wrap; gap: 5px; }\n.mm-chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mm-line); color: var(--mm-muted); }\n.mm-chip.p-done, .mm-chip.p-failed, .mm-chip.p-working, .mm-chip.p-lead, .mm-chip.p-member { color: var(--mm-phase-text); border-color: var(--mm-phase); }\n.mm pre { font-family: var(--mm-mono); font-size: 0.76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 7px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }\n.mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.8rem; }\n.mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }\n.mm-tries pre { grid-column: 1 / -1; }\n.mm-st { font-size: 0.72rem; font-weight: 600; background: none !important; }\n.mm-st.k-ok { color: var(--mm-ok); } .mm-st.k-fail { color: var(--mm-fail); } .mm-st.k-work { color: var(--mm-work); } .mm-st.k-cache { color: var(--mm-muted); }\n.mm-empty { padding: 28px 16px; color: var(--mm-muted); text-align: center; }\n';
+var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var ce=Object.defineProperty;var Kt=Object.getOwnPropertyDescriptor;var Xt=Object.getOwnPropertyNames;var Yt=Object.prototype.hasOwnProperty;var en=(e,t,n)=>t in e?ce(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var tn=(e,t)=>{for(var n in t)ce(e,n,{get:t[n],enumerable:!0})},nn=(e,t,n,r)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of Xt(t))!Yt.call(e,i)&&i!==n&&ce(e,i,{get:()=>t[i],enumerable:!(r=Kt(t,i))||r.enumerable});return e};var on=e=>nn(ce({},"__esModule",{value:!0}),e);var J=(e,t,n)=>en(e,typeof t!="symbol"?t+"":t,n);var En={};tn(En,{MapState:()=>ae,connect:()=>Jt,mount:()=>Ce});function Le(e){switch(e.status){case"succeeded":case"cached":case"skipped":return"done";case"failed":return"failed";case"blocked":return"blocked";case"running":case"claimed":return"working";case"removed":return"removed";case"ready":return e.kind!=="agent"||e.route?.kind==="headless"?"queued":e.route?.kind==="lead"?"lead":"member";default:return"pending"}}function Ke(e){let t=new Map,n=new Map;for(let r of e)if(r.phase==="blocked"&&t.set(r.id,new Set),!(r.phase==="removed"||r.phase==="failed"))for(let i of r.needs){let s=n.get(i);s?s.push(r.id):n.set(i,[r.id])}for(let r of e){if(r.phase!=="failed"||r.optional)continue;let i=[r.id],s=new Set;for(;i.length;){let c=i.pop();if(!s.has(c)){s.add(c),t.get(c)?.add(r.id);for(let u of n.get(c)??[])i.push(u)}}}return t}function Xe(e,t){let n=new Map;for(let[s,c]of Object.entries(e.nodes))for(let u of c.needs??[]){let _=n.get(u);_?_.push(s):n.set(u,[s])}let r=new Set,i=[...t];for(;i.length;){let s=i.pop();if(!(r.has(s)||!Object.hasOwn(e.nodes,s))){r.add(s);for(let c of n.get(s)??[])i.push(c)}}return r}var ge,P,ot,sn,ee,Ye,st,rt,De,ue,ie,it,Ae,Re,Ne,rn,fe={},_e=[],an=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,ve=Array.isArray;function Z(e,t){for(var n in t)e[n]=t[n];return e}function Ie(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function ln(e,t,n){var r,i,s,c={};for(s in t)s=="key"?r=t[s]:s=="ref"?i=t[s]:c[s]=t[s];if(arguments.length>2&&(c.children=arguments.length>3?ge.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(s in e.defaultProps)c[s]===void 0&&(c[s]=e.defaultProps[s]);return pe(e,c,r,i,null)}function pe(e,t,n,r,i){var s={type:e,props:t,key:n,ref:r,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:i??++ot,__i:-1,__u:0};return i==null&&P.vnode!=null&&P.vnode(s),s}function F(e){return e.children}function me(e,t){this.props=e,this.context=t}function ne(e,t){if(t==null)return e.__?ne(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?ne(e):null}function cn(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,r=[],i=[],s=Z({},t);s.__v=t.__v+1,P.vnode&&P.vnode(s),Oe(e.__P,s,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,r,n??ne(t),!!(32&t.__u),i),s.__v=t.__v,s.__.__k[s.__i]=s,ut(r,s,i),t.__e=t.__=null,s.__e!=n&&at(s)}}function at(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),at(e)}function et(e){(!e.__d&&(e.__d=!0)&&ee.push(e)&&!he.__r++||Ye!=P.debounceRendering)&&((Ye=P.debounceRendering)||st)(he)}function he(){try{for(var e,t=1;ee.length;)ee.length>t&&ee.sort(rt),e=ee.shift(),t=ee.length,cn(e)}finally{ee.length=he.__r=0}}function lt(e,t,n,r,i,s,c,u,_,d,f){var h,a,m,y,$,M,x=r&&r.__k||_e,w=t.length;for(_=dn(n,t,x,_,w),h=0;h<w;h++)(m=n.__k[h])!=null&&(a=m.__i!=-1&&x[m.__i]||fe,m.__i=h,M=Oe(e,m,a,i,s,c,u,_,d,f),y=m.__e,m.ref&&a.ref!=m.ref&&(a.ref&&je(a.ref,null,m),f.push(m.ref,m.__c||y,m)),$==null&&y!=null&&($=y),4&m.__u?(_=ct(m,_,e),a.__e&&(a.__e=null)):typeof m.type=="function"&&M!==void 0?_=M:y&&(_=y.nextSibling),m.__u&=-7);return n.__e=$,_}function dn(e,t,n,r,i){var s,c,u,_,d,f=n.length,h=f,a=0;for(e.__k=new Array(i),s=0;s<i;s++)(c=t[s])!=null&&typeof c!="boolean"&&typeof c!="function"?(typeof c=="string"||typeof c=="number"||typeof c=="bigint"||c.constructor==String?c=e.__k[s]=pe(null,c,null,null,null):ve(c)?c=e.__k[s]=pe(F,{children:c},null,null,null):c.constructor===void 0&&c.__b>0?c=e.__k[s]=pe(c.type,c.props,c.key,c.ref?c.ref:null,c.__v):e.__k[s]=c,_=s+a,c.__=e,c.__b=e.__b+1,u=null,(d=c.__i=un(c,n,_,h))!=-1&&(h--,(u=n[d])&&(u.__u|=2)),u==null||u.__v==null?(d==-1&&(i>f?a--:i<f&&a++),typeof c.type!="function"&&(c.__u|=4)):d!=_&&(d==_-1?a--:d==_+1?a++:(d>_?a--:a++,c.__u|=4))):e.__k[s]=null;if(h)for(s=0;s<f;s++)(u=n[s])!=null&&(2&u.__u)==0&&(u.__e==r&&(r=ne(u)),mt(u,u));return r}function ct(e,t,n){var r,i;if(typeof e.type=="function"){for(r=e.__k,i=0;r&&i<r.length;i++)r[i]&&(r[i].__=e,t=ct(r[i],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=ne(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function un(e,t,n,r){var i,s,c,u=e.key,_=e.type,d=t[n],f=d!=null&&(2&d.__u)==0;if(d===null&&u==null||f&&u==d.key&&_==d.type)return n;if(r>(f?1:0)){for(i=n-1,s=n+1;i>=0||s<t.length;)if((d=t[c=i>=0?i--:s++])!=null&&(2&d.__u)==0&&u==d.key&&_==d.type)return c}return-1}function tt(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||an.test(t)?n:n+"px"}function de(e,t,n,r,i){var s,c;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof r=="string"&&(e.style.cssText=r=""),r)for(t in r)n&&t in n||tt(e.style,t,"");if(n)for(t in n)r&&n[t]==r[t]||tt(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")s=t!=(t=t.replace(it,"$1")),c=t.toLowerCase(),t=c in e||t=="onFocusOut"||t=="onFocusIn"?c.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+s]=n,n?r?n[ie]=r[ie]:(n[ie]=Ae,e.addEventListener(t,s?Ne:Re,s)):e.removeEventListener(t,s?Ne:Re,s);else{if(i=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function nt(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[ue]==null)t[ue]=Ae++;else if(t[ue]<n[ie])return;return n(P.event?P.event(t):t)}}}function Oe(e,t,n,r,i,s,c,u,_,d){var f,h,a,m,y,$,M,x,w,b,l,S,j,g,v,R,H=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(_=!!(32&n.__u),s=[u=t.__e=n.__e]),(f=P.__b)&&f(t);e:if(typeof H=="function"){h=c.length;try{if(w=t.props,b=H.prototype&&H.prototype.render,l=(f=H.contextType)&&r[f.__c],S=f?l?l.props.value:f.__:r,n.__c?x=(a=t.__c=n.__c).__=a.__E:(b?t.__c=a=new H(w,S):(t.__c=a=new me(w,S),a.constructor=H,a.render=mn),l&&l.sub(a),a.state||(a.state={}),a.__n=r,m=a.__d=!0,a.__h=[],a._sb=[]),b&&a.__s==null&&(a.__s=a.state),b&&H.getDerivedStateFromProps!=null&&(a.__s==a.state&&(a.__s=Z({},a.__s)),Z(a.__s,H.getDerivedStateFromProps(w,a.__s))),y=a.props,$=a.state,a.__v=t,m)b&&H.getDerivedStateFromProps==null&&a.componentWillMount!=null&&a.componentWillMount(),b&&a.componentDidMount!=null&&a.__h.push(a.componentDidMount);else{if(b&&H.getDerivedStateFromProps==null&&w!==y&&a.componentWillReceiveProps!=null&&a.componentWillReceiveProps(w,S),t.__v==n.__v||!a.__e&&a.shouldComponentUpdate!=null&&a.shouldComponentUpdate(w,a.__s,S)===!1){t.__v!=n.__v&&(a.props=w,a.state=a.__s,a.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(A){A&&(A.__=t)}),_e.push.apply(a.__h,a._sb),a._sb=[],a.__h.length&&c.push(a),u=ne(n);break e}a.componentWillUpdate!=null&&a.componentWillUpdate(w,a.__s,S),b&&a.componentDidUpdate!=null&&a.__h.push(function(){a.componentDidUpdate(y,$,M)})}if(a.context=S,a.props=w,a.__P=e,a.__e=!1,j=P.__r,g=0,b)a.state=a.__s,a.__d=!1,j&&j(t),f=a.render(a.props,a.state,a.context),_e.push.apply(a.__h,a._sb),a._sb=[];else do a.__d=!1,j&&j(t),f=a.render(a.props,a.state,a.context),a.state=a.__s;while(a.__d&&++g<25);a.state=a.__s,a.getChildContext!=null&&(r=Z(Z({},r),a.getChildContext())),b&&!m&&a.getSnapshotBeforeUpdate!=null&&(M=a.getSnapshotBeforeUpdate(y,$)),v=f!=null&&f.type===F&&f.key==null?pt(f.props.children):f,u=lt(e,ve(v)?v:[v],t,n,r,i,s,c,u,_,d),a.base=t.__e,t.__u&=-161,a.__h.length&&c.push(a),x&&(a.__E=a.__=null)}catch(A){if(c.length=h,t.__v=null,_||s!=null){if(A.then){for(t.__u|=_?160:128;u&&u.nodeType==8&&u.nextSibling;)u=u.nextSibling;s!=null&&(s[s.indexOf(u)]=null),t.__e=u}else if(s!=null)for(R=s.length;R--;)Ie(s[R])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),A.then||dt(t),P.__e(A,t,n)}}else s==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):u=t.__e=pn(n.__e,t,n,r,i,s,c,_,d);return(f=P.diffed)&&f(t),128&t.__u?void 0:u}function dt(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(dt))}function ut(e,t,n){for(var r=0;r<n.length;r++)je(n[r],n[++r],n[++r]);P.__c&&P.__c(t,e),e.some(function(i){try{e=i.__h,i.__h=[],e.some(function(s){s.call(i)})}catch(s){P.__e(s,i.__v)}})}function pt(e){return typeof e!="object"||e==null||e.__b>0?e:ve(e)?e.map(pt):e.constructor!==void 0?null:Z({},e)}function pn(e,t,n,r,i,s,c,u,_){var d,f,h,a,m,y,$,M=n.props||fe,x=t.props,w=t.type;if(w=="svg"?i="http://www.w3.org/2000/svg":w=="math"?i="http://www.w3.org/1998/Math/MathML":i||(i="http://www.w3.org/1999/xhtml"),s!=null){for(d=0;d<s.length;d++)if((m=s[d])&&"setAttribute"in m==!!w&&(w?m.localName==w:m.nodeType==3)){e=m,s[d]=null;break}}if(e==null){if(w==null)return document.createTextNode(x);e=document.createElementNS(i,w,x.is&&x),u&&(P.__m&&P.__m(t,s),u=!1),s=null}if(w==null)M===x||u&&e.data==x||(e.data=x);else{if(s=w=="textarea"&&x.defaultValue!=null?null:s&&ge.call(e.childNodes),!u&&s!=null)for(M={},d=0;d<e.attributes.length;d++)M[(m=e.attributes[d]).name]=m.value;for(d in M)m=M[d],d=="dangerouslySetInnerHTML"?h=m:d=="children"||d in x||d=="value"&&"defaultValue"in x||d=="checked"&&"defaultChecked"in x||de(e,d,null,m,i);for(d in x)m=x[d],d=="children"?a=m:d=="dangerouslySetInnerHTML"?f=m:d=="value"?y=m:d=="checked"?$=m:u&&typeof m!="function"||M[d]===m||de(e,d,m,M[d],i);if(f)u||h&&(f.__html==h.__html||f.__html==e.innerHTML)||(e.innerHTML=f.__html),t.__k=[];else if(h&&(e.innerHTML=""),lt(t.type=="template"?e.content:e,ve(a)?a:[a],t,n,r,w=="foreignObject"?"http://www.w3.org/1999/xhtml":i,s,c,s?s[0]:n.__k&&ne(n,0),u,_),s!=null)for(d=s.length;d--;)Ie(s[d]);u&&w!="textarea"||(d="value",w=="progress"&&y==null?e.removeAttribute("value"):y!=null&&(y!==e[d]||w=="progress"&&!y||w=="option"&&y!=M[d])&&de(e,d,y,M[d],i),d="checked",$!=null&&$!=e[d]&&de(e,d,$,M[d],i))}return e}function je(e,t,n){try{if(typeof e=="function"){var r=typeof e.__u=="function";r&&e.__u(),r&&t==null||(e.__u=e(t))}else e.current=t}catch(i){P.__e(i,n)}}function mt(e,t,n){var r,i;if(P.unmount&&P.unmount(e),(r=e.ref)&&(r.current&&r.current!=e.__e||je(r,null,t)),(r=e.__c)!=null){if(r.componentWillUnmount)try{r.componentWillUnmount()}catch(s){P.__e(s,t)}r.base=r.__P=r.__n=null}if(r=e.__k)for(i=0;i<r.length;i++)r[i]&&mt(r[i],t,n||typeof e.type!="function");n||Ie(e.__e),e.__c=e.__=e.__e=void 0}function mn(e,t,n){return this.constructor(e,n)}function ft(e,t,n){var r,i,s,c;t==document&&(t=document.documentElement),P.__&&P.__(e,t),i=(r=typeof n=="function")?null:n&&n.__k||t.__k,s=[],c=[],Oe(t,e=(!r&&n||t).__k=ln(F,null,[e]),i||fe,fe,t.namespaceURI,!r&&n?[n]:i?null:t.firstChild?ge.call(t.childNodes):null,s,!r&&n?n:i?i.__e:t.firstChild,r,c),ut(s,e,c),e.props.children=null}ge=_e.slice,P={__e:function(e,t,n,r){for(var i,s,c;t=t.__;)if((i=t.__c)&&!i.__)try{if((s=i.constructor)&&s.getDerivedStateFromError!=null&&(i.setState(s.getDerivedStateFromError(e)),c=i.__d),i.componentDidCatch!=null&&(i.componentDidCatch(e,r||{}),c=i.__d),c)return i.__E=i}catch(u){e=u}throw e}},ot=0,sn=function(e){return e!=null&&e.constructor===void 0},me.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=Z({},this.state),typeof e=="function"&&(e=e(Z({},n),this.props)),e&&Z(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),et(this))},me.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),et(this))},me.prototype.render=F,ee=[],st=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,rt=function(e,t){return e.__v.__b-t.__v.__b},he.__r=0,De=Math.random().toString(8),ue="__d"+De,ie="__a"+De,it=/(PointerCapture)$|Capture$/i,Ae=0,Re=nt(!1),Ne=nt(!0),rn=0;var se,N,Fe,_t,be=0,Mt=[],I=P,ht=I.__b,gt=I.__r,vt=I.diffed,yt=I.__c,bt=I.unmount,wt=I.__;function we(e,t){I.__h&&I.__h(N,e,be||t),be=0;var n=N.__H||(N.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function G(e){return be=1,fn(Tt,e)}function fn(e,t,n){var r=we(se++,2);if(r.t=e,!r.__c&&(r.__=[n?n(t):Tt(void 0,t),function(u){var _=r.__N?r.__N[0]:r.__[0],d=r.t(_,u);_!==d&&(r.__N=[d,r.__[1]],r.__c.setState({}))}],r.__c=N,!N.__f)){var i=function(u,_,d){if(!r.__c.__H)return!0;var f=!1,h=r.__c.props!==u;if(r.__c.__H.__.some(function(m){if(m.__N){f=!0;var y=m.__[0];m.__=m.__N,m.__N=void 0,y!==m.__[0]&&(h=!0)}}),s){var a=s.call(this,u,_,d);return f?a||h:a}return!f||h};N.__f=!0;var s=N.shouldComponentUpdate,c=N.componentWillUpdate;N.componentWillUpdate=function(u,_,d){if(this.__e){var f=s;s=void 0,i(u,_,d),s=f}c&&c.call(this,u,_,d)},N.shouldComponentUpdate=i}return r.__N||r.__}function te(e,t){var n=we(se++,3);!I.__s&&qe(n.__H,t)&&(n.__=e,n.u=t,N.__H.__h.push(n))}function xt(e,t){var n=we(se++,4);!I.__s&&qe(n.__H,t)&&(n.__=e,n.u=t,N.__h.push(n))}function B(e){return be=5,Q(function(){return{current:e}},[])}function Q(e,t){var n=we(se++,7);return qe(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function _n(){for(var e;e=Mt.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(ye),t.__h.some(We),t.__h=[]}catch(n){t.__h=[],I.__e(n,e.__v)}}}I.__b=function(e){N=null,ht&&ht(e)},I.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),wt&&wt(e,t)},I.__r=function(e){gt&&gt(e),se=0;var t=(N=e.__c).__H;t&&(Fe===N?(t.__h=[],N.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(ye),t.__h.some(We),t.__h=[],se=0)),Fe=N},I.diffed=function(e){vt&&vt(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(Mt.push(t)!==1&&_t===I.requestAnimationFrame||((_t=I.requestAnimationFrame)||hn)(_n)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),Fe=N=null},I.__c=function(e,t){t.some(function(n){try{n.__h.some(ye),n.__h=n.__h.filter(function(r){return!r.__||We(r)})}catch(r){t.some(function(i){i.__h&&(i.__h=[])}),t=[],I.__e(r,n.__v)}}),yt&&yt(e,t)},I.unmount=function(e){bt&&bt(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(r){try{ye(r)}catch(i){t=i}}),n.__H=void 0,t&&I.__e(t,n.__v))};var kt=typeof requestAnimationFrame=="function";function hn(e){var t,n=function(){clearTimeout(r),kt&&cancelAnimationFrame(t),setTimeout(e)},r=setTimeout(n,35);kt&&(t=requestAnimationFrame(n))}function ye(e){var t=N,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),N=t}function We(e){var t=N;e.__c=e.__(),N=t}function qe(e,t){return!e||e.length!==t.length||t.some(function(n,r){return n!==e[r]})}function Tt(e,t){return typeof t=="function"?t(e):t}var $t=["failed","lead","member"],ke=["done","failed","blocked","working","lead","member","queued","pending"],Me={done:"done",failed:"failed",blocked:"blocked",working:"working",queued:"queued",lead:"waiting",member:"waiting",pending:"pending",removed:"removed"},xe={done:"done",failed:"failed",blocked:"blocked",working:"running",queued:"queued",lead:"waiting for lead agent",member:"waiting for members",pending:"pending",removed:"removed"};function Te(e){(e?.closest("details:not([open])")?.querySelector("summary")??e)?.focus({preventScroll:!0})}function Et(e){let t=getComputedStyle(e);return e.clientWidth-parseFloat(t.paddingLeft)-parseFloat(t.paddingRight)}function re(){let e=B(null),[t,n]=G(0);return te(()=>{let i=e.current;if(!i)return;let s=new ResizeObserver(()=>n(Et(i)));return s.observe(i),()=>s.disconnect()},[]),[e,t,()=>!!e.current&&Math.abs(Et(e.current)-t)<.5]}var U=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,$e=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e,O=e=>e.phase??Le(e),Be=e=>{let t=O(e);return t==="lead"||t==="member"?`waiting for ${e.owner??"agent"}`:t==="working"&&e.claimedBy?`working \\xB7 ${e.claimedBy}`:t==="done"?e.status==="succeeded"?"done":e.status:Me[t]};function Ee(e,t){let n=t.get(e.id);return n?.size?`Blocked by ${[...n].join(", ")}`:O(e)==="failed"?[e.optional&&"Optional",e.summary||"Failed"].filter(Boolean).join(" \\xB7 "):[Be(e),!e.claimedBy&&e.route?.kind==="headless"&&e.owner].filter(Boolean).join(" \\xB7 ")}var St=e=>{if(e.status==="claimed"&&e.claimedBy)return e.claimedBy;if(e.kind==="agent")return e.route?.kind==="lead"?"lead":e.owner},Ge=e=>{if(e.kind!=="agent"||!e.owner)return;let t=Object.entries(e.modelEnv??{}).filter(([n,r])=>r&&n!=="MSHR_MODEL_TIER").map(([n,r])=>`${n}=${r}`);return[e.owner,e.model,...t].filter(Boolean).join(" \\xB7 ")},Ue=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function ze(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}var gn={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},Se=e=>gn[e.status]??"cache";var vn=0;function o(e,t,n,r,i,s){t||(t={});var c,u,_=t;if("ref"in _)for(u in _={},t)u=="ref"?c=t[u]:_[u]=t[u];var d={type:e,props:_,key:n,ref:c,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--vn,__i:-1,__u:0,__source:i,__self:s};if(typeof e=="function"&&(c=e.defaultProps))for(u in c)_[u]===void 0&&(_[u]=c[u]);return P.vnode&&P.vnode(d),d}var yn={Overview:"M4 5h2m4 0h10M4 12h2m4 0h10M4 19h2m4 0h10",Graph:"M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3",Timeline:"M3 3v18M7 6h6m-2 6h9M7 18h9",refresh:"M20 10a8 8 0 1 0-2 8M20 4v6h-6",close:"M6 6l12 12M18 6 6 18",next:"m9 6 6 6-6 6",done:"m5 12 4 4L19 6",failed:"M12 6v7m0 4v.2",working:"M12 3a9 9 0 1 1-9 9",blocked:"M7 7l10 10",waiting:"M12 6v6l4 2",queued:"m9 7 6 5-6 5z",skipped:"m6 7 7 5-7 5zM17 7v10",cached:"M6 9h12v8H6zM5 6h14",pending:"M8 12h.1m3.9 0h.1m3.9 0h.1",removed:"M6 12h12"};function z({name:e,size:t=16}){return o("svg",{"aria-hidden":"true",width:t,height:t,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round",children:o("path",{d:yn[e]})})}function K({node:e}){let t=O(e),n=t==="member"||t==="lead"?"waiting":t==="done"&&(e.status==="cached"||e.status==="skipped")?e.status:t;return o("span",{class:`mm-status p-${t} s-${n}`,children:o(z,{name:n})})}function Pt(e){let{node:t,onClose:n,paths:r}=e,i=B(null),[s,c]=G(()=>window.innerWidth<900);return te(()=>{let u=window.matchMedia("(max-width: 899px)"),_=()=>c(u.matches);return u.addEventListener("change",_),()=>u.removeEventListener("change",_)},[]),s?o(F,{children:[o("aside",{class:"mm-dock mm-card",children:[o("button",{class:"mm-preview","aria-haspopup":"dialog",title:"Details (Alt + Enter)","aria-keyshortcuts":"Alt+Enter",onClick:()=>i.current?.showModal(),children:[o(K,{node:t}),o("span",{class:"mm-row-text","aria-live":"polite",children:[o("strong",{children:t.title??t.id}),o("span",{class:"mm-muted",children:Ee(t,r)})]}),o("span",{class:"mm-link",children:"Details"})]}),o(Ht,{onClose:n})]}),o("dialog",{class:"mm-card mm-detail",ref:i,"aria-label":"Task details",children:o(Ct,{...e,onClose:()=>i.current?.close()})})]}):o("aside",{class:"mm-card mm-detail",children:o(Ct,{...e})})}function Ht({onClose:e}){return o("button",{class:"mm-btn",onClick:e,"aria-label":"Close",children:o(z,{name:"close"})})}function Ct({node:e,data:t,paths:n,onClose:r,onSelect:i}){let s=e.segments.filter(a=>a.kind!=="wait"),c=e.runner?t.runners?.[e.runner]:void 0,u=n.get(e.id),_=t.nodes.filter(a=>n.get(a.id)?.has(e.id)),d=Q(()=>{let a=t.nodes.filter($=>O($)!=="removed"),m=Object.fromEntries(a.map($=>[$.id,$])),y=Xe({nodes:m},[e.id]);return a.filter($=>$.id!==e.id&&y.has($.id))},[t.nodes,e.id]),f=B(null),h=(a,m)=>m.length>0&&o("div",{class:"mm-links",children:[o("h3",{children:[a," \\xB7 ",m.length]}),m.map(y=>o("button",{onClick:()=>{f.current?.focus({preventScroll:!0}),f.current?.closest(".mm-detail")?.scrollTo(0,0),i(y.id)},children:[o(K,{node:y}),y.title??y.id,o(z,{name:"next"})]},y.id))]});return o(F,{children:[o("div",{class:"mm-card-head",children:[o("h2",{ref:f,tabIndex:-1,children:e.title??e.id}),o(Ht,{onClose:r})]}),e.title&&o("p",{class:"mm-mono mm-muted",children:e.id}),o("div",{class:"mm-chips",children:[o("span",{class:`mm-chip p-${O(e)}`,children:Be(e)}),o("span",{class:"mm-chip",children:e.kind}),Ge(e)&&o("span",{class:"mm-chip",title:c,children:Ge(e)}),e.optional&&o("span",{class:"mm-chip",children:"optional"}),e.origin>0&&o("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&o("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),e.summary&&o("pre",{class:O(e)==="failed"?"mm-error":"",children:e.summary}),u&&h("Blocked by",t.nodes.filter(a=>u.has(a.id))),h("Blocks",_),e.result!==void 0&&o(F,{children:[o("h3",{children:"Result"}),o("pre",{children:JSON.stringify(e.result,null,2)})]}),e.needs.length>0&&o("p",{class:"mm-muted",children:["Needs \\xB7 ",e.needs.join(", ")]}),e.outputs&&o("p",{class:"mm-muted",children:["Outputs \\xB7 ",e.outputs.join(", ")]}),O(e)!=="removed"&&o("details",{children:[o("summary",{children:["Rerun impact \\xB7 ",d.length," downstream"]}),o("p",{children:"Rerunning this node forces a fresh attempt."}),d.length>0&&o(F,{children:[o("p",{children:"Downstream nodes are reevaluated and may reuse cached results."}),h("Reevaluated",d)]})]},e.id+"-rerun"),o("details",{children:[o("summary",{children:e.kind==="agent"?"Instruction":"Command"}),o("pre",{children:e.text})]},e.id+"-command"),o("details",{children:[o("summary",{children:["Attempts \\xB7 ",s.length]}),s.length===0?o("p",{class:"mm-muted",children:"Not run yet."}):o("ol",{class:"mm-tries",children:s.map(a=>o("li",{children:[o("span",{class:"mm-muted",children:[U(a.start)," \\u2013 ",a.end===void 0?"\\u2026":U(a.end),a.costUsd?` \\xB7 $${a.costUsd.toFixed(2)}`:"",a.by?` \\xB7 ${a.by}`:""]}),o("span",{class:`mm-st k-${Se(a)}`,children:a.status}),a.summary&&o("pre",{children:a.summary})]}))})]},e.id+"-attempts")]})}function Lt(e,t){let n=(t.direction??"right")==="right",r=n?t.nodeWidth:t.nodeHeight,i=n?t.nodeHeight:t.nodeWidth,s=(p,k)=>n?`${p},${k}`:`${k},${p}`,c=new Set(e.map(p=>p.id)),u=new Map(e.map(p=>[p.id,p.needs.filter(k=>c.has(k)&&k!==p.id)])),_=new Map,d=new Set,f=p=>{let k=_.get(p);if(k!==void 0)return k;if(d.has(p))return 0;d.add(p);let E=Math.max(-1,...(u.get(p)??[]).map(f))+1;return d.delete(p),_.set(p,E),E};e.forEach(p=>f(p.id));let h=new Map;for(let p of e)h.set(p.id,{id:p.id,dummy:!1,layer:_.get(p.id),h:i,up:[],down:[]});let a=[];for(let p of e)for(let k of u.get(p.id)??[]){let E=h.get(k),D=h.get(p.id),L=[k],W=E;for(let T=E.layer+1;T<D.layer;T++){let C={id:`~${k}>${p.id}@${T}`,dummy:!0,layer:T,h:2,up:[W.id],down:[]};W.down.push(C.id),h.set(C.id,C),L.push(C.id),W=C}W.down.push(D.id),D.up.push(W.id),L.push(D.id),a.push({from:k,to:p.id,path:L})}let m=[],y=new Set,$=p=>{var k;if(!y.has(p.id)){y.add(p.id),(m[k=p.layer]??(m[k]=[])).push(p);for(let E of p.down)$(h.get(E))}};for(let p of e)(u.get(p.id)??[]).length===0&&$(h.get(p.id));for(let p of h.values())$(p);for(let p=0;p<m.length;p++)m[p]??(m[p]=[]);let M=new Map;m.forEach(p=>p.forEach((k,E)=>M.set(k.id,E)));let w=(p,k)=>p.length===0?k:p.reduce((E,D)=>E+M.get(D),0)/p.length;for(let p=0;p<6;p++){let k=p%2===0,E=k?m.map((D,L)=>L).slice(1):m.map((D,L)=>L).reverse().slice(1);for(let D of E){let W=m[D].map((T,C)=>({it:T,k:w(k?T.up:T.down,C),i:C}));W.sort((T,C)=>T.k-C.k||T.i-C.i),m[D]=W.map(T=>T.it),m[D].forEach((T,C)=>M.set(T.id,C))}}let b=new Map,l=p=>p.h/2,S=(p,k)=>p.dummy&&k.dummy?8:p.dummy||k.dummy?t.siblingGap/2+4:t.siblingGap;for(let p of m){let k=0;for(let E of p)b.set(E.id,k+l(E)),k+=E.h+t.siblingGap}let j=(p,k)=>{if(p.length===0)return;let E=[0];for(let T=1;T<p.length;T++)E.push(E[T-1]+l(p[T-1])+S(p[T-1],p[T])+l(p[T]));let D=p.map((T,C)=>(k(T)??b.get(T.id))-E[C]),L=[];for(let T of D)for(L.push({sum:T,n:1});L.length>1&&L[L.length-2].sum/L[L.length-2].n>L[L.length-1].sum/L[L.length-1].n;){let C=L.pop();L[L.length-1].sum+=C.sum,L[L.length-1].n+=C.n}let W=0;for(let T of L)for(let C=0;C<T.n;C++,W++)b.set(p[W].id,T.sum/T.n+E[W])},g=p=>p.length?p.reduce((k,E)=>k+b.get(E),0)/p.length:void 0;for(let p=0;p<8;p++)if(p%2===0)for(let k=1;k<m.length;k++)j(m[k],E=>g(E.up));else for(let k=m.length-2;k>=0;k--)j(m[k],E=>g(E.down));for(let p=1;p<m.length;p++)j(m[p],k=>g(k.up));let v=Math.min(0,...[...h.values()].map(p=>b.get(p.id)-l(p))),R=Math.max(i,...[...h.values()].map(p=>b.get(p.id)+l(p))),H=p=>t.pad+p*(r+t.layerGap),A=new Map;for(let p of e){let k=h.get(p.id),E=H(k.layer),D=t.pad+b.get(p.id)-v-i/2;A.set(p.id,{id:p.id,layer:k.layer,x:n?E:D,y:n?D:E})}let X=a.map(({from:p,to:k,path:E})=>{let D=[],L=[];E.forEach((T,C)=>{C>0&&L.push([h.get(E[C-1]),h.get(T)]);let Y=h.get(T),V=t.pad+b.get(T)-v,q=H(Y.layer);C===0?D.push([q+r,V]):C===E.length-1?D.push([q,V]):D.push([q,V],[q+r,V])});let W=`M${s(D[0][0],D[0][1])}`;for(let T=1;T<D.length;T++){let[C,Y]=D[T-1],[V,q]=D[T],[Qt,Zt]=L[Math.floor((T-1)/2)];if(Math.abs(Y-q)<.5)W+=` L${s(V,q)}`;else{let He=V-C,oe=Qt.down.length>1?C+He*.35:Zt.up.length>1?V-He*.35:C+He/2,Ze=q>Y?1:-1,le=Math.min(t.radius??8,Math.abs(q-Y)/2,(V-C)/2);W+=` L${s(oe-le,Y)} Q${s(oe,Y)} ${s(oe,Y+Ze*le)} L${s(oe,q-Ze*le)} Q${s(oe,q)} ${s(oe+le,q)} L${s(V,q)}`}}return{from:p,to:k,d:W}}),Je=t.pad*2+Math.max(1,m.length)*(r+t.layerGap)-t.layerGap,Qe=t.pad*2+(R-v);return{width:n?Je:Qe,height:n?Qe:Je,boxes:A,edges:X}}var Nt=176,At=72,bn={right:32,down:28},Dt=1.6,Rt=(e,t)=>{let n=i=>i.segments[0]?.start??1/0,r=e.map((i,s)=>({n:i,i:s})).sort((i,s)=>n(i.n)-n(s.n)||i.i-s.i);return Lt(r.map(({n:i})=>({id:i.id,needs:i.needs})),{nodeWidth:Nt,nodeHeight:At,layerGap:bn[t],siblingGap:12,pad:12,direction:t})},wn=.8;function It(e,t,n){return e<=0||t.width*wn<=e?"right":n.width<t.width?"down":"right"}function Ot({nodes:e,selected:t,reveal:n,onPick:r,fullWidth:i,paths:s,zoom:c,setZoom:u}){let _=e.map(g=>`${g.id}<${g.needs.join(",")}`).join("|"),d=Q(()=>({right:Rt(e,"right"),down:Rt(e,"down")}),[_]),[f,h,a]=re(),m=It(i,d.right,d.down),y=d[m],$=B(m),M=$.current!==m,x=c==="fit"?Math.min(1,(h||y.width)/y.width):c,w=Math.min(.4,(h||y.width)/y.width),b=g=>u(Math.min(Dt,Math.max(w,Math.round((x+g)*100)/100))),l=Q(()=>{let g=new Set;if(!t)return g;for(let[v,R]of s)R.has(t)&&g.add(v);if(s.has(t)){let v=new Map(e.map(H=>[H.id,H])),R=[t];for(;R.length;){let H=R.pop();if(!g.has(H)){g.add(H);for(let A of v.get(H)?.needs??[])(s.has(A)||s.get(t)?.has(A))&&R.push(A)}}}return g},[t,e,s]),S=Q(()=>{if(!t)return null;let g=new Set([t]);for(let v of e)v.id===t&&v.needs.forEach(R=>g.add(R)),(v.needs.includes(t)||l.has(v.id))&&g.add(v.id);return g},[t,e,l]),j=B(0);return te(()=>{if(!a())return;$.current=m;let g;n&&j.current!==n.seq?(j.current=n.seq,g=f.current?.querySelector(`[data-node="${CSS.escape(n.id)}"]`)):(M||t)&&(g=f.current?.querySelector("[data-node]:focus-visible, [data-node].sel")),g?.scrollIntoView({block:"nearest",inline:"nearest"})},[n,h,m,x,t]),o(F,{children:[o("div",{class:"mm-toolbar",children:[o("span",{children:[e.length," ",e.length===1?"task":"tasks"]}),o("div",{role:"group","aria-label":"Graph zoom",children:[o("button",{"aria-label":"Zoom out",disabled:x<=w,onClick:()=>b(-.1),children:"\\u2212"}),o("button",{title:"Reset zoom",onClick:()=>u(1),children:[x<.01?"<1":Math.round(x*100),"%"]}),o("button",{"aria-label":"Zoom in",disabled:x>=Dt,onClick:()=>b(.1),children:"+"}),o("button",{disabled:!h,title:"Fit graph to width",onClick:()=>u("fit"),children:"Fit"})]})]}),o("div",{class:`mm-scroll d-${m}`,ref:f,children:o("div",{class:"mm-sizer",style:{width:y.width*x,height:y.height*x},children:o("div",{class:`mm-canvas${M?" turned":""}`,style:{width:y.width,height:y.height,transform:x!==1?`scale(${x})`:void 0},children:[o("svg",{class:"mm-edges",width:y.width,height:y.height,"aria-hidden":"true",children:y.edges.map(g=>{let v=t!==null&&(g.from===t||g.to===t||l.has(g.from)&&l.has(g.to));return o("path",{d:g.d,class:v?"hot":S?"dim":""},`${g.from}>${g.to}`)})}),e.map(g=>{let v=y.boxes.get(g.id);if(!v)return null;let R=g.segments.filter(X=>X.kind==="run"||X.kind==="work").length,H=St(g),A=O(g);return o("button",{"data-node":g.id,"aria-pressed":t===g.id,class:`mm-node k-${g.kind} s-${g.status} p-${A}${g.origin>0?" added":""}${t===g.id?" sel":""}${S&&!S.has(g.id)?" dim":""}`,style:{transform:`translate(${v.x}px, ${v.y}px)`,width:Nt,height:At},onClick:()=>r(g.id),title:g.title?`${g.title} (${g.id})\n${g.text}`:g.text,children:[o("span",{class:"mm-node-top",children:[o(K,{node:g}),o("span",{class:`mm-node-title${g.title?"":" mm-mono"}`,children:g.title??g.id})]}),o("span",{class:"mm-node-meta",children:[o("span",{class:"mm-state",children:[A==="done"&&g.status!=="succeeded"?g.status:Me[A],R>1?` \\xB7 ${R} tries`:""]}),H&&o("span",{class:"mm-by",children:H})]})]},g.id)})]})})})]})}var Ve=2;function jt({data:e,controls:t,selected:n,onGoTo:r,paths:i,overview:s}){let[c,u]=G(!1),_=e.nodes.filter(l=>l.status!=="removed"),d=new Map;for(let l of _){let S=O(l);d.has(S)||d.set(S,[]),d.get(S).push(l)}let f=l=>d.get(l)?.length??0,h=$t.flatMap(l=>(d.get(l)??[]).filter(S=>l!=="failed"||!S.optional)),a=_.filter(l=>l.optional&&O(l)==="failed"),m=e.pace==="stop"&&f("failed")>0,y=_.filter(l=>l.status==="cached").length,$=_.filter(l=>l.status==="skipped").length,M=new Map;for(let l of i.values())for(let S of l)M.set(S,(M.get(S)??0)+1);let x=e.nodes.flatMap(l=>l.segments).reduce((l,S)=>l+(S.costUsd??0),0),w=[];(x>0||e.budget?.usd)&&w.push([`$${x.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&w.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&w.push([`at ${U(e.budget.reachedAt)}`,"budget reached","fail"]),w.push([U(e.duration),"elapsed"]);let{cwd:b}=t;return o("header",{class:"mm-head",children:[o("div",{class:"mm-title",children:[o("h1",{children:[e.graph??(b?$e(b):"mshr map"),t.live&&o("span",{class:"mm-live",title:"Updating while nodes run",children:"live"})]}),o("p",{class:"mm-sub",children:[e.source!=="-"&&e.source,`Planned ${new Date(e.startedAt).toLocaleString()}`,e.patches.length?`${e.patches.length} graph edits`:""].filter(Boolean).join(" \\xB7 ")})]}),o(Ft,{controls:t}),t.message&&o("p",{class:"mm-stale",role:"status",children:t.message}),o("div",{class:"mm-progress",children:[o("div",{class:"mm-progress-top",children:[o("b",{children:m?a.length===f("failed")?"Finished with warnings":"Finished with failures":o(F,{children:[f("done")," / ",_.length," completed"]})}),o("ul",{class:"mm-stats",children:w.map(([l,S,j])=>o("li",{class:j?`t-${j}`:"",children:[o("b",{children:l})," ",o("span",{children:S})]}))})]}),o("div",{class:"mm-bar-track",role:"img","aria-label":ke.filter(f).map(l=>`${f(l)} ${xe[l]}`).join(", "),children:ke.filter(f).map(l=>o("i",{class:`p-${l}`,style:{flexGrow:f(l)},title:`${f(l)} ${xe[l]}`}))}),o("ul",{class:"mm-progress-key",children:[m&&o("li",{children:[f("done")," / ",_.length," completed"]}),y>0&&o("li",{children:[y," cached"]}),$>0&&o("li",{children:[$," skipped"]}),a.length>0&&o("li",{children:[a.length," optional failed"]}),ke.filter(l=>l!=="done"&&f(l)>(l==="failed"?a.length:0)).map(l=>o("li",{class:`p-${l}`,children:[o("i",{}),f(l)-(l==="failed"?a.length:0)," ",xe[l]]}))]})]}),!s&&h.length>0&&o("div",{class:"mm-todo",children:[h.slice(0,c?void 0:Ve).map(l=>o("button",{class:`mm-todo-item p-${O(l)}${n===l.id?" sel":""}`,onClick:()=>r(l.id),title:l.summary??l.id,children:[o(K,{node:l}),o("span",{class:"mm-todo-name",children:l.title??l.id}),o("span",{class:"mm-todo-why",children:O(l)==="failed"?`Failed${M.has(l.id)?" \\xB7 blocks "+M.get(l.id):""}`:`Waiting for ${l.owner??"agent"}`}),o(z,{name:"next"})]},l.id)),h.length>Ve&&o("button",{class:"mm-more","aria-expanded":c,onClick:()=>u(!c),children:c?"Show less":`+${h.length-Ve} more`})]})]})}function Ft({controls:e}){let{projects:t=[],cwd:n}=e,r=n&&!t.includes(n)?[n,...t]:t;return o("div",{class:"mm-actions",children:[r.length>1&&e.onPick&&o("select",{class:"mm-select",title:"Project",value:n,onChange:i=>e.onPick(i.target.value),children:r.map(i=>o("option",{value:i,title:i,children:$e(i)}))}),e.onSidePanel&&o("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&o("button",{class:"mm-btn",onClick:e.onRefresh,"aria-label":"Refresh",title:"Refresh",children:o(z,{name:"refresh"})})]})}function Wt({controls:e}){return o("div",{class:"mm",children:[o("header",{class:"mm-head",children:[o("div",{class:"mm-title",children:[o("h1",{children:e.cwd?$e(e.cwd):"mshr map"}),e.cwd&&o("p",{class:"mm-sub",children:e.cwd})]}),o(Ft,{controls:e})]}),o("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}var kn=[["failed","Failed"],["working","Running"],["lead","Waiting for lead"],["member","Waiting for members"],["queued","Queued"],["blocked","Blocked"],["pending","Pending"],["done","Completed"],["removed","Removed"]];function qt({data:e,nodes:t,paths:n,selected:r,onPick:i}){let s=B(null),c=B(null);return xt(()=>{let u=c.current;if(!u||u.isConnected||(c.current=null,document.activeElement!==document.body))return;let _=s.current?.querySelector(`[data-task="${CSS.escape(u.dataset.task)}"]`);Te(_??s.current?.querySelector("summary, button"))},[t]),o("div",{class:"mm-overview",ref:s,children:kn.map(([u,_])=>{let d=t.filter(a=>O(a)===u);if(!d.length)return null;let f=d.map(a=>{let m=a.segments.at(-1);return o("button",{"data-task":a.id,onFocus:y=>{c.current=y.currentTarget},class:`mm-row p-${u}`,"aria-pressed":r===a.id,onClick:()=>i(a.id),children:[o(K,{node:a}),o("span",{class:"mm-row-text",children:[o("strong",{children:a.title??a.id}),o("span",{class:"mm-muted",children:Ee(a,n)})]}),m&&o("span",{class:"mm-time",children:U((m.end??e.duration)-m.start)}),o(z,{name:"next"})]},a.id)}),h=o(F,{children:[_," ",o("span",{class:"mm-count",children:d.length})]});return u==="done"&&d.length<t.length?o("details",{class:"mm-group",children:[o("summary",{children:h}),f]},u):o("section",{class:"mm-group",children:[o("h2",{children:h}),f]},u)})})}var Mn=64,xn=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400];function Bt(e,t){let n=t>0?Math.max(2,Math.floor(t/Mn)):8,r=xn.find(s=>e/s<=n)??Math.ceil(e/n/3600)*3600,i=[];for(let s=0;s<=e+1e-6;s+=r)i.push(s);return i.length<2&&i.push(e),i}function Gt(e){let t=Math.round(e);if(t<60)return`${t}s`;if(t<3600)return t%60?`${Math.floor(t/60)}m ${t%60}s`:`${t/60}m`;let n=Math.round(t%3600/60);return n?`${Math.floor(t/3600)}h ${n}m`:`${t/3600}h`}function Ut({nodes:e,data:t,selected:n,onPick:r}){let i=Math.max(t.duration,1),s=[...e].sort((f,h)=>(f.segments[0]?.start??1e9)-(h.segments[0]?.start??1e9)||f.id.localeCompare(h.id)),[c,u]=re(),_=Bt(i,u),d=f=>`${Math.min(f,i)/i*100}%`;return o(F,{children:[o("div",{class:"mm-legend",children:[o("span",{children:[o("i",{class:"k-ok"}),"Done"]}),o("span",{children:[o("i",{class:"k-fail"}),"Failed"]}),o("span",{children:[o("i",{class:"k-cache"}),"Cached / skipped"]}),o("span",{children:[o("i",{class:"k-work"}),"Running"]}),o("span",{children:[o("i",{class:"k-wait"}),"Waiting"]})]}),o("div",{class:"mm-tl",children:[o("div",{class:"mm-tl-axis",children:[o("span",{}),o("div",{class:"mm-tl-track",ref:c,children:_.map(f=>o("span",{class:"mm-tick",style:{left:d(f)},children:Gt(f)}))})]}),s.map(f=>o("button",{type:"button","aria-pressed":n===f.id,class:`mm-tl-row${n===f.id?" sel":""}${f.status==="removed"?" gone":""}`,onClick:()=>r(f.id),children:[o("span",{class:"mm-tl-label",title:f.id,children:f.title??f.id}),o("span",{class:"mm-tl-track",children:[_.map(h=>o("i",{class:"mm-grid",style:{left:d(h)}})),t.budget?.reachedAt!==void 0&&o("i",{class:"mm-budget",style:{left:d(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((h,a)=>o("i",{class:"mm-patch",style:{left:d(h.t)},title:`edit ${a+1}: ${h.ops.join(", ")}`})),f.segments.map(h=>{let a=h.end??t.duration;return o("i",{class:`mm-bar k-${Se(h)}${h.end===void 0&&h.kind!=="wait"?" open":""}`,style:{left:d(h.start),width:`max(3px, ${(Math.min(a,i)-h.start)/i*100}%)`},title:`${h.status} \\xB7 ${U(h.start)}\\u2013${U(a)}${h.by?` \\xB7 ${h.by}`:""}${h.costUsd?` \\xB7 $${h.costUsd.toFixed(2)}`:""}`})})]})]},f.id))]})]})}var Tn=["Overview","Graph","Timeline"];function $n({data:e,controls:t}){let[n,r]=G(null),[i,s]=G(!1),[c,u]=G(()=>window.innerWidth<900?"Overview":"Graph"),[_,d]=G(1),[f,h]=re(),[a,m]=G(null),y=B(null),$=Q(()=>e.nodes.filter(v=>i||v.status!=="removed"),[e,i]),M=Q(()=>Ke($.map(v=>v.phase?v:{...v,phase:O(v)})),[$]),x=ze($,n),w=x?.id??null;te(()=>{n&&!x&&r(v=>v===n?null:v)},[n,x]);let b=v=>{let R=$.find(X=>X.id===v);if(!R)return;let{origin:H,removed:A}=R;r({id:v,origin:H,removed:A})},l=()=>{r(null);let v=y.current?.isConnected?y.current:f.current?.querySelector(\'[aria-pressed="true"]\');Te(v)},S=v=>{y.current=document.activeElement,w===v?r(null):b(v)},j=v=>{y.current=document.activeElement,b(v),u("Graph"),m(R=>({id:v,seq:(R?.seq??0)+1}))},g={nodes:$,selected:w,onPick:S};return o("div",{class:`mm${x?" has-selection":""}`,children:[o(jt,{data:e,controls:t,selected:w,paths:M,onGoTo:j,overview:c==="Overview"}),o("div",{class:"mm-switch",children:[o("nav",{"aria-label":"Run views",children:Tn.map(v=>o("button",{"aria-pressed":v===c,onClick:()=>{u(v),m(null)},children:[o(z,{name:v}),v]},v))}),e.nodes.some(v=>v.status==="removed")&&o("label",{class:"mm-toggle",children:[o("input",{type:"checkbox",checked:i,onChange:v=>s(v.currentTarget.checked)}),"Show removed"]})]}),o("div",{ref:f,class:`mm-main${x?" has-detail":""}`,onKeyDown:v=>{!x||v.target.closest("dialog")||(v.key==="Escape"&&l(),v.key==="Enter"&&v.altKey&&(v.preventDefault(),f.current?.querySelector(".mm-preview")?.click(),f.current?.querySelector("aside.mm-detail h2")?.focus()))},children:[o("section",{class:"mm-card mm-view","aria-label":c,children:$.length?c==="Overview"?o(qt,{...g,data:e,paths:M}):c==="Graph"?o(Ot,{...g,paths:M,reveal:a,fullWidth:h,zoom:_,setZoom:d}):o(Ut,{...g,data:e}):o("p",{class:"mm-empty",children:"No visible tasks"})}),x&&o(Pt,{node:x,data:e,paths:M,onClose:l,onSelect:b})]})]})}function Ce(e,t,n={}){let r={data:t,controls:n},i=()=>ft(r.data?o($n,{data:r.data,controls:r.controls},Ue(r.data,r.controls)):o(Wt,{controls:r.controls}),e);return i(),{update(s,c){r={data:s===void 0?r.data:s,controls:c??r.controls},i()}}}var Pe=class{constructor(){J(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var zt="mshr_map_data";function Vt(e,t){return{...e.cwd&&!(t&&e.picked===!1)?{cwd:e.cwd}:{},...e.graph!=null?{graph:e.graph}:{}}}var ae=class{constructor(){J(this,"args",{});J(this,"view",{map:null,live:!1,message:"Waiting for the graph\\u2026"});J(this,"projects",[]);J(this,"lastSuccess");J(this,"reads",new Pe);J(this,"hostText");J(this,"hostError")}pick(t){this.target({cwd:t})}target(t){if(t.cwd===this.args.cwd&&t.graph===this.args.graph)return;this.args=t,this.reads.supersede();let n=this.view.target;n&&(t.cwd===void 0||t.cwd===n.cwd)&&(t.graph===void 0||t.graph===n.graph)||(this.hostText=this.hostError=void 0,this.view={map:null,live:!1,message:"Loading the map\\u2026"})}aim(t){let n=t.structuredContent??{},r=!!n.error&&n.picked===!1,i=n.nextQuery??(n.cwd||r?Vt(n,r):void 0);i&&this.target(i);let s=!!n.error&&i!==void 0&&i.cwd===void 0;return Array.isArray(n.projects)&&(this.projects=n.projects),{fellBack:s}}heard(t){let n=t.structuredContent??{};this.aim(t),this.hostError=n.error||void 0,this.hostText=n.error||(t.content??[]).map(r=>r.text??"").join(`\n`)||void 0,(!this.view.map||this.hostError)&&(this.view={map:null,live:!1,message:this.hostError??"Loading the map\\u2026"})}unreadable(t){return`Could not read the map data from this app (${t instanceof Error||typeof t?.message=="string"?t.message:String(t)}).${this.hostText?`\n\n${this.hostText}`:""}`}failed(t){if(this.view.map){let n=this.lastSuccess===void 0?"":" Last updated "+new Date(this.lastSuccess).toLocaleTimeString()+".";this.view={...this.view,live:!1,message:"Could not refresh."+n+" Retrying in 10 seconds."}}else this.view={map:null,live:!1,message:this.unreadable(t)};return 1e4}take(t){let n=t.structuredContent??{};if(t.isError){n.nextQuery&&this.target(n.nextQuery);let u=n.error||t.content?.map(d=>d.text).join(`\n`)||"tool call failed",_=this.failed(u);return{...this.view,again:_}}let{fellBack:r}=this.aim(t),i=n.map??null,s=!!i&&Array.isArray(i.nodes);s&&(this.lastSuccess=Date.now());let c=s?void 0:n.error||(t.content??[]).map(u=>u.text??"").join(`\n`)||"No graph yet.";return this.view={map:s?i:null,target:s?{...this.args}:void 0,live:!!n.live,message:c},{...this.view,again:n.live?3e3:r?5e3:n.open?1e4:0}}};function Jt(e,t){let n=new ae,r=0,i={},s,c=null,u="",_=new Map,d=b=>window.parent.postMessage(b,"*"),f=(b,l,S=45e3)=>new Promise((j,g)=>{let v=++r,R=setTimeout(()=>_.delete(v)&&g(new Error(`no answer to ${b}`)),S),H=A=>X=>(clearTimeout(R),A(X));_.set(v,{resolve:H(j),reject:H(g)}),d({jsonrpc:"2.0",id:v,method:b,params:l})}),h=(b,l)=>d({jsonrpc:"2.0",method:b,params:l}),a=()=>{(i.theme==="light"||i.theme==="dark")&&(document.documentElement.dataset.theme=i.theme)},m=0,y=()=>{let b=Math.ceil(document.body.getBoundingClientRect().height),l=i.displayMode==="inline"?Math.min(540,b):b;l!==m&&h("ui/notifications/size-changed",{height:m=l})};new ResizeObserver(y).observe(document.body);let $=()=>{let b=(i.availableDisplayModes??[]).includes("fullscreen")&&i.displayMode!=="fullscreen";return{live:n.view.live,projects:n.projects,cwd:n.view.target?.cwd??n.args.cwd,message:n.view.message,onPick:l=>{n.pick(l),M(),w()},onRefresh:w,onSidePanel:b?()=>f("ui/request-display-mode",{mode:"fullscreen"}).then(l=>{i.displayMode=l?.mode??i.displayMode,M(!0),y()}).catch(()=>{}):void 0}};function M(b=!1){let l=JSON.stringify([n.view,n.projects,n.args]);l===u&&!b||(u=l,c?c.update(n.view.map,$()):c=Ce(e,n.view.map,$()))}function x(b){clearTimeout(s);let l=n.take(b??{});M(),a(),y(),l.again&&(s=setTimeout(w,l.again))}function w(){clearTimeout(s);let b=n.reads.ask();f("tools/call",{name:zt,arguments:n.args}).then(l=>{n.reads.current(b)&&x(l)}).catch(l=>{n.reads.current(b)&&(s=setTimeout(w,n.failed(l)),M(),y())})}window.addEventListener("message",b=>{let l=b.data;if(!(!l||l.jsonrpc!=="2.0")){if(l.method===void 0){let S=_.get(l.id);return S?(_.delete(l.id),l.error?S.reject(l.error):S.resolve(l.result)):void 0}if(l.method==="ui/notifications/tool-result")return n.heard(l.params??{}),M(),w();if(l.method==="ui/notifications/tool-input"){clearTimeout(s),n.reads.supersede(),n.target(l.params?.arguments??{}),M();return}if(l.method==="ui/notifications/host-context-changed"){Object.assign(i,l.params),a(),M(!0),y();return}l.method==="ui/resource-teardown"&&(clearTimeout(s),n.reads.supersede()),l.id!==void 0&&d({jsonrpc:"2.0",id:l.id,result:{}})}}),M(),f("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(b=>{i=b?.hostContext??{},a(),M(!0),y(),h("ui/notifications/initialized",{})}).catch(()=>{})}return on(En);})();\n';
+var MAP_UI_CSS = '/* mshr \uC2E4\uD589 \uC9C0\uB3C4. \uC0C9\uC740 \uD1A0\uD070\uC73C\uB85C\uB9CC \uC4F4\uB2E4. MCP \uD638\uC2A4\uD2B8\uAC00 \uC8FC\uB294 \uBCC0\uC218(--color-*, --font-*)\uAC00 \uC788\uC73C\uBA74 \uADF8\uAC83\uC744 \uB530\uB978\uB2E4. */\n:root {\n  --mm-bg: var(--color-background-primary, #f7f8fa);\n  --mm-panel: var(--color-background-secondary, #ffffff);\n  --mm-sunken: var(--color-background-tertiary, #eff1f6);\n  --mm-ink: var(--color-text-primary, #1b2332);\n  --mm-muted: var(--color-text-secondary, #606777);\n  --mm-faint: var(--color-text-tertiary, #9aa0a8);\n  --mm-line: var(--color-border-primary, #e1e4ea);\n  --mm-line-strong: var(--color-border-secondary, #ccd1db);\n  --mm-accent: #5146c7;\n  --mm-ok: #208263;\n  --mm-fail: #c63845;\n  --mm-work: #6252d6;\n  --mm-wait: #c08a12;\n  --mm-cache: #a3a8ad;\n  --mm-sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);\n  --mm-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\n  --mm-radius: 10px;\n  --mm-shadow: 0 1px 2px rgba(20, 20, 20, 0.05);\n  color-scheme: light;\n}\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n    --mm-bg: var(--color-background-primary, #141517);\n    --mm-panel: var(--color-background-secondary, #1b1c1f);\n    --mm-sunken: var(--color-background-tertiary, #222327);\n    --mm-ink: var(--color-text-primary, #e8e8e6);\n    --mm-muted: var(--color-text-secondary, #a0a4aa);\n    --mm-faint: var(--color-text-tertiary, #72767d);\n    --mm-line: var(--color-border-primary, #2c2e32);\n    --mm-line-strong: var(--color-border-secondary, #3a3c41);\n    --mm-accent: #a99afa;\n    --mm-ok: #57c08a;\n    --mm-fail: #f0705f;\n    --mm-work: #a493ef;\n    --mm-wait: #e2b04a;\n    --mm-cache: #6b7077;\n    --mm-shadow: none;\n    color-scheme: dark;\n  }\n}\n:root[data-theme="dark"] {\n  --mm-bg: var(--color-background-primary, #141517);\n  --mm-panel: var(--color-background-secondary, #1b1c1f);\n  --mm-sunken: var(--color-background-tertiary, #222327);\n  --mm-ink: var(--color-text-primary, #e8e8e6);\n  --mm-muted: var(--color-text-secondary, #a0a4aa);\n  --mm-faint: var(--color-text-tertiary, #72767d);\n  --mm-line: var(--color-border-primary, #2c2e32);\n  --mm-line-strong: var(--color-border-secondary, #3a3c41);\n  --mm-accent: #a99afa;\n  --mm-ok: #57c08a;\n  --mm-fail: #f0705f;\n  --mm-work: #a493ef;\n  --mm-wait: #e2b04a;\n  --mm-cache: #6b7077;\n  --mm-shadow: none;\n  color-scheme: dark;\n}\n\n* { box-sizing: border-box; }\nhtml, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }\n/* \uC138\uB85C \uC2A4\uD06C\uB864\uBC14\uAC00 \uC0DD\uACBC\uB2E4 \uC0AC\uB77C\uC838\uB3C4 \uD3ED\uC774 \uADF8\uB300\uB85C\uC774\uAC8C: \uD3ED\uC5D0 \uB9DE\uCD98 \uADF8\uB798\uD504\uAC00 \uB2E4\uC2DC \uC904\uC5B4\uB4E4\uBA70 \uB178\uB4DC\uAC00 \uC6C0\uC9C1\uC774\uC9C0 \uC54A\uB294\uB2E4 */\nhtml { scrollbar-gutter: stable; }\nbody { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }\n.mm { max-width: 1440px; margin: 0 auto; padding: 22px clamp(12px, 3vw, 40px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }\n.mm h1 { font-size: 1.22rem; overflow-wrap: anywhere; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; letter-spacing: -0.01em; }\n.mm h2 { font-size: 0.8rem; font-weight: 600; margin: 0; color: var(--mm-muted); text-transform: uppercase; letter-spacing: 0.06em; }\n.mm h3 { font-size: 0.8rem; font-weight: 600; margin: 6px 0 0; color: var(--mm-muted); }\n.mm-mono { font-family: var(--mm-mono); font-size: 0.78rem; }\n.mm-muted { color: var(--mm-muted); margin: 0; }\n\n/* header */\n.mm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; }\n.mm-empty { margin: 0; padding: 18px 16px; border: 1px dashed var(--mm-line-strong); border-radius: var(--mm-radius); color: var(--mm-muted); font-size: 0.86rem; white-space: pre-wrap; }\n.mm-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 0.75rem; overflow-wrap: anywhere; }\n.mm-actions:empty { display: none; }\n.mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }\n/* \uB2E8\uACC4(phase.ts)\uC758 \uC0C9: \uC9C4\uD589 \uB9C9\uB300, \uD560 \uC77C \uC904, \uB178\uB4DC \uCE74\uB4DC, \uC0C1\uC138 \uCE69\uC774 \uAC19\uC774 \uC4F4\uB2E4 */\n.p-done { --mm-phase: var(--mm-ok); }\n.p-failed { --mm-phase: var(--mm-fail); }\n.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }\n.p-working { --mm-phase: var(--mm-work); }\n.p-lead, .p-member { --mm-phase: var(--mm-wait); }\n.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 35%, var(--mm-cache)); }\n.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }\n/* \uB2E8\uACC4 \uC0C9\uC73C\uB85C \uC4F0\uB294 \uAE00\uC790: \uC810\xB7\uB9C9\uB300\xB7\uD14C\uB450\uB9AC\uC6A9 \uB2E8\uACC4 \uC0C9\uC740 \uC791\uC740 \uAE00\uC790\uB85C\uB294 \uB300\uBE44\uAC00 \uBAA8\uC790\uB77C\uC11C(\uB178\uB791 \uB300\uAE30\uC0C9 \uB4F1), \uAE00\uC790\uC0C9 \uCABD\uC73C\uB85C \uC11E\uB294\uB2E4 */\n.p-done, .p-failed, .p-blocked, .p-working, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 65%, var(--mm-ink)); }\n\n/* \uC9C4\uD589: \uBA87 \uAC1C \uB05D\uB0AC\uB098 + \uB2E8\uACC4\uBCC4 \uB9C9\uB300 + \uB098\uBA38\uC9C0 \uC218\uCE58 */\n.mm-progress { grid-column: 1 / -1; display: grid; gap: 6px; }\n.mm-progress-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 0.86rem; }\n.mm-progress-top > b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.8rem; }\n.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-stats span { color: var(--mm-muted); }\n.mm-stats .t-fail b { color: var(--mm-fail); }\n.mm-bar-track { display: flex; gap: 2px; height: 6px; border-radius: 999px; overflow: hidden; background: var(--mm-sunken); }\n.mm-bar-track i { min-width: 4px; background: var(--mm-phase); }\n.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-progress-key i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; background: var(--mm-phase); }\n\n.mm-stale { grid-column: 1 / -1; margin: 0; font-size: 0.83rem; color: var(--mm-ink); border-left: 3px solid var(--mm-fail); padding-inline-start: 8px; }\n.mm-live { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }\n.mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--mm-ok); animation: mm-pulse 1.6s ease-in-out infinite; }\n.mm-btn, .mm-select { font: inherit; font-size: 0.8rem; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--mm-line); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }\n.mm-btn:hover, .mm-select:hover { border-color: var(--mm-line-strong); }\n.mm-select { max-width: 180px; }\n/* \uC881\uC740 \uD654\uBA74(\uC0AC\uC774\uB4DC \uD328\uB110\xB7\uC0AC\uC774\uB4DC\uBC14): \uC870\uC791 \uBC84\uD2BC\uC744 \uC81C\uBAA9 \uC544\uB798 \uC904\uB85C */\n@media (max-width: 520px) { .mm-head { grid-template-columns: minmax(0, 1fr); } .mm-actions { justify-content: flex-start; } }\n\n/* cards */\n.mm-main { display: grid; gap: 14px; min-width: 0; }\n@media (min-width: 900px) { .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; } }\n.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); box-shadow: var(--mm-shadow); padding: 12px 14px 14px; display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; }\n.mm-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; }\n.mm-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 0.8rem; color: var(--mm-muted); cursor: pointer; }\n.mm-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.75rem; color: var(--mm-muted); }\n.mm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 5px; }\n\n/* Navigation and actions */\nbutton { color: inherit; background: none; font: inherit; border: 0; cursor: pointer; padding: 0; }\nbutton:disabled { opacity: .4; cursor: default; }\nbutton:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: -2px; }\nsvg { flex-shrink: 0; display: block; }\n.mm-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; }\n.mm-btn:has(svg) { padding: 5px; }\n.mm-switch { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }\n.mm-switch nav { display: flex; background: var(--mm-sunken); border-radius: 9px; padding: 3px; }\n.mm-switch button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 14px; border-radius: 7px; font-size: .83rem; font-weight: 550; color: var(--mm-muted); }\n.mm-switch button:hover { color: var(--mm-ink); }\n.mm-switch [aria-pressed=true] { background: var(--mm-panel); color: var(--mm-accent); box-shadow: 0 1px 4px #13162c1c; }\n.mm-view { padding: 0; gap: 0; overflow: hidden; }\n.mm-status { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--mm-phase); color: var(--mm-panel); }\n.mm-status:is(.s-cached,.s-skipped,.s-pending,.s-removed,.s-blocked) { color: var(--mm-muted); background: transparent; box-shadow: inset 0 0 0 1.5px var(--mm-line-strong); }\n.mm-status.s-blocked { color: var(--mm-phase-text); box-shadow: inset 0 0 0 1.5px var(--mm-phase); }\n.mm-status.s-working { color: var(--mm-work); background: transparent; box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 20%, transparent); }\n.s-working svg { animation: mm-spin 1.6s linear infinite; width: 20px; height: 20px; margin: -1px; }\n@keyframes mm-spin { to { transform: rotate(360deg); } }\n@keyframes mm-pulse { 50% { opacity: .42; } }\n.mm-todo { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }\n.mm-todo-item { display: flex; align-items: center; gap: 8px; text-align: left; font-size: .8rem; padding: 8px 10px; border-radius: 8px; max-width: 100%;\n  background: color-mix(in srgb, var(--mm-phase) 6%, var(--mm-panel)); border: 1px solid color-mix(in srgb, var(--mm-phase) 25%, transparent); }\n.mm-todo-item:is(:hover,.sel) { border-color: var(--mm-phase); }\n.mm-todo-name { font-weight: 600; overflow-wrap: anywhere; }\n.mm-todo-why { color: var(--mm-phase-text); margin-left: auto; overflow-wrap: anywhere; }\n.mm-more, .mm-link { color: var(--mm-accent); font-weight: 600; font-size: .8rem; }\n.mm-more { padding: 4px 8px; }\n\n/* Overview */\n.mm-group + .mm-group { border-top: 1px solid var(--mm-line); }\n.mm-group :is(h2,summary) { padding: 10px 16px; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--mm-muted); font-weight: 650; background: color-mix(in srgb, var(--mm-sunken) 45%, transparent); }\n.mm-count { margin-left: 3px; letter-spacing: 0; font-variant-numeric: tabular-nums; }\n.mm-row, .mm-preview, .mm-links button { display: flex; align-items: center; gap: 12px; text-align: left; min-width: 0; width: 100%; padding: 12px 16px; }\n.mm-row + .mm-row { border-top: 1px solid var(--mm-line); }\n.mm-row:hover, .mm-links button:hover, .mm-preview:hover { background: var(--mm-sunken); }\n.mm-row[aria-pressed=true] { box-shadow: inset 3px 0 var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 7%, transparent); }\n.mm-row-text { flex: 1; min-width: 0; display: grid; gap: 2px; }\n.mm-row-text > * { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }\n.mm-row-text strong { word-break: keep-all; font-size: .875rem; font-weight: 580; }\n.mm-row-text .mm-muted, .mm-time { font-size: .78rem; color: var(--mm-muted); }\n.mm-row-text .mm-muted { -webkit-line-clamp: 1; }\n.mm-time { font-variant-numeric: tabular-nums; }\n.mm-row > svg, .mm-links button > svg { color: var(--mm-faint); margin-left: auto; }\n\n/* Graph */\n.mm-toolbar, .mm-legend { padding: 10px 14px; border-bottom: 1px solid var(--mm-line); }\n.mm-toolbar { display: flex; align-items: center; justify-content: space-between; color: var(--mm-muted); font-size: .8rem; }\n.mm-toolbar div { display: flex; gap: 2px; }\n.mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 6px; font-weight: 550; font-variant-numeric: tabular-nums; }\n.mm-toolbar button:hover:enabled { background: var(--mm-sunken); color: var(--mm-ink); }\n.mm-toolbar button:last-child { margin-left: 6px; color: var(--mm-accent); background: var(--mm-sunken); }\n.mm-scroll { scrollbar-gutter: stable; overflow: auto; max-height: 70vh; padding: 12px 0;\n  background: radial-gradient(circle, var(--mm-line) .85px, transparent 1px) center / 16px 16px; }\n.mm-sizer { position: relative; margin: 0 auto; overflow: clip; }\n.mm-canvas { position: relative; transform-origin: 0 0; }\n.mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }\n.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.6; transition: stroke .15s, opacity .15s; }\n.mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 2; }\n.mm-edges path.dim { opacity: .4; }\n.mm-node { position: absolute; left: 0; top: 0; display: grid; align-content: center; gap: 3px; padding: 7px 10px; text-align: left;\n  background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 10px; box-shadow: var(--mm-shadow);\n  transition: transform .25s ease, opacity .15s, border-color .15s; }\n.mm-canvas.turned .mm-node { transition: none; }\n.mm-node:is(.p-working,.p-failed,.p-lead,.p-member) { border-color: color-mix(in srgb, var(--mm-phase) 60%, var(--mm-panel)); background: color-mix(in srgb, var(--mm-phase) 5%, var(--mm-panel)); }\n.mm-node.added { border-style: dashed; }\n.mm-node:hover { border-color: var(--mm-muted); }\n.mm-node:focus-visible { outline-offset: 4px; }\n.mm-node.sel { border-color: var(--mm-accent); box-shadow: 0 0 0 1px var(--mm-accent), 0 0 0 5px color-mix(in srgb, var(--mm-accent) 12%, transparent); }\n.mm-node.dim:not(:hover,:focus-visible) { opacity: .55; }\n.mm-node-top { display: flex; align-items: start; gap: 8px; min-width: 0; }\n.mm-node-title { word-break: keep-all; font-weight: 600; font-size: .84rem; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }\n.mm-node-meta { display: flex; gap: 5px; font-size: .74rem; color: var(--mm-muted); white-space: nowrap; overflow: hidden; padding-left: 26px; line-height: 1.35; }\n.mm-node-meta > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }\n.mm-node:is(.p-working,.p-failed,.p-lead,.p-member) .mm-state { color: var(--mm-phase-text); }\n.mm-node-meta .mm-by { flex: 0 1 auto; }\n.mm-node-meta .mm-by::before { content: "\xB7"; margin-right: 5px; }\n.s-removed { opacity: .55; }\n\n/* timeline */\n.mm-tl { padding: 12px; display: grid; font-size: 0.78rem; overflow-x: auto; }\n.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: minmax(72px, min(28%, 200px)) minmax(0, 1fr); gap: 10px; align-items: center; }\n.mm-tl-axis { height: 20px; color: var(--mm-faint); }\n.mm-tl-row { width: 100%; height: 32px; cursor: pointer; border-radius: 5px; padding: 0; border: 0; font: inherit; text-align: left; color: inherit; background: transparent; }\n.mm-tl-row:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }\n.mm-tl-row:hover, .mm-tl-row.sel { background: var(--mm-sunken); }\n.mm-tl-row.gone .mm-tl-label { text-decoration: line-through; color: var(--mm-faint); }\n.mm-tl-label { padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.mm-tl-track { position: relative; height: 100%; margin-right: 18px; }\n.mm-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.mm-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--mm-line); opacity: 0.6; }\n.mm-budget { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dashed var(--mm-fail); opacity: 0.8; }\n.mm-patch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--mm-accent); opacity: 0.35; }\n.mm-bar { position: absolute; top: 11px; height: 10px; border-radius: 3px; background: var(--mm-cache); }\n.mm-bar.open { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }\n@keyframes mm-run { from { background-position: -40px 0; } to { background-position: 40px 0; } }\n.k-ok { background: var(--mm-ok) !important; }\n.k-fail { background: var(--mm-fail) !important; }\n.k-cache { background: var(--mm-cache) !important; }\n.k-work { background: var(--mm-work) !important; }\n.k-stop { background: color-mix(in srgb, var(--mm-muted) 55%, transparent) !important; }\n.k-wait { background: color-mix(in srgb, var(--mm-wait) 45%, transparent) !important; }\n/* \uAE30\uB2E4\uB9B0 \uAD6C\uAC04\uC740 \uC77C\uD55C \uAD6C\uAC04\uBCF4\uB2E4 \uB208\uC5D0 \uB35C \uB744\uAC8C: \uC587\uC740 \uC904 */\n.mm-bar.k-wait { top: 14px; height: 4px; }\n\n/* detail */\naside.mm-detail { align-self: start; position: sticky; top: 12px; }\n.mm-detail { padding: 16px; font-size: .82rem; overflow-wrap: anywhere; max-height: calc(100dvh - 24px); overflow: auto; }\n.mm-card-head { flex-wrap: nowrap; }\n.mm-card-head .mm-btn { flex-shrink: 0; }\n.mm-detail summary { padding: 6px 0; font-weight: 550; }\nsummary { cursor: pointer; }\n.mm-detail summary:hover, .mm-group summary:hover { color: var(--mm-accent); }\n.mm-links button { padding: 6px 0; gap: 8px; }\n.mm-detail pre.mm-error { color: var(--mm-phase-text, var(--mm-ink)); border-left: 3px solid var(--mm-fail); }\n.mm-dock { position: fixed; z-index: 4; bottom: 10px; inset-inline: 10px; display: flex; align-items: center; padding: 4px 10px 4px 4px; box-shadow: 0 4px 24px #10173326; }\n.mm-preview { padding: 8px; }\n.mm-preview strong { -webkit-line-clamp: 1; }\ndialog.mm-detail { width: min(540px, calc(100% - 24px)); color: var(--mm-ink); }\ndialog.mm-detail:not([open]) { display: none; }\ndialog::backdrop { background: #10152866; }\nbody:has(dialog[open]) { overflow: hidden; }\n@media (max-width: 899px) {\n  .mm.has-selection { padding-bottom: 100px; }\n  html:has(.has-selection) { scroll-padding-bottom: 90px; }\n  .mm-switch nav { flex: 1; }\n  .mm { padding-top: 14px; gap: 12px; }\n  .mm-head { gap: 10px; }\n  .mm-switch button { flex: 1; padding: 6px 4px; }\n  .mm-todo-item { width: 100%; }\n}\n@media (max-width: 360px) {\n  .mm-switch svg { display: none; }\n  .mm-row { gap: 7px; padding: 10px; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .mm *, .mm *::before { animation: none !important; transition: none !important; }\n}\n.mm-detail h2 { font-size: 0.95rem; color: var(--mm-ink); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }\n.mm-chips { display: flex; flex-wrap: wrap; gap: 5px; }\n.mm-chip { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--mm-line); color: var(--mm-muted); }\n.mm-chip.p-done, .mm-chip.p-failed, .mm-chip.p-working, .mm-chip.p-lead, .mm-chip.p-member { color: var(--mm-phase-text); border-color: var(--mm-phase); }\n.mm pre { font-family: var(--mm-mono); font-size: 0.76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 7px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }\n.mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.8rem; }\n.mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }\n.mm-tries pre { grid-column: 1 / -1; }\n.mm-st { font-size: 0.72rem; font-weight: 600; background: none !important; }\n.mm-st.k-ok { color: var(--mm-ok); } .mm-st.k-fail { color: var(--mm-fail); } .mm-st.k-work { color: var(--mm-work); } .mm-st.k-cache { color: var(--mm-muted); }\n.mm-empty { padding: 28px 16px; color: var(--mm-muted); text-align: center; }\n';
 
 // packages/ui/dist/page.js
 function renderMapHtml(data) {
@@ -15524,7 +15850,7 @@ mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById
 </html>
 `;
 }
-var MAP_VIEW_URI = `ui://mshr/map-${createHash3("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
+var MAP_VIEW_URI = `ui://mshr/map-${createHash4("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
 function isMapViewUri(uri) {
   return typeof uri === "string" && /^ui:\/\/mshr\/map(?:-[0-9a-f]{12})?\.html$/.test(uri);
 }
@@ -15678,10 +16004,10 @@ var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" widt
 // packages/cli/dist/recent.js
 import { closeSync as closeSync5, mkdirSync as mkdirSync5, openSync as openSync5, readFileSync as readFileSync17, rmSync as rmSync8, statSync as statSync7 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join17 } from "node:path";
+import { join as join19 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join17(process.env.XDG_STATE_HOME || join17(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join17(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join19(process.env.XDG_STATE_HOME || join19(homedir2(), ".local", "state"), "mshr");
+var file3 = () => join19(stateHome(), "projects.json");
 function load() {
   try {
     const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
@@ -15764,7 +16090,7 @@ var TOOLS = [
   {
     name: "msh",
     title: "Run an msh command",
-    description: 'Run the msh task graph CLI in a project directory and return its output. Pass the arguments after `msh`, for example ["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--claim","<token>","--summary","..."], ["status"]. Read the usage once with ["skill"]. Long-running commands (wait) block up to their timeout.',
+    description: 'Run the msh task graph CLI in a project directory and return its output. Pass the arguments after `msh`, for example ["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--claim","<token>","--summary","..."], ["status"]. Read ["skill"] to plan and dispatch work, or ["skill","inspect"] to inspect an existing graph. Long-running commands (wait) block up to their timeout.',
     inputSchema: {
       type: "object",
       properties: {
@@ -15942,7 +16268,7 @@ function mcpHandler({ version, run, readMap = commandMapReader(run) }) {
           protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
           capabilities: { tools: {}, resources: {} },
           serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
-          instructions: 'mshr runs multi-step work as a task graph. Call the msh tool with ["skill"] once to read how to plan and run a graph, and mshr_map to show the user the run map.'
+          instructions: 'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. Call mshr_map to show the user the run map.'
         });
       case "ping":
         return ok({});
@@ -15977,14 +16303,14 @@ function mcpHandler({ version, run, readMap = commandMapReader(run) }) {
 
 // packages/cli/dist/trace.js
 import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync9 } from "node:fs";
-import { join as join18 } from "node:path";
-var DIR = () => join18(stateHome(), "sessions");
+import { join as join20 } from "node:path";
+var DIR = () => join20(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join18(DIR(), `${session}.json`);
+var recordPath2 = (session) => join20(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
     mkdirSync6(DIR(), { recursive: true });
@@ -15992,7 +16318,7 @@ function recordCall(session, call, at = Date.now()) {
     const file4 = recordPath2(session);
     replaceFile(file4, JSON.stringify(rec) + "\n");
     for (const f of readdirSync4(DIR())) {
-      const p = join18(DIR(), f);
+      const p = join20(DIR(), f);
       if (at - statSync9(p).mtimeMs > KEEP_MS)
         rmSync9(p, { force: true });
     }
@@ -16009,11 +16335,11 @@ function lastCall(session) {
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync13, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname6, join as join23 } from "node:path";
+import { existsSync as existsSync14, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname7, join as join25 } from "node:path";
 
 // packages/t3code/dist/index.js
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 
 // packages/t3code/dist/provider.js
 var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
@@ -16058,11 +16384,11 @@ function selectModel(nodeModel, opts = {}) {
 
 // packages/t3code/dist/workflow.js
 import { homedir as homedir3 } from "node:os";
-import { join as join19 } from "node:path";
+import { join as join21 } from "node:path";
 var WORKFLOW_NAME = "mshr";
 var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
 function workflowsDir(env = process.env) {
-  return env.T3CODE_WORKFLOWS?.trim() || join19(homedir3(), ".t3", "workflows");
+  return env.T3CODE_WORKFLOWS?.trim() || join21(homedir3(), ".t3", "workflows");
 }
 function startCommand(root, graph = "main") {
   const input = JSON.stringify({ root, graph });
@@ -16289,7 +16615,7 @@ function mshInvocation(argv = process.argv, execPath = process.execPath) {
   return script ? `${shellQuote(execPath)} ${shellQuote(script)}` : void 0;
 }
 function requestId(claim) {
-  return `mshr-${createHash4("sha256").update(claim).digest("hex").slice(0, 32)}`;
+  return `mshr-${createHash5("sha256").update(claim).digest("hex").slice(0, 32)}`;
 }
 function delegateTarget(sel) {
   return {
@@ -16359,8 +16685,8 @@ var connector = {
 var dist_default = connector;
 
 // packages/antigravity/dist/index.js
-import { existsSync as existsSync10 } from "node:fs";
-import { join as join20 } from "node:path";
+import { existsSync as existsSync11 } from "node:fs";
+import { join as join22 } from "node:path";
 var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
 var TIERS2 = { fast: { model: "flash" }, deep: { model: "pro" } };
 var BUILTIN = "self";
@@ -16394,7 +16720,7 @@ function dispatch2(task, ctx) {
   }
   const picked = pickSubagent(ctx.subagent, tier);
   const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
-  const own = !picked && existsSync10(join20(ctx.root, agentFile(name)));
+  const own = !picked && existsSync11(join22(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
@@ -16431,8 +16757,8 @@ var connector2 = {
 var dist_default2 = connector2;
 
 // packages/claude-code/dist/index.js
-import { existsSync as existsSync11 } from "node:fs";
-import { join as join21 } from "node:path";
+import { existsSync as existsSync12 } from "node:fs";
+import { join as join23 } from "node:path";
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
@@ -16454,7 +16780,7 @@ function subagentType(ctx, tier = "default") {
   const picked = pickSubagent(ctx.subagent, tier);
   if (picked)
     return picked;
-  if (existsSync11(join21(ctx.root, AGENT_FILE)))
+  if (existsSync12(join23(ctx.root, AGENT_FILE)))
     return AGENT_NAME;
   return "general-purpose";
 }
@@ -16491,8 +16817,8 @@ var connector3 = {
 var dist_default3 = connector3;
 
 // packages/codex/dist/index.js
-import { existsSync as existsSync12 } from "node:fs";
-import { join as join22 } from "node:path";
+import { existsSync as existsSync13 } from "node:fs";
+import { join as join24 } from "node:path";
 var AGENTS2 = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
 var TIERS4 = CLIENT_TIERS.codex;
 var agentFile2 = (name) => `.codex/agents/${name}.toml`;
@@ -16512,7 +16838,7 @@ function dispatch4(task, ctx) {
   const tier = c.tier ?? "default";
   const name = AGENTS2[tier];
   const picked = pickSubagent(ctx.subagent, tier);
-  const own = !picked && existsSync12(join22(ctx.root, agentFile2(name)));
+  const own = !picked && existsSync13(join24(ctx.root, agentFile2(name)));
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
@@ -16642,14 +16968,14 @@ function nextForClient(store, opts, out) {
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
-    const path2 = join23(base, rel);
-    const now = existsSync13(path2) ? readFileSync19(path2, "utf8") : void 0;
+    const path2 = join25(base, rel);
+    const now = existsSync14(path2) ? readFileSync19(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
       states.push({ path: rel, state: "kept" });
     else {
-      mkdirSync7(dirname6(path2), { recursive: true });
+      mkdirSync7(dirname7(path2), { recursive: true });
       writeFileSync9(path2, content);
       states.push({ path: rel, state: "written" });
     }
@@ -16688,7 +17014,7 @@ function connectT3Workflow(root, replace, out) {
   const dir2 = workflowsDir();
   const msh = [process.execPath, process.argv[1]];
   const [file4] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
-  const path2 = join23(dir2, WORKFLOW_FILE);
+  const path2 = join25(dir2, WORKFLOW_FILE);
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
@@ -16710,10 +17036,10 @@ import { readFileSync as readFileSync21 } from "node:fs";
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync10 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname7, join as join24, resolve as resolve10 } from "node:path";
+import { basename as basename6, dirname as dirname8, join as join26, resolve as resolve10 } from "node:path";
 
 // packages/term-cmux/dist/index.js
-import { execFileSync as execFileSync5 } from "node:child_process";
+import { execFileSync as execFileSync6 } from "node:child_process";
 var bin = () => process.env.MSHR_CMUX_BIN ?? "cmux";
 function cmux(args) {
   try {
@@ -16747,7 +17073,7 @@ var adapter = {
   },
   send(target, text3) {
     cmux(["send", "--surface", target, "--paste", text3]);
-    execFileSync5("sleep", ["0.3"]);
+    execFileSync6("sleep", ["0.3"]);
     cmux(["send-key", "--surface", target, "enter"]);
   },
   read(target, lines = 200) {
@@ -16959,7 +17285,7 @@ var adapter3 = {
 var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
-import { execFileSync as execFileSync6 } from "node:child_process";
+import { execFileSync as execFileSync7 } from "node:child_process";
 import { readFileSync as readFileSync20 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
@@ -16967,7 +17293,7 @@ var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
 var baseDirArgs = () => process.env.MSHR_T3_BASE_DIR ? ["--base-dir", process.env.MSHR_T3_BASE_DIR] : [];
 function t3(args, input) {
   try {
-    return execFileSync6(bin4(), [...args, ...baseDirArgs()], {
+    return execFileSync7(bin4(), [...args, ...baseDirArgs()], {
       encoding: "utf8",
       stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
       input,
@@ -17183,7 +17509,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve10(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join24(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join26(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -17260,11 +17586,11 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join24(store.dir, "bin");
+  const dir2 = join26(store.dir, "bin");
   mkdirSync8(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join24(dirname7(self), "index.js") : self;
-  const shim = join24(dir2, "msh");
+  const cli = basename6(self) === "members.js" ? join26(dirname8(self), "index.js") : self;
+  const shim = join26(dir2, "msh");
   writeFileSync10(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -17507,10 +17833,64 @@ function defaultGroup(root) {
   return `mshr-${base.replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
+// packages/cli/dist/commands-inspect.js
+function renderResume(r) {
+  const lines = [
+    `${r.graph} \xB7 ${r.outcome} \xB7 ${r.total} nodes \xB7 ${r.duration.toFixed(1)}s \xB7 worker ${r.worker.kind}`,
+    `plan ${r.planId} \xB7 rev ${r.rev} \xB7 ${r.root}`
+  ];
+  if ("warning" in r.worker)
+    lines.push(r.worker.warning);
+  if (r.lastPatch)
+    lines.push(`last edit at ${r.lastPatch.t.toFixed(1)}s: ${r.lastPatch.ops.join(", ")}`);
+  if (r.failedEdits)
+    lines.push(`${r.failedEdits} graph edit(s) failed`);
+  if (r.budget)
+    lines.push(`budget: ${describeBudget(r.budget.limit, r.budget.spent)}${r.budget.reached ? " (reached)" : ""}`);
+  for (const n of r.outstanding) {
+    const cause = n.blockedBy.length ? ` \xB7 blocked by ${n.blockedBy.join(", ")}` : "";
+    const duration = n.activeSeconds === void 0 ? "" : ` \xB7 ${n.activeSeconds.toFixed(1)}s`;
+    const attempts = n.attempts > 1 ? ` \xB7 ${n.attempts} attempts` : "";
+    lines.push(`${n.id}  ${n.status}${n.optional ? " (optional)" : ""} \xB7 ${n.owner}${duration}${attempts}${cause}`);
+  }
+  for (const action of r.next)
+    lines.push(`${action.reason}${action.mutates ? " (changes state)" : ""}: ${action.command}`);
+  return lines.join("\n");
+}
+function renderDoctor(r) {
+  const lines = [`${r.graph} \xB7 rev ${r.rev} \xB7 ${r.root}`];
+  if (r.changed === null)
+    lines.push("Git change scan unavailable. Only graph checks ran.");
+  else
+    lines.push(`${r.changed} changed paths \xB7 ${r.uncovered.length} outside all declared inputs \xB7 ${r.removed.length} removed (coverage unknown)`);
+  for (const path2 of r.uncovered)
+    lines.push(`  uncovered: ${JSON.stringify(path2)}`);
+  for (const path2 of r.removed)
+    lines.push(`  removed: ${JSON.stringify(path2)}`);
+  for (const w of r.warnings)
+    lines.push(`${w.node ? "[" + w.node + "] " : ""}${w.message}`);
+  return lines.join("\n");
+}
+function inspect2(read, render) {
+  return ({ command, rest, requireStore: requireStore2, out, json }) => {
+    if (rest.length)
+      throw new UsageError(`usage: ${mshCommand(command)} [--json]`);
+    const report2 = read(requireStore2());
+    if (!report2)
+      throw new UsageError(`no graph: ${mshCommand("plan")} first`);
+    out(json ? "" : render(report2), report2);
+    return 0;
+  };
+}
+var inspectionCommands = {
+  resume: inspect2(resumeGraph, renderResume),
+  doctor: inspect2(diagnoseGraph, renderDoctor)
+};
+
 // packages/cli/dist/commands-graph.js
 import { spawn as spawn2 } from "node:child_process";
 import { readFileSync as readFileSync22, writeFileSync as writeFileSync11 } from "node:fs";
-import { join as join25, relative as relative3, resolve as resolve12 } from "node:path";
+import { join as join27, relative as relative3, resolve as resolve12 } from "node:path";
 var import_yaml3 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -17639,6 +18019,37 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
 
 // packages/cli/dist/commands-graph.js
 import { setTimeout as sleep4 } from "node:timers/promises";
+function patchFailure(err, json) {
+  if (!(err instanceof PatchError))
+    throw err;
+  if (json)
+    console.log(JSON.stringify({ ok: false, errors: err.errors }));
+  else
+    for (const e of err.errors)
+      console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
+  return 1;
+}
+var previewCommand = ({ command, rest, values, json, out, requireStore: requireStore2 }) => {
+  if (command === "impact" && (!values.rerun || rest.length))
+    throw new UsageError(`usage: ${mshCommand("impact")} --rerun <node>`);
+  const store = command === "impact" || projectRoot(process.cwd()) !== null ? requireStore2() : Store.find(process.cwd());
+  const ops = command === "impact" ? editOps("rerun", [values.rerun], values) : editOps("patch", rest, values);
+  try {
+    const impact = previewEdits(store?.events() ?? [], ops);
+    const sections = [
+      ["affected", impact.affected],
+      ["re-evaluate", impact.reset],
+      ["force rerun", impact.force],
+      ["removed", impact.removed],
+      ["release claims", impact.released],
+      ["unchanged", impact.unchanged]
+    ];
+    out(sections.map(([label, ids]) => `${label}: ${ids.join(", ") || "(none)"}`).join("\n"), { ok: true, ...impact });
+    return 0;
+  } catch (err) {
+    return patchFailure(err, json);
+  }
+};
 var editCommand = async ({ command, rest, values, json, out, openForEdit: openForEdit2, startWorker }) => {
   const store = openForEdit2();
   const ops = editOps(command, rest, values);
@@ -17647,14 +18058,7 @@ var editCommand = async ({ command, rest, values, json, out, openForEdit: openFo
     try {
       change = editTeam(store, rest[1], rest[0] === "merge" ? { into: values.into } : "remove");
     } catch (err) {
-      if (!(err instanceof PatchError))
-        throw err;
-      if (json)
-        console.log(JSON.stringify({ ok: false, errors: err.errors }));
-      else
-        for (const e of err.errors)
-          console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-      return 1;
+      return patchFailure(err, json);
     }
     const { merged, resume: resume2 } = change;
     if (resume2 !== void 0)
@@ -17674,14 +18078,7 @@ var editCommand = async ({ command, rest, values, json, out, openForEdit: openFo
   try {
     edit = applyEdits(store, ops);
   } catch (err) {
-    if (!(err instanceof PatchError))
-      throw err;
-    if (json)
-      console.log(JSON.stringify({ ok: false, errors: err.errors }));
-    else
-      for (const e of err.errors)
-        console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);
-    return 1;
+    return patchFailure(err, json);
   }
   const { result, released, resume, source } = edit;
   for (const [id, by, session] of released)
@@ -17798,7 +18195,8 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
   rm: editCommand,
   dep: editCommand,
   rerun: editCommand,
-  patch: editCommand,
+  impact: previewCommand,
+  patch: (context) => context.values["dry-run"] ? previewCommand(context) : editCommand(context),
   export({ rest, json, out, requireStore: requireStore2 }) {
     const store = requireStore2();
     const graph = deriveState(store.events()).graph;
@@ -17840,7 +18238,7 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
       process.stdout.write(html);
       return 0;
     }
-    const file4 = resolve12(values.out ?? join25(store.dir, "map.html"));
+    const file4 = resolve12(values.out ?? join27(store.dir, "map.html"));
     writeFileSync11(file4, html);
     if (values.open)
       openFile(file4);
@@ -17972,16 +18370,20 @@ function openFile(file4) {
 }
 
 // packages/cli/dist/help.js
-import { existsSync as existsSync14, readFileSync as readFileSync23 } from "node:fs";
+import { existsSync as existsSync15, readFileSync as readFileSync23 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var VERSION = true ? "0.1.0" : JSON.parse(readFileSync23(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
-  const file4 = part ? `references/${part}.md` : "SKILL.md";
-  const candidates = [`../skill/${file4}`, `../../../skills/mshr/${file4}`, `../skills/mshr/${file4}`].map((p) => fileURLToPath3(new URL(p, import.meta.url)));
-  const found = candidates.find((p) => existsSync14(p));
-  if (!found)
-    throw new UsageError(part ? `no skill section "${part}" (try: ${mshCommand("skill")} teams)` : "SKILL.md not found in this installation");
-  return found;
+  const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
+  if (part && !/^[a-z][a-z0-9-]*$/.test(part))
+    throw missingSection();
+  const file4 = part === "inspect" ? "inspect-task-graph/SKILL.md" : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
+  for (const base of ["../skill/", "../skills/", "../../../skills/"]) {
+    const path2 = fileURLToPath3(new URL(base + file4, import.meta.url));
+    if (existsSync15(path2))
+      return path2;
+  }
+  throw part ? missingSection() : new UsageError("SKILL.md not found in this installation");
 }
 function buildHelp(version) {
   return `msh ${version}: task graph runtime for AI agents
@@ -18003,7 +18405,8 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
   msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
                                feedback for the retry (e.g. why the last attempt failed)
-  msh patch [file|-]           apply a JSON list of ops: add, replace, rewire, remove, rerun
+  msh patch [file|-] [--dry-run]   apply a YAML or JSON list of add, replace, rewire, remove, or rerun ops
+                               --dry-run previews the changes to the loaded graph
 
 Run
   msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
@@ -18043,8 +18446,8 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (--kept also removes refs/mshr/kept/*, the saved unapplied work)
 
 Setup
-  msh skill [teams|clients] [--path] print the agent skill (SKILL.md) to give your agent, or its file path;
-                               'teams': teams of interactive members, 'clients': handing nodes to your client's subagents
+  msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
+                               references: teams, clients, node-fields, dynamic-work, runners, graph-state
   msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
@@ -18052,6 +18455,9 @@ Setup
   msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
 
 Inspect
+  msh resume                   read the current handoff and suggested next action
+  msh doctor                   check changed files against inputs and inspect cache risks
+  msh impact --rerun <id>      preview which nodes a rerun would affect
   msh status                   one-screen summary
   msh show <id> [--log]        node details / raw output
   msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
@@ -18122,7 +18528,7 @@ function commandContext(command, rest, values, explicitDir, pinGraph) {
   };
   return { command, rest, values, json, explicitDir, pinGraph, out, opened, openOrInit, openForEdit, requireStore, startWorker, warnWorker, text: text3, fileText };
 }
-var commands = { ...agentCommands, ...graphCommands };
+var commands = { ...agentCommands, ...graphCommands, ...inspectionCommands };
 async function main(argv) {
   used = void 0;
   skipBookkeeping = false;
@@ -18152,6 +18558,10 @@ async function main(argv) {
     throw new UsageError("--strict requires plan or run --foreground");
   if (values.timeout !== void 0 && (!Number.isFinite(Number(values.timeout)) || Number(values.timeout) < 0))
     throw new UsageError("--timeout must be a non-negative number of seconds");
+  if (values["dry-run"] && command !== "patch" && command !== "gc")
+    throw new UsageError("--dry-run requires patch or gc");
+  if (values.rerun !== void 0 && command !== "impact")
+    throw new UsageError("--rerun requires impact");
   graphName();
   const context = commandContext(command, rest, values, explicitDir, explicitGraph || hasInheritedGraph || explicitDir !== void 0);
   const { out } = context;
@@ -18185,7 +18595,7 @@ async function main(argv) {
   }
   if (!Object.hasOwn(commands, command))
     throw new UsageError(`unknown or not yet implemented command: ${command}`);
-  skipBookkeeping = command === "gc" && values["dry-run"] === true;
+  skipBookkeeping = values["dry-run"] === true || Object.hasOwn(inspectionCommands, command) || command === "impact";
   return commands[command](context);
 }
 var NOT_A_CALL = /* @__PURE__ */ new Set(["skill", "help", "projects", "mcp", "__worker", "last"]);

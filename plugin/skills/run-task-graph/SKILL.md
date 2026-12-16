@@ -1,0 +1,96 @@
+---
+name: run-task-graph
+description: Plan dependent or delegated work as an msh graph before starting. Use agent nodes for judgment and run nodes for commands, including 3+ independent checks or repeated fix-and-check cycles.
+---
+
+# mshr: run work as a task graph
+
+Use one graph from the outset when a later step needs an earlier result or when dividing investigation, implementation, checks, and review. Also use a graph for three or more independent checks or a repeated fix-and-check cycle. Run a one-off lookup or command directly.
+
+Check installation with `msh --version`. To install, run `npm install -g @mshr/cli` (Node.js 24+).
+
+## 1. Write the graph
+
+Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Give judgment calls to host `agent` nodes and put project commands in `run` nodes. The lead plans, dispatches, and collects the results in this graph.
+
+Create `mshr.yaml` at the project root, or pipe YAML or JSON into `msh plan -`. This example fixes a parser using an existing regression test. The contract and caller investigations run together. Implementation uses both findings. Two test suites then exercise the changed parser independently.
+
+```yaml
+version: 1
+nodes:
+  contract:
+    agent: Read REQUEST.md and the parser tests. Summarize the expected empty-field behavior.
+    inputs: [REQUEST.md, test/parser.test.mjs]
+  callers:
+    agent: Read cli.mjs and its tests. Report how the CLI exposes empty fields to users.
+    inputs: [cli.mjs, test/cli.test.mjs]
+  implement:
+    agent: Use both findings to fix empty-field parsing. Edit only parser.mjs.
+    needs: [contract, callers]
+    outputs: [parser.mjs]
+  parser-tests:
+    run: node --test test/parser.test.mjs
+    needs: [implement]
+    inputs: [parser.mjs, test/parser.test.mjs]
+    fixes: implement
+  cli-tests:
+    run: node --test test/cli.test.mjs
+    needs: [implement]
+    inputs: [parser.mjs, cli.mjs, test/cli.test.mjs]
+  review:
+    agent: Independently review the final parser against REQUEST.md and the CLI contract. Read both test summaries and report any uncovered regression.
+    needs: [parser-tests, cli-tests]
+    inputs: [REQUEST.md, parser.mjs, cli.mjs, "test/*.test.mjs"]
+```
+
+Assign review to a different worker from implementation. Adapt commands and file inputs to the project's scripts, CI, and actual dependencies.
+
+Check commands that read files should list those files in `inputs`. Declare build artifacts in `outputs` when later steps need them. See [node fields](references/node-fields.md) for cache keys, retry limits, and structured results.
+
+If the assignments depend on what an investigation finds, return the items as a node result and expand them with `each: { from: ... }`. Group concurrent changes by the files each worker owns. See [dynamic work](references/dynamic-work.md) for a complete example with a check per item.
+
+For a review delegated by the lead, use the default host runner, leave team and role unset, and include the user's request, review scope and completion criteria in the assignment. For unattended agents read [headless runners](references/runners.md). For long-lived members with teams and roles read [interactive teams](references/teams.md).
+
+## 2. Run and wait
+
+Use `msh plan --strict` to reject unknown node fields. For unattended checks, `msh run --foreground --strict --json` exits with 0 on completion, 1 on failure, or 3 for unfinished work such as an agent waiting for a claim. Use `msh show <id> --log` to read full command output if a summary was shortened.
+
+```sh
+msh plan            # validate and load mshr.yaml
+msh graph           # inspect the planned dependencies in the terminal
+msh run             # start; returns immediately
+msh wait            # blocks until you are needed (default timeout 60s)
+```
+
+### Dispatch ready host nodes
+
+When `msh wait` reports `agent node ready`, claim only as many tasks as the client can start. Leave `runner` unset or set it to `host`. For example, with two free Codex slots:
+
+```sh
+msh next --all --client codex --limit 2 --json
+```
+
+Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message` verbatim and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
+
+Each worker receives its instruction, upstream results, and exact `msh done` and `msh fail` commands. It records its summary or reason using the supplied project, graph, and claim. For structured results, write the requested file and include `--result-file` as instructed. Downstream nodes consume the recorded result. If the worker returns without recording it, check `msh status` and complete the still-claimed assignment with its original command and result. If no slots are free, wait for a worker before claiming more.
+
+When working solo, `msh next` already claims one ready node. Perform that assignment and use the printed completion command. A claim protects the assignment from stale completions. Use `msh task <id>` to retrieve it (members add `--as <name>`). To finish another holder's work, the lead uses `--takeover --plan <id>` with the plan ID actually reviewed. Takeover ends that assignment without applying its worktree.
+
+### Continue until the graph finishes
+
+| Wait result | Lead action |
+|---|---|
+| `agent node ready` | Dispatch ready nodes as above. |
+| `a node failed` | Inspect `msh show <id> --log` and correct the responsible node in this graph. |
+| `still running (timeout)` | Call `msh wait` again. Set `--timeout <sec>` to fit the shell tool's limit. |
+| `all nodes finished` | Check the recorded review, findings, and required checks against the user's completion criteria. |
+| `the budget is used up` | Set an authorized budget with `msh budget --usd n` or report what was spent. |
+| `nothing is running and nothing can start` | Inspect failures and claimed nodes with `msh status`. |
+
+## Revise and finish
+
+Send an actionable finding back to the worker that owns the change. Preview the affected nodes with `msh impact --rerun <id>`, then use `msh rerun <id> --note "..."` when the scope matches. A check with `fixes` can send its own failure output back automatically. Collect the affected checks and independent review in this graph.
+
+To change dependencies or add steps, preview the edit with `msh patch ops.json --dry-run`, then apply it with `msh patch ops.json`. Edits affect the loaded graph. Use `msh export <file>` to save them as YAML. See [graph state and maintenance](references/graph-state.md) for named graphs, worktree isolation, and cache cleanup.
+
+For a handoff, failure investigation, or edit preview, read `msh skill inspect`. When the user needs a visual progress update, call `mshr_map` with the project directory and graph name.

@@ -13,6 +13,7 @@ export const CLI_OPTIONS = {
   reason: { type: "string" },
   log: { type: "boolean" },
   run: { type: "string" },
+  rerun: { type: "string" },
   agent: { type: "string" },
   needs: { type: "string" },
   inputs: { type: "string", multiple: true },
@@ -106,4 +107,4 @@ export function waitBudgetMs(argv: string[]): number {
 }
 
 /** 보기만 하는 명령. 화면(사이드바, 패널)이 자동 갱신으로 부르므로 최근 프로젝트 기록을 바꾸지 않는다. */
-export const READ_ONLY = new Set(["status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
+export const READ_ONLY = new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);

@@ -1,19 +1,29 @@
+import { useState } from "preact/hooks";
+import { Icon, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
-import { base, phaseIn, secs, type Controls } from "./format.js";
+import { base, phaseIn, secs, type Controls, type Paths } from "./format.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
-const ATTENTION_MAX = 4;
+const ATTENTION_MAX = 2;
 
-export function Header({ data, controls, selected, onGoTo }: { data: MapData; controls: Controls; selected: string | null; onGoTo: (id: string) => void }) {
+export function Header({ data, controls, selected, onGoTo, paths, overview }: { paths: Paths; overview: boolean; data: MapData; controls: Controls; selected: string | null; onGoTo: (id: string) => void }) {
+  const [expanded, setExpanded] = useState(false);
   const live = data.nodes.filter((n) => n.status !== "removed");
   const byPhase = new Map<Phase, MapNode[]>();
   for (const n of live) {
     const p = phaseIn(n);
-    byPhase.set(p, [...(byPhase.get(p) ?? []), n]);
+    if (!byPhase.has(p)) byPhase.set(p, []);
+    byPhase.get(p)!.push(n);
   }
   const count = (p: Phase) => byPhase.get(p)?.length ?? 0;
-  const attention = ATTENTION.flatMap((p) => (byPhase.get(p) ?? []).map((n) => ({ n, p })));
+  const attention = ATTENTION.flatMap((p) => (byPhase.get(p) ?? []).filter((n) => p !== "failed" || !n.optional));
+  const warnings = live.filter((n) => n.optional && phaseIn(n) === "failed");
+  const endedWithFailures = data.pace === "stop" && count("failed") > 0;
+  const cached = live.filter((n) => n.status === "cached").length;
+  const skipped = live.filter((n) => n.status === "skipped").length;
+  const impact = new Map<string, number>();
+  for (const roots of paths.values()) for (const id of roots) impact.set(id, (impact.get(id) ?? 0) + 1);
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
   const stats: [string, string, string?][] = [];
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
@@ -30,7 +40,7 @@ export function Header({ data, controls, selected, onGoTo }: { data: MapData; co
           {controls.live && <span class="mm-live" title="Updating while nodes run">live</span>}
         </h1>
         <p class="mm-sub">
-          {[data.source, `planned ${new Date(data.startedAt).toLocaleString()}`, data.patches.length ? `${data.patches.length} graph edits` : ""].filter(Boolean).join(" · ")}
+          {[data.source !== "-" && data.source, `Planned ${new Date(data.startedAt).toLocaleString()}`, data.patches.length ? `${data.patches.length} graph edits` : ""].filter(Boolean).join(" · ")}
         </p>
       </div>
       <Actions controls={controls} />
@@ -38,7 +48,9 @@ export function Header({ data, controls, selected, onGoTo }: { data: MapData; co
       <div class="mm-progress">
         <div class="mm-progress-top">
           <b>
-            {count("done")} of {live.length} done
+            {endedWithFailures
+              ? warnings.length === count("failed") ? "Finished with warnings" : "Finished with failures"
+              : <>{count("done")} / {live.length} completed</>}
           </b>
           <ul class="mm-stats">
             {stats.map(([v, l, tone]) => (
@@ -54,25 +66,33 @@ export function Header({ data, controls, selected, onGoTo }: { data: MapData; co
           ))}
         </div>
         <ul class="mm-progress-key">
-          {PROGRESS.filter((p) => p !== "done" && count(p)).map((p) => (
+          {endedWithFailures && <li>{count("done")} / {live.length} completed</li>}
+          {cached > 0 && <li>{cached} cached</li>}
+          {skipped > 0 && <li>{skipped} skipped</li>}
+          {warnings.length > 0 && <li>{warnings.length} optional failed</li>}
+          {PROGRESS.filter((p) => p !== "done" && count(p) > (p === "failed" ? warnings.length : 0)).map((p) => (
             <li class={`p-${p}`}>
               <i />
-              {count(p)} {PHASE_LABEL[p]}
+              {count(p) - (p === "failed" ? warnings.length : 0)} {PHASE_LABEL[p]}
             </li>
           ))}
         </ul>
       </div>
-      {attention.length > 0 && (
+      {!overview && attention.length > 0 && (
         <div class="mm-todo">
-          <span class="mm-todo-head">Needs attention</span>
-          {attention.slice(0, ATTENTION_MAX).map(({ n, p }) => (
-            <button class={`mm-todo-item p-${p}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={`${n.id}: ${PHASE_LABEL[p]}`}>
-              <i />
+          {attention.slice(0, expanded ? undefined : ATTENTION_MAX).map((n) => (
+            <button key={n.id} class={`mm-todo-item p-${phaseIn(n)}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={n.summary ?? n.id}>
+              <StatusIcon node={n} />
               <span class="mm-todo-name">{n.title ?? n.id}</span>
-              <span class="mm-todo-why">{p === "failed" ? "failed" : `waiting for ${n.owner ?? "agent"}`}</span>
+              <span class="mm-todo-why">{phaseIn(n) === "failed" ? `Failed${impact.has(n.id) ? " · blocks " + impact.get(n.id) : ""}` : `Waiting for ${n.owner ?? "agent"}`}</span>
+              <Icon name="next" />
             </button>
           ))}
-          {attention.length > ATTENTION_MAX && <span class="mm-muted mm-small">+{attention.length - ATTENTION_MAX} more</span>}
+          {attention.length > ATTENTION_MAX && (
+            <button class="mm-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? "Show less" : `+${attention.length - ATTENTION_MAX} more`}
+            </button>
+          )}
         </div>
       )}
     </header>
@@ -99,8 +119,8 @@ function Actions({ controls }: { controls: Controls }) {
         </button>
       )}
       {controls.onRefresh && (
-        <button class="mm-btn" onClick={controls.onRefresh} title="Refresh">
-          Refresh
+        <button class="mm-btn" onClick={controls.onRefresh} aria-label="Refresh" title="Refresh">
+          <Icon name="refresh" />
         </button>
       )}
     </div>

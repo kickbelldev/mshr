@@ -13,9 +13,10 @@
 
 ## 에이전트 스킬
 
-- [../skills/mshr/SKILL.md](../skills/mshr/SKILL.md): 에이전트가 mshr 그래프를 짜고 실행하는 기본 지침 (`msh skill`)
-- [../skills/mshr/references/clients.md](../skills/mshr/references/clients.md): Claude Code·Codex 서브에이전트 연동 지침 (`msh skill clients`)
-- [../skills/mshr/references/teams.md](../skills/mshr/references/teams.md): 팀·역할·대화형 멤버 세션 운영 지침 (`msh skill teams`)
+- [../skills/run-task-graph/SKILL.md](../skills/run-task-graph/SKILL.md): 에이전트가 mshr 그래프를 짜고 실행하는 기본 지침 (`msh skill`)
+- [기존 그래프 점검](../skills/inspect-task-graph/SKILL.md): 인계받은 그래프의 상태, 진행이 막힌 원인, 재실행·편집의 영향 확인 (`msh skill inspect`)
+- [../skills/run-task-graph/references/clients.md](../skills/run-task-graph/references/clients.md): Claude Code·Codex 서브에이전트 연동 지침 (`msh skill clients`)
+- [../skills/run-task-graph/references/teams.md](../skills/run-task-graph/references/teams.md): 팀·역할·대화형 멤버 세션 운영 지침 (`msh skill teams`)
 
 ## 실사용 기록과 실행 로그 (과거 dogfood)
 
