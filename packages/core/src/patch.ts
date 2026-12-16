@@ -2,7 +2,8 @@ import { runnerName } from "./runners.js";
 import { randomUUID } from "node:crypto";
 import { decide } from "./assign.js";
 import { descendants, expandReviews, expandTemplates, instantiate, isDynamicEach, validateGraph, type ValidationError } from "./graph.js";
-import { deriveState } from "./state.js";
+import type { Event } from "./events.js";
+import { deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { GraphSpec, NodeSpec, PatchOp, TemplateRecord } from "./types.js";
 
@@ -209,20 +210,23 @@ export class StaleGraph extends Error {
 
 /** 수정 연산을 적용한다. opts.rev: 연산을 계산한 그래프 판. 지금 판이 다르면 StaleGraph로 거절한다. */
 export function patchGraph(store: Store, ops: PatchOp[], opts: { rev?: number } = {}): PatchResult {
-  return store.withLock(() => patchLocked(store, ops, opts.rev));
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    if (opts.rev !== undefined && state.rev !== opts.rev) throw new StaleGraph();
+    const { result, events } = preparePatch(state, ops);
+    for (const event of events) store.append(event);
+    return result;
+  });
 }
 
-function patchLocked(store: Store, ops: PatchOp[], rev?: number): PatchResult {
-  const state = deriveState(store.events());
-  if (rev !== undefined && state.rev !== rev) throw new StaleGraph();
+export function preparePatch(state: GraphState, ops: PatchOp[]): { result: PatchResult; events: Event[] } {
   // 새 질문이나 교체한 질문에는 요청자가 복사한 ID를 재사용하지 않는다.
   ops = ops.map(op => (op.op === "add" || op.op === "replace") && (op.node?.askedBy || op.node?.questionId)
     ? { ...op, node: { ...op.node, questionId: randomUUID() } } : op);
   if (!state.graph) {
     // 그래프 파일 없이 msh add로 쌓아 가는 경우.
     const result = applyPatch({ version: 1, nodes: {} }, ops);
-    store.append({ type: "plan", graph: result.graph });
-    return result;
+    return { result, events: [{ type: "plan", graph: result.graph }] };
   }
   const result = applyPatch(state.graph, ops);
   // 팀 기본 러너를 바꾸는 편집도 포함한다. 이미 끝난 작업과 병합 시 유지할 배정은 그대로 둔다.
@@ -236,8 +240,8 @@ function patchLocked(store: Store, ops: PatchOp[], rev?: number): PatchResult {
     if (after && before.agent !== undefined && runnerName(state.graph, before) !== runnerName(result.graph, after)) reset.add(id);
   }
   result.reset = [...reset];
-  store.append({ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes });
+  const events: Event[] = [{ type: "patch", ops, graph: result.graph, reset: result.reset, force: result.force, notes: result.notes }];
   // 다른 팀으로 옮긴 노드의 배정을 거둔다 (patch 전 상태에서 본 token으로: 같은 잠금 안이라 그대로다).
-  if (result.assigned.length > 0) for (const e of decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" })) store.append(e);
-  return result;
+  if (result.assigned.length) events.push(...decide(state, { type: "revoke", ids: result.assigned, reason: "reassigned" }));
+  return { result, events };
 }

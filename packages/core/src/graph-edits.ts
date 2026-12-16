@@ -1,13 +1,36 @@
+import { isDeepStrictEqual } from "node:util";
 import { currentPlan } from "./plan.js";
 import { type TimedEvent } from "./events.js";
-import { patchGraph } from "./patch.js";
+import { patchGraph, preparePatch } from "./patch.js";
 import { mergeTeams, removeTeam, type Caller } from "./session.js";
-import { deriveState, hasStarted } from "./state.js";
+import { deriveState, hasStarted, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { Budget, PatchOp } from "./types.js";
 
 function resumePlan(events: TimedEvent[]): string | undefined {
   return hasStarted(events) ? currentPlan(events)?.id : undefined;
+}
+
+function releasedClaims(before: GraphState, after: GraphState) {
+  return [...before.nodes]
+    .filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed")
+    .map(([id, ns]) => [id, ns.claimedBy, ns.claimSession] as const);
+}
+
+/** Replay the same proposed events as patchGraph against one journal snapshot. */
+export function previewEdits(events: TimedEvent[], ops: PatchOp[]) {
+  const before = deriveState(events);
+  const { result, events: proposed } = preparePatch(before, ops);
+  const ts = new Date().toISOString();
+  const after = deriveState([...events, ...proposed.map(event => ({ ...event, ts }))]);
+  const released = releasedClaims(before, after).map(([id]) => id);
+  const removed = [...before.nodes.keys()].filter(id => !after.nodes.has(id));
+  const affected = new Set([...result.reset, ...released, ...removed]);
+  for (const [id, node] of Object.entries(result.graph.nodes)) {
+    if (!isDeepStrictEqual(before.graph?.nodes[id], node)) affected.add(id);
+  }
+  const unchanged = [...after.nodes.keys()].filter(id => !affected.has(id));
+  return { rev: before.rev, affected: [...affected], reset: result.reset, force: result.force, removed, released, unchanged };
 }
 
 /** 편집, 배정 해제 알림, 재실행 대상은 모두 같은 그래프 상태를 기준으로 한다. */
@@ -17,9 +40,7 @@ export function applyEdits(store: Store, ops: PatchOp[]) {
     const result = patchGraph(store, ops);
     const events = store.events();
     const after = deriveState(events);
-    const released = [...before.nodes]
-      .filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed")
-      .map(([id, ns]) => [id, ns.claimedBy, ns.claimSession] as const);
+    const released = releasedClaims(before, after);
     const planned = currentPlan(events)?.event;
     const source = planned?.type === "plan" ? planned.source : undefined;
     return { result, released, source, resume: resumePlan(events) };

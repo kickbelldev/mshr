@@ -128,6 +128,11 @@ const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "r
 
 /** now: 조회 시각 (ms). 열린 구간은 여기까지 잰다. */
 export function buildMapData(events: TimedEvent[], graphName?: string, now = Date.now()): MapData | null {
+  return mapSnapshot(events, graphName, now)?.map ?? null;
+}
+
+/** 지도와 인수인계가 같은 이벤트를 한 번만 재생하고, 같은 상태와 시간 구간을 사용한다. */
+export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date.now()) {
   const current = currentPlan(events);
   if (!current) return null;
   const { index: first, event: plan } = current;
@@ -255,7 +260,7 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
     };
   });
   const budget = graph.budget;
-  return {
+  const map: MapData = {
     ...(plan.source ? { source: plan.source } : {}),
     ...(graphName ? { graph: graphName } : {}),
     planId: current.id,
@@ -269,4 +274,5 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
       ? { budget: { ...(budget ?? {}), spent: budgetUse(events), ...(reachedAt !== undefined ? { reachedAt } : {}) } }
       : {}),
   };
+  return { map, state };
 }

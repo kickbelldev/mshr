@@ -250,12 +250,35 @@ describe("map view in a browser", () => {
     await page.locator(".mm-preview").click();
     await page.locator("dialog .mm-links button").click();
     expect(await page.locator("dialog .mm-error").innerText()).toBe("HTTP 409");
-    expect(await page.locator("dialog .mm-links button").count()).toBe(2);
+    expect(await page.locator("dialog .mm-links button:visible").count()).toBe(2);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Graph", exact: true }).click();
     expect(await page.locator(".mm-todo-item").count()).toBe(1);
     expect(await page.locator('[data-node="sample"]').innerText()).toContain("skipped");
     expect(await page.locator(".mm-progress-key").innerText()).toContain("1 optional failed");
+    await page.close();
+  });
+
+  it("discloses transitive rerun impact and follows the selected downstream node by keyboard", async () => {
+    const page = await open(1060, 650, { ...serial, nodes: [
+      node("a", []), node("b", ["a"]), node("c", ["a"]), node("d", ["b", "c"]),
+      node("other", []), node("gone", ["a"], { status: "removed", removed: 1 }),
+    ] });
+    await page.locator('[data-node="a"]').press("Enter");
+    const detail = page.locator(".mm-detail");
+    await detail.getByText("Rerun impact · 3 downstream").press("Enter");
+    const impact = detail.locator("details[open]");
+    expect(await impact.innerText()).toContain("forces a fresh attempt");
+    expect(await impact.innerText()).toContain("may reuse cached results");
+    expect(await impact.getByRole("button").allTextContents()).toEqual(["Step B", "Step C", "Step D"]);
+    await impact.getByRole("button", { name: "Step D" }).press("Enter");
+    await detail.getByRole("heading", { name: "Step D" }).waitFor();
+    expect(await detail.locator("h2:focus").count()).toBe(1);
+    await detail.getByText("Rerun impact · 0 downstream").waitFor();
+    await page.getByRole("checkbox", { name: "Show removed" }).check();
+    await page.locator('[data-node="gone"]').press("Enter");
+    await detail.getByRole("heading", { name: "Step GONE" }).waitFor();
+    expect(await detail.getByText("Rerun impact", { exact: false }).count()).toBe(0);
     await page.close();
   });
 

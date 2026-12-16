@@ -12,6 +12,7 @@ import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { connect } from "./clients.js";
 import { stripClientEnv } from "./connectors.js";
 import { agentCommands } from "./commands-agent.js";
+import { inspectionCommands } from "./commands-inspect.js";
 import { graphCommands } from "./commands-graph.js";
 import { HELP, helpFor, skillPath, VERSION } from "./help.js";
 
@@ -77,7 +78,7 @@ function commandContext(
 }
 
 export type CommandHandler = (context: ReturnType<typeof commandContext>) => number | Promise<number>;
-const commands = { ...agentCommands, ...graphCommands };
+const commands: Record<string, CommandHandler> = { ...agentCommands, ...graphCommands, ...inspectionCommands };
 
 async function main(argv: string[]): Promise<number> {
   used = undefined;
@@ -106,6 +107,10 @@ async function main(argv: string[]): Promise<number> {
     throw new UsageError("--strict requires plan or run --foreground");
   if (values.timeout !== undefined && (!Number.isFinite(Number(values.timeout)) || Number(values.timeout) < 0))
     throw new UsageError("--timeout must be a non-negative number of seconds");
+  if (values["dry-run"] && command !== "patch" && command !== "gc")
+    throw new UsageError("--dry-run requires patch or gc");
+  if (values.rerun !== undefined && command !== "impact")
+    throw new UsageError("--rerun requires impact");
   graphName();
 
   const context = commandContext(command, rest, values, explicitDir, explicitGraph || hasInheritedGraph || explicitDir !== undefined);
@@ -146,7 +151,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (!Object.hasOwn(commands, command)) throw new UsageError(`unknown or not yet implemented command: ${command}`);
-  skipBookkeeping = command === "gc" && values["dry-run"] === true;
+  skipBookkeeping = values["dry-run"] === true || Object.hasOwn(inspectionCommands, command) || command === "impact";
   return commands[command]!(context);
 }
 

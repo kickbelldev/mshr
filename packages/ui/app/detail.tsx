@@ -1,5 +1,6 @@
 import type { MapData, MapNode } from "@mshr/core";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { descendants } from "@mshr/core/phase";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { description, phaseIn, secs, segTone, statusLabel, who, type Paths } from "./format.js";
 import { Icon, StatusIcon } from "./icons.js";
 
@@ -47,6 +48,12 @@ function Contents({ node: n, data, paths, onClose, onSelect }: Props) {
   const command = n.runner ? data.runners?.[n.runner] : undefined;
   const roots = paths.get(n.id);
   const affected = data.nodes.filter((other) => paths.get(other.id)?.has(n.id));
+  const downstream = useMemo(() => {
+    const live = data.nodes.filter((node) => phaseIn(node) !== "removed");
+    const nodes = Object.fromEntries(live.map((node) => [node.id, node]));
+    const affectedIds = descendants({ nodes }, [n.id]);
+    return live.filter((node) => node.id !== n.id && affectedIds.has(node.id));
+  }, [data.nodes, n.id]);
   const heading = useRef<HTMLHeadingElement>(null);
   const links = (label: string, nodes: MapNode[]) => nodes.length > 0 && (
     <div class="mm-links">
@@ -83,6 +90,16 @@ function Contents({ node: n, data, paths, onClose, onSelect }: Props) {
       {n.result !== undefined && <><h3>Result</h3><pre>{JSON.stringify(n.result, null, 2)}</pre></>}
       {n.needs.length > 0 && <p class="mm-muted">Needs · {n.needs.join(", ")}</p>}
       {n.outputs && <p class="mm-muted">Outputs · {n.outputs.join(", ")}</p>}
+      {phaseIn(n) !== "removed" && (
+        <details key={n.id + "-rerun"}>
+          <summary>Rerun impact · {downstream.length} downstream</summary>
+          <p>Rerunning this node forces a fresh attempt.</p>
+          {downstream.length > 0 && <>
+            <p>Downstream nodes are reevaluated and may reuse cached results.</p>
+            {links("Reevaluated", downstream)}
+          </>}
+        </details>
+      )}
       <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : "Command"}</summary><pre>{n.text}</pre></details>
       <details key={n.id + "-attempts"}>
         <summary>Attempts · {shown.length}</summary>

@@ -90,3 +90,28 @@ export function blockingPaths(nodes: readonly DependencyPhase[]): Map<string, Se
   }
   return causes;
 }
+
+/** The supplied roots and all transitive dependents in the current graph. */
+export function descendants(
+  graph: { nodes: Readonly<Record<string, { needs?: readonly string[] }>> },
+  roots: Iterable<string>,
+): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    for (const dep of node.needs ?? []) {
+      const siblings = children.get(dep);
+      if (siblings) siblings.push(id);
+      else children.set(dep, [id]);
+    }
+  }
+
+  const found = new Set<string>();
+  const stack = [...roots];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (found.has(id) || !Object.hasOwn(graph.nodes, id)) continue;
+    found.add(id);
+    for (const child of children.get(id) ?? []) stack.push(child);
+  }
+  return found;
+}
