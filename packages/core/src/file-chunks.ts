@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
 
 /** The buffer is reused. Consume each chunk before requesting the next one. */
@@ -10,4 +11,15 @@ export function* fileChunks(path: string): Generator<Buffer> {
   } finally {
     closeSync(fd);
   }
+}
+
+export function sha256(data: string | Buffer): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+export function sha256File(path: string, prefix?: string | Buffer): string {
+  const hash = createHash("sha256");
+  if (prefix !== undefined) hash.update(prefix);
+  for (const chunk of fileChunks(path)) hash.update(chunk);
+  return hash.digest("hex");
 }

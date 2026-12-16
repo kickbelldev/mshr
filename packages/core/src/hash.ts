@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { fileChunks } from "./file-chunks.js";
+import { sha256, sha256File } from "./file-chunks.js";
+import { reviewTarget } from "./review-target.js";
 import { join } from "node:path";
 import { globSync } from "tinyglobby";
 import { runnerModelEnv } from "./model.js";
@@ -7,22 +7,17 @@ import type { ResolvedRunner } from "./runners.js";
 import { resultSpec } from "./result-spec.js";
 import type { NodeSpec } from "./types.js";
 
-export function sha256(data: string | Buffer): string {
-  return createHash("sha256").update(data).digest("hex");
-}
-
-export function sha256File(path: string, prefix?: string | Buffer): string {
-  const hash = createHash("sha256");
-  if (prefix !== undefined) hash.update(prefix);
-  for (const chunk of fileChunks(path)) hash.update(chunk);
-  return hash.digest("hex");
-}
+export { sha256, sha256File } from "./file-chunks.js";
 
 /** inputs glob에 걸리는 파일들의 [경로, 내용 해시] 목록 (정렬됨). */
 export function hashInputs(root: string, patterns: string[]): [string, string][] {
+  return inputPaths(root, patterns).map((f) => [f, sha256File(join(root, f))]);
+}
+
+/** 진단과 캐시가 같은 파일 집합을 본다. */
+export function inputPaths(root: string, patterns: string[]): string[] {
   if (patterns.length === 0) return [];
-  const files = globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
-  return files.map((f) => [f, sha256File(join(root, f))]);
+  return globSync(patterns, { cwd: root, ignore: [".mshr/**"], onlyFiles: true }).sort();
 }
 
 /** outputs glob에 걸리는 파일 전체의 해시. 걸리는 파일이 없으면 null. */
@@ -39,6 +34,8 @@ export interface KeyMaterial {
   report?: string;
   fingerprint?: NodeSpec["fingerprint"];
   run: string | null;
+  runEnv?: "isolated";
+  reviewTarget?: string | null;
   agent: string | null;
   cwd: string | null;
   runner: string | null;
@@ -71,12 +68,31 @@ export function keyOf(material: KeyMaterial): string {
   return sha256(JSON.stringify(material));
 }
 
+interface ReviewScope {
+  isolated: boolean;
+  outputs?: string[];
+}
+
+/** Git에 보이지 않는 산출물도 검토를 맡길 때와 끝낼 때 같은 내용이어야 한다. */
+function reviewIdentity(root: string, subject: string, scope?: ReviewScope): string | null {
+  if (scope?.isolated) return null;
+  const git = reviewTarget(root, subject);
+  if (!git || !scope?.outputs) return git;
+  try {
+    const artifacts = hashOutputs(root, scope.outputs);
+    return artifacts && sha256(JSON.stringify([git, artifacts]));
+  } catch {
+    return null;
+  }
+}
+
 export function keyMaterial(
   root: string,
   node: NodeSpec,
   depOutputs: Record<string, string>,
   runner: Pick<ResolvedRunner, "command" | "modelEnv"> | string | null = null,
   id?: string,
+  review?: ReviewScope,
 ): KeyMaterial {
   // The public command-only overload predates graph/team runner inheritance.
   const command = typeof runner === "string" ? runner : runner?.command ?? null;
@@ -92,6 +108,8 @@ export function keyMaterial(
     report: node.report,
     fingerprint: node.fingerprint ?? "log",
     run: node.run ?? null,
+    ...(node.run !== undefined ? { runEnv: "isolated" as const } : {}),
+    ...(node.reviewOf !== undefined ? { reviewTarget: reviewIdentity(root, node.reviewOf, review) } : {}),
     agent: node.agent ?? null,
     cwd: node.cwd ?? null,
     runner: command,

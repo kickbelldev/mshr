@@ -1,3 +1,4 @@
+import { reviewKeyMatches } from "./cache-reuse.js";
 import { limitSummary } from "./summary-limit.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
@@ -311,7 +312,9 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     writeFileSync(logPath, output || original);
     const withResult = opts.result !== undefined ? { result: opts.result } : {};
     // 캐시는 내용 주소라 finish 전에 써도 무해하다.
-    if (ns.key) store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
+    if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
+      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
+    }
     if (takingOver) transition(store, { type: "takeover", id, token, planId: opts.planId! });
     transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
     if (!takingOver && ns0.claimedAt && node.team) {

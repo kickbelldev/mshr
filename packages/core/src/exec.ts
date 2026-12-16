@@ -1,3 +1,4 @@
+import { reviewKeyMatches } from "./cache-reuse.js";
 import { limitSummary } from "./summary-limit.js";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -103,10 +104,17 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       let stdinFd: number | undefined;
       try {
         stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
+        // 일반 명령이 실행하는 CLI와 테스트가 부모의 그래프를 열지 않게 한다.
+        // 헤드리스 에이전트는 작업 중인 그래프를 유지한다. 명시한 node.env는 둘 다 존중한다.
+        const env = { ...process.env };
+        if (!exec.agent) {
+          delete env.MSHR_GRAPH;
+          delete env.MSHR_ROOT;
+        }
         child = spawn(exec.command, {
           shell: true,
           cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-          env: { ...process.env, ...node.env, ...exec.env },
+          env: { ...env, ...node.env, ...exec.env },
           stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
           // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
           detached: process.platform !== "win32",
@@ -249,7 +257,9 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
-            store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+            if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
+              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
+            }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
           } else {
             // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
