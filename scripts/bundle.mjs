@@ -1,6 +1,6 @@
 // 플러그인 폴더(plugin/)를 채운다. 플러그인은 그 폴더만 복사되어 설치되므로 필요한 것을 모두 넣는다.
 //  - plugin/lib/msh.mjs: packages/cli를 의존성까지 한 파일로 묶은 msh (Node 24+만 있으면 실행)
-//  - <폴더>/skills/mshr/: skills/mshr/ 사본 (SKILL.md와 references/)
+//  - <폴더>/skills/: 저장소의 skills/ 사본
 //  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
 //  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
 //  - plugin/hooks/phase.ts: packages/core/src/phase.ts 사본 (msh map --json에 phase가 없을 때 패널도 core와 같은 단계를 쓴다)
@@ -61,9 +61,9 @@ for (const [dir, agents] of Object.entries(folders)) {
       cpSync(new URL(`${MAIN_PLUGIN}/${rel}`, root), new URL(rel, base));
     }
   }
-  const skill = new URL("skills/mshr/", base);
-  rmSync(skill, { recursive: true, force: true });
-  cpSync(new URL("skills/mshr/", root), skill, { recursive: true });
+  const skills = new URL("skills/", base);
+  rmSync(skills, { recursive: true, force: true });
+  cpSync(new URL("skills/", root), skills, { recursive: true });
   writePluginAgents(new URL("agents/", base), agents);
 }
 

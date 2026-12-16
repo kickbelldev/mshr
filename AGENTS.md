@@ -15,7 +15,7 @@
 ## 빌드와 검증
 
 - Node.js 24 이상과 루트 `package.json`의 pnpm 버전을 사용한다. 의존성은 `pnpm install --frozen-lockfile`로 설치한다.
-- 플러그인 번들·스킬·에이전트 정의는 생성물이다. CLI와 의존 패키지, `skills/mshr/`, 커넥터의 `plugin.agents()`를 수정한 뒤 `pnpm bundle`로 `plugin/`과 `plugin-antigravity/`를 갱신한다. `plugin/hooks/latest.ts`의 원본은 `packages/core/src/latest.ts`다. 번들러는 플러그인 매니페스트 버전도 `packages/cli/package.json`에 맞춘다.
+- 플러그인 번들·스킬·에이전트 정의는 생성물이다. CLI와 의존 패키지, `skills/`, 커넥터의 `plugin.agents()`를 수정한 뒤 `pnpm bundle`로 `plugin/`과 `plugin-antigravity/`를 갱신한다. `plugin/hooks/latest.ts`의 원본은 `packages/core/src/latest.ts`다. 번들러는 플러그인 매니페스트 버전도 `packages/cli/package.json`에 맞춘다.
 - 루트에서 `pnpm verify`와 `pnpm typecheck`를 실행한다. `verify`는 빌드, 타입 검사, 플러그인 갱신, 테스트 순으로 실행한다. 바뀐 생성물도 커밋한다. CI의 `pnpm test`는 번들을 갱신하지 않고 소스와 일치하는지 검사한다.
 - 지도 화면의 배치·스크롤·포커스는 `packages/ui/src/view.browser.test.ts`가 실제 브라우저에서 검증한다. CI는 현재 Playwright 버전에 맞는 Chromium을 설치한다. 로컬에서는 설치된 Chrome도 쓸 수 있다.
 - 그래프 규칙은 Core 테스트에서 검증한다. CLI 동작이 바뀌면 임시 프로젝트에서 빌드된 `packages/cli/dist/index.js`와 `plugin/lib/msh.mjs`를 같은 인자로 실행해 비교한다.

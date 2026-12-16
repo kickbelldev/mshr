@@ -1,0 +1,41 @@
+# Headless runners
+
+For unattended work, select a headless runner. msh starts the agent process and records its result:
+
+```yaml
+version: 1
+runner: claude                 # default for agent nodes; omit to use host dispatch
+runners:                       # optional: override presets or define your own
+  claude: 'claude -p --model claude-sonnet-5-5 --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"'
+  cheap: { command: 'claude -p --model claude-haiku-5-5 --permission-mode acceptEdits < "$MSHR_PROMPT_FILE"', max: 4 }
+nodes:
+  impl-parser: { agent: "Implement src/parser.js per SPEC.md section 2. Touch only src/parser.js." }
+  test-parser: { run: "node --test test/parser.test.js", needs: [impl-parser], inputs: ["src/parser.js", "test/parser.test.js"] }
+  impl-docs:   { agent: "Write docs/usage.md from SPEC.md.", runner: cheap }
+  review:      { agent: "Review the combined result.", runner: host, needs: [test-parser, impl-docs] }
+```
+
+- Presets: `claude` (`claude -p --output-format json --permission-mode acceptEdits`, file edits only, no shell) and `codex` (`codex exec --full-auto`). `runner: host` leaves the node for client dispatch.
+- The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its last lines become the summary. A line starting `FAILED:` or a non-zero exit fails the node.
+- `max` caps concurrent nodes per runner (default 3).
+- `budget: { usd: 5, agentRuns: 30 }` at the top of the graph caps what headless agent runs may spend since `msh plan` (retries and automatic send-backs count; cached nodes do not). When it is reached, runs already going finish, no new agent run starts, and `msh wait` returns `the budget is used up`. Then decide: `msh budget --usd 10` (or `--runs n`) to go on, or stop and report. `msh budget` shows what was spent. Set one whenever agents run unattended. `usd` needs a runner that reports cost (the `claude` preset does); otherwise use `agentRuns`.
+
+How to split work for runners:
+- One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.
+- Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
+- Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
+- Use a cheaper model for simple nodes: give the node `model: fast` (or `deep` for hard ones, or a model name). The `claude` and `codex` presets pass it on (`fast` is haiku or low reasoning effort, `deep` is opus or high); your own runners get `$MSHR_MODEL_TIER` and `$MSHR_MODEL`. Changing a node's model reruns it. The map shows each agent node's runner and model.
+
+When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
+
+```sh
+msh show test-parser            # see what failed
+msh rerun impl-parser --note "test-parser failed: quoted fields with commas are split. Expected ..."
+msh wait
+```
+
+Several nodes can take the same note at once: `msh rerun research-a research-b --note "..."`.
+
+Put format checks (required headings, word or character limits, number of sources) in `run` nodes after agent nodes, also for writing and research work. An agent can report success while the file is in the wrong place or too long; the check catches it.
+
+If the node is already running (for example because an upstream node changed), `msh rerun --note` stops that run and starts one with your note, so you do not pay for a run whose result would be thrown away.

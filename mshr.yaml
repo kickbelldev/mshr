@@ -2,22 +2,50 @@
 version: 1
 nodes:
   install:
+    # node_modules는 복원 가능한 단일 산출물이 아니다. 매번 설치 상태를 확인한다.
     run: pnpm install --frozen-lockfile
-    inputs: [package.json, pnpm-lock.yaml, packages/*/package.json]
-  build-core:
-    run: pnpm --filter @mshr/core build
+    fingerprint: exit
+  build:
+    run: pnpm build
     needs: [install]
-    inputs: [packages/core/src/**, packages/core/tsconfig.json, tsconfig.base.json]
-  build-cli:
-    run: pnpm --filter @mshr/cli build
-    needs: [build-core]
-    inputs: [packages/cli/src/**, packages/cli/tsconfig.json, tsconfig.base.json]
+    inputs: &sources
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+      - packages/*/package.json
+      - packages/*/tsconfig.json
+      - packages/*/src/**
+      - "!packages/ui/src/app.generated.ts"
+      - packages/ui/app/**
+      - packages/ui/build-app.mjs
+      - scripts/**
+      - skills/**
+    outputs: [packages/*/dist/**, packages/cli/skill/**, packages/ui/src/app.generated.ts]
+    fingerprint: exit
   typecheck:
-    run: pnpm -r typecheck
-    needs: [build-core]
-    inputs: [packages/*/src/**, packages/*/tsconfig.json, tsconfig.base.json]
+    run: pnpm typecheck
+    needs: [build]
+    inputs: *sources
+    fingerprint: exit
   test:
     run: pnpm exec vitest run
-    needs: [build-cli]
-    inputs: [packages/*/src/**]
+    needs: [build]
+    # 빌드 결과가 같아도 테스트 코드나 커밋할 플러그인이 바뀌면 다시 확인한다.
+    inputs:
+      - packages/*/src/**
+      - packages/ui/app/**
+      - packages/*/package.json
+      - vitest.config.ts
+      - pnpm-lock.yaml
+      - scripts/**
+      - skills/**
+      - plugin/**
+      - plugin-antigravity/**
+      - mshr.yaml
+      - plugin/.codex-plugin/plugin.json
+      - plugin/.claude-plugin/plugin.json
+      - plugin/.mcp.json
+      - plugin-antigravity/.antigravity-plugin/plugin.json
+      - assets/brand/app-icon.svg
     fingerprint: exit

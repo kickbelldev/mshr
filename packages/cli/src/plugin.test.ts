@@ -1,8 +1,10 @@
 // 플러그인 폴더(plugin/)가 CLI·스킬과 맞는지 본다. 어긋나면 pnpm build && pnpm bundle로 다시 만든다.
+import { cacheKey, type GraphSpec } from "@mshr/core";
+import { parse as parseYaml } from "yaml";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +13,27 @@ const read = (path: string) => readFileSync(new URL(path, root), "utf8");
 const { version } = JSON.parse(read("packages/cli/package.json"));
 
 describe("plugin folder", () => {
+  it("invalidates repository checks for map, skill, icon and hidden manifest changes", () => {
+    const graph = parseYaml(read("mshr.yaml")) as GraphSpec;
+    const dir = mkdtempSync(join(tmpdir(), "mshr-coverage-"));
+    try {
+      const key = (id: string) => cacheKey(dir, graph.nodes[id]!, {});
+      for (const path of ["packages/ui/app/detail.tsx", "skills/inspect-task-graph/SKILL.md", "assets/brand/app-icon.svg",
+        "plugin/.codex-plugin/plugin.json", "plugin/.claude-plugin/plugin.json", "plugin/.mcp.json",
+        "plugin-antigravity/.antigravity-plugin/plugin.json"]) {
+        const file = join(dir, path);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, "before");
+        const ids = path.startsWith("packages/") || path.startsWith("skills/") ? ["build", "typecheck", "test"] : ["test"];
+        const before = ids.map(key);
+        writeFileSync(file, "after");
+        ids.forEach((id, i) => expect(key(id), id + " must read " + path).not.toBe(before[i]));
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("uses the current brand mark as the MCP icon", async () => {
     const { APP_ICON } = await import("./mcp-icons.js");
     expect(APP_ICON).toBe(read("assets/brand/app-icon.svg"));
@@ -272,11 +295,11 @@ describe("plugin folder", () => {
     }
   });
 
-  it("ships the current skill in every plugin folder", () => {
+  it("ships all current skill guides and removes obsolete guides from every plugin folder", () => {
     const files = (dir: string) => (readdirSync(new URL(dir, root), { recursive: true }) as string[]).filter((f) => f.endsWith(".md")).sort();
     for (const folder of ["plugin", "plugin-antigravity"]) {
-      expect(files(`${folder}/skills/mshr/`)).toEqual(files("skills/mshr/"));
-      for (const f of files("skills/mshr/")) expect(read(`${folder}/skills/mshr/${f}`)).toBe(read(`skills/mshr/${f}`));
+      expect(files(`${folder}/skills/`)).toEqual(files("skills/"));
+      for (const f of files("skills/")) expect(read(`${folder}/skills/${f}`)).toBe(read(`skills/${f}`));
     }
   });
 });

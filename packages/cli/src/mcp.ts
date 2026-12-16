@@ -54,7 +54,7 @@ export const TOOLS = [
     description:
       "Run the msh task graph CLI in a project directory and return its output. Pass the arguments after `msh`, for example " +
       '["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--claim","<token>","--summary","..."], ["status"]. ' +
-      'Read the usage once with ["skill"]. Long-running commands (wait) block up to their timeout.',
+      'Read ["skill"] to plan and dispatch work, or ["skill","inspect"] to inspect an existing graph. Long-running commands (wait) block up to their timeout.',
     inputSchema: {
       type: "object",
       properties: {
@@ -268,8 +268,8 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run) }: De
           capabilities: { tools: {}, resources: {} },
           serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
           instructions:
-            "mshr runs multi-step work as a task graph. Call the msh tool with [\"skill\"] once to read how to plan and run a graph, " +
-            "and mshr_map to show the user the run map.",
+            'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. ' +
+            "Call mshr_map to show the user the run map.",
         });
       case "ping":
         return ok({});

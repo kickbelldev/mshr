@@ -49,8 +49,11 @@ describe("msh", () => {
   it("prints the package version and the bundled skill", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(msh("--version").trim()).toBe(pkg.version);
-    expect(msh("skill")).toMatch(/^---\nname: mshr\n/);
-    expect(existsSync(msh("skill", "--path").trim())).toBe(true);
+    expect(msh("skill")).toMatch(/^---\nname: run-task-graph\n/);
+    expect(readFileSync(msh("skill", "--path").trim(), "utf8")).toBe(msh("skill"));
+    expect(msh("skill", "inspect")).toMatch(/^---\nname: inspect-task-graph\n/);
+    expect(readFileSync(msh("skill", "inspect", "--path").trim(), "utf8")).toBe(msh("skill", "inspect"));
+    expect(msh("skill", "clients")).toMatch(/^# mshr: agent nodes/);
     expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
