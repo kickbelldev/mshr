@@ -36,43 +36,52 @@ export function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; 
   const pct = (t: number) => `${(Math.min(t, span) / span) * 100}%`;
 
   return (
-    <div class="mm-tl">
-      <div class="mm-tl-axis">
-        <span />
-        <div class="mm-tl-track" ref={axis}>
-          {ticks.map((t) => (
-            <span class="mm-tick" style={{ left: pct(t) }}>
-              {tickLabel(t)}
-            </span>
-          ))}
-        </div>
+    <>
+      <div class="mm-legend">
+        <span><i class="k-ok" />Done</span>
+        <span><i class="k-fail" />Failed</span>
+        <span><i class="k-cache" />Cached / skipped</span>
+        <span><i class="k-work" />Running</span>
+        <span><i class="k-wait" />Waiting</span>
       </div>
-      {rows.map((n) => (
-        <button type="button" key={n.id} aria-pressed={selected === n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
-          <span class="mm-tl-label" title={n.id}>
-            {n.title ?? n.id}
-          </span>
-          <span class="mm-tl-track">
+      <div class="mm-tl">
+        <div class="mm-tl-axis">
+          <span />
+          <div class="mm-tl-track" ref={axis}>
             {ticks.map((t) => (
-              <i class="mm-grid" style={{ left: pct(t) }} />
+              <span class="mm-tick" style={{ left: pct(t) }}>
+                {tickLabel(t)}
+              </span>
             ))}
-            {data.budget?.reachedAt !== undefined && <i class="mm-budget" style={{ left: pct(data.budget.reachedAt) }} title="budget reached" />}
-            {data.patches.map((p, i) => (
-              <i class="mm-patch" style={{ left: pct(p.t) }} title={`edit ${i + 1}: ${p.ops.join(", ")}`} />
-            ))}
-            {n.segments.map((s) => {
-              const end = s.end ?? data.duration;
-              return (
-                <i
-                  class={`mm-bar k-${segTone(s)}${s.end === undefined && s.kind !== "wait" ? " open" : ""}`}
-                  style={{ left: pct(s.start), width: `max(3px, ${((Math.min(end, span) - s.start) / span) * 100}%)` }}
-                  title={`${s.status} · ${secs(s.start)}–${secs(end)}${s.by ? ` · ${s.by}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
-                />
-              );
-            })}
-          </span>
-        </button>
-      ))}
-    </div>
+          </div>
+        </div>
+        {rows.map((n) => (
+          <button type="button" key={n.id} aria-pressed={selected === n.id} class={`mm-tl-row${selected === n.id ? " sel" : ""}${n.status === "removed" ? " gone" : ""}`} onClick={() => onPick(n.id)}>
+            <span class="mm-tl-label" title={n.id}>
+              {n.title ?? n.id}
+            </span>
+            <span class="mm-tl-track">
+              {ticks.map((t) => (
+                <i class="mm-grid" style={{ left: pct(t) }} />
+              ))}
+              {data.budget?.reachedAt !== undefined && <i class="mm-budget" style={{ left: pct(data.budget.reachedAt) }} title="budget reached" />}
+              {data.patches.map((p, i) => (
+                <i class="mm-patch" style={{ left: pct(p.t) }} title={`edit ${i + 1}: ${p.ops.join(", ")}`} />
+              ))}
+              {n.segments.map((s) => {
+                const end = s.end ?? data.duration;
+                return (
+                  <i
+                    class={`mm-bar k-${segTone(s)}${s.end === undefined && s.kind !== "wait" ? " open" : ""}`}
+                    style={{ left: pct(s.start), width: `max(3px, ${((Math.min(end, span) - s.start) / span) * 100}%)` }}
+                    title={`${s.status} · ${secs(s.start)}–${secs(end)}${s.by ? ` · ${s.by}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
+                  />
+                );
+              })}
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

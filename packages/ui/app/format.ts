@@ -2,6 +2,12 @@ import type { MapData, MapNode, MapSegment } from "@mshr/core";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
 
+/** 접힌 완료 목록에서는 숨은 행 대신 목록을 여는 제목에 포커스를 둔다. */
+export function focusTask(row?: HTMLElement | null) {
+  const summary = row?.closest("details:not([open])")?.querySelector("summary");
+  (summary ?? row)?.focus({ preventScroll: true });
+}
+
 /** 화면을 띄운 쪽(MCP 앱)이 주는 조작. msh map HTML 한 장에는 없다. */
 export interface Controls {
   live?: boolean;
@@ -53,6 +59,15 @@ export const statusLabel = (n: MapNode) => {
   if (p === "done") return n.status === "succeeded" ? "done" : n.status;
   return PHASE_SHORT[p];
 };
+export type Paths = Map<string, Set<string>>;
+
+export function description(n: MapNode, paths: Paths) {
+  const roots = paths.get(n.id);
+  if (roots?.size) return `Blocked by ${[...roots].join(", ")}`;
+  if (phaseIn(n) === "failed") return [n.optional && "Optional", n.summary || "Failed"].filter(Boolean).join(" · ");
+  return [statusLabel(n), !n.claimedBy && n.route?.kind === "headless" && n.owner].filter(Boolean).join(" · ");
+}
+
 /** 카드에 적는 담당: 맡은 쪽, 없으면 맡을 쪽. */
 export const handler = (n: MapNode) => {
   if (n.status === "claimed" && n.claimedBy) return n.claimedBy;

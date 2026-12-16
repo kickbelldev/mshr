@@ -7,7 +7,7 @@ import { phaseOf } from "@mshr/core/phase";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { renderMapHtml } from "./page.js";
+import { mapViewHtml, renderMapHtml } from "./page.js";
 
 let browser: Browser;
 beforeAll(async () => {
@@ -37,7 +37,7 @@ const node = (id: string, needs: string[], extra: Partial<MapNode> = {}): MapNod
   return { ...n, phase: extra.phase ?? phaseOf(n) };
 };
 
-/** 직렬 다섯 단계, 마지막은 리드 에이전트를 기다린다. 넓은 화면에서 상세 패널이 열리면 그래프가 세로로 바뀐다. */
+/** 직렬 다섯 단계, 마지막은 리드 에이전트를 기다린다. 넓은 화면에서는 상세를 열어도 가로 방향을 유지한다. */
 const serial: MapData = {
   startedAt: "2026-12-07T00:00:00Z",
   duration: 30,
@@ -78,17 +78,18 @@ const inView = (page: Page, id: string) =>
   });
 
 describe("map view in a browser", () => {
-  it("shows the node a Needs attention button points at on the first press, after the detail panel turns the graph", async () => {
+  it("shows the node a Needs attention button points at on the first press, without changing the graph direction", async () => {
     const page = await open(1060, 550);
     await waitForDirection(page, "right");
     await page.click(".mm-todo-item");
-    await waitForDirection(page, "down");
+    await waitForDirection(page, "right");
     await expect.poll(() => inView(page, "e")).toBe(true);
     await page.close();
   });
 
   it("shows the node again when the same button is pressed again, and choosing in the timeline does not move the page", async () => {
-    const page = await open(400, 300);
+    const page = await open(400, 400);
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
     await waitForDirection(page, "down");
     for (let i = 0; i < 2; i++) {
       await page.evaluate(() => scrollTo(0, 0));
@@ -96,10 +97,11 @@ describe("map view in a browser", () => {
       await page.click(".mm-todo-item");
       await expect.poll(() => inView(page, "e")).toBe(true);
     }
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
     await page.$eval(".mm-tl", (el) => el.scrollIntoView());
     const before = await page.evaluate(() => scrollY);
     await page.click(".mm-tl-row >> nth=1");
-    await page.locator('.mm-node.sel[data-node="b"]').waitFor();
+    await page.locator(".mm-preview").getByText("Step B").waitFor();
     // Check after the selection render and its post-paint scroll effects.
     const after = await page.evaluate(() => new Promise<number>((resolve) => {
       requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => resolve(scrollY), 0)));
@@ -110,35 +112,36 @@ describe("map view in a browser", () => {
 
   it("selects timeline rows with the keyboard and announces selection", async () => {
     const page = await open(400, 600);
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
     const row = page.locator(".mm-tl-row").nth(1);
     await row.focus();
     await page.keyboard.press("Enter");
-    await page.locator('.mm-node.sel[data-node="b"]').waitFor();
+    await page.locator(".mm-preview").getByText("Step B").waitFor();
     expect(await row.getAttribute("aria-pressed")).toBe("true");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
-    await page.locator('.mm-node.sel[data-node="c"]').waitFor();
+    await page.locator(".mm-preview").getByText("Step C").waitFor();
     expect(await row.getAttribute("aria-pressed")).toBe("false");
     await page.close();
   });
 
-  it("keeps the focused last node visible when the details panel changes the graph direction", async () => {
+  it("keeps the focused last node visible when the details panel narrows the graph", async () => {
     const page = await open(1060, 550);
     await waitForDirection(page, "right");
     await page.focus('[data-node="e"]');
     await page.keyboard.press("Enter");
-    await waitForDirection(page, "down");
+    await waitForDirection(page, "right");
     await expect.poll(() => inView(page, "e")).toBe(true);
     expect(await page.locator('[data-node="e"]:focus').count()).toBe(1);
     await page.close();
   });
 
-  it("keeps the last focused node visible after turning removes the graph scrollbar", async () => {
-    const page = await openWithScrollbar(1240, 440, [1, 6, 1, 1, 1, 1, 1]);
+  it("keeps the last focused node visible with a classic graph scrollbar", async () => {
+    const page = await openWithScrollbar(1280, 440, [1, 6, 1, 1, 1, 1, 1]);
     await waitForDirection(page, "right");
     await page.focus('[data-node="6_0"]');
     await page.keyboard.press("Enter");
-    await waitForDirection(page, "down");
+    await waitForDirection(page, "right");
     await expect.poll(() => inView(page, "6_0")).toBe(true);
     await page.close();
   });
@@ -158,14 +161,121 @@ describe("map view in a browser", () => {
     await page.close();
   });
 
-  it("keeps keyboard focus on the chosen node when opening its details turns the graph", async () => {
+  it("keeps keyboard focus on the chosen node when opening its details", async () => {
     const page = await open(1060, 550);
     await page.focus('[data-node="c"]');
     await page.keyboard.press("Enter");
-    await waitForDirection(page, "down");
+    await waitForDirection(page, "right");
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.node)).toBe("c");
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.node)).toBe("d");
+    await page.close();
+  });
+
+  it("preserves the active view and selection when the MCP host refreshes the same plan", async () => {
+    const page = await browser.newPage({ viewport: { width: 400, height: 640 } });
+    await page.evaluate(({ html, map }) => {
+      const frame = document.createElement("iframe");
+      frame.width = "380";
+      frame.height = "240";
+      let reads = 0;
+      window.addEventListener("message", ({ data }) => {
+        const send = (msg: object) => frame.contentWindow!.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+        if (data.method === "ui/initialize") send({ id: data.id, result: { hostContext: { theme: "dark", displayMode: "inline" } } });
+        if (data.method === "ui/notifications/size-changed") frame.height = String(data.params.height);
+        if (data.method === "ui/notifications/initialized") send({ method: "ui/notifications/tool-result", params: {} });
+        if (data.method === "tools/call") {
+          reads++;
+          send({ id: data.id, result: { structuredContent: { map: { ...map, duration: 30 + reads } } } });
+        }
+      });
+      frame.srcdoc = html;
+      document.body.append(frame);
+    }, { html: mapViewHtml("test"), map: {
+      ...serial,
+      nodes: [...serial.nodes, ...Array.from({ length: 30 }, (_, i) => node(String(i), ["e"], { status: "pending", segments: [] }))],
+    } });
+    const panel = page.frameLocator("iframe");
+    await panel.locator(".mm-row").first().click();
+    await expect.poll(async () => (await panel.locator(".mm-preview").boundingBox())?.y).toBeLessThan(570);
+    await panel.getByRole("button", { name: "Timeline", exact: true }).click();
+    await panel.getByRole("button", { name: "Refresh" }).click();
+    await panel.getByText("32.0s", { exact: true }).waitFor();
+    expect(await panel.locator(".mm-tl-row[aria-pressed=true]").innerText()).toContain("Step E");
+    expect(await panel.locator(".mm-preview").innerText()).toContain("Step E");
+    await page.close();
+  });
+
+  it("returns focus to the completed group when a focused task finishes during a refresh", async () => {
+    const data = { ...serial, nodes: [node("a", [], { status: "running" }), node("b", ["a"], { status: "pending" })] };
+    const page = await open(390, 650, data);
+    await page.locator(".mm-row").first().press("Enter");
+    await page.locator(".mm-preview").waitFor();
+    await page.evaluate((next) => {
+      const api = (window as unknown as { mshrMap: { mount: (el: Element | null, d: MapData) => void } }).mshrMap;
+      api.mount(document.getElementById("app"), next);
+    }, { ...data, nodes: [node("a", []), node("b", ["a"], { status: "running" })] });
+    const focused = () => page.evaluate(() => document.activeElement?.tagName);
+    await expect.poll(focused).toBe("SUMMARY");
+    await page.locator(".mm-dock .mm-btn").click();
+    expect(await focused()).toBe("SUMMARY");
+    await page.close();
+  });
+
+  it("keeps a compact selection visible and returns focus after inspecting a long run", async () => {
+    const nodes = Array.from({ length: 20 }, (_, i) => node(String(i), i ? [String(i - 1)] : [], { status: "pending", segments: [] }));
+    const page = await open(400, 600, { ...serial, nodes });
+    const first = page.locator(".mm-row").first();
+    await first.press("Enter");
+    const preview = page.locator(".mm-preview");
+    expect(await preview.innerText()).toContain("Step 0");
+    const bounds = await preview.boundingBox();
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(600);
+    await preview.click();
+    await page.locator("dialog[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".mm-dock .mm-btn").click();
+    expect(await first.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.close();
+  });
+
+  it("links downstream blocks to their required cause and separates optional failures and skipped work", async () => {
+    const fail = node("api", [], { status: "failed", summary: "HTTP 409" });
+    const page = await open(390, 650, { ...serial, pace: "stop", nodes: [
+      fail, node("lint", [], { status: "failed", optional: true }), node("build", ["api", "lint"], { status: "blocked" }),
+      node("report", ["build"], { status: "blocked" }), node("sample", [], { status: "skipped" }),
+    ] });
+    await page.locator(".mm-row").filter({ hasText: "Step REPORT" }).click();
+    expect(await page.locator(".mm-preview").innerText()).toContain("Blocked by api");
+    await page.locator(".mm-preview").click();
+    await page.locator("dialog .mm-links button").click();
+    expect(await page.locator("dialog .mm-error").innerText()).toBe("HTTP 409");
+    expect(await page.locator("dialog .mm-links button").count()).toBe(2);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    expect(await page.locator(".mm-todo-item").count()).toBe(1);
+    expect(await page.locator('[data-node="sample"]').innerText()).toContain("skipped");
+    expect(await page.locator(".mm-progress-key").innerText()).toContain("1 optional failed");
+    await page.close();
+  });
+
+  it("keeps zoom controls outside the graph and starts at readable size", async () => {
+    const page = await openWithScrollbar(400, 630, [1, 12, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    await waitForDirection(page, "down");
+    const zoom = page.getByTitle("Reset zoom");
+    expect(await zoom.innerText()).toBe("100%");
+    await page.getByTitle("Fit graph to width").click();
+    await expect.poll(() => zoom.innerText()).not.toBe("100%");
+    expect(await page.locator(".mm-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await zoom.click();
+    await page.getByLabel("Zoom in").click();
+    expect(await zoom.innerText()).toBe("110%");
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    expect(await zoom.innerText()).toBe("110%");
+    expect(await page.locator(".mm-scroll button:not(.mm-node)").count()).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.close();
   });
 

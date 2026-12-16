@@ -1,6 +1,6 @@
 # mshr 설계
 
-작성: 2026-11-26 · 갱신: 2026-12-12 · 상태: 0.x (아래 "범위"에 구현된 것과 나중 것을 정리)
+작성: 2026-11-26 · 갱신: 2026-12-16 · 상태: 0.x (아래 "범위"에 구현된 것과 나중 것을 정리)
 
 mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 가져다 쓰는 **작업 그래프 런타임**이다. 에이전트 자체가 아니라, 에이전트가 셸에서 부르는 CLI(`msh`)와 그 사용법을 알려주는 스킬로 제공한다. MCP 서버도 CLI에 포함되며 같은 엔진을 사용한다.
 
@@ -87,6 +87,8 @@ nodes:
 - `exec.ts`는 제한 시간이 지나면 SIGTERM을 보내고 500ms 후에도 종료되지 않으면 SIGKILL을 보낸다. POSIX에서는 프로세스 그룹, Windows에서는 직접 실행한 프로세스가 대상이다.
 - `summary-limit.ts`는 UTF-16 기준으로 요약은 4,096, 지도 요약은 1,024, 에이전트에 전달하는 상위 요약은 합계 16,384 코드 단위까지 앞뒤를 남긴다. JSON 결과와 원문 로그는 별도로 보존한다. 건너뛴 노드는 같은 ID의 과거 로그를 전달하지 않는다.
 - MCP 지도는 갱신 실패 시 마지막 화면을 유지하고 실시간 표시를 끈다. 마지막 성공 시각과 재시도 안내를 표시하며 성공하면 원래 상태로 돌아간다. 타임라인 항목은 키보드로 선택할 수 있다.
+- MCP와 HTML 지도는 같은 화면을 쓴다. 처음 열 때 900px 미만은 실행 개요, 그 이상은 그래프를 표시한다. 개요·그래프·타임라인은 선택을 공유한다. 같은 계획의 갱신은 현재 보기와 선택을 유지한다. 좁은 창은 선택 요약과 상세 대화상자를, 넓은 창은 옆 패널을 쓴다.
+- `core/phase.ts`의 `blockingPaths`는 차단된 노드에서 원인이 된 필수 실패를 찾는다. 지도에서 실패의 영향과 차단 원인을 서로 이동할 수 있다. 선택적 실패는 경고로 구분한다.
 
 
 ```
@@ -202,7 +204,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 적용할 모양 변경과 남은 일 | `Reshape.key` (`expand:<템플릿>:<목록 해시>`, `plan:<노드>:<수정안 해시>`) | `core/reshape.ts` (`nextReshape`, `hasPendingReshape`, `hasPendingWork`), 실패 기록은 `core/state.ts` (`failedReshapes` 맵) | 끝난 계획 노드의 결과, 바뀐 `each.from` 목록 | `nextReshape`, `hasPendingReshape`, `hasPendingWork` | 워커가 `patchGraph`로 적용, 실패는 `reshape-failed` 기록 (처음 펼치기는 템플릿 실패) | 적용됨, 또는 `plan`·`reset`·`patch`가 실패 기록을 지움 | `engine.ts`, `worker.ts`, `wait.ts`, `map.ts`, `render.ts` |
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
-| 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
+| 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.

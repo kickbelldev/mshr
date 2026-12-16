@@ -53,3 +53,39 @@ export function phaseOf(n: PhaseInput): NodePhase {
       return "pending";
   }
 }
+
+interface DependencyPhase {
+  id: string;
+  needs: readonly string[];
+  phase: NodePhase;
+  optional?: boolean;
+}
+
+/** markBlocked가 차단한 각 노드에서 어떤 필수 실패까지 거슬러 올라갈 수 있는지 돌려준다. */
+export function blockingPaths(nodes: readonly DependencyPhase[]): Map<string, Set<string>> {
+  const causes = new Map<string, Set<string>>();
+  const dependents = new Map<string, string[]>();
+  for (const node of nodes) {
+    if (node.phase === "blocked") causes.set(node.id, new Set());
+    // markBlocked는 실패에서 탐색을 끝내고, 그 외 현재 노드의 needs를 계속 따라간다.
+    if (node.phase === "removed" || node.phase === "failed") continue;
+    for (const dep of node.needs) {
+      const children = dependents.get(dep);
+      if (children) children.push(node.id);
+      else dependents.set(dep, [node.id]);
+    }
+  }
+  for (const failure of nodes) {
+    if (failure.phase !== "failed" || failure.optional) continue;
+    const pending = [failure.id];
+    const visited = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      causes.get(id)?.add(failure.id);
+      for (const child of dependents.get(id) ?? []) pending.push(child);
+    }
+  }
+  return causes;
+}

@@ -135,7 +135,9 @@ export function connect(el: HTMLElement, version: string): void {
   };
   let height = 0;
   const resize = () => {
-    const h = Math.ceil(document.documentElement.scrollHeight);
+    // 대화 안의 iframe이 작업 수만큼 길어지면 고정된 선택 요약도 대화 아래로 밀린다.
+    const content = Math.ceil(document.body.getBoundingClientRect().height);
+    const h = host.displayMode === "inline" ? Math.min(540, content) : content;
     if (h !== height) notify("ui/notifications/size-changed", { height: (height = h) });
   };
   new ResizeObserver(resize).observe(document.body);
@@ -159,6 +161,7 @@ export function connect(el: HTMLElement, version: string): void {
               .then((r) => {
                 host.displayMode = (r as { mode?: string } | null)?.mode ?? host.displayMode;
                 draw(true);
+                resize();
               })
               .catch(() => {})
         : undefined,
@@ -224,6 +227,7 @@ export function connect(el: HTMLElement, version: string): void {
       Object.assign(host, m.params);
       applyTheme();
       draw(true);
+      resize();
       return;
     }
     if (m.method === "ui/resource-teardown") {
@@ -243,6 +247,7 @@ export function connect(el: HTMLElement, version: string): void {
       host = ((r as { hostContext?: Host } | null)?.hostContext ?? {}) as Host;
       applyTheme();
       draw(true);
+      resize();
       notify("ui/notifications/initialized", {});
     })
     .catch(() => {});
