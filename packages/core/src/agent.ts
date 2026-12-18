@@ -88,8 +88,8 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const id = [...state.nodes].find(
       ([nid, ns]) =>
         ns.status === "ready" &&
-        (!only || nid === only) &&
-        (who ? canTake(graph, graph.nodes[nid]!, who) : only !== undefined || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
+        (only === undefined || nid === only) &&
+        (who ? canTake(graph, graph.nodes[nid]!, who) : (only !== undefined && client === undefined) || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
     )?.[0];
     if (!id) return null;
     const task = describeTask(state, id, store);

@@ -70,11 +70,13 @@ When `msh wait` reports `agent node ready`, claim only as many tasks as the clie
 msh next --all --client codex --limit 2 --json
 ```
 
+For one named worker assignment, use `msh next review --client codex --json`. Read `task.dispatch` to start its worker. If `review` is unavailable, the command returns `task: null`. Omit the ID to take the next eligible node.
+
 Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message` verbatim and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
 
 Each worker receives its instruction, upstream results, and exact `msh done` and `msh fail` commands. It records its summary or reason using the supplied project, graph, and claim. For structured results, write the requested file and include `--result-file` as instructed. Downstream nodes consume the recorded result. If the worker returns without recording it, check `msh status` and complete the still-claimed assignment with its original command and result. If no slots are free, wait for a worker before claiming more.
 
-When working solo, `msh next` already claims one ready node. Perform that assignment and use the printed completion command. A claim protects the assignment from stale completions. Use `msh task <id>` to retrieve it (members add `--as <name>`). To finish another holder's work, the lead uses `--takeover --plan <id>` with the plan ID actually reviewed. Takeover ends that assignment without applying its worktree.
+For work the lead performs directly, use `msh next [id]` without `--client`. Perform that assignment and use the printed completion command. A claim protects the assignment from stale completions. Use `msh task <id>` to retrieve it (members add `--as <name>`). To finish another holder's work, the lead uses `--takeover --plan <id>` with the plan ID actually reviewed. Takeover ends that assignment without applying its worktree.
 
 ### Continue until the graph finishes
 

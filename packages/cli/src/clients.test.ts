@@ -163,10 +163,60 @@ it.each([
     expect(task.dispatch.arguments.clientRequestId).not.toContain(task.claim);
   }
   msh("release", "a", "--claim", task.claim);
+  const { task: single } = JSON.parse(msh("next", "a", "--client", client, "--json"));
+  expect(single.dispatch.prompt ?? single.dispatch.message ?? single.dispatch.arguments.task).toContain(`--claim ${single.claim}`);
+  msh("release", "a", "--claim", single.claim);
   const [again] = next(...(t3 ? ["--workflow"] : [])).tasks;
   if (t3) expect(again.dispatch.selection).toMatchObject({ instanceId: "codex" });
   msh("done", "a", "--claim", again.claim, "--summary", "finished");
   expect(msh("status")).toMatch(/a\s+succeeded/);
+});
+
+it("dispatches only the requested lead node and preserves the single-task contract", () => {
+  writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, teams: { core: { owns: ["src/**"] } }, nodes: {
+    first: { agent: "do first" },
+    source: { run: "echo source" },
+    target: { agent: "use source", needs: ["source"], result: "decision" },
+    member: { agent: "member work", team: "core" },
+    reviewer: { agent: "review", role: "qa" },
+  } }));
+  const graph = (...args: string[]) => msh("-g", "review", ...args);
+  const next = (...args: string[]) => JSON.parse(graph("next", ...args, "--client", "codex", "--json"));
+  graph("plan");
+  graph("run", "--foreground");
+
+  for (const id of ["missing", "member", "reviewer"]) expect(next(id).task).toBeNull();
+  const { task, commands } = next("target");
+  expect(task).toMatchObject({
+    id: "target", instruction: "use source", result: "decision", claim: expect.any(String),
+    upstream: [expect.objectContaining({ id: "source", status: "succeeded" })],
+    dispatch: { action: "spawn_agent" },
+  });
+  expect(commands.done).toContain(`done target --claim ${task.claim}`);
+  expect(commands.fail).toContain(`fail target --claim ${task.claim}`);
+  expect(task.releaseCommand).toContain(`-g review release target --claim ${task.claim}`);
+  expect(task.dispatch.message).toContain(`-g review done target --claim ${task.claim}`);
+  expect(next("target").task).toBeNull();
+  const map = JSON.parse(graph("map", "--json"));
+  expect(map.nodes).toContainEqual(expect.objectContaining({
+    id: "target", claimedBy: "codex subagent",
+    segments: expect.arrayContaining([expect.objectContaining({ kind: "work", by: "codex subagent" })]),
+  }));
+  expect(next().task.id).toBe("first");
+  expect(next().task).toBeNull();
+});
+
+it("leaves a plain named next with the lead inside a client session", () => {
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n');
+  msh("plan");
+  msh("run", "--foreground");
+  const { task, commands } = JSON.parse(execFileSync(process.execPath, [CLI, "next", "a", "--json"], {
+    cwd: dir, encoding: "utf8", env: { ...env(), MSHR_CLIENT: "codex" },
+  }));
+  expect(task.instruction).toBe("do a");
+  expect(task).not.toHaveProperty("dispatch");
+  expect(commands.done).toContain(`done a --claim ${task.claim}`);
+  expect(msh("status")).not.toContain("codex subagent");
 });
 
 it("rejects incompatible client flags before claiming a node", () => {
@@ -175,6 +225,16 @@ it("rejects incompatible client flags before claiming a node", () => {
   msh("run", "--foreground");
   expect(() => msh("next", "--provider", "codex")).toThrow(/--provider requires next --all/);
   expect(() => msh("next", "--workflow")).toThrow(/--workflow requires next --all --client t3code/);
+  expect(() => msh("next", "a", "--all", "--client", "codex")).toThrow(/--all/);
+  expect(() => msh("next", "a", "--client", "constructor")).toThrow(/unknown client/);
+  expect(() => msh("next", "--client", "codex", "--limit", "2")).toThrow(/--limit/);
+  expect(() => msh("next", "--client", "t3code", "--provider", "p")).toThrow(/--provider/);
+  expect(() => msh("next", "--client", "t3code", "--workflow")).toThrow(/--workflow/);
+  expect(() => msh("next", "--client", "codex", "--subagent", "custom")).toThrow(/--subagent/);
+  for (const flag of ["--model", "--team", "--as"]) {
+    expect(() => msh("next", "a", "--client", "codex", flag, "deep")).toThrow(`does not accept ${flag}`);
+  }
+  expect(msh("status")).toMatch(/a\s+ready/);
   const next = (client: string, ...args: string[]) => msh("next", "--all", "--client", client, ...args);
   expect(() => next("codex", "--workflow")).toThrow(/--workflow is only used with --client t3code/);
   expect(() => next("codex", "--provider", "p")).toThrow(/--provider is only used with --client t3code/);

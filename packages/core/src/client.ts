@@ -166,30 +166,36 @@ export interface ClaimForClientOptions {
 export function claimForClient(store: Store, client: string, opts?: ClaimForClientOptions): ClaimedClientTask[];
 export function claimForClient(store: Store, connector: ClientConnector, opts: ClaimForClientOptions & { ctx: DispatchContext }): DispatchedClientTask[];
 export function claimForClient(store: Store, client: string | ClientConnector, opts: ClaimForClientOptions & { ctx?: DispatchContext } = {}): ClaimedClientTask[] | DispatchedClientTask[] {
-  const claimed: ClaimedClientTask[] = [];
-  const dispatched: DispatchedClientTask[] = [];
-  const name = typeof client === "string" ? client : client.name;
-  const limit = opts.limit ?? Infinity;
+  if (typeof client === "string") {
+    return collectClientTasks(store, client, opts.limit ?? Infinity, undefined, (_raw, task) => task);
+  }
+  return collectClientTasks(store, client.name, opts.limit ?? Infinity, undefined, (_raw, task) => dispatchTask(client, task, opts.ctx!));
+}
+
+/** Single dispatch also preserves the lead's task description from the same claim. */
+export function claimOneForClient(store: Store, connector: ClientConnector, opts: { only?: string; ctx: DispatchContext }): (AgentTask & DispatchedClientTask) | null {
+  const [task] = collectClientTasks(store, connector.name, 1, opts.only, (raw, claimed) => ({
+    ...raw, ...dispatchTask(connector, claimed, opts.ctx),
+  }));
+  return task ?? null;
+}
+
+function collectClientTasks<T>(store: Store, client: string, limit: number, only: string | undefined, prepare: (raw: AgentTask, task: ClaimedClientTask) => T): T[] {
+  const claimed: AgentTask[] = [];
+  const tasks: T[] = [];
   try {
-    while (claimed.length < limit) {
-      const raw = claimNext(store, { client: name });
+    while (tasks.length < limit) {
+      const raw = claimNext(store, { client, only });
       if (!raw) break;
-      let task: ClaimedClientTask;
-      try {
-        task = clientTask(store, raw);
-      } catch (e) {
-        release(store, [raw]);
-        throw e;
-      }
-      claimed.push(task);
-      if (typeof client !== "string") dispatched.push(dispatchTask(client, task, opts.ctx!));
+      claimed.push(raw);
+      tasks.push(prepare(raw, clientTask(store, raw)));
     }
   } catch (e) {
-    // 중간에 실패하면 이번 호출에서 잡은 배정을 모두 돌려놓는다: 호출자는 토큰을 받지 못했으니 서브에이전트에게 넘길 수 없다.
+    // Undo every claim from this call, including a task whose prompt or dispatch failed.
     release(store, claimed);
     throw e;
   }
-  return typeof client === "string" ? claimed : dispatched;
+  return tasks;
 }
 
 function dispatchTask(connector: ClientConnector, task: ClaimedClientTask, ctx: DispatchContext): DispatchedClientTask {

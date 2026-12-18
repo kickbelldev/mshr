@@ -14597,7 +14597,7 @@ function claimNext(store, opts = {}) {
       }
     }
     const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : void 0;
-    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && (!only || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
+    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && (only === void 0 || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 && client === void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
     if (!id)
       return null;
     const task = describeTask(state, id, store);
@@ -15366,31 +15366,34 @@ function pickSubagent(choice, tier) {
   return typeof choice === "string" ? choice : choice[tier] ?? choice.default;
 }
 function claimForClient(store, client, opts = {}) {
+  if (typeof client === "string") {
+    return collectClientTasks(store, client, opts.limit ?? Infinity, void 0, (_raw, task) => task);
+  }
+  return collectClientTasks(store, client.name, opts.limit ?? Infinity, void 0, (_raw, task) => dispatchTask(client, task, opts.ctx));
+}
+function claimOneForClient(store, connector5, opts) {
+  const [task] = collectClientTasks(store, connector5.name, 1, opts.only, (raw, claimed) => ({
+    ...raw,
+    ...dispatchTask(connector5, claimed, opts.ctx)
+  }));
+  return task ?? null;
+}
+function collectClientTasks(store, client, limit, only, prepare) {
   const claimed = [];
-  const dispatched = [];
-  const name = typeof client === "string" ? client : client.name;
-  const limit = opts.limit ?? Infinity;
+  const tasks = [];
   try {
-    while (claimed.length < limit) {
-      const raw = claimNext(store, { client: name });
+    while (tasks.length < limit) {
+      const raw = claimNext(store, { client, only });
       if (!raw)
         break;
-      let task;
-      try {
-        task = clientTask(store, raw);
-      } catch (e) {
-        release2(store, [raw]);
-        throw e;
-      }
-      claimed.push(task);
-      if (typeof client !== "string")
-        dispatched.push(dispatchTask(client, task, opts.ctx));
+      claimed.push(raw);
+      tasks.push(prepare(raw, clientTask(store, raw)));
     }
   } catch (e) {
     release2(store, claimed);
     throw e;
   }
-  return typeof client === "string" ? claimed : dispatched;
+  return tasks;
 }
 function dispatchTask(connector5, task, ctx) {
   const notices = [];
@@ -16929,7 +16932,7 @@ function dispatchContext(root, client, opts) {
 }
 function nextForClient(store, opts, out) {
   const name = opts.client ?? detectClient();
-  if (!name) {
+  if (name === void 0) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${CLIENT_NAMES} (or set MSHR_CLIENT)`);
   }
   let connector5;
@@ -16944,11 +16947,24 @@ function nextForClient(store, opts, out) {
     throw new UsageError("--limit must be a non-negative integer");
   }
   const ctx = dispatchContext(store.root, connector5.name, opts);
-  const tasks = claimForClient(store, connector5, { limit, ctx });
-  if (tasks.length === 0) {
-    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector5.name, tasks: [] });
+  if (!opts.all) {
+    const task = claimOneForClient(store, connector5, { only: opts.only, ctx });
+    if (task) {
+      outputDispatch(connector5, [task], { task, commands: finishCommands(task) }, out);
+    } else {
+      out("no agent node is ready", { client: connector5.name, task: null });
+    }
     return 0;
   }
+  const tasks = claimForClient(store, connector5, { limit, ctx });
+  if (tasks.length) {
+    outputDispatch(connector5, tasks, { tasks }, out);
+  } else {
+    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector5.name, tasks: [] });
+  }
+  return 0;
+}
+function outputDispatch(connector5, tasks, data, out) {
   const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text3 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
@@ -16962,8 +16978,7 @@ function nextForClient(store, opts, out) {
     "",
     hint
   ].join("\n");
-  out(text3, { client: connector5.name, tasks, hint });
-  return 0;
+  out(text3, { client: connector5.name, ...data, hint });
 }
 function writeSetupFiles(base, files, replace) {
   const states = [];
@@ -17719,8 +17734,13 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
   },
   next({ rest, values, out, requireStore: requireStore2 }) {
     const store = requireStore2();
+    if (values.all && rest.length)
+      throw new UsageError("next --all does not accept a node id");
+    if (rest.length > 1)
+      throw new UsageError("next accepts at most one node id");
     if (values.all)
       return nextForClient(store, {
+        all: true,
         client: values.client,
         limit: values.limit,
         subagent: values.subagent,
@@ -17735,6 +17755,12 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
       throw new UsageError("--limit requires next --all");
     if (values.subagent !== void 0)
       throw new UsageError("--subagent requires next --all");
+    if (values.client !== void 0) {
+      const unsupported = Object.keys(values).find((key) => !["dir", "graph", "json", "client"].includes(key));
+      if (unsupported)
+        throw new UsageError(`next --client does not accept --${unsupported}`);
+      return nextForClient(store, { client: values.client, only: rest[0] }, out);
+    }
     const task = claimNext(store, { only: rest[0] });
     if (!task) {
       out("no agent node is ready", { task: null });
@@ -18412,9 +18438,10 @@ Run
   msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
                                --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
   msh wait [--timeout 60]      block until the agent is needed
-  msh next [id]                claim the next agent node meant for you (no pool)
+  msh next [id]                claim one ready node for the lead to perform
+  msh next [id] --client <client> --json   get one worker assignment in task.dispatch
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
-                               and the call that starts it in your client (they finish with msh done themselves)
+                               start one worker per returned dispatch; each worker records its own result
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
   msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]

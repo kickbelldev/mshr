@@ -1,8 +1,8 @@
 # mshr: agent nodes as subagents of your client
 
-Read this when you run inside a client that has subagents (Claude Code, Codex, Antigravity) or inside T3 Code and the graph has several agent nodes.
+Read this when you run inside a client that has subagents (Claude Code, Codex, Antigravity) or inside T3 Code and want to delegate agent nodes.
 
-Instead of doing agent nodes one at a time (`msh next`) or letting msh start hidden background agents (`runner: claude`), hand every ready agent node to a **subagent of your own client**. The subagents run in parallel, show up in the client where a person can watch them, and record their own result with `msh done`.
+For parallel work, claim ready host nodes together and start a subagent of your client for each assignment. Each subagent records its own result with `msh done` or `msh fail`.
 
 Leave `runner` unset (or `runner: host`) for these nodes, so msh hands them to you instead of starting background agents.
 
@@ -19,15 +19,17 @@ Set `--limit` to the number of free subagent slots (two in the example). With no
 - `notices` when the connector could not apply the requested model or effort
 - `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
 
-`--client` can be left out inside Claude Code, Codex, Antigravity or T3 Code (msh recognizes them; inside T3 Code it picks t3code) or when `MSHR_CLIENT` is set.
+With `--all`, `--client` can be left out inside Claude Code, Codex, Antigravity or T3 Code (msh recognizes them; inside T3 Code it picks t3code) or when `MSHR_CLIENT` is set.
 
-For Claude Code, Codex and Antigravity, `--subagent <type>` applies one agent to every task. To choose per tier, use `--subagent fast=quick,deep=expert,default=regular` with the names registered in your client. Each key is optional. A missing tier uses the `default` entry, then the project or built-in agent. Claude model families select the corresponding tier (haiku → fast, sonnet → default, opus → deep).
+To delegate one named node, run `msh next review --client codex --json`. Start the worker with `task.dispatch`. If the named node is unavailable, `task` is null. Omit the ID to claim the next eligible node for that client. Plain `msh next [id]` claims work for the lead even inside a recognized client.
+
+For batch claims in Claude Code, Codex and Antigravity, `--subagent <type>` applies one agent to every task. To choose per tier, use `--subagent fast=quick,deep=expert,default=regular` with the names registered in your client. Each key is optional. A missing tier uses the `default` entry, then the project or built-in agent. Claude model families select the corresponding tier (haiku → fast, sonnet → default, opus → deep).
 
 Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
-Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows such a node as `claimed` by `<client> subagent`.
+Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows the assignment as `claimed` by `<client> subagent` as soon as it is claimed. Starting the worker requires the client call below.
 
-If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from `msh next --all`: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
+If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from the original assignment: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
 
 ## Claude Code
 

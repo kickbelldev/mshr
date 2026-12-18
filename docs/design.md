@@ -234,7 +234,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh patch [file|-]` | 여러 수정 연산을 검사 후 원자적으로 적용 (기본 stdin) |
 | `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
 | `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 예산 상한, 조직 신호, 타임아웃) |
-| `msh next [id]` | 준비된 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
+| `msh next [id]` | 리드가 직접 수행할 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
+| `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
 | `msh connect [client] [--replace]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |

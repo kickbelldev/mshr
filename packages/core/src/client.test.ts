@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { completeAgent } from "./agent.js";
-import { claimForClient, clientWorking, parseSubagent, pickSubagent, type ClientConnector } from "./client.js";
+import { claimForClient, claimOneForClient, clientWorking, parseSubagent, pickSubagent, type ClientConnector } from "./client.js";
 import { finishCommands, mshCommand } from "./commands.js";
 import { runWorker } from "./engine.js";
 import { runnerModelEnv } from "./model.js";
@@ -37,6 +37,26 @@ describe("handing lead nodes to a client's subagents", () => {
     const events = store.events();
     expect(events.filter(e => e.type === "release").flatMap(e => e.ids)).toEqual(calls);
     expect([...deriveState(events).nodes.values()].map(n => n.status)).toEqual(["ready", "ready", "ready"]);
+  });
+
+  it("releases a failed single dispatch without touching another claim or taking a runner's node", () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: {
+      held: { agent: "already assigned" }, target: { agent: "dispatch me" }, worker: { agent: "headless", runner: "codex" },
+    } } });
+    for (const id of ["held", "target", "worker"]) store.append({ type: "ready", id, key: id });
+    const [held] = claimForClient(store, "codex", { limit: 1 });
+    const connector: ClientConnector = {
+      name: "test", description: "", guide: "", envMarkers: [], setupFiles: () => ({}), hint: () => "",
+      dispatch() { throw new Error("dispatch failed"); },
+    };
+    const claim = (only: string) => claimOneForClient(store, connector, { only, ctx: { root } });
+    expect(claim("worker")).toBeNull();
+    expect(() => claim("target")).toThrow("dispatch failed");
+    const events = store.events();
+    expect(events.filter(e => e.type === "release").flatMap(e => e.ids)).toEqual(["target"]);
+    const nodes = deriveState(events).nodes;
+    expect(nodes.get("held")).toMatchObject({ status: "claimed", claimToken: held!.claim });
+    expect(nodes.get("target")?.status).toBe("ready");
   });
 
   it("gives the subagent a claim-specific snapshot of long upstream results", async () => {

@@ -146,13 +146,20 @@ export const agentCommands: Record<string, CommandHandler> = {
 
   next({ rest, values, out, requireStore }) {
     const store = requireStore();
+    if (values.all && rest.length) throw new UsageError("next --all does not accept a node id");
+    if (rest.length > 1) throw new UsageError("next accepts at most one node id");
     if (values.all) return nextForClient(store, {
-      client: values.client, limit: values.limit, subagent: values.subagent, provider: values.provider, workflow: values.workflow === true,
+      all: true, client: values.client, limit: values.limit, subagent: values.subagent, provider: values.provider, workflow: values.workflow === true,
     }, out);
     if (values.provider !== undefined) throw new UsageError("--provider requires next --all");
     if (values.workflow) throw new UsageError("--workflow requires next --all --client t3code");
     if (values.limit !== undefined) throw new UsageError("--limit requires next --all");
     if (values.subagent !== undefined) throw new UsageError("--subagent requires next --all");
+    if (values.client !== undefined) {
+      const unsupported = Object.keys(values).find(key => !["dir", "graph", "json", "client"].includes(key));
+      if (unsupported) throw new UsageError(`next --client does not accept --${unsupported}`);
+      return nextForClient(store, { client: values.client, only: rest[0] }, out);
+    }
     const task = claimNext(store, { only: rest[0] });
     if (!task) {
       out("no agent node is ready", { task: null });

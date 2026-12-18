@@ -52,9 +52,10 @@ Run
   msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
                                --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
   msh wait [--timeout 60]      block until the agent is needed
-  msh next [id]                claim the next agent node meant for you (no pool)
+  msh next [id]                claim one ready node for the lead to perform
+  msh next [id] --client <client> --json   get one worker assignment in task.dispatch
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
-                               and the call that starts it in your client (they finish with msh done themselves)
+                               start one worker per returned dispatch; each worker records its own result
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
   msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]

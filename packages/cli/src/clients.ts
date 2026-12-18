@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { claimForClient, clientFinishHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type DispatchContext, type Store } from "@mshr/core";
+import { claimForClient, claimOneForClient, finishCommands, clientFinishHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type ClientConnector, type DispatchContext, type DispatchedClientTask, type Store } from "@mshr/core";
 import t3code, { startCommand, WORKFLOW_FILE, workflowSource, workflowsDir } from "@mshr/t3code";
 import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient, leadClientOf } from "./connectors.js";
 import { UsageError } from "./input.js";
@@ -8,6 +8,8 @@ import { UsageError } from "./input.js";
 type Out = (text: string, data: unknown) => void;
 
 interface NextOptions {
+  all?: boolean;
+  only?: string;
   client?: string;
   limit?: string;
   subagent?: string;
@@ -38,12 +40,12 @@ function dispatchContext(root: string, client: string, opts: NextOptions): Dispa
 }
 
 /**
- * msh next --all: 리드 몫으로 준비된 노드를 모두 쥐고, 노드마다 그 클라이언트의 서브에이전트를 띄울 값을 돌려준다.
+ * msh next --client: 리드 몫으로 준비된 노드를 쥐고, 노드마다 그 클라이언트의 서브에이전트를 띄울 값을 돌려준다.
  * 클라이언트를 먼저 확인한다: 모르는 이름이면 아무것도 쥐지 않는다.
  */
 export function nextForClient(store: Store, opts: NextOptions, out: Out): number {
   const name = opts.client ?? detectClient();
-  if (!name) {
+  if (name === undefined) {
     throw new UsageError(`--all hands nodes to your client's subagents: give --client ${CLIENT_NAMES} (or set MSHR_CLIENT)`);
   }
   let connector;
@@ -58,11 +60,25 @@ export function nextForClient(store: Store, opts: NextOptions, out: Out): number
     throw new UsageError("--limit must be a non-negative integer");
   }
   const ctx = dispatchContext(store.root, connector.name, opts);
-  const tasks = claimForClient(store, connector, { limit, ctx });
-  if (tasks.length === 0) {
-    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
+  if (!opts.all) {
+    const task = claimOneForClient(store, connector, { only: opts.only, ctx });
+    if (task) {
+      outputDispatch(connector, [task], { task, commands: finishCommands(task) }, out);
+    } else {
+      out("no agent node is ready", { client: connector.name, task: null });
+    }
     return 0;
   }
+  const tasks = claimForClient(store, connector, { limit, ctx });
+  if (tasks.length) {
+    outputDispatch(connector, tasks, { tasks }, out);
+  } else {
+    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
+  }
+  return 0;
+}
+
+function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[], data: object, out: Out): void {
   // 넘긴 뒤 기다리는 법은 클라이언트마다 다를 수 있다 (T3 Code는 턴을 끝내면 깨운다): 커넥터가 정하지 않으면 공통 안내.
   const hint = `${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text = [
@@ -76,8 +92,7 @@ export function nextForClient(store: Store, opts: NextOptions, out: Out): number
     "",
     hint,
   ].join("\n");
-  out(text, { client: connector.name, tasks, hint });
-  return 0;
+  out(text, { client: connector.name, ...data, hint });
 }
 
 type FileState = { path: string; state: "written" | "unchanged" | "kept" };
