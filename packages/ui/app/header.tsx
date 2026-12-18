@@ -7,6 +7,25 @@ import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
 const ATTENTION_MAX = 2;
 
+function RunTitle({ controls: { cwd, live }, data }: { controls: Controls; data?: MapData }) {
+  const caption = data ? [
+    cwd && data.graph && base(cwd),
+    data.source !== "-" && data.source,
+    `Planned ${new Date(data.startedAt).toLocaleString()}`,
+    data.patches.length > 0 && `${data.patches.length} graph edits`,
+  ].filter(Boolean).join(" · ") : cwd;
+  return (
+    <div class="mm-title">
+      <h1>
+        <span class="mm-run-icon"><Icon name="Graph" size={18} /></span>
+        <span>{data?.graph ?? (cwd ? base(cwd) : "mshr map")}</span>
+        {data && live && <span class="mm-live" title="Updating while nodes run">live</span>}
+      </h1>
+      {caption && <p class="mm-sub">{caption}</p>}
+    </div>
+  );
+}
+
 export function Header({ data, controls, selected, onGoTo, paths, overview }: { paths: Paths; overview: boolean; data: MapData; controls: Controls; selected: string | null; onGoTo: (id: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const live = data.nodes.filter((n) => n.status !== "removed");
@@ -30,19 +49,10 @@ export function Header({ data, controls, selected, onGoTo, paths, overview }: { 
   if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
   if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
   stats.push([secs(data.duration), "elapsed"]);
-  const { cwd } = controls;
 
   return (
     <header class="mm-head">
-      <div class="mm-title">
-        <h1>
-          {data.graph ?? (cwd ? base(cwd) : "mshr map")}
-          {controls.live && <span class="mm-live" title="Updating while nodes run">live</span>}
-        </h1>
-        <p class="mm-sub">
-          {[data.source !== "-" && data.source, `Planned ${new Date(data.startedAt).toLocaleString()}`, data.patches.length ? `${data.patches.length} graph edits` : ""].filter(Boolean).join(" · ")}
-        </p>
-      </div>
+      <RunTitle controls={controls} data={data} />
       <Actions controls={controls} />
       {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
       <div class="mm-progress">
@@ -133,10 +143,7 @@ export function Empty({ controls }: { controls: Controls }) {
   return (
     <div class="mm">
       <header class="mm-head">
-        <div class="mm-title">
-          <h1>{controls.cwd ? base(controls.cwd) : "mshr map"}</h1>
-          {controls.cwd && <p class="mm-sub">{controls.cwd}</p>}
-        </div>
+        <RunTitle controls={controls} />
         <Actions controls={controls} />
       </header>
       <p class="mm-empty">{controls.message ?? "No graph yet."}</p>

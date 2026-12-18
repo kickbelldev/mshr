@@ -5,7 +5,9 @@ import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
 /** 접힌 완료 목록에서는 숨은 행 대신 목록을 여는 제목에 포커스를 둔다. */
 export function focusTask(row?: HTMLElement | null) {
   const summary = row?.closest("details:not([open])")?.querySelector("summary");
-  (summary ?? row)?.focus({ preventScroll: true });
+  const target = summary ?? row;
+  target?.focus({ preventScroll: true });
+  return target;
 }
 
 /** 화면을 띄운 쪽(MCP 앱)이 주는 조작. msh map HTML 한 장에는 없다. */
@@ -48,6 +50,21 @@ export function useWidth<T extends HTMLElement>() {
 export const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
 export const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
+/** each 등으로 표시 이름이 겹치면 두 줄에서 잘릴 수 있는 제목보다 ID를 먼저 보여 준다. */
+export function withTaskLabels(data: MapData): MapData {
+  const counts = new Map<string, number>();
+  for (const n of data.nodes) {
+    const name = n.title ?? n.id;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const nodes = data.nodes.map((n) => n.title && showTaskId(n) && counts.get(n.title)! > 1
+    ? { ...n, title: `${n.id} · ${n.title}` }
+    : n);
+  return { ...data, nodes };
+}
+
+export const showTaskId = (n: MapNode) => !!n.title && n.title !== n.id && !n.title.startsWith(`${n.id} · `);
+
 /** 이름이 겹치는 프로젝트에만 구분에 필요한 상위 디렉터리를 붙인다. */
 export function projectLabels(projects: string[]) {
   const paths = projects.map((original) => ({ original, path: original.replaceAll("\\", "/").replace(/\/+$/, "") }));
@@ -69,7 +86,7 @@ export const phaseIn = (n: MapNode): Phase => n.phase ?? phaseOf(n);
 export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : "Task";
 
 /** 종료 상태와 일치하는 마지막 작업 구간만 현재 수행자의 근거로 쓴다. */
-function executor(n: MapNode) {
+export function executor(n: MapNode) {
   if (n.kind !== "agent") return undefined;
   if (n.status === "claimed") return n.claimedBy;
   if (n.status !== "succeeded" && n.status !== "failed") return undefined;

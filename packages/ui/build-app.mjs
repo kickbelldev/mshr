@@ -21,7 +21,9 @@ const out = await build({
   logLevel: "warning",
 });
 const js = out.outputFiles[0].text;
-const css = readFileSync(new URL("app/styles.css", root), "utf8");
+const css = ["styles.css", "graph.css", "views.css"]
+  .map((file) => readFileSync(new URL(`app/${file}`, root), "utf8"))
+  .join("\n");
 writeFileSync(
   new URL("src/app.generated.ts", root),
   `// 생성 파일: packages/ui/build-app.mjs가 app/에서 만든다. 고치지 말 것.\nexport const MAP_UI_JS = ${JSON.stringify(js)};\nexport const MAP_UI_CSS = ${JSON.stringify(css)};\n`,

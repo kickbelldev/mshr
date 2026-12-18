@@ -378,7 +378,21 @@ describe("map view in a browser", () => {
     expect(await zoom.innerText()).toBe("100%");
     await page.getByTitle("Fit graph to width").click();
     await expect.poll(() => zoom.innerText()).not.toBe("100%");
-    expect(await page.locator(".mm-scroll").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const scroll = page.locator(".mm-scroll");
+    expect(await scroll.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+    const titleSize = await page.locator(".mm-node-title").first().evaluate(el =>
+      parseFloat(getComputedStyle(el).fontSize) * new DOMMatrix(getComputedStyle(el.closest(".mm-canvas")!).transform).a);
+    expect(titleSize).toBeGreaterThanOrEqual(11.5);
+    const mini = page.getByRole("button", { name: "Graph minimap" });
+    await mini.focus();
+    expect(await mini.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await mini.click({ position: { x: 2, y: 5 } });
+    await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBe(0);
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0);
     await zoom.click();
     await page.getByLabel("Zoom in").click();
     expect(await zoom.innerText()).toBe("110%");
@@ -553,6 +567,192 @@ describe("removed node dependencies", () => {
     await toggle.uncheck();
     await detail.getByRole("heading", { name: "Step LIVE" }).waitFor();
     expect(await detail.getByRole("button", { name: /Step A/ }).count()).toBe(0);
+    await page.close();
+  });
+});
+
+describe("overview dependency navigation", () => {
+  it.each([390, 1060])("reveals a distant prerequisite inside a collapsed group at %i pixels", async (width) => {
+    const page = await open(width, 620, { ...serial, nodes: [
+      node("current", ["input"], { status: "running" }),
+      ...Array.from({ length: 30 }, (_, i) => node(String(i), [])),
+      node("input", []),
+    ] });
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await page.locator('[data-task="current"]').click();
+    expect(await page.locator(".mm-group[open]").count()).toBe(0);
+    for (const [id, link] of [["input", /Step INPUT.*done/], ["current", /Step CURRENT.*working/]] as const) {
+      if (width < 900) await page.locator(".mm-preview").click();
+      const detail = page.locator(".mm-detail:visible");
+      await detail.getByRole("button", { name: link }).press("Enter");
+      await detail.getByRole("heading", { name: `Step ${id.toUpperCase()}`, exact: true }).waitFor();
+      expect(await detail.locator("h2:focus").count()).toBe(1);
+      if (width < 900) await page.keyboard.press("Escape");
+      const row = page.locator(`[data-task="${id}"]`);
+      expect(await row.getAttribute("aria-pressed")).toBe("true");
+      await expect.poll(() => row.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const dock = document.querySelector(".mm-dock")?.getBoundingClientRect();
+        return box.height > 0 && box.top >= 0 && box.bottom <= (dock?.top ?? innerHeight);
+      })).toBe(true);
+    }
+    await page.close();
+  });
+});
+
+describe("graph exploration", () => {
+  it("preserves search and manual pan while switching tabs, then follows a new selection", async () => {
+    const page = await open(420, 680, { ...serial, nodes: Array.from({ length: 16 }, (_, i) => node(String(i), [])) });
+    const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await tab("Graph");
+    const input = page.getByRole("searchbox", { name: "Find node" });
+    await input.fill("Step 15");
+    await input.press("Enter");
+    const canvas = page.locator(".mm-scroll");
+    await expect.poll(() => canvas.evaluate(el => el.scrollTop)).toBeGreaterThan(500);
+    await canvas.evaluate(el => { el.scrollTop = 110; });
+    await tab("Timeline");
+    await tab("Graph");
+    await expect.poll(() => canvas.evaluate(el => el.scrollTop)).toBe(110);
+    expect(await input.inputValue()).toBe("Step 15");
+    await tab("Stages");
+    await tab("Collapse all");
+    expect(await page.locator(".mm-stage[open]").count()).toBe(0);
+    await tab("Expand all");
+    await page.locator(".mm-stage-item").first().click();
+    await tab("Show on map");
+    await expect.poll(() => canvas.evaluate(el => el.scrollTop)).toBeLessThan(30);
+    expect(await page.locator(".mm-node.sel").getAttribute("data-node")).toBe("0");
+    await page.close();
+  });
+
+  it("groups by dependency depth and highlights only paths through the selection", async () => {
+    const page = await open(1280, 750, { ...serial, nodes: [
+      node("anchor", []), node("selected", ["anchor"]), node("peer", ["anchor"]),
+      node("next", ["selected"]), node("end", ["next", "peer", "anchor"]),
+    ] });
+    const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await tab("Stages");
+    expect(await page.locator(".mm-stage").count()).toBe(4);
+    expect(await page.locator(".mm-stage").nth(1).locator("button").count()).toBe(2);
+    await page.locator(".mm-stage-item").filter({ hasText: "Step SELECTED" }).click();
+    expect(await page.locator(".mm-stage-item b").allTextContents()).toEqual(["Prerequisite", "Dependent"]);
+    await tab("Show on map");
+    await expect.poll(() => page.locator(".mm-node.sel:focus").count()).toBe(1);
+    expect(await page.locator(".mm-edges .hot").count()).toBe(2);
+    await tab("Focus path");
+    expect(await page.locator(".mm-edges .hot").count()).toBe(3);
+    expect(await page.locator(".mm-node.dim").getAttribute("data-node")).toBe("peer");
+    await page.close();
+  });
+});
+
+describe("dependency stages", () => {
+  const chain = (running: number): MapData => ({
+    ...serial,
+    nodes: Array.from({ length: 18 }, (_, i) => node(String(i), i ? [String(i - 1)] : [],
+      i < running ? {} : i === running ? { status: "running", segments: [{ kind: "run", start: i, status: "running" }] }
+        : { status: "pending", segments: [] })),
+  });
+  const refresh = (page: Page, data: MapData) => page.evaluate((next) => {
+    const { mshrMap } = window as unknown as { mshrMap: { mount(el: Element, data: MapData): void } };
+    mshrMap.mount(document.getElementById("app")!, next);
+  }, data);
+
+  it("keeps a focused step visible when it finishes and respects bulk toggles on subsequent updates", async () => {
+    const page = await open(1060, 650, chain(0));
+    await page.getByRole("button", { name: "Stages" }).click();
+    const opened = page.locator(".mm-stage[open]");
+    expect(await opened.count()).toBe(1);
+    await page.locator(".mm-stage-item").first().press("Enter");
+    await refresh(page, chain(1));
+    expect(await page.locator('.mm-stage-item:focus[aria-pressed="true"]').innerText()).toContain("Step 0");
+    expect(await page.locator(".mm-stage-item").first().isVisible()).toBe(true);
+    await page.getByRole("button", { name: "Expand all" }).click();
+    await refresh(page, chain(2));
+    expect(await opened.count()).toBe(18);
+    await page.getByRole("button", { name: "Collapse all" }).click();
+    await refresh(page, chain(3));
+    expect(await opened.count()).toBe(0);
+    await page.close();
+  });
+
+  it("preserves manual toggles between views and reveals a newly selected step", async () => {
+    const page = await open(390, 650, chain(0));
+    const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await tab("Graph");
+    await tab("Stages");
+    await page.locator(".mm-stage-item").first().press("Enter");
+    const summaries = page.locator(".mm-stage summary");
+    await summaries.first().press("Enter");
+    await summaries.nth(1).press("Enter");
+    await tab("Timeline");
+    await tab("Graph");
+    const opened = page.locator(".mm-stage[open]");
+    expect(await opened.locator("summary b").allTextContents()).toEqual(["Stage 2"]);
+    await tab("Map");
+    await page.locator('[data-node="16"]').press("Enter");
+    await tab("Stages");
+    expect(await opened.locator("summary b").allTextContents()).toEqual(["Stage 2", "Stage 17"]);
+    await page.getByRole("button", { name: "Show on map" }).press("Enter");
+    await expect.poll(() => page.locator('[data-node="16"]:focus').count()).toBe(1);
+    await page.close();
+  });
+});
+
+describe("returning from task details", () => {
+  it.each([1060, 390])("focuses and reveals a distant timeline dependency on close at %ipx", async (width) => {
+    const page = await open(width, 650, { ...serial, nodes: [
+      ...Array.from({ length: 29 }, (_, i) => node(String(i), [])),
+      node("last", ["0"]),
+    ] });
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
+    const rows = page.locator(".mm-tl-row");
+    await rows.first().press("Enter");
+    if (width < 900) await page.locator(".mm-preview").press("Enter");
+    const detail = page.locator(".mm-detail:visible");
+    await detail.getByRole("button", { name: /Step LAST.*done/ }).press("Enter");
+    await detail.getByRole("heading", { name: "Step LAST", exact: true }).waitFor();
+    if (width < 900) {
+      await page.keyboard.press("Escape");
+      await detail.waitFor({ state: "hidden" });
+    }
+    await page.keyboard.press("Escape");
+    await page.locator(".mm-detail").waitFor({ state: "detached" });
+    const result = await rows.last().evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { focused: document.activeElement === el, visible: top >= 0 && bottom <= innerHeight + 1 };
+    });
+    expect(result).toEqual({ focused: true, visible: true });
+    await page.close();
+  });
+});
+
+describe("shared task titles", () => {
+  it("distinguishes expanded tasks across views and dependency links without repeating their IDs", async () => {
+    const title = "Test browser";
+    const page = await open(1280, 750, { ...serial, nodes: [
+      node("check-chrome", [], { title }), node("check-safari", [], { title }),
+      node("report", ["check-chrome", "check-safari"], { title: "Report results" }),
+      node("legacy", [], { title: undefined }), node("other", [], { title: "legacy" }),
+    ] });
+    const pair = ["check-chrome · Test browser", "check-safari · Test browser"];
+    const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    expect(await page.locator(".mm-node-title").allTextContents()).toEqual([...pair, "Report results", "legacy", "other · legacy"]);
+    const find = page.getByRole("searchbox", { name: "Find node" });
+    await find.fill(title);
+    expect(await page.locator(".mm-find [role=status]").innerText()).toBe("2 matches");
+    await find.fill("check-safari");
+    expect(await page.locator(".mm-find [role=status]").innerText()).toBe("1 match");
+    await page.locator('[data-node="report"]').press("Enter");
+    expect(await page.locator(".mm-dependencies .mm-row-text > span").allTextContents()).toEqual(pair);
+    await tab("Stages");
+    expect(await page.locator(".mm-stage-item strong").allTextContents()).toEqual(expect.arrayContaining(pair));
+    await tab("Overview");
+    expect(await page.locator(".mm-row strong").allTextContents()).toEqual(expect.arrayContaining(pair));
+    await tab("Timeline");
+    expect(await page.locator(".mm-tl-label strong").allTextContents()).toEqual(expect.arrayContaining(pair));
+    for (const name of pair) expect(await page.getByRole("button", { name: `${name} · Task · done`, exact: true }).count()).toBe(1);
     await page.close();
   });
 });
