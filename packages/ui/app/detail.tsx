@@ -1,11 +1,11 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { description, phaseIn, secs, segTone, statusLabel, who, type Paths } from "./format.js";
+import { description, kindLabel, memberRoute, phaseIn, runnerLabel, secs, segTone, shortStatus, statusLabel, type Paths } from "./format.js";
 import { Icon, StatusIcon } from "./icons.js";
 
 type Props = {
-  node: MapNode; data: MapData; paths: Paths; onClose: () => void; onSelect: (id: string) => void;
+  node: MapNode; visibleNodes: MapNode[]; data: MapData; paths: Paths; onClose: () => void; onSelect: (id: string) => void;
 };
 
 export function Detail(props: Props) {
@@ -43,8 +43,10 @@ function Close({ onClose }: { onClose: () => void }) {
   return <button class="mm-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>;
 }
 
-function Contents({ node: n, data, paths, onClose, onSelect }: Props) {
+function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Props) {
   const shown = n.segments.filter((s) => s.kind !== "wait");
+  const route = phaseIn(n) === "member" ? undefined : memberRoute(n);
+  const runner = runnerLabel(n);
   const command = n.runner ? data.runners?.[n.runner] : undefined;
   const roots = paths.get(n.id);
   const affected = data.nodes.filter((other) => paths.get(other.id)?.has(n.id));
@@ -54,17 +56,30 @@ function Contents({ node: n, data, paths, onClose, onSelect }: Props) {
     const affectedIds = descendants({ nodes }, [n.id]);
     return live.filter((node) => node.id !== n.id && affectedIds.has(node.id));
   }, [data.nodes, n.id]);
+  const directNeeds = (other: MapNode) => n.needs.includes(other.id);
+  const directDependent = (other: MapNode) => other.needs.includes(n.id);
+  const needs = visibleNodes.filter((other) => directNeeds(other) && !roots?.has(other.id));
+  const dependents = visibleNodes.filter((other) => directDependent(other) && !paths.get(other.id)?.has(n.id));
+  let waiting = 0;
+  let active = 0;
+  for (const segment of n.segments) {
+    const duration = Math.max(0, (segment.end ?? data.duration) - segment.start);
+    if (segment.kind === "wait") waiting += duration;
+    if (segment.kind === "work" || segment.kind === "run") active += duration;
+  }
   const heading = useRef<HTMLHeadingElement>(null);
-  const links = (label: string, nodes: MapNode[]) => nodes.length > 0 && (
-    <div class="mm-links">
+  const links = (label: string, nodes: MapNode[], detail?: (other: MapNode) => string, direct = false) => nodes.length > 0 && (
+    <div class={direct ? "mm-dependencies" : "mm-links"}>
       <h3>{label} · {nodes.length}</h3>
       {nodes.map((other) => (
-        <button key={other.id} onClick={() => {
+        <button class="mm-detail-link" key={other.id} onClick={() => {
           heading.current?.focus({ preventScroll: true });
           heading.current?.closest(".mm-detail")?.scrollTo(0, 0);
           onSelect(other.id);
         }}>
-          <StatusIcon node={other} />{other.title ?? other.id}<Icon name="next" />
+          <StatusIcon node={other} />
+          <span class="mm-row-text"><span>{other.title ?? other.id}</span>{detail && <small class="mm-muted">{detail(other)}</small>}</span>
+          <Icon name="next" />
         </button>
       ))}
     </div>
@@ -78,17 +93,19 @@ function Contents({ node: n, data, paths, onClose, onSelect }: Props) {
       {n.title && <p class="mm-mono mm-muted">{n.id}</p>}
       <div class="mm-chips">
         <span class={`mm-chip p-${phaseIn(n)}`}>{statusLabel(n)}</span>
-        <span class="mm-chip">{n.kind}</span>
-        {who(n) && <span class="mm-chip" title={command}>{who(n)}</span>}
+        <span class="mm-chip">{kindLabel(n)}</span>
+        {route && <span class="mm-chip">{route}</span>}
+        {runner && <span class="mm-chip" title={command}>{runner}</span>}
         {n.optional && <span class="mm-chip">optional</span>}
         {n.origin > 0 && <span class="mm-chip">added by edit {n.origin}</span>}
         {n.removed && <span class="mm-chip">removed by edit {n.removed}</span>}
       </div>
       {n.summary && <pre class={phaseIn(n) === "failed" ? "mm-error" : ""}>{n.summary}</pre>}
-      {roots && links("Blocked by", data.nodes.filter((other) => roots.has(other.id)))}
-      {links("Blocks", affected)}
+      {roots && links("Blocked by", data.nodes.filter((other) => roots.has(other.id)), (other) => directNeeds(other) ? `Direct prerequisite · ${shortStatus(other)}` : shortStatus(other))}
+      {links("Blocks", affected, (other) => directDependent(other) ? `Direct dependent · ${shortStatus(other)}` : shortStatus(other))}
+      {links("Needs", needs, shortStatus, true)}
+      {links("Needed by", dependents, shortStatus, true)}
       {n.result !== undefined && <><h3>Result</h3><pre>{JSON.stringify(n.result, null, 2)}</pre></>}
-      {n.needs.length > 0 && <p class="mm-muted">Needs · {n.needs.join(", ")}</p>}
       {n.outputs && <p class="mm-muted">Outputs · {n.outputs.join(", ")}</p>}
       {phaseIn(n) !== "removed" && (
         <details key={n.id + "-rerun"}>
@@ -101,6 +118,9 @@ function Contents({ node: n, data, paths, onClose, onSelect }: Props) {
         </details>
       )}
       <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : "Command"}</summary><pre>{n.text}</pre></details>
+      {n.segments.some((s) => s.kind === "wait") && (
+        <p>Across all attempts · Waiting {secs(waiting)} · Active {secs(active)}</p>
+      )}
       <details key={n.id + "-attempts"}>
         <summary>Attempts · {shown.length}</summary>
         {shown.length === 0 ? <p class="mm-muted">Not run yet.</p> : (

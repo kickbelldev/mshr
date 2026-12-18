@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 
 import { pickDirection, selectionIn, targetOf, tickLabel, ticksFor } from "./app.js";
+import { projectLabels } from "./format.js";
+
+describe("project picker", () => {
+  it("adds only enough parent directories to distinguish each checkout", () => {
+    expect(projectLabels(["/repo", "/tmp/repo", "/a/work/repo", "/b/work/repo", "/a/other"])).toEqual([
+      "/repo", "tmp/repo", "a/work/repo", "b/work/repo", "other",
+    ]);
+  });
+
+  it("distinguishes Windows worktrees across directories and drives", () => {
+    expect(projectLabels(["C:\\work\\repo", "D:\\work\\repo", "C:\\dev\\repo", "C:\\unique\\"])).toEqual([
+      "C:\\work\\repo", "D:\\work\\repo", "dev\\repo", "unique",
+    ]);
+  });
+});
 
 const map = (graph?: string) => ({ ...(graph ? { graph } : {}), startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [], pace: "stop" as const });
 

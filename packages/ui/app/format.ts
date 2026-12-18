@@ -48,16 +48,67 @@ export function useWidth<T extends HTMLElement>() {
 export const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
 export const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
+/** 이름이 겹치는 프로젝트에만 구분에 필요한 상위 디렉터리를 붙인다. */
+export function projectLabels(projects: string[]) {
+  const paths = projects.map((original) => ({ original, path: original.replaceAll("\\", "/").replace(/\/+$/, "") }));
+  return paths.map(({ original, path }, index) => {
+    const parts = path.split("/").filter(Boolean);
+    for (let depth = 1; depth <= parts.length; depth++) {
+      const suffix = parts.slice(-depth).join("/");
+      if (!paths.some(({ path: other }, i) => i !== index && (other === suffix || other.endsWith("/" + suffix)))) {
+        return original.includes("\\") ? suffix.replaceAll("/", "\\") : suffix;
+      }
+    }
+    return original;
+  });
+}
+
 /** core가 정해 실어 준 단계. 예전 데이터(phase 없음)만 같은 규칙(phaseOf)으로 계산한다. */
 export const phaseIn = (n: MapNode): Phase => n.phase ?? phaseOf(n);
 
-/** 상세 칩의 상태: 단계에 누가 맡았는지·누구를 기다리는지를 붙인다. */
+export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : "Task";
+
+/** 종료 상태와 일치하는 마지막 작업 구간만 현재 수행자의 근거로 쓴다. */
+function executor(n: MapNode) {
+  if (n.kind !== "agent") return undefined;
+  if (n.status === "claimed") return n.claimedBy;
+  if (n.status !== "succeeded" && n.status !== "failed") return undefined;
+  const last = n.segments.at(-1);
+  return last?.kind === "work" && last.status === n.status ? last.by : undefined;
+}
+
+export function memberRoute(n: MapNode) {
+  return (n.route?.kind === "team" || n.route?.kind === "role") && n.owner ? `Route · ${n.owner}` : undefined;
+}
+
+export function handler(n: MapNode) {
+  if (n.kind !== "agent") return undefined;
+  const runner = n.route?.kind === "headless" ? `Runner · ${n.route.runner}` : undefined;
+  switch (n.status) {
+    case "pending":
+    case "blocked":
+      return runner ?? memberRoute(n);
+    case "ready":
+    case "running":
+      return runner ?? (n.owner ? `Route · ${n.owner}` : undefined);
+    case "succeeded":
+    case "failed": {
+      const last = n.segments.at(-1);
+      if (last?.kind === "run" && last.status === n.status) return runner;
+    }
+  }
+  return executor(n);
+}
+
+export const shortStatus = (n: MapNode) => {
+  const phase = phaseIn(n);
+  return phase === "done" && n.status !== "succeeded" ? n.status : PHASE_SHORT[phase];
+};
+
 export const statusLabel = (n: MapNode) => {
   const p = phaseIn(n);
   if (p === "lead" || p === "member") return `waiting for ${n.owner ?? "agent"}`;
-  if (p === "working" && n.claimedBy) return `working · ${n.claimedBy}`;
-  if (p === "done") return n.status === "succeeded" ? "done" : n.status;
-  return PHASE_SHORT[p];
+  return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
 };
 export type Paths = Map<string, Set<string>>;
 
@@ -65,21 +116,17 @@ export function description(n: MapNode, paths: Paths) {
   const roots = paths.get(n.id);
   if (roots?.size) return `Blocked by ${[...roots].join(", ")}`;
   if (phaseIn(n) === "failed") return [n.optional && "Optional", n.summary || "Failed"].filter(Boolean).join(" · ");
-  return [statusLabel(n), !n.claimedBy && n.route?.kind === "headless" && n.owner].filter(Boolean).join(" · ");
+  if (n.route?.kind === "headless") return [shortStatus(n), handler(n)].filter(Boolean).join(" · ");
+  return statusLabel(n);
 }
 
-/** 카드에 적는 담당: 맡은 쪽, 없으면 맡을 쪽. */
-export const handler = (n: MapNode) => {
-  if (n.status === "claimed" && n.claimedBy) return n.claimedBy;
+export const runnerLabel = (n: MapNode) => {
   if (n.kind !== "agent") return undefined;
-  return n.route?.kind === "lead" ? "lead" : n.owner;
-};
-export const who = (n: MapNode) => {
-  if (n.kind !== "agent" || !n.owner) return undefined;
   const settings = Object.entries(n.modelEnv ?? {})
     .filter(([name, value]) => value && name !== "MSHR_MODEL_TIER")
     .map(([name, value]) => `${name}=${value}`);
-  return [n.owner, n.model, ...settings].filter(Boolean).join(" · ");
+  const runner = n.runner ?? (n.route?.kind === "headless" ? n.route.runner : undefined);
+  return [runner && `Runner · ${runner}`, n.model, ...settings].filter(Boolean).join(" · ");
 };
 
 /**

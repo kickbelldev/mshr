@@ -1,12 +1,11 @@
 import type { MapNode } from "@mshr/core";
-import { useEffect, useMemo, useRef } from "preact/hooks";
-import { handler, phaseIn, useWidth, type Paths, type Reveal } from "./format.js";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { handler, kindLabel, phaseIn, shortStatus, useWidth, type Paths, type Reveal } from "./format.js";
 import { layout, type Direction, type Layout } from "./layout.js";
 import { StatusIcon } from "./icons.js";
-import { PHASE_SHORT } from "./phase.js";
 
 const NODE_W = 176;
-const NODE_H = 72;
+const NODE_H = 88;
 const LAYER_GAP: Record<Direction, number> = { right: 32, down: 28 };
 const MAX_SCALE = 1.6;
 
@@ -42,6 +41,44 @@ interface GraphProps {
   paths: Paths;
   zoom: Zoom;
   setZoom: (value: Zoom) => void;
+}
+
+function FindNode({ nodes, selected, onFind }: Pick<GraphProps, "nodes" | "selected"> & { onFind: (id: string) => void }) {
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const matches = useMemo(() => term
+    ? nodes.filter((n) => n.id.toLowerCase().includes(term) || n.title?.toLowerCase().includes(term))
+    : [], [nodes, term]);
+  const index = matches.findIndex((n) => n.id === selected);
+  const step = (back: boolean) => {
+    if (!matches.length) return;
+    const next = index < 0 ? (back ? matches.length - 1 : 0)
+      : (index + (back ? -1 : 1) + matches.length) % matches.length;
+    onFind(matches[next]!.id);
+  };
+  return (
+    <div class="mm-find" role="search" aria-label="Graph nodes">
+      <input type="search" aria-label="Find node" placeholder="Find node" value={query}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.isComposing) return;
+          if (e.key === "Enter" && !e.altKey) {
+            e.preventDefault();
+            step(e.shiftKey);
+          } else if (e.key === "Escape" && query) {
+            e.preventDefault();
+            e.stopPropagation();
+            setQuery("");
+          }
+        }} />
+      <span role="status">{term && (index >= 0 ? `${index + 1} of ${matches.length}`
+        : `${matches.length} ${matches.length === 1 ? "match" : "matches"}`)}</span>
+      {term && <>
+        <button aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={!matches.length} onClick={() => step(true)}>‹</button>
+        <button aria-label="Next match" title="Next match (Enter)" disabled={!matches.length} onClick={() => step(false)}>›</button>
+      </>}
+    </div>
+  );
 }
 
 export function Graph({ nodes, selected, reveal, onPick, fullWidth, paths, zoom, setZoom }: GraphProps) {
@@ -101,11 +138,16 @@ export function Graph({ nodes, selected, reveal, onPick, fullWidth, paths, zoom,
     target?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [reveal, avail, direction, scale, selected]);
 
+  const agents = nodes.filter((n) => n.kind === "agent").length;
   return (
     <>
       <div class="mm-toolbar">
-        <span>{nodes.length} {nodes.length === 1 ? "task" : "tasks"}</span>
-        <div role="group" aria-label="Graph zoom">
+        <span>Task {nodes.length - agents} · Agent {agents}</span>
+        <FindNode nodes={nodes} selected={selected} onFind={(id) => {
+          if (id !== selected) onPick(id);
+          else box.current?.querySelector<HTMLElement>(".mm-node.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }} />
+        <div class="mm-zoom" role="group" aria-label="Graph zoom">
           <button aria-label="Zoom out" disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
           <button title="Reset zoom" onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
           <button aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => changeZoom(0.1)}>+</button>
@@ -137,13 +179,16 @@ export function Graph({ nodes, selected, reveal, onPick, fullWidth, paths, zoom,
                   onClick={() => onPick(n.id)}
                   title={n.title ? `${n.title} (${n.id})\n${n.text}` : n.text}
                 >
+                  <span class="mm-node-meta">
+                    <span class="mm-node-kind">{kindLabel(n)}</span>
+                    {by && <span class="mm-by" title={by}>{by}</span>}
+                  </span>
                   <span class="mm-node-top">
                     <StatusIcon node={n} />
                     <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
                   </span>
                   <span class="mm-node-meta">
-                    <span class="mm-state">{p === "done" && n.status !== "succeeded" ? n.status : PHASE_SHORT[p]}{tries > 1 ? ` · ${tries} tries` : ""}</span>
-                    {by && <span class="mm-by">{by}</span>}
+                    <span class="mm-state">{shortStatus(n)}{tries > 1 ? ` · ${tries} tries` : ""}</span>
                   </span>
                 </button>
               );

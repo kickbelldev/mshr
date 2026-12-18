@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { Icon, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
-import { base, phaseIn, secs, type Controls, type Paths } from "./format.js";
+import { base, phaseIn, projectLabels, secs, type Controls, type Paths } from "./format.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
@@ -102,13 +102,14 @@ export function Header({ data, controls, selected, onGoTo, paths, overview }: { 
 function Actions({ controls }: { controls: Controls }) {
   const { projects = [], cwd } = controls;
   const list = cwd && !projects.includes(cwd) ? [cwd, ...projects] : projects;
+  const labels = projectLabels(list);
   return (
     <div class="mm-actions">
       {list.length > 1 && controls.onPick && (
-        <select class="mm-select" title="Project" value={cwd} onChange={(e) => controls.onPick!((e.target as HTMLSelectElement).value)}>
-          {list.map((p) => (
+        <select class="mm-select" aria-label="Project" title={cwd ?? list[0]} value={cwd} onChange={(e) => controls.onPick!((e.target as HTMLSelectElement).value)}>
+          {list.map((p, i) => (
             <option value={p} title={p}>
-              {base(p)}
+              {labels[i]}
             </option>
           ))}
         </select>

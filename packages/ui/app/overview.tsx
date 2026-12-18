@@ -1,6 +1,6 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { description, focusTask, phaseIn, secs, type Paths } from "./format.js";
+import { description, focusTask, kindLabel, phaseIn, secs, type Paths } from "./format.js";
 import { Icon, StatusIcon } from "./icons.js";
 import type { Phase } from "./phase.js";
 
@@ -32,11 +32,14 @@ export function Overview({ data, nodes, paths, selected, onPick }: {
         const rows = items.map((n) => {
           const last = n.segments.at(-1);
           return (
-            <button key={n.id} data-task={n.id} onFocus={(event) => { focused.current = event.currentTarget; }} class={`mm-row p-${phase}`} aria-pressed={selected === n.id} onClick={() => onPick(n.id)}>
+            <button key={n.id} data-task={n.id} onFocus={(event) => { focused.current = event.currentTarget; }} class={`mm-row k-${n.kind} p-${phase}`} aria-pressed={selected === n.id} onClick={() => onPick(n.id)}>
               <StatusIcon node={n} />
               <span class="mm-row-text">
                 <strong>{n.title ?? n.id}</strong>
-                <span class="mm-muted">{description(n, paths)}</span>
+                <span class="mm-row-meta">
+                  <span class="mm-node-kind">{kindLabel(n)}</span>
+                  <span class="mm-muted">{description(n, paths)}</span>
+                </span>
               </span>
               {last && <span class="mm-time">{secs((last.end ?? data.duration) - last.start)}</span>}
               <Icon name="next" />

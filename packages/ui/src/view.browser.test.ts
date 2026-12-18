@@ -78,6 +78,94 @@ const inView = (page: Page, id: string) =>
   });
 
 describe("map view in a browser", () => {
+  it("shows the kind of equally successful nodes and their current executor on a narrow graph", async () => {
+    const page = await open(390, 650, { ...serial, nodes: [
+      node("test", []),
+      node("review", ["test"], {
+        kind: "agent", route: { kind: "lead" }, owner: "lead agent",
+        segments: [
+          { kind: "work", start: 1, end: 2, status: "failed", by: "first-worker" },
+          { kind: "work", start: 3, end: 4, status: "succeeded", by: "reviewer" },
+        ],
+      }),
+    ] });
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    for (const [id, kind] of [["test", "Task"], ["review", "Agent"]] as const) {
+      const card = page.locator(`[data-node="${id}"]`);
+      const badge = card.locator(".mm-node-kind");
+      expect(await badge.innerText()).toBe(kind);
+      expect(await badge.isVisible()).toBe(true);
+      expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await page.getByRole("button", { name: new RegExp(`\\b${kind}\\b`, "i") }).and(card).count()).toBe(1);
+      expect(await card.innerText()).toContain(`Step ${id.toUpperCase()}`);
+      expect(await card.locator(".mm-state").innerText()).toContain("done");
+    }
+    const review = page.locator('[data-node="review"]');
+    expect(await review.innerText()).toContain("2 tries");
+    expect(await review.innerText()).toContain("reviewer");
+    expect(await review.innerText()).not.toContain("first-worker");
+    expect(await review.innerText()).not.toMatch(/\blead\b/i);
+    await review.press("Enter");
+    await page.locator(".mm-preview").click();
+    const chips = page.locator("dialog[open] .mm-chips");
+    expect(await chips.innerText()).toContain("reviewer");
+    expect(await chips.innerText()).not.toContain("first-worker");
+    await page.close();
+  });
+
+  it("uses the active claim or final attempt and never credits an earlier worker for the current state", async () => {
+    const earlier: MapNode["segments"][number] = { kind: "work", start: 0, end: 1, status: "succeeded", by: "old-worker" };
+    const agent = (id: string, extra: Partial<MapNode>) => node(id, [], {
+      kind: "agent", route: { kind: "lead" }, owner: "lead agent", ...extra,
+    });
+    const nodes = [
+      agent("retry", { status: "ready", segments: [earlier, { kind: "wait", start: 2, status: "waiting" }] }),
+      agent("cache", { status: "cached", segments: [earlier, { kind: "cache", start: 2, end: 2, status: "cached" }] }),
+      agent("unclaimed", { segments: [earlier, { kind: "work", start: 2, end: 2, status: "succeeded" }] }),
+      agent("active", { status: "claimed", claimedBy: "new-worker", segments: [earlier, { kind: "work", start: 2, status: "running", by: "new-worker" }] }),
+      agent("failed", { status: "failed", segments: [earlier, { kind: "work", start: 2, end: 3, status: "failed", by: "new-worker" }] }),
+    ];
+    const page = await open(1060, 650, { ...serial, nodes });
+    for (const n of nodes) {
+      const card = page.locator(`[data-node="${n.id}"]`);
+      await card.press("Enter");
+      await page.locator(".mm-detail").getByRole("heading", { name: n.title!, exact: true }).waitFor();
+      for (const view of [card, page.locator(".mm-detail .mm-chips")]) {
+        const label = await view.innerText();
+        expect(label).not.toContain("old-worker");
+        if (n.id === "active" || n.id === "failed") expect(label).toContain("new-worker");
+      }
+    }
+    await page.close();
+  });
+
+  it.each([
+    { route: { kind: "role", role: "qa" } as const, owner: "role qa" },
+    { route: { kind: "team", team: "platform" } as const, owner: "team platform" },
+  ])("keeps $owner visible before and after a worker takes the assignment", async ({ route, owner }) => {
+    const agent = (status: string, extra: Partial<MapNode> = {}) => node(status, [], {
+      kind: "agent", status, route, owner, segments: [], ...extra,
+    });
+    const nodes = [
+      agent("pending"), agent("blocked"),
+      agent("claimed", { claimedBy: "worker-17" }),
+      agent("succeeded", { segments: [{ kind: "work", start: 1, end: 2, status: "succeeded", by: "worker-17" }] }),
+    ];
+    const page = await open(1060, 650, { ...serial, nodes });
+    for (const n of nodes) {
+      const card = page.locator(`[data-node="${n.id}"]`);
+      const hasWorker = n.status === "claimed" || n.status === "succeeded";
+      expect(await card.innerText()).toContain(hasWorker ? "worker-17" : owner);
+      await card.press("Enter");
+      const detail = page.locator(".mm-detail");
+      await detail.getByRole("heading", { name: n.title!, exact: true }).waitFor();
+      const labels = await detail.locator(".mm-chips").innerText();
+      expect(labels.split(owner)).toHaveLength(2);
+      if (hasWorker) expect(labels).toContain("worker-17");
+    }
+    await page.close();
+  });
+
   it("shows the node a Needs attention button points at on the first press, without changing the graph direction", async () => {
     const page = await open(1060, 550);
     await waitForDirection(page, "right");
@@ -345,6 +433,126 @@ describe("map view in a browser", () => {
     expect(await page.locator('[data-node="a"].p-member').count()).toBe(1);
     expect(await page.locator('[data-node="a"].p-lead').count()).toBe(0);
     expect(await page.locator(".mm-progress-key").textContent()).toContain("1 waiting for members");
+    await page.close();
+  });
+});
+
+describe("task detail dependencies and timing", () => {
+  it("follows direct links by keyboard and totals waits and active work across attempts", async () => {
+    const page = await open(390, 650, { ...serial, nodes: [
+      node("input", []), node("review", ["input"], {
+        kind: "agent", status: "claimed", claimedBy: "reviewer", segments: [
+          { kind: "wait", start: 0, end: 2, status: "waiting" },
+          { kind: "work", start: 2, end: 5, status: "failed", by: "previous" },
+          { kind: "wait", start: 10, end: 12, status: "waiting" },
+          { kind: "work", start: 12, status: "running", by: "reviewer" },
+        ],
+      }), node("publish", ["review"], { status: "pending" }),
+    ] });
+    await page.locator(".mm-row").filter({ hasText: "Step REVIEW" }).click();
+    await page.locator(".mm-preview").click();
+    const detail = page.locator("dialog[open]");
+    await detail.getByText("Across all attempts · Waiting 4.0s · Active 21.0s").waitFor();
+    await detail.getByRole("button", { name: /Step INPUT.*done/ }).press("Enter");
+    await detail.getByRole("heading", { name: "Step INPUT", exact: true }).waitFor();
+    await detail.getByRole("button", { name: /Step REVIEW.*working/ }).press("Enter");
+    await detail.getByRole("button", { name: /Step PUBLISH.*pending/ }).press("Enter");
+    await detail.getByRole("heading", { name: "Step PUBLISH", exact: true }).waitFor();
+    expect(await detail.locator("h2:focus").count()).toBe(1);
+    await page.close();
+  });
+});
+
+describe("node types in the narrow overview and timeline", () => {
+  it("keeps type and status visible and exposes the full timeline title and ID", async () => {
+    const title = "Review deployment configuration and release notes";
+    const page = await open(320, 640, { ...serial, nodes: [
+      node("check", []),
+      node("review", ["check"], { kind: "agent", title }),
+    ] });
+    for (const [id, kind] of [["check", "Task"], ["review", "Agent"]]) {
+      const badge = page.locator(`[data-task="${id}"] .mm-node-kind`);
+      expect(await badge.innerText()).toBe(kind);
+      expect(await badge.isVisible()).toBe(true);
+    }
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
+    for (const [name, id, kind] of [["Step CHECK", "check", "Task"], [title, "review", "Agent"]]) {
+      const label = `${name} (${id}) · ${kind} · done`;
+      const row = page.getByRole("button", { name: label, exact: true });
+      expect(await row.getAttribute("title")).toBe(label);
+      expect(await row.locator(".mm-node-kind").innerText()).toBe(kind);
+      const state = row.getByText("done", { exact: true });
+      expect(await state.isVisible()).toBe(true);
+      expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    expect(await page.locator(".mm-tl").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.close();
+  });
+});
+
+describe("finding graph nodes", () => {
+  it("cycles through title and ID matches without hiding dependencies or changing zoom", async () => {
+    const nodes = [
+      node("start", [], { title: "Verify inputs" }),
+      node("middle", ["start"]),
+      node("verify-output", ["middle"], { title: "Publish results" }),
+    ];
+    const page = await open(390, 650, { ...serial, nodes });
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    const input = page.getByRole("searchbox", { name: "Find node" });
+    const count = page.locator('.mm-find [role="status"]');
+    const selected = page.locator(".mm-node.sel");
+    await page.getByLabel("Zoom in").click();
+    await input.fill("VERIfy");
+    expect(await count.innerText()).toBe("2 matches");
+    await input.press("Shift+Enter");
+    expect(await selected.getAttribute("data-node")).toBe("verify-output");
+    await input.press("Enter");
+    expect(await selected.getAttribute("data-node")).toBe("start");
+    await page.getByRole("button", { name: "Previous match" }).click();
+    expect(await count.innerText()).toBe("2 of 2");
+    expect(await page.locator(".mm-node").count()).toBe(3);
+    expect(await page.locator(".mm-edges path").count()).toBe(2);
+
+    await page.evaluate((data) => {
+      const api = (window as unknown as { mshrMap: { mount: (el: Element | null, d: MapData) => void } }).mshrMap;
+      api.mount(document.getElementById("app"), data);
+    }, { ...serial, nodes: [node("start", [], { title: "Read inputs" }), ...nodes.slice(1)] });
+    expect(await count.innerText()).toBe("1 of 1");
+    await input.press("Enter");
+    expect(await selected.getAttribute("data-node")).toBe("verify-output");
+    await input.fill("missing");
+    expect(await count.innerText()).toBe("0 matches");
+    expect(await page.getByRole("button", { name: "Next match" }).isDisabled()).toBe(true);
+    await input.press("Escape");
+    expect(await input.inputValue()).toBe("");
+    expect(await selected.getAttribute("data-node")).toBe("verify-output");
+    expect(await page.getByTitle("Reset zoom").innerText()).toBe("110%");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.close();
+  });
+});
+
+describe("removed node dependencies", () => {
+  it("follows removed edges while shown and hides their links when filtered", async () => {
+    const removed = { status: "removed", removed: 1 };
+    const page = await open(1060, 650, { ...serial, nodes: [
+      node("live", []), node("a", ["live"], removed), node("b", ["a"], removed),
+    ] });
+    const detail = page.locator(".mm-detail");
+    const toggle = page.getByRole("checkbox", { name: "Show removed" });
+    await page.locator('[data-node="live"]').press("Enter");
+    expect(await detail.getByRole("heading", { name: /Needed by/ }).count()).toBe(0);
+    await toggle.check();
+    await detail.getByText("Rerun impact · 0 downstream").waitFor();
+    await detail.getByRole("button", { name: /Step A.*removed/ }).press("Enter");
+    await detail.getByRole("button", { name: /Step B.*removed/ }).press("Enter");
+    await detail.getByRole("heading", { name: "Needs · 1" }).waitFor();
+    await detail.getByRole("button", { name: /Step A.*removed/ }).press("Enter");
+    await detail.getByRole("button", { name: /Step LIVE.*done/ }).press("Enter");
+    await toggle.uncheck();
+    await detail.getByRole("heading", { name: "Step LIVE" }).waitFor();
+    expect(await detail.getByRole("button", { name: /Step A/ }).count()).toBe(0);
     await page.close();
   });
 });

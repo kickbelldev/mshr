@@ -89,7 +89,7 @@ function App({ data, controls }: { data: MapData; controls: Controls }) {
             : view === "Graph" ? <Graph {...shared} paths={paths} reveal={reveal} fullWidth={width} zoom={zoom} setZoom={setZoom} />
             : <Timeline {...shared} data={data} />}
         </section>
-        {sel && <Detail node={sel} data={data} paths={paths} onClose={close} onSelect={choose} />}
+        {sel && <Detail node={sel} visibleNodes={nodes} data={data} paths={paths} onClose={close} onSelect={choose} />}
       </div>
     </div>
   );
