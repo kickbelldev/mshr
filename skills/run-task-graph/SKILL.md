@@ -13,31 +13,39 @@ Check installation with `msh --version`. To install, run `npm install -g @mshr/c
 
 Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Give judgment calls to host `agent` nodes and put project commands in `run` nodes. The lead plans, dispatches, and collects the results in this graph.
 
+Give each node a short, distinct `title` in the user's language, including nodes added by a patch. Name the action and its subject so readers can follow the map without opening instructions. Keep IDs stable for commands and dependencies. For `each` templates, use a shared title and distinguish items in the ID. The title is copied literally.
+
 Create `mshr.yaml` at the project root, or pipe YAML or JSON into `msh plan -`. This example fixes a parser using an existing regression test. The contract and caller investigations run together. Implementation uses both findings. Two test suites then exercise the changed parser independently.
 
 ```yaml
 version: 1
 nodes:
   contract:
+    title: Check empty-field requirements
     agent: Read REQUEST.md and the parser tests. Summarize the expected empty-field behavior.
     inputs: [REQUEST.md, test/parser.test.mjs]
   callers:
+    title: Trace CLI consumers
     agent: Read cli.mjs and its tests. Report how the CLI exposes empty fields to users.
     inputs: [cli.mjs, test/cli.test.mjs]
   implement:
+    title: Fix empty-field parsing
     agent: Use both findings to fix empty-field parsing. Edit only parser.mjs.
     needs: [contract, callers]
     outputs: [parser.mjs]
   parser-tests:
+    title: Test the parser
     run: node --test test/parser.test.mjs
     needs: [implement]
     inputs: [parser.mjs, test/parser.test.mjs]
     fixes: implement
   cli-tests:
+    title: Check CLI output
     run: node --test test/cli.test.mjs
     needs: [implement]
     inputs: [parser.mjs, cli.mjs, test/cli.test.mjs]
   review:
+    title: Review parsing changes
     agent: Independently review the final parser against REQUEST.md and the CLI contract. Read both test summaries and report any uncovered regression.
     needs: [parser-tests, cli-tests]
     inputs: [REQUEST.md, parser.mjs, cli.mjs, "test/*.test.mjs"]
