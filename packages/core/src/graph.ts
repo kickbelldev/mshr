@@ -1,3 +1,4 @@
+import { undeclaredVars } from "./run-env.js";
 import { HOST, resolveRunner } from "./runners.js";
 import { shellQuote } from "./terminal.js";
 import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
@@ -97,6 +98,8 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     }
     if (node.outputs !== undefined && !(Array.isArray(node.outputs) && node.outputs.length > 0 && node.outputs.every((o) => typeof o === "string")))
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
+    if (node.envInputs !== undefined && !(Array.isArray(node.envInputs) && node.envInputs.every((n) => typeof n === "string" && /^[^=\0]+$/.test(n))))
+      errors.push({ node: id, message: "`envInputs` must be a list of environment variable names, without values" });
     if (node.optional !== undefined && typeof node.optional !== "boolean") errors.push({ node: id, message: "`optional` must be true or false" });
     if (node.model !== undefined && (typeof node.model !== "string" || node.model.trim() === "")) {
       errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
@@ -273,7 +276,7 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
       errors.push({ node: id, message: "node must be a map" });
       continue;
     }
-    const invalidList = (["inputs", "needs", "outputs"] as const).find((key) => {
+    const invalidList = (["inputs", "envInputs", "needs", "outputs"] as const).find((key) => {
       const value = node[key];
       return value !== undefined && (!Array.isArray(value) || value.some((item) => typeof item !== "string"));
     });
@@ -412,7 +415,7 @@ function changesThings(text: string): boolean {
 }
 
 const nodeFields = {
-  title: true, run: true, agent: true, needs: true, inputs: true, outputs: true, cwd: true, env: true,
+  title: true, run: true, agent: true, needs: true, inputs: true, outputs: true, cwd: true, env: true, envInputs: true,
   timeout: true, fingerprint: true, runner: true, team: true, role: true, review: true, reviewOf: true,
   askedBy: true, questionId: true, askedSession: true, askWaits: true, retries: true, report: true,
   fixes: true, result: true, planner: true, when: true, optional: true, model: true, vars: true, each: true,
@@ -450,6 +453,12 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     if (isDynamicEach(node.each)) continue;
     const missing = [...filesToRead(node.agent ?? "")].filter((f) => !(node.inputs ?? []).some((g) => globMatches(g, f)));
     if (missing.length > 0) out.push({ node: id, message: `the instruction reads ${missing.join(", ")}, which is not in inputs; editing ${missing.length > 1 ? "them" : "it"} will not rerun this node (its cached result is reused). Add ${missing.length > 1 ? "them" : "it"} to inputs` });
+  }
+  // 캐시하는 명령이 읽는 바깥 변수가 envInputs에 없으면, 값이 바뀌어도 지난 성공을 다시 쓴다.
+  for (const [id, node] of Object.entries(nodes)) {
+    if (node.run === undefined || node.inputs === undefined) continue;
+    const missing = undeclaredVars(node);
+    if (missing.length > 0) out.push({ node: id, message: `the command reads ${missing.map((name) => `$${name}`).join(", ")}, which is not in envInputs; changing ${missing.length > 1 ? "them" : "it"} will not rerun this node (its cached result is reused). Add envInputs: [${missing.join(", ")}]` });
   }
   // 출력을 읽는 agent 노드 앞의 fingerprint: exit — 출력이 바뀌어도 종료 코드가 같으면 agent 노드가 캐시로 넘어간다.
   for (const [id, node] of Object.entries(nodes)) {

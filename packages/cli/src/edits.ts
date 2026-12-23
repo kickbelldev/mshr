@@ -13,6 +13,7 @@ export function editOps(command: string, rest: string[], values: ReturnType<type
     if (values.needs !== undefined) node.needs = list(values.needs);
     if (values.inputs !== undefined) node.inputs = values.inputs;
     if (values.outputs !== undefined) node.outputs = values.outputs;
+    if (values["env-inputs"] !== undefined) node.envInputs = values["env-inputs"].flatMap((v) => list(v));
     if (values.cwd !== undefined) node.cwd = values.cwd;
     if (values.timeout !== undefined) node.timeout = Number(values.timeout);
     if (values.runner !== undefined) node.runner = values.runner;

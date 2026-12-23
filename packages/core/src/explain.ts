@@ -61,6 +61,10 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (before.cwd !== after.cwd) out.push("cwd changed");
   if (before.runner !== after.runner) out.push("the runner command changed");
   if (JSON.stringify(before.env) !== JSON.stringify(after.env)) out.push("env changed");
+  const be = new Map(before.envInputs);
+  const ae = new Map(after.envInputs);
+  const vars = [...new Set([...be.keys(), ...ae.keys()])].filter((name) => be.get(name) !== ae.get(name));
+  if (vars.length > 0) out.push(`environment variables changed: ${vars.join(", ")}`);
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null)) out.push("declared outputs changed");
   if ((before.model ?? null) !== (after.model ?? null)) out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
   if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv)) out.push("runner model settings changed");

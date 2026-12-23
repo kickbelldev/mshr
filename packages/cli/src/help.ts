@@ -39,7 +39,7 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
                [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
-               [--fingerprint exit] [--replace]
+               [--env-inputs NAME]... [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)

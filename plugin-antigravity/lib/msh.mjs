@@ -9159,6 +9159,7 @@ var CLI_OPTIONS = {
   needs: { type: "string" },
   inputs: { type: "string", multiple: true },
   outputs: { type: "string", multiple: true },
+  "env-inputs": { type: "string", multiple: true },
   usd: { type: "string" },
   runs: { type: "string" },
   clear: { type: "boolean" },
@@ -9386,6 +9387,62 @@ function finishCommands(task, target = {}) {
     done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
     fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`)
   };
+}
+
+// packages/core/dist/file-chunks.js
+import { createHash } from "node:crypto";
+import { closeSync, openSync, readSync } from "node:fs";
+function* fileChunks(path2) {
+  const fd = openSync(path2, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let n;
+    while ((n = readSync(fd, buffer, 0, buffer.length, null)) > 0)
+      yield buffer.subarray(0, n);
+  } finally {
+    closeSync(fd);
+  }
+}
+function sha256(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+function sha256File(path2, prefix) {
+  const hash = createHash("sha256");
+  if (prefix !== void 0)
+    hash.update(prefix);
+  for (const chunk of fileChunks(path2))
+    hash.update(chunk);
+  return hash.digest("hex");
+}
+
+// packages/core/dist/run-env.js
+function nodeEnv(node) {
+  const env = { ...process.env };
+  if (node.run !== void 0) {
+    delete env.MSHR_GRAPH;
+    delete env.MSHR_ROOT;
+  }
+  return { ...env, ...node.env };
+}
+function hashEnvInputs(node) {
+  const env = nodeEnv(node);
+  return [...new Set(node.envInputs ?? [])].sort().map((name) => {
+    const value = env[name];
+    return [name, value === void 0 ? null : sha256(value)];
+  });
+}
+var AMBIENT_VARS = /* @__PURE__ */ new Set(["HOME", "IFS", "LINENO", "OLDPWD", "OPTARG", "OPTIND", "PATH", "PPID", "PWD", "RANDOM", "SECONDS", "SHELL", "TMPDIR", "USER"]);
+function undeclaredVars(node) {
+  const blankEscapes = (text4) => text4.replace(/\\[^]/g, " ");
+  const text3 = (node.run ?? "").replace(/"(?:\\[^]|[^"\\])*"|'[^']*'|\\[^]/g, (m) => m.startsWith('"') ? blankEscapes(m) : " ");
+  const known = /* @__PURE__ */ new Set([...AMBIENT_VARS, ...Object.keys(node.env ?? {}), ...node.envInputs ?? []]);
+  for (const m of text3.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)\+?=|\bfor\s+([A-Za-z_]\w*)/g))
+    known.add(m[1] ?? m[2]);
+  for (const m of text3.matchAll(/\bread\s+([^;&|\n]+)/g))
+    for (const name of m[1].split(/\s+/))
+      known.add(name);
+  const used2 = [...text3.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map((m) => m[1]);
+  return [...new Set(used2)].filter((name) => !known.has(name) && !name.startsWith("MSHR_"));
 }
 
 // packages/core/dist/summary-limit.js
@@ -9751,6 +9808,8 @@ function validateGraph(graph) {
     }
     if (node.outputs !== void 0 && !(Array.isArray(node.outputs) && node.outputs.length > 0 && node.outputs.every((o) => typeof o === "string")))
       errors.push({ node: id, message: "`outputs` must be a non-empty list of file globs (relative to the project root)" });
+    if (node.envInputs !== void 0 && !(Array.isArray(node.envInputs) && node.envInputs.every((n) => typeof n === "string" && /^[^=\0]+$/.test(n))))
+      errors.push({ node: id, message: "`envInputs` must be a list of environment variable names, without values" });
     if (node.optional !== void 0 && typeof node.optional !== "boolean")
       errors.push({ node: id, message: "`optional` must be true or false" });
     if (node.model !== void 0 && (typeof node.model !== "string" || node.model.trim() === "")) {
@@ -9922,7 +9981,7 @@ function expandTemplates(graph) {
       errors.push({ node: id, message: "node must be a map" });
       continue;
     }
-    const invalidList = ["inputs", "needs", "outputs"].find((key) => {
+    const invalidList = ["inputs", "envInputs", "needs", "outputs"].find((key) => {
       const value = node[key];
       return value !== void 0 && (!Array.isArray(value) || value.some((item) => typeof item !== "string"));
     });
@@ -10046,6 +10105,7 @@ var nodeFields = {
   outputs: true,
   cwd: true,
   env: true,
+  envInputs: true,
   timeout: true,
   fingerprint: true,
   runner: true,
@@ -10102,6 +10162,13 @@ function planWarnings(graph) {
     const missing = [...filesToRead(node.agent ?? "")].filter((f) => !(node.inputs ?? []).some((g) => globMatches(g, f)));
     if (missing.length > 0)
       out.push({ node: id, message: `the instruction reads ${missing.join(", ")}, which is not in inputs; editing ${missing.length > 1 ? "them" : "it"} will not rerun this node (its cached result is reused). Add ${missing.length > 1 ? "them" : "it"} to inputs` });
+  }
+  for (const [id, node] of Object.entries(nodes)) {
+    if (node.run === void 0 || node.inputs === void 0)
+      continue;
+    const missing = undeclaredVars(node);
+    if (missing.length > 0)
+      out.push({ node: id, message: `the command reads ${missing.map((name) => `$${name}`).join(", ")}, which is not in envInputs; changing ${missing.length > 1 ? "them" : "it"} will not rerun this node (its cached result is reused). Add envInputs: [${missing.join(", ")}]` });
   }
   for (const [id, node] of Object.entries(nodes)) {
     if (node.run === void 0 || node.fingerprint !== "exit")
@@ -10486,19 +10553,19 @@ import { randomUUID as randomUUID4 } from "node:crypto";
 import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, readdirSync, realpathSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
 
 // packages/core/dist/journal.js
-import { appendFileSync, closeSync, existsSync as existsSync2, fstatSync, openSync, readFileSync as readFileSync4, readSync, statSync as statSync2 } from "node:fs";
+import { appendFileSync, closeSync as closeSync2, existsSync as existsSync2, fstatSync, openSync as openSync2, readFileSync as readFileSync4, readSync as readSync2, statSync as statSync2 } from "node:fs";
 function appendEvent(path2, event) {
   const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
-  const fd = openSync(path2, "a+");
+  const fd = openSync2(path2, "a+");
   try {
     const { size } = fstatSync(fd);
     const last2 = Buffer.alloc(1);
     if (size)
-      readSync(fd, last2, 0, 1, size - 1);
+      readSync2(fd, last2, 0, 1, size - 1);
     const separator = size && last2[0] !== 10 ? "\n" : "";
     appendFileSync(fd, separator + line + "\n");
   } finally {
-    closeSync(fd);
+    closeSync2(fd);
   }
 }
 var EventReader = class {
@@ -10563,7 +10630,7 @@ var EventReader = class {
     }
     let fd;
     try {
-      fd = openSync(this.path, "r");
+      fd = openSync2(this.path, "r");
     } catch (error) {
       if (error.code !== "ENOENT")
         throw error;
@@ -10611,14 +10678,14 @@ var EventReader = class {
         this.parseInto(chunk.toString("utf8", end), out);
       return out;
     } finally {
-      closeSync(fd);
+      closeSync2(fd);
     }
   }
   readRange(fd, position, size) {
     const buffer = Buffer.allocUnsafe(size);
     let length = 0;
     while (length < buffer.length) {
-      const n = readSync(fd, buffer, length, buffer.length - length, position + length);
+      const n = readSync2(fd, buffer, length, buffer.length - length, position + length);
       if (n <= 0)
         break;
       length += n;
@@ -10793,32 +10860,6 @@ var Store = class _Store {
       writeFileSync3(this.logPath(id), "");
   }
 };
-
-// packages/core/dist/file-chunks.js
-import { createHash } from "node:crypto";
-import { closeSync as closeSync2, openSync as openSync2, readSync as readSync2 } from "node:fs";
-function* fileChunks(path2) {
-  const fd = openSync2(path2, "r");
-  try {
-    const buffer = Buffer.allocUnsafe(64 * 1024);
-    let n;
-    while ((n = readSync2(fd, buffer, 0, buffer.length, null)) > 0)
-      yield buffer.subarray(0, n);
-  } finally {
-    closeSync2(fd);
-  }
-}
-function sha256(data) {
-  return createHash("sha256").update(data).digest("hex");
-}
-function sha256File(path2, prefix) {
-  const hash = createHash("sha256");
-  if (prefix !== void 0)
-    hash.update(prefix);
-  for (const chunk of fileChunks(path2))
-    hash.update(chunk);
-  return hash.digest("hex");
-}
 
 // packages/core/dist/review-target.js
 import { execFileSync as execFileSync3 } from "node:child_process";
@@ -11715,6 +11756,8 @@ function keyMaterial(root, node, depOutputs2, runner = null, id, review) {
     cwd: node.cwd ?? null,
     runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,
+    // 선언이 없으면 키를 예전과 같게 둔다.
+    ...node.envInputs?.length ? { envInputs: hashEnvInputs(node) } : {},
     deps: Object.entries(depOutputs2).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
     ...result ? { result } : {},
@@ -13143,6 +13186,11 @@ function diffMaterial(before, after) {
     out.push("the runner command changed");
   if (JSON.stringify(before.env) !== JSON.stringify(after.env))
     out.push("env changed");
+  const be = new Map(before.envInputs);
+  const ae = new Map(after.envInputs);
+  const vars = [.../* @__PURE__ */ new Set([...be.keys(), ...ae.keys()])].filter((name) => be.get(name) !== ae.get(name));
+  if (vars.length > 0)
+    out.push(`environment variables changed: ${vars.join(", ")}`);
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null))
     out.push("declared outputs changed");
   if ((before.model ?? null) !== (after.model ?? null))
@@ -14166,15 +14214,10 @@ function execCommand(store, id, node, key, exec) {
       let stdinFd;
       try {
         stdinFd = exec.stdinFile ? openSync4(exec.stdinFile, "r") : void 0;
-        const env = { ...process.env };
-        if (!exec.agent) {
-          delete env.MSHR_GRAPH;
-          delete env.MSHR_ROOT;
-        }
         child = spawn(exec.command, {
           shell: true,
           cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-          env: { ...env, ...node.env, ...exec.env },
+          env: { ...nodeEnv(node), ...exec.env },
           stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
           // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
           detached: process.platform !== "win32"
@@ -18011,6 +18054,8 @@ function editOps(command, rest, values) {
       node.inputs = values.inputs;
     if (values.outputs !== void 0)
       node.outputs = values.outputs;
+    if (values["env-inputs"] !== void 0)
+      node.envInputs = values["env-inputs"].flatMap((v) => list(v));
     if (values.cwd !== void 0)
       node.cwd = values.cwd;
     if (values.timeout !== void 0)
@@ -18502,7 +18547,7 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
                [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
-               [--fingerprint exit] [--replace]
+               [--env-inputs NAME]... [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)

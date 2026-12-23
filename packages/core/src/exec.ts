@@ -1,6 +1,7 @@
 import { reviewKeyMatches } from "./cache-reuse.js";
 import { listFiles } from "./explain.js";
 import { watchInputs } from "./input-watch.js";
+import { nodeEnv } from "./run-env.js";
 import { limitSummary } from "./summary-limit.js";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -109,17 +110,10 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       let stdinFd: number | undefined;
       try {
         stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
-        // 일반 명령이 실행하는 CLI와 테스트가 부모의 그래프를 열지 않게 한다.
-        // 헤드리스 에이전트는 작업 중인 그래프를 유지한다. 명시한 node.env는 둘 다 존중한다.
-        const env = { ...process.env };
-        if (!exec.agent) {
-          delete env.MSHR_GRAPH;
-          delete env.MSHR_ROOT;
-        }
         child = spawn(exec.command, {
           shell: true,
           cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
-          env: { ...env, ...node.env, ...exec.env },
+          env: { ...nodeEnv(node), ...exec.env },
           stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
           // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
           detached: process.platform !== "win32",

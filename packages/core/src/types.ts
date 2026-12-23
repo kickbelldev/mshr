@@ -18,6 +18,8 @@ export interface NodeSpec {
   outputs?: string[];
   cwd?: string;
   env?: Record<string, string>;
+  /** 결과에 영향을 주는 바깥 환경 변수의 이름 (예: NODE_ENV). 값이 바뀌면 다시 실행한다. */
+  envInputs?: string[];
   /** run 노드 제한 시간(초). */
   timeout?: number;
   /**

@@ -18,6 +18,7 @@ export const CLI_OPTIONS = {
   needs: { type: "string" },
   inputs: { type: "string", multiple: true },
   outputs: { type: "string", multiple: true },
+  "env-inputs": { type: "string", multiple: true },
   usd: { type: "string" },
   runs: { type: "string" },
   clear: { type: "boolean" },

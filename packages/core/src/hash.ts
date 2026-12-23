@@ -5,6 +5,7 @@ import { globSync } from "tinyglobby";
 import { runnerModelEnv } from "./model.js";
 import type { ResolvedRunner } from "./runners.js";
 import { resultSpec } from "./result-spec.js";
+import { hashEnvInputs } from "./run-env.js";
 import type { NodeSpec } from "./types.js";
 
 export { sha256, sha256File } from "./file-chunks.js";
@@ -40,6 +41,8 @@ export interface KeyMaterial {
   cwd: string | null;
   runner: string | null;
   env: [string, string][] | null;
+  /** envInputs에 적은 변수와 값의 해시 (없는 변수는 null). */
+  envInputs?: [string, string | null][];
   deps: [string, string][];
   inputs: [string, string][];
   outputs?: string[];
@@ -114,6 +117,8 @@ export function keyMaterial(
     cwd: node.cwd ?? null,
     runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,
+    // 선언이 없으면 키를 예전과 같게 둔다.
+    ...(node.envInputs?.length ? { envInputs: hashEnvInputs(node) } : {}),
     deps: Object.entries(depOutputs).sort(),
     inputs: hashInputs(root, node.inputs ?? []),
     ...(result ? { result } : {}),

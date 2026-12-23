@@ -75,6 +75,7 @@ nodes:
 | `cwd`, `env` | 일반 run은 부모의 MSHR_ROOT·MSHR_GRAPH를 제거한 뒤 명시한 env, 실행별 MSHR_NODE·MSHR_RESULT·MSHR_UPSTREAM 순으로 적용한다. 헤드리스 에이전트는 그래프 환경을 유지한다. 이 변경 전의 run 캐시는 runEnv로 구별한다. |
 | `timeout` | run 노드 제한 시간(초). |
 | `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. 출력을 읽는 하위 agent 노드 앞에서는 쓰지 않는다(`msh plan`이 경고한다). |
+| `envInputs` | 결과에 영향을 주는 바깥 환경 변수의 이름 목록. 아래 5절 캐시 참고. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
 그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 README의 노드 필드 표에 있다.
@@ -365,6 +366,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 - 상위 출력 해시와 하위 노드의 나머지 키 재료가 모두 같을 때 재사용한다.
 - run 노드의 출력 해시는 종료 코드 + stdout/stderr 기준(`fingerprint: exit`면 종료 코드만). 기본 로그 방식에서 report를 지정하면 선택한 요약도 반영한다. 결과(`result`)가 있으면 그것도 넣는다.
 - run 노드가 도는 동안 `inputs`에 걸리는 파일이 바뀌면(바꿨다가 되돌린 것도 포함) 성공은 기록하되 캐시하지 않고, 요약에 바뀐 파일을 적는다. 시작할 때의 내용으로 만든 키에 다른 내용의 결과가 붙지 않게 하기 위해서다. 노드가 스스로 쓰는 `outputs`는 뺀다. 판정은 `core/input-watch.ts`가 한다. agent 노드는 자기 입력을 직접 고칠 수 있어 이 검사를 하지 않는다.
+- 명령이 받는 환경은 `core/run-env.ts`가 정하고 실행과 캐시 키가 함께 쓴다. `envInputs`에 적은 변수는 값의 해시가 키에 들어간다. 워커가 이미 돌고 있으면 새 `msh run`을 부른 셸이 아니라 워커가 시작할 때 받은 환경을 쓴다. `msh plan`은 캐시하는 명령이 `$이름`으로 읽는데 `envInputs`에도 `env`에도 없는 변수를 알려 준다. 스크립트가 안에서 읽는 변수는 찾지 못한다.
 - run 노드는 `inputs`를 선언했을 때만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
 - agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세, 브리프)은 `inputs`에 적어야 그 파일이 바뀔 때 다시 돈다. `msh plan`이 "per SPEC.md"처럼 읽으라는 파일이 `inputs`에 없으면 알려 준다.
 - `outputs`(산출물 파일 glob)를 선언하면: 성공했는데 걸리는 파일이 없으면 실패로 보고, 파일 내용 해시를 출력 해시에 넣어 로그가 같아도 산출물이 바뀌면 아래 노드가 다시 돌고, 캐시 적중이어도 지금 파일이 그때와 다르거나 지워졌으면 다시 실행한다. 캐시는 산출물 자체를 저장하거나 되살리지 않는다(빌드 시스템의 원격 캐시와 다른 점).
