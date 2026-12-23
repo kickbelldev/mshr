@@ -1,11 +1,13 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { completeAgent } from "./agent.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claimNext, completeAgent } from "./agent.js";
+import { transition } from "./assign.js";
 import { claimForClient, claimOneForClient, clientWorking, parseSubagent, pickSubagent, type ClientConnector } from "./client.js";
 import { finishCommands, mshCommand } from "./commands.js";
 import { runWorker } from "./engine.js";
+import { describeSignal } from "./members.js";
 import { runnerModelEnv } from "./model.js";
 import { deriveState, holderOf } from "./state.js";
 import { Store } from "./store.js";
@@ -113,6 +115,50 @@ describe("handing lead nodes to a client's subagents", () => {
     completeAgent(store, "b", { claim: b.claim, summary: "did b", result: { n: 1 } });
     await runWorker(store, { pollMs: 20 });
     expect(deriveState(store.events()).nodes.get("after")?.status).toBe("ready");
+  });
+});
+
+describe("a subagent that ends without a result", () => {
+  const MIN = 60_000;
+  afterEach(() => vi.useRealTimers());
+
+  it("wakes the lead once after 10 minutes and again each time the held time doubles", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "A" }, b: { run: "true", needs: ["a"] } } } });
+    store.append({ type: "ready", id: "a", key: "a" });
+    const [a] = claimForClient(store, "claude-code");
+    const at = (min: number) => {
+      vi.setSystemTime(t0 + min * MIN);
+      return pollWait(store, store.events().length, Date.now() + MIN);
+    };
+    expect(at(9)).toBeNull();
+    const first = at(11)!;
+    expect(first.reason).toBe("long-claim");
+    expect(first.signals).toMatchObject([{ kind: "long-claim", node: "a", client: "claude-code", heldSec: 660 }]);
+    // 배정은 그대로이고, 토큰은 내보내지 않는다.
+    expect(first.state.nodes.get("a")).toMatchObject({ status: "claimed", claimToken: a!.claim });
+    expect(JSON.stringify(first.signals)).not.toContain(a!.claim);
+    expect(describeSignal(first.signals[0]!)).toContain("held by a claude-code subagent for 11m");
+    expect(at(19)).toBeNull();
+    expect(at(21)?.reason).toBe("long-claim");
+    expect(at(39)).toBeNull();
+    expect(at(41)?.reason).toBe("long-claim");
+
+    // 다시 넘긴 배정은 처음부터 센다.
+    transition(store, { type: "revoke", ids: ["a"], reason: "test" });
+    claimForClient(store, "claude-code");
+    expect(at(50)).toBeNull();
+    expect(at(52)?.reason).toBe("long-claim");
+  });
+
+  it("does not report nodes the lead holds itself", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "A" } } } });
+    store.append({ type: "ready", id: "a", key: "a" });
+    claimNext(store);
+    vi.setSystemTime(Date.now() + 60 * MIN);
+    expect(pollWait(store, store.events().length, Date.now() + MIN)?.reason).toBe("idle");
   });
 });
 

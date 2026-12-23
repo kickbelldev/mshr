@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -30,11 +30,18 @@ export function statusJson(state: GraphState) {
             ...(route ? { route, owner: ownerLabel(route) } : {}),
             ...(ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
             ...(ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}),
+            ...(ns.status === "claimed" && ns.claimedAt ? { claimedAt: ns.claimedAt } : {}),
           },
         ];
       }),
     ),
   };
+}
+
+/** 쥔 지 1분이 넘은 배정의 시간. 끝나지 않는 배정이 상태 표에서 보이게 한다. */
+function heldFor(ns: NodeState): string {
+  const min = ns.claimedAt ? Math.floor((Date.now() - Date.parse(ns.claimedAt)) / 60_000) : 0;
+  return min >= 1 ? ` (${min}m)` : "";
 }
 
 export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: string): string {
@@ -51,7 +58,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
-      const who = holderOf(ns) ? `${holderOf(ns)}: ` : node.agent !== undefined ? `${ownerLabel(routeOf(state.graph!, node))}: ` : "";
+      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}: ` : node.agent !== undefined ? `${ownerLabel(routeOf(state.graph!, node))}: ` : "";
       detail = `${who}${oneLine(node.agent ?? "")}`;
     }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;

@@ -13752,6 +13752,7 @@ function bootPrompt(name, team, roles, owns, worktree) {
   ].filter(Boolean).join(" ");
 }
 var ASK_STALL_MS = 6e4;
+var LONG_CLAIM_MS = 10 * 6e4;
 function signalKey(s) {
   switch (s.kind) {
     case "unassigned":
@@ -13768,6 +13769,8 @@ function signalKey(s) {
       return `idle-members:${s.members.join(",")}`;
     case "stuck-ask":
       return `stuck-ask:${s.node}:${s.deadlock ? "deadlock" : "slow"}`;
+    case "long-claim":
+      return `long-claim:${s.node}:${s.claimedAt}:${s.level}`;
   }
 }
 function orgSignals(state, members, touched = [], now = Date.now()) {
@@ -13821,7 +13824,7 @@ function orgSignals(state, members, touched = [], now = Date.now()) {
     if (idle.length > 0)
       signals.push({ kind: "idle-members", members: idle });
   }
-  signals.push(...stuckAsks(state, live, now));
+  signals.push(...stuckAsks(state, live, now), ...longClaims(state, now));
   for (const t of touched) {
     if (t.outside.length > 0)
       signals.push({ kind: "boundary", node: t.node, team: t.team, files: t.outside });
@@ -13852,6 +13855,17 @@ function stuckAsks(state, live, now) {
   }
   return out;
 }
+function longClaims(state, now) {
+  return [...state.nodes].flatMap(([node, ns]) => {
+    if (ns.status !== "claimed" || !ns.claimClient || !ns.claimedAt)
+      return [];
+    const age = now - Date.parse(ns.claimedAt);
+    if (!(age >= LONG_CLAIM_MS))
+      return [];
+    const level = Math.floor(Math.log2(age / LONG_CLAIM_MS));
+    return [{ kind: "long-claim", node, client: ns.claimClient, claimedAt: ns.claimedAt, heldSec: Math.floor(age / 1e3), level }];
+  });
+}
 function describeSignal(s) {
   const command = mshCommand();
   switch (s.kind) {
@@ -13869,6 +13883,8 @@ function describeSignal(s) {
       return `members with nothing left in their team: ${s.members.join(", ")} (${command} move <member> --team <t> to help elsewhere, or ${command} members down <member>)`;
     case "stuck-ask":
       return s.deadlock ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: ${command} next ${s.node}, then the ${command} done command it prints)` : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with ${command} next ${s.node}, or ${command} members up --role ${s.role})`;
+    case "long-claim":
+      return `node ${s.node} has been held by a ${s.client} subagent for ${Math.floor(s.heldSec / 60)}m without a result. Check that subagent: if it is still working, keep waiting; if it ended, finish the node with the done or fail command from its task (with that claim token), or put it back with ${command} release ${s.node}`;
   }
 }
 function dirtyFiles(root) {
@@ -15544,7 +15560,7 @@ function pollWait(store, start, deadline, warn) {
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
   if (signals.length > 0)
-    reason = "org";
+    reason = signals.every((s) => s.kind === "long-claim") ? "long-claim" : "org";
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason)
     return null;
@@ -15918,11 +15934,16 @@ function statusJson(state) {
           summary: ns.summary,
           ...route ? { route, owner: ownerLabel(route) } : {},
           ...ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {},
-          ...ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}
+          ...ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {},
+          ...ns.status === "claimed" && ns.claimedAt ? { claimedAt: ns.claimedAt } : {}
         }
       ];
     }))
   };
+}
+function heldFor(ns) {
+  const min = ns.claimedAt ? Math.floor((Date.now() - Date.parse(ns.claimedAt)) / 6e4) : 0;
+  return min >= 1 ? ` (${min}m)` : "";
 }
 function renderStatus(state, events, graph) {
   if (!state.graph)
@@ -15940,7 +15961,7 @@ function renderStatus(state, events, graph) {
     if (ns.status === "blocked")
       detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      const who = holderOf(ns) ? `${holderOf(ns)}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
+      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
       detail = `${who}${oneLine(node.agent ?? "")}`;
     } else if (ns.status === "running" && ns.startedAt)
       detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
@@ -16550,7 +16571,8 @@ export default workflow(
         return { reason, failedRequired };
       }));
       if (reason === "done") return "all nodes finished";
-      if (reason === "timeout") continue;
+      // long-claim: another lead's subagent holds the node; this workflow settles its own claims in the round that made them.
+      if (reason === "timeout" || reason === "long-claim") continue;
       if (reason === "failed" || reason === "idle") {
         if (failedRequired.length === 0) return yield* stop("msh wait stopped: nothing is running and nothing can start");
         const answer = yield* ask(\`failed/\${round}\`, {
@@ -18391,6 +18413,8 @@ function reasonText(reason) {
       return "nothing is running and nothing can start";
     case "org":
       return `the team setup needs a decision (see signals). check: ${mshCommand("org")}`;
+    case "long-claim":
+      return "a subagent has held its node for a long time (see below)";
     case "budget":
       return `the budget is used up; new agent runs are on hold. raise it (${mshCommand("budget")} --usd n / --runs n) or stop`;
     default:

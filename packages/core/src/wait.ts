@@ -20,7 +20,7 @@ export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" 
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
 
-export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "timeout";
+export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "long-claim" | "timeout";
 
 /**
  * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
@@ -105,7 +105,8 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
   let reason = waitReason(state, events, start, idle);
   const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
-  if (signals.length > 0) reason = "org";
+  // 오래 쥔 배정만 있으면 팀 구성 문제가 아니다: 리드가 볼 것은 서브에이전트다.
+  if (signals.length > 0) reason = signals.every((s) => s.kind === "long-claim") ? "long-claim" : "org";
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason) return null;
   const first = (currentPlan(events)?.index ?? -1) + 1;

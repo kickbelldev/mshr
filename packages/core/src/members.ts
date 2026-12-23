@@ -196,10 +196,18 @@ export type Signal =
    * 질문(msh ask)을 아무도 가져가지 않은 채 오래 둠. answerers는 답할 수 있는데 바쁜 멤버.
    * deadlock이면 답할 수 있는 멤버가 모두 자기 질문의 답을 기다리는 중이라 기다려도 풀리지 않는다.
    */
-  | { kind: "stuck-ask"; node: string; asker: string; role: string; waitingSec: number; answerers: string[]; deadlock: boolean };
+  | { kind: "stuck-ask"; node: string; asker: string; role: string; waitingSec: number; answerers: string[]; deadlock: boolean }
+  /**
+   * 클라이언트 서브에이전트에게 넘긴 배정이 오래 끝나지 않음. 서브에이전트가 살아 있는지는 클라이언트만 알아서,
+   * msh는 멈췄다고 판정하지 않고 쥔 시간만 알린다. level은 알림 차수 (쥔 시간이 두 배가 될 때마다 1씩 오른다).
+   */
+  | { kind: "long-claim"; node: string; client: string; claimedAt: string; heldSec: number; level: number };
 
 /** 질문이 이만큼 준비된 채로 남으면 리드에게 알린다. */
 export const ASK_STALL_MS = 60_000;
+
+/** 클라이언트 서브에이전트가 노드를 이만큼 쥐고 있으면 리드에게 알린다. 그 뒤로는 쥔 시간이 두 배가 될 때마다 다시 알린다. */
+export const LONG_CLAIM_MS = 10 * 60_000;
 
 /** 신호를 같은 상태로 되풀이 알리지 않기 위한 키. */
 export function signalKey(s: Signal): string {
@@ -218,6 +226,8 @@ export function signalKey(s: Signal): string {
       return `idle-members:${s.members.join(",")}`;
     case "stuck-ask":
       return `stuck-ask:${s.node}:${s.deadlock ? "deadlock" : "slow"}`;
+    case "long-claim":
+      return `long-claim:${s.node}:${s.claimedAt}:${s.level}`;
   }
 }
 
@@ -282,7 +292,7 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
     if (idle.length > 0) signals.push({ kind: "idle-members", members: idle });
   }
 
-  signals.push(...stuckAsks(state, live, now));
+  signals.push(...stuckAsks(state, live, now), ...longClaims(state, now));
 
   for (const t of touched) {
     if (t.outside.length > 0) signals.push({ kind: "boundary", node: t.node, team: t.team, files: t.outside });
@@ -315,6 +325,17 @@ function stuckAsks(state: GraphState, live: [string, MemberInfo][], now: number)
   return out;
 }
 
+/** 오래 끝나지 않은 클라이언트 서브에이전트의 배정. 멤버의 배정은 터미널로 살아 있는지 확인하므로 여기서 보지 않는다. */
+function longClaims(state: GraphState, now: number): Signal[] {
+  return [...state.nodes].flatMap(([node, ns]): Signal[] => {
+    if (ns.status !== "claimed" || !ns.claimClient || !ns.claimedAt) return [];
+    const age = now - Date.parse(ns.claimedAt);
+    if (!(age >= LONG_CLAIM_MS)) return [];
+    const level = Math.floor(Math.log2(age / LONG_CLAIM_MS));
+    return [{ kind: "long-claim", node, client: ns.claimClient, claimedAt: ns.claimedAt, heldSec: Math.floor(age / 1000), level }];
+  });
+}
+
 export function describeSignal(s: Signal): string {
   const command = mshCommand();
   switch (s.kind) {
@@ -336,6 +357,8 @@ export function describeSignal(s: Signal): string {
       return s.deadlock
         ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: ${command} next ${s.node}, then the ${command} done command it prints)`
         : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with ${command} next ${s.node}, or ${command} members up --role ${s.role})`;
+    case "long-claim":
+      return `node ${s.node} has been held by a ${s.client} subagent for ${Math.floor(s.heldSec / 60)}m without a result. Check that subagent: if it is still working, keep waiting; if it ended, finish the node with the done or fail command from its task (with that claim token), or put it back with ${command} release ${s.node}`;
   }
 }
 

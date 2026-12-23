@@ -93,6 +93,7 @@ For work the lead performs directly, use `msh next [id]` without `--client`. Per
 | `agent node ready` | Dispatch ready nodes as above. |
 | `a node failed` | Inspect `msh show <id> --log` and correct the responsible node in this graph. |
 | `still running (timeout)` | Call `msh wait` again. Set `--timeout <sec>` to fit the shell tool's limit. |
+| `a subagent has held its node for a long time` | Check that subagent in your client. If it is still working, call `msh wait` again. If it ended, complete its assignment with the original command, or put it back with its `releaseCommand`. |
 | `all nodes finished` | Check the recorded review, findings, and required checks against the user's completion criteria. |
 | `the budget is used up` | Set an authorized budget with `msh budget --usd n` or report what was spent. |
 | `nothing is running and nothing can start` | Inspect failures and claimed nodes with `msh status`. |

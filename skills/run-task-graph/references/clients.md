@@ -29,6 +29,8 @@ Start one subagent per task, all in the same turn (one message with every call) 
 
 Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows the assignment as `claimed` by `<client> subagent` as soon as it is claimed. Starting the worker requires the client call below.
 
+msh cannot see whether a subagent is still alive, so `msh wait` reports a node its subagent has held for 10 minutes, then again each time that doubles (20, 40, ...). It leaves the assignment alone: check the subagent, and keep waiting if it is still working.
+
 If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from the original assignment: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
 
 ## Claude Code

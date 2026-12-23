@@ -380,6 +380,8 @@ function reasonText(reason: string): string {
       return "nothing is running and nothing can start";
     case "org":
       return `the team setup needs a decision (see signals). check: ${mshCommand("org")}`;
+    case "long-claim":
+      return "a subagent has held its node for a long time (see below)";
     case "budget":
       return `the budget is used up; new agent runs are on hold. raise it (${mshCommand("budget")} --usd n / --runs n) or stop`;
     default:

@@ -181,7 +181,8 @@ export default workflow(
         return { reason, failedRequired };
       }));
       if (reason === "done") return "all nodes finished";
-      if (reason === "timeout") continue;
+      // long-claim: another lead's subagent holds the node; this workflow settles its own claims in the round that made them.
+      if (reason === "timeout" || reason === "long-claim") continue;
       if (reason === "failed" || reason === "idle") {
         if (failedRequired.length === 0) return yield* stop("msh wait stopped: nothing is running and nothing can start");
         const answer = yield* ask(\`failed/\${round}\`, {
