@@ -239,9 +239,10 @@ export const graphCommands: Record<string, CommandHandler> = {
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, signals, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, signals, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
-        out(`${reasonText(reason)}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
+        const slot = waitingForSlot.length ? `\nready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
+        out(`${reasonText(reason)}${slot}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, ...statusJson(state) });
         return 0;
       }
       await sleep(200);

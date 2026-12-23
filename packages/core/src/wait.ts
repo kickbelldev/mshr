@@ -2,12 +2,11 @@ import { currentPlan, eventsSincePlan } from "./plan.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFile } from "./atomic-file.js";
-import { clientWorking } from "./client.js";
+import { clientSlotsFull, clientWorking, readyLeadNodes } from "./client.js";
 import { writeCursor } from "./cursor.js";
 import { type TimedEvent } from "./events.js";
 import { workerStatus } from "./worker-file.js";
 import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord } from "./members.js";
-import { routeOf } from "./runners.js";
 import { loadMembers } from "./session.js";
 import { hasPendingReshape, hasPendingWork } from "./reshape.js";
 import { deriveState, isOk, isRequiredFailure, type GraphState } from "./state.js";
@@ -23,20 +22,14 @@ export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" 
 export type WaitReason = "agent" | "failed" | "done" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
 
 /**
- * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
- * 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것은 새 소식이 아니므로 깨우지 않는다 (msh status에는 보인다).
+ * events[start..]에서 리드가 아직 못 들은 소식(필수 노드의 실패, 실패한 모양 변경, 예산 상한)과 그 이벤트 위치.
+ * 이미 풀린 실패는 뺀다. 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것도 새 소식이 아니다 (msh status에는 보인다).
  */
-export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
+function unreadNews(state: GraphState, events: TimedEvent[], start: number): { reason: "failed" | "budget"; index: number }[] {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
-  const newEvents = events.slice(start);
-  // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다.
-  const graph = state.graph;
-  const hostReady = [...state.nodes].some(
-    ([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]!).kind === "lead",
-  );
-  if (hostReady) return "agent";
-  // 자동 재시도 중인 노드는 알리지 않는다.
+  // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다. 자동 재시도 중인 노드도 알리지 않는다.
+  const required = (id: string) => isRequiredFailure(state.graph, state.nodes, id);
   const repeat = (i: number): boolean => {
     const e = events[i]!;
     if (e.type !== "finish") return false;
@@ -46,15 +39,23 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
     }
     return false;
   };
-  const freshFailure = newEvents.some(
-    (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state.graph, state.nodes, e.id) && !repeat(start + k),
-  );
-  const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
-  const stoppedNode = newEvents.some((e) => e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && isRequiredFailure(state.graph, state.nodes, id)));
-  if (freshFailure || stoppedNode || freshReshapeFailure) {
-    return "failed";
+  const news: ReturnType<typeof unreadNews> = [...state.failedReshapeIndex.values()].filter((i) => i >= start).map((index) => ({ reason: "failed", index }));
+  for (let index = start; index < events.length; index++) {
+    const e = events[index]!;
+    if (e.type === "finish" && e.status === "failed" && required(e.id) && !repeat(index)) news.push({ reason: "failed", index });
+    else if (e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && required(id))) news.push({ reason: "failed", index });
+    else if (e.type === "budget") news.push({ reason: "budget", index });
   }
-  if (newEvents.some((e) => e.type === "budget")) return "budget";
+  return news;
+}
+
+/** events[start..]가 지난 wait 이후 새로 생긴 이벤트다. */
+export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
+  // 자리가 다 찬 동안 남은 ready 노드는 리드가 할 일이 아니다. 하나가 끝나면 다시 알린다.
+  if (readyLeadNodes(state).length > 0 && !clientSlotsFull(state, events)) return "agent";
+  const news = unreadNews(state, events, start);
+  if (news.some((n) => n.reason === "failed")) return "failed";
+  if (news.length > 0) return "budget";
   // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이나 적용 실패한 변경이 있으면 아직 완료가 아니다.
   if (runOutcome(state) === "done") return "done";
   // 멈춘 그래프는 msh run 전까지 진행되지 않는다. 멤버나 서브에이전트가 일하는 중이어도 기다리게 두지 않는다.
@@ -112,11 +113,12 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   if (signals.length > 0) reason = signals.every((s) => s.kind === "long-claim") ? "long-claim" : "org";
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason) return null;
-  const first = (currentPlan(events)?.index ?? -1) + 1;
-  const effectiveStart = Math.max(start, first);
-  const unreadReshape = [...state.failedReshapeIndex.values()].filter((i) => i >= effectiveStart);
-  const cursor = reason === "agent" && unreadReshape.length > 0 ? Math.min(events.length, ...unreadReshape) : events.length;
+  // 노드를 먼저 넘기게 하되, 같이 있던 실패와 예산 소식은 읽지 않은 채로 남겨 다음 wait가 알린다.
+  const unread = reason === "agent" ? unreadNews(state, events, start).map((n) => n.index) : [];
+  const cursor = Math.min(events.length, ...unread);
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
-  return { reason, failedRequired, signals, state, events };
+  // 자리를 기다리며 남아 있는 노드. 자리가 더 있는 리드는 기다리지 않고 넘길 수 있다.
+  const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
+  return { reason, failedRequired, waitingForSlot, signals, state, events };
 }

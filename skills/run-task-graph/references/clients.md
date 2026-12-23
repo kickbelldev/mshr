@@ -14,7 +14,7 @@ msh wait                                         # "agent node ready"
 msh next --all --client claude-code --limit 2 --json       # or --client codex | antigravity | t3code
 ```
 
-Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
+Set `--limit` to the number of free subagent slots (two in the example). With no free slots, run `msh wait`: after you claim with ready nodes left over, it treats your slots as full and wakes you for them once one of those assignments ends. If you still have a free slot, claim again without waiting. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
 - `id`, `title` (the node's title, or the first line of its instruction), `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `stopFirst` when an earlier subagent of this node lost its assignment before reporting: stop that one first (see below)
 - `notices` when the connector could not apply the requested model or effort
@@ -26,7 +26,7 @@ To delegate one named node, run `msh next review --client codex --json`. Start t
 
 For batch claims in Claude Code, Codex and Antigravity, `--subagent <type>` applies one agent to every task. To choose per tier, use `--subagent fast=quick,deep=expert,default=regular` with the names registered in your client. Each key is optional. A missing tier uses the `default` entry, then the project or built-in agent. Claude model families select the corresponding tier (haiku → fast, sonnet → default, opus → deep).
 
-Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, wait for a subagent to finish before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
+Start one subagent per task, all in the same turn (one message with every call) so they run in parallel. If they fill the available slots, run `msh wait` before claiming more. The `hint` field says exactly how for your client. Downstream nodes start as soon as each subagent calls `msh done`. When slots are available, `msh wait` wakes you when the next nodes are ready, something fails, or everything is done.
 
 Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so it reaches this graph from any directory and environment) and `--claim <token>` (this assignment). If you took the node over meanwhile, the late call is refused and nothing is recorded. While subagents hold nodes, `msh wait` does not report the graph as idle; it waits for them. `msh status` shows the assignment as `claimed` by `<client> subagent` as soon as it is claimed. Starting the worker requires the client call below.
 

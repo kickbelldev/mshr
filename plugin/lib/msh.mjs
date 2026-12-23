@@ -15902,6 +15902,28 @@ function titleOf(task) {
   const first = named || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
 }
+function readyLeadNodes({ graph, nodes }) {
+  if (!graph)
+    return [];
+  return [...nodes].filter(([id, ns]) => ns.status === "ready" && routeOf(graph, graph.nodes[id]).kind === "lead").map(([id]) => id);
+}
+function clientSlotsFull(state, events) {
+  if (!clientWorking(state))
+    return false;
+  const current = eventsSincePlan(events);
+  const lastClaim = current.map((e) => e.type === "claim" && e.client !== void 0).lastIndexOf(true);
+  if (lastClaim < 0)
+    return false;
+  const then = deriveState(events.slice(0, events.length - current.length + lastClaim + 1));
+  if (readyLeadNodes(then).length === 0)
+    return false;
+  return [...then.nodes].every(([id, ns]) => {
+    if (ns.status !== "claimed" || ns.claimClient === void 0)
+      return true;
+    const now = state.nodes.get(id);
+    return now?.status === "claimed" && now.claimToken === ns.claimToken;
+  });
+}
 function clientWorking(state) {
   return [...state.nodes.values()].some((ns) => ns.status === "claimed" && ns.claimClient !== void 0);
 }
@@ -15914,14 +15936,10 @@ function runOutcome(state) {
     return "incomplete";
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
-function waitReason(state, events, start, idle) {
+function unreadNews(state, events, start) {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
-  const newEvents = events.slice(start);
-  const graph = state.graph;
-  const hostReady = [...state.nodes].some(([id, ns]) => ns.status === "ready" && graph && routeOf(graph, graph.nodes[id]).kind === "lead");
-  if (hostReady)
-    return "agent";
+  const required = (id) => isRequiredFailure(state.graph, state.nodes, id);
   const repeat = (i) => {
     const e = events[i];
     if (e.type !== "finish")
@@ -15933,13 +15951,25 @@ function waitReason(state, events, start, idle) {
     }
     return false;
   };
-  const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state.graph, state.nodes, e.id) && !repeat(start + k));
-  const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
-  const stoppedNode = newEvents.some((e) => e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && isRequiredFailure(state.graph, state.nodes, id)));
-  if (freshFailure || stoppedNode || freshReshapeFailure) {
-    return "failed";
+  const news = [...state.failedReshapeIndex.values()].filter((i) => i >= start).map((index) => ({ reason: "failed", index }));
+  for (let index = start; index < events.length; index++) {
+    const e = events[index];
+    if (e.type === "finish" && e.status === "failed" && required(e.id) && !repeat(index))
+      news.push({ reason: "failed", index });
+    else if (e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && required(id)))
+      news.push({ reason: "failed", index });
+    else if (e.type === "budget")
+      news.push({ reason: "budget", index });
   }
-  if (newEvents.some((e) => e.type === "budget"))
+  return news;
+}
+function waitReason(state, events, start, idle) {
+  if (readyLeadNodes(state).length > 0 && !clientSlotsFull(state, events))
+    return "agent";
+  const news = unreadNews(state, events, start);
+  if (news.some((n) => n.reason === "failed"))
+    return "failed";
+  if (news.length > 0)
     return "budget";
   if (runOutcome(state) === "done")
     return "done";
@@ -15994,13 +16024,12 @@ function pollWait(store, start, deadline, warn) {
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason)
     return null;
-  const first = (currentPlan(events)?.index ?? -1) + 1;
-  const effectiveStart = Math.max(start, first);
-  const unreadReshape = [...state.failedReshapeIndex.values()].filter((i) => i >= effectiveStart);
-  const cursor = reason === "agent" && unreadReshape.length > 0 ? Math.min(events.length, ...unreadReshape) : events.length;
+  const unread = reason === "agent" ? unreadNews(state, events, start).map((n) => n.index) : [];
+  const cursor = Math.min(events.length, ...unread);
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
-  return { reason, failedRequired, signals, state, events };
+  const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
+  return { reason, failedRequired, waitingForSlot, signals, state, events };
 }
 
 // packages/core/dist/graph-edits.js
@@ -18711,11 +18740,13 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, signals, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, signals, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
-        out(`${reasonText(reason)}${sig ? `
+        const slot = waitingForSlot.length ? `
+ready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
+        out(`${reasonText(reason)}${slot}${sig ? `
 ${sig}` : ""}
-${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
+${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, ...statusJson(state) });
         return 0;
       }
       await sleep7(200);

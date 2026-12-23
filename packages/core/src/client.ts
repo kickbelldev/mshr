@@ -6,8 +6,10 @@ import { finishCommands, mshCommand } from "./commands.js";
 import { resultFile, writeUpstream } from "./engine.js";
 import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
-import { buildPrompt } from "./runners.js";
-import type { GraphState, StrayWorker } from "./state.js";
+import { buildPrompt, routeOf } from "./runners.js";
+import type { TimedEvent } from "./events.js";
+import { eventsSincePlan } from "./plan.js";
+import { deriveState, type GraphState, type StrayWorker } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
@@ -276,6 +278,30 @@ function titleOf(task: Pick<AgentTask, "title" | "instruction">): string {
   const named = task.title?.replace(/\s+/g, " ").trim();
   const first = named || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+}
+
+/** 준비됐지만 아직 아무도 쥐지 않은 리드 몫 agent 노드. */
+export function readyLeadNodes({ graph, nodes }: GraphState): string[] {
+  if (!graph) return [];
+  return [...nodes].filter(([id, ns]) => ns.status === "ready" && routeOf(graph, graph.nodes[id]!).kind === "lead").map(([id]) => id);
+}
+
+/**
+ * 리드가 준비된 노드를 남겨 두고 넘겼고, 그때 쥔 배정이 하나도 끝나지 않았는가.
+ * msh는 클라이언트의 서브에이전트 자리 수를 모르므로, 남겨 둔 노드를 자리가 다 찼다는 표시로 읽는다.
+ */
+export function clientSlotsFull(state: GraphState, events: TimedEvent[]): boolean {
+  if (!clientWorking(state)) return false;
+  const current = eventsSincePlan(events);
+  const lastClaim = current.map((e) => e.type === "claim" && e.client !== undefined).lastIndexOf(true);
+  if (lastClaim < 0) return false;
+  const then = deriveState(events.slice(0, events.length - current.length + lastClaim + 1));
+  if (readyLeadNodes(then).length === 0) return false;
+  return [...then.nodes].every(([id, ns]) => {
+    if (ns.status !== "claimed" || ns.claimClient === undefined) return true;
+    const now = state.nodes.get(id);
+    return now?.status === "claimed" && now.claimToken === ns.claimToken;
+  });
 }
 
 /** 클라이언트 서브에이전트가 쥐고 있는 노드가 있는가 (msh wait가 idle로 보지 않는다). */

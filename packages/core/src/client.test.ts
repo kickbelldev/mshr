@@ -6,7 +6,9 @@ import { claimNext, completeAgent } from "./agent.js";
 import { transition } from "./assign.js";
 import { claimForClient, claimOneForClient, clientWorking, parseSubagent, pickSubagent, subagentTitle, type ClientConnector } from "./client.js";
 import { finishCommands, mshCommand } from "./commands.js";
+import { readCursor } from "./cursor.js";
 import { runWorker } from "./engine.js";
+import { applyEdits } from "./graph-edits.js";
 import { describeSignal } from "./members.js";
 import { runnerModelEnv } from "./model.js";
 import { deriveState, holderOf } from "./state.js";
@@ -120,6 +122,74 @@ describe("handing lead nodes to a client's subagents", () => {
     completeAgent(store, "b", { claim: b.claim, summary: "did b", result: { n: 1 } });
     await runWorker(store, { pollMs: 20 });
     expect(deriveState(store.events()).nodes.get("after")?.status).toBe("ready");
+  });
+});
+
+describe("waiting with ready nodes and busy subagents", () => {
+  const wait = () => pollWait(store, readCursor(store), Date.now() + 60_000);
+  const plan = (nodes: Record<string, Record<string, unknown>>) => store.append({ type: "plan", graph: { version: 1, nodes } });
+
+  it("reports a failure after the ready node it came with is handed over", async () => {
+    plan({ a: { agent: "A" }, b: { agent: "B" }, c: { agent: "C" }, "test-a": { run: "exit 1", needs: ["a"] } });
+    await runWorker(store);
+    const [a] = claimForClient(store, "codex", { limit: 2 });
+    completeAgent(store, "a", { claim: a!.claim, summary: "ok" });
+    await runWorker(store);
+
+    expect(wait()).toMatchObject({ reason: "agent", failedRequired: ["test-a"] });
+    claimForClient(store, "codex");
+    expect(wait()?.reason).toBe("failed");
+    expect(wait()).toBeNull();
+  });
+
+  it("drops the held-back failure when it was fixed before the next wait", async () => {
+    plan({ a: { agent: "A" }, bad: { run: "exit 1" } });
+    await runWorker(store);
+    expect(wait()?.reason).toBe("agent");
+    claimForClient(store, "codex");
+    applyEdits(store, [{ op: "remove", id: "bad" }]);
+    expect(wait()).toBeNull();
+  });
+
+  it("keeps a budget notice that arrived with a ready node", () => {
+    plan({ a: { agent: "A" }, b: { agent: "B", runner: "codex" } });
+    store.append({ type: "ready", id: "a", key: "a" });
+    store.append({ type: "budget", reason: "agentRuns", limit: { agentRuns: 1 }, spent: { usd: 0, runs: 1 } });
+    expect(wait()?.reason).toBe("agent");
+    claimForClient(store, "codex");
+    expect(wait()?.reason).toBe("budget");
+  });
+
+  it("does not wake for nodes left over while every slot is taken, until one frees up", async () => {
+    plan({ a: { agent: "A" }, b: { agent: "B" }, c: { agent: "C" }, d: { agent: "D" } });
+    await runWorker(store);
+    const [a] = claimForClient(store, "codex", { limit: 2 });
+    expect(wait()).toBeNull();
+    expect(pollWait(store, readCursor(store), 0)).toMatchObject({ reason: "timeout", waitingForSlot: ["c", "d"] });
+
+    completeAgent(store, "a", { claim: a!.claim, summary: "ok" });
+    expect(wait()).toMatchObject({ reason: "agent", waitingForSlot: [] });
+    const [c] = claimForClient(store, "codex", { limit: 1 });
+    expect(wait()).toBeNull();
+    transition(store, { type: "revoke", ids: [c!.id], reason: "test" });
+    expect(wait()?.reason).toBe("agent");
+  });
+
+  it("still reports a failure while the slots are full", async () => {
+    plan({ a: { agent: "A" }, b: { agent: "B" }, bad: { run: "sleep 0.2; exit 1" } });
+    await runWorker(store, { pollMs: 20 });
+    claimForClient(store, "codex", { limit: 1 });
+    expect(wait()?.reason).toBe("failed");
+    expect(wait()).toBeNull();
+  });
+
+  it("wakes for a node that becomes ready when nothing was left over", () => {
+    plan({ a: { agent: "A" }, b: { agent: "B" } });
+    store.append({ type: "ready", id: "a", key: "a" });
+    claimForClient(store, "codex");
+    expect(wait()).toBeNull();
+    store.append({ type: "ready", id: "b", key: "b" });
+    expect(wait()?.reason).toBe("agent");
   });
 });
 

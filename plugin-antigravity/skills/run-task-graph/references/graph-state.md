@@ -10,6 +10,6 @@
 - `msh <command> --help` shows just that command's usage.
 - Edit commands change the loaded graph, not your YAML file. `msh export <file>` writes the current graph back when you want to keep the edits.
 - `msh run` during a run keeps assignments: a node someone holds is not handed out again, unless re-evaluating its dependencies gives a different result. If the holder is gone, `msh release <id>` puts the node back.
-- `msh wait` reports a failure once; the same node failing again with the same output does not wake it again (it still shows in `msh status`).
+- When a node is ready for you and another failed, `msh wait` says `agent node ready` first and reports the failure on the next call, after you claim. It reports a failure once; the same node failing again with the same output does not wake it again (it still shows in `msh status`).
 - One lead per checkout. Two leads running `msh` on the same directory share one state and fight over it. Give each lead its own git worktree, or its own named graph (`-g`).
 - A failed node blocks only its descendants. Independent branches keep running.
