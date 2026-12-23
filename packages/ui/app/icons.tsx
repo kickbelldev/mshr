@@ -1,5 +1,5 @@
 import type { MapNode } from "@mshr/core";
-import { agentOf, kindLabel, phaseIn } from "./format.js";
+import { agentOf, kindLabel, phaseIn, type Task } from "./format.js";
 import { providerOf, type Provider } from "./providers.js";
 
 const paths = {
@@ -21,6 +21,7 @@ const paths = {
   removed: "M6 12h12",
   agent: "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
   approval: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",
+  ask: "M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",
   run: "M5 7l5 5-5 5M12.5 18H20",
 };
 
@@ -61,7 +62,8 @@ export function ColumnKind({ nodes }: { nodes: MapNode[] }) {
   return <KindMark node={nodes[0]!} provider={new Set(names).size === 1 ? providerOf(names[0]) : undefined} />;
 }
 
-export function StatusIcon({ node }: { node: MapNode }) {
+export function StatusIcon({ node }: { node: Task }) {
+  if (node.asking) return <span class="mm-status p-user s-waiting"><Icon name="ask" /></span>;
   const phase = phaseIn(node);
   const name = phase === "member" || phase === "lead" || phase === "user" ? "waiting"
     : phase === "done" && (node.status === "cached" || node.status === "skipped") ? node.status : phase;

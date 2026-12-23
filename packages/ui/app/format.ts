@@ -1,4 +1,4 @@
-import type { MapData, MapNode, MapSegment } from "@mshr/core";
+import type { MapData, MapMessage, MapNode, MapParty, MapSegment } from "@mshr/core";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { providerOf } from "./providers.js";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
@@ -21,6 +21,18 @@ export interface Controls {
   onSidePanel?: () => void;
   /** 그래프가 없거나 마지막 조회에 실패했을 때 보여 줄 말. 이때도 프로젝트 선택과 새로 고침은 남는다. */
   message?: string;
+}
+
+/** 옆 패널을 둘 자리가 없는 좁은 창. styles.css의 900px과 같다. */
+export function useCompact() {
+  const [compact, setCompact] = useState(() => window.innerWidth < 900);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 899px)");
+    const update = () => setCompact(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return compact;
 }
 
 /** 요소의 내용 폭 (안쪽 여백·스크롤바 제외). 따라가는 값과 지금 값을 같은 식으로 잰다. */
@@ -65,6 +77,27 @@ export function withTaskLabels(data: MapData): MapData {
 }
 
 export const showTaskId = (n: MapNode) => !!n.title && n.title !== n.id && !n.title.startsWith(`${n.id} · `);
+
+/** 화면이 그리는 작업: 답을 기다리느라 멈춘 작업에는 그 질문을 붙인다 (withQuestions). */
+export type Task = MapNode & { asking?: { message: MapMessage; whom: string } };
+
+/** 상태를 읽는 모든 곳(카드, 목록, 타임라인, 상세)이 같은 말을 하도록, 멈춘 작업에 질문을 붙여 둔다. */
+export function withQuestions(data: MapData): MapData & { nodes: Task[] } {
+  const waiting = new Map<string, MapMessage>();
+  for (const m of data.messages ?? []) if (m.waitingOn && m.waits) waiting.set(m.waits, m);
+  if (!waiting.size) return data;
+  return { ...data, nodes: data.nodes.map((n) => {
+    const message = waiting.get(n.id);
+    return message ? { ...n, asking: { message, whom: partyName(message.waitingOn!, data) } } : n;
+  }) };
+}
+
+export const partyName = (p: MapParty, data: MapData) => p.kind === "lead" ? "Lead" : p.kind === "user" ? "You"
+  : data.nodes.find((n) => n.id === p.node)?.title ?? p.name ?? p.node ?? "Agent";
+export const forUser = (m: MapMessage) => m.waitingOn?.kind === "user";
+
+/** 단계의 색. 답을 기다리는 작업은 도는 중이 아니라 기다리는 색으로 보인다. */
+export const phaseClass = (n: Task) => `p-${n.asking ? "user" : phaseIn(n)}`;
 
 /** 이름이 겹치는 프로젝트에만 구분에 필요한 상위 디렉터리를 붙인다. */
 export function projectLabels(projects: string[]) {
@@ -132,13 +165,15 @@ export function handler(n: MapNode) {
   return executor(n);
 }
 
-export const shortStatus = (n: MapNode) => {
+export const shortStatus = (n: Task) => {
+  if (n.asking) return forUser(n.asking.message) ? "waiting for your answer" : `waiting for ${n.asking.whom}`;
   const phase = phaseIn(n);
   return phase === "done" && n.status !== "succeeded" ? n.status : PHASE_SHORT[phase];
 };
 
-export const statusLabel = (n: MapNode) => {
+export const statusLabel = (n: Task) => {
   const p = phaseIn(n);
+  if (n.asking) return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
   if (p === "user") return "waiting for your approval";
   if (p === "lead" || p === "member") return `waiting for ${n.owner ?? "agent"}`;
   return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");

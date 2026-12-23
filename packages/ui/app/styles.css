@@ -81,6 +81,7 @@ svg { flex-shrink: 0; display: block; }
 /* 넓은 창은 화면 높이에 맞춘다: 머리말은 그대로 두고 보기와 상세가 각자 스크롤한다. */
 @media (min-width: 900px) {
   .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; }
+  .mm-main.has-crew { grid-template-columns: minmax(0, 1fr) 320px; }
 }
 @media (min-width: 900px) and (min-height: 600px) {
   html { scrollbar-gutter: auto; }

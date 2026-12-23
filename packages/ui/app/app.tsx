@@ -2,8 +2,9 @@ import type { MapData } from "@mshr/core";
 import { blockingPaths } from "@mshr/core/phase";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Crew, hasCrew, Messages } from "./crew.js";
 import { Detail } from "./detail.js";
-import { focusTask, phaseIn, selectionIn, spotted, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection, type Spot } from "./format.js";
+import { focusTask, forUser, phaseIn, selectionIn, spotted, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection, type Spot, useCompact, withQuestions } from "./format.js";
 import { Graph, type Zoom } from "./graph.js";
 import { Attention, Empty, Header } from "./header.js";
 import { Icon } from "./icons.js";
@@ -18,7 +19,7 @@ const views = ["Overview", "Graph", "Timeline"] as const;
 type View = typeof views[number];
 
 function App({ data: source, controls }: { data: MapData; controls: Controls }) {
-  const data = useMemo(() => withTaskLabels(source), [source]);
+  const data = useMemo(() => withQuestions(withTaskLabels(source)), [source]);
   const [picked, setPicked] = useState<Selection | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const [view, setView] = useState<View>(() => window.innerWidth < 900 ? "Overview" : "Graph");
@@ -85,6 +86,10 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     setView("Graph");
     setReveal((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
   };
+  const compact = useCompact();
+  // 넓은 창에서는 상세를 열지 않은 동안 그 자리에 에이전트 현황을 둔다.
+  const crew = !compact && !sel && hasCrew(data);
+  const follow = (id: string) => (graphActive ? goTo(id) : pick(id));
   const shared = { nodes, data, selected, lit, onPick: pick };
   return (
     <div class={`mm${sel ? " has-selection" : ""}`}>
@@ -97,7 +102,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
             </button>
           ))}
         </nav>
-        {view !== "Overview" && <Attention data={data} paths={paths} selected={selected} onGoTo={goTo} />}
+        {(view !== "Overview" || !compact || (data.messages ?? []).some(forUser)) && <Attention data={data} paths={paths} selected={selected} onGoTo={goTo} />}
         {data.nodes.some((n) => n.status === "removed") && (
           <label class="mm-toggle">
             <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.currentTarget.checked)} />
@@ -105,7 +110,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
           </label>
         )}
       </div>
-      <div ref={main} class={`mm-main${sel ? " has-detail" : ""}`} onKeyDown={(event) => {
+      <div ref={main} class={`mm-main${sel ? " has-detail" : crew ? " has-crew" : ""}`} onKeyDown={(event) => {
         if (!sel || (event.target as HTMLElement).closest("dialog")) return;
         if (event.key === "Escape") close();
         if (event.key === "Enter" && event.altKey) {
@@ -121,9 +126,10 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         </section>
         {!graphActive && <section class="mm-card mm-view" aria-label={view}>
           {!nodes.length ? <p class="mm-empty">No visible tasks</p>
-            : view === "Overview" ? <Overview {...shared} paths={paths} />
+            : view === "Overview" ? <>{compact && <Messages data={data} recent={2} onOpen={pick} />}<Overview {...shared} paths={paths} /></>
             : <Timeline {...shared} />}
         </section>}
+        {crew && <Crew data={data} onOpen={follow} />}
         {sel && <Detail node={sel} visibleNodes={nodes} data={data} paths={paths} onClose={close} onSelect={choose} />}
       </div>
     </div>

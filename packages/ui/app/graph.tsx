@@ -2,7 +2,7 @@ import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { agentName, handler, kindLabel, latestAddition, phaseIn, secs, shortStatus, showTaskId, took, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
+import { agentName, handler, kindLabel, latestAddition, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
 import { unitsOf } from "./groups.js";
 import { layout, type Direction, type Edge, type Layout } from "./layout.js";
 import { Minimap } from "./minimap.js";
@@ -329,7 +329,7 @@ function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, 
   const time = took(n, data.duration);
   const state = [shortStatus(n), phase === "working" && time, tries > 1 && `${tries} tries`].filter(Boolean).join(" · ");
   // 아이콘이 완료와 실행을 말해 주므로 글자로는 걸린 시간을 적는다.
-  const note = (phase === "working" || n.status === "succeeded" ? time : undefined) ?? shortStatus(n);
+  const note = "asking" in n ? "needs answer" : (phase === "working" || n.status === "succeeded" ? time : undefined) ?? shortStatus(n);
   const label = [kindLabel(n), handler(n), n.title ?? n.id, state].filter(Boolean).join(" · ");
   return {
     note: tries > 1 ? `${note} · ${tries} tries` : note,
@@ -337,7 +337,7 @@ function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, 
       "data-node": n.id,
       "aria-label": label,
       "aria-pressed": selected === n.id,
-      class: `${look} k-${n.kind} s-${n.status} p-${phase}${selected === n.id ? " sel" : ""}${visible && !visible.has(n.id) ? " dim" : ""}`,
+      class: `${look} k-${n.kind} s-${n.status} ${phaseClass(n)}${selected === n.id ? " sel" : ""}${visible && !visible.has(n.id) ? " dim" : ""}`,
       onClick: () => onPick(n.id),
       title: `${label}${showTaskId(n) ? ` (${n.id})` : ""}\n${n.text}`,
     },

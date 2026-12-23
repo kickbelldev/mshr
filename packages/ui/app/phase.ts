@@ -10,7 +10,7 @@ export { phaseOf };
 export type Phase = NodePhase;
 
 /** 사람이 손을 써야 하는 단계: 할 일 줄에 이 순서로 올린다. */
-export const ATTENTION: Phase[] = ["failed", "user", "lead", "member"];
+export const ATTENTION: Phase[] = ["user", "failed", "lead", "member"];
 
 /** 진행 막대의 칸 순서 (왼쪽부터). 지워진 노드는 세지 않는다. */
 export const PROGRESS: Phase[] = ["done", "failed", "blocked", "working", "user", "lead", "member", "queued", "pending"];

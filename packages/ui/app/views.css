@@ -30,6 +30,30 @@
   .mm-overview .mm-row-summary { grid-column: 2; }
 }
 
+/* Agents and messages */
+.mm-crew { align-self: start; overflow: auto; overflow-wrap: anywhere; }
+@media (min-width: 900px) and (min-height: 600px) { .mm-crew { align-self: stretch; } }
+:is(.mm-crew, .mm-messages) h2 { padding: 10px 14px 6px; font-size: .8rem; font-weight: 650; }
+.mm-crew .mm-row { padding: 7px 14px; }
+.mm-crew-none { padding: 0 14px 10px; font-size: .8rem; }
+.mm-crew .mm-messages { border-top: 1px solid var(--mm-line); }
+.mm-view > .mm-messages { flex: none; border-bottom: 1px solid var(--mm-line); }
+.mm-messages > .mm-more { margin: 0 14px 12px; }
+.mm-asking { color: color-mix(in srgb, var(--mm-wait) 72%, var(--mm-ink)); font-weight: 600; }
+.mm-message-list { list-style: none; margin: 0; padding: 0; font-size: .8rem; }
+.mm-message-list li { display: grid; gap: 3px; padding: 7px 14px 9px; }
+.mm-message-list li + li { border-top: 1px solid var(--mm-line); }
+.mm-message-list p { margin: 0; white-space: pre-wrap; }
+.mm-message-list li.open > p:first-of-type { font-weight: 600; }
+.mm-message-head { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--mm-muted); font-size: .76rem; }
+.mm-message-head .mm-time { margin-left: auto; white-space: nowrap; font-size: inherit; }
+.mm-party { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+span.mm-party { flex: none; max-width: 40%; display: block; }
+.mm-party > span:last-child, span.mm-party { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.mm-party:hover { color: var(--mm-ink); text-decoration: underline; text-underline-offset: 3px; }
+.mm-answer { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--mm-line-strong); color: var(--mm-muted); }
+.mm-detail-messages .mm-message-list li { padding-inline: 0; }
+
 /* Timeline */
 .mm-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 14px; border-bottom: 1px solid var(--mm-line); font-size: .76rem; color: var(--mm-muted); }
 .mm-legend strong { color: var(--mm-ink); margin-right: auto; }

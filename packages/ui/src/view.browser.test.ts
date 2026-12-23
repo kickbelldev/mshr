@@ -862,4 +862,65 @@ describe("shared task titles", () => {
     for (const name of pair) expect(await page.getByRole("button", { name: `${name} · Task · done`, exact: true }).count()).toBe(1);
     await page.close();
   });
+
+  describe("agents and messages", () => {
+    const agent = (id: string, start: number) => node(id, [], {
+      kind: "agent", status: "claimed", claimedBy: "codex subagent", route: { kind: "lead" }, owner: "lead agent",
+      segments: [{ kind: "work", start, status: "running", by: "codex subagent", client: "codex" }],
+    });
+    const party = (id: string) => ({ kind: "agent" as const, node: id });
+    const swarm: MapData = { ...serial, pace: "fast", nodes: [agent("x", 1), agent("y", 2), agent("z", 3)], messages: [
+      { id: "1", t: 5, from: party("x"), to: [party("y")], text: "Which port?", answer: { t: 6, by: party("y"), text: "8080" } },
+      { id: "2", t: 7, from: party("y"), to: [party("x")], text: "Which host?", waitingOn: party("x"), waits: "y" },
+      { id: "3", t: 8, from: party("z"), to: [{ kind: "user" }], text: "Ship it today?", waitingOn: { kind: "user" }, waits: "z" },
+    ] };
+
+    it("lists working agents beside the graph, those who need the user first, and gives the place to the details", async () => {
+      const page = await open(1200, 700, swarm);
+      const crew = page.locator(".mm-crew");
+      expect(await crew.locator(".mm-row strong").allInnerTexts()).toEqual(["Step Z", "Step Y", "Step X"]);
+      expect(await crew.locator(".mm-row").allInnerTexts()).toEqual([
+        expect.stringContaining("waiting for your answer"), expect.stringContaining("waiting for Step X"), expect.stringContaining("working"),
+      ]);
+      expect(await crew.locator(".mm-message-list li > p:first-of-type").allInnerTexts()).toEqual(["Ship it today?", "Which host?", "Which port?"]);
+      expect(await crew.locator(".mm-answer").innerText()).toBe("8080");
+      expect(await page.locator('[data-node="y"]').innerText()).toContain("needs answer");
+      await crew.locator(".mm-row").first().click();
+      await page.locator("aside.mm-detail").getByText("Ship it today?").waitFor();
+      expect(await crew.count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await crew.waitFor();
+      await page.close();
+    });
+
+    it("tells the user to answer the lead from every view, also on a narrow screen", async () => {
+      const page = await open(400, 700, swarm);
+      for (const view of ["Overview", "Graph", "Timeline"]) {
+        await page.getByRole("button", { name: view, exact: true }).click();
+        expect(await page.locator(".mm-todo-ask").innerText()).toMatch(/Ship it today\?\s+Reply to the lead/);
+      }
+      await page.getByRole("button", { name: "Overview", exact: true }).click();
+      expect(await page.locator(".mm-message-list li").count()).toBe(2);
+      await page.locator(".mm-messages .mm-more").click();
+      expect(await page.locator(".mm-message-list li").count()).toBe(3);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.close();
+    });
+
+    it("counts the receivers of a message sent to everyone instead of squeezing in every name", async () => {
+      const page = await open(1200, 700, { ...swarm, messages: [
+        { id: "1", t: 5, from: { kind: "lead" }, to: [party("x"), party("y"), party("z")], text: "Freeze the API" },
+      ] });
+      const head = page.locator(".mm-crew .mm-message-head");
+      expect(await head.innerText()).toMatch(/Lead\s*→\s*3 agents/);
+      expect(await head.locator("[title]").last().getAttribute("title")).toBe("Step X, Step Y, Step Z");
+      await page.close();
+    });
+
+    it("leaves the graph its full width when no agent has worked", async () => {
+      const page = await open(1200, 700);
+      expect(await page.locator(".mm-crew").count()).toBe(0);
+      await page.close();
+    });
+  });
 });

@@ -112,6 +112,7 @@ export {
 } from "./worktree.js";
 export { gcStore, type GcOptions, type GcResult } from "./gc.js";
 export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.js";
+export { type MapMessage, type MapParty } from "./messages.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch, type NodePhase, type Pace, paceOf, phaseOf } from "./map.js";
 export { Latest } from "./latest.js";
 export { beginRun, installPlan, workerPid } from "./lifecycle.js";

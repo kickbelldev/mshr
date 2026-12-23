@@ -7,6 +7,7 @@ import { phaseOf, type NodePhase } from "./phase.js";
 import { hasPendingReshape } from "./reshape.js";
 import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
 import { nodeKind } from "./graph.js";
+import { messagesOf, type MapMessage } from "./messages.js";
 import type { GraphSpec, NodeKind, NodeSpec, NodeStatus } from "./types.js";
 
 export { phaseOf, type NodePhase } from "./phase.js";
@@ -98,6 +99,8 @@ export interface MapData {
    */
   pace: Pace;
   patches: MapPatch[];
+  /** 에이전트끼리 오간 질문과 답 (messages.ts). 없으면 뺀다. */
+  messages?: MapMessage[];
   budget?: { usd?: number; agentRuns?: number; spent: { usd: number; runs: number }; reachedAt?: number };
   /** 노드가 쓰는 러너의 명령 (이름 → 명령). */
   runners?: Record<string, string>;
@@ -263,6 +266,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     };
   });
   const budget = graph.budget;
+  const messages = messagesOf(state, nodes, patches, (ts) => Math.max(0, (Date.parse(ts) - t0) / 1000));
   const map: MapData = {
     ...(plan.source ? { source: plan.source } : {}),
     ...(graphName ? { graph: graphName } : {}),
@@ -272,6 +276,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     nodes,
     pace: paceOf(nodes, !state.stopped && hasPendingReshape(state)),
     patches,
+    ...(messages.length ? { messages } : {}),
     ...(Object.keys(runners).length ? { runners } : {}),
     ...(budget || reachedAt !== undefined
       ? { budget: { ...(budget ?? {}), spent: budgetUse(events), ...(reachedAt !== undefined ? { reachedAt } : {}) } }

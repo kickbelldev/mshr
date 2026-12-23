@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { Icon, Mark, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
-import { base, phaseIn, projectLabels, secs, type Controls, type Paths, type Spot } from "./format.js";
+import { base, phaseIn, projectLabels, secs, type Controls, forUser, partyName, type Paths, type Spot, type Task } from "./format.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
@@ -97,8 +97,10 @@ export function Attention({ data, paths, selected, onGoTo }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const tasks = byPhase(data);
-  const attention = ATTENTION.flatMap((p) => tasks(p).filter((n) => p !== "failed" || !n.optional));
-  if (!attention.length) return null;
+  const attention = ATTENTION.flatMap((p) => tasks(p).filter((n: Task) => !n.asking && (p !== "failed" || !n.optional)));
+  // 사용자는 리드에게만 답한다: 누가 물었는지와 답할 곳을 함께 알린다.
+  const asked = (data.messages ?? []).filter(forUser);
+  if (!attention.length && !asked.length) return null;
   const why = (n: MapNode) => {
     if (phaseIn(n) !== "failed") return `Waiting for ${n.owner ?? "agent"}`;
     const blocked = [...paths.values()].filter((roots) => roots.has(n.id)).length;
@@ -106,6 +108,16 @@ export function Attention({ data, paths, selected, onGoTo }: {
   };
   return (
     <div class="mm-todo">
+      {asked.map((m) => {
+        const node = m.from.kind === "agent" ? m.from.node : undefined;
+        return (
+          <button key={m.id} class="mm-todo-item mm-todo-ask p-user" disabled={!node} onClick={() => onGoTo(node!)} title={`${partyName(m.from, data)}: ${m.text}`}>
+            <span class="mm-status p-user s-waiting"><Icon name="ask" /></span>
+            <span class="mm-todo-name">{m.text}</span>
+            <span class="mm-todo-why">Reply to the lead</span>
+          </button>
+        );
+      })}
       {attention.slice(0, expanded ? undefined : ATTENTION_MAX).map((n) => (
         <button key={n.id} class={`mm-todo-item p-${phaseIn(n)}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={n.summary ?? n.id}>
           <StatusIcon node={n} />

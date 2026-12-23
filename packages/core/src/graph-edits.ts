@@ -1,3 +1,4 @@
+import { questionPrompt } from "./messages.js";
 import { isDeepStrictEqual } from "node:util";
 import { currentPlan } from "./plan.js";
 import { type TimedEvent } from "./events.js";
@@ -90,7 +91,7 @@ export function addQuestion(store: Store, role: string, text: string, caller?: C
     const result = patchGraph(store, [{
       op: "add", id,
       node: {
-        agent: `Question from ${asker} for the ${role} role: ${text}\nAnswer it in your summary (concise, concrete). Do not change files unless the question asks you to.`,
+        agent: questionPrompt(asker, role, text),
         role,
         askedBy: asker,
         ...(caller?.session ? { askedSession: caller.session } : {}),
