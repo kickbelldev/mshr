@@ -9,8 +9,9 @@
 import type { MapData } from "@mshr/core";
 import { Latest } from "@mshr/core/latest";
 
-import { MAP_DATA_TOOL, nextMapQuery, type MapResult, type MapTarget } from "../src/contract.js";
+import { MAP_DATA_TOOL, MAP_REPLY_TOOL, nextMapQuery, type MapReply, type MapReplyArgs, type MapResult, type MapTarget } from "../src/contract.js";
 import { type Controls, mount } from "./app.js";
+import type { ReplyResult } from "./format.js";
 
 type Json = Record<string, unknown>;
 type MapView = { target?: MapTarget; map: MapData | null; live: boolean; message?: string };
@@ -110,13 +111,116 @@ export class MapState {
   }
 }
 
+/** 화면이 서버를 부르는 길. MCP 앱은 호스트를 거치고(connect), msh map --serve는 직접 부른다(serve). */
+interface Link {
+  call(name: string, args: object): Promise<unknown>;
+  /** 리드와 이어진 대화에 사용자의 답을 알린다. 알렸으면 true. */
+  tellLead?(text: string): Promise<boolean>;
+  controls?(): Controls;
+  /** 다시 그린 뒤 */
+  drawn?(): void;
+  /** 끝난 그래프도 다시 읽을 간격. 없으면 멈춘다. */
+  rest?: number;
+}
+
+/** 리드의 대화에 사용자의 말로 남길 글. */
+export function replyText(reply: MapReply, question: string): string {
+  const did = reply.kind === "answer" ? "answered" : reply.kind === "approve" ? "approved" : "rejected";
+  return `On the mshr map I ${did} "${question}"${reply.text.trim() ? `: ${reply.text.trim()}` : "."}\n\nmshr already recorded this. If you lead this graph, continue with msh wait.`;
+}
+
+/** 지도를 읽고 그리고 답을 보내는 한 벌. 서버를 부르는 길만 다르다. */
+function follow(el: HTMLElement, state: MapState, link: Link) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let view: ReturnType<typeof mount> | null = null;
+  let shown = "";
+
+  /** 답은 그릴 때 보이던 프로젝트·그래프·계획에만 보낸다. */
+  const replyTo = ({ target, map }: MapView): Controls["onReply"] => {
+    if (!target?.cwd || !map?.planId) return undefined;
+    const at = { cwd: target.cwd, graph: map.graph ?? "", plan: map.planId };
+    return async (reply): Promise<ReplyResult> => {
+      const question = reply.kind === "answer" ? map.messages?.find((m) => m.id === reply.message)?.text : map.nodes.find((n) => n.id === reply.node)?.text;
+      const result = await link.call(MAP_REPLY_TOOL, { ...at, reply } satisfies MapReplyArgs).then((r) => (r as MapResult).structuredContent?.reply, () => undefined);
+      if (result === "changed") {
+        refresh();
+        return { ok: false, closed: true, note: "Nothing was sent: this was already answered, or it changed while you were writing." };
+      }
+      if (result !== "recorded") return { ok: false, note: "Could not send this. Try again." };
+      refresh();
+      const told = await link.tellLead?.(replyText(reply, question ?? "")).catch(() => false);
+      return { ok: true, note: told ? "Sent." : "Recorded. If the lead agent has stopped, tell it to continue." };
+    };
+  };
+
+  function draw(force = false) {
+    const key = JSON.stringify([state.view, state.projects, state.args]);
+    if (key === shown && !force) return;
+    shown = key;
+    const controls: Controls = {
+      live: state.view.live,
+      cwd: state.view.target?.cwd ?? state.args.cwd,
+      message: state.view.message,
+      onRefresh: refresh,
+      onReply: replyTo(state.view),
+      ...link.controls?.(),
+    };
+    if (view) view.update(state.view.map, controls);
+    else view = mount(el, state.view.map, controls);
+    link.drawn?.();
+  }
+
+  function refresh() {
+    clearTimeout(timer);
+    const mine = state.reads.ask();
+    link.call(MAP_DATA_TOOL, state.args)
+      .then((r) => {
+        if (!state.reads.current(mine)) return;
+        const again = state.take((r as MapResult | null) ?? {}).again || link.rest;
+        draw();
+        if (again) timer = setTimeout(refresh, again);
+      })
+      .catch((err: unknown) => {
+        if (!state.reads.current(mine)) return;
+        timer = setTimeout(refresh, state.failed(err));
+        draw();
+      });
+  }
+
+  /** 진행 중인 조회를 버리고 멈춘다. */
+  const stop = () => {
+    clearTimeout(timer);
+    state.reads.supersede();
+  };
+  return { draw, refresh, stop };
+}
+
+/** msh map --serve가 내준 화면. 주소의 # 뒤가 열쇠다. */
+export function serve(el: HTMLElement): void {
+  const key = location.hash.slice(1);
+  const state = new MapState();
+  const { draw, refresh } = follow(el, state, {
+    rest: 10_000,
+    async call(name, args) {
+      const res = await fetch("/call", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ name, arguments: args }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+  });
+  draw();
+  refresh();
+}
+
 export function connect(el: HTMLElement, version: string): void {
   const state = new MapState();
   let seq = 0;
   let host: Host = {};
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let view: ReturnType<typeof mount> | null = null;
-  let shown = "";
+  let canTell = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   const post = (m: Json) => window.parent.postMessage(m, "*");
   // 답이 없는 호스트에 묶여 멈추지 않게 기다릴 시간을 둔다 (서버의 조회 한도 30초보다 길게).
@@ -142,63 +246,38 @@ export function connect(el: HTMLElement, version: string): void {
   };
   new ResizeObserver(resize).observe(document.body);
 
-  const controls = (): Controls => {
-    const side = (host.availableDisplayModes ?? []).includes("fullscreen") && host.displayMode !== "fullscreen";
-    return {
-      live: state.view.live,
-      projects: state.projects,
-      cwd: state.view.target?.cwd ?? state.args.cwd,
-      message: state.view.message,
-      onPick: (p) => {
-        state.pick(p);
-        draw();
-        refresh();
-      },
-      onRefresh: refresh,
-      onSidePanel: side
-        ? () =>
-            rpc("ui/request-display-mode", { mode: "fullscreen" })
-              .then((r) => {
-                host.displayMode = (r as { mode?: string } | null)?.mode ?? host.displayMode;
-                draw(true);
-                resize();
-              })
-              .catch(() => {})
-        : undefined,
-    };
-  };
-
-  function draw(force = false) {
-    const key = JSON.stringify([state.view, state.projects, state.args]);
-    if (key === shown && !force) return;
-    shown = key;
-    if (view) view.update(state.view.map, controls());
-    else view = mount(el, state.view.map, controls());
-  }
-
-  function show(result: MapResult) {
-    clearTimeout(timer);
-    const r = state.take(result ?? {});
-    draw();
-    applyTheme();
-    resize();
-    if (r.again) timer = setTimeout(refresh, r.again);
-  }
-
-  function refresh() {
-    clearTimeout(timer);
-    const mine = state.reads.ask();
-    rpc("tools/call", { name: MAP_DATA_TOOL, arguments: state.args })
-      .then((r) => {
-        if (state.reads.current(mine)) show(r as MapResult);
-      })
-      .catch((err: unknown) => {
-        if (!state.reads.current(mine)) return;
-        timer = setTimeout(refresh, state.failed(err));
-        draw();
-        resize();
-      });
-  }
+  const { draw, refresh, stop } = follow(el, state, {
+    call: (name, args) => rpc("tools/call", { name, arguments: args }),
+    async tellLead(text) {
+      if (!canTell) return false;
+      const r = (await rpc("ui/message", { role: "user", content: [{ type: "text", text }] })) as { isError?: boolean } | null;
+      return !r?.isError;
+    },
+    drawn() {
+      applyTheme();
+      resize();
+    },
+    controls: () => {
+      const side = (host.availableDisplayModes ?? []).includes("fullscreen") && host.displayMode !== "fullscreen";
+      return {
+        projects: state.projects,
+        onPick: (p) => {
+          state.pick(p);
+          draw();
+          refresh();
+        },
+        onSidePanel: side
+          ? () =>
+              rpc("ui/request-display-mode", { mode: "fullscreen" })
+                .then((r) => {
+                  host.displayMode = (r as { mode?: string } | null)?.mode ?? host.displayMode;
+                  draw(true);
+                })
+                .catch(() => {})
+          : undefined,
+      };
+    },
+  });
 
   window.addEventListener("message", (ev: MessageEvent) => {
     const m = ev.data as Json & { id?: number; method?: string; params?: Json; result?: unknown; error?: unknown };
@@ -217,22 +296,18 @@ export function connect(el: HTMLElement, version: string): void {
       return refresh();
     }
     if (m.method === "ui/notifications/tool-input") {
-      clearTimeout(timer);
-      state.reads.supersede();
+      stop();
       state.target((m.params?.arguments ?? {}) as MapTarget);
       draw();
       return;
     }
     if (m.method === "ui/notifications/host-context-changed") {
       Object.assign(host, m.params);
-      applyTheme();
       draw(true);
-      resize();
       return;
     }
     if (m.method === "ui/resource-teardown") {
-      clearTimeout(timer);
-      state.reads.supersede();
+      stop();
     }
     if (m.id !== undefined) post({ jsonrpc: "2.0", id: m.id, result: {} }); // ping, ui/resource-teardown 등
   });
@@ -244,10 +319,10 @@ export function connect(el: HTMLElement, version: string): void {
     protocolVersion: "2026-01-26",
   })
     .then((r) => {
-      host = ((r as { hostContext?: Host } | null)?.hostContext ?? {}) as Host;
-      applyTheme();
+      const { hostContext, hostCapabilities } = (r ?? {}) as { hostContext?: Host; hostCapabilities?: { message?: object } };
+      host = hostContext ?? {};
+      canTell = !!hostCapabilities?.message;
       draw(true);
-      resize();
       notify("ui/notifications/initialized", {});
     })
     .catch(() => {});

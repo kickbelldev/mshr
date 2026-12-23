@@ -44,7 +44,10 @@ import { stringify as stringifyYaml } from "yaml";
 import { editOps } from "./edits.js";
 import { needId, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
-import { oneLine, renderApproval, renderLeadMessage, renderMermaid, renderStatus, statusJson } from "./render.js";
+import { oneLine, renderApproval, renderLeadMessage, renderMermaid, renderStatus, statusJson, renderUserReply } from "./render.js";
+import { VERSION } from "./help.js";
+import { createReplier } from "./map-reply.js";
+import { serveMap } from "./serve.js";
 import { memberAdapters, throttledReconcile } from "./members.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
@@ -240,12 +243,13 @@ export const graphCommands: Record<string, CommandHandler> = {
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, waitingForSlot, signals, messages, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, signals, messages, replies, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
         // 답이 필요한 질문은 상태 표에 늘 나온다. 여기서는 새로 온 알림만 보탠다.
-        const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `\n${l}`).join("");
+        const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `\n${l}`).join("")
+          + replies.map((r) => `\n${renderUserReply(r)}`).join("");
         const slot = waitingForSlot.length ? `\nready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
-        out(`${reasonText(reason)}${slot}${sig ? `\n${sig}` : ""}${told}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...statusJson(state) });
+        out(`${reasonText(reason)}${slot}${sig ? `\n${sig}` : ""}${told}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...(replies.length ? { replies } : {}), ...statusJson(state) });
         return 0;
       }
       await sleep(200);
@@ -290,8 +294,22 @@ export const graphCommands: Record<string, CommandHandler> = {
     return 0;
   },
 
-  map({ values, json, out, requireStore }) {
+  async map({ values, json, out, requireStore, startWorker }) {
     const store = requireStore();
+    if (values.serve) {
+      if (values.out) throw new UsageError("give either --serve or --out, not both");
+      // 멤버는 사용자의 답을 기록하지 않는다 (msh approve와 같다).
+      if (process.env.MSHR_MEMBER) throw new UsageError("a member session does not serve the map: only the user answers on it");
+      let stop = () => {};
+      const stopped = new Promise<void>((resolve) => { stop = resolve; });
+      const { url, close } = await serveMap(store, VERSION, createReplier(startWorker), { ms: SERVE_IDLE_MS, stop });
+      process.once("SIGINT", stop).once("SIGTERM", stop);
+      if (values.open) openFile(url);
+      out(`map: ${url}\nThis address lets whoever opens it answer as the user, so give it only to the user. It stops with Ctrl-C, or after an hour with no page open.`, { ok: true, url });
+      await stopped;
+      await close();
+      return 0;
+    }
     const data = buildMapData(store.events(), store.graph);
     if (!data) throw new UsageError(`no graph: ${mshCommand("plan")} first`);
     if (json && !values.out) {
@@ -380,6 +398,9 @@ export const graphCommands: Record<string, CommandHandler> = {
   },
 };
 
+/** 페이지가 닫힌 채 남은 서버를 정리한다. 열린 페이지는 계속 읽으므로 끊기지 않는다. */
+const SERVE_IDLE_MS = 60 * 60 * 1000;
+
 /** 신호로 끝난 실행의 종료 코드 (셸 관례: 128 + 번호). */
 const signalExit = (signal: NodeJS.Signals): number => 128 + constants.signals[signal];
 
@@ -417,6 +438,8 @@ function reasonText(reason: string): string {
       return "the user's approval is needed (see below)";
     case "message":
       return "a worker has a message for you (see below)";
+    case "reply":
+      return "the user answered on the run map (see below)";
     case "done":
       return "all nodes finished";
     case "stopped":
@@ -434,7 +457,7 @@ function reasonText(reason: string): string {
   }
 }
 
-/** 기본 앱으로 파일을 연다 (실패해도 경로는 이미 알렸다). */
+/** 기본 앱으로 파일이나 주소를 연다 (실패해도 경로는 이미 알렸다). */
 function openFile(file: string): void {
   const [cmd, args] = process.platform === "darwin" ? ["open", [file]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file]] : ["xdg-open", [file]];
   try {

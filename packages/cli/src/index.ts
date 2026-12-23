@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 import { commandOf, parseCli, READ_ONLY } from "./argv.js";
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Store, workerStatus, assertValidGraphName, graphName, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
+import { Store, assertValidGraphName, graphName, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
 import { missingGraphMessage, USAGE_EXIT, UsageError } from "./input.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { connect } from "./clients.js";
-import { stripClientEnv } from "./connectors.js";
+import { spawnWorker } from "./spawn-worker.js";
 import { agentCommands } from "./commands-agent.js";
 import { inspectionCommands } from "./commands-inspect.js";
 import { graphCommands } from "./commands-graph.js";
@@ -42,15 +41,6 @@ function requireStore(): Store {
   return opened(store);
 }
 
-function spawnWorker(store: Store, plan: string | undefined, warn: (message: string) => void): void {
-  if (!plan) return;
-  const worker = workerStatus(store);
-  if ("warning" in worker) warn(`worker not started: ${worker.warning}`);
-  if (worker.kind !== "free") return;
-  const cli = fileURLToPath(import.meta.url);
-  spawn(process.execPath, [cli, "__worker", plan], { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
-}
-
 function commandContext(
   command: string, rest: string[], values: ReturnType<typeof parseCli>["values"],
   explicitDir: string | undefined, pinGraph: boolean,
@@ -68,7 +58,7 @@ function commandContext(
     workerWarnings.add(message);
     console.error(`msh: ${message}`);
   };
-  const startWorker = (store: Store, plan: string | undefined) => spawnWorker(store, plan, warnWorker);
+  const startWorker = (store: Store, plan: string | undefined) => spawnWorker(fileURLToPath(import.meta.url), store, plan, warnWorker);
   const out = (text: string, data: unknown) => {
     const output = workerWarnings.size && data && typeof data === "object"
       ? { ...data, workerWarnings: [...workerWarnings] } : data;

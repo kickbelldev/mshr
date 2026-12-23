@@ -1,9 +1,9 @@
-export { answerMessage, handBack, inboxReady, leadMessages, readInbox, sendMessage, waitsOn, type Inbox, type InboxItem, type LeadMessage, type Sent } from "./talk.js";
+export { answerMessage, handBack, inboxReady, leadMessages, readInbox, sendMessage, answeredBy, waitsOn, type Inbox, type InboxItem, type LeadMessage, type Sent } from "./talk.js";
 export { awaitsAnswer, type Message } from "./message-log.js";
 export { finishCommands, mshCommand, talkCommands, type TalkCommands, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
-export type { Event, FinishStatus, TimedEvent } from "./events.js";
+export type { Event, FinishStatus, QuestionDetail, TimedEvent } from "./events.js";
 export { assertValidGraphName, graphName, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
 export { deriveState, depOutputs, hasCurrentLog, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
 export { replaceFile } from "./atomic-file.js";
@@ -22,6 +22,7 @@ export {
   type CompleteResult,
   type FailOptions,
 } from "./agent.js";
+export { replyAsUser, type UserReply, type UserReplyNews } from "./user-reply.js";
 export { answerApproval, pendingApprovals, type PendingApproval } from "./approval.js";
 export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
 export { workerMain } from "./worker.js";

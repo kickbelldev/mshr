@@ -12,6 +12,7 @@ import { loadMembers } from "./session.js";
 import { hasPendingReshape, hasPendingWork } from "./reshape.js";
 import { deriveState, isOk, isRequiredFailure, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
+import { userReplies } from "./user-reply.js";
 
 /** wait의 알림 커서와 무관하게 현재 그래프 전체의 결과를 판단한다. */
 export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" {
@@ -20,7 +21,7 @@ export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" 
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
 
-export type WaitReason = "agent" | "failed" | "done" | "approval" | "message" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
+export type WaitReason = "agent" | "failed" | "done" | "approval" | "message" | "reply" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
 
 const isAsking = (state: GraphState, id: string) => state.nodes.get(id)?.status === "ready" && state.asks.has(id);
 
@@ -72,6 +73,8 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   if (runOutcome(state) === "done") return "done";
   // 멈춘 그래프는 msh run 전까지 진행되지 않는다. 멤버나 서브에이전트가 일하는 중이어도 기다리게 두지 않는다.
   if (state.stopped) return "stopped";
+  // 사용자가 화면에서 직접 한 답은 리드가 모른다. 더 급한 이유로 돌아갈 때도 결과에 함께 싣는다.
+  if (userReplies(state, events, start).length > 0) return "reply";
   if (idle) {
     if ([...state.nodes.keys()].some((id) => isAsking(state, id))) return "approval";
     return leadMessages(state).length > 0 ? "message" : "idle";
@@ -136,5 +139,5 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   // 자리를 기다리며 남아 있는 노드. 자리가 더 있는 리드는 기다리지 않고 넘길 수 있다.
   const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
-  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), signals, state, events };
+  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
 }

@@ -1,4 +1,4 @@
-import type { TimedEvent } from "./events.js";
+import type { QuestionDetail, ReplyVia, TimedEvent } from "./events.js";
 import type { NodeState } from "./state.js";
 
 /**
@@ -9,7 +9,7 @@ import type { NodeState } from "./state.js";
  * - 답할 배정이 끝나면(또는 처음부터 없으면) 질문은 리드에게 넘어간다 (forLead).
  * - 물어본 배정이 끝나면 질문도 닫힌다. 답을 받을 때까지 작업을 돌려놓은 질문(handedBack)만 배정 없이 남는다.
  */
-export interface Message {
+export interface Message extends QuestionDetail {
   id: string;
   ts: string;
   /** 보낸 작업. 없으면 리드. */
@@ -21,7 +21,8 @@ export interface Message {
   user?: true;
   question: boolean;
   text: string;
-  answer?: { text: string; by?: string; ts: string };
+  /** via: 사용자가 그 화면에서 직접 답했다. */
+  answer?: { text: string; by?: string; via?: ReplyVia; ts: string };
   /** 아직 답이 필요한 질문. */
   open: boolean;
   /** 리드가 읽거나 답할 것. */
@@ -36,6 +37,12 @@ export interface Message {
   /** 이 말(내가 물은 것이면 그 답)을 읽은 배정. */
   seen: Set<string>;
 }
+
+export const detailOf = ({ context, options, recommended }: QuestionDetail): QuestionDetail => ({
+  ...(context ? { context } : {}),
+  ...(options?.length ? { options } : {}),
+  ...(recommended !== undefined ? { recommended } : {}),
+});
 
 type Nodes = ReadonlyMap<string, NodeState>;
 
@@ -75,6 +82,7 @@ export class MessageLog {
           ...(e.from !== undefined ? { from: e.from, fromToken: e.token } : {}),
           ...(e.to ? { to: e.to } : {}),
           ...(e.user ? { user: true } : {}),
+          ...detailOf(e),
           ...(toToken !== undefined ? { toToken } : {}),
           ...(forLead ? { leadIndex: index } : {}),
         });
@@ -82,7 +90,7 @@ export class MessageLog {
       }
       case "answer": {
         const m = this.find(e.message);
-        if (m?.open) Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...(e.by !== undefined ? { by: e.by } : {}) } });
+        if (m?.open) Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...(e.by !== undefined ? { by: e.by } : {}), ...(e.via ? { via: e.via } : {}) } });
         break;
       }
       case "hand-back": {

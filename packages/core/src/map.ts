@@ -1,4 +1,5 @@
 import { limitSummary } from "./summary-limit.js";
+import { pendingApprovals } from "./approval.js";
 import { currentPlan } from "./plan.js";
 import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
@@ -63,6 +64,10 @@ export interface MapNode {
   status: string;
   /** 화면에 보일 단계 (phaseOf: status와 route에서). 지도 화면, 다시 읽을 속도, Claude 패널이 모두 이 값을 쓴다. */
   phase: NodePhase;
+  /** 승인 노드: 지금 열린 물음의 id. 화면의 답은 이 물음에만 붙는다. */
+  ask?: string;
+  /** 끝난 승인 노드: user면 사용자가 화면에서 직접 답했고, lead면 리드가 사용자의 답을 옮겨 적었다. */
+  answeredBy?: "user" | "lead";
   /** 몇 번째 그래프 수정에서 생겼나 (0이면 plan). */
   origin: number;
   /** 몇 번째 그래프 수정에서 지워졌나. */
@@ -222,6 +227,8 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
   };
   const state = deriveState(events, follow, first);
 
+  const asks = new Map(pendingApprovals(state).map((a) => [a.id, a.ask]));
+
   const last = events.at(-1)!;
   const live = [...segments.values()].some((list) => list.some((s) => s.end === undefined));
   const duration = live ? Math.max(at(last), (now - t0) / 1000) : at(last);
@@ -258,6 +265,8 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
       ...(n.outputs ? { outputs: n.outputs } : {}),
       status,
       phase: phaseOf({ status, kind, ...(route ? { route } : {}) }),
+      ...(asks.has(id) ? { ask: asks.get(id)! } : {}),
+      ...(kind === "approval" && (status === "succeeded" || status === "failed") ? { answeredBy: ns?.answeredVia ? "user" as const : "lead" as const } : {}),
       origin: origin.get(id) ?? 0,
       ...(removedAt.has(id) ? { removed: removedAt.get(id) } : {}),
       ...(done?.result !== undefined ? { result: done.result } : {}),

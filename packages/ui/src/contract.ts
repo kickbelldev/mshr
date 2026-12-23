@@ -1,4 +1,4 @@
-import type { MapData } from "@mshr/core";
+import type { MapData, UserReply } from "@mshr/core";
 
 /**
  * 지도 화면과 MCP 서버(@mshr/cli의 msh mcp) 사이의 약속. 양쪽이 이 파일만 보고 맞춘다.
@@ -8,6 +8,21 @@ import type { MapData } from "@mshr/core";
  * 에이전트가 부르는 mshr_map 결과는 무엇을 볼지(cwd, graph)만 정하고 map은 싣지 않는다.
  */
 export const MAP_DATA_TOOL = "mshr_map_data";
+
+/**
+ * 사용자가 화면에서 한 답을 기록하는 도구. 화면만 부른다: 이 도구로 온 답은 사용자가 직접 한 것으로 기록된다 (core의 user-reply.ts).
+ * 볼 대상을 추측하지 않는다: 화면이 보여 주던 프로젝트·그래프·계획을 그대로 보낸다.
+ */
+export const MAP_REPLY_TOOL = "mshr_map_reply";
+export type MapReply = UserReply;
+export interface MapReplyArgs {
+  cwd: string;
+  graph: string;
+  plan: string;
+  reply: MapReply;
+}
+/** recorded: 기록했다. changed: 이미 답했거나 물음이 바뀌어 기록하지 않았다. failed: 기록하지 못했다. */
+export type MapReplyStatus = "recorded" | "changed" | "failed";
 
 export type MapTarget = { cwd?: string; graph?: string };
 
@@ -31,6 +46,8 @@ export interface MapContent {
   projects?: string[];
   /** mshr_map만: 상태 글 */
   status?: string;
+  /** MAP_REPLY_TOOL만: 답을 기록했는지 */
+  reply?: MapReplyStatus;
   /** MAP_DATA_TOOL만: 지도 데이터 */
   map?: MapData | null;
 }

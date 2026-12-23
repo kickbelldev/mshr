@@ -102,7 +102,7 @@ nodes:
 - MCP 지도는 갱신 실패 시 마지막 화면을 유지하고 실시간 표시를 끈다. 마지막 성공 시각과 재시도 안내를 표시하며 성공하면 원래 상태로 돌아간다. 타임라인 항목은 키보드로 선택할 수 있다.
 - MCP와 HTML 지도는 같은 화면을 쓴다. 처음 열 때 900px 미만은 실행 개요, 그 이상은 그래프를 표시한다. 개요·그래프·타임라인은 선택과 강조를 공유한다. 강조는 머리말의 단계별 개수(실행 중, 실패 등)나 그래프 수정 목록에서 고르고, 해당하지 않는 작업을 흐리게 한다. 같은 계획의 갱신은 현재 보기와 선택을 유지한다. 그래프는 탭을 옮겨도 검색어와 탐색 위치를 보존하며 다른 노드를 선택하면 해당 위치로 이동한다. 좁은 창은 선택 요약과 상세 대화상자를, 넓은 창은 옆 패널을 쓴다. 색은 작업 상태에 쓰고, 작업 종류는 회색 아이콘으로 구분한다(에이전트는 로봇, 태스크는 터미널, 승인은 사람). 실행하는 쪽을 알면 로봇 대신 브랜드 색 로고를 쓴다. 근거는 claim에 기록된 클라이언트(`MapSegment.client`)와 헤드리스 러너 이름뿐이고, 로고는 `ui/app/providers.ts`에 둔다. 모르는 이름은 글자로 남긴다. 종류와 이름은 상세와 툴팁에 있다.
 - 그래프는 노드가 많거나 실행 중에 늘어나도 읽히게 그린다. `ui/app/groups.ts`가 같은 곳에서 갈라져 같은 곳으로 모이는 같은 모양의 갈래(두 단계 이상은 3개, 한 단계는 4개부터)를 표 한 칸으로 묶는다. 근거는 그래프 모양뿐이다. 바깥 의존이나 단계가 하나라도 다른 갈래는 묶지 않으므로 묶음이 의존 관계를 숨기지 않는다. 갈래가 10개를 넘으면 다 끝난 갈래를 접고, 접힌 작업을 선택하면 그 줄을 보여 준다. 칸 크기는 `size.ts`, 배치는 `layout.ts`가 정한다. 칸 순서는 계획에 적힌 순서를 출발점으로 삼고, 작업이 추가돼 배치가 바뀌면 보고 있던 칸이 화면의 같은 자리에 오게 스크롤을 맞춘다. 도는 그래프에서는 마지막 수정으로 추가된 작업에 `new`를 붙인다. 경로 강조(Focus path)는 선택한 노드의 선행 및 후속 경로를 따른다. 좁은 화면에서는 읽을 수 있는 배율을 유지하며 미니맵이나 끌기로 이동한다.
-- 에이전트끼리 오간 질문과 답은 `core/messages.ts`가 `MapData.messages`로 모은다. 묻고 답한 쪽(리드, 사용자, 에이전트가 쥔 작업), 지금 누가 답할 차례인지(`talk.ts`의 `waitsOn`), 어느 작업이 그 답을 기다리는지를 싣고 배정 토큰은 싣지 않는다. 화면은 이것만 읽는다. 넓은 창은 상세를 열지 않은 동안 보기 옆에 일하는 에이전트와 대화를 두고, 좁은 창은 개요 위에 대화를 둔다. 답을 기다리는 작업은 모든 보기에서 기다리는 색으로 보인다. 사용자는 리드에게만 답하므로 사용자에게 온 질문은 할 일 줄 맨 앞에 답할 곳과 함께 보인다.
+- 에이전트끼리 오간 질문과 답은 `core/messages.ts`가 `MapData.messages`로 모은다. 묻고 답한 쪽(리드, 사용자, 에이전트가 쥔 작업), 지금 누가 답할 차례인지(`talk.ts`의 `waitsOn`), 어느 작업이 그 답을 기다리는지를 싣고 배정 토큰은 싣지 않는다. 화면은 이것만 읽는다. 넓은 창은 상세를 열지 않은 동안 보기 옆에 일하는 에이전트와 대화를 두고, 좁은 창은 개요 위에 대화를 둔다. 답을 기다리는 작업은 모든 보기에서 기다리는 색으로 보인다. 사용자에게 온 질문은 할 일 줄 맨 앞에 보인다. 답할 수 있는 화면(MCP 앱, `msh map --serve`)은 `For you`에 질문과 승인 물음을 답장 칸과 함께 모으고, 파일로 연 지도는 리드에게 답하라고 알린다. 질문 옆에는 에이전트가 적은 상황과 선택지를 바로 보이고, 맡은 작업·앞 작업의 결과·최근 대화는 접어 둔다(에이전트가 상황을 적지 않았으면 펼친다). 바꾼 파일은 보이지 않는다. 서브에이전트는 본 트리를 함께 쓰므로 누가 바꿨는지 구분할 수 없다.
 - `core/phase.ts`의 `blockingPaths`는 차단된 노드에서 원인이 된 필수 실패를 찾는다. 지도에서 실패의 영향과 차단 원인을 서로 이동할 수 있다. 선택적 실패는 경고로 구분한다.
 
 
@@ -129,7 +129,7 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 - 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
 - 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
 - `msh wait`는 새 물음에 한 번 `approval`로 깨우고, 달리 진행할 일이 없으면 다시 `approval`을 돌려준다. 기다리는 물음과 답하는 명령은 상태 표에 늘 나온다.
-- 답한 사람이 정말 사용자인지는 msh가 확인할 수 없다. 멤버 세션(`MSHR_MEMBER`)의 답만 거절하고, 나머지는 스킬이 리드에게 지시한다.
+- 답한 사람이 정말 사용자인지는 msh가 확인할 수 없다. 멤버 세션(`MSHR_MEMBER`)의 답만 거절하고, 나머지는 스킬이 리드에게 지시한다. 사용자가 화면에서 직접 한 답은 `via`로 구분해 남긴다(아래).
 
 ### 배정 상태 기계
 
@@ -237,6 +237,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
+| 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
 | 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
@@ -259,7 +260,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh patch [file|-]` | 여러 수정 연산을 검사 후 원자적으로 적용 (기본 stdin) |
 | `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
 | `msh stop [id...]` | 돌던 명령과 헤드리스 agent를 모두 끝내고 그래프를 멈춤 (`msh run`으로 재개). id를 주면 그 노드만 끝내고 실패로 둔다 |
-| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 사용자 승인 필요, 작업자가 보낸 말, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
+| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 사용자 승인 필요, 작업자가 보낸 말, 사용자가 지도에서 한 답, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
 | `msh next [id]` | 리드가 직접 수행할 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
@@ -280,6 +281,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh export [file]` | 편집·펼치기를 반영한 현재 노드를 YAML로 저장하거나 YAML·JSON으로 출력. 실행 기록인 `templates`와 `planned`는 제외 |
 | `msh budget [--usd n] [--runs n] [--clear]` | 헤드리스 agent 실행 상한 보기·바꾸기·지우기 |
 | `msh skill [teams\|clients] [--path]` | 에이전트용 스킬(`SKILL.md`)이나 부록 또는 그 파일 경로 출력 |
+| `msh map --serve [--open]` | 이 컴퓨터에서만 열리는 실시간 지도. 사용자가 질문과 승인 물음에 바로 답한다. Ctrl-C로 끝낸다 |
 | `msh mcp` | stdio 기반 로컬 MCP 서버 실행 (데스크톱 앱 및 실행 지도 화면 제공) |
 | `msh projects` / `msh last` | 최근 사용한 프로젝트 목록 / 현재 세션·프로젝트의 마지막 대상 조회 |
 | `msh unlock [--corrupt-worker]` | 죽은 잠금·워커 소유권 기록 정리 (`--corrupt-worker`는 손상된 `worker.pid`만 정리) |
@@ -326,10 +328,11 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 
 ### 일하는 도중의 소통
 
-사용자는 리드하고만 이야기하고, 리드와 작업자(서브에이전트, 멤버), 작업자끼리는 msh로 이야기한다. 규칙은 `core/src/talk.ts`, 상태는 `core/src/message-log.ts`가 이벤트(`message`, `answer`, `hand-back`, `seen`)에서 계산해 `GraphState.messages`로 둔다.
+사용자는 리드를 통하거나 지도 화면에서 직접 답하고, 리드와 작업자(서브에이전트, 멤버), 작업자끼리는 msh로 이야기한다. 규칙은 `core/src/talk.ts`, 상태는 `core/src/message-log.ts`가 이벤트(`message`, `answer`, `hand-back`, `seen`)에서 계산해 `GraphState.messages`로 둔다.
 
 - 주소는 작업 id이고 신원은 배정 token이다. `lead`, `user`, `all`은 예약된 이름이라 같은 id의 노드보다 먼저 읽는다. token이 없는 말은 리드의 말이다. 멤버 터미널에서는 token을 빠뜨리면 거절한다.
-- `ask user`도 리드에게 간다. 리드가 사용자에게 물어 그 답을 전하도록 표시만 다르다.
+- `ask user`도 리드에게 간다. 리드가 사용자에게 물어 그 답을 전하도록 표시만 다르다. 사용자가 지도 화면에서 먼저 답해도 된다.
+- 질문에는 `--context`(하던 일, 막힌 이유, 선택마다 달라지는 것), `--option`, `--recommend`를 붙인다. 답하는 쪽이 작업을 보지 않고도 정할 수 있게 하기 위해서다. 없어도 거절하지 않는다. 사용자가 되물으면 그 말이 답으로 전달되고, 에이전트가 설명을 붙여 다시 묻는다.
 - 질문은 물을 때 그 작업을 쥔 배정이 답한다. 그 배정이 없거나 답하지 않고 끝나면 리드의 몫이 된다. 물어본 배정이 끝나면 질문도 닫힌다.
 - msh는 일하는 에이전트를 깨울 수 없다. 작업자는 `msh inbox`로 읽고, 읽지 않은 말이 있으면 `msh done`이 한 번 막고 보여 준다. 같은 done을 다시 부르면 끝난다. 시작하지 않은 작업에 보낸 말은 그 작업의 프롬프트에 들어간다.
 - 답을 기다리는 `--wait`는 상대가 보낸 질문에도 돌아온다. 그래서 서로 묻고 기다려도 멈추지 않는다.
@@ -337,6 +340,15 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 - `msh wait`는 리드에게 온 말마다 한 번 `message`로 깨운다. 다른 이유로 먼저 돌아가면 읽지 않은 채로 남긴다. 돌려놓은 질문만 남아 더 진행할 것이 없으면 `idle` 대신 다시 `message`를 돌려준다. 기다리는 질문은 상태 표에 늘 나온다.
 - 말은 캐시 키에 들어가지 않는다 (`rerun --note`와 같다). 번호는 계획을 바꿔도 이어져, 지난 계획의 질문에 늦게 온 답이 새 질문에 붙지 않는다.
 - `ask --role`은 별개다. 역할을 가진 멤버 누구나 답할 수 있게 질문을 노드로 만든다. 헤드리스 러너는 배정 token이 없어 이 소통을 쓰지 못한다.
+
+### 화면에서 하는 답
+
+사용자는 지도 화면에서 `ask user` 질문에 답하고 승인 물음을 승인하거나 거절할 수 있다. 규칙은 리드가 옮겨 적는 답과 같고(`talk.ts`, `approval.ts`), `core/src/user-reply.ts`의 `replyAsUser`가 이벤트에 `via: "map"`을 남기는 것만 다르다.
+
+- 화면은 보여 주던 프로젝트·그래프·계획과 물음의 id를 함께 보낸다. 그사이 바뀌었으면 기록하지 않는다.
+- `via`를 남기는 길은 화면의 도구(`MAP_REPLY_TOOL`)뿐이고 CLI 명령에는 없다. MCP에서는 이 도구를 모델에게 숨긴다(`visibility: ["app"]`). 숨김을 지키는 것은 호스트이고, 같은 컴퓨터의 프로그램은 `events.jsonl`도 쓸 수 있으므로 `via`는 위조를 막는 증명이 아니라 출처 기록이다.
+- `msh wait`는 화면에서 온 답을 `reply`로 한 번 알린다. 다른 이유로 돌아갈 때도 결과의 `replies`에 싣는다. 리드가 쉬고 있으면 msh가 깨울 수 없다. MCP 호스트가 `ui/message`를 지원하면 화면이 대화에 사용자의 말로 알리고, 아니면 사용자에게 리드를 이어 가게 하라고 안내한다.
+- `msh map --serve`(`cli/src/serve.ts`)는 127.0.0.1에서만 듣고, 그래프 하나만 다룬다. 주소의 `#` 뒤에 실행할 때마다 새로 만드는 열쇠가 있어야 읽고 답한다. Host와 Origin을 확인하고 다른 페이지의 틀 안에서 열리지 않는다. 한 시간 동안 열린 페이지가 없으면 끝난다.
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 

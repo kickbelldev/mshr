@@ -172,9 +172,10 @@ export function buildPrompt(input: PromptInput): string {
     lines.push(
       "",
       "## Talking to the lead and to other steps",
-      "Do not guess when a decision is missing or two steps disagree: ask. Do not ask the user yourself. Replace ... with your text (or use --file <path>).",
+      "Do not guess when a decision is missing or two steps disagree: ask. Ask the user only with the command below. Replace ... with your text (or use --file <path>).",
       `- ask the lead: ${input.talk.ask}`,
-      `- the user has to decide: ${input.talk.askUser}   (the lead asks them and passes on their answer)`,
+      `- the user has to decide: ${input.talk.askUser}`,
+      "  The user has not seen your work and may answer from this alone. Put one short question in the first text. In --context say in plain words what you were doing, why you cannot decide, and what each choice leads to. Give the choices as --option and number the one you suggest with --recommend; leave both out when there are no clear choices. Write in the user's language. If the reply asks you something back, explain it in --context and ask again.",
       ...(input.talk.leadSleeps
         ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."]
         : ["- ask another step that is being worked on now: the same command with its id instead of lead"]),

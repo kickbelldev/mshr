@@ -1,5 +1,7 @@
 import { limitSummary } from "./summary-limit.js";
-import { LEAD, USER, waitsOn } from "./talk.js";
+import type { QuestionDetail } from "./events.js";
+import { detailOf } from "./message-log.js";
+import { answeredBy, LEAD, USER, waitsOn } from "./talk.js";
 import type { NodeSpec } from "./types.js";
 import type { GraphState } from "./state.js";
 import type { MapNode, MapPatch } from "./map.js";
@@ -8,7 +10,7 @@ import type { MapNode, MapPatch } from "./map.js";
 export type MapParty = { kind: "lead" } | { kind: "user" } | { kind: "agent"; node?: string; name?: string };
 
 /** 에이전트끼리 오간 질문과 답. 지도 화면은 이것만 읽고 질문 노드를 따로 해석하지 않는다. */
-export interface MapMessage {
+export interface MapMessage extends QuestionDetail {
   id: string;
   /** 물은 시각 (계획부터의 초). */
   t: number;
@@ -41,6 +43,7 @@ const named = (name = "lead", node?: string): MapParty =>
   name === "lead" ? { kind: "lead" } : { kind: "agent", name, ...(node ? { node } : {}) };
 
 const step = (node?: string): MapParty => (node === undefined ? { kind: "lead" } : { kind: "agent", node });
+const party = (name: string): MapParty => (name === USER ? { kind: "user" } : name === LEAD ? { kind: "lead" } : step(name));
 const clip = (text: string) => limitSummary(text, 1024);
 
 /** 일하는 에이전트가 주고받은 말 (msh tell, ask, answer). 토큰과 읽음 기록은 싣지 않는다. */
@@ -53,8 +56,9 @@ function talkOf(state: GraphState, at: (ts: string) => number): MapMessage[] {
       from: step(m.from),
       to: m.user ? [{ kind: "user" }] : m.to?.map(step) ?? [step()],
       text: clip(m.text),
-      ...(on !== undefined ? { waitingOn: on === USER ? { kind: "user" } : on === LEAD ? { kind: "lead" } : step(on), waits: m.from! } : {}),
-      ...(m.answer ? { answer: { t: at(m.answer.ts), by: step(m.answer.by), text: clip(m.answer.text) } } : {}),
+      ...detailOf({ ...m, context: m.context && limitSummary(m.context, 4096) }),
+      ...(on !== undefined ? { waitingOn: party(on), waits: m.from! } : {}),
+      ...(m.answer ? { answer: { t: at(m.answer.ts), by: m.answer.by !== undefined ? step(m.answer.by) : party(answeredBy(m.answer)), text: clip(m.answer.text) } } : {}),
       ...(m.question && !m.open && !m.answer ? { closed: true } : {}),
     } satisfies MapMessage;
   });

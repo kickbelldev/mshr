@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { answerMessage, deriveState, handBack, inboxReady, leadMessages, mshCommand, readInbox, sendMessage, type Store } from "@mshr/core";
+import { answerMessage, deriveState, handBack, inboxReady, leadMessages, mshCommand, readInbox, sendMessage, type QuestionDetail, type Store } from "@mshr/core";
 import { TALK_WAIT_SECONDS } from "./argv.js";
 import type { CommandHandler } from "./index.js";
 import { needId, UsageError } from "./input.js";
-import { renderInbox, renderLeadMessage, workerCommand } from "./render.js";
+import { LATE_ANSWER, renderInbox, renderLeadMessage, workerCommand } from "./render.js";
 
 type Context = Parameters<CommandHandler>[0];
 
@@ -17,6 +17,14 @@ function claimOf({ values, command }: Context): string | undefined {
   if (values.claim === "") throw new UsageError("--claim needs the token from your task");
   if (values.claim === undefined && process.env.MSHR_MEMBER) throw new UsageError(`${mshCommand(command)} from a member needs --claim <token> of the task it holds`);
   return values.claim;
+}
+
+/** 답할 쪽이 볼 맥락. --recommend는 1부터 센다. */
+function detailFrom({ context, option, recommend }: Context["values"]): QuestionDetail {
+  if (recommend !== undefined && !(Number(recommend) >= 1 && Number(recommend) <= (option?.length ?? 0) && Number.isInteger(Number(recommend)))) {
+    throw new UsageError("--recommend takes the number of one of the --option values (1 is the first)");
+  }
+  return { context, options: option, ...(recommend !== undefined ? { recommended: Number(recommend) - 1 } : {}) };
 }
 
 const waitSeconds = (values: Context["values"]) => Number(values.timeout ?? TALK_WAIT_SECONDS);
@@ -48,10 +56,10 @@ export const askFromStep: CommandHandler = async (context) => {
   const text = body(context);
   const claim = claimOf(context);
   if (!rest[0] || !text || !claim) {
-    throw new UsageError(`usage: ${mshCommand("ask")} lead|user|<step> "question"|--file f --claim <token> [--wait | --hand-back], or ${mshCommand("ask")} --role <r> "question" [--as me] [--wait]`);
+    throw new UsageError(`usage: ${mshCommand("ask")} lead|user|<step> "question"|--file f --claim <token> [--context "..."] [--option "..."]... [--recommend n] [--wait | --hand-back], or ${mshCommand("ask")} --role <r> "question" [--as me] [--wait]`);
   }
   if (values.wait && values["hand-back"]) throw new UsageError("give either --wait or --hand-back, not both");
-  const sent = sendMessage(store, rest[0], text, { token: claim, question: true, handBack: values["hand-back"] });
+  const sent = sendMessage(store, rest[0], text, { token: claim, question: true, handBack: values["hand-back"], ...detailFrom(values) });
   const [target] = sent.to;
   const redirected = sent.forLead && target !== "lead" && target !== "user" ? `nobody is working on ${target} now, so the question went to the lead. ` : "";
   if (values["hand-back"]) {
@@ -86,7 +94,7 @@ export const talkCommandHandlers: Record<string, CommandHandler> = {
     const r = answerMessage(requireStore(), id, text, claim);
     const next = claim !== undefined ? ""
       : r.handedBack ? ` ${r.asker} can be handed out again and its next worker gets the answer. next: ${mshCommand("wait")}`
-      : ` If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer. next: ${mshCommand("wait")}`;
+      : ` ${LATE_ANSWER} next: ${mshCommand("wait")}`;
     out(`answered ${r.asker}'s question ${id}.${next}`, { ok: true, ...r });
     return 0;
   },

@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { useReplies } from "./reply.js";
 import { Icon, Mark, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
 import { base, phaseIn, projectLabels, secs, type Controls, forUser, partyName, type Paths, type Spot, type Task } from "./format.js";
@@ -98,10 +99,11 @@ export function Attention({ data, paths, selected, onGoTo }: {
   const [expanded, setExpanded] = useState(false);
   const tasks = byPhase(data);
   const attention = ATTENTION.flatMap((p) => tasks(p).filter((n: Task) => !n.asking && (p !== "failed" || !n.optional)));
-  // 사용자는 리드에게만 답한다: 누가 물었는지와 답할 곳을 함께 알린다.
+  const { onReply } = useReplies();
   const asked = (data.messages ?? []).filter(forUser);
   if (!attention.length && !asked.length) return null;
   const why = (n: MapNode) => {
+    if (phaseIn(n) === "user") return "Needs approval";
     if (phaseIn(n) !== "failed") return `Waiting for ${n.owner ?? "agent"}`;
     const blocked = [...paths.values()].filter((roots) => roots.has(n.id)).length;
     return blocked ? `Failed · blocks ${blocked}` : "Failed";
@@ -114,7 +116,7 @@ export function Attention({ data, paths, selected, onGoTo }: {
           <button key={m.id} class="mm-todo-item mm-todo-ask p-user" disabled={!node} onClick={() => onGoTo(node!)} title={`${partyName(m.from, data)}: ${m.text}`}>
             <span class="mm-status p-user s-waiting"><Icon name="ask" /></span>
             <span class="mm-todo-name">{m.text}</span>
-            <span class="mm-todo-why">Reply to the lead</span>
+            <span class="mm-todo-why">{onReply ? "Answer" : "Reply to the lead"}</span>
           </button>
         );
       })}

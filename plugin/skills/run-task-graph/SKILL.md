@@ -99,11 +99,15 @@ When `msh wait` lists `waiting for the user`, ask the user that question with wh
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 
+### Let the user answer on the map
+
+The user can also answer worker questions and approvals on the live run map: in the app view opened by `mshr_map`, or in a browser through `msh map --serve` (it keeps running, so start it in the background, and give its address only to the user). When `msh wait` shows `the user answered` or `the user approved`, that answer is already recorded. Do not ask again; read it, and continue. Never answer on the map yourself.
+
 ### Answer your workers
 
-Workers talk through msh while they work: they ask you, ask each other, and tell each other what changed. The user talks only to you. When `msh wait` reports `a worker has a message for you`, read it in the status below:
+Workers talk through msh while they work: they ask you, ask each other, and tell each other what changed. The user answers through you or on the run map. When `msh wait` reports `a worker has a message for you`, read it in the status below:
 
-- `question from <step>`: answer it with the printed `msh answer <id> "..."`. If it says to ask the user, or the decision is theirs (scope, product behavior, anything hard to undo), ask the user first and pass on what they said. Never invent their answer. Other work goes on, so keep running `msh wait` while they decide.
+- `question from <step>`: read its context and options, then answer it with the printed `msh answer <id> "..."`. If it says to ask the user, or the decision is theirs (scope, product behavior, anything hard to undo), ask the user first, with that context and the recommended option, and pass on what they said. Never invent their answer. Other work goes on, so keep running `msh wait` while they decide.
 - `message from <step>`: it needs no answer. Act on it if it changes the plan.
 
 If a step that asked is on hold (its worker put it back), your answer makes it ready again, and its next worker gets the question and the answer. To tell a worker something yourself, use `msh tell <step> "..."` (or `all`). It reads messages between steps of its work and before `msh done` at the latest. A step that has not started gets them in its prompt.

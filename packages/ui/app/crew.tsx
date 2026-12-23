@@ -1,7 +1,9 @@
 import type { MapData, MapMessage, MapParty } from "@mshr/core";
+import { type ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { agentName, forUser, partyName, phaseIn, shortStatus, took, type Task } from "./format.js";
 import { Kind, StatusIcon } from "./icons.js";
+import { AnswerBox, useReplies } from "./reply.js";
 import { tickLabel } from "./timeline.js";
 
 type Props = { data: MapData; onOpen: (id: string) => void };
@@ -20,10 +22,11 @@ export const hasCrew = (data: MapData) => !!data.messages?.length
     && n.segments.some((s) => s.kind === "work" || s.kind === "run")));
 
 /** 그래프 옆에 늘 보이는 현황: 누가 무엇을 하는지와 서로 주고받은 말. */
-export function Crew({ data, onOpen }: Props) {
+export function Crew({ data, onOpen, children }: Props & { children?: ComponentChildren }) {
   const crew = crewOf(data);
   return (
     <aside class="mm-card mm-crew" aria-label="Agents">
+      {children}
       <section>
         <h2>Agents <span class="mm-count">{crew.length}</span></h2>
         {crew.length === 0 && <p class="mm-muted mm-crew-none">No agent is working right now.</p>}
@@ -52,7 +55,9 @@ export function Crew({ data, onOpen }: Props) {
 /** recent: 처음에 보일 수. 답이 없는 질문은 이보다 많아도 모두 보인다. */
 export function Messages({ data, onOpen, recent = 4 }: Props & { recent?: number }) {
   const [all, setAll] = useState(false);
-  const messages = data.messages ?? [];
+  const { onReply } = useReplies();
+  // 사용자가 답할 질문은 화면에서 답할 수 있으면 ForYou가 맨 위에 따로 보인다.
+  const messages = (data.messages ?? []).filter((m) => !(onReply && forUser(m)));
   if (!messages.length) return null;
   const sorted = [...messages].reverse().sort((a, b) => urgency(b) - urgency(a));
   const shown = all ? sorted : sorted.filter((m, i) => m.waitingOn || i < recent);
@@ -71,6 +76,7 @@ const nodeOf = (p: MapParty) => (p.kind === "agent" ? p.node : undefined);
 export const involves = (m: MapMessage, id: string) => [m.from, ...m.to, ...(m.answer ? [m.answer.by] : [])].some((p) => nodeOf(p) === id);
 
 export function MessageList({ messages, data, onOpen }: Props & { messages: MapMessage[] }) {
+  const { onReply } = useReplies();
   const party = (p: MapParty) => {
     const node = data.nodes.find((n) => n.id === nodeOf(p));
     const name = partyName(p, data);
@@ -88,11 +94,12 @@ export function MessageList({ messages, data, onOpen }: Props & { messages: MapM
             <span class="mm-time">{when(m.t)}</span>
           </div>
           <p>{m.text}</p>
+          {m.context && <p class="mm-context">{m.context}</p>}
           {m.answer && <div class="mm-answer">
             {!m.to.some((p) => nodeOf(p) === nodeOf(m.answer!.by) && p.kind === m.answer!.by.kind) && <div class="mm-message-head">{party(m.answer.by)}</div>}
             <p>{m.answer.text}</p>
           </div>}
-          {m.waitingOn && <p class="mm-asking">{forUser(m) ? "Reply to the lead in your chat" : `Waiting for ${partyName(m.waitingOn, data)}`}</p>}
+          {m.waitingOn && onReply && forUser(m) ? <AnswerBox message={m} data={data} onOpen={onOpen} /> : m.waitingOn && <p class="mm-asking">{forUser(m) ? "Reply to the lead in your chat" : `Waiting for ${partyName(m.waitingOn, data)}`}</p>}
           {m.closed && <p class="mm-muted">Closed without an answer</p>}
         </li>
       ))}

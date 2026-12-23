@@ -9160,6 +9160,9 @@ var CLI_OPTIONS = {
   approve: { type: "string" },
   ask: { type: "string" },
   answer: { type: "string" },
+  context: { type: "string" },
+  option: { type: "string", multiple: true },
+  recommend: { type: "string" },
   needs: { type: "string" },
   inputs: { type: "string", multiple: true },
   outputs: { type: "string", multiple: true },
@@ -9169,6 +9172,7 @@ var CLI_OPTIONS = {
   clear: { type: "boolean" },
   out: { type: "string" },
   open: { type: "boolean" },
+  serve: { type: "boolean" },
   cwd: { type: "string" },
   fingerprint: { type: "string" },
   replace: { type: "boolean" },
@@ -9254,7 +9258,6 @@ function waitBudgetMs(argv) {
 var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
 
 // packages/cli/dist/index.js
-import { spawn as spawn3 } from "node:child_process";
 import { readFileSync as readFileSync25 } from "node:fs";
 import { resolve as resolve14 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
@@ -9468,7 +9471,7 @@ function buildPrompt(input) {
     lines.push("", "## Result to hand to later steps", `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`, "Later steps read it as data, so keep the shape exactly as described.");
   }
   if (input.talk) {
-    lines.push("", "## Talking to the lead and to other steps", "Do not guess when a decision is missing or two steps disagree: ask. Do not ask the user yourself. Replace ... with your text (or use --file <path>).", `- ask the lead: ${input.talk.ask}`, `- the user has to decide: ${input.talk.askUser}   (the lead asks them and passes on their answer)`, ...input.talk.leadSleeps ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."] : ["- ask another step that is being worked on now: the same command with its id instead of lead"], `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`, `- read messages and see which steps are being worked on now: ${input.talk.inbox}`, "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.");
+    lines.push("", "## Talking to the lead and to other steps", "Do not guess when a decision is missing or two steps disagree: ask. Ask the user only with the command below. Replace ... with your text (or use --file <path>).", `- ask the lead: ${input.talk.ask}`, `- the user has to decide: ${input.talk.askUser}`, "  The user has not seen your work and may answer from this alone. Put one short question in the first text. In --context say in plain words what you were doing, why you cannot decide, and what each choice leads to. Give the choices as --option and number the one you suggest with --recommend; leave both out when there are no clear choices. Write in the user's language. If the reply asks you something back, explain it in --context and ask again.", ...input.talk.leadSleeps ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."] : ["- ask another step that is being worked on now: the same command with its id instead of lead"], `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`, `- read messages and see which steps are being worked on now: ${input.talk.inbox}`, "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.");
   }
   if (input.finish) {
     lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", "Then end your reply with the same short summary.");
@@ -10258,7 +10261,7 @@ function talkCommands(task, target = {}, leadSleeps = false) {
   const wait = leadSleeps ? "--hand-back" : "--wait";
   return {
     ask: cmd(`ask lead "..." ${claim} ${wait}`),
-    askUser: cmd(`ask user "..." ${claim} ${wait}`),
+    askUser: cmd(`ask user "..." --context "..." --option "..." --option "..." --recommend 1 ${claim} ${wait}`),
     tell: cmd(`tell lead "..." ${claim}`),
     inbox: cmd(`inbox ${claim}`)
   };
@@ -11198,6 +11201,11 @@ function keyMaterial(root, node, depOutputs2, runner = null, id, review) {
 }
 
 // packages/core/dist/message-log.js
+var detailOf = ({ context, options, recommended }) => ({
+  ...context ? { context } : {},
+  ...options?.length ? { options } : {},
+  ...recommended !== void 0 ? { recommended } : {}
+});
 var holds = (nodes, id, token) => {
   const ns = id === void 0 ? void 0 : nodes.get(id);
   return ns?.status === "claimed" && ns.claimToken === token;
@@ -11237,6 +11245,7 @@ var MessageLog = class {
           ...e.from !== void 0 ? { from: e.from, fromToken: e.token } : {},
           ...e.to ? { to: e.to } : {},
           ...e.user ? { user: true } : {},
+          ...detailOf(e),
           ...toToken !== void 0 ? { toToken } : {},
           ...forLead ? { leadIndex: index } : {}
         });
@@ -11245,7 +11254,7 @@ var MessageLog = class {
       case "answer": {
         const m = this.find(e.message);
         if (m?.open)
-          Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...e.by !== void 0 ? { by: e.by } : {} } });
+          Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...e.by !== void 0 ? { by: e.by } : {}, ...e.via ? { via: e.via } : {} } });
         break;
       }
       case "hand-back": {
@@ -11595,7 +11604,8 @@ function deriveState(events, observe, observeFrom = 0) {
           summary: limitSummary(e.summary ?? ""),
           costUsd: e.costUsd,
           result: e.result,
-          finishedAt: e.ts
+          finishedAt: e.ts,
+          answeredVia: e.via
         });
         break;
       }
@@ -11867,6 +11877,8 @@ var LEAD = "lead";
 var USER = "user";
 var ALL = "all";
 var TEXT_LIMIT = 8e3;
+var OPTIONS_MAX = 6;
+var OPTION_LIMIT = 300;
 function senderOf(state, token) {
   const id = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimToken === token)?.[0];
   if (!id)
@@ -11875,11 +11887,27 @@ function senderOf(state, token) {
   return { id, token };
 }
 var workers = (state) => [...state.nodes].filter(([, ns]) => isWorker(ns)).map(([id]) => id);
+function checkDetail(opts) {
+  const detail = detailOf({ ...opts, context: opts.context?.trim(), options: opts.options?.map((o) => o.trim()) });
+  if (!opts.question && Object.keys(detail).length)
+    throw new Error("context and options go with a question");
+  const { context, options = [], recommended } = detail;
+  if ((context?.length ?? 0) > TEXT_LIMIT)
+    throw new Error(`the context is ${context.length} characters (limit ${TEXT_LIMIT}). Keep what the answer depends on, and name a file for the rest.`);
+  if (options.length > OPTIONS_MAX)
+    throw new Error(`at most ${OPTIONS_MAX} options`);
+  if (options.some((o) => !o || o.length > OPTION_LIMIT))
+    throw new Error(`each option needs 1 to ${OPTION_LIMIT} characters. Explain them in the context`);
+  if (recommended !== void 0 && !options[recommended])
+    throw new Error("the recommended option must be one of the options");
+  return detail;
+}
 function sendMessage(store, target, text3, opts = {}) {
   if (!text3.trim())
     throw new Error("the message is empty");
   if (text3.length > TEXT_LIMIT)
     throw new Error(`the message is ${text3.length} characters (limit ${TEXT_LIMIT}). Write the details to a file in the project and send its path.`);
+  const detail = checkDetail(opts);
   return store.withLock(() => {
     const state = deriveState(store.events());
     if (!state.graph)
@@ -11919,7 +11947,7 @@ function sendMessage(store, target, text3, opts = {}) {
       ...from ? { from: from.id, token: from.token } : {},
       ...to ? { to } : {},
       ...target === USER ? { user: true } : {},
-      ...opts.question ? { question: true } : {}
+      ...opts.question ? { question: true, ...detail } : {}
     });
     if (opts.handBack)
       handBack(store, from.token);
@@ -11942,7 +11970,7 @@ function handBack(store, token, id) {
     return me;
   });
 }
-function answerMessage(store, id, text3, token) {
+function answerMessage(store, id, text3, token, via) {
   if (!text3.trim())
     throw new Error("the answer is empty");
   return store.withLock(() => {
@@ -11956,7 +11984,7 @@ function answerMessage(store, id, text3, token) {
     }
     if (me && m.toToken !== me.token)
       throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
-    store.append({ type: "answer", message: id, text: text3, ...me ? { by: me.id } : {} });
+    store.append({ type: "answer", message: id, text: text3, ...me ? { by: me.id } : {}, ...via ? { via } : {} });
     return { asker: m.from, handedBack: m.handedBack === true };
   });
 }
@@ -11964,7 +11992,7 @@ function unread(state, me) {
   const since = state.claimedAt.get(me.token) ?? 0;
   return state.messages.flatMap((m) => {
     if (m.fromToken === me.token) {
-      return m.answer && !m.seen.has(me.token) ? [{ id: m.id, kind: "answer", from: m.answer.by ?? LEAD, text: m.answer.text, asked: m.text }] : [];
+      return m.answer && !m.seen.has(me.token) ? [{ id: m.id, kind: "answer", from: answeredBy(m.answer), text: m.answer.text, asked: m.text }] : [];
     }
     if (!m.to?.includes(me.id) || m.index < since || m.seen.has(me.token))
       return [];
@@ -11997,6 +12025,7 @@ function inboxReady(state, token) {
   const me = senderOf(state, token);
   return unread(state, me).length > 0 || !state.messages.some((m) => m.open && m.fromToken === token);
 }
+var answeredBy = (a) => a.by ?? (a.via ? USER : LEAD);
 function waitsOn(m) {
   return m.user ? USER : m.forLead ? LEAD : m.to[0];
 }
@@ -12004,7 +12033,7 @@ function briefing(state, id) {
   return state.messages.flatMap((m) => {
     if (m.from === id && m.answer)
       return [`An earlier worker on this step asked: ${m.text}
-Answer from ${m.answer.by ?? `the ${LEAD}`}: ${m.answer.text}`];
+Answer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}`];
     if (!m.question && m.to?.includes(id))
       return [`From ${m.from ?? `the ${LEAD}`}: ${m.text}`];
     return [];
@@ -12017,6 +12046,7 @@ function leadMessages(state, since = Infinity, graph) {
     question: m.question,
     text: m.text,
     ...m.user ? { user: true } : {},
+    ...detailOf(m),
     ...m.to ? { to: m.to[0] } : {},
     ...m.handedBack ? { handedBack: true } : {},
     ...m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}
@@ -12983,7 +13013,7 @@ function answerApproval(store, id, opts) {
     }
     writeFileSync4(store.logPath(id), opts.text);
     const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text]));
-    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask });
+    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask, ...opts.via ? { via: opts.via } : {} });
     const targets = opts.approved || node.fixes === void 0 ? [] : [node.fixes].flat();
     if (targets.length) {
       const note = `The user did not approve this (${id}: ${node.approve}). Their answer:
@@ -15593,6 +15623,39 @@ function failAgent(store, id, opts) {
   });
 }
 
+// packages/core/dist/user-reply.js
+function replyAsUser(store, plan, reply) {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    if (state.planId !== plan)
+      throw new Refusal("old-ask", "the plan was replaced. Nothing was recorded.");
+    if (reply.kind !== "answer") {
+      const approved = reply.kind === "approve";
+      const text3 = reply.text.trim() || (approved ? "Approved." : "");
+      if (!text3)
+        throw new Error("say why you reject it");
+      const { reasked } = answerApproval(store, reply.node, { ask: reply.ask, approved, text: text3, via: "map" });
+      return { reasked };
+    }
+    if (!state.messages.find((m) => m.id === reply.message)?.user)
+      throw new Refusal("not-open", `${reply.message} was not asked to the user. Nothing was recorded.`);
+    answerMessage(store, reply.message, reply.text, void 0, "map");
+    return { reasked: false };
+  });
+}
+function userReplies(state, events, start) {
+  const from = events.length - eventsSincePlan(events).length;
+  return events.slice(Math.max(start, from)).flatMap((e) => {
+    if (e.type === "finish" && e.via) {
+      return [{ kind: e.status === "succeeded" ? "approve" : "reject", node: e.id, question: state.graph?.nodes[e.id]?.approve ?? "", text: e.summary }];
+    }
+    if (e.type !== "answer" || !e.via)
+      return [];
+    const m = state.messages.find((x) => x.id === e.message);
+    return m ? [{ kind: "answer", node: m.from, message: m.id, question: m.text, text: e.text }] : [];
+  });
+}
+
 // packages/core/dist/lifecycle.js
 function installPlan2(store, graph, source, replace = false) {
   return withWorkerStatus(store, (status) => {
@@ -16025,6 +16088,7 @@ function questionText(node) {
 }
 var named = (name = "lead", node) => name === "lead" ? { kind: "lead" } : { kind: "agent", name, ...node ? { node } : {} };
 var step = (node) => node === void 0 ? { kind: "lead" } : { kind: "agent", node };
+var party = (name) => name === USER ? { kind: "user" } : name === LEAD ? { kind: "lead" } : step(name);
 var clip = (text3) => limitSummary(text3, 1024);
 function talkOf(state, at) {
   return state.messages.map((m) => {
@@ -16035,8 +16099,9 @@ function talkOf(state, at) {
       from: step(m.from),
       to: m.user ? [{ kind: "user" }] : m.to?.map(step) ?? [step()],
       text: clip(m.text),
-      ...on !== void 0 ? { waitingOn: on === USER ? { kind: "user" } : on === LEAD ? { kind: "lead" } : step(on), waits: m.from } : {},
-      ...m.answer ? { answer: { t: at(m.answer.ts), by: step(m.answer.by), text: clip(m.answer.text) } } : {},
+      ...detailOf({ ...m, context: m.context && limitSummary(m.context, 4096) }),
+      ...on !== void 0 ? { waitingOn: party(on), waits: m.from } : {},
+      ...m.answer ? { answer: { t: at(m.answer.ts), by: m.answer.by !== void 0 ? step(m.answer.by) : party(answeredBy(m.answer)), text: clip(m.answer.text) } } : {},
       ...m.question && !m.open && !m.answer ? { closed: true } : {}
     };
   });
@@ -16163,6 +16228,7 @@ function mapSnapshot(events, graphName2, now = Date.now()) {
     }
   };
   const state = deriveState(events, follow, first);
+  const asks = new Map(pendingApprovals(state).map((a) => [a.id, a.ask]));
   const last2 = events.at(-1);
   const live = [...segments.values()].some((list2) => list2.some((s) => s.end === void 0));
   const duration = live ? Math.max(at(last2), (now - t0) / 1e3) : at(last2);
@@ -16198,6 +16264,8 @@ function mapSnapshot(events, graphName2, now = Date.now()) {
       ...n.outputs ? { outputs: n.outputs } : {},
       status,
       phase: phaseOf({ status, kind, ...route ? { route } : {} }),
+      ...asks.has(id) ? { ask: asks.get(id) } : {},
+      ...kind === "approval" && (status === "succeeded" || status === "failed") ? { answeredBy: ns?.answeredVia ? "user" : "lead" } : {},
       origin: origin.get(id) ?? 0,
       ...removedAt.has(id) ? { removed: removedAt.get(id) } : {},
       ...done?.result !== void 0 ? { result: done.result } : {},
@@ -16477,6 +16545,8 @@ function waitReason(state, events, start, idle) {
     return "done";
   if (state.stopped)
     return "stopped";
+  if (userReplies(state, events, start).length > 0)
+    return "reply";
   if (idle) {
     if ([...state.nodes.keys()].some((id) => isAsking(state, id)))
       return "approval";
@@ -16534,7 +16604,7 @@ function pollWait(store, start, deadline, warn) {
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
-  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), signals, state, events };
+  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
 }
 
 // packages/core/dist/graph-edits.js
@@ -16822,6 +16892,7 @@ import { createInterface } from "node:readline";
 
 // packages/ui/dist/contract.js
 var MAP_DATA_TOOL = "mshr_map_data";
+var MAP_REPLY_TOOL = "mshr_map_reply";
 function nextMapQuery(selection, missing) {
   return {
     ...selection.cwd && !(missing && selection.picked === false) ? { cwd: selection.cwd } : {},
@@ -16833,8 +16904,8 @@ function nextMapQuery(selection, missing) {
 import { createHash as createHash4 } from "node:crypto";
 
 // packages/ui/dist/app.generated.js
-var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var Le=Object.defineProperty;var qn=Object.getOwnPropertyDescriptor;var Vn=Object.getOwnPropertyNames;var Kn=Object.prototype.hasOwnProperty;var Jn=(e,t,n)=>t in e?Le(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var Qn=(e,t)=>{for(var n in t)Le(e,n,{get:t[n],enumerable:!0})},Xn=(e,t,n,o)=>{if(t&&typeof t=="object"||typeof t=="function")for(let i of Vn(t))!Kn.call(e,i)&&i!==n&&Le(e,i,{get:()=>t[i],enumerable:!(o=qn(t,i))||o.enumerable});return e};var Zn=e=>Xn(Le({},"__esModule",{value:!0}),e);var se=(e,t,n)=>Jn(e,typeof t!="symbol"?t+"":t,n);var Xo={};Qn(Xo,{MapState:()=>$e,connect:()=>zn,mount:()=>tt});function ot(e){switch(e.status){case"succeeded":case"cached":case"skipped":return"done";case"failed":return"failed";case"blocked":return"blocked";case"running":case"claimed":return"working";case"removed":return"removed";case"ready":return e.kind==="approval"?"user":e.kind!=="agent"||e.route?.kind==="headless"?"queued":e.route?.kind==="lead"?"lead":"member";default:return"pending"}}function Tt(e){let t=new Map,n=new Map;for(let o of e)if(o.phase==="blocked"&&t.set(o.id,new Set),!(o.phase==="removed"||o.phase==="failed"))for(let i of o.needs){let r=n.get(i);r?r.push(o.id):n.set(i,[o.id])}for(let o of e){if(o.phase!=="failed"||o.optional)continue;let i=[o.id],r=new Set;for(;i.length;){let a=i.pop();if(!r.has(a)){r.add(a),t.get(a)?.add(o.id);for(let c of n.get(a)??[])i.push(c)}}}return t}function Ee(e,t){let n=new Map;for(let[r,a]of Object.entries(e.nodes))for(let c of a.needs??[]){let m=n.get(c);m?m.push(r):n.set(c,[r])}let o=new Set,i=[...t];for(;i.length;){let r=i.pop();if(!(o.has(r)||!Object.hasOwn(e.nodes,r))){o.add(r);for(let a of n.get(r)??[])i.push(a)}}return o}var Ae,F,Pt,Yn,le,$t,Rt,It,st,Re,ye,Dt,at,rt,it,eo,Ne={},Fe=[],to=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,He=Array.isArray;function re(e,t){for(var n in t)e[n]=t[n];return e}function lt(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function no(e,t,n){var o,i,r,a={};for(r in t)r=="key"?o=t[r]:r=="ref"?i=t[r]:a[r]=t[r];if(arguments.length>2&&(a.children=arguments.length>3?Ae.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(r in e.defaultProps)a[r]===void 0&&(a[r]=e.defaultProps[r]);return Ie(e,a,o,i,null)}function Ie(e,t,n,o,i){var r={type:e,props:t,key:n,ref:o,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:i??++Pt,__i:-1,__u:0};return i==null&&F.vnode!=null&&F.vnode(r),r}function z(e){return e.children}function De(e,t){this.props=e,this.context=t}function pe(e,t){if(t==null)return e.__?pe(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?pe(e):null}function oo(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,o=[],i=[],r=re({},t);r.__v=t.__v+1,F.vnode&&F.vnode(r),ct(e.__P,r,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,o,n??pe(t),!!(32&t.__u),i),r.__v=t.__v,r.__.__k[r.__i]=r,Ht(o,r,i),t.__e=t.__=null,r.__e!=n&&Nt(r)}}function Nt(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),Nt(e)}function Bt(e){(!e.__d&&(e.__d=!0)&&le.push(e)&&!Oe.__r++||$t!=F.debounceRendering)&&(($t=F.debounceRendering)||Rt)(Oe)}function Oe(){try{for(var e,t=1;le.length;)le.length>t&&le.sort(It),e=le.shift(),t=le.length,oo(e)}finally{le.length=Oe.__r=0}}function Ft(e,t,n,o,i,r,a,c,m,l,p){var u,d,g,f,h,y,B=o&&o.__k||Fe,S=t.length;for(m=so(n,t,B,m,S),u=0;u<S;u++)(g=n.__k[u])!=null&&(d=g.__i!=-1&&B[g.__i]||Ne,g.__i=u,y=ct(e,g,d,i,r,a,c,m,l,p),f=g.__e,g.ref&&d.ref!=g.ref&&(d.ref&&dt(d.ref,null,g),p.push(g.ref,g.__c||f,g)),h==null&&f!=null&&(h=f),4&g.__u?(m=Ot(g,m,e),d.__e&&(d.__e=null)):typeof g.type=="function"&&y!==void 0?m=y:f&&(m=f.nextSibling),g.__u&=-7);return n.__e=h,m}function so(e,t,n,o,i){var r,a,c,m,l,p=n.length,u=p,d=0;for(e.__k=new Array(i),r=0;r<i;r++)(a=t[r])!=null&&typeof a!="boolean"&&typeof a!="function"?(typeof a=="string"||typeof a=="number"||typeof a=="bigint"||a.constructor==String?a=e.__k[r]=Ie(null,a,null,null,null):He(a)?a=e.__k[r]=Ie(z,{children:a},null,null,null):a.constructor===void 0&&a.__b>0?a=e.__k[r]=Ie(a.type,a.props,a.key,a.ref?a.ref:null,a.__v):e.__k[r]=a,m=r+d,a.__=e,a.__b=e.__b+1,c=null,(l=a.__i=ro(a,n,m,u))!=-1&&(u--,(c=n[l])&&(c.__u|=2)),c==null||c.__v==null?(l==-1&&(i>p?d--:i<p&&d++),typeof a.type!="function"&&(a.__u|=4)):l!=m&&(l==m-1?d--:l==m+1?d++:(l>m?d--:d++,a.__u|=4))):e.__k[r]=null;if(u)for(r=0;r<p;r++)(c=n[r])!=null&&(2&c.__u)==0&&(c.__e==o&&(o=pe(c)),Ut(c,c));return o}function Ot(e,t,n){var o,i;if(typeof e.type=="function"){for(o=e.__k,i=0;o&&i<o.length;i++)o[i]&&(o[i].__=e,t=Ot(o[i],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=pe(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function ro(e,t,n,o){var i,r,a,c=e.key,m=e.type,l=t[n],p=l!=null&&(2&l.__u)==0;if(l===null&&c==null||p&&c==l.key&&m==l.type)return n;if(o>(p?1:0)){for(i=n-1,r=n+1;i>=0||r<t.length;)if((l=t[a=i>=0?i--:r++])!=null&&(2&l.__u)==0&&c==l.key&&m==l.type)return a}return-1}function Lt(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||to.test(t)?n:n+"px"}function Pe(e,t,n,o,i){var r,a;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof o=="string"&&(e.style.cssText=o=""),o)for(t in o)n&&t in n||Lt(e.style,t,"");if(n)for(t in n)o&&n[t]==o[t]||Lt(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")r=t!=(t=t.replace(Dt,"$1")),a=t.toLowerCase(),t=a in e||t=="onFocusOut"||t=="onFocusIn"?a.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+r]=n,n?o?n[ye]=o[ye]:(n[ye]=at,e.addEventListener(t,r?it:rt,r)):e.removeEventListener(t,r?it:rt,r);else{if(i=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Et(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[Re]==null)t[Re]=at++;else if(t[Re]<n[ye])return;return n(F.event?F.event(t):t)}}}function ct(e,t,n,o,i,r,a,c,m,l){var p,u,d,g,f,h,y,B,S,M,k,R,I,$,A,H,x=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(m=!!(32&n.__u),r=[c=t.__e=n.__e]),(p=F.__b)&&p(t);e:if(typeof x=="function"){u=a.length;try{if(S=t.props,M=x.prototype&&x.prototype.render,k=(p=x.contextType)&&o[p.__c],R=p?k?k.props.value:p.__:o,n.__c?B=(d=t.__c=n.__c).__=d.__E:(M?t.__c=d=new x(S,R):(t.__c=d=new De(S,R),d.constructor=x,d.render=ao),k&&k.sub(d),d.state||(d.state={}),d.__n=o,g=d.__d=!0,d.__h=[],d._sb=[]),M&&d.__s==null&&(d.__s=d.state),M&&x.getDerivedStateFromProps!=null&&(d.__s==d.state&&(d.__s=re({},d.__s)),re(d.__s,x.getDerivedStateFromProps(S,d.__s))),f=d.props,h=d.state,d.__v=t,g)M&&x.getDerivedStateFromProps==null&&d.componentWillMount!=null&&d.componentWillMount(),M&&d.componentDidMount!=null&&d.__h.push(d.componentDidMount);else{if(M&&x.getDerivedStateFromProps==null&&S!==f&&d.componentWillReceiveProps!=null&&d.componentWillReceiveProps(S,R),t.__v==n.__v||!d.__e&&d.shouldComponentUpdate!=null&&d.shouldComponentUpdate(S,d.__s,R)===!1){t.__v!=n.__v&&(d.props=S,d.state=d.__s,d.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(D){D&&(D.__=t)}),Fe.push.apply(d.__h,d._sb),d._sb=[],d.__h.length&&a.push(d),c=pe(n);break e}d.componentWillUpdate!=null&&d.componentWillUpdate(S,d.__s,R),M&&d.componentDidUpdate!=null&&d.__h.push(function(){d.componentDidUpdate(f,h,y)})}if(d.context=R,d.props=S,d.__P=e,d.__e=!1,I=F.__r,$=0,M)d.state=d.__s,d.__d=!1,I&&I(t),p=d.render(d.props,d.state,d.context),Fe.push.apply(d.__h,d._sb),d._sb=[];else do d.__d=!1,I&&I(t),p=d.render(d.props,d.state,d.context),d.state=d.__s;while(d.__d&&++$<25);d.state=d.__s,d.getChildContext!=null&&(o=re(re({},o),d.getChildContext())),M&&!g&&d.getSnapshotBeforeUpdate!=null&&(y=d.getSnapshotBeforeUpdate(f,h)),A=p!=null&&p.type===z&&p.key==null?Gt(p.props.children):p,c=Ft(e,He(A)?A:[A],t,n,o,i,r,a,c,m,l),d.base=t.__e,t.__u&=-161,d.__h.length&&a.push(d),B&&(d.__E=d.__=null)}catch(D){if(a.length=u,t.__v=null,m||r!=null){if(D.then){for(t.__u|=m?160:128;c&&c.nodeType==8&&c.nextSibling;)c=c.nextSibling;r!=null&&(r[r.indexOf(c)]=null),t.__e=c}else if(r!=null)for(H=r.length;H--;)lt(r[H])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),D.then||At(t),F.__e(D,t,n)}}else r==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):c=t.__e=io(n.__e,t,n,o,i,r,a,m,l);return(p=F.diffed)&&p(t),128&t.__u?void 0:c}function At(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(At))}function Ht(e,t,n){for(var o=0;o<n.length;o++)dt(n[o],n[++o],n[++o]);F.__c&&F.__c(t,e),e.some(function(i){try{e=i.__h,i.__h=[],e.some(function(r){r.call(i)})}catch(r){F.__e(r,i.__v)}})}function Gt(e){return typeof e!="object"||e==null||e.__b>0?e:He(e)?e.map(Gt):e.constructor!==void 0?null:re({},e)}function io(e,t,n,o,i,r,a,c,m){var l,p,u,d,g,f,h,y=n.props||Ne,B=t.props,S=t.type;if(S=="svg"?i="http://www.w3.org/2000/svg":S=="math"?i="http://www.w3.org/1998/Math/MathML":i||(i="http://www.w3.org/1999/xhtml"),r!=null){for(l=0;l<r.length;l++)if((g=r[l])&&"setAttribute"in g==!!S&&(S?g.localName==S:g.nodeType==3)){e=g,r[l]=null;break}}if(e==null){if(S==null)return document.createTextNode(B);e=document.createElementNS(i,S,B.is&&B),c&&(F.__m&&F.__m(t,r),c=!1),r=null}if(S==null)y===B||c&&e.data==B||(e.data=B);else{if(r=S=="textarea"&&B.defaultValue!=null?null:r&&Ae.call(e.childNodes),!c&&r!=null)for(y={},l=0;l<e.attributes.length;l++)y[(g=e.attributes[l]).name]=g.value;for(l in y)g=y[l],l=="dangerouslySetInnerHTML"?u=g:l=="children"||l in B||l=="value"&&"defaultValue"in B||l=="checked"&&"defaultChecked"in B||Pe(e,l,null,g,i);for(l in B)g=B[l],l=="children"?d=g:l=="dangerouslySetInnerHTML"?p=g:l=="value"?f=g:l=="checked"?h=g:c&&typeof g!="function"||y[l]===g||Pe(e,l,g,y[l],i);if(p)c||u&&(p.__html==u.__html||p.__html==e.innerHTML)||(e.innerHTML=p.__html),t.__k=[];else if(u&&(e.innerHTML=""),Ft(t.type=="template"?e.content:e,He(d)?d:[d],t,n,o,S=="foreignObject"?"http://www.w3.org/1999/xhtml":i,r,a,r?r[0]:n.__k&&pe(n,0),c,m),r!=null)for(l=r.length;l--;)lt(r[l]);c&&S!="textarea"||(l="value",S=="progress"&&f==null?e.removeAttribute("value"):f!=null&&(f!==e[l]||S=="progress"&&!f||S=="option"&&f!=y[l])&&Pe(e,l,f,y[l],i),l="checked",h!=null&&h!=e[l]&&Pe(e,l,h,y[l],i))}return e}function dt(e,t,n){try{if(typeof e=="function"){var o=typeof e.__u=="function";o&&e.__u(),o&&t==null||(e.__u=e(t))}else e.current=t}catch(i){F.__e(i,n)}}function Ut(e,t,n){var o,i;if(F.unmount&&F.unmount(e),(o=e.ref)&&(o.current&&o.current!=e.__e||dt(o,null,t)),(o=e.__c)!=null){if(o.componentWillUnmount)try{o.componentWillUnmount()}catch(r){F.__e(r,t)}o.base=o.__P=o.__n=null}if(o=e.__k)for(i=0;i<o.length;i++)o[i]&&Ut(o[i],t,n||typeof e.type!="function");n||lt(e.__e),e.__c=e.__=e.__e=void 0}function ao(e,t,n){return this.constructor(e,n)}function jt(e,t,n){var o,i,r,a;t==document&&(t=document.documentElement),F.__&&F.__(e,t),i=(o=typeof n=="function")?null:n&&n.__k||t.__k,r=[],a=[],ct(t,e=(!o&&n||t).__k=no(z,null,[e]),i||Ne,Ne,t.namespaceURI,!o&&n?[n]:i?null:t.firstChild?Ae.call(t.childNodes):null,r,!o&&n?n:i?i.__e:t.firstChild,o,a),Ht(r,e,a),e.props.children=null}Ae=Fe.slice,F={__e:function(e,t,n,o){for(var i,r,a;t=t.__;)if((i=t.__c)&&!i.__)try{if((r=i.constructor)&&r.getDerivedStateFromError!=null&&(i.setState(r.getDerivedStateFromError(e)),a=i.__d),i.componentDidCatch!=null&&(i.componentDidCatch(e,o||{}),a=i.__d),a)return i.__E=i}catch(c){e=c}throw e}},Pt=0,Yn=function(e){return e!=null&&e.constructor===void 0},De.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=re({},this.state),typeof e=="function"&&(e=e(re({},n),this.props)),e&&re(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),Bt(this))},De.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),Bt(this))},De.prototype.render=z,le=[],Rt=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,It=function(e,t){return e.__v.__b-t.__v.__b},Oe.__r=0,st=Math.random().toString(8),Re="__d"+st,ye="__a"+st,Dt=/(PointerCapture)$|Capture$/i,at=0,rt=Et(!1),it=Et(!0),eo=0;var he,G,ut,Wt,Ue=0,Zt=[],U=F,zt=U.__b,qt=U.__r,Vt=U.diffed,Kt=U.__c,Jt=U.unmount,Qt=U.__;function je(e,t){U.__h&&U.__h(G,e,Ue||t),Ue=0;var n=G.__H||(G.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function W(e){return Ue=1,lo(Yt,e)}function lo(e,t,n){var o=je(he++,2);if(o.t=e,!o.__c&&(o.__=[n?n(t):Yt(void 0,t),function(c){var m=o.__N?o.__N[0]:o.__[0],l=o.t(m,c);m!==l&&(o.__N=[l,o.__[1]],o.__c.setState({}))}],o.__c=G,!G.__f)){var i=function(c,m,l){if(!o.__c.__H)return!0;var p=!1,u=o.__c.props!==c;if(o.__c.__H.__.some(function(g){if(g.__N){p=!0;var f=g.__[0];g.__=g.__N,g.__N=void 0,f!==g.__[0]&&(u=!0)}}),r){var d=r.call(this,c,m,l);return p?d||u:d}return!p||u};G.__f=!0;var r=G.shouldComponentUpdate,a=G.componentWillUpdate;G.componentWillUpdate=function(c,m,l){if(this.__e){var p=r;r=void 0,i(c,m,l),r=p}a&&a.call(this,c,m,l)},G.shouldComponentUpdate=i}return o.__N||o.__}function we(e,t){var n=je(he++,3);!U.__s&&mt(n.__H,t)&&(n.__=e,n.u=t,G.__H.__h.push(n))}function ne(e,t){var n=je(he++,4);!U.__s&&mt(n.__H,t)&&(n.__=e,n.u=t,G.__h.push(n))}function K(e){return Ue=5,J(function(){return{current:e}},[])}function J(e,t){var n=je(he++,7);return mt(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function co(){for(var e;e=Zt.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(Ge),t.__h.some(pt),t.__h=[]}catch(n){t.__h=[],U.__e(n,e.__v)}}}U.__b=function(e){G=null,zt&&zt(e)},U.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),Qt&&Qt(e,t)},U.__r=function(e){qt&&qt(e),he=0;var t=(G=e.__c).__H;t&&(ut===G?(t.__h=[],G.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(Ge),t.__h.some(pt),t.__h=[],he=0)),ut=G},U.diffed=function(e){Vt&&Vt(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(Zt.push(t)!==1&&Wt===U.requestAnimationFrame||((Wt=U.requestAnimationFrame)||uo)(co)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),ut=G=null},U.__c=function(e,t){t.some(function(n){try{n.__h.some(Ge),n.__h=n.__h.filter(function(o){return!o.__||pt(o)})}catch(o){t.some(function(i){i.__h&&(i.__h=[])}),t=[],U.__e(o,n.__v)}}),Kt&&Kt(e,t)},U.unmount=function(e){Jt&&Jt(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(o){try{Ge(o)}catch(i){t=i}}),n.__H=void 0,t&&U.__e(t,n.__v))};var Xt=typeof requestAnimationFrame=="function";function uo(e){var t,n=function(){clearTimeout(o),Xt&&cancelAnimationFrame(t),setTimeout(e)},o=setTimeout(n,35);Xt&&(t=requestAnimationFrame(n))}function Ge(e){var t=G,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),G=t}function pt(e){var t=G;e.__c=e.__(),G=t}function mt(e,t){return!e||e.length!==t.length||t.some(function(n,o){return n!==e[o]})}function Yt(e,t){return typeof t=="function"?t(e):t}var en=\'data:image/svg+xml,<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Antigravity</title><mask height="23" id="lobe-icons-antigravity-0-_R_0_" maskUnits="userSpaceOnUse" width="24" x="0" y="1"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="%23fff"></path></mask><g mask="url(%23lobe-icons-antigravity-0-_R_0_)"><g filter="url(%23lobe-icons-antigravity-1-_R_0_)"><path d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z" fill="%23FFE432"></path></g><g filter="url(%23lobe-icons-antigravity-2-_R_0_)"><path d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z" fill="%23FC413D"></path></g><g filter="url(%23lobe-icons-antigravity-3-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="%2300B95C"></path></g><g filter="url(%23lobe-icons-antigravity-4-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="%2300B95C"></path></g><g filter="url(%23lobe-icons-antigravity-5-_R_0_)"><path d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z" fill="%2300B95C"></path></g><g filter="url(%23lobe-icons-antigravity-6-_R_0_)"><path d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z" fill="%233186FF"></path></g><g filter="url(%23lobe-icons-antigravity-7-_R_0_)"><path d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z" fill="%23FBBC04"></path></g><g filter="url(%23lobe-icons-antigravity-8-_R_0_)"><path d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z" fill="%233186FF"></path></g><g filter="url(%23lobe-icons-antigravity-9-_R_0_)"><path d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z" fill="%23749BFF"></path></g><g filter="url(%23lobe-icons-antigravity-10-_R_0_)"><path d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z" fill="%23FC413D"></path></g><g filter="url(%23lobe-icons-antigravity-11-_R_0_)"><path d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z" fill="%23FFEE48"></path></g></g><defs><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="17.587" id="lobe-icons-antigravity-1-_R_0_" width="19.838" x="-3.288" y="-11.917"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="38.565" id="lobe-icons-antigravity-2-_R_0_" width="38.9" x="4.251" y="-13.493"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-3-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-4-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.595" id="lobe-icons-antigravity-5-_R_0_" width="36.632" x="-19.099" y="-10.278"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="34.087" id="lobe-icons-antigravity-6-_R_0_" width="33.533" x=".981" y="8.758"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="35.276" id="lobe-icons-antigravity-7-_R_0_" width="35.978" x="-6.143" y="-21.659"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="46.523" id="lobe-icons-antigravity-8-_R_0_" width="45.114" x="-11.96" y="-.46"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="24.054" id="lobe-icons-antigravity-9-_R_0_" width="25.094" x="10.485" y=".58"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="30.007" id="lobe-icons-antigravity-10-_R_0_" width="33.508" x="5.833" y="-12.467"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="26.151" id="lobe-icons-antigravity-11-_R_0_" width="22.194" x="-8.355" y="-8.876"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303"></feGaussianBlur></filter></defs></svg>\';var ft=\'data:image/svg+xml,<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Claude</title><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="%23D97757" fill-rule="nonzero"></path></svg>\';var tn=\'data:image/svg+xml,<svg fill="url(%23g)" fill-rule="evenodd" height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Codex</title><path clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="g" x1="12" x2="12" y1="0" y2="24"><stop stop-color="%23B1A7FF"/><stop offset=".5" stop-color="%237A9DFF"/><stop offset="1" stop-color="%233941FF"/></linearGradient></defs></svg>\';var ho=new Map([["claude",{label:"Claude",logo:ft}],["claude-code",{label:"Claude Code",logo:ft}],["codex",{label:"Codex",logo:tn}],["antigravity",{label:"Antigravity",logo:en}]]),be=e=>e===void 0?void 0:ho.get(e);var nn=["user","failed","lead","member"],We=["done","failed","blocked","working","user","lead","member","queued","pending"],on={done:"done",failed:"failed",blocked:"blocked",working:"working",queued:"queued",user:"needs approval",lead:"waiting",member:"waiting",pending:"pending",removed:"removed"},sn={done:"done",failed:"failed",blocked:"blocked",working:"running",queued:"queued",user:"waiting for your approval",lead:"waiting for lead agent",member:"waiting for members",pending:"pending",removed:"removed"};function ze(e){let n=e?.closest("details:not([open])")?.querySelector("summary")??e;return n?.focus({preventScroll:!0}),n}function qe(){let[e,t]=W(()=>window.innerWidth<900);return we(()=>{let n=window.matchMedia("(max-width: 899px)"),o=()=>t(n.matches);return n.addEventListener("change",o),()=>n.removeEventListener("change",o)},[]),e}function rn(e){let t=getComputedStyle(e);return e.clientWidth-parseFloat(t.paddingLeft)-parseFloat(t.paddingRight)}function ge(){let e=K(null),[t,n]=W(0);return we(()=>{let i=e.current;if(!i)return;let r=new ResizeObserver(()=>n(rn(i)));return r.observe(i),()=>r.disconnect()},[]),[e,t,()=>!!e.current&&Math.abs(rn(e.current)-t)<.5]}var j=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,ht=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e;function an(e){let t=new Map;for(let o of e.nodes){let i=o.title??o.id;t.set(i,(t.get(i)??0)+1)}let n=e.nodes.map(o=>o.title&&me(o)&&t.get(o.title)>1?{...o,title:`${o.id} \\xB7 ${o.title}`}:o);return{...e,nodes:n}}var me=e=>!!e.title&&e.title!==e.id&&!e.title.startsWith(`${e.id} \\xB7 `);function ln(e){let t=new Map;for(let n of e.messages??[])n.waitingOn&&n.waits&&t.set(n.waits,n);return t.size?{...e,nodes:e.nodes.map(n=>{let o=t.get(n.id);return o?{...n,asking:{message:o,whom:fe(o.waitingOn,e)}}:n})}:e}var fe=(e,t)=>e.kind==="lead"?"Lead":e.kind==="user"?"You":t.nodes.find(n=>n.id===e.node)?.title??e.name??e.node??"Agent",ce=e=>e.waitingOn?.kind==="user",Ve=e=>`p-${e.asking?"user":O(e)}`;function cn(e){let t=e.map(n=>({original:n,path:n.replaceAll("\\\\","/").replace(/\\/+$/,"")}));return t.map(({original:n,path:o},i)=>{let r=o.split("/").filter(Boolean);for(let a=1;a<=r.length;a++){let c=r.slice(-a).join("/");if(!t.some(({path:m},l)=>l!==i&&(m===c||m.endsWith("/"+c))))return n.includes("\\\\")?c.replaceAll("/","\\\\"):c}return n})}var O=e=>e.phase??ot(e),ie=e=>e.kind==="agent"?"Agent":e.kind==="approval"?"Approval":"Task";function dn(e){if(e.kind!=="agent")return;let t=e.segments.at(-1),n=e.status==="claimed"?"running":e.status;return t?.kind==="work"&&t.status===n?t:void 0}var ke=e=>e.status==="claimed"?e.claimedBy:dn(e)?.by;function Ke(e){let t=dn(e);return t?t.client:e.kind==="agent"&&e.route?.kind==="headless"?e.route.runner:void 0}function ae(e){let t=_t(e)?.replace(/^(?:Runner|Route) \xB7 | subagent$/g,"");return t===Ke(e)&&be(t)?void 0:t}function gt(e){return(e.route?.kind==="team"||e.route?.kind==="role")&&e.owner?`Route \\xB7 ${e.owner}`:void 0}function _t(e){if(e.kind!=="agent")return;let t=e.route?.kind==="headless"?`Runner \\xB7 ${e.route.runner}`:void 0;switch(e.status){case"pending":case"blocked":return t??gt(e);case"ready":case"running":return t??(e.owner?`Route \\xB7 ${e.owner}`:void 0);case"succeeded":case"failed":{let n=e.segments.at(-1);if(n?.kind==="run"&&n.status===e.status)return t}}return ke(e)}var V=e=>{if(e.asking)return ce(e.asking.message)?"waiting for your answer":`waiting for ${e.asking.whom}`;let t=O(e);return t==="done"&&e.status!=="succeeded"?e.status:on[t]},Me=e=>{let t=O(e);return e.asking?[V(e),ke(e)].filter(Boolean).join(" \\xB7 "):t==="user"?"waiting for your approval":t==="lead"||t==="member"?`waiting for ${e.owner??"agent"}`:[V(e),ke(e)].filter(Boolean).join(" \\xB7 ")};function Je(e,t){let n=t.get(e.id);if(n?.size)return`Blocked by ${[...n].join(", ")}`;if(O(e)==="failed")return[e.optional&&"Optional",e.summary||"Failed"].filter(Boolean).join(" \\xB7 ");let o=O(e);return o==="user"||o==="lead"||o==="member"?Me(e):[V(e),ae(e)].filter(Boolean).join(" \\xB7 ")}var un=e=>{if(e.kind!=="agent")return;let t=Object.entries(e.modelEnv??{}).filter(([o,i])=>i&&o!=="MSHR_MODEL_TIER").map(([o,i])=>`${o}=${i}`),n=e.runner??(e.route?.kind==="headless"?e.route.runner:void 0);return[n&&`Runner \\xB7 ${n}`,e.model,...t].filter(Boolean).join(" \\xB7 ")},vt=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function yt(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}var go={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},xe=e=>go[e.status]??"cache",wt=(e,t)=>"phase"in t?O(e)===t.phase:e.origin===t.edit||e.removed===t.edit,pn=e=>e.pace==="stop"?0:e.patches.reduce((t,n,o)=>n.added.length?o+1:t,0);function Qe(e,t){let n=e.segments.at(-1);return n&&(n.kind==="run"||n.kind==="work")?j((n.end??t)-n.start):void 0}var _o=0;function s(e,t,n,o,i,r){t||(t={});var a,c,m=t;if("ref"in m)for(c in m={},t)c=="ref"?a=t[c]:m[c]=t[c];var l={type:e,props:m,key:n,ref:a,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--_o,__i:-1,__u:0,__source:i,__self:r};if(typeof e=="function"&&(a=e.defaultProps))for(c in a)m[c]===void 0&&(m[c]=a[c]);return F.vnode&&F.vnode(l),l}var vo={Overview:"M4 5h2m4 0h10M4 12h2m4 0h10M4 19h2m4 0h10",Graph:"M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3",Timeline:"M3 3v18M7 6h6m-2 6h9M7 18h9",refresh:"M20 10a8 8 0 1 0-2 8M20 4v6h-6",close:"M6 6l12 12M18 6 6 18",next:"m9 6 6 6-6 6",done:"m5 12 4 4L19 6",failed:"M12 6v7m0 4v.2",working:"M12 3a9 9 0 1 1-9 9",blocked:"M7 7l10 10",waiting:"M12 6v6l4 2",queued:"m9 7 6 5-6 5z",skipped:"m6 7 7 5-7 5zM17 7v10",cached:"M6 9h12v8H6zM5 6h14",pending:"M8 12h.1m3.9 0h.1m3.9 0h.1",removed:"M6 12h12",agent:"M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",approval:"M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",ask:"M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",run:"M5 7l5 5-5 5M12.5 18H20"};function Y({name:e,size:t=16}){return s("svg",{"aria-hidden":"true",width:t,height:t,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round",children:s("path",{d:vo[e]})})}function mn(){return s("svg",{class:"mm-mark","aria-hidden":"true",width:"24",height:"24",viewBox:"0 0 24 24",children:s("path",{transform:"matrix(1 0 -0.16667 1 3.5000 0)",fill:"#F25C1F",d:"M1.00 19.45 L1.00 8.39 C1.00 5.26 3.31 3.00 6.50 3.00 C8.97 3.00 9.67 3.00 10.00 4.30 C10.33 3.00 11.03 3.00 13.50 3.00 C16.69 3.00 19.00 5.26 19.00 8.39 L19.00 16.49 A1.60 1.60 0 0 1 17.71 18.06 L16.91 18.22 A1.60 1.60 0 0 1 15.00 16.65 L15.00 8.12 C15.00 7.06 14.40 6.40 13.50 6.40 C12.60 6.40 12.00 7.06 12.00 8.12 L12.00 17.89 A1.60 1.60 0 0 1 10.71 19.46 L9.91 19.62 A1.60 1.60 0 0 1 8.00 18.05 L8.00 8.12 C8.00 7.06 7.40 6.40 6.50 6.40 C5.60 6.40 5.00 7.06 5.00 8.12 L5.00 19.29 A1.60 1.60 0 0 1 3.71 20.86 L2.91 21.02 A1.60 1.60 0 0 1 1.00 19.45 Z"})})}function fn({node:e,provider:t}){let n=[ie(e),t?.label].filter(Boolean).join(" \\xB7 ");return s("span",{class:`mm-node-kind k-${e.kind}`,role:"img","aria-label":n,title:n,children:t?s("img",{src:t.logo,alt:"",width:"14",height:"14"}):s(Y,{name:e.kind,size:14})})}var ee=({node:e})=>s(fn,{node:e,provider:be(Ke(e))});function hn({nodes:e}){let t=e.map(Ke).filter(n=>n!==void 0);return s(fn,{node:e[0],provider:new Set(t).size===1?be(t[0]):void 0})}function Z({node:e}){if(e.asking)return s("span",{class:"mm-status p-user s-waiting",children:s(Y,{name:"ask"})});let t=O(e),n=t==="member"||t==="lead"||t==="user"?"waiting":t==="done"&&(e.status==="cached"||e.status==="skipped")?e.status:t;return s("span",{class:`mm-status p-${t} s-${n}`,children:s(Y,{name:n})})}var yo=64,wo=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400];function gn(e,t){let n=t>0?Math.max(2,Math.floor(t/yo)):8,o=wo.find(r=>e/r<=n)??Math.ceil(e/n/3600)*3600,i=[];for(let r=0;r<=e+1e-6;r+=o)i.push(r);return i.length<2&&i.push(e),i}function Se(e){let t=Math.round(e);if(t<60)return`${t}s`;if(t<3600)return t%60?`${Math.floor(t/60)}m ${t%60}s`:`${t/60}m`;let n=Math.round(t/60),o=Math.floor(n/60);return n%60?`${o}h ${n%60}m`:`${o}h`}var bo=[["ok","Done"],["fail","Failed"],["cache","Cached / skipped"],["work","Running"],["wait","Waiting"],["stop","Stopped"]];function ko({nodes:e,data:t}){let n=new Set(e.flatMap(o=>o.segments.map(xe)));return s("div",{class:"mm-legend mm-tl-legend",role:"group","aria-label":"Timeline legend",children:[s("strong",{children:["Elapsed \\xB7 ",j(t.duration)]}),bo.map(([o,i])=>n.has(o)&&s("span",{children:[s("i",{class:`k-${o}`}),i]},o)),t.budget?.reachedAt!==void 0&&s("span",{children:[s("i",{class:"mm-budget-key"}),"Budget reached \\xB7 ",j(t.budget.reachedAt)]}),t.patches.length>0&&s("details",{class:"mm-tl-edits",children:[s("summary",{children:[s("i",{class:"mm-edit-key"}),"Graph edits \\xB7 ",t.patches.length]}),s("ol",{children:t.patches.map(o=>s("li",{children:[s("b",{children:j(o.t)})," \\xB7 ",o.ops.join(", ")]}))})]})]})}function Mo(e,t){let n=e.segments[0],o=e.segments.at(-1);if(!n||!o)return;let i=e.segments.filter(a=>a.kind==="work"||a.kind==="run").length,r=j((o.end??t)-n.start);return i>1?`${r} \\xB7 ${i} tries`:r}function _n({nodes:e,data:t,selected:n,lit:o,onPick:i}){let r=[...e].sort((u,d)=>(u.segments[0]?.start??1/0)-(d.segments[0]?.start??1/0)||u.id.localeCompare(d.id)),[a,c]=ge(),m=Math.max(t.duration,1),l=gn(m,c),p=u=>`${Math.min(u,m)/m*100}%`;return s(z,{children:[s(ko,{nodes:e,data:t}),s("div",{class:"mm-tl",children:[s("div",{class:"mm-tl-axis",children:[s("span",{class:"mm-tl-origin",children:"Time since start"}),s("div",{class:"mm-tl-track",ref:a,children:l.map(u=>s("span",{class:"mm-tick",style:{left:p(u)},children:Se(u)}))})]}),r.map(u=>{let g=`${me(u)?`${u.title} (${u.id})`:u.title??u.id} \\xB7 ${ie(u)} \\xB7 ${Me(u)}`,f=Mo(u,t.duration);return s("button",{type:"button",class:`mm-tl-row k-${u.kind}${u.status==="removed"?" gone":""}${o&&!o.has(u.id)?" dim":""}`,"aria-pressed":n===u.id,"aria-label":g,"aria-description":f&&`Elapsed ${f}`,title:g,onClick:()=>i(u.id),children:[s("span",{class:"mm-tl-label",children:[s("strong",{children:[s(Z,{node:u}),s("span",{children:u.title??u.id})]}),s("span",{class:"mm-row-meta",children:[s(ee,{node:u}),s("span",{children:V(u)}),f&&s("span",{class:"mm-time",children:f})]})]}),s("span",{class:"mm-tl-track",children:[l.map(h=>s("i",{class:"mm-grid",style:{left:p(h)}})),t.budget?.reachedAt!==void 0&&s("i",{class:"mm-budget",style:{left:p(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((h,y)=>s("i",{class:"mm-patch",style:{left:p(h.t)},title:`edit ${y+1}: ${h.ops.join(", ")}`})),u.segments.map(h=>{let y=h.end??t.duration;return s("i",{class:`mm-bar k-${xe(h)}${h.end===void 0&&h.kind!=="wait"?" open":""}`,style:{left:p(h.start),width:p(y-h.start)},title:`${h.status} \\xB7 ${j(y-h.start)} (${j(h.start)}\\u2013${j(y)})${h.by?` \\xB7 ${h.by}`:""}${h.costUsd?` \\xB7 $${h.costUsd.toFixed(2)}`:""}`})})]})]},u.id)})]})]})}var Ze=e=>e?.waitingOn?ce(e)?2:1:0,xo=e=>e.nodes.filter(t=>t.kind==="agent"&&(O(t)==="working"||t.asking)).sort((t,n)=>Ze(n.asking?.message)-Ze(t.asking?.message)||(t.segments.at(-1)?.start??0)-(n.segments.at(-1)?.start??0)),vn=e=>!!e.messages?.length||e.pace!=="stop"&&e.nodes.some(t=>t.kind==="agent"&&O(t)!=="removed"&&t.segments.some(n=>n.kind==="work"||n.kind==="run"));function yn({data:e,onOpen:t}){let n=xo(e);return s("aside",{class:"mm-card mm-crew","aria-label":"Agents",children:[s("section",{children:[s("h2",{children:["Agents ",s("span",{class:"mm-count",children:n.length})]}),n.length===0&&s("p",{class:"mm-muted mm-crew-none",children:"No agent is working right now."}),n.map(o=>{let i=ae(o);return s("button",{type:"button",class:"mm-row",onClick:()=>t(o.id),children:[s(Z,{node:o}),s("span",{class:"mm-row-text",children:[s("strong",{children:o.title??o.id}),s("span",{class:"mm-row-meta",children:[s(ee,{node:o}),s("span",{class:o.asking?"mm-asking":"",children:[i,(o.asking||!i)&&V(o)].filter(Boolean).join(" \\xB7 ")})]})]}),s("span",{class:"mm-time",children:Qe(o,e.duration)})]},o.id)})]}),s(bt,{data:e,onOpen:t})]})}function bt({data:e,onOpen:t,recent:n=4}){let[o,i]=W(!1),r=e.messages??[];if(!r.length)return null;let a=[...r].reverse().sort((m,l)=>Ze(l)-Ze(m)),c=o?a:a.filter((m,l)=>m.waitingOn||l<n);return s("section",{class:"mm-messages",children:[s("h2",{children:["Messages ",s("span",{class:"mm-count",children:r.length})]}),s(kt,{messages:c,data:e,onOpen:t}),(o||c.length<a.length)&&s("button",{class:"mm-more","aria-expanded":o,onClick:()=>i(!o),children:o?"Show less":`+${a.length-c.length} more`})]})}var Xe=e=>e.kind==="agent"?e.node:void 0,wn=(e,t)=>[e.from,...e.to,...e.answer?[e.answer.by]:[]].some(n=>Xe(n)===t);function kt({messages:e,data:t,onOpen:n}){let o=r=>{let a=t.nodes.find(m=>m.id===Xe(r)),c=fe(r,t);return a?s("button",{type:"button",class:"mm-party",onClick:()=>n(a.id),children:[s(ee,{node:a}),s("span",{children:c})]}):s("span",{class:"mm-party",children:c})},i=r=>t.pace==="stop"?Se(r):`${Se(Math.max(0,t.duration-r))} ago`;return s("ol",{class:"mm-message-list",children:e.map(r=>s("li",{class:r.waitingOn?"open":"",children:[s("div",{class:"mm-message-head",children:[o(r.from),s("span",{"aria-label":"to",children:"\\u2192"}),r.to.length>2?s("span",{class:"mm-party",title:r.to.map(a=>fe(a,t)).join(", "),children:[r.to.length," agents"]}):r.to.map(o),s("span",{class:"mm-time",children:i(r.t)})]}),s("p",{children:r.text}),r.answer&&s("div",{class:"mm-answer",children:[!r.to.some(a=>Xe(a)===Xe(r.answer.by)&&a.kind===r.answer.by.kind)&&s("div",{class:"mm-message-head",children:o(r.answer.by)}),s("p",{children:r.answer.text})]}),r.waitingOn&&s("p",{class:"mm-asking",children:ce(r)?"Reply to the lead in your chat":`Waiting for ${fe(r.waitingOn,t)}`}),r.closed&&s("p",{class:"mm-muted",children:"Closed without an answer"})]},r.id))})}function kn(e){let{node:t,onClose:n,paths:o}=e,i=K(null);return qe()?s(z,{children:[s("aside",{class:"mm-dock mm-card",children:[s("button",{class:"mm-preview","aria-haspopup":"dialog",title:"Details (Alt + Enter)","aria-keyshortcuts":"Alt+Enter",onClick:()=>i.current?.showModal(),children:[s(Z,{node:t}),s("span",{class:"mm-row-text","aria-live":"polite",children:[s("strong",{children:t.title??t.id}),s("span",{class:"mm-row-meta",children:[s(ee,{node:t}),s("span",{children:Je(t,o)})]})]}),s("span",{class:"mm-link",children:"Details"})]}),s(Mn,{onClose:n})]}),s("dialog",{class:"mm-card mm-detail",ref:i,"aria-label":"Task details",children:s(bn,{...e,onClose:()=>i.current?.close()})})]}):s("aside",{class:"mm-card mm-detail",children:s(bn,{...e})})}function Mn({onClose:e}){return s("button",{class:"mm-btn",onClick:e,"aria-label":"Close",children:s(Y,{name:"close"})})}function bn({node:e,visibleNodes:t,data:n,paths:o,onClose:i,onSelect:r}){let a=O(e),c=ke(e),m=a==="member"?void 0:gt(e),l=un(e),p=e.runner?n.runners?.[e.runner]:void 0,u=o.get(e.id),d=n.nodes.filter($=>o.get($.id)?.has(e.id)),g=J(()=>{let $=n.nodes.filter(x=>O(x)!=="removed"),A=Object.fromEntries($.map(x=>[x.id,x])),H=Ee({nodes:A},[e.id]);return $.filter(x=>x.id!==e.id&&H.has(x.id))},[n.nodes,e.id]),f=new Set(e.needs),h=$=>f.has($.id),y=$=>$.needs.includes(e.id),B=t.filter($=>h($)&&!u?.has($.id)),S=t.filter($=>y($)&&!o.get($.id)?.has(e.id)),M=K(null),k=$=>{M.current?.focus({preventScroll:!0}),M.current?.closest(".mm-detail")?.scrollTo(0,0),r($)},R=($,A,H)=>A.length>0&&s("div",{class:$==="Needs"||$==="Needed by"?"mm-dependencies":"mm-links",children:[s("h3",{children:[$," \\xB7 ",A.length]}),A.map(x=>s("button",{type:"button",class:"mm-detail-link",onClick:()=>k(x.id),children:[s(Z,{node:x}),s("span",{class:"mm-row-text",children:[s("span",{children:x.title??x.id}),H&&s("small",{class:"mm-muted",children:H(x)})]}),s(Y,{name:"next"})]},x.id))]}),I=(n.messages??[]).filter($=>wn($,e.id));return s(z,{children:[s("div",{class:"mm-card-head",children:[s("h2",{ref:M,tabIndex:-1,children:e.title??e.id}),s(Mn,{onClose:i})]}),me(e)&&s("p",{class:"mm-mono mm-muted",children:e.id}),s("div",{class:"mm-chips",children:[s("span",{class:`mm-chip ${Ve(e)}`,children:c?V(e):Me(e)}),s("span",{class:"mm-chip mm-kind-chip",children:[s(ee,{node:e}),ie(e)]}),c&&s("span",{class:"mm-chip mm-worker",children:["Worker \\xB7 ",c]}),m&&s("span",{class:"mm-chip",children:m}),l&&s("span",{class:"mm-chip",title:p,children:l}),e.optional&&s("span",{class:"mm-chip",children:"optional"}),e.origin>0&&s("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&s("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),I.length>0&&s("div",{class:"mm-detail-messages",children:[s("h3",{children:["Messages \\xB7 ",I.length]}),s(kt,{messages:I,data:n,onOpen:k})]}),e.summary&&s("div",{class:"mm-detail-summary",children:[s("h3",{children:"Summary"}),s("pre",{class:a==="failed"?"mm-error":"",children:e.summary})]}),e.result!==void 0&&s("div",{class:"mm-detail-result",children:[s("h3",{children:"Result"}),s("pre",{children:JSON.stringify(e.result,null,2)})]}),e.outputs?.length?s("p",{class:"mm-muted",children:["Outputs \\xB7 ",e.outputs.join(", ")]}):null,R("Needs",B,V),R("Needed by",S,V),u&&R("Blocked by",n.nodes.filter($=>u.has($.id)),$=>h($)?`Direct prerequisite \\xB7 ${V($)}`:V($)),R("Blocks",d,$=>y($)?`Direct dependent \\xB7 ${V($)}`:V($)),a!=="removed"&&s("details",{children:[s("summary",{children:["Rerun impact \\xB7 ",g.length," downstream"]}),s("p",{children:"Rerunning this node forces a fresh attempt."}),g.length>0&&s(z,{children:[s("p",{children:"Downstream nodes are reevaluated and may reuse cached results."}),R("Reevaluated",g)]})]},e.id+"-rerun"),s("details",{children:[s("summary",{children:e.kind==="agent"?"Instruction":e.kind==="approval"?"Question":"Command"}),s("pre",{children:e.text})]},e.id+"-command"),s(So,{node:e,elapsed:n.duration},e.id)]})}function So({node:e,elapsed:t}){let n=e.segments.filter(r=>r.kind!=="wait"),o=0,i=0;for(let r of e.segments){let a=Math.max(0,(r.end??t)-r.start);r.kind==="wait"&&(o+=a),(r.kind==="work"||r.kind==="run")&&(i+=a)}return s(z,{children:[n.length<e.segments.length&&s("p",{children:["Across all attempts \\xB7 Waiting ",j(o)," \\xB7 Active ",j(i)]}),s("details",{children:[s("summary",{children:["Attempts \\xB7 ",n.length]}),n.length===0?s("p",{class:"mm-muted",children:"Not run yet."}):s("ol",{class:"mm-tries",children:n.map(r=>s("li",{children:[s("span",{class:"mm-muted",children:[j(r.start)," \\u2013 ",r.end===void 0?"\\u2026":j(r.end),r.costUsd?` \\xB7 $${r.costUsd.toFixed(2)}`:"",r.by?` \\xB7 ${r.by}`:""]}),s("span",{class:`mm-st k-${xe(r)}`,children:r.status}),r.summary&&s("pre",{children:r.summary})]}))})]})]})}function Sn(e){let t=new Map(e.map(u=>[u.id,u])),n=new Map(e.map(u=>[u.id,[...new Set(u.needs)].filter(d=>t.has(d)&&d!==u.id)])),o=new Map(e.map(u=>[u.id,[]]));for(let[u,d]of n)for(let g of d)o.get(g).push(u);let i=u=>o.get(u).length===1,r=u=>{let d=n.get(u).filter(i);return d.length===1?d[0]:void 0},a=new Map;for(let u of e){if(r(u.id)!==void 0)continue;let d=[u],g=new Set([u.id]);for(let f=u.id;i(f);){let h=o.get(f)[0];if(r(h)!==f||g.has(h))break;g.add(h),d.push(t.get(h)),f=h}a.set(u.id,d)}let c=new Map;for(let u of a.values()){let d=u.map((h,y)=>[h.kind,n.get(h.id).filter(B=>B!==u[y-1]?.id).sort()]),g=JSON.stringify([d,[...o.get(u.at(-1).id)].sort()]),f=c.get(g);f?f.push(u):c.set(g,[u])}let m=new Map,l=u=>{let d={id:u[0][0].id,rows:u,needs:[]};for(let g of u)for(let f of g)m.set(f.id,d)};for(let u of c.values())u.length>=(u[0].length>1?3:4)&&l(u);for(let u of e)m.has(u.id)||l([[u]]);let p=[...new Set(e.map(u=>m.get(u.id)))];for(let u of p){let d=u.rows.flat().flatMap(g=>n.get(g.id).map(f=>m.get(f).id));u.needs=[...new Set(d)].filter(g=>g!==u.id)}return p}var Co=e=>{let t=Math.min(...e.map(i=>i.length)),n=0;for(;n<t&&e.every(i=>i[n]===e[0][n]);)n++;let o=0;for(;o<t-n&&e.every(i=>i.at(-1-o)===e[0].at(-1-o));)o++;return{head:n,tail:o}},xn=e=>e.join(" ").replace(/^[\xB7:\\-\u2013\u2014\\s]+|[\xB7:\\-\u2013\u2014\\s]+$/g,"");function Cn(e){let t=n=>{let o=[],i;for(let r=0;r<e[0].length;r++){let a=e.map(d=>n(d[r])),{head:c,tail:m}=Co(a),l=a[0],p=xn([...l.slice(0,c),...l.slice(l.length-m)]),u=a.map(d=>xn(d.slice(c,d.length-m)));if(!p||u.some(d=>!d)||new Set(u).size<u.length||i&&u.some((d,g)=>d!==i[g]))return;i=u,o.push(p)}return{rows:i,columns:o}};return t(n=>(n.title??n.id).split(/\\s+/))??t(n=>n.id.split(/[-_]+/))}function To(e){let t=new Set(e.map(a=>a.id)),n=new Map(e.map(a=>[a.id,[...new Set(a.needs)].filter(c=>t.has(c)&&c!==a.id)])),o=new Map,i=new Set,r=a=>{let c=o.get(a);if(c!==void 0)return c;if(i.has(a))return 0;i.add(a);let m=Math.max(-1,...(n.get(a)??[]).map(r))+1;return i.delete(a),o.set(a,m),m};return e.forEach(a=>r(a.id)),{layerOf:o,needs:n}}var Ce=4,Mt=8,Tn=(e,t)=>e.down.length>=t.up.length?e:t;function $o(e,t,n,o){let i=new Map;for(let p of e){let u=n.get(p.id);for(let d of p.down){let g=n.get(d);if(Math.abs(u-g)<.5)continue;let f=Tn(p,t.get(d)),h=i.get(f)??{low:u,high:u};h.low=Math.min(h.low,u,g),h.high=Math.max(h.high,u,g),i.set(f,h)}}let r=[],a=new Map;for(let[p,u]of[...i].sort((d,g)=>d[1].low-g[1].low)){let d=r.findIndex(f=>f+Ce<=u.low),g=d<0?r.length:d;r[g]=u.high,a.set(p,g+1)}let c=Math.max(Ce,(o-Mt)/(r.length+1));return{gap:Mt+(r.length+1)*c,bend:(p,u)=>(a.get(Tn(p,u))??0)*c}}function $n(e,t){let n=(t.direction??"right")==="right",o=(_,b)=>n?`${_},${b}`:`${b},${_}`,{layerOf:i,needs:r}=To(e),a=new Map,c=[];for(let _ of e){let b=_.width??t.nodeWidth,T=_.height??t.nodeHeight,L=i.get(_.id),v=n?b:T;a.set(_.id,{id:_.id,dummy:!1,layer:L,deep:v,h:n?T:b,up:[],down:[]}),c[L]=Math.max(c[L]??0,v)}let m=[];for(let _ of e)for(let b of r.get(_.id)){let T=a.get(b),L=a.get(_.id),v=[T],E=T;for(let C=T.layer+1;C<L.layer;C++){let P={id:`~${b}>${_.id}@${C}`,dummy:!0,layer:C,deep:c[C],h:2,up:[E.id],down:[]};E.down.push(P.id),a.set(P.id,P),v.push(P),E=P}E.down.push(L.id),L.up.push(E.id),v.push(L),m.push(v)}let l=[],p=new Set,u=_=>{var b;if(!p.has(_.id)){p.add(_.id),(l[b=_.layer]??(l[b]=[])).push(_);for(let T of _.down)u(a.get(T))}};for(let _ of e)a.get(_.id).up.length===0&&u(a.get(_.id));for(let _ of a.values())u(_);for(let _=0;_<l.length;_++)l[_]??(l[_]=[]);let d=new Map;l.forEach(_=>_.forEach((b,T)=>d.set(b.id,T)));let f=(_,b)=>_.length===0?b:_.reduce((T,L)=>T+d.get(L),0)/_.length;for(let _=0;_<6;_++){let b=_%2===0,T=b?l.map((L,v)=>v).slice(1):l.map((L,v)=>v).reverse().slice(1);for(let L of T){let E=l[L].map((C,P)=>({it:C,k:f(b?C.up:C.down,P),i:P}));E.sort((C,P)=>C.k-P.k||C.i-P.i),l[L]=E.map(C=>C.it),l[L].forEach((C,P)=>d.set(C.id,P))}}let h=new Map,y=_=>_.h/2,B=(_,b)=>_.dummy&&b.dummy?8:_.dummy||b.dummy?t.siblingGap/2+4:t.siblingGap;for(let _ of l){let b=0;for(let T of _)h.set(T.id,b+y(T)),b+=T.h+t.siblingGap}let S=(_,b)=>{if(_.length===0)return;let T=[0];for(let C=1;C<_.length;C++)T.push(T[C-1]+y(_[C-1])+B(_[C-1],_[C])+y(_[C]));let L=_.map((C,P)=>(b(C)??h.get(C.id))-T[P]),v=[];for(let C of L)for(v.push({sum:C,n:1});v.length>1&&v[v.length-2].sum/v[v.length-2].n>v[v.length-1].sum/v[v.length-1].n;){let P=v.pop();v[v.length-1].sum+=P.sum,v[v.length-1].n+=P.n}let E=0;for(let C of v)for(let P=0;P<C.n;P++,E++)h.set(_[E].id,C.sum/C.n+T[E])},M=_=>_.length?_.reduce((b,T)=>b+h.get(T),0)/_.length:void 0;for(let _=0;_<8;_++)if(_%2===0)for(let b=1;b<l.length;b++)S(l[b],T=>M(T.up));else for(let b=l.length-2;b>=0;b--)S(l[b],T=>M(T.down));for(let _=1;_<l.length;_++){S(l[_],v=>M(v.up));let b=l[_-1].filter(v=>v.down.length>0),T=0,L;for(let v of l[_]){let E=h.get(v.id);for(L&&(E=Math.max(E,h.get(L.id)+y(L)+B(L,v)+y(v)));T<b.length&&h.get(b[T].id)<=E-Ce;)T++;for(let C=T;v.up.length&&C<b.length;C++){let P=b[C],X=h.get(P.id);if(X>=E+Ce)break;P.down.length===1&&P.down[0]===v.id||v.up.length===1&&v.up[0]===P.id||(E=X+Ce)}h.set(v.id,E),L=v}}let k=Math.min(0,...[...a.values()].map(_=>h.get(_.id)-y(_))),R=Math.max(0,...[...a.values()].map(_=>h.get(_.id)+y(_))),I=[t.pad],$=l.slice(0,-1).map((_,b)=>{let T=$o(_,a,h,t.layerGap);return I.push(I[b]+c[b]+T.gap),T}),A=new Map;for(let _ of e){let b=a.get(_.id),T=I[b.layer],L=t.pad+h.get(_.id)-k-y(b);A.set(_.id,{id:_.id,layer:b.layer,x:n?T:L,y:n?L:T,width:n?b.deep:b.h,height:n?b.h:b.deep})}let H=_=>t.pad+h.get(_)-k,x=m.map(_=>{let b=_[0],T=`M${o(I[b.layer]+b.deep,H(b.id))}`;for(let L=1;L<_.length;L++){let v=_[L-1],E=_[L],C=I[v.layer]+c[v.layer],P=I[E.layer],X=H(v.id),Q=H(E.id),de=$[v.layer]?.bend(v,E);if(!de||Math.abs(Q-X)<.5||P<=C)T+=` L${o(P,Q)}`;else{let te=C+de,_e=Q>X?1:-1,ue=Math.min(t.radius??8,Math.abs(Q-X)/2,te-C,P-te-Mt);T+=` L${o(te-ue,X)} Q${o(te,X)} ${o(te,X+_e*ue)} L${o(te,Q-_e*ue)} Q${o(te,Q)} ${o(te+ue,Q)} L${o(P,Q)}`}E.dummy&&(T+=` L${o(P+E.deep,Q)}`)}return{from:b.id,to:_.at(-1).id,d:T}}),D=I.at(-1)+(c.at(-1)??0)+t.pad,oe=t.pad*2+(R-k);return{width:n?D:oe,height:n?oe:D,boxes:A,edges:x}}var Bo=new Map([["ArrowLeft",[-1,0]],["ArrowRight",[1,0]],["ArrowUp",[0,-1]],["ArrowDown",[0,1]]]);function Bn({scroll:e,layout:t,scale:n,active:o,selected:i}){let[r,a]=W(null);return ne(()=>{let c=e.current;if(!c||!o)return;let m=()=>{let{clientWidth:p,clientHeight:u,scrollWidth:d,scrollHeight:g,scrollLeft:f,scrollTop:h}=c;!p||!u||a(d<=p&&g<=u?null:new DOMRect(f/n,h/n,Math.min(t.width,p/n),Math.min(t.height,u/n)))};m();let l=new ResizeObserver(m);return l.observe(c),c.addEventListener("scroll",m,{passive:!0}),()=>{l.disconnect(),c.removeEventListener("scroll",m)}},[e,t,n,o]),r?s("button",{class:"mm-minimap","aria-label":"Graph minimap",title:"Click to center, use arrow keys to pan, or press Enter to return to the selection or center.",onClick:c=>{let m=e.current;if(!m)return;let l=c.currentTarget.getBoundingClientRect(),p=i&&t.boxes.get(i),u=c.detail?(c.clientX-l.left)/l.width*t.width:p?p.x+p.width/2:t.width/2,d=c.detail?(c.clientY-l.top)/l.height*t.height:p?p.y+p.height/2:t.height/2;m.scrollTo(u*n-m.clientWidth/2,d*n-m.clientHeight/2)},onKeyDown:c=>{let m=e.current,l=Bo.get(c.key);!m||!l||(c.preventDefault(),m.scrollBy(m.clientWidth*l[0]/2,m.clientHeight*l[1]/2))},children:s("svg",{viewBox:`0 0 ${t.width} ${t.height}`,preserveAspectRatio:"none","aria-hidden":"true",children:[t.edges.map(c=>s("path",{d:c.d},c.from+">"+c.to)),Array.from(t.boxes.values(),c=>s("rect",{x:c.x,y:c.y,width:c.width,height:c.height,rx:6,class:i===c.id?"sel":""},c.id)),s("rect",{class:"mm-minimap-viewport",x:r.x,y:r.y,width:r.width,height:r.height})]})}):null}var et=188,Lo=50,Eo=17,Po=et-46,Ro=28,Io=32,Do=28,No=10,Fo=/[\\u1100-\\u11ff\\u2e80-\\ud7ff\\uf900-\\ufaff\\uff00-\\uff60]/;function Te(e,t){let n=0;for(let o of e)n+=Fo.test(o)?1:/[A-Z@%&MWmw]/.test(o)?.74:/[\\sijltfI.,:;\'|()\xB7-]/.test(o)?.33:.58;return n*t}var Ye=(e,t,n)=>Math.min(n,Math.max(e,Math.ceil(t)));function Ln(e,t,n){let{rows:o}=e,i=o.map((f,h)=>h);if(o.length===1){let f=o[0][0],h=Te(f.title??f.id,13)>Po?2:1;return{...e,shown:i,finished:0,width:et,height:Lo+(h-1)*Eo,labelWidth:0,columnWidths:[]}}let r=Cn(o),a=r?Ye(56,Math.max(...r.rows.map(f=>Te(f,12.5)))+22,170):0,c=o[0].length===1,m=c?Ye(0,Math.max(...o.map(f=>Te(ae(f[0])??"",11.5)+8)),130):0,l=o[0].map((f,h)=>m+(r?Ye(86,Te(r.columns[h],11.5)+40,148):Ye(110,Math.max(...o.map(y=>Te(y[h].title??y[h].id,12.5)))+107,c?270:190))),p=i.filter(f=>o[f].every(h=>O(h)==="done")),u=o.length>No&&p.length>0,d=u&&!t?i.filter(f=>!p.includes(f)||o[f].some(h=>h.id===n)):i,g=a+l.reduce((f,h)=>f+h,0)+2;return{...e,labels:r,shown:d,finished:u?p.length:0,labelWidth:a,columnWidths:l,width:g,height:Io+d.length*Ro+(u?Do:0)+2}}var Oo={right:36,down:28},En=1.6,Ao=.9,Pn=(e,t)=>$n(e,{nodeWidth:et,nodeHeight:50,layerGap:Oo[t],siblingGap:14,pad:16,direction:t}),Ho=.8;function Rn(e,t,n){return e<=0||t.width*Ho<=e?"right":n.width<t.width?"down":"right"}function Go({nodes:e,selected:t,onFind:n}){let[o,i]=W(""),r=o.trim().toLowerCase(),a=J(()=>r?e.filter(l=>l.id.toLowerCase().includes(r)||l.title?.toLowerCase().includes(r)):[],[e,r]),c=a.findIndex(l=>l.id===t),m=l=>{if(!a.length)return;let p=c<0?l?a.length-1:0:(c+(l?-1:1)+a.length)%a.length;n(a[p].id)};return s("div",{class:"mm-find",role:"search","aria-label":"Graph nodes",children:[s("input",{type:"search","aria-label":"Find node",placeholder:"Find node",value:o,onInput:l=>i(l.currentTarget.value),onKeyDown:l=>{l.isComposing||(l.key==="Enter"&&!l.altKey?(l.preventDefault(),m(l.shiftKey)):l.key==="Escape"&&o&&(l.preventDefault(),l.stopPropagation(),i("")))}}),s("span",{role:"status",children:r&&(c>=0?`${c+1} of ${a.length}`:`${a.length} ${a.length===1?"match":"matches"}`)}),r&&s(z,{children:[s("button",{"aria-label":"Previous match",title:"Previous match (Shift+Enter)",disabled:!a.length,onClick:()=>m(!0),children:"\\u2039"}),s("button",{"aria-label":"Next match",title:"Next match (Enter)",disabled:!a.length,onClick:()=>m(!1),children:"\\u203A"})]})]})}function Uo({data:e,spot:t,setSpot:n}){let o=e.patches.map((i,r)=>({...i,n:r+1})).filter(i=>i.added.length||i.removed.length).reverse();return o.length?s("select",{class:"mm-select mm-edits","aria-label":"Graph edits",title:"Show what a graph edit changed",value:t&&"edit"in t?t.edit:"",onChange:i=>n(i.currentTarget.value?{edit:Number(i.currentTarget.value)}:null),children:[s("option",{value:"",children:["Edits \\xB7 ",o.length]}),o.map(i=>s("option",{value:i.n,children:[`${j(i.t)}:`,i.added.length&&`+${i.added.length}`,i.removed.length&&`\\u2212${i.removed.length}`].filter(Boolean).join(" ")},i.n))]}):null}function jo(e,t,n,o){let i=Object.fromEntries(e.map(l=>[l.id,l])),r=n.get(t),a=new Set,c=[t];for(;c.length;){let l=c.pop();if(!a.has(l)){a.add(l);for(let p of i[l]?.needs??[])(o||r&&(n.has(p)||r.has(p)))&&c.push(p)}}if(o){let l=Ee({nodes:i},[t]);return{visible:new Set([...a,...l]),hot:(p,u)=>a.has(u)||l.has(p)}}for(let[l,p]of n)p.has(t)&&a.add(l);let m=new Set([...a,...i[t].needs]);for(let l of e)l.needs.includes(t)&&m.add(l.id);return{visible:m,hot:(l,p)=>l===t||p===t||a.has(l)&&a.has(p)}}function Wo(e){let t=e.currentTarget;if(e.pointerType!=="mouse"||e.button!==0||e.target.closest("button"))return;let n=t.getBoundingClientRect();if(e.clientX-n.left>=t.clientWidth||e.clientY-n.top>=t.clientHeight)return;e.preventDefault();let{clientX:o,clientY:i}=e,r=c=>{t.scrollBy(o-c.clientX,i-c.clientY),o=c.clientX,i=c.clientY},a=()=>{t.classList.remove("panning"),t.removeEventListener("pointermove",r)};t.setPointerCapture(e.pointerId),t.classList.add("panning"),t.addEventListener("pointermove",r),t.addEventListener("lostpointercapture",a,{once:!0})}function In({active:e,data:t,nodes:n,selected:o,spot:i,setSpot:r,lit:a,reveal:c,onPick:m,fullWidth:l,paths:p,zoom:u,setZoom:d}){let g=n.map(w=>`${w.id}<${w.needs.join(",")}`).join("|"),f=J(()=>Sn(n).map(w=>({...w,rows:w.rows.map(N=>N.map(q=>q.id))})),[g]),[h,y]=W({}),B=J(()=>{let w=new Map(n.map(N=>[N.id,N]));return f.map(N=>Ln({...N,rows:N.rows.map(q=>q.map(Be=>w.get(Be)))},!!h[N.id],o))},[f,n,h,o]),S=J(()=>new Map(B.flatMap(w=>w.rows.flat().map(N=>[N.id,w.id]))),[B]),M=B.map(w=>`${w.id}:${w.width}x${w.height}`).join("|"),[k,R,I]=ge(),$=J(()=>Pn(B,"right"),[g,M]),A=J(()=>Pn(B,"down"),[g,M]),H=Rn(l,$,A),x=H==="right"?$:A,D=u==="fit"?Math.max(Ao,Math.min(1,(R||x.width)/x.width)):u,oe=Math.min(.4,(R||x.width)/x.width),_=w=>d(Math.min(En,Math.max(oe,Math.round((D+w)*100)/100))),[b,T]=W(!1),L=J(()=>o&&!a?jo(n,o,p,b):null,[o,n,p,b,a]),v=a??L?.visible,E=J(()=>{let w=new Set;if(L)for(let N of n)for(let q of N.needs)L.hot(q,N.id)&&w.add(`${S.get(q)}>${S.get(N.id)}`);return w},[L,n,S]),C=w=>E.has(`${w.from}>${w.to}`),P=v?[...x.edges.filter(w=>!C(w)),...x.edges.filter(C)]:x.edges,X=K(0),Q=K({left:0,top:0}),de=K(!1),te=()=>{let w=k.current;w?.clientWidth&&!de.current&&(Q.current={left:w.scrollLeft,top:w.scrollTop})};te();let _e=K({lay:x,selected:o,scale:D,lit:a,direction:void 0});ne(()=>{if(!e){de.current=!0;return}let w=k.current;if(!w||!I())return;let N=_e.current,q=ve=>ve?.scrollIntoView({block:"nearest",inline:"nearest"}),Be=o===N.selected&&a===N.lit&&D===N.scale;if(c&&X.current!==c.seq){X.current=c.seq;let ve=w.querySelector(`[data-node="${CSS.escape(c.id)}"]`);ve?.focus({preventScroll:!0}),q(ve)}else de.current&&Be&&x===N.lay?w.scrollTo(Q.current.left,Q.current.top):H!==N.direction?(w.querySelector("[data-node].sel")??w.querySelector(`[data-node="${CSS.escape(B[0].id)}"]`))?.scrollIntoView({block:"nearest",inline:"center"}):Be&&x!==N.lay?zo(w,N.lay,x,D,Q.current):a&&a!==N.lit?q(w.querySelector("[data-node]:not(.dim)")):a||q(w.querySelector("[data-node]:focus-visible")??w.querySelector("[data-node].sel"));de.current=!1,Q.current={left:w.scrollLeft,top:w.scrollTop},_e.current={lay:x,selected:o,scale:D,lit:a,direction:H}},[e,c,R,x,D,o,a]);let ue=K(_);ue.current=_,ne(()=>{let w=k.current,N=q=>{!q.ctrlKey&&!q.metaKey||(q.preventDefault(),ue.current(Math.max(-.1,Math.min(.1,-q.deltaY/200))))};return w.addEventListener("wheel",N,{passive:!1}),()=>w.removeEventListener("wheel",N)},[]);let St=pn(t),Ct={data:t,selected:o,visible:v,onPick:m};return s(z,{children:[s("div",{class:"mm-toolbar",children:[s(Go,{nodes:n,selected:o,onFind:w=>{w!==o?m(w):k.current?.querySelector("[data-node].sel")?.scrollIntoView({block:"nearest",inline:"nearest"})}}),s(Uo,{data:t,spot:i,setSpot:r}),o&&s("button",{class:"mm-path-focus","aria-pressed":b,title:"Trace all dependencies and dependents",onClick:()=>{r(null),T(!b)},children:"Focus path"}),s(Bn,{scroll:k,active:e,layout:x,scale:D,selected:o&&S.get(o)}),s("div",{class:"mm-zoom",role:"group","aria-label":"Graph zoom",children:[s("button",{"aria-label":"Zoom out",disabled:D<=oe,onClick:()=>_(-.1),children:"\\u2212"}),s("button",{title:"Reset zoom",onClick:()=>d(1),children:[D<.01?"<1":Math.round(D*100),"%"]}),s("button",{"aria-label":"Zoom in",disabled:D>=En,onClick:()=>_(.1),children:"+"}),s("button",{disabled:!R,title:"Fit graph to width","aria-description":"Keeps titles readable. Use the minimap if the graph is wider.",onClick:()=>d("fit"),children:"Fit"})]})]}),s("div",{class:`mm-scroll d-${H}`,ref:k,onPointerDown:Wo,onScroll:te,children:s("div",{class:"mm-sizer",style:{width:x.width*D,height:x.height*D},children:s("div",{class:"mm-canvas",style:{width:x.width,height:x.height,transform:D!==1?`scale(${D})`:void 0},children:[s("svg",{class:"mm-edges",width:x.width,height:x.height,"aria-hidden":"true",children:[s("defs",{children:["normal","hot"].map(w=>s("marker",{id:`mm-arrow-${w}`,class:`mm-arrow-${w}`,viewBox:"0 0 8 8",refX:8,refY:4,markerWidth:8,markerHeight:8,markerUnits:"userSpaceOnUse",orient:"auto",children:s("polygon",{points:"0,0.5 7,4 0,7.5"})},w))}),P.map(w=>s("path",{d:w.d,"marker-end":`url(#mm-arrow-${C(w)?"hot":"normal"})`,class:C(w)?"hot":v?"dim":""},`${w.from}>${w.to}`))]}),B.map(w=>{let N=x.boxes.get(w.id),q={transform:`translate(${N.x}px, ${N.y}px)`,width:N.width,height:N.height};return w.rows.length===1?s(qo,{...Ct,node:w.rows[0][0],added:St,style:q},w.id):s(Vo,{...Ct,cell:w,added:St,style:q,open:!!h[w.id],onToggle:()=>y({...h,[w.id]:!h[w.id]})},w.id)})]})})})]})}function zo(e,t,n,o,i){let r=(i.left+e.clientWidth/2)/o,a=(i.top+e.clientHeight/2)/o,c,m=1/0;for(let[l,p]of t.boxes){let u=n.boxes.get(l),d=Math.hypot(Math.max(p.x-r,0,r-p.x-p.width),Math.max(p.y-a,0,a-p.y-p.height));!u||d>=m||(m=d,c=[u.x-p.x,u.y-p.y])}c&&e.scrollTo(i.left+c[0]*o,i.top+c[1]*o)}function Dn({data:e,selected:t,visible:n,onPick:o},i,r){let a=i.segments.filter(d=>d.kind==="run"||d.kind==="work").length,c=O(i),m=Qe(i,e.duration),l=[V(i),c==="working"&&m,a>1&&`${a} tries`].filter(Boolean).join(" \\xB7 "),p="asking"in i?"needs answer":(c==="working"||i.status==="succeeded"?m:void 0)??V(i),u=[ie(i),_t(i),i.title??i.id,l].filter(Boolean).join(" \\xB7 ");return{note:a>1?`${p} \\xB7 ${a} tries`:p,button:{"data-node":i.id,"aria-label":u,"aria-pressed":t===i.id,class:`${r} k-${i.kind} s-${i.status} ${Ve(i)}${t===i.id?" sel":""}${n&&!n.has(i.id)?" dim":""}`,onClick:()=>o(i.id),title:`${u}${me(i)?` (${i.id})`:""}\n${i.text}`}}}function qo({node:e,added:t,style:n,...o}){let{note:i,button:r}=Dn(o,e,"mm-node"),a=ae(e);return s("button",{...r,style:n,children:[s(Z,{node:e}),s("span",{class:"mm-node-text",children:[s("span",{class:`mm-node-title${e.title?"":" mm-mono"}`,children:e.title??e.id}),s("span",{class:"mm-node-meta",children:[s(ee,{node:e}),a&&s("span",{class:"mm-by",children:a}),s("span",{class:"mm-state",children:i})]})]}),t>0&&e.origin===t&&s("span",{class:"mm-new",children:"new"})]})}function Vo({cell:e,added:t,style:n,open:o,onToggle:i,...r}){let{rows:a,labels:c,shown:m}=e,l=f=>t>0&&f.every(h=>h.origin===t),p=a.every(l),u=[c&&`${e.labelWidth}px`,...e.columnWidths.map(f=>`${f}px`)].filter(Boolean).join(" "),d=ie(a[0][0]).toLowerCase(),g=`${a.length} parallel ${a[0].length>1?"branches":`${d}s`}`;return s("div",{class:`mm-group-box${r.visible&&!a.flat().some(f=>r.visible.has(f.id))?" dim":""}`,role:"group","aria-label":g,style:n,children:[s("div",{class:"mm-group-row mm-group-head",style:{gridTemplateColumns:u},children:[c?s(z,{children:[s("b",{title:g,children:["\\xD7",a.length]}),c.columns.map((f,h)=>{let y=a.map(B=>B[h]);return s("span",{class:"mm-group-column",children:[s(hn,{nodes:y}),s("span",{title:f,children:f})]},y[0].id)})]}):s("b",{class:"mm-group-name",children:g}),p&&s("span",{class:"mm-new",children:"new"})]}),m.map(f=>{let h=a[f];return s("div",{class:"mm-group-row",style:{gridTemplateColumns:u},children:[c&&s("span",{class:`mm-group-label${!p&&l(h)?" is-new":""}`,title:c.rows[f],children:c.rows[f]}),h.map(y=>{let{note:B,button:S}=Dn(r,y,"mm-cell");return s("button",{...S,children:[s(Z,{node:y}),!c&&s(ee,{node:y}),!c&&s("span",{class:"mm-cell-title",children:y.title??y.id}),h.length===1&&ae(y)&&s("span",{class:"mm-by",children:ae(y)}),O(y)!=="pending"&&s("span",{class:"mm-state",children:B})]},y.id)})]},h[0].id)}),(o?e.finished:a.length-m.length)>0&&s("button",{class:"mm-group-fold","aria-expanded":o,onClick:i,children:o?"Hide finished":`Show ${a.length-m.length} finished`})]})}var xt=2;function Nn({controls:{cwd:e,live:t},data:n}){let o=n?[e&&n.graph&&ht(e),n.source!=="-"&&n.source,`Planned ${new Date(n.startedAt).toLocaleString()}`,n.patches.length>0&&`${n.patches.length} graph edits`].filter(Boolean).join(" \\xB7 "):e;return s("div",{class:"mm-title",children:[s(mn,{}),s("h1",{children:n?.graph??(e?ht(e):"mshr map")}),n&&t&&s("span",{class:"mm-live",title:"Updating while nodes run",children:"live"}),o&&s("p",{class:"mm-sub",children:o})]})}function Fn(e){let t=new Map;for(let n of e.nodes){if(n.status==="removed")continue;let o=O(n),i=t.get(o);i?i.push(n):t.set(o,[n])}return n=>t.get(n)??[]}function On({data:e,controls:t,spot:n,setSpot:o}){let i=Fn(e),r=f=>i(f).length,a=We.reduce((f,h)=>f+r(h),0),c=i("failed").filter(f=>f.optional).length,m=r("failed")-c,l=e.pace!=="stop"||!r("failed")?"":m?"Finished with failures \\xB7 ":"Finished with warnings \\xB7 ",p=e.nodes.flatMap(f=>f.segments).reduce((f,h)=>f+(h.costUsd??0),0),u=[];(p>0||e.budget?.usd)&&u.push([`$${p.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&u.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&u.push([`at ${j(e.budget.reachedAt)}`,"budget reached","fail"]),u.push([j(e.duration),"elapsed"]);let d=f=>{if(f==="failed")return[m&&`${m} failed`,c&&`${c} optional failed`].filter(Boolean).join(" \\xB7 ");if(f!=="done")return`${r(f)} ${sn[f]}`;let h=["cached","skipped"].map(y=>[i(f).filter(B=>B.status===y).length,y]);return[`${r(f)} done`,...h.filter(([y])=>y).map(([y,B])=>`${y} ${B}`)].join(" \\xB7 ")},g=n&&"phase"in n?n.phase:void 0;return s("header",{class:"mm-head",children:[s(Nn,{controls:t,data:e}),s("ul",{class:"mm-stats",children:u.map(([f,h,y])=>s("li",{class:y?`t-${y}`:"",children:[s("b",{children:f})," ",s("span",{children:h})]},h))}),s(Hn,{controls:t}),t.message&&s("p",{class:"mm-stale",role:"status",children:t.message}),s("div",{class:"mm-progress",children:[s("b",{children:[l,r("done")," / ",a," completed"]}),s("div",{class:"mm-bar-track","aria-hidden":"true",children:We.filter(r).map(f=>s("i",{class:`p-${f}`,style:{flexGrow:r(f)}},f))}),s("div",{class:"mm-progress-key",role:"group","aria-label":"Highlight tasks by status",children:We.filter(r).map(f=>s("button",{class:`p-${f}`,"aria-pressed":g===f,title:"Highlight these tasks",onClick:()=>o(g===f?null:{phase:f}),children:[s("i",{}),d(f)]},f))})]})]})}function An({data:e,paths:t,selected:n,onGoTo:o}){let[i,r]=W(!1),a=Fn(e),c=nn.flatMap(p=>a(p).filter(u=>!u.asking&&(p!=="failed"||!u.optional))),m=(e.messages??[]).filter(ce);if(!c.length&&!m.length)return null;let l=p=>{if(O(p)!=="failed")return`Waiting for ${p.owner??"agent"}`;let u=[...t.values()].filter(d=>d.has(p.id)).length;return u?`Failed \\xB7 blocks ${u}`:"Failed"};return s("div",{class:"mm-todo",children:[m.map(p=>{let u=p.from.kind==="agent"?p.from.node:void 0;return s("button",{class:"mm-todo-item mm-todo-ask p-user",disabled:!u,onClick:()=>o(u),title:`${fe(p.from,e)}: ${p.text}`,children:[s("span",{class:"mm-status p-user s-waiting",children:s(Y,{name:"ask"})}),s("span",{class:"mm-todo-name",children:p.text}),s("span",{class:"mm-todo-why",children:"Reply to the lead"})]},p.id)}),c.slice(0,i?void 0:xt).map(p=>s("button",{class:`mm-todo-item p-${O(p)}${n===p.id?" sel":""}`,onClick:()=>o(p.id),title:p.summary??p.id,children:[s(Z,{node:p}),s("span",{class:"mm-todo-name",children:p.title??p.id}),s("span",{class:"mm-todo-why",children:l(p)})]},p.id)),c.length>xt&&s("button",{class:"mm-more","aria-expanded":i,onClick:()=>r(!i),children:i?"Show less":`+${c.length-xt} more`})]})}function Hn({controls:e}){let{projects:t=[],cwd:n}=e,o=n&&!t.includes(n)?[n,...t]:t,i=cn(o);return s("div",{class:"mm-actions",children:[o.length>1&&e.onPick&&s("select",{class:"mm-select","aria-label":"Project",title:n??o[0],value:n,onChange:r=>e.onPick(r.target.value),children:o.map((r,a)=>s("option",{value:r,title:r,children:i[a]}))}),e.onSidePanel&&s("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&s("button",{class:"mm-btn",onClick:e.onRefresh,"aria-label":"Refresh",title:"Refresh",children:s(Y,{name:"refresh"})})]})}function Gn({controls:e}){return s("div",{class:"mm",children:[s("header",{class:"mm-head",children:[s(Nn,{controls:e}),s(Hn,{controls:e})]}),s("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}var Ko=[["failed","Failed"],["working","Running"],["user","Waiting for your approval"],["lead","Waiting for lead"],["member","Waiting for members"],["queued","Queued"],["blocked","Blocked"],["pending","Pending"],["done","Completed"],["removed","Removed"]];function Un({data:e,nodes:t,paths:n,selected:o,lit:i,onPick:r}){let a=K(null),c=K(null);ne(()=>{let l=c.current;if(!l||l.isConnected||(c.current=null,document.activeElement!==document.body))return;let p=a.current?.querySelector(`[data-task="${CSS.escape(l.dataset.task)}"]`);ze(p??a.current?.querySelector("summary, button"))},[t]),ne(()=>{let l=a.current?.querySelector(\'[aria-pressed="true"]\');if(!l)return;let p=l.closest("details");p&&(p.open=!0),l.scrollIntoView({block:"nearest",inline:"nearest"})},[o]);let m=new Map;for(let l of t){let p=O(l),u=m.get(p);u?u.push(l):m.set(p,[l])}return s("div",{class:"mm-overview",ref:a,children:Ko.map(([l,p])=>{let u=m.get(l);if(!u)return null;let d=l==="done"&&u.length<t.length,g=d?"details":"section",f=d?"summary":"h2";return s(g,{class:`mm-group p-${l}`,children:[s(f,{children:[p," ",s("span",{class:"mm-count",children:u.length})]}),u.map(h=>{let y=h.segments.at(-1);return s("button",{"data-task":h.id,type:"button",class:`mm-row k-${h.kind} p-${l}${i&&!i.has(h.id)?" dim":""}`,"aria-pressed":o===h.id,onClick:()=>r(h.id),onFocus:B=>{c.current=B.currentTarget},children:[s(Z,{node:h}),s("span",{class:"mm-row-text",children:[s("strong",{children:h.title??h.id}),s("span",{class:"mm-row-meta",children:[s(ee,{node:h}),s("span",{children:Je(h,n)})]}),l==="done"&&h.summary&&s("span",{class:"mm-row-summary",children:h.summary})]}),s("span",{class:"mm-time",children:y&&j((y.end??e.duration)-y.start)}),s(Y,{name:"next"})]},h.id)})]},l)})})}var Jo=["Overview","Graph","Timeline"];function Qo({data:e,controls:t}){let n=J(()=>ln(an(e)),[e]),[o,i]=W(null),[r,a]=W(!1),[c,m]=W(()=>window.innerWidth<900?"Overview":"Graph"),l=c==="Graph",[p,u]=W(()=>window.innerWidth>=900?"fit":1),[d,g]=W(null),[f,h]=ge(),[y,B]=W(null),S=K(null),M=J(()=>n.nodes.filter(v=>r||v.status!=="removed"||d&&wt(v,d)),[n,r,d]),k=J(()=>Tt(M.map(v=>v.phase?v:{...v,phase:O(v)})),[M]),R=J(()=>{let v=d?M.filter(E=>wt(E,d)).map(E=>E.id):[];return v.length?new Set(v):null},[M,d]),I=yt(M,o),$=I?.id??null;we(()=>{o&&!I&&i(v=>v===o?null:v)},[o,I]);let A=v=>{let E=M.find(X=>X.id===v);if(!E)return;let{origin:C,removed:P}=E;i({id:v,origin:C,removed:P}),P===void 0&&g(null)},H=K(null);ne(()=>{H.current?.scrollIntoView({block:"nearest",inline:"nearest"}),H.current=null},[$]),ne(()=>{if(!R||l)return;let v=f.current?.querySelector(":is(.mm-row, .mm-tl-row):not(.dim)"),E=v?.closest("details");E&&(E.open=!0),v?.scrollIntoView({block:"nearest"})},[d,c]);let x=()=>{i(null);let E=f.current?.querySelector(\'.mm-view:not([hidden]) [aria-pressed="true"]:is([data-node],.mm-row,.mm-tl-row)\')??(S.current?.isConnected?S.current:null),C=ze(E);l||(H.current=C??null)},D=v=>{S.current=document.activeElement,$===v?i(null):A(v)},oe=v=>{S.current=document.activeElement,A(v),m("Graph"),B(E=>({id:v,seq:(E?.seq??0)+1}))},_=qe(),b=!_&&!I&&vn(n),T=v=>l?oe(v):D(v),L={nodes:M,data:n,selected:$,lit:R,onPick:D};return s("div",{class:`mm${I?" has-selection":""}`,children:[s(On,{data:n,controls:t,spot:R&&d,setSpot:g}),s("div",{class:"mm-switch",children:[s("nav",{"aria-label":"Run views",children:Jo.map(v=>s("button",{"aria-pressed":v===c,onClick:()=>m(v),children:[s(Y,{name:v}),v]},v))}),(c!=="Overview"||!_||(n.messages??[]).some(ce))&&s(An,{data:n,paths:k,selected:$,onGoTo:oe}),n.nodes.some(v=>v.status==="removed")&&s("label",{class:"mm-toggle",children:[s("input",{type:"checkbox",checked:r,onChange:v=>a(v.currentTarget.checked)}),"Show removed"]})]}),s("div",{ref:f,class:`mm-main${I?" has-detail":b?" has-crew":""}`,onKeyDown:v=>{!I||v.target.closest("dialog")||(v.key==="Escape"&&x(),v.key==="Enter"&&v.altKey&&(v.preventDefault(),f.current?.querySelector(".mm-preview")?.click(),f.current?.querySelector("aside.mm-detail h2")?.focus()))},children:[s("section",{class:"mm-card mm-view","aria-label":"Graph",hidden:!l,children:M.length?s(In,{...L,active:l,paths:k,spot:R&&d,setSpot:g,reveal:y,fullWidth:h,zoom:p,setZoom:u}):s("p",{class:"mm-empty",children:"No visible tasks"})}),!l&&s("section",{class:"mm-card mm-view","aria-label":c,children:M.length?c==="Overview"?s(z,{children:[_&&s(bt,{data:n,recent:2,onOpen:D}),s(Un,{...L,paths:k})]}):s(_n,{...L}):s("p",{class:"mm-empty",children:"No visible tasks"})}),b&&s(yn,{data:n,onOpen:T}),I&&s(kn,{node:I,visibleNodes:M,data:n,paths:k,onClose:x,onSelect:A})]})]})}function tt(e,t,n={}){let o={data:t,controls:n},i=()=>jt(o.data?s(Qo,{data:o.data,controls:o.controls},vt(o.data,o.controls)):s(Gn,{controls:o.controls}),e);return i(),{update(r,a){o={data:r===void 0?o.data:r,controls:a??o.controls},i()}}}var nt=class{constructor(){se(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var jn="mshr_map_data";function Wn(e,t){return{...e.cwd&&!(t&&e.picked===!1)?{cwd:e.cwd}:{},...e.graph!=null?{graph:e.graph}:{}}}var $e=class{constructor(){se(this,"args",{});se(this,"view",{map:null,live:!1,message:"Waiting for the graph\\u2026"});se(this,"projects",[]);se(this,"lastSuccess");se(this,"reads",new nt);se(this,"hostText");se(this,"hostError")}pick(t){this.target({cwd:t})}target(t){if(t.cwd===this.args.cwd&&t.graph===this.args.graph)return;this.args=t,this.reads.supersede();let n=this.view.target;n&&(t.cwd===void 0||t.cwd===n.cwd)&&(t.graph===void 0||t.graph===n.graph)||(this.hostText=this.hostError=void 0,this.view={map:null,live:!1,message:"Loading the map\\u2026"})}aim(t){let n=t.structuredContent??{},o=!!n.error&&n.picked===!1,i=n.nextQuery??(n.cwd||o?Wn(n,o):void 0);i&&this.target(i);let r=!!n.error&&i!==void 0&&i.cwd===void 0;return Array.isArray(n.projects)&&(this.projects=n.projects),{fellBack:r}}heard(t){let n=t.structuredContent??{};this.aim(t),this.hostError=n.error||void 0,this.hostText=n.error||(t.content??[]).map(o=>o.text??"").join(`\n`)||void 0,(!this.view.map||this.hostError)&&(this.view={map:null,live:!1,message:this.hostError??"Loading the map\\u2026"})}unreadable(t){return`Could not read the map data from this app (${t instanceof Error||typeof t?.message=="string"?t.message:String(t)}).${this.hostText?`\n\n${this.hostText}`:""}`}failed(t){if(this.view.map){let n=this.lastSuccess===void 0?"":" Last updated "+new Date(this.lastSuccess).toLocaleTimeString()+".";this.view={...this.view,live:!1,message:"Could not refresh."+n+" Retrying in 10 seconds."}}else this.view={map:null,live:!1,message:this.unreadable(t)};return 1e4}take(t){let n=t.structuredContent??{};if(t.isError){n.nextQuery&&this.target(n.nextQuery);let c=n.error||t.content?.map(l=>l.text).join(`\n`)||"tool call failed",m=this.failed(c);return{...this.view,again:m}}let{fellBack:o}=this.aim(t),i=n.map??null,r=!!i&&Array.isArray(i.nodes);r&&(this.lastSuccess=Date.now());let a=r?void 0:n.error||(t.content??[]).map(c=>c.text??"").join(`\n`)||"No graph yet.";return this.view={map:r?i:null,target:r?{...this.args}:void 0,live:!!n.live,message:a},{...this.view,again:n.live?3e3:o?5e3:n.open?1e4:0}}};function zn(e,t){let n=new $e,o=0,i={},r,a=null,c="",m=new Map,l=M=>window.parent.postMessage(M,"*"),p=(M,k,R=45e3)=>new Promise((I,$)=>{let A=++o,H=setTimeout(()=>m.delete(A)&&$(new Error(`no answer to ${M}`)),R),x=D=>oe=>(clearTimeout(H),D(oe));m.set(A,{resolve:x(I),reject:x($)}),l({jsonrpc:"2.0",id:A,method:M,params:k})}),u=(M,k)=>l({jsonrpc:"2.0",method:M,params:k}),d=()=>{(i.theme==="light"||i.theme==="dark")&&(document.documentElement.dataset.theme=i.theme)},g=0,f=()=>{let M=Math.ceil(document.body.getBoundingClientRect().height),k=i.displayMode==="inline"?Math.min(540,M):M;k!==g&&u("ui/notifications/size-changed",{height:g=k})};new ResizeObserver(f).observe(document.body);let h=()=>{let M=(i.availableDisplayModes??[]).includes("fullscreen")&&i.displayMode!=="fullscreen";return{live:n.view.live,projects:n.projects,cwd:n.view.target?.cwd??n.args.cwd,message:n.view.message,onPick:k=>{n.pick(k),y(),S()},onRefresh:S,onSidePanel:M?()=>p("ui/request-display-mode",{mode:"fullscreen"}).then(k=>{i.displayMode=k?.mode??i.displayMode,y(!0),f()}).catch(()=>{}):void 0}};function y(M=!1){let k=JSON.stringify([n.view,n.projects,n.args]);k===c&&!M||(c=k,a?a.update(n.view.map,h()):a=tt(e,n.view.map,h()))}function B(M){clearTimeout(r);let k=n.take(M??{});y(),d(),f(),k.again&&(r=setTimeout(S,k.again))}function S(){clearTimeout(r);let M=n.reads.ask();p("tools/call",{name:jn,arguments:n.args}).then(k=>{n.reads.current(M)&&B(k)}).catch(k=>{n.reads.current(M)&&(r=setTimeout(S,n.failed(k)),y(),f())})}window.addEventListener("message",M=>{let k=M.data;if(!(!k||k.jsonrpc!=="2.0")){if(k.method===void 0){let R=m.get(k.id);return R?(m.delete(k.id),k.error?R.reject(k.error):R.resolve(k.result)):void 0}if(k.method==="ui/notifications/tool-result")return n.heard(k.params??{}),y(),S();if(k.method==="ui/notifications/tool-input"){clearTimeout(r),n.reads.supersede(),n.target(k.params?.arguments??{}),y();return}if(k.method==="ui/notifications/host-context-changed"){Object.assign(i,k.params),d(),y(!0),f();return}k.method==="ui/resource-teardown"&&(clearTimeout(r),n.reads.supersede()),k.id!==void 0&&l({jsonrpc:"2.0",id:k.id,result:{}})}}),y(),p("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(M=>{i=M?.hostContext??{},d(),y(!0),f(),u("ui/notifications/initialized",{})}).catch(()=>{})}return Zn(Xo);})();\n';
-var MAP_UI_CSS = '/*\n * mshr \uC2E4\uD589 \uC9C0\uB3C4. \uBC14\uD0D5\uC740 \uBB34\uCC44\uC0C9\uC774\uACE0 \uC0C9\uC740 \uC791\uC5C5 \uC0C1\uD0DC\uC5D0 \uC4F4\uB2E4. \uC608\uC678\uB294 \uC2EC\uBCFC\uC758 \uC8FC\uD669\uACFC \uC5D0\uC774\uC804\uD2B8 \uB85C\uACE0\uC758 \uBE0C\uB79C\uB4DC \uC0C9\uBFD0\uC774\uB2E4.\n * \uC120\uD0DD\uACFC \uAC15\uC870\uB294 \uAE00\uC790\uC0C9(ink)\uC73C\uB85C \uD55C\uB2E4. MCP \uD638\uC2A4\uD2B8\uAC00 \uC8FC\uB294 \uBCC0\uC218(--color-*, --font-*)\uAC00 \uC788\uC73C\uBA74 \uADF8\uAC83\uC744 \uB530\uB978\uB2E4.\n */\n:root {\n  --mm-bg: var(--color-background-primary, #f4f4f1);\n  --mm-panel: var(--color-background-secondary, #ffffff);\n  --mm-sunken: var(--color-background-tertiary, #ebebe6);\n  --mm-ink: var(--color-text-primary, #14161b);\n  --mm-muted: var(--color-text-secondary, #5a5e67);\n  --mm-faint: var(--color-text-tertiary, #989ba1);\n  --mm-line: var(--color-border-primary, #e1e1db);\n  --mm-line-strong: var(--color-border-secondary, #c4c4bc);\n  --mm-ok: #1f7a4d;\n  --mm-fail: #c8283c;\n  --mm-work: #2461c4;\n  --mm-wait: #a06a00;\n  --mm-cache: #9a9da3;\n  --mm-sans: var(--font-sans, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);\n  --mm-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\n  --mm-radius: 10px;\n  color-scheme: light;\n}\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n    --mm-bg: var(--color-background-primary, #0e1014);\n    --mm-panel: var(--color-background-secondary, #181b21);\n    --mm-sunken: var(--color-background-tertiary, #242830);\n    --mm-ink: var(--color-text-primary, #f4f4f1);\n    --mm-muted: var(--color-text-secondary, #a9adb6);\n    --mm-faint: var(--color-text-tertiary, #737883);\n    --mm-line: var(--color-border-primary, #2b3038);\n    --mm-line-strong: var(--color-border-secondary, #454b57);\n    --mm-ok: #5cc48d;\n    --mm-fail: #ff7a80;\n    --mm-work: #7fb0ff;\n    --mm-wait: #e6b450;\n    --mm-cache: #737883;\n    color-scheme: dark;\n  }\n}\n:root[data-theme="dark"] {\n  --mm-bg: var(--color-background-primary, #0e1014);\n  --mm-panel: var(--color-background-secondary, #181b21);\n  --mm-sunken: var(--color-background-tertiary, #242830);\n  --mm-ink: var(--color-text-primary, #f4f4f1);\n  --mm-muted: var(--color-text-secondary, #a9adb6);\n  --mm-faint: var(--color-text-tertiary, #737883);\n  --mm-line: var(--color-border-primary, #2b3038);\n  --mm-line-strong: var(--color-border-secondary, #454b57);\n  --mm-ok: #5cc48d;\n  --mm-fail: #ff7a80;\n  --mm-work: #7fb0ff;\n  --mm-wait: #e6b450;\n  --mm-cache: #737883;\n  color-scheme: dark;\n}\n\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nhtml, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }\n/* \uC138\uB85C \uC2A4\uD06C\uB864\uBC14\uAC00 \uC0DD\uACBC\uB2E4 \uC0AC\uB77C\uC838\uB3C4 \uD3ED\uC774 \uADF8\uB300\uB85C\uC774\uAC8C: \uD3ED\uC5D0 \uB9DE\uCD98 \uADF8\uB798\uD504\uAC00 \uB2E4\uC2DC \uC904\uC5B4\uB4E4\uBA70 \uB178\uB4DC\uAC00 \uC6C0\uC9C1\uC774\uC9C0 \uC54A\uB294\uB2E4 */\nhtml { scrollbar-gutter: stable; }\nbody { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }\nbutton { color: inherit; background: none; font: inherit; border: 0; cursor: pointer; padding: 0; }\nbutton:disabled { opacity: .4; cursor: default; }\n:is(button, summary, select, input):focus-visible { outline: 2px solid var(--mm-ink); outline-offset: -2px; }\nsummary { cursor: pointer; }\nsvg { flex-shrink: 0; display: block; }\n\n.mm { padding: 12px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }\n.mm h2, .mm h3 { font-size: .8rem; font-weight: 600; margin: 0; }\n.mm h3 { margin-top: 6px; color: var(--mm-muted); }\n.mm-mono { font-family: var(--mm-mono); font-size: .78rem; }\n.mm-muted { color: var(--mm-muted); margin: 0; }\n.mm-main { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }\n.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); min-width: 0; }\n.mm-view { overflow: hidden; }\n.mm-empty { margin: 0; padding: 28px 16px; color: var(--mm-muted); text-align: center; font-size: .86rem; white-space: pre-wrap; }\n\n/* \uB113\uC740 \uCC3D\uC740 \uD654\uBA74 \uB192\uC774\uC5D0 \uB9DE\uCD98\uB2E4: \uBA38\uB9AC\uB9D0\uC740 \uADF8\uB300\uB85C \uB450\uACE0 \uBCF4\uAE30\uC640 \uC0C1\uC138\uAC00 \uAC01\uC790 \uC2A4\uD06C\uB864\uD55C\uB2E4. */\n@media (min-width: 900px) {\n  .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; }\n  .mm-main.has-crew { grid-template-columns: minmax(0, 1fr) 320px; }\n}\n@media (min-width: 900px) and (min-height: 600px) {\n  html { scrollbar-gutter: auto; }\n  .mm { height: 100dvh; grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }\n  .mm-main { min-height: 0; grid-template-rows: minmax(0, 1fr); }\n  .mm-view { display: flex; flex-direction: column; min-height: 0; }\n  .mm-view > :is(.mm-overview, .mm-tl) { flex: 1; min-height: 0; overflow: auto; }\n}\n\n/* \uB2E8\uACC4(phase.ts)\uC758 \uC0C9: \uC9C4\uD589 \uB9C9\uB300, \uD560 \uC77C, \uCE74\uB4DC, \uD45C, \uC0C1\uC138 \uCE69\uC774 \uAC19\uC774 \uC4F4\uB2E4 */\n.p-done { --mm-phase: var(--mm-ok); }\n.p-failed { --mm-phase: var(--mm-fail); }\n.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }\n.p-working { --mm-phase: var(--mm-work); }\n.p-user, .p-lead, .p-member { --mm-phase: var(--mm-wait); }\n.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 40%, var(--mm-cache)); }\n.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }\n/* \uC810\xB7\uB9C9\uB300\uC6A9 \uB2E8\uACC4 \uC0C9\uC740 \uC791\uC740 \uAE00\uC790\uB85C\uB294 \uB300\uBE44\uAC00 \uBAA8\uC790\uB77C\uC11C \uAE00\uC790\uC0C9 \uCABD\uC73C\uB85C \uC11E\uB294\uB2E4 */\n.p-done, .p-failed, .p-blocked, .p-working, .p-user, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 72%, var(--mm-ink)); }\n\n.mm-status { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--mm-phase); color: var(--mm-panel); }\n.mm-status svg { width: 12px; height: 12px; stroke-width: 2.6; }\n.mm-status:is(.s-done, .s-cached, .s-skipped) { background: none; color: var(--mm-ok); }\n.mm-status:is(.s-done, .s-cached, .s-skipped) svg { width: 16px; height: 16px; }\n.mm-status:is(.s-cached, .s-skipped) { color: var(--mm-muted); }\n.mm-status:is(.s-pending, .s-removed, .s-queued, .s-blocked) { color: var(--mm-muted); background: none; box-shadow: inset 0 0 0 1.5px var(--mm-phase); }\n.mm-status.s-pending svg { display: none; }\n.mm-status.s-blocked { color: var(--mm-phase-text); }\n.mm-status.s-working { color: var(--mm-work); background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 22%, transparent); }\n.s-working svg { animation: mm-spin 1.6s linear infinite; width: 18px; height: 18px; margin: -1px; }\n@keyframes mm-spin { to { transform: rotate(360deg); } }\n@keyframes mm-pulse { 50% { opacity: .42; } }\n\n/* Header */\n.mm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; }\n.mm-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }\n.mm-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; margin: 0; overflow-wrap: anywhere; }\n.mm-sub { margin: 0 0 0 4px; color: var(--mm-muted); font-size: .76rem; overflow-wrap: anywhere; }\n.mm-live { font-size: .74rem; font-weight: 600; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }\n.mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: mm-pulse 1.6s ease-in-out infinite; }\n.mm-actions:empty { display: none; }\n.mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.mm-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--mm-muted); }\n.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mm-ink); }\n.mm-stats .t-fail b { color: var(--mm-fail); }\n.mm-stale { grid-column: 1 / -1; margin: 0; font-size: .83rem; padding: 6px 10px; border-radius: 6px; background: color-mix(in srgb, var(--mm-fail) 10%, var(--mm-panel)); }\n.mm-progress { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 4px 14px; align-items: center; font-size: .82rem; }\n.mm-progress > b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-bar-track { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--mm-sunken); }\n.mm-bar-track i { min-width: 4px; background: var(--mm-phase); }\n.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px; margin-inline: -7px; }\n.mm-progress-key button { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px; font-size: .76rem; color: var(--mm-muted); font-variant-numeric: tabular-nums; }\n.mm-progress-key button:hover { background: var(--mm-sunken); color: var(--mm-ink); }\n.mm-progress-key button[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }\n.mm-progress-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--mm-phase); }\n\n.mm-btn, .mm-select { font: inherit; font-size: .8rem; padding: 4px 10px; min-height: 30px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }\n.mm-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; }\n.mm-btn:has(svg) { padding: 5px; }\n.mm-btn:hover, .mm-select:hover { border-color: var(--mm-muted); }\n.mm-select { max-width: 180px; padding-inline: 6px; }\n\n/* Views and tasks that need a person */\n.mm-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }\n.mm-switch nav { display: flex; background: var(--mm-sunken); border-radius: 8px; padding: 3px; }\n.mm-switch nav button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 12px; border-radius: 6px; font-size: .82rem; font-weight: 600; color: var(--mm-muted); }\n.mm-switch nav button:hover { color: var(--mm-ink); }\n.mm-switch nav [aria-pressed=true] { background: var(--mm-panel); color: var(--mm-ink); box-shadow: 0 1px 2px #0002; }\n.mm-toggle { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; font-size: .8rem; color: var(--mm-muted); cursor: pointer; }\n.mm-toggle input { accent-color: var(--mm-ink); }\n.mm-todo { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 0; min-width: min(100%, 320px); }\n.mm-todo-item { display: flex; align-items: center; gap: 7px; text-align: left; font-size: .8rem; padding: 5px 10px; border-radius: 7px; max-width: 100%;\n  background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }\n.mm-todo-item:is(:hover, .sel) { box-shadow: inset 0 0 0 1.5px var(--mm-phase); }\n.mm-todo-name { font-weight: 600; overflow-wrap: anywhere; }\n.mm-todo-why { color: var(--mm-phase-text); margin-left: auto; overflow-wrap: anywhere; }\n.mm-more, .mm-link { font-weight: 600; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--mm-line-strong); }\n.mm-more { padding: 4px 8px; }\n\n.mm-node-kind { flex: none; display: inline-grid; place-items: center; color: var(--mm-muted); }\n.mm-node-kind img { display: block; }\n\n@media (max-width: 899px) {\n  .mm { padding: 12px; }\n  .mm.has-selection { padding-bottom: 100px; }\n  html:has(.has-selection) { scroll-padding-bottom: 90px; }\n  .mm-progress { grid-template-columns: minmax(0, 1fr); }\n  .mm-switch nav { flex: 1; min-width: min(100%, 360px); }\n  .mm-switch nav button { flex: 1; padding: 6px 7px; }\n  .mm-todo { flex-basis: 100%; }\n}\n/* \uC881\uC740 \uD654\uBA74(\uC0AC\uC774\uB4DC \uD328\uB110\xB7\uC0AC\uC774\uB4DC\uBC14): \uC218\uCE58\uC640 \uC870\uC791 \uBC84\uD2BC\uC744 \uC81C\uBAA9 \uC544\uB798 \uC904\uB85C */\n@media (max-width: 520px) {\n  .mm-head { grid-template-columns: minmax(0, 1fr) auto; }\n  .mm-title { grid-column: 1 / -1; }\n  .mm-sub { margin-left: 0; width: 100%; }\n  .mm-todo-item { width: 100%; }\n}\n@media (max-width: 360px) {\n  .mm-switch nav svg { display: none; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .mm *, .mm *::before { animation: none !important; transition: none !important; }\n}\n\n/* Graph. \uCE78\uC758 \uD3ED\uACFC \uB192\uC774, \uD45C\uC758 \uC904 \uB192\uC774\uB294 size.ts\uAC00 \uC815\uD55C\uB2E4. */\n.mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--mm-line); color: var(--mm-muted); font-size: .8rem; }\n.mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 6px; font-weight: 550; font-variant-numeric: tabular-nums; }\n.mm-toolbar button:hover:enabled { background: var(--mm-sunken); color: var(--mm-ink); }\n.mm-toolbar .mm-path-focus[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }\n.mm-zoom { display: flex; align-items: center; margin-left: auto; }\n.mm-find { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; }\n.mm-find input { width: 15em; min-width: 0; min-height: 30px; padding: 4px 10px; border: 1px solid var(--mm-line-strong); border-radius: 6px; background: var(--mm-panel); color: var(--mm-ink); font: inherit; }\n.mm-find [role="status"] { white-space: nowrap; font-variant-numeric: tabular-nums; }\n.mm-find [role="status"]:not(:empty) { margin-inline: 4px; }\n.mm-toolbar .mm-minimap { width: 132px; height: 34px; padding: 0; margin-left: auto; background: var(--mm-bg); border: 1px solid var(--mm-line-strong); cursor: crosshair; overflow: hidden; }\n.mm-toolbar .mm-minimap + .mm-zoom { margin-left: 0; }\n.mm-minimap svg { width: 100%; height: 100%; }\n.mm-minimap path { fill: none; stroke: var(--mm-line-strong); stroke-width: .8; vector-effect: non-scaling-stroke; }\n.mm-minimap rect { fill: var(--mm-faint); }\n.mm-minimap rect.sel { fill: var(--mm-ink); }\n.mm-minimap rect.mm-minimap-viewport { fill: color-mix(in srgb, var(--mm-ink) 8%, transparent); stroke: var(--mm-ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }\n@media (max-width: 520px) {\n  .mm-find { flex: 1 1 100%; }\n  .mm-find input { flex: 1; }\n  .mm-toolbar .mm-minimap { width: 84px; }\n}\n\n.mm-scroll { display: grid; overflow: auto; scrollbar-gutter: stable; max-height: max(340px, calc(100dvh - 190px)); background: var(--mm-bg); cursor: grab; }\n.mm-scroll.panning { cursor: grabbing; user-select: none; }\n@media (min-width: 900px) and (min-height: 600px) { .mm-scroll { flex: 1; min-height: 0; max-height: none; } }\n.mm-sizer { position: relative; margin: auto; overflow: clip; }\n.d-down .mm-sizer { margin-top: 0; }\n.mm-canvas { position: relative; transform-origin: 0 0; }\n.mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }\n.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.5; }\n.mm-edges path.hot { stroke: var(--mm-ink); stroke-width: 2; }\n.mm-edges path.dim { opacity: .45; }\n.mm-arrow-normal { fill: var(--mm-line-strong); }\n.mm-arrow-hot { fill: var(--mm-ink); }\n\n/* \uB05D\uB09C \uC77C\uC740 \uBB3C\uB7EC\uB098\uACE0 \uC9C0\uAE08 \uBCFC \uC77C\uC774 \uC55E\uC73C\uB85C \uB098\uC628\uB2E4: \uC644\uB8CC\xB7\uB300\uAE30\uB294 \uC605\uC740 \uBC14\uD0D5, \uC2E4\uD589\xB7\uC2E4\uD328\xB7\uAE30\uB2E4\uB9BC\uC740 \uC0C1\uD0DC \uC0C9 \uD14C\uB450\uB9AC. */\n.mm-node, .mm-group-box { position: absolute; inset: 0 auto auto 0; background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 8px; }\n.mm-node { display: flex; align-items: center; gap: 8px; padding: 5px 9px; text-align: left; scroll-margin: 12px; transition: opacity .15s; }\n.mm-node:is(.p-done, .p-pending, .p-blocked) { border-color: var(--mm-line); }\n.mm-node.p-pending { background: color-mix(in srgb, var(--mm-panel) 45%, var(--mm-bg)); }\n.mm-node:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { border-color: var(--mm-phase); background: color-mix(in srgb, var(--mm-phase) 7%, var(--mm-panel)); }\n.mm-node.s-removed { opacity: .55; border-style: dashed; }\n.mm-node:hover { border-color: var(--mm-muted); }\n.mm-node:focus-visible { outline-offset: 2px; }\n.mm-node.sel { border-color: var(--mm-ink); box-shadow: 0 0 0 1.5px var(--mm-ink); }\n.mm-node.dim:not(:hover, :focus-visible), .mm-group-box.dim, .mm-group-box:not(.dim) .mm-cell.dim:not(:hover, :focus-visible) { opacity: .35; }\n.mm-node-text { flex: 1; min-width: 0; display: grid; gap: 1px; }\n.mm-node-title { font-size: 13px; font-weight: 600; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }\n.mm-node:is(.p-pending, .p-blocked) .mm-node-title { font-weight: 500; }\n.mm-node-meta { display: flex; gap: 6px; min-width: 0; overflow: hidden; color: var(--mm-muted); font-size: 11.5px; line-height: 16px; white-space: nowrap; }\n.mm-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n.mm-state { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }\n.mm-node-meta .mm-state { margin-left: auto; }\n:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) > .mm-state, :is(.p-working, .p-failed, .p-user, .p-lead, .p-member) .mm-node-meta .mm-state { color: var(--mm-phase-text); font-weight: 600; }\n.mm-new { position: absolute; top: -8px; right: 8px; padding: 0 6px; border-radius: 4px; background: var(--mm-ink); color: var(--mm-panel); font-size: 10.5px; font-weight: 600; line-height: 15px; }\n\n/* \uAC19\uC740 \uBAA8\uC591\uC758 \uAC08\uB798\uB97C \uBB36\uC740 \uD45C */\n.mm-group-row { display: grid; align-items: stretch; height: 28px; border-top: 1px solid var(--mm-line); font-size: 12.5px; }\n.mm-group-head { height: 32px; border-top: 0; align-items: center; color: var(--mm-muted); font-size: 11.5px; }\n.mm-group-head > :not(.mm-new) { padding-inline: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-group-column { display: flex; align-items: center; gap: 5px; }\n.mm-group-column > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n.mm-group-head b { color: var(--mm-ink); font-weight: 600; }\n.mm-group-head .mm-group-name { grid-column: 1 / -1; }\n.mm-group-label { align-self: center; padding-inline: 10px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-group-row:not(:has(.mm-cell:not(.dim))) .mm-group-label { opacity: .35; }\n.mm-group-label.is-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--mm-ink); vertical-align: 1px; }\n.mm-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 8px; text-align: left; color: var(--mm-muted); font-size: 11.5px; scroll-margin: 40px 12px 40px 180px; }\n.mm-cell:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); }\n.mm-cell:hover { background: var(--mm-sunken); }\n.mm-cell.sel { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 5px; }\n.mm-cell .mm-by + .mm-state { margin-left: auto; }\n.mm-cell-title { flex: 1; min-width: 0; color: var(--mm-ink); font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-group-fold { display: block; width: 100%; height: 28px; border-top: 1px solid var(--mm-line); color: var(--mm-muted); font-size: 11.5px; font-weight: 600; }\n.mm-group-fold:hover { background: var(--mm-sunken); color: var(--mm-ink); }\n\n/* Overview and task previews */\n.mm-group + .mm-group, .mm-row + .mm-row { border-top: 1px solid var(--mm-line); }\n.mm-group > :is(h2, summary) { padding: 7px 14px; font-size: .8rem; font-weight: 650; background: color-mix(in srgb, var(--mm-sunken) 55%, transparent); }\n.mm-group:where(.p-working, .p-failed, .p-user, .p-lead, .p-member) > h2 { background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }\n.mm-count { margin-left: 4px; color: var(--mm-muted); font-variant-numeric: tabular-nums; }\n.mm-row, .mm-preview, .mm-detail-link { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; width: 100%; }\n.mm-overview .mm-row { padding: 7px 14px; scroll-margin-block: 12px; }\n.mm-row:hover, .mm-detail-link:hover, .mm-preview:hover { background: var(--mm-sunken); }\n:is(.mm-row, .mm-tl-row)[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 6px; }\n:is(.mm-row, .mm-tl-row).dim:not(:hover, :focus-visible) { opacity: .35; }\n.mm-row-text { flex: 1; min-width: 0; display: grid; gap: 1px; }\n.mm-row-text > :not(.mm-row-meta), .mm-row:is(.p-failed, .p-blocked) .mm-row-meta > :last-child {\n  overflow-wrap: anywhere;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  overflow: hidden;\n}\n.mm-row-text strong { word-break: keep-all; font-size: .875rem; font-weight: 600; }\n.mm-preview .mm-row-text strong, .mm-row-text > .mm-row-summary { -webkit-line-clamp: 1; }\n.mm-row-summary, .mm-row-text .mm-muted, .mm-time { font-size: .78rem; color: var(--mm-muted); }\n.mm-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--mm-muted); font-size: .76rem; }\n.mm-row:not(.p-failed, .p-blocked) .mm-row-meta > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-time { font-variant-numeric: tabular-nums; }\n.mm-row > svg, .mm-detail-link > svg { color: var(--mm-faint); margin-left: auto; }\n/* \uB113\uC740 \uCC3D\uC5D0\uC11C\uB294 \uC774\uB984 \uC606\uC5D0 \uC124\uBA85\uC744 \uB450\uC5B4 \uD55C \uC904\uB85C */\n@media (min-width: 900px) {\n  .mm-overview .mm-row-text { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 20px; align-items: baseline; }\n  .mm-overview .mm-time { min-width: 56px; text-align: right; }\n  .mm-overview .mm-row-summary { grid-column: 2; }\n}\n\n/* Agents and messages */\n.mm-crew { align-self: start; overflow: auto; overflow-wrap: anywhere; }\n@media (min-width: 900px) and (min-height: 600px) { .mm-crew { align-self: stretch; } }\n:is(.mm-crew, .mm-messages) h2 { padding: 10px 14px 6px; font-size: .8rem; font-weight: 650; }\n.mm-crew .mm-row { padding: 7px 14px; }\n.mm-crew-none { padding: 0 14px 10px; font-size: .8rem; }\n.mm-crew .mm-messages { border-top: 1px solid var(--mm-line); }\n.mm-view > .mm-messages { flex: none; border-bottom: 1px solid var(--mm-line); }\n.mm-messages > .mm-more { margin: 0 14px 12px; }\n.mm-asking { color: color-mix(in srgb, var(--mm-wait) 72%, var(--mm-ink)); font-weight: 600; }\n.mm-message-list { list-style: none; margin: 0; padding: 0; font-size: .8rem; }\n.mm-message-list li { display: grid; gap: 3px; padding: 7px 14px 9px; }\n.mm-message-list li + li { border-top: 1px solid var(--mm-line); }\n.mm-message-list p { margin: 0; white-space: pre-wrap; }\n.mm-message-list li.open > p:first-of-type { font-weight: 600; }\n.mm-message-head { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--mm-muted); font-size: .76rem; }\n.mm-message-head .mm-time { margin-left: auto; white-space: nowrap; font-size: inherit; }\n.mm-party { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }\nspan.mm-party { flex: none; max-width: 40%; display: block; }\n.mm-party > span:last-child, span.mm-party { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\nbutton.mm-party:hover { color: var(--mm-ink); text-decoration: underline; text-underline-offset: 3px; }\n.mm-answer { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--mm-line-strong); color: var(--mm-muted); }\n.mm-detail-messages .mm-message-list li { padding-inline: 0; }\n\n/* Timeline */\n.mm-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 14px; border-bottom: 1px solid var(--mm-line); font-size: .76rem; color: var(--mm-muted); }\n.mm-legend strong { color: var(--mm-ink); margin-right: auto; }\n.mm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 5px; }\n.mm-legend .k-wait { height: 4px; vertical-align: middle; }\n.mm-legend :is(.mm-edit-key, .mm-budget-key) { width: 5px; height: .95em; vertical-align: -.12em; border-radius: 0; border-right: 2px dashed var(--mm-muted); }\n.mm-legend .mm-budget-key { border-color: var(--mm-fail); }\n.mm-tl-edits ol { margin: 5px 0; padding-inline-start: 1.4em; overflow-wrap: anywhere; }\n.mm-tl { container-type: inline-size; padding: 0 8px 8px; font-size: .8rem; }\n.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: min(44%, 400px) minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding-left: 6px; }\n.mm-tl-axis { position: sticky; top: 0; z-index: 1; height: 26px; background: var(--mm-panel); color: var(--mm-muted); font-size: .75rem; }\n.mm-tl-row { min-height: 32px; text-align: left; border-top: 1px solid var(--mm-line); scroll-margin-top: 30px; }\n.mm-tl-row:hover { background: var(--mm-sunken); }\n.mm-tl-row.gone strong { text-decoration: line-through; color: var(--mm-muted); }\n.mm-tl-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; padding-block: 4px; }\n.mm-tl-label > strong { flex: 1 1 60%; display: flex; gap: 7px; font-weight: 550; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }\n.mm-tl-label .mm-status { margin-top: 1px; }\n.mm-tl-label .mm-row-meta { flex-wrap: wrap; gap: 0 6px; }\n.mm-tl-label .mm-time { font-size: inherit; }\n.mm-tl-track { position: relative; height: 100%; margin-inline: 4px 28px; }\n.mm-tick { position: absolute; top: 3px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.mm-grid, .mm-budget, .mm-patch { position: absolute; inset-block: 0; border-left: 1px solid var(--mm-line); }\n.mm-budget { border-left: 2px dashed var(--mm-fail); }\n.mm-patch { border-left: 1px dashed var(--mm-muted); }\n.mm-bar { position: absolute; top: 50%; transform: translateY(-50%); height: 10px; min-width: 3px; border-radius: 3px; box-shadow: 0 0 0 1px var(--mm-panel); }\n.mm-bar.open { background-image: linear-gradient(90deg, transparent, #ffffff59, transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }\n@keyframes mm-run { from { background-position: -40px 0; } to { background-position: 40px 0; } }\n.k-ok { background-color: var(--mm-ok); }\n.k-fail { background-color: var(--mm-fail); }\n.k-cache { background-color: var(--mm-cache); }\n.k-work { background-color: var(--mm-work); }\n.k-stop { background-color: color-mix(in srgb, var(--mm-muted) 55%, transparent); }\n.k-wait { background-color: color-mix(in srgb, var(--mm-wait) 70%, transparent); }\n.mm-bar.k-wait { height: 4px; }\n\n/* \uC881\uC740 \uD328\uB110\uC5D0\uC11C\uB294 \uC81C\uBAA9 \uC544\uB798\uC5D0 \uC2DC\uAC04 \uCD95 \uC804\uCCB4\uB97C \uC4F4\uB2E4. */\n@container (max-width: 640px) {\n  .mm-tl-axis, .mm-tl-row { grid-template-columns: minmax(0, 1fr); gap: 0; padding-inline: 6px; }\n  .mm-tl-origin { display: none; }\n  .mm-tl-label { padding-bottom: 0; }\n  .mm-tl-track { height: 20px; }\n  .mm-tl-row .mm-tl-track { background: linear-gradient(var(--mm-line), var(--mm-line)) center / 100% 1px no-repeat; }\n}\n\n/* Detail */\n.mm-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 14px; font-size: .82rem; overflow: auto; overflow-wrap: anywhere; max-height: calc(100dvh - 24px); }\naside.mm-detail { align-self: start; position: sticky; top: 12px; }\n@media (min-width: 900px) and (min-height: 600px) { aside.mm-detail { align-self: stretch; max-height: none; } }\n.mm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 16px; }\n.mm-card-head .mm-btn { flex-shrink: 0; }\n.mm-detail h2 { font-size: .95rem; padding-top: 3px; }\n.mm-detail summary { padding: 6px 0; font-weight: 550; }\n.mm-detail summary:hover { text-decoration: underline; text-underline-offset: 3px; }\n.mm-dock { position: fixed; z-index: 4; bottom: 10px; inset-inline: 10px; display: flex; align-items: center; padding: 4px 10px 4px 4px; box-shadow: 0 4px 24px #0003; }\n.mm-preview { padding: 8px; }\ndialog.mm-detail { width: min(540px, calc(100% - 24px)); color: var(--mm-ink); }\ndialog.mm-detail:not([open]) { display: none; }\ndialog::backdrop { background: #0008; }\nbody:has(dialog[open]) { overflow: hidden; }\n.mm-chips { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }\n.mm-chip { font-size: .74rem; padding: 1px 7px; border-radius: 5px; background: var(--mm-sunken); color: var(--mm-muted); }\n.mm-chip:is(.p-done, .p-failed, .p-working, .p-user, .p-lead, .p-member) { color: var(--mm-phase-text); background: color-mix(in srgb, var(--mm-phase) 12%, var(--mm-panel)); font-weight: 600; }\n.mm-kind-chip { display: inline-flex; align-items: center; align-self: center; gap: 4px; }\n.mm-worker { color: var(--mm-ink); font-weight: 600; }\n.mm pre { font-family: var(--mm-mono); font-size: .76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 6px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }\n.mm-detail pre.mm-error { background: color-mix(in srgb, var(--mm-fail) 9%, var(--mm-panel)); }\n.mm-detail :is(.mm-dependencies, .mm-links, .mm-detail-summary, .mm-detail-result) { display: grid; gap: 2px; }\n.mm-detail :is(.mm-dependencies, .mm-links) { border-top: 1px solid var(--mm-line); padding-top: 4px; }\n.mm-detail-link { gap: 8px; border-radius: 5px; padding: 5px 6px; margin-inline: -6px; width: calc(100% + 12px); }\n.mm-detail :is(.mm-detail-summary, .mm-detail-result) h3 { margin: 0 0 3px; }\n.mm-detail :is(.mm-detail-summary, .mm-detail-result) pre { max-height: 10rem; }\n.mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: .8rem; }\n.mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }\n.mm-tries pre { grid-column: 1 / -1; }\n.mm-st { font-size: .74rem; font-weight: 600; background: none !important; }\n.mm-st.k-ok { color: var(--mm-ok); } .mm-st.k-fail { color: var(--mm-fail); } .mm-st.k-work { color: var(--mm-work); } .mm-st.k-cache { color: var(--mm-muted); }\n';
+var MAP_UI_JS = '"use strict";var mshrMap=(()=>{var Be=Object.defineProperty;var us=Object.getOwnPropertyDescriptor;var ps=Object.getOwnPropertyNames;var ms=Object.prototype.hasOwnProperty;var fs=(e,t,n)=>t in e?Be(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var hs=(e,t)=>{for(var n in t)Be(e,n,{get:t[n],enumerable:!0})},gs=(e,t,n,o)=>{if(t&&typeof t=="object"||typeof t=="function")for(let r of ps(t))!ms.call(e,r)&&r!==n&&Be(e,r,{get:()=>t[r],enumerable:!(o=us(t,r))||o.enumerable});return e};var _s=e=>gs(Be({},"__esModule",{value:!0}),e);var ie=(e,t,n)=>fs(e,typeof t!="symbol"?t+"":t,n);var yo={};hs(yo,{MapState:()=>ve,connect:()=>ds,mount:()=>ot,serve:()=>cs});function it(e){switch(e.status){case"succeeded":case"cached":case"skipped":return"done";case"failed":return"failed";case"blocked":return"blocked";case"running":case"claimed":return"working";case"removed":return"removed";case"ready":return e.kind==="approval"?"user":e.kind!=="agent"||e.route?.kind==="headless"?"queued":e.route?.kind==="lead"?"lead":"member";default:return"pending"}}function Pt(e){let t=new Map,n=new Map;for(let o of e)if(o.phase==="blocked"&&t.set(o.id,new Set),!(o.phase==="removed"||o.phase==="failed"))for(let r of o.needs){let i=n.get(r);i?i.push(o.id):n.set(r,[o.id])}for(let o of e){if(o.phase!=="failed"||o.optional)continue;let r=[o.id],i=new Set;for(;r.length;){let a=r.pop();if(!i.has(a)){i.add(a),t.get(a)?.add(o.id);for(let l of n.get(a)??[])r.push(l)}}}return t}function Pe(e,t){let n=new Map;for(let[i,a]of Object.entries(e.nodes))for(let l of a.needs??[]){let p=n.get(l);p?p.push(i):n.set(l,[i])}let o=new Set,r=[...t];for(;r.length;){let i=r.pop();if(!(o.has(i)||!Object.hasOwn(e.nodes,i))){o.add(i);for(let a of n.get(i)??[])r.push(a)}}return o}var Ge,N,Ot,ys,fe,It,At,Ft,at,De,be,Ht,ut,lt,ct,Gt,Ae={},Fe=[],vs=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,je=Array.isArray;function le(e,t){for(var n in t)e[n]=t[n];return e}function pt(e){e&&e.parentNode&&e.parentNode.removeChild(e)}function ws(e,t,n){var o,r,i,a={};for(i in t)i=="key"?o=t[i]:i=="ref"?r=t[i]:a[i]=t[i];if(arguments.length>2&&(a.children=arguments.length>3?Ge.call(arguments,2):n),typeof e=="function"&&e.defaultProps!=null)for(i in e.defaultProps)a[i]===void 0&&(a[i]=e.defaultProps[i]);return Ne(e,a,o,r,null)}function Ne(e,t,n,o,r){var i={type:e,props:t,key:n,ref:o,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:r??++Ot,__i:-1,__u:0};return r==null&&N.vnode!=null&&N.vnode(i),i}function W(e){return e.children}function Oe(e,t){this.props=e,this.context=t}function he(e,t){if(t==null)return e.__?he(e.__,e.__i+1):null;for(var n;t<e.__k.length;t++)if((n=e.__k[t])!=null&&n.__e!=null)return n.__e;return typeof e.type=="function"?he(e):null}function bs(e){if(e.__P&&e.__d){var t=e.__v,n=t.__e,o=[],r=[],i=le({},t);i.__v=t.__v+1,N.vnode&&N.vnode(i),mt(e.__P,i,t,e.__n,e.__P.namespaceURI,32&t.__u?[n]:null,o,n??he(t),!!(32&t.__u),r),i.__v=t.__v,i.__.__k[i.__i]=i,qt(o,i,r),t.__e=t.__=null,i.__e!=n&&jt(i)}}function jt(e){if((e=e.__)!=null&&e.__c!=null)return e.__e=e.__c.base=null,e.__k.some(function(t){if(t!=null&&t.__e!=null)return e.__e=e.__c.base=t.__e}),jt(e)}function dt(e){(!e.__d&&(e.__d=!0)&&fe.push(e)&&!He.__r++||It!=N.debounceRendering)&&((It=N.debounceRendering)||At)(He)}function He(){try{for(var e,t=1;fe.length;)fe.length>t&&fe.sort(Ft),e=fe.shift(),t=fe.length,bs(e)}finally{fe.length=He.__r=0}}function Ut(e,t,n,o,r,i,a,l,p,c,m){var u,d,g,h,f,y,v=o&&o.__k||Fe,C=t.length;for(p=ks(n,t,v,p,C),u=0;u<C;u++)(g=n.__k[u])!=null&&(d=g.__i!=-1&&v[g.__i]||Ae,g.__i=u,y=mt(e,g,d,r,i,a,l,p,c,m),h=g.__e,g.ref&&d.ref!=g.ref&&(d.ref&&ft(d.ref,null,g),m.push(g.ref,g.__c||h,g)),f==null&&h!=null&&(f=h),4&g.__u?(p=Wt(g,p,e),d.__e&&(d.__e=null)):typeof g.type=="function"&&y!==void 0?p=y:h&&(p=h.nextSibling),g.__u&=-7);return n.__e=f,p}function ks(e,t,n,o,r){var i,a,l,p,c,m=n.length,u=m,d=0;for(e.__k=new Array(r),i=0;i<r;i++)(a=t[i])!=null&&typeof a!="boolean"&&typeof a!="function"?(typeof a=="string"||typeof a=="number"||typeof a=="bigint"||a.constructor==String?a=e.__k[i]=Ne(null,a,null,null,null):je(a)?a=e.__k[i]=Ne(W,{children:a},null,null,null):a.constructor===void 0&&a.__b>0?a=e.__k[i]=Ne(a.type,a.props,a.key,a.ref?a.ref:null,a.__v):e.__k[i]=a,p=i+d,a.__=e,a.__b=e.__b+1,l=null,(c=a.__i=Ms(a,n,p,u))!=-1&&(u--,(l=n[c])&&(l.__u|=2)),l==null||l.__v==null?(c==-1&&(r>m?d--:r<m&&d++),typeof a.type!="function"&&(a.__u|=4)):c!=p&&(c==p-1?d--:c==p+1?d++:(c>p?d--:d++,a.__u|=4))):e.__k[i]=null;if(u)for(i=0;i<m;i++)(l=n[i])!=null&&(2&l.__u)==0&&(l.__e==o&&(o=he(l)),Kt(l,l));return o}function Wt(e,t,n){var o,r;if(typeof e.type=="function"){for(o=e.__k,r=0;o&&r<o.length;r++)o[r]&&(o[r].__=e,t=Wt(o[r],t,n));return t}e.__e!=t&&(t&&e.type&&!t.parentNode&&(t=he(e)),t=n.insertBefore(e.__e,t||null));do t=t&&t.nextSibling;while(t!=null&&t.nodeType==8);return t}function Ms(e,t,n,o){var r,i,a,l=e.key,p=e.type,c=t[n],m=c!=null&&(2&c.__u)==0;if(c===null&&l==null||m&&l==c.key&&p==c.type)return n;if(o>(m?1:0)){for(r=n-1,i=n+1;r>=0||i<t.length;)if((c=t[a=r>=0?r--:i++])!=null&&(2&c.__u)==0&&l==c.key&&p==c.type)return a}return-1}function Dt(e,t,n){t[0]=="-"?e.setProperty(t,n??""):e[t]=n==null?"":typeof n!="number"||vs.test(t)?n:n+"px"}function Ie(e,t,n,o,r){var i,a;e:if(t=="style")if(typeof n=="string")e.style.cssText=n;else{if(typeof o=="string"&&(e.style.cssText=o=""),o)for(t in o)n&&t in n||Dt(e.style,t,"");if(n)for(t in n)o&&n[t]==o[t]||Dt(e.style,t,n[t])}else if(t[0]=="o"&&t[1]=="n")i=t!=(t=t.replace(Ht,"$1")),a=t.toLowerCase(),t=a in e||t=="onFocusOut"||t=="onFocusIn"?a.slice(2):t.slice(2),e.l||(e.l={}),e.l[t+i]=n,n?o?n[be]=o[be]:(n[be]=ut,e.addEventListener(t,i?ct:lt,i)):e.removeEventListener(t,i?ct:lt,i);else{if(r=="http://www.w3.org/2000/svg")t=t.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if(t!="width"&&t!="height"&&t!="href"&&t!="list"&&t!="form"&&t!="tabIndex"&&t!="download"&&t!="rowSpan"&&t!="colSpan"&&t!="role"&&t!="popover"&&t in e)try{e[t]=n??"";break e}catch{}typeof n=="function"||(n==null||n===!1&&t[4]!="-"?e.removeAttribute(t):e.setAttribute(t,t=="popover"&&n==1?"":n))}}function Nt(e){return function(t){if(this.l){var n=this.l[t.type+e];if(t[De]==null)t[De]=ut++;else if(t[De]<n[be])return;return n(N.event?N.event(t):t)}}}function mt(e,t,n,o,r,i,a,l,p,c){var m,u,d,g,h,f,y,v,C,F,O,B,G,K,M,H,$=t.type;if(t.constructor!==void 0)return null;128&n.__u&&(p=!!(32&n.__u),i=[l=t.__e=n.__e]),(m=N.__b)&&m(t);e:if(typeof $=="function"){u=a.length;try{if(C=t.props,F=$.prototype&&$.prototype.render,O=(m=$.contextType)&&o[m.__c],B=m?O?O.props.value:m.__:o,n.__c?v=(d=t.__c=n.__c).__=d.__E:(F?t.__c=d=new $(C,B):(t.__c=d=new Oe(C,B),d.constructor=$,d.render=Ss),O&&O.sub(d),d.state||(d.state={}),d.__n=o,g=d.__d=!0,d.__h=[],d._sb=[]),F&&d.__s==null&&(d.__s=d.state),F&&$.getDerivedStateFromProps!=null&&(d.__s==d.state&&(d.__s=le({},d.__s)),le(d.__s,$.getDerivedStateFromProps(C,d.__s))),h=d.props,f=d.state,d.__v=t,g)F&&$.getDerivedStateFromProps==null&&d.componentWillMount!=null&&d.componentWillMount(),F&&d.componentDidMount!=null&&d.__h.push(d.componentDidMount);else{if(F&&$.getDerivedStateFromProps==null&&C!==h&&d.componentWillReceiveProps!=null&&d.componentWillReceiveProps(C,B),t.__v==n.__v||!d.__e&&d.shouldComponentUpdate!=null&&d.shouldComponentUpdate(C,d.__s,B)===!1){t.__v!=n.__v&&(d.props=C,d.state=d.__s,d.__d=!1),t.__e=n.__e,t.__k=n.__k,t.__k.some(function(T){T&&(T.__=t)}),Fe.push.apply(d.__h,d._sb),d._sb=[],d.__h.length&&a.push(d),l=he(n);break e}d.componentWillUpdate!=null&&d.componentWillUpdate(C,d.__s,B),F&&d.componentDidUpdate!=null&&d.__h.push(function(){d.componentDidUpdate(h,f,y)})}if(d.context=B,d.props=C,d.__P=e,d.__e=!1,G=N.__r,K=0,F)d.state=d.__s,d.__d=!1,G&&G(t),m=d.render(d.props,d.state,d.context),Fe.push.apply(d.__h,d._sb),d._sb=[];else do d.__d=!1,G&&G(t),m=d.render(d.props,d.state,d.context),d.state=d.__s;while(d.__d&&++K<25);d.state=d.__s,d.getChildContext!=null&&(o=le(le({},o),d.getChildContext())),F&&!g&&d.getSnapshotBeforeUpdate!=null&&(y=d.getSnapshotBeforeUpdate(h,f)),M=m!=null&&m.type===W&&m.key==null?Vt(m.props.children):m,l=Ut(e,je(M)?M:[M],t,n,o,r,i,a,l,p,c),d.base=t.__e,t.__u&=-161,d.__h.length&&a.push(d),v&&(d.__E=d.__=null)}catch(T){if(a.length=u,t.__v=null,p||i!=null){if(T.then){for(t.__u|=p?160:128;l&&l.nodeType==8&&l.nextSibling;)l=l.nextSibling;i!=null&&(i[i.indexOf(l)]=null),t.__e=l}else if(i!=null)for(H=i.length;H--;)pt(i[H])}else t.__e=n.__e;t.__k==null&&(t.__k=n.__k||[]),T.then||zt(t),N.__e(T,t,n)}}else i==null&&t.__v==n.__v?(t.__k=n.__k,t.__e=n.__e):l=t.__e=xs(n.__e,t,n,o,r,i,a,p,c);return(m=N.diffed)&&m(t),128&t.__u?void 0:l}function zt(e){e&&(e.__c&&(e.__c.__e=!0),e.__k&&e.__k.some(zt))}function qt(e,t,n){for(var o=0;o<n.length;o++)ft(n[o],n[++o],n[++o]);N.__c&&N.__c(t,e),e.some(function(r){try{e=r.__h,r.__h=[],e.some(function(i){i.call(r)})}catch(i){N.__e(i,r.__v)}})}function Vt(e){return typeof e!="object"||e==null||e.__b>0?e:je(e)?e.map(Vt):e.constructor!==void 0?null:le({},e)}function xs(e,t,n,o,r,i,a,l,p){var c,m,u,d,g,h,f,y=n.props||Ae,v=t.props,C=t.type;if(C=="svg"?r="http://www.w3.org/2000/svg":C=="math"?r="http://www.w3.org/1998/Math/MathML":r||(r="http://www.w3.org/1999/xhtml"),i!=null){for(c=0;c<i.length;c++)if((g=i[c])&&"setAttribute"in g==!!C&&(C?g.localName==C:g.nodeType==3)){e=g,i[c]=null;break}}if(e==null){if(C==null)return document.createTextNode(v);e=document.createElementNS(r,C,v.is&&v),l&&(N.__m&&N.__m(t,i),l=!1),i=null}if(C==null)y===v||l&&e.data==v||(e.data=v);else{if(i=C=="textarea"&&v.defaultValue!=null?null:i&&Ge.call(e.childNodes),!l&&i!=null)for(y={},c=0;c<e.attributes.length;c++)y[(g=e.attributes[c]).name]=g.value;for(c in y)g=y[c],c=="dangerouslySetInnerHTML"?u=g:c=="children"||c in v||c=="value"&&"defaultValue"in v||c=="checked"&&"defaultChecked"in v||Ie(e,c,null,g,r);for(c in v)g=v[c],c=="children"?d=g:c=="dangerouslySetInnerHTML"?m=g:c=="value"?h=g:c=="checked"?f=g:l&&typeof g!="function"||y[c]===g||Ie(e,c,g,y[c],r);if(m)l||u&&(m.__html==u.__html||m.__html==e.innerHTML)||(e.innerHTML=m.__html),t.__k=[];else if(u&&(e.innerHTML=""),Ut(t.type=="template"?e.content:e,je(d)?d:[d],t,n,o,C=="foreignObject"?"http://www.w3.org/1999/xhtml":r,i,a,i?i[0]:n.__k&&he(n,0),l,p),i!=null)for(c=i.length;c--;)pt(i[c]);l&&C!="textarea"||(c="value",C=="progress"&&h==null?e.removeAttribute("value"):h!=null&&(h!==e[c]||C=="progress"&&!h||C=="option"&&h!=y[c])&&Ie(e,c,h,y[c],r),c="checked",f!=null&&f!=e[c]&&Ie(e,c,f,y[c],r))}return e}function ft(e,t,n){try{if(typeof e=="function"){var o=typeof e.__u=="function";o&&e.__u(),o&&t==null||(e.__u=e(t))}else e.current=t}catch(r){N.__e(r,n)}}function Kt(e,t,n){var o,r;if(N.unmount&&N.unmount(e),(o=e.ref)&&(o.current&&o.current!=e.__e||ft(o,null,t)),(o=e.__c)!=null){if(o.componentWillUnmount)try{o.componentWillUnmount()}catch(i){N.__e(i,t)}o.base=o.__P=o.__n=null}if(o=e.__k)for(r=0;r<o.length;r++)o[r]&&Kt(o[r],t,n||typeof e.type!="function");n||pt(e.__e),e.__c=e.__=e.__e=void 0}function Ss(e,t,n){return this.constructor(e,n)}function Yt(e,t,n){var o,r,i,a;t==document&&(t=document.documentElement),N.__&&N.__(e,t),r=(o=typeof n=="function")?null:n&&n.__k||t.__k,i=[],a=[],mt(t,e=(!o&&n||t).__k=ws(W,null,[e]),r||Ae,Ae,t.namespaceURI,!o&&n?[n]:r?null:t.firstChild?Ge.call(t.childNodes):null,i,!o&&n?n:r?r.__e:t.firstChild,o,a),qt(i,e,a),e.props.children=null}function Jt(e){function t(n){var o,r;return this.getChildContext||(o=new Set,(r={})[t.__c]=this,this.getChildContext=function(){return r},this.componentWillUnmount=function(){o=null},this.shouldComponentUpdate=function(i){this.props.value!=i.value&&o.forEach(function(a){a.__e=!0,dt(a)})},this.sub=function(i){o.add(i);var a=i.componentWillUnmount;i.componentWillUnmount=function(){o&&o.delete(i),a&&a.call(i)}}),n.children}return t.__c="__cC"+Gt++,t.__=e,t.Provider=t.__l=(t.Consumer=function(n,o){return n.children(o)}).contextType=t,t}Ge=Fe.slice,N={__e:function(e,t,n,o){for(var r,i,a;t=t.__;)if((r=t.__c)&&!r.__)try{if((i=r.constructor)&&i.getDerivedStateFromError!=null&&(r.setState(i.getDerivedStateFromError(e)),a=r.__d),r.componentDidCatch!=null&&(r.componentDidCatch(e,o||{}),a=r.__d),a)return r.__E=r}catch(l){e=l}throw e}},Ot=0,ys=function(e){return e!=null&&e.constructor===void 0},Oe.prototype.setState=function(e,t){var n;n=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=le({},this.state),typeof e=="function"&&(e=e(le({},n),this.props)),e&&le(n,e),e!=null&&this.__v&&(t&&this._sb.push(t),dt(this))},Oe.prototype.forceUpdate=function(e){this.__v&&(this.__e=!0,e&&this.__h.push(e),dt(this))},Oe.prototype.render=W,fe=[],At=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,Ft=function(e,t){return e.__v.__b-t.__v.__b},He.__r=0,at=Math.random().toString(8),De="__d"+at,be="__a"+at,Ht=/(PointerCapture)$|Capture$/i,ut=0,lt=Nt(!1),ct=Nt(!0),Gt=0;var ge,j,ht,Qt,We=0,rn=[],z=N,Xt=z.__b,Zt=z.__r,en=z.diffed,tn=z.__c,nn=z.unmount,sn=z.__;function ke(e,t){z.__h&&z.__h(j,e,We||t),We=0;var n=j.__H||(j.__H={__:[],__h:[]});return e>=n.__.length&&n.__.push({}),n.__[e]}function A(e){return We=1,Cs(ln,e)}function Cs(e,t,n){var o=ke(ge++,2);if(o.t=e,!o.__c&&(o.__=[n?n(t):ln(void 0,t),function(l){var p=o.__N?o.__N[0]:o.__[0],c=o.t(p,l);p!==c&&(o.__N=[c,o.__[1]],o.__c.setState({}))}],o.__c=j,!j.__f)){var r=function(l,p,c){if(!o.__c.__H)return!0;var m=!1,u=o.__c.props!==l;if(o.__c.__H.__.some(function(g){if(g.__N){m=!0;var h=g.__[0];g.__=g.__N,g.__N=void 0,h!==g.__[0]&&(u=!0)}}),i){var d=i.call(this,l,p,c);return m?d||u:d}return!m||u};j.__f=!0;var i=j.shouldComponentUpdate,a=j.componentWillUpdate;j.componentWillUpdate=function(l,p,c){if(this.__e){var m=i;i=void 0,r(l,p,c),i=m}a&&a.call(this,l,p,c)},j.shouldComponentUpdate=r}return o.__N||o.__}function Me(e,t){var n=ke(ge++,3);!z.__s&&_t(n.__H,t)&&(n.__=e,n.u=t,j.__H.__h.push(n))}function se(e,t){var n=ke(ge++,4);!z.__s&&_t(n.__H,t)&&(n.__=e,n.u=t,j.__h.push(n))}function q(e){return We=5,Y(function(){return{current:e}},[])}function Y(e,t){var n=ke(ge++,7);return _t(n.__H,t)&&(n.__=e(),n.__H=t,n.__h=e),n.__}function an(e){var t=j.context[e.__c],n=ke(ge++,9);return n.c=e,t?(n.__==null&&(n.__=!0,t.sub(j)),t.props.value):e.__}function Rs(){for(var e;e=rn.shift();){var t=e.__H;if(e.__P&&t)try{t.__h.some(Ue),t.__h.some(gt),t.__h=[]}catch(n){t.__h=[],z.__e(n,e.__v)}}}z.__b=function(e){j=null,Xt&&Xt(e)},z.__=function(e,t){e&&t.__k&&t.__k.__m&&(e.__m=t.__k.__m),sn&&sn(e,t)},z.__r=function(e){Zt&&Zt(e),ge=0;var t=(j=e.__c).__H;t&&(ht===j?(t.__h=[],j.__h=[],t.__.some(function(n){n.__N&&(n.__=n.__N),n.u=n.__N=void 0})):(t.__h.some(Ue),t.__h.some(gt),t.__h=[],ge=0)),ht=j},z.diffed=function(e){en&&en(e);var t=e.__c;t&&t.__H&&(t.__H.__h.length&&(rn.push(t)!==1&&Qt===z.requestAnimationFrame||((Qt=z.requestAnimationFrame)||Ts)(Rs)),t.__H.__.some(function(n){n.u&&(n.__H=n.u,n.u=void 0)})),ht=j=null},z.__c=function(e,t){t.some(function(n){try{n.__h.some(Ue),n.__h=n.__h.filter(function(o){return!o.__||gt(o)})}catch(o){t.some(function(r){r.__h&&(r.__h=[])}),t=[],z.__e(o,n.__v)}}),tn&&tn(e,t)},z.unmount=function(e){nn&&nn(e);var t,n=e.__c;n&&n.__H&&(n.__H.__.some(function(o){try{Ue(o)}catch(r){t=r}}),n.__H=void 0,t&&z.__e(t,n.__v))};var on=typeof requestAnimationFrame=="function";function Ts(e){var t,n=function(){clearTimeout(o),on&&cancelAnimationFrame(t),setTimeout(e)},o=setTimeout(n,35);on&&(t=requestAnimationFrame(n))}function Ue(e){var t=j,n=e.__c;typeof n=="function"&&(e.__c=void 0,n()),j=t}function gt(e){var t=j;e.__c=e.__(),j=t}function _t(e,t){return!e||e.length!==t.length||t.some(function(n,o){return n!==e[o]})}function ln(e,t){return typeof t=="function"?t(e):t}var cn=\'data:image/svg+xml,<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Antigravity</title><mask height="23" id="lobe-icons-antigravity-0-_R_0_" maskUnits="userSpaceOnUse" width="24" x="0" y="1"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z" fill="%23fff"></path></mask><g mask="url(%23lobe-icons-antigravity-0-_R_0_)"><g filter="url(%23lobe-icons-antigravity-1-_R_0_)"><path d="M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z" fill="%23FFE432"></path></g><g filter="url(%23lobe-icons-antigravity-2-_R_0_)"><path d="M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z" fill="%23FC413D"></path></g><g filter="url(%23lobe-icons-antigravity-3-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="%2300B95C"></path></g><g filter="url(%23lobe-icons-antigravity-4-_R_0_)"><path d="M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z" fill="%2300B95C"></path></g><g filter="url(%23lobe-icons-antigravity-5-_R_0_)"><path d="M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z" fill="%2300B95C"></path></g><g filter="url(%23lobe-icons-antigravity-6-_R_0_)"><path d="M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z" fill="%233186FF"></path></g><g filter="url(%23lobe-icons-antigravity-7-_R_0_)"><path d="M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z" fill="%23FBBC04"></path></g><g filter="url(%23lobe-icons-antigravity-8-_R_0_)"><path d="M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z" fill="%233186FF"></path></g><g filter="url(%23lobe-icons-antigravity-9-_R_0_)"><path d="M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z" fill="%23749BFF"></path></g><g filter="url(%23lobe-icons-antigravity-10-_R_0_)"><path d="M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z" fill="%23FC413D"></path></g><g filter="url(%23lobe-icons-antigravity-11-_R_0_)"><path d="M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z" fill="%23FFEE48"></path></g></g><defs><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="17.587" id="lobe-icons-antigravity-1-_R_0_" width="19.838" x="-3.288" y="-11.917"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="1.117"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="38.565" id="lobe-icons-antigravity-2-_R_0_" width="38.9" x="4.251" y="-13.493"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="5.4"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-3-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.517" id="lobe-icons-antigravity-4-_R_0_" width="40.955" x="-21.889" y="-10.592"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="36.595" id="lobe-icons-antigravity-5-_R_0_" width="36.632" x="-19.099" y="-10.278"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.591"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="34.087" id="lobe-icons-antigravity-6-_R_0_" width="33.533" x=".981" y="8.758"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="4.363"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="35.276" id="lobe-icons-antigravity-7-_R_0_" width="35.978" x="-6.143" y="-21.659"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.954"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="46.523" id="lobe-icons-antigravity-8-_R_0_" width="45.114" x="-11.96" y="-.46"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.531"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="24.054" id="lobe-icons-antigravity-9-_R_0_" width="25.094" x="10.485" y=".58"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.159"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="30.007" id="lobe-icons-antigravity-10-_R_0_" width="33.508" x="5.833" y="-12.467"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="2.669"></feGaussianBlur></filter><filter color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse" height="26.151" id="lobe-icons-antigravity-11-_R_0_" width="22.194" x="-8.355" y="-8.876"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feGaussianBlur result="effect1_foregroundBlur_977_115" stdDeviation="3.303"></feGaussianBlur></filter></defs></svg>\';var yt=\'data:image/svg+xml,<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Claude</title><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="%23D97757" fill-rule="nonzero"></path></svg>\';var dn=\'data:image/svg+xml,<svg fill="url(%23g)" fill-rule="evenodd" height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Codex</title><path clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="g" x1="12" x2="12" y1="0" y2="24"><stop stop-color="%23B1A7FF"/><stop offset=".5" stop-color="%237A9DFF"/><stop offset="1" stop-color="%233941FF"/></linearGradient></defs></svg>\';var Bs=new Map([["claude",{label:"Claude",logo:yt}],["claude-code",{label:"Claude Code",logo:yt}],["codex",{label:"Codex",logo:dn}],["antigravity",{label:"Antigravity",logo:cn}]]),xe=e=>e===void 0?void 0:Bs.get(e);var un=["user","failed","lead","member"],ze=["done","failed","blocked","working","user","lead","member","queued","pending"],pn={done:"done",failed:"failed",blocked:"blocked",working:"working",queued:"queued",user:"needs approval",lead:"waiting",member:"waiting",pending:"pending",removed:"removed"},mn={done:"done",failed:"failed",blocked:"blocked",working:"running",queued:"queued",user:"waiting for your approval",lead:"waiting for lead agent",member:"waiting for members",pending:"pending",removed:"removed"};function qe(e){let n=e?.closest("details:not([open])")?.querySelector("summary")??e;return n?.focus({preventScroll:!0}),n}function Ve(){let[e,t]=A(()=>window.innerWidth<900);return Me(()=>{let n=window.matchMedia("(max-width: 899px)"),o=()=>t(n.matches);return n.addEventListener("change",o),()=>n.removeEventListener("change",o)},[]),e}function fn(e){let t=getComputedStyle(e);return e.clientWidth-parseFloat(t.paddingLeft)-parseFloat(t.paddingRight)}function ye(){let e=q(null),[t,n]=A(0);return Me(()=>{let r=e.current;if(!r)return;let i=new ResizeObserver(()=>n(fn(r)));return i.observe(r),()=>i.disconnect()},[]),[e,t,()=>!!e.current&&Math.abs(fn(e.current)-t)<.5]}var V=e=>e<90?`${e.toFixed(1)}s`:e<5400?`${Math.floor(e/60)}m ${Math.round(e%60)}s`:`${Math.floor(e/3600)}h ${Math.round(e%3600/60)}m`,vt=e=>e.split(/[\\\\/]/).filter(Boolean).pop()??e;function hn(e){let t=new Map;for(let o of e.nodes){let r=o.title??o.id;t.set(r,(t.get(r)??0)+1)}let n=e.nodes.map(o=>o.title&&_e(o)&&t.get(o.title)>1?{...o,title:`${o.id} \\xB7 ${o.title}`}:o);return{...e,nodes:n}}var _e=e=>!!e.title&&e.title!==e.id&&!e.title.startsWith(`${e.id} \\xB7 `);function gn(e){let t=new Map;for(let n of e.messages??[])n.waitingOn&&n.waits&&t.set(n.waits,n);return t.size?{...e,nodes:e.nodes.map(n=>{let o=t.get(n.id);return o?{...n,asking:{message:o,whom:re(o.waitingOn,e)}}:n})}:e}var re=(e,t)=>e.kind==="lead"?"Lead":e.kind==="user"?"You":t.nodes.find(n=>n.id===e.node)?.title??e.name??e.node??"Agent",oe=e=>e.waitingOn?.kind==="user",Ke=e=>`p-${e.asking?"user":D(e)}`;function _n(e){let t=e.map(n=>({original:n,path:n.replaceAll("\\\\","/").replace(/\\/+$/,"")}));return t.map(({original:n,path:o},r)=>{let i=o.split("/").filter(Boolean);for(let a=1;a<=i.length;a++){let l=i.slice(-a).join("/");if(!t.some(({path:p},c)=>c!==r&&(p===l||p.endsWith("/"+l))))return n.includes("\\\\")?l.replaceAll("/","\\\\"):l}return n})}var D=e=>e.phase??it(e),ce=e=>e.kind==="agent"?"Agent":e.kind==="approval"?"Approval":"Task";function yn(e){if(e.kind!=="agent")return;let t=e.segments.at(-1),n=e.status==="claimed"?"running":e.status;return t?.kind==="work"&&t.status===n?t:void 0}var Se=e=>e.status==="claimed"?e.claimedBy:yn(e)?.by;function Ye(e){let t=yn(e);return t?t.client:e.kind==="agent"&&e.route?.kind==="headless"?e.route.runner:void 0}function de(e){let t=bt(e)?.replace(/^(?:Runner|Route) \xB7 | subagent$/g,"");return t===Ye(e)&&xe(t)?void 0:t}function wt(e){return(e.route?.kind==="team"||e.route?.kind==="role")&&e.owner?`Route \\xB7 ${e.owner}`:void 0}function bt(e){if(e.kind!=="agent")return;let t=e.route?.kind==="headless"?`Runner \\xB7 ${e.route.runner}`:void 0;switch(e.status){case"pending":case"blocked":return t??wt(e);case"ready":case"running":return t??(e.owner?`Route \\xB7 ${e.owner}`:void 0);case"succeeded":case"failed":{let n=e.segments.at(-1);if(n?.kind==="run"&&n.status===e.status)return t}}return Se(e)}var Q=e=>{if(e.asking)return oe(e.asking.message)?"waiting for your answer":`waiting for ${e.asking.whom}`;let t=D(e);return t==="done"&&e.status!=="succeeded"?e.status:pn[t]},Ce=e=>{let t=D(e);return e.asking?[Q(e),Se(e)].filter(Boolean).join(" \\xB7 "):t==="user"?"waiting for your approval":t==="lead"||t==="member"?`waiting for ${e.owner??"agent"}`:[Q(e),Se(e)].filter(Boolean).join(" \\xB7 ")};function Je(e,t){let n=t.get(e.id);if(n?.size)return`Blocked by ${[...n].join(", ")}`;if(D(e)==="failed")return[e.optional&&"Optional",e.summary||"Failed"].filter(Boolean).join(" \\xB7 ");let o=D(e);return o==="user"||o==="lead"||o==="member"?Ce(e):[Q(e),de(e)].filter(Boolean).join(" \\xB7 ")}var vn=e=>{if(e.kind!=="agent")return;let t=Object.entries(e.modelEnv??{}).filter(([o,r])=>r&&o!=="MSHR_MODEL_TIER").map(([o,r])=>`${o}=${r}`),n=e.runner??(e.route?.kind==="headless"?e.route.runner:void 0);return[n&&`Runner \\xB7 ${n}`,e.model,...t].filter(Boolean).join(" \\xB7 ")},kt=(e,t)=>JSON.stringify([t.cwd??"",e.graph??"",e.planId??e.startedAt]);function Mt(e,t){return t?e.find(n=>n.id===t.id&&n.origin===t.origin&&n.removed===t.removed)??null:null}var Ps={running:"work",waiting:"wait",stopped:"stop",succeeded:"ok",failed:"fail",cached:"cache",skipped:"cache"},Re=e=>Ps[e.status]??"cache",xt=(e,t)=>"phase"in t?D(e)===t.phase:e.origin===t.edit||e.removed===t.edit,wn=e=>e.pace==="stop"?0:e.patches.reduce((t,n,o)=>n.added.length?o+1:t,0);function Qe(e,t){let n=e.segments.at(-1);return n&&(n.kind==="run"||n.kind==="work")?V((n.end??t)-n.start):void 0}var Is=0;function s(e,t,n,o,r,i){t||(t={});var a,l,p=t;if("ref"in p)for(l in p={},t)l=="ref"?a=t[l]:p[l]=t[l];var c={type:e,props:p,key:n,ref:a,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--Is,__i:-1,__u:0,__source:r,__self:i};if(typeof e=="function"&&(a=e.defaultProps))for(l in a)p[l]===void 0&&(p[l]=a[l]);return N.vnode&&N.vnode(c),c}var Ds={Overview:"M4 5h2m4 0h10M4 12h2m4 0h10M4 19h2m4 0h10",Graph:"M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3",Timeline:"M3 3v18M7 6h6m-2 6h9M7 18h9",refresh:"M20 10a8 8 0 1 0-2 8M20 4v6h-6",close:"M6 6l12 12M18 6 6 18",next:"m9 6 6 6-6 6",done:"m5 12 4 4L19 6",failed:"M12 6v7m0 4v.2",working:"M12 3a9 9 0 1 1-9 9",blocked:"M7 7l10 10",waiting:"M12 6v6l4 2",queued:"m9 7 6 5-6 5z",skipped:"m6 7 7 5-7 5zM17 7v10",cached:"M6 9h12v8H6zM5 6h14",pending:"M8 12h.1m3.9 0h.1m3.9 0h.1",removed:"M6 12h12",agent:"M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",approval:"M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",ask:"M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",star:"m12 4 2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z",run:"M5 7l5 5-5 5M12.5 18H20"};function te({name:e,size:t=16}){return s("svg",{"aria-hidden":"true",width:t,height:t,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2","stroke-linecap":"round","stroke-linejoin":"round",children:s("path",{d:Ds[e]})})}function bn(){return s("svg",{class:"mm-mark","aria-hidden":"true",width:"24",height:"24",viewBox:"0 0 24 24",children:s("path",{transform:"matrix(1 0 -0.16667 1 3.5000 0)",fill:"#F25C1F",d:"M1.00 19.45 L1.00 8.39 C1.00 5.26 3.31 3.00 6.50 3.00 C8.97 3.00 9.67 3.00 10.00 4.30 C10.33 3.00 11.03 3.00 13.50 3.00 C16.69 3.00 19.00 5.26 19.00 8.39 L19.00 16.49 A1.60 1.60 0 0 1 17.71 18.06 L16.91 18.22 A1.60 1.60 0 0 1 15.00 16.65 L15.00 8.12 C15.00 7.06 14.40 6.40 13.50 6.40 C12.60 6.40 12.00 7.06 12.00 8.12 L12.00 17.89 A1.60 1.60 0 0 1 10.71 19.46 L9.91 19.62 A1.60 1.60 0 0 1 8.00 18.05 L8.00 8.12 C8.00 7.06 7.40 6.40 6.50 6.40 C5.60 6.40 5.00 7.06 5.00 8.12 L5.00 19.29 A1.60 1.60 0 0 1 3.71 20.86 L2.91 21.02 A1.60 1.60 0 0 1 1.00 19.45 Z"})})}function kn({node:e,provider:t}){let n=[ce(e),t?.label].filter(Boolean).join(" \\xB7 ");return s("span",{class:`mm-node-kind k-${e.kind}`,role:"img","aria-label":n,title:n,children:t?s("img",{src:t.logo,alt:"",width:"14",height:"14"}):s(te,{name:e.kind,size:14})})}var ne=({node:e})=>s(kn,{node:e,provider:xe(Ye(e))});function Mn({nodes:e}){let t=e.map(Ye).filter(n=>n!==void 0);return s(kn,{node:e[0],provider:new Set(t).size===1?xe(t[0]):void 0})}function X({node:e}){if(e.asking)return s("span",{class:"mm-status p-user s-waiting",children:s(te,{name:"ask"})});let t=D(e),n=t==="member"||t==="lead"||t==="user"?"waiting":t==="done"&&(e.status==="cached"||e.status==="skipped")?e.status:t;return s("span",{class:`mm-status p-${t} s-${n}`,children:s(te,{name:n})})}var xn=Jt({drafts:new Map,setNote:()=>{}}),ue=()=>an(xn);function Sn({onReply:e,children:t}){let[n]=A(()=>new Map),[o,r]=A();return s(xn.Provider,{value:{onReply:e,drafts:n,note:o,setNote:r},children:t})}var Cn=e=>e.nodes.filter(t=>t.ask&&D(t)==="user"),Xe=e=>e.from.kind==="agent"?e.from.node:void 0,Rn=(e,t)=>Cn(e).some(n=>n.id===t)||(e.messages??[]).some(n=>oe(n)&&Xe(n)===t);function Tn(){let{note:e,setNote:t}=ue();return e?s("p",{class:`mm-reply-note${e.ok?"":" bad"}`,role:"status",children:[s("span",{children:e.note}),s("button",{type:"button",class:"mm-link",onClick:()=>t(),children:"Dismiss"})]}):null}function $n({data:e,onOpen:t,focus:n}){let o=q(null),r=(e.messages??[]).filter(oe),i=Cn(e);if(se(()=>{if(!n)return;let l=o.current?.querySelector(`[data-for="${CSS.escape(n.id)}"]`);l?.scrollIntoView({block:"nearest"}),l?.querySelector("textarea")?.focus({preventScroll:!0})},[n]),!r.length&&!i.length)return null;let a=(l,p)=>l?s("button",{type:"button",class:"mm-party",onClick:()=>t(l.id),children:[s(ne,{node:l}),s("span",{children:p})]}):s("span",{class:"mm-party",children:p});return s("section",{class:"mm-for-you p-user","aria-label":"For you",ref:o,children:[s("h2",{children:["For you ",s("span",{class:"mm-count",children:r.length+i.length})]}),r.map(l=>s("article",{"data-for":Xe(l),children:[s("div",{class:"mm-message-head",children:a(e.nodes.find(p=>p.id===Xe(l)),re(l.from,e))}),s("p",{class:"mm-question",children:l.text}),l.context&&s("p",{class:"mm-context",children:l.context}),s(St,{message:l,data:e,onOpen:t})]},l.id)),i.map(l=>s("article",{"data-for":l.id,children:[s("div",{class:"mm-message-head",children:a(l,l.title??"Approval")}),s("p",{class:"mm-question",children:l.text}),s(Ct,{node:l,data:e,onOpen:t})]},l.ask))]})}function Ln(e){let{onReply:t,drafts:n,setNote:o}=ue(),[r,i]=A(n.get(e)??""),[a,l]=A(!1),[p,c]=A();return{text:r,write:d=>{n.set(e,d),i(d)},sending:a,error:p,send:async d=>{if(a)return;l(!0),c(void 0);let g=await t(d);if(l(!1),!g.ok&&!g.closed)return c(g.note);n.delete(e),o(g)}}}var Ns=3;function Os({node:e,message:t,data:n,onOpen:o}){let r=(n.messages??[]).filter(i=>i.id!==t.id&&Ze(i,e.id)).slice(-Ns);return s("details",{class:"mm-step-context",open:!t.context,children:[s("summary",{children:"What it is working on"}),s("h3",{children:"Task"}),s("p",{class:"mm-clamp",children:e.text}),s(En,{node:e,data:n,onOpen:o}),r.length>0&&s(W,{children:[s("h3",{children:"Recent messages"}),r.map(i=>s("div",{class:"mm-said",children:[s("p",{children:[s("b",{children:re(i.from,n)})," ",i.text]}),i.answer&&s("p",{children:[s("b",{children:re(i.answer.by,n)})," ",i.answer.text]})]},i.id))]})]})}function En({node:e,data:t,onOpen:n}){let o=Y(()=>e.needs.flatMap(r=>t.nodes.find(i=>i.id===r&&i.status!=="removed")??[]),[t,e]);return o.length?s(W,{children:[s("h3",{children:"Results it builds on"}),o.map(r=>s("button",{type:"button",class:"mm-detail-link",onClick:()=>n(r.id),children:[s(X,{node:r}),s("span",{class:"mm-row-text",children:[s("strong",{children:r.title??r.id}),r.summary&&s("span",{class:"mm-muted",children:r.summary})]})]},r.id))]}):null}function St({message:e,data:t,onOpen:n}){let{text:o,write:r,sending:i,error:a,send:l}=Ln(e.id),p=q(null),c=t.nodes.find(u=>u.id===Xe(e)),m=()=>{o.trim()&&l({kind:"answer",message:e.id,text:o})};return s("form",{class:"mm-reply",onSubmit:u=>{u.preventDefault(),m()},children:[e.options&&s("div",{class:"mm-options",role:"group","aria-label":"Suggested answers",children:e.options.map((u,d)=>s("button",{type:"button","aria-pressed":o===u,onClick:()=>{r(u),p.current?.focus()},children:[s("span",{children:u}),d===e.recommended&&s("small",{children:[s(te,{name:"star",size:12}),"Recommended"]})]},u))}),c&&s(Os,{node:c,message:e,data:t,onOpen:n}),s(Bn,{box:p,value:o,onInput:r,onSubmit:m,placeholder:"Answer, or ask something back"}),s("div",{class:"mm-reply-actions",children:[a&&s("p",{class:"mm-reply-error",role:"alert",children:a}),s("button",{type:"submit",class:"mm-btn primary",disabled:i||!o.trim(),children:i?"Sending\\u2026":"Send"})]})]})}function Ct({node:e,data:t,onOpen:n}){let{text:o,write:r,sending:i,error:a,send:l}=Ln(e.ask),[p,c]=A(!1),m=q(null),u=d=>{if(d==="reject"&&!o.trim())return c(!0),m.current?.focus();l({kind:d,node:e.id,ask:e.ask,text:o})};return s("form",{class:"mm-reply",onSubmit:d=>d.preventDefault(),children:[s(En,{node:e,data:t,onOpen:n}),s(Bn,{box:m,value:o,onInput:d=>{c(!1),r(d)},placeholder:"Comment"}),s("div",{class:"mm-reply-actions",children:[(a||p)&&s("p",{class:"mm-reply-error",role:"alert",children:a??"Say what should change, then reject."}),s("button",{type:"button",class:"mm-btn",disabled:i,onClick:()=>u("reject"),children:"Reject"}),s("button",{type:"button",class:"mm-btn primary",disabled:i,onClick:()=>u("approve"),children:i?"Sending\\u2026":"Approve"})]})]})}function Bn({box:e,value:t,onInput:n,onSubmit:o,placeholder:r}){return s("textarea",{ref:e,rows:2,maxLength:8e3,value:t,placeholder:r,"aria-label":r,onInput:i=>n(i.currentTarget.value),onKeyDown:i=>{o&&i.key==="Enter"&&(i.metaKey||i.ctrlKey)&&!i.isComposing&&(i.preventDefault(),o()),i.stopPropagation()}})}var As=64,Fs=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,14400];function Pn(e,t){let n=t>0?Math.max(2,Math.floor(t/As)):8,o=Fs.find(i=>e/i<=n)??Math.ceil(e/n/3600)*3600,r=[];for(let i=0;i<=e+1e-6;i+=o)r.push(i);return r.length<2&&r.push(e),r}function Te(e){let t=Math.round(e);if(t<60)return`${t}s`;if(t<3600)return t%60?`${Math.floor(t/60)}m ${t%60}s`:`${t/60}m`;let n=Math.round(t/60),o=Math.floor(n/60);return n%60?`${o}h ${n%60}m`:`${o}h`}var Hs=[["ok","Done"],["fail","Failed"],["cache","Cached / skipped"],["work","Running"],["wait","Waiting"],["stop","Stopped"]];function Gs({nodes:e,data:t}){let n=new Set(e.flatMap(o=>o.segments.map(Re)));return s("div",{class:"mm-legend mm-tl-legend",role:"group","aria-label":"Timeline legend",children:[s("strong",{children:["Elapsed \\xB7 ",V(t.duration)]}),Hs.map(([o,r])=>n.has(o)&&s("span",{children:[s("i",{class:`k-${o}`}),r]},o)),t.budget?.reachedAt!==void 0&&s("span",{children:[s("i",{class:"mm-budget-key"}),"Budget reached \\xB7 ",V(t.budget.reachedAt)]}),t.patches.length>0&&s("details",{class:"mm-tl-edits",children:[s("summary",{children:[s("i",{class:"mm-edit-key"}),"Graph edits \\xB7 ",t.patches.length]}),s("ol",{children:t.patches.map(o=>s("li",{children:[s("b",{children:V(o.t)})," \\xB7 ",o.ops.join(", ")]}))})]})]})}function js(e,t){let n=e.segments[0],o=e.segments.at(-1);if(!n||!o)return;let r=e.segments.filter(a=>a.kind==="work"||a.kind==="run").length,i=V((o.end??t)-n.start);return r>1?`${i} \\xB7 ${r} tries`:i}function In({nodes:e,data:t,selected:n,lit:o,onPick:r}){let i=[...e].sort((u,d)=>(u.segments[0]?.start??1/0)-(d.segments[0]?.start??1/0)||u.id.localeCompare(d.id)),[a,l]=ye(),p=Math.max(t.duration,1),c=Pn(p,l),m=u=>`${Math.min(u,p)/p*100}%`;return s(W,{children:[s(Gs,{nodes:e,data:t}),s("div",{class:"mm-tl",children:[s("div",{class:"mm-tl-axis",children:[s("span",{class:"mm-tl-origin",children:"Time since start"}),s("div",{class:"mm-tl-track",ref:a,children:c.map(u=>s("span",{class:"mm-tick",style:{left:m(u)},children:Te(u)}))})]}),i.map(u=>{let g=`${_e(u)?`${u.title} (${u.id})`:u.title??u.id} \\xB7 ${ce(u)} \\xB7 ${Ce(u)}`,h=js(u,t.duration);return s("button",{type:"button",class:`mm-tl-row k-${u.kind}${u.status==="removed"?" gone":""}${o&&!o.has(u.id)?" dim":""}`,"aria-pressed":n===u.id,"aria-label":g,"aria-description":h&&`Elapsed ${h}`,title:g,onClick:()=>r(u.id),children:[s("span",{class:"mm-tl-label",children:[s("strong",{children:[s(X,{node:u}),s("span",{children:u.title??u.id})]}),s("span",{class:"mm-row-meta",children:[s(ne,{node:u}),s("span",{children:Q(u)}),h&&s("span",{class:"mm-time",children:h})]})]}),s("span",{class:"mm-tl-track",children:[c.map(f=>s("i",{class:"mm-grid",style:{left:m(f)}})),t.budget?.reachedAt!==void 0&&s("i",{class:"mm-budget",style:{left:m(t.budget.reachedAt)},title:"budget reached"}),t.patches.map((f,y)=>s("i",{class:"mm-patch",style:{left:m(f.t)},title:`edit ${y+1}: ${f.ops.join(", ")}`})),u.segments.map(f=>{let y=f.end??t.duration;return s("i",{class:`mm-bar k-${Re(f)}${f.end===void 0&&f.kind!=="wait"?" open":""}`,style:{left:m(f.start),width:m(y-f.start)},title:`${f.status} \\xB7 ${V(y-f.start)} (${V(f.start)}\\u2013${V(y)})${f.by?` \\xB7 ${f.by}`:""}${f.costUsd?` \\xB7 $${f.costUsd.toFixed(2)}`:""}`})})]})]},u.id)})]})]})}var tt=e=>e?.waitingOn?oe(e)?2:1:0,Us=e=>e.nodes.filter(t=>t.kind==="agent"&&(D(t)==="working"||t.asking)).sort((t,n)=>tt(n.asking?.message)-tt(t.asking?.message)||(t.segments.at(-1)?.start??0)-(n.segments.at(-1)?.start??0)),Dn=e=>!!e.messages?.length||e.pace!=="stop"&&e.nodes.some(t=>t.kind==="agent"&&D(t)!=="removed"&&t.segments.some(n=>n.kind==="work"||n.kind==="run"));function Nn({data:e,onOpen:t,children:n}){let o=Us(e);return s("aside",{class:"mm-card mm-crew","aria-label":"Agents",children:[n,s("section",{children:[s("h2",{children:["Agents ",s("span",{class:"mm-count",children:o.length})]}),o.length===0&&s("p",{class:"mm-muted mm-crew-none",children:"No agent is working right now."}),o.map(r=>{let i=de(r);return s("button",{type:"button",class:"mm-row",onClick:()=>t(r.id),children:[s(X,{node:r}),s("span",{class:"mm-row-text",children:[s("strong",{children:r.title??r.id}),s("span",{class:"mm-row-meta",children:[s(ne,{node:r}),s("span",{class:r.asking?"mm-asking":"",children:[i,(r.asking||!i)&&Q(r)].filter(Boolean).join(" \\xB7 ")})]})]}),s("span",{class:"mm-time",children:Qe(r,e.duration)})]},r.id)})]}),s(Rt,{data:e,onOpen:t})]})}function Rt({data:e,onOpen:t,recent:n=4}){let[o,r]=A(!1),{onReply:i}=ue(),a=(e.messages??[]).filter(c=>!(i&&oe(c)));if(!a.length)return null;let l=[...a].reverse().sort((c,m)=>tt(m)-tt(c)),p=o?l:l.filter((c,m)=>c.waitingOn||m<n);return s("section",{class:"mm-messages",children:[s("h2",{children:["Messages ",s("span",{class:"mm-count",children:a.length})]}),s(Tt,{messages:p,data:e,onOpen:t}),(o||p.length<l.length)&&s("button",{class:"mm-more","aria-expanded":o,onClick:()=>r(!o),children:o?"Show less":`+${l.length-p.length} more`})]})}var et=e=>e.kind==="agent"?e.node:void 0,Ze=(e,t)=>[e.from,...e.to,...e.answer?[e.answer.by]:[]].some(n=>et(n)===t);function Tt({messages:e,data:t,onOpen:n}){let{onReply:o}=ue(),r=a=>{let l=t.nodes.find(c=>c.id===et(a)),p=re(a,t);return l?s("button",{type:"button",class:"mm-party",onClick:()=>n(l.id),children:[s(ne,{node:l}),s("span",{children:p})]}):s("span",{class:"mm-party",children:p})},i=a=>t.pace==="stop"?Te(a):`${Te(Math.max(0,t.duration-a))} ago`;return s("ol",{class:"mm-message-list",children:e.map(a=>s("li",{class:a.waitingOn?"open":"",children:[s("div",{class:"mm-message-head",children:[r(a.from),s("span",{"aria-label":"to",children:"\\u2192"}),a.to.length>2?s("span",{class:"mm-party",title:a.to.map(l=>re(l,t)).join(", "),children:[a.to.length," agents"]}):a.to.map(r),s("span",{class:"mm-time",children:i(a.t)})]}),s("p",{children:a.text}),a.context&&s("p",{class:"mm-context",children:a.context}),a.answer&&s("div",{class:"mm-answer",children:[!a.to.some(l=>et(l)===et(a.answer.by)&&l.kind===a.answer.by.kind)&&s("div",{class:"mm-message-head",children:r(a.answer.by)}),s("p",{children:a.answer.text})]}),a.waitingOn&&o&&oe(a)?s(St,{message:a,data:t,onOpen:n}):a.waitingOn&&s("p",{class:"mm-asking",children:oe(a)?"Reply to the lead in your chat":`Waiting for ${re(a.waitingOn,t)}`}),a.closed&&s("p",{class:"mm-muted",children:"Closed without an answer"})]},a.id))})}function An(e){let{node:t,onClose:n,paths:o}=e,r=q(null);return Ve()?s(W,{children:[s("aside",{class:"mm-dock mm-card",children:[s("button",{class:"mm-preview","aria-haspopup":"dialog",title:"Details (Alt + Enter)","aria-keyshortcuts":"Alt+Enter",onClick:()=>r.current?.showModal(),children:[s(X,{node:t}),s("span",{class:"mm-row-text","aria-live":"polite",children:[s("strong",{children:t.title??t.id}),s("span",{class:"mm-row-meta",children:[s(ne,{node:t}),s("span",{children:Je(t,o)})]})]}),s("span",{class:"mm-link",children:"Details"})]}),s(Fn,{onClose:n})]}),s("dialog",{class:"mm-card mm-detail",ref:r,"aria-label":"Task details",children:s(On,{...e,onClose:()=>r.current?.close()})})]}):s("aside",{class:"mm-card mm-detail",children:s(On,{...e})})}function Fn({onClose:e}){return s("button",{class:"mm-btn",onClick:e,"aria-label":"Close",children:s(te,{name:"close"})})}function On({node:e,visibleNodes:t,data:n,paths:o,onClose:r,onSelect:i}){let a=D(e),l=Se(e),p=a==="member"?void 0:wt(e),c=vn(e),m=e.runner?n.runners?.[e.runner]:void 0,u=o.get(e.id),d=n.nodes.filter(M=>o.get(M.id)?.has(e.id)),g=Y(()=>{let M=n.nodes.filter(T=>D(T)!=="removed"),H=Object.fromEntries(M.map(T=>[T.id,T])),$=Pe({nodes:H},[e.id]);return M.filter(T=>T.id!==e.id&&$.has(T.id))},[n.nodes,e.id]),h=new Set(e.needs),f=M=>h.has(M.id),y=M=>M.needs.includes(e.id),v=t.filter(M=>f(M)&&!u?.has(M.id)),C=t.filter(M=>y(M)&&!o.get(M.id)?.has(e.id)),F=q(null),O=M=>{F.current?.focus({preventScroll:!0}),F.current?.closest(".mm-detail")?.scrollTo(0,0),i(M)},B=(M,H,$)=>H.length>0&&s("div",{class:M==="Needs"||M==="Needed by"?"mm-dependencies":"mm-links",children:[s("h3",{children:[M," \\xB7 ",H.length]}),H.map(T=>s("button",{type:"button",class:"mm-detail-link",onClick:()=>O(T.id),children:[s(X,{node:T}),s("span",{class:"mm-row-text",children:[s("span",{children:T.title??T.id}),$&&s("small",{class:"mm-muted",children:$(T)})]}),s(te,{name:"next"})]},T.id))]}),{onReply:G}=ue(),K=(n.messages??[]).filter(M=>Ze(M,e.id));return s(W,{children:[s("div",{class:"mm-card-head",children:[s("h2",{ref:F,tabIndex:-1,children:e.title??e.id}),s(Fn,{onClose:r})]}),_e(e)&&s("p",{class:"mm-mono mm-muted",children:e.id}),s("div",{class:"mm-chips",children:[s("span",{class:`mm-chip ${Ke(e)}`,children:l?Q(e):Ce(e)}),s("span",{class:"mm-chip mm-kind-chip",children:[s(ne,{node:e}),ce(e)]}),l&&s("span",{class:"mm-chip mm-worker",children:["Worker \\xB7 ",l]}),p&&s("span",{class:"mm-chip",children:p}),c&&s("span",{class:"mm-chip",title:m,children:c}),e.answeredBy&&s("span",{class:"mm-chip",children:e.answeredBy==="user"?"You answered here":"Recorded by the lead"}),e.optional&&s("span",{class:"mm-chip",children:"optional"}),e.origin>0&&s("span",{class:"mm-chip",children:["added by edit ",e.origin]}),e.removed&&s("span",{class:"mm-chip",children:["removed by edit ",e.removed]})]}),G&&e.ask&&s("div",{class:"mm-detail-approval",children:[s("p",{children:e.text}),s(Ct,{node:e,data:n,onOpen:O},e.ask)]}),K.length>0&&s("div",{class:"mm-detail-messages",children:[s("h3",{children:["Messages \\xB7 ",K.length]}),s(Tt,{messages:K,data:n,onOpen:O})]}),e.summary&&s("div",{class:"mm-detail-summary",children:[s("h3",{children:"Summary"}),s("pre",{class:a==="failed"?"mm-error":"",children:e.summary})]}),e.result!==void 0&&s("div",{class:"mm-detail-result",children:[s("h3",{children:"Result"}),s("pre",{children:JSON.stringify(e.result,null,2)})]}),e.outputs?.length?s("p",{class:"mm-muted",children:["Outputs \\xB7 ",e.outputs.join(", ")]}):null,B("Needs",v,Q),B("Needed by",C,Q),u&&B("Blocked by",n.nodes.filter(M=>u.has(M.id)),M=>f(M)?`Direct prerequisite \\xB7 ${Q(M)}`:Q(M)),B("Blocks",d,M=>y(M)?`Direct dependent \\xB7 ${Q(M)}`:Q(M)),a!=="removed"&&s("details",{children:[s("summary",{children:["Rerun impact \\xB7 ",g.length," downstream"]}),s("p",{children:"Rerunning this node forces a fresh attempt."}),g.length>0&&s(W,{children:[s("p",{children:"Downstream nodes are reevaluated and may reuse cached results."}),B("Reevaluated",g)]})]},e.id+"-rerun"),s("details",{children:[s("summary",{children:e.kind==="agent"?"Instruction":e.kind==="approval"?"Question":"Command"}),s("pre",{children:e.text})]},e.id+"-command"),s(Ws,{node:e,elapsed:n.duration},e.id)]})}function Ws({node:e,elapsed:t}){let n=e.segments.filter(i=>i.kind!=="wait"),o=0,r=0;for(let i of e.segments){let a=Math.max(0,(i.end??t)-i.start);i.kind==="wait"&&(o+=a),(i.kind==="work"||i.kind==="run")&&(r+=a)}return s(W,{children:[n.length<e.segments.length&&s("p",{children:["Across all attempts \\xB7 Waiting ",V(o)," \\xB7 Active ",V(r)]}),s("details",{children:[s("summary",{children:["Attempts \\xB7 ",n.length]}),n.length===0?s("p",{class:"mm-muted",children:"Not run yet."}):s("ol",{class:"mm-tries",children:n.map(i=>s("li",{children:[s("span",{class:"mm-muted",children:[V(i.start)," \\u2013 ",i.end===void 0?"\\u2026":V(i.end),i.costUsd?` \\xB7 $${i.costUsd.toFixed(2)}`:"",i.by?` \\xB7 ${i.by}`:""]}),s("span",{class:`mm-st k-${Re(i)}`,children:i.status}),i.summary&&s("pre",{children:i.summary})]}))})]})]})}function Gn(e){let t=new Map(e.map(u=>[u.id,u])),n=new Map(e.map(u=>[u.id,[...new Set(u.needs)].filter(d=>t.has(d)&&d!==u.id)])),o=new Map(e.map(u=>[u.id,[]]));for(let[u,d]of n)for(let g of d)o.get(g).push(u);let r=u=>o.get(u).length===1,i=u=>{let d=n.get(u).filter(r);return d.length===1?d[0]:void 0},a=new Map;for(let u of e){if(i(u.id)!==void 0)continue;let d=[u],g=new Set([u.id]);for(let h=u.id;r(h);){let f=o.get(h)[0];if(i(f)!==h||g.has(f))break;g.add(f),d.push(t.get(f)),h=f}a.set(u.id,d)}let l=new Map;for(let u of a.values()){let d=u.map((f,y)=>[f.kind,n.get(f.id).filter(v=>v!==u[y-1]?.id).sort()]),g=JSON.stringify([d,[...o.get(u.at(-1).id)].sort()]),h=l.get(g);h?h.push(u):l.set(g,[u])}let p=new Map,c=u=>{let d={id:u[0][0].id,rows:u,needs:[]};for(let g of u)for(let h of g)p.set(h.id,d)};for(let u of l.values())u.length>=(u[0].length>1?3:4)&&c(u);for(let u of e)p.has(u.id)||c([[u]]);let m=[...new Set(e.map(u=>p.get(u.id)))];for(let u of m){let d=u.rows.flat().flatMap(g=>n.get(g.id).map(h=>p.get(h).id));u.needs=[...new Set(d)].filter(g=>g!==u.id)}return m}var zs=e=>{let t=Math.min(...e.map(r=>r.length)),n=0;for(;n<t&&e.every(r=>r[n]===e[0][n]);)n++;let o=0;for(;o<t-n&&e.every(r=>r.at(-1-o)===e[0].at(-1-o));)o++;return{head:n,tail:o}},Hn=e=>e.join(" ").replace(/^[\xB7:\\-\u2013\u2014\\s]+|[\xB7:\\-\u2013\u2014\\s]+$/g,"");function jn(e){let t=n=>{let o=[],r;for(let i=0;i<e[0].length;i++){let a=e.map(d=>n(d[i])),{head:l,tail:p}=zs(a),c=a[0],m=Hn([...c.slice(0,l),...c.slice(c.length-p)]),u=a.map(d=>Hn(d.slice(l,d.length-p)));if(!m||u.some(d=>!d)||new Set(u).size<u.length||r&&u.some((d,g)=>d!==r[g]))return;r=u,o.push(m)}return{rows:r,columns:o}};return t(n=>(n.title??n.id).split(/\\s+/))??t(n=>n.id.split(/[-_]+/))}function qs(e){let t=new Set(e.map(a=>a.id)),n=new Map(e.map(a=>[a.id,[...new Set(a.needs)].filter(l=>t.has(l)&&l!==a.id)])),o=new Map,r=new Set,i=a=>{let l=o.get(a);if(l!==void 0)return l;if(r.has(a))return 0;r.add(a);let p=Math.max(-1,...(n.get(a)??[]).map(i))+1;return r.delete(a),o.set(a,p),p};return e.forEach(a=>i(a.id)),{layerOf:o,needs:n}}var $e=4,$t=8,Un=(e,t)=>e.down.length>=t.up.length?e:t;function Vs(e,t,n,o){let r=new Map;for(let m of e){let u=n.get(m.id);for(let d of m.down){let g=n.get(d);if(Math.abs(u-g)<.5)continue;let h=Un(m,t.get(d)),f=r.get(h)??{low:u,high:u};f.low=Math.min(f.low,u,g),f.high=Math.max(f.high,u,g),r.set(h,f)}}let i=[],a=new Map;for(let[m,u]of[...r].sort((d,g)=>d[1].low-g[1].low)){let d=i.findIndex(h=>h+$e<=u.low),g=d<0?i.length:d;i[g]=u.high,a.set(m,g+1)}let l=Math.max($e,(o-$t)/(i.length+1));return{gap:$t+(i.length+1)*l,bend:(m,u)=>(a.get(Un(m,u))??0)*l}}function Wn(e,t){let n=(t.direction??"right")==="right",o=(_,k)=>n?`${_},${k}`:`${k},${_}`,{layerOf:r,needs:i}=qs(e),a=new Map,l=[];for(let _ of e){let k=_.width??t.nodeWidth,S=_.height??t.nodeHeight,L=r.get(_.id),x=n?k:S;a.set(_.id,{id:_.id,dummy:!1,layer:L,deep:x,h:n?S:k,up:[],down:[]}),l[L]=Math.max(l[L]??0,x)}let p=[];for(let _ of e)for(let k of i.get(_.id)){let S=a.get(k),L=a.get(_.id),x=[S],P=S;for(let R=S.layer+1;R<L.layer;R++){let E={id:`~${k}>${_.id}@${R}`,dummy:!0,layer:R,deep:l[R],h:2,up:[P.id],down:[]};P.down.push(E.id),a.set(E.id,E),x.push(E),P=E}P.down.push(L.id),L.up.push(P.id),x.push(L),p.push(x)}let c=[],m=new Set,u=_=>{var k;if(!m.has(_.id)){m.add(_.id),(c[k=_.layer]??(c[k]=[])).push(_);for(let S of _.down)u(a.get(S))}};for(let _ of e)a.get(_.id).up.length===0&&u(a.get(_.id));for(let _ of a.values())u(_);for(let _=0;_<c.length;_++)c[_]??(c[_]=[]);let d=new Map;c.forEach(_=>_.forEach((k,S)=>d.set(k.id,S)));let h=(_,k)=>_.length===0?k:_.reduce((S,L)=>S+d.get(L),0)/_.length;for(let _=0;_<6;_++){let k=_%2===0,S=k?c.map((L,x)=>x).slice(1):c.map((L,x)=>x).reverse().slice(1);for(let L of S){let P=c[L].map((R,E)=>({it:R,k:h(k?R.up:R.down,E),i:E}));P.sort((R,E)=>R.k-E.k||R.i-E.i),c[L]=P.map(R=>R.it),c[L].forEach((R,E)=>d.set(R.id,E))}}let f=new Map,y=_=>_.h/2,v=(_,k)=>_.dummy&&k.dummy?8:_.dummy||k.dummy?t.siblingGap/2+4:t.siblingGap;for(let _ of c){let k=0;for(let S of _)f.set(S.id,k+y(S)),k+=S.h+t.siblingGap}let C=(_,k)=>{if(_.length===0)return;let S=[0];for(let R=1;R<_.length;R++)S.push(S[R-1]+y(_[R-1])+v(_[R-1],_[R])+y(_[R]));let L=_.map((R,E)=>(k(R)??f.get(R.id))-S[E]),x=[];for(let R of L)for(x.push({sum:R,n:1});x.length>1&&x[x.length-2].sum/x[x.length-2].n>x[x.length-1].sum/x[x.length-1].n;){let E=x.pop();x[x.length-1].sum+=E.sum,x[x.length-1].n+=E.n}let P=0;for(let R of x)for(let E=0;E<R.n;E++,P++)f.set(_[P].id,R.sum/R.n+S[P])},F=_=>_.length?_.reduce((k,S)=>k+f.get(S),0)/_.length:void 0;for(let _=0;_<8;_++)if(_%2===0)for(let k=1;k<c.length;k++)C(c[k],S=>F(S.up));else for(let k=c.length-2;k>=0;k--)C(c[k],S=>F(S.down));for(let _=1;_<c.length;_++){C(c[_],x=>F(x.up));let k=c[_-1].filter(x=>x.down.length>0),S=0,L;for(let x of c[_]){let P=f.get(x.id);for(L&&(P=Math.max(P,f.get(L.id)+y(L)+v(L,x)+y(x)));S<k.length&&f.get(k[S].id)<=P-$e;)S++;for(let R=S;x.up.length&&R<k.length;R++){let E=k[R],Z=f.get(E.id);if(Z>=P+$e)break;E.down.length===1&&E.down[0]===x.id||x.up.length===1&&x.up[0]===E.id||(P=Z+$e)}f.set(x.id,P),L=x}}let O=Math.min(0,...[...a.values()].map(_=>f.get(_.id)-y(_))),B=Math.max(0,...[...a.values()].map(_=>f.get(_.id)+y(_))),G=[t.pad],K=c.slice(0,-1).map((_,k)=>{let S=Vs(_,a,f,t.layerGap);return G.push(G[k]+l[k]+S.gap),S}),M=new Map;for(let _ of e){let k=a.get(_.id),S=G[k.layer],L=t.pad+f.get(_.id)-O-y(k);M.set(_.id,{id:_.id,layer:k.layer,x:n?S:L,y:n?L:S,width:n?k.deep:k.h,height:n?k.h:k.deep})}let H=_=>t.pad+f.get(_)-O,$=p.map(_=>{let k=_[0],S=`M${o(G[k.layer]+k.deep,H(k.id))}`;for(let L=1;L<_.length;L++){let x=_[L-1],P=_[L],R=G[x.layer]+l[x.layer],E=G[P.layer],Z=H(x.id),w=H(P.id),U=K[x.layer]?.bend(x,P);if(!U||Math.abs(w-Z)<.5||E<=R)S+=` L${o(E,w)}`;else{let ee=R+U,me=w>Z?1:-1,ae=Math.min(t.radius??8,Math.abs(w-Z)/2,ee-R,E-ee-$t);S+=` L${o(ee-ae,Z)} Q${o(ee,Z)} ${o(ee,Z+me*ae)} L${o(ee,w-me*ae)} Q${o(ee,w)} ${o(ee+ae,w)} L${o(E,w)}`}P.dummy&&(S+=` L${o(E+P.deep,w)}`)}return{from:k.id,to:_.at(-1).id,d:S}}),T=G.at(-1)+(l.at(-1)??0)+t.pad,pe=t.pad*2+(B-O);return{width:n?T:pe,height:n?pe:T,boxes:M,edges:$}}var Ks=new Map([["ArrowLeft",[-1,0]],["ArrowRight",[1,0]],["ArrowUp",[0,-1]],["ArrowDown",[0,1]]]);function zn({scroll:e,layout:t,scale:n,active:o,selected:r}){let[i,a]=A(null);return se(()=>{let l=e.current;if(!l||!o)return;let p=()=>{let{clientWidth:m,clientHeight:u,scrollWidth:d,scrollHeight:g,scrollLeft:h,scrollTop:f}=l;!m||!u||a(d<=m&&g<=u?null:new DOMRect(h/n,f/n,Math.min(t.width,m/n),Math.min(t.height,u/n)))};p();let c=new ResizeObserver(p);return c.observe(l),l.addEventListener("scroll",p,{passive:!0}),()=>{c.disconnect(),l.removeEventListener("scroll",p)}},[e,t,n,o]),i?s("button",{class:"mm-minimap","aria-label":"Graph minimap",title:"Click to center, use arrow keys to pan, or press Enter to return to the selection or center.",onClick:l=>{let p=e.current;if(!p)return;let c=l.currentTarget.getBoundingClientRect(),m=r&&t.boxes.get(r),u=l.detail?(l.clientX-c.left)/c.width*t.width:m?m.x+m.width/2:t.width/2,d=l.detail?(l.clientY-c.top)/c.height*t.height:m?m.y+m.height/2:t.height/2;p.scrollTo(u*n-p.clientWidth/2,d*n-p.clientHeight/2)},onKeyDown:l=>{let p=e.current,c=Ks.get(l.key);!p||!c||(l.preventDefault(),p.scrollBy(p.clientWidth*c[0]/2,p.clientHeight*c[1]/2))},children:s("svg",{viewBox:`0 0 ${t.width} ${t.height}`,preserveAspectRatio:"none","aria-hidden":"true",children:[t.edges.map(l=>s("path",{d:l.d},l.from+">"+l.to)),Array.from(t.boxes.values(),l=>s("rect",{x:l.x,y:l.y,width:l.width,height:l.height,rx:6,class:r===l.id?"sel":""},l.id)),s("rect",{class:"mm-minimap-viewport",x:i.x,y:i.y,width:i.width,height:i.height})]})}):null}var st=188,Ys=50,Js=17,Qs=st-46,Xs=28,Zs=32,eo=28,to=10,no=/[\\u1100-\\u11ff\\u2e80-\\ud7ff\\uf900-\\ufaff\\uff00-\\uff60]/;function Le(e,t){let n=0;for(let o of e)n+=no.test(o)?1:/[A-Z@%&MWmw]/.test(o)?.74:/[\\sijltfI.,:;\'|()\xB7-]/.test(o)?.33:.58;return n*t}var nt=(e,t,n)=>Math.min(n,Math.max(e,Math.ceil(t)));function qn(e,t,n){let{rows:o}=e,r=o.map((h,f)=>f);if(o.length===1){let h=o[0][0],f=Le(h.title??h.id,13)>Qs?2:1;return{...e,shown:r,finished:0,width:st,height:Ys+(f-1)*Js,labelWidth:0,columnWidths:[]}}let i=jn(o),a=i?nt(56,Math.max(...i.rows.map(h=>Le(h,12.5)))+22,170):0,l=o[0].length===1,p=l?nt(0,Math.max(...o.map(h=>Le(de(h[0])??"",11.5)+8)),130):0,c=o[0].map((h,f)=>p+(i?nt(86,Le(i.columns[f],11.5)+40,148):nt(110,Math.max(...o.map(y=>Le(y[f].title??y[f].id,12.5)))+107,l?270:190))),m=r.filter(h=>o[h].every(f=>D(f)==="done")),u=o.length>to&&m.length>0,d=u&&!t?r.filter(h=>!m.includes(h)||o[h].some(f=>f.id===n)):r,g=a+c.reduce((h,f)=>h+f,0)+2;return{...e,labels:i,shown:d,finished:u?m.length:0,labelWidth:a,columnWidths:c,width:g,height:Zs+d.length*Xs+(u?eo:0)+2}}var so={right:36,down:28},Vn=1.6,oo=.9,Kn=(e,t)=>Wn(e,{nodeWidth:st,nodeHeight:50,layerGap:so[t],siblingGap:14,pad:16,direction:t}),ro=.8;function Yn(e,t,n){return e<=0||t.width*ro<=e?"right":n.width<t.width?"down":"right"}function io({nodes:e,selected:t,onFind:n}){let[o,r]=A(""),i=o.trim().toLowerCase(),a=Y(()=>i?e.filter(c=>c.id.toLowerCase().includes(i)||c.title?.toLowerCase().includes(i)):[],[e,i]),l=a.findIndex(c=>c.id===t),p=c=>{if(!a.length)return;let m=l<0?c?a.length-1:0:(l+(c?-1:1)+a.length)%a.length;n(a[m].id)};return s("div",{class:"mm-find",role:"search","aria-label":"Graph nodes",children:[s("input",{type:"search","aria-label":"Find node",placeholder:"Find node",value:o,onInput:c=>r(c.currentTarget.value),onKeyDown:c=>{c.isComposing||(c.key==="Enter"&&!c.altKey?(c.preventDefault(),p(c.shiftKey)):c.key==="Escape"&&o&&(c.preventDefault(),c.stopPropagation(),r("")))}}),s("span",{role:"status",children:i&&(l>=0?`${l+1} of ${a.length}`:`${a.length} ${a.length===1?"match":"matches"}`)}),i&&s(W,{children:[s("button",{"aria-label":"Previous match",title:"Previous match (Shift+Enter)",disabled:!a.length,onClick:()=>p(!0),children:"\\u2039"}),s("button",{"aria-label":"Next match",title:"Next match (Enter)",disabled:!a.length,onClick:()=>p(!1),children:"\\u203A"})]})]})}function ao({data:e,spot:t,setSpot:n}){let o=e.patches.map((r,i)=>({...r,n:i+1})).filter(r=>r.added.length||r.removed.length).reverse();return o.length?s("select",{class:"mm-select mm-edits","aria-label":"Graph edits",title:"Show what a graph edit changed",value:t&&"edit"in t?t.edit:"",onChange:r=>n(r.currentTarget.value?{edit:Number(r.currentTarget.value)}:null),children:[s("option",{value:"",children:["Edits \\xB7 ",o.length]}),o.map(r=>s("option",{value:r.n,children:[`${V(r.t)}:`,r.added.length&&`+${r.added.length}`,r.removed.length&&`\\u2212${r.removed.length}`].filter(Boolean).join(" ")},r.n))]}):null}function lo(e,t,n,o){let r=Object.fromEntries(e.map(c=>[c.id,c])),i=n.get(t),a=new Set,l=[t];for(;l.length;){let c=l.pop();if(!a.has(c)){a.add(c);for(let m of r[c]?.needs??[])(o||i&&(n.has(m)||i.has(m)))&&l.push(m)}}if(o){let c=Pe({nodes:r},[t]);return{visible:new Set([...a,...c]),hot:(m,u)=>a.has(u)||c.has(m)}}for(let[c,m]of n)m.has(t)&&a.add(c);let p=new Set([...a,...r[t].needs]);for(let c of e)c.needs.includes(t)&&p.add(c.id);return{visible:p,hot:(c,m)=>c===t||m===t||a.has(c)&&a.has(m)}}function co(e){let t=e.currentTarget;if(e.pointerType!=="mouse"||e.button!==0||e.target.closest("button"))return;let n=t.getBoundingClientRect();if(e.clientX-n.left>=t.clientWidth||e.clientY-n.top>=t.clientHeight)return;e.preventDefault();let{clientX:o,clientY:r}=e,i=l=>{t.scrollBy(o-l.clientX,r-l.clientY),o=l.clientX,r=l.clientY},a=()=>{t.classList.remove("panning"),t.removeEventListener("pointermove",i)};t.setPointerCapture(e.pointerId),t.classList.add("panning"),t.addEventListener("pointermove",i),t.addEventListener("lostpointercapture",a,{once:!0})}function Jn({active:e,data:t,nodes:n,selected:o,spot:r,setSpot:i,lit:a,reveal:l,onPick:p,fullWidth:c,paths:m,zoom:u,setZoom:d}){let g=n.map(b=>`${b.id}<${b.needs.join(",")}`).join("|"),h=Y(()=>Gn(n).map(b=>({...b,rows:b.rows.map(I=>I.map(J=>J.id))})),[g]),[f,y]=A({}),v=Y(()=>{let b=new Map(n.map(I=>[I.id,I]));return h.map(I=>qn({...I,rows:I.rows.map(J=>J.map(Ee=>b.get(Ee)))},!!f[I.id],o))},[h,n,f,o]),C=Y(()=>new Map(v.flatMap(b=>b.rows.flat().map(I=>[I.id,b.id]))),[v]),F=v.map(b=>`${b.id}:${b.width}x${b.height}`).join("|"),[O,B,G]=ye(),K=Y(()=>Kn(v,"right"),[g,F]),M=Y(()=>Kn(v,"down"),[g,F]),H=Yn(c,K,M),$=H==="right"?K:M,T=u==="fit"?Math.max(oo,Math.min(1,(B||$.width)/$.width)):u,pe=Math.min(.4,(B||$.width)/$.width),_=b=>d(Math.min(Vn,Math.max(pe,Math.round((T+b)*100)/100))),[k,S]=A(!1),L=Y(()=>o&&!a?lo(n,o,m,k):null,[o,n,m,k,a]),x=a??L?.visible,P=Y(()=>{let b=new Set;if(L)for(let I of n)for(let J of I.needs)L.hot(J,I.id)&&b.add(`${C.get(J)}>${C.get(I.id)}`);return b},[L,n,C]),R=b=>P.has(`${b.from}>${b.to}`),E=x?[...$.edges.filter(b=>!R(b)),...$.edges.filter(R)]:$.edges,Z=q(0),w=q({left:0,top:0}),U=q(!1),ee=()=>{let b=O.current;b?.clientWidth&&!U.current&&(w.current={left:b.scrollLeft,top:b.scrollTop})};ee();let me=q({lay:$,selected:o,scale:T,lit:a,direction:void 0});se(()=>{if(!e){U.current=!0;return}let b=O.current;if(!b||!G())return;let I=me.current,J=we=>we?.scrollIntoView({block:"nearest",inline:"nearest"}),Ee=o===I.selected&&a===I.lit&&T===I.scale;if(l&&Z.current!==l.seq){Z.current=l.seq;let we=b.querySelector(`[data-node="${CSS.escape(l.id)}"]`);we?.focus({preventScroll:!0}),J(we)}else U.current&&Ee&&$===I.lay?b.scrollTo(w.current.left,w.current.top):H!==I.direction?(b.querySelector("[data-node].sel")??b.querySelector(`[data-node="${CSS.escape(v[0].id)}"]`))?.scrollIntoView({block:"nearest",inline:"center"}):Ee&&$!==I.lay?uo(b,I.lay,$,T,w.current):a&&a!==I.lit?J(b.querySelector("[data-node]:not(.dim)")):a||J(b.querySelector("[data-node]:focus-visible")??b.querySelector("[data-node].sel"));U.current=!1,w.current={left:b.scrollLeft,top:b.scrollTop},me.current={lay:$,selected:o,scale:T,lit:a,direction:H}},[e,l,B,$,T,o,a]);let ae=q(_);ae.current=_,se(()=>{let b=O.current,I=J=>{!J.ctrlKey&&!J.metaKey||(J.preventDefault(),ae.current(Math.max(-.1,Math.min(.1,-J.deltaY/200))))};return b.addEventListener("wheel",I,{passive:!1}),()=>b.removeEventListener("wheel",I)},[]);let Et=wn(t),Bt={data:t,selected:o,visible:x,onPick:p};return s(W,{children:[s("div",{class:"mm-toolbar",children:[s(io,{nodes:n,selected:o,onFind:b=>{b!==o?p(b):O.current?.querySelector("[data-node].sel")?.scrollIntoView({block:"nearest",inline:"nearest"})}}),s(ao,{data:t,spot:r,setSpot:i}),o&&s("button",{class:"mm-path-focus","aria-pressed":k,title:"Trace all dependencies and dependents",onClick:()=>{i(null),S(!k)},children:"Focus path"}),s(zn,{scroll:O,active:e,layout:$,scale:T,selected:o&&C.get(o)}),s("div",{class:"mm-zoom",role:"group","aria-label":"Graph zoom",children:[s("button",{"aria-label":"Zoom out",disabled:T<=pe,onClick:()=>_(-.1),children:"\\u2212"}),s("button",{title:"Reset zoom",onClick:()=>d(1),children:[T<.01?"<1":Math.round(T*100),"%"]}),s("button",{"aria-label":"Zoom in",disabled:T>=Vn,onClick:()=>_(.1),children:"+"}),s("button",{disabled:!B,title:"Fit graph to width","aria-description":"Keeps titles readable. Use the minimap if the graph is wider.",onClick:()=>d("fit"),children:"Fit"})]})]}),s("div",{class:`mm-scroll d-${H}`,ref:O,onPointerDown:co,onScroll:ee,children:s("div",{class:"mm-sizer",style:{width:$.width*T,height:$.height*T},children:s("div",{class:"mm-canvas",style:{width:$.width,height:$.height,transform:T!==1?`scale(${T})`:void 0},children:[s("svg",{class:"mm-edges",width:$.width,height:$.height,"aria-hidden":"true",children:[s("defs",{children:["normal","hot"].map(b=>s("marker",{id:`mm-arrow-${b}`,class:`mm-arrow-${b}`,viewBox:"0 0 8 8",refX:8,refY:4,markerWidth:8,markerHeight:8,markerUnits:"userSpaceOnUse",orient:"auto",children:s("polygon",{points:"0,0.5 7,4 0,7.5"})},b))}),E.map(b=>s("path",{d:b.d,"marker-end":`url(#mm-arrow-${R(b)?"hot":"normal"})`,class:R(b)?"hot":x?"dim":""},`${b.from}>${b.to}`))]}),v.map(b=>{let I=$.boxes.get(b.id),J={transform:`translate(${I.x}px, ${I.y}px)`,width:I.width,height:I.height};return b.rows.length===1?s(po,{...Bt,node:b.rows[0][0],added:Et,style:J},b.id):s(mo,{...Bt,cell:b,added:Et,style:J,open:!!f[b.id],onToggle:()=>y({...f,[b.id]:!f[b.id]})},b.id)})]})})})]})}function uo(e,t,n,o,r){let i=(r.left+e.clientWidth/2)/o,a=(r.top+e.clientHeight/2)/o,l,p=1/0;for(let[c,m]of t.boxes){let u=n.boxes.get(c),d=Math.hypot(Math.max(m.x-i,0,i-m.x-m.width),Math.max(m.y-a,0,a-m.y-m.height));!u||d>=p||(p=d,l=[u.x-m.x,u.y-m.y])}l&&e.scrollTo(r.left+l[0]*o,r.top+l[1]*o)}function Qn({data:e,selected:t,visible:n,onPick:o},r,i){let a=r.segments.filter(d=>d.kind==="run"||d.kind==="work").length,l=D(r),p=Qe(r,e.duration),c=[Q(r),l==="working"&&p,a>1&&`${a} tries`].filter(Boolean).join(" \\xB7 "),m="asking"in r?"needs answer":(l==="working"||r.status==="succeeded"?p:void 0)??Q(r),u=[ce(r),bt(r),r.title??r.id,c].filter(Boolean).join(" \\xB7 ");return{note:a>1?`${m} \\xB7 ${a} tries`:m,button:{"data-node":r.id,"aria-label":u,"aria-pressed":t===r.id,class:`${i} k-${r.kind} s-${r.status} ${Ke(r)}${t===r.id?" sel":""}${n&&!n.has(r.id)?" dim":""}`,onClick:()=>o(r.id),title:`${u}${_e(r)?` (${r.id})`:""}\n${r.text}`}}}function po({node:e,added:t,style:n,...o}){let{note:r,button:i}=Qn(o,e,"mm-node"),a=de(e);return s("button",{...i,style:n,children:[s(X,{node:e}),s("span",{class:"mm-node-text",children:[s("span",{class:`mm-node-title${e.title?"":" mm-mono"}`,children:e.title??e.id}),s("span",{class:"mm-node-meta",children:[s(ne,{node:e}),a&&s("span",{class:"mm-by",children:a}),s("span",{class:"mm-state",children:r})]})]}),t>0&&e.origin===t&&s("span",{class:"mm-new",children:"new"})]})}function mo({cell:e,added:t,style:n,open:o,onToggle:r,...i}){let{rows:a,labels:l,shown:p}=e,c=h=>t>0&&h.every(f=>f.origin===t),m=a.every(c),u=[l&&`${e.labelWidth}px`,...e.columnWidths.map(h=>`${h}px`)].filter(Boolean).join(" "),d=ce(a[0][0]).toLowerCase(),g=`${a.length} parallel ${a[0].length>1?"branches":`${d}s`}`;return s("div",{class:`mm-group-box${i.visible&&!a.flat().some(h=>i.visible.has(h.id))?" dim":""}`,role:"group","aria-label":g,style:n,children:[s("div",{class:"mm-group-row mm-group-head",style:{gridTemplateColumns:u},children:[l?s(W,{children:[s("b",{title:g,children:["\\xD7",a.length]}),l.columns.map((h,f)=>{let y=a.map(v=>v[f]);return s("span",{class:"mm-group-column",children:[s(Mn,{nodes:y}),s("span",{title:h,children:h})]},y[0].id)})]}):s("b",{class:"mm-group-name",children:g}),m&&s("span",{class:"mm-new",children:"new"})]}),p.map(h=>{let f=a[h];return s("div",{class:"mm-group-row",style:{gridTemplateColumns:u},children:[l&&s("span",{class:`mm-group-label${!m&&c(f)?" is-new":""}`,title:l.rows[h],children:l.rows[h]}),f.map(y=>{let{note:v,button:C}=Qn(i,y,"mm-cell");return s("button",{...C,children:[s(X,{node:y}),!l&&s(ne,{node:y}),!l&&s("span",{class:"mm-cell-title",children:y.title??y.id}),f.length===1&&de(y)&&s("span",{class:"mm-by",children:de(y)}),D(y)!=="pending"&&s("span",{class:"mm-state",children:v})]},y.id)})]},f[0].id)}),(o?e.finished:a.length-p.length)>0&&s("button",{class:"mm-group-fold","aria-expanded":o,onClick:r,children:o?"Hide finished":`Show ${a.length-p.length} finished`})]})}var Lt=2;function Xn({controls:{cwd:e,live:t},data:n}){let o=n?[e&&n.graph&&vt(e),n.source!=="-"&&n.source,`Planned ${new Date(n.startedAt).toLocaleString()}`,n.patches.length>0&&`${n.patches.length} graph edits`].filter(Boolean).join(" \\xB7 "):e;return s("div",{class:"mm-title",children:[s(bn,{}),s("h1",{children:n?.graph??(e?vt(e):"mshr map")}),n&&t&&s("span",{class:"mm-live",title:"Updating while nodes run",children:"live"}),o&&s("p",{class:"mm-sub",children:o})]})}function Zn(e){let t=new Map;for(let n of e.nodes){if(n.status==="removed")continue;let o=D(n),r=t.get(o);r?r.push(n):t.set(o,[n])}return n=>t.get(n)??[]}function es({data:e,controls:t,spot:n,setSpot:o}){let r=Zn(e),i=h=>r(h).length,a=ze.reduce((h,f)=>h+i(f),0),l=r("failed").filter(h=>h.optional).length,p=i("failed")-l,c=e.pace!=="stop"||!i("failed")?"":p?"Finished with failures \\xB7 ":"Finished with warnings \\xB7 ",m=e.nodes.flatMap(h=>h.segments).reduce((h,f)=>h+(f.costUsd??0),0),u=[];(m>0||e.budget?.usd)&&u.push([`$${m.toFixed(2)}`,e.budget?.usd?`of $${e.budget.usd}`:"agent cost"]),e.budget?.agentRuns&&u.push([`${e.budget.spent.runs}`,`of ${e.budget.agentRuns} agent runs`]),e.budget?.reachedAt!==void 0&&u.push([`at ${V(e.budget.reachedAt)}`,"budget reached","fail"]),u.push([V(e.duration),"elapsed"]);let d=h=>{if(h==="failed")return[p&&`${p} failed`,l&&`${l} optional failed`].filter(Boolean).join(" \\xB7 ");if(h!=="done")return`${i(h)} ${mn[h]}`;let f=["cached","skipped"].map(y=>[r(h).filter(v=>v.status===y).length,y]);return[`${i(h)} done`,...f.filter(([y])=>y).map(([y,v])=>`${y} ${v}`)].join(" \\xB7 ")},g=n&&"phase"in n?n.phase:void 0;return s("header",{class:"mm-head",children:[s(Xn,{controls:t,data:e}),s("ul",{class:"mm-stats",children:u.map(([h,f,y])=>s("li",{class:y?`t-${y}`:"",children:[s("b",{children:h})," ",s("span",{children:f})]},f))}),s(ns,{controls:t}),t.message&&s("p",{class:"mm-stale",role:"status",children:t.message}),s("div",{class:"mm-progress",children:[s("b",{children:[c,i("done")," / ",a," completed"]}),s("div",{class:"mm-bar-track","aria-hidden":"true",children:ze.filter(i).map(h=>s("i",{class:`p-${h}`,style:{flexGrow:i(h)}},h))}),s("div",{class:"mm-progress-key",role:"group","aria-label":"Highlight tasks by status",children:ze.filter(i).map(h=>s("button",{class:`p-${h}`,"aria-pressed":g===h,title:"Highlight these tasks",onClick:()=>o(g===h?null:{phase:h}),children:[s("i",{}),d(h)]},h))})]})]})}function ts({data:e,paths:t,selected:n,onGoTo:o}){let[r,i]=A(!1),a=Zn(e),l=un.flatMap(u=>a(u).filter(d=>!d.asking&&(u!=="failed"||!d.optional))),{onReply:p}=ue(),c=(e.messages??[]).filter(oe);if(!l.length&&!c.length)return null;let m=u=>{if(D(u)==="user")return"Needs approval";if(D(u)!=="failed")return`Waiting for ${u.owner??"agent"}`;let d=[...t.values()].filter(g=>g.has(u.id)).length;return d?`Failed \\xB7 blocks ${d}`:"Failed"};return s("div",{class:"mm-todo",children:[c.map(u=>{let d=u.from.kind==="agent"?u.from.node:void 0;return s("button",{class:"mm-todo-item mm-todo-ask p-user",disabled:!d,onClick:()=>o(d),title:`${re(u.from,e)}: ${u.text}`,children:[s("span",{class:"mm-status p-user s-waiting",children:s(te,{name:"ask"})}),s("span",{class:"mm-todo-name",children:u.text}),s("span",{class:"mm-todo-why",children:p?"Answer":"Reply to the lead"})]},u.id)}),l.slice(0,r?void 0:Lt).map(u=>s("button",{class:`mm-todo-item p-${D(u)}${n===u.id?" sel":""}`,onClick:()=>o(u.id),title:u.summary??u.id,children:[s(X,{node:u}),s("span",{class:"mm-todo-name",children:u.title??u.id}),s("span",{class:"mm-todo-why",children:m(u)})]},u.id)),l.length>Lt&&s("button",{class:"mm-more","aria-expanded":r,onClick:()=>i(!r),children:r?"Show less":`+${l.length-Lt} more`})]})}function ns({controls:e}){let{projects:t=[],cwd:n}=e,o=n&&!t.includes(n)?[n,...t]:t,r=_n(o);return s("div",{class:"mm-actions",children:[o.length>1&&e.onPick&&s("select",{class:"mm-select","aria-label":"Project",title:n??o[0],value:n,onChange:i=>e.onPick(i.target.value),children:o.map((i,a)=>s("option",{value:i,title:i,children:r[a]}))}),e.onSidePanel&&s("button",{class:"mm-btn",onClick:e.onSidePanel,children:"Side panel"}),e.onRefresh&&s("button",{class:"mm-btn",onClick:e.onRefresh,"aria-label":"Refresh",title:"Refresh",children:s(te,{name:"refresh"})})]})}function ss({controls:e}){return s("div",{class:"mm",children:[s("header",{class:"mm-head",children:[s(Xn,{controls:e}),s(ns,{controls:e})]}),s("p",{class:"mm-empty",children:e.message??"No graph yet."})]})}var fo=[["failed","Failed"],["working","Running"],["user","Waiting for your approval"],["lead","Waiting for lead"],["member","Waiting for members"],["queued","Queued"],["blocked","Blocked"],["pending","Pending"],["done","Completed"],["removed","Removed"]];function os({data:e,nodes:t,paths:n,selected:o,lit:r,onPick:i}){let a=q(null),l=q(null);se(()=>{let c=l.current;if(!c||c.isConnected||(l.current=null,document.activeElement!==document.body))return;let m=a.current?.querySelector(`[data-task="${CSS.escape(c.dataset.task)}"]`);qe(m??a.current?.querySelector("summary, button"))},[t]),se(()=>{let c=a.current?.querySelector(\'[aria-pressed="true"]\');if(!c)return;let m=c.closest("details");m&&(m.open=!0),c.scrollIntoView({block:"nearest",inline:"nearest"})},[o]);let p=new Map;for(let c of t){let m=D(c),u=p.get(m);u?u.push(c):p.set(m,[c])}return s("div",{class:"mm-overview",ref:a,children:fo.map(([c,m])=>{let u=p.get(c);if(!u)return null;let d=c==="done"&&u.length<t.length,g=d?"details":"section",h=d?"summary":"h2";return s(g,{class:`mm-group p-${c}`,children:[s(h,{children:[m," ",s("span",{class:"mm-count",children:u.length})]}),u.map(f=>{let y=f.segments.at(-1);return s("button",{"data-task":f.id,type:"button",class:`mm-row k-${f.kind} p-${c}${r&&!r.has(f.id)?" dim":""}`,"aria-pressed":o===f.id,onClick:()=>i(f.id),onFocus:v=>{l.current=v.currentTarget},children:[s(X,{node:f}),s("span",{class:"mm-row-text",children:[s("strong",{children:f.title??f.id}),s("span",{class:"mm-row-meta",children:[s(ne,{node:f}),s("span",{children:Je(f,n)})]}),c==="done"&&f.summary&&s("span",{class:"mm-row-summary",children:f.summary})]}),s("span",{class:"mm-time",children:y&&V((y.end??e.duration)-y.start)}),s(te,{name:"next"})]},f.id)})]},c)})})}var ho=["Overview","Graph","Timeline"];function go({data:e,controls:t}){let n=Y(()=>gn(hn(e)),[e]),[o,r]=A(null),[i,a]=A(!1),[l,p]=A(()=>window.innerWidth<900?"Overview":"Graph"),c=l==="Graph",[m,u]=A(()=>window.innerWidth>=900?"fit":1),[d,g]=A(null),[h,f]=ye(),[y,v]=A(null),[C,F]=A(null),O=q(null),B=Y(()=>n.nodes.filter(w=>i||w.status!=="removed"||d&&xt(w,d)),[n,i,d]),G=Y(()=>Pt(B.map(w=>w.phase?w:{...w,phase:D(w)})),[B]),K=Y(()=>{let w=d?B.filter(U=>xt(U,d)).map(U=>U.id):[];return w.length?new Set(w):null},[B,d]),M=Mt(B,o),H=M?.id??null;Me(()=>{o&&!M&&r(w=>w===o?null:w)},[o,M]);let $=w=>{let U=B.find(ae=>ae.id===w);if(!U)return;let{origin:ee,removed:me}=U;r({id:w,origin:ee,removed:me}),me===void 0&&g(null)},T=q(null);se(()=>{T.current?.scrollIntoView({block:"nearest",inline:"nearest"}),T.current=null},[H]),se(()=>{if(!K||c)return;let w=h.current?.querySelector(":is(.mm-row, .mm-tl-row):not(.dim)"),U=w?.closest("details");U&&(U.open=!0),w?.scrollIntoView({block:"nearest"})},[d,l]);let pe=()=>{r(null);let U=h.current?.querySelector(\'.mm-view:not([hidden]) [aria-pressed="true"]:is([data-node],.mm-row,.mm-tl-row)\')??(O.current?.isConnected?O.current:null),ee=qe(U);c||(T.current=ee??null)},_=w=>{O.current=document.activeElement,H===w?r(null):$(w)},k=w=>{O.current=document.activeElement,$(w),p("Graph"),v(U=>({id:w,seq:(U?.seq??0)+1}))},S=Ve(),L=!S&&!M&&(Dn(n)||!!t.onReply&&n.nodes.some(w=>w.kind==="approval")),x=w=>c?k(w):_(w),P={nodes:B,data:n,selected:H,lit:K,onPick:_},R=w=>{if(!S||!t.onReply||!Rn(n,w))return k(w);r(null),p("Overview"),F(U=>({id:w,seq:(U?.seq??0)+1}))},E=S&&l==="Overview"&&!M&&!!t.onReply,Z=t.onReply&&s($n,{data:n,onOpen:L?x:_,focus:C});return s(Sn,{onReply:t.onReply,children:s("div",{class:`mm${M?" has-selection":""}`,children:[s(es,{data:n,controls:t,spot:K&&d,setSpot:g}),s("div",{class:"mm-switch",children:[s("nav",{"aria-label":"Run views",children:ho.map(w=>s("button",{"aria-pressed":w===l,onClick:()=>p(w),children:[s(te,{name:w}),w]},w))}),!E&&(l!=="Overview"||!S||(n.messages??[]).some(oe))&&s(ts,{data:n,paths:G,selected:H,onGoTo:R}),n.nodes.some(w=>w.status==="removed")&&s("label",{class:"mm-toggle",children:[s("input",{type:"checkbox",checked:i,onChange:w=>a(w.currentTarget.checked)}),"Show removed"]}),s(Tn,{})]}),s("div",{ref:h,class:`mm-main${M?" has-detail":L?" has-crew":""}`,onKeyDown:w=>{!M||w.target.closest("dialog")||(w.key==="Escape"&&pe(),w.key==="Enter"&&w.altKey&&(w.preventDefault(),h.current?.querySelector(".mm-preview")?.click(),h.current?.querySelector("aside.mm-detail h2")?.focus()))},children:[s("section",{class:"mm-card mm-view","aria-label":"Graph",hidden:!c,children:B.length?s(Jn,{...P,active:c,paths:G,spot:K&&d,setSpot:g,reveal:y,fullWidth:f,zoom:m,setZoom:u}):s("p",{class:"mm-empty",children:"No visible tasks"})}),!c&&s("section",{class:"mm-card mm-view","aria-label":l,children:B.length?l==="Overview"?s(W,{children:[!L&&!M&&Z,S&&s(Rt,{data:n,recent:2,onOpen:_}),s(os,{...P,paths:G})]}):s(In,{...P}):s("p",{class:"mm-empty",children:"No visible tasks"})}),L&&s(Nn,{data:n,onOpen:x,children:Z}),M&&s(An,{node:M,visibleNodes:B,data:n,paths:G,onClose:pe,onSelect:$})]})]})})}function ot(e,t,n={}){let o={data:t,controls:n},r=()=>Yt(o.data?s(go,{data:o.data,controls:o.controls},kt(o.data,o.controls)):s(ss,{controls:o.controls}),e);return r(),{update(i,a){o={data:i===void 0?o.data:i,controls:a??o.controls},r()}}}var rt=class{constructor(){ie(this,"n",0)}ask(){return++this.n}supersede(){this.n++}current(t){return t===this.n}};var rs="mshr_map_data",is="mshr_map_reply";function as(e,t){return{...e.cwd&&!(t&&e.picked===!1)?{cwd:e.cwd}:{},...e.graph!=null?{graph:e.graph}:{}}}var ve=class{constructor(){ie(this,"args",{});ie(this,"view",{map:null,live:!1,message:"Waiting for the graph\\u2026"});ie(this,"projects",[]);ie(this,"lastSuccess");ie(this,"reads",new rt);ie(this,"hostText");ie(this,"hostError")}pick(t){this.target({cwd:t})}target(t){if(t.cwd===this.args.cwd&&t.graph===this.args.graph)return;this.args=t,this.reads.supersede();let n=this.view.target;n&&(t.cwd===void 0||t.cwd===n.cwd)&&(t.graph===void 0||t.graph===n.graph)||(this.hostText=this.hostError=void 0,this.view={map:null,live:!1,message:"Loading the map\\u2026"})}aim(t){let n=t.structuredContent??{},o=!!n.error&&n.picked===!1,r=n.nextQuery??(n.cwd||o?as(n,o):void 0);r&&this.target(r);let i=!!n.error&&r!==void 0&&r.cwd===void 0;return Array.isArray(n.projects)&&(this.projects=n.projects),{fellBack:i}}heard(t){let n=t.structuredContent??{};this.aim(t),this.hostError=n.error||void 0,this.hostText=n.error||(t.content??[]).map(o=>o.text??"").join(`\n`)||void 0,(!this.view.map||this.hostError)&&(this.view={map:null,live:!1,message:this.hostError??"Loading the map\\u2026"})}unreadable(t){return`Could not read the map data from this app (${t instanceof Error||typeof t?.message=="string"?t.message:String(t)}).${this.hostText?`\n\n${this.hostText}`:""}`}failed(t){if(this.view.map){let n=this.lastSuccess===void 0?"":" Last updated "+new Date(this.lastSuccess).toLocaleTimeString()+".";this.view={...this.view,live:!1,message:"Could not refresh."+n+" Retrying in 10 seconds."}}else this.view={map:null,live:!1,message:this.unreadable(t)};return 1e4}take(t){let n=t.structuredContent??{};if(t.isError){n.nextQuery&&this.target(n.nextQuery);let l=n.error||t.content?.map(c=>c.text).join(`\n`)||"tool call failed",p=this.failed(l);return{...this.view,again:p}}let{fellBack:o}=this.aim(t),r=n.map??null,i=!!r&&Array.isArray(r.nodes);i&&(this.lastSuccess=Date.now());let a=i?void 0:n.error||(t.content??[]).map(l=>l.text??"").join(`\n`)||"No graph yet.";return this.view={map:i?r:null,target:i?{...this.args}:void 0,live:!!n.live,message:a},{...this.view,again:n.live?3e3:o?5e3:n.open?1e4:0}}};function _o(e,t){return`On the mshr map I ${e.kind==="answer"?"answered":e.kind==="approve"?"approved":"rejected"} "${t}"${e.text.trim()?`: ${e.text.trim()}`:"."}\n\nmshr already recorded this. If you lead this graph, continue with msh wait.`}function ls(e,t,n){let o,r=null,i="",a=({target:m,map:u})=>{if(!m?.cwd||!u?.planId)return;let d={cwd:m.cwd,graph:u.graph??"",plan:u.planId};return async g=>{let h=g.kind==="answer"?u.messages?.find(v=>v.id===g.message)?.text:u.nodes.find(v=>v.id===g.node)?.text,f=await n.call(is,{...d,reply:g}).then(v=>v.structuredContent?.reply,()=>{});return f==="changed"?(p(),{ok:!1,closed:!0,note:"Nothing was sent: this was already answered, or it changed while you were writing."}):f!=="recorded"?{ok:!1,note:"Could not send this. Try again."}:(p(),{ok:!0,note:await n.tellLead?.(_o(g,h??"")).catch(()=>!1)?"Sent.":"Recorded. If the lead agent has stopped, tell it to continue."})}};function l(m=!1){let u=JSON.stringify([t.view,t.projects,t.args]);if(u===i&&!m)return;i=u;let d={live:t.view.live,cwd:t.view.target?.cwd??t.args.cwd,message:t.view.message,onRefresh:p,onReply:a(t.view),...n.controls?.()};r?r.update(t.view.map,d):r=ot(e,t.view.map,d),n.drawn?.()}function p(){clearTimeout(o);let m=t.reads.ask();n.call(rs,t.args).then(u=>{if(!t.reads.current(m))return;let d=t.take(u??{}).again||n.rest;l(),d&&(o=setTimeout(p,d))}).catch(u=>{t.reads.current(m)&&(o=setTimeout(p,t.failed(u)),l())})}return{draw:l,refresh:p,stop:()=>{clearTimeout(o),t.reads.supersede()}}}function cs(e){let t=location.hash.slice(1),n=new ve,{draw:o,refresh:r}=ls(e,n,{rest:1e4,async call(i,a){let l=await fetch("/call",{method:"POST",headers:{authorization:`Bearer ${t}`,"content-type":"application/json"},body:JSON.stringify({name:i,arguments:a}),signal:AbortSignal.timeout(45e3)});if(!l.ok)throw new Error(await l.text());return l.json()}});o(),r()}function ds(e,t){let n=new ve,o=0,r={},i=!1,a=new Map,l=y=>window.parent.postMessage(y,"*"),p=(y,v,C=45e3)=>new Promise((F,O)=>{let B=++o,G=setTimeout(()=>a.delete(B)&&O(new Error(`no answer to ${y}`)),C),K=M=>H=>(clearTimeout(G),M(H));a.set(B,{resolve:K(F),reject:K(O)}),l({jsonrpc:"2.0",id:B,method:y,params:v})}),c=(y,v)=>l({jsonrpc:"2.0",method:y,params:v}),m=()=>{(r.theme==="light"||r.theme==="dark")&&(document.documentElement.dataset.theme=r.theme)},u=0,d=()=>{let y=Math.ceil(document.body.getBoundingClientRect().height),v=r.displayMode==="inline"?Math.min(540,y):y;v!==u&&c("ui/notifications/size-changed",{height:u=v})};new ResizeObserver(d).observe(document.body);let{draw:g,refresh:h,stop:f}=ls(e,n,{call:(y,v)=>p("tools/call",{name:y,arguments:v}),async tellLead(y){return i?!(await p("ui/message",{role:"user",content:[{type:"text",text:y}]}))?.isError:!1},drawn(){m(),d()},controls:()=>{let y=(r.availableDisplayModes??[]).includes("fullscreen")&&r.displayMode!=="fullscreen";return{projects:n.projects,onPick:v=>{n.pick(v),g(),h()},onSidePanel:y?()=>p("ui/request-display-mode",{mode:"fullscreen"}).then(v=>{r.displayMode=v?.mode??r.displayMode,g(!0)}).catch(()=>{}):void 0}}});window.addEventListener("message",y=>{let v=y.data;if(!(!v||v.jsonrpc!=="2.0")){if(v.method===void 0){let C=a.get(v.id);return C?(a.delete(v.id),v.error?C.reject(v.error):C.resolve(v.result)):void 0}if(v.method==="ui/notifications/tool-result")return n.heard(v.params??{}),g(),h();if(v.method==="ui/notifications/tool-input"){f(),n.target(v.params?.arguments??{}),g();return}if(v.method==="ui/notifications/host-context-changed"){Object.assign(r,v.params),g(!0);return}v.method==="ui/resource-teardown"&&f(),v.id!==void 0&&l({jsonrpc:"2.0",id:v.id,result:{}})}}),g(),p("ui/initialize",{appInfo:{name:"mshr",version:t},appCapabilities:{availableDisplayModes:["inline","fullscreen"]},protocolVersion:"2026-01-26"}).then(y=>{let{hostContext:v,hostCapabilities:C}=y??{};r=v??{},i=!!C?.message,g(!0),c("ui/notifications/initialized",{})}).catch(()=>{})}return _s(yo);})();\n';
+var MAP_UI_CSS = '/*\n * mshr \uC2E4\uD589 \uC9C0\uB3C4. \uBC14\uD0D5\uC740 \uBB34\uCC44\uC0C9\uC774\uACE0 \uC0C9\uC740 \uC791\uC5C5 \uC0C1\uD0DC\uC5D0 \uC4F4\uB2E4. \uC608\uC678\uB294 \uC2EC\uBCFC\uC758 \uC8FC\uD669\uACFC \uC5D0\uC774\uC804\uD2B8 \uB85C\uACE0\uC758 \uBE0C\uB79C\uB4DC \uC0C9\uBFD0\uC774\uB2E4.\n * \uC120\uD0DD\uACFC \uAC15\uC870\uB294 \uAE00\uC790\uC0C9(ink)\uC73C\uB85C \uD55C\uB2E4. MCP \uD638\uC2A4\uD2B8\uAC00 \uC8FC\uB294 \uBCC0\uC218(--color-*, --font-*)\uAC00 \uC788\uC73C\uBA74 \uADF8\uAC83\uC744 \uB530\uB978\uB2E4.\n */\n:root {\n  --mm-bg: var(--color-background-primary, #f4f4f1);\n  --mm-panel: var(--color-background-secondary, #ffffff);\n  --mm-sunken: var(--color-background-tertiary, #ebebe6);\n  --mm-ink: var(--color-text-primary, #14161b);\n  --mm-muted: var(--color-text-secondary, #5a5e67);\n  --mm-faint: var(--color-text-tertiary, #989ba1);\n  --mm-line: var(--color-border-primary, #e1e1db);\n  --mm-line-strong: var(--color-border-secondary, #c4c4bc);\n  --mm-ok: #1f7a4d;\n  --mm-fail: #c8283c;\n  --mm-work: #2461c4;\n  --mm-wait: #a06a00;\n  --mm-cache: #9a9da3;\n  --mm-sans: var(--font-sans, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);\n  --mm-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);\n  --mm-radius: 10px;\n  color-scheme: light;\n}\n@media (prefers-color-scheme: dark) {\n  :root:not([data-theme="light"]) {\n    --mm-bg: var(--color-background-primary, #0e1014);\n    --mm-panel: var(--color-background-secondary, #181b21);\n    --mm-sunken: var(--color-background-tertiary, #242830);\n    --mm-ink: var(--color-text-primary, #f4f4f1);\n    --mm-muted: var(--color-text-secondary, #a9adb6);\n    --mm-faint: var(--color-text-tertiary, #737883);\n    --mm-line: var(--color-border-primary, #2b3038);\n    --mm-line-strong: var(--color-border-secondary, #454b57);\n    --mm-ok: #5cc48d;\n    --mm-fail: #ff7a80;\n    --mm-work: #7fb0ff;\n    --mm-wait: #e6b450;\n    --mm-cache: #737883;\n    color-scheme: dark;\n  }\n}\n:root[data-theme="dark"] {\n  --mm-bg: var(--color-background-primary, #0e1014);\n  --mm-panel: var(--color-background-secondary, #181b21);\n  --mm-sunken: var(--color-background-tertiary, #242830);\n  --mm-ink: var(--color-text-primary, #f4f4f1);\n  --mm-muted: var(--color-text-secondary, #a9adb6);\n  --mm-faint: var(--color-text-tertiary, #737883);\n  --mm-line: var(--color-border-primary, #2b3038);\n  --mm-line-strong: var(--color-border-secondary, #454b57);\n  --mm-ok: #5cc48d;\n  --mm-fail: #ff7a80;\n  --mm-work: #7fb0ff;\n  --mm-wait: #e6b450;\n  --mm-cache: #737883;\n  color-scheme: dark;\n}\n\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nhtml, body { margin: 0; background: var(--mm-bg); color: var(--mm-ink); }\n/* \uC138\uB85C \uC2A4\uD06C\uB864\uBC14\uAC00 \uC0DD\uACBC\uB2E4 \uC0AC\uB77C\uC838\uB3C4 \uD3ED\uC774 \uADF8\uB300\uB85C\uC774\uAC8C: \uD3ED\uC5D0 \uB9DE\uCD98 \uADF8\uB798\uD504\uAC00 \uB2E4\uC2DC \uC904\uC5B4\uB4E4\uBA70 \uB178\uB4DC\uAC00 \uC6C0\uC9C1\uC774\uC9C0 \uC54A\uB294\uB2E4 */\nhtml { scrollbar-gutter: stable; }\nbody { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }\nbutton { color: inherit; background: none; font: inherit; border: 0; cursor: pointer; padding: 0; }\nbutton:disabled { opacity: .4; cursor: default; }\n:is(button, summary, select, input):focus-visible { outline: 2px solid var(--mm-ink); outline-offset: -2px; }\nsummary { cursor: pointer; }\nsvg { flex-shrink: 0; display: block; }\n\n.mm { padding: 12px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }\n.mm h2, .mm h3 { font-size: .8rem; font-weight: 600; margin: 0; }\n.mm h3 { margin-top: 6px; color: var(--mm-muted); }\n.mm-mono { font-family: var(--mm-mono); font-size: .78rem; }\n.mm-muted { color: var(--mm-muted); margin: 0; }\n.mm-main { display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }\n.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); min-width: 0; }\n.mm-view { overflow: hidden; }\n.mm-empty { margin: 0; padding: 28px 16px; color: var(--mm-muted); text-align: center; font-size: .86rem; white-space: pre-wrap; }\n\n/* \uB113\uC740 \uCC3D\uC740 \uD654\uBA74 \uB192\uC774\uC5D0 \uB9DE\uCD98\uB2E4: \uBA38\uB9AC\uB9D0\uC740 \uADF8\uB300\uB85C \uB450\uACE0 \uBCF4\uAE30\uC640 \uC0C1\uC138\uAC00 \uAC01\uC790 \uC2A4\uD06C\uB864\uD55C\uB2E4. */\n@media (min-width: 900px) {\n  .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; }\n  .mm-main.has-crew { grid-template-columns: minmax(0, 1fr) 320px; }\n}\n@media (min-width: 900px) and (min-height: 600px) {\n  html { scrollbar-gutter: auto; }\n  .mm { height: 100dvh; grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }\n  .mm-main { min-height: 0; grid-template-rows: minmax(0, 1fr); }\n  .mm-view { display: flex; flex-direction: column; min-height: 0; }\n  .mm-view > :is(.mm-overview, .mm-tl) { flex: 1; min-height: 0; overflow: auto; }\n}\n\n/* \uB2E8\uACC4(phase.ts)\uC758 \uC0C9: \uC9C4\uD589 \uB9C9\uB300, \uD560 \uC77C, \uCE74\uB4DC, \uD45C, \uC0C1\uC138 \uCE69\uC774 \uAC19\uC774 \uC4F4\uB2E4 */\n.p-done { --mm-phase: var(--mm-ok); }\n.p-failed { --mm-phase: var(--mm-fail); }\n.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }\n.p-working { --mm-phase: var(--mm-work); }\n.p-user, .p-lead, .p-member { --mm-phase: var(--mm-wait); }\n.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 40%, var(--mm-cache)); }\n.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }\n/* \uC810\xB7\uB9C9\uB300\uC6A9 \uB2E8\uACC4 \uC0C9\uC740 \uC791\uC740 \uAE00\uC790\uB85C\uB294 \uB300\uBE44\uAC00 \uBAA8\uC790\uB77C\uC11C \uAE00\uC790\uC0C9 \uCABD\uC73C\uB85C \uC11E\uB294\uB2E4 */\n.p-done, .p-failed, .p-blocked, .p-working, .p-user, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 72%, var(--mm-ink)); }\n\n.mm-status { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--mm-phase); color: var(--mm-panel); }\n.mm-status svg { width: 12px; height: 12px; stroke-width: 2.6; }\n.mm-status:is(.s-done, .s-cached, .s-skipped) { background: none; color: var(--mm-ok); }\n.mm-status:is(.s-done, .s-cached, .s-skipped) svg { width: 16px; height: 16px; }\n.mm-status:is(.s-cached, .s-skipped) { color: var(--mm-muted); }\n.mm-status:is(.s-pending, .s-removed, .s-queued, .s-blocked) { color: var(--mm-muted); background: none; box-shadow: inset 0 0 0 1.5px var(--mm-phase); }\n.mm-status.s-pending svg { display: none; }\n.mm-status.s-blocked { color: var(--mm-phase-text); }\n.mm-status.s-working { color: var(--mm-work); background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 22%, transparent); }\n.s-working svg { animation: mm-spin 1.6s linear infinite; width: 18px; height: 18px; margin: -1px; }\n@keyframes mm-spin { to { transform: rotate(360deg); } }\n@keyframes mm-pulse { 50% { opacity: .42; } }\n\n/* Header */\n.mm-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; }\n.mm-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }\n.mm-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; margin: 0; overflow-wrap: anywhere; }\n.mm-sub { margin: 0 0 0 4px; color: var(--mm-muted); font-size: .76rem; overflow-wrap: anywhere; }\n.mm-live { font-size: .74rem; font-weight: 600; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }\n.mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: mm-pulse 1.6s ease-in-out infinite; }\n.mm-actions:empty { display: none; }\n.mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.mm-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--mm-muted); }\n.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mm-ink); }\n.mm-stats .t-fail b { color: var(--mm-fail); }\n.mm-stale { grid-column: 1 / -1; margin: 0; font-size: .83rem; padding: 6px 10px; border-radius: 6px; background: color-mix(in srgb, var(--mm-fail) 10%, var(--mm-panel)); }\n.mm-progress { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 4px 14px; align-items: center; font-size: .82rem; }\n.mm-progress > b { font-weight: 600; font-variant-numeric: tabular-nums; }\n.mm-bar-track { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--mm-sunken); }\n.mm-bar-track i { min-width: 4px; background: var(--mm-phase); }\n.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px; margin-inline: -7px; }\n.mm-progress-key button { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px; font-size: .76rem; color: var(--mm-muted); font-variant-numeric: tabular-nums; }\n.mm-progress-key button:hover { background: var(--mm-sunken); color: var(--mm-ink); }\n.mm-progress-key button[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }\n.mm-progress-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--mm-phase); }\n\n.mm-btn, .mm-select { font: inherit; font-size: .8rem; padding: 4px 10px; min-height: 30px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }\n.mm-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; }\n.mm-btn:has(svg) { padding: 5px; }\n.mm-btn:hover, .mm-select:hover { border-color: var(--mm-muted); }\n.mm-select { max-width: 180px; padding-inline: 6px; }\n\n/* Views and tasks that need a person */\n.mm-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }\n.mm-switch nav { display: flex; background: var(--mm-sunken); border-radius: 8px; padding: 3px; }\n.mm-switch nav button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 12px; border-radius: 6px; font-size: .82rem; font-weight: 600; color: var(--mm-muted); }\n.mm-switch nav button:hover { color: var(--mm-ink); }\n.mm-switch nav [aria-pressed=true] { background: var(--mm-panel); color: var(--mm-ink); box-shadow: 0 1px 2px #0002; }\n.mm-toggle { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; font-size: .8rem; color: var(--mm-muted); cursor: pointer; }\n.mm-toggle input { accent-color: var(--mm-ink); }\n.mm-todo { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 0; min-width: min(100%, 320px); }\n.mm-todo-item { display: flex; align-items: center; gap: 7px; text-align: left; font-size: .8rem; padding: 5px 10px; border-radius: 7px; max-width: 100%;\n  background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }\n.mm-todo-item:is(:hover, .sel) { box-shadow: inset 0 0 0 1.5px var(--mm-phase); }\n.mm-todo-name { font-weight: 600; overflow-wrap: anywhere; }\n.mm-todo-why { color: var(--mm-phase-text); margin-left: auto; overflow-wrap: anywhere; }\n.mm-more, .mm-link { font-weight: 600; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--mm-line-strong); }\n.mm-more { padding: 4px 8px; }\n\n.mm-node-kind { flex: none; display: inline-grid; place-items: center; color: var(--mm-muted); }\n.mm-node-kind img { display: block; }\n\n@media (max-width: 899px) {\n  .mm { padding: 12px; }\n  .mm.has-selection { padding-bottom: 100px; }\n  html:has(.has-selection) { scroll-padding-bottom: 90px; }\n  .mm-progress { grid-template-columns: minmax(0, 1fr); }\n  .mm-switch nav { flex: 1; min-width: min(100%, 360px); }\n  .mm-switch nav button { flex: 1; padding: 6px 7px; }\n  .mm-todo { flex-basis: 100%; }\n}\n/* \uC881\uC740 \uD654\uBA74(\uC0AC\uC774\uB4DC \uD328\uB110\xB7\uC0AC\uC774\uB4DC\uBC14): \uC218\uCE58\uC640 \uC870\uC791 \uBC84\uD2BC\uC744 \uC81C\uBAA9 \uC544\uB798 \uC904\uB85C */\n@media (max-width: 520px) {\n  .mm-head { grid-template-columns: minmax(0, 1fr) auto; }\n  .mm-title { grid-column: 1 / -1; }\n  .mm-sub { margin-left: 0; width: 100%; }\n  .mm-todo-item { width: 100%; }\n}\n@media (max-width: 360px) {\n  .mm-switch nav svg { display: none; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .mm *, .mm *::before { animation: none !important; transition: none !important; }\n}\n\n/* Graph. \uCE78\uC758 \uD3ED\uACFC \uB192\uC774, \uD45C\uC758 \uC904 \uB192\uC774\uB294 size.ts\uAC00 \uC815\uD55C\uB2E4. */\n.mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--mm-line); color: var(--mm-muted); font-size: .8rem; }\n.mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 6px; font-weight: 550; font-variant-numeric: tabular-nums; }\n.mm-toolbar button:hover:enabled { background: var(--mm-sunken); color: var(--mm-ink); }\n.mm-toolbar .mm-path-focus[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }\n.mm-zoom { display: flex; align-items: center; margin-left: auto; }\n.mm-find { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; }\n.mm-find input { width: 15em; min-width: 0; min-height: 30px; padding: 4px 10px; border: 1px solid var(--mm-line-strong); border-radius: 6px; background: var(--mm-panel); color: var(--mm-ink); font: inherit; }\n.mm-find [role="status"] { white-space: nowrap; font-variant-numeric: tabular-nums; }\n.mm-find [role="status"]:not(:empty) { margin-inline: 4px; }\n.mm-toolbar .mm-minimap { width: 132px; height: 34px; padding: 0; margin-left: auto; background: var(--mm-bg); border: 1px solid var(--mm-line-strong); cursor: crosshair; overflow: hidden; }\n.mm-toolbar .mm-minimap + .mm-zoom { margin-left: 0; }\n.mm-minimap svg { width: 100%; height: 100%; }\n.mm-minimap path { fill: none; stroke: var(--mm-line-strong); stroke-width: .8; vector-effect: non-scaling-stroke; }\n.mm-minimap rect { fill: var(--mm-faint); }\n.mm-minimap rect.sel { fill: var(--mm-ink); }\n.mm-minimap rect.mm-minimap-viewport { fill: color-mix(in srgb, var(--mm-ink) 8%, transparent); stroke: var(--mm-ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }\n@media (max-width: 520px) {\n  .mm-find { flex: 1 1 100%; }\n  .mm-find input { flex: 1; }\n  .mm-toolbar .mm-minimap { width: 84px; }\n}\n\n.mm-scroll { display: grid; overflow: auto; scrollbar-gutter: stable; max-height: max(340px, calc(100dvh - 190px)); background: var(--mm-bg); cursor: grab; }\n.mm-scroll.panning { cursor: grabbing; user-select: none; }\n@media (min-width: 900px) and (min-height: 600px) { .mm-scroll { flex: 1; min-height: 0; max-height: none; } }\n.mm-sizer { position: relative; margin: auto; overflow: clip; }\n.d-down .mm-sizer { margin-top: 0; }\n.mm-canvas { position: relative; transform-origin: 0 0; }\n.mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }\n.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.5; }\n.mm-edges path.hot { stroke: var(--mm-ink); stroke-width: 2; }\n.mm-edges path.dim { opacity: .45; }\n.mm-arrow-normal { fill: var(--mm-line-strong); }\n.mm-arrow-hot { fill: var(--mm-ink); }\n\n/* \uB05D\uB09C \uC77C\uC740 \uBB3C\uB7EC\uB098\uACE0 \uC9C0\uAE08 \uBCFC \uC77C\uC774 \uC55E\uC73C\uB85C \uB098\uC628\uB2E4: \uC644\uB8CC\xB7\uB300\uAE30\uB294 \uC605\uC740 \uBC14\uD0D5, \uC2E4\uD589\xB7\uC2E4\uD328\xB7\uAE30\uB2E4\uB9BC\uC740 \uC0C1\uD0DC \uC0C9 \uD14C\uB450\uB9AC. */\n.mm-node, .mm-group-box { position: absolute; inset: 0 auto auto 0; background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 8px; }\n.mm-node { display: flex; align-items: center; gap: 8px; padding: 5px 9px; text-align: left; scroll-margin: 12px; transition: opacity .15s; }\n.mm-node:is(.p-done, .p-pending, .p-blocked) { border-color: var(--mm-line); }\n.mm-node.p-pending { background: color-mix(in srgb, var(--mm-panel) 45%, var(--mm-bg)); }\n.mm-node:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { border-color: var(--mm-phase); background: color-mix(in srgb, var(--mm-phase) 7%, var(--mm-panel)); }\n.mm-node.s-removed { opacity: .55; border-style: dashed; }\n.mm-node:hover { border-color: var(--mm-muted); }\n.mm-node:focus-visible { outline-offset: 2px; }\n.mm-node.sel { border-color: var(--mm-ink); box-shadow: 0 0 0 1.5px var(--mm-ink); }\n.mm-node.dim:not(:hover, :focus-visible), .mm-group-box.dim, .mm-group-box:not(.dim) .mm-cell.dim:not(:hover, :focus-visible) { opacity: .35; }\n.mm-node-text { flex: 1; min-width: 0; display: grid; gap: 1px; }\n.mm-node-title { font-size: 13px; font-weight: 600; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }\n.mm-node:is(.p-pending, .p-blocked) .mm-node-title { font-weight: 500; }\n.mm-node-meta { display: flex; gap: 6px; min-width: 0; overflow: hidden; color: var(--mm-muted); font-size: 11.5px; line-height: 16px; white-space: nowrap; }\n.mm-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n.mm-state { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }\n.mm-node-meta .mm-state { margin-left: auto; }\n:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) > .mm-state, :is(.p-working, .p-failed, .p-user, .p-lead, .p-member) .mm-node-meta .mm-state { color: var(--mm-phase-text); font-weight: 600; }\n.mm-new { position: absolute; top: -8px; right: 8px; padding: 0 6px; border-radius: 4px; background: var(--mm-ink); color: var(--mm-panel); font-size: 10.5px; font-weight: 600; line-height: 15px; }\n\n/* \uAC19\uC740 \uBAA8\uC591\uC758 \uAC08\uB798\uB97C \uBB36\uC740 \uD45C */\n.mm-group-row { display: grid; align-items: stretch; height: 28px; border-top: 1px solid var(--mm-line); font-size: 12.5px; }\n.mm-group-head { height: 32px; border-top: 0; align-items: center; color: var(--mm-muted); font-size: 11.5px; }\n.mm-group-head > :not(.mm-new) { padding-inline: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-group-column { display: flex; align-items: center; gap: 5px; }\n.mm-group-column > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n.mm-group-head b { color: var(--mm-ink); font-weight: 600; }\n.mm-group-head .mm-group-name { grid-column: 1 / -1; }\n.mm-group-label { align-self: center; padding-inline: 10px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-group-row:not(:has(.mm-cell:not(.dim))) .mm-group-label { opacity: .35; }\n.mm-group-label.is-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--mm-ink); vertical-align: 1px; }\n.mm-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 8px; text-align: left; color: var(--mm-muted); font-size: 11.5px; scroll-margin: 40px 12px 40px 180px; }\n.mm-cell:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); }\n.mm-cell:hover { background: var(--mm-sunken); }\n.mm-cell.sel { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 5px; }\n.mm-cell .mm-by + .mm-state { margin-left: auto; }\n.mm-cell-title { flex: 1; min-width: 0; color: var(--mm-ink); font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-group-fold { display: block; width: 100%; height: 28px; border-top: 1px solid var(--mm-line); color: var(--mm-muted); font-size: 11.5px; font-weight: 600; }\n.mm-group-fold:hover { background: var(--mm-sunken); color: var(--mm-ink); }\n\n/* Overview and task previews */\n.mm-group + .mm-group, .mm-row + .mm-row { border-top: 1px solid var(--mm-line); }\n.mm-group > :is(h2, summary) { padding: 7px 14px; font-size: .8rem; font-weight: 650; background: color-mix(in srgb, var(--mm-sunken) 55%, transparent); }\n.mm-group:where(.p-working, .p-failed, .p-user, .p-lead, .p-member) > h2 { background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }\n.mm-count { margin-left: 4px; color: var(--mm-muted); font-variant-numeric: tabular-nums; }\n.mm-row, .mm-preview, .mm-detail-link { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; width: 100%; }\n.mm-overview .mm-row { padding: 7px 14px; scroll-margin-block: 12px; }\n.mm-row:hover, .mm-detail-link:hover, .mm-preview:hover { background: var(--mm-sunken); }\n:is(.mm-row, .mm-tl-row)[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 6px; }\n:is(.mm-row, .mm-tl-row).dim:not(:hover, :focus-visible) { opacity: .35; }\n.mm-row-text { flex: 1; min-width: 0; display: grid; gap: 1px; }\n.mm-row-text > :not(.mm-row-meta), .mm-row:is(.p-failed, .p-blocked) .mm-row-meta > :last-child {\n  overflow-wrap: anywhere;\n  display: -webkit-box;\n  -webkit-box-orient: vertical;\n  -webkit-line-clamp: 2;\n  overflow: hidden;\n}\n.mm-row-text strong { word-break: keep-all; font-size: .875rem; font-weight: 600; }\n.mm-preview .mm-row-text strong, .mm-row-text > .mm-row-summary { -webkit-line-clamp: 1; }\n.mm-row-summary, .mm-row-text .mm-muted, .mm-time { font-size: .78rem; color: var(--mm-muted); }\n.mm-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--mm-muted); font-size: .76rem; }\n.mm-row:not(.p-failed, .p-blocked) .mm-row-meta > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.mm-time { font-variant-numeric: tabular-nums; }\n.mm-row > svg, .mm-detail-link > svg { color: var(--mm-faint); margin-left: auto; }\n/* \uB113\uC740 \uCC3D\uC5D0\uC11C\uB294 \uC774\uB984 \uC606\uC5D0 \uC124\uBA85\uC744 \uB450\uC5B4 \uD55C \uC904\uB85C */\n@media (min-width: 900px) {\n  .mm-overview .mm-row-text { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 20px; align-items: baseline; }\n  .mm-overview .mm-time { min-width: 56px; text-align: right; }\n  .mm-overview .mm-row-summary { grid-column: 2; }\n}\n\n/* Agents and messages */\n.mm-crew { align-self: start; overflow: auto; overflow-wrap: anywhere; }\n@media (min-width: 900px) and (min-height: 600px) { .mm-crew { align-self: stretch; } }\n:is(.mm-crew, .mm-messages) h2 { padding: 10px 14px 6px; font-size: .8rem; font-weight: 650; }\n.mm-crew .mm-row { padding: 7px 14px; }\n.mm-crew-none { padding: 0 14px 10px; font-size: .8rem; }\n.mm-crew .mm-messages { border-top: 1px solid var(--mm-line); }\n.mm-view > .mm-messages { flex: none; border-bottom: 1px solid var(--mm-line); }\n.mm-messages > .mm-more { margin: 0 14px 12px; }\n.mm-asking { color: color-mix(in srgb, var(--mm-wait) 72%, var(--mm-ink)); font-weight: 600; }\n.mm-message-list { list-style: none; margin: 0; padding: 0; font-size: .8rem; }\n.mm-message-list li { display: grid; gap: 3px; padding: 7px 14px 9px; }\n.mm-message-list li + li { border-top: 1px solid var(--mm-line); }\n.mm-message-list p { margin: 0; white-space: pre-wrap; }\n.mm-message-list li.open > p:first-of-type { font-weight: 600; }\n.mm-message-head { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--mm-muted); font-size: .76rem; }\n.mm-message-head .mm-time { margin-left: auto; white-space: nowrap; font-size: inherit; }\n.mm-party { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }\nspan.mm-party { flex: none; max-width: 40%; display: block; }\n.mm-party > span:last-child, span.mm-party { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\nbutton.mm-party:hover { color: var(--mm-ink); text-decoration: underline; text-underline-offset: 3px; }\n.mm-answer { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--mm-line-strong); color: var(--mm-muted); }\n.mm-detail-messages .mm-message-list li { padding-inline: 0; }\n\n/* Timeline */\n.mm-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 14px; border-bottom: 1px solid var(--mm-line); font-size: .76rem; color: var(--mm-muted); }\n.mm-legend strong { color: var(--mm-ink); margin-right: auto; }\n.mm-legend i { display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 5px; }\n.mm-legend .k-wait { height: 4px; vertical-align: middle; }\n.mm-legend :is(.mm-edit-key, .mm-budget-key) { width: 5px; height: .95em; vertical-align: -.12em; border-radius: 0; border-right: 2px dashed var(--mm-muted); }\n.mm-legend .mm-budget-key { border-color: var(--mm-fail); }\n.mm-tl-edits ol { margin: 5px 0; padding-inline-start: 1.4em; overflow-wrap: anywhere; }\n.mm-tl { container-type: inline-size; padding: 0 8px 8px; font-size: .8rem; }\n.mm-tl-axis, .mm-tl-row { display: grid; grid-template-columns: min(44%, 400px) minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding-left: 6px; }\n.mm-tl-axis { position: sticky; top: 0; z-index: 1; height: 26px; background: var(--mm-panel); color: var(--mm-muted); font-size: .75rem; }\n.mm-tl-row { min-height: 32px; text-align: left; border-top: 1px solid var(--mm-line); scroll-margin-top: 30px; }\n.mm-tl-row:hover { background: var(--mm-sunken); }\n.mm-tl-row.gone strong { text-decoration: line-through; color: var(--mm-muted); }\n.mm-tl-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; padding-block: 4px; }\n.mm-tl-label > strong { flex: 1 1 60%; display: flex; gap: 7px; font-weight: 550; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }\n.mm-tl-label .mm-status { margin-top: 1px; }\n.mm-tl-label .mm-row-meta { flex-wrap: wrap; gap: 0 6px; }\n.mm-tl-label .mm-time { font-size: inherit; }\n.mm-tl-track { position: relative; height: 100%; margin-inline: 4px 28px; }\n.mm-tick { position: absolute; top: 3px; transform: translateX(-50%); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.mm-grid, .mm-budget, .mm-patch { position: absolute; inset-block: 0; border-left: 1px solid var(--mm-line); }\n.mm-budget { border-left: 2px dashed var(--mm-fail); }\n.mm-patch { border-left: 1px dashed var(--mm-muted); }\n.mm-bar { position: absolute; top: 50%; transform: translateY(-50%); height: 10px; min-width: 3px; border-radius: 3px; box-shadow: 0 0 0 1px var(--mm-panel); }\n.mm-bar.open { background-image: linear-gradient(90deg, transparent, #ffffff59, transparent); background-size: 40px 100%; animation: mm-run 1.2s linear infinite; }\n@keyframes mm-run { from { background-position: -40px 0; } to { background-position: 40px 0; } }\n.k-ok { background-color: var(--mm-ok); }\n.k-fail { background-color: var(--mm-fail); }\n.k-cache { background-color: var(--mm-cache); }\n.k-work { background-color: var(--mm-work); }\n.k-stop { background-color: color-mix(in srgb, var(--mm-muted) 55%, transparent); }\n.k-wait { background-color: color-mix(in srgb, var(--mm-wait) 70%, transparent); }\n.mm-bar.k-wait { height: 4px; }\n\n/* \uC881\uC740 \uD328\uB110\uC5D0\uC11C\uB294 \uC81C\uBAA9 \uC544\uB798\uC5D0 \uC2DC\uAC04 \uCD95 \uC804\uCCB4\uB97C \uC4F4\uB2E4. */\n@container (max-width: 640px) {\n  .mm-tl-axis, .mm-tl-row { grid-template-columns: minmax(0, 1fr); gap: 0; padding-inline: 6px; }\n  .mm-tl-origin { display: none; }\n  .mm-tl-label { padding-bottom: 0; }\n  .mm-tl-track { height: 20px; }\n  .mm-tl-row .mm-tl-track { background: linear-gradient(var(--mm-line), var(--mm-line)) center / 100% 1px no-repeat; }\n}\n\n/* Detail */\n.mm-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 14px; font-size: .82rem; overflow: auto; overflow-wrap: anywhere; max-height: calc(100dvh - 24px); }\naside.mm-detail { align-self: start; position: sticky; top: 12px; }\n@media (min-width: 900px) and (min-height: 600px) { aside.mm-detail { align-self: stretch; max-height: none; } }\n.mm-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 16px; }\n.mm-card-head .mm-btn { flex-shrink: 0; }\n.mm-detail h2 { font-size: .95rem; padding-top: 3px; }\n.mm-detail summary { padding: 6px 0; font-weight: 550; }\n.mm-detail summary:hover { text-decoration: underline; text-underline-offset: 3px; }\n.mm-dock { position: fixed; z-index: 4; bottom: 10px; inset-inline: 10px; display: flex; align-items: center; padding: 4px 10px 4px 4px; box-shadow: 0 4px 24px #0003; }\n.mm-preview { padding: 8px; }\ndialog.mm-detail { width: min(540px, calc(100% - 24px)); color: var(--mm-ink); }\ndialog.mm-detail:not([open]) { display: none; }\ndialog::backdrop { background: #0008; }\nbody:has(dialog[open]) { overflow: hidden; }\n.mm-chips { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }\n.mm-chip { font-size: .74rem; padding: 1px 7px; border-radius: 5px; background: var(--mm-sunken); color: var(--mm-muted); }\n.mm-chip:is(.p-done, .p-failed, .p-working, .p-user, .p-lead, .p-member) { color: var(--mm-phase-text); background: color-mix(in srgb, var(--mm-phase) 12%, var(--mm-panel)); font-weight: 600; }\n.mm-kind-chip { display: inline-flex; align-items: center; align-self: center; gap: 4px; }\n.mm-worker { color: var(--mm-ink); font-weight: 600; }\n.mm pre { font-family: var(--mm-mono); font-size: .76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 6px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }\n.mm-detail pre.mm-error { background: color-mix(in srgb, var(--mm-fail) 9%, var(--mm-panel)); }\n.mm-detail :is(.mm-dependencies, .mm-links, .mm-detail-summary, .mm-detail-result) { display: grid; gap: 2px; }\n.mm-detail :is(.mm-dependencies, .mm-links) { border-top: 1px solid var(--mm-line); padding-top: 4px; }\n.mm-detail-link { gap: 8px; border-radius: 5px; padding: 5px 6px; margin-inline: -6px; width: calc(100% + 12px); }\n.mm-detail :is(.mm-detail-summary, .mm-detail-result) h3 { margin: 0 0 3px; }\n.mm-detail :is(.mm-detail-summary, .mm-detail-result) pre { max-height: 10rem; }\n.mm-tries { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: .8rem; }\n.mm-tries li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }\n.mm-tries pre { grid-column: 1 / -1; }\n.mm-st { font-size: .74rem; font-weight: 600; background: none !important; }\n.mm-st.k-ok { color: var(--mm-ok); } .mm-st.k-fail { color: var(--mm-fail); } .mm-st.k-work { color: var(--mm-work); } .mm-st.k-cache { color: var(--mm-muted); }\n\n/* Answers from the user */\n.mm-for-you { flex: none; border-bottom: 1px solid var(--mm-line); background: color-mix(in srgb, var(--mm-wait) 5%, var(--mm-panel)); }\n.mm-crew .mm-for-you { border-radius: var(--mm-radius) var(--mm-radius) 0 0; }\n.mm-for-you h2 { padding: 10px 14px 6px; font-size: .8rem; font-weight: 650; }\n.mm-for-you article { display: grid; gap: 6px; padding: 8px 14px 14px; font-size: .82rem; overflow-wrap: anywhere; }\n.mm-for-you article + article { border-top: 1px solid var(--mm-line); }\n.mm-for-you p, .mm-reply p, .mm-context { margin: 0; white-space: pre-wrap; }\n.mm-question { font-weight: 650; font-size: .875rem; }\n.mm-context { color: var(--mm-muted); }\n.mm-reply { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }\n.mm-reply textarea { font: inherit; font-size: .82rem; width: 100%; min-height: 54px; padding: 7px 9px; resize: vertical; field-sizing: content; max-height: 240px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); color: inherit; }\n.mm-reply textarea:focus-visible { outline: 2px solid var(--mm-ink); outline-offset: -1px; }\n.mm-reply textarea::placeholder { color: var(--mm-muted); }\n.mm-reply-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }\n.mm-btn.primary { background: var(--mm-ink); border-color: var(--mm-ink); color: var(--mm-panel); font-weight: 600; padding-inline: 14px; }\n.mm-reply-error { flex: 1; color: var(--mm-fail); font-size: .78rem; }\n.mm-reply-note { flex: 1 0 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0; padding: 6px 10px; border-radius: 6px; font-size: .8rem; background: var(--mm-sunken); }\n.mm-reply-note.bad { background: color-mix(in srgb, var(--mm-fail) 10%, var(--mm-panel)); }\n.mm-options { display: grid; gap: 4px; }\n.mm-options button { word-break: keep-all; overflow-wrap: anywhere; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); }\n.mm-options button:hover { border-color: var(--mm-muted); }\n.mm-options button[aria-pressed=true] { border-color: var(--mm-ink); box-shadow: inset 0 0 0 1px var(--mm-ink); }\n.mm-options small { display: inline-flex; align-items: center; gap: 3px; color: var(--mm-muted); white-space: nowrap; }\n.mm-step-context { font-size: .78rem; }\n.mm-step-context summary { color: var(--mm-muted); }\n.mm-step-context[open] { padding-bottom: 4px; }\n.mm-reply h3 { font-size: .74rem; margin: 6px 0 2px; }\n.mm-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }\n.mm-said + .mm-said { margin-top: 4px; }\n.mm-said b { font-weight: 600; }\n.mm-detail-approval { display: grid; gap: 8px; }\n.mm-detail-approval > p { margin: 0; font-weight: 600; white-space: pre-wrap; }\n';
 
 // packages/ui/dist/page.js
 function renderMapHtml(data) {
@@ -16872,6 +16943,9 @@ function mapViewHtml(version) {
 <script>mshrMap.connect(document.getElementById("app"), ${scriptJson(version)});</script>
 </body></html>
 `;
+}
+function mapServedHtml(version) {
+  return mapViewHtml(version).replace("mshrMap.connect(", "mshrMap.serve(");
 }
 function scriptJson(value) {
   return JSON.stringify(value).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
@@ -16971,8 +17045,19 @@ function renderLeadMessage(m) {
   if (!m.question)
     return [`message from ${m.from} (${m.id}): ${m.text}`];
   const why = m.user ? "ask the user this, then pass on what they answered" : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
-  return [`question from ${m.from} (${m.id}): ${m.text}`, `  ${why}: ${m.answer}${m.handedBack ? `  (${m.from} is on hold and is handed out again after the answer)` : ""}`];
+  const detail = [
+    ...m.context ? [`  context: ${m.context.split("\n").join("\n    ")}`] : [],
+    ...(m.options ?? []).map((o, i) => `  option ${i + 1}${i === m.recommended ? " (recommended)" : ""}: ${o}`)
+  ];
+  return [`question from ${m.from} (${m.id}): ${m.text}`, ...detail, `  ${why}: ${m.answer}${m.handedBack ? `  (${m.from} is on hold and is handed out again after the answer)` : ""}`];
 }
+function renderUserReply(r) {
+  if (r.kind !== "answer")
+    return `the user ${r.kind === "approve" ? "approved" : "rejected"} ${r.node} on the run map: ${r.text}`;
+  return `the user answered ${r.node}'s question ${r.message} on the run map: ${r.text}
+  ${r.node} reads it with msh inbox. ${LATE_ANSWER}`;
+}
+var LATE_ANSWER = "If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer.";
 var workerCommand = (store, args) => mshCommand(args, store.graph ?? "main", store.root);
 function renderInbox(store, box, claim) {
   const lines = [];
@@ -17064,342 +17149,226 @@ function renderMermaid(state) {
 // packages/cli/dist/mcp-icons.js
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
-// packages/cli/dist/recent.js
-import { closeSync as closeSync5, mkdirSync as mkdirSync6, openSync as openSync5, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync8 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
+// packages/cli/dist/map-reply.js
+import { isAbsolute as isAbsolute4 } from "node:path";
+var isText = (v) => typeof v === "string";
+function readReply(value) {
+  const r = value ?? {};
+  if (!isText(r.text))
+    return void 0;
+  if (r.kind === "answer")
+    return isText(r.message) ? { kind: r.kind, message: r.message, text: r.text } : void 0;
+  if (r.kind !== "approve" && r.kind !== "reject")
+    return void 0;
+  return isText(r.node) && isText(r.ask) ? { kind: r.kind, node: r.node, ask: r.ask, text: r.text } : void 0;
+}
+var createReplier = (startWorker) => (args) => {
+  const { cwd, graph, plan, reply: raw } = args ?? {};
+  const reply = readReply(raw);
+  if (!isText(cwd) || !isAbsolute4(cwd) || !isText(graph) || !isText(plan) || !reply)
+    return { status: "failed", message: "malformed reply" };
+  try {
+    const root = projectRoot(cwd);
+    const name = graph && graph !== "main" ? graph : void 0;
+    if (root === null || !Store.has(root, name))
+      return { status: "changed", message: "the graph is gone" };
+    const store = new Store(root, name ?? null);
+    const { reasked } = replyAsUser(store, plan, reply);
+    startWorker(store, plan);
+    return reasked ? { status: "changed", message: "the inputs changed after the question was asked, so it is asked again" } : { status: "recorded", message: "recorded" };
+  } catch (error) {
+    return { status: error instanceof Refusal ? "changed" : "failed", message: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+// packages/cli/dist/spawn-worker.js
+import { spawn as spawn2 } from "node:child_process";
+
+// packages/antigravity/dist/index.js
+import { existsSync as existsSync11 } from "node:fs";
 import { join as join21 } from "node:path";
-var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join21(process.env.XDG_STATE_HOME || join21(homedir2(), ".local", "state"), "mshr");
-var file4 = () => join21(stateHome(), "projects.json");
-function load() {
-  try {
-    const list2 = JSON.parse(readFileSync18(file4(), "utf8"));
-    return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
-  } catch {
-    return [];
+var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
+var TIERS = { fast: { model: "flash" }, deep: { model: "pro" } };
+var BUILTIN = "self";
+var agentFile = (name) => `.agents/agents/${name}.md`;
+var MODEL_TIERS2 = ["fast", "deep"];
+function agentProfile(model) {
+  const choice = modelChoice(model, TIERS);
+  const parts = choice.model?.toLowerCase().split("/").pop()?.split(/[^a-z0-9]+/);
+  const tier = choice.tier ?? MODEL_TIERS2.find((tier2) => parts?.includes(TIERS[tier2].model)) ?? "default";
+  return { tier, name: AGENTS[tier], model: tier === "default" ? void 0 : TIERS[tier].model };
+}
+function agentMd(name, model) {
+  return [
+    "---",
+    `name: ${name}`,
+    `description: Runs one step of an msh (mshr) task graph and records the result with msh done.${model ? ` Uses the ${model} model tier.` : ""}`,
+    // 리드가 노드마다 띄우는 용도: 사람이 대화 상대로 고를 일은 없다.
+    "mainAgent: false",
+    "subagent: true",
+    "tools: [read_file, edit_file, write_file, run_command, manage_task]",
+    ...model ? [`model: ${model}`] : [],
+    "---",
+    "",
+    STEP_AGENT_INSTRUCTIONS
+  ].join("\n");
+}
+function dispatch(task, ctx) {
+  const { tier, name, model } = agentProfile(task.model);
+  if (task.model && task.model !== "default" && !model) {
+    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Antigravity's flash/pro tiers. Using the default (inherit) tier.`);
   }
+  const picked = pickSubagent(ctx.subagent, tier);
+  const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
+  const own = !picked && existsSync11(join21(ctx.root, agentFile(name)));
+  return {
+    tool: "invoke_subagent",
+    agent: picked ?? (own ? name : BUILTIN),
+    title: subagentTitle(task),
+    // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
+    workspace: "inherit",
+    ...!own && !exactTier && model ? { model } : {},
+    prompt: task.prompt
+  };
 }
-function recentProjects() {
-  return load().filter((p) => isProject(p.path)).sort((a, b) => b.at - a.at);
-}
-var sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-function locked(fn) {
-  const lock = `${file4()}.lock`;
-  for (let tries = 0; tries < 50; tries++) {
-    try {
-      closeSync5(openSync5(lock, "wx"));
-    } catch {
-      try {
-        if (Date.now() - statSync8(lock).mtimeMs > 5e3)
-          rmSync9(lock, { force: true });
-      } catch {
-      }
-      sleepSync(20);
-      continue;
-    }
-    try {
-      fn();
-    } finally {
-      rmSync9(lock, { force: true });
-    }
-    return;
-  }
-}
-function recordProject(path2, at = Date.now(), graph) {
-  try {
-    mkdirSync6(stateHome(), { recursive: true });
-    locked(() => {
-      const key = physical(path2);
-      const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
-      replaceFile(file4(), JSON.stringify(list2, null, 1) + "\n");
-    });
-  } catch {
-  }
-}
-function recentFor(dir2) {
-  const root = projectRoot(dir2);
-  if (root === null)
-    return void 0;
-  const hit = recentProjects().find((p) => physical(p.path) === root);
-  if (!hit)
-    return void 0;
-  const live = !hit.graph || Store.has(root, hit.graph);
-  return live ? hit : { path: hit.path, at: hit.at };
-}
+var definitions = (path2) => ({
+  [path2(AGENTS.default)]: agentMd(AGENTS.default),
+  [path2(AGENTS.fast)]: agentMd(AGENTS.fast, TIERS.fast.model),
+  [path2(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS.deep.model)
+});
+var invokeHint = "Call invoke_subagent once with a Subagents array. For each task, set TypeName to dispatch.agent, Role to dispatch.title, Workspace to dispatch.workspace and Prompt to dispatch.prompt verbatim.";
+var guide = clientGuide("antigravity", `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).`, invokeHint, `model: fast \u2192 ${AGENTS.fast} (flash), deep \u2192 ${AGENTS.deep} (pro), default \u2192 ${AGENTS.default} (same model as you).
+Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
+To use a plugin agent, pass its exact name as listed with --subagent <name>. This selects that agent for every node in the batch.
+Use --subagent fast=quick,deep=expert,default=regular to select definitions by tier. An exact match supplies its model.
+A missing tier uses the default entry, then the project agent or self. For a single name, a default fallback or self, dispatch.model records the requested tier.
+Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`);
+var connector = {
+  name: "antigravity",
+  description: "agent nodes run as Antigravity subagents, visible in the app's subagent panel and /agents",
+  envMarkers: ["ANTIGRAVITY_AGENT"],
+  dispatch,
+  setupFiles: () => definitions(agentFile),
+  // Claude Code도 plugin/agents/*.md를 읽는데 형식(tools 이름 등)이 달라, Antigravity 플러그인은 폴더를 따로 쓴다.
+  plugin: { dir: "plugin-antigravity", agents: () => definitions((name) => `${name}.md`) },
+  guide,
+  hint: () => invokeHint
+};
+var dist_default = connector;
 
-// packages/cli/dist/mcp.js
-var CWD_PROP = {
-  type: "string",
-  description: "Absolute path of the project directory that holds (or will hold) .mshr/. Defaults to the server's working directory."
-};
-var GRAPH_PROP = {
-  type: "string",
-  description: 'Named graph (msh -g <name>). "" for the default graph. Leave out to show the graph last used in that project.'
-};
-var svg = (text3) => `data:image/svg+xml;base64,${Buffer.from(text3).toString("base64")}`;
-var ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
-var mapMeta = {
-  ui: { resourceUri: MAP_VIEW_URI },
-  // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
-  // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
-  "openai/ui": { entrypoints: [{ type: "global" }] },
-  // Antigravity 앱: 대화 옆 패널(aux_pane, 에이전트가 다시 부르면 열린 탭을 갱신)과 왼쪽 Plugins의 전체 화면(global).
-  "com.google.antigravity/ui": { entrypoints: [{ type: "aux_pane", title: "mshr map" }, { type: "global", title: "mshr map" }] },
-  "ui/resourceUri": MAP_VIEW_URI,
-  "openai/outputTemplate": MAP_VIEW_URI,
-  "openai/widgetAccessible": true
-};
-var TOOLS = [
-  {
-    name: "msh",
-    title: "Run an msh command",
-    description: 'Run the msh task graph CLI in a project directory and return its output. Pass the arguments after `msh`, for example ["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--claim","<token>","--summary","..."], ["status"]. Read ["skill"] to plan and dispatch work, or ["skill","inspect"] to inspect an existing graph. Long-running commands (wait) block up to their timeout.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        args: { type: "array", items: { type: "string" }, description: "Arguments after msh." },
-        cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds (or will hold) .mshr/. Always pass it: the server's own working directory is usually not the project." },
-        input: { type: "string", description: `Text for the command's standard input, e.g. the graph YAML or JSON for ["plan","-"].` }
-      },
-      required: ["args"]
-    }
-  },
-  {
-    name: "mshr_map",
-    title: "Show the msh run map",
-    description: "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. Returns the node statuses as text too.",
-    inputSchema: { type: "object", properties: { cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds .mshr/. Defaults to the project used last." }, graph: GRAPH_PROP } },
-    annotations: { title: "mshr map", readOnlyHint: true },
-    icons: ICONS,
-    _meta: mapMeta
-  },
-  {
-    name: MAP_DATA_TOOL,
-    title: "Read the msh run map data",
-    description: "Map data for the mshr map screen. The screen calls it itself; agents should call mshr_map instead.",
-    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP } },
-    annotations: { title: "mshr map data", readOnlyHint: true },
-    // 화면만 부르는 도구: MCP Apps의 visibility와 OpenAI의 private 표시로 모델에게서 숨긴다.
-    _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true }
-  }
-];
-async function serveMcp(cli, version) {
-  const run = (args, cwd, timeoutMs, input, peek = false) => new Promise((done) => {
-    const env = peek ? { ...process.env, MSHR_NO_TRACE: "1" } : process.env;
-    const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const code = err ? typeof err.code === "number" ? err.code : 1 : 0;
-      done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
-    });
-    child.stdin?.on("error", () => {
-    });
-    child.stdin?.end(input ?? "");
-  });
-  const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader() });
-  const rl = createInterface({ input: process.stdin });
-  for await (const line of rl) {
-    if (line.trim() === "")
-      continue;
-    let msg;
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
-      continue;
-    }
-    void handler(msg).then((reply) => reply && send(reply));
-  }
-}
-function createInProcessMapReader() {
-  const stores = /* @__PURE__ */ new Map();
-  return (cwd, graph, withMap) => {
-    try {
-      const dir2 = resolve10(cwd);
-      if (!statSync9(dir2).isDirectory())
-        return { kind: "error", message: `not a directory: ${dir2}` };
-      const root = projectRoot(dir2);
-      const name = graph && graph !== "main" ? graph : void 0;
-      if (root === null || !Store.has(root, name)) {
-        if (root !== null)
-          stores.delete(`${root}\0${name ?? ""}`);
-        return { kind: "absent", message: missingGraphMessage(root, name) };
-      }
-      const key = `${root}\0${name ?? ""}`;
-      let store = stores.get(key);
-      if (!store) {
-        store = new Store(root, name ?? null);
-        if (stores.size >= 64)
-          stores.delete(stores.keys().next().value);
-        stores.set(key, store);
-      }
-      const events = store.events();
-      if (!withMap)
-        return { kind: "status", text: renderStatus(deriveState(events), events, name ?? "") };
-      const map = buildMapData(events, store.graph);
-      return map ? { kind: "map", map } : { kind: "absent", message: `no graph: ${mshCommand("plan", name ?? "")} first` };
-    } catch (error) {
-      return { kind: "error", message: clip3(error instanceof Error ? error.message : String(error), 4e3) };
-    }
-  };
-}
-var clip3 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
-var parseJson2 = (s) => {
-  try {
-    return s.trim() ? JSON.parse(s) : null;
-  } catch {
-    return null;
-  }
-};
-var text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
-function commandMapReader(run) {
-  return async (cwd, graph, withMap) => {
-    const args = ["-C", cwd, ...graph ? ["-g", graph] : [], ...withMap ? ["map", "--json"] : ["status"]];
-    const r = await run(args, cwd, 3e4, void 0, true);
-    if (r.code === USAGE_EXIT)
-      return { kind: "absent", message: text2(r).split("\n")[0].replace(/^msh: /, "") };
-    if (!withMap)
-      return r.code === 0 ? { kind: "status", text: text2(r) } : { kind: "error", message: clip3(text2(r), 4e3) };
-    const map = parseJson2(r.code === 0 ? r.stdout : "");
-    if (Array.isArray(map?.nodes))
-      return { kind: "map", map };
-    const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip3(r.stderr.trim(), 2e3)}` : ""}`;
-    return { kind: "error", message: `Could not build the map (${why})` };
-  };
-}
-function mcpHandler({ version, run, readMap = commandMapReader(run) }) {
-  const given = (cwd) => typeof cwd === "string" && cwd !== "";
-  const target = (cwd, graph) => {
-    const chosen = typeof graph === "string";
-    const g = chosen && graph !== "" ? graph : void 0;
-    const dir2 = given(cwd) ? cwd : recentProjects()[0]?.path ?? process.cwd();
-    return { cwd: dir2, graph: chosen ? g : recentFor(dir2)?.graph };
-  };
-  const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
-  async function mapTool(args, withMap) {
-    const picked = target(args.cwd, args.graph);
-    const { cwd } = picked;
-    let graph = picked.graph;
-    let r = await readMap(cwd, graph, withMap);
-    if (r.kind === "absent" && graph !== void 0 && typeof args.graph !== "string") {
-      graph = void 0;
-      r = await readMap(cwd, void 0, withMap);
-    }
-    const selection = { cwd, picked: given(args.cwd), graph: r.kind === "absent" && typeof args.graph !== "string" ? null : graph ?? "" };
-    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, r.kind === "absent") };
-    const failed = (message, isError) => ({
-      content: [{ type: "text", text: message }],
-      structuredContent: { ...base, live: false, open: true, error: message },
-      ...isError ? { isError: true } : {}
-    });
-    if (r.kind === "absent")
-      return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${r.message}`, false);
-    if (r.kind === "error")
-      return failed(r.message, true);
-    if (r.kind === "status")
-      return { content: [{ type: "text", text: r.text }], structuredContent: { ...base, status: r.text } };
-    const { map } = r;
-    return {
-      content: [{ type: "text", text: `Map data for ${cwd}${graph ? ` (graph ${graph})` : ""}: ${map.nodes.length} node${map.nodes.length === 1 ? "" : "s"}.` }],
-      structuredContent: { ...base, live: map.pace === "fast", open: map.pace !== "stop", map }
-    };
-  }
-  async function callTool(name, args) {
-    if (name === "msh") {
-      const cwd = given(args.cwd) ? args.cwd : process.cwd();
-      const argv = Array.isArray(args.args) ? args.args.map(String) : [];
-      const command = commandOf(argv);
-      if (command === "mcp")
-        return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
-      const r = await run(given(args.cwd) ? ["-C", args.cwd, ...argv] : argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0);
-      return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
-    }
-    if (name === "mshr_map")
-      return mapTool(args, false);
-    if (name === MAP_DATA_TOOL)
-      return mapTool(args, true);
-    return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };
-  }
-  return async function handle(msg) {
-    const { id, method } = msg;
-    const params = msg.params ?? {};
-    if (id === void 0 || id === null)
-      return void 0;
-    const ok = (result) => ({ jsonrpc: "2.0", id, result });
-    switch (method) {
-      case "initialize":
-        return ok({
-          protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
-          capabilities: { tools: {}, resources: {} },
-          serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
-          instructions: 'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. Call mshr_map to show the user the run map.'
-        });
-      case "ping":
-        return ok({});
-      case "tools/list":
-        return ok({ tools: TOOLS });
-      case "tools/call": {
-        const name = String(params.name ?? "");
-        return ok(await callTool(name, params.arguments ?? {}));
-      }
-      case "resources/list":
-        return ok({ resources: [{ uri: MAP_VIEW_URI, name: "mshr map", mimeType: MAP_VIEW_MIME, description: "Live run map of an msh task graph" }] });
-      case "resources/templates/list":
-        return ok({ resourceTemplates: [] });
-      case "resources/read":
-        if (!isMapViewUri(params.uri))
-          return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
-        return ok({
-          contents: [
-            {
-              uri: params.uri,
-              mimeType: MAP_VIEW_MIME,
-              text: mapViewHtml(version),
-              _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false }
-            }
-          ]
-        });
-      default:
-        return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${String(method)}` } };
-    }
-  };
-}
-
-// packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync7, readdirSync as readdirSync5, readFileSync as readFileSync19, rmSync as rmSync10, statSync as statSync10 } from "node:fs";
+// packages/claude-code/dist/index.js
+import { existsSync as existsSync12 } from "node:fs";
 import { join as join22 } from "node:path";
-var DIR = () => join22(stateHome(), "sessions");
-var KEEP_MS = 7 * 24 * 3600 * 1e3;
-var sessionOf = (env = process.env) => {
-  const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
-  return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
-};
-var recordPath2 = (session) => join22(DIR(), `${session}.json`);
-function recordCall(session, call, at = Date.now()) {
-  try {
-    mkdirSync7(DIR(), { recursive: true });
-    const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
-    const file5 = recordPath2(session);
-    replaceFile(file5, JSON.stringify(rec) + "\n");
-    for (const f of readdirSync5(DIR())) {
-      const p = join22(DIR(), f);
-      if (at - statSync10(p).mtimeMs > KEEP_MS)
-        rmSync10(p, { force: true });
-    }
-  } catch {
-  }
-}
-function lastCall(session) {
-  try {
-    const r = JSON.parse(readFileSync19(recordPath2(session), "utf8"));
-    return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
-  } catch {
+var AGENT_NAME = "mshr-step";
+var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
+var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
+var TIERS2 = CLIENT_TIERS.claude;
+var FAMILIES = ["haiku", "sonnet", "opus"];
+function agentModel(model) {
+  const c = modelChoice(model, TIERS2);
+  if (!c.model)
     return void 0;
-  }
+  return FAMILIES.find((f) => c.model.toLowerCase().includes(f));
 }
+var AGENT_MD = `---
+name: ${AGENT_NAME}
+description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
+---
 
-// packages/cli/dist/clients.js
-import { existsSync as existsSync14, mkdirSync as mkdirSync8, readFileSync as readFileSync20, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname7, join as join27 } from "node:path";
+${STEP_AGENT_INSTRUCTIONS}`;
+function subagentType(ctx, tier = "default") {
+  const picked = pickSubagent(ctx.subagent, tier);
+  if (picked)
+    return picked;
+  if (existsSync12(join22(ctx.root, AGENT_FILE)))
+    return AGENT_NAME;
+  return "general-purpose";
+}
+function dispatch2(task, ctx) {
+  const model = agentModel(task.model);
+  const tier = model === "haiku" ? "fast" : model === "opus" ? "deep" : "default";
+  if (task.model && task.model !== "default" && !model) {
+    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Claude Code's haiku/sonnet/opus models. Using the lead's default model.`);
+  }
+  return {
+    tool: "Agent",
+    subagent_type: subagentType(ctx, tier),
+    description: subagentTitle(task),
+    ...model ? { model } : {},
+    run_in_background: true,
+    prompt: task.prompt
+  };
+}
+var guide2 = clientGuide("claude-code", `Claude Code: hand agent nodes to subagents so they show up in the session.`, `If your Agent tool lists the ${PLUGIN_AGENT} subagent, add --subagent ${PLUGIN_AGENT} when claiming. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
+   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.`, `model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
+Use --subagent fast=quick,deep=expert,default=regular to pick types per tier (haiku \u2192 fast, opus \u2192 deep, sonnet \u2192 default).
+Missing tiers use the default entry, then the project or built-in agent. --subagent <type> picks one type for every task (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
+dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`);
+var connector2 = {
+  name: "claude-code",
+  description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
+  envMarkers: ["CLAUDECODE"],
+  dispatch: dispatch2,
+  setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
+  plugin: { dir: "plugin", agents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }) },
+  guide: guide2,
+  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
+};
+var dist_default2 = connector2;
+
+// packages/codex/dist/index.js
+import { existsSync as existsSync13 } from "node:fs";
+import { join as join23 } from "node:path";
+var AGENTS2 = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
+var TIERS3 = CLIENT_TIERS.codex;
+var agentFile2 = (name) => `.codex/agents/${name}.toml`;
+function toml(name, effort) {
+  return [
+    `name = "${name}"`,
+    `description = "Runs one step of an msh task graph and records the result with msh done.${effort ? ` Reasoning effort: ${effort}.` : ""}"`,
+    ...effort ? [`model_reasoning_effort = "${effort}"`] : [],
+    `developer_instructions = """`,
+    STEP_AGENT_INSTRUCTIONS.trimEnd(),
+    `"""`,
+    ""
+  ].join("\n");
+}
+function dispatch3(task, ctx) {
+  const c = modelChoice(task.model, TIERS3);
+  const tier = c.tier ?? "default";
+  const name = AGENTS2[tier];
+  const picked = pickSubagent(ctx.subagent, tier);
+  const own = !picked && existsSync13(join23(ctx.root, agentFile2(name)));
+  return {
+    action: "spawn_agent",
+    agent: picked ?? (own ? name : "worker"),
+    title: subagentTitle(task),
+    ...c.model ? { model: c.model } : {},
+    ...!own && c.effort ? { reasoning_effort: c.effort } : {},
+    message: task.prompt
+  };
+}
+var guide3 = clientGuide("codex", `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`, `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
+   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`, `model: fast \u2192 ${AGENTS2.fast} (low reasoning effort), deep \u2192 ${AGENTS2.deep} (high), default \u2192 ${AGENTS2.default}.
+Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
+Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
+Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`);
+var connector3 = {
+  name: "codex",
+  description: "agent nodes run as Codex subagents, visible as threads in the app and CLI",
+  // CODEX_SANDBOX는 샌드박스 안에서, CODEX_THREAD_ID는 늘 남는다.
+  envMarkers: ["CODEX_SANDBOX", "CODEX_THREAD_ID"],
+  dispatch: dispatch3,
+  setupFiles: () => ({
+    [agentFile2(AGENTS2.default)]: toml(AGENTS2.default),
+    [agentFile2(AGENTS2.fast)]: toml(AGENTS2.fast, TIERS3.fast.effort),
+    [agentFile2(AGENTS2.deep)]: toml(AGENTS2.deep, TIERS3.deep.effort)
+  }),
+  guide: guide3,
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
+};
+var dist_default3 = connector3;
 
 // packages/t3code/dist/index.js
 import { createHash as createHash5 } from "node:crypto";
@@ -17412,7 +17381,7 @@ function providerForClient(client) {
 }
 var DEFAULT_MODELS = { claudeAgent: "claude-opus-5-5", codex: "gpt-6-astra" };
 var EFFORT_OPTIONS = { claudeAgent: "effort", codex: "reasoningEffort" };
-var TIERS = { fast: { effort: "low" }, deep: { effort: "high" } };
+var TIERS4 = { fast: { effort: "low" }, deep: { effort: "high" } };
 var THREAD_ENV = "T3CODE_THREAD_ID";
 function providerFromEnv(env = process.env) {
   if (env.CLAUDECODE)
@@ -17426,7 +17395,7 @@ function selectModel(nodeModel, opts = {}) {
   const env = opts.env ?? process.env;
   const chosen = set(opts.provider) ?? set(env.MSHR_T3_PROVIDER);
   const provider = chosen ?? opts.lead;
-  const c = modelChoice(nodeModel, TIERS);
+  const c = modelChoice(nodeModel, TIERS4);
   const needModel = opts.complete === true || chosen !== void 0 && chosen !== opts.lead;
   const model = c.model ?? set(env.MSHR_T3_MODEL) ?? opts.fallbackModel ?? (needModel && provider && Object.hasOwn(DEFAULT_MODELS, provider) ? DEFAULT_MODELS[provider] : void 0);
   const instanceId2 = opts.complete ? provider : chosen;
@@ -17446,12 +17415,12 @@ function selectModel(nodeModel, opts = {}) {
 }
 
 // packages/t3code/dist/workflow.js
-import { homedir as homedir3 } from "node:os";
-import { join as join23 } from "node:path";
+import { homedir as homedir2 } from "node:os";
+import { join as join24 } from "node:path";
 var WORKFLOW_NAME = "mshr";
 var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
 function workflowsDir(env = process.env) {
-  return env.T3CODE_WORKFLOWS?.trim() || join23(homedir3(), ".t3", "workflows");
+  return env.T3CODE_WORKFLOWS?.trim() || join24(homedir2(), ".t3", "workflows");
 }
 function startCommand(root, graph = "main") {
   const input = JSON.stringify({ root, graph });
@@ -17702,7 +17671,7 @@ function delegateTarget(sel) {
     ...sel.options ? { options: sel.options } : {}
   };
 }
-function dispatch(task, ctx) {
+function dispatch4(task, ctx) {
   const env = ctx.env ?? process.env;
   const lead = providerForClient(ctx.leadClient) ?? (ctx.leadClient === void 0 ? providerFromEnv(env) : void 0);
   const pick = { provider: ctx.provider, lead, env };
@@ -17743,218 +17712,32 @@ If \`msh\` is not found in your shell, run it as: ${msh}
   };
 }
 var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running. If a child ended with a question, its node is back in the graph: answer it with the msh answer command shown by msh next --all, then claim again.";
-var guide = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
+var guide4 = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
 If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`, `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`, `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
 To run the children on another provider, add --provider <id> (from orchestrator_capabilities, e.g. codex or claudeAgent); a provider without a known default model also needs MSHR_T3_MODEL.
 The workflow driver adds --workflow to next --all to request a complete dispatch.selection.
 Children never get more permission than this thread, and their shells do not have msh's environment: the prompt carries -C/-g and a fallback way to run msh.`, waitHint);
-var connector = {
+var connector4 = {
   name: "t3code",
   description: "agent nodes run as T3 Code delegated threads (delegate_task), visible as tabs beside this thread",
   envMarkers: [THREAD_ENV],
-  dispatch,
+  dispatch: dispatch4,
   // 설치할 파일이 없다: delegate_task는 T3 안의 모든 에이전트에게 이미 있다.
   setupFiles: () => ({}),
-  guide,
+  guide: guide4,
   hint: (n) => n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel.` : "Call delegate_task with dispatch.arguments as given.",
   waitHint,
   leadSleeps: true
-};
-var dist_default = connector;
-
-// packages/antigravity/dist/index.js
-import { existsSync as existsSync11 } from "node:fs";
-import { join as join24 } from "node:path";
-var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
-var TIERS2 = { fast: { model: "flash" }, deep: { model: "pro" } };
-var BUILTIN = "self";
-var agentFile = (name) => `.agents/agents/${name}.md`;
-var MODEL_TIERS2 = ["fast", "deep"];
-function agentProfile(model) {
-  const choice = modelChoice(model, TIERS2);
-  const parts = choice.model?.toLowerCase().split("/").pop()?.split(/[^a-z0-9]+/);
-  const tier = choice.tier ?? MODEL_TIERS2.find((tier2) => parts?.includes(TIERS2[tier2].model)) ?? "default";
-  return { tier, name: AGENTS[tier], model: tier === "default" ? void 0 : TIERS2[tier].model };
-}
-function agentMd(name, model) {
-  return [
-    "---",
-    `name: ${name}`,
-    `description: Runs one step of an msh (mshr) task graph and records the result with msh done.${model ? ` Uses the ${model} model tier.` : ""}`,
-    // 리드가 노드마다 띄우는 용도: 사람이 대화 상대로 고를 일은 없다.
-    "mainAgent: false",
-    "subagent: true",
-    "tools: [read_file, edit_file, write_file, run_command, manage_task]",
-    ...model ? [`model: ${model}`] : [],
-    "---",
-    "",
-    STEP_AGENT_INSTRUCTIONS
-  ].join("\n");
-}
-function dispatch2(task, ctx) {
-  const { tier, name, model } = agentProfile(task.model);
-  if (task.model && task.model !== "default" && !model) {
-    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Antigravity's flash/pro tiers. Using the default (inherit) tier.`);
-  }
-  const picked = pickSubagent(ctx.subagent, tier);
-  const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
-  const own = !picked && existsSync11(join24(ctx.root, agentFile(name)));
-  return {
-    tool: "invoke_subagent",
-    agent: picked ?? (own ? name : BUILTIN),
-    title: subagentTitle(task),
-    // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
-    workspace: "inherit",
-    ...!own && !exactTier && model ? { model } : {},
-    prompt: task.prompt
-  };
-}
-var definitions = (path2) => ({
-  [path2(AGENTS.default)]: agentMd(AGENTS.default),
-  [path2(AGENTS.fast)]: agentMd(AGENTS.fast, TIERS2.fast.model),
-  [path2(AGENTS.deep)]: agentMd(AGENTS.deep, TIERS2.deep.model)
-});
-var invokeHint = "Call invoke_subagent once with a Subagents array. For each task, set TypeName to dispatch.agent, Role to dispatch.title, Workspace to dispatch.workspace and Prompt to dispatch.prompt verbatim.";
-var guide2 = clientGuide("antigravity", `Antigravity: hand agent nodes to subagents so they show up in the subagent panel (app) and /agents (CLI).`, invokeHint, `model: fast \u2192 ${AGENTS.fast} (flash), deep \u2192 ${AGENTS.deep} (pro), default \u2192 ${AGENTS.default} (same model as you).
-Install these agents into the project: msh connect antigravity (until then, dispatch falls back to the built-in ${BUILTIN}).
-To use a plugin agent, pass its exact name as listed with --subagent <name>. This selects that agent for every node in the batch.
-Use --subagent fast=quick,deep=expert,default=regular to select definitions by tier. An exact match supplies its model.
-A missing tier uses the default entry, then the project agent or self. For a single name, a default fallback or self, dispatch.model records the requested tier.
-Subagents inherit your command permissions and sandbox, so msh must be allowed to run and to write .mshr/ in the project.`);
-var connector2 = {
-  name: "antigravity",
-  description: "agent nodes run as Antigravity subagents, visible in the app's subagent panel and /agents",
-  envMarkers: ["ANTIGRAVITY_AGENT"],
-  dispatch: dispatch2,
-  setupFiles: () => definitions(agentFile),
-  // Claude Code도 plugin/agents/*.md를 읽는데 형식(tools 이름 등)이 달라, Antigravity 플러그인은 폴더를 따로 쓴다.
-  plugin: { dir: "plugin-antigravity", agents: () => definitions((name) => `${name}.md`) },
-  guide: guide2,
-  hint: () => invokeHint
-};
-var dist_default2 = connector2;
-
-// packages/claude-code/dist/index.js
-import { existsSync as existsSync12 } from "node:fs";
-import { join as join25 } from "node:path";
-var AGENT_NAME = "mshr-step";
-var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
-var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
-var TIERS3 = CLIENT_TIERS.claude;
-var FAMILIES = ["haiku", "sonnet", "opus"];
-function agentModel(model) {
-  const c = modelChoice(model, TIERS3);
-  if (!c.model)
-    return void 0;
-  return FAMILIES.find((f) => c.model.toLowerCase().includes(f));
-}
-var AGENT_MD = `---
-name: ${AGENT_NAME}
-description: Runs one step of an msh (mshr) task graph. The lead starts one per ready agent node with the prompt from msh next --all; the step records its own result with msh done.
----
-
-${STEP_AGENT_INSTRUCTIONS}`;
-function subagentType(ctx, tier = "default") {
-  const picked = pickSubagent(ctx.subagent, tier);
-  if (picked)
-    return picked;
-  if (existsSync12(join25(ctx.root, AGENT_FILE)))
-    return AGENT_NAME;
-  return "general-purpose";
-}
-function dispatch3(task, ctx) {
-  const model = agentModel(task.model);
-  const tier = model === "haiku" ? "fast" : model === "opus" ? "deep" : "default";
-  if (task.model && task.model !== "default" && !model) {
-    ctx.onNotice?.(`Model "${task.model}" could not be mapped to Claude Code's haiku/sonnet/opus models. Using the lead's default model.`);
-  }
-  return {
-    tool: "Agent",
-    subagent_type: subagentType(ctx, tier),
-    description: subagentTitle(task),
-    ...model ? { model } : {},
-    run_in_background: true,
-    prompt: task.prompt
-  };
-}
-var guide3 = clientGuide("claude-code", `Claude Code: hand agent nodes to subagents so they show up in the session.`, `If your Agent tool lists the ${PLUGIN_AGENT} subagent, add --subagent ${PLUGIN_AGENT} when claiming. For every task in "tasks", call the Agent tool with the fields of its "dispatch" (subagent_type, description,
-   model when present, run_in_background, prompt). Send all of these Agent calls in ONE message so they run in parallel.`, `model: fast \u2192 haiku, deep \u2192 opus, default \u2192 same model as you.
-Use --subagent fast=quick,deep=expert,default=regular to pick types per tier (haiku \u2192 fast, opus \u2192 deep, sonnet \u2192 default).
-Missing tiers use the default entry, then the project or built-in agent. --subagent <type> picks one type for every task (the mshr plugin ships ${PLUGIN_AGENT}). Without it,
-dispatch uses the project's ${AGENT_NAME} (msh connect claude-code installs it), else general-purpose.`);
-var connector3 = {
-  name: "claude-code",
-  description: "agent nodes run as Claude Code subagents (Agent tool), visible in the session",
-  envMarkers: ["CLAUDECODE"],
-  dispatch: dispatch3,
-  setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
-  plugin: { dir: "plugin", agents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }) },
-  guide: guide3,
-  hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
-};
-var dist_default3 = connector3;
-
-// packages/codex/dist/index.js
-import { existsSync as existsSync13 } from "node:fs";
-import { join as join26 } from "node:path";
-var AGENTS2 = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
-var TIERS4 = CLIENT_TIERS.codex;
-var agentFile2 = (name) => `.codex/agents/${name}.toml`;
-function toml(name, effort) {
-  return [
-    `name = "${name}"`,
-    `description = "Runs one step of an msh task graph and records the result with msh done.${effort ? ` Reasoning effort: ${effort}.` : ""}"`,
-    ...effort ? [`model_reasoning_effort = "${effort}"`] : [],
-    `developer_instructions = """`,
-    STEP_AGENT_INSTRUCTIONS.trimEnd(),
-    `"""`,
-    ""
-  ].join("\n");
-}
-function dispatch4(task, ctx) {
-  const c = modelChoice(task.model, TIERS4);
-  const tier = c.tier ?? "default";
-  const name = AGENTS2[tier];
-  const picked = pickSubagent(ctx.subagent, tier);
-  const own = !picked && existsSync13(join26(ctx.root, agentFile2(name)));
-  return {
-    action: "spawn_agent",
-    agent: picked ?? (own ? name : "worker"),
-    title: subagentTitle(task),
-    ...c.model ? { model: c.model } : {},
-    ...!own && c.effort ? { reasoning_effort: c.effort } : {},
-    message: task.prompt
-  };
-}
-var guide4 = clientGuide("codex", `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`, `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
-   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
-   reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`, `model: fast \u2192 ${AGENTS2.fast} (low reasoning effort), deep \u2192 ${AGENTS2.deep} (high), default \u2192 ${AGENTS2.default}.
-Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
-Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
-Subagents inherit your sandbox and approval settings, so msh must be allowed to write .mshr/ in the project.`);
-var connector4 = {
-  name: "codex",
-  description: "agent nodes run as Codex subagents, visible as threads in the app and CLI",
-  // CODEX_SANDBOX는 샌드박스 안에서, CODEX_THREAD_ID는 늘 남는다.
-  envMarkers: ["CODEX_SANDBOX", "CODEX_THREAD_ID"],
-  dispatch: dispatch4,
-  setupFiles: () => ({
-    [agentFile2(AGENTS2.default)]: toml(AGENTS2.default),
-    [agentFile2(AGENTS2.fast)]: toml(AGENTS2.fast, TIERS4.fast.effort),
-    [agentFile2(AGENTS2.deep)]: toml(AGENTS2.deep, TIERS4.deep.effort)
-  }),
-  guide: guide4,
-  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
 };
 var dist_default4 = connector4;
 
 // packages/cli/dist/connectors.js
 var CONNECTORS = {
-  [dist_default.name]: dist_default,
-  [dist_default3.name]: dist_default3,
   [dist_default4.name]: dist_default4,
-  [dist_default2.name]: dist_default2
+  [dist_default2.name]: dist_default2,
+  [dist_default3.name]: dist_default3,
+  [dist_default.name]: dist_default
 };
 var CLIENT_NAMES = Object.keys(CONNECTORS).join("|");
 function connectorFor(name) {
@@ -17970,7 +17753,7 @@ function detectClients(env = process.env) {
   return Object.values(CONNECTORS).filter((c) => c.envMarkers.some((k) => env[k])).map((c) => c.name);
 }
 function leadClientOf(env = process.env) {
-  return detectClients(env).find((name) => name !== dist_default.name);
+  return detectClients(env).find((name) => name !== dist_default4.name);
 }
 var CLIENT_ENV = ["MSHR_CLIENT", ...Object.values(CONNECTORS).flatMap((c) => c.envMarkers)];
 function stripClientEnv(env = process.env) {
@@ -17980,7 +17763,374 @@ function stripClientEnv(env = process.env) {
   return child;
 }
 
+// packages/cli/dist/spawn-worker.js
+function spawnWorker(cli, store, plan, warn = () => {
+}) {
+  if (!plan)
+    return;
+  const worker = workerStatus(store);
+  if ("warning" in worker)
+    warn(`worker not started: ${worker.warning}`);
+  if (worker.kind !== "free")
+    return;
+  const args = [cli, "-C", store.root, "-g", store.graph ?? "main", "__worker", plan];
+  spawn2(process.execPath, args, { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
+}
+
+// packages/cli/dist/recent.js
+import { closeSync as closeSync5, mkdirSync as mkdirSync6, openSync as openSync5, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync8 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
+import { join as join25 } from "node:path";
+var MAX = 20;
+var stateHome = () => process.env.MSHR_STATE_DIR || join25(process.env.XDG_STATE_HOME || join25(homedir3(), ".local", "state"), "mshr");
+var file4 = () => join25(stateHome(), "projects.json");
+function load() {
+  try {
+    const list2 = JSON.parse(readFileSync18(file4(), "utf8"));
+    return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
+  } catch {
+    return [];
+  }
+}
+function recentProjects() {
+  return load().filter((p) => isProject(p.path)).sort((a, b) => b.at - a.at);
+}
+var sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function locked(fn) {
+  const lock = `${file4()}.lock`;
+  for (let tries = 0; tries < 50; tries++) {
+    try {
+      closeSync5(openSync5(lock, "wx"));
+    } catch {
+      try {
+        if (Date.now() - statSync8(lock).mtimeMs > 5e3)
+          rmSync9(lock, { force: true });
+      } catch {
+      }
+      sleepSync(20);
+      continue;
+    }
+    try {
+      fn();
+    } finally {
+      rmSync9(lock, { force: true });
+    }
+    return;
+  }
+}
+function recordProject(path2, at = Date.now(), graph) {
+  try {
+    mkdirSync6(stateHome(), { recursive: true });
+    locked(() => {
+      const key = physical(path2);
+      const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
+      replaceFile(file4(), JSON.stringify(list2, null, 1) + "\n");
+    });
+  } catch {
+  }
+}
+function recentFor(dir2) {
+  const root = projectRoot(dir2);
+  if (root === null)
+    return void 0;
+  const hit = recentProjects().find((p) => physical(p.path) === root);
+  if (!hit)
+    return void 0;
+  const live = !hit.graph || Store.has(root, hit.graph);
+  return live ? hit : { path: hit.path, at: hit.at };
+}
+
+// packages/cli/dist/mcp.js
+var CWD_PROP = {
+  type: "string",
+  description: "Absolute path of the project directory that holds (or will hold) .mshr/. Defaults to the server's working directory."
+};
+var GRAPH_PROP = {
+  type: "string",
+  description: 'Named graph (msh -g <name>). "" for the default graph. Leave out to show the graph last used in that project.'
+};
+var svg = (text3) => `data:image/svg+xml;base64,${Buffer.from(text3).toString("base64")}`;
+var ICONS = [{ src: svg(APP_ICON), mimeType: "image/svg+xml" }];
+var mapMeta = {
+  ui: { resourceUri: MAP_VIEW_URI },
+  // ChatGPT·Codex 앱: 왼쪽 사이드바에 앱으로 띄운다 (Plugin Extensions의 global 진입점).
+  // 사이드바에서 열 때는 인자가 {}로 온다: 마지막으로 쓴 프로젝트를 보여 준다.
+  "openai/ui": { entrypoints: [{ type: "global" }] },
+  // Antigravity 앱: 대화 옆 패널(aux_pane, 에이전트가 다시 부르면 열린 탭을 갱신)과 왼쪽 Plugins의 전체 화면(global).
+  "com.google.antigravity/ui": { entrypoints: [{ type: "aux_pane", title: "mshr map" }, { type: "global", title: "mshr map" }] },
+  "ui/resourceUri": MAP_VIEW_URI,
+  "openai/outputTemplate": MAP_VIEW_URI,
+  "openai/widgetAccessible": true
+};
+var TOOLS = [
+  {
+    name: "msh",
+    title: "Run an msh command",
+    description: 'Run the msh task graph CLI in a project directory and return its output. Pass the arguments after `msh`, for example ["plan","mshr.yaml"], ["run"], ["wait","--timeout","60"], ["next"], ["done","review","--claim","<token>","--summary","..."], ["status"]. Read ["skill"] to plan and dispatch work, or ["skill","inspect"] to inspect an existing graph. Long-running commands (wait) block up to their timeout.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        args: { type: "array", items: { type: "string" }, description: "Arguments after msh." },
+        cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds (or will hold) .mshr/. Always pass it: the server's own working directory is usually not the project." },
+        input: { type: "string", description: `Text for the command's standard input, e.g. the graph YAML or JSON for ["plan","-"].` }
+      },
+      required: ["args"]
+    }
+  },
+  {
+    name: "mshr_map",
+    title: "Show the msh run map",
+    description: "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. Returns the node statuses as text too.",
+    inputSchema: { type: "object", properties: { cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds .mshr/. Defaults to the project used last." }, graph: GRAPH_PROP } },
+    annotations: { title: "mshr map", readOnlyHint: true },
+    icons: ICONS,
+    _meta: mapMeta
+  },
+  {
+    name: MAP_DATA_TOOL,
+    title: "Read the msh run map data",
+    description: "Map data for the mshr map screen. The screen calls it itself; agents should call mshr_map instead.",
+    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP } },
+    annotations: { title: "mshr map data", readOnlyHint: true },
+    // 화면만 부르는 도구: MCP Apps의 visibility와 OpenAI의 private 표시로 모델에게서 숨긴다.
+    _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true }
+  },
+  {
+    name: MAP_REPLY_TOOL,
+    title: "Record the user's reply",
+    description: "Records what the user pressed or typed on the mshr map screen. Only the screen calls it, after the user acts. Agents must never call it: use msh answer, msh approve or msh reject to pass on what the user told you.",
+    inputSchema: {
+      type: "object",
+      properties: { cwd: CWD_PROP, graph: GRAPH_PROP, plan: { type: "string" }, reply: { type: "object" } },
+      required: ["cwd", "graph", "plan", "reply"]
+    },
+    annotations: { title: "mshr reply", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true }
+  }
+];
+async function serveMcp(cli, version) {
+  const run = (args, cwd, timeoutMs, input, peek = false) => new Promise((done) => {
+    const env = peek ? { ...process.env, MSHR_NO_TRACE: "1" } : process.env;
+    const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err ? typeof err.code === "number" ? err.code : 1 : 0;
+      done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
+    });
+    child.stdin?.on("error", () => {
+    });
+    child.stdin?.end(input ?? "");
+  });
+  const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader(), reply: createReplier((store, plan) => spawnWorker(cli, store, plan)) });
+  const rl = createInterface({ input: process.stdin });
+  for await (const line of rl) {
+    if (line.trim() === "")
+      continue;
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
+      continue;
+    }
+    void handler(msg).then((reply) => reply && send(reply));
+  }
+}
+function createInProcessMapReader() {
+  const stores = /* @__PURE__ */ new Map();
+  return (cwd, graph, withMap) => {
+    try {
+      const dir2 = resolve10(cwd);
+      if (!statSync9(dir2).isDirectory())
+        return { kind: "error", message: `not a directory: ${dir2}` };
+      const root = projectRoot(dir2);
+      const name = graph && graph !== "main" ? graph : void 0;
+      if (root === null || !Store.has(root, name)) {
+        if (root !== null)
+          stores.delete(`${root}\0${name ?? ""}`);
+        return { kind: "absent", message: missingGraphMessage(root, name) };
+      }
+      const key = `${root}\0${name ?? ""}`;
+      let store = stores.get(key);
+      if (!store) {
+        store = new Store(root, name ?? null);
+        if (stores.size >= 64)
+          stores.delete(stores.keys().next().value);
+        stores.set(key, store);
+      }
+      const events = store.events();
+      if (!withMap)
+        return { kind: "status", text: renderStatus(deriveState(events), events, name ?? "") };
+      const map = buildMapData(events, store.graph);
+      return map ? { kind: "map", map } : { kind: "absent", message: `no graph: ${mshCommand("plan", name ?? "")} first` };
+    } catch (error) {
+      return { kind: "error", message: clip3(error instanceof Error ? error.message : String(error), 4e3) };
+    }
+  };
+}
+var clip3 = (s, max) => s.length <= max ? s : `\u2026${s.slice(s.length - max)}`;
+var parseJson2 = (s) => {
+  try {
+    return s.trim() ? JSON.parse(s) : null;
+  } catch {
+    return null;
+  }
+};
+var text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join("\n") || `(exit ${r.code})`;
+function commandMapReader(run) {
+  return async (cwd, graph, withMap) => {
+    const args = ["-C", cwd, ...graph ? ["-g", graph] : [], ...withMap ? ["map", "--json"] : ["status"]];
+    const r = await run(args, cwd, 3e4, void 0, true);
+    if (r.code === USAGE_EXIT)
+      return { kind: "absent", message: text2(r).split("\n")[0].replace(/^msh: /, "") };
+    if (!withMap)
+      return r.code === 0 ? { kind: "status", text: text2(r) } : { kind: "error", message: clip3(text2(r), 4e3) };
+    const map = parseJson2(r.code === 0 ? r.stdout : "");
+    if (Array.isArray(map?.nodes))
+      return { kind: "map", map };
+    const why = r.code === 0 ? "unreadable output" : `exit ${r.code}${r.stderr.trim() ? `: ${clip3(r.stderr.trim(), 2e3)}` : ""}`;
+    return { kind: "error", message: `Could not build the map (${why})` };
+  };
+}
+function mcpHandler({ version, run, readMap = commandMapReader(run), reply }) {
+  const given = (cwd) => typeof cwd === "string" && cwd !== "";
+  const target = (cwd, graph) => {
+    const chosen = typeof graph === "string";
+    const g = chosen && graph !== "" ? graph : void 0;
+    const dir2 = given(cwd) ? cwd : recentProjects()[0]?.path ?? process.cwd();
+    return { cwd: dir2, graph: chosen ? g : recentFor(dir2)?.graph };
+  };
+  const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
+  async function mapTool(args, withMap) {
+    const picked = target(args.cwd, args.graph);
+    const { cwd } = picked;
+    let graph = picked.graph;
+    let r = await readMap(cwd, graph, withMap);
+    if (r.kind === "absent" && graph !== void 0 && typeof args.graph !== "string") {
+      graph = void 0;
+      r = await readMap(cwd, void 0, withMap);
+    }
+    const selection = { cwd, picked: given(args.cwd), graph: r.kind === "absent" && typeof args.graph !== "string" ? null : graph ?? "" };
+    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, r.kind === "absent") };
+    const failed = (message, isError) => ({
+      content: [{ type: "text", text: message }],
+      structuredContent: { ...base, live: false, open: true, error: message },
+      ...isError ? { isError: true } : {}
+    });
+    if (r.kind === "absent")
+      return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${r.message}`, false);
+    if (r.kind === "error")
+      return failed(r.message, true);
+    if (r.kind === "status")
+      return { content: [{ type: "text", text: r.text }], structuredContent: { ...base, status: r.text } };
+    const { map } = r;
+    return {
+      content: [{ type: "text", text: `Map data for ${cwd}${graph ? ` (graph ${graph})` : ""}: ${map.nodes.length} node${map.nodes.length === 1 ? "" : "s"}.` }],
+      structuredContent: { ...base, live: map.pace === "fast", open: map.pace !== "stop", map }
+    };
+  }
+  async function callTool(name, args) {
+    if (name === "msh") {
+      const cwd = given(args.cwd) ? args.cwd : process.cwd();
+      const argv = Array.isArray(args.args) ? args.args.map(String) : [];
+      const command = commandOf(argv);
+      if (command === "mcp")
+        return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
+      if (command === "map" && argv.includes("--serve"))
+        return { content: [{ type: "text", text: "msh map --serve keeps running; call mshr_map to show the map in this app" }], isError: true };
+      const r = await run(given(args.cwd) ? ["-C", args.cwd, ...argv] : argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : void 0);
+      return { content: [{ type: "text", text: text2(r) }], ...r.code !== 0 ? { isError: true } : {} };
+    }
+    if (name === "mshr_map")
+      return mapTool(args, false);
+    if (name === MAP_DATA_TOOL)
+      return mapTool(args, true);
+    if (name === MAP_REPLY_TOOL && reply) {
+      const { status, message } = reply(args);
+      return { content: [{ type: "text", text: message }], structuredContent: { reply: status }, ...status === "failed" ? { isError: true } : {} };
+    }
+    return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };
+  }
+  return async function handle(msg) {
+    const { id, method } = msg;
+    const params = msg.params ?? {};
+    if (id === void 0 || id === null)
+      return void 0;
+    const ok = (result) => ({ jsonrpc: "2.0", id, result });
+    switch (method) {
+      case "initialize":
+        return ok({
+          protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
+          capabilities: { tools: {}, resources: {} },
+          serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
+          instructions: 'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. Call mshr_map to show the user the run map.'
+        });
+      case "ping":
+        return ok({});
+      case "tools/list":
+        return ok({ tools: TOOLS });
+      case "tools/call": {
+        const name = String(params.name ?? "");
+        return ok(await callTool(name, params.arguments ?? {}));
+      }
+      case "resources/list":
+        return ok({ resources: [{ uri: MAP_VIEW_URI, name: "mshr map", mimeType: MAP_VIEW_MIME, description: "Live run map of an msh task graph" }] });
+      case "resources/templates/list":
+        return ok({ resourceTemplates: [] });
+      case "resources/read":
+        if (!isMapViewUri(params.uri))
+          return { jsonrpc: "2.0", id, error: { code: -32002, message: `unknown resource: ${String(params.uri)}` } };
+        return ok({
+          contents: [
+            {
+              uri: params.uri,
+              mimeType: MAP_VIEW_MIME,
+              text: mapViewHtml(version),
+              _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false }
+            }
+          ]
+        });
+      default:
+        return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${String(method)}` } };
+    }
+  };
+}
+
+// packages/cli/dist/trace.js
+import { mkdirSync as mkdirSync7, readdirSync as readdirSync5, readFileSync as readFileSync19, rmSync as rmSync10, statSync as statSync10 } from "node:fs";
+import { join as join26 } from "node:path";
+var DIR = () => join26(stateHome(), "sessions");
+var KEEP_MS = 7 * 24 * 3600 * 1e3;
+var sessionOf = (env = process.env) => {
+  const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
+  return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
+};
+var recordPath2 = (session) => join26(DIR(), `${session}.json`);
+function recordCall(session, call, at = Date.now()) {
+  try {
+    mkdirSync7(DIR(), { recursive: true });
+    const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
+    const file5 = recordPath2(session);
+    replaceFile(file5, JSON.stringify(rec) + "\n");
+    for (const f of readdirSync5(DIR())) {
+      const p = join26(DIR(), f);
+      if (at - statSync10(p).mtimeMs > KEEP_MS)
+        rmSync10(p, { force: true });
+    }
+  } catch {
+  }
+}
+function lastCall(session) {
+  try {
+    const r = JSON.parse(readFileSync19(recordPath2(session), "utf8"));
+    return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
 // packages/cli/dist/clients.js
+import { existsSync as existsSync14, mkdirSync as mkdirSync8, readFileSync as readFileSync20, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname7, join as join27 } from "node:path";
 function dispatchContext(root, client, opts) {
   const ctx = { root, leadClient: leadClientOf() };
   if (opts.subagent !== void 0) {
@@ -17989,18 +18139,18 @@ function dispatchContext(root, client, opts) {
     } catch (error) {
       throw new UsageError(error.message);
     }
-    if (client === dist_default.name)
+    if (client === dist_default4.name)
       throw new UsageError("--client t3code uses --provider <instance id>, not --subagent");
   }
   if (opts.provider !== void 0) {
     ctx.provider = opts.provider.trim();
     if (!ctx.provider)
       throw new UsageError("--provider needs a provider instance id");
-    if (client !== dist_default.name)
+    if (client !== dist_default4.name)
       throw new UsageError("--provider is only used with --client t3code");
   }
   if (opts.workflow) {
-    if (client !== dist_default.name)
+    if (client !== dist_default4.name)
       throw new UsageError("--workflow is only used with --client t3code");
     ctx.includeSelection = true;
   }
@@ -18099,8 +18249,8 @@ function connect(given, opts, out) {
   }
   const root = projectRoot(process.cwd()) ?? process.cwd();
   if (opts.workflow) {
-    if (connector5.name !== dist_default.name)
-      throw new UsageError(`--workflow is a T3 Code feature: ${mshCommand(`connect ${dist_default.name} --workflow`)}`);
+    if (connector5.name !== dist_default4.name)
+      throw new UsageError(`--workflow is a T3 Code feature: ${mshCommand(`connect ${dist_default4.name} --workflow`)}`);
     return connectT3Workflow(root, replace, out);
   }
   const files = writeSetupFiles(root, connector5.setupFiles(), replace);
@@ -18116,7 +18266,7 @@ function connectT3Workflow(root, replace, out) {
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
-    file5.state === "kept" ? `kept ${path2} (it differs from the one msh writes; ${mshCommand(`connect ${dist_default.name} --workflow --replace`)} overwrites it)` : `${file5.state} ${path2}`,
+    file5.state === "kept" ? `kept ${path2} (it differs from the one msh writes; ${mshCommand(`connect ${dist_default4.name} --workflow --replace`)} overwrites it)` : `${file5.state} ${path2}`,
     "",
     "1. Turn on Settings \u2192 Labs \u2192 Workflows in T3 Code (workflows are a T3 Labs feature).",
     `2. Start a run for this project:  ${start}`,
@@ -18124,7 +18274,7 @@ function connectT3Workflow(root, replace, out) {
     "3. Follow it under Open workflows; a failed node shows up under Needs you (continue after fixing it, or stop).",
     "The graph state stays in .mshr/: msh status and msh map show the same run. Do not drive the same graph from a lead at the same time."
   ];
-  out(lines.join("\n"), { client: dist_default.name, experimental: true, workflow: { path: path2, state: file5.state, start } });
+  out(lines.join("\n"), { client: dist_default4.name, experimental: true, workflow: { path: path2, state: file5.state, start } });
   return 0;
 }
 
@@ -18140,6 +18290,12 @@ function claimOf2({ values, command }) {
   if (values.claim === void 0 && process.env.MSHR_MEMBER)
     throw new UsageError(`${mshCommand(command)} from a member needs --claim <token> of the task it holds`);
   return values.claim;
+}
+function detailFrom({ context, option, recommend }) {
+  if (recommend !== void 0 && !(Number(recommend) >= 1 && Number(recommend) <= (option?.length ?? 0) && Number.isInteger(Number(recommend)))) {
+    throw new UsageError("--recommend takes the number of one of the --option values (1 is the first)");
+  }
+  return { context, options: option, ...recommend !== void 0 ? { recommended: Number(recommend) - 1 } : {} };
 }
 var waitSeconds = (values) => Number(values.timeout ?? TALK_WAIT_SECONDS);
 async function waitInbox(store, claim, seconds, out) {
@@ -18164,11 +18320,11 @@ var askFromStep = async (context) => {
   const text3 = body(context);
   const claim = claimOf2(context);
   if (!rest[0] || !text3 || !claim) {
-    throw new UsageError(`usage: ${mshCommand("ask")} lead|user|<step> "question"|--file f --claim <token> [--wait | --hand-back], or ${mshCommand("ask")} --role <r> "question" [--as me] [--wait]`);
+    throw new UsageError(`usage: ${mshCommand("ask")} lead|user|<step> "question"|--file f --claim <token> [--context "..."] [--option "..."]... [--recommend n] [--wait | --hand-back], or ${mshCommand("ask")} --role <r> "question" [--as me] [--wait]`);
   }
   if (values.wait && values["hand-back"])
     throw new UsageError("give either --wait or --hand-back, not both");
-  const sent = sendMessage(store, rest[0], text3, { token: claim, question: true, handBack: values["hand-back"] });
+  const sent = sendMessage(store, rest[0], text3, { token: claim, question: true, handBack: values["hand-back"], ...detailFrom(values) });
   const [target] = sent.to;
   const redirected = sent.forLead && target !== "lead" && target !== "user" ? `nobody is working on ${target} now, so the question went to the lead. ` : "";
   if (values["hand-back"]) {
@@ -18201,7 +18357,7 @@ var talkCommandHandlers = {
       throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token>]`);
     const claim = claimOf2(context);
     const r = answerMessage(requireStore2(), id, text3, claim);
-    const next = claim !== void 0 ? "" : r.handedBack ? ` ${r.asker} can be handed out again and its next worker gets the answer. next: ${mshCommand("wait")}` : ` If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer. next: ${mshCommand("wait")}`;
+    const next = claim !== void 0 ? "" : r.handedBack ? ` ${r.asker} can be handed out again and its next worker gets the answer. next: ${mshCommand("wait")}` : ` ${LATE_ANSWER} next: ${mshCommand("wait")}`;
     out(`answered ${r.asker}'s question ${id}.${next}`, { ok: true, ...r });
     return 0;
   },
@@ -19142,8 +19298,8 @@ var inspectionCommands = {
 };
 
 // packages/cli/dist/commands-graph.js
-import { spawn as spawn2 } from "node:child_process";
-import { readFileSync as readFileSync23, writeFileSync as writeFileSync12 } from "node:fs";
+import { spawn as spawn3 } from "node:child_process";
+import { readFileSync as readFileSync24, writeFileSync as writeFileSync12 } from "node:fs";
 import { constants } from "node:os";
 import { join as join29, relative as relative4, resolve as resolve13 } from "node:path";
 var import_yaml3 = __toESM(require_dist(), 1);
@@ -19275,6 +19431,227 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
     warnings
   });
   return 0;
+}
+
+// packages/cli/dist/help.js
+import { existsSync as existsSync15, readFileSync as readFileSync23 } from "node:fs";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync23(new URL("../package.json", import.meta.url), "utf8")).version;
+function skillPath(part) {
+  const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
+  if (part && !/^[a-z][a-z0-9-]*$/.test(part))
+    throw missingSection();
+  const file5 = part === "inspect" ? "inspect-task-graph/SKILL.md" : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
+  for (const base of ["../skill/", "../skills/", "../../../skills/"]) {
+    const path2 = fileURLToPath3(new URL(base + file5, import.meta.url));
+    if (existsSync15(path2))
+      return path2;
+  }
+  throw part ? missingSection() : new UsageError("SKILL.md not found in this installation");
+}
+function buildHelp(version) {
+  return `msh ${version}: task graph runtime for AI agents
+
+Plan
+  msh init                     create .mshr/ state directory
+  msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
+                               --strict rejects unknown node fields
+  msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
+  msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
+
+Edit (applied atomically; only changed nodes and their descendants re-run)
+  msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
+               [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
+               [--env-inputs NAME]... [--fingerprint exit] [--replace]
+  msh rm <id>...               remove nodes (a running one is stopped)
+  msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
+  msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
+  msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
+                               feedback for the retry (e.g. why the last attempt failed)
+  msh patch [file|-] [--dry-run]   apply a YAML or JSON list of add, replace, rewire, remove, or rerun ops
+                               --dry-run previews the changes to the loaded graph
+
+Run
+  msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
+                               --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
+  msh stop                     stop everything msh is running and hold the graph; msh run continues it
+                               (members and subagents keep their nodes; stop those yourself)
+  msh stop <id>...             stop only these running nodes; they count as failed until msh rerun or msh run
+  msh wait [--timeout 60]      block until the agent is needed (a node to hand out, a failure, a worker's question, ...)
+  msh next [id]                claim one ready node for the lead to perform
+  msh next [id] --client <client> --json   get one worker assignment in task.dispatch
+  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+                               start one worker per returned dispatch; each worker records its own result
+                               --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
+                               T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
+  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
+                               finish a node you claimed (msh next and msh work print the exact command)
+  msh fail <id> --claim <token> [--reason s | --file f]
+  msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
+  msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
+  msh ask lead|user|<step> "question" --claim <token> [--wait [--timeout 90] | --hand-back]   (a worker) ask while working on a step
+                               [--context "..."] [--option "..."]... [--recommend <n>]   what the answer depends on, the choices, and the one you suggest (1 = first)
+                               user: the user answers on the run map, or the lead asks them and passes on the answer. A question to a step nobody works on goes to the lead
+                               --hand-back puts the step back; it is handed out again, with the answer, once someone answers
+  msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
+  msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
+  msh inbox [--claim <token> [--wait]]   unread messages and the steps being worked on now; without --claim, everything sent to the lead
+  msh hand-back <id> --claim <token>   stop waiting for an answer and put the step back until it is answered
+  msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
+
+Org (teams own features; members are interactive agent sessions in a team, with roles)
+  msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
+  msh team merge <name> --into <t>   owns, nodes and members move to t (work in progress kept)
+  msh assign <node> --team t [--role r] | --lead      route an agent node
+  msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"]
+               [--term tmux|cmux|herdr|orca|./adapter.mjs]
+  msh members [down [--team t] [name...]]
+  msh move <member> --team t [--role r]   (after its current node, if busy)
+  msh org                      teams, members, workload and signals for the lead
+  msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
+  msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
+  msh work --as <member> [--session id] [--team t --role r]   (inside a member session) wait for and claim your next node
+                               (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
+  msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
+  msh release <id>...          put claimed nodes back in the queue
+  msh release <id> --claim <token>  release only that assignment
+  msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
+  msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
+  msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
+                               (only those: live members and runs are not touched)
+  msh gc [--dry-run] [--kept] [--days 7]   prune old cache entries, stale run files, and orphaned git refs
+                               (--kept also removes refs/mshr/kept/*, the saved unapplied work)
+
+Setup
+  msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
+                               references: teams, clients, node-fields, dynamic-work, runners, graph-state
+  msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
+  msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
+  msh projects                 projects where msh was used lately, with the graph last used there
+  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
+
+Inspect
+  msh resume                   read the current handoff and suggested next action
+  msh doctor                   check changed files against inputs and inspect cache risks
+  msh impact --rerun <id>      preview which nodes a rerun would affect
+  msh status                   one-screen summary
+  msh show <id> [--log]        node details / raw output
+  msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
+  msh graph                    Mermaid flowchart with node status
+  msh map [--out file|-] [--open]   write the run map (graph, timeline, attempts) as one HTML page
+  msh map --serve [--open]     serve the live map on this computer; the user can answer questions and approvals on it (runs until stopped)
+  msh export [file]            write the current graph (after edits) as YAML
+
+Most commands accept --json. msh <command> --help shows just that command.`;
+}
+var HELP = buildHelp(VERSION);
+function helpFor(command) {
+  const lines = HELP.split("\n");
+  const picked = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!new RegExp(`\\bmsh ${command}\\b`).test(line))
+      continue;
+    picked.push(line);
+    while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]) && !/^\s+msh /.test(lines[i + 1]))
+      picked.push(lines[++i]);
+  }
+  if (picked.length === 0)
+    return HELP;
+  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
+}
+
+// packages/cli/dist/serve.js
+import { createHash as createHash6, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
+var MAX_BODY = 64 * 1024;
+var digest = (text3) => createHash6("sha256").update(text3).digest();
+async function serveMap(store, version, reply, idle) {
+  const key = randomBytes2(24).toString("base64url");
+  const expected = digest(`Bearer ${key}`);
+  const fixed = { cwd: store.root, graph: store.graph ?? "" };
+  const handler = mcpHandler({
+    version,
+    reply,
+    readMap: createInProcessMapReader(),
+    run: async () => ({ code: 1, stdout: "", stderr: "not available here" })
+  });
+  const page = mapServedHtml(version);
+  let timer;
+  const touch = () => {
+    clearTimeout(timer);
+    if (idle)
+      timer = setTimeout(idle.stop, idle.ms).unref();
+  };
+  async function handle(req, res) {
+    const send = (status, type, body3) => {
+      res.writeHead(status, {
+        "content-type": type,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "referrer-policy": "no-referrer",
+        "cross-origin-resource-policy": "same-origin",
+        "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      });
+      res.end(body3);
+    };
+    const refuse = (status, why) => send(status, "text/plain; charset=utf-8", why);
+    const host = req.headers.host ?? "";
+    if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host))
+      return refuse(403, "unknown host");
+    if (req.method === "GET" && req.url === "/")
+      return send(200, "text/html; charset=utf-8", page);
+    if (req.url !== "/call")
+      return refuse(404, "not found");
+    if (req.method !== "POST")
+      return refuse(405, "POST only");
+    if (req.headers.origin !== `http://${host}`)
+      return refuse(403, "unknown origin");
+    if (!timingSafeEqual(digest(req.headers.authorization ?? ""), expected))
+      return refuse(401, "open the address msh map --serve printed");
+    touch();
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      if ((size += chunk.length) > MAX_BODY)
+        return refuse(413, "too large");
+      chunks.push(chunk);
+    }
+    let body2;
+    try {
+      body2 = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      return refuse(400, "not JSON");
+    }
+    if (body2?.name !== MAP_DATA_TOOL && body2?.name !== MAP_REPLY_TOOL)
+      return refuse(404, "unknown tool");
+    const answer = await handler({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: body2.name, arguments: { ...body2.arguments, ...fixed } } });
+    const result = answer.result;
+    if (result.structuredContent)
+      delete result.structuredContent.projects;
+    send(200, "application/json", JSON.stringify(result));
+  }
+  const server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent)
+        res.writeHead(500);
+      res.end();
+    });
+  });
+  await new Promise((ready, failed) => server.once("error", failed).listen(0, "127.0.0.1", ready));
+  touch();
+  return {
+    server,
+    url: `http://127.0.0.1:${server.address().port}/#${key}`,
+    close: () => new Promise((done) => {
+      clearTimeout(timer);
+      server.close(() => done());
+      server.closeAllConnections();
+    })
+  };
 }
 
 // packages/cli/dist/commands-graph.js
@@ -19462,15 +19839,16 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, waitingForSlot, signals, messages, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, signals, messages, replies, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
         const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `
-${l}`).join("");
+${l}`).join("") + replies.map((r) => `
+${renderUserReply(r)}`).join("");
         const slot = waitingForSlot.length ? `
 ready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
         out(`${reasonText(reason)}${slot}${sig ? `
 ${sig}` : ""}${told}
-${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...statusJson(state) });
+${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...replies.length ? { replies } : {}, ...statusJson(state) });
         return 0;
       }
       await sleep8(200);
@@ -19511,8 +19889,28 @@ ${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signa
     out(renderStatus(state, events), statusJson(state));
     return 0;
   },
-  map({ values, json, out, requireStore: requireStore2 }) {
+  async map({ values, json, out, requireStore: requireStore2, startWorker }) {
     const store = requireStore2();
+    if (values.serve) {
+      if (values.out)
+        throw new UsageError("give either --serve or --out, not both");
+      if (process.env.MSHR_MEMBER)
+        throw new UsageError("a member session does not serve the map: only the user answers on it");
+      let stop = () => {
+      };
+      const stopped = new Promise((resolve15) => {
+        stop = resolve15;
+      });
+      const { url, close } = await serveMap(store, VERSION, createReplier(startWorker), { ms: SERVE_IDLE_MS, stop });
+      process.once("SIGINT", stop).once("SIGTERM", stop);
+      if (values.open)
+        openFile(url);
+      out(`map: ${url}
+This address lets whoever opens it answer as the user, so give it only to the user. It stops with Ctrl-C, or after an hour with no page open.`, { ok: true, url });
+      await stopped;
+      await close();
+      return 0;
+    }
     const data = buildMapData(store.events(), store.graph);
     if (!data)
       throw new UsageError(`no graph: ${mshCommand("plan")} first`);
@@ -19586,7 +19984,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       let log2 = "";
       try {
         if (hasCurrentLog(ns))
-          log2 = readFileSync23(store.logPath(id), "utf8");
+          log2 = readFileSync24(store.logPath(id), "utf8");
       } catch {
       }
       if (json)
@@ -19608,6 +20006,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
     return 0;
   }
 };
+var SERVE_IDLE_MS = 60 * 60 * 1e3;
 var signalExit = (signal) => 128 + constants.signals[signal];
 function gcText(r, store, opts) {
   const parts = [
@@ -19642,6 +20041,8 @@ function reasonText(reason) {
       return "the user's approval is needed (see below)";
     case "message":
       return "a worker has a message for you (see below)";
+    case "reply":
+      return "the user answered on the run map (see below)";
     case "done":
       return "all nodes finished";
     case "stopped":
@@ -19661,138 +20062,10 @@ function reasonText(reason) {
 function openFile(file5) {
   const [cmd, args] = process.platform === "darwin" ? ["open", [file5]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file5]] : ["xdg-open", [file5]];
   try {
-    spawn2(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
+    spawn3(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
     }).unref();
   } catch {
   }
-}
-
-// packages/cli/dist/help.js
-import { existsSync as existsSync15, readFileSync as readFileSync24 } from "node:fs";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync24(new URL("../package.json", import.meta.url), "utf8")).version;
-function skillPath(part) {
-  const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
-  if (part && !/^[a-z][a-z0-9-]*$/.test(part))
-    throw missingSection();
-  const file5 = part === "inspect" ? "inspect-task-graph/SKILL.md" : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
-  for (const base of ["../skill/", "../skills/", "../../../skills/"]) {
-    const path2 = fileURLToPath3(new URL(base + file5, import.meta.url));
-    if (existsSync15(path2))
-      return path2;
-  }
-  throw part ? missingSection() : new UsageError("SKILL.md not found in this installation");
-}
-function buildHelp(version) {
-  return `msh ${version}: task graph runtime for AI agents
-
-Plan
-  msh init                     create .mshr/ state directory
-  msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
-                               --strict rejects unknown node fields
-  msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
-  msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
-
-Edit (applied atomically; only changed nodes and their descendants re-run)
-  msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
-               [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
-               [--env-inputs NAME]... [--fingerprint exit] [--replace]
-  msh rm <id>...               remove nodes (a running one is stopped)
-  msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
-  msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
-  msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
-                               feedback for the retry (e.g. why the last attempt failed)
-  msh patch [file|-] [--dry-run]   apply a YAML or JSON list of add, replace, rewire, remove, or rerun ops
-                               --dry-run previews the changes to the loaded graph
-
-Run
-  msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
-                               --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
-  msh stop                     stop everything msh is running and hold the graph; msh run continues it
-                               (members and subagents keep their nodes; stop those yourself)
-  msh stop <id>...             stop only these running nodes; they count as failed until msh rerun or msh run
-  msh wait [--timeout 60]      block until the agent is needed (a node to hand out, a failure, a worker's question, ...)
-  msh next [id]                claim one ready node for the lead to perform
-  msh next [id] --client <client> --json   get one worker assignment in task.dispatch
-  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
-                               start one worker per returned dispatch; each worker records its own result
-                               --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
-                               T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
-  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
-                               finish a node you claimed (msh next and msh work print the exact command)
-  msh fail <id> --claim <token> [--reason s | --file f]
-  msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
-  msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
-  msh ask lead|user|<step> "question" --claim <token> [--wait [--timeout 90] | --hand-back]   (a worker) ask while working on a step
-                               user: the lead asks the user and passes on the answer. A question to a step nobody works on goes to the lead
-                               --hand-back puts the step back; it is handed out again, with the answer, once someone answers
-  msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
-  msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
-  msh inbox [--claim <token> [--wait]]   unread messages and the steps being worked on now; without --claim, everything sent to the lead
-  msh hand-back <id> --claim <token>   stop waiting for an answer and put the step back until it is answered
-  msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
-
-Org (teams own features; members are interactive agent sessions in a team, with roles)
-  msh team add <name> [--owns glob]... [--runner r]   msh team rm <name>
-  msh team merge <name> --into <t>   owns, nodes and members move to t (work in progress kept)
-  msh assign <node> --team t [--role r] | --lead      route an agent node
-  msh members up --team t --role r[,r2] [-n 1] [--agent claude|codex|"<cmd>"]
-               [--term tmux|cmux|herdr|orca|./adapter.mjs]
-  msh members [down [--team t] [name...]]
-  msh move <member> --team t [--role r]   (after its current node, if busy)
-  msh org                      teams, members, workload and signals for the lead
-  msh note --role r "text"     (or --file f for long text) share a convention/decision with everyone in role r (msh notes --role r)
-  msh ask --role r "question" [--as me] [--wait]   ask a member with role r in another team
-  msh work --as <member> [--session id] [--team t --role r]   (inside a member session) wait for and claim your next node
-                               (msh-started terminals carry their session in MSHR_SESSION; otherwise pass the --session msh work printed)
-  msh task <id> [--as <member> --session id] show a node's task again (with your finish command if you hold it)
-  msh release <id>...          put claimed nodes back in the queue
-  msh release <id> --claim <token>  release only that assignment
-  msh unlock --corrupt-worker  clear only a damaged worker.pid after confirming all workers stopped
-  msh unlock                   clear stale locks and worker records; first confirm any remote worker has stopped
-  msh worktrees [clean]        list worktrees kept because their unapplied work could not be saved; clean retries them
-                               (only those: live members and runs are not touched)
-  msh gc [--dry-run] [--kept] [--days 7]   prune old cache entries, stale run files, and orphaned git refs
-                               (--kept also removes refs/mshr/kept/*, the saved unapplied work)
-
-Setup
-  msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
-                               references: teams, clients, node-fields, dynamic-work, runners, graph-state
-  msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
-  msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
-  msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
-  msh projects                 projects where msh was used lately, with the graph last used there
-  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
-
-Inspect
-  msh resume                   read the current handoff and suggested next action
-  msh doctor                   check changed files against inputs and inspect cache risks
-  msh impact --rerun <id>      preview which nodes a rerun would affect
-  msh status                   one-screen summary
-  msh show <id> [--log]        node details / raw output
-  msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
-  msh graph                    Mermaid flowchart with node status
-  msh map [--out file|-] [--open]   write the run map (graph, timeline, attempts) as one HTML page
-  msh export [file]            write the current graph (after edits) as YAML
-
-Most commands accept --json. msh <command> --help shows just that command.`;
-}
-var HELP = buildHelp(VERSION);
-function helpFor(command) {
-  const lines = HELP.split("\n");
-  const picked = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!new RegExp(`\\bmsh ${command}\\b`).test(line))
-      continue;
-    picked.push(line);
-    while (i + 1 < lines.length && /^ {6,}\S/.test(lines[i + 1]) && !/^\s+msh /.test(lines[i + 1]))
-      picked.push(lines[++i]);
-  }
-  if (picked.length === 0)
-    return HELP;
-  return [...picked, "", "  global: -g <name> (named graph, or MSHR_GRAPH), -C <dir> (project folder), --json, --help"].join("\n");
 }
 
 // packages/cli/dist/index.js
@@ -19809,17 +20082,6 @@ function requireStore() {
   }
   return opened(store);
 }
-function spawnWorker(store, plan, warn) {
-  if (!plan)
-    return;
-  const worker = workerStatus(store);
-  if ("warning" in worker)
-    warn(`worker not started: ${worker.warning}`);
-  if (worker.kind !== "free")
-    return;
-  const cli = fileURLToPath4(import.meta.url);
-  spawn3(process.execPath, [cli, "__worker", plan], { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
-}
 function commandContext(command, rest, values, explicitDir, pinGraph) {
   let fileCache;
   const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync25(values.file, "utf8").trim() : void 0;
@@ -19832,7 +20094,7 @@ function commandContext(command, rest, values, explicitDir, pinGraph) {
     workerWarnings.add(message);
     console.error(`msh: ${message}`);
   };
-  const startWorker = (store, plan) => spawnWorker(store, plan, warnWorker);
+  const startWorker = (store, plan) => spawnWorker(fileURLToPath4(import.meta.url), store, plan, warnWorker);
   const out = (text4, data) => {
     const output = workerWarnings.size && data && typeof data === "object" ? { ...data, workerWarnings: [...workerWarnings] } : data;
     console.log(json ? JSON.stringify(output) : text4);

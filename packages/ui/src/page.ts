@@ -5,9 +5,10 @@ import type { MapData } from "@mshr/core";
 import { MAP_UI_CSS, MAP_UI_JS } from "./app.generated.js";
 
 /**
- * 지도 화면을 담는 HTML 두 가지. 둘 다 외부 파일·네트워크 없이 열린다 (JS와 CSS를 인라인으로 싣는다).
+ * 지도 화면을 담는 HTML. 모두 외부 파일·네트워크 없이 열린다 (JS와 CSS를 인라인으로 싣는다).
  *  - renderMapHtml: msh map이 쓰는 한 장짜리 HTML (데이터를 함께 싣는다)
  *  - mapViewHtml: msh mcp가 내려주는 MCP Apps 화면 (호스트와 연결해 데이터를 스스로 받는다)
+ *  - mapServedHtml: msh map --serve가 내주는 화면 (로컬 서버에서 데이터를 받고 답을 보낸다)
  * 그리는 쪽은 app/ (Preact 앱).
  */
 export function renderMapHtml(data: MapData): string {
@@ -57,6 +58,11 @@ export function mapViewHtml(version: string): string {
 <script>mshrMap.connect(document.getElementById("app"), ${scriptJson(version)});</script>
 </body></html>
 `;
+}
+
+/** msh map --serve가 내주는 화면. 데이터는 싣지 않는다: 화면이 주소의 열쇠로 직접 읽는다. */
+export function mapServedHtml(version: string): string {
+  return mapViewHtml(version).replace("mshrMap.connect(", "mshrMap.serve(");
 }
 
 /** <script> 안에 넣는 JSON: </script>와 줄 구분 문자(U+2028/9)를 끊지 않게 바꾼다. */

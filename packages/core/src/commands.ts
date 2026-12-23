@@ -64,7 +64,7 @@ export function talkCommands(task: Pick<AgentTask, "claim">, target: FinishTarge
   const wait = leadSleeps ? "--hand-back" : "--wait";
   return {
     ask: cmd(`ask lead "..." ${claim} ${wait}`),
-    askUser: cmd(`ask user "..." ${claim} ${wait}`),
+    askUser: cmd(`ask user "..." --context "..." --option "..." --option "..." --recommend 1 ${claim} ${wait}`),
     tell: cmd(`tell lead "..." ${claim}`),
     inbox: cmd(`inbox ${claim}`),
   };

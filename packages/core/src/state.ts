@@ -4,7 +4,7 @@ import { ancestors } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { MessageLog, type Message } from "./message-log.js";
 import { currentPlan } from "./plan.js";
-import type { FinishStatus, TimedEvent } from "./events.js";
+import type { FinishStatus, ReplyVia, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
 import type { ApplyPlan } from "./worktree.js";
 
@@ -53,6 +53,8 @@ export interface NodeState {
   stopped?: boolean;
   startedAt?: string;
   finishedAt?: string;
+  /** 승인 노드: 사용자가 그 화면에서 직접 답했다. */
+  answeredVia?: ReplyVia;
   /** 이 그래프에서 실제로 실행된 횟수 (캐시 제외)와 누적 비용. */
   attempts?: number;
   totalCostUsd?: number;
@@ -436,6 +438,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           costUsd: e.costUsd,
           result: e.result,
           finishedAt: e.ts,
+          answeredVia: e.via,
         });
         break;
       }

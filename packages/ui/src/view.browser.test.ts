@@ -907,6 +907,102 @@ describe("shared task titles", () => {
       await page.close();
     });
 
+    describe("answering on the screen", () => {
+      const asking: MapData = { ...swarm, planId: "p", nodes: [...swarm.nodes, node("up", [], { summary: "Built v2" }), node("ok", ["up"], { kind: "approval", text: "Publish?", status: "ready", ask: "ask-1", segments: [] })],
+        messages: [...swarm.messages!.slice(0, 2), { ...swarm.messages![2]!, context: "The build is ready.", options: ["Today", "Tomorrow"], recommended: 1 }] };
+      /** reply: 서버의 답. 보낸 답은 window.sent에 쌓인다. */
+      async function answering(width: number, height: number, reply: object = { ok: true, note: "Sent." }) {
+        const page = await browser.newPage({ viewport: { width, height } });
+        await page.setContent(renderMapHtml(asking).replace(".textContent));</script>", `.textContent), window.controls = { onReply: async (r) => { (window.sent ??= []).push(r); return ${JSON.stringify(reply)}; } });</script>`));
+        return page;
+      }
+      const sent = (page: Page) => page.evaluate(() => (window as unknown as { sent?: object[] }).sent ?? []);
+
+      it("shows what the agent wrote, keeps the rest folded, and sends the picked option", async () => {
+        const page = await answering(1200, 900);
+        const item = page.locator('.mm-for-you [data-for="z"]');
+        expect(await item.locator(".mm-context").innerText()).toBe("The build is ready.");
+        expect(await item.locator("details").getAttribute("open")).toBeNull();
+        expect(await item.getByRole("button", { name: "Send" }).isDisabled()).toBe(true);
+        await item.getByRole("button", { name: /Tomorrow/ }).click();
+        await page.locator('[data-node="x"]').click();
+        await page.keyboard.press("Escape");
+        expect(await item.locator("textarea").inputValue()).toBe("Tomorrow");
+        await item.locator("textarea").press("Control+Enter");
+        await page.locator(".mm-reply-note").getByText("Sent.").waitFor();
+        expect(await sent(page)).toEqual([{ kind: "answer", message: "3", text: "Tomorrow" }]);
+        await page.close();
+      });
+
+      it("shows the results before an approval and asks why before a rejection", async () => {
+        const page = await answering(1200, 900);
+        const item = page.locator('.mm-for-you [data-for="ok"]');
+        expect(await item.innerText()).toContain("Built v2");
+        await item.getByRole("button", { name: "Reject" }).click();
+        await item.getByRole("alert").waitFor();
+        expect(await sent(page)).toEqual([]);
+        await item.locator("textarea").fill("not yet");
+        await item.getByRole("button", { name: "Reject" }).click();
+        expect(await sent(page)).toEqual([{ kind: "reject", node: "ok", ask: "ask-1", text: "not yet" }]);
+        await page.close();
+      });
+
+      it("keeps the text when sending fails", async () => {
+        const page = await answering(1200, 900, { ok: false, note: "Could not send this. Try again." });
+        const item = page.locator('.mm-for-you [data-for="z"]');
+        await item.locator("textarea").fill("Friday");
+        await item.getByRole("button", { name: "Send" }).click();
+        expect(await item.getByRole("alert").innerText()).toContain("Could not send");
+        expect(await item.locator("textarea").inputValue()).toBe("Friday");
+        await page.close();
+      });
+
+      it.each([
+        { message: {}, note: "Sent." },
+        { message: undefined, note: "Recorded. If the lead agent has stopped, tell it to continue." },
+      ])("tells the lead in an app that can ($note)", async ({ message, note }) => {
+        const page = await browser.newPage({ viewport: { width: 420, height: 800 } });
+        await page.setContent("<!doctype html><body>");
+        await page.evaluate(({ html, map, message }) => {
+          const calls: { method: string; params: { name?: string } }[] = ((window as unknown as { calls: unknown }).calls = []) as never;
+          const frame = document.createElement("iframe");
+          frame.style.cssText = "width:400px;height:780px";
+          window.addEventListener("message", (e) => {
+            const { id, method, params } = e.data;
+            if (id === undefined) return;
+            calls.push({ method, params });
+            const shown = { cwd: "/p", graph: "", live: true, map };
+            const result = method === "ui/initialize" ? { hostContext: {}, hostCapabilities: { message } }
+              : params?.name === "mshr_map_reply" ? { structuredContent: { reply: "recorded" } } : { structuredContent: shown };
+            frame.contentWindow!.postMessage({ jsonrpc: "2.0", id, result }, "*");
+            if (method === "ui/initialize") frame.contentWindow!.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { structuredContent: { cwd: "/p", graph: "" } } }, "*");
+          });
+          frame.srcdoc = html;
+          document.body.append(frame);
+        }, { html: mapViewHtml("test"), map: asking, message });
+        const panel = page.frameLocator("iframe");
+        await panel.locator('[data-for="ok"]').getByRole("button", { name: "Approve" }).click();
+        await panel.getByRole("status").getByText(note, { exact: true }).waitFor();
+        const calls = await page.evaluate(() => (window as unknown as { calls: { method: string; params: any }[] }).calls);
+        expect(calls.find((c) => c.params?.name === "mshr_map_reply")!.params.arguments)
+          .toEqual({ cwd: "/p", graph: "", plan: "p", reply: { kind: "approve", node: "ok", ask: "ask-1", text: "" } });
+        expect(calls.filter((c) => c.method === "ui/message").map((c) => c.params.content[0].text))
+          .toEqual(message ? [expect.stringContaining('I approved "Publish?".')] : []);
+        await page.close();
+      });
+
+      it("jumps to the box from any view on a narrow screen", async () => {
+        const page = await answering(400, 700);
+        await page.getByRole("button", { name: "Graph", exact: true }).click();
+        await page.locator(".mm-todo-ask").click();
+        const box = page.locator('.mm-for-you [data-for="z"] textarea');
+        await box.waitFor();
+        expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.close();
+      });
+    });
+
     it("counts the receivers of a message sent to everyone instead of squeezing in every name", async () => {
       const page = await open(1200, 700, { ...swarm, messages: [
         { id: "1", t: 5, from: { kind: "lead" }, to: [party("x"), party("y"), party("z")], text: "Freeze the API" },

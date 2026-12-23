@@ -67,7 +67,8 @@ Run
   msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
   msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
   msh ask lead|user|<step> "question" --claim <token> [--wait [--timeout 90] | --hand-back]   (a worker) ask while working on a step
-                               user: the lead asks the user and passes on the answer. A question to a step nobody works on goes to the lead
+                               [--context "..."] [--option "..."]... [--recommend <n>]   what the answer depends on, the choices, and the one you suggest (1 = first)
+                               user: the user answers on the run map, or the lead asks them and passes on the answer. A question to a step nobody works on goes to the lead
                                --hand-back puts the step back; it is handed out again, with the answer, once someone answers
   msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
   msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
@@ -116,6 +117,7 @@ Inspect
   msh why <id>                 why a node ran or used the cache last time, and whether the next run will rerun it
   msh graph                    Mermaid flowchart with node status
   msh map [--out file|-] [--open]   write the run map (graph, timeline, attempts) as one HTML page
+  msh map --serve [--open]     serve the live map on this computer; the user can answer questions and approvals on it (runs until stopped)
   msh export [file]            write the current graph (after edits) as YAML
 
 Most commands accept --json. msh <command> --help shows just that command.`;

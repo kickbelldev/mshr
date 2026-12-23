@@ -1,6 +1,16 @@
 import type { Budget, GraphSpec, PatchOp } from "./types.js";
 import type { ApplyPlan } from "./worktree.js";
 
+/** 사용자가 직접 답한 곳. map: 지도 화면. */
+export type ReplyVia = "map";
+
+/** 질문한 에이전트가 함께 적은 것: 지금 상황과 막힌 이유, 고를 답, 추천하는 답의 위치(0부터). */
+export interface QuestionDetail {
+  context?: string;
+  options?: string[];
+  recommended?: number;
+}
+
 export type FinishStatus = "succeeded" | "failed" | "cached" | "skipped";
 
 /** .mshr/events.jsonl 한 줄. 모든 상태는 이 로그를 재생해서 얻는다. */
@@ -44,11 +54,11 @@ export type Event =
   | { type: "release"; ids: string[]; reason?: string; tokens?: Record<string, string> }
   /**
    * 에이전트끼리의 말 (talk.ts). message: 이 말의 번호. from, token: 보낸 작업과 그 배정 (없으면 리드). to: 받는 작업들 (없으면 리드).
-   * question이면 answer를 기다린다. user: 리드가 사용자에게 물어야 하는 질문.
+   * question이면 answer를 기다린다. user: 사용자가 정할 질문. context, options, recommended: 답할 쪽이 알아야 할 것 (talk.ts의 QuestionDetail).
    */
-  | { type: "message"; message: string; from?: string; token?: string; to?: string[]; user?: boolean; question?: boolean; text: string }
-  /** by: 답한 작업 (없으면 리드). */
-  | { type: "answer"; message: string; text: string; by?: string }
+  | ({ type: "message"; message: string; from?: string; token?: string; to?: string[]; user?: boolean; question?: boolean; text: string } & QuestionDetail)
+  /** by: 답한 작업 (없으면 리드). via: 사용자가 그 화면에서 직접 답했다 (user-reply.ts). */
+  | { type: "answer"; message: string; text: string; by?: string; via?: ReplyVia }
   /** 물어본 쪽이 답을 기다리지 않고 작업을 돌려놓았다. 답이 올 때까지 다시 맡기지 않는다. */
   | { type: "hand-back"; message: string; token: string }
   /** 이 배정이 읽은 말. */
@@ -73,6 +83,8 @@ export type Event =
       claim?: string;
       /** 승인 노드: 이 답이 답한 물음의 id. */
       ask?: string;
+      /** 승인 노드: 사용자가 그 화면에서 직접 답했다 (user-reply.ts). 없으면 리드가 사용자의 답을 옮겨 적은 것. */
+      via?: ReplyVia;
       /** 워커가 낸 캐시·건너뛰기 결과: 그때의 그래프 판. */
       rev?: number;
     };

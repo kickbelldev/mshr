@@ -1,4 +1,5 @@
 import type { MapData, MapMessage, MapNode, MapParty, MapSegment } from "@mshr/core";
+import type { MapReply } from "../src/contract.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { providerOf } from "./providers.js";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
@@ -19,9 +20,14 @@ export interface Controls {
   onPick?: (project: string) => void;
   onRefresh?: () => void;
   onSidePanel?: () => void;
+  /** 사용자의 답을 기록한다. 없으면(파일로 연 지도) 화면에서 답할 수 없어 리드에게 답하라고 알린다. */
+  onReply?: (reply: MapReply) => Promise<ReplyResult>;
   /** 그래프가 없거나 마지막 조회에 실패했을 때 보여 줄 말. 이때도 프로젝트 선택과 새로 고침은 남는다. */
   message?: string;
 }
+
+/** note: 화면에 남길 말. closed: 그 물음이 이미 닫혀 다시 보낼 수 없다. */
+export interface ReplyResult { ok: boolean; closed?: boolean; note: string }
 
 /** 옆 패널을 둘 자리가 없는 좁은 창. styles.css의 900px과 같다. */
 export function useCompact() {

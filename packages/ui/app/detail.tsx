@@ -3,6 +3,7 @@ import { descendants } from "@mshr/core/phase";
 import { useMemo, useRef } from "preact/hooks";
 import { description, executor, kindLabel, memberRoute, phaseClass, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, statusLabel, type Paths, useCompact } from "./format.js";
 import { involves, MessageList } from "./crew.js";
+import { ApprovalBox, useReplies } from "./reply.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 
 type Props = {
@@ -75,6 +76,7 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
       ))}
     </div>
   );
+  const { onReply } = useReplies();
   const messages = (data.messages ?? []).filter((m) => involves(m, n.id));
   return (
     <>
@@ -89,10 +91,12 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
         {worker && <span class="mm-chip mm-worker">Worker · {worker}</span>}
         {route && <span class="mm-chip">{route}</span>}
         {runner && <span class="mm-chip" title={command}>{runner}</span>}
+        {n.answeredBy && <span class="mm-chip">{n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"}</span>}
         {n.optional && <span class="mm-chip">optional</span>}
         {n.origin > 0 && <span class="mm-chip">added by edit {n.origin}</span>}
         {n.removed && <span class="mm-chip">removed by edit {n.removed}</span>}
       </div>
+      {onReply && n.ask && <div class="mm-detail-approval"><p>{n.text}</p><ApprovalBox key={n.ask} node={n} data={data} onOpen={follow} /></div>}
       {messages.length > 0 && <div class="mm-detail-messages"><h3>Messages · {messages.length}</h3><MessageList messages={messages} data={data} onOpen={follow} /></div>}
       {n.summary && <div class="mm-detail-summary"><h3>Summary</h3><pre class={phase === "failed" ? "mm-error" : ""}>{n.summary}</pre></div>}
       {n.result !== undefined && <div class="mm-detail-result"><h3>Result</h3><pre>{JSON.stringify(n.result, null, 2)}</pre></div>}

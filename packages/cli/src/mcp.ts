@@ -4,12 +4,14 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { buildMapData, deriveState, mshCommand, projectRoot, Store, type MapData } from "@mshr/core";
-import { isMapViewUri, MAP_DATA_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_REPLY_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { renderStatus } from "./render.js";
 import { missingGraphMessage, USAGE_EXIT } from "./input.js";
 import { APP_ICON } from "./mcp-icons.js";
+import { createReplier, type Replier } from "./map-reply.js";
+import { spawnWorker } from "./spawn-worker.js";
 import { recentFor, recentProjects } from "./recent.js";
 
 /**
@@ -85,6 +87,20 @@ export const TOOLS = [
     // 화면만 부르는 도구: MCP Apps의 visibility와 OpenAI의 private 표시로 모델에게서 숨긴다.
     _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true },
   },
+  {
+    name: MAP_REPLY_TOOL,
+    title: "Record the user's reply",
+    description:
+      "Records what the user pressed or typed on the mshr map screen. Only the screen calls it, after the user acts. " +
+      "Agents must never call it: use msh answer, msh approve or msh reject to pass on what the user told you.",
+    inputSchema: {
+      type: "object",
+      properties: { cwd: CWD_PROP, graph: GRAPH_PROP, plan: { type: "string" }, reply: { type: "object" } },
+      required: ["cwd", "graph", "plan", "reply"],
+    },
+    annotations: { title: "mshr reply", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true },
+  },
 ];
 
 export async function serveMcp(cli: string, version: string): Promise<void> {
@@ -102,7 +118,7 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
     });
 
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader() });
+  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader(), reply: createReplier((store, plan) => spawnWorker(cli, store, plan)) });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "") continue;
@@ -156,6 +172,8 @@ export function createInProcessMapReader(): MapReader {
 }
 
 type Deps = {
+  /** 화면에서 온 사용자의 답을 기록한다. */
+  reply?: Replier;
   readMap?: MapReader;
   version: string;
   /** peek: 화면이 스스로 읽는 조회 (에이전트의 호출로 적지 않는다) */
@@ -189,7 +207,7 @@ function commandMapReader(run: Deps["run"]): MapReader {
 }
 
 /** 메시지 하나에 대한 응답 (알림이면 undefined). */
-export function mcpHandler({ version, run, readMap = commandMapReader(run) }: Deps) {
+export function mcpHandler({ version, run, readMap = commandMapReader(run), reply }: Deps) {
   // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
   const given = (cwd: unknown): cwd is string => typeof cwd === "string" && cwd !== "";
   // 지도가 볼 프로젝트와 그래프: 받은 것, 아니면 최근에 msh를 쓴 프로젝트.
@@ -246,6 +264,7 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run) }: De
       const argv = Array.isArray(args.args) ? args.args.map(String) : [];
       const command = commandOf(argv);
       if (command === "mcp") return { content: [{ type: "text", text: "msh mcp is this server" }], isError: true };
+      if (command === "map" && argv.includes("--serve")) return { content: [{ type: "text", text: "msh map --serve keeps running; call mshr_map to show the map in this app" }], isError: true };
       // wait, work, ask --wait는 스스로 기다리고 run --foreground는 끝날 때까지 돈다: 명령마다 기다릴 시간을 따로 잡는다.
       // 폴더를 받았으면 -C로 넘긴다: 서버가 물려받은 MSHR_ROOT·MSHR_GRAPH(멤버 세션 등)가 그 프로젝트를 덮지 못한다 (CLI의 규칙).
       const r = await run(given(args.cwd) ? ["-C", args.cwd, ...argv] : argv, cwd, waitBudgetMs(argv), typeof args.input === "string" ? args.input : undefined);
@@ -253,6 +272,10 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run) }: De
     }
     if (name === "mshr_map") return mapTool(args, false);
     if (name === MAP_DATA_TOOL) return mapTool(args, true);
+    if (name === MAP_REPLY_TOOL && reply) {
+      const { status, message } = reply(args);
+      return { content: [{ type: "text", text: message }], structuredContent: { reply: status }, ...(status === "failed" ? { isError: true } : {}) };
+    }
     return { content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true };
   }
 

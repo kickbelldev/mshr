@@ -9,6 +9,7 @@ import { Graph, type Zoom } from "./graph.js";
 import { Attention, Empty, Header } from "./header.js";
 import { Icon } from "./icons.js";
 import { Overview } from "./overview.js";
+import { ForYou, ReplyNote, RepliesProvider, waitingForUser } from "./reply.js";
 import { Timeline } from "./timeline.js";
 
 export { selectionIn, targetOf, type Controls } from "./format.js";
@@ -28,6 +29,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
   const [spot, setSpot] = useState<Spot | null>(null);
   const [main, width] = useWidth<HTMLDivElement>();
   const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [answering, setAnswering] = useState<Reveal | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   // 지운 작업만 있는 수정을 골라도 볼 것이 있게 그 작업은 함께 보여 준다.
   const nodes = useMemo(() => data.nodes.filter((n) => showRemoved || n.status !== "removed" || (spot && spotted(n, spot))), [data, showRemoved, spot]);
@@ -88,10 +90,21 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
   };
   const compact = useCompact();
   // 넓은 창에서는 상세를 열지 않은 동안 그 자리에 에이전트 현황을 둔다.
-  const crew = !compact && !sel && hasCrew(data);
+  const crew = !compact && !sel && (hasCrew(data) || (!!controls.onReply && data.nodes.some((n) => n.kind === "approval")));
   const follow = (id: string) => (graphActive ? goTo(id) : pick(id));
   const shared = { nodes, data, selected, lit, onPick: pick };
+  // 좁은 창에서는 개요 맨 위에 답장 칸이 있다. 그래프를 거치지 않고 바로 간다.
+  const answer = (id: string) => {
+    if (!compact || !controls.onReply || !waitingForUser(data, id)) return goTo(id);
+    setPicked(null);
+    setView("Overview");
+    setAnswering((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
+  };
+  // 좁은 창의 개요에서는 답장 칸이 바로 아래에 있어 같은 물음을 두 번 보이지 않는다.
+  const answersShown = compact && view === "Overview" && !sel && !!controls.onReply;
+  const forYou = controls.onReply && <ForYou data={data} onOpen={crew ? follow : pick} focus={answering} />;
   return (
+    <RepliesProvider onReply={controls.onReply}>
     <div class={`mm${sel ? " has-selection" : ""}`}>
       <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot} />
       <div class="mm-switch">
@@ -102,13 +115,14 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
             </button>
           ))}
         </nav>
-        {(view !== "Overview" || !compact || (data.messages ?? []).some(forUser)) && <Attention data={data} paths={paths} selected={selected} onGoTo={goTo} />}
+        {!answersShown && (view !== "Overview" || !compact || (data.messages ?? []).some(forUser)) && <Attention data={data} paths={paths} selected={selected} onGoTo={answer} />}
         {data.nodes.some((n) => n.status === "removed") && (
           <label class="mm-toggle">
             <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.currentTarget.checked)} />
             Show removed
           </label>
         )}
+        <ReplyNote />
       </div>
       <div ref={main} class={`mm-main${sel ? " has-detail" : crew ? " has-crew" : ""}`} onKeyDown={(event) => {
         if (!sel || (event.target as HTMLElement).closest("dialog")) return;
@@ -126,13 +140,14 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         </section>
         {!graphActive && <section class="mm-card mm-view" aria-label={view}>
           {!nodes.length ? <p class="mm-empty">No visible tasks</p>
-            : view === "Overview" ? <>{compact && <Messages data={data} recent={2} onOpen={pick} />}<Overview {...shared} paths={paths} /></>
+            : view === "Overview" ? <>{!crew && !sel && forYou}{compact && <Messages data={data} recent={2} onOpen={pick} />}<Overview {...shared} paths={paths} /></>
             : <Timeline {...shared} />}
         </section>}
-        {crew && <Crew data={data} onOpen={follow} />}
+        {crew && <Crew data={data} onOpen={follow}>{forYou}</Crew>}
         {sel && <Detail node={sel} visibleNodes={nodes} data={data} paths={paths} onClose={close} onSelect={choose} />}
       </div>
     </div>
+    </RepliesProvider>
   );
 }
 

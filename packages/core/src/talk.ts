@@ -1,12 +1,13 @@
 import { held, Refusal, transition } from "./assign.js";
 import { mshCommand } from "./commands.js";
-import { isWorker, type Message } from "./message-log.js";
+import type { QuestionDetail, ReplyVia } from "./events.js";
+import { detailOf, isWorker, type Message } from "./message-log.js";
 import { deriveState, isTerminal, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
  * 에이전트끼리 말하기: 리드 ↔ 서브에이전트(또는 멤버), 서브에이전트끼리.
- * 사용자는 리드하고만 이야기한다. 사용자가 정할 일은 USER에게 묻고, 리드가 사용자에게 물어 그 답을 전한다.
+ * 사용자가 정할 일은 USER에게 묻는다. 리드가 사용자에게 물어 그 답을 전하거나, 사용자가 지도 화면에서 직접 답한다 (user-reply.ts).
  *
  * msh는 일하는 에이전트를 깨울 수 없다. 그래서 받는 쪽은 스스로 msh inbox로 읽고, 읽지 않은 말이 있으면 msh done이 한 번 막는다.
  */
@@ -16,6 +17,8 @@ export const ALL = "all";
 
 /** 이보다 길면 파일로 넘기게 한다 (잘라서 전하면 뜻이 바뀐다). */
 const TEXT_LIMIT = 8000;
+const OPTIONS_MAX = 6;
+const OPTION_LIMIT = 300;
 
 export interface Sender {
   id: string;
@@ -32,7 +35,7 @@ function senderOf(state: GraphState, token: string): Sender {
 
 const workers = (state: GraphState) => [...state.nodes].filter(([, ns]) => isWorker(ns)).map(([id]) => id);
 
-export interface SendOptions {
+export interface SendOptions extends QuestionDetail {
   /** 보내는 쪽의 배정. 없으면 리드. */
   token?: string;
   question?: boolean;
@@ -47,9 +50,21 @@ export interface Sent {
   forLead: boolean;
 }
 
+function checkDetail(opts: SendOptions): QuestionDetail {
+  const detail = detailOf({ ...opts, context: opts.context?.trim(), options: opts.options?.map((o) => o.trim()) });
+  if (!opts.question && Object.keys(detail).length) throw new Error("context and options go with a question");
+  const { context, options = [], recommended } = detail;
+  if ((context?.length ?? 0) > TEXT_LIMIT) throw new Error(`the context is ${context!.length} characters (limit ${TEXT_LIMIT}). Keep what the answer depends on, and name a file for the rest.`);
+  if (options.length > OPTIONS_MAX) throw new Error(`at most ${OPTIONS_MAX} options`);
+  if (options.some((o) => !o || o.length > OPTION_LIMIT)) throw new Error(`each option needs 1 to ${OPTION_LIMIT} characters. Explain them in the context`);
+  if (recommended !== undefined && !options[recommended]) throw new Error("the recommended option must be one of the options");
+  return detail;
+}
+
 export function sendMessage(store: Store, target: string, text: string, opts: SendOptions = {}): Sent {
   if (!text.trim()) throw new Error("the message is empty");
   if (text.length > TEXT_LIMIT) throw new Error(`the message is ${text.length} characters (limit ${TEXT_LIMIT}). Write the details to a file in the project and send its path.`);
+  const detail = checkDetail(opts);
   return store.withLock(() => {
     const state = deriveState(store.events());
     if (!state.graph) throw new Error("no graph");
@@ -80,7 +95,7 @@ export function sendMessage(store: Store, target: string, text: string, opts: Se
       ...(from ? { from: from.id, token: from.token } : {}),
       ...(to ? { to } : {}),
       ...(target === USER ? { user: true } : {}),
-      ...(opts.question ? { question: true } : {}),
+      ...(opts.question ? { question: true, ...detail } : {}),
     });
     if (opts.handBack) handBack(store, from!.token);
     const m = deriveState(store.events()).messages.find((x) => x.id === id)!;
@@ -105,8 +120,8 @@ export function handBack(store: Store, token: string, id?: string): Sender {
   });
 }
 
-/** 질문에 답한다. token이 없으면 리드: 다른 에이전트에게 간 질문에도 대신 답할 수 있다. */
-export function answerMessage(store: Store, id: string, text: string, token?: string): { asker: string; handedBack: boolean } {
+/** 질문에 답한다. token이 없으면 리드(via가 있으면 사용자): 다른 에이전트에게 간 질문에도 대신 답할 수 있다. */
+export function answerMessage(store: Store, id: string, text: string, token?: string, via?: ReplyVia): { asker: string; handedBack: boolean } {
   if (!text.trim()) throw new Error("the answer is empty");
   return store.withLock(() => {
     const state = deriveState(store.events());
@@ -117,7 +132,7 @@ export function answerMessage(store: Store, id: string, text: string, token?: st
       throw new Refusal("not-open", m.answer ? `${id} was already answered: ${m.answer.text}` : `${id} is closed: ${m.from} is no longer being worked on by the one who asked. Nothing was recorded.`);
     }
     if (me && m.toToken !== me.token) throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
-    store.append({ type: "answer", message: id, text, ...(me ? { by: me.id } : {}) });
+    store.append({ type: "answer", message: id, text, ...(me ? { by: me.id } : {}), ...(via ? { via } : {}) });
     return { asker: m.from!, handedBack: m.handedBack === true };
   });
 }
@@ -136,7 +151,7 @@ function unread(state: GraphState, me: Sender): InboxItem[] {
   const since = state.claimedAt.get(me.token) ?? 0;
   return state.messages.flatMap((m): InboxItem[] => {
     if (m.fromToken === me.token) {
-      return m.answer && !m.seen.has(me.token) ? [{ id: m.id, kind: "answer", from: m.answer.by ?? LEAD, text: m.answer.text, asked: m.text }] : [];
+      return m.answer && !m.seen.has(me.token) ? [{ id: m.id, kind: "answer", from: answeredBy(m.answer), text: m.answer.text, asked: m.text }] : [];
     }
     if (!m.to?.includes(me.id) || m.index < since || m.seen.has(me.token)) return [];
     if (m.question && !(m.open && m.toToken === me.token)) return [];
@@ -181,6 +196,9 @@ export function inboxReady(state: GraphState, token: string): boolean {
   return unread(state, me).length > 0 || !state.messages.some((m) => m.open && m.fromToken === token);
 }
 
+/** 이 질문에 답한 쪽. */
+export const answeredBy = (a: NonNullable<Message["answer"]>): string => a.by ?? (a.via ? USER : LEAD);
+
 /** 이 질문에 지금 답할 쪽. */
 export function waitsOn(m: Message): string {
   return m.user ? USER : m.forLead ? LEAD : m.to![0]!;
@@ -189,14 +207,14 @@ export function waitsOn(m: Message): string {
 /** 작업을 새로 맡는 쪽에게 전할 것: 시작하기 전에 이 작업에 온 말과, 앞선 작업자가 묻고 받은 답. */
 export function briefing(state: GraphState, id: string): string[] {
   return state.messages.flatMap((m) => {
-    if (m.from === id && m.answer) return [`An earlier worker on this step asked: ${m.text}\nAnswer from ${m.answer.by ?? `the ${LEAD}`}: ${m.answer.text}`];
+    if (m.from === id && m.answer) return [`An earlier worker on this step asked: ${m.text}\nAnswer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}`];
     if (!m.question && m.to?.includes(id)) return [`From ${m.from ?? `the ${LEAD}`}: ${m.text}`];
     return [];
   });
 }
 
 /** 리드가 볼 말. 토큰 없이, 질문이면 답을 기록하는 명령과 함께. */
-export interface LeadMessage {
+export interface LeadMessage extends QuestionDetail {
   id: string;
   from: string;
   question: boolean;
@@ -217,6 +235,7 @@ export function leadMessages(state: GraphState, since = Infinity, graph?: string
     .map((m) => ({
       id: m.id, from: m.from!, question: m.question, text: m.text,
       ...(m.user ? { user: true } : {}),
+      ...detailOf(m),
       ...(m.to ? { to: m.to[0]! } : {}),
       ...(m.handedBack ? { handedBack: true } : {}),
       ...(m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}),

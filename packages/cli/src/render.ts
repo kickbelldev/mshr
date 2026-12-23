@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, finishCommands, holderOf, leadMessages, mshCommand, waitsOn, type Inbox, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, leadMessages, mshCommand, waitsOn, type Inbox, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -95,8 +95,21 @@ export function renderLeadMessage(m: LeadMessage): string[] {
   if (!m.question) return [`message from ${m.from} (${m.id}): ${m.text}`];
   const why = m.user ? "ask the user this, then pass on what they answered"
     : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
-  return [`question from ${m.from} (${m.id}): ${m.text}`, `  ${why}: ${m.answer}${m.handedBack ? `  (${m.from} is on hold and is handed out again after the answer)` : ""}`];
+  const detail = [
+    ...(m.context ? [`  context: ${m.context.split("\n").join("\n    ")}`] : []),
+    ...(m.options ?? []).map((o, i) => `  option ${i + 1}${i === m.recommended ? " (recommended)" : ""}: ${o}`),
+  ];
+  return [`question from ${m.from} (${m.id}): ${m.text}`, ...detail, `  ${why}: ${m.answer}${m.handedBack ? `  (${m.from} is on hold and is handed out again after the answer)` : ""}`];
 }
+
+/** 사용자가 지도 화면에서 직접 한 답. 리드는 사용자에게 다시 묻지 않는다. */
+export function renderUserReply(r: UserReplyNews): string {
+  if (r.kind !== "answer") return `the user ${r.kind === "approve" ? "approved" : "rejected"} ${r.node} on the run map: ${r.text}`;
+  return `the user answered ${r.node}'s question ${r.message} on the run map: ${r.text}\n  ${r.node} reads it with msh inbox. ${LATE_ANSWER}`;
+}
+
+/** 답이 왔을 때 물어본 작업자가 이미 끝나 있을 수 있다. */
+export const LATE_ANSWER = "If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer.";
 
 /** 작업자에게 보여 줄 명령. 작업자의 셸은 다른 폴더나 다른 MSHR_GRAPH에 있을 수 있어 -C와 -g를 박는다. */
 export const workerCommand = (store: Store, args: string) => mshCommand(args, store.graph ?? "main", store.root);

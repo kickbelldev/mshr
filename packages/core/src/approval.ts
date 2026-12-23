@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { Refusal } from "./assign.js";
 import { mshCommand } from "./commands.js";
-import type { Event } from "./events.js";
+import type { Event, ReplyVia } from "./events.js";
 import { ancestors, nodeKind } from "./graph.js";
 import { keyMaterial, sha256, type KeyMaterial } from "./hash.js";
 import { patchGraph } from "./patch.js";
@@ -68,7 +68,7 @@ export function pendingApprovals(state: GraphState, graph?: string): PendingAppr
  * 사용자의 답을 기록한다. 답하는 사이 근거가 바뀌었으면(선언한 inputs) 기록하지 않고 다시 묻는다: reasked.
  * 거절은 실패로 남아 아래를 막는다. fixes가 있으면 거절 이유를 노트로 붙여 그 노드를 다시 돌린다.
  */
-export function answerApproval(store: Store, id: string, opts: { ask: string; approved: boolean; text: string }): { reasked: boolean; sentBack: string[] } {
+export function answerApproval(store: Store, id: string, opts: { ask: string; approved: boolean; text: string; via?: ReplyVia }): { reasked: boolean; sentBack: string[] } {
   return store.withLock(() => {
     const state = deriveState(store.events());
     const node = state.graph?.nodes[id];
@@ -86,7 +86,7 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
     writeFileSync(store.logPath(id), opts.text);
     // 물음마다 출력이 다르다: 같은 말로 다시 승인해도 아래 노드는 새로 승인받은 것에 대해 다시 돈다.
     const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text]));
-    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask });
+    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask, ...(opts.via ? { via: opts.via } : {}) });
     const targets = opts.approved || node.fixes === undefined ? [] : [node.fixes].flat();
     if (targets.length) {
       const note = `The user did not approve this (${id}: ${node.approve}). Their answer:\n${opts.text}`;
