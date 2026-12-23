@@ -196,6 +196,12 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   const revealed = useRef(0);
   const viewport = useRef({ left: 0, top: 0 });
   const paused = useRef(false);
+  const remember = () => {
+    const el = box.current;
+    if (el?.clientWidth && !paused.current) viewport.current = { left: el.scrollLeft, top: el.scrollTop };
+  };
+  // scroll 이벤트는 다음 프레임에 온다. 그 전에 갱신이 그려져도 보던 자리를 알도록, DOM이 바뀌기 전인 지금 읽는다.
+  remember();
   const previous = useRef({ lay, selected, scale, lit, direction: undefined as Direction | undefined });
   useLayoutEffect(() => {
     if (!active) {
@@ -264,11 +270,7 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
           <button disabled={!avail} title="Fit graph to width" aria-description="Keeps titles readable. Use the minimap if the graph is wider." onClick={() => setZoom("fit")}>Fit</button>
         </div>
       </div>
-      <div class={`mm-scroll d-${direction}`} ref={box} onPointerDown={startPan} onScroll={({ currentTarget }) => {
-        if (active && !paused.current && currentTarget.clientWidth) {
-          viewport.current = { left: currentTarget.scrollLeft, top: currentTarget.scrollTop };
-        }
-      }}>
+      <div class={`mm-scroll d-${direction}`} ref={box} onPointerDown={startPan} onScroll={remember}>
         <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
           <div class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale !== 1 ? `scale(${scale})` : undefined }}>
             <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">

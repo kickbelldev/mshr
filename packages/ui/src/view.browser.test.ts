@@ -757,6 +757,26 @@ describe("large graphs that grow while they run", () => {
     await page.close();
   });
 
+  it("keeps the place when an update arrives before the browser reports the last scroll", async () => {
+    const chain = Array.from({ length: 24 }, (_, i) => node(`c${i}`, i ? [`c${i - 1}`] : []));
+    const page = await open(420, 700, { ...serial, nodes: chain });
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    await waitForDirection(page, "down");
+    const next = { ...serial, nodes: [...chain.map((n) => n.id === "c2" ? { ...n, needs: ["n0"] } : n), node("n0", ["c1"], { origin: 1 })] };
+    const moved = await page.evaluate(async (data) => {
+      const { mshrMap } = window as unknown as { mshrMap: { mount(el: Element, data: MapData): void } };
+      const top = () => document.querySelector('[data-node="c14"]')!.getBoundingClientRect().top;
+      // scroll 이벤트는 다음 프레임에 온다. 그 전에 새 데이터를 그린다.
+      document.querySelector(".mm-scroll")!.scrollTop = 900;
+      const before = top();
+      mshrMap.mount(document.getElementById("app")!, data);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return Math.abs(top() - before);
+    }, next);
+    expect(moved).toBeLessThanOrEqual(1);
+    await page.close();
+  });
+
   it("highlights the tasks of a status across views until they all leave it", async () => {
     const data = withEnds(branches(items, (name) => name === "cart" ? { status: "running" } : {}));
     const page = await open(1280, 750, data);
