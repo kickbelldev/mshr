@@ -128,9 +128,11 @@ agent 노드의 배정(누가 쥐고 있고, 그 결과를 받을지)은 `core/s
 | claimed | applied | 같은 token, stage한 커밋 | claimed (체크포인트) |
 | claimed | finish | 같은 token, 반영 예정이 모두 확인됨, 이 버전 형식의 배정 | succeeded |
 | claimed | fail | 같은 token | failed |
-| 무엇이든 | plan, patch, reset, rerun, requeue | | pending (이전 token은 죽음, 그래프 판이 오름) |
+| claimed | reset (`msh run`) | | claimed (같은 token, 그래프 판이 오름). 상위 노드를 다시 평가한 결과가 다르면 그때 pending |
+| 그 밖의 무엇이든 | plan, patch, reset, rerun, requeue | | pending (이전 token은 죽음, 그래프 판이 오름) |
 
 - **토큰 없이 배정을 끝내는 길은 없다.** `msh next`, `msh work`가 받은 token이 든 `msh done/fail --claim <token>` 명령을 그대로 출력한다. 리드가 직접 끝낼 때는 `--takeover --plan <id>`로 자기 token을 받는다. 그래서 늦게 도착한 이전 담당자의 완료는 늘 거절되고 아무것도 기록되지 않는다. 마무리 명령은 CLI가 만들고, token은 그 배정을 쥔 세션에게만 보인다 (`msh task <id>`: 멤버 터미널의 세션 id가 배정의 세션일 때, 리드는 리드가 쥔 배정). token이 없다고 `--takeover --plan <id>`로 바꿔 내밀지 않는다: takeover는 쥔 멤버의 배정을 끝내고 그 worktree를 반영하지 않는 별개의 결정이라 따로 표시한다. `msh done/fail`은 `--file`, `--result-file`을 읽기 전에 배정부터 확인하고, core가 잠금 안에서 한 번 더 확인한다.
+- **`msh run`은 맡긴 작업을 풀지 않는다.** 맡은 쪽은 계속 일하고 있으므로, 풀면 같은 작업이 두 번 나간다. `deriveState`는 reset 때 배정이 받은 상위 출력(`depOutputs`)을 `claimDeps`에 적어 두고 `stale`로 표시한다. 상위 노드가 모두 다시 끝나면 출력을 비교해, 같으면 표시를 지우고 다르면 배정을 거둔다. 확인 전에 들어온 결과는 도는 중에 stale이 된 실행처럼 다룬다: 성공은 받은 키로 캐시에 남기고 다시 평가하며(키가 그대로면 캐시 적중), 실패는 다시 내놓는다. 확인 전에 배정을 풀면 ready가 아니라 pending으로 간다. 맡은 쪽이 일하면서 바꿨을 수 있으므로 노드 자신의 `inputs` 변화로는 거두지 않는다. 담당자가 사라졌으면 `msh release`로 푼다.
 - **배정이 쓸 작업 공간은 claim 때 확정된다.** claim 이벤트에 멤버 worktree 경로와 맞춘 커밋(base)이 함께 기록되고(없으면 null), 완료는 members.json을 다시 찾지 않고 이 값을 그대로 쓴다. 이 필드가 없는 멤버 배정은 예전 형식이라 완료를 받지 않는다 (아직 배포 전이라 이관하지 않는다: `msh release` 후 다시 받는다).
 - **완료는 잠금 하나 안에서 한다.** `msh done`은 배정 확인, 작업 공간 커밋, 산출물 확인, 반영, 완료 기록을 그래프 잠금 하나 안에서 한 번 읽은 상태로 한다. 그 사이 배정이 넘어가거나 노드가 바뀌거나 그래프가 초기화될 수 없다.
 - **멤버가 하는 일은 배정에서 나온다.** members.json에는 세션 정보(세션 id, 팀, 역할, 터미널)만 있고, worktree 경로는 세션 id에서 나오며, 지금 쥔 노드와 반영 기준 커밋은 이벤트 로그의 claim에 있다.

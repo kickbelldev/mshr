@@ -6,7 +6,8 @@ export type FinishStatus = "succeeded" | "failed" | "cached" | "skipped";
 /** .mshr/events.jsonl 한 줄. 모든 상태는 이 로그를 재생해서 얻는다. */
 export type Event =
   | { type: "plan"; planId?: string; graph: GraphSpec; source?: string }
-  /** 실패/막힘/완료 상태를 지우고 그래프를 처음부터 다시 평가한다 (캐시가 성공한 노드를 건너뛴다). */
+  /** 실패/막힘/완료 상태를 지우고 그래프를 처음부터 다시 평가한다 (캐시가 성공한 노드를 건너뛴다).
+   * 도는 노드와 맡긴 노드는 그대로 두고, 맡긴 노드는 상위 노드의 결과가 달라졌을 때만 거둔다. */
   | { type: "reset" }
   /** 수정 연산 적용. graph는 적용 결과, reset은 다시 평가할 노드(바뀐 노드와 그 하위). */
   | { type: "patch"; ops: PatchOp[]; graph: GraphSpec; reset: string[]; force?: string[]; notes?: Record<string, string> }

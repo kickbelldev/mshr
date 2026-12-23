@@ -1,0 +1,143 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { claimNext, completeAgent, failAgent } from "./agent.js";
+import { transition } from "./assign.js";
+import { claimForClient } from "./client.js";
+import { runWorker } from "./engine.js";
+import { beginRun, installPlan } from "./lifecycle.js";
+import { buildMapData } from "./map.js";
+import { deriveState, publicNodeState } from "./state.js";
+import { stopRun } from "./stop.js";
+import { Store } from "./store.js";
+import type { GraphSpec } from "./types.js";
+
+let store: Store;
+beforeEach(() => {
+  store = Store.init(mkdtempSync(join(tmpdir(), "mshr-rerun-claims-")));
+  writeFileSync(join(store.root, "in.txt"), "one");
+});
+afterEach(() => rmSync(store.root, { recursive: true, force: true }));
+
+const node = (id: string) => deriveState(store.events()).nodes.get(id)!;
+const graph: GraphSpec = {
+  version: 1,
+  nodes: {
+    read: { run: "cat in.txt", inputs: ["in.txt"] },
+    work: { agent: "do it", needs: ["read"] },
+    check: { run: "echo checked", inputs: [], needs: ["work"] },
+  },
+};
+
+/** 계획하고 돌려서 work를 서브에이전트에게 넘긴다. */
+async function handOver(g: GraphSpec = graph): Promise<string> {
+  installPlan(store, g, "a.yaml");
+  beginRun(store);
+  await runWorker(store);
+  return claimForClient(store, "claude-code")[0]!.claim!;
+}
+
+it("does not hand a held node out again when msh run is called again", async () => {
+  const claim = await handOver();
+  expect(beginRun(store)!.held).toEqual(["work"]);
+  // 위쪽을 다시 평가하기 전에도, 한 뒤에도 배정은 그대로다.
+  expect(node("work")).toMatchObject({ status: "claimed", claimToken: claim });
+  beginRun(store);
+  await runWorker(store);
+  expect(claimForClient(store, "claude-code")).toEqual([]);
+  expect(claimNext(store)).toBeNull();
+  expect(node("work").stale).toBeUndefined();
+
+  completeAgent(store, "work", { claim, summary: "did it" });
+  await runWorker(store);
+  expect(node("work")).toMatchObject({ status: "succeeded", summary: "did it" });
+  expect(node("check").status).toBe("succeeded");
+});
+
+it("does not hand a held node out again after msh stop and msh run", async () => {
+  const claim = await handOver();
+  await stopRun(store, []);
+  beginRun(store);
+  await runWorker(store);
+  expect(claimForClient(store, "claude-code")).toEqual([]);
+  expect(node("work")).toMatchObject({ status: "claimed", claimToken: claim });
+});
+
+it("keeps a node without dependencies, whoever holds it", () => {
+  installPlan(store, { version: 1, nodes: { a: { agent: "A" } } }, "a.yaml");
+  store.append({ type: "ready", id: "a", key: "k" });
+  const { claim } = claimNext(store)!;
+  beginRun(store);
+  expect(node("a")).toMatchObject({ status: "claimed", claimToken: claim });
+  expect(node("a").stale).toBeUndefined();
+});
+
+it("takes the node back once re-evaluation gives its dependencies a different result", async () => {
+  const claim = await handOver();
+  writeFileSync(join(store.root, "in.txt"), "two");
+  beginRun(store);
+  expect(node("work").status).toBe("claimed");
+  await runWorker(store);
+  expect(node("work").status).toBe("ready");
+  expect(() => completeAgent(store, "work", { claim })).toThrow("no longer assigned to you");
+  // 지도의 구간도 이전 담당의 일이 여기서 끝난 것으로 본다.
+  const segments = buildMapData(store.events())!.nodes.find((n) => n.id === "work")!.segments;
+  expect(segments.filter((s) => s.end === undefined)).toHaveLength(1);
+  expect(segments.at(-1)!.status).toBe("waiting");
+});
+
+it("re-checks a result handed in before its dependencies were re-evaluated", async () => {
+  let claim = await handOver();
+  beginRun(store);
+  completeAgent(store, "work", { claim, summary: "did it" });
+  expect(node("work").status).toBe("pending");
+  await runWorker(store);
+  expect(node("work")).toMatchObject({ status: "cached", summary: "did it" });
+
+  // 위쪽 결과가 달라졌으면 옛 결과로 만든 답을 쓰지 않는다.
+  writeFileSync(join(store.root, "in.txt"), "two");
+  beginRun(store);
+  await runWorker(store);
+  claim = claimNext(store)!.claim!;
+  writeFileSync(join(store.root, "in.txt"), "three");
+  beginRun(store);
+  completeAgent(store, "work", { claim, summary: "from two" });
+  await runWorker(store);
+  expect(node("work").status).toBe("ready");
+});
+
+it("keeps the unconfirmed state through another run, a takeover and a release", async () => {
+  await handOver();
+  writeFileSync(join(store.root, "in.txt"), "two");
+  beginRun(store);
+  const { planId } = beginRun(store)!;
+  transition(store, { type: "takeover", id: "work", token: "lead", planId });
+  expect(node("work")).toMatchObject({ status: "claimed", stale: true });
+  transition(store, { type: "revoke", ids: ["work"], reason: "test" });
+  // 위쪽이 아직 확인되지 않았으므로 옛 키로 ready가 되지 않는다.
+  expect(node("work").status).toBe("pending");
+  await runWorker(store);
+  expect(node("work").status).toBe("ready");
+});
+
+it("still reports a failure from a confirmed assignment", async () => {
+  const claim = await handOver();
+  beginRun(store);
+  await runWorker(store);
+  failAgent(store, "work", { claim, reason: "cannot" });
+  expect(node("work")).toMatchObject({ status: "failed", summary: "cannot" });
+});
+
+it("keeps a requested rerun and its note on the held node", async () => {
+  installPlan(store, graph, "a.yaml");
+  beginRun(store);
+  await runWorker(store);
+  store.append({ type: "requeue", ids: ["work"], notes: { work: "look closer" } });
+  await runWorker(store);
+  claimForClient(store, "claude-code");
+  beginRun(store);
+  await runWorker(store);
+  expect(node("work")).toMatchObject({ status: "claimed", force: true, note: "look closer" });
+  expect(publicNodeState(node("work"))).not.toHaveProperty("claimToken");
+});

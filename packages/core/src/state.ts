@@ -1,4 +1,5 @@
 import { limitSummary } from "./summary-limit.js";
+import { isDeepStrictEqual } from "node:util";
 import { sha256 } from "./hash.js";
 import { currentPlan } from "./plan.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
@@ -37,8 +38,13 @@ export interface NodeState {
   force?: boolean;
   /** msh rerun --note: 다음 시도의 agent 노드 프롬프트에 붙일 피드백. */
   note?: string;
-  /** 실행 중에 다시 평가가 요청됨. 끝나면 결과를 버리지 않고 캐시에만 남긴 뒤 pending으로 돌아간다. */
+  /**
+   * 도는 중이거나 맡긴 중에 다시 평가가 요청됨. 끝나면 결과를 버리지 않고 캐시에만 남긴 뒤 pending으로 돌아간다.
+   * 맡긴 노드(claimed)는 상위 노드의 결과가 그대로인 것이 확인되면 지워진다 (claimDeps).
+   */
   stale?: boolean;
+  /** 다시 평가하기 전, 이 배정이 받은 상위 노드의 출력 (depOutputs). 다시 평가한 결과가 이것과 다르면 배정을 거둔다. */
+  claimDeps?: Record<string, string>;
   /** 실행 중에 msh rerun(강제 또는 노트)이 들어옴. 워커는 헤드리스 agent 실행을 멈춘다. */
   restart?: boolean;
   /** msh stop <id>로 끝낸 실행. 실패지만 그때까지의 로그가 남아 있다. */
@@ -71,11 +77,11 @@ export function holderOf(ns: NodeState): string | undefined {
 }
 
 /**
- * 조회용 노드 상태: 배정의 token과 반영 계획은 뺀다. token은 그 배정을 쥔 쪽만 받는다 (msh next, msh work, msh task --as).
+ * 조회용 노드 상태: 배정의 token과 반영 계획, 내부 비교값은 뺀다. token은 그 배정을 쥔 쪽만 받는다 (msh next, msh work, msh task --as).
  * 상태를 밖으로 내보내는 출력(JSON 포함)은 이것을 쓴다.
  */
-export function publicNodeState(ns: NodeState): Omit<NodeState, "claimToken" | "stagedPlan"> {
-  const { claimToken: _token, stagedPlan: _plan, ...rest } = ns;
+export function publicNodeState(ns: NodeState): Omit<NodeState, "claimToken" | "stagedPlan" | "claimDeps"> {
+  const { claimToken: _token, stagedPlan: _plan, claimDeps: _deps, ...rest } = ns;
   return rest;
 }
 
@@ -168,6 +174,31 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     tally.set(id, { attempts: t.attempts + 1, cost: t.cost + costUsd });
   };
 
+  /** 다시 평가하는 동안 상위 노드의 결과를 확인하지 못한 배정. 상위 노드가 끝나면 다른 노드의 이벤트로도 상태가 바뀐다. */
+  const unconfirmed = new Set<string>();
+  /**
+   * msh run의 재평가는 배정을 풀지 않는다: 맡은 쪽은 아직 일하는 중이라, 풀면 같은 작업이 두 번 나간다.
+   * 상위 노드가 모두 다시 끝났을 때 결과가 그대로면 배정을 확정하고, 달라졌으면 그때 거둔다.
+   */
+  const confirmClaims = (g: GraphSpec) => {
+    for (const id of unconfirmed) {
+      const ns = nodes.get(id);
+      if (ns?.status !== "claimed" || !ns.claimDeps) {
+        unconfirmed.delete(id);
+        continue;
+      }
+      if (!(g.nodes[id]?.needs ?? []).every((dep) => isDepSatisfied(g, nodes, dep))) continue;
+      unconfirmed.delete(id);
+      if (isDeepStrictEqual(depOutputs({ graph: g, nodes }, id), ns.claimDeps)) {
+        delete ns.stale;
+        delete ns.claimDeps;
+      } else {
+        const keep = unfinishedRerun(ns);
+        nodes.set(id, requeue(ns, keep, keep ? ns.note : undefined));
+      }
+    }
+  };
+
   // 상태가 같아도 새 시도를 시작한 경우 그 노드를 관찰자에게 알린다.
   const apply = (e: TimedEvent, index: number): string | undefined => {
     if (e.type === "plan") {
@@ -213,6 +244,11 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       for (const [id, ns] of prev) {
         if (!nodes.has(id)) continue;
         if (ns.status === "running") nodes.set(id, requeue(ns, false));
+        else if (ns.status === "claimed") {
+          // 이미 확인을 기다리던 배정이면 처음 받은 값을 그대로 둔다 (지금 상위 노드는 다시 평가하는 중이다).
+          nodes.set(id, { ...ns, stale: true, claimDeps: ns.claimDeps ?? depOutputs({ graph, nodes: prev }, id) });
+          unconfirmed.add(id);
+        }
         // 아직 시작하지 않은 rerun(force, note)은 msh run의 재평가로 잃지 않는다.
         else if (unfinishedRerun(ns)) nodes.set(id, requeue(undefined, true, ns.note));
       }
@@ -248,7 +284,9 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         if (ns?.status !== "claimed") continue;
         // 토큰을 남긴 해제는 그 배정일 때만 (그 사이 다시 넘어간 배정을 늦게 풀지 않게).
         if (e.tokens && e.tokens[id] !== ns.claimToken) continue;
-        nodes.set(id, { status: "ready", key: ns.key, ...(ns.force ? { force: true } : {}), note: ns.note, readyAt: e.ts });
+        // 상위 노드를 다시 평가하는 중이면 ns.key가 아직 맞는지 모른다: ready로 내놓지 않고 처음부터 다시 평가한다.
+        if (ns.claimDeps) nodes.set(id, requeue(ns, unfinishedRerun(ns), ns.note));
+        else nodes.set(id, { status: "ready", key: ns.key, ...(ns.force ? { force: true } : {}), note: ns.note, readyAt: e.ts });
       }
       return;
     }
@@ -298,6 +336,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         nodes.set(e.id, {
           status: "claimed",
           ...(unfinishedRerun(ns) ? { force: true } : {}),
+          ...(ns.claimDeps ? { stale: true, claimDeps: ns.claimDeps } : {}),
           key: ns.key,
           note: ns.note,
           readyAt: ns.readyAt,
@@ -346,18 +385,25 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
   };
 
+  const step = (e: TimedEvent, index: number): string | undefined => {
+    const restarted = apply(e, index);
+    if (graph && unconfirmed.size > 0) confirmClaims(graph);
+    return restarted;
+  };
+
   // 관찰 구간 이전의 기록도 재생한다. 계획을 교체해도 rev는 로그 전체에서 증가한다.
   for (let i = 0; i < events.length; i++) {
     const e = events[i]!;
     if (!observe || i < observeFrom) {
-      apply(e, i);
+      step(e, i);
       continue;
     }
     // 이 이벤트가 바꿀 수 있는 노드만 비교한다 (큰 그래프에서 이벤트마다 전체를 훑지 않게). 그래프 전체가 바뀌는 것만 전부 본다.
-    const ids = reach(e);
+    const own = reach(e);
+    const ids = own && [...new Set([...own, ...unconfirmed])];
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    const restarted = apply(e, i);
+    const restarted = step(e, i);
     const changes: Transition[] = [];
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
@@ -437,7 +483,7 @@ export function upstreamOf(state: GraphState, id: string, logOf?: (dep: string) 
   });
 }
 
-export function depOutputs(state: GraphState, id: string): Record<string, string> {
+export function depOutputs(state: Pick<GraphState, "graph" | "nodes">, id: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const dep of state.graph?.nodes[id]?.needs ?? []) {
     const ns = state.nodes.get(dep);

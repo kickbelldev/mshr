@@ -78,15 +78,15 @@ describe("buildMapData", () => {
     expect(buildMapData(done, undefined, t0 + 60_000)!.duration).toBe(5);
   });
 
-  it("closes spans that a reset ended, so a finished graph stops its clock", () => {
+  it("closes spans that a rerun ended, so a finished graph stops its clock", () => {
     const t0 = Date.parse("2026-12-01T00:00:00Z");
     const ts = (s: number) => new Date(t0 + s * 1000).toISOString();
-    // 에이전트가 맡은 노드를 msh run이 다시 평가하고(reset), 다시 맡아 6초에 끝낸다
+    // 에이전트가 맡은 노드를 msh rerun이 거두고, 다시 맡아 6초에 끝낸다
     const events = [
       { type: "plan", ts: ts(0), graph: { version: 1, nodes: { r: { agent: "review" } } } },
       { type: "ready", ts: ts(1), id: "r" },
       { type: "claim", ts: ts(2), id: "r", token: "t1" },
-      { type: "reset", ts: ts(3) },
+      { type: "requeue", ts: ts(3), ids: ["r"] },
       { type: "ready", ts: ts(3), id: "r" },
       { type: "claim", ts: ts(4), id: "r", token: "t2" },
       { type: "finish", ts: ts(6), id: "r", claim: "t2", status: "succeeded", summary: "ok" },

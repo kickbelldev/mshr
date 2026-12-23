@@ -17,7 +17,8 @@ import type { ApplyPlan } from "./worktree.js";
  *   claimed            --applied-->   claimed    (반영 확인 체크포인트, 같은 token, stage한 커밋)
  *   claimed            --finish-->    succeeded  (같은 token, 반영 예정이 모두 확인됐을 때. 예전 형식의 멤버 배정은 거절)
  *   claimed            --fail-->      failed     (같은 token)
- *   어느 상태든        --plan/patch/reset/rerun--> pending  (그래프 쪽 무효화: 이전 token은 죽는다)
+ *   어느 상태든        --plan/patch/rerun--> pending  (그래프 쪽 무효화: 이전 token은 죽는다)
+ *   claimed            --reset-->     claimed    (같은 token. 상위 노드를 다시 평가한 결과가 다르면 그때 pending)
  *
  * 토큰 없이 배정을 끝내는 길은 없다. 리드가 직접 끝낼 때는 takeover로 자기 token을 받는다.
  */

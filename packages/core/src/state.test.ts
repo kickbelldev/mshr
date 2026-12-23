@@ -28,8 +28,11 @@ describe("deriveState", () => {
     ];
     const claimed: Event[] = [...ready, { type: "claim", id: "b", token: "new" }];
     const released: Event[] = [...claimed, { type: "release", ids: ["b"] }];
-    for (const events of [ready, claimed, released]) {
-      for (const edit of [{ type: "reset" }, { type: "patch", graph, ops: [], reset: ["b"] }] satisfies Event[]) {
+    const reset: Event = { type: "reset" };
+    const patch: Event = { type: "patch", graph, ops: [], reset: ["b"] };
+    // 맡긴 노드는 reset으로 풀리지 않는다 (rerun-claims.test.ts).
+    for (const [events, edits] of [[ready, [reset, patch]], [claimed, [patch]], [released, [reset, patch]]] as const) {
+      for (const edit of edits) {
         expect(deriveState(at([...events, edit])).nodes.get("b")).toMatchObject({
           status: "pending", force: true, note: "check dependencies",
         });

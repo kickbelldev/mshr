@@ -10872,6 +10872,9 @@ var Store = class _Store {
   }
 };
 
+// packages/core/dist/state.js
+import { isDeepStrictEqual } from "node:util";
+
 // packages/core/dist/review-target.js
 import { execFileSync as execFileSync3 } from "node:child_process";
 import { createHash as createHash2 } from "node:crypto";
@@ -11813,7 +11816,7 @@ function holderOf(ns) {
   return ns.claimedBy ?? (ns.claimClient ? `${ns.claimClient} subagent` : void 0);
 }
 function publicNodeState(ns) {
-  const { claimToken: _token, stagedPlan: _plan, ...rest } = ns;
+  const { claimToken: _token, stagedPlan: _plan, claimDeps: _deps, ...rest } = ns;
   return rest;
 }
 var OK = /* @__PURE__ */ new Set(["succeeded", "cached", "skipped"]);
@@ -11872,6 +11875,26 @@ function deriveState(events, observe, observeFrom = 0) {
     const t = tally.get(id) ?? { attempts: 0, cost: 0 };
     tally.set(id, { attempts: t.attempts + 1, cost: t.cost + costUsd });
   };
+  const unconfirmed = /* @__PURE__ */ new Set();
+  const confirmClaims = (g) => {
+    for (const id of unconfirmed) {
+      const ns = nodes.get(id);
+      if (ns?.status !== "claimed" || !ns.claimDeps) {
+        unconfirmed.delete(id);
+        continue;
+      }
+      if (!(g.nodes[id]?.needs ?? []).every((dep) => isDepSatisfied(g, nodes, dep)))
+        continue;
+      unconfirmed.delete(id);
+      if (isDeepStrictEqual(depOutputs({ graph: g, nodes }, id), ns.claimDeps)) {
+        delete ns.stale;
+        delete ns.claimDeps;
+      } else {
+        const keep = unfinishedRerun(ns);
+        nodes.set(id, requeue(ns, keep, keep ? ns.note : void 0));
+      }
+    }
+  };
   const apply = (e, index) => {
     if (e.type === "plan") {
       graph = e.graph;
@@ -11926,7 +11949,10 @@ function deriveState(events, observe, observeFrom = 0) {
           continue;
         if (ns2.status === "running")
           nodes.set(id, requeue(ns2, false));
-        else if (unfinishedRerun(ns2))
+        else if (ns2.status === "claimed") {
+          nodes.set(id, { ...ns2, stale: true, claimDeps: ns2.claimDeps ?? depOutputs({ graph, nodes: prev }, id) });
+          unconfirmed.add(id);
+        } else if (unfinishedRerun(ns2))
           nodes.set(id, requeue(void 0, true, ns2.note));
       }
       return;
@@ -11963,7 +11989,10 @@ function deriveState(events, observe, observeFrom = 0) {
           continue;
         if (e.tokens && e.tokens[id] !== ns2.claimToken)
           continue;
-        nodes.set(id, { status: "ready", key: ns2.key, ...ns2.force ? { force: true } : {}, note: ns2.note, readyAt: e.ts });
+        if (ns2.claimDeps)
+          nodes.set(id, requeue(ns2, unfinishedRerun(ns2), ns2.note));
+        else
+          nodes.set(id, { status: "ready", key: ns2.key, ...ns2.force ? { force: true } : {}, note: ns2.note, readyAt: e.ts });
       }
       return;
     }
@@ -12017,6 +12046,7 @@ function deriveState(events, observe, observeFrom = 0) {
         nodes.set(e.id, {
           status: "claimed",
           ...unfinishedRerun(ns) ? { force: true } : {},
+          ...ns.claimDeps ? { stale: true, claimDeps: ns.claimDeps } : {},
           key: ns.key,
           note: ns.note,
           readyAt: ns.readyAt,
@@ -12063,16 +12093,23 @@ function deriveState(events, observe, observeFrom = 0) {
       }
     }
   };
+  const step = (e, index) => {
+    const restarted = apply(e, index);
+    if (graph && unconfirmed.size > 0)
+      confirmClaims(graph);
+    return restarted;
+  };
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (!observe || i < observeFrom) {
-      apply(e, i);
+      step(e, i);
       continue;
     }
-    const ids = reach(e);
+    const own = reach(e);
+    const ids = own && [.../* @__PURE__ */ new Set([...own, ...unconfirmed])];
     const before = new Map((ids ?? [...nodes.keys()]).map((id) => [id, nodes.get(id)?.status]));
     const prev = nodes;
-    const restarted = apply(e, i);
+    const restarted = step(e, i);
     const changes = [];
     for (const [id, from] of before) {
       const to = nodes.get(id)?.status;
@@ -15112,7 +15149,8 @@ function beginRun(store) {
       throw new Error(status.warning);
     const wasRunning = status.kind === "live";
     store.append({ type: "reset" });
-    return { planId, wasRunning };
+    const held2 = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id]) => id);
+    return { planId, wasRunning, held: held2 };
   });
 }
 function acquireWorker(store, planId) {
@@ -15922,7 +15960,7 @@ function pollWait(store, start, deadline, warn) {
 }
 
 // packages/core/dist/graph-edits.js
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function resumePlan(events) {
   return hasStarted(events) ? currentPlan(events)?.id : void 0;
 }
@@ -15938,7 +15976,7 @@ function previewEdits(events, ops) {
   const removed = [...before.nodes.keys()].filter((id) => !after.nodes.has(id));
   const affected = /* @__PURE__ */ new Set([...result.reset, ...released, ...removed]);
   for (const [id, node] of Object.entries(result.graph.nodes)) {
-    if (!isDeepStrictEqual(before.graph?.nodes[id], node))
+    if (!isDeepStrictEqual2(before.graph?.nodes[id], node))
       affected.add(id);
   }
   const unchanged2 = [...after.nodes.keys()].filter((id) => !affected.has(id));
@@ -18526,7 +18564,7 @@ var graphCommands = {
     const run = beginRun(store);
     if (!run)
       throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-    const { planId: plan, wasRunning } = run;
+    const { planId: plan, wasRunning, held: held2 } = run;
     if (values.foreground) {
       const signal = await workerMain(store, {}, plan);
       const events = store.events();
@@ -18543,7 +18581,8 @@ var graphCommands = {
         return signalExit(signal);
     } else {
       startWorker(store, plan);
-      out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
+      const kept = held2.length ? ` still assigned, not handed out again: ${held2.join(", ")} (if its worker is gone: ${mshCommand("release")} <id>).` : "";
+      out(`${wasRunning ? "re-evaluating with the current files" : "started"}.${kept} next: ${mshCommand("wait")}`, { ok: true, held: held2 });
     }
     return 0;
   },

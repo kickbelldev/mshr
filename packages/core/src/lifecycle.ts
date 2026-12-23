@@ -21,6 +21,7 @@ export function installPlan(store: Store, graph: GraphSpec, source: string, repl
   });
 }
 
+/** 그래프를 다시 평가하게 한다. held: 누가 맡고 있어서 다시 나눠 주지 않는 노드. */
 export function beginRun(store: Store) {
   return withWorkerStatus(store, status => {
     const planId = currentPlan(store.events())?.id;
@@ -28,7 +29,8 @@ export function beginRun(store: Store) {
     if ("warning" in status) throw new Error(status.warning);
     const wasRunning = status.kind === "live";
     store.append({ type: "reset" });
-    return { planId, wasRunning };
+    const held = [...deriveState(store.events()).nodes].filter(([, ns]) => ns.status === "claimed").map(([id]) => id);
+    return { planId, wasRunning, held };
   });
 }
 

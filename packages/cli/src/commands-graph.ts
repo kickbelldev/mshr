@@ -141,7 +141,7 @@ export const graphCommands: Record<string, CommandHandler> = {
     const store = requireStore();
     const run = beginRun(store);
     if (!run) throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
-    const { planId: plan, wasRunning } = run;
+    const { planId: plan, wasRunning, held } = run;
     if (values.foreground) {
       const signal = await workerMain(store, {}, plan);
       const events = store.events();
@@ -156,7 +156,8 @@ export const graphCommands: Record<string, CommandHandler> = {
       if (signal) return signalExit(signal);
     } else {
       startWorker(store, plan);
-      out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
+      const kept = held.length ? ` still assigned, not handed out again: ${held.join(", ")} (if its worker is gone: ${mshCommand("release")} <id>).` : "";
+      out(`${wasRunning ? "re-evaluating with the current files" : "started"}.${kept} next: ${mshCommand("wait")}`, { ok: true, held });
     }
     return 0;
   },
