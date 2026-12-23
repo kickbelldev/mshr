@@ -132,7 +132,9 @@ export function modelOf(command: string): string | undefined {
 }
 
 const SUMMARY_LINES = 6;
-const clip = (summary: string) => limitSummary(summary, 1024).split("\n").slice(0, SUMMARY_LINES).join("\n");
+/** 명령의 출력은 앞의 몇 줄만 싣는다. 에이전트와 사용자가 쓴 글은 서식(표, 목록)이 끊기지 않게 줄 수로 자르지 않는다. */
+const clip = (summary: string, kind: NodeKind) =>
+  kind === "run" ? limitSummary(summary, 1024).split("\n").slice(0, SUMMARY_LINES).join("\n") : limitSummary(summary);
 
 /** 열린 구간이 있는 상태와 그 구간의 종류. 노드는 이 상태에 있는 동안만 열린 구간을 가진다. */
 const LIVE: Partial<Record<NodeStatus, "run" | "work" | "wait">> = { running: "run", claimed: "work", ready: "wait" };
@@ -206,7 +208,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     for (const { id, from, to } of changes) {
       const result =
         e.type === "finish" && e.id === id
-          ? { status: e.status, summary: clip(e.summary), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
+          ? { status: e.status, summary: clip(e.summary, nodeKind(specs.get(id)!)), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
           : undefined;
       const s = from && LIVE[from] ? open(id) : undefined;
       // 결과는 시도(run, work)에만 붙는다. 대기는 결과 없이 닫고, 대기에서 바로 끝냈으면(msh done/fail) 길이 0인 작업 구간에 결과를 둔다.
@@ -247,7 +249,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     const status = ns?.status ?? "removed";
     // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
     const done = ns && isTerminal(ns.status) ? ns : undefined;
-    const summary = done?.summary ? clip(done.summary) : undefined;
+    const summary = done?.summary ? clip(done.summary, kind) : undefined;
     return {
       id,
       ...(n.title ? { title: n.title } : {}),

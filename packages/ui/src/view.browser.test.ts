@@ -882,7 +882,7 @@ describe("shared task titles", () => {
       expect(await crew.locator(".mm-row").allInnerTexts()).toEqual([
         expect.stringContaining("waiting for your answer"), expect.stringContaining("waiting for Step X"), expect.stringContaining("working"),
       ]);
-      expect(await crew.locator(".mm-message-list li > p:first-of-type").allInnerTexts()).toEqual(["Ship it today?", "Which host?", "Which port?"]);
+      expect(await crew.locator(".mm-message-list li > .mm-text").allInnerTexts()).toEqual(["Ship it today?", "Which host?", "Which port?"]);
       expect(await crew.locator(".mm-answer").innerText()).toBe("8080");
       expect(await page.locator('[data-node="y"]').innerText()).toContain("needs answer");
       await crew.locator(".mm-row").first().click();
@@ -988,6 +988,39 @@ describe("shared task titles", () => {
           .toEqual({ cwd: "/p", graph: "", plan: "p", reply: { kind: "approve", node: "ok", ask: "ask-1", text: "" } });
         expect(calls.filter((c) => c.method === "ui/message").map((c) => c.params.content[0].text))
           .toEqual(message ? [expect.stringContaining('I approved "Publish?".')] : []);
+        await page.close();
+      });
+
+      it("shows formatted text and pictures to choose from, and never runs what the text contains", async () => {
+        const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+        const requests: string[] = [];
+        page.on("request", (r) => { if (/^https?:/.test(r.url())) requests.push(r.url()); });
+        const written: MapData = { ...asking, messages: [{ ...asking.messages![2]!, text: "Which **card**?",
+          context: "| a | b |\n|---|---|\n| 1 | `2` |\n\n<img src=x onerror='window.hacked=1'> [docs](https://example.com/d) [bad](javascript:alert(1)) ![far](https://example.com/far.png)\n\n![gone](gone.png)",
+          options: ["![](a.png) **Compact**", "Wide"], recommended: 0 }] };
+        const svg = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"/>').toString("base64");
+        await page.setContent(renderMapHtml(written, { "a.png": svg })
+          .replace("mshrMap.embedded(", "window.controls = Object.assign({ onReply: async (r) => { (window.sent ??= []).push(r); return { ok: true, note: 'Sent.' }; } }, mshrMap.embedded(").replace("));</script>", ")));</script>"));
+        const item = page.locator('.mm-for-you [data-for="z"]');
+        expect(await item.locator(".mm-question strong").innerText()).toBe("card");
+        expect(await page.locator(".mm-todo-ask .mm-todo-name").innerText()).toBe("Which card?");
+        expect(await item.locator("td").allInnerTexts()).toEqual(["1", "2"]);
+        expect(await item.locator("a").evaluateAll((els) => els.map((el) => el.getAttribute("href")))).toEqual(["https://example.com/d", "https://example.com/far.png"]);
+        await item.getByText("Image not available · gone").waitFor();
+        expect(await item.innerText()).toContain("<img src=x");
+        expect(await page.evaluate(() => (window as unknown as { hacked?: number }).hacked)).toBeUndefined();
+
+        const picture = item.locator(".mm-option .mm-image");
+        await picture.click();
+        await page.locator("dialog.mm-zoom[open] img").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator("dialog.mm-zoom").waitFor({ state: "detached" });
+        expect(await item.locator("textarea").inputValue()).toBe("");
+        await item.getByRole("button", { name: /Compact/ }).click();
+        await item.getByRole("button", { name: "Send" }).click();
+        await page.locator(".mm-reply-note").waitFor();
+        expect(await sent(page)).toEqual([{ kind: "answer", message: "3", text: "a.png Compact" }]);
+        expect(requests).toEqual([]);
         await page.close();
       });
 

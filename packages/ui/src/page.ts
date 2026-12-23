@@ -6,12 +6,12 @@ import { MAP_UI_CSS, MAP_UI_JS } from "./app.generated.js";
 
 /**
  * 지도 화면을 담는 HTML. 모두 외부 파일·네트워크 없이 열린다 (JS와 CSS를 인라인으로 싣는다).
- *  - renderMapHtml: msh map이 쓰는 한 장짜리 HTML (데이터를 함께 싣는다)
+ *  - renderMapHtml: msh map이 쓰는 한 장짜리 HTML (데이터와, 글에 든 그림을 함께 싣는다. images: 글에 적힌 주소 → data: 주소)
  *  - mapViewHtml: msh mcp가 내려주는 MCP Apps 화면 (호스트와 연결해 데이터를 스스로 받는다)
  *  - mapServedHtml: msh map --serve가 내주는 화면 (로컬 서버에서 데이터를 받고 답을 보낸다)
  * 그리는 쪽은 app/ (Preact 앱).
  */
-export function renderMapHtml(data: MapData): string {
+export function renderMapHtml(data: MapData, images: Record<string, string> = {}): string {
   const title = `mshr map${data.graph ? ` · ${data.graph}` : ""}`;
   return `<!doctype html>
 <html lang="en">
@@ -25,7 +25,7 @@ export function renderMapHtml(data: MapData): string {
 <div id="app"></div>
 <script id="data" type="application/json">${scriptJson(data)}</script>
 <script>${scriptSafe(MAP_UI_JS)}
-mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById("data").textContent));</script>
+mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById("data").textContent)${Object.keys(images).length ? `, mshrMap.embedded(${scriptJson(images)})` : ""});</script>
 </body>
 </html>
 `;

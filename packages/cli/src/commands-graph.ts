@@ -46,6 +46,7 @@ import { needId, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
 import { oneLine, renderApproval, renderLeadMessage, renderMermaid, renderStatus, statusJson, renderUserReply } from "./render.js";
 import { VERSION } from "./help.js";
+import { embedImages } from "./map-image.js";
 import { createReplier } from "./map-reply.js";
 import { serveMap } from "./serve.js";
 import { memberAdapters, throttledReconcile } from "./members.js";
@@ -316,7 +317,7 @@ export const graphCommands: Record<string, CommandHandler> = {
       console.log(JSON.stringify(data));
       return 0;
     }
-    const html = renderMapHtml(data);
+    const html = renderMapHtml(data, embedImages(store.root, data));
     if (values.out === "-") {
       process.stdout.write(html);
       return 0;

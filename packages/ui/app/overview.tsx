@@ -1,6 +1,6 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { description, focusTask, phaseIn, secs, type Paths } from "./format.js";
+import { description, focusTask, phaseIn, secs, summaryLine, type Paths } from "./format.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 import type { Phase } from "./phase.js";
 
@@ -65,7 +65,7 @@ export function Overview({ data, nodes, paths, selected, lit, onPick }: {
                       <Kind node={n} />
                       <span>{description(n, paths)}</span>
                     </span>
-                    {phase === "done" && n.summary && <span class="mm-row-summary">{n.summary}</span>}
+                    {phase === "done" && n.summary && <span class="mm-row-summary">{summaryLine(n)}</span>}
                   </span>
                   <span class="mm-time">{last && secs((last.end ?? data.duration) - last.start)}</span>
                   <Icon name="next" />

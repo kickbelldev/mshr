@@ -24,6 +24,17 @@ export interface MapReplyArgs {
 /** recorded: 기록했다. changed: 이미 답했거나 물음이 바뀌어 기록하지 않았다. failed: 기록하지 못했다. */
 export type MapReplyStatus = "recorded" | "changed" | "failed";
 
+/**
+ * 화면의 글에 든 그림을 읽는 도구. 화면만 부른다. src는 글에 적힌 그대로이고,
+ * 서버는 그 그래프의 글이 실제로 가리키는 그림만 읽는다 (markdown.ts의 mapImages).
+ */
+export const MAP_IMAGE_TOOL = "mshr_map_image";
+export interface MapImageArgs {
+  cwd: string;
+  graph: string;
+  src: string;
+}
+
 export type MapTarget = { cwd?: string; graph?: string };
 
 /** mshr_map·MAP_DATA_TOOL 결과의 structuredContent. */
@@ -48,6 +59,8 @@ export interface MapContent {
   status?: string;
   /** MAP_REPLY_TOOL만: 답을 기록했는지 */
   reply?: MapReplyStatus;
+  /** MAP_IMAGE_TOOL만: data: 주소로 된 그림. 읽지 못했으면 없다. */
+  image?: string;
   /** MAP_DATA_TOOL만: 지도 데이터 */
   map?: MapData | null;
 }

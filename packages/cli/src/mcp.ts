@@ -4,12 +4,13 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { buildMapData, deriveState, mshCommand, projectRoot, Store, type MapData } from "@mshr/core";
-import { isMapViewUri, MAP_DATA_TOOL, MAP_REPLY_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { renderStatus } from "./render.js";
 import { missingGraphMessage, USAGE_EXIT } from "./input.js";
 import { APP_ICON } from "./mcp-icons.js";
+import { readMapImage } from "./map-image.js";
 import { createReplier, type Replier } from "./map-reply.js";
 import { spawnWorker } from "./spawn-worker.js";
 import { recentFor, recentProjects } from "./recent.js";
@@ -85,6 +86,14 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP } },
     annotations: { title: "mshr map data", readOnlyHint: true },
     // 화면만 부르는 도구: MCP Apps의 visibility와 OpenAI의 private 표시로 모델에게서 숨긴다.
+    _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true },
+  },
+  {
+    name: MAP_IMAGE_TOOL,
+    title: "Read an image on the msh run map",
+    description: "Reads an image that a message or summary on the mshr map refers to. The screen calls it itself; agents should open the file instead.",
+    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP, src: { type: "string" } }, required: ["cwd", "graph", "src"] },
+    annotations: { title: "mshr map image", readOnlyHint: true },
     _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true },
   },
   {
@@ -272,6 +281,12 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), repl
     }
     if (name === "mshr_map") return mapTool(args, false);
     if (name === MAP_DATA_TOOL) return mapTool(args, true);
+    if (name === MAP_IMAGE_TOOL) {
+      const { cwd, graph, src } = args;
+      const r = given(cwd) && typeof graph === "string" && typeof src === "string" ? await readMap(cwd, graph || undefined, true) : undefined;
+      const image = r?.kind === "map" ? readMapImage(projectRoot(resolve(cwd as string))!, r.map, src as string) : undefined;
+      return { content: [{ type: "text", text: image ? "image" : "no such image on this map" }], structuredContent: image ? { image } : {} };
+    }
     if (name === MAP_REPLY_TOOL && reply) {
       const { status, message } = reply(args);
       return { content: [{ type: "text", text: message }], structuredContent: { reply: status }, ...(status === "failed" ? { isError: true } : {}) };

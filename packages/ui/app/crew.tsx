@@ -3,6 +3,7 @@ import { type ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { agentName, forUser, partyName, phaseIn, shortStatus, took, type Task } from "./format.js";
 import { Kind, StatusIcon } from "./icons.js";
+import { Markdown } from "./markdown.js";
 import { AnswerBox, useReplies } from "./reply.js";
 import { tickLabel } from "./timeline.js";
 
@@ -93,11 +94,11 @@ export function MessageList({ messages, data, onOpen }: Props & { messages: MapM
               ? <span class="mm-party" title={m.to.map((p) => partyName(p, data)).join(", ")}>{m.to.length} agents</span> : m.to.map(party)}
             <span class="mm-time">{when(m.t)}</span>
           </div>
-          <p>{m.text}</p>
-          {m.context && <p class="mm-context">{m.context}</p>}
+          <Markdown class="mm-text" text={m.text} />
+          {m.context && <Markdown class="mm-context" text={m.context} />}
           {m.answer && <div class="mm-answer">
             {!m.to.some((p) => nodeOf(p) === nodeOf(m.answer!.by) && p.kind === m.answer!.by.kind) && <div class="mm-message-head">{party(m.answer.by)}</div>}
-            <p>{m.answer.text}</p>
+            <Markdown text={m.answer.text} />
           </div>}
           {m.waitingOn && onReply && forUser(m) ? <AnswerBox message={m} data={data} onOpen={onOpen} /> : m.waitingOn && <p class="mm-asking">{forUser(m) ? "Reply to the lead in your chat" : `Waiting for ${partyName(m.waitingOn, data)}`}</p>}
           {m.closed && <p class="mm-muted">Closed without an answer</p>}

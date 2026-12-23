@@ -64,7 +64,7 @@ html { scrollbar-gutter: stable; }
 body { font: 14px/1.5 var(--mm-sans); -webkit-font-smoothing: antialiased; }
 button { color: inherit; background: none; font: inherit; border: 0; cursor: pointer; padding: 0; }
 button:disabled { opacity: .4; cursor: default; }
-:is(button, summary, select, input):focus-visible { outline: 2px solid var(--mm-ink); outline-offset: -2px; }
+:is(a, button, summary, select, input):focus-visible { outline: 2px solid var(--mm-ink); outline-offset: -2px; }
 summary { cursor: pointer; }
 svg { flex-shrink: 0; display: block; }
 

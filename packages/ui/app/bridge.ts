@@ -9,7 +9,7 @@
 import type { MapData } from "@mshr/core";
 import { Latest } from "@mshr/core/latest";
 
-import { MAP_DATA_TOOL, MAP_REPLY_TOOL, nextMapQuery, type MapReply, type MapReplyArgs, type MapResult, type MapTarget } from "../src/contract.js";
+import { MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, nextMapQuery, type MapImageArgs, type MapReply, type MapReplyArgs, type MapResult, type MapTarget } from "../src/contract.js";
 import { type Controls, mount } from "./app.js";
 import type { ReplyResult } from "./format.js";
 
@@ -153,6 +153,12 @@ function follow(el: HTMLElement, state: MapState, link: Link) {
     };
   };
 
+  const imageFrom = ({ target, map }: MapView): Controls["onImage"] => {
+    const cwd = target?.cwd;
+    if (!cwd || !map) return undefined;
+    return async (src) => ((await link.call(MAP_IMAGE_TOOL, { cwd, graph: map.graph ?? "", src } satisfies MapImageArgs)) as MapResult).structuredContent?.image;
+  };
+
   function draw(force = false) {
     const key = JSON.stringify([state.view, state.projects, state.args]);
     if (key === shown && !force) return;
@@ -163,6 +169,7 @@ function follow(el: HTMLElement, state: MapState, link: Link) {
       message: state.view.message,
       onRefresh: refresh,
       onReply: replyTo(state.view),
+      onImage: imageFrom(state.view),
       ...link.controls?.(),
     };
     if (view) view.update(state.view.map, controls);
@@ -221,6 +228,7 @@ export function connect(el: HTMLElement, version: string): void {
   let seq = 0;
   let host: Host = {};
   let canTell = false;
+  let canOpen = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   const post = (m: Json) => window.parent.postMessage(m, "*");
   // 답이 없는 호스트에 묶여 멈추지 않게 기다릴 시간을 둔다 (서버의 조회 한도 30초보다 길게).
@@ -261,6 +269,7 @@ export function connect(el: HTMLElement, version: string): void {
       const side = (host.availableDisplayModes ?? []).includes("fullscreen") && host.displayMode !== "fullscreen";
       return {
         projects: state.projects,
+        onLink: canOpen ? (url) => void rpc("ui/open-link", { url }).catch(() => {}) : undefined,
         onPick: (p) => {
           state.pick(p);
           draw();
@@ -319,9 +328,10 @@ export function connect(el: HTMLElement, version: string): void {
     protocolVersion: "2026-01-26",
   })
     .then((r) => {
-      const { hostContext, hostCapabilities } = (r ?? {}) as { hostContext?: Host; hostCapabilities?: { message?: object } };
+      const { hostContext, hostCapabilities } = (r ?? {}) as { hostContext?: Host; hostCapabilities?: { message?: object; openLinks?: object } };
       host = hostContext ?? {};
       canTell = !!hostCapabilities?.message;
+      canOpen = !!hostCapabilities?.openLinks;
       draw(true);
       notify("ui/notifications/initialized", {});
     })

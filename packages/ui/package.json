@@ -28,7 +28,8 @@
     "typecheck": "tsc -p app/tsconfig.json && node build-app.mjs && tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@mshr/core": "workspace:*"
+    "@mshr/core": "workspace:*",
+    "marked": "^18.4.4"
   },
   "devDependencies": {
     "preact": "^10.29.8"

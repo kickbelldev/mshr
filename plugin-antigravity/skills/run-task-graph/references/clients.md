@@ -41,7 +41,7 @@ Each prompt also carries the commands to talk, with the same `-C`, `-g` and `--c
 | Worker command | What happens |
 |---|---|
 | `msh ask lead "..." --wait` | Wakes your `msh wait`. The worker gets your `msh answer`. |
-| `msh ask user "..." --wait` | The same, but the user answers on the run map, or you ask them and pass on their answer. The worker adds `--context`, `--option` and `--recommend` so they can decide without seeing its work. |
+| `msh ask user "..." --wait` | The same, but the user answers on the run map, or you ask them and pass on their answer. The worker adds `--context`, `--option` and `--recommend` so they can decide without seeing its work. The map shows Markdown, including local images: `--option '![Grid](/tmp/grid.png)'` lets them choose by picture. |
 | `msh ask <step> "..." --wait` | Goes to the worker on that step. If nobody works on it, or that worker ends without answering, it comes to you. |
 | `msh tell lead\|all\|<step> "..."` | No answer expected, for example "I renamed parse()". |
 | `msh inbox` | Unread messages, and which steps are being worked on now. |

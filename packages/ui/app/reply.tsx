@@ -3,7 +3,9 @@ import { type ComponentChildren, createContext } from "preact";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MapReply } from "../src/contract.js";
 import { involves } from "./crew.js";
-import { forUser, partyName, phaseIn, type Controls, type Reveal, type ReplyResult } from "./format.js";
+import { forUser, oneLine, partyName, phaseIn, summaryLine, type Controls, type Reveal, type ReplyResult } from "./format.js";
+import { plainText } from "../src/markdown.js";
+import { Figures, Markdown } from "./markdown.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 
 /**
@@ -61,15 +63,15 @@ export function ForYou({ data, onOpen, focus }: { data: MapData; onOpen: (id: st
       {asked.map((m) => (
         <article key={m.id} data-for={asker(m)}>
           <div class="mm-message-head">{who(data.nodes.find((n) => n.id === asker(m)), partyName(m.from, data))}</div>
-          <p class="mm-question">{m.text}</p>
-          {m.context && <p class="mm-context">{m.context}</p>}
+          <Markdown class="mm-question" text={m.text} />
+          {m.context && <Markdown class="mm-context" text={m.context} />}
           <AnswerBox message={m} data={data} onOpen={onOpen} />
         </article>
       ))}
       {waiting.map((n) => (
         <article key={n.ask} data-for={n.id}>
           <div class="mm-message-head">{who(n, n.title ?? "Approval")}</div>
-          <p class="mm-question">{n.text}</p>
+          <Markdown class="mm-question" text={n.text} />
           <ApprovalBox node={n} data={data} onOpen={onOpen} />
         </article>
       ))}
@@ -108,14 +110,14 @@ function StepContext({ node, message, data, onOpen }: { node: MapNode; message: 
     <details class="mm-step-context" open={!message.context}>
       <summary>What it is working on</summary>
       <h3>Task</h3>
-      <p class="mm-clamp">{node.text}</p>
+      <p class="mm-clamp">{plainText(node.text)}</p>
       <Results node={node} data={data} onOpen={onOpen} />
       {earlier.length > 0 && <>
         <h3>Recent messages</h3>
         {earlier.map((m) => (
           <div key={m.id} class="mm-said">
-            <p><b>{partyName(m.from, data)}</b> {m.text}</p>
-            {m.answer && <p><b>{partyName(m.answer.by, data)}</b> {m.answer.text}</p>}
+            <b>{partyName(m.from, data)}</b><Markdown text={m.text} />
+            {m.answer && <><b>{partyName(m.answer.by, data)}</b><Markdown text={m.answer.text} /></>}
           </div>
         ))}
       </>}
@@ -133,25 +135,35 @@ function Results({ node, data, onOpen }: { node: MapNode; data: MapData; onOpen:
       {before.map((n) => (
         <button key={n.id} type="button" class="mm-detail-link" onClick={() => onOpen(n.id)}>
           <StatusIcon node={n} />
-          <span class="mm-row-text"><strong>{n.title ?? n.id}</strong>{n.summary && <span class="mm-muted">{n.summary}</span>}</span>
+          <span class="mm-row-text"><strong>{n.title ?? n.id}</strong>{n.summary && <span class="mm-muted">{summaryLine(n)}</span>}</span>
         </button>
       ))}
     </>
   );
 }
 
+/** 선택지를 고르면 답장 칸에 들어갈 글. 서식을 빼도 서로 구분될 때만 뺀다. */
+export function picksOf(options: string[]): string[] {
+  const plain = options.map(oneLine);
+  return new Set(plain).size === options.length && plain.every(Boolean) ? plain : options;
+}
+
 export function AnswerBox({ message: m, data, onOpen }: { message: MapMessage; data: MapData; onOpen: (id: string) => void }) {
   const { text, write, sending, error, send } = useSend(m.id);
   const box = useRef<HTMLTextAreaElement>(null);
   const node = data.nodes.find((n) => n.id === asker(m));
+  const picks = useMemo(() => picksOf(m.options ?? []), [m]);
   const submit = () => { if (text.trim()) void send({ kind: "answer", message: m.id, text }); };
   return (
     <form class="mm-reply" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {m.options && <div class="mm-options" role="group" aria-label="Suggested answers">
         {m.options.map((option, i) => (
-          <button key={option} type="button" aria-pressed={text === option} onClick={() => { write(option); box.current?.focus(); }}>
-            <span>{option}</span>{i === m.recommended && <small><Icon name="star" size={12} />Recommended</small>}
-          </button>
+          <div key={option} class="mm-option">
+            <Figures text={option} />
+            <button type="button" aria-pressed={text === picks[i]} onClick={() => { write(picks[i]!); box.current?.focus(); }}>
+              <Markdown text={option} label />{i === m.recommended && <small><Icon name="star" size={12} />Recommended</small>}
+            </button>
+          </div>
         ))}
       </div>}
       {node && <StepContext node={node} message={m} data={data} onOpen={onOpen} />}

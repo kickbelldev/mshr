@@ -3,6 +3,7 @@ import { descendants } from "@mshr/core/phase";
 import { useMemo, useRef } from "preact/hooks";
 import { description, executor, kindLabel, memberRoute, phaseClass, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, statusLabel, type Paths, useCompact } from "./format.js";
 import { involves, MessageList } from "./crew.js";
+import { Markdown } from "./markdown.js";
 import { ApprovalBox, useReplies } from "./reply.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 
@@ -33,6 +34,11 @@ export function Detail(props: Props) {
       </dialog>
     </>
   );
+}
+
+/** 에이전트와 사용자의 글은 서식으로, 명령과 그 출력은 글자 그대로. */
+function Written({ node, text, class: name = "" }: { node: MapNode; text: string; class?: string }) {
+  return node.kind === "run" ? <pre class={name}>{text}</pre> : <Markdown class={name} text={text} />;
 }
 
 function Close({ onClose }: { onClose: () => void }) {
@@ -96,9 +102,9 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
         {n.origin > 0 && <span class="mm-chip">added by edit {n.origin}</span>}
         {n.removed && <span class="mm-chip">removed by edit {n.removed}</span>}
       </div>
-      {onReply && n.ask && <div class="mm-detail-approval"><p>{n.text}</p><ApprovalBox key={n.ask} node={n} data={data} onOpen={follow} /></div>}
+      {onReply && n.ask && <div class="mm-detail-approval"><Markdown class="mm-question" text={n.text} /><ApprovalBox key={n.ask} node={n} data={data} onOpen={follow} /></div>}
       {messages.length > 0 && <div class="mm-detail-messages"><h3>Messages · {messages.length}</h3><MessageList messages={messages} data={data} onOpen={follow} /></div>}
-      {n.summary && <div class="mm-detail-summary"><h3>Summary</h3><pre class={phase === "failed" ? "mm-error" : ""}>{n.summary}</pre></div>}
+      {n.summary && <div class="mm-detail-summary"><h3>Summary</h3><Written node={n} text={n.summary} class={phase === "failed" ? "mm-error" : ""} /></div>}
       {n.result !== undefined && <div class="mm-detail-result"><h3>Result</h3><pre>{JSON.stringify(n.result, null, 2)}</pre></div>}
       {n.outputs?.length ? <p class="mm-muted">Outputs · {n.outputs.join(", ")}</p> : null}
       {links("Needs", needs, shortStatus)}
@@ -115,7 +121,7 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
           </>}
         </details>
       )}
-      <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : n.kind === "approval" ? "Question" : "Command"}</summary><pre>{n.text}</pre></details>
+      <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : n.kind === "approval" ? "Question" : "Command"}</summary><Written node={n} text={n.text} /></details>
       <Attempts key={n.id} node={n} elapsed={data.duration} />
     </>
   );
@@ -147,7 +153,7 @@ function Attempts({ node: n, elapsed }: { node: MapNode; elapsed: number }) {
                   {s.by ? ` · ${s.by}` : ""}
                 </span>
                 <span class={`mm-st k-${segTone(s)}`}>{s.status}</span>
-                {s.summary && <pre>{s.summary}</pre>}
+                {s.summary && <Written node={n} text={s.summary} />}
               </li>
             ))}
           </ol>

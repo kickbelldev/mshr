@@ -1,6 +1,7 @@
 import type { MapData, MapMessage, MapNode, MapParty, MapSegment } from "@mshr/core";
 import type { MapReply } from "../src/contract.js";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { plainText } from "../src/markdown.js";
 import { providerOf } from "./providers.js";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
 
@@ -22,6 +23,10 @@ export interface Controls {
   onSidePanel?: () => void;
   /** 사용자의 답을 기록한다. 없으면(파일로 연 지도) 화면에서 답할 수 없어 리드에게 답하라고 알린다. */
   onReply?: (reply: MapReply) => Promise<ReplyResult>;
+  /** 글에 든 그림을 data: 주소로 읽는다. 읽지 못하면 undefined. */
+  onImage?: (src: string) => Promise<string | undefined>;
+  /** 링크를 여는 앱. 없으면 브라우저가 새 탭으로 연다. */
+  onLink?: (url: string) => void;
   /** 그래프가 없거나 마지막 조회에 실패했을 때 보여 줄 말. 이때도 프로젝트 선택과 새로 고침은 남는다. */
   message?: string;
 }
@@ -123,6 +128,12 @@ export function projectLabels(projects: string[]) {
 /** core가 정해 실어 준 단계. 예전 데이터(phase 없음)만 같은 규칙(phaseOf)으로 계산한다. */
 export const phaseIn = (n: MapNode): Phase => n.phase ?? phaseOf(n);
 
+/** 한 줄로 보일 글. */
+export const oneLine = (text: string) => plainText(text).replace(/\s+/g, " ");
+
+/** 미리보기에 쓸 요약. 명령의 출력은 서식이 아니므로 그대로 둔다. */
+export const summaryLine = (n: MapNode) => n.summary && n.kind !== "run" ? oneLine(n.summary) : n.summary;
+
 export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : n.kind === "approval" ? "Approval" : "Task";
 
 /** 지금 상태를 만든 작업 구간. 종료 상태와 일치하는 마지막 구간만 현재 수행자의 근거로 쓴다. */
@@ -189,7 +200,7 @@ export type Paths = Map<string, Set<string>>;
 export function description(n: MapNode, paths: Paths) {
   const roots = paths.get(n.id);
   if (roots?.size) return `Blocked by ${[...roots].join(", ")}`;
-  if (phaseIn(n) === "failed") return [n.optional && "Optional", n.summary || "Failed"].filter(Boolean).join(" · ");
+  if (phaseIn(n) === "failed") return [n.optional && "Optional", summaryLine(n) || "Failed"].filter(Boolean).join(" · ");
   const p = phaseIn(n);
   return p === "user" || p === "lead" || p === "member" ? statusLabel(n) : [shortStatus(n), agentName(n)].filter(Boolean).join(" · ");
 }

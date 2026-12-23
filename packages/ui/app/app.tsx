@@ -8,6 +8,7 @@ import { focusTask, forUser, phaseIn, selectionIn, spotted, targetOf, useWidth, 
 import { Graph, type Zoom } from "./graph.js";
 import { Attention, Empty, Header } from "./header.js";
 import { Icon } from "./icons.js";
+import { MarkdownProvider } from "./markdown.js";
 import { Overview } from "./overview.js";
 import { ForYou, ReplyNote, RepliesProvider, waitingForUser } from "./reply.js";
 import { Timeline } from "./timeline.js";
@@ -104,6 +105,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
   const answersShown = compact && view === "Overview" && !sel && !!controls.onReply;
   const forYou = controls.onReply && <ForYou data={data} onOpen={crew ? follow : pick} focus={answering} />;
   return (
+    <MarkdownProvider onImage={controls.onImage} onLink={controls.onLink}>
     <RepliesProvider onReply={controls.onReply}>
     <div class={`mm${sel ? " has-selection" : ""}`}>
       <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot} />
@@ -148,6 +150,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
       </div>
     </div>
     </RepliesProvider>
+    </MarkdownProvider>
   );
 }
 
