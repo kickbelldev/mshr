@@ -218,7 +218,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           break;
         }
         decide("ran");
-        job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, onFail: onFail(id, node) });
+        job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, inputs: material.inputs, onFail: onFail(id, node) });
       }
       running.set(id, job.finally(() => running.delete(id)));
       progressed = true;

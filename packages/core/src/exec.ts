@@ -1,4 +1,6 @@
 import { reviewKeyMatches } from "./cache-reuse.js";
+import { listFiles } from "./explain.js";
+import { watchInputs } from "./input-watch.js";
 import { limitSummary } from "./summary-limit.js";
 import { spawn } from "node:child_process";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -92,12 +94,15 @@ export interface ExecSpec {
   agent: boolean;
   /** 이 worktree에서 실행하고, 성공하면 base 이후 변경을 본 트리에 반영한다. */
   worktree?: { path: string; base: string; share: string[] };
+  /** run 노드: 캐시 키를 만든 입력 파일의 해시. 도는 동안 바뀌었으면 결과를 캐시하지 않는다. */
+  inputs?: [string, string][];
   /** 실행을 멈추는 함수를 받는다. 멈춘 실행은 변경을 반영하지 않고, 캐시하지 않고, 재시도하지 않는다. */
   onStop?: (stop: () => void) => void;
 }
 
 export function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
   const logPath = store.logPath(id);
+  const changedInputs = exec.inputs ? watchInputs(store.root, node, exec.inputs) : () => [];
   return new Promise((done) => {
     let child: ReturnType<typeof spawn>;
     try {
@@ -257,7 +262,11 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             // 결과가 아래 노드의 입력이므로 출력 해시에 넣는다 (결과가 같으면 아래 노드는 캐시로 넘어간다).
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
-            if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
+            const moved = changedInputs();
+            if (moved.length > 0) {
+              // 출력 해시에는 넣지 않는다: 하위 노드가 읽는 출력은 그대로다.
+              summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again\n${summary}`);
+            } else if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
               store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(files ? { outputs: files } : {}) }, logPath);
             }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });

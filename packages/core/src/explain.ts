@@ -40,6 +40,11 @@ export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "a
 
 const MAX_FILES = 8;
 
+/** 파일 목록을 앞의 몇 개만 보여 준다. */
+export function listFiles(files: string[]): string {
+  return `${files.slice(0, MAX_FILES).join(", ")}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`;
+}
+
 /** 두 키 재료의 차이를 사람이 읽을 문장으로. */
 export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] {
   const out: string[] = [];
@@ -75,8 +80,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   }
   for (const f of bi.keys()) if (!ai.has(f)) files.push(`${f} (removed)`);
   if (files.length > 0) {
-    const shown = files.slice(0, MAX_FILES).join(", ");
-    out.push(`inputs changed: ${shown}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`);
+    out.push(`inputs changed: ${listFiles(files)}`);
   }
   return out;
 }
@@ -95,7 +99,7 @@ export function missReasons(opts: {
   if (!opts.cacheable) return ["it declares no inputs, so msh cannot tell what changed and always runs it (add inputs to cache it)"];
   const prev = opts.previous;
   if (!prev) return ["first run: nothing cached for it yet"];
-  if (prev.key === opts.key) return ["nothing it depends on changed, but there is no successful result to reuse (failed and stopped runs are not cached)"];
+  if (prev.key === opts.key) return ["nothing it depends on changed, but there is no successful result to reuse (failed or stopped runs, and runs whose inputs changed while they ran, are not cached)"];
   const diff = diffMaterial(prev.material, opts.material);
   return diff.length > 0 ? diff : ["its cache key changed"];
 }

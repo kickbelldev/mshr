@@ -5,6 +5,7 @@
 - `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.
+  Files edited while a run node is running make its result unreliable, so msh reports the success without caching it and checks again on the next run.
 - `outputs`: file globs the node produces (`outputs: ["dist/**"]`). Declare them on build and codegen nodes whose files later nodes read. Then a run that produces none of them fails, later nodes rerun when the files change even if the log is the same, and a cached node runs again when its files were deleted or edited. Agent nodes can declare them too (`msh done` is refused until the files exist).
 - For agent nodes, list the files the instruction works from (a spec, a brief) in `inputs`. Agent nodes are cached by their instruction and upstream results, so without it an edited SPEC.md reuses the old result. Do not list the files the node writes.
 - `fingerprint: exit`: downstream caching uses only the exit code. Use it for commands whose output changes every run (timings, timestamps), like most test runners. Do not use it in front of an agent node that reads the output (`msh plan` warns).
