@@ -23,6 +23,8 @@ export interface MapSegment {
   /** 이 구간이 어떻게 됐나. 화면은 이 값만 쓴다 (core가 정한다: 상태 변화에서 따라 나온다). */
   status: SegmentStatus;
   by?: string;
+  /** 이 작업을 받은 클라이언트 커넥터의 이름 (claim에 기록된 값: claude-code, codex 등). */
+  client?: string;
   summary?: string;
   costUsd?: number;
 }
@@ -210,7 +212,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
       if (kind) {
         const ns = nodes.get(id);
         const by = kind === "work" && ns ? holderOf(ns) : undefined;
-        push(id, { kind, start: t, status: kind === "wait" ? "waiting" : "running", ...(by ? { by } : {}) });
+        push(id, { kind, start: t, status: kind === "wait" ? "waiting" : "running", ...(by ? { by } : {}), ...(kind === "work" && ns?.claimClient ? { client: ns.claimClient } : {}) });
       }
     }
   };

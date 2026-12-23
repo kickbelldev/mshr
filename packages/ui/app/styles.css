@@ -1,5 +1,5 @@
 /*
- * mshr 실행 지도. 바탕은 무채색이고 색은 작업 상태에만 쓴다 (심볼의 주황만 예외): 색이 보이면 상태를 뜻한다.
+ * mshr 실행 지도. 바탕은 무채색이고 색은 작업 상태에 쓴다. 예외는 심볼의 주황과 에이전트 로고의 브랜드 색뿐이다.
  * 선택과 강조는 글자색(ink)으로 한다. MCP 호스트가 주는 변수(--color-*, --font-*)가 있으면 그것을 따른다.
  */
 :root {
@@ -160,8 +160,8 @@ svg { flex-shrink: 0; display: block; }
 .mm-more, .mm-link { font-weight: 600; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--mm-line-strong); }
 .mm-more { padding: 4px 8px; }
 
-.mm-node-kind { flex: none; }
-.k-agent .mm-node-kind { color: var(--mm-ink); font-weight: 600; }
+.mm-node-kind { flex: none; display: inline-grid; place-items: center; color: var(--mm-muted); }
+.mm-node-kind img { display: block; }
 
 @media (max-width: 899px) {
   .mm { padding: 12px; }

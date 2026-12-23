@@ -1,5 +1,6 @@
 import type { MapData, MapNode, MapSegment } from "@mshr/core";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { providerOf } from "./providers.js";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
 
 /** 접힌 완료 목록에서는 숨은 행 대신 목록을 여는 제목에 포커스를 둔다. */
@@ -85,13 +86,27 @@ export const phaseIn = (n: MapNode): Phase => n.phase ?? phaseOf(n);
 
 export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : "Task";
 
-/** 종료 상태와 일치하는 마지막 작업 구간만 현재 수행자의 근거로 쓴다. */
-export function executor(n: MapNode) {
+/** 지금 상태를 만든 작업 구간. 종료 상태와 일치하는 마지막 구간만 현재 수행자의 근거로 쓴다. */
+function workOf(n: MapNode) {
   if (n.kind !== "agent") return undefined;
-  if (n.status === "claimed") return n.claimedBy;
-  if (n.status !== "succeeded" && n.status !== "failed") return undefined;
   const last = n.segments.at(-1);
-  return last?.kind === "work" && last.status === n.status ? last.by : undefined;
+  const status = n.status === "claimed" ? "running" : n.status;
+  return last?.kind === "work" && last.status === status ? last : undefined;
+}
+
+export const executor = (n: MapNode) => n.status === "claimed" ? n.claimedBy : workOf(n)?.by;
+
+/** 에이전트를 실행하는 클라이언트나 러너의 이름 (아이콘을 고르는 값). 아직 정해지지 않았으면 없다. */
+export function agentOf(n: MapNode): string | undefined {
+  const work = workOf(n);
+  if (work) return work.client;
+  return n.kind === "agent" && n.route?.kind === "headless" ? n.route.runner : undefined;
+}
+
+/** 아이콘 옆에 적을 담당자. 아이콘이 이미 말해 주는 이름은 적지 않는다. */
+export function agentName(n: MapNode): string | undefined {
+  const name = handler(n)?.replace(/^(?:Runner|Route) · | subagent$/g, "");
+  return name === agentOf(n) && providerOf(name) ? undefined : name;
 }
 
 export function memberRoute(n: MapNode) {
@@ -133,8 +148,8 @@ export function description(n: MapNode, paths: Paths) {
   const roots = paths.get(n.id);
   if (roots?.size) return `Blocked by ${[...roots].join(", ")}`;
   if (phaseIn(n) === "failed") return [n.optional && "Optional", n.summary || "Failed"].filter(Boolean).join(" · ");
-  if (n.route?.kind === "headless") return [shortStatus(n), handler(n)].filter(Boolean).join(" · ");
-  return statusLabel(n);
+  const p = phaseIn(n);
+  return p === "lead" || p === "member" ? statusLabel(n) : [shortStatus(n), agentName(n)].filter(Boolean).join(" · ");
 }
 
 export const runnerLabel = (n: MapNode) => {

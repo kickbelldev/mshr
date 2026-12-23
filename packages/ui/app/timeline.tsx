@@ -1,6 +1,6 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { kindLabel, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth } from "./format.js";
-import { StatusIcon } from "./icons.js";
+import { Kind, StatusIcon } from "./icons.js";
 
 /** 눈금 사이를 이만큼은 띄운다 (px). 폭을 아직 모르면 8칸. */
 const TICK_SPACE = 64;
@@ -86,7 +86,7 @@ export function Timeline({ nodes, data, selected, lit, onPick }: {
               <span class="mm-tl-label">
                 <strong><StatusIcon node={n} /><span>{n.title ?? n.id}</span></strong>
                 <span class="mm-row-meta">
-                  <span class="mm-node-kind">{kindLabel(n)}</span>
+                  <Kind node={n} />
                   <span>{shortStatus(n)}</span>
                   {elapsed && <span class="mm-time">{elapsed}</span>}
                 </span>

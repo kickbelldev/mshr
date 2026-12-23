@@ -1,7 +1,7 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { description, focusTask, kindLabel, phaseIn, secs, type Paths } from "./format.js";
-import { Icon, StatusIcon } from "./icons.js";
+import { description, focusTask, phaseIn, secs, type Paths } from "./format.js";
+import { Icon, Kind, StatusIcon } from "./icons.js";
 import type { Phase } from "./phase.js";
 
 const groups: [Phase, string][] = [
@@ -62,7 +62,7 @@ export function Overview({ data, nodes, paths, selected, lit, onPick }: {
                   <span class="mm-row-text">
                     <strong>{n.title ?? n.id}</strong>
                     <span class="mm-row-meta">
-                      <span class="mm-node-kind">{kindLabel(n)}</span>
+                      <Kind node={n} />
                       <span>{description(n, paths)}</span>
                     </span>
                     {phase === "done" && n.summary && <span class="mm-row-summary">{n.summary}</span>}

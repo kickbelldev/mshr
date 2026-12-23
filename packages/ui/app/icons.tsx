@@ -1,5 +1,6 @@
 import type { MapNode } from "@mshr/core";
-import { phaseIn } from "./format.js";
+import { agentOf, kindLabel, phaseIn } from "./format.js";
+import { providerOf, type Provider } from "./providers.js";
 
 const paths = {
   Overview: "M4 5h2m4 0h10M4 12h2m4 0h10M4 19h2m4 0h10",
@@ -18,6 +19,8 @@ const paths = {
   cached: "M6 9h12v8H6zM5 6h14",
   pending: "M8 12h.1m3.9 0h.1m3.9 0h.1",
   removed: "M6 12h12",
+  agent: "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+  run: "M5 7l5 5-5 5M12.5 18H20",
 };
 
 export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: number }) {
@@ -35,6 +38,26 @@ export function Mark() {
       <path transform="matrix(1 0 -0.16667 1 3.5000 0)" fill="#F25C1F" d="M1.00 19.45 L1.00 8.39 C1.00 5.26 3.31 3.00 6.50 3.00 C8.97 3.00 9.67 3.00 10.00 4.30 C10.33 3.00 11.03 3.00 13.50 3.00 C16.69 3.00 19.00 5.26 19.00 8.39 L19.00 16.49 A1.60 1.60 0 0 1 17.71 18.06 L16.91 18.22 A1.60 1.60 0 0 1 15.00 16.65 L15.00 8.12 C15.00 7.06 14.40 6.40 13.50 6.40 C12.60 6.40 12.00 7.06 12.00 8.12 L12.00 17.89 A1.60 1.60 0 0 1 10.71 19.46 L9.91 19.62 A1.60 1.60 0 0 1 8.00 18.05 L8.00 8.12 C8.00 7.06 7.40 6.40 6.50 6.40 C5.60 6.40 5.00 7.06 5.00 8.12 L5.00 19.29 A1.60 1.60 0 0 1 3.71 20.86 L2.91 21.02 A1.60 1.60 0 0 1 1.00 19.45 Z" />
     </svg>
   );
+}
+
+function KindMark({ node, provider }: { node: MapNode; provider?: Provider }) {
+  const label = [kindLabel(node), provider?.label].filter(Boolean).join(" · ");
+  return (
+    <span class={`mm-node-kind k-${node.kind}`} role="img" aria-label={label} title={label}>
+      {provider
+        ? <img src={provider.logo} alt="" width="14" height="14" />
+        : <Icon name={node.kind} size={14} />}
+    </span>
+  );
+}
+
+/** 작업 종류. 에이전트는 누가 실행하는지 알면 그 아이콘을 쓴다. 이름은 툴팁과 화면 낭독기로 알린다. */
+export const Kind = ({ node }: { node: MapNode }) => <KindMark node={node} provider={providerOf(agentOf(node))} />;
+
+/** 묶음의 한 열 (작업 종류는 같다). 실행하는 쪽이 정해진 작업들이 모두 같을 때만 그 아이콘을 쓴다. */
+export function ColumnKind({ nodes }: { nodes: MapNode[] }) {
+  const names = nodes.map(agentOf).filter((name) => name !== undefined);
+  return <KindMark node={nodes[0]!} provider={new Set(names).size === 1 ? providerOf(names[0]) : undefined} />;
 }
 
 export function StatusIcon({ node }: { node: MapNode }) {

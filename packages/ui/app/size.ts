@@ -3,7 +3,7 @@
  * CSS(graph.css)는 여기서 정한 폭과 높이를 그대로 쓴다.
  */
 import type { MapNode } from "@mshr/core";
-import { handler, phaseIn } from "./format.js";
+import { agentName, phaseIn } from "./format.js";
 import { labelsOf, type Labels, type Unit } from "./groups.js";
 
 export const CARD_W = 188;
@@ -51,10 +51,10 @@ export function sizeUnit(unit: Unit, open: boolean, keep: string | null): Cell {
   const labelWidth = labels ? clamp(56, Math.max(...labels.rows.map((s) => textWidth(s, 12.5))) + 22, 170) : 0;
   // 한 단계짜리 묶음은 폭이 남으므로 칸마다 맡은 쪽도 적는다.
   const single = rows[0]!.length === 1;
-  const byWidth = single ? clamp(0, Math.max(...rows.map((row) => textWidth(handler(row[0]!) ?? "", 11.5) + 8)), 130) : 0;
+  const byWidth = single ? clamp(0, Math.max(...rows.map((row) => textWidth(agentName(row[0]!) ?? "", 11.5) + 8)), 130) : 0;
   const columnWidths = rows[0]!.map((_, c) => byWidth + (labels
-    ? clamp(86, textWidth(labels.columns[c]!, 11.5) + 22, 130)
-    : clamp(110, Math.max(...rows.map((row) => textWidth(row[c]!.title ?? row[c]!.id, 12.5))) + 88, single ? 250 : 170)));
+    ? clamp(86, textWidth(labels.columns[c]!, 11.5) + 40, 148)
+    : clamp(110, Math.max(...rows.map((row) => textWidth(row[c]!.title ?? row[c]!.id, 12.5))) + 107, single ? 270 : 190)));
   const done = all.filter((i) => rows[i]!.every((n) => phaseIn(n) === "done"));
   const foldable = rows.length > FOLD_OVER && done.length > 0;
   const shown = foldable && !open ? all.filter((i) => !done.includes(i) || rows[i]!.some((n) => n.id === keep)) : all;

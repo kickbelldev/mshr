@@ -9,6 +9,7 @@ const root = new URL("./", import.meta.url);
 const out = await build({
   entryPoints: [fileURLToPath(new URL("app/index.ts", root))],
   bundle: true,
+  loader: { ".svg": "dataurl" },
   write: false,
   format: "iife",
   globalName: "mshrMap",

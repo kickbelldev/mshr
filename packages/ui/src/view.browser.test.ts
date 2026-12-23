@@ -93,7 +93,7 @@ describe("map view in a browser", () => {
     for (const [id, kind] of [["test", "Task"], ["review", "Agent"]] as const) {
       const card = page.locator(`[data-node="${id}"]`);
       const badge = card.locator(".mm-node-kind");
-      expect(await badge.innerText()).toBe(kind);
+      expect(await badge.getAttribute("aria-label")).toBe(kind);
       expect(await badge.isVisible()).toBe(true);
       expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       expect(await page.getByRole("button", { name: new RegExp(`\\b${kind}\\b`, "i") }).and(card).count()).toBe(1);
@@ -490,7 +490,7 @@ describe("node types in the narrow overview and timeline", () => {
     ] });
     for (const [id, kind] of [["check", "Task"], ["review", "Agent"]]) {
       const badge = page.locator(`[data-task="${id}"] .mm-node-kind`);
-      expect(await badge.innerText()).toBe(kind);
+      expect(await badge.getAttribute("aria-label")).toBe(kind);
       expect(await badge.isVisible()).toBe(true);
     }
     await page.getByRole("button", { name: "Timeline", exact: true }).click();
@@ -498,7 +498,7 @@ describe("node types in the narrow overview and timeline", () => {
       const label = `${name} (${id}) · ${kind} · done`;
       const row = page.getByRole("button", { name: label, exact: true });
       expect(await row.getAttribute("title")).toBe(label);
-      expect(await row.locator(".mm-node-kind").innerText()).toBe(kind);
+      expect(await row.locator(".mm-node-kind").getAttribute("aria-label")).toBe(kind);
       const state = row.getByText("done", { exact: true });
       expect(await state.isVisible()).toBe(true);
       expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -641,6 +641,35 @@ describe("graph exploration", () => {
   });
 });
 
+describe("who runs an agent", () => {
+  it("replaces known client and runner names with their icon and keeps other names as text", async () => {
+    const agent = (id: string, extra: Partial<MapNode>) => node(id, [], { kind: "agent", route: { kind: "lead" }, owner: "lead agent", ...extra });
+    const work = (by: string, client?: string): Partial<MapNode> => ({
+      segments: [{ kind: "work", start: 0, end: 5, status: "succeeded", by, ...(client ? { client } : {}) }],
+    });
+    const headless = (runner: string): Partial<MapNode> => ({ route: { kind: "headless", runner }, owner: runner });
+    const cases: [MapNode, string, string][] = [
+      [agent("a", work("claude-code subagent", "claude-code")), "Agent · Claude Code", ""],
+      [node("b", ["a"], { ...agent("b", work("codex subagent", "codex")), needs: ["a"] }), "Agent · Codex", ""],
+      [node("c", ["b"], { ...agent("c", headless("claude")), needs: ["b"] }), "Agent · Claude", ""],
+      [node("d", ["c"], { ...agent("d", headless("in-house")), needs: ["c"] }), "Agent", "in-house"],
+      // 멤버 이름은 어느 클라이언트인지 말해 주지 않는다
+      [node("e", ["d"], { ...agent("e", work("codex")), needs: ["d"] }), "Agent", "codex"],
+    ];
+    const page = await open(1400, 700, { ...serial, nodes: cases.map(([n]) => n) });
+    for (const [n, icon, text] of cases) {
+      const card = page.locator(`[data-node="${n.id}"]`);
+      expect(await card.locator(".mm-node-kind").getAttribute("aria-label")).toBe(icon);
+      expect((await card.locator(".mm-by").allTextContents()).join()).toBe(text);
+      const logos = card.locator(".mm-node-kind img");
+      expect(await logos.count()).toBe(icon === "Agent" ? 0 : 1);
+      if (icon !== "Agent") expect(await logos.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth > 0))).toBe(true);
+    }
+    expect(await page.locator('[data-node="a"]').getAttribute("aria-label")).toContain("claude-code subagent");
+    await page.close();
+  });
+});
+
 describe("large graphs that grow while they run", () => {
   const items = ["auth", "cart", "search", "orders"];
   const branches = (names: string[], extra: (name: string, step: string) => Partial<MapNode> = () => ({})) => names.flatMap((name) => [
@@ -659,7 +688,8 @@ describe("large graphs that grow while they run", () => {
       name === "orders" && step === "test" ? { status: "failed", summary: "HTTP 409" } : {})));
     const table = page.getByRole("group", { name: "4 parallel branches" });
     expect(await table.locator(".mm-group-label").allTextContents()).toEqual(items);
-    expect(await table.locator(".mm-group-head span").allTextContents()).toEqual(["Move", "Test"]);
+    expect(await table.locator(".mm-group-column > span:last-child").allTextContents()).toEqual(["Move", "Test"]);
+    expect(await table.locator(".mm-group-column").getByRole("img", { name: "Task" }).count()).toBe(2);
     expect(await table.locator("[data-node]").count()).toBe(8);
     // 갈래마다 두 개씩이던 간선이 표로 들어가고 나오는 하나씩이 된다
     expect(await page.locator(".mm-edges path").count()).toBe(2);

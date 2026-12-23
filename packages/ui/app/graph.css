@@ -59,6 +59,8 @@
 .mm-group-row { display: grid; align-items: stretch; height: 28px; border-top: 1px solid var(--mm-line); font-size: 12.5px; }
 .mm-group-head { height: 32px; border-top: 0; align-items: center; color: var(--mm-muted); font-size: 11.5px; }
 .mm-group-head > :not(.mm-new) { padding-inline: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-group-column { display: flex; align-items: center; gap: 5px; }
+.mm-group-column > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mm-group-head b { color: var(--mm-ink); font-weight: 600; }
 .mm-group-head .mm-group-name { grid-column: 1 / -1; }
 .mm-group-label { align-self: center; padding-inline: 10px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

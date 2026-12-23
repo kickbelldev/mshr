@@ -2,7 +2,7 @@ import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { description, executor, kindLabel, memberRoute, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, statusLabel, type Paths } from "./format.js";
-import { Icon, StatusIcon } from "./icons.js";
+import { Icon, Kind, StatusIcon } from "./icons.js";
 
 type Props = {
   node: MapNode; visibleNodes: MapNode[]; data: MapData; paths: Paths; onClose: () => void; onSelect: (id: string) => void;
@@ -26,7 +26,7 @@ export function Detail(props: Props) {
           <StatusIcon node={node} />
           <span class="mm-row-text" aria-live="polite">
             <strong>{node.title ?? node.id}</strong>
-            <span class="mm-muted">{description(node, paths)}</span>
+            <span class="mm-row-meta"><Kind node={node} /><span>{description(node, paths)}</span></span>
           </span>
           <span class="mm-link">Details</span>
         </button>
@@ -89,7 +89,7 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
       {showTaskId(n) && <p class="mm-mono mm-muted">{n.id}</p>}
       <div class="mm-chips">
         <span class={`mm-chip p-${phase}`}>{worker ? shortStatus(n) : statusLabel(n)}</span>
-        <span class="mm-chip">{kindLabel(n)}</span>
+        <span class="mm-chip mm-kind-chip"><Kind node={n} />{kindLabel(n)}</span>
         {worker && <span class="mm-chip mm-worker">Worker · {worker}</span>}
         {route && <span class="mm-chip">{route}</span>}
         {runner && <span class="mm-chip" title={command}>{runner}</span>}

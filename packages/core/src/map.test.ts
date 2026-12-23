@@ -37,6 +37,20 @@ describe("buildMapData", () => {
     expect(nodes.find((n) => n.id === "b")).toMatchObject({ origin: 0 });
   });
 
+  it("carries the client recorded with each claim, and only on that attempt", async () => {
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "look" } } } });
+    for (const client of ["claude-code", "codex", undefined]) {
+      await runWorker(store, { pollMs: 20 });
+      const task = claimNext(store, client ? { client } : {})!;
+      completeAgent(store, "a", { claim: task.claim!, summary: "ok" });
+      patchGraph(store, [{ op: "rerun", id: "a" }]);
+    }
+    const [a] = buildMapData(store.events())!.nodes;
+    const work = a!.segments.filter((s) => s.kind === "work");
+    expect(work.map((s) => s.client)).toEqual(["claude-code", "codex", undefined]);
+    expect(a!.segments.filter((s) => s.kind === "wait").every((s) => !("client" in s))).toBe(true);
+  });
+
   it("turns the event log into per-node segments, edits and final status", async () => {
     store.append({
       type: "plan",

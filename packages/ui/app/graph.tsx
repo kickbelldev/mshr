@@ -2,11 +2,11 @@ import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { handler, kindLabel, latestAddition, phaseIn, secs, shortStatus, showTaskId, took, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
+import { agentName, handler, kindLabel, latestAddition, phaseIn, secs, shortStatus, showTaskId, took, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
 import { unitsOf } from "./groups.js";
 import { layout, type Direction, type Edge, type Layout } from "./layout.js";
 import { Minimap } from "./minimap.js";
-import { StatusIcon } from "./icons.js";
+import { ColumnKind, Kind, StatusIcon } from "./icons.js";
 import { CARD_W, sizeUnit, type Cell } from "./size.js";
 
 const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
@@ -342,21 +342,18 @@ function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, 
   };
 }
 
-/** 칸이 좁아 누가 맡는지만 적는다. 담당인지 러너인지는 버튼 이름과 상세에 있다. */
-const holder = (n: MapNode) => handler(n)?.replace(/^(?:Runner|Route) · /, "");
-
 type Placed = TaskProps & { added: number; style: JSX.CSSProperties };
 
 function Card({ node: n, added, style, ...task }: Placed & { node: MapNode }) {
   const { note, button } = taskButton(task, n, "mm-node");
-  const by = holder(n);
+  const by = agentName(n);
   return (
     <button {...button} style={style}>
       <StatusIcon node={n} />
       <span class="mm-node-text">
         <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
         <span class="mm-node-meta">
-          <span class="mm-node-kind">{kindLabel(n)}</span>
+          <Kind node={n} />
           {by && <span class="mm-by">{by}</span>}
           <span class="mm-state">{note}</span>
         </span>
@@ -378,7 +375,10 @@ function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { ce
       <div class="mm-group-row mm-group-head" style={{ gridTemplateColumns: columns }}>
         {labels ? <>
           <b title={name}>×{rows.length}</b>
-          {labels.columns.map((label) => <span title={label}>{label}</span>)}
+          {labels.columns.map((label, i) => {
+            const column = rows.map((row) => row[i]!);
+            return <span key={column[0]!.id} class="mm-group-column"><ColumnKind nodes={column} /><span title={label}>{label}</span></span>;
+          })}
         </> : <b class="mm-group-name">{name}</b>}
         {allNew && <span class="mm-new">new</span>}
       </div>
@@ -392,8 +392,9 @@ function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { ce
               return (
                 <button key={n.id} {...button}>
                   <StatusIcon node={n} />
+                  {!labels && <Kind node={n} />}
                   {!labels && <span class="mm-cell-title">{n.title ?? n.id}</span>}
-                  {row.length === 1 && holder(n) && <span class="mm-by">{holder(n)}</span>}
+                  {row.length === 1 && agentName(n) && <span class="mm-by">{agentName(n)}</span>}
                   {phaseIn(n) !== "pending" && <span class="mm-state">{note}</span>}
                 </button>
               );
