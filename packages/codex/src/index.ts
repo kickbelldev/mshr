@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Codex 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(/subagents)에 스레드로 보이고,
@@ -37,7 +37,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
-    title: `msh ${task.id}`,
+    title: subagentTitle(task),
     ...(c.model ? { model: c.model } : {}),
     ...(!own && c.effort ? { reasoning_effort: c.effort } : {}),
     message: task.prompt,

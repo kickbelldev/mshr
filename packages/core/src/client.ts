@@ -138,7 +138,7 @@ export interface DispatchContext {
 /** 서브에이전트에게 넘길 노드 하나. */
 export interface ClientTask {
   id: string;
-  /** 지시문 첫 줄을 줄인 것 (클라이언트 화면의 작업 이름). */
+  /** 클라이언트 화면의 작업 이름: 노드의 title, 없으면 지시문 첫 줄. 한 줄로 줄인 것. */
   title: string;
   /** 노드의 model (등급 또는 모델 이름). 없으면 default. */
   model?: string;
@@ -230,6 +230,7 @@ function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
   if (task.upstream.some((dep) => dep.result !== undefined)) writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
     id: task.id,
+    ...(task.title ? { title: titleOf(task) } : {}),
     instruction: task.instruction,
     upstream: task.upstream,
     upstreamPath,
@@ -241,7 +242,7 @@ function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
   });
   return {
     id: task.id,
-    title: titleOf(task.instruction),
+    title: titleOf(task),
     claim: task.claim,
     releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...(task.model ? { model: task.model } : {}),
@@ -251,8 +252,16 @@ function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
   };
 }
 
-function titleOf(instruction: string): string {
-  const first = instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+/**
+ * 서브에이전트 이름. 모든 커넥터가 같은 모양을 쓴다: 사람은 title로 알아보고, 리드는 앞의 id를 msh 명령에 넣는다.
+ */
+export function subagentTitle(task: Pick<ClientTask, "id" | "title">): string {
+  return task.title && task.title !== task.id ? `msh ${task.id}: ${task.title}` : `msh ${task.id}`;
+}
+
+function titleOf(task: Pick<AgentTask, "title" | "instruction">): string {
+  const named = task.title?.replace(/\s+/g, " ").trim();
+  const first = named || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
 }
 

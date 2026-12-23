@@ -118,6 +118,6 @@ export { pollWait, runOutcome, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, previewEdits, editTeam, updateBudget } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
 export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";
-export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientWaitHint, clientWorking, parseSubagent, pickSubagent, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
+export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientWaitHint, clientWorking, parseSubagent, pickSubagent, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
 export { resumeGraph, type ResumeReport } from "./resume.js";
 export { diagnoseGraph, type DoctorReport } from "./doctor.js";

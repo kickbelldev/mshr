@@ -417,6 +417,36 @@ nodes:
     expect(nodes.qa).toMatchObject({ status: "ready", route: { kind: "role", role: "qa" }, owner: "role qa" });
     expect(msh("status")).toMatch(/qa .*role qa: y/);
   });
+  it("shows titles next to ids in the terminal", () => {
+    writeFileSync(
+      join(dir, "mshr.yaml"),
+      `version: 1
+nodes:
+  fix-a: { title: 빈 값 파싱 고치기, agent: "long instruction" }
+  check: { title: Check output, run: "echo broken; exit 1" }
+  ok: { title: Say hi, run: "echo hi" }
+  later: { title: Ship it, run: "true", needs: [fix-a] }
+  plain: { agent: "no title here" }
+`,
+    );
+    msh("plan");
+    msh("run", "--foreground");
+    const status = msh("status");
+    expect(status).toMatch(/^\? fix-a +ready +빈 값 파싱 고치기 · lead agent$/m);
+    expect(status).toMatch(/^✗ check +failed +Check output · exit 1/m);
+    expect(status).toMatch(/^✓ ok +succeeded +Say hi · hi$/m);
+    expect(status).toMatch(/^ {2}later +pending +Ship it$/m);
+    expect(status).toMatch(/^\? plain +ready +lead agent: no title here$/m);
+    expect(status).not.toContain("long instruction");
+    expect(json("status").nodes["fix-a"].title).toBe("빈 값 파싱 고치기");
+    expect(json("status").nodes.plain).not.toHaveProperty("title");
+    expect(msh("resume")).toMatch(/^fix-a {2}ready · 빈 값 파싱 고치기 · lead agent/m);
+    expect(msh("show", "fix-a")).toContain("title: 빈 값 파싱 고치기");
+    const { task } = json("next", "fix-a", "--client", "claude-code");
+    expect(task.dispatch.description).toBe("msh fix-a: 빈 값 파싱 고치기");
+    expect(msh("status")).toMatch(/fix-a +claimed +빈 값 파싱 고치기 · claude-code subagent/);
+    expect(msh("task", "fix-a")).toMatch(/title: 빈 값 파싱 고치기\n[^]*instruction: long instruction/);
+  });
   it("says when an edit releases a claimed node, and names a missing named graph", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  src: { run: "echo v1" }\n  rev: { agent: "review", needs: [src] }\n`);
     msh("plan");

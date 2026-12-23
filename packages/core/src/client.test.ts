@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claimNext, completeAgent } from "./agent.js";
 import { transition } from "./assign.js";
-import { claimForClient, claimOneForClient, clientWorking, parseSubagent, pickSubagent, type ClientConnector } from "./client.js";
+import { claimForClient, claimOneForClient, clientWorking, parseSubagent, pickSubagent, subagentTitle, type ClientConnector } from "./client.js";
 import { finishCommands, mshCommand } from "./commands.js";
 import { runWorker } from "./engine.js";
 import { describeSignal } from "./members.js";
@@ -84,7 +84,7 @@ describe("handing lead nodes to a client's subagents", () => {
         version: 1,
         nodes: {
           a: { agent: "do a\nmore detail", model: "fast" },
-          b: { agent: "do b", result: "{ n: number }" },
+          b: { title: "Write\n  the b report", agent: "do b", result: "{ n: number }" },
           after: { agent: "after a", needs: ["a"] },
         },
       },
@@ -100,6 +100,11 @@ describe("handing lead nodes to a client's subagents", () => {
     expect(a.prompt).toContain(`fail a --claim ${a.claim}`);
     expect(a.prompt).not.toContain("DONE\n");
     const b = tasks.find((t) => t.id === "b")!;
+    // title이 있으면 지시문 대신 그것이 이름이다 (한 줄로). id는 명령에 쓰므로 함께 남긴다.
+    expect(b.title).toBe("Write the b report");
+    expect(subagentTitle(b)).toBe("msh b: Write the b report");
+    expect(subagentTitle({ id: "b", title: "b" })).toBe("msh b");
+    expect(b.prompt).toContain('step ("b": Write the b report)');
     expect(b.prompt).toMatch(new RegExp(`--result-file '[^']*result-${b.claim.slice(0, 12)}\\.json'`));
 
     const state = deriveState(store.events());

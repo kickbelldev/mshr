@@ -1,7 +1,7 @@
 # Graph node fields
 
 - `run`: shell command, executed by msh. Or `agent`: a task requiring judgment. Exactly one.
-- `title`: a short human-readable name ("Build the parser"). `msh map` and the plugin views show it next to the id. Keep ids short and stable; titles can change without invalidating the cache.
+- `title`: a short human-readable name ("Build the parser"). `msh map`, the plugin views, `msh status` and subagent names show it next to the id. Keep ids short and stable; titles can change without invalidating the cache.
 - `needs`: ids that must succeed first. List only real dependencies; extra edges remove parallelism.
 - `inputs`: file globs that affect the result. **A run node is cached only if it declares `inputs`** (use `inputs: []` when it depends only on its `needs`). Without `inputs` it always runs.
   For test and check nodes, list the source and test files they read (`inputs: ["src/**", "test/**"]`), not `[]`. With `[]` the node stays cached when someone edits those files outside the graph, and you get a stale pass.

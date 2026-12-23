@@ -30,7 +30,7 @@ describe("antigravity connector", () => {
     expect(connector.dispatch(task, { root })).toEqual({
       tool: "invoke_subagent",
       agent: "self",
-      title: "msh impl",
+      title: "msh impl: Implement",
       workspace: "inherit",
       model: "pro",
       prompt: task.prompt,

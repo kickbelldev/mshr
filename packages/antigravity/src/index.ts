@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Google Antigravity 커넥터: agent 노드를 Antigravity 서브에이전트(invoke_subagent)로 처리한다.
@@ -59,7 +59,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
-    title: `msh ${task.id}`,
+    title: subagentTitle(task),
     // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
     workspace: "inherit",
     ...(!own && !exactTier && model ? { model } : {}),

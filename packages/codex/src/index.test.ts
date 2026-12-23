@@ -20,7 +20,7 @@ describe("codex connector", () => {
     expect(connector.dispatch(task, { root })).toEqual({
       action: "spawn_agent",
       agent: "worker",
-      title: "msh impl",
+      title: "msh impl: Implement",
       reasoning_effort: "high",
       message: task.prompt,
     });

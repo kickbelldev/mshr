@@ -22,7 +22,7 @@ export function resumeGraph(store: Store) {
   const outstanding = open.map(n => {
     const segment = n.segments.at(-1);
     return {
-      id: n.id, status: n.status, phase: n.phase, owner: n.claimedBy ?? n.owner ?? "msh",
+      id: n.id, ...(n.title ? { title: n.title } : {}), status: n.status, phase: n.phase, owner: n.claimedBy ?? n.owner ?? "msh",
       optional: n.optional, blockedBy: [...(causes.get(n.id) ?? [])],
       attempts: state.nodes.get(n.id)?.attempts ?? 0,
       activeSeconds: segment && segment.end === undefined ? Math.max(0, map.duration - segment.start) : undefined,

@@ -1,6 +1,7 @@
 import { describeBudget, diagnoseGraph, mshCommand, resumeGraph, type Store, type DoctorReport, type ResumeReport } from "@mshr/core";
 import type { CommandHandler } from "./index.js";
 import { UsageError } from "./input.js";
+import { oneLine } from "./render.js";
 
 function renderResume(r: ResumeReport): string {
   const lines = [
@@ -15,7 +16,7 @@ function renderResume(r: ResumeReport): string {
     const cause = n.blockedBy.length ? ` · blocked by ${n.blockedBy.join(", ")}` : "";
     const duration = n.activeSeconds === undefined ? "" : ` · ${n.activeSeconds.toFixed(1)}s`;
     const attempts = n.attempts > 1 ? ` · ${n.attempts} attempts` : "";
-    lines.push(`${n.id}  ${n.status}${n.optional ? " (optional)" : ""} · ${n.owner}${duration}${attempts}${cause}`);
+    lines.push(`${n.id}  ${n.status}${n.optional ? " (optional)" : ""}${n.title ? ` · ${oneLine(n.title)}` : ""} · ${n.owner}${duration}${attempts}${cause}`);
   }
   for (const action of r.next) lines.push(`${action.reason}${action.mutates ? " (changes state)" : ""}: ${action.command}`);
   return lines.join("\n");

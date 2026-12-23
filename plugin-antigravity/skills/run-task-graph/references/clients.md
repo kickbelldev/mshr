@@ -15,7 +15,7 @@ msh next --all --client claude-code --limit 2 --json       # or --client codex |
 ```
 
 Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
-- `id`, `title`, `model` (the node's model tier, if any), `claim` (this assignment's token)
+- `id`, `title` (the node's title, or the first line of its instruction), `model` (the node's model tier, if any), `claim` (this assignment's token)
 - `notices` when the connector could not apply the requested model or effort
 - `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
 

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, type ModelTier, STEP_AGENT_INSTRUCTIONS, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, type ModelTier, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 
 /**
  * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
@@ -56,7 +56,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   return {
     tool: "Agent",
     subagent_type: subagentType(ctx, tier),
-    description: `msh ${task.id}`,
+    description: subagentTitle(task),
     ...(model ? { model } : {}),
     run_in_background: true,
     prompt: task.prompt,

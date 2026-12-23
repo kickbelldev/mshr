@@ -25,6 +25,7 @@ export function statusJson(state: GraphState) {
         return [
           id,
           {
+            ...(spec?.title ? { title: spec.title } : {}),
             status: ns.status,
             exitCode: ns.exitCode,
             summary: ns.summary,
@@ -55,22 +56,26 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
   const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
   const rows = [...state.nodes].map(([id, ns]) => {
     const node = state.graph!.nodes[id]!;
+    // id는 명령에 넣는 이름이라 늘 첫 칸에 두고, 사람이 읽는 title은 상태 뒤에 붙인다.
+    const title = node.title ? oneLine(node.title) : "";
+    const label = (text: string) => [title, text].filter(Boolean).join(" · ");
     let detail = "";
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
-      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}: ` : node.agent !== undefined ? `${ownerLabel(routeOf(state.graph!, node))}: ` : "";
-      detail = `${who}${oneLine(node.agent ?? "")}`;
+      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : node.agent !== undefined ? ownerLabel(routeOf(state.graph!, node)) : "";
+      // 지시문은 title이 없을 때만 이름을 대신한다.
+      detail = [who, title ? "" : oneLine(node.agent ?? "")].filter(Boolean).join(": ");
     }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
-      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${oneLine(first)}`, ...extra].join("\n");
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first))}`, ...extra].join("\n");
     }
     else if (ns.summary) detail = lastLine(ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
-    return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
+    return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(detail)}${spent}`.trimEnd();
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `✗ reshape [${key}]: ${oneLine(reason, 200)}`);
   const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
@@ -87,7 +92,7 @@ export function budgetLine(state: GraphState, events: TimedEvent[], graph?: stri
 
 /** status: 노드의 지금 배정 상태. token이 없는 쪽에게 보여 줄 안내에 쓴다. */
 export function renderTask(task: AgentTask, status?: { status: NodeStatus; claimedBy?: string }): string {
-  const lines = [`node: ${task.id}`, ...(task.planId ? [`plan: ${task.planId}`] : []), `instruction: ${task.instruction}`];
+  const lines = [`node: ${task.id}`, ...(task.title ? [`title: ${oneLine(task.title)}`] : []), ...(task.planId ? [`plan: ${task.planId}`] : []), `instruction: ${task.instruction}`];
   if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.upstream.length > 0) {
@@ -116,7 +121,7 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
   return lines.join("\n");
 }
 
-const oneLine = (s: string, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
+export const oneLine = (s: string, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
 const lastLine = (s: string) => oneLine(s.split("\n").at(-1) ?? "");
 
 export function renderMermaid(state: GraphState): string {

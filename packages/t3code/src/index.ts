@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { clientGuide, shellQuote, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { clientGuide, shellQuote, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
 import { THREAD_ENV, providerForClient, providerFromEnv, selectModel, type T3Selection } from "./provider.js";
 
 export { CLIENT_PROVIDERS, providerForClient, DEFAULT_MODELS, EFFORT_OPTIONS, PROVIDER_IDS, THREAD_ENV, TIERS, providerFromEnv, selectModel, type SelectOptions, type T3Selection } from "./provider.js";
@@ -96,7 +96,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
     server: SERVER,
     arguments: {
       task: prompt,
-      title: `msh ${task.id}: ${task.title}`.slice(0, 512),
+      title: subagentTitle(task).slice(0, 512),
       ...(role ? { role } : {}),
       // 리드 몫 노드는 리드와 같은 폴더에서 돈다 (msh가 그렇게 배정했다). worktree는 msh 멤버(worktree 격리)의 몫이다.
       isolation: "shared",

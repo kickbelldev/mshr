@@ -95,6 +95,8 @@ export function resolveNodeRunner(graph: GraphSpec, node: NodeSpec): ResolvedRun
 
 export interface PromptInput {
   id: string;
+  /** 사람이 읽는 이름. 첫 메시지로 스레드를 구분하는 클라이언트(Codex)에서도 보이게 첫 줄에 넣는다. */
+  title?: string;
   instruction: string;
   upstreamPath?: string;
   upstream: { id: string; status: string; summary: string; result?: unknown; log?: string }[];
@@ -116,7 +118,7 @@ const RESULT_IN_PROMPT = 4000;
 
 export function buildPrompt(input: PromptInput): string {
   const lines = [
-    `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
+    `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
     input.finish
       ? "so change only the files this step needs. Do not run msh commands other than the one that finishes this step (below)."

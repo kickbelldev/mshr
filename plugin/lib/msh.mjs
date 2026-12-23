@@ -9558,7 +9558,7 @@ function resolveNodeRunner(graph, node) {
 var RESULT_IN_PROMPT = 4e3;
 function buildPrompt(input) {
   const lines = [
-    `You are running one step ("${input.id}") of a task graph managed by msh (mshr).`,
+    `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
     input.finish ? "so change only the files this step needs. Do not run msh commands other than the one that finishes this step (below)." : "so change only the files this step needs. Do not run msh commands.",
     ...input.cwd ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`] : [],
@@ -14958,6 +14958,7 @@ function describeTask(state, id, store) {
   {
     return {
       id,
+      ...node.title ? { title: node.title } : {},
       planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
@@ -15834,6 +15835,7 @@ function clientTask(store, task) {
     writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
     id: task.id,
+    ...task.title ? { title: titleOf(task) } : {},
     instruction: task.instruction,
     upstream: task.upstream,
     upstreamPath,
@@ -15845,7 +15847,7 @@ function clientTask(store, task) {
   });
   return {
     id: task.id,
-    title: titleOf(task.instruction),
+    title: titleOf(task),
     claim: task.claim,
     releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...task.model ? { model: task.model } : {},
@@ -15854,8 +15856,12 @@ function clientTask(store, task) {
     ...task.role ? { role: task.role } : {}
   };
 }
-function titleOf(instruction) {
-  const first = instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
+function subagentTitle(task) {
+  return task.title && task.title !== task.id ? `msh ${task.id}: ${task.title}` : `msh ${task.id}`;
+}
+function titleOf(task) {
+  const named = task.title?.replace(/\s+/g, " ").trim();
+  const first = named || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
 }
 function clientWorking(state) {
@@ -16069,6 +16075,7 @@ function resumeGraph(store) {
     const segment = n.segments.at(-1);
     return {
       id: n.id,
+      ...n.title ? { title: n.title } : {},
       status: n.status,
       phase: n.phase,
       owner: n.claimedBy ?? n.owner ?? "msh",
@@ -16317,6 +16324,7 @@ function statusJson(state) {
       return [
         id,
         {
+          ...spec?.title ? { title: spec.title } : {},
           status: ns.status,
           exitCode: ns.exitCode,
           summary: ns.summary,
@@ -16345,22 +16353,24 @@ function renderStatus(state, events, graph) {
   const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
   const rows = [...state.nodes].map(([id, ns]) => {
     const node = state.graph.nodes[id];
+    const title = node.title ? oneLine(node.title) : "";
+    const label = (text3) => [title, text3].filter(Boolean).join(" \xB7 ");
     let detail = "";
     if (ns.status === "blocked")
       detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}: ` : node.agent !== void 0 ? `${ownerLabel(routeOf(state.graph, node))}: ` : "";
-      detail = `${who}${oneLine(node.agent ?? "")}`;
+      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : node.agent !== void 0 ? ownerLabel(routeOf(state.graph, node)) : "";
+      detail = [who, title ? "" : oneLine(node.agent ?? "")].filter(Boolean).join(": ");
     } else if (ns.status === "running" && ns.startedAt)
       detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
-      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${oneLine(first)}`, ...extra].join("\n");
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first))}`, ...extra].join("\n");
     } else if (ns.summary)
       detail = lastLine(ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
-    return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
+    return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(detail)}${spent}`.trimEnd();
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `\u2717 reshape [${key}]: ${oneLine(reason, 200)}`);
   const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
@@ -16373,7 +16383,7 @@ function budgetLine(state, events, graph) {
   return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget", graph)})` : " (reached)" : ""}`;
 }
 function renderTask(task, status) {
-  const lines = [`node: ${task.id}`, ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
+  const lines = [`node: ${task.id}`, ...task.title ? [`title: ${oneLine(task.title)}`] : [], ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
   if (task.team)
     lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.note)
@@ -17077,7 +17087,7 @@ If \`msh\` is not found in your shell, run it as: ${msh}
     server: SERVER,
     arguments: {
       task: prompt,
-      title: `msh ${task.id}: ${task.title}`.slice(0, 512),
+      title: subagentTitle(task).slice(0, 512),
       ...role ? { role } : {},
       // 리드 몫 노드는 리드와 같은 폴더에서 돈다 (msh가 그렇게 배정했다). worktree는 msh 멤버(worktree 격리)의 몫이다.
       isolation: "shared",
@@ -17149,7 +17159,7 @@ function dispatch2(task, ctx) {
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
-    title: `msh ${task.id}`,
+    title: subagentTitle(task),
     // msh가 노드마다 자기 worktree를 관리한다: Antigravity의 branch(별도 worktree)는 쓰지 않는다.
     workspace: "inherit",
     ...!own && !exactTier && model ? { model } : {},
@@ -17218,7 +17228,7 @@ function dispatch3(task, ctx) {
   return {
     tool: "Agent",
     subagent_type: subagentType(ctx, tier),
-    description: `msh ${task.id}`,
+    description: subagentTitle(task),
     ...model ? { model } : {},
     run_in_background: true,
     prompt: task.prompt
@@ -17267,7 +17277,7 @@ function dispatch4(task, ctx) {
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
-    title: `msh ${task.id}`,
+    title: subagentTitle(task),
     ...c.model ? { model: c.model } : {},
     ...!own && c.effort ? { reasoning_effort: c.effort } : {},
     message: task.prompt
@@ -18299,7 +18309,7 @@ function renderResume(r) {
     const cause = n.blockedBy.length ? ` \xB7 blocked by ${n.blockedBy.join(", ")}` : "";
     const duration = n.activeSeconds === void 0 ? "" : ` \xB7 ${n.activeSeconds.toFixed(1)}s`;
     const attempts = n.attempts > 1 ? ` \xB7 ${n.attempts} attempts` : "";
-    lines.push(`${n.id}  ${n.status}${n.optional ? " (optional)" : ""} \xB7 ${n.owner}${duration}${attempts}${cause}`);
+    lines.push(`${n.id}  ${n.status}${n.optional ? " (optional)" : ""}${n.title ? ` \xB7 ${oneLine(n.title)}` : ""} \xB7 ${n.owner}${duration}${attempts}${cause}`);
   }
   for (const action of r.next)
     lines.push(`${action.reason}${action.mutates ? " (changes state)" : ""}: ${action.command}`);
@@ -18780,6 +18790,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
     }
     const lines = [
       `${id} (${nodeKind(node)}): ${ns.status}`,
+      ...node.title ? [`title: ${oneLine(node.title)}`] : [],
       node.run !== void 0 ? `run: ${node.run}` : `agent: ${node.agent}`,
       `needs: ${(node.needs ?? []).join(", ") || "-"}`,
       ...ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : [],

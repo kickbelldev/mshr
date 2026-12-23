@@ -23,7 +23,7 @@ describe("claude-code connector", () => {
     expect(connector.dispatch(task, { root })).toEqual({
       tool: "Agent",
       subagent_type: "general-purpose",
-      description: "msh impl",
+      description: "msh impl: Implement",
       model: "haiku",
       run_in_background: true,
       prompt: task.prompt,

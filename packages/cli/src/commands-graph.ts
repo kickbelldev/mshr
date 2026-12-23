@@ -42,7 +42,7 @@ import { stringify as stringifyYaml } from "yaml";
 import { editOps } from "./edits.js";
 import { needId, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
-import { renderMermaid, renderStatus, statusJson } from "./render.js";
+import { oneLine, renderMermaid, renderStatus, statusJson } from "./render.js";
 import { memberAdapters, throttledReconcile } from "./members.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
@@ -359,6 +359,7 @@ export const graphCommands: Record<string, CommandHandler> = {
     }
     const lines = [
       `${id} (${nodeKind(node)}): ${ns.status}`,
+      ...(node.title ? [`title: ${oneLine(node.title)}`] : []),
       node.run !== undefined ? `run: ${node.run}` : `agent: ${node.agent}`,
       `needs: ${(node.needs ?? []).join(", ") || "-"}`,
       ...(ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : []),

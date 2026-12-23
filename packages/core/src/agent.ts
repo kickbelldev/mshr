@@ -20,6 +20,8 @@ import { changedBetween, commitWorkspace, dropPlan, installPlan, isolationOf, ke
 export interface AgentTask {
   planId?: string;
   id: string;
+  /** 사람이 읽는 이름 (NodeSpec.title). */
+  title?: string;
   instruction: string;
   /** 직접 의존 노드의 결과 요약. 원문은 msh show <id> --log. */
   upstream: Upstream[];
@@ -132,6 +134,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   {
     return {
       id,
+      ...(node.title ? { title: node.title } : {}),
       planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
