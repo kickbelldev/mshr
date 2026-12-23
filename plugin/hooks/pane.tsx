@@ -30,7 +30,7 @@ type MapJson = {
   pace?: Board['pace']
   nodes: {
     id: string
-    kind: 'run' | 'agent'
+    kind: 'run' | 'agent' | 'approval'
     status: string
     title?: string
     text?: string
@@ -54,7 +54,7 @@ export const toRows = (map: MapJson): NodeRow[] =>
   map.nodes
     .filter(n => n.status !== 'removed')
     .map(n => {
-      const line = n.kind === 'agent' && n.status !== 'succeeded' ? lastLine(n.text) : lastLine(n.summary)
+      const line = n.kind !== 'run' && n.status !== 'succeeded' ? lastLine(n.text) : lastLine(n.summary)
       // 누가 처리하는지와 단계는 msh가 정한 그대로 쓴다 (core의 routeOf, phaseOf). 패널이 따로 짐작하지 않는다.
       // phase가 없는 예전 msh의 응답만 core에서 복사해 온 같은 규칙(./phase)으로 계산한다.
       return {
@@ -73,6 +73,8 @@ export const toRows = (map: MapJson): NodeRow[] =>
 /** 상태 글 (단계로 정한다): 리드 몫의 대기 노드만 "your turn". 팀·역할 몫은 누구를 기다리는지, 곧 시작하면 queued. */
 export const stateText = (n: NodeRow): string => {
   switch (n.phase) {
+    case 'user':
+      return 'needs your approval'
     case 'lead':
       return 'your turn'
     case 'member':
@@ -114,6 +116,7 @@ export const headline = (nodes: NodeRow[]): string => {
   const parts: [number, string][] = [
     [count('done'), 'done'],
     [count('working'), 'running'],
+    [count('user'), 'waiting for your approval'],
     [count('lead'), 'waiting for you'],
     [count('member'), 'waiting for members'],
     [count('failed'), 'failed'],

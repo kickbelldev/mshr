@@ -34,10 +34,13 @@ export type Route =
   | { kind: "team"; team: string; role?: string }
   /** 팀 없이 역할만: 어느 팀이든 그 역할의 멤버. exceptTeam의 멤버는 제외 (리뷰는 다른 팀이). */
   | { kind: "role"; role: string; exceptTeam?: string }
-  | { kind: "lead" };
+  | { kind: "lead" }
+  /** 승인 노드: 사용자가 답한다 (approval.ts). */
+  | { kind: "user" };
 
 /** 노드를 누가 처리하는가. */
 export function routeOf(graph: GraphSpec, node: NodeSpec): Route {
+  if (node.approve !== undefined) return { kind: "user" };
   if (node.agent === undefined) return { kind: "run" };
   const r = runnerName(graph, node);
   if (r !== HOST) return { kind: "headless", runner: r };
@@ -62,6 +65,8 @@ export function ownerLabel(route: Route): string {
       return `role ${route.role}`;
     case "lead":
       return "lead agent";
+    case "user":
+      return "user";
   }
 }
 

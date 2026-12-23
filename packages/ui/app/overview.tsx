@@ -5,7 +5,7 @@ import { Icon, Kind, StatusIcon } from "./icons.js";
 import type { Phase } from "./phase.js";
 
 const groups: [Phase, string][] = [
-  ["failed", "Failed"], ["working", "Running"], ["lead", "Waiting for lead"],
+  ["failed", "Failed"], ["working", "Running"], ["user", "Waiting for your approval"], ["lead", "Waiting for lead"],
   ["member", "Waiting for members"], ["queued", "Queued"], ["blocked", "Blocked"],
   ["pending", "Pending"], ["done", "Completed"], ["removed", "Removed"],
 ];

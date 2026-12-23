@@ -6,7 +6,8 @@ import { deriveState, holderOf, isTerminal, type NodeState, type Transition } fr
 import { phaseOf, type NodePhase } from "./phase.js";
 import { hasPendingReshape } from "./reshape.js";
 import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
-import type { GraphSpec, NodeSpec, NodeStatus } from "./types.js";
+import { nodeKind } from "./graph.js";
+import type { GraphSpec, NodeKind, NodeSpec, NodeStatus } from "./types.js";
 
 export { phaseOf, type NodePhase } from "./phase.js";
 
@@ -39,7 +40,7 @@ export interface MapNode {
   id: string;
   /** 사람이 읽는 이름 (NodeSpec.title). */
   title?: string;
-  kind: "run" | "agent";
+  kind: NodeKind;
   text: string;
   needs: string[];
   team?: string;
@@ -113,7 +114,7 @@ export function paceOf(nodes: (Pick<MapNode, "status" | "kind" | "route"> & { ph
   if (pendingReshape) return "fast";
   const phases = nodes.map((n) => n.phase ?? phaseOf(n));
   if (phases.some((p) => p === "working" || p === "queued")) return "fast";
-  if (phases.some((p) => p === "pending" || p === "lead" || p === "member")) return "slow";
+  if (phases.some((p) => p === "pending" || p === "lead" || p === "user" || p === "member")) return "slow";
   return "stop";
 }
 
@@ -225,8 +226,9 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
   const nodes: MapNode[] = [...specs].map(([id, n]) => {
     const segs = segments.get(id) ?? [];
     const resolved = resolveNodeRunner(graph, n);
-    const route = n.agent !== undefined ? routeOf(graph, n) : undefined;
-    const runner = route?.kind === "headless" ? route.runner : route ? "host" : undefined;
+    const kind = nodeKind(n);
+    const route = kind !== "run" ? routeOf(graph, n) : undefined;
+    const runner = route?.kind === "headless" ? route.runner : kind === "agent" ? "host" : undefined;
     const command = resolved?.command;
     if (runner && command) runners[runner] = command;
     // 노드의 model이 먼저 (러너가 환경 변수로 받는다), 없으면 러너 명령에 적힌 모델.
@@ -236,12 +238,11 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     // 결과와 요약은 지금 상태를 만든 시도의 것만 (끝난 노드). 다시 도는 노드에 지난 시도의 것을 붙이지 않는다.
     const done = ns && isTerminal(ns.status) ? ns : undefined;
     const summary = done?.summary ? clip(done.summary) : undefined;
-    const kind = n.agent !== undefined ? "agent" : "run";
     return {
       id,
       ...(n.title ? { title: n.title } : {}),
       kind,
-      text: n.agent ?? n.run ?? "",
+      text: n.approve ?? n.agent ?? n.run ?? "",
       needs: n.needs ?? [],
       ...(n.team ? { team: n.team } : {}),
       ...(n.role ? { role: n.role } : {}),

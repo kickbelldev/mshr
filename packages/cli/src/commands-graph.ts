@@ -4,6 +4,7 @@ import { constants } from "node:os";
 import { join, relative, resolve } from "node:path";
 import {
   deriveState,
+  pendingApprovals,
   pollWait,
   runOutcome,
   readCursor,
@@ -43,7 +44,7 @@ import { stringify as stringifyYaml } from "yaml";
 import { editOps } from "./edits.js";
 import { needId, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
-import { oneLine, renderMermaid, renderStatus, statusJson } from "./render.js";
+import { oneLine, renderApproval, renderMermaid, renderStatus, statusJson } from "./render.js";
 import { memberAdapters, throttledReconcile } from "./members.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
@@ -366,9 +367,10 @@ export const graphCommands: Record<string, CommandHandler> = {
     const lines = [
       `${id} (${nodeKind(node)}): ${ns.status}`,
       ...(node.title ? [`title: ${oneLine(node.title)}`] : []),
-      node.run !== undefined ? `run: ${node.run}` : `agent: ${node.agent}`,
+      node.approve !== undefined ? `approve: ${node.approve}` : node.run !== undefined ? `run: ${node.run}` : `agent: ${node.agent}`,
       `needs: ${(node.needs ?? []).join(", ") || "-"}`,
       ...(ns.summary ? ["summary:", ...ns.summary.split("\n").map((l) => `  ${l}`)] : []),
+      ...pendingApprovals(state).filter((a) => a.id === id).flatMap(renderApproval),
       `full output: ${mshCommand("show")} ${id} --log`,
     ];
     out(lines.join("\n"), { id, node, state: publicNodeState(ns) });
@@ -409,6 +411,8 @@ function reasonText(reason: string): string {
       return `agent node ready. next: ${mshCommand("next")}`;
     case "failed":
       return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
+    case "approval":
+      return "the user's approval is needed (see below)";
     case "done":
       return "all nodes finished";
     case "stopped":

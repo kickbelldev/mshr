@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, overBudget, ownerLabel, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -13,15 +13,18 @@ const MARK: Record<NodeStatus, string> = {
 };
 
 export function statusJson(state: GraphState) {
+  const approvals = pendingApprovals(state);
   return {
     planId: state.planId,
     ...(state.stopped ? { stopped: true } : {}),
     ...(state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {}),
+    // 사용자에게 물을 것과, 답을 기록할 명령.
+    ...(approvals.length ? { approvals } : {}),
     nodes: Object.fromEntries(
       [...state.nodes].map(([id, ns]) => {
         const spec = state.graph?.nodes[id];
         // 에이전트 노드는 누가 처리하는지도 싣는다: 패널이 "your turn"을 리드 노드에만 쓰게 (core의 routeOf 그대로).
-        const route = spec && spec.agent !== undefined ? routeOf(state.graph!, spec) : undefined;
+        const route = spec && nodeKind(spec) !== "run" ? routeOf(state.graph!, spec) : undefined;
         return [
           id,
           {
@@ -63,9 +66,9 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
-      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : node.agent !== undefined ? ownerLabel(routeOf(state.graph!, node)) : "";
-      // 지시문은 title이 없을 때만 이름을 대신한다.
-      detail = [who, title ? "" : oneLine(node.agent ?? "")].filter(Boolean).join(": ");
+      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
+      // 지시문이나 물음은 title이 없을 때만 이름을 대신한다.
+      detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");
     }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
     else if (ns.status === "failed" && ns.summary) {
@@ -79,7 +82,16 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `✗ reshape [${key}]: ${oneLine(reason, 200)}`);
   const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
-  return [header, ...stopped, ...(budget ? [budget] : []), ...rows, ...reshapeFailures].join("\n");
+  return [header, ...stopped, ...(budget ? [budget] : []), ...rows, ...reshapeFailures, ...pendingApprovals(state, graph).flatMap(renderApproval)].join("\n");
+}
+
+/** 사용자에게 물을 말 전체와 답을 기록할 명령. */
+export function renderApproval(a: PendingApproval): string[] {
+  return [
+    `waiting for the user (${a.id}): ${a.question}`,
+    `  ask the user, then record what they answered. approved: ${a.approve}`,
+    `  not approved: ${a.reject}`,
+  ];
 }
 
 /** budget이 있으면 쓴 만큼과 한도. 닿았으면 그렇다고. */
@@ -131,8 +143,10 @@ export function renderMermaid(state: GraphState): string {
   const lines = ["flowchart TD"];
   for (const [id, node] of Object.entries(state.graph.nodes)) {
     const status = state.nodes.get(id)?.status ?? "pending";
-    const label = `${id}<br/>${node.agent !== undefined ? "agent" : "run"} · ${status}`;
-    lines.push(`  ${safe(id)}${node.agent !== undefined ? `{{"${label}"}}` : `["${label}"]`}:::${status}`);
+    const kind = nodeKind(node);
+    const label = `${id}<br/>${kind} · ${status}`;
+    const [open, close] = { agent: ["{{", "}}"], approval: ["{", "}"], run: ["[", "]"] }[kind];
+    lines.push(`  ${safe(id)}${open}"${label}"${close}:::${status}`);
   }
   for (const [id, node] of Object.entries(state.graph.nodes)) {
     for (const dep of node.needs ?? []) lines.push(`  ${safe(dep)} --> ${safe(id)}`);

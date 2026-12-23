@@ -1,6 +1,7 @@
 import { sha256, sha256File } from "./file-chunks.js";
 import { reviewTarget } from "./review-target.js";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { globSync } from "tinyglobby";
 import { runnerModelEnv } from "./model.js";
 import type { ResolvedRunner } from "./runners.js";
@@ -27,6 +28,20 @@ export function hashOutputs(root: string, patterns: string[]): string | null {
   return files.length === 0 ? null : sha256(JSON.stringify(files));
 }
 
+/**
+ * agent 노드의 출력 해시에 넣을 작업 파일의 상태. 요약 글이 같아도 파일을 다르게 고쳤으면 아래 노드(리뷰 등)가 다시 돈다.
+ * outputs를 선언한 노드는 그 파일의 해시가 이 일을 한다. Git으로 확인할 수 없으면 매번 다르다고 본다.
+ */
+export function workFingerprint(root: string, node: NodeSpec, id: string): string | null {
+  if (node.outputs) return null;
+  const cwd = resolve(root, node.cwd ?? ".");
+  const inside = relative(root, cwd);
+  // 프로젝트 밖의 worktree에서 일하는 노드는 그쪽도 본다.
+  const outside = inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+  const states = (outside ? [root, cwd] : [root]).map((dir) => reviewTarget(dir, id));
+  return states.includes(null) ? randomUUID() : sha256(JSON.stringify(states));
+}
+
 /** 캐시 키를 이루는 것들. msh why가 지난번과 비교해 무엇이 바뀌었는지 보여 준다. */
 export interface KeyMaterial {
   v: 1 | 2;
@@ -38,6 +53,7 @@ export interface KeyMaterial {
   runEnv?: "isolated";
   reviewTarget?: string | null;
   agent: string | null;
+  approve?: string;
   cwd: string | null;
   runner: string | null;
   env: [string, string][] | null;
@@ -114,6 +130,7 @@ export function keyMaterial(
     ...(node.run !== undefined ? { runEnv: "isolated" as const } : {}),
     ...(node.reviewOf !== undefined ? { reviewTarget: reviewIdentity(root, node.reviewOf, review) } : {}),
     agent: node.agent ?? null,
+    ...(node.approve !== undefined ? { approve: node.approve } : {}),
     cwd: node.cwd ?? null,
     runner: command,
     env: node.env ? Object.entries(node.env).sort() : null,

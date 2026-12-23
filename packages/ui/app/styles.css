@@ -95,11 +95,11 @@ svg { flex-shrink: 0; display: block; }
 .p-failed { --mm-phase: var(--mm-fail); }
 .p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }
 .p-working { --mm-phase: var(--mm-work); }
-.p-lead, .p-member { --mm-phase: var(--mm-wait); }
+.p-user, .p-lead, .p-member { --mm-phase: var(--mm-wait); }
 .p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 40%, var(--mm-cache)); }
 .p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }
 /* 점·막대용 단계 색은 작은 글자로는 대비가 모자라서 글자색 쪽으로 섞는다 */
-.p-done, .p-failed, .p-blocked, .p-working, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 72%, var(--mm-ink)); }
+.p-done, .p-failed, .p-blocked, .p-working, .p-user, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 72%, var(--mm-ink)); }
 
 .mm-status { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--mm-phase); color: var(--mm-panel); }
 .mm-status svg { width: 12px; height: 12px; stroke-width: 2.6; }

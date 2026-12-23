@@ -40,6 +40,9 @@ export function resumeGraph(store: Store) {
   if (reached && outcome !== "done") suggest("check headless agent budget", "budget");
   if (outstanding.some(n => n.phase === "member")) suggest("reconcile member availability", "org", true);
   if (outstanding.some(n => n.phase === "lead")) suggest("claim ready work", "next", true);
+  for (const n of outstanding) {
+    if (n.phase === "user") suggest("ask the user, then record their answer", `show ${n.id}`);
+  }
   if (worker.kind === "free" && !started && state.nodes.size) suggest(state.stopped ? "continue the stopped run" : "start plan", "run", true);
   if (started && worker.kind === "free" && outcome === "incomplete" && !next.length &&
       !outstanding.some(n => n.status === "claimed")) {

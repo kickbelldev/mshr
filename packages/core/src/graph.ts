@@ -19,7 +19,7 @@ export interface ValidationError {
 }
 
 export function nodeKind(node: NodeSpec): NodeKind {
-  return node.run !== undefined ? "run" : "agent";
+  return node.approve !== undefined ? "approval" : node.run !== undefined ? "run" : "agent";
 }
 
 /** 그래프 구조를 검사한다. 오류가 없으면 빈 배열. */
@@ -57,8 +57,14 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     }
     const hasRun = typeof node.run === "string";
     const hasAgent = typeof node.agent === "string";
-    if (hasRun === hasAgent) {
-      errors.push({ node: id, message: "node must have exactly one of `run` or `agent`" });
+    const hasApprove = typeof node.approve === "string";
+    if ([hasRun, hasAgent, hasApprove].filter(Boolean).length !== 1) {
+      errors.push({ node: id, message: "node must have exactly one of `run`, `agent` or `approve`" });
+    }
+    if (hasApprove) {
+      if (node.approve!.trim() === "") errors.push({ node: id, message: "`approve` must be the question for the user" });
+      const extra = Object.keys(node).filter((key) => Object.hasOwn(nodeFields, key) && !APPROVAL_FIELDS.has(key));
+      if (extra.length) errors.push({ node: id, message: `an approval node does not take ${extra.map((key) => `\`${key}\``).join(", ")} (only ${[...APPROVAL_FIELDS].join(", ")})` });
     }
     if (node.fingerprint !== undefined && node.fingerprint !== "log" && node.fingerprint !== "exit") {
       errors.push({ node: id, message: "fingerprint must be `log` or `exit`" });
@@ -248,6 +254,7 @@ function fillNode(node: NodeSpec, vars: Record<string, string>): NodeSpec {
   // 명령에는 값이 셸 단어 하나로 들어간다 (앞 노드 결과의 값이 명령으로 해석되지 않게).
   if (out.run !== undefined) out.run = fillVars(out.run, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, shellQuote(v)])));
   if (out.agent !== undefined) out.agent = f(out.agent);
+  if (out.approve !== undefined) out.approve = f(out.approve);
   if (out.cwd !== undefined) out.cwd = f(out.cwd);
   if (out.inputs) out.inputs = out.inputs.map(f);
   if (out.outputs) out.outputs = out.outputs.map(f);
@@ -415,11 +422,14 @@ function changesThings(text: string): boolean {
 }
 
 const nodeFields = {
-  title: true, run: true, agent: true, needs: true, inputs: true, outputs: true, cwd: true, env: true, envInputs: true,
+  title: true, run: true, agent: true, approve: true, needs: true, inputs: true, outputs: true, cwd: true, env: true, envInputs: true,
   timeout: true, fingerprint: true, runner: true, team: true, role: true, review: true, reviewOf: true,
   askedBy: true, questionId: true, askedSession: true, askWaits: true, retries: true, report: true,
   fixes: true, result: true, planner: true, when: true, optional: true, model: true, vars: true, each: true,
 } satisfies Record<keyof NodeSpec, true>;
+
+/** 승인 노드가 받는 필드. optional은 거절해도 아래로 넘어가게 하므로 받지 않는다. */
+const APPROVAL_FIELDS: ReadonlySet<string> = new Set(["approve", "title", "needs", "inputs", "when", "fixes", "each"] satisfies (keyof NodeSpec)[]);
 
 function unknownFields(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];

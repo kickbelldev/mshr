@@ -1,5 +1,6 @@
 import { limitSummary } from "./summary-limit.js";
 import { isDeepStrictEqual } from "node:util";
+import { ancestors } from "./graph.js";
 import { sha256 } from "./hash.js";
 import { currentPlan } from "./plan.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
@@ -65,10 +66,19 @@ export interface StrayWorker {
   claimedAt: string;
 }
 
+/** 승인 노드의 물음. key: 물을 때의 근거. answer: 승인받은 답 (거절은 남기지 않는다: 다시 평가하면 새로 묻는다). */
+export interface Ask {
+  id: string;
+  key: string;
+  answer?: { outputHash: string; summary: string };
+}
+
 export interface GraphState {
   planId?: string;
   graph: GraphSpec | null;
   nodes: Map<string, NodeState>;
+  /** 승인 노드마다 아직 유효한 물음 (approval.ts). 다시 평가해도 위쪽이 다시 실행되지 않았으면 남는다. */
+  asks: ReadonlyMap<string, Ask>;
   /** 그래프 판: 노드를 다시 대기시키는 기록(plan, patch, reset, requeue)마다 1씩 오른다. 워커 이벤트는 자기가 읽은 판일 때만 반영된다. */
   rev: number;
   /** 이 판에서 적용에 실패한 모양 변경 (열쇠 → 이유, reshape-failed). 워커는 이것을 다시 시도하지 않는다. */
@@ -166,6 +176,16 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   let stopped = false;
   const failedReshapes = new Map<string, string>();
   const failedReshapeIndex = new Map<string, number>();
+  const asks = new Map<string, Ask>();
+  /** 승인 노드 앞의 노드들. 그래프가 바뀌면 다시 계산한다. */
+  const before = new WeakMap<GraphSpec, Map<string, Set<string>>>();
+  const askedAfter = (g: GraphSpec, id: string): Set<string> => {
+    let known = before.get(g);
+    if (!known) before.set(g, (known = new Map()));
+    let set = known.get(id);
+    if (!set) known.set(id, (set = ancestors(g, id)));
+    return set;
+  };
   const tally = new Map<string, { attempts: number; cost: number }>();
   const fresh = (g: GraphSpec) => new Map(Object.keys(g.nodes).map((id) => [id, { status: "pending" as NodeStatus }]));
   /** 다시 평가할 노드. 실행 중이면 끝날 때까지 두고 stale 표시만 한다. */
@@ -219,6 +239,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       failedReshapes.clear();
       failedReshapeIndex.clear();
       nodes = fresh(graph);
+      asks.clear();
       tally.clear();
       return;
     }
@@ -279,6 +300,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id) || keep, e.notes?.[id] ?? (keep ? prev?.note : undefined)));
       }
       nodes = next;
+      for (const id of asks.keys()) if (force.has(id) || graph.nodes[id]?.approve === undefined) asks.delete(id);
       return;
     }
     if (e.type === "touched" || e.type === "budget") return;
@@ -306,6 +328,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       for (const id of e.ids) {
         const previous = nodes.get(id);
         if (!previous) continue;
+        asks.delete(id);
         // 워커가 중단된 실행을 복구할 때도 그 시도에 붙은 피드백을 넘긴다.
         const note = e.notes?.[id] ?? (previous.status === "running" ? previous.note : undefined);
         nodes.set(id, note ? { status: "pending", force: true, note } : { status: "pending", force: true });
@@ -329,7 +352,9 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
         return e.id;
       case "ready":
-        if (ns.status === "pending") Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
+        if (ns.status !== "pending") break;
+        Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
+        if (e.ask !== undefined) asks.set(e.id, { id: e.ask, key: e.key });
         break;
       case "claim": {
         // 리드의 takeover는 실패했거나 누가 쥐고 있던 노드도 가져온다 (이전 배정은 끝난다).
@@ -365,6 +390,9 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         // 배정의 결과는 그 배정이 지금도 유효할 때만 받는다.
         if (e.claim !== undefined) {
           if (!holds(e.claim)) break;
+        } else if (e.ask !== undefined) {
+          // 사용자의 답은 지금 열려 있는 그 물음에만 받는다.
+          if (ns.status !== "ready" || asks.get(e.id)?.id !== e.ask) break;
         } else {
           // 토큰 없는 결과는 워커의 것뿐이다: 실행 중인 노드의 결과, 또는 아직 대기 중인 노드의 캐시·건너뛰기.
           // 배정(claimed)된 노드는 토큰 없이 끝낼 수 없다 (토큰이 없다는 것을 다른 뜻으로 읽지 않는다).
@@ -373,6 +401,11 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         if (e.key && ns.key && e.key !== ns.key) break;
         if (e.status !== "cached" && e.status !== "skipped") {
           countAttempt(e.id, e.costUsd);
+          // 다시 실행됐다: 출력이 같아도 아래쪽 승인은 새로 받는다.
+          for (const id of asks.keys()) if (askedAfter(graph, id).has(e.id)) asks.delete(id);
+          const ask = asks.get(e.id);
+          if (ask && e.status === "succeeded") ask.answer = { outputHash: e.outputHash!, summary: e.summary };
+          else asks.delete(e.id);
         }
         if (ns.stale) {
           // 성공한 시도만 캐시에 기록된다. 실패하거나 폐기한 재실행은 이전 성공을 되살리지 않는다.
@@ -459,7 +492,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, planId: currentPlan(events)?.id };
+  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
+import { askOrReuse } from "./approval.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
-import { missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
-import { isDynamicEach } from "./graph.js";
+import { APPROVAL_KEPT, missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
+import { isDynamicEach, nodeKind } from "./graph.js";
 import { readNotes } from "./notes.js";
 import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
@@ -105,6 +106,14 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       const skipWhy = skipReason(state, id);
       if (skipWhy) {
         recordIfCurrent(store, state.rev, id, { type: "finish", id, status: "skipped", summary: `skipped: ${skipWhy}`, rev: state.rev });
+        progressed = true;
+        continue;
+      }
+      if (nodeKind(node) === "approval") {
+        const { event, key, material, reused } = askOrReuse(store.root, state, id);
+        if (recordIfCurrent(store, state.rev, id, event)) {
+          writeKeyRecord(store, id, { key, material, decision: reused ? "cached" : "asked", reasons: reused ? [APPROVAL_KEPT] : [] });
+        }
         progressed = true;
         continue;
       }

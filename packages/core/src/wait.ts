@@ -19,13 +19,19 @@ export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" 
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
 
-export type WaitReason = "agent" | "failed" | "done" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
+export type WaitReason = "agent" | "failed" | "done" | "approval" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
+
+const isAsking = (state: GraphState, id: string) => state.nodes.get(id)?.status === "ready" && state.asks.has(id);
+
+/** 앞의 것부터 알린다. */
+const NEWS = ["failed", "budget", "approval"] as const;
+type News = (typeof NEWS)[number];
 
 /**
- * events[start..]에서 리드가 아직 못 들은 소식(필수 노드의 실패, 실패한 모양 변경, 예산 상한)과 그 이벤트 위치.
+ * events[start..]에서 리드가 아직 못 들은 소식(필수 노드의 실패, 실패한 모양 변경, 예산 상한, 사용자에게 물을 새 물음)과 그 이벤트 위치.
  * 이미 풀린 실패는 뺀다. 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것도 새 소식이 아니다 (msh status에는 보인다).
  */
-function unreadNews(state: GraphState, events: TimedEvent[], start: number): { reason: "failed" | "budget"; index: number }[] {
+function unreadNews(state: GraphState, events: TimedEvent[], start: number): { reason: News; index: number }[] {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
   // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다. 자동 재시도 중인 노드도 알리지 않는다.
@@ -45,6 +51,8 @@ function unreadNews(state: GraphState, events: TimedEvent[], start: number): { r
     if (e.type === "finish" && e.status === "failed" && required(e.id) && !repeat(index)) news.push({ reason: "failed", index });
     else if (e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && required(id))) news.push({ reason: "failed", index });
     else if (e.type === "budget") news.push({ reason: "budget", index });
+    // 새 물음은 한 번만 깨운다: 사용자가 답할 때까지 다른 노드는 계속 돈다. 달리 진행할 것이 없으면 waitReason이 다시 알린다.
+    else if (e.type === "ready" && e.ask !== undefined && isAsking(state, e.id)) news.push({ reason: "approval", index });
   }
   return news;
 }
@@ -54,13 +62,13 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   // 자리가 다 찬 동안 남은 ready 노드는 리드가 할 일이 아니다. 하나가 끝나면 다시 알린다.
   if (readyLeadNodes(state).length > 0 && !clientSlotsFull(state, events)) return "agent";
   const news = unreadNews(state, events, start);
-  if (news.some((n) => n.reason === "failed")) return "failed";
-  if (news.length > 0) return "budget";
+  const first = NEWS.find((reason) => news.some((n) => n.reason === reason));
+  if (first) return first;
   // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이나 적용 실패한 변경이 있으면 아직 완료가 아니다.
   if (runOutcome(state) === "done") return "done";
   // 멈춘 그래프는 msh run 전까지 진행되지 않는다. 멤버나 서브에이전트가 일하는 중이어도 기다리게 두지 않는다.
   if (state.stopped) return "stopped";
-  if (idle) return "idle";
+  if (idle) return [...state.nodes.keys()].some((id) => isAsking(state, id)) ? "approval" : "idle";
   return null;
 }
 
@@ -108,12 +116,13 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   // 클라이언트 서브에이전트가 쥔 노드는 곧 그쪽이 msh done으로 끝낸다: 리드에게 idle로 알리지 않는다.
   const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
   let reason = waitReason(state, events, start, idle);
-  const signals = reason && reason !== "idle" ? [] : newSignals(store, events, state, members);
+  // 진행이 멈춘 채 답만 기다릴 때도 팀 신호는 알린다 (기다리는 물음은 상태 표에 늘 나온다).
+  const signals = reason && reason !== "idle" && reason !== "approval" ? [] : newSignals(store, events, state, members);
   // 오래 쥔 배정만 있으면 팀 구성 문제가 아니다: 리드가 볼 것은 서브에이전트다.
   if (signals.length > 0) reason = signals.every((s) => s.kind === "long-claim") ? "long-claim" : "org";
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason) return null;
-  // 노드를 먼저 넘기게 하되, 같이 있던 실패와 예산 소식은 읽지 않은 채로 남겨 다음 wait가 알린다.
+  // 노드를 먼저 넘기게 하되, 같이 있던 실패, 예산, 물음은 읽지 않은 채로 남겨 다음 wait가 알린다.
   const unread = reason === "agent" ? unreadNews(state, events, start).map((n) => n.index) : [];
   const cursor = Math.min(events.length, ...unread);
   writeCursor(store, cursor);

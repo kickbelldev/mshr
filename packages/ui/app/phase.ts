@@ -10,10 +10,10 @@ export { phaseOf };
 export type Phase = NodePhase;
 
 /** 사람이 손을 써야 하는 단계: 할 일 줄에 이 순서로 올린다. */
-export const ATTENTION: Phase[] = ["failed", "lead", "member"];
+export const ATTENTION: Phase[] = ["failed", "user", "lead", "member"];
 
 /** 진행 막대의 칸 순서 (왼쪽부터). 지워진 노드는 세지 않는다. */
-export const PROGRESS: Phase[] = ["done", "failed", "blocked", "working", "lead", "member", "queued", "pending"];
+export const PROGRESS: Phase[] = ["done", "failed", "blocked", "working", "user", "lead", "member", "queued", "pending"];
 
 /** 카드처럼 좁은 곳에 쓰는 짧은 이름. 누가 맡는지는 따로 적는다. */
 export const PHASE_SHORT: Record<Phase, string> = {
@@ -22,6 +22,7 @@ export const PHASE_SHORT: Record<Phase, string> = {
   blocked: "blocked",
   working: "working",
   queued: "queued",
+  user: "needs approval",
   lead: "waiting",
   member: "waiting",
   pending: "pending",
@@ -35,6 +36,7 @@ export const PHASE_LABEL: Record<Phase, string> = {
   blocked: "blocked",
   working: "running",
   queued: "queued",
+  user: "waiting for your approval",
   lead: "waiting for lead agent",
   member: "waiting for members",
   pending: "pending",

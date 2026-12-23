@@ -39,7 +39,7 @@
 .mm-node { display: flex; align-items: center; gap: 8px; padding: 5px 9px; text-align: left; scroll-margin: 12px; transition: opacity .15s; }
 .mm-node:is(.p-done, .p-pending, .p-blocked) { border-color: var(--mm-line); }
 .mm-node.p-pending { background: color-mix(in srgb, var(--mm-panel) 45%, var(--mm-bg)); }
-.mm-node:is(.p-working, .p-failed, .p-lead, .p-member) { border-color: var(--mm-phase); background: color-mix(in srgb, var(--mm-phase) 7%, var(--mm-panel)); }
+.mm-node:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { border-color: var(--mm-phase); background: color-mix(in srgb, var(--mm-phase) 7%, var(--mm-panel)); }
 .mm-node.s-removed { opacity: .55; border-style: dashed; }
 .mm-node:hover { border-color: var(--mm-muted); }
 .mm-node:focus-visible { outline-offset: 2px; }
@@ -52,7 +52,7 @@
 .mm-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mm-state { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mm-node-meta .mm-state { margin-left: auto; }
-:is(.p-working, .p-failed, .p-lead, .p-member) > .mm-state, :is(.p-working, .p-failed, .p-lead, .p-member) .mm-node-meta .mm-state { color: var(--mm-phase-text); font-weight: 600; }
+:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) > .mm-state, :is(.p-working, .p-failed, .p-user, .p-lead, .p-member) .mm-node-meta .mm-state { color: var(--mm-phase-text); font-weight: 600; }
 .mm-new { position: absolute; top: -8px; right: 8px; padding: 0 6px; border-radius: 4px; background: var(--mm-ink); color: var(--mm-panel); font-size: 10.5px; font-weight: 600; line-height: 15px; }
 
 /* 같은 모양의 갈래를 묶은 표 */
@@ -67,7 +67,7 @@
 .mm-group-row:not(:has(.mm-cell:not(.dim))) .mm-group-label { opacity: .35; }
 .mm-group-label.is-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--mm-ink); vertical-align: 1px; }
 .mm-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 8px; text-align: left; color: var(--mm-muted); font-size: 11.5px; scroll-margin: 40px 12px 40px 180px; }
-.mm-cell:is(.p-working, .p-failed, .p-lead, .p-member) { background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); }
+.mm-cell:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); }
 .mm-cell:hover { background: var(--mm-sunken); }
 .mm-cell.sel { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 5px; }
 .mm-cell .mm-by + .mm-state { margin-left: auto; }

@@ -11,7 +11,7 @@ Check installation with `msh --version`. To install, run `npm install -g @mshr/c
 
 ## 1. Write the graph
 
-Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Give judgment calls to host `agent` nodes and put project commands in `run` nodes. The lead plans, dispatches, and collects the results in this graph.
+Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Give judgment calls to host `agent` nodes, put project commands in `run` nodes, and put decisions that belong to the user (merge, publish, deploy) in `approve` nodes. The lead plans, dispatches, and collects the results in this graph.
 
 Give each node a short, distinct `title` in the user's language, including nodes added by a patch. Name the action and its subject so readers can follow the map without opening instructions. Keep IDs stable for commands and dependencies. For `each` templates, use a shared title and distinguish items in the ID. The title is copied literally.
 
@@ -86,11 +86,25 @@ Each worker receives its instruction, upstream results, and exact `msh done` and
 
 For work the lead performs directly, use `msh next [id]` without `--client`. Perform that assignment and use the printed completion command. A claim protects the assignment from stale completions. Use `msh task <id>` to retrieve it (members add `--as <name>`). To finish another holder's work, the lead uses `--takeover --plan <id>` with the plan ID actually reviewed. Takeover ends that assignment without applying its worktree.
 
+### Ask the user for approval
+
+An `approve` node holds everything after it until the user answers. Put one in front of any step the user must agree to, and make that step depend on it:
+
+```yaml
+  merge-ok: { approve: "Merge PR 12 into main?", needs: [review] }
+  merge: { run: gh pr merge 12 --squash, needs: [merge-ok] }
+```
+
+When `msh wait` lists `waiting for the user`, ask the user that question with what they need to decide, such as the upstream summaries. Record their answer with the printed `msh approve` or `msh reject` command, using their words. Never answer for them. Keep running `msh wait` for other work while they decide. If only approvals are left, `msh wait` returns at once, so end your turn with the question instead of polling.
+
+If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
+
 ### Continue until the graph finishes
 
 | Wait result | Lead action |
 |---|---|
 | `agent node ready` | Dispatch ready nodes as above. |
+| `the user's approval is needed` | Ask the user and record the answer as above. |
 | `a node failed` | Inspect `msh show <id> --log` and correct the responsible node in this graph. |
 | `still running (timeout)` | Call `msh wait` again. Set `--timeout <sec>` to fit the shell tool's limit. |
 | `a subagent has held its node for a long time` | Check that subagent in your client. If it is still working, call `msh wait` again. If it ended, complete its assignment with the original command, or put it back with its `releaseCommand`. |

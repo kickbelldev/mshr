@@ -19,6 +19,8 @@ export type NodePhase =
   | "queued"
   /** 리드 에이전트가 맡아 주기를 기다린다 */
   | "lead"
+  /** 사용자의 승인을 기다린다 */
+  | "user"
   /** 팀·역할 멤버가 맡아 주기를 기다린다 */
   | "member"
   /** 앞 노드를 기다린다 */
@@ -28,7 +30,7 @@ export type NodePhase =
 /** status: 노드 상태 (지워진 노드는 removed). route: 에이전트 노드를 누가 처리하나 (core의 routeOf). */
 export interface PhaseInput {
   status: string;
-  kind: "run" | "agent";
+  kind: "run" | "agent" | "approval";
   route?: { kind: string; [field: string]: unknown };
 }
 
@@ -48,6 +50,7 @@ export function phaseOf(n: PhaseInput): NodePhase {
     case "removed":
       return "removed";
     case "ready":
+      if (n.kind === "approval") return "user";
       if (n.kind !== "agent" || n.route?.kind === "headless") return "queued";
       return n.route?.kind === "lead" ? "lead" : "member";
     default:

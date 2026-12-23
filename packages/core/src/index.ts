@@ -20,6 +20,7 @@ export {
   type CompleteResult,
   type FailOptions,
 } from "./agent.js";
+export { answerApproval, pendingApprovals, type PendingApproval } from "./approval.js";
 export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
 export { workerMain } from "./worker.js";
 export { stopRun, type StopResult } from "./stop.js";

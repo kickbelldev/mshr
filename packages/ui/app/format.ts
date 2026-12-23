@@ -84,7 +84,7 @@ export function projectLabels(projects: string[]) {
 /** core가 정해 실어 준 단계. 예전 데이터(phase 없음)만 같은 규칙(phaseOf)으로 계산한다. */
 export const phaseIn = (n: MapNode): Phase => n.phase ?? phaseOf(n);
 
-export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : "Task";
+export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : n.kind === "approval" ? "Approval" : "Task";
 
 /** 지금 상태를 만든 작업 구간. 종료 상태와 일치하는 마지막 구간만 현재 수행자의 근거로 쓴다. */
 function workOf(n: MapNode) {
@@ -139,6 +139,7 @@ export const shortStatus = (n: MapNode) => {
 
 export const statusLabel = (n: MapNode) => {
   const p = phaseIn(n);
+  if (p === "user") return "waiting for your approval";
   if (p === "lead" || p === "member") return `waiting for ${n.owner ?? "agent"}`;
   return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
 };
@@ -149,7 +150,7 @@ export function description(n: MapNode, paths: Paths) {
   if (roots?.size) return `Blocked by ${[...roots].join(", ")}`;
   if (phaseIn(n) === "failed") return [n.optional && "Optional", n.summary || "Failed"].filter(Boolean).join(" · ");
   const p = phaseIn(n);
-  return p === "lead" || p === "member" ? statusLabel(n) : [shortStatus(n), agentName(n)].filter(Boolean).join(" · ");
+  return p === "user" || p === "lead" || p === "member" ? statusLabel(n) : [shortStatus(n), agentName(n)].filter(Boolean).join(" · ");
 }
 
 export const runnerLabel = (n: MapNode) => {

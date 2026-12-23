@@ -24,7 +24,7 @@ export type Event =
    */
   | { type: "start"; id: string; key: string; rev?: number }
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
-  | { type: "ready"; id: string; key: string; rev?: number }
+  | { type: "ready"; id: string; key: string; rev?: number; /** 승인 노드: 이 물음의 id (approval.ts). 답에 같은 id가 있어야 한다. */ ask?: string }
   /**
    * 배정. token은 이 배정의 신원이고, 이 배정을 끝내거나 푸는 모든 기록에 같은 token이 있어야 한다.
    * by: 쥔 쪽 (멤버 이름, 리드면 없음). workspace, base: 이 배정의 작업 공간(멤버 worktree)과 맞춘 커밋 (반영의 시작점).
@@ -60,6 +60,8 @@ export type Event =
       result?: unknown;
       /** agent 노드: 이 결과를 낸 배정의 token. */
       claim?: string;
+      /** 승인 노드: 이 답이 답한 물음의 id. */
+      ask?: string;
       /** 워커가 낸 캐시·건너뛰기 결과: 그때의 그래프 판. */
       rev?: number;
     };

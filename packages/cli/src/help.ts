@@ -36,7 +36,7 @@ Plan
   msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
-  msh add <id> --run "cmd" | --agent "text" [--needs a,b] [--inputs glob]... [--outputs glob]...
+  msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
                [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]
@@ -64,6 +64,8 @@ Run
   msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
                                finish a node you claimed (msh next and msh work print the exact command)
   msh fail <id> --claim <token> [--reason s | --file f]
+  msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
+  msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)

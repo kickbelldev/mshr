@@ -6,6 +6,11 @@ export interface NodeSpec {
   run?: string;
   /** 에이전트 지시문. 있으면 agent 노드 (에이전트에게 넘김). */
   agent?: string;
+  /**
+   * 사용자에게 물을 말. 있으면 승인 노드: 사용자가 답할 때까지 아래 노드가 기다린다 (approval.ts).
+   * 리드가 사용자에게 묻고 msh approve / msh reject로 답을 기록한다.
+   */
+  approve?: string;
   needs?: string[];
   /** 캐시 키에 포함할 파일 glob. */
   inputs?: string[];
@@ -180,7 +185,7 @@ export interface GraphSpec {
   planned?: Record<string, string>;
 }
 
-export type NodeKind = "run" | "agent";
+export type NodeKind = "run" | "agent" | "approval";
 
 export type NodeStatus =
   | "pending"

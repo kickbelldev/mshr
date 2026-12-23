@@ -57,6 +57,23 @@ describe("msh", () => {
     expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
+  it("asks the user through an approval node and records the answer", () => {
+    msh("add", "ok", "--approve", "Merge PR 12?");
+    msh("add", "merge", "--run", "echo merged", "--needs", "ok");
+    msh("run");
+    const waited = json("wait", "--timeout", "20");
+    expect(waited).toMatchObject({ reason: "approval", approvals: [{ id: "ok", question: "Merge PR 12?" }] });
+    const { ask } = waited.approvals[0];
+    const text = msh("wait", "--timeout", "0");
+    expect(text).toContain("waiting for the user (ok): Merge PR 12?");
+    expect(text).toContain(`msh approve ok --ask ${ask} --answer "..."`);
+    expect(() => msh("done", "ok", "--takeover", "--plan", waited.planId)).toThrow(/is an approval/);
+    expect(() => msh("approve", "ok", "--ask", ask)).toThrow(/usage/);
+    expect(() => execFileSync(process.execPath, [CLI, "approve", "ok", "--ask", ask, "--answer", "yes"], { cwd: dir, encoding: "utf8", env: { ...process.env, MSHR_MEMBER: "a" } })).toThrow(/only the lead/);
+    msh("approve", "ok", "--ask", ask, "--answer", "yes, go ahead");
+    expect(json("wait", "--timeout", "20")).toMatchObject({ reason: "done", nodes: { ok: { status: "succeeded", summary: "yes, go ahead" } } });
+  });
+
   it("writes a run map, explains cache decisions, and shows the budget", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nbudget: { agentRuns: 5 }\nnodes:\n  a: { run: "echo a", inputs: [] }\n`);
     msh("plan");

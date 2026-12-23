@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {
+  answerApproval,
   claimNext,
   completeAgent,
   deriveState,
@@ -198,6 +199,9 @@ export const agentCommands: Record<string, CommandHandler> = {
     return 0;
   },
 
+  approve: recordAnswer(true),
+  reject: recordAnswer(false),
+
   fail({ rest, values, out, requireStore, startWorker, fileText }) {
     const store = requireStore();
     const id = needId(rest);
@@ -209,6 +213,30 @@ export const agentCommands: Record<string, CommandHandler> = {
     return 0;
   },
 };
+
+/** 사용자의 답을 기록한다 (msh approve / msh reject). 멤버 세션은 사용자와 이야기하지 않으므로 받지 않는다. */
+function recordAnswer(approved: boolean): CommandHandler {
+  return ({ rest, values, out, requireStore, startWorker, fileText }) => {
+    const store = requireStore();
+    const id = needId(rest);
+    const text = (fileText() ?? (approved ? values.answer : values.reason))?.trim();
+    const command = approved ? "approve" : "reject";
+    if (!values.ask || !text) {
+      throw new UsageError(`usage: ${mshCommand(command)} <id> --ask <ask id> ${approved ? "--answer" : "--reason"} "<what the user said>"|--file f (${mshCommand("status")} prints the exact command)`);
+    }
+    if (process.env.MSHR_MEMBER) throw new UsageError(`only the lead records the user's answer; tell the lead what ${id} needs`);
+    const plan = currentPlan(store.events())?.id;
+    const r = answerApproval(store, id, { ask: values.ask, approved, text });
+    startWorker(store, plan);
+    if (r.reasked) {
+      out(`${id}: its inputs changed after the question was asked, so the answer was not recorded. Ask the user again: ${mshCommand("wait")}`, { ok: false, reasked: true });
+      return 1;
+    }
+    const sent = r.sentBack.length ? ` sent back to ${r.sentBack.join(", ")} with the reason.` : "";
+    out(`${id} ${approved ? "approved" : "rejected"}.${sent} next: ${mshCommand("wait")}`, { ok: true, sentBack: r.sentBack });
+    return 0;
+  };
+}
 
 /**
  * 명령을 부른 멤버 세션: 이름(--as, 없으면 MSHR_MEMBER)과 세션 id(--session, 없으면 그 멤버 터미널의 MSHR_SESSION).
@@ -253,6 +281,7 @@ export async function tellReleased(store: Store, id: string, by: string | undefi
  * 노드가 없거나 agent 노드가 아니면 여기서 끝낸다 (파일을 읽기 전에).
  */
 function claimOf(state: ReturnType<typeof deriveState>, id: string, claim: string | undefined, take: boolean | undefined, planId: string | undefined, verb: "done" | "fail"): Claim {
+  if (state.graph?.nodes[id]?.approve !== undefined) throw new UsageError(`${id} is an approval: ask the user, then use ${mshCommand("approve")} or ${mshCommand("reject")} (${mshCommand("show")} ${id})`);
   if (state.graph?.nodes[id]?.agent === undefined || !state.nodes.has(id)) throw new UsageError(`not an agent node: ${id}`);
   if (claim !== undefined && take) throw new UsageError("give either --claim or --takeover, not both");
   // 파일을 읽기 전에 배정부터 본다 (지난 배정이면 Refusal). core가 잠금 안에서 한 번 더 확인한다.

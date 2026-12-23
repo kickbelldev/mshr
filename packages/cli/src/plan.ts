@@ -1,5 +1,5 @@
 import { basename, relative, resolve } from "node:path";
-import { preparePlan, installPlan, mshCommand, nodeKind, planWarnings, type GraphSpec, type Store } from "@mshr/core";
+import { preparePlan, installPlan, mshCommand, nodeKind, planWarnings, type GraphSpec, type NodeKind, type Store } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { readInput, UsageError } from "./input.js";
 
@@ -48,10 +48,11 @@ export function planCommand(
     );
   }
   const nodes = Object.values(graph.nodes);
-  const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
+  const count = (kind: NodeKind) => nodes.filter((n) => nodeKind(n) === kind).length;
+  const approvals = count("approval");
   const warnings = planWarnings(graph);
   const warnText = warnings.length > 0 ? `\nhints (not errors):\n${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n")}` : "";
-  out(`planned ${nodes.length} nodes (${nodes.length - agents} run, ${agents} agent). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
+  out(`planned ${nodes.length} nodes (${count("run")} run, ${count("agent")} agent${approvals ? `, ${approvals} approval` : ""}). they show as pending until ${mshCommand("run")}; unchanged nodes then reuse cached results. next: ${mshCommand("run")}${warnText}`, {
     ok: true,
     nodes: nodes.length,
     warnings,

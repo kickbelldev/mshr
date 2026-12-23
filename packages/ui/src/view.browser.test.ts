@@ -482,6 +482,17 @@ describe("task detail dependencies and timing", () => {
 });
 
 describe("node types in the narrow overview and timeline", () => {
+  it("shows an approval with its own icon and says that the user is needed", async () => {
+    const page = await open(320, 640, { ...serial, nodes: [
+      node("ship", [], { kind: "approval", status: "ready", phase: "user", route: { kind: "user" }, owner: "user" }),
+    ] });
+    const row = page.locator('[data-task="ship"]');
+    const badge = row.locator(".mm-node-kind");
+    expect(await badge.getAttribute("aria-label")).toBe("Approval");
+    expect(await badge.locator("path").getAttribute("d")).toBeTruthy();
+    expect(await row.textContent()).toContain("waiting for your approval");
+  });
+
   it("keeps type and status visible and exposes the full timeline title and ID", async () => {
     const title = "Review deployment configuration and release notes";
     const page = await open(320, 640, { ...serial, nodes: [

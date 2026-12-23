@@ -592,12 +592,14 @@ describe("pending reshapes and runnable work", () => {
 
   it("still evaluates a cached headless node after budget is reached, even in a pre-release race", async () => {
     const runners = { cat: "cat > /dev/null; echo DONE" };
+    // Git 저장소가 아니므로 산출물을 선언해야 다시 끝낸 gate의 출력이 같다고 볼 수 있다.
+    writeFileSync(join(store.root, "gate.txt"), "ok");
     // 먼저 hit_node의 캐시를 채운다.
     plan({
       version: 1,
       runners,
       nodes: {
-        gate: { agent: "warmup decide", result: "{ go }" },
+        gate: { agent: "warmup decide", result: "{ go }", outputs: ["gate.txt"] },
         hit_node: { agent: "cached job", runner: "cat", needs: ["gate"] },
       },
     });
@@ -614,7 +616,7 @@ describe("pending reshapes and runnable work", () => {
       nodes: {
         a: { agent: "uses budget", runner: "cat" },
         b: { agent: "blocked by budget", runner: "cat", needs: ["a"] },
-        gate: { agent: "decide", result: "{ go }" },
+        gate: { agent: "decide", result: "{ go }", outputs: ["gate.txt"] },
         hit_node: { agent: "cached job", runner: "cat", needs: ["gate"] },
       },
     });

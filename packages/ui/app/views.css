@@ -1,7 +1,7 @@
 /* Overview and task previews */
 .mm-group + .mm-group, .mm-row + .mm-row { border-top: 1px solid var(--mm-line); }
 .mm-group > :is(h2, summary) { padding: 7px 14px; font-size: .8rem; font-weight: 650; background: color-mix(in srgb, var(--mm-sunken) 55%, transparent); }
-.mm-group:where(.p-working, .p-failed, .p-lead, .p-member) > h2 { background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }
+.mm-group:where(.p-working, .p-failed, .p-user, .p-lead, .p-member) > h2 { background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }
 .mm-count { margin-left: 4px; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
 .mm-row, .mm-preview, .mm-detail-link { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; width: 100%; }
 .mm-overview .mm-row { padding: 7px 14px; scroll-margin-block: 12px; }
@@ -91,7 +91,7 @@ dialog::backdrop { background: #0008; }
 body:has(dialog[open]) { overflow: hidden; }
 .mm-chips { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
 .mm-chip { font-size: .74rem; padding: 1px 7px; border-radius: 5px; background: var(--mm-sunken); color: var(--mm-muted); }
-.mm-chip:is(.p-done, .p-failed, .p-working, .p-lead, .p-member) { color: var(--mm-phase-text); background: color-mix(in srgb, var(--mm-phase) 12%, var(--mm-panel)); font-weight: 600; }
+.mm-chip:is(.p-done, .p-failed, .p-working, .p-user, .p-lead, .p-member) { color: var(--mm-phase-text); background: color-mix(in srgb, var(--mm-phase) 12%, var(--mm-panel)); font-weight: 600; }
 .mm-kind-chip { display: inline-flex; align-items: center; align-self: center; gap: 4px; }
 .mm-worker { color: var(--mm-ink); font-weight: 600; }
 .mm pre { font-family: var(--mm-mono); font-size: .76rem; line-height: 1.5; background: var(--mm-sunken); border-radius: 6px; padding: 8px 10px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; }

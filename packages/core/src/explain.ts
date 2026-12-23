@@ -1,8 +1,10 @@
 import { mshCommand } from "./commands.js";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { approvalBasis } from "./approval.js";
 import { cacheLookup } from "./cache-reuse.js";
 import type { KeyMaterial } from "./hash.js";
+import { nodeKind } from "./graph.js";
 import { resolveNodeRunner } from "./runners.js";
 import { skipReason, whenSkipReason } from "./reshape.js";
 import { isDepSatisfied, type GraphState } from "./state.js";
@@ -12,7 +14,9 @@ import type { Store } from "./store.js";
  * 노드가 왜 돌았는지(또는 왜 캐시로 넘어갔는지)를 남겨 두고 msh why로 보여 준다.
  * 판단하는 순간에 이유를 적어 두는 것이 나중에 되짚는 것보다 정확하다 (그 사이 파일이 또 바뀔 수 있다).
  */
-export type KeyDecision = "ran" | "cached" | "handed-over";
+export type KeyDecision = "ran" | "cached" | "handed-over" | "asked";
+
+export const APPROVAL_KEPT = "the user already approved it, and nothing before it has run again since";
 
 export interface KeyRecord {
   key: string;
@@ -56,6 +60,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (before.reviewTarget !== after.reviewTarget) out.push("the Git review target changed");
   if (before.runEnv !== after.runEnv) out.push("the command environment changed");
   if (before.run !== after.run) out.push("the command changed");
+  if (before.approve !== after.approve) out.push("the question changed");
   if (before.agent !== after.agent) out.push("the instruction changed");
   if (before.result !== after.result || before.planner !== after.planner) out.push("the required JSON result changed");
   if (before.cwd !== after.cwd) out.push("cwd changed");
@@ -154,6 +159,12 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
         skipped = true;
       }
     }
+  } else if (nodeKind(node) === "approval") {
+    const ask = state.asks.get(id);
+    const upstream = (node.needs ?? []).filter(mayRun);
+    if (upstream.length > 0) reasons.push(`${upstream.join(", ")} will run again first; the user is then asked again`);
+    else if (ask?.answer && approvalBasis(store.root, state, id).key === ask.key) upToDate = true;
+    else reasons.push("the user has not approved its current state");
   } else {
     const lookup = cacheLookup(store, state, id, resolveNodeRunner(graph, node));
     if (lookup.hit) {
@@ -173,11 +184,11 @@ export function explainNode(store: Store, state: GraphState, id: string, memo = 
 export function renderExplanation(e: Explanation): string {
   const lines = [`${e.id}: ${e.status}`];
   if (e.last) {
-    const what = e.last.decision === "cached" ? "used the cache" : e.last.decision === "ran" ? "ran" : "was handed to an agent";
+    const what = e.last.decision === "cached" ? "used the cache" : e.last.decision === "ran" ? "ran" : e.last.decision === "asked" ? "asked the user" : "was handed to an agent";
     lines.push(`last time (${e.last.at}) it ${what}${e.last.reasons.length > 0 ? " because:" : "."}`);
     for (const r of e.last.reasons) lines.push(`  - ${r}`);
   } else lines.push("it has not been evaluated yet.");
-  if (e.now.upToDate) lines.push(`now: up to date; the next ${mshCommand("run")} will use the cache.`);
+  if (e.now.upToDate) lines.push(`now: up to date; the next ${mshCommand("run")} ${e.last?.decision === "asked" ? "keeps the approval" : "will use the cache"}.`);
   else if (e.now.skipped) {
     lines.push(`now: skipped; the next ${mshCommand("run")} will skip it because:`);
     for (const r of e.now.reasons) lines.push(`  - ${r}`);

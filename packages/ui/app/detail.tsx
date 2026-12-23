@@ -114,7 +114,7 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
           </>}
         </details>
       )}
-      <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : "Command"}</summary><pre>{n.text}</pre></details>
+      <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : n.kind === "approval" ? "Question" : "Command"}</summary><pre>{n.text}</pre></details>
       <Attempts key={n.id} node={n} elapsed={data.duration} />
     </>
   );

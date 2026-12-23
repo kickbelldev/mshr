@@ -10,6 +10,7 @@ export function editOps(command: string, rest: string[], values: ReturnType<type
     const node: NodeSpec = {};
     if (values.run !== undefined) node.run = values.run;
     if (values.agent !== undefined) node.agent = values.agent;
+    if (values.approve !== undefined) node.approve = values.approve;
     if (values.needs !== undefined) node.needs = list(values.needs);
     if (values.inputs !== undefined) node.inputs = values.inputs;
     if (values.outputs !== undefined) node.outputs = values.outputs;

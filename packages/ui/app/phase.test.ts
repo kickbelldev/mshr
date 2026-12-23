@@ -19,6 +19,7 @@ describe("node phase", () => {
     expect(phaseOf({ status: "ready", kind: "run" })).toBe("queued");
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "headless", runner: "claude" } })).toBe("queued");
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "lead" } })).toBe("lead");
+    expect(phaseOf({ status: "ready", kind: "approval", route: { kind: "user" } })).toBe("user");
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "team", team: "a" } })).toBe("member");
   });
 

@@ -70,6 +70,7 @@ nodes:
 |---|---|
 | `run` | 셸 명령. 있으면 run 노드. 런타임이 실행한다. |
 | `agent` | 에이전트에게 줄 지시문. 있으면 agent 노드. `run`과 동시에 쓸 수 없다. |
+| `approve` | 사용자에게 물을 말. 있으면 승인 노드. 사용자가 답할 때까지 아래 노드가 기다린다. 2절 사용자 승인 참고. |
 | `needs` | 의존 노드 id 목록. 모두 성공해야 준비 상태가 된다. |
 | `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. |
 | `cwd`, `env` | 일반 run은 부모의 MSHR_ROOT·MSHR_GRAPH를 제거한 뒤 명시한 env, 실행별 MSHR_NODE·MSHR_RESULT·MSHR_UPSTREAM 순으로 적용한다. 헤드리스 에이전트는 그래프 환경을 유지한다. 이 변경 전의 run 캐시는 runEnv로 구별한다. |
@@ -93,13 +94,13 @@ nodes:
 - 동적 목록의 각 항목은 서로 다른 ID를 가져야 한다. 정규화한 ID가 겹치면 `patch.ts`가 두 항목의 위치를 알려주고 확장 전체를 거부한다. `reshape.ts`는 일반 노드와 같은 의존성 판정을 사용하므로 선택 검사의 실패는 허용하고, 목록 자체가 없으면 오류로 처리한다.
 - `assign.ts`는 실패한 선택 노드를 인계할 때 이미 그 결과를 읽은 하위 노드들을 claim 이벤트의 reset에 함께 기록한다. `state.ts`는 그래프 판을 올리고 이전 배정을 무효화한다. 실행 중인 작업은 끝난 뒤 재평가한다. 무관한 분기는 유지한다.
 - `patch.ts`는 편집 전후의 유효 러너를 비교한다. 실행 방식이 달라진 미완료 작업은 pending부터 다시 평가한다. 팀 병합으로 유지하는 배정은 예외다.
-- `msh wait`는 넘길 agent 노드를 실패·예산보다 먼저 알린다. 이때 커서를 아직 알리지 않은 가장 이른 실패·예산 이벤트에 두어 다음 wait가 알린다.
+- `msh wait`는 넘길 agent 노드를 실패·예산·새 승인 물음보다 먼저 알린다. 이때 커서를 아직 알리지 않은 가장 이른 이벤트에 두어 다음 wait가 알린다.
 - 리드가 준비된 노드를 남기고 서브에이전트에게 넘겼으면 자리가 다 찬 것으로 보고, 그때 쥔 배정이 하나라도 끝날 때까지 남은 노드로 깨우지 않는다(`client.ts`의 `clientSlotsFull`). 남은 노드는 결과의 `waitingForSlot`에 싣는다. 실패와 예산 등 다른 사유는 그대로 알린다.
 - `wait.ts`의 runOutcome은 알림 커서와 별도로 그래프 전체를 판정한다. `msh run --foreground --strict`의 종료 코드는 done 0, failed 1, incomplete 3이다.
 - `exec.ts`는 제한 시간이 지나면 SIGTERM을 보내고 500ms 후에도 종료되지 않으면 SIGKILL을 보낸다. POSIX에서는 프로세스 그룹, Windows에서는 직접 실행한 프로세스가 대상이다.
 - `summary-limit.ts`는 UTF-16 기준으로 요약은 4,096, 지도 요약은 1,024, 에이전트에 전달하는 상위 요약은 합계 16,384 코드 단위까지 앞뒤를 남긴다. JSON 결과와 원문 로그는 별도로 보존한다. 건너뛴 노드는 같은 ID의 과거 로그를 전달하지 않는다.
 - MCP 지도는 갱신 실패 시 마지막 화면을 유지하고 실시간 표시를 끈다. 마지막 성공 시각과 재시도 안내를 표시하며 성공하면 원래 상태로 돌아간다. 타임라인 항목은 키보드로 선택할 수 있다.
-- MCP와 HTML 지도는 같은 화면을 쓴다. 처음 열 때 900px 미만은 실행 개요, 그 이상은 그래프를 표시한다. 개요·그래프·타임라인은 선택과 강조를 공유한다. 강조는 머리말의 단계별 개수(실행 중, 실패 등)나 그래프 수정 목록에서 고르고, 해당하지 않는 작업을 흐리게 한다. 같은 계획의 갱신은 현재 보기와 선택을 유지한다. 그래프는 탭을 옮겨도 검색어와 탐색 위치를 보존하며 다른 노드를 선택하면 해당 위치로 이동한다. 좁은 창은 선택 요약과 상세 대화상자를, 넓은 창은 옆 패널을 쓴다. 색은 작업 상태에 쓰고, 작업 종류는 회색 아이콘으로 구분한다(에이전트는 로봇, 태스크는 터미널). 실행하는 쪽을 알면 로봇 대신 브랜드 색 로고를 쓴다. 근거는 claim에 기록된 클라이언트(`MapSegment.client`)와 헤드리스 러너 이름뿐이고, 로고는 `ui/app/providers.ts`에 둔다. 모르는 이름은 글자로 남긴다. 종류와 이름은 상세와 툴팁에 있다.
+- MCP와 HTML 지도는 같은 화면을 쓴다. 처음 열 때 900px 미만은 실행 개요, 그 이상은 그래프를 표시한다. 개요·그래프·타임라인은 선택과 강조를 공유한다. 강조는 머리말의 단계별 개수(실행 중, 실패 등)나 그래프 수정 목록에서 고르고, 해당하지 않는 작업을 흐리게 한다. 같은 계획의 갱신은 현재 보기와 선택을 유지한다. 그래프는 탭을 옮겨도 검색어와 탐색 위치를 보존하며 다른 노드를 선택하면 해당 위치로 이동한다. 좁은 창은 선택 요약과 상세 대화상자를, 넓은 창은 옆 패널을 쓴다. 색은 작업 상태에 쓰고, 작업 종류는 회색 아이콘으로 구분한다(에이전트는 로봇, 태스크는 터미널, 승인은 사람). 실행하는 쪽을 알면 로봇 대신 브랜드 색 로고를 쓴다. 근거는 claim에 기록된 클라이언트(`MapSegment.client`)와 헤드리스 러너 이름뿐이고, 로고는 `ui/app/providers.ts`에 둔다. 모르는 이름은 글자로 남긴다. 종류와 이름은 상세와 툴팁에 있다.
 - 그래프는 노드가 많거나 실행 중에 늘어나도 읽히게 그린다. `ui/app/groups.ts`가 같은 곳에서 갈라져 같은 곳으로 모이는 같은 모양의 갈래(두 단계 이상은 3개, 한 단계는 4개부터)를 표 한 칸으로 묶는다. 근거는 그래프 모양뿐이다. 바깥 의존이나 단계가 하나라도 다른 갈래는 묶지 않으므로 묶음이 의존 관계를 숨기지 않는다. 갈래가 10개를 넘으면 다 끝난 갈래를 접고, 접힌 작업을 선택하면 그 줄을 보여 준다. 칸 크기는 `size.ts`, 배치는 `layout.ts`가 정한다. 칸 순서는 계획에 적힌 순서를 출발점으로 삼고, 작업이 추가돼 배치가 바뀌면 보고 있던 칸이 화면의 같은 자리에 오게 스크롤을 맞춘다. 도는 그래프에서는 마지막 수정으로 추가된 작업에 `new`를 붙인다. 경로 강조(Focus path)는 선택한 노드의 선행 및 후속 경로를 따른다. 좁은 화면에서는 읽을 수 있는 배율을 유지하며 미니맵이나 끌기로 이동한다.
 - `core/phase.ts`의 `blockingPaths`는 차단된 노드에서 원인이 된 필수 실패를 찾는다. 지도에서 실패의 영향과 차단 원인을 서로 이동할 수 있다. 선택적 실패는 경고로 구분한다.
 
@@ -108,6 +109,7 @@ nodes:
 pending → ready → running → succeeded
                           ↘ failed
        (agent 노드) ready → claimed → succeeded / failed
+       (승인 노드)  ready → succeeded / failed (사용자의 답)
 상위가 실패하면: blocked
 캐시 적중: cached (succeeded와 같이 취급)
 when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성공과 같이 취급)
@@ -115,7 +117,18 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 
 상태를 읽는 규칙은 `core/state.ts`에 하나씩만 있다. `isDepSatisfied`는 아래 노드가 그 상위를 다 기다린 것으로 보는지(`succeeded`·`cached`·`skipped`, 또는 `optional` 노드의 실패)를 정하고, 실행 판단(`launchable`)과 `msh why`의 기다리는 노드(`explainNode`)가 같이 쓴다. `isRequiredFailure`는 아래를 막는 실패(`optional`이 아닌 노드의 실패)를 정하고, 막힘 표시(`markBlocked`)와 `msh wait`의 실패·완료 판정이 같이 쓴다. 끝났는지는 `isTerminal`, 성공처럼 보는지는 `isOk`로 보며, `msh org`의 완료 수와 남은 일(건너뛴 노드는 끝난 것)도 이것을 쓴다.
 
-화면에 보일 단계(`NodePhase`: done, failed, blocked, working, queued, lead, member, pending, removed)는 `core/phase.ts`의 `phaseOf`가 상태와 담당(`routeOf`)만 보고 정한다. `buildMapData`가 노드마다 `MapNode.phase`로 싣고, 다시 읽을 속도(`paceOf`), 지도 화면(`packages/ui/app/phase.ts`는 표시 순서와 이름만 둔다), Claude 패널(`plugin/hooks/pane.tsx`의 상태 글과 머리말)이 모두 이 값을 읽는다. `phase.ts`는 아무것도 import하지 않아 지도 화면은 브라우저용 하위 경로 `@mshr/core/phase`로, 패널은 `scripts/bundle.mjs`가 복사한 `plugin/hooks/phase.ts`로 같은 코드를 쓴다 (phase가 없는 예전 응답만 직접 계산한다).
+화면에 보일 단계(`NodePhase`: done, failed, blocked, working, queued, user, lead, member, pending, removed)는 `core/phase.ts`의 `phaseOf`가 상태와 담당(`routeOf`)만 보고 정한다. `buildMapData`가 노드마다 `MapNode.phase`로 싣고, 다시 읽을 속도(`paceOf`), 지도 화면(`packages/ui/app/phase.ts`는 표시 순서와 이름만 둔다), Claude 패널(`plugin/hooks/pane.tsx`의 상태 글과 머리말)이 모두 이 값을 읽는다. `phase.ts`는 아무것도 import하지 않아 지도 화면은 브라우저용 하위 경로 `@mshr/core/phase`로, 패널은 `scripts/bundle.mjs`가 복사한 `plugin/hooks/phase.ts`로 같은 코드를 쓴다 (phase가 없는 예전 응답만 직접 계산한다).
+
+### 사용자 승인
+
+`approve` 노드의 물음과 답은 `core/src/approval.ts`가 맡는다. 준비되면 워커가 물음 id(`ask`)를 붙여 `ready`를 기록하고, 리드가 사용자에게 물은 뒤 `msh approve`나 `msh reject`로 답을 기록한다. 배정하지 않으므로 `msh next`로 받을 수 없고, 답은 열려 있는 물음의 id로만 받는다.
+
+- 승인은 노드 캐시를 쓰지 않는다. `state.ts`가 유효한 물음과 답(`asks`)을 이벤트에서 계산한다. 위쪽 노드가 하나라도 다시 실행되면 출력이 같아도 버리고 새로 묻는다. 직접 `rerun`하거나 계획을 바꿔도 버린다.
+- `msh run`을 다시 불러도 위쪽이 모두 캐시로 넘어가고 근거(위쪽 노드의 키, 이 노드의 `inputs`)가 같으면 물음과 답을 유지한다. 이때 `inputs`를 선언하지 않은 아래 run 노드는 평소처럼 다시 돈다.
+- 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
+- 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
+- `msh wait`는 새 물음에 한 번 `approval`로 깨우고, 달리 진행할 일이 없으면 다시 `approval`을 돌려준다. 기다리는 물음과 답하는 명령은 상태 표에 늘 나온다.
+- 답한 사람이 정말 사용자인지는 msh가 확인할 수 없다. 멤버 세션(`MSHR_MEMBER`)의 답만 거절하고, 나머지는 스킬이 리드에게 지시한다.
 
 ### 배정 상태 기계
 
@@ -222,6 +235,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 적용할 모양 변경과 남은 일 | `Reshape.key` (`expand:<템플릿>:<목록 해시>`, `plan:<노드>:<수정안 해시>`) | `core/reshape.ts` (`nextReshape`, `hasPendingReshape`, `hasPendingWork`), 실패 기록은 `core/state.ts` (`failedReshapes` 맵) | 끝난 계획 노드의 결과, 바뀐 `each.from` 목록 | `nextReshape`, `hasPendingReshape`, `hasPendingWork` | 워커가 `patchGraph`로 적용, 실패는 `reshape-failed` 기록 (처음 펼치기는 템플릿 실패) | 적용됨, 또는 `plan`·`reset`·`patch`가 실패 기록을 지움 | `engine.ts`, `worker.ts`, `wait.ts`, `map.ts`, `render.ts` |
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
+| 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
 | 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 
@@ -236,20 +250,21 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh init` | `.mshr/` 상태 디렉터리 생성 |
 | `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
 | `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
-| `msh add <id> --run "..." / --agent "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
+| `msh add <id> --run "..." / --agent "..." / --approve "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
 | `msh rm <id>...` | 노드 삭제 (돌던 노드는 프로세스도 끝냄) |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
 | `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
 | `msh patch [file|-]` | 여러 수정 연산을 검사 후 원자적으로 적용 (기본 stdin) |
 | `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
 | `msh stop [id...]` | 돌던 명령과 헤드리스 agent를 모두 끝내고 그래프를 멈춤 (`msh run`으로 재개). id를 주면 그 노드만 끝내고 실패로 둔다 |
-| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
+| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 사용자 승인 필요, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
 | `msh next [id]` | 리드가 직접 수행할 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
 | `msh connect [client] [--replace]` | 클라이언트의 서브에이전트 정의를 프로젝트에 쓰고 사용법을 출력 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
+| `msh approve <id> --ask <ask id> --answer "..."` / `msh reject <id> --ask <ask id> --reason "..."` | 승인 노드에 사용자의 답을 기록 (`--file f` 가능. 정확한 명령은 `msh status`가 출력) |
 | `msh status` | 그래프 전체 한 화면 요약 |
 | `msh show <id> [--log]` | 노드 상세, `--log`는 원문 출력 |
 | `msh graph` | Mermaid flowchart 출력 (`--json`은 그래프 객체) |
@@ -376,7 +391,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 - run 노드가 도는 동안 `inputs`에 걸리는 파일이 바뀌면(바꿨다가 되돌린 것도 포함) 성공은 기록하되 캐시하지 않고, 요약에 바뀐 파일을 적는다. 시작할 때의 내용으로 만든 키에 다른 내용의 결과가 붙지 않게 하기 위해서다. 노드가 스스로 쓰는 `outputs`는 뺀다. 판정은 `core/input-watch.ts`가 한다. agent 노드는 자기 입력을 직접 고칠 수 있어 이 검사를 하지 않는다.
 - 명령이 받는 환경은 `core/run-env.ts`가 정하고 실행과 캐시 키가 함께 쓴다. `envInputs`에 적은 변수는 값의 해시가 키에 들어간다. 워커가 이미 돌고 있으면 새 `msh run`을 부른 셸이 아니라 워커가 시작할 때 받은 환경을 쓴다. `msh plan`은 캐시하는 명령이 `$이름`으로 읽는데 `envInputs`에도 `env`에도 없는 변수를 알려 준다. 스크립트가 안에서 읽는 변수는 찾지 못한다.
 - run 노드는 `inputs`를 선언했을 때만 캐시한다. `rerun`은 그 노드의 캐시를 무시한다.
-- agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세, 브리프)은 `inputs`에 적어야 그 파일이 바뀔 때 다시 돈다. `msh plan`이 "per SPEC.md"처럼 읽으라는 파일이 `inputs`에 없으면 알려 준다.
+- agent 노드는 `msh done`에 넘긴 요약/출력이 출력 해시가 된다. `outputs`를 선언하지 않았으면 Git으로 본 작업 파일의 상태(`hash.ts` `workFingerprint`)도 넣는다. 다시 실행한 결과의 요약이 같아도 파일이 달라졌으면 바로 아래 리뷰가 다시 돈다. 노드의 `cwd`가 프로젝트 밖이면 그 작업 트리도 본다. Git 상태를 읽을 수 없으면 매번 다르다고 본다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세, 브리프)은 `inputs`에 적어야 그 파일이 바뀔 때 다시 돈다. `msh plan`이 "per SPEC.md"처럼 읽으라는 파일이 `inputs`에 없으면 알려 준다.
 - `outputs`(산출물 파일 glob)를 선언하면: 성공했는데 걸리는 파일이 없으면 실패로 보고, 파일 내용 해시를 출력 해시에 넣어 로그가 같아도 산출물이 바뀌면 아래 노드가 다시 돌고, 캐시 적중이어도 지금 파일이 그때와 다르거나 지워졌으면 다시 실행한다. 캐시는 산출물 자체를 저장하거나 되살리지 않는다(빌드 시스템의 원격 캐시와 다른 점).
 - 캐시를 쓸지 정할 때 그 이유(첫 실행, 바뀐 입력 파일, 바뀐 상위 출력, rerun, inputs 없음, 산출물 바뀜)를 `runs/<node>/key.json`에 적어 두고 `msh why`가 보여 준다.
 

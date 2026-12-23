@@ -5,7 +5,7 @@ import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { decide, finishable, held, Refusal, transition } from "./assign.js";
-import { hashOutputs, sha256 } from "./hash.js";
+import { hashOutputs, sha256, workFingerprint } from "./hash.js";
 import { detectTouched, snapshotClaim } from "./members.js";
 import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberInfo, type SessionRef } from "./session.js";
 import { addNote } from "./notes.js";
@@ -314,7 +314,8 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     // 선언한 산출물이 없으면 받지 않는다. 있으면 그 내용이 출력 해시에 들어간다 (반영 뒤의 본 트리 기준).
     const outputs = node.outputs ? hashOutputs(store.root, node.outputs) : undefined;
     if (outputs === null) throw missing();
-    const outputHash = sha256(`${original}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}`);
+    const work = workFingerprint(store.root, node, id);
+    const outputHash = sha256(`${original}\n${output}${opts.result !== undefined ? `\n${JSON.stringify(opts.result)}` : ""}${outputs ? `\noutputs ${outputs}` : ""}${work ? `\nwork ${work}` : ""}`);
     const logPath = store.logPath(id);
     writeFileSync(logPath, output || original);
     const withResult = opts.result !== undefined ? { result: opts.result } : {};
