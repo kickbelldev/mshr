@@ -71,6 +71,18 @@ export function projectRoot(from: string): string | null {
   }
 }
 
+/**
+ * .mshr/ 전체를 git에서 뺀다 (이 파일 자신도). 로그에 찍힌 비밀 값이 `git add -A`로 올라가지 않게 한다.
+ * 프로젝트의 .gitignore는 건드리지 않는다. 이미 있는 파일은 사용자가 고친 것일 수 있어 그대로 둔다.
+ */
+function ignoreState(root: string): void {
+  try {
+    writeFileSync(join(root, STATE_DIR, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err;
+  }
+}
+
 /** 프로젝트 루트의 .mshr/ 디렉터리. 파일만 쓰고 DB는 없다. */
 export class Store {
   readonly dir: string;
@@ -105,6 +117,7 @@ export class Store {
     const store = new Store(physical(root));
     mkdirSync(join(store.dir, "runs"), { recursive: true });
     mkdirSync(join(store.dir, "cache"), { recursive: true });
+    ignoreState(store.root);
     appendFileSync(store.eventsPath, "");
     return store;
   }
@@ -160,6 +173,7 @@ export class Store {
    */
   append(event: Event): void {
     if (!this.locked) return this.withLock(() => this.append(event));
+    if (event.type === "plan") ignoreState(this.root); // 예전 버전이 만든 .mshr/에도 다음 계획 때 생긴다.
     appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID() } : event);
     if (event.type === "plan" || event.type === "patch") refreshSnapshot(this.dir, event.graph);
   }

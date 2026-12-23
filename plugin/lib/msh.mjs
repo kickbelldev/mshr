@@ -10656,6 +10656,14 @@ function projectRoot(from) {
       return null;
   }
 }
+function ignoreState(root) {
+  try {
+    writeFileSync3(join4(root, STATE_DIR, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (err) {
+    if (err?.code !== "EEXIST")
+      throw err;
+  }
+}
 var Store = class _Store {
   root;
   dir;
@@ -10686,6 +10694,7 @@ var Store = class _Store {
     const store = new _Store(physical(root));
     mkdirSync2(join4(store.dir, "runs"), { recursive: true });
     mkdirSync2(join4(store.dir, "cache"), { recursive: true });
+    ignoreState(store.root);
     appendFileSync2(store.eventsPath, "");
     return store;
   }
@@ -10736,6 +10745,8 @@ var Store = class _Store {
   append(event) {
     if (!this.locked)
       return this.withLock(() => this.append(event));
+    if (event.type === "plan")
+      ignoreState(this.root);
     appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID4() } : event);
     if (event.type === "plan" || event.type === "patch")
       refreshSnapshot(this.dir, event.graph);

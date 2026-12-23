@@ -375,10 +375,11 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 
 ## 6. 상태 저장
 
-프로젝트 루트의 `.mshr/` 아래에 둔다 (기본적으로 gitignore 권장).
+프로젝트 루트의 `.mshr/` 아래에 둔다. `Store`가 상태 폴더를 만들 때와 계획을 기록할 때 `.mshr/.gitignore`(`*`)가 없으면 만들어, 로그와 캐시가 `git add -A`에 들어가지 않게 한다. 이미 있는 파일은 덮어쓰지 않으므로 상태를 커밋하려면 이 파일의 내용을 바꾸면 된다. 이미 git이 추적하는 파일에는 효과가 없다.
 
 ```
 .mshr/
+  .gitignore               상태 전체를 git에서 뺀다 (`*`)
   graph.json               plan·patch 뒤 갱신하는 그래프 사본
   events.jsonl             모든 상태 변화의 추가 전용 로그 (재개와 디버깅의 근거)
   runs/<node>/             노드별 출력(log), 프롬프트, 결과, 캐시 판단 이유(key.json), claim-files.json, _member-<name>/boot.md
