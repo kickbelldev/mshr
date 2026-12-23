@@ -6,7 +6,7 @@
  * 2. 여러 층을 건너뛰는 간선에는 빈 점(dummy)을 넣어 자리를 잡는다 (간선이 노드를 가로지르지 않게).
  * 3. 층 안 순서: 뿌리부터 깊이 우선으로 처음 순서를 잡고(같은 가지가 붙어 있게), 이웃 평균 위치로 몇 번 다듬는다.
  * 4. 세로 위치: 이웃 가운데로 끌어당기되 겹치지 않게. 그래서 갈라지는 가지가 부모를 중심으로 펼쳐진다.
- * 5. 간선: 층 사이에서 직각으로 꺾는다. 분기나 합류는 모으고, 무관한 간선은 서로 다른 줄로 보낸다.
+ * 5. 간선: 하나마다 칸에서 나가고 들어가는 자리를 따로 두고 층 사이를 곡선으로 잇는다. 선을 합치지 않아 끝까지 따라갈 수 있다.
  *
  * 입력 순서가 같은 층 안 순서의 출발점이다: 계획에 적힌 순서로 주면 나중에 추가한 노드가 뒤에 온다.
  * 칸마다 크기가 다를 수 있다. 같은 층의 칸은 층이 시작하는 쪽에 맞춘다.
@@ -48,15 +48,13 @@ export type Direction = "right" | "down";
 export interface LayoutOptions {
   nodeWidth: number;
   nodeHeight: number;
-  /** 층 사이 최소 간격. 꺾이는 간선이 많으면 늘어난다. */
+  /** 층 사이 최소 간격. 옆으로 멀리 가는 간선이 있으면 늘어난다. */
   layerGap: number;
   /** 같은 층 안 노드 사이 간격 */
   siblingGap: number;
   pad: number;
   /** 층을 쌓는 방향. 기본 right */
   direction?: Direction;
-  /** 간선 모서리 둥글기 */
-  radius?: number;
 }
 
 type Item = { id: string; dummy: boolean; layer: number; deep: number; h: number; up: string[]; down: string[] };
@@ -87,41 +85,9 @@ export function layersOf(nodes: LayoutInput[]): Map<string, number> {
   return dependencies(nodes).layerOf;
 }
 
-const clearance = 4; // 인접한 직선 사이의 최소 거리
 const arrowLength = 8; // graph.tsx의 SVG 마커 길이
-
-// 한 층 간격에서 분기와 합류 중 더 많은 간선이 모이는 쪽을 한 줄로 묶는다.
-const hub = (a: Item, b: Item) => (a.down.length >= b.up.length ? a : b);
-
-function routeGap(layer: Item[], items: Map<string, Item>, y: Map<string, number>, minGap: number) {
-  const spans = new Map<Item, { low: number; high: number }>();
-  for (const a of layer) {
-    const start = y.get(a.id)!;
-    for (const id of a.down) {
-      const end = y.get(id)!;
-      if (Math.abs(start - end) < 0.5) continue;
-      const key = hub(a, items.get(id)!);
-      const span = spans.get(key) ?? { low: start, high: start };
-      span.low = Math.min(span.low, start, end);
-      span.high = Math.max(span.high, start, end);
-      spans.set(key, span);
-    }
-  }
-
-  // 앞선 구간이 끝난 줄은 재사용한다. 남은 폭에 꺾임을 고르게 배치하되 화살표는 직선에 둔다.
-  const ends: number[] = [];
-  const lanes = new Map<Item, number>();
-  for (const [key, span] of [...spans].sort((a, b) => a[1].low - b[1].low)) {
-    const free = ends.findIndex(end => end + clearance <= span.low);
-    const lane = free < 0 ? ends.length : free;
-    ends[lane] = span.high;
-    lanes.set(key, lane + 1);
-  }
-  const step = Math.max(clearance, (minGap - arrowLength) / (ends.length + 1));
-  const gap = arrowLength + (ends.length + 1) * step;
-  const bend = (a: Item, b: Item) => (lanes.get(hub(a, b)) ?? 0) * step;
-  return { gap, bend };
-}
+const portGap = 10; // 한 칸에 드나드는 간선 사이 거리. 간선이 많으면 칸 안에 들어가게 좁힌다.
+const portMargin = 8; // 칸 모서리에서 떨어지는 거리
 
 export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   const right = (o.direction ?? "right") === "right";
@@ -226,40 +192,25 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
     if (pass % 2 === 0) for (let li = 1; li < layers.length; li++) settle(layers[li]!, (it) => mean(it.up));
     else for (let li = layers.length - 2; li >= 0; li--) settle(layers[li]!, (it) => mean(it.down));
   }
-  // 마지막 정렬에서는 무관한 출입점이 서로 마주 보지 않게 한다.
-  // 꺾이는 줄이 달라도 입구와 출구의 직선이 겹칠 수 있다.
-  for (let layer = 1; layer < layers.length; layer++) {
-    settle(layers[layer]!, (it) => mean(it.up));
-    const sources = layers[layer - 1]!.filter(item => item.down.length > 0);
-    let sourceIndex = 0;
-    let previous: Item | undefined;
-    for (const target of layers[layer]!) {
-      let center = y.get(target.id)!;
-      if (previous) {
-        center = Math.max(center, y.get(previous.id)! + half(previous) + gap(previous, target) + half(target));
-      }
-      while (sourceIndex < sources.length && y.get(sources[sourceIndex]!.id)! <= center - clearance) sourceIndex++;
-      for (let j = sourceIndex; target.up.length && j < sources.length; j++) {
-        const source = sources[j]!;
-        const start = y.get(source.id)!;
-        if (start >= center + clearance) break;
-        // 맞은편 노드만 연결된 쪽이 있으면 같은 직선을 써도 된다.
-        if (source.down.length === 1 && source.down[0] === target.id) continue;
-        if (target.up.length === 1 && target.up[0] === source.id) continue;
-        center = start + clearance;
-      }
-      y.set(target.id, center);
-      previous = target;
-    }
-  }
+  for (let li = 1; li < layers.length; li++) settle(layers[li]!, (it) => mean(it.up));
+
+  // 5. 간선이 드나드는 자리: 맞은편 칸이 놓인 순서대로 늘어놓아, 같은 칸의 간선끼리는 꼬이지 않는다.
+  const ports = (it: Item, links: string[]) => {
+    const step = Math.min(portGap, (it.h - 2 * portMargin) / (links.length - 1));
+    const sorted = [...links].sort((a, b) => y.get(a)! - y.get(b)!);
+    return new Map(sorted.map((id, i) => [id, y.get(it.id)! + (links.length > 1 ? (i - (links.length - 1) / 2) * step : 0)]));
+  };
+  const exits = new Map([...items.values()].map((it) => [it.id, ports(it, it.down)]));
+  const entries = new Map([...items.values()].map((it) => [it.id, ports(it, it.up)]));
 
   const minY = Math.min(0, ...[...items.values()].map((it) => y.get(it.id)! - half(it)));
   const maxY = Math.max(0, ...[...items.values()].map((it) => y.get(it.id)! + half(it)));
   const layerStart = [o.pad];
-  const routes = layers.slice(0, -1).map((layer, i) => {
-    const route = routeGap(layer, items, y, o.layerGap);
-    layerStart.push(layerStart[i]! + layerDeep[i]! + route.gap);
-    return route;
+  layers.slice(0, -1).forEach((layer, i) => {
+    // 멀리 가는 곡선이 가파르게 서면 옆 선과 붙어 보이므로 간격을 넓힌다.
+    const reach = Math.max(0, ...layer.flatMap((a) => a.down.map((id) => Math.abs(entries.get(id)!.get(a.id)! - exits.get(a.id)!.get(id)!))));
+    const gap = Math.min(o.layerGap * 1.25, Math.max(o.layerGap, reach / 4));
+    layerStart.push(layerStart[i]! + layerDeep[i]! + gap);
   });
 
   const boxes = new Map<string, Box>();
@@ -274,29 +225,26 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   }
 
   // 간선: 출발 노드 끝(오른쪽·아래) → 빈 점들(그 층을 곧게 지난다) → 도착 노드 앞(왼쪽·위). 좌표는 (깊이, 옆)
-  const center = (id: string) => o.pad + y.get(id)! - minY;
   const edges: Edge[] = chains.map((path) => {
-    const source = path[0]!;
-    let d = `M${at(layerStart[source.layer]! + source.deep, center(source.id))}`;
+    let d = "";
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1]!;
       const b = path[i]!;
+      const py = o.pad - minY + exits.get(a.id)!.get(b.id)!;
+      const qy = o.pad - minY + entries.get(b.id)!.get(a.id)!;
       const px = layerStart[a.layer]! + layerDeep[a.layer]!;
       const qx = layerStart[b.layer]!;
-      const py = center(a.id);
-      const qy = center(b.id);
-      const bend = routes[a.layer]?.bend(a, b);
-      if (!bend || Math.abs(qy - py) < 0.5 || qx <= px) {
-        d += ` L${at(qx, qy)}`;
-      } else {
-        const mx = px + bend;
-        const dir = qy > py ? 1 : -1;
-        const r = Math.min(o.radius ?? 8, Math.abs(qy - py) / 2, mx - px, qx - mx - arrowLength);
-        d += ` L${at(mx - r, py)} Q${at(mx, py)} ${at(mx, py + dir * r)} L${at(mx, qy - dir * r)} Q${at(mx, qy)} ${at(mx + r, qy)} L${at(qx, qy)}`;
+      if (i === 1) d = `M${at(layerStart[a.layer]! + a.deep, py)}`;
+      // 낮은 칸에서 나온 선과 빈 점을 지나는 선은 층이 끝나는 곳까지 곧게 간다.
+      d += ` L${at(px, py)}`;
+      if (Math.abs(qy - py) >= 0.5) {
+        const end = b.dummy ? qx : qx - arrowLength; // 화살표는 직선에 둔다
+        const mid = (px + end) / 2;
+        d += ` C${at(mid, py)} ${at(mid, qy)} ${at(end, qy)}`;
       }
-      if (b.dummy) d += ` L${at(qx + b.deep, qy)}`;
+      d += ` L${at(qx, qy)}`;
     }
-    return { from: source.id, to: path.at(-1)!.id, d };
+    return { from: path[0]!.id, to: path.at(-1)!.id, d };
   });
 
   const length = layerStart.at(-1)! + (layerDeep.at(-1) ?? 0) + o.pad;

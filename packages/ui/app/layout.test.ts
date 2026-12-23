@@ -33,7 +33,8 @@ describe("graph layout", () => {
     // 간선은 출발 노드 아래에서 나와 도착 노드 위로 들어간다
     const ab = down.edges.find((e) => e.from === "a" && e.to === "b")!;
     const a = down.boxes.get("a")!;
-    expect(ab.d.startsWith(`M${a.x + 50},${a.y + 40}`)).toBe(true);
+    // b와 c로 나가는 두 선이 아래쪽 가운데를 중심으로 10px 떨어져 나간다
+    expect(ab.d.startsWith(`M${a.x + 45},${a.y + 40}`)).toBe(true);
   });
 });
 
@@ -77,92 +78,97 @@ it.each(["right", "down"] as const)("fits cells of different sizes without overl
   expect(l.boxes.get("table")).toMatchObject({ width: 300, height: 260 });
   for (const e of l.edges) {
     const from = l.boxes.get(e.from)!;
-    const start = direction === "right" ? [from.x + from.width, from.y + from.height / 2] : [from.x + from.width / 2, from.y + from.height];
-    expect(e.d.startsWith(`M${start[0]},${start[1]} `)).toBe(true);
+    const [x, y] = points(e.d)[0]!;
+    expect(direction === "right" ? x : y).toBeCloseTo(direction === "right" ? from.x + from.width : from.y + from.height);
   }
 });
 
 type Point = [number, number];
 
-// A quadratic corner ends at its last coordinate pair. Only L commands draw straight segments.
-function segments(d: string) {
-  let point: Point = [0, 0];
-  let first: Point = point;
-  let beforeLast: Point = point;
-  const lines: { axis: number; at: number; low: number; high: number }[] = [];
-  for (const command of d.match(/[MLQ][^MLQ]*/g)!) {
-    const end = command.slice(1).trim().split(/\s+/).at(-1)!.split(",").map(Number) as Point;
-    if (command.startsWith("M")) first = end;
-    if (command.startsWith("L")) {
-      const axis = point[0] === end[0] ? 0 : 1;
-      const side = axis === 0 ? 1 : 0;
-      if (point[axis] === end[axis] && point[side] !== end[side]) {
-        lines.push({ axis, at: point[axis], low: Math.min(point[side], end[side]), high: Math.max(point[side], end[side]) });
-      }
+/** 경로를 따라가는 점들. 곡선은 잘게 나눈다. */
+function points(d: string): Point[] {
+  const out: Point[] = [];
+  for (const command of d.match(/[MLC][^MLC]*/g)!) {
+    const p = command.slice(1).trim().split(/\s+/).map((pair) => pair.split(",").map(Number) as Point);
+    if (!command.startsWith("C")) {
+      out.push(p[0]!);
+      continue;
     }
-    beforeLast = point;
-    point = end;
+    const [a, b, c, e] = [out.at(-1)!, ...p] as [Point, Point, Point, Point];
+    for (let i = 1; i <= 20; i++) {
+      const t = i / 20;
+      const mix = (k: 0 | 1) => (1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * b[k] + 3 * (1 - t) * t ** 2 * c[k] + t ** 3 * e[k];
+      out.push([mix(0), mix(1)]);
+    }
   }
-  return { lines, first, last: point, beforeLast };
+  return out;
 }
 
 function checkRoutes(nodes: LayoutInput[], options: LayoutOptions) {
   const graph = layout(nodes, options);
-  const { nodeWidth, nodeHeight, direction } = options;
-  const right = direction === "right";
-  const boxes = [...graph.boxes.values()];
+  const right = options.direction === "right";
+  const [deep, side] = right ? [0, 1] as const : [1, 0] as const;
+  const boxes = [...graph.boxes.values()].map((b) => ({ id: b.id, low: [b.x, b.y] as Point, high: [b.x + b.width, b.y + b.height] as Point }));
+  const byId = new Map(boxes.map((b) => [b.id, b]));
   expect(boxes).toHaveLength(nodes.length);
-  expect(graph.edges).toHaveLength(nodes.reduce((total, n) => total + n.needs.length, 0));
   for (const [i, a] of boxes.entries()) {
-    expect(a.x >= 0 && a.y >= 0 && a.x + nodeWidth <= graph.width && a.y + nodeHeight <= graph.height).toBe(true);
+    expect(a.low[0] >= 0 && a.low[1] >= 0 && a.high[0] <= graph.width && a.high[1] <= graph.height).toBe(true);
     for (const b of boxes.slice(i + 1)) {
-      expect(Math.abs(a.x - b.x) >= nodeWidth || Math.abs(a.y - b.y) >= nodeHeight).toBe(true);
+      expect(a.high[0] <= b.low[0] || b.high[0] <= a.low[0] || a.high[1] <= b.low[1] || b.high[1] <= a.low[1]).toBe(true);
     }
   }
-  const paths = graph.edges.map(edge => ({ ...edge, ...segments(edge.d) }));
-  for (const [i, a] of paths.entries()) {
-    const start = graph.boxes.get(a.from)!;
-    const end = graph.boxes.get(a.to)!;
-    const { first, last, beforeLast } = a;
-    expect(first[0]).toBeCloseTo(start.x + nodeWidth * (right ? 1 : 0.5));
-    expect(first[1]).toBeCloseTo(start.y + nodeHeight * (right ? 0.5 : 1));
-    expect(last[0]).toBeCloseTo(end.x + nodeWidth * (right ? 0 : 0.5));
-    expect(last[1]).toBeCloseTo(end.y + nodeHeight * (right ? 0.5 : 0));
-    const depth = right ? 0 : 1;
-    expect(last[depth] - beforeLast[depth]).toBeGreaterThanOrEqual(8 - 0.001);
 
-    for (const line of a.lines) {
-      for (const box of boxes) {
-        const [cross, along] = line.axis === 0 ? [box.x, box.y] : [box.y, box.x];
-        const [width, length] = line.axis === 0 ? [nodeWidth, nodeHeight] : [nodeHeight, nodeWidth];
-        if (line.at <= cross || line.at >= cross + width) continue;
-        expect(line.high <= along || line.low >= along + length, `${a.from} → ${a.to} crosses ${box.id}`).toBe(true);
-      }
-    }
-    for (const b of paths.slice(i + 1)) {
-      if (a.from === b.from || a.to === b.to) continue;
-      for (const x of a.lines) for (const y of b.lines) {
-        if (x.axis !== y.axis || Math.abs(x.at - y.at) >= 4 - 0.001) continue;
-        const overlap = Math.min(x.high, y.high) - Math.max(x.low, y.low);
-        expect(overlap, `${a.from} → ${a.to} overlaps ${b.from} → ${b.to}`).toBeLessThanOrEqual(0.001);
+  // 그린 선은 계획의 의존과 하나씩 짝이 맞는다
+  const drawn = graph.edges.map((e) => `${e.from}>${e.to}`).sort();
+  expect(drawn).toEqual(nodes.flatMap((n) => n.needs.map((dep) => `${dep}>${n.id}`)).sort());
+
+  const ends = new Set<string>();
+  for (const edge of graph.edges) {
+    const line = points(edge.d);
+    const from = byId.get(edge.from)!;
+    const to = byId.get(edge.to)!;
+    const first = line[0]!;
+    const last = line.at(-1)!;
+    expect(first[deep]).toBeCloseTo(from.high[deep]);
+    expect(first[side] > from.low[side] && first[side] < from.high[side]).toBe(true);
+    expect(last[deep]).toBeCloseTo(to.low[deep]);
+    expect(last[side] > to.low[side] && last[side] < to.high[side]).toBe(true);
+    // 화살표가 놓이는 마지막 구간은 곧다
+    expect(line.at(-2)![side]).toBeCloseTo(last[side]);
+    expect(last[deep] - line.at(-2)![deep]).toBeGreaterThanOrEqual(8 - 0.001);
+    // 선마다 드나드는 자리가 다르다
+    for (const p of [first, last]) ends.add(p.map((v) => v.toFixed(2)).join());
+    // 어떤 칸도 가로지르지 않는다. 두 점 사이가 칸보다 길 수 있어 그 사이도 본다.
+    for (const [i, q] of line.slice(1).entries()) {
+      const p = line[i]!;
+      for (let t = 0; t <= 1; t += 0.05) {
+        const [x, y] = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+        const hit = boxes.find((b) => x > b.low[0] + 0.01 && x < b.high[0] - 0.01 && y > b.low[1] + 0.01 && y < b.high[1] - 0.01);
+        expect(hit?.id, `${edge.from} → ${edge.to} crosses ${hit?.id}`).toBeUndefined();
       }
     }
   }
-  return right ? graph.width : graph.height;
+  expect(ends.size).toBe(graph.edges.length * 2);
+  return graph;
 }
 
-describe.each(["right", "down"] as const)("routing %s", direction => {
-  it("keeps 24 branches apart without widening the layer gaps", () => {
-    const layerGap = direction === "right" ? 32 : 28;
-    const length = checkRoutes(branches, { direction, nodeWidth: 176, nodeHeight: 88, layerGap, siblingGap: 12, pad: 12 });
-    expect(length).toBe(direction === "right" ? 1032 : 576);
+describe.each(["right", "down"] as const)("routing %s", (direction) => {
+  it("draws every dependency as its own line around the cards", () => {
+    checkRoutes(branches, { direction, nodeWidth: 176, nodeHeight: 88, layerGap: direction === "right" ? 36 : 28, siblingGap: 12, pad: 12 });
   });
 
-  it("widens a dense gap for separate bends and arrowheads", () => {
+  it("keeps lines apart when every root feeds every sink", () => {
     const roots = Array.from({ length: 7 }, (_, i) => ({ id: String(i), needs: [] }));
-    const sinks = roots.map(({ id }) => ({ id: `sink${id}`, needs: roots.map(root => root.id) }));
-    const length = checkRoutes([...roots, ...sinks], { ...opts, direction, radius: 16 });
-    const depth = direction === "right" ? opts.nodeWidth : opts.nodeHeight;
-    expect(length).toBeGreaterThan(2 * (opts.pad + depth) + opts.layerGap);
+    const sinks = roots.map(({ id }) => ({ id: `sink${id}`, needs: roots.map((root) => root.id) }));
+    checkRoutes([...roots, ...sinks], { ...opts, direction });
+  });
+
+  it("lines up two tasks that both feed the same two tasks", () => {
+    const { boxes } = checkRoutes([
+      { id: "a", needs: [] }, { id: "b", needs: [] }, { id: "c", needs: ["a", "b"] }, { id: "d", needs: ["a", "b"] },
+    ], { ...opts, direction });
+    const side = direction === "right" ? "y" : "x";
+    expect(boxes.get("c")![side]).toBe(boxes.get("a")![side]);
+    expect(boxes.get("d")![side]).toBe(boxes.get("b")![side]);
   });
 });
