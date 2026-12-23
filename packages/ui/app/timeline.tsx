@@ -1,5 +1,6 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { kindLabel, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth } from "./format.js";
+import { StatusIcon } from "./icons.js";
 
 /** 눈금 사이를 이만큼은 띄운다 (px). 폭을 아직 모르면 8칸. */
 const TICK_SPACE = 64;
@@ -57,7 +58,9 @@ function timing(node: MapNode, duration: number) {
   return attempts > 1 ? `${elapsed} · ${attempts} tries` : elapsed;
 }
 
-export function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; data: MapData; selected: string | null; onPick: (id: string) => void }) {
+export function Timeline({ nodes, data, selected, lit, onPick }: {
+  nodes: MapNode[]; data: MapData; selected: string | null; lit: Set<string> | null; onPick: (id: string) => void;
+}) {
   const rows = [...nodes].sort((a, b) => (a.segments[0]?.start ?? Infinity) - (b.segments[0]?.start ?? Infinity) || a.id.localeCompare(b.id));
   const [axis, axisWidth] = useWidth<HTMLDivElement>();
   const span = Math.max(data.duration, 1);
@@ -78,10 +81,10 @@ export function Timeline({ nodes, data, selected, onPick }: { nodes: MapNode[]; 
           const label = `${name} · ${kindLabel(n)} · ${statusLabel(n)}`;
           const elapsed = timing(n, data.duration);
           return (
-            <button type="button" key={n.id} class={`mm-tl-row k-${n.kind}${n.status === "removed" ? " gone" : ""}`}
+            <button type="button" key={n.id} class={`mm-tl-row k-${n.kind}${n.status === "removed" ? " gone" : ""}${lit && !lit.has(n.id) ? " dim" : ""}`}
               aria-pressed={selected === n.id} aria-label={label} aria-description={elapsed && `Elapsed ${elapsed}`} title={label} onClick={() => onPick(n.id)}>
               <span class="mm-tl-label">
-                <strong>{n.title ?? n.id}</strong>
+                <strong><StatusIcon node={n} /><span>{n.title ?? n.id}</span></strong>
                 <span class="mm-row-meta">
                   <span class="mm-node-kind">{kindLabel(n)}</span>
                   <span>{shortStatus(n)}</span>

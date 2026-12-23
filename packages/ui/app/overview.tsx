@@ -10,8 +10,8 @@ const groups: [Phase, string][] = [
   ["pending", "Pending"], ["done", "Completed"], ["removed", "Removed"],
 ];
 
-export function Overview({ data, nodes, paths, selected, onPick }: {
-  data: MapData; nodes: MapNode[]; paths: Paths; selected: string | null; onPick: (id: string) => void;
+export function Overview({ data, nodes, paths, selected, lit, onPick }: {
+  data: MapData; nodes: MapNode[]; paths: Paths; selected: string | null; lit: Set<string> | null; onPick: (id: string) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLButtonElement | null>(null);
@@ -55,7 +55,7 @@ export function Overview({ data, nodes, paths, selected, onPick }: {
             {items.map((n) => {
               const last = n.segments.at(-1);
               return (
-                <button key={n.id} data-task={n.id} type="button" class={`mm-row k-${n.kind} p-${phase}`}
+                <button key={n.id} data-task={n.id} type="button" class={`mm-row k-${n.kind} p-${phase}${lit && !lit.has(n.id) ? " dim" : ""}`}
                   aria-pressed={selected === n.id} onClick={() => onPick(n.id)}
                   onFocus={(event) => { focused.current = event.currentTarget; }}>
                   <StatusIcon node={n} />
@@ -67,7 +67,7 @@ export function Overview({ data, nodes, paths, selected, onPick }: {
                     </span>
                     {phase === "done" && n.summary && <span class="mm-row-summary">{n.summary}</span>}
                   </span>
-                  {last && <span class="mm-time">{secs((last.end ?? data.duration) - last.start)}</span>}
+                  <span class="mm-time">{last && secs((last.end ?? data.duration) - last.start)}</span>
                   <Icon name="next" />
                 </button>
               );

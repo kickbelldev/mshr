@@ -3,12 +3,11 @@ import { blockingPaths } from "@mshr/core/phase";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Detail } from "./detail.js";
-import { focusTask, phaseIn, selectionIn, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection } from "./format.js";
+import { focusTask, phaseIn, selectionIn, spotted, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection, type Spot } from "./format.js";
 import { Graph, type Zoom } from "./graph.js";
-import { Empty, Header } from "./header.js";
+import { Attention, Empty, Header } from "./header.js";
 import { Icon } from "./icons.js";
 import { Overview } from "./overview.js";
-import { Stages } from "./stages.js";
 import { Timeline } from "./timeline.js";
 
 export { selectionIn, targetOf, type Controls } from "./format.js";
@@ -16,7 +15,6 @@ export { pickDirection } from "./graph.js";
 export { tickLabel, ticksFor } from "./timeline.js";
 
 const views = ["Overview", "Graph", "Timeline"] as const;
-const modes = ["Map", "Stages"] as const;
 type View = typeof views[number];
 
 function App({ data: source, controls }: { data: MapData; controls: Controls }) {
@@ -24,14 +22,20 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
   const [picked, setPicked] = useState<Selection | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
   const [view, setView] = useState<View>(() => window.innerWidth < 900 ? "Overview" : "Graph");
-  const [mode, setMode] = useState<typeof modes[number]>("Map");
-  const mapActive = view === "Graph" && mode === "Map";
+  const graphActive = view === "Graph";
   const [zoom, setZoom] = useState<Zoom>(() => window.innerWidth >= 900 ? "fit" : 1);
+  const [spot, setSpot] = useState<Spot | null>(null);
   const [main, width] = useWidth<HTMLDivElement>();
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
-  const nodes = useMemo(() => data.nodes.filter((n) => showRemoved || n.status !== "removed"), [data, showRemoved]);
+  // 지운 작업만 있는 수정을 골라도 볼 것이 있게 그 작업은 함께 보여 준다.
+  const nodes = useMemo(() => data.nodes.filter((n) => showRemoved || n.status !== "removed" || (spot && spotted(n, spot))), [data, showRemoved, spot]);
   const paths = useMemo(() => blockingPaths(nodes.map((n) => n.phase ? n : { ...n, phase: phaseIn(n) })), [nodes]);
+  // 고른 단계의 작업이 모두 다른 단계로 넘어가면 강조도 끝난다.
+  const lit = useMemo(() => {
+    const ids = spot ? nodes.filter((n) => spotted(n, spot)).map((n) => n.id) : [];
+    return ids.length ? new Set(ids) : null;
+  }, [nodes, spot]);
   const sel = selectionIn(nodes, picked);
   const selected = sel?.id ?? null;
   useEffect(() => {
@@ -43,6 +47,8 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     if (!node) return;
     const { origin, removed } = node;
     setPicked({ id, origin, removed });
+    // 지운 작업은 강조하는 동안만 보일 수 있어, 고른 뒤에도 남아 있게 강조를 유지한다.
+    if (removed === undefined) setSpot(null);
   };
   // 상세 패널이 닫혀 행 높이와 열 수가 바뀐 뒤에 복귀 위치를 맞춘다.
   // 지도는 Graph가 배율과 뷰포트를 반영해 직접 이동한다.
@@ -52,12 +58,21 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     restoreRow.current = null;
   }, [selected]);
 
+  // 목록과 타임라인에서도 강조한 첫 작업을 보여 준다. 접힌 완료 목록에 있으면 펼친다.
+  useLayoutEffect(() => {
+    if (!lit || graphActive) return;
+    const row = main.current?.querySelector(":is(.mm-row, .mm-tl-row):not(.dim)");
+    const group = row?.closest("details");
+    if (group) group.open = true;
+    row?.scrollIntoView({ block: "nearest" });
+  }, [spot, view]);
+
   const close = () => {
     setPicked(null);
-    const row = main.current?.querySelector<HTMLElement>('.mm-view:not([hidden]) [aria-pressed="true"]:is(.mm-node,.mm-row,.mm-tl-row,.mm-stage-item)');
+    const row = main.current?.querySelector<HTMLElement>('.mm-view:not([hidden]) [aria-pressed="true"]:is([data-node],.mm-row,.mm-tl-row)');
     const target = row ?? (trigger.current?.isConnected ? trigger.current : null);
     const focused = focusTask(target);
-    if (!mapActive) restoreRow.current = focused ?? null;
+    if (!graphActive) restoreRow.current = focused ?? null;
   };
   const pick = (id: string) => {
     trigger.current = document.activeElement as HTMLElement;
@@ -68,13 +83,12 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     trigger.current = document.activeElement as HTMLElement;
     choose(id);
     setView("Graph");
-    setMode("Map");
     setReveal((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
   };
-  const shared = { nodes, selected, onPick: pick };
+  const shared = { nodes, data, selected, lit, onPick: pick };
   return (
     <div class={`mm${sel ? " has-selection" : ""}`}>
-      <Header data={data} controls={controls} selected={selected} paths={paths} onGoTo={goTo} overview={view === "Overview"} />
+      <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot} />
       <div class="mm-switch">
         <nav aria-label="Run views">
           {views.map((v) => (
@@ -83,11 +97,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
             </button>
           ))}
         </nav>
-        {view === "Graph" && <div class="mm-mode" role="group" aria-label="Graph display">
-          {modes.map((m) => (
-            <button key={m} aria-pressed={m === mode} onClick={() => setMode(m)}>{m}</button>
-          ))}
-        </div>}
+        {view !== "Overview" && <Attention data={data} paths={paths} selected={selected} onGoTo={goTo} />}
         {data.nodes.some((n) => n.status === "removed") && (
           <label class="mm-toggle">
             <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.currentTarget.checked)} />
@@ -105,15 +115,14 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         }
       }}>
         {/* Keep the map's search and viewport local to this plan, even between tabs. */}
-        <section class="mm-card mm-view" aria-label="Graph" hidden={!mapActive}>
-          {nodes.length ? <Graph {...shared} active={mapActive} paths={paths} reveal={reveal} fullWidth={width} zoom={zoom} setZoom={setZoom} />
+        <section class="mm-card mm-view" aria-label="Graph" hidden={!graphActive}>
+          {nodes.length ? <Graph {...shared} active={graphActive} paths={paths} spot={lit && spot} setSpot={setSpot} reveal={reveal} fullWidth={width} zoom={zoom} setZoom={setZoom} />
             : <p class="mm-empty">No visible tasks</p>}
         </section>
-        <Stages {...shared} active={view === "Graph" && mode === "Stages"} onReveal={goTo} />
-        {view !== "Graph" && <section class="mm-card mm-view" aria-label={view}>
+        {!graphActive && <section class="mm-card mm-view" aria-label={view}>
           {!nodes.length ? <p class="mm-empty">No visible tasks</p>
-            : view === "Overview" ? <Overview {...shared} data={data} paths={paths} />
-            : <Timeline {...shared} data={data} />}
+            : view === "Overview" ? <Overview {...shared} paths={paths} />
+            : <Timeline {...shared} />}
         </section>}
         {sel && <Detail node={sel} visibleNodes={nodes} data={data} paths={paths} onClose={close} onSelect={choose} />}
       </div>

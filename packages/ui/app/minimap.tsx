@@ -7,9 +7,8 @@ interface MinimapProps {
   layout: Layout;
   scale: number;
   active: boolean;
+  /** 선택한 작업이 들어 있는 칸 */
   selected: string | null;
-  nodeWidth: number;
-  nodeHeight: number;
 }
 
 const arrows = new Map<string, [number, number]>([
@@ -17,7 +16,7 @@ const arrows = new Map<string, [number, number]>([
   ["ArrowUp", [0, -1]], ["ArrowDown", [0, 1]],
 ]);
 
-export function Minimap({ scroll, layout, scale, active, selected, nodeWidth, nodeHeight }: MinimapProps) {
+export function Minimap({ scroll, layout, scale, active, selected }: MinimapProps) {
   const [viewport, setViewport] = useState<DOMRect | null>(null);
   useLayoutEffect(() => {
     const el = scroll.current;
@@ -49,9 +48,9 @@ export function Minimap({ scroll, layout, scale, active, selected, nodeWidth, no
         const rect = event.currentTarget.getBoundingClientRect();
         const node = selected && layout.boxes.get(selected);
         const x = event.detail ? (event.clientX - rect.left) / rect.width * layout.width
-          : node ? node.x + nodeWidth / 2 : layout.width / 2;
+          : node ? node.x + node.width / 2 : layout.width / 2;
         const y = event.detail ? (event.clientY - rect.top) / rect.height * layout.height
-          : node ? node.y + nodeHeight / 2 : layout.height / 2;
+          : node ? node.y + node.height / 2 : layout.height / 2;
         el.scrollTo(x * scale - el.clientWidth / 2, y * scale - el.clientHeight / 2);
       }}
       onKeyDown={(event) => {
@@ -64,7 +63,7 @@ export function Minimap({ scroll, layout, scale, active, selected, nodeWidth, no
       <svg viewBox={`0 0 ${layout.width} ${layout.height}`} preserveAspectRatio="none" aria-hidden="true">
         {layout.edges.map((edge) => <path key={edge.from + ">" + edge.to} d={edge.d} />)}
         {Array.from(layout.boxes.values(), (b) =>
-          <rect key={b.id} x={b.x} y={b.y} width={nodeWidth} height={nodeHeight} rx={10} class={selected === b.id ? "sel" : ""} />)}
+          <rect key={b.id} x={b.x} y={b.y} width={b.width} height={b.height} rx={6} class={selected === b.id ? "sel" : ""} />)}
         <rect class="mm-minimap-viewport" x={viewport.x} y={viewport.y} width={viewport.width} height={viewport.height} />
       </svg>
     </button>

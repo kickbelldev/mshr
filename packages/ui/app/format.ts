@@ -173,3 +173,17 @@ const SEG_TONE: Record<MapSegment["status"], string> = {
   skipped: "cache",
 };
 export const segTone = (s: MapSegment) => SEG_TONE[s.status] ?? "cache";
+
+/** 진행 요약이나 그래프 수정에서 고른 작업만 도드라지게 한다. 보기를 옮겨도 유지한다. */
+export type Spot = { phase: Phase } | { edit: number };
+export const spotted = (n: MapNode, spot: Spot) => "phase" in spot ? phaseIn(n) === spot.phase : n.origin === spot.edit || n.removed === spot.edit;
+
+/** 도는 그래프에서 작업을 마지막으로 추가한 수정. 끝난 그래프에서는 새 작업을 따로 알릴 일이 없다. */
+export const latestAddition = (data: MapData) =>
+  data.pace === "stop" ? 0 : data.patches.reduce((latest, p, i) => p.added.length ? i + 1 : latest, 0);
+
+/** 지금 도는 시도가 걸린 시간, 끝났으면 마지막 시도가 걸린 시간. 기다린 시간은 넣지 않는다. */
+export function took(n: MapNode, now: number): string | undefined {
+  const last = n.segments.at(-1);
+  return last && (last.kind === "run" || last.kind === "work") ? secs((last.end ?? now) - last.start) : undefined;
+}

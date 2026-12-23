@@ -1,20 +1,20 @@
-import type { MapNode } from "@mshr/core";
+import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
+import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { handler, kindLabel, phaseIn, shortStatus, showTaskId, useWidth, type Paths, type Reveal } from "./format.js";
+import { handler, kindLabel, latestAddition, phaseIn, secs, shortStatus, showTaskId, took, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
+import { unitsOf } from "./groups.js";
 import { layout, type Direction, type Edge, type Layout } from "./layout.js";
 import { Minimap } from "./minimap.js";
 import { StatusIcon } from "./icons.js";
+import { CARD_W, sizeUnit, type Cell } from "./size.js";
 
-const NODE_W = 176;
-const COMPACT_W = 144;
-const NODE_H = 88;
-const LAYER_GAP: Record<Direction, number> = { right: 32, down: 28 };
+const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
-const MIN_FIT_SCALE = 0.83; // 14px node titles remain at least 11.6px.
+const MIN_FIT_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
-const layoutFor = (nodes: MapNode[], direction: Direction, nodeWidth: number) =>
-  layout(nodes, { nodeWidth, nodeHeight: NODE_H, layerGap: LAYER_GAP[direction], siblingGap: 12, pad: 12, direction });
+const layoutFor = (cells: Cell[], direction: Direction) =>
+  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 16, direction });
 
 /** 화면 폭에 가까운 그래프는 일부를 스크롤하더라도 좌우 방향을 유지한다. */
 const KEEP_RIGHT_SCALE = 0.8;
@@ -31,8 +31,12 @@ export function pickDirection(avail: number, right: Pick<Layout, "width">, down:
 export type Zoom = number | "fit";
 interface GraphProps {
   active: boolean;
+  data: MapData;
   nodes: MapNode[];
   selected: string | null;
+  spot: Spot | null;
+  setSpot: (spot: Spot | null) => void;
+  lit: Set<string> | null;
   reveal: Reveal | null;
   onPick: (id: string) => void;
   fullWidth: number;
@@ -79,6 +83,23 @@ function FindNode({ nodes, selected, onFind }: Pick<GraphProps, "nodes" | "selec
   );
 }
 
+/** 작업을 추가하거나 지운 그래프 수정을 골라 그때 바뀐 작업을 본다. */
+function Edits({ data, spot, setSpot }: Pick<GraphProps, "data" | "spot" | "setSpot">) {
+  const edits = data.patches.map((p, i) => ({ ...p, n: i + 1 })).filter((p) => p.added.length || p.removed.length).reverse();
+  if (!edits.length) return null;
+  return (
+    <select class="mm-select mm-edits" aria-label="Graph edits" title="Show what a graph edit changed" value={spot && "edit" in spot ? spot.edit : ""}
+      onChange={(e) => setSpot(e.currentTarget.value ? { edit: Number(e.currentTarget.value) } : null)}>
+      <option value="">Edits · {edits.length}</option>
+      {edits.map((p) => (
+        <option key={p.n} value={p.n}>
+          {[`${secs(p.t)}:`, p.added.length && `+${p.added.length}`, p.removed.length && `−${p.removed.length}`].filter(Boolean).join(" ")}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** 일반 선택은 직접 연결과 차단 원인만, 경로 모드는 선택을 지나는 모든 의존 관계를 표시한다. */
 function highlight(nodes: MapNode[], selected: string, paths: Paths, trace: boolean) {
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
@@ -99,7 +120,7 @@ function highlight(nodes: MapNode[], selected: string, paths: Paths, trace: bool
     // 선행 → 후속으로 바로 가는 간선은 양 끝이 강조돼도 선택 노드를 거치지 않는다.
     return {
       visible: new Set([...upstream, ...downstream]),
-      hot: ({ from, to }: Edge) => upstream.has(to) || downstream.has(from),
+      hot: (from: string, to: string) => upstream.has(to) || downstream.has(from),
     };
   }
 
@@ -108,47 +129,74 @@ function highlight(nodes: MapNode[], selected: string, paths: Paths, trace: bool
   for (const node of nodes) if (node.needs.includes(selected)) visible.add(node.id);
   return {
     visible,
-    hot: ({ from, to }: Edge) => from === selected || to === selected || (upstream.has(from) && upstream.has(to)),
+    hot: (from: string, to: string) => from === selected || to === selected || (upstream.has(from) && upstream.has(to)),
   };
 }
 
-export function Graph({ active, nodes, selected, reveal, onPick, fullWidth, paths, zoom, setZoom }: GraphProps) {
-  // 모양(노드와 의존)이 같으면 배치를 다시 계산하지 않는다: 상태만 바뀌는 새로 고침에 노드가 움직이지 않게.
+/** 배경을 마우스로 끌면 지도를 옮긴다. 터치와 스크롤은 브라우저가 이미 해 준다. */
+function startPan(event: JSX.TargetedPointerEvent<HTMLDivElement>) {
+  const el = event.currentTarget;
+  if (event.pointerType !== "mouse" || event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+  const box = el.getBoundingClientRect();
+  if (event.clientX - box.left >= el.clientWidth || event.clientY - box.top >= el.clientHeight) return; // 스크롤바
+  event.preventDefault();
+  let { clientX: x, clientY: y } = event;
+  const move = (e: PointerEvent) => {
+    el.scrollBy(x - e.clientX, y - e.clientY);
+    x = e.clientX;
+    y = e.clientY;
+  };
+  const stop = () => {
+    el.classList.remove("panning");
+    el.removeEventListener("pointermove", move);
+  };
+  el.setPointerCapture(event.pointerId);
+  el.classList.add("panning");
+  el.addEventListener("pointermove", move);
+  el.addEventListener("lostpointercapture", stop, { once: true });
+}
+
+export function Graph({ active, data, nodes, selected, spot, setSpot, lit, reveal, onPick, fullWidth, paths, zoom, setZoom }: GraphProps) {
+  // 모양(작업과 의존)이 같으면 묶음을 다시 나누지 않는다: 상태만 바뀌는 새로 고침에 칸이 움직이지 않게.
   const shape = nodes.map((n) => `${n.id}<${n.needs.join(",")}`).join("|");
-  const ordered = useMemo(() => {
-    const start = (n: MapNode) => n.segments[0]?.start ?? Infinity;
-    return [...nodes].sort((a, b) => start(a) - start(b));
-  }, [shape]);
+  const groups = useMemo(() => unitsOf(nodes).map((u) => ({ ...u, rows: u.rows.map((row) => row.map((n) => n.id)) })), [shape]);
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
+  const cells = useMemo(() => {
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    return groups.map((u) => sizeUnit({ ...u, rows: u.rows.map((row) => row.map((id) => byId.get(id)!)) }, !!unfolded[u.id], selected));
+  }, [groups, nodes, unfolded, selected]);
+  const cellOf = useMemo(() => new Map(cells.flatMap((c) => c.rows.flat().map((n) => [n.id, c.id] as const))), [cells]);
+  const sizes = cells.map((c) => `${c.id}:${c.width}x${c.height}`).join("|");
+
   // 상세 패널을 열어도 방향이 바뀌지 않게 본문 전체 폭으로 판단한다.
   const [box, avail, settled] = useWidth<HTMLDivElement>();
-  const right = useMemo(() => layoutFor(ordered, "right", NODE_W), [ordered]);
-  const tryCompact = fullWidth >= 1100 && right.width * MIN_FIT_SCALE > fullWidth;
-  const narrow = useMemo(() => tryCompact ? layoutFor(ordered, "right", COMPACT_W) : null, [ordered, tryCompact]);
-  const compact = narrow && narrow.width * MIN_FIT_SCALE <= fullWidth ? narrow : null;
-  const down = useMemo(() => layoutFor(ordered, "down", NODE_W), [ordered]);
-  const direction = compact ? "right" : pickDirection(fullWidth, right, down);
-  const lay = compact ?? (direction === "right" ? right : down);
-  const nodeWidth = compact ? COMPACT_W : NODE_W;
+  const right = useMemo(() => layoutFor(cells, "right"), [shape, sizes]);
+  const down = useMemo(() => layoutFor(cells, "down"), [shape, sizes]);
+  const direction = pickDirection(fullWidth, right, down);
+  const lay = direction === "right" ? right : down;
   const scale = zoom === "fit" ? Math.max(MIN_FIT_SCALE, Math.min(1, (avail || lay.width) / lay.width)) : zoom;
   const minScale = Math.min(0.4, (avail || lay.width) / lay.width);
   const changeZoom = (delta: number) => setZoom(Math.min(MAX_SCALE, Math.max(minScale, Math.round((scale + delta) * 100) / 100)));
+
   const [focusPath, setFocusPath] = useState(false);
-  const path = useMemo(() => selected ? highlight(nodes, selected, paths, focusPath) : null,
-    [selected, nodes, paths, focusPath]);
+  const path = useMemo(() => selected && !lit ? highlight(nodes, selected, paths, focusPath) : null,
+    [selected, nodes, paths, focusPath, lit]);
+  const visible = lit ?? path?.visible;
+  // 칸 사이 간선 하나가 여러 의존을 대신한다. 그중 하나라도 강조할 의존이면 강조한다.
+  const hot = useMemo(() => {
+    const found = new Set<string>();
+    if (path) for (const n of nodes) for (const dep of n.needs) if (path.hot(dep, n.id)) found.add(`${cellOf.get(dep)}>${cellOf.get(n.id)}`);
+    return found;
+  }, [path, nodes, cellOf]);
+  const isHot = (e: Edge) => hot.has(`${e.from}>${e.to}`);
   // 공유하는 선 위에 흐린 경로가 덧칠되지 않게 강조한 간선을 마지막에 그린다.
-  const edges = useMemo(() => {
-    if (!path) return lay.edges;
-    const dim: Edge[] = [];
-    const hot: Edge[] = [];
-    for (const edge of lay.edges) (path.hot(edge) ? hot : dim).push(edge);
-    return [...dim, ...hot];
-  }, [lay, path]);
+  const edges = visible ? [...lay.edges.filter((e) => !isHot(e)), ...lay.edges.filter(isHot)] : lay.edges;
 
   // 숨긴 탭의 폭은 0이다. 다시 표시한 뒤 실제 폭이 확정될 때까지 마지막 위치를 보존한다.
   const revealed = useRef(0);
   const viewport = useRef({ left: 0, top: 0 });
   const paused = useRef(false);
-  const previous = useRef({ lay, selected, scale });
+  const previous = useRef({ lay, selected, scale, lit, direction: undefined as Direction | undefined });
   useLayoutEffect(() => {
     if (!active) {
       paused.current = true;
@@ -157,34 +205,58 @@ export function Graph({ active, nodes, selected, reveal, onPick, fullWidth, path
     const el = box.current;
     if (!el || !settled()) return;
     const last = previous.current;
-    let target: HTMLElement | null = null;
+    const show = (target?: Element | null) => target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const same = selected === last.selected && lit === last.lit && scale === last.scale;
     if (reveal && revealed.current !== reveal.seq) {
       revealed.current = reveal.seq;
-      target = el.querySelector(`[data-node="${CSS.escape(reveal.id)}"]`);
+      const target = el.querySelector<HTMLElement>(`[data-node="${CSS.escape(reveal.id)}"]`);
       target?.focus({ preventScroll: true });
-    } else if (paused.current && selected === last.selected && lay === last.lay && scale === last.scale) {
+      show(target);
+    } else if (paused.current && same && lay === last.lay) {
       el.scrollTo(viewport.current.left, viewport.current.top);
-    } else {
-      target = el.querySelector<HTMLElement>("[data-node]:focus-visible") ?? el.querySelector("[data-node].sel");
+    } else if (direction !== last.direction) {
+      // 처음 열었거나 방향이 바뀌었다: 이전 위치는 뜻이 없으니 선택한 작업이나 그래프가 시작하는 곳에서 본다.
+      const start = el.querySelector("[data-node].sel") ?? el.querySelector(`[data-node="${CSS.escape(cells[0]!.id)}"]`);
+      start?.scrollIntoView({ block: "nearest", inline: "center" });
+    } else if (same && lay !== last.lay) {
+      keepInPlace(el, last.lay, lay, scale, viewport.current);
+    } else if (lit && lit !== last.lit) {
+      show(el.querySelector("[data-node]:not(.dim)"));
+    } else if (!lit) {
+      show(el.querySelector("[data-node]:focus-visible") ?? el.querySelector("[data-node].sel"));
     }
-    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     paused.current = false;
-    previous.current = { lay, selected, scale };
-  }, [active, reveal, avail, lay, scale, selected]);
+    viewport.current = { left: el.scrollLeft, top: el.scrollTop };
+    previous.current = { lay, selected, scale, lit, direction };
+  }, [active, reveal, avail, lay, scale, selected, lit]);
 
-  const agents = nodes.filter((n) => n.kind === "agent").length;
+  // Ctrl/⌘+휠(트랙패드 확대 동작 포함)로 확대한다. 막지 않으면 브라우저가 페이지를 확대한다.
+  const zoomBy = useRef(changeZoom);
+  zoomBy.current = changeZoom;
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomBy.current(Math.max(-0.1, Math.min(0.1, -e.deltaY / 200)));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  const added = latestAddition(data);
+  const task = { data, selected, visible, onPick };
   return (
     <>
       <div class="mm-toolbar">
-        <span>Task {nodes.length - agents} · Agent {agents}</span>
         <FindNode nodes={nodes} selected={selected} onFind={(id) => {
           if (id !== selected) onPick(id);
-          else box.current?.querySelector<HTMLElement>(".mm-node.sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          else box.current?.querySelector<HTMLElement>("[data-node].sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
         }} />
-        <Minimap scroll={box} active={active} layout={lay} scale={scale} selected={selected} nodeWidth={nodeWidth} nodeHeight={NODE_H} />
-        <button class="mm-path-focus" aria-pressed={focusPath && !!selected} disabled={!selected}
-          title={selected ? "Trace all dependencies and dependents" : "Select a node to trace its path"}
-          onClick={() => setFocusPath(!focusPath)}>Focus path</button>
+        <Edits data={data} spot={spot} setSpot={setSpot} />
+        {selected && <button class="mm-path-focus" aria-pressed={focusPath} title="Trace all dependencies and dependents"
+          onClick={() => { setSpot(null); setFocusPath(!focusPath); }}>Focus path</button>}
+        <Minimap scroll={box} active={active} layout={lay} scale={scale} selected={selected && cellOf.get(selected)!} />
         <div class="mm-zoom" role="group" aria-label="Graph zoom">
           <button aria-label="Zoom out" disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
           <button title="Reset zoom" onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
@@ -192,7 +264,7 @@ export function Graph({ active, nodes, selected, reveal, onPick, fullWidth, path
           <button disabled={!avail} title="Fit graph to width" aria-description="Keeps titles readable. Use the minimap if the graph is wider." onClick={() => setZoom("fit")}>Fit</button>
         </div>
       </div>
-      <div class={`mm-scroll d-${direction}`} ref={box} onScroll={({ currentTarget }) => {
+      <div class={`mm-scroll d-${direction}`} ref={box} onPointerDown={startPan} onScroll={({ currentTarget }) => {
         if (active && !paused.current && currentTarget.clientWidth) {
           viewport.current = { left: currentTarget.scrollLeft, top: currentTarget.scrollTop };
         }
@@ -203,52 +275,135 @@ export function Graph({ active, nodes, selected, reveal, onPick, fullWidth, path
               <defs>{["normal", "hot"].map((tone) => (
                 <marker key={tone} id={`mm-arrow-${tone}`} class={`mm-arrow-${tone}`} viewBox="0 0 8 8"
                   refX={8} refY={4} markerWidth={8} markerHeight={8} markerUnits="userSpaceOnUse" orient="auto">
-                  <polygon points="0,0 8,4 0,8" />
+                  <polygon points="0,0.5 7,4 0,7.5" />
                 </marker>
               ))}</defs>
-              {edges.map((e) => {
-                const hot = path?.hot(e);
-                return <path key={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${hot ? "hot" : "normal"})`} class={hot ? "hot" : path ? "dim" : ""} />;
-              })}
+              {edges.map((e) => (
+                <path key={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${isHot(e) ? "hot" : "normal"})`} class={isHot(e) ? "hot" : visible ? "dim" : ""} />
+              ))}
             </svg>
-            {nodes.map((n) => {
-              const b = lay.boxes.get(n.id);
-              if (!b) return null;
-              const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
-              const by = handler(n);
-              const p = phaseIn(n);
-              const state = shortStatus(n);
-              const quiet = compact && state === "done" && tries <= 1;
-              const label = [kindLabel(n), by, n.title ?? n.id, state, tries > 1 && `${tries} tries`].filter(Boolean).join(" · ");
-              return (
-                <button
-                  key={n.id}
-                  data-node={n.id}
-                  aria-label={label}
-                  aria-pressed={selected === n.id}
-                  class={`mm-node k-${n.kind} s-${n.status} p-${p}${n.origin > 0 ? " added" : ""}${selected === n.id ? " sel" : ""}${path && !path.visible.has(n.id) ? " dim" : ""}`}
-                  style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: nodeWidth, height: NODE_H }}
-                  onClick={() => onPick(n.id)}
-                  title={`${label}${showTaskId(n) ? ` (${n.id})` : ""}\n${n.text}`}
-                >
-                  <span class="mm-node-meta">
-                    <span class="mm-node-kind">{kindLabel(n)}</span>
-                    {by && <span class="mm-by" title={by}>{compact ? by.replace(/ subagent$/, "") : by}</span>}
-                    {quiet && <StatusIcon node={n} />}
-                  </span>
-                  <span class="mm-node-top">
-                    <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
-                  </span>
-                  {!quiet && <span class="mm-node-meta">
-                    <StatusIcon node={n} />
-                    <span class="mm-state">{state}{tries > 1 ? ` · ${tries} tries` : ""}</span>
-                  </span>}
-                </button>
-              );
+            {cells.map((c) => {
+              const b = lay.boxes.get(c.id)!;
+              const style = { transform: `translate(${b.x}px, ${b.y}px)`, width: b.width, height: b.height };
+              return c.rows.length === 1
+                ? <Card key={c.id} {...task} node={c.rows[0]![0]!} added={added} style={style} />
+                : <Table key={c.id} {...task} cell={c} added={added} style={style} open={!!unfolded[c.id]}
+                    onToggle={() => setUnfolded({ ...unfolded, [c.id]: !unfolded[c.id] })} />;
             })}
           </div>
         </div>
       </div>
     </>
+  );
+}
+
+/** 작업이 추가돼 배치가 바뀌어도 보고 있던 칸은 화면의 같은 자리에 둔다. */
+function keepInPlace(el: HTMLElement, before: Layout, after: Layout, scale: number, at: { left: number; top: number }) {
+  const x = (at.left + el.clientWidth / 2) / scale;
+  const y = (at.top + el.clientHeight / 2) / scale;
+  let shift: [number, number] | undefined;
+  let nearest = Infinity;
+  for (const [id, a] of before.boxes) {
+    const b = after.boxes.get(id);
+    const distance = Math.hypot(Math.max(a.x - x, 0, x - a.x - a.width), Math.max(a.y - y, 0, y - a.y - a.height));
+    if (!b || distance >= nearest) continue;
+    nearest = distance;
+    shift = [b.x - a.x, b.y - a.y];
+  }
+  if (shift) el.scrollTo(at.left + shift[0] * scale, at.top + shift[1] * scale);
+}
+
+interface TaskProps {
+  data: MapData;
+  selected: string | null;
+  visible?: Set<string>;
+  onPick: (id: string) => void;
+}
+
+/** 카드와 표의 칸이 같이 쓰는 버튼 속성: 이름, 선택, 단계. */
+function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, look: string) {
+  const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
+  const phase = phaseIn(n);
+  const time = took(n, data.duration);
+  const state = [shortStatus(n), phase === "working" && time, tries > 1 && `${tries} tries`].filter(Boolean).join(" · ");
+  // 아이콘이 완료와 실행을 말해 주므로 글자로는 걸린 시간을 적는다.
+  const note = (phase === "working" || n.status === "succeeded" ? time : undefined) ?? shortStatus(n);
+  const label = [kindLabel(n), handler(n), n.title ?? n.id, state].filter(Boolean).join(" · ");
+  return {
+    note: tries > 1 ? `${note} · ${tries} tries` : note,
+    button: {
+      "data-node": n.id,
+      "aria-label": label,
+      "aria-pressed": selected === n.id,
+      class: `${look} k-${n.kind} s-${n.status} p-${phase}${selected === n.id ? " sel" : ""}${visible && !visible.has(n.id) ? " dim" : ""}`,
+      onClick: () => onPick(n.id),
+      title: `${label}${showTaskId(n) ? ` (${n.id})` : ""}\n${n.text}`,
+    },
+  };
+}
+
+/** 칸이 좁아 누가 맡는지만 적는다. 담당인지 러너인지는 버튼 이름과 상세에 있다. */
+const holder = (n: MapNode) => handler(n)?.replace(/^(?:Runner|Route) · /, "");
+
+type Placed = TaskProps & { added: number; style: JSX.CSSProperties };
+
+function Card({ node: n, added, style, ...task }: Placed & { node: MapNode }) {
+  const { note, button } = taskButton(task, n, "mm-node");
+  const by = holder(n);
+  return (
+    <button {...button} style={style}>
+      <StatusIcon node={n} />
+      <span class="mm-node-text">
+        <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
+        <span class="mm-node-meta">
+          <span class="mm-node-kind">{kindLabel(n)}</span>
+          {by && <span class="mm-by">{by}</span>}
+          <span class="mm-state">{note}</span>
+        </span>
+      </span>
+      {added > 0 && n.origin === added && <span class="mm-new">new</span>}
+    </button>
+  );
+}
+
+function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { cell: Cell; open: boolean; onToggle: () => void }) {
+  const { rows, labels, shown } = c;
+  const isNew = (row: MapNode[]) => added > 0 && row.every((n) => n.origin === added);
+  const allNew = rows.every(isNew);
+  const columns = [labels && `${c.labelWidth}px`, ...c.columnWidths.map((w) => `${w}px`)].filter(Boolean).join(" ");
+  const kind = kindLabel(rows[0]![0]!).toLowerCase();
+  const name = `${rows.length} parallel ${rows[0]!.length > 1 ? "branches" : `${kind}s`}`;
+  return (
+    <div class={`mm-group-box${task.visible && !rows.flat().some((n) => task.visible!.has(n.id)) ? " dim" : ""}`} role="group" aria-label={name} style={style}>
+      <div class="mm-group-row mm-group-head" style={{ gridTemplateColumns: columns }}>
+        {labels ? <>
+          <b title={name}>×{rows.length}</b>
+          {labels.columns.map((label) => <span title={label}>{label}</span>)}
+        </> : <b class="mm-group-name">{name}</b>}
+        {allNew && <span class="mm-new">new</span>}
+      </div>
+      {shown.map((i) => {
+        const row = rows[i]!;
+        return (
+          <div key={row[0]!.id} class="mm-group-row" style={{ gridTemplateColumns: columns }}>
+            {labels && <span class={`mm-group-label${!allNew && isNew(row) ? " is-new" : ""}`} title={labels.rows[i]}>{labels.rows[i]}</span>}
+            {row.map((n) => {
+              const { note, button } = taskButton(task, n, "mm-cell");
+              return (
+                <button key={n.id} {...button}>
+                  <StatusIcon node={n} />
+                  {!labels && <span class="mm-cell-title">{n.title ?? n.id}</span>}
+                  {row.length === 1 && holder(n) && <span class="mm-by">{holder(n)}</span>}
+                  {phaseIn(n) !== "pending" && <span class="mm-state">{note}</span>}
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+      {(open ? c.finished : rows.length - shown.length) > 0 && <button class="mm-group-fold" aria-expanded={open} onClick={onToggle}>
+        {open ? "Hide finished" : `Show ${rows.length - shown.length} finished`}
+      </button>}
+    </div>
   );
 }

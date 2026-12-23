@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
-import { Icon, StatusIcon } from "./icons.js";
+import { Icon, Mark, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
-import { base, phaseIn, projectLabels, secs, type Controls, type Paths } from "./format.js";
+import { base, phaseIn, projectLabels, secs, type Controls, type Paths, type Spot } from "./format.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
@@ -16,33 +16,36 @@ function RunTitle({ controls: { cwd, live }, data }: { controls: Controls; data?
   ].filter(Boolean).join(" · ") : cwd;
   return (
     <div class="mm-title">
-      <h1>
-        <span class="mm-run-icon"><Icon name="Graph" size={18} /></span>
-        <span>{data?.graph ?? (cwd ? base(cwd) : "mshr map")}</span>
-        {data && live && <span class="mm-live" title="Updating while nodes run">live</span>}
-      </h1>
+      <Mark />
+      <h1>{data?.graph ?? (cwd ? base(cwd) : "mshr map")}</h1>
+      {data && live && <span class="mm-live" title="Updating while nodes run">live</span>}
       {caption && <p class="mm-sub">{caption}</p>}
     </div>
   );
 }
 
-export function Header({ data, controls, selected, onGoTo, paths, overview }: { paths: Paths; overview: boolean; data: MapData; controls: Controls; selected: string | null; onGoTo: (id: string) => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const live = data.nodes.filter((n) => n.status !== "removed");
-  const byPhase = new Map<Phase, MapNode[]>();
-  for (const n of live) {
+/** 단계별 작업. 지운 작업은 넣지 않는다. */
+function byPhase(data: MapData) {
+  const phases = new Map<Phase, MapNode[]>();
+  for (const n of data.nodes) {
+    if (n.status === "removed") continue;
     const p = phaseIn(n);
-    if (!byPhase.has(p)) byPhase.set(p, []);
-    byPhase.get(p)!.push(n);
+    const items = phases.get(p);
+    if (items) items.push(n);
+    else phases.set(p, [n]);
   }
-  const count = (p: Phase) => byPhase.get(p)?.length ?? 0;
-  const attention = ATTENTION.flatMap((p) => (byPhase.get(p) ?? []).filter((n) => p !== "failed" || !n.optional));
-  const warnings = live.filter((n) => n.optional && phaseIn(n) === "failed");
-  const endedWithFailures = data.pace === "stop" && count("failed") > 0;
-  const cached = live.filter((n) => n.status === "cached").length;
-  const skipped = live.filter((n) => n.status === "skipped").length;
-  const impact = new Map<string, number>();
-  for (const roots of paths.values()) for (const id of roots) impact.set(id, (impact.get(id) ?? 0) + 1);
+  return (p: Phase) => phases.get(p) ?? [];
+}
+
+export function Header({ data, controls, spot, setSpot }: {
+  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void;
+}) {
+  const tasks = byPhase(data);
+  const count = (p: Phase) => tasks(p).length;
+  const total = PROGRESS.reduce((sum, p) => sum + count(p), 0);
+  const warnings = tasks("failed").filter((n) => n.optional).length;
+  const failures = count("failed") - warnings;
+  const outcome = data.pace !== "stop" || !count("failed") ? "" : failures ? "Finished with failures · " : "Finished with warnings · ";
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
   const stats: [string, string, string?][] = [];
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
@@ -50,62 +53,72 @@ export function Header({ data, controls, selected, onGoTo, paths, overview }: { 
   if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
   stats.push([secs(data.duration), "elapsed"]);
 
+  const label = (p: Phase) => {
+    if (p === "failed") return [failures && `${failures} failed`, warnings && `${warnings} optional failed`].filter(Boolean).join(" · ");
+    if (p !== "done") return `${count(p)} ${PHASE_LABEL[p]}`;
+    const reused = (["cached", "skipped"] as const).map((s) => [tasks(p).filter((n) => n.status === s).length, s] as const);
+    return [`${count(p)} done`, ...reused.filter(([n]) => n).map(([n, s]) => `${n} ${s}`)].join(" · ");
+  };
+  const chosen = spot && "phase" in spot ? spot.phase : undefined;
+
   return (
     <header class="mm-head">
       <RunTitle controls={controls} data={data} />
+      <ul class="mm-stats">
+        {stats.map(([value, name, tone]) => (
+          <li key={name} class={tone ? `t-${tone}` : ""}>
+            <b>{value}</b> <span>{name}</span>
+          </li>
+        ))}
+      </ul>
       <Actions controls={controls} />
       {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
       <div class="mm-progress">
-        <div class="mm-progress-top">
-          <b>
-            {endedWithFailures
-              ? warnings.length === count("failed") ? "Finished with warnings" : "Finished with failures"
-              : <>{count("done")} / {live.length} completed</>}
-          </b>
-          <ul class="mm-stats">
-            {stats.map(([v, l, tone]) => (
-              <li class={tone ? `t-${tone}` : ""}>
-                <b>{v}</b> <span>{l}</span>
-              </li>
-            ))}
-          </ul>
+        <b>{outcome}{count("done")} / {total} completed</b>
+        <div class="mm-bar-track" aria-hidden="true">
+          {PROGRESS.filter(count).map((p) => <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />)}
         </div>
-        <div class="mm-bar-track" role="img" aria-label={PROGRESS.filter(count).map((p) => `${count(p)} ${PHASE_LABEL[p]}`).join(", ")}>
+        <div class="mm-progress-key" role="group" aria-label="Highlight tasks by status">
           {PROGRESS.filter(count).map((p) => (
-            <i class={`p-${p}`} style={{ flexGrow: count(p) }} title={`${count(p)} ${PHASE_LABEL[p]}`} />
+            <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title="Highlight these tasks"
+              onClick={() => setSpot(chosen === p ? null : { phase: p })}>
+              <i />{label(p)}
+            </button>
           ))}
         </div>
-        <ul class="mm-progress-key">
-          {endedWithFailures && <li>{count("done")} / {live.length} completed</li>}
-          {cached > 0 && <li>{cached} cached</li>}
-          {skipped > 0 && <li>{skipped} skipped</li>}
-          {warnings.length > 0 && <li>{warnings.length} optional failed</li>}
-          {PROGRESS.filter((p) => p !== "done" && count(p) > (p === "failed" ? warnings.length : 0)).map((p) => (
-            <li class={`p-${p}`}>
-              <i />
-              {count(p) - (p === "failed" ? warnings.length : 0)} {PHASE_LABEL[p]}
-            </li>
-          ))}
-        </ul>
       </div>
-      {!overview && attention.length > 0 && (
-        <div class="mm-todo">
-          {attention.slice(0, expanded ? undefined : ATTENTION_MAX).map((n) => (
-            <button key={n.id} class={`mm-todo-item p-${phaseIn(n)}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={n.summary ?? n.id}>
-              <StatusIcon node={n} />
-              <span class="mm-todo-name">{n.title ?? n.id}</span>
-              <span class="mm-todo-why">{phaseIn(n) === "failed" ? `Failed${impact.has(n.id) ? " · blocks " + impact.get(n.id) : ""}` : `Waiting for ${n.owner ?? "agent"}`}</span>
-              <Icon name="next" />
-            </button>
-          ))}
-          {attention.length > ATTENTION_MAX && (
-            <button class="mm-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? "Show less" : `+${attention.length - ATTENTION_MAX} more`}
-            </button>
-          )}
-        </div>
-      )}
     </header>
+  );
+}
+
+/** 사람이 손을 써야 하는 작업. 누르면 그래프에서 그 작업을 보여 준다. */
+export function Attention({ data, paths, selected, onGoTo }: {
+  data: MapData; paths: Paths; selected: string | null; onGoTo: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const tasks = byPhase(data);
+  const attention = ATTENTION.flatMap((p) => tasks(p).filter((n) => p !== "failed" || !n.optional));
+  if (!attention.length) return null;
+  const why = (n: MapNode) => {
+    if (phaseIn(n) !== "failed") return `Waiting for ${n.owner ?? "agent"}`;
+    const blocked = [...paths.values()].filter((roots) => roots.has(n.id)).length;
+    return blocked ? `Failed · blocks ${blocked}` : "Failed";
+  };
+  return (
+    <div class="mm-todo">
+      {attention.slice(0, expanded ? undefined : ATTENTION_MAX).map((n) => (
+        <button key={n.id} class={`mm-todo-item p-${phaseIn(n)}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={n.summary ?? n.id}>
+          <StatusIcon node={n} />
+          <span class="mm-todo-name">{n.title ?? n.id}</span>
+          <span class="mm-todo-why">{why(n)}</span>
+        </button>
+      ))}
+      {attention.length > ATTENTION_MAX && (
+        <button class="mm-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Show less" : `+${attention.length - ATTENTION_MAX} more`}
+        </button>
+      )}
+    </div>
   );
 }
 

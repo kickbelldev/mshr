@@ -28,6 +28,15 @@ export function Icon({ name, size = 16 }: { name: keyof typeof paths; size?: num
   );
 }
 
+/** 심볼 (assets/brand/small/mark-24px-orange.svg). */
+export function Mark() {
+  return (
+    <svg class="mm-mark" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24">
+      <path transform="matrix(1 0 -0.16667 1 3.5000 0)" fill="#F25C1F" d="M1.00 19.45 L1.00 8.39 C1.00 5.26 3.31 3.00 6.50 3.00 C8.97 3.00 9.67 3.00 10.00 4.30 C10.33 3.00 11.03 3.00 13.50 3.00 C16.69 3.00 19.00 5.26 19.00 8.39 L19.00 16.49 A1.60 1.60 0 0 1 17.71 18.06 L16.91 18.22 A1.60 1.60 0 0 1 15.00 16.65 L15.00 8.12 C15.00 7.06 14.40 6.40 13.50 6.40 C12.60 6.40 12.00 7.06 12.00 8.12 L12.00 17.89 A1.60 1.60 0 0 1 10.71 19.46 L9.91 19.62 A1.60 1.60 0 0 1 8.00 18.05 L8.00 8.12 C8.00 7.06 7.40 6.40 6.50 6.40 C5.60 6.40 5.00 7.06 5.00 8.12 L5.00 19.29 A1.60 1.60 0 0 1 3.71 20.86 L2.91 21.02 A1.60 1.60 0 0 1 1.00 19.45 Z" />
+    </svg>
+  );
+}
+
 export function StatusIcon({ node }: { node: MapNode }) {
   const phase = phaseIn(node);
   const name = phase === "member" || phase === "lead" ? "waiting"

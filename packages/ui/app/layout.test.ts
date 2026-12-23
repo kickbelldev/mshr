@@ -61,6 +61,27 @@ it("draws repeated dependencies once even when the edge crosses multiple layers"
   expect(incoming.map(e => e.from)).toEqual(["d", "a"]);
 });
 
+it.each(["right", "down"] as const)("fits cells of different sizes without overlap and starts edges at each cell (%s)", (direction) => {
+  const l = layout([
+    { id: "a", needs: [] },
+    { id: "table", needs: ["a"], width: 300, height: 260 }, { id: "b", needs: ["a"] }, { id: "c", needs: ["a"], height: 60 },
+    { id: "d", needs: ["table", "b", "c"] },
+  ], { ...opts, direction });
+  const boxes = [...l.boxes.values()];
+  for (const [i, p] of boxes.entries()) {
+    expect(p.x >= 0 && p.y >= 0 && p.x + p.width <= l.width && p.y + p.height <= l.height).toBe(true);
+    for (const q of boxes.slice(i + 1)) {
+      expect(p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y).toBe(true);
+    }
+  }
+  expect(l.boxes.get("table")).toMatchObject({ width: 300, height: 260 });
+  for (const e of l.edges) {
+    const from = l.boxes.get(e.from)!;
+    const start = direction === "right" ? [from.x + from.width, from.y + from.height / 2] : [from.x + from.width / 2, from.y + from.height];
+    expect(e.d.startsWith(`M${start[0]},${start[1]} `)).toBe(true);
+  }
+});
+
 type Point = [number, number];
 
 // A quadratic corner ends at its last coordinate pair. Only L commands draw straight segments.

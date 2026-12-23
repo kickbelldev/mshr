@@ -98,7 +98,7 @@ describe("map view in a browser", () => {
       expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       expect(await page.getByRole("button", { name: new RegExp(`\\b${kind}\\b`, "i") }).and(card).count()).toBe(1);
       expect(await card.innerText()).toContain(`Step ${id.toUpperCase()}`);
-      expect(await card.locator(".mm-state").innerText()).toContain("done");
+      expect(await card.getAttribute("aria-label")).toContain("done");
     }
     const review = page.locator('[data-node="review"]');
     expect(await review.innerText()).toContain("2 tries");
@@ -371,7 +371,11 @@ describe("map view in a browser", () => {
   });
 
   it("keeps zoom controls outside the graph and starts at readable size", async () => {
-    const page = await openWithScrollbar(400, 630, [1, 12, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    // 이웃한 두 작업을 함께 기다리는 작업들: 갈래 모양이 서로 달라 묶이지 않고 한 층에 넓게 놓인다.
+    const wide = Array.from({ length: 12 }, (_, i) => node(`w${i}`, ["root"]));
+    const next = wide.slice(1).map((n, i) => node(`x${i}`, [`w${i}`, n.id]));
+    const tail = Array.from({ length: 10 }, (_, i) => node(`t${i}`, i ? [`t${i - 1}`] : next.map((n) => n.id)));
+    const page = await open(400, 630, { ...serial, nodes: [node("root", []), ...wide, ...next, ...tail] });
     await page.getByRole("button", { name: "Graph", exact: true }).click();
     await waitForDirection(page, "down");
     const zoom = page.getByTitle("Reset zoom");
@@ -602,7 +606,7 @@ describe("overview dependency navigation", () => {
 
 describe("graph exploration", () => {
   it("preserves search and manual pan while switching tabs, then follows a new selection", async () => {
-    const page = await open(420, 680, { ...serial, nodes: Array.from({ length: 16 }, (_, i) => node(String(i), [])) });
+    const page = await open(420, 680, { ...serial, nodes: Array.from({ length: 16 }, (_, i) => node(String(i), i ? [String(i - 1)] : [])) });
     const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
     await tab("Graph");
     const input = page.getByRole("searchbox", { name: "Find node" });
@@ -615,30 +619,20 @@ describe("graph exploration", () => {
     await tab("Graph");
     await expect.poll(() => canvas.evaluate(el => el.scrollTop)).toBe(110);
     expect(await input.inputValue()).toBe("Step 15");
-    await tab("Stages");
-    await tab("Collapse all");
-    expect(await page.locator(".mm-stage[open]").count()).toBe(0);
-    await tab("Expand all");
-    await page.locator(".mm-stage-item").first().click();
-    await tab("Show on map");
+    await input.fill("Step 0");
+    await input.press("Enter");
     await expect.poll(() => canvas.evaluate(el => el.scrollTop)).toBeLessThan(30);
     expect(await page.locator(".mm-node.sel").getAttribute("data-node")).toBe("0");
     await page.close();
   });
 
-  it("groups by dependency depth and highlights only paths through the selection", async () => {
+  it("highlights only paths through the selection", async () => {
     const page = await open(1280, 750, { ...serial, nodes: [
       node("anchor", []), node("selected", ["anchor"]), node("peer", ["anchor"]),
       node("next", ["selected"]), node("end", ["next", "peer", "anchor"]),
     ] });
     const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
-    await tab("Stages");
-    expect(await page.locator(".mm-stage").count()).toBe(4);
-    expect(await page.locator(".mm-stage").nth(1).locator("button").count()).toBe(2);
-    await page.locator(".mm-stage-item").filter({ hasText: "Step SELECTED" }).click();
-    expect(await page.locator(".mm-stage-item b").allTextContents()).toEqual(["Prerequisite", "Dependent"]);
-    await tab("Show on map");
-    await expect.poll(() => page.locator(".mm-node.sel:focus").count()).toBe(1);
+    await page.locator('[data-node="selected"]').click();
     expect(await page.locator(".mm-edges .hot").count()).toBe(2);
     await tab("Focus path");
     expect(await page.locator(".mm-edges .hot").count()).toBe(3);
@@ -647,55 +641,109 @@ describe("graph exploration", () => {
   });
 });
 
-describe("dependency stages", () => {
-  const chain = (running: number): MapData => ({
-    ...serial,
-    nodes: Array.from({ length: 18 }, (_, i) => node(String(i), i ? [String(i - 1)] : [],
-      i < running ? {} : i === running ? { status: "running", segments: [{ kind: "run", start: i, status: "running" }] }
-        : { status: "pending", segments: [] })),
-  });
+describe("large graphs that grow while they run", () => {
+  const items = ["auth", "cart", "search", "orders"];
+  const branches = (names: string[], extra: (name: string, step: string) => Partial<MapNode> = () => ({})) => names.flatMap((name) => [
+    node(`move-${name}`, ["start"], { title: `Move ${name}`, ...extra(name, "move") }),
+    node(`test-${name}`, [`move-${name}`], { title: `Test ${name}`, ...extra(name, "test") }),
+  ]);
+  const withEnds = (nodes: MapNode[], last = nodes.filter((n) => n.id.startsWith("test-"))): MapData =>
+    ({ ...serial, nodes: [node("start", []), ...nodes, node("end", last.map((n) => n.id))] });
   const refresh = (page: Page, data: MapData) => page.evaluate((next) => {
     const { mshrMap } = window as unknown as { mshrMap: { mount(el: Element, data: MapData): void } };
     mshrMap.mount(document.getElementById("app")!, next);
   }, data);
 
-  it("keeps a focused step visible when it finishes and respects bulk toggles on subsequent updates", async () => {
-    const page = await open(1060, 650, chain(0));
-    await page.getByRole("button", { name: "Stages" }).click();
-    const opened = page.locator(".mm-stage[open]");
-    expect(await opened.count()).toBe(1);
-    await page.locator(".mm-stage-item").first().press("Enter");
-    await refresh(page, chain(1));
-    expect(await page.locator('.mm-stage-item:focus[aria-pressed="true"]').innerText()).toContain("Step 0");
-    expect(await page.locator(".mm-stage-item").first().isVisible()).toBe(true);
-    await page.getByRole("button", { name: "Expand all" }).click();
-    await refresh(page, chain(2));
-    expect(await opened.count()).toBe(18);
-    await page.getByRole("button", { name: "Collapse all" }).click();
-    await refresh(page, chain(3));
-    expect(await opened.count()).toBe(0);
+  it("draws repeated branches as one table that still selects, links and traces each task", async () => {
+    const page = await open(1280, 750, withEnds(branches(items, (name, step) =>
+      name === "orders" && step === "test" ? { status: "failed", summary: "HTTP 409" } : {})));
+    const table = page.getByRole("group", { name: "4 parallel branches" });
+    expect(await table.locator(".mm-group-label").allTextContents()).toEqual(items);
+    expect(await table.locator(".mm-group-head span").allTextContents()).toEqual(["Move", "Test"]);
+    expect(await table.locator("[data-node]").count()).toBe(8);
+    // 갈래마다 두 개씩이던 간선이 표로 들어가고 나오는 하나씩이 된다
+    expect(await page.locator(".mm-edges path").count()).toBe(2);
+    await page.getByRole("button", { name: /Test orders · failed/ }).click();
+    await page.locator(".mm-detail").getByText("HTTP 409").waitFor();
+    expect(await table.locator("[data-node]:not(.dim)").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.node)))
+      .toEqual(["move-orders", "test-orders"]);
+    expect(await page.locator(".mm-edges .hot").count()).toBe(1);
     await page.close();
   });
 
-  it("preserves manual toggles between views and reveals a newly selected step", async () => {
-    const page = await open(390, 650, chain(0));
-    const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
-    await tab("Graph");
-    await tab("Stages");
-    await page.locator(".mm-stage-item").first().press("Enter");
-    const summaries = page.locator(".mm-stage summary");
-    await summaries.first().press("Enter");
-    await summaries.nth(1).press("Enter");
-    await tab("Timeline");
-    await tab("Graph");
-    const opened = page.locator(".mm-stage[open]");
-    expect(await opened.locator("summary b").allTextContents()).toEqual(["Stage 2"]);
-    await tab("Map");
-    await page.locator('[data-node="16"]').press("Enter");
-    await tab("Stages");
-    expect(await opened.locator("summary b").allTextContents()).toEqual(["Stage 2", "Stage 17"]);
-    await page.getByRole("button", { name: "Show on map" }).press("Enter");
-    await expect.poll(() => page.locator('[data-node="16"]:focus').count()).toBe(1);
+  it("folds finished branches of a long table, keeps the fold across refreshes and shows a folded task when it is opened", async () => {
+    const names = Array.from({ length: 14 }, (_, i) => `item${i}`);
+    const run = (done: number) => withEnds(branches(names, (name) => Number(name.slice(4)) < done ? {} : { status: "pending", segments: [] }));
+    const page = await open(1280, 750, run(5));
+    const rows = page.locator(".mm-group-label");
+    expect(await rows.count()).toBe(9);
+    await page.getByRole("button", { name: "Show 5 finished" }).click();
+    expect(await rows.count()).toBe(14);
+    await refresh(page, run(6));
+    expect(await rows.count()).toBe(14);
+    await page.getByRole("button", { name: "Hide finished" }).click();
+    expect(await rows.count()).toBe(8);
+    await page.getByRole("searchbox", { name: "Find node" }).fill("Test item2");
+    await page.getByRole("searchbox", { name: "Find node" }).press("Enter");
+    await page.locator('[data-node="test-item2"].sel').waitFor();
+    expect(await rows.count()).toBe(9);
+    await page.close();
+  });
+
+  it("keeps the viewed task in place when tasks are added above it, and marks and highlights the additions", async () => {
+    const chain = Array.from({ length: 24 }, (_, i) => node(`c${i}`, i ? [`c${i - 1}`] : []));
+    const data = { ...serial, nodes: chain };
+    const page = await open(420, 700, data);
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    await waitForDirection(page, "down");
+    const canvas = page.locator(".mm-scroll");
+    await canvas.evaluate((el) => { el.scrollTop = 900; });
+    const top = () => page.locator('[data-node="c14"]').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const before = await top();
+    const added = ["n0", "n1"].map((id, i) => node(id, [i ? "n0" : "c1"], { origin: 1, status: "pending", segments: [] }));
+    await refresh(page, {
+      ...data,
+      nodes: [...chain.map((n) => n.id === "c2" ? { ...n, needs: ["n1"] } : n), ...added],
+      patches: [{ t: 12, ops: ["add", "add"], added: ["n0", "n1"], removed: [] }],
+    });
+    await page.locator('[data-node="n1"] .mm-new').waitFor({ state: "attached" });
+    expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+    await page.getByRole("combobox", { name: "Graph edits" }).selectOption({ label: "12.0s: +2" });
+    expect(await page.locator("[data-node]:not(.dim)").count()).toBe(2);
+    await expect.poll(() => inView(page, "n0")).toBe(true);
+    await page.locator('[data-node="n0"]').click();
+    expect(await page.getByRole("combobox", { name: "Graph edits" }).inputValue()).toBe("");
+    await page.close();
+  });
+
+  it("highlights the tasks of a status across views until they all leave it", async () => {
+    const data = withEnds(branches(items, (name) => name === "cart" ? { status: "running" } : {}));
+    const page = await open(1280, 750, data);
+    const lit = (row: string) => page.locator(`${row}:not(.dim)`).count();
+    const key = page.getByRole("button", { name: "2 running" });
+    await key.click();
+    expect(await lit("[data-node]")).toBe(2);
+    await page.getByRole("button", { name: "Timeline", exact: true }).click();
+    expect(await lit(".mm-tl-row")).toBe(2);
+    expect(await key.getAttribute("aria-pressed")).toBe("true");
+    await refresh(page, withEnds(branches(items)));
+    expect(await lit(".mm-tl-row")).toBe(10);
+    await page.close();
+  });
+
+  it("moves the map by dragging its background without selecting a task", async () => {
+    const page = await open(420, 700, { ...serial, nodes: Array.from({ length: 24 }, (_, i) => node(`c${i}`, i ? [`c${i - 1}`] : [])) });
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    const canvas = page.locator(".mm-scroll");
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + 12, box.y + 250);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 12, box.y + 100, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(() => canvas.evaluate((el) => Math.round(el.scrollTop))).toBe(150);
+    await page.mouse.move(box.x + 12, box.y + 200);
+    expect(await canvas.evaluate((el) => Math.round(el.scrollTop))).toBe(150);
+    expect(await page.locator("[data-node].sel").count()).toBe(0);
     await page.close();
   });
 });
@@ -746,8 +794,6 @@ describe("shared task titles", () => {
     expect(await page.locator(".mm-find [role=status]").innerText()).toBe("1 match");
     await page.locator('[data-node="report"]').press("Enter");
     expect(await page.locator(".mm-dependencies .mm-row-text > span").allTextContents()).toEqual(pair);
-    await tab("Stages");
-    expect(await page.locator(".mm-stage-item strong").allTextContents()).toEqual(expect.arrayContaining(pair));
     await tab("Overview");
     expect(await page.locator(".mm-row strong").allTextContents()).toEqual(expect.arrayContaining(pair));
     await tab("Timeline");

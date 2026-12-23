@@ -1,91 +1,74 @@
-.mm-scroll {
-  overflow: auto;
-  scrollbar-gutter: stable;
-  max-height: 70vh;
-  background-color: var(--mm-bg);
-  background-image: radial-gradient(circle, var(--mm-line) .7px, transparent 1px);
-  background-size: 16px 16px;
+/* Graph. 칸의 폭과 높이, 표의 줄 높이는 size.ts가 정한다. */
+.mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--mm-line); color: var(--mm-muted); font-size: .8rem; }
+.mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 6px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.mm-toolbar button:hover:enabled { background: var(--mm-sunken); color: var(--mm-ink); }
+.mm-toolbar .mm-path-focus[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }
+.mm-zoom { display: flex; align-items: center; margin-left: auto; }
+.mm-find { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; }
+.mm-find input { width: 15em; min-width: 0; min-height: 30px; padding: 4px 10px; border: 1px solid var(--mm-line-strong); border-radius: 6px; background: var(--mm-panel); color: var(--mm-ink); font: inherit; }
+.mm-find [role="status"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mm-find [role="status"]:not(:empty) { margin-inline: 4px; }
+.mm-toolbar .mm-minimap { width: 132px; height: 34px; padding: 0; margin-left: auto; background: var(--mm-bg); border: 1px solid var(--mm-line-strong); cursor: crosshair; overflow: hidden; }
+.mm-toolbar .mm-minimap + .mm-zoom { margin-left: 0; }
+.mm-minimap svg { width: 100%; height: 100%; }
+.mm-minimap path { fill: none; stroke: var(--mm-line-strong); stroke-width: .8; vector-effect: non-scaling-stroke; }
+.mm-minimap rect { fill: var(--mm-faint); }
+.mm-minimap rect.sel { fill: var(--mm-ink); }
+.mm-minimap rect.mm-minimap-viewport { fill: color-mix(in srgb, var(--mm-ink) 8%, transparent); stroke: var(--mm-ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+@media (max-width: 520px) {
+  .mm-find { flex: 1 1 100%; }
+  .mm-find input { flex: 1; }
+  .mm-toolbar .mm-minimap { width: 84px; }
 }
-@media (min-width: 900px) { .mm-scroll { max-height: 73vh; } }
-.mm-sizer { position: relative; margin: 0 auto; overflow: clip; }
+
+.mm-scroll { display: grid; overflow: auto; scrollbar-gutter: stable; max-height: max(340px, calc(100dvh - 190px)); background: var(--mm-bg); cursor: grab; }
+.mm-scroll.panning { cursor: grabbing; user-select: none; }
+@media (min-width: 900px) and (min-height: 600px) { .mm-scroll { flex: 1; min-height: 0; max-height: none; } }
+.mm-sizer { position: relative; margin: auto; overflow: clip; }
+.d-down .mm-sizer { margin-top: 0; }
 .mm-canvas { position: relative; transform-origin: 0 0; }
 .mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.mm-edges path { fill: none; stroke: var(--mm-faint); stroke-width: 1.6; }
-.mm-edges path.hot { stroke: var(--mm-accent); stroke-width: 2.4; }
-.mm-edges path.dim { opacity: .35; }
-.mm-arrow-normal { fill: var(--mm-faint); }
-.mm-arrow-hot { fill: var(--mm-accent); }
+.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.5; }
+.mm-edges path.hot { stroke: var(--mm-ink); stroke-width: 2; }
+.mm-edges path.dim { opacity: .45; }
+.mm-arrow-normal { fill: var(--mm-line-strong); }
+.mm-arrow-hot { fill: var(--mm-ink); }
 
-.mm-node {
-  position: absolute;
-  inset: 0 auto auto 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 3px;
-  padding: 5px 8px;
-  text-align: left;
-  color: var(--mm-ink);
-  background: var(--mm-panel);
-  border: 1px solid var(--mm-line-strong);
-  border-radius: 8px;
-  box-shadow: var(--mm-shadow);
-  transition: opacity .15s, border-color .15s;
-  scroll-margin: 6px;
-}
-.mm-node.added { border-style: dashed; }
-.mm-node:is(.p-working,.p-failed,.p-lead,.p-member) { border-color: color-mix(in srgb, var(--mm-phase) 52%, var(--mm-line-strong)); }
-.mm-node.p-done:not(.added,.sel,:hover) { border-color: var(--mm-line); box-shadow: none; }
+/* 끝난 일은 물러나고 지금 볼 일이 앞으로 나온다: 완료·대기는 옅은 바탕, 실행·실패·기다림은 상태 색 테두리. */
+.mm-node, .mm-group-box { position: absolute; inset: 0 auto auto 0; background: var(--mm-panel); border: 1px solid var(--mm-line-strong); border-radius: 8px; }
+.mm-node { display: flex; align-items: center; gap: 8px; padding: 5px 9px; text-align: left; scroll-margin: 12px; transition: opacity .15s; }
+.mm-node:is(.p-done, .p-pending, .p-blocked) { border-color: var(--mm-line); }
+.mm-node.p-pending { background: color-mix(in srgb, var(--mm-panel) 45%, var(--mm-bg)); }
+.mm-node:is(.p-working, .p-failed, .p-lead, .p-member) { border-color: var(--mm-phase); background: color-mix(in srgb, var(--mm-phase) 7%, var(--mm-panel)); }
+.mm-node.s-removed { opacity: .55; border-style: dashed; }
 .mm-node:hover { border-color: var(--mm-muted); }
-.mm-node:focus-visible { outline-offset: 3px; }
-.mm-node.sel {
-  background: color-mix(in srgb, var(--mm-accent) 6%, var(--mm-panel));
-  border-color: var(--mm-accent);
-  box-shadow: 0 0 0 1px var(--mm-accent), 0 0 0 4px color-mix(in srgb, var(--mm-accent) 14%, transparent);
-}
-.mm-node.dim:not(:hover,:focus-visible) { opacity: .5; }
-.mm-node-top { min-width: 0; align-self: center; }
-.mm-node-title {
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.2;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.mm-node-meta { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--mm-muted); font-size: 12px; line-height: 1.35; white-space: nowrap; }
-.mm-node-meta .mm-by, .mm-node-meta .mm-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mm-node-meta:first-child .mm-status { margin-inline-start: auto; }
-.mm-node-meta .mm-status { width: 14px; height: 14px; }
-.mm-node-meta .mm-status svg { width: 12px; height: 12px; margin: 0; }
-.mm-node:is(.p-working,.p-failed,.p-lead,.p-member) .mm-state { color: var(--mm-phase-text); }
-.mm-toolbar .mm-path-focus[aria-pressed="true"] { color: var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 12%, var(--mm-panel)); }
-.mm-toolbar .mm-minimap {
-  width: 144px;
-  height: 42px;
-  padding: 0;
-  background: var(--mm-bg);
-  border: 1px solid var(--mm-line-strong);
-  cursor: crosshair;
-  overflow: hidden;
-}
-.mm-minimap svg { display: block; width: 100%; height: 100%; }
-@media (min-width: 411px) and (max-width: 520px) {
-  .mm-toolbar .mm-minimap { order: 2; width: 105px; }
-  .mm-toolbar:has(.mm-minimap) .mm-find { flex-basis: 218px; }
-}
-@media (min-width: 521px) {
-  .mm-toolbar .mm-find { flex-basis: 224px; }
-}
-.mm-minimap:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
-.mm-minimap path { fill: none; stroke: var(--mm-faint); stroke-width: .8; vector-effect: non-scaling-stroke; }
-.mm-minimap rect { fill: var(--mm-faint); }
-.mm-minimap rect.sel { fill: var(--mm-accent); }
-.mm-minimap rect.mm-minimap-viewport {
-  fill: color-mix(in srgb, var(--mm-accent) 12%, transparent);
-  stroke: var(--mm-accent);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-}
+.mm-node:focus-visible { outline-offset: 2px; }
+.mm-node.sel { border-color: var(--mm-ink); box-shadow: 0 0 0 1.5px var(--mm-ink); }
+.mm-node.dim:not(:hover, :focus-visible), .mm-group-box.dim, .mm-group-box:not(.dim) .mm-cell.dim:not(:hover, :focus-visible) { opacity: .35; }
+.mm-node-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.mm-node-title { font-size: 13px; font-weight: 600; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mm-node:is(.p-pending, .p-blocked) .mm-node-title { font-weight: 500; }
+.mm-node-meta { display: flex; gap: 6px; min-width: 0; overflow: hidden; color: var(--mm-muted); font-size: 11.5px; line-height: 16px; white-space: nowrap; }
+.mm-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mm-state { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mm-node-meta .mm-state { margin-left: auto; }
+:is(.p-working, .p-failed, .p-lead, .p-member) > .mm-state, :is(.p-working, .p-failed, .p-lead, .p-member) .mm-node-meta .mm-state { color: var(--mm-phase-text); font-weight: 600; }
+.mm-new { position: absolute; top: -8px; right: 8px; padding: 0 6px; border-radius: 4px; background: var(--mm-ink); color: var(--mm-panel); font-size: 10.5px; font-weight: 600; line-height: 15px; }
+
+/* 같은 모양의 갈래를 묶은 표 */
+.mm-group-row { display: grid; align-items: stretch; height: 28px; border-top: 1px solid var(--mm-line); font-size: 12.5px; }
+.mm-group-head { height: 32px; border-top: 0; align-items: center; color: var(--mm-muted); font-size: 11.5px; }
+.mm-group-head > :not(.mm-new) { padding-inline: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-group-head b { color: var(--mm-ink); font-weight: 600; }
+.mm-group-head .mm-group-name { grid-column: 1 / -1; }
+.mm-group-label { align-self: center; padding-inline: 10px 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-group-row:not(:has(.mm-cell:not(.dim))) .mm-group-label { opacity: .35; }
+.mm-group-label.is-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--mm-ink); vertical-align: 1px; }
+.mm-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 8px; text-align: left; color: var(--mm-muted); font-size: 11.5px; scroll-margin: 40px 12px 40px 180px; }
+.mm-cell:is(.p-working, .p-failed, .p-lead, .p-member) { background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); }
+.mm-cell:hover { background: var(--mm-sunken); }
+.mm-cell.sel { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 5px; }
+.mm-cell .mm-by + .mm-state { margin-left: auto; }
+.mm-cell-title { flex: 1; min-width: 0; color: var(--mm-ink); font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-group-fold { display: block; width: 100%; height: 28px; border-top: 1px solid var(--mm-line); color: var(--mm-muted); font-size: 11.5px; font-weight: 600; }
+.mm-group-fold:hover { background: var(--mm-sunken); color: var(--mm-ink); }

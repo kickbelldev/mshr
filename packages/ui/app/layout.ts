@@ -8,18 +8,24 @@
  * 4. 세로 위치: 이웃 가운데로 끌어당기되 겹치지 않게. 그래서 갈라지는 가지가 부모를 중심으로 펼쳐진다.
  * 5. 간선: 층 사이에서 직각으로 꺾는다. 분기나 합류는 모으고, 무관한 간선은 서로 다른 줄로 보낸다.
  *
- * 입력 순서가 같은 층 안 순서의 출발점이다: 시작 시각 순으로 주면 먼저 돈 노드가 위에 온다.
+ * 입력 순서가 같은 층 안 순서의 출발점이다: 계획에 적힌 순서로 주면 나중에 추가한 노드가 뒤에 온다.
+ * 칸마다 크기가 다를 수 있다. 같은 층의 칸은 층이 시작하는 쪽에 맞춘다.
  */
 
 export interface LayoutInput {
   id: string;
   needs: string[];
+  /** 이 칸의 크기. 없으면 LayoutOptions의 nodeWidth·nodeHeight. */
+  width?: number;
+  height?: number;
 }
 
 export interface Box {
   id: string;
   x: number;
   y: number;
+  width: number;
+  height: number;
   layer: number;
 }
 
@@ -53,7 +59,7 @@ export interface LayoutOptions {
   radius?: number;
 }
 
-type Item = { id: string; dummy: boolean; layer: number; h: number; up: string[]; down: string[] };
+type Item = { id: string; dummy: boolean; layer: number; deep: number; h: number; up: string[]; down: string[] };
 
 function dependencies(nodes: LayoutInput[]) {
   const ids = new Set(nodes.map((n) => n.id));
@@ -76,7 +82,7 @@ function dependencies(nodes: LayoutInput[]) {
   return { layerOf, needs };
 }
 
-/** 지도와 단계 목록에서 같은 최장 경로를 기준으로 층을 정한다. */
+/** 뿌리에서의 최장 경로로 층을 정한다. */
 export function layersOf(nodes: LayoutInput[]): Map<string, number> {
   return dependencies(nodes).layerOf;
 }
@@ -119,16 +125,22 @@ function routeGap(layer: Item[], items: Map<string, Item>, y: Map<string, number
 
 export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   const right = (o.direction ?? "right") === "right";
-  // 깊이 축으로 노드가 차지하는 길이와, 옆 축으로 차지하는 길이
-  const deep = right ? o.nodeWidth : o.nodeHeight;
-  const side = right ? o.nodeHeight : o.nodeWidth;
   // (깊이, 옆) → 화면 좌표
   const at = (d: number, c: number) => (right ? `${d},${c}` : `${c},${d}`);
   const { layerOf, needs } = dependencies(nodes);
 
   // 2. 항목과 빈 점
   const items = new Map<string, Item>();
-  for (const n of nodes) items.set(n.id, { id: n.id, dummy: false, layer: layerOf.get(n.id)!, h: side, up: [], down: [] });
+  // 깊이 축으로 층이 차지하는 길이: 그 층에서 가장 큰 칸
+  const layerDeep: number[] = [];
+  for (const n of nodes) {
+    const width = n.width ?? o.nodeWidth;
+    const height = n.height ?? o.nodeHeight;
+    const layer = layerOf.get(n.id)!;
+    const deep = right ? width : height;
+    items.set(n.id, { id: n.id, dummy: false, layer, deep, h: right ? height : width, up: [], down: [] });
+    layerDeep[layer] = Math.max(layerDeep[layer] ?? 0, deep);
+  }
   const chains: Item[][] = [];
   for (const n of nodes) {
     for (const dep of needs.get(n.id)!) {
@@ -137,7 +149,7 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
       const path = [a];
       let prev = a;
       for (let l = a.layer + 1; l < b.layer; l++) {
-        const d: Item = { id: `~${dep}>${n.id}@${l}`, dummy: true, layer: l, h: 2, up: [prev.id], down: [] };
+        const d: Item = { id: `~${dep}>${n.id}@${l}`, dummy: true, layer: l, deep: layerDeep[l]!, h: 2, up: [prev.id], down: [] };
         prev.down.push(d.id);
         items.set(d.id, d);
         path.push(d);
@@ -242,11 +254,11 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   }
 
   const minY = Math.min(0, ...[...items.values()].map((it) => y.get(it.id)! - half(it)));
-  const maxY = Math.max(side, ...[...items.values()].map((it) => y.get(it.id)! + half(it)));
+  const maxY = Math.max(0, ...[...items.values()].map((it) => y.get(it.id)! + half(it)));
   const layerStart = [o.pad];
   const routes = layers.slice(0, -1).map((layer, i) => {
     const route = routeGap(layer, items, y, o.layerGap);
-    layerStart.push(layerStart[i]! + deep + route.gap);
+    layerStart.push(layerStart[i]! + layerDeep[i]! + route.gap);
     return route;
   });
 
@@ -254,19 +266,22 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   for (const n of nodes) {
     const it = items.get(n.id)!;
     const d = layerStart[it.layer]!;
-    const c = o.pad + y.get(n.id)! - minY - side / 2;
-    boxes.set(n.id, { id: n.id, layer: it.layer, x: right ? d : c, y: right ? c : d });
+    const c = o.pad + y.get(n.id)! - minY - half(it);
+    boxes.set(n.id, {
+      id: n.id, layer: it.layer, x: right ? d : c, y: right ? c : d,
+      width: right ? it.deep : it.h, height: right ? it.h : it.deep,
+    });
   }
 
   // 간선: 출발 노드 끝(오른쪽·아래) → 빈 점들(그 층을 곧게 지난다) → 도착 노드 앞(왼쪽·위). 좌표는 (깊이, 옆)
   const center = (id: string) => o.pad + y.get(id)! - minY;
   const edges: Edge[] = chains.map((path) => {
     const source = path[0]!;
-    let d = `M${at(layerStart[source.layer]! + deep, center(source.id))}`;
+    let d = `M${at(layerStart[source.layer]! + source.deep, center(source.id))}`;
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1]!;
       const b = path[i]!;
-      const px = layerStart[a.layer]! + deep;
+      const px = layerStart[a.layer]! + layerDeep[a.layer]!;
       const qx = layerStart[b.layer]!;
       const py = center(a.id);
       const qy = center(b.id);
@@ -279,12 +294,12 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
         const r = Math.min(o.radius ?? 8, Math.abs(qy - py) / 2, mx - px, qx - mx - arrowLength);
         d += ` L${at(mx - r, py)} Q${at(mx, py)} ${at(mx, py + dir * r)} L${at(mx, qy - dir * r)} Q${at(mx, qy)} ${at(mx + r, qy)} L${at(qx, qy)}`;
       }
-      if (b.dummy) d += ` L${at(qx + deep, qy)}`;
+      if (b.dummy) d += ` L${at(qx + b.deep, qy)}`;
     }
     return { from: source.id, to: path.at(-1)!.id, d };
   });
 
-  const length = layerStart.at(-1)! + deep + o.pad;
+  const length = layerStart.at(-1)! + (layerDeep.at(-1) ?? 0) + o.pad;
   const breadth = o.pad * 2 + (maxY - minY);
   return { width: right ? length : breadth, height: right ? breadth : length, boxes, edges };
 }
