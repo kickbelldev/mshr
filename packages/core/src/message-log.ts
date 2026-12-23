@@ -1,0 +1,121 @@
+import type { TimedEvent } from "./events.js";
+import type { NodeState } from "./state.js";
+
+/**
+ * 에이전트끼리 주고받은 말의 상태. 이벤트(message, answer, hand-back, seen)를 재생해 만든다. 보내고 읽는 규칙은 talk.ts.
+ *
+ * 주소는 작업(노드) id다: 에이전트는 자기가 쥔 배정으로만 말하고 듣는다. from, to가 없으면 리드.
+ * 질문의 답을 기다리는 쪽과 답할 쪽은 그때의 배정(token)으로 못박는다. 그래서 다음은 기록 없이 상태에서 나온다:
+ * - 답할 배정이 끝나면(또는 처음부터 없으면) 질문은 리드에게 넘어간다 (forLead).
+ * - 물어본 배정이 끝나면 질문도 닫힌다. 답을 받을 때까지 작업을 돌려놓은 질문(handedBack)만 배정 없이 남는다.
+ */
+export interface Message {
+  id: string;
+  ts: string;
+  /** 보낸 작업. 없으면 리드. */
+  from?: string;
+  fromToken?: string;
+  /** 받는 작업들. 없으면 리드. */
+  to?: string[];
+  /** 사용자가 정할 일이라 리드가 사용자에게 물어야 하는 질문. */
+  user?: true;
+  question: boolean;
+  text: string;
+  answer?: { text: string; by?: string; ts: string };
+  /** 아직 답이 필요한 질문. */
+  open: boolean;
+  /** 리드가 읽거나 답할 것. */
+  forLead: boolean;
+  /** 답이 올 때까지 이 작업을 아무에게도 다시 맡기지 않는다. */
+  handedBack?: true;
+  /** 질문에 답할 배정. */
+  toToken?: string;
+  /** 보낸 때와, 리드의 몫이 된 때의 이벤트 위치. */
+  index: number;
+  leadIndex?: number;
+  /** 이 말(내가 물은 것이면 그 답)을 읽은 배정. */
+  seen: Set<string>;
+}
+
+type Nodes = ReadonlyMap<string, NodeState>;
+
+const holds = (nodes: Nodes, id: string | undefined, token: string | undefined) => {
+  const ns = id === undefined ? undefined : nodes.get(id);
+  return ns?.status === "claimed" && ns.claimToken === token;
+};
+
+/** 작업을 쥔 에이전트(클라이언트 서브에이전트나 멤버). 리드가 직접 쥔 노드는 리드에게 말하면 된다. */
+export const isWorker = (ns: NodeState | undefined): boolean =>
+  ns?.status === "claimed" && (ns.claimClient !== undefined || ns.claimedBy !== undefined);
+
+export class MessageLog {
+  messages: Message[] = [];
+  /** 배정(token)이 시작된 이벤트 위치. */
+  readonly claimedAt = new Map<string, number>();
+  /** 지금까지 쓴 번호. 계획을 바꿔도 이어 간다: 지난 계획의 질문에 늦게 온 답이 새 질문에 붙지 않게. */
+  count = 0;
+
+  /** 노드 상태에 이벤트를 적용한 뒤에 부른다. */
+  observe(e: TimedEvent, index: number, nodes: Nodes): void {
+    switch (e.type) {
+      case "plan":
+        this.messages = [];
+        this.claimedAt.clear();
+        return;
+      case "claim":
+        if (holds(nodes, e.id, e.token)) this.claimedAt.set(e.token, index);
+        break;
+      case "message": {
+        this.count++;
+        const asked = e.question && e.to?.length === 1 ? nodes.get(e.to[0]!) : undefined;
+        const toToken = isWorker(asked) ? asked!.claimToken : undefined;
+        const forLead = !e.to || (e.question === true && toToken === undefined);
+        this.messages.push({
+          id: e.message, ts: e.ts, index, text: e.text, question: e.question === true, open: e.question === true, forLead, seen: new Set(),
+          ...(e.from !== undefined ? { from: e.from, fromToken: e.token } : {}),
+          ...(e.to ? { to: e.to } : {}),
+          ...(e.user ? { user: true } : {}),
+          ...(toToken !== undefined ? { toToken } : {}),
+          ...(forLead ? { leadIndex: index } : {}),
+        });
+        break;
+      }
+      case "answer": {
+        const m = this.find(e.message);
+        if (m?.open) Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...(e.by !== undefined ? { by: e.by } : {}) } });
+        break;
+      }
+      case "hand-back": {
+        const m = this.find(e.message);
+        if (m?.open && m.fromToken === e.token) m.handedBack = true;
+        break;
+      }
+      case "seen":
+        for (const id of e.messages) this.find(id)?.seen.add(e.token);
+        break;
+      default:
+        break;
+    }
+    const rerun = e.type === "patch" ? new Set(e.force) : undefined;
+    for (const m of this.messages) {
+      if (!m.open) continue;
+      if (!holds(nodes, m.from, m.fromToken) && !(m.handedBack && !rerun?.has(m.from!) && waiting(nodes.get(m.from!)))) {
+        m.open = false;
+      } else if (!m.forLead && !holds(nodes, m.to![0], m.toToken)) {
+        Object.assign(m, { forLead: true, leadIndex: index });
+      }
+    }
+  }
+
+  private find(id: string): Message | undefined {
+    return this.messages.find((m) => m.id === id);
+  }
+}
+
+/** 돌려놓은 작업이 아직 다시 시작되지 않았는가. */
+const waiting = (ns: NodeState | undefined) => ns?.status === "ready" || ns?.status === "pending";
+
+/** 돌려놓고 답을 기다리는 작업인가. 답이 올 때까지 맡기지 않는다. */
+export function awaitsAnswer(state: { messages: readonly Message[] }, id: string): boolean {
+  return state.messages.some((m) => m.open && m.handedBack && m.from === id);
+}

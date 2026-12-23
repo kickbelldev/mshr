@@ -110,8 +110,10 @@ function finish(p: Input, t: { id: string; claim: string }, r: { outcome: string
     try: async () => {
       let why = \`T3 agent step failed: \${String(r.reason)}\`;
       if (r.outcome === "done") {
+        const record = () => runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
         try {
-          await runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
+          // The first done can be held back once to show messages the thread never read; the same call then goes through.
+          await record().catch(record);
           return false;
         } catch (e) {
           why = \`the thread ended without recording the node, and recording its reply was refused: \${String(e)}\`;
@@ -167,18 +169,19 @@ function summary(value: unknown): string {
 
 export default workflow(
   "${WORKFLOW_NAME}",
-  { version: 2, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed" } },
+  { version: 2, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed", question: "mshr worker question" } },
   Effect.fn(function* (p: Input) {
     const graph = p.graph ?? "main";
     yield* title(\`mshr \${graph} · \${p.root}\`);
     if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit > 0)) return yield* stop("limit must be a positive integer");
     yield* step("run", { returns: Schema.String }, msh(p, ["run"]));
     for (let round = 1; round <= MAX_ROUNDS; round++) {
-      const { reason, failedRequired } = yield* step(\`wait/\${round}\`, {
-        returns: Schema.Struct({ reason: Schema.String, failedRequired: Schema.Array(Schema.String) }),
+      const { reason, failedRequired, questions } = yield* step(\`wait/\${round}\`, {
+        returns: Schema.Struct({ reason: Schema.String, failedRequired: Schema.Array(Schema.String), questions: Schema.Array(Schema.String) }),
       }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), (out) => {
-        const { reason, failedRequired } = JSON.parse(out);
-        return { reason, failedRequired };
+        const { reason, failedRequired, messages } = JSON.parse(out);
+        const questions = (messages ?? []).filter((m: any) => m.question).map((m: any) => \`\${m.from} asks: \${m.text} (\${m.answer})\`);
+        return { reason, failedRequired, questions };
       }));
       if (reason === "done") return "all nodes finished";
       // long-claim: another lead's subagent holds the node; this workflow settles its own claims in the round that made them.
@@ -191,6 +194,17 @@ export default workflow(
           kind: "failed",
         });
         if (Option.isNone(answer) || answer.value.choice !== "continue") return yield* stop("a node failed");
+        continue;
+      }
+      if (reason === "message") {
+        // There is no lead to answer here, so the person does. A message that needs no answer does not hold the run.
+        if (questions.length === 0) continue;
+        const answer = yield* ask(\`question/\${round}\`, {
+          title: \`Questions in \${p.root} (graph \${graph}): \${questions.join("; ")}. Run the msh answer command from that project, then continue.\`,
+          choices: ["continue", "stop"],
+          kind: "question",
+        });
+        if (Option.isNone(answer) || answer.value.choice !== "continue") return yield* stop("a worker's question was not answered");
         continue;
       }
       if (reason !== "agent") return yield* stop(\`msh wait stopped: \${reason}\`);

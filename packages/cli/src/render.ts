@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, leadMessages, mshCommand, waitsOn, type Inbox, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -14,12 +14,15 @@ const MARK: Record<NodeStatus, string> = {
 
 export function statusJson(state: GraphState) {
   const approvals = pendingApprovals(state);
+  const questions = leadMessages(state);
   return {
     planId: state.planId,
     ...(state.stopped ? { stopped: true } : {}),
     ...(state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {}),
     // 사용자에게 물을 것과, 답을 기록할 명령.
     ...(approvals.length ? { approvals } : {}),
+    // 에이전트가 리드에게 물은 것과, 답을 기록할 명령.
+    ...(questions.length ? { questions } : {}),
     nodes: Object.fromEntries(
       [...state.nodes].map(([id, ns]) => {
         const spec = state.graph?.nodes[id];
@@ -66,8 +69,10 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
-      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
+      let who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
       // 지시문이나 물음은 title이 없을 때만 이름을 대신한다.
+      const asked = state.messages.filter((m) => m.open && m.from === id);
+      if (asked.length) who += `${who ? ", " : ""}waiting for an answer from ${[...new Set(asked.map((m) => waitsOn(m) === "lead" ? "the lead" : waitsOn(m) === "user" ? "the user" : waitsOn(m)))].join(", ")}`;
       detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");
     }
     else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
@@ -82,7 +87,32 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `✗ reshape [${key}]: ${oneLine(reason, 200)}`);
   const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
-  return [header, ...stopped, ...(budget ? [budget] : []), ...rows, ...reshapeFailures, ...pendingApprovals(state, graph).flatMap(renderApproval)].join("\n");
+  return [header, ...stopped, ...(budget ? [budget] : []), ...rows, ...reshapeFailures, ...pendingApprovals(state, graph).flatMap(renderApproval), ...leadMessages(state, Infinity, graph).flatMap(renderLeadMessage)].join("\n");
+}
+
+/** 에이전트가 리드에게 한 말. */
+export function renderLeadMessage(m: LeadMessage): string[] {
+  if (!m.question) return [`message from ${m.from} (${m.id}): ${m.text}`];
+  const why = m.user ? "ask the user this, then pass on what they answered"
+    : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
+  return [`question from ${m.from} (${m.id}): ${m.text}`, `  ${why}: ${m.answer}${m.handedBack ? `  (${m.from} is on hold and is handed out again after the answer)` : ""}`];
+}
+
+/** 작업자에게 보여 줄 명령. 작업자의 셸은 다른 폴더나 다른 MSHR_GRAPH에 있을 수 있어 -C와 -g를 박는다. */
+export const workerCommand = (store: Store, args: string) => mshCommand(args, store.graph ?? "main", store.root);
+
+/** 서브에이전트의 msh inbox. claim: 답 명령에 넣을 배정. */
+export function renderInbox(store: Store, box: Inbox, claim: string): string {
+  const lines: string[] = [];
+  for (const m of [...box.items, ...box.unanswered]) {
+    if (m.kind === "answer") lines.push(`answer from ${m.from} to your question "${oneLine(m.asked ?? "")}" (${m.id}):`, m.text);
+    else lines.push(`${m.kind} from ${m.from} (${m.id}):`, m.text);
+    if (m.kind === "question") lines.push(`  it is waiting for you: ${workerCommand(store, `answer ${m.id} "..." --claim ${claim}`)}`);
+  }
+  if (lines.length === 0) lines.push("no new messages");
+  if (box.waitingFor.length) lines.push(`still unanswered: ${box.waitingFor.map((w) => `${w.id} (asked ${w.on})`).join(", ")}. wait for it: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`);
+  if (box.working.length) lines.push(`being worked on now: ${box.working.map((w) => (w.title ? `${w.id} (${oneLine(w.title)})` : w.id)).join(", ")}`);
+  return lines.join("\n");
 }
 
 /** 사용자에게 물을 말 전체와 답을 기록할 명령. */
@@ -108,6 +138,7 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
   if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
   if (task.earlierWorker) lines.push(`stop first: ${stopEarlierWorker(task.earlierWorker)}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
+  if (task.messages) lines.push("messages about this step:", ...task.messages.flatMap((m) => m.split("\n").map((l) => `  ${l}`)));
   if (task.upstream.length > 0) {
     lines.push("upstream:");
     for (const u of task.upstream) {

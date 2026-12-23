@@ -99,12 +99,22 @@ When `msh wait` lists `waiting for the user`, ask the user that question with wh
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 
+### Answer your workers
+
+Workers talk through msh while they work: they ask you, ask each other, and tell each other what changed. The user talks only to you. When `msh wait` reports `a worker has a message for you`, read it in the status below:
+
+- `question from <step>`: answer it with the printed `msh answer <id> "..."`. If it says to ask the user, or the decision is theirs (scope, product behavior, anything hard to undo), ask the user first and pass on what they said. Never invent their answer. Other work goes on, so keep running `msh wait` while they decide.
+- `message from <step>`: it needs no answer. Act on it if it changes the plan.
+
+If a step that asked is on hold (its worker put it back), your answer makes it ready again, and its next worker gets the question and the answer. To tell a worker something yourself, use `msh tell <step> "..."` (or `all`). It reads messages between steps of its work and before `msh done` at the latest. A step that has not started gets them in its prompt.
+
 ### Continue until the graph finishes
 
 | Wait result | Lead action |
 |---|---|
 | `agent node ready` | Dispatch ready nodes as above. |
 | `the user's approval is needed` | Ask the user and record the answer as above. |
+| `a worker has a message for you` | Answer the question or read the message as above. |
 | `a node failed` | Inspect `msh show <id> --log` and correct the responsible node in this graph. |
 | `still running (timeout)` | Call `msh wait` again. Set `--timeout <sec>` to fit the shell tool's limit. |
 | `a subagent has held its node for a long time` | Check that subagent in your client. If it is still working, call `msh wait` again. If it ended, complete its assignment with the original command, or put it back with its `releaseCommand`. |

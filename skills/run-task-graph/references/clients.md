@@ -34,6 +34,24 @@ msh cannot see whether a subagent is still alive, so `msh wait` reports a node i
 
 If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from the original assignment: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
 
+### Talking while they work
+
+Each prompt also carries the commands to talk, with the same `-C`, `-g` and `--claim`:
+
+| Worker command | What happens |
+|---|---|
+| `msh ask lead "..." --wait` | Wakes your `msh wait`. The worker gets your `msh answer`. |
+| `msh ask user "..." --wait` | The same, but you ask the user and pass on their answer. |
+| `msh ask <step> "..." --wait` | Goes to the worker on that step. If nobody works on it, or that worker ends without answering, it comes to you. |
+| `msh tell lead\|all\|<step> "..."` | No answer expected, for example "I renamed parse()". |
+| `msh inbox` | Unread messages, and which steps are being worked on now. |
+
+A worker cannot be interrupted: it sees a message at its next `msh inbox`, when it waits for an answer, or when `msh done` holds it back once to show unread messages. Two workers that wait for each other both get the other's question, so they do not lock up.
+
+`--wait` returns after 90 seconds so it fits a shell tool's limit, and the worker can wait again. If the answer takes long, the worker can put its step back with `msh hand-back`. The node then stays out of `msh next` until you answer, and its next worker starts with the question and the answer. If a worker ended while its question was open, answer it, then continue that worker in your client or run its `releaseCommand` and hand the node out again.
+
+Headless runners (`runner: claude` or `codex`) cannot use these commands.
+
 ### When a node is taken back from a running subagent
 
 `msh rerun`, `msh patch` and other edits, or a changed upstream result, can end an assignment while its subagent is still working. msh refuses that subagent's late `msh done`, but it cannot stop the subagent, which keeps changing files. The edit command names these nodes at once, and the next claim of the node returns `stopFirst`. Before you start the new subagent, stop the old one with your client's own control (in Claude Code, `TaskStop` with the ID the Agent call returned). If your client cannot stop it, wait for it to end. A node you put back with `releaseCommand` gets no such notice, so stop a live subagent before you release its node.
@@ -58,7 +76,7 @@ Call **invoke_subagent** once with a `Subagents` array. For each task, add one e
 
 ## T3 Code
 
-Inside a T3 Code thread, nodes go to T3 Code's own delegated threads instead of your provider's subagents: call the `delegate_task` tool (of the `t3-code` MCP server) once per task with `dispatch.arguments` as given, all in one turn. Each child runs as a tab beside your thread, and T3 Code wakes your thread when one finishes. So after delegating, **end your turn** instead of running `msh wait`; when you wake, run `msh next --all` again. Run `msh wait` only when no child is running. If `delegate_task` refuses a task, run its `releaseCommand` right away: no child will wake you for it, and `msh wait` would keep counting it as running. If a child ends without recording its node, finish it as above with the done or fail command from its task prompt.
+Inside a T3 Code thread, nodes go to T3 Code's own delegated threads instead of your provider's subagents: call the `delegate_task` tool (of the `t3-code` MCP server) once per task with `dispatch.arguments` as given, all in one turn. Each child runs as a tab beside your thread, and T3 Code wakes your thread when one finishes. So after delegating, **end your turn** instead of running `msh wait`; when you wake, run `msh next --all` again. Run `msh wait` only when no child is running. If `delegate_task` refuses a task, run its `releaseCommand` right away: no child will wake you for it, and `msh wait` would keep counting it as running. Your thread sleeps until a child ends, so children put their step back instead of waiting for you (`--hand-back`). `msh next --all` then shows the question. Answer it with `msh answer` and claim again. If a child ends without recording its node, finish it as above with the done or fail command from its task prompt.
 
 Normal claims return `tool`, `server` and `arguments` in each dispatch. The workflow driver adds `--workflow` to request the complete `selection` for its agent step. Children inherit your provider and model. `--provider <id>` (from `orchestrator_capabilities`, e.g. `codex`) runs them on another provider; for a provider instance without a known default model, also set `MSHR_T3_MODEL`. Children never get more permission than your thread, and their shells lack msh's environment, so each prompt also says how to run msh if it is not on their PATH. `msh connect t3code` installs nothing; it prints this guide. If the mshr MCP server is loaded, call `mshr_map` once so the run map shows in your thread.
 

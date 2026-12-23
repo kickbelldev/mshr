@@ -114,7 +114,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
  * 거절된 위임에는 깨울 자식이 없고 msh wait는 그 배정을 진행 중으로 본다. 그래서 거절된 노드는 바로 돌려놓는다.
  */
 export const waitHint =
-  "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
+  "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running. If a child ended with a question, its node is back in the graph: answer it with the msh answer command shown by msh next --all, then claim again.";
 
 export const guide = clientGuide(
   "t3code",
@@ -140,6 +140,7 @@ const connector: ClientConnector = {
   hint: (n) =>
     n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel.` : "Call delegate_task with dispatch.arguments as given.",
   waitHint,
+  leadSleeps: true,
 };
 
 export default connector;

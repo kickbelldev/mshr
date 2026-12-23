@@ -44,7 +44,7 @@ import { stringify as stringifyYaml } from "yaml";
 import { editOps } from "./edits.js";
 import { needId, UsageError } from "./input.js";
 import { planCommand } from "./plan.js";
-import { oneLine, renderApproval, renderMermaid, renderStatus, statusJson } from "./render.js";
+import { oneLine, renderApproval, renderLeadMessage, renderMermaid, renderStatus, statusJson } from "./render.js";
 import { memberAdapters, throttledReconcile } from "./members.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
@@ -240,10 +240,12 @@ export const graphCommands: Record<string, CommandHandler> = {
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, waitingForSlot, signals, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, signals, messages, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
+        // 답이 필요한 질문은 상태 표에 늘 나온다. 여기서는 새로 온 알림만 보탠다.
+        const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `\n${l}`).join("");
         const slot = waitingForSlot.length ? `\nready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
-        out(`${reasonText(reason)}${slot}${sig ? `\n${sig}` : ""}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, ...statusJson(state) });
+        out(`${reasonText(reason)}${slot}${sig ? `\n${sig}` : ""}${told}\n${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...statusJson(state) });
         return 0;
       }
       await sleep(200);
@@ -413,6 +415,8 @@ function reasonText(reason: string): string {
       return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
     case "approval":
       return "the user's approval is needed (see below)";
+    case "message":
+      return "a worker has a message for you (see below)";
     case "done":
       return "all nodes finished";
     case "stopped":

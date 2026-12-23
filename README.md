@@ -91,6 +91,8 @@ msh wait             # agent 노드 준비, 실패, 완료 때 돌아온다
 msh next             # agent 노드 받기
 msh done review --claim <token> --summary "..."   # msh next가 출력한 명령
 msh run && msh wait  # 코드 수정 후 다시: 바뀐 노드만 실행
+msh answer m1 "..."   # 일하는 에이전트가 물은 것에 답하기 (msh wait가 질문과 명령을 보여 준다)
+msh tell all "..."    # 일하는 에이전트들에게 알리기
 msh stop             # 돌고 있는 것을 모두 멈춘다. msh run으로 이어 간다 (노드 하나만: msh stop test)
 msh status           # 노드마다 한 줄
 msh resume           # 현재 그래프의 인계 정보와 다음 행동

@@ -2,6 +2,8 @@ import { overBudget } from "./budget.js";
 import { mshCommand } from "./commands.js";
 import { mapSnapshot } from "./map.js";
 import { blockingPaths } from "./phase.js";
+import { awaitsAnswer } from "./message-log.js";
+import { leadMessages } from "./talk.js";
 import { hasStarted } from "./state.js";
 import type { Store } from "./store.js";
 import { runOutcome } from "./wait.js";
@@ -39,7 +41,8 @@ export function resumeGraph(store: Store) {
   }
   if (reached && outcome !== "done") suggest("check headless agent budget", "budget");
   if (outstanding.some(n => n.phase === "member")) suggest("reconcile member availability", "org", true);
-  if (outstanding.some(n => n.phase === "lead")) suggest("claim ready work", "next", true);
+  for (const m of leadMessages(state)) suggest(`${m.user ? "ask the user, then answer" : "answer"} ${m.from}'s question: ${m.text}`, `answer ${m.id} "..."`, true);
+  if (outstanding.some(n => n.phase === "lead" && !awaitsAnswer(state, n.id))) suggest("claim ready work", "next", true);
   for (const n of outstanding) {
     if (n.phase === "user") suggest("ask the user, then record their answer", `show ${n.id}`);
   }

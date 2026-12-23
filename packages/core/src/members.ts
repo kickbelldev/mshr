@@ -1,3 +1,4 @@
+import { awaitsAnswer } from "./message-log.js";
 import { mshCommand } from "./commands.js";
 import { transition } from "./assign.js";
 import { alive, canMove, editMembers, heldBy, loadMembers, type MemberInfo, type Members } from "./session.js";
@@ -20,7 +21,7 @@ export function memberWork(state: GraphState, m: { name: string; team: string; r
   for (const [id, node] of Object.entries(graph.nodes)) {
     if (!canTake(graph, node, m)) continue;
     const s = state.nodes.get(id)?.status ?? "pending";
-    if (s === "ready") ready.push(id);
+    if (s === "ready" && !awaitsAnswer(state, id)) ready.push(id);
     if (!isTerminal(s)) open.push(id);
   }
   return { ready, open };
@@ -236,7 +237,7 @@ export function orgSignals(state: GraphState, members: Members, touched: Touched
   const graph = state.graph;
   if (!graph) return [];
   const signals: Signal[] = [];
-  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id);
+  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id).filter((id) => !awaitsAnswer(state, id));
 
   const unassigned = ready.filter((id) => routeOf(graph, graph.nodes[id]!).kind === "lead");
   if (unassigned.length > 0) signals.push({ kind: "unassigned", nodes: unassigned });
@@ -329,6 +330,8 @@ function stuckAsks(state: GraphState, live: [string, MemberInfo][], now: number)
 function longClaims(state: GraphState, now: number): Signal[] {
   return [...state.nodes].flatMap(([node, ns]): Signal[] => {
     if (ns.status !== "claimed" || !ns.claimClient || !ns.claimedAt) return [];
+    // 리드의 답을 기다리는 중이면 오래 걸리는 까닭을 이미 안다.
+    if (state.messages.some((m) => m.open && m.forLead && m.from === node)) return [];
     const age = now - Date.parse(ns.claimedAt);
     if (!(age >= LONG_CLAIM_MS)) return [];
     const level = Math.floor(Math.log2(age / LONG_CLAIM_MS));

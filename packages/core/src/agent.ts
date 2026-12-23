@@ -1,4 +1,6 @@
 import { reviewKeyMatches } from "./cache-reuse.js";
+import { awaitsAnswer } from "./message-log.js";
+import { briefing, readInbox, type Inbox } from "./talk.js";
 import { limitSummary } from "./summary-limit.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
@@ -33,6 +35,8 @@ export interface AgentTask {
   role?: string;
   /** 팀이 책임지는 파일. */
   owns?: string[];
+  /** 시작하기 전에 이 작업에 온 말과, 앞선 작업자가 묻고 받은 답 (talk.ts). */
+  messages?: string[];
   /** 이 배정의 token. msh done/fail에 --claim으로 넘긴다 (claim했을 때만). */
   claim?: string;
   /** 멤버 worktree를 맞출 때 버린 지난 작업의 흔적을 남긴 커밋. */
@@ -92,6 +96,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const id = [...state.nodes].find(
       ([nid, ns]) =>
         ns.status === "ready" &&
+        !awaitsAnswer(state, nid) &&
         (only === undefined || nid === only) &&
         (who ? canTake(graph, graph.nodes[nid]!, who) : (only !== undefined && client === undefined) || routeOf(graph, graph.nodes[nid]!).kind === "lead"),
     )?.[0];
@@ -133,6 +138,7 @@ export function viewTask(store: Store, id: string, viewer?: Caller): { task: Age
 export function describeTask(state: GraphState, id: string, store?: Store): AgentTask | null {
   const node = state.graph?.nodes[id];
   if (!node || node.agent === undefined) return null;
+  const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
   {
     return {
@@ -141,6 +147,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
       planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
+      ...(messages.length ? { messages } : {}),
       ...(node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {}),
       ...(node.role ? { role: node.role } : {}),
       ...(resultSpec(node) ? { result: resultSpec(node) } : {}),
@@ -183,6 +190,8 @@ export type CompleteOptions = Claim & {
 export interface CompleteResult {
   /** 쥔 쪽 작업 공간을 본 트리에 반영하지 못해 노드를 실패로 기록했을 때 그 이유. */
   failed?: string;
+  /** 읽지 않은 말이 있어 아직 끝내지 않았다. 읽은 것으로 적었으니 다시 done하면 끝난다. */
+  unread?: Inbox;
 }
 
 /**
@@ -297,6 +306,11 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const takingOver = "takeover" in c;
     const token = "token" in c ? c.token : randomUUID();
     const ns0 = state.nodes.get(id)!;
+    if (!takingOver) {
+      // 다른 에이전트의 질문이나 바뀐 약속을 못 본 채 끝내지 않게 한 번 막는다.
+      const inbox = readInbox(store, token);
+      if (inbox.items.length > 0) return { unread: inbox };
+    }
     let files: string[] | undefined;
     if (!takingOver && ns0.claimWorkspace) {
       const share = sharePaths(state.graph!);
@@ -333,7 +347,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     after = { node, by: takingOver ? undefined : ns0.claimedBy };
     return {};
   });
-  if (outcome.failed || !after) return outcome;
+  if (outcome.failed || outcome.unread || !after) return outcome;
   const { node, by } = after;
   if (node.askedBy && node.role) addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}\nA from ${by ?? "lead"}: ${summary}`, by ?? "lead");
   return {};

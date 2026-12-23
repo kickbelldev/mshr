@@ -1,5 +1,8 @@
 import { parseArgs } from "node:util";
 
+/** 서브에이전트가 답을 한 번에 기다리는 시간. 클라이언트 셸 도구의 기본 제한(보통 2분)보다 짧게 둔다. */
+export const TALK_WAIT_SECONDS = 90;
+
 /** msh의 옵션. CLI와 MCP 서버가 같은 정의로 인자를 읽는다. */
 export const CLI_OPTIONS = {
   help: { type: "boolean", short: "h" },
@@ -52,6 +55,7 @@ export const CLI_OPTIONS = {
   session: { type: "string" },
   plan: { type: "string" },
   claim: { type: "string" },
+  "hand-back": { type: "boolean" },
   "corrupt-worker": { type: "boolean" },
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
@@ -107,6 +111,7 @@ export function waitBudgetMs(argv: string[]): number {
   if (command === "wait") return own(60);
   if (command === "work") return own(120);
   if (command === "ask" && values.wait) return own(600);
+  if (command === "inbox" && values.wait) return own(TALK_WAIT_SECONDS);
   return 60_000;
 }
 

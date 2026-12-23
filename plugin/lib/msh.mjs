@@ -855,12 +855,12 @@ var require_parse = __commonJS({
       }
       return depth;
     };
-    var analyzeRepeatedExtglob = (body, options) => {
+    var analyzeRepeatedExtglob = (body2, options) => {
       if (options.maxExtglobRecursion === false) {
         return { risky: false };
       }
       const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants2.DEFAULT_MAX_EXTGLOB_RECURSION;
-      const branches = splitTopLevel(body).map((branch) => branch.trim());
+      const branches = splitTopLevel(body2).map((branch) => branch.trim());
       if (branches.length > 1) {
         if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
           return { risky: true };
@@ -1031,8 +1031,8 @@ var require_parse = __commonJS({
       };
       const extglobClose = (token) => {
         const literal = input.slice(token.startIndex, state.index + 1);
-        const body = input.slice(token.startIndex + 2, state.index);
-        const analysis = analyzeRepeatedExtglob(body, opts);
+        const body2 = input.slice(token.startIndex + 2, state.index);
+        const analysis = analyzeRepeatedExtglob(body2, opts);
         if ((token.type === "plus" || token.type === "star") && analysis.risky) {
           const safeOutput = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : void 0;
           const open = tokens[token.tokensIndex];
@@ -3113,10 +3113,10 @@ ${indent}`) + "'";
             literalFallback = true;
           };
         }
-        const body = foldFlowLines.foldFlowLines(`${start}${foldedValue}${end}`, indent, foldFlowLines.FOLD_BLOCK, foldOptions);
+        const body2 = foldFlowLines.foldFlowLines(`${start}${foldedValue}${end}`, indent, foldFlowLines.FOLD_BLOCK, foldOptions);
         if (!literalFallback)
           return `>${header}
-${indent}${body}`;
+${indent}${body2}`;
       }
       value = value.replace(/\n+/g, `$&${indent}`);
       return `|${header}
@@ -5132,13 +5132,13 @@ var require_stringifyDocument = __commonJS({
           contentComment = doc.contents.comment;
         }
         const onChompKeep = contentComment ? void 0 : () => chompKeep = true;
-        let body = stringify.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
+        let body2 = stringify.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
-          body += stringifyComment.lineComment(body, "", commentString(contentComment));
-        if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
-          lines[lines.length - 1] = `--- ${body}`;
+          body2 += stringifyComment.lineComment(body2, "", commentString(contentComment));
+        if ((body2[0] === "|" || body2[0] === ">") && lines[lines.length - 1] === "---") {
+          lines[lines.length - 1] = `--- ${body2}`;
         } else
-          lines.push(body);
+          lines.push(body2);
       } else {
         lines.push(stringify.stringify(doc.contents, ctx));
       }
@@ -7131,13 +7131,13 @@ var require_cst_scalar = __commonJS({
         case ">": {
           const he = source.indexOf("\n");
           const head = source.substring(0, he);
-          const body = source.substring(he + 1) + "\n";
+          const body2 = source.substring(he + 1) + "\n";
           const props = [
             { type: "block-scalar-header", offset, indent, source: head }
           ];
           if (!addEndtoBlockProps(props, end))
             props.push({ type: "newline", offset: -1, indent, source: "\n" });
-          return { type: "block-scalar", offset, indent, props, source: body };
+          return { type: "block-scalar", offset, indent, props, source: body2 };
         }
         case '"':
           return { type: "double-quoted-scalar", offset, indent, source, end };
@@ -7194,13 +7194,13 @@ var require_cst_scalar = __commonJS({
     function setBlockScalarValue(token, source) {
       const he = source.indexOf("\n");
       const head = source.substring(0, he);
-      const body = source.substring(he + 1) + "\n";
+      const body2 = source.substring(he + 1) + "\n";
       if (token.type === "block-scalar") {
         const header = token.props[0];
         if (header.type !== "block-scalar-header")
           throw new Error("Invalid block scalar header");
         header.source = head;
-        token.source = body;
+        token.source = body2;
       } else {
         const { offset } = token;
         const indent = "indent" in token ? token.indent : -1;
@@ -7212,7 +7212,7 @@ var require_cst_scalar = __commonJS({
         for (const key of Object.keys(token))
           if (key !== "type" && key !== "offset")
             delete token[key];
-        Object.assign(token, { type: "block-scalar", indent, props, source: body });
+        Object.assign(token, { type: "block-scalar", indent, props, source: body2 });
       }
     }
     function addEndtoBlockProps(props, end) {
@@ -9142,6 +9142,7 @@ var require_dist = __commonJS({
 
 // packages/cli/dist/argv.js
 import { parseArgs } from "node:util";
+var TALK_WAIT_SECONDS = 90;
 var CLI_OPTIONS = {
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
@@ -9193,6 +9194,7 @@ var CLI_OPTIONS = {
   session: { type: "string" },
   plan: { type: "string" },
   claim: { type: "string" },
+  "hand-back": { type: "boolean" },
   "corrupt-worker": { type: "boolean" },
   takeover: { type: "boolean" },
   graph: { type: "string", short: "g" },
@@ -9245,6 +9247,8 @@ function waitBudgetMs(argv) {
     return own(120);
   if (command === "ask" && values.wait)
     return own(600);
+  if (command === "inbox" && values.wait)
+    return own(TALK_WAIT_SECONDS);
   return 6e4;
 }
 var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
@@ -9254,143 +9258,6 @@ import { spawn as spawn3 } from "node:child_process";
 import { readFileSync as readFileSync25 } from "node:fs";
 import { resolve as resolve14 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-
-// packages/core/dist/terminal.js
-import { isAbsolute, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { execFileSync } from "node:child_process";
-var tmux = (args, input) => execFileSync("tmux", args, { encoding: "utf8", stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"], input });
-var tmuxAdapter = {
-  name: "tmux",
-  spawn({ group, name, cwd, command, env, unsetEnv }) {
-    const envArgs = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-    let exists = true;
-    try {
-      tmux(["has-session", "-t", `=${group}`]);
-    } catch {
-      exists = false;
-    }
-    const base = exists ? ["new-window", "-d", "-t", `=${group}:`, "-n", name] : ["new-session", "-d", "-s", group, "-n", name, "-x", "200", "-y", "50"];
-    const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
-    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, unsetPrefix(unsetEnv) + run]).trim();
-  },
-  send(target, text3) {
-    tmux(["send-keys", "-t", target, "-l", text3]);
-    execFileSync("sleep", ["0.3"]);
-    tmux(["send-keys", "-t", target, "Enter"]);
-  },
-  read(target, lines = 200) {
-    return tmux(["capture-pane", "-p", "-J", "-t", target, "-S", `-${lines}`]);
-  },
-  alive(target) {
-    try {
-      return tmux(["display-message", "-p", "-t", target, "#{pane_dead}"]).trim() === "0";
-    } catch (e) {
-      const err = String(e.stderr ?? e);
-      return !/can't find|no server running|no such (session|window|pane)/i.test(err);
-    }
-  },
-  close(target) {
-    try {
-      tmux(["kill-pane", "-t", target]);
-    } catch {
-    }
-  },
-  attachHint(group) {
-    return `tmux attach -t ${group}`;
-  }
-};
-async function loadAdapter(name) {
-  if (name === "tmux")
-    return tmuxAdapter;
-  const file5 = name.startsWith(".") || isAbsolute(name);
-  const spec = file5 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
-  const mod = await import(spec);
-  if (!mod.default)
-    throw new Error(`${spec} has no default export`);
-  return mod.default;
-}
-function shellQuote(s) {
-  return /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
-}
-function unsetPrefix(keys) {
-  return keys?.length ? `unset ${keys.map(shellQuote).join(" ")}; ` : "";
-}
-function commandLine(opts) {
-  const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shellQuote(v)}`);
-  const unset = unsetPrefix(opts.unsetEnv);
-  const run = env.length || unset ? ["env", ...env, "sh", "-c", shellQuote(unset + opts.command)].join(" ") : opts.command;
-  return `cd ${shellQuote(opts.cwd)} && ${run}`;
-}
-function runTool(bin5, args) {
-  return execFileSync(bin5, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
-}
-function findField(value, keys) {
-  for (const key of keys) {
-    const found = (function walk(v) {
-      if (Array.isArray(v)) {
-        for (const x of v) {
-          const r = walk(x);
-          if (r)
-            return r;
-        }
-      } else if (v && typeof v === "object") {
-        const o = v;
-        const direct = o[key];
-        if (typeof direct === "string" || typeof direct === "number")
-          return String(direct);
-        for (const x of Object.values(o)) {
-          const r = walk(x);
-          if (r)
-            return r;
-        }
-      }
-      return void 0;
-    })(value);
-    if (found)
-      return found;
-  }
-  return void 0;
-}
-function parseJson(text3) {
-  try {
-    return JSON.parse(text3);
-  } catch {
-    return void 0;
-  }
-}
-
-// packages/core/dist/commands.js
-var InvalidGraphNameError = class extends Error {
-  constructor(name) {
-    super(`invalid graph name "${name}": must be a single name without path separators (/ or \\), "." or ".."`);
-    this.name = "InvalidGraphNameError";
-  }
-};
-function assertValidGraphName(name) {
-  if (name.trim() === "" || name === "." || name === ".." || name.includes("/") || name.includes("\\") || new RegExp("\\p{Cc}", "u").test(name)) {
-    throw new InvalidGraphNameError(name);
-  }
-  return name;
-}
-function graphName() {
-  const g = process.env.MSHR_GRAPH;
-  return g && g !== "main" ? assertValidGraphName(g) : void 0;
-}
-function mshCommand(args = "", graph = graphName(), root) {
-  const prefix = ["msh", ...root ? [`-C ${shellQuote(root)}`] : [], ...graph ? [`-g ${shellQuote(graph)}`] : []].join(" ");
-  return args ? `${prefix} ${args}` : prefix;
-}
-function finishCommands(task, target = {}) {
-  if (!task.claim)
-    return null;
-  const cmd = (args) => target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
-  const result = task.result ? ` --result-file ${shellQuote(target.resultPath ?? "result.json")}` : "";
-  return {
-    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
-    fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`)
-  };
-}
 
 // packages/core/dist/file-chunks.js
 import { createHash } from "node:crypto";
@@ -9567,7 +9434,7 @@ function buildPrompt(input) {
   const lines = [
     `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
-    input.finish ? "so change only the files this step needs. Do not run msh commands other than the one that finishes this step (below)." : "so change only the files this step needs. Do not run msh commands.",
+    input.finish ? "so change only the files this step needs. Run only the msh commands listed below." : "so change only the files this step needs. Do not run msh commands.",
     ...input.cwd ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`] : [],
     "",
     "## Task",
@@ -9591,6 +9458,8 @@ function buildPrompt(input) {
   }
   if (input.note)
     lines.push("", "## Feedback on a previous attempt", input.note);
+  if (input.messages?.length)
+    lines.push("", "## Messages about this step", ...input.messages.flatMap((m, i) => i ? ["", m] : [m]));
   for (const [role, text3] of Object.entries(input.roleNotes ?? {})) {
     if (text3)
       lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text3);
@@ -9598,8 +9467,11 @@ function buildPrompt(input) {
   if (input.result) {
     lines.push("", "## Result to hand to later steps", `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`, "Later steps read it as data, so keep the shape exactly as described.");
   }
+  if (input.talk) {
+    lines.push("", "## Talking to the lead and to other steps", "Do not guess when a decision is missing or two steps disagree: ask. Do not ask the user yourself. Replace ... with your text (or use --file <path>).", `- ask the lead: ${input.talk.ask}`, `- the user has to decide: ${input.talk.askUser}   (the lead asks them and passes on their answer)`, ...input.talk.leadSleeps ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."] : ["- ask another step that is being worked on now: the same command with its id instead of lead"], `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`, `- read messages and see which steps are being worked on now: ${input.talk.inbox}`, "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.");
+  }
   if (input.finish) {
-    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "Then end your reply with the same short summary.");
+    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", "Then end your reply with the same short summary.");
     return lines.join("\n") + "\n";
   }
   lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
@@ -9629,12 +9501,117 @@ function agentSummary(log2) {
   const lines = text3.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
   const last2 = strip(lines.at(-1) ?? "");
   const failedLine = FAILED_LINE.test(last2);
-  const body = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
-  const tail = body.slice(-AGENT_SUMMARY_LINES);
+  const body2 = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
+  const tail = body2.slice(-AGENT_SUMMARY_LINES);
   const failed = failedLine || isError;
   const reason = failedLine ? last2 : isError ? "the agent reported an error" : void 0;
   const summary = limitSummary([...reason ? [reason] : [], ...tail].join("\n"));
   return { summary, failed, ...reason ? { reason } : {}, ...costUsd !== void 0 ? { costUsd } : {} };
+}
+
+// packages/core/dist/terminal.js
+import { isAbsolute, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+var tmux = (args, input) => execFileSync("tmux", args, { encoding: "utf8", stdio: [input === void 0 ? "ignore" : "pipe", "pipe", "pipe"], input });
+var tmuxAdapter = {
+  name: "tmux",
+  spawn({ group, name, cwd, command, env, unsetEnv }) {
+    const envArgs = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+    let exists = true;
+    try {
+      tmux(["has-session", "-t", `=${group}`]);
+    } catch {
+      exists = false;
+    }
+    const base = exists ? ["new-window", "-d", "-t", `=${group}:`, "-n", name] : ["new-session", "-d", "-s", group, "-n", name, "-x", "200", "-y", "50"];
+    const run = env.PATH ? `export PATH=${shellQuote(env.PATH)}; ${command}` : command;
+    return tmux([...base, "-P", "-F", "#{pane_id}", "-c", cwd, ...envArgs, unsetPrefix(unsetEnv) + run]).trim();
+  },
+  send(target, text3) {
+    tmux(["send-keys", "-t", target, "-l", text3]);
+    execFileSync("sleep", ["0.3"]);
+    tmux(["send-keys", "-t", target, "Enter"]);
+  },
+  read(target, lines = 200) {
+    return tmux(["capture-pane", "-p", "-J", "-t", target, "-S", `-${lines}`]);
+  },
+  alive(target) {
+    try {
+      return tmux(["display-message", "-p", "-t", target, "#{pane_dead}"]).trim() === "0";
+    } catch (e) {
+      const err = String(e.stderr ?? e);
+      return !/can't find|no server running|no such (session|window|pane)/i.test(err);
+    }
+  },
+  close(target) {
+    try {
+      tmux(["kill-pane", "-t", target]);
+    } catch {
+    }
+  },
+  attachHint(group) {
+    return `tmux attach -t ${group}`;
+  }
+};
+async function loadAdapter(name) {
+  if (name === "tmux")
+    return tmuxAdapter;
+  const file5 = name.startsWith(".") || isAbsolute(name);
+  const spec = file5 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
+  const mod = await import(spec);
+  if (!mod.default)
+    throw new Error(`${spec} has no default export`);
+  return mod.default;
+}
+function shellQuote(s) {
+  return /^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+function unsetPrefix(keys) {
+  return keys?.length ? `unset ${keys.map(shellQuote).join(" ")}; ` : "";
+}
+function commandLine(opts) {
+  const env = Object.entries(opts.env).map(([k, v]) => `${k}=${shellQuote(v)}`);
+  const unset = unsetPrefix(opts.unsetEnv);
+  const run = env.length || unset ? ["env", ...env, "sh", "-c", shellQuote(unset + opts.command)].join(" ") : opts.command;
+  return `cd ${shellQuote(opts.cwd)} && ${run}`;
+}
+function runTool(bin5, args) {
+  return execFileSync(bin5, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+}
+function findField(value, keys) {
+  for (const key of keys) {
+    const found = (function walk(v) {
+      if (Array.isArray(v)) {
+        for (const x of v) {
+          const r = walk(x);
+          if (r)
+            return r;
+        }
+      } else if (v && typeof v === "object") {
+        const o = v;
+        const direct = o[key];
+        if (typeof direct === "string" || typeof direct === "number")
+          return String(direct);
+        for (const x of Object.values(o)) {
+          const r = walk(x);
+          if (r)
+            return r;
+        }
+      }
+      return void 0;
+    })(value);
+    if (found)
+      return found;
+  }
+  return void 0;
+}
+function parseJson(text3) {
+  try {
+    return JSON.parse(text3);
+  } catch {
+    return void 0;
+  }
 }
 
 // packages/core/dist/phase.js
@@ -10227,680 +10204,84 @@ function preparePlan(spec, strict = false) {
   return { graph, errors };
 }
 
-// packages/core/dist/worker-file.js
-import { readFileSync as readFileSync3, rmSync as rmSync3 } from "node:fs";
-import { hostname as hostname3 } from "node:os";
-import { join as join2 } from "node:path";
-
-// packages/core/dist/atomic-file.js
-import { randomUUID } from "node:crypto";
-import { renameSync, rmSync, writeFileSync } from "node:fs";
-function replaceFile(path2, data) {
-  const tmp = `${path2}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(tmp, data, { flag: "wx" });
-    renameSync(tmp, path2);
-  } finally {
-    rmSync(tmp, { force: true });
-  }
+// packages/core/dist/plan.js
+import { createHash as createHash2 } from "node:crypto";
+function validPlanId(value) {
+  return /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|legacy-[a-f0-9]{64})$/.test(value);
 }
-
-// packages/core/dist/worker-owner.js
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { randomUUID as randomUUID3 } from "node:crypto";
-import { readFileSync as readFileSync2 } from "node:fs";
-import { hostname as hostname2 } from "node:os";
-
-// packages/core/dist/dir-lock.js
-import { randomUUID as randomUUID2 } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync as renameSync2, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { hostname } from "node:os";
-import { dirname, join } from "node:path";
-var HELD = /* @__PURE__ */ new Set();
-var OWNERLESS_STALE_MS = 1e4;
-function readOwner(lock) {
-  try {
-    const o = JSON.parse(readFileSync(join(lock, "owner.json"), "utf8"));
-    return typeof o.pid === "number" && typeof o.id === "string" ? o : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function isZombie(pid) {
-  if (process.platform !== "linux")
-    return false;
-  try {
-    const stat2 = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return /^[ZX]/.test(stat2.slice(stat2.lastIndexOf(")") + 2));
-  } catch {
-    return false;
-  }
-}
-function pidAlive(pid) {
-  try {
-    process.kill(pid, 0);
-  } catch (e) {
-    if (e.code !== "EPERM")
-      return false;
-  }
-  return !isZombie(pid);
-}
-var ageOf = (dir2) => {
-  try {
-    return Date.now() - statSync(dir2).mtimeMs;
-  } catch {
-    return 0;
-  }
-};
-function acquire(lock) {
-  const me = { pid: process.pid, host: hostname(), id: randomUUID2() };
-  const tmp = `${lock}.${me.id}.tmp`;
-  mkdirSync(tmp, { recursive: true });
-  writeFileSync2(join(tmp, "owner.json"), JSON.stringify(me));
-  try {
-    renameSync2(tmp, lock);
-    return me;
-  } catch (e) {
-    const code = e.code;
-    rmSync2(tmp, { recursive: true, force: true });
-    if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EISDIR" || code === "EPERM")
-      return void 0;
-    throw e;
-  }
-}
-function discard(dir2) {
-  const tomb = `${dir2}.${randomUUID2()}.gone`;
-  try {
-    renameSync2(dir2, tomb);
-  } catch (e) {
-    if (e.code === "ENOENT")
-      return;
-    throw e;
-  }
-  rmSync2(tomb, { recursive: true, force: true });
-}
-function release(lock, me) {
-  if (readOwner(lock)?.id === me.id)
-    discard(lock);
-}
-function staleOwner(lock) {
-  if (!existsSync(lock))
-    return void 0;
-  const owner = readOwner(lock);
-  if (!owner)
-    return ageOf(lock) > OWNERLESS_STALE_MS ? { owner } : void 0;
-  if (owner.host !== hostname())
-    return void 0;
-  return pidAlive(owner.pid) ? void 0 : { owner };
-}
-function removeInstance(lock, id) {
-  const sub = `${lock}.reclaim-${id ?? "none"}`;
-  const me = acquire(sub);
-  if (!me) {
-    reclaimIfStale(sub);
-    return false;
-  }
-  try {
-    if (!existsSync(lock) || readOwner(lock)?.id !== id)
-      return false;
-    discard(lock);
-    return true;
-  } finally {
-    release(sub, me);
-  }
-}
-function reclaimIfStale(lock) {
-  const stale = staleOwner(lock);
-  if (stale)
-    removeInstance(lock, stale.owner?.id);
-}
-function withDirLock(lock, fn, timeoutMs = 7e4) {
-  if (HELD.has(lock))
-    return fn();
-  mkdirSync(dirname(lock), { recursive: true });
-  const wait = new Int32Array(new SharedArrayBuffer(4));
-  const deadline = Date.now() + timeoutMs;
-  let me;
-  for (; ; ) {
-    me = acquire(lock);
-    if (me)
-      break;
-    reclaimIfStale(lock);
-    if (Date.now() > deadline) {
-      const owner = readOwner(lock);
-      throw new Error(`could not lock ${lock}` + (owner ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run ${mshCommand("unlock")})` : ` (no owner recorded; if no msh is running, run ${mshCommand("unlock")})`));
-    }
-    Atomics.wait(wait, 0, 0, 5);
-  }
-  HELD.add(lock);
-  try {
-    return fn();
-  } finally {
-    HELD.delete(lock);
-    release(lock, me);
-  }
-}
-function holdsDirLock(path2) {
-  return HELD.has(path2);
-}
-function unlockDirs(paths) {
-  let removed;
-  for (const lock of paths) {
-    if (!existsSync(lock))
+function currentPlan(events) {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index];
+    if (event.type !== "plan")
       continue;
-    const owner = readOwner(lock);
-    if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
-      throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
-    }
-    if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS)
-      throw new Error(`the lock ${lock} has no owner recorded and was just created; nothing removed`);
-    if (!removeInstance(lock, owner?.id))
-      throw new Error(`the lock ${lock} changed or is being cleared by another msh; try again`);
-    removed ??= owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+    const id = event.planId ?? "legacy-" + createHash2("sha256").update(JSON.stringify(event)).digest("hex");
+    return { id, index, event };
   }
-  return removed;
+  return void 0;
+}
+function eventsSincePlan(events) {
+  return events.slice(currentPlan(events)?.index ?? 0);
+}
+function assertPlan(actual, expected) {
+  if (!expected || !validPlanId(expected))
+    throw new Error("a valid plan ID is required. Nothing was recorded");
+  if (actual !== expected)
+    throw new Error("the plan was replaced. Nothing was recorded");
 }
 
-// packages/core/dist/worker-owner.js
-function processStart(pid) {
-  if (!Number.isSafeInteger(pid) || pid <= 0)
-    throw new Error("invalid worker PID");
-  if (process.platform === "win32") {
-    const ticks = execFileSync2("powershell.exe", [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`
-    ], { encoding: "utf8", windowsHide: true }).trim();
-    if (!/^\d+$/.test(ticks))
-      throw new Error(`cannot identify worker ${pid}`);
-    return ticks;
+// packages/core/dist/commands.js
+var InvalidGraphNameError = class extends Error {
+  constructor(name) {
+    super(`invalid graph name "${name}": must be a single name without path separators (/ or \\), "." or ".."`);
+    this.name = "InvalidGraphNameError";
   }
-  if (process.platform === "linux") {
-    const stat2 = readFileSync2(`/proc/${pid}/stat`, "utf8");
-    const ticks = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ")[19];
-    if (!ticks)
-      throw new Error(`cannot identify worker ${pid}`);
-    return readFileSync2("/proc/sys/kernel/random/boot_id", "utf8").trim() + "/" + ticks;
+};
+function assertValidGraphName(name) {
+  if (name.trim() === "" || name === "." || name === ".." || name.includes("/") || name.includes("\\") || new RegExp("\\p{Cc}", "u").test(name)) {
+    throw new InvalidGraphNameError(name);
   }
-  const start = execFileSync2("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
-  }).trim();
-  if (!start)
-    throw new Error(`cannot identify worker ${pid}`);
-  return start;
+  return name;
 }
-function newWorkerOwner() {
-  return { pid: process.pid, host: hostname2(), id: randomUUID3(), started: processStart(process.pid) };
+function graphName() {
+  const g = process.env.MSHR_GRAPH;
+  return g && g !== "main" ? assertValidGraphName(g) : void 0;
 }
-function localWorker(owner) {
-  if (owner === null)
+function mshCommand(args = "", graph = graphName(), root) {
+  const prefix = ["msh", ...root ? [`-C ${shellQuote(root)}`] : [], ...graph ? [`-g ${shellQuote(graph)}`] : []].join(" ");
+  return args ? `${prefix} ${args}` : prefix;
+}
+function talkCommands(task, target = {}, leadSleeps = false) {
+  if (!task.claim)
     return null;
-  if (typeof owner === "number")
-    return owner > 0 && pidAlive(owner) ? owner : null;
-  if (!pidAlive(owner.pid))
+  const cmd = (args) => target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
+  const claim = `--claim ${task.claim}`;
+  const wait = leadSleeps ? "--hand-back" : "--wait";
+  return {
+    ask: cmd(`ask lead "..." ${claim} ${wait}`),
+    askUser: cmd(`ask user "..." ${claim} ${wait}`),
+    tell: cmd(`tell lead "..." ${claim}`),
+    inbox: cmd(`inbox ${claim}`)
+  };
+}
+function finishCommands(task, target = {}) {
+  if (!task.claim)
     return null;
-  try {
-    return processStart(owner.pid) === owner.started ? owner.pid : null;
-  } catch (err) {
-    if (!pidAlive(owner.pid))
-      return null;
-    throw err;
-  }
+  const cmd = (args) => target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
+  const result = task.result ? ` --result-file ${shellQuote(target.resultPath ?? "result.json")}` : "";
+  return {
+    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
+    fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`)
+  };
 }
-
-// packages/core/dist/worker-file.js
-var path = (store) => join2(store.dir, "worker.pid");
-var CorruptRecord = class {
-  bytes;
-  pids;
-  constructor(bytes, pid) {
-    this.bytes = bytes;
-    const hints = [...bytes.toString("utf8").matchAll(/"pid"\s*:\s*"?(\d+)/g)].map((m) => Number(m[1]));
-    this.pids = [...new Set([pid, ...hints].filter(validPid))];
-  }
-};
-function validPid(pid) {
-  return typeof pid === "number" && Number.isInteger(pid) && pid > 0 && pid <= 2147483647;
-}
-function readWorker(path2) {
-  let bytes;
-  try {
-    bytes = readFileSync3(path2);
-  } catch (err) {
-    if (err.code === "ENOENT")
-      return null;
-    throw err;
-  }
-  let value;
-  try {
-    value = JSON.parse(bytes.toString("utf8").trim());
-  } catch {
-    return new CorruptRecord(bytes);
-  }
-  if (validPid(value))
-    return value;
-  const owner = value;
-  if (!validPid(owner?.pid))
-    return new CorruptRecord(bytes);
-  if (![owner.host, owner.started, owner.id].every((v) => typeof v === "string" && v.trim())) {
-    return new CorruptRecord(bytes, owner.pid);
-  }
-  return owner;
-}
-function recoveryCommand(store, corrupt = false) {
-  const cmd = corrupt ? "unlock --corrupt-worker" : "unlock";
-  return mshCommand(cmd, store.graph ?? "main", store.root);
-}
-function corruptWarning(store) {
-  return `invalid worker.pid; confirm all workers have stopped before using ${recoveryCommand(store, true)}`;
-}
-function inspect(store, owner) {
-  if (owner instanceof CorruptRecord)
-    return { kind: "corrupt", warning: corruptWarning(store) };
-  if (owner && typeof owner === "object" && owner.host !== hostname3()) {
-    return { kind: "foreign", pid: owner.pid, warning: `worker belongs to another host; confirm it has stopped before using ${recoveryCommand(store)}` };
-  }
-  const pid = localWorker(owner);
-  return pid === null ? { kind: "free" } : { kind: "live", pid };
-}
-function workerStatus(store) {
-  return inspect(store, readWorker(path(store)));
-}
-function unchanged(store, previous) {
-  const current = readWorker(path(store));
-  if (previous instanceof CorruptRecord)
-    return current instanceof CorruptRecord && current.bytes.equals(previous.bytes);
-  return !(current instanceof CorruptRecord) && JSON.stringify(current) === JSON.stringify(previous);
-}
-function withWorkerStatus(store, fn) {
-  for (; ; ) {
-    const previous = readWorker(path(store));
-    const status = inspect(store, previous);
-    const result = store.withLock(() => unchanged(store, previous) ? { value: fn(status) } : null);
-    if (result)
-      return result.value;
-  }
-}
-function claimWorker(store, prepare) {
-  const owner = newWorkerOwner();
-  return withWorkerStatus(store, (status) => {
-    if (status.kind !== "free" || !prepare())
-      return null;
-    replaceFile(path(store), JSON.stringify(owner));
-    return owner;
-  });
-}
-function releaseWorker(store, owner) {
-  store.withLock(() => {
-    if (owner.pid === process.pid && unchanged(store, owner))
-      rmSync3(path(store));
-  });
-}
-function unlockWorker(store, corruptOnly = false) {
-  const owner = readWorker(path(store));
-  if (owner instanceof CorruptRecord) {
-    if (!corruptOnly)
-      throw new Error(corruptWarning(store));
-    return store.withLock(() => {
-      if (!unchanged(store, owner))
-        throw new Error("worker owner changed; try again");
-      const live = owner.pids.find((pid2) => localWorker(pid2) !== null);
-      if (live)
-        throw new Error(`worker pid ${live} is still running; worker record kept`);
-      rmSync3(path(store));
-      return "corrupt worker.pid";
-    });
-  }
-  if (corruptOnly)
-    throw new Error("worker.pid is not corrupt; nothing removed");
-  if (owner === null)
-    return void 0;
-  const pid = localWorker(owner);
-  return store.withLock(() => {
-    if (!unchanged(store, owner))
-      throw new Error("worker owner changed; try again");
-    if (pid !== null)
-      throw new Error(`worker pid ${pid} is still running; worker record kept`);
-    rmSync3(path(store));
-    return typeof owner === "number" ? `worker pid ${owner}` : `worker pid ${owner.pid} on ${owner.host}`;
-  });
-}
-
-// packages/core/dist/graph-snapshot.js
-import { join as join3 } from "node:path";
-function refreshSnapshot(dir2, graph) {
-  try {
-    replaceFile(join3(dir2, "graph.json"), JSON.stringify(graph, null, 2) + "\n");
-  } catch (err) {
-    process.emitWarning(`graph change recorded, but graph.json could not be refreshed: ${err.message}`, {
-      code: "MSHR_SNAPSHOT"
-    });
-  }
-}
-
-// packages/core/dist/store.js
-import { randomUUID as randomUUID4 } from "node:crypto";
-import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, readdirSync, realpathSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
-
-// packages/core/dist/journal.js
-import { appendFileSync, closeSync as closeSync2, existsSync as existsSync2, fstatSync, openSync as openSync2, readFileSync as readFileSync4, readSync as readSync2, statSync as statSync2 } from "node:fs";
-function appendEvent(path2, event) {
-  const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
-  const fd = openSync2(path2, "a+");
-  try {
-    const { size } = fstatSync(fd);
-    const last2 = Buffer.alloc(1);
-    if (size)
-      readSync2(fd, last2, 0, 1, size - 1);
-    const separator = size && last2[0] !== 10 ? "\n" : "";
-    appendFileSync(fd, separator + line + "\n");
-  } finally {
-    closeSync2(fd);
-  }
-}
-var EventReader = class {
-  path;
-  ino;
-  dev;
-  birthtimeMs;
-  offset = 0;
-  size = 0;
-  mtimeMs = 0;
-  ctimeMs = 0;
-  head = Buffer.alloc(0);
-  tail = Buffer.alloc(0);
-  events = [];
-  constructor(path2) {
-    this.path = path2;
-  }
-  reset(st) {
-    this.ino = st?.ino;
-    this.dev = st?.dev;
-    this.birthtimeMs = st?.birthtimeMs;
-    this.offset = 0;
-    this.size = 0;
-    this.mtimeMs = 0;
-    this.ctimeMs = 0;
-    this.head = Buffer.alloc(0);
-    this.tail = Buffer.alloc(0);
-    this.events = [];
-  }
-  sameFile(st) {
-    return st.ino === this.ino && st.dev === this.dev && st.birthtimeMs === this.birthtimeMs;
-  }
-  changed(st) {
-    return st.mtimeMs !== this.mtimeMs || st.ctimeMs !== this.ctimeMs;
-  }
-  checkFile(st) {
-    if (!this.sameFile(st) || st.size < this.size || st.size === this.size && this.changed(st))
-      this.reset(st);
-  }
-  remember(st) {
-    this.size = st.size;
-    this.mtimeMs = st.mtimeMs;
-    this.ctimeMs = st.ctimeMs;
-  }
-  /** Returns a shallow copy of cached `TimedEvent` objects; callers must treat each event object as read-only. */
-  read() {
-    let st;
-    try {
-      st = statSync2(this.path);
-    } catch (error) {
-      if (error.code !== "ENOENT")
-        throw error;
-      this.reset();
-      return [];
-    }
-    if (this.sameFile(st) && st.size === this.offset && !this.changed(st))
-      return [...this.events];
-    this.checkFile(st);
-    if (st.size <= this.offset) {
-      this.remember(st);
-      return [...this.events];
-    }
-    let fd;
-    try {
-      fd = openSync2(this.path, "r");
-    } catch (error) {
-      if (error.code !== "ENOENT")
-        throw error;
-      this.reset();
-      return [];
-    }
-    try {
-      const fst = fstatSync(fd);
-      this.checkFile(fst);
-      if (fst.size <= this.offset) {
-        this.remember(fst);
-        return [...this.events];
-      }
-      let chunk = Buffer.alloc(0);
-      if (this.offset > 0) {
-        const { buffer: headBuf, length: headLen } = this.readRange(fd, 0, this.head.length);
-        const tailStart = this.offset - this.tail.length;
-        const { buffer: tailAndNew, length: tailAndNewLen } = this.readRange(fd, tailStart, fst.size - tailStart);
-        const valid = headLen === this.head.length && tailAndNewLen >= this.tail.length && headBuf.subarray(0, headLen).equals(this.head) && tailAndNew.subarray(0, this.tail.length).equals(this.tail);
-        if (valid)
-          chunk = tailAndNew.subarray(this.tail.length, tailAndNewLen);
-        else
-          this.reset(fst);
-      }
-      if (this.offset === 0) {
-        const { buffer, length } = this.readRange(fd, 0, fst.size);
-        chunk = buffer.subarray(0, length);
-      }
-      const end = chunk.lastIndexOf(10) + 1;
-      for (const line of chunk.toString("utf8", 0, end).split("\n")) {
-        if (line)
-          this.parseInto(line, this.events);
-      }
-      if (end > 0) {
-        const committed = chunk.subarray(0, end);
-        if (this.head.length < 64) {
-          this.head = Buffer.concat([this.head, committed.subarray(0, 64 - this.head.length)]);
-        }
-        this.tail = end >= 64 ? Buffer.from(committed.subarray(end - 64, end)) : Buffer.from(Buffer.concat([this.tail, committed]).subarray(Math.max(0, this.tail.length + end - 64)));
-        this.offset += end;
-      }
-      this.remember(fst);
-      const out = [...this.events];
-      if (end < chunk.length)
-        this.parseInto(chunk.toString("utf8", end), out);
-      return out;
-    } finally {
-      closeSync2(fd);
-    }
-  }
-  readRange(fd, position, size) {
-    const buffer = Buffer.allocUnsafe(size);
-    let length = 0;
-    while (length < buffer.length) {
-      const n = readSync2(fd, buffer, length, buffer.length - length, position + length);
-      if (n <= 0)
-        break;
-      length += n;
-    }
-    return { buffer, length };
-  }
-  parseInto(line, events) {
-    try {
-      events.push(JSON.parse(line));
-    } catch {
-    }
-  }
-};
-
-// packages/core/dist/store.js
-import { basename, dirname as dirname2, join as join4, resolve as resolve2 } from "node:path";
-var STATE_DIR = ".mshr";
-var EVENTS = "events.jsonl";
-var graphDir = (root, name) => name ? join4(root, STATE_DIR, "graphs", assertValidGraphName(name)) : join4(root, STATE_DIR);
-function physical(path2) {
-  const abs = resolve2(path2);
-  try {
-    return realpathSync(abs);
-  } catch {
-    const parent = dirname2(abs);
-    return parent === abs ? abs : join4(physical(parent), basename(abs));
-  }
-}
-var isProject = (dir2) => existsSync3(join4(dir2, STATE_DIR));
-function projectRoot(from) {
-  for (let dir2 = physical(from); ; dir2 = dirname2(dir2)) {
-    if (isProject(dir2))
-      return dir2;
-    if (dirname2(dir2) === dir2)
-      return null;
-  }
-}
-function ignoreState(root) {
-  try {
-    writeFileSync3(join4(root, STATE_DIR, ".gitignore"), "*\n", { flag: "wx" });
-  } catch (err) {
-    if (err?.code !== "EEXIST")
-      throw err;
-  }
-}
-var Store = class _Store {
-  root;
-  dir;
-  graph;
-  reader;
-  /** null explicitly selects the default graph, independent of the process environment. */
-  constructor(root, name = graphName() ?? null) {
-    this.root = root;
-    this.graph = name || void 0;
-    this.dir = graphDir(root, this.graph);
-    this.reader = new EventReader(this.eventsPath);
-  }
-  /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
-  static has(root, name) {
-    const path2 = join4(graphDir(root, name), EVENTS);
-    try {
-      return statSync3(path2).isFile();
-    } catch {
-      return false;
-    }
-  }
-  /** 이 프로젝트에 있는 이름 있는 그래프들. */
-  static graphs(root) {
-    const dir2 = join4(root, STATE_DIR, "graphs");
-    return existsSync3(dir2) ? readdirSync(dir2).filter((n) => _Store.has(root, n)) : [];
-  }
-  static init(root) {
-    const store = new _Store(physical(root));
-    mkdirSync2(join4(store.dir, "runs"), { recursive: true });
-    mkdirSync2(join4(store.dir, "cache"), { recursive: true });
-    ignoreState(store.root);
-    appendFileSync2(store.eventsPath, "");
-    return store;
-  }
-  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
-  static find(from) {
-    const env = process.env.MSHR_ROOT;
-    if (env && _Store.has(env, graphName()))
-      return new _Store(physical(env));
-    const root = projectRoot(from);
-    return root !== null && _Store.has(root, graphName()) ? new _Store(root) : null;
-  }
-  get eventsPath() {
-    return join4(this.dir, EVENTS);
-  }
-  /**
-   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
-   * 같은 프로세스 안의 중첩은 그대로 실행한다.
-   */
-  withLock(fn, opts = {}) {
-    return withDirLock(join4(this.dir, "graph.lock"), fn, opts.timeoutMs);
-  }
-  /**
-   * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
-   * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
-   */
-  withTreeLock(fn, opts = {}) {
-    return withDirLock(join4(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
-  }
-  /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
-  get locked() {
-    return holdsDirLock(join4(this.dir, "graph.lock"));
-  }
-  /**
-   * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
-   * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
-   */
-  unlock(corruptWorker = false) {
-    if (corruptWorker)
-      return unlockWorker(this, true);
-    const locks = unlockDirs([join4(this.dir, "graph.lock"), join4(this.root, STATE_DIR, "tree.lock")]);
-    const worker = unlockWorker(this);
-    return [locks, worker].filter(Boolean).join(", ") || void 0;
-  }
-  /**
-   * 이벤트 하나를 기록한다. 늘 그래프 잠금 안에서 쓴다 (밖에서 부르면 이 한 줄만 잠근다).
-   * 배정을 바꾸는 이벤트(claim, release, stage, applied, agent 노드의 finish)는 assign.ts의 transition만 만든다.
-   */
-  append(event) {
-    if (!this.locked)
-      return this.withLock(() => this.append(event));
-    if (event.type === "plan")
-      ignoreState(this.root);
-    appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID4() } : event);
-    if (event.type === "plan" || event.type === "patch")
-      refreshSnapshot(this.dir, event.graph);
-  }
-  /** Returns cached read-only `TimedEvent` objects for this graph; callers must not mutate them in place. */
-  events() {
-    return this.reader.read();
-  }
-  runDir(id) {
-    const dir2 = join4(this.dir, "runs", id);
-    mkdirSync2(dir2, { recursive: true });
-    return dir2;
-  }
-  logPath(id) {
-    return join4(this.runDir(id), "log");
-  }
-  /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
-  outputLog(id) {
-    const path2 = resolve2(this.dir, "runs", id, "log");
-    return existsSync3(path2) && statSync3(path2).size > 0 ? path2 : void 0;
-  }
-  cacheGet(key) {
-    const path2 = join4(this.dir, "cache", `${key}.json`);
-    try {
-      return JSON.parse(readFileSync5(path2, "utf8"));
-    } catch (err) {
-      if (err instanceof SyntaxError || err?.code === "ENOENT")
-        return null;
-      throw err;
-    }
-  }
-  cachePut(key, entry, logFrom) {
-    const base = join4(this.dir, "cache", key);
-    if (logFrom && existsSync3(logFrom))
-      copyFileSync(logFrom, `${base}.log`);
-    replaceFile(`${base}.json`, JSON.stringify(entry) + "\n");
-  }
-  /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
-  restoreLog(key, id) {
-    const from = join4(this.dir, "cache", `${key}.log`);
-    if (existsSync3(from))
-      copyFileSync(from, this.logPath(id));
-    else
-      writeFileSync3(this.logPath(id), "");
-  }
-};
 
 // packages/core/dist/state.js
 import { isDeepStrictEqual } from "node:util";
 
 // packages/core/dist/review-target.js
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { createHash as createHash2 } from "node:crypto";
-import { lstatSync, readlinkSync, realpathSync as realpathSync2 } from "node:fs";
-import { dirname as dirname3, join as join5 } from "node:path";
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { createHash as createHash3 } from "node:crypto";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 var scope = ["--", ".", ":(exclude).mshr"];
 var gitOptions = [
   "--no-optional-locks",
@@ -10916,13 +10297,13 @@ var gitOptions = [
   "core.fileMode=true"
 ];
 function reviewTarget(root, subject) {
-  const git2 = (...args) => execFileSync3("git", [...gitOptions, ...args], {
+  const git2 = (...args) => execFileSync2("git", [...gitOptions, ...args], {
     cwd: root,
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 32 * 1024 * 1024
   });
   try {
-    const top = realpathSync2(root);
+    const top = realpathSync(root);
     if (git2("rev-parse", "--show-toplevel").toString().trimEnd() !== top)
       return null;
     const head = git2("rev-parse", "--verify", "HEAD").toString().trim();
@@ -10933,19 +10314,19 @@ function reviewTarget(root, subject) {
         return null;
     }
     const staged = git2("diff", "--cached", "--raw", "--ita-invisible-in-index", "--no-renames", "-z", head, ...scope);
-    const hash = createHash2("sha256").update(JSON.stringify([subject, head, sha256(index), sha256(staged)]));
+    const hash = createHash3("sha256").update(JSON.stringify([subject, head, sha256(index), sha256(staged)]));
     const dirty = git2("ls-files", "--modified", "--others", "--exclude-standard", "-z", ...scope);
     for (const name of decode.decode(dirty).split("\0")) {
       if (!name)
         continue;
-      const path2 = join5(top, name);
+      const path2 = join(top, name);
       const stat2 = lstatSync(path2, { throwIfNoEntry: false });
       hash.update(name).update("\0");
       if (!stat2) {
         hash.update("deleted\0");
         continue;
       }
-      if (realpathSync2(dirname3(path2)) !== dirname3(path2))
+      if (realpathSync(dirname(path2)) !== dirname(path2))
         return null;
       if (stat2.isSymbolicLink())
         hash.update("link " + sha256(readlinkSync(path2, { encoding: "buffer" })));
@@ -10962,17 +10343,17 @@ function reviewTarget(root, subject) {
 }
 
 // packages/core/dist/hash.js
-import { randomUUID as randomUUID5 } from "node:crypto";
-import { isAbsolute as isAbsolute3, join as join6, relative as relative2, resolve as resolve5, sep as sep2 } from "node:path";
+import { randomUUID } from "node:crypto";
+import { isAbsolute as isAbsolute3, join as join2, relative as relative2, resolve as resolve4, sep as sep2 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
-import { readdir, readdirSync as readdirSync2, realpath, realpathSync as realpathSync3, stat, statSync as statSync4 } from "fs";
-import { isAbsolute as isAbsolute2, posix, resolve as resolve4 } from "path";
+import { readdir, readdirSync, realpath, realpathSync as realpathSync2, stat, statSync } from "fs";
+import { isAbsolute as isAbsolute2, posix, resolve as resolve3 } from "path";
 import { fileURLToPath } from "url";
 
 // node_modules/.pnpm/fdir@6.5.0_picomatch@4.0.7/node_modules/fdir/dist/index.mjs
 import { createRequire } from "module";
-import { basename as basename2, dirname as dirname4, normalize, relative, resolve as resolve3, sep } from "path";
+import { basename, dirname as dirname2, normalize, relative, resolve as resolve2, sep } from "path";
 import * as nativeFs from "fs";
 var __require2 = /* @__PURE__ */ createRequire(import.meta.url);
 function cleanPath(path2) {
@@ -10991,7 +10372,7 @@ function isRootDirectory(path2) {
 function normalizePath(path2, options) {
   const { resolvePaths, normalizePath: normalizePath$1, pathSeparator } = options;
   const pathNeedsCleaning = process.platform === "win32" && path2.includes("/") || path2.startsWith(".");
-  if (resolvePaths) path2 = resolve3(path2);
+  if (resolvePaths) path2 = resolve2(path2);
   if (normalizePath$1 || pathNeedsCleaning) path2 = cleanPath(path2);
   if (path2 === ".") return "";
   const needsSeperator = path2[path2.length - 1] !== pathSeparator;
@@ -11116,13 +10497,13 @@ function build$2(options, isSynchronous) {
 }
 function isRecursive(path2, resolved, state) {
   if (state.options.useRealPaths) return isRecursiveUsingRealPaths(resolved, state);
-  let parent = dirname4(path2);
+  let parent = dirname2(path2);
   let depth = 1;
   while (parent !== state.root && depth < 2) {
     const resolvedPath = state.symlinks.get(parent);
     const isSameRoot = !!resolvedPath && (resolvedPath === resolved || resolvedPath.startsWith(resolved) || resolved.startsWith(resolvedPath));
     if (isSameRoot) depth++;
-    else parent = dirname4(parent);
+    else parent = dirname2(parent);
   }
   state.symlinks.set(path2, resolved);
   return depth > 1;
@@ -11309,8 +10690,8 @@ var Walker = class {
             this.walkDirectory(this.state, resolvedPath, useRealPaths ? resolvedPath : path2 + pathSeparator, depth - 1, this.walk);
           } else {
             resolvedPath = useRealPaths ? resolvedPath : path2;
-            const filename = basename2(resolvedPath);
-            const directoryPath$1 = normalizePath(dirname4(resolvedPath), this.state.options);
+            const filename = basename(resolvedPath);
+            const directoryPath$1 = normalizePath(dirname2(resolvedPath), this.state.options);
             resolvedPath = this.joinPath(filename, directoryPath$1);
             this.pushFile(resolvedPath, files, this.state.counts, filters);
           }
@@ -11713,15 +11094,15 @@ var defaultOptions = {
 function getOptions(options) {
   const opts = Object.assign({}, options);
   for (const key in defaultOptions) if (opts[key] === void 0) Object.assign(opts, { [key]: defaultOptions[key] });
-  opts.cwd = (opts.cwd instanceof URL ? fileURLToPath(opts.cwd) : resolve4(opts.cwd || process.cwd())).replace(BACKSLASHES, "/");
+  opts.cwd = (opts.cwd instanceof URL ? fileURLToPath(opts.cwd) : resolve3(opts.cwd || process.cwd())).replace(BACKSLASHES, "/");
   opts.ignore = ensureStringArray(opts.ignore);
   opts.fs && (opts.fs = {
     readdir: opts.fs.readdir || readdir,
-    readdirSync: opts.fs.readdirSync || readdirSync2,
+    readdirSync: opts.fs.readdirSync || readdirSync,
     realpath: opts.fs.realpath || realpath,
-    realpathSync: opts.fs.realpathSync || realpathSync3,
+    realpathSync: opts.fs.realpathSync || realpathSync2,
     stat: opts.fs.stat || stat,
-    statSync: opts.fs.statSync || statSync4
+    statSync: opts.fs.statSync || statSync
   });
   if (opts.debug) log("globbing with options:", opts);
   return opts;
@@ -11747,7 +11128,7 @@ function resultSpec(node) {
 
 // packages/core/dist/hash.js
 function hashInputs(root, patterns) {
-  return inputPaths(root, patterns).map((f) => [f, sha256File(join6(root, f))]);
+  return inputPaths(root, patterns).map((f) => [f, sha256File(join2(root, f))]);
 }
 function inputPaths(root, patterns) {
   if (patterns.length === 0)
@@ -11761,11 +11142,11 @@ function hashOutputs(root, patterns) {
 function workFingerprint(root, node, id) {
   if (node.outputs)
     return null;
-  const cwd = resolve5(root, node.cwd ?? ".");
+  const cwd = resolve4(root, node.cwd ?? ".");
   const inside = relative2(root, cwd);
   const outside = inside === ".." || inside.startsWith(`..${sep2}`) || isAbsolute3(inside);
   const states = (outside ? [root, cwd] : [root]).map((dir2) => reviewTarget(dir2, id));
-  return states.includes(null) ? randomUUID5() : sha256(JSON.stringify(states));
+  return states.includes(null) ? randomUUID() : sha256(JSON.stringify(states));
 }
 function keyOf(material) {
   return sha256(JSON.stringify(material));
@@ -11816,29 +11197,88 @@ function keyMaterial(root, node, depOutputs2, runner = null, id, review) {
   };
 }
 
-// packages/core/dist/plan.js
-import { createHash as createHash3 } from "node:crypto";
-function validPlanId(value) {
-  return /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|legacy-[a-f0-9]{64})$/.test(value);
-}
-function currentPlan(events) {
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index];
-    if (event.type !== "plan")
-      continue;
-    const id = event.planId ?? "legacy-" + createHash3("sha256").update(JSON.stringify(event)).digest("hex");
-    return { id, index, event };
+// packages/core/dist/message-log.js
+var holds = (nodes, id, token) => {
+  const ns = id === void 0 ? void 0 : nodes.get(id);
+  return ns?.status === "claimed" && ns.claimToken === token;
+};
+var isWorker = (ns) => ns?.status === "claimed" && (ns.claimClient !== void 0 || ns.claimedBy !== void 0);
+var MessageLog = class {
+  messages = [];
+  /** 배정(token)이 시작된 이벤트 위치. */
+  claimedAt = /* @__PURE__ */ new Map();
+  /** 지금까지 쓴 번호. 계획을 바꿔도 이어 간다: 지난 계획의 질문에 늦게 온 답이 새 질문에 붙지 않게. */
+  count = 0;
+  /** 노드 상태에 이벤트를 적용한 뒤에 부른다. */
+  observe(e, index, nodes) {
+    switch (e.type) {
+      case "plan":
+        this.messages = [];
+        this.claimedAt.clear();
+        return;
+      case "claim":
+        if (holds(nodes, e.id, e.token))
+          this.claimedAt.set(e.token, index);
+        break;
+      case "message": {
+        this.count++;
+        const asked = e.question && e.to?.length === 1 ? nodes.get(e.to[0]) : void 0;
+        const toToken = isWorker(asked) ? asked.claimToken : void 0;
+        const forLead = !e.to || e.question === true && toToken === void 0;
+        this.messages.push({
+          id: e.message,
+          ts: e.ts,
+          index,
+          text: e.text,
+          question: e.question === true,
+          open: e.question === true,
+          forLead,
+          seen: /* @__PURE__ */ new Set(),
+          ...e.from !== void 0 ? { from: e.from, fromToken: e.token } : {},
+          ...e.to ? { to: e.to } : {},
+          ...e.user ? { user: true } : {},
+          ...toToken !== void 0 ? { toToken } : {},
+          ...forLead ? { leadIndex: index } : {}
+        });
+        break;
+      }
+      case "answer": {
+        const m = this.find(e.message);
+        if (m?.open)
+          Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...e.by !== void 0 ? { by: e.by } : {} } });
+        break;
+      }
+      case "hand-back": {
+        const m = this.find(e.message);
+        if (m?.open && m.fromToken === e.token)
+          m.handedBack = true;
+        break;
+      }
+      case "seen":
+        for (const id of e.messages)
+          this.find(id)?.seen.add(e.token);
+        break;
+      default:
+        break;
+    }
+    const rerun = e.type === "patch" ? new Set(e.force) : void 0;
+    for (const m of this.messages) {
+      if (!m.open)
+        continue;
+      if (!holds(nodes, m.from, m.fromToken) && !(m.handedBack && !rerun?.has(m.from) && waiting(nodes.get(m.from)))) {
+        m.open = false;
+      } else if (!m.forLead && !holds(nodes, m.to[0], m.toToken)) {
+        Object.assign(m, { forLead: true, leadIndex: index });
+      }
+    }
   }
-  return void 0;
-}
-function eventsSincePlan(events) {
-  return events.slice(currentPlan(events)?.index ?? 0);
-}
-function assertPlan(actual, expected) {
-  if (!expected || !validPlanId(expected))
-    throw new Error("a valid plan ID is required. Nothing was recorded");
-  if (actual !== expected)
-    throw new Error("the plan was replaced. Nothing was recorded");
+  find(id) {
+    return this.messages.find((m) => m.id === id);
+  }
+};
+var waiting = (ns) => ns?.status === "ready" || ns?.status === "pending";
+function awaitsAnswer(state, id) {
+  return state.messages.some((m) => m.open && m.handedBack && m.from === id);
 }
 
 // packages/core/dist/state.js
@@ -11882,6 +11322,10 @@ function reach(e) {
     case "touched":
     case "budget":
     case "reshape-failed":
+    case "message":
+    case "answer":
+    case "hand-back":
+    case "seen":
       return [];
     default:
       return [e.id];
@@ -12022,6 +11466,8 @@ function deriveState(events, observe, observeFrom = 0) {
     }
     if (e.type === "touched" || e.type === "budget")
       return;
+    if (e.type === "message" || e.type === "answer" || e.type === "hand-back" || e.type === "seen")
+      return;
     if (e.type === "reshape-failed") {
       if (e.rev === rev && !failedReshapes.has(e.key)) {
         failedReshapes.set(e.key, e.reason);
@@ -12060,14 +11506,14 @@ function deriveState(events, observe, observeFrom = 0) {
       return;
     if ((e.type === "start" || e.type === "ready" || e.type === "finish") && e.rev !== void 0 && e.rev !== rev)
       return;
-    const holds = (token) => ns.status === "claimed" && ns.claimToken === token;
+    const holds2 = (token) => ns.status === "claimed" && ns.claimToken === token;
     switch (e.type) {
       case "stage":
-        if (holds(e.token))
+        if (holds2(e.token))
           Object.assign(ns, { staged: e.to, stagedPlan: e.plan });
         break;
       case "applied":
-        if (holds(e.token) && ns.staged === e.to)
+        if (holds2(e.token) && ns.staged === e.to)
           ns.checkpoint = e.to;
         break;
       case "start":
@@ -12113,7 +11559,7 @@ function deriveState(events, observe, observeFrom = 0) {
       }
       case "finish": {
         if (e.claim !== void 0) {
-          if (!holds(e.claim))
+          if (!holds2(e.claim))
             break;
         } else if (e.ask !== void 0) {
           if (ns.status !== "ready" || asks.get(e.id)?.id !== e.ask)
@@ -12183,11 +11629,13 @@ function deriveState(events, observe, observeFrom = 0) {
     if (!e.takeover)
       strayWorkers.delete(e.id);
   };
+  const log2 = new MessageLog();
   const step = (e, index) => {
     const restarted = apply(e, index);
     if (graph && unconfirmed.size > 0)
       confirmClaims(graph);
     trackAssignments(e);
+    log2.observe(e, index, nodes);
     return restarted;
   };
   for (let i = 0; i < events.length; i++) {
@@ -12221,7 +11669,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, planId: currentPlan(events)?.id };
+  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, messages: log2.messages, messageCount: log2.count, claimedAt: log2.claimedAt, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -12295,14 +11743,6 @@ function hasStarted(events) {
   }
   return false;
 }
-
-// packages/core/dist/explain.js
-import { existsSync as existsSync5, readFileSync as readFileSync7, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join8 } from "node:path";
-
-// packages/core/dist/approval.js
-import { randomUUID as randomUUID7 } from "node:crypto";
-import { writeFileSync as writeFileSync4 } from "node:fs";
 
 // packages/core/dist/assign.js
 var Refusal = class extends Error {
@@ -12421,6 +11861,841 @@ function transition(store, cmd) {
     return events;
   });
 }
+
+// packages/core/dist/talk.js
+var LEAD = "lead";
+var USER = "user";
+var ALL = "all";
+var TEXT_LIMIT = 8e3;
+function senderOf(state, token) {
+  const id = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimToken === token)?.[0];
+  if (!id)
+    throw new Refusal("not-yours", "you no longer hold this step (it was finished, released or taken over). Nothing was recorded; stop working on it.");
+  held(state, id, token);
+  return { id, token };
+}
+var workers = (state) => [...state.nodes].filter(([, ns]) => isWorker(ns)).map(([id]) => id);
+function sendMessage(store, target, text3, opts = {}) {
+  if (!text3.trim())
+    throw new Error("the message is empty");
+  if (text3.length > TEXT_LIMIT)
+    throw new Error(`the message is ${text3.length} characters (limit ${TEXT_LIMIT}). Write the details to a file in the project and send its path.`);
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    if (!state.graph)
+      throw new Error("no graph");
+    const from = opts.token === void 0 ? void 0 : senderOf(state, opts.token);
+    if (!from && opts.question)
+      throw new Error(`the lead does not wait for answers: use ${mshCommand(`tell ${target}`)}, and the worker replies with a message to you`);
+    let to;
+    if (target === ALL) {
+      if (opts.question)
+        throw new Error("ask one step, the lead or the user. To tell everyone something, use tell all");
+      to = workers(state).filter((id2) => id2 !== from?.id);
+      if (to.length === 0)
+        throw new Error("no other step is being worked on now, so nobody would get this");
+    } else if (target === LEAD || target === USER) {
+      if (!from)
+        throw new Error(target === USER ? "talk to the user directly" : "you are the lead");
+      if (target === USER && !opts.question)
+        throw new Error("only the lead talks to the user: tell the lead");
+    } else {
+      const ns = state.nodes.get(target);
+      if (!ns || state.graph.nodes[target]?.agent === void 0) {
+        throw new Error(`no agent step "${target}". Send to ${LEAD}${from ? "" : " (workers only)"}, ${ALL}, or one of: ${workers(state).filter((id2) => id2 !== from?.id).join(", ") || "(no other step is being worked on)"}`);
+      }
+      if (target === from?.id)
+        throw new Error("that is your own step");
+      if (!opts.question && isTerminal(ns.status) && ns.status !== "blocked") {
+        throw new Error(`${target} already ended (${ns.status}), so nobody would read this. ${from ? "Tell the lead if its result has to change" : `To have it done again: ${mshCommand(`rerun ${target} --note "..."`)}`}`);
+      }
+      to = [target];
+    }
+    const id = `m${state.messageCount + 1}`;
+    store.append({
+      type: "message",
+      message: id,
+      text: text3,
+      ...from ? { from: from.id, token: from.token } : {},
+      ...to ? { to } : {},
+      ...target === USER ? { user: true } : {},
+      ...opts.question ? { question: true } : {}
+    });
+    if (opts.handBack)
+      handBack(store, from.token);
+    const m = deriveState(store.events()).messages.find((x) => x.id === id);
+    return { id, to: to ?? [target], forLead: m.forLead };
+  });
+}
+function handBack(store, token, id) {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const me = senderOf(state, token);
+    if (id !== void 0 && id !== me.id)
+      throw new Refusal("not-yours", `this claim is for ${me.id}, not ${id}. Nothing was recorded.`);
+    const open = state.messages.filter((m) => m.open && m.fromToken === token);
+    if (open.length === 0)
+      throw new Error(`${me.id} has no open question. Ask one first, or end the step with ${mshCommand("done")} or ${mshCommand("fail")}`);
+    for (const m of open)
+      store.append({ type: "hand-back", message: m.id, token });
+    transition(store, { type: "revoke", claims: [{ id: me.id, claim: token }], reason: "waiting for an answer" });
+    return me;
+  });
+}
+function answerMessage(store, id, text3, token) {
+  if (!text3.trim())
+    throw new Error("the answer is empty");
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const me = token === void 0 ? void 0 : senderOf(state, token);
+    const m = state.messages.find((x) => x.id === id);
+    if (!m?.question)
+      throw new Refusal("not-open", `no question ${id} in the current plan`);
+    if (!m.open) {
+      throw new Refusal("not-open", m.answer ? `${id} was already answered: ${m.answer.text}` : `${id} is closed: ${m.from} is no longer being worked on by the one who asked. Nothing was recorded.`);
+    }
+    if (me && m.toToken !== me.token)
+      throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
+    store.append({ type: "answer", message: id, text: text3, ...me ? { by: me.id } : {} });
+    return { asker: m.from, handedBack: m.handedBack === true };
+  });
+}
+function unread(state, me) {
+  const since = state.claimedAt.get(me.token) ?? 0;
+  return state.messages.flatMap((m) => {
+    if (m.fromToken === me.token) {
+      return m.answer && !m.seen.has(me.token) ? [{ id: m.id, kind: "answer", from: m.answer.by ?? LEAD, text: m.answer.text, asked: m.text }] : [];
+    }
+    if (!m.to?.includes(me.id) || m.index < since || m.seen.has(me.token))
+      return [];
+    if (m.question && !(m.open && m.toToken === me.token))
+      return [];
+    return [{ id: m.id, kind: m.question ? "question" : "message", from: m.from ?? LEAD, text: m.text }];
+  });
+}
+function readInbox(store, token) {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const me = senderOf(state, token);
+    const items = unread(state, me);
+    if (items.length)
+      store.append({ type: "seen", messages: items.map((i) => i.id), token });
+    const fresh = new Set(items.map((i) => i.id));
+    return {
+      id: me.id,
+      items,
+      unanswered: state.messages.filter((m) => m.open && m.toToken === token && !fresh.has(m.id)).map((m) => ({ id: m.id, kind: "question", from: m.from, text: m.text })),
+      waitingFor: state.messages.filter((m) => m.open && m.fromToken === token).map((m) => ({ id: m.id, on: waitsOn(m) })),
+      working: workers(state).filter((id) => id !== me.id).map((id) => {
+        const title = state.graph.nodes[id].title;
+        return { id, ...title ? { title } : {} };
+      })
+    };
+  });
+}
+function inboxReady(state, token) {
+  const me = senderOf(state, token);
+  return unread(state, me).length > 0 || !state.messages.some((m) => m.open && m.fromToken === token);
+}
+function waitsOn(m) {
+  return m.user ? USER : m.forLead ? LEAD : m.to[0];
+}
+function briefing(state, id) {
+  return state.messages.flatMap((m) => {
+    if (m.from === id && m.answer)
+      return [`An earlier worker on this step asked: ${m.text}
+Answer from ${m.answer.by ?? `the ${LEAD}`}: ${m.answer.text}`];
+    if (!m.question && m.to?.includes(id))
+      return [`From ${m.from ?? `the ${LEAD}`}: ${m.text}`];
+    return [];
+  });
+}
+function leadMessages(state, since = Infinity, graph) {
+  return state.messages.filter((m) => m.forLead && (m.question ? m.open : m.index >= since)).map((m) => ({
+    id: m.id,
+    from: m.from,
+    question: m.question,
+    text: m.text,
+    ...m.user ? { user: true } : {},
+    ...m.to ? { to: m.to[0] } : {},
+    ...m.handedBack ? { handedBack: true } : {},
+    ...m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}
+  }));
+}
+
+// packages/core/dist/worker-file.js
+import { readFileSync as readFileSync3, rmSync as rmSync3 } from "node:fs";
+import { hostname as hostname3 } from "node:os";
+import { join as join4 } from "node:path";
+
+// packages/core/dist/atomic-file.js
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { renameSync, rmSync, writeFileSync } from "node:fs";
+function replaceFile(path2, data) {
+  const tmp = `${path2}.${randomUUID2()}.tmp`;
+  try {
+    writeFileSync(tmp, data, { flag: "wx" });
+    renameSync(tmp, path2);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+// packages/core/dist/worker-owner.js
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { readFileSync as readFileSync2 } from "node:fs";
+import { hostname as hostname2 } from "node:os";
+
+// packages/core/dist/dir-lock.js
+import { randomUUID as randomUUID3 } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { hostname } from "node:os";
+import { dirname as dirname3, join as join3 } from "node:path";
+var HELD = /* @__PURE__ */ new Set();
+var OWNERLESS_STALE_MS = 1e4;
+function readOwner(lock) {
+  try {
+    const o = JSON.parse(readFileSync(join3(lock, "owner.json"), "utf8"));
+    return typeof o.pid === "number" && typeof o.id === "string" ? o : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function isZombie(pid) {
+  if (process.platform !== "linux")
+    return false;
+  try {
+    const stat2 = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return /^[ZX]/.test(stat2.slice(stat2.lastIndexOf(")") + 2));
+  } catch {
+    return false;
+  }
+}
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+  } catch (e) {
+    if (e.code !== "EPERM")
+      return false;
+  }
+  return !isZombie(pid);
+}
+var ageOf = (dir2) => {
+  try {
+    return Date.now() - statSync2(dir2).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+function acquire(lock) {
+  const me = { pid: process.pid, host: hostname(), id: randomUUID3() };
+  const tmp = `${lock}.${me.id}.tmp`;
+  mkdirSync(tmp, { recursive: true });
+  writeFileSync2(join3(tmp, "owner.json"), JSON.stringify(me));
+  try {
+    renameSync2(tmp, lock);
+    return me;
+  } catch (e) {
+    const code = e.code;
+    rmSync2(tmp, { recursive: true, force: true });
+    if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EISDIR" || code === "EPERM")
+      return void 0;
+    throw e;
+  }
+}
+function discard(dir2) {
+  const tomb = `${dir2}.${randomUUID3()}.gone`;
+  try {
+    renameSync2(dir2, tomb);
+  } catch (e) {
+    if (e.code === "ENOENT")
+      return;
+    throw e;
+  }
+  rmSync2(tomb, { recursive: true, force: true });
+}
+function release(lock, me) {
+  if (readOwner(lock)?.id === me.id)
+    discard(lock);
+}
+function staleOwner(lock) {
+  if (!existsSync(lock))
+    return void 0;
+  const owner = readOwner(lock);
+  if (!owner)
+    return ageOf(lock) > OWNERLESS_STALE_MS ? { owner } : void 0;
+  if (owner.host !== hostname())
+    return void 0;
+  return pidAlive(owner.pid) ? void 0 : { owner };
+}
+function removeInstance(lock, id) {
+  const sub = `${lock}.reclaim-${id ?? "none"}`;
+  const me = acquire(sub);
+  if (!me) {
+    reclaimIfStale(sub);
+    return false;
+  }
+  try {
+    if (!existsSync(lock) || readOwner(lock)?.id !== id)
+      return false;
+    discard(lock);
+    return true;
+  } finally {
+    release(sub, me);
+  }
+}
+function reclaimIfStale(lock) {
+  const stale = staleOwner(lock);
+  if (stale)
+    removeInstance(lock, stale.owner?.id);
+}
+function withDirLock(lock, fn, timeoutMs = 7e4) {
+  if (HELD.has(lock))
+    return fn();
+  mkdirSync(dirname3(lock), { recursive: true });
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + timeoutMs;
+  let me;
+  for (; ; ) {
+    me = acquire(lock);
+    if (me)
+      break;
+    reclaimIfStale(lock);
+    if (Date.now() > deadline) {
+      const owner = readOwner(lock);
+      throw new Error(`could not lock ${lock}` + (owner ? ` (held by pid ${owner.pid} on ${owner.host}; if that process is gone, run ${mshCommand("unlock")})` : ` (no owner recorded; if no msh is running, run ${mshCommand("unlock")})`));
+    }
+    Atomics.wait(wait, 0, 0, 5);
+  }
+  HELD.add(lock);
+  try {
+    return fn();
+  } finally {
+    HELD.delete(lock);
+    release(lock, me);
+  }
+}
+function holdsDirLock(path2) {
+  return HELD.has(path2);
+}
+function unlockDirs(paths) {
+  let removed;
+  for (const lock of paths) {
+    if (!existsSync(lock))
+      continue;
+    const owner = readOwner(lock);
+    if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
+      throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
+    }
+    if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS)
+      throw new Error(`the lock ${lock} has no owner recorded and was just created; nothing removed`);
+    if (!removeInstance(lock, owner?.id))
+      throw new Error(`the lock ${lock} changed or is being cleared by another msh; try again`);
+    removed ??= owner ? `pid ${owner.pid} on ${owner.host}` : "unknown owner";
+  }
+  return removed;
+}
+
+// packages/core/dist/worker-owner.js
+function processStart(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0)
+    throw new Error("invalid worker PID");
+  if (process.platform === "win32") {
+    const ticks = execFileSync3("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`
+    ], { encoding: "utf8", windowsHide: true }).trim();
+    if (!/^\d+$/.test(ticks))
+      throw new Error(`cannot identify worker ${pid}`);
+    return ticks;
+  }
+  if (process.platform === "linux") {
+    const stat2 = readFileSync2(`/proc/${pid}/stat`, "utf8");
+    const ticks = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ")[19];
+    if (!ticks)
+      throw new Error(`cannot identify worker ${pid}`);
+    return readFileSync2("/proc/sys/kernel/random/boot_id", "utf8").trim() + "/" + ticks;
+  }
+  const start = execFileSync3("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
+  }).trim();
+  if (!start)
+    throw new Error(`cannot identify worker ${pid}`);
+  return start;
+}
+function newWorkerOwner() {
+  return { pid: process.pid, host: hostname2(), id: randomUUID4(), started: processStart(process.pid) };
+}
+function localWorker(owner) {
+  if (owner === null)
+    return null;
+  if (typeof owner === "number")
+    return owner > 0 && pidAlive(owner) ? owner : null;
+  if (!pidAlive(owner.pid))
+    return null;
+  try {
+    return processStart(owner.pid) === owner.started ? owner.pid : null;
+  } catch (err) {
+    if (!pidAlive(owner.pid))
+      return null;
+    throw err;
+  }
+}
+
+// packages/core/dist/worker-file.js
+var path = (store) => join4(store.dir, "worker.pid");
+var CorruptRecord = class {
+  bytes;
+  pids;
+  constructor(bytes, pid) {
+    this.bytes = bytes;
+    const hints = [...bytes.toString("utf8").matchAll(/"pid"\s*:\s*"?(\d+)/g)].map((m) => Number(m[1]));
+    this.pids = [...new Set([pid, ...hints].filter(validPid))];
+  }
+};
+function validPid(pid) {
+  return typeof pid === "number" && Number.isInteger(pid) && pid > 0 && pid <= 2147483647;
+}
+function readWorker(path2) {
+  let bytes;
+  try {
+    bytes = readFileSync3(path2);
+  } catch (err) {
+    if (err.code === "ENOENT")
+      return null;
+    throw err;
+  }
+  let value;
+  try {
+    value = JSON.parse(bytes.toString("utf8").trim());
+  } catch {
+    return new CorruptRecord(bytes);
+  }
+  if (validPid(value))
+    return value;
+  const owner = value;
+  if (!validPid(owner?.pid))
+    return new CorruptRecord(bytes);
+  if (![owner.host, owner.started, owner.id].every((v) => typeof v === "string" && v.trim())) {
+    return new CorruptRecord(bytes, owner.pid);
+  }
+  return owner;
+}
+function recoveryCommand(store, corrupt = false) {
+  const cmd = corrupt ? "unlock --corrupt-worker" : "unlock";
+  return mshCommand(cmd, store.graph ?? "main", store.root);
+}
+function corruptWarning(store) {
+  return `invalid worker.pid; confirm all workers have stopped before using ${recoveryCommand(store, true)}`;
+}
+function inspect(store, owner) {
+  if (owner instanceof CorruptRecord)
+    return { kind: "corrupt", warning: corruptWarning(store) };
+  if (owner && typeof owner === "object" && owner.host !== hostname3()) {
+    return { kind: "foreign", pid: owner.pid, warning: `worker belongs to another host; confirm it has stopped before using ${recoveryCommand(store)}` };
+  }
+  const pid = localWorker(owner);
+  return pid === null ? { kind: "free" } : { kind: "live", pid };
+}
+function workerStatus(store) {
+  return inspect(store, readWorker(path(store)));
+}
+function unchanged(store, previous) {
+  const current = readWorker(path(store));
+  if (previous instanceof CorruptRecord)
+    return current instanceof CorruptRecord && current.bytes.equals(previous.bytes);
+  return !(current instanceof CorruptRecord) && JSON.stringify(current) === JSON.stringify(previous);
+}
+function withWorkerStatus(store, fn) {
+  for (; ; ) {
+    const previous = readWorker(path(store));
+    const status = inspect(store, previous);
+    const result = store.withLock(() => unchanged(store, previous) ? { value: fn(status) } : null);
+    if (result)
+      return result.value;
+  }
+}
+function claimWorker(store, prepare) {
+  const owner = newWorkerOwner();
+  return withWorkerStatus(store, (status) => {
+    if (status.kind !== "free" || !prepare())
+      return null;
+    replaceFile(path(store), JSON.stringify(owner));
+    return owner;
+  });
+}
+function releaseWorker(store, owner) {
+  store.withLock(() => {
+    if (owner.pid === process.pid && unchanged(store, owner))
+      rmSync3(path(store));
+  });
+}
+function unlockWorker(store, corruptOnly = false) {
+  const owner = readWorker(path(store));
+  if (owner instanceof CorruptRecord) {
+    if (!corruptOnly)
+      throw new Error(corruptWarning(store));
+    return store.withLock(() => {
+      if (!unchanged(store, owner))
+        throw new Error("worker owner changed; try again");
+      const live = owner.pids.find((pid2) => localWorker(pid2) !== null);
+      if (live)
+        throw new Error(`worker pid ${live} is still running; worker record kept`);
+      rmSync3(path(store));
+      return "corrupt worker.pid";
+    });
+  }
+  if (corruptOnly)
+    throw new Error("worker.pid is not corrupt; nothing removed");
+  if (owner === null)
+    return void 0;
+  const pid = localWorker(owner);
+  return store.withLock(() => {
+    if (!unchanged(store, owner))
+      throw new Error("worker owner changed; try again");
+    if (pid !== null)
+      throw new Error(`worker pid ${pid} is still running; worker record kept`);
+    rmSync3(path(store));
+    return typeof owner === "number" ? `worker pid ${owner}` : `worker pid ${owner.pid} on ${owner.host}`;
+  });
+}
+
+// packages/core/dist/graph-snapshot.js
+import { join as join5 } from "node:path";
+function refreshSnapshot(dir2, graph) {
+  try {
+    replaceFile(join5(dir2, "graph.json"), JSON.stringify(graph, null, 2) + "\n");
+  } catch (err) {
+    process.emitWarning(`graph change recorded, but graph.json could not be refreshed: ${err.message}`, {
+      code: "MSHR_SNAPSHOT"
+    });
+  }
+}
+
+// packages/core/dist/store.js
+import { randomUUID as randomUUID5 } from "node:crypto";
+import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, readdirSync as readdirSync2, realpathSync as realpathSync3, statSync as statSync4, writeFileSync as writeFileSync3 } from "node:fs";
+
+// packages/core/dist/journal.js
+import { appendFileSync, closeSync as closeSync2, existsSync as existsSync2, fstatSync, openSync as openSync2, readFileSync as readFileSync4, readSync as readSync2, statSync as statSync3 } from "node:fs";
+function appendEvent(path2, event) {
+  const line = JSON.stringify({ ...event, ts: (/* @__PURE__ */ new Date()).toISOString() });
+  const fd = openSync2(path2, "a+");
+  try {
+    const { size } = fstatSync(fd);
+    const last2 = Buffer.alloc(1);
+    if (size)
+      readSync2(fd, last2, 0, 1, size - 1);
+    const separator = size && last2[0] !== 10 ? "\n" : "";
+    appendFileSync(fd, separator + line + "\n");
+  } finally {
+    closeSync2(fd);
+  }
+}
+var EventReader = class {
+  path;
+  ino;
+  dev;
+  birthtimeMs;
+  offset = 0;
+  size = 0;
+  mtimeMs = 0;
+  ctimeMs = 0;
+  head = Buffer.alloc(0);
+  tail = Buffer.alloc(0);
+  events = [];
+  constructor(path2) {
+    this.path = path2;
+  }
+  reset(st) {
+    this.ino = st?.ino;
+    this.dev = st?.dev;
+    this.birthtimeMs = st?.birthtimeMs;
+    this.offset = 0;
+    this.size = 0;
+    this.mtimeMs = 0;
+    this.ctimeMs = 0;
+    this.head = Buffer.alloc(0);
+    this.tail = Buffer.alloc(0);
+    this.events = [];
+  }
+  sameFile(st) {
+    return st.ino === this.ino && st.dev === this.dev && st.birthtimeMs === this.birthtimeMs;
+  }
+  changed(st) {
+    return st.mtimeMs !== this.mtimeMs || st.ctimeMs !== this.ctimeMs;
+  }
+  checkFile(st) {
+    if (!this.sameFile(st) || st.size < this.size || st.size === this.size && this.changed(st))
+      this.reset(st);
+  }
+  remember(st) {
+    this.size = st.size;
+    this.mtimeMs = st.mtimeMs;
+    this.ctimeMs = st.ctimeMs;
+  }
+  /** Returns a shallow copy of cached `TimedEvent` objects; callers must treat each event object as read-only. */
+  read() {
+    let st;
+    try {
+      st = statSync3(this.path);
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        throw error;
+      this.reset();
+      return [];
+    }
+    if (this.sameFile(st) && st.size === this.offset && !this.changed(st))
+      return [...this.events];
+    this.checkFile(st);
+    if (st.size <= this.offset) {
+      this.remember(st);
+      return [...this.events];
+    }
+    let fd;
+    try {
+      fd = openSync2(this.path, "r");
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        throw error;
+      this.reset();
+      return [];
+    }
+    try {
+      const fst = fstatSync(fd);
+      this.checkFile(fst);
+      if (fst.size <= this.offset) {
+        this.remember(fst);
+        return [...this.events];
+      }
+      let chunk = Buffer.alloc(0);
+      if (this.offset > 0) {
+        const { buffer: headBuf, length: headLen } = this.readRange(fd, 0, this.head.length);
+        const tailStart = this.offset - this.tail.length;
+        const { buffer: tailAndNew, length: tailAndNewLen } = this.readRange(fd, tailStart, fst.size - tailStart);
+        const valid = headLen === this.head.length && tailAndNewLen >= this.tail.length && headBuf.subarray(0, headLen).equals(this.head) && tailAndNew.subarray(0, this.tail.length).equals(this.tail);
+        if (valid)
+          chunk = tailAndNew.subarray(this.tail.length, tailAndNewLen);
+        else
+          this.reset(fst);
+      }
+      if (this.offset === 0) {
+        const { buffer, length } = this.readRange(fd, 0, fst.size);
+        chunk = buffer.subarray(0, length);
+      }
+      const end = chunk.lastIndexOf(10) + 1;
+      for (const line of chunk.toString("utf8", 0, end).split("\n")) {
+        if (line)
+          this.parseInto(line, this.events);
+      }
+      if (end > 0) {
+        const committed = chunk.subarray(0, end);
+        if (this.head.length < 64) {
+          this.head = Buffer.concat([this.head, committed.subarray(0, 64 - this.head.length)]);
+        }
+        this.tail = end >= 64 ? Buffer.from(committed.subarray(end - 64, end)) : Buffer.from(Buffer.concat([this.tail, committed]).subarray(Math.max(0, this.tail.length + end - 64)));
+        this.offset += end;
+      }
+      this.remember(fst);
+      const out = [...this.events];
+      if (end < chunk.length)
+        this.parseInto(chunk.toString("utf8", end), out);
+      return out;
+    } finally {
+      closeSync2(fd);
+    }
+  }
+  readRange(fd, position, size) {
+    const buffer = Buffer.allocUnsafe(size);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync2(fd, buffer, length, buffer.length - length, position + length);
+      if (n <= 0)
+        break;
+      length += n;
+    }
+    return { buffer, length };
+  }
+  parseInto(line, events) {
+    try {
+      events.push(JSON.parse(line));
+    } catch {
+    }
+  }
+};
+
+// packages/core/dist/store.js
+import { basename as basename2, dirname as dirname4, join as join6, resolve as resolve5 } from "node:path";
+var STATE_DIR = ".mshr";
+var EVENTS = "events.jsonl";
+var graphDir = (root, name) => name ? join6(root, STATE_DIR, "graphs", assertValidGraphName(name)) : join6(root, STATE_DIR);
+function physical(path2) {
+  const abs = resolve5(path2);
+  try {
+    return realpathSync3(abs);
+  } catch {
+    const parent = dirname4(abs);
+    return parent === abs ? abs : join6(physical(parent), basename2(abs));
+  }
+}
+var isProject = (dir2) => existsSync3(join6(dir2, STATE_DIR));
+function projectRoot(from) {
+  for (let dir2 = physical(from); ; dir2 = dirname4(dir2)) {
+    if (isProject(dir2))
+      return dir2;
+    if (dirname4(dir2) === dir2)
+      return null;
+  }
+}
+function ignoreState(root) {
+  try {
+    writeFileSync3(join6(root, STATE_DIR, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (err) {
+    if (err?.code !== "EEXIST")
+      throw err;
+  }
+}
+var Store = class _Store {
+  root;
+  dir;
+  graph;
+  reader;
+  /** null explicitly selects the default graph, independent of the process environment. */
+  constructor(root, name = graphName() ?? null) {
+    this.root = root;
+    this.graph = name || void 0;
+    this.dir = graphDir(root, this.graph);
+    this.reader = new EventReader(this.eventsPath);
+  }
+  /** root 프로젝트에 그래프가 있나 (name이 없으면 기본 그래프). 그래프가 있다는 판단은 여기서만 한다. */
+  static has(root, name) {
+    const path2 = join6(graphDir(root, name), EVENTS);
+    try {
+      return statSync4(path2).isFile();
+    } catch {
+      return false;
+    }
+  }
+  /** 이 프로젝트에 있는 이름 있는 그래프들. */
+  static graphs(root) {
+    const dir2 = join6(root, STATE_DIR, "graphs");
+    return existsSync3(dir2) ? readdirSync2(dir2).filter((n) => _Store.has(root, n)) : [];
+  }
+  static init(root) {
+    const store = new _Store(physical(root));
+    mkdirSync2(join6(store.dir, "runs"), { recursive: true });
+    mkdirSync2(join6(store.dir, "cache"), { recursive: true });
+    ignoreState(store.root);
+    appendFileSync2(store.eventsPath, "");
+    return store;
+  }
+  /** from이 속한 프로젝트(projectRoot)의 그래프. 그 프로젝트에 요청한 그래프가 없으면 null (상위 프로젝트로 넘어가지 않는다). */
+  static find(from) {
+    const env = process.env.MSHR_ROOT;
+    if (env && _Store.has(env, graphName()))
+      return new _Store(physical(env));
+    const root = projectRoot(from);
+    return root !== null && _Store.has(root, graphName()) ? new _Store(root) : null;
+  }
+  get eventsPath() {
+    return join6(this.dir, EVENTS);
+  }
+  /**
+   * 그래프를 읽고 고쳐 쓰는 동안 다른 msh 프로세스가 끼어들지 못하게 잠근다 (그래프마다 하나).
+   * 같은 프로세스 안의 중첩은 그대로 실행한다.
+   */
+  withLock(fn, opts = {}) {
+    return withDirLock(join6(this.dir, "graph.lock"), fn, opts.timeoutMs);
+  }
+  /**
+   * 본 트리(작업 디렉터리)에 쓰는 동안 잠근다. 저장소에 하나라서 이름 있는 그래프들끼리도 차례로 쓴다.
+   * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
+   */
+  withTreeLock(fn, opts = {}) {
+    return withDirLock(join6(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
+  }
+  /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
+  get locked() {
+    return holdsDirLock(join6(this.dir, "graph.lock"));
+  }
+  /**
+   * 남은 잠금을 지운다 (msh unlock). 지운 소유자, 잠금이 없으면 undefined.
+   * 같은 호스트에서 살아 있는 소유자의 잠금은 지우지 않는다. 지우는 것은 확인한 그 잠금뿐이다 (removeInstance).
+   */
+  unlock(corruptWorker = false) {
+    if (corruptWorker)
+      return unlockWorker(this, true);
+    const locks = unlockDirs([join6(this.dir, "graph.lock"), join6(this.root, STATE_DIR, "tree.lock")]);
+    const worker = unlockWorker(this);
+    return [locks, worker].filter(Boolean).join(", ") || void 0;
+  }
+  /**
+   * 이벤트 하나를 기록한다. 늘 그래프 잠금 안에서 쓴다 (밖에서 부르면 이 한 줄만 잠근다).
+   * 배정을 바꾸는 이벤트(claim, release, stage, applied, agent 노드의 finish)는 assign.ts의 transition만 만든다.
+   */
+  append(event) {
+    if (!this.locked)
+      return this.withLock(() => this.append(event));
+    if (event.type === "plan")
+      ignoreState(this.root);
+    appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID5() } : event);
+    if (event.type === "plan" || event.type === "patch")
+      refreshSnapshot(this.dir, event.graph);
+  }
+  /** Returns cached read-only `TimedEvent` objects for this graph; callers must not mutate them in place. */
+  events() {
+    return this.reader.read();
+  }
+  runDir(id) {
+    const dir2 = join6(this.dir, "runs", id);
+    mkdirSync2(dir2, { recursive: true });
+    return dir2;
+  }
+  logPath(id) {
+    return join6(this.runDir(id), "log");
+  }
+  /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
+  outputLog(id) {
+    const path2 = resolve5(this.dir, "runs", id, "log");
+    return existsSync3(path2) && statSync4(path2).size > 0 ? path2 : void 0;
+  }
+  cacheGet(key) {
+    const path2 = join6(this.dir, "cache", `${key}.json`);
+    try {
+      return JSON.parse(readFileSync5(path2, "utf8"));
+    } catch (err) {
+      if (err instanceof SyntaxError || err?.code === "ENOENT")
+        return null;
+      throw err;
+    }
+  }
+  cachePut(key, entry, logFrom) {
+    const base = join6(this.dir, "cache", key);
+    if (logFrom && existsSync3(logFrom))
+      copyFileSync(logFrom, `${base}.log`);
+    replaceFile(`${base}.json`, JSON.stringify(entry) + "\n");
+  }
+  /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
+  restoreLog(key, id) {
+    const from = join6(this.dir, "cache", `${key}.log`);
+    if (existsSync3(from))
+      copyFileSync(from, this.logPath(id));
+    else
+      writeFileSync3(this.logPath(id), "");
+  }
+};
+
+// packages/core/dist/explain.js
+import { existsSync as existsSync5, readFileSync as readFileSync7, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join8 } from "node:path";
+
+// packages/core/dist/approval.js
+import { randomUUID as randomUUID7 } from "node:crypto";
+import { writeFileSync as writeFileSync4 } from "node:fs";
 
 // packages/core/dist/patch.js
 import { randomUUID as randomUUID6 } from "node:crypto";
@@ -13953,7 +14228,7 @@ function memberWork(state, m) {
     if (!canTake(graph, node, m))
       continue;
     const s = state.nodes.get(id)?.status ?? "pending";
-    if (s === "ready")
+    if (s === "ready" && !awaitsAnswer(state, id))
       ready.push(id);
     if (!isTerminal(s))
       open.push(id);
@@ -14123,7 +14398,7 @@ function orgSignals(state, members, touched = [], now = Date.now()) {
   if (!graph)
     return [];
   const signals = [];
-  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id);
+  const ready = [...state.nodes].filter(([, ns]) => ns.status === "ready").map(([id]) => id).filter((id) => !awaitsAnswer(state, id));
   const unassigned = ready.filter((id) => routeOf(graph, graph.nodes[id]).kind === "lead");
   if (unassigned.length > 0)
     signals.push({ kind: "unassigned", nodes: unassigned });
@@ -14203,6 +14478,8 @@ function stuckAsks(state, live, now) {
 function longClaims(state, now) {
   return [...state.nodes].flatMap(([node, ns]) => {
     if (ns.status !== "claimed" || !ns.claimClient || !ns.claimedAt)
+      return [];
+    if (state.messages.some((m) => m.open && m.forLead && m.from === node))
       return [];
     const age = now - Date.parse(ns.claimedAt);
     if (!(age >= LONG_CLAIM_MS))
@@ -15105,7 +15382,7 @@ function claimNext(store, opts = {}) {
       }
     }
     const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : void 0;
-    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && (only === void 0 || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 && client === void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
+    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && !awaitsAnswer(state, nid) && (only === void 0 || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 && client === void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
     if (!id)
       return null;
     const task = describeTask(state, id, store);
@@ -15135,6 +15412,7 @@ function describeTask(state, id, store) {
   const node = state.graph?.nodes[id];
   if (!node || node.agent === void 0)
     return null;
+  const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
   {
     return {
@@ -15143,6 +15421,7 @@ function describeTask(state, id, store) {
       planId: state.planId,
       instruction: node.agent ?? "",
       note: state.nodes.get(id)?.note,
+      ...messages.length ? { messages } : {},
       ...node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {},
       ...node.role ? { role: node.role } : {},
       ...resultSpec(node) ? { result: resultSpec(node) } : {},
@@ -15245,6 +15524,11 @@ function completeAgent(store, id, opts) {
     const takingOver = "takeover" in c;
     const token = "token" in c ? c.token : randomUUID12();
     const ns0 = state.nodes.get(id);
+    if (!takingOver) {
+      const inbox = readInbox(store, token);
+      if (inbox.items.length > 0)
+        return { unread: inbox };
+    }
     let files;
     if (!takingOver && ns0.claimWorkspace) {
       const share = sharePaths(state.graph);
@@ -15285,7 +15569,7 @@ work ${work3}` : ""}`);
     after = { node: node2, by: takingOver ? void 0 : ns0.claimedBy };
     return {};
   });
-  if (outcome.failed || !after)
+  if (outcome.failed || outcome.unread || !after)
     return outcome;
   const { node, by } = after;
   if (node.askedBy && node.role)
@@ -15388,7 +15672,7 @@ async function stopRun(store, ids = []) {
   const since = nodes.length ? stopNodes(store, nodes) : 0;
   const stopped = nodes.length ? nodes : pauseRun(store);
   const paused = () => deriveState(store.events()).stopped;
-  const waiting = () => {
+  const waiting2 = () => {
     if (workerStatus(store).kind !== "live")
       return false;
     if (!nodes.length)
@@ -15396,7 +15680,7 @@ async function stopRun(store, ids = []) {
     const finished = new Set(store.events().slice(since).flatMap((e) => e.type === "finish" ? [e.id] : []));
     return nodes.some((id) => !finished.has(id));
   };
-  for (const until = Date.now() + WORKER_GRACE_MS; waiting() && Date.now() < until; )
+  for (const until = Date.now() + WORKER_GRACE_MS; waiting2() && Date.now() < until; )
     await sleep4(100);
   const left = (await endStrayProcesses(store)).map(({ node, pid }) => ({ node, pid }));
   const worker = workerStatus(store);
@@ -15934,8 +16218,9 @@ var STEP_AGENT_INSTRUCTIONS = `You run exactly one step of a task graph managed 
 the instruction, the results of the steps it depends on, and how to finish.
 
 - Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Do not run msh commands other than the msh done / msh fail call the task gives you at the end.
-- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.
+- When a decision is missing, ask the lead with msh ask instead of guessing. Do not ask the user yourself.
+- Finish with msh done or msh fail even if the work turned out to be trivial. Until you do, later steps wait.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
 function parseSubagent(raw) {
@@ -15968,18 +16253,18 @@ function pickSubagent(choice, tier) {
 }
 function claimForClient(store, client, opts = {}) {
   if (typeof client === "string") {
-    return collectClientTasks(store, client, opts.limit ?? Infinity, void 0, (_raw, task) => task);
+    return collectClientTasks(store, client, opts.limit ?? Infinity, void 0, false, (_raw, task) => task);
   }
-  return collectClientTasks(store, client.name, opts.limit ?? Infinity, void 0, (_raw, task) => dispatchTask(client, task, opts.ctx));
+  return collectClientTasks(store, client.name, opts.limit ?? Infinity, void 0, client.leadSleeps === true, (_raw, task) => dispatchTask(client, task, opts.ctx));
 }
 function claimOneForClient(store, connector5, opts) {
-  const [task] = collectClientTasks(store, connector5.name, 1, opts.only, (raw, claimed) => ({
+  const [task] = collectClientTasks(store, connector5.name, 1, opts.only, connector5.leadSleeps === true, (raw, claimed) => ({
     ...raw,
     ...dispatchTask(connector5, claimed, opts.ctx)
   }));
   return task ?? null;
 }
-function collectClientTasks(store, client, limit, only, prepare) {
+function collectClientTasks(store, client, limit, only, leadSleeps, prepare) {
   const claimed = [];
   const tasks = [];
   try {
@@ -15988,7 +16273,7 @@ function collectClientTasks(store, client, limit, only, prepare) {
       if (!raw)
         break;
       claimed.push(raw);
-      tasks.push(prepare(raw, clientTask(store, raw)));
+      tasks.push(prepare(raw, clientTask(store, raw, leadSleeps)));
     }
   } catch (e) {
     release2(store, claimed);
@@ -16013,13 +16298,15 @@ function release2(store, tasks) {
   if (claims.length)
     transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
 }
-function clientTask(store, task) {
+function clientTask(store, task, leadSleeps) {
   if (!task.claim)
     throw new Error(`${task.id}: no claim to hand over`);
   const resultPath = resultFile(store, task.id, task.claim);
   if (task.result)
     rmSync8(resultPath, { force: true });
-  const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath });
+  const target = { root: store.root, graph: store.graph ?? "main", resultPath };
+  const finish = finishCommands(task, target);
+  const talk = { ...talkCommands(task, target, leadSleeps), leadSleeps };
   const upstreamPath = join18(store.runDir(task.id), `upstream-${task.claim}.json`);
   if (task.upstream.some((dep) => dep.result !== void 0))
     writeUpstream(upstreamPath, task.upstream);
@@ -16030,10 +16317,12 @@ function clientTask(store, task) {
     upstream: task.upstream,
     upstreamPath,
     note: task.note,
+    messages: task.messages,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : void 0,
     cwd: resolve9(store.root, task.cwd ?? "."),
     ...task.result ? { result: { describe: task.result, path: resultPath } } : {},
-    finish
+    finish,
+    talk
   });
   return {
     id: task.id,
@@ -16055,10 +16344,11 @@ function titleOf(task) {
   const first = named || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
 }
-function readyLeadNodes({ graph, nodes }) {
+function readyLeadNodes(state) {
+  const { graph, nodes } = state;
   if (!graph)
     return [];
-  return [...nodes].filter(([id, ns]) => ns.status === "ready" && routeOf(graph, graph.nodes[id]).kind === "lead").map(([id]) => id);
+  return [...nodes].filter(([id, ns]) => ns.status === "ready" && !awaitsAnswer(state, id) && routeOf(graph, graph.nodes[id]).kind === "lead").map(([id]) => id);
 }
 function clientSlotsFull(state, events) {
   if (!clientWorking(state))
@@ -16090,7 +16380,7 @@ function runOutcome(state) {
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
 var isAsking = (state, id) => state.nodes.get(id)?.status === "ready" && state.asks.has(id);
-var NEWS = ["failed", "budget", "approval"];
+var NEWS = ["failed", "budget", "approval", "message"];
 function unreadNews(state, events, start) {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
@@ -16118,6 +16408,10 @@ function unreadNews(state, events, start) {
     else if (e.type === "ready" && e.ask !== void 0 && isAsking(state, e.id))
       news.push({ reason: "approval", index });
   }
+  for (const m of state.messages) {
+    if (m.forLead && m.leadIndex >= start && (m.open || !m.question))
+      news.push({ reason: "message", index: m.leadIndex });
+  }
   return news;
 }
 function waitReason(state, events, start, idle) {
@@ -16131,8 +16425,11 @@ function waitReason(state, events, start, idle) {
     return "done";
   if (state.stopped)
     return "stopped";
-  if (idle)
-    return [...state.nodes.keys()].some((id) => isAsking(state, id)) ? "approval" : "idle";
+  if (idle) {
+    if ([...state.nodes.keys()].some((id) => isAsking(state, id)))
+      return "approval";
+    return leadMessages(state).length > 0 ? "message" : "idle";
+  }
   return null;
 }
 var signalsPath = (store) => join19(store.dir, "signals.json");
@@ -16180,12 +16477,12 @@ function pollWait(store, start, deadline, warn) {
   reason ??= Date.now() >= deadline ? "timeout" : null;
   if (!reason)
     return null;
-  const unread = reason === "agent" ? unreadNews(state, events, start).map((n) => n.index) : [];
-  const cursor = Math.min(events.length, ...unread);
+  const unread2 = reason === "agent" ? unreadNews(state, events, start).map((n) => n.index) : [];
+  const cursor = Math.min(events.length, ...unread2);
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
-  return { reason, failedRequired, waitingForSlot, signals, state, events };
+  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), signals, state, events };
 }
 
 // packages/core/dist/graph-edits.js
@@ -16325,7 +16622,9 @@ function resumeGraph(store) {
     suggest("check headless agent budget", "budget");
   if (outstanding.some((n) => n.phase === "member"))
     suggest("reconcile member availability", "org", true);
-  if (outstanding.some((n) => n.phase === "lead"))
+  for (const m of leadMessages(state))
+    suggest(`${m.user ? "ask the user, then answer" : "answer"} ${m.from}'s question: ${m.text}`, `answer ${m.id} "..."`, true);
+  if (outstanding.some((n) => n.phase === "lead" && !awaitsAnswer(state, n.id)))
     suggest("claim ready work", "next", true);
   for (const n of outstanding) {
     if (n.phase === "user")
@@ -16547,12 +16846,15 @@ var MARK = {
 };
 function statusJson(state) {
   const approvals = pendingApprovals(state);
+  const questions = leadMessages(state);
   return {
     planId: state.planId,
     ...state.stopped ? { stopped: true } : {},
     ...state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {},
     // 사용자에게 물을 것과, 답을 기록할 명령.
     ...approvals.length ? { approvals } : {},
+    // 에이전트가 리드에게 물은 것과, 답을 기록할 명령.
+    ...questions.length ? { questions } : {},
     nodes: Object.fromEntries([...state.nodes].map(([id, ns]) => {
       const spec = state.graph?.nodes[id];
       const route = spec && nodeKind(spec) !== "run" ? routeOf(state.graph, spec) : void 0;
@@ -16594,7 +16896,10 @@ function renderStatus(state, events, graph) {
     if (ns.status === "blocked")
       detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      const who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph, node)) : "";
+      let who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph, node)) : "";
+      const asked = state.messages.filter((m) => m.open && m.from === id);
+      if (asked.length)
+        who += `${who ? ", " : ""}waiting for an answer from ${[...new Set(asked.map((m) => waitsOn(m) === "lead" ? "the lead" : waitsOn(m) === "user" ? "the user" : waitsOn(m)))].join(", ")}`;
       detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");
     } else if (ns.status === "running" && ns.startedAt)
       detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
@@ -16609,7 +16914,32 @@ function renderStatus(state, events, graph) {
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `\u2717 reshape [${key}]: ${oneLine(reason, 200)}`);
   const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
-  return [header, ...stopped, ...budget ? [budget] : [], ...rows, ...reshapeFailures, ...pendingApprovals(state, graph).flatMap(renderApproval)].join("\n");
+  return [header, ...stopped, ...budget ? [budget] : [], ...rows, ...reshapeFailures, ...pendingApprovals(state, graph).flatMap(renderApproval), ...leadMessages(state, Infinity, graph).flatMap(renderLeadMessage)].join("\n");
+}
+function renderLeadMessage(m) {
+  if (!m.question)
+    return [`message from ${m.from} (${m.id}): ${m.text}`];
+  const why = m.user ? "ask the user this, then pass on what they answered" : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
+  return [`question from ${m.from} (${m.id}): ${m.text}`, `  ${why}: ${m.answer}${m.handedBack ? `  (${m.from} is on hold and is handed out again after the answer)` : ""}`];
+}
+var workerCommand = (store, args) => mshCommand(args, store.graph ?? "main", store.root);
+function renderInbox(store, box, claim) {
+  const lines = [];
+  for (const m of [...box.items, ...box.unanswered]) {
+    if (m.kind === "answer")
+      lines.push(`answer from ${m.from} to your question "${oneLine(m.asked ?? "")}" (${m.id}):`, m.text);
+    else
+      lines.push(`${m.kind} from ${m.from} (${m.id}):`, m.text);
+    if (m.kind === "question")
+      lines.push(`  it is waiting for you: ${workerCommand(store, `answer ${m.id} "..." --claim ${claim}`)}`);
+  }
+  if (lines.length === 0)
+    lines.push("no new messages");
+  if (box.waitingFor.length)
+    lines.push(`still unanswered: ${box.waitingFor.map((w) => `${w.id} (asked ${w.on})`).join(", ")}. wait for it: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`);
+  if (box.working.length)
+    lines.push(`being worked on now: ${box.working.map((w) => w.title ? `${w.id} (${oneLine(w.title)})` : w.id).join(", ")}`);
+  return lines.join("\n");
 }
 function renderApproval(a) {
   return [
@@ -16621,8 +16951,8 @@ function renderApproval(a) {
 function budgetLine(state, events, graph) {
   const use = budgetUse(events);
   const over = overBudget(state.graph?.budget, use);
-  const waiting = [...state.nodes.values()].some((ns) => ns.status === "pending");
-  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget", graph)})` : " (reached)" : ""}`;
+  const waiting2 = [...state.nodes.values()].some((ns) => ns.status === "pending");
+  return `budget: ${describeBudget(state.graph?.budget, use)}${over ? waiting2 ? ` (reached: new agent runs are on hold; raise it with ${mshCommand("budget", graph)})` : " (reached)" : ""}`;
 }
 function renderTask(task, status) {
   const lines = [`node: ${task.id}`, ...task.title ? [`title: ${oneLine(task.title)}`] : [], ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
@@ -16632,6 +16962,8 @@ function renderTask(task, status) {
     lines.push(`stop first: ${stopEarlierWorker(task.earlierWorker)}`);
   if (task.note)
     lines.push(`feedback on a previous attempt: ${task.note}`);
+  if (task.messages)
+    lines.push("messages about this step:", ...task.messages.flatMap((m) => m.split("\n").map((l) => `  ${l}`)));
   if (task.upstream.length > 0) {
     lines.push("upstream:");
     for (const u of task.upstream) {
@@ -17145,8 +17477,10 @@ function finish(p: Input, t: { id: string; claim: string }, r: { outcome: string
     try: async () => {
       let why = \`T3 agent step failed: \${String(r.reason)}\`;
       if (r.outcome === "done") {
+        const record = () => runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
         try {
-          await runMsh(p, ["done", t.id, "--claim", t.claim, "--summary", summary(r.value)]);
+          // The first done can be held back once to show messages the thread never read; the same call then goes through.
+          await record().catch(record);
           return false;
         } catch (e) {
           why = \`the thread ended without recording the node, and recording its reply was refused: \${String(e)}\`;
@@ -17202,18 +17536,19 @@ function summary(value: unknown): string {
 
 export default workflow(
   "${WORKFLOW_NAME}",
-  { version: 2, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed" } },
+  { version: 2, payload: Payload, asks: { failed: "mshr node failed", stuck: "mshr nodes still claimed", question: "mshr worker question" } },
   Effect.fn(function* (p: Input) {
     const graph = p.graph ?? "main";
     yield* title(\`mshr \${graph} \xB7 \${p.root}\`);
     if (p.limit !== undefined && !(Number.isInteger(p.limit) && p.limit > 0)) return yield* stop("limit must be a positive integer");
     yield* step("run", { returns: Schema.String }, msh(p, ["run"]));
     for (let round = 1; round <= MAX_ROUNDS; round++) {
-      const { reason, failedRequired } = yield* step(\`wait/\${round}\`, {
-        returns: Schema.Struct({ reason: Schema.String, failedRequired: Schema.Array(Schema.String) }),
+      const { reason, failedRequired, questions } = yield* step(\`wait/\${round}\`, {
+        returns: Schema.Struct({ reason: Schema.String, failedRequired: Schema.Array(Schema.String), questions: Schema.Array(Schema.String) }),
       }, Effect.map(msh(p, ["wait", "--timeout", String(WAIT_SECONDS), "--json"]), (out) => {
-        const { reason, failedRequired } = JSON.parse(out);
-        return { reason, failedRequired };
+        const { reason, failedRequired, messages } = JSON.parse(out);
+        const questions = (messages ?? []).filter((m: any) => m.question).map((m: any) => \`\${m.from} asks: \${m.text} (\${m.answer})\`);
+        return { reason, failedRequired, questions };
       }));
       if (reason === "done") return "all nodes finished";
       // long-claim: another lead's subagent holds the node; this workflow settles its own claims in the round that made them.
@@ -17226,6 +17561,17 @@ export default workflow(
           kind: "failed",
         });
         if (Option.isNone(answer) || answer.value.choice !== "continue") return yield* stop("a node failed");
+        continue;
+      }
+      if (reason === "message") {
+        // There is no lead to answer here, so the person does. A message that needs no answer does not hold the run.
+        if (questions.length === 0) continue;
+        const answer = yield* ask(\`question/\${round}\`, {
+          title: \`Questions in \${p.root} (graph \${graph}): \${questions.join("; ")}. Run the msh answer command from that project, then continue.\`,
+          choices: ["continue", "stop"],
+          kind: "question",
+        });
+        if (Option.isNone(answer) || answer.value.choice !== "continue") return yield* stop("a worker's question was not answered");
         continue;
       }
       if (reason !== "agent") return yield* stop(\`msh wait stopped: \${reason}\`);
@@ -17345,7 +17691,7 @@ If \`msh\` is not found in your shell, run it as: ${msh}
     ...selection !== void 0 ? { selection } : {}
   };
 }
-var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running.";
+var waitHint = "If delegate_task refuses a task, run that task's releaseCommand right away (no child will wake you for it, and msh wait would keep counting it as running); it is claimed again next time. If a child is still running, end your turn: T3 Code wakes this thread when one finishes, then claim again with msh next --all. Run msh wait only when no child is running. If a child ended with a question, its node is back in the graph: answer it with the msh answer command shown by msh next --all, then claim again.";
 var guide = clientGuide("t3code", `T3 Code: hand agent nodes to T3 Code delegated threads (the delegate_task tool of the t3-code MCP server, available to agents running inside T3 Code).
 Each node runs in its own child thread, shown as a tab in the right panel where a person can follow it or step in.
 If the mshr MCP server is loaded, call mshr_map once so the run map shows in this thread.`, `For every task in "tasks", call delegate_task with dispatch.arguments exactly as given. Make all the calls in one turn; they are independent and run in parallel.`, `Children inherit your provider and model. model: fast / deep set the provider's reasoning effort option (Claude: effort, Codex: reasoningEffort) to low / high; a model name is passed as target.model.
@@ -17361,7 +17707,8 @@ var connector = {
   setupFiles: () => ({}),
   guide,
   hint: (n) => n > 1 ? `Call delegate_task ${n} times now, in one turn, each with its dispatch.arguments as given, so they run in parallel.` : "Call delegate_task with dispatch.arguments as given.",
-  waitHint
+  waitHint,
+  leadSleeps: true
 };
 var dist_default = connector;
 
@@ -17635,14 +17982,17 @@ function nextForClient(store, opts, out) {
     return 0;
   }
   const tasks = claimForClient(store, connector5, { limit, ctx });
+  const questions = leadMessages(deriveState(store.events()));
+  const asked = questions.length ? { questions } : {};
+  const notes = questions.flatMap(renderLeadMessage).join("\n");
   if (tasks.length) {
-    outputDispatch(connector5, tasks, { tasks }, out);
+    outputDispatch(connector5, tasks, { tasks, ...asked }, out, notes);
   } else {
-    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector5.name, tasks: [] });
+    out([limit === 0 ? "no subagent slots available" : "no agent node is ready", notes].filter(Boolean).join("\n"), { client: connector5.name, tasks: [], ...asked });
   }
   return 0;
 }
-function outputDispatch(connector5, tasks, data, out) {
+function outputDispatch(connector5, tasks, data, out, notes = "") {
   const stop = tasks.filter((t) => t.stopFirst).map((t) => t.id);
   const first = stop.length ? `First follow stopFirst for ${stop.join(", ")}. ` : "";
   const hint = `${first}${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
@@ -17656,6 +18006,7 @@ function outputDispatch(connector5, tasks, data, out) {
       JSON.stringify(t.dispatch, null, 2),
       `releaseCommand: ${t.releaseCommand}`
     ]),
+    ...notes ? ["", notes] : [],
     "",
     hint
   ].join("\n");
@@ -17728,6 +18079,107 @@ function connectT3Workflow(root, replace, out) {
 
 // packages/cli/dist/commands-agent.js
 import { readFileSync as readFileSync22 } from "node:fs";
+
+// packages/cli/dist/commands-talk.js
+import { setTimeout as sleep5 } from "node:timers/promises";
+var body = ({ rest, fileText }) => (fileText() ?? rest.slice(1).join(" ")).trim();
+function claimOf2({ values, command }) {
+  if (values.claim === "")
+    throw new UsageError("--claim needs the token from your task");
+  if (values.claim === void 0 && process.env.MSHR_MEMBER)
+    throw new UsageError(`${mshCommand(command)} from a member needs --claim <token> of the task it holds`);
+  return values.claim;
+}
+var waitSeconds = (values) => Number(values.timeout ?? TALK_WAIT_SECONDS);
+async function waitInbox(store, claim, seconds, out) {
+  const deadline = Date.now() + seconds * 1e3;
+  while (!inboxReady(deriveState(store.events()), claim) && Date.now() < deadline)
+    await sleep5(300);
+  const box = readInbox(store, claim);
+  const late = box.items.length === 0 && box.unanswered.length === 0 && box.waitingFor.length > 0;
+  const text3 = late ? [
+    `no answer yet to ${box.waitingFor.map((w) => `${w.id} (asked ${w.on})`).join(", ")}. Choose one:`,
+    `- keep waiting: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`,
+    "- do the parts that do not depend on it, then check again",
+    `- if you have waited long and cannot go on, put the step back and end your reply: ${workerCommand(store, `hand-back ${box.id} --claim ${claim}`)}`
+  ].join("\n") : renderInbox(store, box, claim);
+  out(text3, box);
+  return 0;
+}
+var handedBack = (id) => `${id} is back in the graph and will be handed out again with the answer. Stop here: do not run msh done, and say in your reply what you finished and what is left.`;
+var askFromStep = async (context) => {
+  const { rest, values, out, requireStore: requireStore2 } = context;
+  const store = requireStore2();
+  const text3 = body(context);
+  const claim = claimOf2(context);
+  if (!rest[0] || !text3 || !claim) {
+    throw new UsageError(`usage: ${mshCommand("ask")} lead|user|<step> "question"|--file f --claim <token> [--wait | --hand-back], or ${mshCommand("ask")} --role <r> "question" [--as me] [--wait]`);
+  }
+  if (values.wait && values["hand-back"])
+    throw new UsageError("give either --wait or --hand-back, not both");
+  const sent = sendMessage(store, rest[0], text3, { token: claim, question: true, handBack: values["hand-back"] });
+  const [target] = sent.to;
+  const redirected = sent.forLead && target !== "lead" && target !== "user" ? `nobody is working on ${target} now, so the question went to the lead. ` : "";
+  if (values["hand-back"]) {
+    out(`${redirected}asked ${sent.id}. ${handedBack("this step")}`, sent);
+    return 0;
+  }
+  if (!values.wait) {
+    out(`${redirected}asked ${sent.id}. read the answer: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`, sent);
+    return 0;
+  }
+  if (redirected)
+    console.error(`msh: ${redirected.trim()}`);
+  return waitInbox(store, claim, waitSeconds(values), out);
+};
+var talkCommandHandlers = {
+  tell(context) {
+    const { rest, out, requireStore: requireStore2 } = context;
+    const text3 = body(context);
+    if (!rest[0] || !text3)
+      throw new UsageError(`usage: ${mshCommand("tell")} lead|all|<step> "text"|--file f [--claim <token>]`);
+    const sent = sendMessage(requireStore2(), rest[0], text3, { token: claimOf2(context) });
+    out(`told ${sent.to.join(", ")} (${sent.id}). ${sent.forLead ? "msh wait shows it to the lead." : "It is read at the next msh inbox, or before msh done at the latest."}`, sent);
+    return 0;
+  },
+  answer(context) {
+    const { rest, out, requireStore: requireStore2 } = context;
+    const id = rest[0];
+    const text3 = body(context);
+    if (!id || !text3)
+      throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token>]`);
+    const claim = claimOf2(context);
+    const r = answerMessage(requireStore2(), id, text3, claim);
+    const next = claim !== void 0 ? "" : r.handedBack ? ` ${r.asker} can be handed out again and its next worker gets the answer. next: ${mshCommand("wait")}` : ` If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer. next: ${mshCommand("wait")}`;
+    out(`answered ${r.asker}'s question ${id}.${next}`, { ok: true, ...r });
+    return 0;
+  },
+  async inbox(context) {
+    const { values, out, requireStore: requireStore2 } = context;
+    const store = requireStore2();
+    const claim = claimOf2(context);
+    if (claim !== void 0) {
+      if (values.wait)
+        return waitInbox(store, claim, waitSeconds(values), out);
+      const box = readInbox(store, claim);
+      out(renderInbox(store, box, claim), box);
+      return 0;
+    }
+    if (values.wait)
+      throw new UsageError(`the lead waits with ${mshCommand("wait")}`);
+    const messages = leadMessages(deriveState(store.events()), 0);
+    out(messages.flatMap(renderLeadMessage).join("\n") || "no messages for the lead", { messages });
+    return 0;
+  },
+  "hand-back"({ rest, values, out, requireStore: requireStore2 }) {
+    const id = needId(rest);
+    if (!values.claim)
+      throw new UsageError(`usage: ${mshCommand("hand-back")} <id> --claim <token>`);
+    const me = handBack(requireStore2(), values.claim, id);
+    out(handedBack(me.id), { ok: true, id: me.id });
+    return 0;
+  }
+};
 
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync9, writeFileSync as writeFileSync11 } from "node:fs";
@@ -18149,7 +18601,7 @@ function throttledReconcile(store, ads) {
   } catch {
   }
 }
-var sleep5 = (ms) => new Promise((r) => setTimeout(r, ms));
+var sleep6 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function work2(store, caller, reg, timeoutSec) {
   const { ref, info, warnings } = joinSession(store, caller, reg);
   const warn = warnings.length > 0 ? `
@@ -18166,9 +18618,15 @@ ${warnings.join("\n")}` : "";
       const where = task.workspace ? `
 You work in your own copy: ${task.workspace} (${task.holding ? "your edits so far are kept" : "now matching the main tree"}). Edit files there only; ${mshCommand("done")} applies your changes to the main tree. Do not commit.` + (task.leftover ? `
 (unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "") : "";
+      const talk = talkCommands(task);
+      const talkText = talk ? `
+ask the lead: ${talk.ask}
+  (or a step id instead of lead; user if the user has to decide)
+tell the lead, a step or all: ${talk.tell}
+read messages: ${talk.inbox}` : "";
       const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or ${mshCommand("fail")}) before you get another task.
 ` : "";
-      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}
+      return { text: `${still}${renderTask(task)}${talkText}${where}${roleNotesText(store, me.roles)}
 then run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
     const { open } = memberWork(deriveState(store.events()), { name: ref.name, ...me });
@@ -18177,7 +18635,7 @@ then run: ${again}${warn}`, data: { task, commands: finishCommands(task), sessio
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
       return { text: `${why}. stop here; msh will message you when work is ready (then run: ${again}).${warn}`, data: { task: null, open: open.length, session: ref.session, warnings } };
     }
-    await sleep5(500);
+    await sleep6(500);
   }
 }
 function roleNotesText(store, roles) {
@@ -18295,8 +18753,9 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/commands-agent.js
-import { setTimeout as sleep6 } from "node:timers/promises";
+import { setTimeout as sleep7 } from "node:timers/promises";
 var agentCommands = {
+  ...talkCommandHandlers,
   async work({ values, out, requireStore: requireStore2 }) {
     const store = requireStore2();
     if (!values.as)
@@ -18366,7 +18825,10 @@ var agentCommands = {
     out(text3 || `no notes for role ${values.role}`, { role: values.role, notes: text3 });
     return 0;
   },
-  async ask({ values, out, requireStore: requireStore2, startWorker, text: text3 }) {
+  async ask(context) {
+    const { values, out, requireStore: requireStore2, startWorker, text: text3 } = context;
+    if (values.role === void 0)
+      return askFromStep(context);
     const store = requireStore2();
     if (!values.role || !text3())
       throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
@@ -18395,7 +18857,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
         out(`no answer yet for ${id}. check later: ${mshCommand("show")} ${id}`, { id, status: ns?.status });
         return 0;
       }
-      await sleep6(1e3);
+      await sleep7(1e3);
     }
   },
   async org({ out, requireStore: requireStore2 }) {
@@ -18455,7 +18917,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
     const id = needId(rest);
     const events = store.events();
     const before = deriveState(events);
-    const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
+    const claim = claimOf3(before, id, values.claim, values.takeover, values.plan, "done");
     const summary = fileText() ?? values.summary;
     let result;
     const raw = values["result-file"] !== void 0 ? readFileSync22(values["result-file"], "utf8") : values.result;
@@ -18467,6 +18929,13 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
       }
     }
     const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
+    if (r.unread) {
+      const text3 = `${id} is not finished yet: messages arrived while you worked.
+${renderInbox(store, r.unread, values.claim)}
+Act on them if they change your work, then run the same msh done command again.`;
+      out(text3, { ok: false, unread: r.unread.items });
+      return 1;
+    }
     startWorker(store, currentPlan(events)?.id);
     if (r.failed) {
       out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });
@@ -18482,7 +18951,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
     const store = requireStore2();
     const id = needId(rest);
     const events = store.events();
-    const claim = claimOf2(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
+    const claim = claimOf3(deriveState(events), id, values.claim, values.takeover, values.plan, "fail");
     failAgent(store, id, { ...claim, reason: fileText() ?? values.reason });
     startWorker(store, currentPlan(events)?.id);
     out(`${id} failed`, { ok: true });
@@ -18542,7 +19011,7 @@ async function tellReleased(store, id, by, session) {
   } catch {
   }
 }
-function claimOf2(state, id, claim, take, planId, verb) {
+function claimOf3(state, id, claim, take, planId, verb) {
   if (state.graph?.nodes[id]?.approve !== void 0)
     throw new UsageError(`${id} is an approval: ask the user, then use ${mshCommand("approve")} or ${mshCommand("reject")} (${mshCommand("show")} ${id})`);
   if (state.graph?.nodes[id]?.agent === void 0 || !state.nodes.has(id))
@@ -18758,7 +19227,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
 }
 
 // packages/cli/dist/commands-graph.js
-import { setTimeout as sleep7 } from "node:timers/promises";
+import { setTimeout as sleep8 } from "node:timers/promises";
 function patchFailure(err, json) {
   if (!(err instanceof PatchError))
     throw err;
@@ -18942,16 +19411,18 @@ retry: ${mshCommand("worktrees clean")}`, { kept });
       throttledReconcile(store, ads);
       const result = pollWait(store, start, deadline, warnWorker);
       if (result) {
-        const { reason, failedRequired, waitingForSlot, signals, events, state } = result;
+        const { reason, failedRequired, waitingForSlot, signals, messages, events, state } = result;
         const sig = signals.map((s) => `! ${describeSignal(s)}`).join("\n");
+        const told = messages.filter((m) => !m.question).flatMap(renderLeadMessage).map((l) => `
+${l}`).join("");
         const slot = waitingForSlot.length ? `
 ready, waiting for a free subagent: ${waitingForSlot.join(", ")}. if you have one: ${mshCommand("next")}` : "";
         out(`${reasonText(reason)}${slot}${sig ? `
-${sig}` : ""}
-${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, ...statusJson(state) });
+${sig}` : ""}${told}
+${renderStatus(state, events)}`, { reason, failedRequired, waitingForSlot, signals, messages, ...statusJson(state) });
         return 0;
       }
-      await sleep7(200);
+      await sleep8(200);
     }
   },
   add: editCommand,
@@ -19118,6 +19589,8 @@ function reasonText(reason) {
       return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
     case "approval":
       return "the user's approval is needed (see below)";
+    case "message":
+      return "a worker has a message for you (see below)";
     case "done":
       return "all nodes finished";
     case "stopped":
@@ -19188,7 +19661,7 @@ Run
   msh stop                     stop everything msh is running and hold the graph; msh run continues it
                                (members and subagents keep their nodes; stop those yourself)
   msh stop <id>...             stop only these running nodes; they count as failed until msh rerun or msh run
-  msh wait [--timeout 60]      block until the agent is needed
+  msh wait [--timeout 60]      block until the agent is needed (a node to hand out, a failure, a worker's question, ...)
   msh next [id]                claim one ready node for the lead to perform
   msh next [id] --client <client> --json   get one worker assignment in task.dispatch
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
@@ -19200,6 +19673,13 @@ Run
   msh fail <id> --claim <token> [--reason s | --file f]
   msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
   msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
+  msh ask lead|user|<step> "question" --claim <token> [--wait [--timeout 90] | --hand-back]   (a worker) ask while working on a step
+                               user: the lead asks the user and passes on the answer. A question to a step nobody works on goes to the lead
+                               --hand-back puts the step back; it is handed out again, with the answer, once someone answers
+  msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
+  msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
+  msh inbox [--claim <token> [--wait]]   unread messages and the steps being worked on now; without --claim, everything sent to the lead
+  msh hand-back <id> --claim <token>   stop waiting for an answer and put the step back until it is answered
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)

@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { claimForClient, claimOneForClient, finishCommands, clientFinishHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type ClientConnector, type DispatchContext, type DispatchedClientTask, type Store } from "@mshr/core";
+import { claimForClient, claimOneForClient, deriveState, finishCommands, leadMessages, clientFinishHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type ClientConnector, type DispatchContext, type DispatchedClientTask, type Store } from "@mshr/core";
 import t3code, { startCommand, WORKFLOW_FILE, workflowSource, workflowsDir } from "@mshr/t3code";
 import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient, leadClientOf } from "./connectors.js";
 import { UsageError } from "./input.js";
+import { renderLeadMessage } from "./render.js";
 
 type Out = (text: string, data: unknown) => void;
 
@@ -70,15 +71,19 @@ export function nextForClient(store: Store, opts: NextOptions, out: Out): number
     return 0;
   }
   const tasks = claimForClient(store, connector, { limit, ctx });
+  // 답을 기다리며 돌려놓은 노드는 여기 나오지 않는다. msh wait를 거치지 않는 리드(T3 Code)도 그 까닭을 보게 질문을 싣는다.
+  const questions = leadMessages(deriveState(store.events()));
+  const asked = questions.length ? { questions } : {};
+  const notes = questions.flatMap(renderLeadMessage).join("\n");
   if (tasks.length) {
-    outputDispatch(connector, tasks, { tasks }, out);
+    outputDispatch(connector, tasks, { tasks, ...asked }, out, notes);
   } else {
-    out(limit === 0 ? "no subagent slots available" : "no agent node is ready", { client: connector.name, tasks: [] });
+    out([limit === 0 ? "no subagent slots available" : "no agent node is ready", notes].filter(Boolean).join("\n"), { client: connector.name, tasks: [], ...asked });
   }
   return 0;
 }
 
-function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[], data: object, out: Out): void {
+function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[], data: object, out: Out, notes = ""): void {
   // 넘긴 뒤 기다리는 법은 클라이언트마다 다를 수 있다 (T3 Code는 턴을 끝내면 깨운다): 커넥터가 정하지 않으면 공통 안내.
   const stop = tasks.filter((t) => t.stopFirst).map((t) => t.id);
   const first = stop.length ? `First follow stopFirst for ${stop.join(", ")}. ` : "";
@@ -92,6 +97,7 @@ function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[
       JSON.stringify(t.dispatch, null, 2),
       `releaseCommand: ${t.releaseCommand}`,
     ]),
+    ...(notes ? ["", notes] : []),
     "",
     hint,
   ].join("\n");

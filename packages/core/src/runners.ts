@@ -1,3 +1,4 @@
+import type { TalkCommands } from "./commands.js";
 import { limitSummary } from "./summary-limit.js";
 import { runnerModelEnv } from "./model.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
@@ -117,6 +118,10 @@ export interface PromptInput {
    * 없으면 헤드리스 러너: msh를 부르지 않고 마지막 줄(DONE / FAILED)로 알린다.
    */
   finish?: { done: string; fail: string };
+  /** 리드와 다른 작업에게 말하는 명령 (commands.ts의 talkCommands). finish와 함께 준다. */
+  talk?: TalkCommands & { leadSleeps: boolean };
+  /** 시작하기 전에 이 작업에 온 말과, 앞선 작업자가 묻고 받은 답. */
+  messages?: string[];
 }
 
 const RESULT_IN_PROMPT = 4000;
@@ -126,7 +131,7 @@ export function buildPrompt(input: PromptInput): string {
     `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
     input.finish
-      ? "so change only the files this step needs. Do not run msh commands other than the one that finishes this step (below)."
+      ? "so change only the files this step needs. Run only the msh commands listed below."
       : "so change only the files this step needs. Do not run msh commands.",
     ...(input.cwd
       ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`]
@@ -151,6 +156,7 @@ export function buildPrompt(input: PromptInput): string {
     }
   }
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);
+  if (input.messages?.length) lines.push("", "## Messages about this step", ...input.messages.flatMap((m, i) => (i ? ["", m] : [m])));
   for (const [role, text] of Object.entries(input.roleNotes ?? {})) {
     if (text) lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text);
   }
@@ -162,6 +168,21 @@ export function buildPrompt(input: PromptInput): string {
       "Later steps read it as data, so keep the shape exactly as described.",
     );
   }
+  if (input.talk) {
+    lines.push(
+      "",
+      "## Talking to the lead and to other steps",
+      "Do not guess when a decision is missing or two steps disagree: ask. Do not ask the user yourself. Replace ... with your text (or use --file <path>).",
+      `- ask the lead: ${input.talk.ask}`,
+      `- the user has to decide: ${input.talk.askUser}   (the lead asks them and passes on their answer)`,
+      ...(input.talk.leadSleeps
+        ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."]
+        : ["- ask another step that is being worked on now: the same command with its id instead of lead"]),
+      `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`,
+      `- read messages and see which steps are being worked on now: ${input.talk.inbox}`,
+      "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.",
+    );
+  }
   if (input.finish) {
     lines.push(
       "",
@@ -170,6 +191,7 @@ export function buildPrompt(input: PromptInput): string {
       "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.",
       `- done: ${input.finish.done}`,
       `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`,
+      "If msh done shows new messages instead of finishing, act on them and run it again.",
       "Then end your reply with the same short summary.",
     );
     return lines.join("\n") + "\n";

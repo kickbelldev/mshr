@@ -27,6 +27,7 @@ import {
   currentSession,
   touchedSince,
   finishCommands,
+  talkCommands,
   startSessions,
   stopSessions,
   viewTask,
@@ -113,8 +114,10 @@ export async function work(store: Store, caller: Caller, reg: { team?: string; r
           `Edit files there only; ${mshCommand("done")} applies your changes to the main tree. Do not commit.` +
           (task.leftover ? `\n(unapplied changes from an earlier task were set aside as commit ${task.leftover.slice(0, 10)})` : "")
         : "";
+      const talk = talkCommands(task);
+      const talkText = talk ? `\nask the lead: ${talk.ask}\n  (or a step id instead of lead; user if the user has to decide)\ntell the lead, a step or all: ${talk.tell}\nread messages: ${talk.inbox}` : "";
       const still = task.holding ? `You still hold ${task.id}; finish it with the command below (or ${mshCommand("fail")}) before you get another task.\n` : "";
-      return { text: `${still}${renderTask(task)}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
+      return { text: `${still}${renderTask(task)}${talkText}${where}${roleNotesText(store, me.roles)}\nthen run: ${again}${warn}`, data: { task, commands: finishCommands(task), session: ref.session, warnings } };
     }
     const { open } = memberWork(deriveState(store.events()), { name: ref.name, ...me });
     if (open.length === 0 || Date.now() >= deadline) {

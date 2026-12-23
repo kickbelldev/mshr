@@ -2,7 +2,8 @@ import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { claimNext, type AgentTask } from "./agent.js";
 import { transition } from "./assign.js";
-import { finishCommands, mshCommand } from "./commands.js";
+import { finishCommands, mshCommand, talkCommands } from "./commands.js";
+import { awaitsAnswer } from "./message-log.js";
 import { resultFile, writeUpstream } from "./engine.js";
 import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
@@ -52,6 +53,11 @@ export interface ClientConnector {
    * 클라이언트가 리드를 깨워 주는 경우(T3 Code)처럼 공통 안내가 맞지 않을 때만 준다.
    */
   readonly waitHint?: string;
+  /**
+   * 리드가 자식이 끝나야 깨어나는 클라이언트 (T3 Code). 작업자가 리드의 답을 기다리면 둘 다 멈추므로,
+   * 작업을 돌려놓고 끝내게 한다. 답이 오면 다음 작업자가 이어받는다.
+   */
+  readonly leadSleeps?: boolean;
 }
 
 /** Shared instructions for the lead after claiming host tasks. */
@@ -90,8 +96,9 @@ export const STEP_AGENT_INSTRUCTIONS = `You run exactly one step of a task graph
 the instruction, the results of the steps it depends on, and how to finish.
 
 - Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Do not run msh commands other than the msh done / msh fail call the task gives you at the end.
-- Finish with that call even if the work turned out to be trivial. Until you do, later steps wait.
+- Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.
+- When a decision is missing, ask the lead with msh ask instead of guessing. Do not ask the user yourself.
+- Finish with msh done or msh fail even if the work turned out to be trivial. Until you do, later steps wait.
 - Keep your final reply short: the same summary you passed to msh done.
 `;
 
@@ -181,20 +188,20 @@ export function claimForClient(store: Store, client: string, opts?: ClaimForClie
 export function claimForClient(store: Store, connector: ClientConnector, opts: ClaimForClientOptions & { ctx: DispatchContext }): DispatchedClientTask[];
 export function claimForClient(store: Store, client: string | ClientConnector, opts: ClaimForClientOptions & { ctx?: DispatchContext } = {}): ClaimedClientTask[] | DispatchedClientTask[] {
   if (typeof client === "string") {
-    return collectClientTasks(store, client, opts.limit ?? Infinity, undefined, (_raw, task) => task);
+    return collectClientTasks(store, client, opts.limit ?? Infinity, undefined, false, (_raw, task) => task);
   }
-  return collectClientTasks(store, client.name, opts.limit ?? Infinity, undefined, (_raw, task) => dispatchTask(client, task, opts.ctx!));
+  return collectClientTasks(store, client.name, opts.limit ?? Infinity, undefined, client.leadSleeps === true, (_raw, task) => dispatchTask(client, task, opts.ctx!));
 }
 
 /** Single dispatch also preserves the lead's task description from the same claim. */
 export function claimOneForClient(store: Store, connector: ClientConnector, opts: { only?: string; ctx: DispatchContext }): (AgentTask & DispatchedClientTask) | null {
-  const [task] = collectClientTasks(store, connector.name, 1, opts.only, (raw, claimed) => ({
+  const [task] = collectClientTasks(store, connector.name, 1, opts.only, connector.leadSleeps === true, (raw, claimed) => ({
     ...raw, ...dispatchTask(connector, claimed, opts.ctx),
   }));
   return task ?? null;
 }
 
-function collectClientTasks<T>(store: Store, client: string, limit: number, only: string | undefined, prepare: (raw: AgentTask, task: ClaimedClientTask) => T): T[] {
+function collectClientTasks<T>(store: Store, client: string, limit: number, only: string | undefined, leadSleeps: boolean, prepare: (raw: AgentTask, task: ClaimedClientTask) => T): T[] {
   const claimed: AgentTask[] = [];
   const tasks: T[] = [];
   try {
@@ -202,7 +209,7 @@ function collectClientTasks<T>(store: Store, client: string, limit: number, only
       const raw = claimNext(store, { client, only });
       if (!raw) break;
       claimed.push(raw);
-      tasks.push(prepare(raw, clientTask(store, raw)));
+      tasks.push(prepare(raw, clientTask(store, raw, leadSleeps)));
     }
   } catch (e) {
     // Undo every claim from this call, including a task whose prompt or dispatch failed.
@@ -232,14 +239,16 @@ function release(store: Store, tasks: { id: string; claim?: string }[]): void {
 }
 
 /** claim한 노드를 서브에이전트용 작업으로 (스스로 msh done/fail로 끝내는 프롬프트). */
-function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
+function clientTask(store: Store, task: AgentTask, leadSleeps: boolean): ClaimedClientTask {
   if (!task.claim) throw new Error(`${task.id}: no claim to hand over`);
   // cwd와 model은 claim 때 지시문과 함께 확정한 값(task)을 쓴다. 지금 그래프를 다시 읽지 않는다.
   const resultPath = resultFile(store, task.id, task.claim);
   // 지난 시도의 결과 파일이 남아 있으면 서브에이전트가 그것을 그대로 넘길 수 있다.
   if (task.result) rmSync(resultPath, { force: true });
   // 서브에이전트는 노드의 cwd(프로젝트 밖일 수도 있다)에서, 다른 MSHR_GRAPH를 물려받은 채로 부를 수 있다: -C와 -g를 박는다.
-  const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath })!;
+  const target = { root: store.root, graph: store.graph ?? "main", resultPath };
+  const finish = finishCommands(task, target)!;
+  const talk = { ...talkCommands(task, target, leadSleeps)!, leadSleeps };
   const upstreamPath = join(store.runDir(task.id), `upstream-${task.claim}.json`);
   if (task.upstream.some((dep) => dep.result !== undefined)) writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
@@ -249,10 +258,12 @@ function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
     upstream: task.upstream,
     upstreamPath,
     note: task.note,
+    messages: task.messages,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
     cwd: resolve(store.root, task.cwd ?? "."),
     ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),
     finish,
+    talk,
   });
   return {
     id: task.id,
@@ -280,10 +291,11 @@ function titleOf(task: Pick<AgentTask, "title" | "instruction">): string {
   return first.length > 60 ? `${first.slice(0, 57)}...` : first;
 }
 
-/** 준비됐지만 아직 아무도 쥐지 않은 리드 몫 agent 노드. */
-export function readyLeadNodes({ graph, nodes }: GraphState): string[] {
+/** 준비됐지만 아직 아무도 쥐지 않은 리드 몫 agent 노드. 답을 기다리며 돌려놓은 것은 뺀다. */
+export function readyLeadNodes(state: GraphState): string[] {
+  const { graph, nodes } = state;
   if (!graph) return [];
-  return [...nodes].filter(([id, ns]) => ns.status === "ready" && routeOf(graph, graph.nodes[id]!).kind === "lead").map(([id]) => id);
+  return [...nodes].filter(([id, ns]) => ns.status === "ready" && !awaitsAnswer(state, id) && routeOf(graph, graph.nodes[id]!).kind === "lead").map(([id]) => id);
 }
 
 /**

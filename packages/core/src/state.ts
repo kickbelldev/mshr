@@ -2,6 +2,7 @@ import { limitSummary } from "./summary-limit.js";
 import { isDeepStrictEqual } from "node:util";
 import { ancestors } from "./graph.js";
 import { sha256 } from "./hash.js";
+import { MessageLog, type Message } from "./message-log.js";
 import { currentPlan } from "./plan.js";
 import type { FinishStatus, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
@@ -89,6 +90,12 @@ export interface GraphState {
   failedReshapeIndex: ReadonlyMap<string, number>;
   /** 노드 id → 배정이 거둬졌지만 아직 일하고 있을 수 있는 서브에이전트. 다음 claim이 가져가면 지워진다. */
   strayWorkers: ReadonlyMap<string, StrayWorker>;
+  /** 이 계획에서 에이전트끼리 주고받은 말 (message-log.ts). */
+  messages: readonly Message[];
+  /** 지금까지 쓴 말의 번호 (계획을 바꿔도 이어진다). */
+  messageCount: number;
+  /** 배정 token → claim 이벤트 위치. */
+  claimedAt: ReadonlyMap<string, number>;
 }
 
 /** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
@@ -162,6 +169,10 @@ function reach(e: TimedEvent): string[] | undefined {
     case "touched":
     case "budget":
     case "reshape-failed":
+    case "message":
+    case "answer":
+    case "hand-back":
+    case "seen":
       return [];
     default:
       return [e.id];
@@ -304,6 +315,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       return;
     }
     if (e.type === "touched" || e.type === "budget") return;
+    // 말은 노드 상태를 바꾸지 않는다 (MessageLog가 따로 재생한다).
+    if (e.type === "message" || e.type === "answer" || e.type === "hand-back" || e.type === "seen") return;
     if (e.type === "reshape-failed") {
       if (e.rev === rev && !failedReshapes.has(e.key)) {
         failedReshapes.set(e.key, e.reason);
@@ -458,10 +471,12 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (!e.takeover) strayWorkers.delete(e.id);
   };
 
+  const log = new MessageLog();
   const step = (e: TimedEvent, index: number): string | undefined => {
     const restarted = apply(e, index);
     if (graph && unconfirmed.size > 0) confirmClaims(graph);
     trackAssignments(e);
+    log.observe(e, index, nodes);
     return restarted;
   };
 
@@ -492,7 +507,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, planId: currentPlan(events)?.id };
+  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, messages: log.messages, messageCount: log.count, claimedAt: log.claimedAt, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

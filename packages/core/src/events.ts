@@ -42,6 +42,17 @@ export type Event =
   | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
   /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). tokens: 노드별로 푼 배정 (다른 배정이면 무시). */
   | { type: "release"; ids: string[]; reason?: string; tokens?: Record<string, string> }
+  /**
+   * 에이전트끼리의 말 (talk.ts). message: 이 말의 번호. from, token: 보낸 작업과 그 배정 (없으면 리드). to: 받는 작업들 (없으면 리드).
+   * question이면 answer를 기다린다. user: 리드가 사용자에게 물어야 하는 질문.
+   */
+  | { type: "message"; message: string; from?: string; token?: string; to?: string[]; user?: boolean; question?: boolean; text: string }
+  /** by: 답한 작업 (없으면 리드). */
+  | { type: "answer"; message: string; text: string; by?: string }
+  /** 물어본 쪽이 답을 기다리지 않고 작업을 돌려놓았다. 답이 올 때까지 다시 맡기지 않는다. */
+  | { type: "hand-back"; message: string; token: string }
+  /** 이 배정이 읽은 말. */
+  | { type: "seen"; messages: string[]; token: string }
   /** 반영 예정: 쥔 쪽 작업 공간의 커밋 to를 본 트리에 반영하려 한다. plan: 파일마다 반영 전과 후 (worktree.ts planApply). */
   | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   /** 체크포인트: 커밋 to까지 본 트리에 반영됐다. 다음 반영은 여기서부터. */

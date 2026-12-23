@@ -236,6 +236,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
+| 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
 | 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 
@@ -257,7 +258,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh patch [file|-]` | 여러 수정 연산을 검사 후 원자적으로 적용 (기본 stdin) |
 | `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
 | `msh stop [id...]` | 돌던 명령과 헤드리스 agent를 모두 끝내고 그래프를 멈춤 (`msh run`으로 재개). id를 주면 그 노드만 끝내고 실패로 둔다 |
-| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 사용자 승인 필요, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
+| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 사용자 승인 필요, 작업자가 보낸 말, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
 | `msh next [id]` | 리드가 직접 수행할 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
@@ -265,6 +266,11 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
 | `msh approve <id> --ask <ask id> --answer "..."` / `msh reject <id> --ask <ask id> --reason "..."` | 승인 노드에 사용자의 답을 기록 (`--file f` 가능. 정확한 명령은 `msh status`가 출력) |
+| `msh ask lead\|user\|<작업> "..." --claim <token> [--wait \| --hand-back]` | 작업자가 일하는 도중 묻기 |
+| `msh tell lead\|all\|<작업> "..." [--claim <token>]` | 답을 기다리지 않고 알리기 (리드는 `--claim` 없이) |
+| `msh answer <말 번호> "..." [--claim <token>]` | 질문에 답하기 (리드는 `--claim` 없이) |
+| `msh inbox [--claim <token> [--wait]]` | 읽지 않은 말과 지금 진행 중인 작업. `--claim`이 없으면 리드에게 온 말 |
+| `msh hand-back <id> --claim <token>` | 답을 기다리지 않고 작업을 돌려놓기 |
 | `msh status` | 그래프 전체 한 화면 요약 |
 | `msh show <id> [--log]` | 노드 상세, `--log`는 원문 출력 |
 | `msh graph` | Mermaid flowchart 출력 (`--json`은 그래프 객체) |
@@ -316,6 +322,20 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
 리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client t3code|claude-code|codex|antigravity [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. `msh connect [claude-code|codex|antigravity|t3code]`는 프로젝트에 서브에이전트 정의 파일을 설치해 두고(플러그인을 쓰는 Claude Code 세션에서는 `--subagent mshr:mshr-step` 선택 가능), 그동안 `msh wait`는 idle로 알리지 않는다. 단일 `--subagent <type>`은 모든 노드에 적용한다. 등급별 매핑은 해당 등급, default 항목, 커넥터 기본 선택 순서로 적용한다. T3는 `--provider <id>`로 인스턴스를 고르고 워크플로에서만 `--workflow`로 완전한 `dispatch.selection`을 요청한다. 기한(lease)은 두지 않는다. 서브에이전트가 살아 있는지는 클라이언트만 알기 때문이다. 대신 배정을 쥔 지 10분이 되면, 그 뒤로는 쥔 시간이 두 배가 될 때마다(20분, 40분…) `msh wait`가 `long-claim` 이유로 한 번씩 알리고 배정은 그대로 둔다. 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `release <id> --claim <token>`으로 해당 배정만 돌려놓는다. T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다. 드라이버는 같은 대기 응답의 `failedRequired`만 복구 대상으로 안내하고, 돌려줄 때는 회차에서 받은 배정 토큰을 확인한다.
+
+### 일하는 도중의 소통
+
+사용자는 리드하고만 이야기하고, 리드와 작업자(서브에이전트, 멤버), 작업자끼리는 msh로 이야기한다. 규칙은 `core/src/talk.ts`, 상태는 `core/src/message-log.ts`가 이벤트(`message`, `answer`, `hand-back`, `seen`)에서 계산해 `GraphState.messages`로 둔다.
+
+- 주소는 작업 id이고 신원은 배정 token이다. `lead`, `user`, `all`은 예약된 이름이라 같은 id의 노드보다 먼저 읽는다. token이 없는 말은 리드의 말이다. 멤버 터미널에서는 token을 빠뜨리면 거절한다.
+- `ask user`도 리드에게 간다. 리드가 사용자에게 물어 그 답을 전하도록 표시만 다르다.
+- 질문은 물을 때 그 작업을 쥔 배정이 답한다. 그 배정이 없거나 답하지 않고 끝나면 리드의 몫이 된다. 물어본 배정이 끝나면 질문도 닫힌다.
+- msh는 일하는 에이전트를 깨울 수 없다. 작업자는 `msh inbox`로 읽고, 읽지 않은 말이 있으면 `msh done`이 한 번 막고 보여 준다. 같은 done을 다시 부르면 끝난다. 시작하지 않은 작업에 보낸 말은 그 작업의 프롬프트에 들어간다.
+- 답을 기다리는 `--wait`는 상대가 보낸 질문에도 돌아온다. 그래서 서로 묻고 기다려도 멈추지 않는다.
+- 기다릴 수 없으면 `msh hand-back`(또는 `ask --hand-back`)으로 작업을 돌려놓는다. 노드는 `ready`지만 답이 올 때까지 claim되지 않고, 다음 작업자가 질문과 답을 받는다. 자식이 끝나야 리드가 깨어나는 클라이언트(커넥터의 `leadSleeps`, T3 Code)는 리드에게 물을 때 처음부터 이 방식을 쓴다.
+- `msh wait`는 리드에게 온 말마다 한 번 `message`로 깨운다. 다른 이유로 먼저 돌아가면 읽지 않은 채로 남긴다. 돌려놓은 질문만 남아 더 진행할 것이 없으면 `idle` 대신 다시 `message`를 돌려준다. 기다리는 질문은 상태 표에 늘 나온다.
+- 말은 캐시 키에 들어가지 않는다 (`rerun --note`와 같다). 번호는 계획을 바꿔도 이어져, 지난 계획의 질문에 늦게 온 답이 새 질문에 붙지 않는다.
+- `ask --role`은 별개다. 역할을 가진 멤버 누구나 답할 수 있게 질문을 노드로 만든다. 헤드리스 러너는 배정 token이 없어 이 소통을 쓰지 못한다.
 
 ### 조직: 리드, 팀, 역할, 멤버 (구현됨)
 
@@ -471,6 +491,6 @@ pnpm 모노레포:
 
 처음(v0) 범위: 그래프 파일 검증, 수정 연산, run 노드 병렬 실행, wait/next/done 루프, 캐시, 이벤트 로그 기반 재개, 스킬.
 
-그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), MCP 서버(`msh mcp`), 데스크톱 앱 플러그인(`plugin/`, `plugin-antigravity/`).
+그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), 작업자와 리드, 작업자끼리의 소통(`msh ask`·`tell`·`answer`·`inbox`·`hand-back`), MCP 서버(`msh mcp`), 데스크톱 앱 플러그인(`plugin/`, `plugin-antigravity/`).
 
 나중: 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { replaceFile } from "./atomic-file.js";
 import { clientSlotsFull, clientWorking, readyLeadNodes } from "./client.js";
 import { writeCursor } from "./cursor.js";
+import { leadMessages } from "./talk.js";
 import { type TimedEvent } from "./events.js";
 import { workerStatus } from "./worker-file.js";
 import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord } from "./members.js";
@@ -19,16 +20,16 @@ export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" 
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
 
-export type WaitReason = "agent" | "failed" | "done" | "approval" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
+export type WaitReason = "agent" | "failed" | "done" | "approval" | "message" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
 
 const isAsking = (state: GraphState, id: string) => state.nodes.get(id)?.status === "ready" && state.asks.has(id);
 
 /** 앞의 것부터 알린다. */
-const NEWS = ["failed", "budget", "approval"] as const;
+const NEWS = ["failed", "budget", "approval", "message"] as const;
 type News = (typeof NEWS)[number];
 
 /**
- * events[start..]에서 리드가 아직 못 들은 소식(필수 노드의 실패, 실패한 모양 변경, 예산 상한, 사용자에게 물을 새 물음)과 그 이벤트 위치.
+ * events[start..]에서 리드가 아직 못 들은 소식(필수 노드의 실패, 실패한 모양 변경, 예산 상한, 사용자에게 물을 새 물음, 에이전트가 보낸 말)과 그 이벤트 위치.
  * 이미 풀린 실패는 뺀다. 같은 노드가 직전 실패와 같은 출력으로 또 실패한 것도 새 소식이 아니다 (msh status에는 보인다).
  */
 function unreadNews(state: GraphState, events: TimedEvent[], start: number): { reason: News; index: number }[] {
@@ -54,6 +55,9 @@ function unreadNews(state: GraphState, events: TimedEvent[], start: number): { r
     // 새 물음은 한 번만 깨운다: 사용자가 답할 때까지 다른 노드는 계속 돈다. 달리 진행할 것이 없으면 waitReason이 다시 알린다.
     else if (e.type === "ready" && e.ask !== undefined && isAsking(state, e.id)) news.push({ reason: "approval", index });
   }
+  for (const m of state.messages) {
+    if (m.forLead && m.leadIndex! >= start && (m.open || !m.question)) news.push({ reason: "message", index: m.leadIndex! });
+  }
   return news;
 }
 
@@ -68,7 +72,10 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
   if (runOutcome(state) === "done") return "done";
   // 멈춘 그래프는 msh run 전까지 진행되지 않는다. 멤버나 서브에이전트가 일하는 중이어도 기다리게 두지 않는다.
   if (state.stopped) return "stopped";
-  if (idle) return [...state.nodes.keys()].some((id) => isAsking(state, id)) ? "approval" : "idle";
+  if (idle) {
+    if ([...state.nodes.keys()].some((id) => isAsking(state, id))) return "approval";
+    return leadMessages(state).length > 0 ? "message" : "idle";
+  }
   return null;
 }
 
@@ -129,5 +136,5 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   // 자리를 기다리며 남아 있는 노드. 자리가 더 있는 리드는 기다리지 않고 넘길 수 있다.
   const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
-  return { reason, failedRequired, waitingForSlot, signals, state, events };
+  return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), signals, state, events };
 }

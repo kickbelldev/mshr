@@ -54,7 +54,7 @@ Run
   msh stop                     stop everything msh is running and hold the graph; msh run continues it
                                (members and subagents keep their nodes; stop those yourself)
   msh stop <id>...             stop only these running nodes; they count as failed until msh rerun or msh run
-  msh wait [--timeout 60]      block until the agent is needed
+  msh wait [--timeout 60]      block until the agent is needed (a node to hand out, a failure, a worker's question, ...)
   msh next [id]                claim one ready node for the lead to perform
   msh next [id] --client <client> --json   get one worker assignment in task.dispatch
   msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
@@ -66,6 +66,13 @@ Run
   msh fail <id> --claim <token> [--reason s | --file f]
   msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
   msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
+  msh ask lead|user|<step> "question" --claim <token> [--wait [--timeout 90] | --hand-back]   (a worker) ask while working on a step
+                               user: the lead asks the user and passes on the answer. A question to a step nobody works on goes to the lead
+                               --hand-back puts the step back; it is handed out again, with the answer, once someone answers
+  msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
+  msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
+  msh inbox [--claim <token> [--wait]]   unread messages and the steps being worked on now; without --claim, everything sent to the lead
+  msh hand-back <id> --claim <token>   stop waiting for an answer and put the step back until it is answered
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)
 
 Org (teams own features; members are interactive agent sessions in a team, with roles)

@@ -1,4 +1,6 @@
-export { finishCommands, mshCommand, type FinishTarget } from "./commands.js";
+export { answerMessage, handBack, inboxReady, leadMessages, readInbox, sendMessage, waitsOn, type Inbox, type InboxItem, type LeadMessage, type Sent } from "./talk.js";
+export { awaitsAnswer, type Message } from "./message-log.js";
+export { finishCommands, mshCommand, talkCommands, type TalkCommands, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, TimedEvent } from "./events.js";

@@ -24,12 +24,15 @@ import {
 } from "@mshr/core";
 import { list, needId, UsageError } from "./input.js";
 import { nextForClient } from "./clients.js";
-import { renderTask } from "./render.js";
+import { talkCommandHandlers, askFromStep } from "./commands-talk.js";
+import { renderInbox, renderTask } from "./render.js";
 import { adapterFor, memberAdapters, membersDown, membersUp, moveMember, orgView, taskText, throttledReconcile, work } from "./members.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
 
 export const agentCommands: Record<string, CommandHandler> = {
+  ...talkCommandHandlers,
+
   async work({ values, out, requireStore }) {
     const store = requireStore();
     if (!values.as) throw new UsageError(`usage: ${mshCommand("work")} --as <member> [--session id] [--team t --role r]`);
@@ -101,7 +104,10 @@ export const agentCommands: Record<string, CommandHandler> = {
     return 0;
   },
 
-  async ask({ values, out, requireStore, startWorker, text }) {
+  async ask(context) {
+    const { values, out, requireStore, startWorker, text } = context;
+    // 배정을 쥔 에이전트의 질문은 리드, 사용자, 다른 작업에게 간다. --role은 팀 멤버가 역할에게 묻는 것이다 (질문이 노드가 된다).
+    if (values.role === undefined) return askFromStep(context);
     const store = requireStore();
     if (!values.role || !text()) throw new UsageError(`usage: ${mshCommand("ask")} --role <r> "question"|--file f [--as me] [--wait]`);
     const question = addQuestion(store, values.role, text(), callerOf(values.as, values.session), values.wait);
@@ -189,6 +195,11 @@ export const agentCommands: Record<string, CommandHandler> = {
     }
     // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
     const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
+    if (r.unread) {
+      const text = `${id} is not finished yet: messages arrived while you worked.\n${renderInbox(store, r.unread, values.claim!)}\nAct on them if they change your work, then run the same msh done command again.`;
+      out(text, { ok: false, unread: r.unread.items });
+      return 1;
+    }
     startWorker(store, currentPlan(events)?.id);
     if (r.failed) {
       out(`${id} failed: ${r.failed}`, { ok: false, reason: r.failed });

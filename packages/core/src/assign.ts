@@ -54,7 +54,7 @@ export type Command =
 /** 표에 없는 전이. 아무것도 기록되지 않았다. */
 export class Refusal extends Error {
   constructor(
-    readonly code: "not-agent" | "not-ready" | "not-yours" | "unconfirmed-apply" | "not-staged" | "old-claim" | "not-approval" | "old-ask",
+    readonly code: "not-agent" | "not-ready" | "not-yours" | "unconfirmed-apply" | "not-staged" | "old-claim" | "not-approval" | "old-ask" | "not-open",
     message: string,
   ) {
     super(message);

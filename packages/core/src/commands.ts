@@ -46,6 +46,30 @@ export interface FinishTarget {
   resultPath?: string;
 }
 
+/** 일하는 도중 리드와 다른 작업에게 말하는 명령 (talk.ts). 배정을 쥔 쪽에게만 나온다. */
+export interface TalkCommands {
+  ask: string;
+  askUser: string;
+  tell: string;
+  inbox: string;
+}
+
+/**
+ * leadSleeps: 리드가 이 작업자가 끝나야 깨어나는 클라이언트. 기다리면 서로 멈추므로, 리드나 사용자에게 물을 때는 작업을 돌려놓게 한다.
+ */
+export function talkCommands(task: Pick<AgentTask, "claim">, target: FinishTarget = {}, leadSleeps = false): TalkCommands | null {
+  if (!task.claim) return null;
+  const cmd = (args: string) => (target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args));
+  const claim = `--claim ${task.claim}`;
+  const wait = leadSleeps ? "--hand-back" : "--wait";
+  return {
+    ask: cmd(`ask lead "..." ${claim} ${wait}`),
+    askUser: cmd(`ask user "..." ${claim} ${wait}`),
+    tell: cmd(`tell lead "..." ${claim}`),
+    inbox: cmd(`inbox ${claim}`),
+  };
+}
+
 /**
  * 배정을 끝내는 명령 (msh done / msh fail). token은 그 배정을 받은 쪽(task.claim)에게만 나온다.
  * token이 없다고 --takeover로 바꿔 주지 않는다: takeover는 쥔 쪽 배정을 끝내는 별개의 결정이라 따로 표시한다.

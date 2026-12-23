@@ -27,6 +27,83 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+/** 두 작업을 맡긴 뒤, 작업마다 프롬프트에 적힌 명령. 다른 폴더와 다른 그래프 환경에서 부른다. */
+function startTwoWorkers() {
+  writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { title: Write the API, agent: "do a" }\n  b: { title: Write the client, agent: "do b" }\n`);
+  msh("plan");
+  msh("run");
+  for (let i = 0; i < 100 && (msh("status").match(/ready/g) ?? []).length < 3; i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  const { tasks } = JSON.parse(msh("next", "--all", "--client", "claude-code", "--json"));
+  const shell = (command: string, input: Record<string, string> = {}) => {
+    const full = Object.entries(input).reduce((s, [k, v]) => s.replaceAll(k, v), command).replace(/^msh /, `"${process.execPath}" "${CLI}" `);
+    return spawnSync(full, { shell: true, cwd: "/", encoding: "utf8", env: { ...env(), MSHR_GRAPH: "other" } });
+  };
+  return tasks.map((t: { id: string; claim: string; dispatch: { prompt: string } }) => {
+    const line = (label: string) => t.dispatch.prompt.split("\n").find((l) => l.startsWith(`- ${label}: `))!.slice(label.length + 4).replace(/   \(.*$/, "");
+    return {
+      ...t,
+      ask: (to: string, text: string) => shell(line("ask the lead").replace("ask lead", `ask ${to}`), { "...": text, "--wait": "--wait --timeout 1" }),
+      inbox: () => shell(line("read messages and see which steps are being worked on now")),
+      tell: (to: string, text: string) => shell(line("tell without waiting").replace("tell lead", `tell ${to}`), { "...": text }),
+      done: () => shell(line("done"), { "...": "ok" }),
+      run: shell,
+    };
+  });
+}
+
+describe("subagents talking through msh", () => {
+  it("carries a question to the lead and the answer back, using only the commands in the prompt", () => {
+    const [a] = startTwoWorkers();
+    const asked = a.ask("user", "Drop Node 20?");
+    expect(asked.stdout).toContain("no answer yet to m1 (asked user)");
+    const waited = msh("wait", "--timeout", "5");
+    expect(waited).toContain("a worker has a message for you");
+    expect(waited).toContain("question from a (m1): Drop Node 20?\n  ask the user this, then pass on what they answered: msh answer m1");
+    expect(waited).toMatch(/a\s+claimed\s+Write the API · claude-code subagent, waiting for an answer from the user/);
+    expect(waited).not.toContain(a.claim);
+    expect(JSON.parse(msh("status", "--json")).questions).toMatchObject([{ id: "m1", from: "a", user: true }]);
+    expect(msh("answer", "m1", "Yes, 24 only")).toContain("answered a's question m1");
+    expect(a.inbox().stdout).toContain('answer from lead to your question "Drop Node 20?" (m1):\nYes, 24 only\nbeing worked on now: b (Write the client)');
+  });
+
+  it("lets two subagents ask and answer each other", () => {
+    const [a, b] = startTwoWorkers();
+    a.ask("b", "What does parse return?");
+    const got = b.inbox().stdout as string;
+    expect(got).toContain("question from a (m1):\nWhat does parse return?");
+    // 받은 질문에 적힌 명령을 그대로 부른다.
+    const command = got.split("\n").find((l) => l.includes("it is waiting for you: "))!.split("waiting for you: ")[1]!;
+    expect(b.run(command, { "...": "a list" }).status).toBe(0);
+    expect(a.inbox().stdout).toContain("answer from b");
+    expect(msh("wait", "--timeout", "0")).toContain("timeout");
+    // 알리지 못한 채 끝내지 않는다.
+    a.tell("all", "parse now returns a map");
+    const held = b.done();
+    expect(held.status).toBe(1);
+    expect(held.stdout).toContain("b is not finished yet");
+    expect(held.stdout).toContain("parse now returns a map");
+    expect(b.done().status).toBe(0);
+  });
+
+  it("puts a step back until the answer comes", () => {
+    const [a, b] = startTwoWorkers();
+    b.done();
+    a.ask("lead", "v1 or v2?");
+    expect(a.run(`msh -C "${dir}" -g main hand-back a --claim ${a.claim}`).stdout).toContain("a is back in the graph");
+    expect(a.done().stderr).toContain("no longer assigned to you");
+    expect(msh("next", "--all", "--client", "claude-code")).toContain("question from a (m1): v1 or v2?");
+    expect(msh("answer", "m1", "v2")).toContain("a can be handed out again");
+    expect(msh("next", "--all", "--client", "claude-code")).toContain("Answer from the lead: v2");
+  });
+
+  it("explains wrong calls", () => {
+    const [a] = startTwoWorkers();
+    expect(a.ask("nobody", "x").stderr).toContain('no agent step "nobody"');
+    expect(() => msh("ask", "lead", "x")).toThrow(/usage: msh ask lead\|user/);
+    expect(() => msh("tell", "lead", "x")).toThrow(/you are the lead/);
+  });
+});
+
 describe("client connectors", () => {
   it("hands every ready lead node to subagents that finish it from anywhere", () => {
     writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { agent: "do a", model: deep }\n  b: { agent: "do b" }\n  after: { run: "echo after", needs: [a, b] }\n`);
