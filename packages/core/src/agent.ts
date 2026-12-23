@@ -10,7 +10,7 @@ import { detectTouched, snapshotClaim } from "./members.js";
 import { currentSession, loadMembers, memberWorkspace, type Caller, type MemberInfo, type SessionRef } from "./session.js";
 import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
-import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
+import { deriveState, upstreamOf, type GraphState, type StrayWorker, type Upstream } from "./state.js";
 import { planOps } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import type { Store } from "./store.js";
@@ -41,6 +41,8 @@ export interface AgentTask {
   holding?: true;
   /** 이 배정의 작업 공간 (멤버 worktree). 없으면 본 트리에서 일한다. */
   workspace?: string;
+  /** 이 노드를 먼저 맡았다가 배정이 거둬진 서브에이전트. 아직 일하고 있으면 새로 시작하기 전에 멈춰야 한다. */
+  earlierWorker?: StrayWorker;
   /** 노드의 model (등급 또는 모델 이름). 클라이언트 커넥터가 서브에이전트 모델로 바꾼다. */
   model?: string;
   /** 노드의 cwd (프로젝트 루트 기준). */
@@ -131,6 +133,7 @@ export function viewTask(store: Store, id: string, viewer?: Caller): { task: Age
 export function describeTask(state: GraphState, id: string, store?: Store): AgentTask | null {
   const node = state.graph?.nodes[id];
   if (!node || node.agent === undefined) return null;
+  const earlierWorker = state.strayWorkers.get(id);
   {
     return {
       id,
@@ -143,6 +146,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
       ...(resultSpec(node) ? { result: resultSpec(node) } : {}),
       ...(node.model ? { model: node.model } : {}),
       ...(node.cwd ? { cwd: node.cwd } : {}),
+      ...(earlierWorker ? { earlierWorker } : {}),
       upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep))),
     };
   }

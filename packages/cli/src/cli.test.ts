@@ -452,7 +452,7 @@ nodes:
     msh("plan");
     msh("run", "--foreground");
     expect(json("next").task.id).toBe("rev");
-    expect(msh("rerun", "src")).toMatch(/claims released \(upstream changed\): rev/);
+    expect(msh("rerun", "src")).toMatch(/claims released: rev\. Work on rev may still be going on/);
     const env = { ...process.env, MSHR_GRAPH: "nope" };
     expect(() => execFileSync(process.execPath, [CLI, "status"], { cwd: dir, encoding: "utf8", env, stdio: "pipe" })).toThrow(
       /named graph "nope" \(from MSHR_GRAPH\) not found/,

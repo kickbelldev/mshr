@@ -26,7 +26,7 @@ it("returns the released session and resumes only a started plan, including the 
   const { planId } = beginRun(store)!;
   store.append({ type: "ready", id: "a", key: "k" });
   store.append({ type: "claim", id: "a", token: "secret", by: "alice", session: "s1" });
-  expect(applyEdits(store, ops)).toMatchObject({ source: "plan.yaml", resume: planId, released: [["a", "alice", "s1"]] });
+  expect(applyEdits(store, ops)).toMatchObject({ source: "plan.yaml", resume: planId, released: [{ id: "a", by: "alice", session: "s1" }] });
   expect(updateBudget(store, { usd: 5 })).toBe(planId);
   beginRun(store);
   expect(updateBudget(store, { agentRuns: 2 })).toBe(planId);
@@ -105,7 +105,7 @@ it("previews downstream resets, runner changes, removals and released claims fro
   expect(store.events()).toEqual(events);
   const applied = applyEdits(store, ops);
   expect(applied.result.reset).toEqual(preview.reset);
-  expect(applied.released.map(([id]) => id)).toEqual(preview.released);
+  expect(applied.released.map(({ id }) => id)).toEqual(preview.released);
   expect(deriveState(store.events()).nodes.get("build")).toMatchObject({ stale: true, status: "running" });
 });
 

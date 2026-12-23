@@ -16,6 +16,7 @@ msh next --all --client claude-code --limit 2 --json       # or --client codex |
 
 Set `--limit` to the number of free subagent slots (two in the example). With no free slots, wait for a running subagent to finish. If a spawn is refused after claiming, keep its dispatch and start it when a slot opens. Without a limit, `msh next --all` claims every agent node that is ready for you and returns `tasks`. Each task has:
 - `id`, `title` (the node's title, or the first line of its instruction), `model` (the node's model tier, if any), `claim` (this assignment's token)
+- `stopFirst` when an earlier subagent of this node lost its assignment before reporting: stop that one first (see below)
 - `notices` when the connector could not apply the requested model or effort
 - `dispatch`: how to start the subagent in your client, including its prompt: the full task, ending with the exact `msh done` / `msh fail` call it must make
 
@@ -32,6 +33,10 @@ Each prompt's `msh done` / `msh fail` call carries `-C <project> -g <graph>` (so
 msh cannot see whether a subagent is still alive, so `msh wait` reports a node its subagent has held for 10 minutes, then again each time that doubles (20, 40, ...). It leaves the assignment alone: check the subagent, and keep waiting if it is still working.
 
 If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from the original assignment: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
+
+### When a node is taken back from a running subagent
+
+`msh rerun`, `msh patch` and other edits, or a changed upstream result, can end an assignment while its subagent is still working. msh refuses that subagent's late `msh done`, but it cannot stop the subagent, which keeps changing files. The edit command names these nodes at once, and the next claim of the node returns `stopFirst`. Before you start the new subagent, stop the old one with your client's own control (in Claude Code, `TaskStop` with the ID the Agent call returned). If your client cannot stop it, wait for it to end. A node you put back with `releaseCommand` gets no such notice, so stop a live subagent before you release its node.
 
 ## Claude Code
 

@@ -56,6 +56,15 @@ export interface NodeState {
   totalCostUsd?: number;
 }
 
+/**
+ * 결과를 남기지 못한 채 배정이 끝난 클라이언트 서브에이전트. msh는 서브에이전트를 멈출 수 없어서 아직 파일을 고치고 있을 수 있다.
+ * 같은 노드를 다시 맡기는 쪽이 먼저 멈추도록 알린다.
+ */
+export interface StrayWorker {
+  client: string;
+  claimedAt: string;
+}
+
 export interface GraphState {
   planId?: string;
   graph: GraphSpec | null;
@@ -68,6 +77,8 @@ export interface GraphState {
   stopped: boolean;
   /** 현재 failedReshapes 항목이 events 로그에서 처음 받아들여진 인덱스 (requeue 뒤에도 wait가 새 실패를 놓치지 않게). */
   failedReshapeIndex: ReadonlyMap<string, number>;
+  /** 노드 id → 배정이 거둬졌지만 아직 일하고 있을 수 있는 서브에이전트. 다음 claim이 가져가면 지워진다. */
+  strayWorkers: ReadonlyMap<string, StrayWorker>;
 }
 
 /** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
@@ -385,9 +396,39 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
   };
 
+  const strayWorkers = new Map<string, StrayWorker>();
+  /** 지금 유효한 배정. earlier: 이 배정이 넘겨받은 이전 서브에이전트 (배정을 되돌려 놓으면 다시 알린다). */
+  const assigned = new Map<string, { token: string; worker?: StrayWorker; earlier?: StrayWorker }>();
+  /**
+   * 배정이 어떤 이유로 끝났든(rerun, patch, 상위 결과 변경, takeover, 새 계획) 여기서 한 번에 본다.
+   * 맡은 쪽이 결과를 냈거나, msh release로 일부러 되돌린 배정만 빼고 이전 서브에이전트가 남아 있다고 본다.
+   */
+  const trackAssignments = (e: TimedEvent) => {
+    for (const [id, a] of assigned) {
+      const ns = nodes.get(id);
+      if (ns?.status === "claimed" && ns.claimToken === a.token) continue;
+      assigned.delete(id);
+      if (e.type === "finish" && e.claim === a.token) continue;
+      const left = e.type === "release" ? a.earlier : a.worker;
+      if (left) strayWorkers.set(id, left);
+    }
+    if (e.type !== "claim") return;
+    const ns = nodes.get(e.id);
+    if (ns?.status !== "claimed" || ns.claimToken !== e.token) return;
+    const earlier = strayWorkers.get(e.id);
+    assigned.set(e.id, {
+      token: e.token,
+      ...(e.client ? { worker: { client: e.client, claimedAt: e.ts } } : {}),
+      ...(earlier ? { earlier } : {}),
+    });
+    // takeover는 작업 설명을 받지 않으므로 알림을 본 것이 아니다.
+    if (!e.takeover) strayWorkers.delete(e.id);
+  };
+
   const step = (e: TimedEvent, index: number): string | undefined => {
     const restarted = apply(e, index);
     if (graph && unconfirmed.size > 0) confirmClaims(graph);
+    trackAssignments(e);
     return restarted;
   };
 
@@ -418,7 +459,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

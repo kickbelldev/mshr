@@ -103,6 +103,8 @@ For work the lead performs directly, use `msh next [id]` without `--client`. Per
 
 Send an actionable finding back to the worker that owns the change. Preview the affected nodes with `msh impact --rerun <id>`, then use `msh rerun <id> --note "..."` when the scope matches. A check with `fixes` can send its own failure output back automatically. Collect the affected checks and independent review in this graph.
 
+If a rerun or edit releases a node a subagent was working on, the output says so (`stopFirst` in JSON). Stop that subagent before you dispatch the node again, because msh cannot stop it and both would change the same files. If the client cannot stop it, wait for it to end.
+
 To change dependencies or add steps, preview the edit with `msh patch ops.json --dry-run`, then apply it with `msh patch ops.json`. Edits affect the loaded graph. Use `msh export <file>` to save them as YAML. To stop everything msh is running, use `msh stop`; to stop one running node, use `msh stop <id>`. See [graph state and maintenance](references/graph-state.md) for stopping, named graphs, worktree isolation, and cache cleanup.
 
 For a handoff, failure investigation, or edit preview, read `msh skill inspect`. When the user needs a visual progress update, call `mshr_map` with the project directory and graph name.

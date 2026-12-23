@@ -88,6 +88,24 @@ describe("client connectors", () => {
     msh("-g", "main", "done", "a", "--claim", other.claim, "--summary", "other graph");
   });
 
+  it("tells the lead to stop the earlier subagent when a held node is rerun", () => {
+    writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n  b: { agent: "do b" }\n');
+    msh("plan");
+    msh("run", "--foreground");
+    const next = (...args: string[]) => JSON.parse(msh("next", ...args, "--client", "claude-code", "--json"));
+    expect(next("--all").hint).not.toContain("stopFirst");
+    const edit = JSON.parse(msh("rerun", "a", "--note", "redo", "--json"));
+    expect(edit).toMatchObject({ released: ["a"], stopFirst: expect.stringContaining("Work on a may still be going on") });
+    msh("run", "--foreground");
+    expect(msh("task", "a")).toContain("stop first: A claude-code subagent");
+    const again = next("--all");
+    expect(again.tasks).toMatchObject([{ id: "a", stopFirst: expect.stringContaining("stop it before you start this one") }]);
+    expect(again.hint).toMatch(/^First follow stopFirst for a\. /);
+    expect(msh("rerun", "b")).toMatch(/claims released: b \[claude-code subagent\]\. Work on b may still be going on/);
+    msh("run", "--foreground");
+    expect(next("b").task.stopFirst).toContain("claude-code subagent");
+  });
+
   it("installs subagent definitions without overwriting edited ones", () => {
     expect(msh("connect")).toMatch(/claude-code .*\n\s+codex .*\n\s+antigravity /);
     expect(msh("connect", "claude-code")).toMatch(/written \.claude\/agents\/mshr-step\.md[\s\S]*Agent tool/);

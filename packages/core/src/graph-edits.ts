@@ -11,10 +11,23 @@ function resumePlan(events: TimedEvent[]): string | undefined {
   return hasStarted(events) ? currentPlan(events)?.id : undefined;
 }
 
-function releasedClaims(before: GraphState, after: GraphState) {
+/** 편집이 거둔 배정. by, session: 멤버와 그 세션. client: 서브에이전트에게 넘긴 클라이언트. 둘 다 없으면 리드가 직접 쥔 것. */
+export interface ReleasedClaim {
+  id: string;
+  by?: string;
+  session?: string;
+  client?: string;
+}
+
+function releasedClaims(before: GraphState, after: GraphState): ReleasedClaim[] {
   return [...before.nodes]
     .filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed")
-    .map(([id, ns]) => [id, ns.claimedBy, ns.claimSession] as const);
+    .map(([id, ns]) => ({
+      id,
+      ...(ns.claimedBy ? { by: ns.claimedBy } : {}),
+      ...(ns.claimSession ? { session: ns.claimSession } : {}),
+      ...(ns.claimClient ? { client: ns.claimClient } : {}),
+    }));
 }
 
 /** Replay the same proposed events as patchGraph against one journal snapshot. */
@@ -23,7 +36,7 @@ export function previewEdits(events: TimedEvent[], ops: PatchOp[]) {
   const { result, events: proposed } = preparePatch(before, ops);
   const ts = new Date().toISOString();
   const after = deriveState([...events, ...proposed.map(event => ({ ...event, ts }))]);
-  const released = releasedClaims(before, after).map(([id]) => id);
+  const released = releasedClaims(before, after).map(({ id }) => id);
   const removed = [...before.nodes.keys()].filter(id => !after.nodes.has(id));
   const affected = new Set([...result.reset, ...released, ...removed]);
   for (const [id, node] of Object.entries(result.graph.nodes)) {

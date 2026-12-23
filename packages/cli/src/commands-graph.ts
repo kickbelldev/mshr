@@ -36,6 +36,7 @@ import {
   type GcResult,
   sharePaths,
   shellQuote,
+  stopReleasedWork,
 } from "@mshr/core";
 import { renderMapHtml } from "@mshr/ui";
 import { stringify as stringifyYaml } from "yaml";
@@ -105,11 +106,13 @@ const editCommand: CommandHandler = async ({ command, rest, values, json, out, o
   } catch (err) {
     return patchFailure(err, json);
   }
-  // 맡아 둔 노드가 위쪽 변경으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
+  // 맡아 둔 노드가 편집으로 풀렸으면 알린다 (리드에게는 출력으로, 멤버에게는 터미널로).
   const { result, released, resume, source } = edit;
-  for (const [id, by, session] of released) await tellReleased(store, id, by, session);
+  for (const { id, by, session } of released) await tellReleased(store, id, by, session);
   const releasedText =
-    released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
+    released.length > 0 ? ` claims released: ${released.map(({ id, by, client }) => `${id}${by ? ` [${by}]` : client ? ` [${client} subagent]` : ""}`).join(", ")}.` : "";
+  const mine = released.filter(({ by }) => !by).map(({ id }) => id);
+  const stopFirst = mine.length > 0 ? stopReleasedWork(mine) : undefined;
   const started = resume !== undefined;
   if (started) startWorker(store, resume);
   const reset = result.reset.length > 0 ? ` will re-evaluate: ${result.reset.join(", ")}.` : "";
@@ -118,10 +121,12 @@ const editCommand: CommandHandler = async ({ command, rest, values, json, out, o
   // rerun은 그래프를 바꾸지 않으니 파일 저장을 권하지 않는다.
   const changesGraph = ops.some((op) => op.op !== "rerun");
   const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
-  out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
+  out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${stopFirst ? ` ${stopFirst}` : ""}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
     ok: true,
     reset: result.reset,
     removed: result.removed,
+    released: released.map(({ id }) => id),
+    ...(stopFirst ? { stopFirst } : {}),
   });
   return 0;
 };

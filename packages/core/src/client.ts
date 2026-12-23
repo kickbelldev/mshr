@@ -7,7 +7,7 @@ import { resultFile, writeUpstream } from "./engine.js";
 import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
 import { buildPrompt } from "./runners.js";
-import type { GraphState } from "./state.js";
+import type { GraphState, StrayWorker } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
@@ -55,6 +55,16 @@ export interface ClientConnector {
 /** Shared instructions for the lead after claiming host tasks. */
 export const clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 export const clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
+
+/** 새 작업자를 띄우기 전에 이전 서브에이전트를 멈추라는 안내. msh는 서브에이전트가 살아 있는지 보거나 멈출 수 없다. */
+export function stopEarlierWorker(worker: StrayWorker): string {
+  return `A ${worker.client} subagent was given this node at ${worker.claimedAt} and its assignment was taken back before it reported. If it is still running, stop it before you start this one, or wait for it to end if your client cannot stop it. Otherwise both change the same files.`;
+}
+
+/** 편집으로 배정을 거둔 직후의 안내 (리드 몫만: 멤버에게는 그 터미널에 직접 알린다). */
+export function stopReleasedWork(ids: readonly string[]): string {
+  return `Work on ${ids.join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
+}
 
 export function clientGuide(name: string, intro: string, dispatch: string, setup: string, wait: string = clientWaitHint): string {
   return [
@@ -146,6 +156,8 @@ export interface ClientTask {
   claim: string;
   /** 서브에이전트에게 그대로 줄 프롬프트. 끝에 이 배정을 끝내는 msh done/fail 명령이 들어 있다. */
   prompt: string;
+  /** 이 노드의 이전 서브에이전트를 먼저 멈추라는 안내 (리드에게만. 프롬프트에는 넣지 않는다). */
+  stopFirst?: string;
   team?: string;
   role?: string;
 }
@@ -247,6 +259,7 @@ function clientTask(store: Store, task: AgentTask): ClaimedClientTask {
     releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...(task.model ? { model: task.model } : {}),
     prompt,
+    ...(task.earlierWorker ? { stopFirst: stopEarlierWorker(task.earlierWorker) } : {}),
     ...(task.team ? { team: task.team } : {}),
     ...(task.role ? { role: task.role } : {}),
   };

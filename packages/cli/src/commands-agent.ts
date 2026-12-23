@@ -242,7 +242,7 @@ export async function tellReleased(store: Store, id: string, by: string | undefi
   const m = currentSession(loadMembers(store), { name: by, session });
   if (!m?.term || !m.target) return;
   try {
-    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
+    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset by a change to the graph. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
   } catch {
     // 전달 실패: 멤버가 done 할 때 거절된다
   }

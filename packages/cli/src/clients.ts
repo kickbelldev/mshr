@@ -80,11 +80,14 @@ export function nextForClient(store: Store, opts: NextOptions, out: Out): number
 
 function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[], data: object, out: Out): void {
   // 넘긴 뒤 기다리는 법은 클라이언트마다 다를 수 있다 (T3 Code는 턴을 끝내면 깨운다): 커넥터가 정하지 않으면 공통 안내.
-  const hint = `${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
+  const stop = tasks.filter((t) => t.stopFirst).map((t) => t.id);
+  const first = stop.length ? `First follow stopFirst for ${stop.join(", ")}. ` : "";
+  const hint = `${first}${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
     ...tasks.flatMap((t) => [
       "", `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`,
+      ...(t.stopFirst ? [`stopFirst: ${t.stopFirst}`] : []),
       ...(t.notices ?? []).map(n => `note: ${n}`),
       JSON.stringify(t.dispatch, null, 2),
       `releaseCommand: ${t.releaseCommand}`,

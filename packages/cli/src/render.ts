@@ -1,4 +1,4 @@
-import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, overBudget, ownerLabel, routeOf, type AgentTask, type GraphState, type NodeState, type NodeStatus, type TimedEvent } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, mshCommand, overBudget, ownerLabel, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type TimedEvent } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -94,6 +94,7 @@ export function budgetLine(state: GraphState, events: TimedEvent[], graph?: stri
 export function renderTask(task: AgentTask, status?: { status: NodeStatus; claimedBy?: string }): string {
   const lines = [`node: ${task.id}`, ...(task.title ? [`title: ${oneLine(task.title)}`] : []), ...(task.planId ? [`plan: ${task.planId}`] : []), `instruction: ${task.instruction}`];
   if (task.team) lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
+  if (task.earlierWorker) lines.push(`stop first: ${stopEarlierWorker(task.earlierWorker)}`);
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.upstream.length > 0) {
     lines.push("upstream:");

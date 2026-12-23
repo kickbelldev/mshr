@@ -6,6 +6,7 @@ import { claimNext, completeAgent, failAgent } from "./agent.js";
 import { transition } from "./assign.js";
 import { claimForClient } from "./client.js";
 import { runWorker } from "./engine.js";
+import { applyEdits } from "./graph-edits.js";
 import { beginRun, installPlan } from "./lifecycle.js";
 import { buildMapData } from "./map.js";
 import { deriveState, publicNodeState } from "./state.js";
@@ -140,4 +141,64 @@ it("keeps a requested rerun and its note on the held node", async () => {
   await runWorker(store);
   expect(node("work")).toMatchObject({ status: "claimed", force: true, note: "look closer" });
   expect(publicNodeState(node("work"))).not.toHaveProperty("claimToken");
+});
+
+const strays = () => [...deriveState(store.events()).strayWorkers.keys()];
+
+it("tells the next claim to stop a subagent whose node was rerun, once", async () => {
+  await handOver();
+  expect(applyEdits(store, [{ op: "rerun", id: "work" }]).released).toEqual([{ id: "work", client: "claude-code" }]);
+  // msh run을 다시 불러도 이전 서브에이전트가 멈춘 것은 아니다.
+  beginRun(store);
+  await runWorker(store);
+  expect(strays()).toEqual(["work"]);
+  const [task] = claimForClient(store, "codex");
+  expect(task!.stopFirst).toContain("claude-code subagent");
+  // 새 서브에이전트에게 줄 프롬프트에는 넣지 않는다.
+  expect(task!.prompt).not.toContain("claude-code subagent");
+  expect(strays()).toEqual([]);
+  // 띄우지 못해 되돌리면 이전 서브에이전트를 다시 알린다.
+  transition(store, { type: "revoke", claims: [{ id: "work", claim: task!.claim }], reason: "msh release" });
+  expect(claimNext(store)!.earlierWorker).toMatchObject({ client: "claude-code" });
+});
+
+it("tells the next claim when a changed upstream result or a new plan took the node back", async () => {
+  await handOver();
+  writeFileSync(join(store.root, "in.txt"), "two");
+  beginRun(store);
+  expect(strays()).toEqual([]);
+  await runWorker(store);
+  expect(claimForClient(store, "claude-code")[0]!.stopFirst).toBeDefined();
+
+  installPlan(store, graph, "a.yaml");
+  beginRun(store);
+  await runWorker(store);
+  expect(claimForClient(store, "claude-code")[0]!.stopFirst).toBeDefined();
+});
+
+it("does not mention a subagent that reported or whose node was released", async () => {
+  completeAgent(store, "work", { claim: await handOver(), summary: "did it" });
+  applyEdits(store, [{ op: "rerun", id: "work" }]);
+  await runWorker(store);
+  const [again] = claimForClient(store, "claude-code");
+  expect(again).not.toHaveProperty("stopFirst");
+  // 다시 평가하는 중에 낸 결과도 낸 것이다.
+  beginRun(store);
+  completeAgent(store, "work", { claim: again!.claim, summary: "again" });
+  expect(strays()).toEqual([]);
+
+  applyEdits(store, [{ op: "rerun", id: "work" }]);
+  await runWorker(store);
+  const { claim } = claimForClient(store, "claude-code")[0]!;
+  transition(store, { type: "revoke", claims: [{ id: "work", claim }], reason: "msh release" });
+  expect(claimForClient(store, "claude-code")[0]).not.toHaveProperty("stopFirst");
+});
+
+it("keeps the notice for the next claim when the lead takes the node over", async () => {
+  await handOver();
+  const planId = deriveState(store.events()).planId!;
+  completeAgent(store, "work", { takeover: true, planId, summary: "lead did it" });
+  applyEdits(store, [{ op: "rerun", id: "work" }]);
+  await runWorker(store);
+  expect(claimForClient(store, "claude-code")[0]!.stopFirst).toBeDefined();
 });

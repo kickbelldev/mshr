@@ -12093,10 +12093,39 @@ function deriveState(events, observe, observeFrom = 0) {
       }
     }
   };
+  const strayWorkers = /* @__PURE__ */ new Map();
+  const assigned = /* @__PURE__ */ new Map();
+  const trackAssignments = (e) => {
+    for (const [id, a] of assigned) {
+      const ns2 = nodes.get(id);
+      if (ns2?.status === "claimed" && ns2.claimToken === a.token)
+        continue;
+      assigned.delete(id);
+      if (e.type === "finish" && e.claim === a.token)
+        continue;
+      const left = e.type === "release" ? a.earlier : a.worker;
+      if (left)
+        strayWorkers.set(id, left);
+    }
+    if (e.type !== "claim")
+      return;
+    const ns = nodes.get(e.id);
+    if (ns?.status !== "claimed" || ns.claimToken !== e.token)
+      return;
+    const earlier = strayWorkers.get(e.id);
+    assigned.set(e.id, {
+      token: e.token,
+      ...e.client ? { worker: { client: e.client, claimedAt: e.ts } } : {},
+      ...earlier ? { earlier } : {}
+    });
+    if (!e.takeover)
+      strayWorkers.delete(e.id);
+  };
   const step = (e, index) => {
     const restarted = apply(e, index);
     if (graph && unconfirmed.size > 0)
       confirmClaims(graph);
+    trackAssignments(e);
     return restarted;
   };
   for (let i = 0; i < events.length; i++) {
@@ -12130,7 +12159,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -14955,6 +14984,7 @@ function describeTask(state, id, store) {
   const node = state.graph?.nodes[id];
   if (!node || node.agent === void 0)
     return null;
+  const earlierWorker = state.strayWorkers.get(id);
   {
     return {
       id,
@@ -14967,6 +14997,7 @@ function describeTask(state, id, store) {
       ...resultSpec(node) ? { result: resultSpec(node) } : {},
       ...node.model ? { model: node.model } : {},
       ...node.cwd ? { cwd: node.cwd } : {},
+      ...earlierWorker ? { earlierWorker } : {},
       upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep)))
     };
   }
@@ -15727,6 +15758,12 @@ import { rmSync as rmSync8 } from "node:fs";
 import { join as join18, resolve as resolve8 } from "node:path";
 var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
+function stopEarlierWorker(worker) {
+  return `A ${worker.client} subagent was given this node at ${worker.claimedAt} and its assignment was taken back before it reported. If it is still running, stop it before you start this one, or wait for it to end if your client cannot stop it. Otherwise both change the same files.`;
+}
+function stopReleasedWork(ids) {
+  return `Work on ${ids.join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
+}
 function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
   return [
     intro,
@@ -15852,6 +15889,7 @@ function clientTask(store, task) {
     releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
     ...task.model ? { model: task.model } : {},
     prompt,
+    ...task.earlierWorker ? { stopFirst: stopEarlierWorker(task.earlierWorker) } : {},
     ...task.team ? { team: task.team } : {},
     ...task.role ? { role: task.role } : {}
   };
@@ -15971,14 +16009,19 @@ function resumePlan(events) {
   return hasStarted(events) ? currentPlan(events)?.id : void 0;
 }
 function releasedClaims(before, after) {
-  return [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => [id, ns.claimedBy, ns.claimSession]);
+  return [...before.nodes].filter(([id, ns]) => ns.status === "claimed" && after.nodes.get(id)?.status !== "claimed").map(([id, ns]) => ({
+    id,
+    ...ns.claimedBy ? { by: ns.claimedBy } : {},
+    ...ns.claimSession ? { session: ns.claimSession } : {},
+    ...ns.claimClient ? { client: ns.claimClient } : {}
+  }));
 }
 function previewEdits(events, ops) {
   const before = deriveState(events);
   const { result, events: proposed } = preparePatch(before, ops);
   const ts = (/* @__PURE__ */ new Date()).toISOString();
   const after = deriveState([...events, ...proposed.map((event) => ({ ...event, ts }))]);
-  const released = releasedClaims(before, after).map(([id]) => id);
+  const released = releasedClaims(before, after).map(({ id }) => id);
   const removed = [...before.nodes.keys()].filter((id) => !after.nodes.has(id));
   const affected = /* @__PURE__ */ new Set([...result.reset, ...released, ...removed]);
   for (const [id, node] of Object.entries(result.graph.nodes)) {
@@ -16386,6 +16429,8 @@ function renderTask(task, status) {
   const lines = [`node: ${task.id}`, ...task.title ? [`title: ${oneLine(task.title)}`] : [], ...task.planId ? [`plan: ${task.planId}`] : [], `instruction: ${task.instruction}`];
   if (task.team)
     lines.push(`team: ${task.team}${task.role ? ` (role ${task.role})` : ""}${task.owns?.length ? `, owns ${task.owns.join(" ")}` : ""}`);
+  if (task.earlierWorker)
+    lines.push(`stop first: ${stopEarlierWorker(task.earlierWorker)}`);
   if (task.note)
     lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.upstream.length > 0) {
@@ -17397,12 +17442,15 @@ function nextForClient(store, opts, out) {
   return 0;
 }
 function outputDispatch(connector5, tasks, data, out) {
-  const hint = `${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
+  const stop = tasks.filter((t) => t.stopFirst).map((t) => t.id);
+  const first = stop.length ? `First follow stopFirst for ${stop.join(", ")}. ` : "";
+  const hint = `${first}${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
   const text3 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
     ...tasks.flatMap((t) => [
       "",
       `## ${t.id}${t.model ? ` (model ${t.model})` : ""}: ${t.title}`,
+      ...t.stopFirst ? [`stopFirst: ${t.stopFirst}`] : [],
       ...(t.notices ?? []).map((n) => `note: ${n}`),
       JSON.stringify(t.dispatch, null, 2),
       `releaseCommand: ${t.releaseCommand}`
@@ -18264,7 +18312,7 @@ async function tellReleased(store, id, by, session) {
   if (!m?.term || !m.target)
     return;
   try {
-    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset because something it depends on changed. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
+    (await adapterFor(m.term)).send(m.target, `[msh] Your task ${id} was reset by a change to the graph. Stop working on it and run: ${mshCommand("work")} --as ${by}`);
   } catch {
   }
 }
@@ -18542,9 +18590,11 @@ var editCommand = async ({ command, rest, values, json, out, openForEdit: openFo
     return patchFailure(err, json);
   }
   const { result, released, resume, source } = edit;
-  for (const [id, by, session] of released)
+  for (const { id, by, session } of released)
     await tellReleased(store, id, by, session);
-  const releasedText = released.length > 0 ? ` claims released (upstream changed): ${released.map(([id, by]) => `${id}${by ? ` [${by}]` : ""}`).join(", ")}; take them again when ready.` : "";
+  const releasedText = released.length > 0 ? ` claims released: ${released.map(({ id, by, client }) => `${id}${by ? ` [${by}]` : client ? ` [${client} subagent]` : ""}`).join(", ")}.` : "";
+  const mine = released.filter(({ by }) => !by).map(({ id }) => id);
+  const stopFirst = mine.length > 0 ? stopReleasedWork(mine) : void 0;
   const started = resume !== void 0;
   if (started)
     startWorker(store, resume);
@@ -18553,10 +18603,12 @@ var editCommand = async ({ command, rest, values, json, out, openForEdit: openFo
   const src = source !== "-" ? source : void 0;
   const changesGraph = ops.some((op) => op.op !== "rerun");
   const save = src && changesGraph ? ` (${src} no longer matches; save with: ${mshCommand("export")} ${src})` : "";
-  out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
+  out(`applied ${ops.length} op(s).${reset}${removed}${releasedText}${stopFirst ? ` ${stopFirst}` : ""}${save} next: ${mshCommand(started ? "wait" : "run")}`, {
     ok: true,
     reset: result.reset,
-    removed: result.removed
+    removed: result.removed,
+    released: released.map(({ id }) => id),
+    ...stopFirst ? { stopFirst } : {}
   });
   return 0;
 };
