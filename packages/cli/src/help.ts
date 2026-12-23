@@ -40,7 +40,7 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
                [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]
-  msh rm <id>...               remove nodes
+  msh rm <id>...               remove nodes (a running one is stopped)
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
   msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
@@ -51,6 +51,9 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
 Run
   msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
                                --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
+  msh stop                     stop everything msh is running and hold the graph; msh run continues it
+                               (members and subagents keep their nodes; stop those yourself)
+  msh stop <id>...             stop only these running nodes; they count as failed until msh rerun or msh run
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim one ready node for the lead to perform
   msh next [id] --client <client> --json   get one worker assignment in task.dispatch

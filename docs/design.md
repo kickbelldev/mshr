@@ -203,6 +203,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
+| 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
+| 멈춤 | 그래프의 `stop` 이벤트 | `core/stop.ts` | `stopRun`, `pauseRun`(워커가 받은 종료 신호) | `GraphState.stopped` | | reset, plan | CLI (`msh stop`), 워커, `wait.ts` |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `exec.ts` |
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/graph-edits.ts` (`editTeam`), `core/patch.ts` (그래프) | `msh team add` (`applyEdits` / `patchGraph`) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
@@ -230,12 +232,13 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh -g <name>` / `msh -C <dir>` | 이름 있는 그래프 선택(`MSHR_GRAPH`) / 프로젝트 폴더 지정(물려받은 환경 무시) |
 | `msh plan [file|-] [--replace]` | 그래프 파일 검증 후 현재 그래프로 적재 (기본 `mshr.yaml`) |
 | `msh add <id> --run "..." / --agent "..." [--needs a,b]` | 노드 추가 (`--inputs`, `--outputs`, `--runner`, `--model`, `--team`, `--role`, `--review`, `--retries`, `--fixes`, `--cwd`, `--timeout`, `--fingerprint exit`, `--replace`) |
-| `msh rm <id>...` | 노드 삭제 |
+| `msh rm <id>...` | 노드 삭제 (돌던 노드는 프로세스도 끝냄) |
 | `msh dep <id> --needs a,b` | 의존 관계 변경 (`--needs ""`로 비우기) |
 | `msh rerun <id>... [--note "..."]` | 캐시를 무시하고 다시 실행 (`--note`는 agent 노드에 재시도 피드백 전달) |
 | `msh patch [file|-]` | 여러 수정 연산을 검사 후 원자적으로 적용 (기본 stdin) |
 | `msh run [--foreground]` | 백그라운드 워커를 띄워 준비된 노드를 즉시 병렬 실행 (`--foreground`는 완료까지 실행) |
-| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
+| `msh stop [id...]` | 돌던 명령과 헤드리스 agent를 모두 끝내고 그래프를 멈춤 (`msh run`으로 재개). id를 주면 그 노드만 끝내고 실패로 둔다 |
+| `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
 | `msh next [id]` | 리드가 직접 수행할 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
@@ -272,7 +275,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 ]
 ```
 
-연산 목록 전체를 적용한 결과가 유효할 때만(id 충돌 없음, 사이클 없음, 실행 중 노드 삭제 없음) 한 번에 반영한다. 삭제·변경된 노드의 하위만 무효화된다.
+연산 목록 전체를 적용한 결과가 유효할 때만(id 충돌 없음, 사이클 없음) 한 번에 반영한다. 삭제·변경된 노드의 하위만 무효화된다.
 
 ## 4. 에이전트 노드 처리
 
@@ -395,6 +398,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
   wait.cursor              msh wait의 마지막 확인 이벤트 위치
   kept-worktrees.json      보존에 실패해 남긴 worktree 목록
   bin/msh                  멤버 터미널 PATH에 올리는 msh shim
+  processes/               지금 돌고 있는 노드 프로세스 기록 (끝나면 지운다)
   worker.pid               워커 소유권 JSON (pid, host, id, started)
   graph.lock/              그래프 수정 잠금 (msh 프로세스끼리). 안에 소유자(pid, 호스트, 잠금 id)를 적는다
   tree.lock/               본 트리 쓰기 잠금 (저장소에 하나, 이름 있는 그래프들이 함께 쓴다)
@@ -411,6 +415,10 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 - `worker-owner.ts`는 호스트·PID·OS 시작 시각으로 살아 있는 워커를 확인한다. 소유권을 얻을 때마다 별도 UUID를 발급하고, 같은 잠금 안에서 죽은 워커의 실행을 다시 대기열에 넣는다. Linux는 부팅 ID와 프로세스 시작 틱, macOS는 `ps`의 초 단위 시작 시각, Windows는 PowerShell에서 조회한 UTC 시작 틱을 쓴다. 숫자만 남긴 구버전 파일은 살아 있는 PID를 보호한다. 구버전은 새 소유권 JSON을 읽지 못한다. 같은 그래프의 워커를 모두 종료한 뒤 CLI와 플러그인을 함께 갱신한다.
 - `worker-file.ts`는 소유권 파일과 OS 조회를 연결한다. 시작 시각은 잠금 밖에서 조회하고 잠금 안에서 파일의 소유자가 그대로인지 확인한다. 호스트 이름이 다르면 조회와 대기는 계속하되 워커를 새로 띄우지 않는다. 다른 호스트의 실행이 끝났는지 확인한 뒤 `msh unlock`으로 기록을 회수한다. 같은 PID와 시작 시각의 로컬 프로세스가 살아 있으면 회수를 거절한다.
 - 다른 호스트 또는 손상된 워커 기록을 만나면 `wait`와 후속 워커 시작 경로는 표준 오류에 복구 안내를 한 번 표시한다. 복구 명령에는 프로젝트 절대 경로와 그래프 이름을 명시한다. JSON에는 `workerWarnings`를 추가한다. 이미 기록한 완료·실패와 기존 대기 종료 사유는 유지한다.
+- 실행을 멈추는 판단은 기록에서만 나온다. `stop` 이벤트는 돌던 노드를 대기로 돌리고 그래프를 멈춘다(`stopped`). 판이 오르므로 고르던 워커도 시작하지 못하고, 늦게 뜬 워커는 `acquireWorker`가 거절한다. 멈춘 뒤의 편집과 완료는 다음 `msh run`(reset)까지 워커를 돌리지 않는다. `stop { ids }`는 그 실행만 실패로 끝내고 재시도하거나 돌려보내지 않는다. 배정(claimed)은 msh가 띄운 프로세스가 아니므로 건드리지 않는다.
+- 프로세스를 끝내는 규칙은 하나다: 기록된 상태가 그 실행을 더는 가리키지 않으면(`isCurrentRun`이 거짓) 끝낸다. `msh stop`, 돌던 노드의 삭제, 죽은 워커의 뒷정리가 모두 이 규칙을 쓴다. 살아 있는 워커가 자기 자식을 끝내고, 워커가 없거나 5초 안에 응답하지 않으면 `msh stop`이 직접 끝낸다. 새 워커는 노드를 시작하기 전에 남은 프로세스를 끝낸다. PID가 재사용됐을 수 있으므로 시작 시각이 기록과 같을 때만 신호를 보낸다. 대표 프로세스가 끝나고 자식만 남은 그룹은 마지막 부팅 이후의 기록일 때만 끝낸다.
+- 워커가 SIGINT, SIGTERM, SIGHUP을 받으면 `stop`을 기록하고 자식을 끝낸 뒤 128+신호 번호로 끝난다. 두 번째 신호는 바로 끝낸다.
+- 보장하지 않는 것: 프로세스를 띄우고 기록하기 전의 짧은 틈에 워커가 죽은 경우, 스스로 새 세션을 만들어 그룹을 벗어난 자식, 정상으로 끝난 명령이 일부러 남긴 백그라운드 프로세스. Windows에서는 프로세스를 기록하지 않아 살아 있는 워커의 직접 자식만 끝낸다.
 - 손상된 `worker.pid`는 자동 회수하지 않는다. 워커가 모두 멈췄는지 확인한 뒤 `msh unlock --corrupt-worker`를 실행한다. 이 옵션은 잠금 안에서 기록이 그대로인지 확인하고 손상된 파일만 지운다. 정상 기록이나 살아 있는 PID가 확인된 기록은 지우지 않는다.
 - 질문 번호는 재사용할 수 있다. 질문을 추가하거나 교체할 때는 새 `questionId`를 발급한다. 대기하던 쪽은 계획 ID와 질문 ID가 모두 일치할 때만 답을 받는다.
 - 워커가 할 일은 `reshape.ts`가 판단한다. `hasPendingReshape`는 끝난 계획 노드의 수정안이나 펼칠 목록이 남았는지 보고, `hasPendingWork`는 여기에 워커가 실제로 평가할 노드를 더한다 (펼치기를 기다리는 템플릿, 목록을 다시 내는 동안 묶인 노드, budget에 멈춘 헤드리스 노드는 빼되, `when`·전체 `skipped` 건너뛰기와 유효한 캐시 적중처럼 비용 없이 끝나는 평가 및 budget 미기록 상태의 첫 확인은 할 일로 본다). 워커(`worker.ts`)는 잠금을 놓은 뒤 이번 실행 동안 기록이 늘었고 할 일이 남았을 때만 다시 잡는다. 그래서 잠금을 놓기 직전의 `msh done`을 놓치지 않고, 기록 없이 남는 일 때문에 끝없이 돌지 않는다. `wait`는 적용할 모양 변경이나 미해결 실패가 남으면 `done`으로 끝내지 않고 할 일이 남으면 `idle`로 깨우지 않는다. 지도는 적용할 모양 변경이 남으면 빠르게 갱신한다(`fast`).

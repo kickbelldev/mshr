@@ -36,7 +36,9 @@ export function acquireWorker(store: Store, planId: string) {
   return claimWorker(store, () => {
     const events = store.events();
     if (currentPlan(events)?.id !== planId) return false;
-    const orphans = [...deriveState(events).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
+    const state = deriveState(events);
+    if (state.stopped) return false;
+    const orphans = [...state.nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
     if (orphans.length > 0) store.append({ type: "requeue", ids: orphans });
     return true;
   });

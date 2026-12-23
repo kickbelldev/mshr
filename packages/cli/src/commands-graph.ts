@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { join, relative, resolve } from "node:path";
 import {
   deriveState,
@@ -16,6 +17,7 @@ import {
   beginRun,
   validPlanId,
   workerMain,
+  stopRun,
   describeSignal,
   mshCommand,
   explainNode,
@@ -141,15 +143,17 @@ export const graphCommands: Record<string, CommandHandler> = {
     if (!run) throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
     const { planId: plan, wasRunning } = run;
     if (values.foreground) {
-      await workerMain(store, {}, plan);
+      const signal = await workerMain(store, {}, plan);
       const events = store.events();
       const state = deriveState(events);
       if (values.strict) {
         const outcome = runOutcome(state);
         out(renderStatus(state, events), { ...statusJson(state), outcome });
+        if (signal) return signalExit(signal);
         return outcome === "done" ? 0 : outcome === "failed" ? 1 : 3;
       }
       out(renderStatus(state, events), statusJson(state));
+      if (signal) return signalExit(signal);
     } else {
       startWorker(store, plan);
       out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
@@ -161,8 +165,28 @@ export const graphCommands: Record<string, CommandHandler> = {
     if (rest.length !== 1 || !validPlanId(rest[0]!)) throw new UsageError("__worker needs a valid plan ID");
     const store = requireStore();
     const ads = await memberAdapters(store);
-    await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
-    return 0;
+    const signal = await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
+    return signal ? signalExit(signal) : 0;
+  },
+
+  async stop({ rest, out, requireStore }) {
+    const store = requireStore();
+    const r = await stopRun(store, rest);
+    const ok = r.left.length === 0 && r.worker === undefined && r.warning === undefined;
+    const what = r.stopped.length ? `stopped: ${r.stopped.join(", ")}` : "nothing was running";
+    const next = rest.length
+      ? `run again: ${mshCommand(`rerun ${rest.join(" ")}`)}`
+      : r.paused ? `the graph is on hold. continue: ${mshCommand("run")}` : "";
+    out(
+      [
+        [what, next].filter(Boolean).join(". "),
+        ...r.left.map((p) => `could not end pid ${p.pid} (${p.node}); check it yourself`),
+        ...(r.worker !== undefined ? [`the worker (pid ${r.worker}) has not exited yet`] : []),
+        ...(r.warning ? [r.warning] : []),
+      ].join("\n"),
+      { ok, ...r },
+    );
+    return ok ? 0 : 1;
   },
 
   worktrees({ rest, out, requireStore }) {
@@ -344,6 +368,9 @@ export const graphCommands: Record<string, CommandHandler> = {
   },
 };
 
+/** 신호로 끝난 실행의 종료 코드 (셸 관례: 128 + 번호). */
+const signalExit = (signal: NodeJS.Signals): number => 128 + constants.signals[signal];
+
 /** msh gc의 사람용 출력. */
 function gcText(r: GcResult, store: Store, opts: { kept: boolean; days?: string; dir?: string; pinGraph: boolean }): string {
   const parts: [number, string, string][] = [
@@ -376,6 +403,8 @@ function reasonText(reason: string): string {
       return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
     case "done":
       return "all nodes finished";
+    case "stopped":
+      return `the run is stopped. continue: ${mshCommand("run")}`;
     case "idle":
       return "nothing is running and nothing can start";
     case "org":

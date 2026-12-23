@@ -96,12 +96,13 @@ For work the lead performs directly, use `msh next [id]` without `--client`. Per
 | `a subagent has held its node for a long time` | Check that subagent in your client. If it is still working, call `msh wait` again. If it ended, complete its assignment with the original command, or put it back with its `releaseCommand`. |
 | `all nodes finished` | Check the recorded review, findings, and required checks against the user's completion criteria. |
 | `the budget is used up` | Set an authorized budget with `msh budget --usd n` or report what was spent. |
+| `the run is stopped` | Someone ran `msh stop` or ended the worker. Continue with `msh run` only if the user still wants the work done. |
 | `nothing is running and nothing can start` | Inspect failures and claimed nodes with `msh status`. |
 
 ## Revise and finish
 
 Send an actionable finding back to the worker that owns the change. Preview the affected nodes with `msh impact --rerun <id>`, then use `msh rerun <id> --note "..."` when the scope matches. A check with `fixes` can send its own failure output back automatically. Collect the affected checks and independent review in this graph.
 
-To change dependencies or add steps, preview the edit with `msh patch ops.json --dry-run`, then apply it with `msh patch ops.json`. Edits affect the loaded graph. Use `msh export <file>` to save them as YAML. See [graph state and maintenance](references/graph-state.md) for named graphs, worktree isolation, and cache cleanup.
+To change dependencies or add steps, preview the edit with `msh patch ops.json --dry-run`, then apply it with `msh patch ops.json`. Edits affect the loaded graph. Use `msh export <file>` to save them as YAML. To stop everything msh is running, use `msh stop`; to stop one running node, use `msh stop <id>`. See [graph state and maintenance](references/graph-state.md) for stopping, named graphs, worktree isolation, and cache cleanup.
 
 For a handoff, failure investigation, or edit preview, read `msh skill inspect`. When the user needs a visual progress update, call `mshr_map` with the project directory and graph name.

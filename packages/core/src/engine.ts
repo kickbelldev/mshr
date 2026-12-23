@@ -14,7 +14,7 @@ import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import { buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
-import { deriveState, launchable, upstreamOf, type GraphState } from "./state.js";
+import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import type { NodeSpec } from "./types.js";
 import { ensureWorktree, isolationOf, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
@@ -52,8 +52,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   };
   /** 러너별 실행 중인 agent 노드 수. run 노드는 concurrency만 본다. */
   const perRunner = new Map<string, number>();
-  /** 실행 중인 헤드리스 agent 노드를 멈추는 함수. */
-  const stops = new Map<string, () => void>();
+  /** 이 워커가 돌리는 실행과 그것을 멈추는 함수. */
+  const stops = new Map<string, { key: string; agent: boolean; stop: (why: string) => void }>();
 
   for (;;) {
     opts.onTick?.();
@@ -61,12 +61,18 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
     const graph = state.graph;
     if (!graph) return;
 
+    // 더는 그 노드의 실행이 아니면(msh stop, 삭제) 멈춘다.
     // 실행 중에 rerun(--note 포함)이 들어온 헤드리스 agent 노드는 지금 실행을 멈춘다.
     // 끝까지 돌려도 결과는 버려지고 노트를 붙여 다시 돌기 때문에 비용만 두 번 든다.
     // (msh run의 재평가처럼 rerun이 아닌 stale은 끝까지 돌려 캐시에 남긴다.)
-    for (const [id, stop] of stops) {
-      const ns = state.nodes.get(id);
-      if (ns?.status === "running" && ns.restart) stop();
+    for (const [id, { key, agent, stop }] of stops) {
+      if (!isCurrentRun(state, id, key)) stop("the node was stopped or removed while running");
+      else if (agent && state.nodes.get(id)!.restart) stop("rerun requested while running");
+    }
+    if (state.stopped) {
+      if (running.size === 0) return;
+      await Promise.race([...running.values(), sleep(pollMs)]);
+      continue;
     }
 
     // 실행 중 모양 변경: 펼치기, 계획 노드의 수정안. 하나 적용할 때마다 상태를 다시 읽는다.
@@ -207,9 +213,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
-          onStop: (stop) => stops.set(id, stop),
+          onStop: (stop) => stops.set(id, { key, agent: true, stop }),
         }).finally(() => {
-          stops.delete(id);
           perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
         });
       } else {
@@ -218,9 +223,12 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           break;
         }
         decide("ran");
-        job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, inputs: material.inputs, onFail: onFail(id, node) });
+        job = execCommand(store, id, node, key, { command: node.run!, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, inputs: material.inputs, onFail: onFail(id, node), onStop: (stop) => stops.set(id, { key, agent: false, stop }) });
       }
-      running.set(id, job.finally(() => running.delete(id)));
+      running.set(id, job.finally(() => {
+        stops.delete(id);
+        running.delete(id);
+      }));
       progressed = true;
     }
 

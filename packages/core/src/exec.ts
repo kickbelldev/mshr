@@ -4,6 +4,7 @@ import { watchInputs } from "./input-watch.js";
 import { nodeEnv } from "./run-env.js";
 import { limitSummary } from "./summary-limit.js";
 import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { hashOutputs, sha256, sha256File } from "./hash.js";
@@ -11,7 +12,8 @@ import { detectTouched } from "./members.js";
 import { planOps } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import { agentSummary } from "./runners.js";
-import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
+import { endGroup, recordProcess } from "./run-process.js";
+import { deriveState, isCurrentRun, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import type { Store } from "./store.js";
 import { readTailForAgent, summarizeFile } from "./summarize.js";
 import type { NodeSpec } from "./types.js";
@@ -73,15 +75,6 @@ function failedSameWay(store: Store, id: string, summary: string): boolean {
   return false;
 }
 
-function killTree(pid: number | undefined, signal: NodeJS.Signals): void {
-  if (pid === undefined) return;
-  try {
-    process.kill(process.platform === "win32" ? pid : -pid, signal);
-  } catch {
-    // 이미 종료됨
-  }
-}
-
 const cost = (c: number | undefined) => (c === undefined ? {} : { costUsd: c });
 
 export interface ExecSpec {
@@ -97,8 +90,8 @@ export interface ExecSpec {
   worktree?: { path: string; base: string; share: string[] };
   /** run 노드: 캐시 키를 만든 입력 파일의 해시. 도는 동안 바뀌었으면 결과를 캐시하지 않는다. */
   inputs?: [string, string][];
-  /** 실행을 멈추는 함수를 받는다. 멈춘 실행은 변경을 반영하지 않고, 캐시하지 않고, 재시도하지 않는다. */
-  onStop?: (stop: () => void) => void;
+  /** 실행을 멈추는 함수를 받는다 (why: 기록에 남길 이유). 멈춘 실행은 변경을 반영하지 않고, 캐시하지 않고, 재시도하지 않는다. */
+  onStop?: (stop: (why: string) => void) => void;
 }
 
 export function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
@@ -125,8 +118,8 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       const msg = err instanceof Error ? err.message : String(err);
       store.withLock(() => {
         const now = deriveState(store.events());
-        const ns = now.nodes.get(id);
-        if (ns?.status !== "running" || ns.key !== key) return;
+        if (!isCurrentRun(now, id, key)) return;
+        const ns = now.nodes.get(id)!;
         const left = exec.worktree ? retire(store, id, exec.worktree) : "";
         const summary = `spawn error: ${msg}${left}`;
         store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
@@ -135,22 +128,27 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       done();
       return;
     }
+    const forget = child.pid === undefined ? undefined : recordProcess(store, id, key, child.pid);
     const log = createWriteStream(logPath);
     child.stdout!.pipe(log, { end: false });
     child.stderr!.pipe(log, { end: false });
 
     let timedOut = false;
-    let stopped = false;
+    let stopped: string | undefined;
     let settled = false;
-    let escalation: ReturnType<typeof setTimeout> | undefined;
+    let ending: Promise<unknown> | undefined;
     const terminate = () => {
-      if (settled || escalation || child.pid === undefined) return;
-      killTree(child.pid, "SIGTERM");
-      escalation = setTimeout(() => killTree(child.pid, "SIGKILL"), 500);
+      if (settled || ending || child.pid === undefined) return;
+      ending = endGroup(child.pid).then(async () => {
+        // 그룹을 벗어난 자식이 출력을 쥐고 있으면 close가 오지 않는다. 잠깐 기다린 뒤 이쪽에서 닫는다.
+        if (!settled) await sleep(200);
+        child.stdout!.destroy();
+        child.stderr!.destroy();
+      });
     };
-    exec.onStop?.(() => {
+    exec.onStop?.((why) => {
       if (stopped || settled) return;
-      stopped = true;
+      stopped = why;
       terminate();
     });
     const timer = node.timeout
@@ -160,11 +158,13 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         }, node.timeout * 1000)
       : undefined;
 
-    const finish = (exitCode: number, note?: string) => {
+    const finish = async (exitCode: number, note?: string) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      if (escalation) clearTimeout(escalation);
+      // 끝내는 중이면 셸이 먼저 끝났어도 그룹의 나머지까지 끝난 뒤에 기록한다.
+      await ending;
+      forget?.();
       log.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}\n`);
         let summary: string;
@@ -195,11 +195,10 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         store.withLock(() => {
           const now = deriveState(store.events());
           const ns = now.nodes.get(id);
-          const current = ns?.status === "running" && ns.key === key;
-          if (stopped || !current || (ns.stale && exec.worktree)) {
+          if (stopped || !isCurrentRun(now, id, key) || (ns!.stale && exec.worktree)) {
             // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";
-            const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
+            const why = stopped ? `stopped: ${stopped}` : "discarded: the node changed while running";
             store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}\n${summary}`, ...cost(costUsd) });
             return;
           }
@@ -224,7 +223,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
               }
               if (applied?.ok) {
                 if (applied.warning) summary += `\n${applied.warning}`;
-                const t = detectTouched(store, now, id, ns.startedAt ?? new Date().toISOString(), applied.files);
+                const t = detectTouched(store, now, id, ns!.startedAt ?? new Date().toISOString(), applied.files);
                 if (t && t.outside.length > 0) store.append({ type: "touched", ...t });
               } else if (applied) {
                 ok = false;
@@ -269,7 +268,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             const same = node.fixes !== undefined && failedSameWay(store, id, summary);
             if (same) summary = `${SAME_FAILURE}\n${summary}`;
             store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-            if (!same && !ns.stale) exec.onFail?.(summary);
+            if (!same && !ns!.stale) exec.onFail?.(summary);
           }
         });
         done();
@@ -278,7 +277,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
 
     child.on("error", (err) => finish(127, `spawn error: ${err.message}`));
     child.on("close", (code, signal) => {
-      if (stopped) finish(130, "stopped for a rerun");
+      if (stopped) finish(130, `stopped: ${stopped}`);
       else if (timedOut) finish(124, `timed out after ${node.timeout}s`);
       else finish(code ?? (signal ? 128 : 1), signal ? `killed by ${signal}` : undefined);
     });

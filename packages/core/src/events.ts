@@ -10,6 +10,11 @@ export type Event =
   | { type: "reset" }
   /** 수정 연산 적용. graph는 적용 결과, reset은 다시 평가할 노드(바뀐 노드와 그 하위). */
   | { type: "patch"; ops: PatchOp[]; graph: GraphSpec; reset: string[]; force?: string[]; notes?: Record<string, string> }
+  /**
+   * msh stop. ids가 없으면 그래프 전체를 멈춘다: 돌던 노드는 대기로 돌아가고, 다음 reset(msh run)까지 워커가 아무것도 시작하지 않는다.
+   * ids가 있으면 그 노드의 실행만 실패로 끝낸다. reason: 사람이 아니라 신호로 멈췄을 때 등의 이유.
+   */
+  | { type: "stop"; ids?: string[]; reason?: string }
   /** 죽은 워커가 남긴 running 노드를 다시 대기 상태로. */
   | { type: "requeue"; ids: string[]; notes?: Record<string, string> }
   /**

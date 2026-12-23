@@ -91,6 +91,7 @@ msh wait             # agent 노드 준비, 실패, 완료 때 돌아온다
 msh next             # agent 노드 받기
 msh done review --claim <token> --summary "..."   # msh next가 출력한 명령
 msh run && msh wait  # 코드 수정 후 다시: 바뀐 노드만 실행
+msh stop             # 돌고 있는 것을 모두 멈춘다. msh run으로 이어 간다 (노드 하나만: msh stop test)
 msh status           # 노드마다 한 줄
 msh resume           # 현재 그래프의 인계 정보와 다음 행동
 msh doctor           # 변경 파일 중 inputs에서 빠진 파일과 산출물 변동 확인

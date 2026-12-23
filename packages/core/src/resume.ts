@@ -40,7 +40,7 @@ export function resumeGraph(store: Store) {
   if (reached && outcome !== "done") suggest("check headless agent budget", "budget");
   if (outstanding.some(n => n.phase === "member")) suggest("reconcile member availability", "org", true);
   if (outstanding.some(n => n.phase === "lead")) suggest("claim ready work", "next", true);
-  if (worker.kind === "free" && !started && state.nodes.size) suggest("start plan", "run", true);
+  if (worker.kind === "free" && !started && state.nodes.size) suggest(state.stopped ? "continue the stopped run" : "start plan", "run", true);
   if (started && worker.kind === "free" && outcome === "incomplete" && !next.length &&
       !outstanding.some(n => n.status === "claimed")) {
     suggest("worker idle, inspect before restarting", "status");
@@ -49,7 +49,7 @@ export function resumeGraph(store: Store) {
 
   return {
     root: store.root, graph: store.graph ?? "main", planId: state.planId, rev: state.rev,
-    started, outcome, worker, duration: map.duration, total: state.nodes.size,
+    started, stopped: state.stopped, outcome, worker, duration: map.duration, total: state.nodes.size,
     outstanding, failedEdits: state.failedReshapes.size, lastPatch: map.patches.at(-1),
     budget: state.graph?.budget ? { limit: state.graph.budget, spent: map.budget!.spent, reached } : undefined,
     next,

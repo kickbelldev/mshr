@@ -22,6 +22,7 @@ export {
 } from "./agent.js";
 export { decide, finishable, held, Refusal, transition, type Command } from "./assign.js";
 export { workerMain } from "./worker.js";
+export { stopRun, type StopResult } from "./stop.js";
 export { applyPatch, patchGraph, PatchError, StaleGraph, type PatchResult } from "./patch.js";
 export { descendants } from "./graph.js";
 export { summarize, summarizeFile } from "./engine.js";

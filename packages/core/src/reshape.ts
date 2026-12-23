@@ -177,11 +177,12 @@ export function hasPendingReshape(state: GraphState): boolean {
 
 /**
  * 워커가 지금 할 일이 있다: 적용할 모양 변경, 또는 워커가 평가할 노드.
- * 펼치기를 기다리는 템플릿, 목록을 다시 내는 동안 묶인 노드, budget에 멈춘 헤드리스 노드는 할 일이 아니다.
+ * 멈춘 그래프(msh stop)에는 할 일이 없다. 펼치기를 기다리는 템플릿, 목록을 다시 내는 동안 묶인 노드, budget에 멈춘 헤드리스 노드는 할 일이 아니다.
  * 단, 건너뛰기(when·전체 skipped)와 유효한 캐시 적중은 비용 없이 처리할 수 있고 budget에 닿아도 기록 전이면 한 번 돌린다.
  * 워커의 재진입, wait의 idle 판정이 이 판단을 함께 쓴다.
  */
 export function hasPendingWork(state: GraphState, events: TimedEvent[], store?: Store): boolean {
+  if (state.stopped) return false;
   if (hasPendingReshape(state)) return true;
   const graph = state.graph;
   if (!graph) return false;

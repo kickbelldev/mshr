@@ -28,7 +28,7 @@ export interface MapSegment {
 }
 
 /**
- * running: 도는 중·맡아서 일하는 중. waiting: 맡을 쪽을 기다림. stopped: 결과 없이 끝남 (재실행·다시 평가·삭제로 중단).
+ * running: 도는 중·맡아서 일하는 중. waiting: 맡을 쪽을 기다림. stopped: 결과 없이 끝남 (재실행·다시 평가·삭제·msh stop으로 중단).
  * 나머지는 받아들여진 finish의 결과.
  */
 export type SegmentStatus = "running" | "waiting" | "stopped" | FinishStatus;
@@ -267,7 +267,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     startedAt: plan.ts,
     duration,
     nodes,
-    pace: paceOf(nodes, hasPendingReshape(state)),
+    pace: paceOf(nodes, !state.stopped && hasPendingReshape(state)),
     patches,
     ...(Object.keys(runners).length ? { runners } : {}),
     ...(budget || reachedAt !== undefined

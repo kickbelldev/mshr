@@ -642,7 +642,7 @@ var require_scan = __commonJS({
 var require_parse = __commonJS({
   "node_modules/.pnpm/picomatch@4.0.7/node_modules/picomatch/lib/parse.js"(exports, module) {
     "use strict";
-    var constants = require_constants();
+    var constants2 = require_constants();
     var utils = require_utils();
     var {
       MAX_LENGTH,
@@ -650,7 +650,7 @@ var require_parse = __commonJS({
       REGEX_NON_SPECIAL_CHARS,
       REGEX_SPECIAL_CHARS_BACKREF,
       REPLACEMENTS
-    } = constants;
+    } = constants2;
     var expandRange = (args, options) => {
       if (typeof options.expandRange === "function") {
         return options.expandRange(...args, options);
@@ -859,7 +859,7 @@ var require_parse = __commonJS({
       if (options.maxExtglobRecursion === false) {
         return { risky: false };
       }
-      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants.DEFAULT_MAX_EXTGLOB_RECURSION;
+      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants2.DEFAULT_MAX_EXTGLOB_RECURSION;
       const branches = splitTopLevel(body).map((branch) => branch.trim());
       if (branches.length > 1) {
         if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
@@ -905,8 +905,8 @@ var require_parse = __commonJS({
       const bos = { type: "bos", value: "", output: opts.prepend || "" };
       const tokens = [bos];
       const capture = opts.capture ? "" : "?:";
-      const PLATFORM_CHARS = constants.globChars(opts.windows);
-      const EXTGLOB_CHARS = constants.extglobChars(PLATFORM_CHARS);
+      const PLATFORM_CHARS = constants2.globChars(opts.windows);
+      const EXTGLOB_CHARS = constants2.extglobChars(PLATFORM_CHARS);
       const {
         DOT_LITERAL,
         PLUS_LITERAL,
@@ -1602,7 +1602,7 @@ var require_parse = __commonJS({
         NO_DOTS_SLASH,
         STAR,
         START_ANCHOR
-      } = constants.globChars(opts.windows);
+      } = constants2.globChars(opts.windows);
       const nodot = opts.dot ? NO_DOTS : NO_DOT;
       const slashDot = opts.dot ? NO_DOTS_SLASH : NO_DOT;
       const capture = opts.capture ? "" : "?:";
@@ -1660,7 +1660,7 @@ var require_picomatch = __commonJS({
     var scan = require_scan();
     var parse = require_parse();
     var utils = require_utils();
-    var constants = require_constants();
+    var constants2 = require_constants();
     var isObject = (val) => val && typeof val === "object" && !Array.isArray(val);
     var picomatch3 = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
@@ -1788,7 +1788,7 @@ var require_picomatch = __commonJS({
         return /$^/;
       }
     };
-    picomatch3.constants = constants;
+    picomatch3.constants = constants2;
     module.exports = picomatch3;
   }
 });
@@ -9248,7 +9248,7 @@ var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status",
 
 // packages/cli/dist/index.js
 import { spawn as spawn3 } from "node:child_process";
-import { readFileSync as readFileSync24 } from "node:fs";
+import { readFileSync as readFileSync25 } from "node:fs";
 import { resolve as resolve13 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
@@ -9300,8 +9300,8 @@ var tmuxAdapter = {
 async function loadAdapter(name) {
   if (name === "tmux")
     return tmuxAdapter;
-  const file4 = name.startsWith(".") || isAbsolute(name);
-  const spec = file4 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
+  const file5 = name.startsWith(".") || isAbsolute(name);
+  const spec = file5 ? pathToFileURL(resolve(name)).href : `@mshr/term-${name}`;
   const mod = await import(spec);
   if (!mod.default)
     throw new Error(`${spec} has no default export`);
@@ -10245,13 +10245,24 @@ function readOwner(lock) {
     return void 0;
   }
 }
+function isZombie(pid) {
+  if (process.platform !== "linux")
+    return false;
+  try {
+    const stat2 = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return /^[ZX]/.test(stat2.slice(stat2.lastIndexOf(")") + 2));
+  } catch {
+    return false;
+  }
+}
 function pidAlive(pid) {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
-    return e.code === "EPERM";
+    if (e.code !== "EPERM")
+      return false;
   }
+  return !isZombie(pid);
 }
 var ageOf = (dir2) => {
   try {
@@ -11813,6 +11824,10 @@ function isDepSatisfied(graph, nodes, dep) {
   const s = nodes.get(dep)?.status ?? "pending";
   return isOk(s) || s === "failed" && graph.nodes[dep]?.optional === true;
 }
+function isCurrentRun(state, id, key) {
+  const ns = state.nodes.get(id);
+  return ns?.status === "running" && ns.key === key;
+}
 function isRequiredFailure(graph, nodes, id) {
   return nodes.get(id)?.status === "failed" && graph?.nodes[id]?.optional !== true;
 }
@@ -11827,6 +11842,8 @@ function reach(e) {
     case "release":
     case "requeue":
       return e.ids;
+    case "stop":
+      return e.ids;
     case "touched":
     case "budget":
     case "reshape-failed":
@@ -11839,6 +11856,7 @@ function deriveState(events, observe, observeFrom = 0) {
   let graph = null;
   let nodes = /* @__PURE__ */ new Map();
   let rev = 0;
+  let stopped = false;
   const failedReshapes = /* @__PURE__ */ new Map();
   const failedReshapeIndex = /* @__PURE__ */ new Map();
   const tally = /* @__PURE__ */ new Map();
@@ -11850,10 +11868,15 @@ function deriveState(events, observe, observeFrom = 0) {
     return { ...prev, ...extra, stale: true, ...force || note ? { restart: true } : {} };
   };
   const unfinishedRerun = (ns) => !!ns?.force && (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
+  const countAttempt = (id, costUsd = 0) => {
+    const t = tally.get(id) ?? { attempts: 0, cost: 0 };
+    tally.set(id, { attempts: t.attempts + 1, cost: t.cost + costUsd });
+  };
   const apply = (e, index) => {
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
+      stopped = false;
       failedReshapes.clear();
       failedReshapeIndex.clear();
       nodes = fresh(graph);
@@ -11862,8 +11885,38 @@ function deriveState(events, observe, observeFrom = 0) {
     }
     if (!graph)
       return;
+    if (e.type === "stop") {
+      if (e.ids) {
+        for (const id of e.ids) {
+          const ns2 = nodes.get(id);
+          if (ns2?.status !== "running")
+            continue;
+          countAttempt(id);
+          nodes.set(id, {
+            status: "failed",
+            stopped: true,
+            key: ns2.key,
+            note: ns2.note,
+            startedAt: ns2.startedAt,
+            finishedAt: e.ts,
+            summary: e.reason ?? "stopped with msh stop"
+          });
+        }
+        return;
+      }
+      rev++;
+      stopped = true;
+      for (const [id, ns2] of nodes) {
+        if (ns2.status !== "running")
+          continue;
+        countAttempt(id);
+        nodes.set(id, { status: "pending", force: true, ...ns2.note ? { note: ns2.note } : {} });
+      }
+      return;
+    }
     if (e.type === "reset") {
       rev++;
+      stopped = false;
       failedReshapes.clear();
       failedReshapeIndex.clear();
       const prev = nodes;
@@ -11988,8 +12041,7 @@ function deriveState(events, observe, observeFrom = 0) {
         if (e.key && ns.key && e.key !== ns.key)
           break;
         if (e.status !== "cached" && e.status !== "skipped") {
-          const t = tally.get(e.id) ?? { attempts: 0, cost: 0 };
-          tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });
+          countAttempt(e.id, e.costUsd);
         }
         if (ns.stale) {
           const retryFresh = ns.restart === true || ns.force === true && e.status !== "succeeded";
@@ -12041,7 +12093,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, rev, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -12075,7 +12127,7 @@ function launchable(state) {
   });
 }
 function hasCurrentLog(ns) {
-  return ns.status === "running" || ns.status === "cached" || ns.status === "succeeded" || ns.status === "failed" && ns.outputHash !== void 0;
+  return ns.status === "running" || ns.status === "cached" || ns.status === "succeeded" || ns.status === "failed" && (ns.outputHash !== void 0 || ns.stopped === true);
 }
 function upstreamOf(state, id, logOf) {
   const needs = state.graph?.nodes[id]?.needs ?? [];
@@ -12107,10 +12159,10 @@ function depOutputs(state, id) {
 }
 function hasStarted(events) {
   for (let i = events.length - 1; i >= 0; i--) {
-    const t = events[i].type;
-    if (t === "reset")
+    const { type, ids } = events[i];
+    if (type === "reset")
       return true;
-    if (t === "plan")
+    if (type === "plan" || type === "stop" && !ids)
       return false;
   }
   return false;
@@ -12658,6 +12710,8 @@ function hasPendingReshape(state) {
   return nextReshape(state, state.failedReshapes) !== null;
 }
 function hasPendingWork(state, events, store) {
+  if (state.stopped)
+    return false;
   if (hasPendingReshape(state))
     return true;
   const graph = state.graph;
@@ -13320,20 +13374,20 @@ function renderExplanation(e) {
 }
 
 // packages/core/dist/engine.js
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 import { writeFileSync as writeFileSync7 } from "node:fs";
 import { availableParallelism } from "node:os";
-import { join as join14, resolve as resolve6 } from "node:path";
+import { join as join15, resolve as resolve6 } from "node:path";
 
 // packages/core/dist/input-watch.js
 import { statSync as statSync5 } from "node:fs";
 import { join as join9 } from "node:path";
 function stamps(root, patterns) {
   const out = /* @__PURE__ */ new Map();
-  for (const file4 of inputPaths(root, patterns)) {
-    const s = statSync5(join9(root, file4), { bigint: true, throwIfNoEntry: false });
+  for (const file5 of inputPaths(root, patterns)) {
+    const s = statSync5(join9(root, file5), { bigint: true, throwIfNoEntry: false });
     if (s)
-      out.set(file4, `${s.ino}:${s.size}:${s.mtimeNs}`);
+      out.set(file5, `${s.ino}:${s.size}:${s.mtimeNs}`);
   }
   return out;
 }
@@ -13362,8 +13416,9 @@ function watchInputs(root, node, keyed) {
 
 // packages/core/dist/exec.js
 import { spawn } from "node:child_process";
-import { closeSync as closeSync4, createWriteStream, existsSync as existsSync7, openSync as openSync4, readFileSync as readFileSync10, rmSync as rmSync5, writeFileSync as writeFileSync6 } from "node:fs";
-import { basename as basename4, join as join12, resolve as resolve5 } from "node:path";
+import { setTimeout as sleep2 } from "node:timers/promises";
+import { closeSync as closeSync4, createWriteStream, existsSync as existsSync7, openSync as openSync4, readFileSync as readFileSync11, rmSync as rmSync6, writeFileSync as writeFileSync6 } from "node:fs";
+import { basename as basename4, join as join13, resolve as resolve5 } from "node:path";
 
 // packages/core/dist/session.js
 import { randomUUID as randomUUID7 } from "node:crypto";
@@ -14029,10 +14084,10 @@ function detectTouched(store, state, id, claimedAt, known) {
       activeTeams.add(other.team);
   }
   const outside = [];
-  for (const file4 of files) {
-    const owner = owners.find((o) => o.match(file4))?.name;
+  for (const file5 of files) {
+    const owner = owners.find((o) => o.match(file5))?.name;
     if (owner && owner !== node.team && (known || !activeTeams.has(owner)))
-      outside.push({ file: file4, owner });
+      outside.push({ file: file5, owner });
   }
   return { node: id, team: node.team, files, outside };
 }
@@ -14046,6 +14101,125 @@ function membersActive(state, members) {
       return true;
   }
   return false;
+}
+
+// packages/core/dist/run-process.js
+import { randomUUID as randomUUID8 } from "node:crypto";
+import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync10, rmSync as rmSync5 } from "node:fs";
+import { hostname as hostname4, uptime } from "node:os";
+import { join as join12 } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+var TERM_GRACE_MS = 500;
+var KILL_GRACE_MS = 1e3;
+var POLL_MS = 25;
+var POSIX = process.platform !== "win32";
+var folder = (store) => join12(store.dir, "processes");
+var file2 = (store, id) => join12(folder(store), `${id}.json`);
+function recordProcess(store, node, key, pid) {
+  if (!POSIX)
+    return () => {
+    };
+  let started;
+  try {
+    started = processStart(pid);
+  } catch {
+    return () => {
+    };
+  }
+  const record = { id: randomUUID8(), node, key, pid, host: hostname4(), started, at: (/* @__PURE__ */ new Date()).toISOString() };
+  mkdirSync4(folder(store), { recursive: true });
+  replaceFile(file2(store, record.id), JSON.stringify(record));
+  return () => rmSync5(file2(store, record.id), { force: true });
+}
+function readProcesses(store) {
+  let names;
+  try {
+    names = readdirSync3(folder(store));
+  } catch (e) {
+    if (e.code === "ENOENT")
+      return [];
+    throw e;
+  }
+  return names.filter((n) => n.endsWith(".json")).flatMap((n) => {
+    try {
+      return [JSON.parse(readFileSync10(join12(folder(store), n), "utf8"))];
+    } catch {
+      return [];
+    }
+  });
+}
+function groupAlive(pgid) {
+  if (!pidAlive(POSIX ? -pgid : pgid))
+    return false;
+  if (process.platform !== "linux")
+    return true;
+  return readdirSync3("/proc").some((name) => {
+    if (!/^\d+$/.test(name))
+      return false;
+    try {
+      const stat2 = readFileSync10(`/proc/${name}/stat`, "utf8");
+      const [state, , group] = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ");
+      return Number(group) === pgid && state !== "Z" && state !== "X";
+    } catch {
+      return false;
+    }
+  });
+}
+function signalGroup(pgid, signal) {
+  try {
+    process.kill(POSIX ? -pgid : pgid, signal);
+  } catch {
+  }
+}
+async function groupGone(pgid, withinMs) {
+  for (const until = Date.now() + withinMs; ; ) {
+    if (!groupAlive(pgid))
+      return true;
+    if (Date.now() >= until)
+      return false;
+    await sleep(POLL_MS);
+  }
+}
+async function endGroup(pgid) {
+  signalGroup(pgid, "SIGTERM");
+  if (await groupGone(pgid, TERM_GRACE_MS))
+    return true;
+  signalGroup(pgid, "SIGKILL");
+  return groupGone(pgid, KILL_GRACE_MS);
+}
+function probe(p) {
+  if (pidAlive(p.pid)) {
+    try {
+      if (processStart(p.pid) === p.started)
+        return "live";
+    } catch {
+      if (pidAlive(p.pid))
+        return "unknown";
+    }
+    return p.host === hostname4() ? "gone" : "unknown";
+  }
+  if (p.host !== hostname4())
+    return "unknown";
+  const booted = Date.now() - uptime() * 1e3;
+  return Date.parse(p.at) >= booted - 2e3 && groupAlive(p.pid) ? "live" : "gone";
+}
+async function endStrayProcesses(store) {
+  const processes = readProcesses(store);
+  if (processes.length === 0)
+    return [];
+  const state = deriveState(store.events());
+  const left = await Promise.all(processes.map(async (p) => {
+    if (isCurrentRun(state, p.node, p.key))
+      return [];
+    const found = probe(p);
+    if (found === "unknown")
+      return [];
+    if (found === "live" && !await endGroup(p.pid))
+      return [p];
+    rmSync5(file2(store, p.id), { force: true });
+    return [];
+  }));
+  return left.flat();
 }
 
 // packages/core/dist/summarize.js
@@ -14161,12 +14335,12 @@ ${e.message}`;
   }
 }
 function resultFile(store, id, claim) {
-  return join12(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
+  return join13(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
-  rmSync5(result, { force: true });
-  const upstream = join12(store.runDir(id), "upstream.json");
+  rmSync6(result, { force: true });
+  const upstream = join13(store.runDir(id), "upstream.json");
   writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
 }
@@ -14176,7 +14350,7 @@ function writeUpstream(path2, upstream) {
 function readResult(path2) {
   if (!existsSync7(path2))
     return {};
-  const text3 = readFileSync10(path2, "utf8");
+  const text3 = readFileSync11(path2, "utf8");
   try {
     return { result: JSON.parse(text3) };
   } catch (e) {
@@ -14195,14 +14369,6 @@ function failedSameWay(store, id, summary) {
 `, "") === summary;
   }
   return false;
-}
-function killTree(pid, signal) {
-  if (pid === void 0)
-    return;
-  try {
-    process.kill(process.platform === "win32" ? pid : -pid, signal);
-  } catch {
-  }
 }
 var cost = (c) => c === void 0 ? {} : { costUsd: c };
 function execCommand(store, id, node, key, exec) {
@@ -14230,9 +14396,9 @@ function execCommand(store, id, node, key, exec) {
       const msg = err instanceof Error ? err.message : String(err);
       store.withLock(() => {
         const now = deriveState(store.events());
-        const ns = now.nodes.get(id);
-        if (ns?.status !== "running" || ns.key !== key)
+        if (!isCurrentRun(now, id, key))
           return;
+        const ns = now.nodes.get(id);
         const left = exec.worktree ? retire(store, id, exec.worktree) : "";
         const summary = `spawn error: ${msg}${left}`;
         store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
@@ -14242,37 +14408,42 @@ function execCommand(store, id, node, key, exec) {
       done();
       return;
     }
+    const forget = child.pid === void 0 ? void 0 : recordProcess(store, id, key, child.pid);
     const log2 = createWriteStream(logPath);
     child.stdout.pipe(log2, { end: false });
     child.stderr.pipe(log2, { end: false });
     let timedOut = false;
-    let stopped = false;
+    let stopped;
     let settled = false;
-    let escalation;
+    let ending;
     const terminate = () => {
-      if (settled || escalation || child.pid === void 0)
+      if (settled || ending || child.pid === void 0)
         return;
-      killTree(child.pid, "SIGTERM");
-      escalation = setTimeout(() => killTree(child.pid, "SIGKILL"), 500);
+      ending = endGroup(child.pid).then(async () => {
+        if (!settled)
+          await sleep2(200);
+        child.stdout.destroy();
+        child.stderr.destroy();
+      });
     };
-    exec.onStop?.(() => {
+    exec.onStop?.((why) => {
       if (stopped || settled)
         return;
-      stopped = true;
+      stopped = why;
       terminate();
     });
     const timer = node.timeout ? setTimeout(() => {
       timedOut = true;
       terminate();
     }, node.timeout * 1e3) : void 0;
-    const finish = (exitCode, note) => {
+    const finish = async (exitCode, note) => {
       if (settled)
         return;
       settled = true;
       if (timer)
         clearTimeout(timer);
-      if (escalation)
-        clearTimeout(escalation);
+      await ending;
+      forget?.();
       log2.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}
 `);
@@ -14306,10 +14477,9 @@ ${summary}`;
         store.withLock(() => {
           const now = deriveState(store.events());
           const ns = now.nodes.get(id);
-          const current = ns?.status === "running" && ns.key === key;
-          if (stopped || !current || ns.stale && exec.worktree) {
+          if (stopped || !isCurrentRun(now, id, key) || ns.stale && exec.worktree) {
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";
-            const why = stopped ? "stopped: rerun requested while running" : "discarded: the node changed while running";
+            const why = stopped ? `stopped: ${stopped}` : "discarded: the node changed while running";
             store.append({ type: "finish", id, status: "failed", key, exitCode, summary: `${why}${left}
 ${summary}`, ...cost(costUsd) });
             return;
@@ -14397,7 +14567,7 @@ ${summary}`;
     child.on("error", (err) => finish(127, `spawn error: ${err.message}`));
     child.on("close", (code, signal) => {
       if (stopped)
-        finish(130, "stopped for a rerun");
+        finish(130, `stopped: ${stopped}`);
       else if (timedOut)
         finish(124, `timed out after ${node.timeout}s`);
       else
@@ -14407,20 +14577,20 @@ ${summary}`;
 }
 
 // packages/core/dist/notes.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync8, mkdirSync as mkdirSync4, readFileSync as readFileSync11 } from "node:fs";
-import { join as join13 } from "node:path";
-var dir = (store) => join13(store.dir, "notes");
-var file2 = (store, role) => join13(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
+import { appendFileSync as appendFileSync3, existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync12 } from "node:fs";
+import { join as join14 } from "node:path";
+var dir = (store) => join14(store.dir, "notes");
+var file3 = (store, role) => join14(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
 function addNote(store, role, text3, by = "lead") {
-  mkdirSync4(dir(store), { recursive: true });
-  appendFileSync3(file2(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
+  mkdirSync5(dir(store), { recursive: true });
+  appendFileSync3(file3(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
 `);
 }
 function readNotes(store, role, maxChars = 2e3) {
-  const path2 = file2(store, role);
+  const path2 = file3(store, role);
   if (!existsSync8(path2))
     return "";
-  const text3 = readFileSync11(path2, "utf8");
+  const text3 = readFileSync12(path2, "utf8");
   if (text3.length <= maxChars)
     return text3.trimEnd();
   const cut = text3.slice(-maxChars);
@@ -14429,7 +14599,7 @@ ${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
 }
 
 // packages/core/dist/engine.js
-var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runWorker(store, opts = {}) {
   const concurrency = opts.concurrency ?? availableParallelism();
   const pollMs = opts.pollMs ?? 200;
@@ -14454,10 +14624,17 @@ ${summary}`;
     const graph = state.graph;
     if (!graph)
       return;
-    for (const [id, stop] of stops) {
-      const ns = state.nodes.get(id);
-      if (ns?.status === "running" && ns.restart)
-        stop();
+    for (const [id, { key, agent, stop }] of stops) {
+      if (!isCurrentRun(state, id, key))
+        stop("the node was stopped or removed while running");
+      else if (agent && state.nodes.get(id).restart)
+        stop("rerun requested while running");
+    }
+    if (state.stopped) {
+      if (running.size === 0)
+        return;
+      await Promise.race([...running.values(), sleep3(pollMs)]);
+      continue;
     }
     const reshape = nextReshape(state, state.failedReshapes);
     if (reshape) {
@@ -14551,18 +14728,18 @@ ${summary}`;
         }
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
-        const owner = { run: id, attempt: randomUUID8() };
+        const owner = { run: id, attempt: randomUUID9() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
           progressed = true;
           break;
         }
-        const promptFile = join14(store.runDir(id), "prompt.md");
+        const promptFile = join15(store.runDir(id), "prompt.md");
         writeFileSync7(promptFile, buildPrompt({
           id,
           instruction: node.agent,
           upstream,
-          upstreamPath: join14(store.runDir(id), "upstream.json"),
+          upstreamPath: join15(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
           cwd: resolve6(wtPath ?? store.root, node.cwd ?? "."),
@@ -14603,9 +14780,8 @@ ${r.message}`;
           env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
           agent: true,
           onFail: onFail(id, node),
-          onStop: (stop) => stops.set(id, stop)
+          onStop: (stop) => stops.set(id, { key, agent: true, stop })
         }).finally(() => {
-          stops.delete(id);
           perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
         });
       } else {
@@ -14614,16 +14790,19 @@ ${r.message}`;
           break;
         }
         decide2("ran");
-        job = execCommand(store, id, node, key, { command: node.run, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, inputs: material.inputs, onFail: onFail(id, node) });
+        job = execCommand(store, id, node, key, { command: node.run, env: { MSHR_NODE: id, ...dataEnv(store, state, id) }, agent: false, inputs: material.inputs, onFail: onFail(id, node), onStop: (stop) => stops.set(id, { key, agent: false, stop }) });
       }
-      running.set(id, job.finally(() => running.delete(id)));
+      running.set(id, job.finally(() => {
+        stops.delete(id);
+        running.delete(id);
+      }));
       progressed = true;
     }
     if (progressed)
       continue;
     if (running.size === 0)
       return;
-    await Promise.race([...running.values(), sleep(pollMs)]);
+    await Promise.race([...running.values(), sleep3(pollMs)]);
   }
 }
 function recordIf(store, cond, ...events) {
@@ -14685,13 +14864,13 @@ ${summary}`;
 }
 
 // packages/core/dist/agent.js
-import { randomUUID as randomUUID9 } from "node:crypto";
-import { readFileSync as readFileSync12, writeFileSync as writeFileSync8 } from "node:fs";
+import { randomUUID as randomUUID10 } from "node:crypto";
+import { readFileSync as readFileSync13, writeFileSync as writeFileSync8 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member, client } = opts;
   if (member && client)
     throw new Error("a claim is either a member's or the lead's client's, not both");
-  const token = randomUUID9();
+  const token = randomUUID10();
   return store.withLock(() => {
     const state = deriveState(store.events());
     const graph = state.graph;
@@ -14836,7 +15015,7 @@ function completeAgent(store, id, opts) {
   checkCompletable(assignmentState(store, opts.planId), id, opts);
   const original = opts.summary ?? "done";
   const summary = limitSummary(original);
-  const output = opts.outputFile ? readFileSync12(opts.outputFile, "utf8") : "";
+  const output = opts.outputFile ? readFileSync13(opts.outputFile, "utf8") : "";
   let after;
   const outcome = store.withLock(() => {
     const state = assignmentState(store, opts.planId);
@@ -14844,7 +15023,7 @@ function completeAgent(store, id, opts) {
     const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
     const c = claimOf(opts);
     const takingOver = "takeover" in c;
-    const token = "token" in c ? c.token : randomUUID9();
+    const token = "token" in c ? c.token : randomUUID10();
     const ns0 = state.nodes.get(id);
     let files;
     if (!takingOver && ns0.claimWorkspace) {
@@ -14902,7 +15081,7 @@ function failAgent(store, id, opts) {
   store.withLock(() => {
     if (opts.planId !== void 0)
       assignmentState(store, opts.planId);
-    const token = randomUUID9();
+    const token = randomUUID10();
     transition(store, { type: "takeover", id, token, planId: opts.planId });
     transition(store, { type: "fail", id, token, reason });
   });
@@ -14941,15 +15120,95 @@ function acquireWorker(store, planId) {
     const events = store.events();
     if (currentPlan(events)?.id !== planId)
       return false;
-    const orphans = [...deriveState(events).nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
+    const state = deriveState(events);
+    if (state.stopped)
+      return false;
+    const orphans = [...state.nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
     if (orphans.length > 0)
       store.append({ type: "requeue", ids: orphans });
     return true;
   });
 }
 
+// packages/core/dist/stop.js
+import { setTimeout as sleep4 } from "node:timers/promises";
+var WORKER_GRACE_MS = 5e3;
+function pauseRun(store, reason) {
+  return store.withLock(() => {
+    const events = store.events();
+    const { graph, nodes } = deriveState(events);
+    if (!graph || !hasStarted(events))
+      return [];
+    store.append({ type: "stop", ...reason ? { reason } : {} });
+    return [...nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
+  });
+}
+function stopNodes(store, ids) {
+  return store.withLock(() => {
+    const events = store.events();
+    const { nodes } = deriveState(events);
+    for (const id of ids) {
+      const status = nodes.get(id)?.status;
+      if (status === void 0)
+        throw new Error(`unknown node: ${id}. Nothing was stopped`);
+      if (status === "claimed")
+        throw new Error(`${id} is held by an agent, not run by msh; take it back with ${mshCommand(`release ${id}`)}. Nothing was stopped`);
+      if (status !== "running")
+        throw new Error(`${id} is not running (${status}). Nothing was stopped`);
+    }
+    store.append({ type: "stop", ids });
+    return events.length;
+  });
+}
+async function stopRun(store, ids = []) {
+  const nodes = [...new Set(ids)];
+  const since = nodes.length ? stopNodes(store, nodes) : 0;
+  const stopped = nodes.length ? nodes : pauseRun(store);
+  const paused = () => deriveState(store.events()).stopped;
+  const waiting = () => {
+    if (workerStatus(store).kind !== "live")
+      return false;
+    if (!nodes.length)
+      return paused();
+    const finished = new Set(store.events().slice(since).flatMap((e) => e.type === "finish" ? [e.id] : []));
+    return nodes.some((id) => !finished.has(id));
+  };
+  for (const until = Date.now() + WORKER_GRACE_MS; waiting() && Date.now() < until; )
+    await sleep4(100);
+  const left = (await endStrayProcesses(store)).map(({ node, pid }) => ({ node, pid }));
+  const worker = workerStatus(store);
+  return {
+    stopped,
+    paused: paused(),
+    left,
+    ...!nodes.length && worker.kind === "live" && paused() ? { worker: worker.pid } : {},
+    ..."warning" in worker ? { warning: worker.warning } : {}
+  };
+}
+
 // packages/core/dist/worker.js
 async function workerMain(store, opts = {}, planId = currentPlan(store.events())?.id) {
+  let interrupted;
+  const ignore = () => {
+    for (const s of SIGNALS)
+      process.off(s, onSignal);
+  };
+  const onSignal = (signal) => {
+    ignore();
+    interrupted = signal;
+    pauseRun(store, `the worker received ${signal}`);
+  };
+  for (const s of SIGNALS)
+    process.on(s, onSignal);
+  try {
+    await work(store, opts, planId);
+  } finally {
+    ignore();
+  }
+  return interrupted;
+}
+var SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+async function work(store, opts, planId) {
   for (; ; ) {
     if (!planId)
       return;
@@ -14958,6 +15217,7 @@ async function workerMain(store, opts = {}, planId = currentPlan(store.events())
       return;
     const before = store.events().length;
     try {
+      await endStrayProcesses(store);
       await runWorker(store, opts);
       opts.onTick?.();
     } finally {
@@ -14970,8 +15230,8 @@ async function workerMain(store, opts = {}, planId = currentPlan(store.events())
 }
 
 // packages/core/dist/gc.js
-import { lstatSync as lstatSync3, readdirSync as readdirSync3, readFileSync as readFileSync13, realpathSync as realpathSync4, rmSync as rmSync6, statSync as statSync7 } from "node:fs";
-import { basename as basename5, dirname as dirname6, join as join15, resolve as resolve7 } from "node:path";
+import { lstatSync as lstatSync3, readdirSync as readdirSync4, readFileSync as readFileSync14, realpathSync as realpathSync4, rmSync as rmSync7, statSync as statSync7 } from "node:fs";
+import { basename as basename5, dirname as dirname6, join as join16, resolve as resolve7 } from "node:path";
 var DAY_MS = 864e5;
 var TMP_GRACE_MS = 36e5;
 var CLAIM_FILE = /^(?:upstream|result)-.+\.json$/;
@@ -14979,7 +15239,7 @@ var TEMP_INDEX = /^index-\d+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 var MEMBER_DIR = "_member-";
 var entries2 = (dir2) => {
   try {
-    return readdirSync3(dir2).sort();
+    return readdirSync4(dir2).sort();
   } catch (error) {
     if (error.code === "ENOENT")
       return [];
@@ -14999,14 +15259,14 @@ function canonicalPath(p) {
     return realpathSync4.native(abs);
   } catch {
     const parent = dirname6(abs);
-    return parent === abs ? abs : join15(canonicalPath(parent), basename5(abs));
+    return parent === abs ? abs : join16(canonicalPath(parent), basename5(abs));
   }
 }
 function readKeyStrict(runsDir, id) {
-  const path2 = join15(runsDir, id, "key.json");
+  const path2 = join16(runsDir, id, "key.json");
   let text3;
   try {
-    text3 = readFileSync13(path2, "utf8");
+    text3 = readFileSync14(path2, "utf8");
   } catch (error) {
     const code = error.code;
     if (code === "ENOENT" || code === "ENOTDIR")
@@ -15032,7 +15292,7 @@ function planLocal(store, days, now) {
   const state = deriveState(store.events());
   const live = new Set(Object.keys(state.graph?.nodes ?? {}));
   const members = new Set(Object.keys(readMembersStrict(store)));
-  const runsDir = join15(store.dir, "runs");
+  const runsDir = join16(store.dir, "runs");
   const referenced = /* @__PURE__ */ new Set();
   for (const ns of state.nodes.values())
     if (typeof ns.key === "string" && ns.key !== "")
@@ -15043,11 +15303,11 @@ function planLocal(store, days, now) {
       referenced.add(key);
   }
   const cutoff = days * DAY_MS;
-  const cacheDir = join15(store.dir, "cache");
+  const cacheDir = join16(store.dir, "cache");
   const byKey = /* @__PURE__ */ new Map();
   const cacheTmp = [];
   for (const f of entries2(cacheDir)) {
-    const filePath = join15(cacheDir, f);
+    const filePath = join16(cacheDir, f);
     let isFile;
     try {
       isFile = lstatSync3(filePath).isFile();
@@ -15073,14 +15333,14 @@ function planLocal(store, days, now) {
   for (const [key, files] of [...byKey].sort(([a], [b]) => a.localeCompare(b))) {
     if (referenced.has(key))
       continue;
-    const t = mtime2(join15(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
+    const t = mtime2(join16(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
     if (t !== void 0 && now - t >= cutoff)
       cache.push({ key, files });
   }
   const runDirs = [];
   const claimFiles = [];
   for (const entry of entries2(runsDir)) {
-    const entryDir = join15(runsDir, entry);
+    const entryDir = join16(runsDir, entry);
     let isDir;
     try {
       isDir = lstatSync3(entryDir).isDirectory();
@@ -15100,7 +15360,7 @@ function planLocal(store, days, now) {
     const active = ns?.status === "claimed" ? ns.claimToken : void 0;
     const keep = active ? /* @__PURE__ */ new Set([`upstream-${active}.json`, `result-${active.slice(0, 12)}.json`]) : /* @__PURE__ */ new Set();
     for (const f of entries2(entryDir)) {
-      const claimPath = join15(entryDir, f);
+      const claimPath = join16(entryDir, f);
       let isFile;
       try {
         isFile = lstatSync3(claimPath).isFile();
@@ -15120,7 +15380,7 @@ function hasAnyStrict(dir2, files) {
   let found = false;
   for (const f of files) {
     try {
-      if (statSync7(join15(dir2, f)).isFile())
+      if (statSync7(join16(dir2, f)).isFile())
         found = true;
     } catch (error) {
       if (error.code !== "ENOENT")
@@ -15131,13 +15391,13 @@ function hasAnyStrict(dir2, files) {
 }
 function projectStores(store) {
   const all = [store];
-  if (hasAnyStrict(join15(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
+  if (hasAnyStrict(join16(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
     all.push(new Store(store.root, null));
   }
-  const graphsRoot = join15(store.root, STATE_DIR, "graphs");
+  const graphsRoot = join16(store.root, STATE_DIR, "graphs");
   let dirents;
   try {
-    dirents = readdirSync3(graphsRoot, { withFileTypes: true });
+    dirents = readdirSync4(graphsRoot, { withFileTypes: true });
   } catch (error) {
     if (error.code === "ENOENT") {
       return [...new Map(all.map((s) => [canonicalPath(s.dir), s])).values()];
@@ -15145,7 +15405,7 @@ function projectStores(store) {
     throw error;
   }
   for (const d of dirents) {
-    const dir2 = join15(graphsRoot, d.name);
+    const dir2 = join16(graphsRoot, d.name);
     let isDir;
     try {
       isDir = d.isDirectory() || d.isSymbolicLink() && statSync7(dir2).isDirectory();
@@ -15171,7 +15431,7 @@ function planRepo(store) {
   const plans = git2 ? listMshrRefs(store.root, planPrefix) : [];
   const kept = git2 ? listMshrRefs(store.root, keptPrefix) : [];
   const stores = projectStores(store);
-  const tmpDir = join15(store.dir, "tmp");
+  const tmpDir = join16(store.dir, "tmp");
   const tmpFiles = entries2(tmpDir).filter((f) => TEMP_INDEX.test(f)).map((f) => `tmp/${f}`);
   const liveClean = /* @__PURE__ */ new Set();
   const livePlans = /* @__PURE__ */ new Set();
@@ -15226,23 +15486,23 @@ function gcStore(store, opts = {}) {
       const plan = planRepo(store);
       const local = planLocal(store, days, now);
       for (const f of plan.tmpFiles)
-        rmSync6(join15(store.dir, f), { recursive: true, force: true });
+        rmSync7(join16(store.dir, f), { recursive: true, force: true });
       for (const ref of [...plan.cleanRefs, ...plan.planRefs, ...dropKept ? plan.keptRefs : []])
         deleteRef(store.root, ref);
       const pruned = plan.git ? pruneWorktrees(store.root) : false;
       return { ...plan, pruned, local };
     });
-    const cacheDir = join15(store.dir, "cache");
-    const runsDir = join15(store.dir, "runs");
+    const cacheDir = join16(store.dir, "cache");
+    const runsDir = join16(store.dir, "runs");
     for (const { files } of repo.local.cache)
       for (const f of files)
-        rmSync6(join15(cacheDir, f), { force: true });
+        rmSync7(join16(cacheDir, f), { force: true });
     for (const f of repo.local.cacheTmp)
-      rmSync6(join15(cacheDir, f), { force: true });
+      rmSync7(join16(cacheDir, f), { force: true });
     for (const d of repo.local.runDirs)
-      rmSync6(join15(runsDir, d), { recursive: true, force: true });
+      rmSync7(join16(runsDir, d), { recursive: true, force: true });
     for (const f of repo.local.claimFiles)
-      rmSync6(join15(runsDir, f), { force: true });
+      rmSync7(join16(runsDir, f), { force: true });
     return buildResult(false, dropKept, repo.local, repo);
   });
 }
@@ -15396,7 +15656,7 @@ function mapSnapshot(events, graphName2, now = Date.now()) {
     startedAt: plan.ts,
     duration,
     nodes,
-    pace: paceOf(nodes, hasPendingReshape(state)),
+    pace: paceOf(nodes, !state.stopped && hasPendingReshape(state)),
     patches,
     ...Object.keys(runners).length ? { runners } : {},
     ...budget || reachedAt !== void 0 ? { budget: { ...budget ?? {}, spent: budgetUse(events), ...reachedAt !== void 0 ? { reachedAt } : {} } } : {}
@@ -15405,12 +15665,12 @@ function mapSnapshot(events, graphName2, now = Date.now()) {
 }
 
 // packages/core/dist/cursor.js
-import { readFileSync as readFileSync14 } from "node:fs";
-import { join as join16 } from "node:path";
-var cursorPath = (store) => join16(store.dir, "wait.cursor");
+import { readFileSync as readFileSync15 } from "node:fs";
+import { join as join17 } from "node:path";
+var cursorPath = (store) => join17(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
-    return Number(readFileSync14(cursorPath(store), "utf8")) || 0;
+    return Number(readFileSync15(cursorPath(store), "utf8")) || 0;
   } catch {
     return 0;
   }
@@ -15420,12 +15680,12 @@ function writeCursor(store, n) {
 }
 
 // packages/core/dist/wait.js
-import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
-import { join as join18 } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync16 } from "node:fs";
+import { join as join19 } from "node:path";
 
 // packages/core/dist/client.js
-import { rmSync as rmSync7 } from "node:fs";
-import { join as join17, resolve as resolve8 } from "node:path";
+import { rmSync as rmSync8 } from "node:fs";
+import { join as join18, resolve as resolve8 } from "node:path";
 var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
 function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
@@ -15529,9 +15789,9 @@ function clientTask(store, task) {
     throw new Error(`${task.id}: no claim to hand over`);
   const resultPath = resultFile(store, task.id, task.claim);
   if (task.result)
-    rmSync7(resultPath, { force: true });
+    rmSync8(resultPath, { force: true });
   const finish = finishCommands(task, { root: store.root, graph: store.graph ?? "main", resultPath });
-  const upstreamPath = join17(store.runDir(task.id), `upstream-${task.claim}.json`);
+  const upstreamPath = join18(store.runDir(task.id), `upstream-${task.claim}.json`);
   if (task.upstream.some((dep) => dep.result !== void 0))
     writeUpstream(upstreamPath, task.upstream);
   const prompt = buildPrompt({
@@ -15593,18 +15853,21 @@ function waitReason(state, events, start, idle) {
   };
   const freshFailure = newEvents.some((e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state.graph, state.nodes, e.id) && !repeat(start + k));
   const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
-  if (freshFailure || freshReshapeFailure) {
+  const stoppedNode = newEvents.some((e) => e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && isRequiredFailure(state.graph, state.nodes, id)));
+  if (freshFailure || stoppedNode || freshReshapeFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget"))
     return "budget";
   if (runOutcome(state) === "done")
     return "done";
+  if (state.stopped)
+    return "stopped";
   if (idle)
     return "idle";
   return null;
 }
-var signalsPath = (store) => join18(store.dir, "signals.json");
+var signalsPath = (store) => join19(store.dir, "signals.json");
 function touchedSince(events) {
   return eventsSincePlan(events).filter((e) => e.type === "touched");
 }
@@ -15618,7 +15881,7 @@ function newSignals(store, events, state, members) {
   let seen = {};
   try {
     if (existsSync9(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync15(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync16(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -15792,7 +16055,7 @@ function resumeGraph(store) {
   if (outstanding.some((n) => n.phase === "lead"))
     suggest("claim ready work", "next", true);
   if (worker.kind === "free" && !started && state.nodes.size)
-    suggest("start plan", "run", true);
+    suggest(state.stopped ? "continue the stopped run" : "start plan", "run", true);
   if (started && worker.kind === "free" && outcome === "incomplete" && !next.length && !outstanding.some((n) => n.status === "claimed")) {
     suggest("worker idle, inspect before restarting", "status");
   }
@@ -15804,6 +16067,7 @@ function resumeGraph(store) {
     planId: state.planId,
     rev: state.rev,
     started,
+    stopped: state.stopped,
     outcome,
     worker,
     duration: map.duration,
@@ -15819,7 +16083,7 @@ function resumeGraph(store) {
 // packages/core/dist/doctor.js
 import { spawnSync } from "node:child_process";
 import { existsSync as existsSync10 } from "node:fs";
-import { join as join19 } from "node:path";
+import { join as join20 } from "node:path";
 function changedPaths(root) {
   const paths = /* @__PURE__ */ new Set();
   for (const args of [
@@ -15833,9 +16097,9 @@ function changedPaths(root) {
     });
     if (git2.status !== 0)
       return null;
-    for (const file4 of git2.stdout.split("\0"))
-      if (file4)
-        paths.add(file4);
+    for (const file5 of git2.stdout.split("\0"))
+      if (file5)
+        paths.add(file5);
   }
   return [...paths].sort();
 }
@@ -15856,8 +16120,8 @@ function diagnoseGraph(store) {
       if (!matched.has(key)) {
         const files = inputPaths(store.root, node.inputs);
         matched.set(key, files.length);
-        for (const file4 of files)
-          covered.add(file4);
+        for (const file5 of files)
+          covered.add(file5);
       }
       if (!matched.get(key))
         warnings.push({ code: "empty-inputs", node: id, message: "no files match the declared inputs" });
@@ -15878,11 +16142,11 @@ function diagnoseGraph(store) {
       }
     }
   }
-  for (const file4 of changed ?? []) {
-    if (!existsSync10(join19(store.root, file4)))
-      removed.push(file4);
-    else if (!covered.has(file4))
-      uncovered.push(file4);
+  for (const file5 of changed ?? []) {
+    if (!existsSync10(join20(store.root, file5)))
+      removed.push(file5);
+    else if (!covered.has(file5))
+      uncovered.push(file5);
   }
   return {
     root: store.root,
@@ -15898,7 +16162,7 @@ function diagnoseGraph(store) {
 }
 
 // packages/cli/dist/input.js
-import { readFileSync as readFileSync16 } from "node:fs";
+import { readFileSync as readFileSync17 } from "node:fs";
 var USAGE_EXIT = 2;
 var UsageError = class extends Error {
 };
@@ -15912,8 +16176,8 @@ function missingGraphMessage(root, name, source) {
   }
   return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
 }
-function readInput(file4) {
-  return readFileSync16(file4 === "-" ? 0 : file4, "utf8");
+function readInput(file5) {
+  return readFileSync17(file5 === "-" ? 0 : file5, "utf8");
 }
 var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function needId(rest) {
@@ -16007,6 +16271,7 @@ var MARK = {
 function statusJson(state) {
   return {
     planId: state.planId,
+    ...state.stopped ? { stopped: true } : {},
     ...state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {},
     nodes: Object.fromEntries([...state.nodes].map(([id, ns]) => {
       const spec = state.graph?.nodes[id];
@@ -16060,7 +16325,8 @@ function renderStatus(state, events, graph) {
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `\u2717 reshape [${key}]: ${oneLine(reason, 200)}`);
-  return [header, ...budget ? [budget] : [], ...rows, ...reshapeFailures].join("\n");
+  const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
+  return [header, ...stopped, ...budget ? [budget] : [], ...rows, ...reshapeFailures].join("\n");
 }
 function budgetLine(state, events, graph) {
   const use = budgetUse(events);
@@ -16122,15 +16388,15 @@ function renderMermaid(state) {
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync5, mkdirSync as mkdirSync5, openSync as openSync5, readFileSync as readFileSync17, rmSync as rmSync8, statSync as statSync8 } from "node:fs";
+import { closeSync as closeSync5, mkdirSync as mkdirSync6, openSync as openSync5, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync8 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join20 } from "node:path";
+import { join as join21 } from "node:path";
 var MAX = 20;
-var stateHome = () => process.env.MSHR_STATE_DIR || join20(process.env.XDG_STATE_HOME || join20(homedir2(), ".local", "state"), "mshr");
-var file3 = () => join20(stateHome(), "projects.json");
+var stateHome = () => process.env.MSHR_STATE_DIR || join21(process.env.XDG_STATE_HOME || join21(homedir2(), ".local", "state"), "mshr");
+var file4 = () => join21(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync17(file3(), "utf8"));
+    const list2 = JSON.parse(readFileSync18(file4(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -16141,14 +16407,14 @@ function recentProjects() {
 }
 var sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function locked(fn) {
-  const lock = `${file3()}.lock`;
+  const lock = `${file4()}.lock`;
   for (let tries = 0; tries < 50; tries++) {
     try {
       closeSync5(openSync5(lock, "wx"));
     } catch {
       try {
         if (Date.now() - statSync8(lock).mtimeMs > 5e3)
-          rmSync8(lock, { force: true });
+          rmSync9(lock, { force: true });
       } catch {
       }
       sleepSync(20);
@@ -16157,18 +16423,18 @@ function locked(fn) {
     try {
       fn();
     } finally {
-      rmSync8(lock, { force: true });
+      rmSync9(lock, { force: true });
     }
     return;
   }
 }
 function recordProject(path2, at = Date.now(), graph) {
   try {
-    mkdirSync5(stateHome(), { recursive: true });
+    mkdirSync6(stateHome(), { recursive: true });
     locked(() => {
       const key = physical(path2);
       const list2 = [{ path: key, at, ...graph ? { graph } : {} }, ...load().filter((p) => physical(p.path) !== key)].slice(0, MAX);
-      replaceFile(file3(), JSON.stringify(list2, null, 1) + "\n");
+      replaceFile(file4(), JSON.stringify(list2, null, 1) + "\n");
     });
   } catch {
   }
@@ -16422,32 +16688,32 @@ function mcpHandler({ version, run, readMap = commandMapReader(run) }) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync6, readdirSync as readdirSync4, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync10 } from "node:fs";
-import { join as join21 } from "node:path";
-var DIR = () => join21(stateHome(), "sessions");
+import { mkdirSync as mkdirSync7, readdirSync as readdirSync5, readFileSync as readFileSync19, rmSync as rmSync10, statSync as statSync10 } from "node:fs";
+import { join as join22 } from "node:path";
+var DIR = () => join22(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
 var sessionOf = (env = process.env) => {
   const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
-var recordPath2 = (session) => join21(DIR(), `${session}.json`);
+var recordPath2 = (session) => join22(DIR(), `${session}.json`);
 function recordCall(session, call, at = Date.now()) {
   try {
-    mkdirSync6(DIR(), { recursive: true });
+    mkdirSync7(DIR(), { recursive: true });
     const rec = { id: `${at}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at, ...call };
-    const file4 = recordPath2(session);
-    replaceFile(file4, JSON.stringify(rec) + "\n");
-    for (const f of readdirSync4(DIR())) {
-      const p = join21(DIR(), f);
+    const file5 = recordPath2(session);
+    replaceFile(file5, JSON.stringify(rec) + "\n");
+    for (const f of readdirSync5(DIR())) {
+      const p = join22(DIR(), f);
       if (at - statSync10(p).mtimeMs > KEEP_MS)
-        rmSync9(p, { force: true });
+        rmSync10(p, { force: true });
     }
   } catch {
   }
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync18(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync19(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -16455,8 +16721,8 @@ function lastCall(session) {
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync14, mkdirSync as mkdirSync7, readFileSync as readFileSync19, writeFileSync as writeFileSync9 } from "node:fs";
-import { dirname as dirname7, join as join26 } from "node:path";
+import { existsSync as existsSync14, mkdirSync as mkdirSync8, readFileSync as readFileSync20, writeFileSync as writeFileSync9 } from "node:fs";
+import { dirname as dirname7, join as join27 } from "node:path";
 
 // packages/t3code/dist/index.js
 import { createHash as createHash5 } from "node:crypto";
@@ -16504,11 +16770,11 @@ function selectModel(nodeModel, opts = {}) {
 
 // packages/t3code/dist/workflow.js
 import { homedir as homedir3 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var WORKFLOW_NAME = "mshr";
 var WORKFLOW_FILE = `${WORKFLOW_NAME}.ts`;
 function workflowsDir(env = process.env) {
-  return env.T3CODE_WORKFLOWS?.trim() || join22(homedir3(), ".t3", "workflows");
+  return env.T3CODE_WORKFLOWS?.trim() || join23(homedir3(), ".t3", "workflows");
 }
 function startCommand(root, graph = "main") {
   const input = JSON.stringify({ root, graph });
@@ -16807,7 +17073,7 @@ var dist_default = connector;
 
 // packages/antigravity/dist/index.js
 import { existsSync as existsSync11 } from "node:fs";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
 var TIERS2 = { fast: { model: "flash" }, deep: { model: "pro" } };
 var BUILTIN = "self";
@@ -16841,7 +17107,7 @@ function dispatch2(task, ctx) {
   }
   const picked = pickSubagent(ctx.subagent, tier);
   const exactTier = typeof ctx.subagent === "object" && ctx.subagent[tier] !== void 0;
-  const own = !picked && existsSync11(join23(ctx.root, agentFile(name)));
+  const own = !picked && existsSync11(join24(ctx.root, agentFile(name)));
   return {
     tool: "invoke_subagent",
     agent: picked ?? (own ? name : BUILTIN),
@@ -16879,7 +17145,7 @@ var dist_default2 = connector2;
 
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync12 } from "node:fs";
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
@@ -16901,7 +17167,7 @@ function subagentType(ctx, tier = "default") {
   const picked = pickSubagent(ctx.subagent, tier);
   if (picked)
     return picked;
-  if (existsSync12(join24(ctx.root, AGENT_FILE)))
+  if (existsSync12(join25(ctx.root, AGENT_FILE)))
     return AGENT_NAME;
   return "general-purpose";
 }
@@ -16939,7 +17205,7 @@ var dist_default3 = connector3;
 
 // packages/codex/dist/index.js
 import { existsSync as existsSync13 } from "node:fs";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 var AGENTS2 = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
 var TIERS4 = CLIENT_TIERS.codex;
 var agentFile2 = (name) => `.codex/agents/${name}.toml`;
@@ -16959,7 +17225,7 @@ function dispatch4(task, ctx) {
   const tier = c.tier ?? "default";
   const name = AGENTS2[tier];
   const picked = pickSubagent(ctx.subagent, tier);
-  const own = !picked && existsSync13(join25(ctx.root, agentFile2(name)));
+  const own = !picked && existsSync13(join26(ctx.root, agentFile2(name)));
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
@@ -17101,14 +17367,14 @@ function outputDispatch(connector5, tasks, data, out) {
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
-    const path2 = join26(base, rel);
-    const now = existsSync14(path2) ? readFileSync19(path2, "utf8") : void 0;
+    const path2 = join27(base, rel);
+    const now = existsSync14(path2) ? readFileSync20(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
       states.push({ path: rel, state: "kept" });
     else {
-      mkdirSync7(dirname7(path2), { recursive: true });
+      mkdirSync8(dirname7(path2), { recursive: true });
       writeFileSync9(path2, content);
       states.push({ path: rel, state: "written" });
     }
@@ -17146,12 +17412,12 @@ function connect(given, opts, out) {
 function connectT3Workflow(root, replace, out) {
   const dir2 = workflowsDir();
   const msh = [process.execPath, process.argv[1]];
-  const [file4] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
-  const path2 = join26(dir2, WORKFLOW_FILE);
+  const [file5] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
+  const path2 = join27(dir2, WORKFLOW_FILE);
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
-    file4.state === "kept" ? `kept ${path2} (it differs from the one msh writes; ${mshCommand(`connect ${dist_default.name} --workflow --replace`)} overwrites it)` : `${file4.state} ${path2}`,
+    file5.state === "kept" ? `kept ${path2} (it differs from the one msh writes; ${mshCommand(`connect ${dist_default.name} --workflow --replace`)} overwrites it)` : `${file5.state} ${path2}`,
     "",
     "1. Turn on Settings \u2192 Labs \u2192 Workflows in T3 Code (workflows are a T3 Labs feature).",
     `2. Start a run for this project:  ${start}`,
@@ -17159,17 +17425,17 @@ function connectT3Workflow(root, replace, out) {
     "3. Follow it under Open workflows; a failed node shows up under Needs you (continue after fixing it, or stop).",
     "The graph state stays in .mshr/: msh status and msh map show the same run. Do not drive the same graph from a lead at the same time."
   ];
-  out(lines.join("\n"), { client: dist_default.name, experimental: true, workflow: { path: path2, state: file4.state, start } });
+  out(lines.join("\n"), { client: dist_default.name, experimental: true, workflow: { path: path2, state: file5.state, start } });
   return 0;
 }
 
 // packages/cli/dist/commands-agent.js
-import { readFileSync as readFileSync21 } from "node:fs";
+import { readFileSync as readFileSync22 } from "node:fs";
 
 // packages/cli/dist/members.js
-import { chmodSync, mkdirSync as mkdirSync8, writeFileSync as writeFileSync10 } from "node:fs";
+import { chmodSync, mkdirSync as mkdirSync9, writeFileSync as writeFileSync10 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { basename as basename6, dirname as dirname8, join as join27, resolve as resolve10 } from "node:path";
+import { basename as basename6, dirname as dirname8, join as join28, resolve as resolve10 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -17419,7 +17685,7 @@ var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { readFileSync as readFileSync20 } from "node:fs";
+import { readFileSync as readFileSync21 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -17454,12 +17720,12 @@ function modelArgs(command) {
   return ["--provider", sel.instanceId, "--model", sel.model];
 }
 function bootMessage(env) {
-  const file4 = env.MSHR_BOOT_FILE;
-  if (!file4)
+  const file5 = env.MSHR_BOOT_FILE;
+  if (!file5)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text3 = readFileSync20(file4, "utf8");
+  const text3 = readFileSync21(file5, "utf8");
   if (text3.trim().length === 0)
-    throw new Error(`boot file ${file4} is empty`);
+    throw new Error(`boot file ${file5} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
   const shim = env.PATH?.split(":").find((d) => /(?:^|\/)\.mshr(?:\/graphs\/[^/]+)?\/bin$/.test(d));
   if (vars.length === 0 && !shim)
@@ -17586,8 +17852,8 @@ function throttledReconcile(store, ads) {
   } catch {
   }
 }
-var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
-async function work(store, caller, reg, timeoutSec) {
+var sleep5 = (ms) => new Promise((r) => setTimeout(r, ms));
+async function work2(store, caller, reg, timeoutSec) {
   const { ref, info, warnings } = joinSession(store, caller, reg);
   const warn = warnings.length > 0 ? `
 ${warnings.join("\n")}` : "";
@@ -17614,7 +17880,7 @@ then run: ${again}${warn}`, data: { task, commands: finishCommands(task), sessio
       const why = open.length === 0 ? `nothing left for you in team ${me.team}` : `no task yet (${open.length} waiting on other steps)`;
       return { text: `${why}. stop here; msh will message you when work is ready (then run: ${again}).${warn}`, data: { task: null, open: open.length, session: ref.session, warnings } };
     }
-    await sleep2(500);
+    await sleep5(500);
   }
 }
 function roleNotesText(store, roles) {
@@ -17642,7 +17908,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve10(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join27(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join28(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync10(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -17719,11 +17985,11 @@ function orgView(store) {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 function mshShimDir(store) {
-  const dir2 = join27(store.dir, "bin");
-  mkdirSync8(dir2, { recursive: true });
+  const dir2 = join28(store.dir, "bin");
+  mkdirSync9(dir2, { recursive: true });
   const self = fileURLToPath2(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join27(dirname8(self), "index.js") : self;
-  const shim = join27(dir2, "msh");
+  const cli = basename6(self) === "members.js" ? join28(dirname8(self), "index.js") : self;
+  const shim = join28(dir2, "msh");
   writeFileSync10(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -17732,13 +17998,13 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 }
 
 // packages/cli/dist/commands-agent.js
-import { setTimeout as sleep3 } from "node:timers/promises";
+import { setTimeout as sleep6 } from "node:timers/promises";
 var agentCommands = {
   async work({ values, out, requireStore: requireStore2 }) {
     const store = requireStore2();
     if (!values.as)
       throw new UsageError(`usage: ${mshCommand("work")} --as <member> [--session id] [--team t --role r]`);
-    const r = await work(store, callerOf(values.as, values.session), { team: values.team, roles: values.role ? list(values.role) : void 0 }, Number(values.timeout ?? 120));
+    const r = await work2(store, callerOf(values.as, values.session), { team: values.team, roles: values.role ? list(values.role) : void 0 }, Number(values.timeout ?? 120));
     out(r.text, r.data);
     return 0;
   },
@@ -17832,7 +18098,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
         out(`no answer yet for ${id}. check later: ${mshCommand("show")} ${id}`, { id, status: ns?.status });
         return 0;
       }
-      await sleep3(1e3);
+      await sleep6(1e3);
     }
   },
   async org({ out, requireStore: requireStore2 }) {
@@ -17895,7 +18161,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
     const claim = claimOf2(before, id, values.claim, values.takeover, values.plan, "done");
     const summary = fileText() ?? values.summary;
     let result;
-    const raw = values["result-file"] !== void 0 ? readFileSync21(values["result-file"], "utf8") : values.result;
+    const raw = values["result-file"] !== void 0 ? readFileSync22(values["result-file"], "utf8") : values.result;
     if (raw !== void 0) {
       try {
         result = JSON.parse(raw);
@@ -18033,8 +18299,9 @@ var inspectionCommands = {
 
 // packages/cli/dist/commands-graph.js
 import { spawn as spawn2 } from "node:child_process";
-import { readFileSync as readFileSync22, writeFileSync as writeFileSync11 } from "node:fs";
-import { join as join28, relative as relative3, resolve as resolve12 } from "node:path";
+import { readFileSync as readFileSync23, writeFileSync as writeFileSync11 } from "node:fs";
+import { constants } from "node:os";
+import { join as join29, relative as relative3, resolve as resolve12 } from "node:path";
 var import_yaml3 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -18114,8 +18381,8 @@ function editOps(command, rest, values) {
 // packages/cli/dist/plan.js
 import { basename as basename7, relative as relative2, resolve as resolve11 } from "node:path";
 var import_yaml2 = __toESM(require_dist(), 1);
-function loadGraph(file4) {
-  const text3 = readInput(file4);
+function loadGraph(file5) {
+  const text3 = readInput(file5);
   try {
     return (0, import_yaml2.parse)(text3);
   } catch (e) {
@@ -18127,8 +18394,8 @@ hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`
     throw e;
   }
 }
-function planCommand(file4, replace, json, openOrInit2, out, strict = false) {
-  const { graph, errors } = preparePlan(loadGraph(file4), strict);
+function planCommand(file5, replace, json, openOrInit2, out, strict = false) {
+  const { graph, errors } = preparePlan(loadGraph(file5), strict);
   if (errors.length > 0) {
     if (json)
       console.log(JSON.stringify({ ok: false, errors }));
@@ -18138,7 +18405,7 @@ function planCommand(file4, replace, json, openOrInit2, out, strict = false) {
     return 1;
   }
   const store = openOrInit2();
-  const source = file4 === "-" ? "-" : relative2(store.root, resolve11(file4));
+  const source = file5 === "-" ? "-" : relative2(store.root, resolve11(file5));
   const result = installPlan2(store, graph, source, replace);
   if ("warning" in result)
     throw new UsageError(result.warning);
@@ -18147,7 +18414,7 @@ function planCommand(file4, replace, json, openOrInit2, out, strict = false) {
   }
   if (result.kind === "conflict") {
     const name = basename7(source).replace(/\.(ya?ml|json)$/, "");
-    throw new UsageError(`this would replace the graph planned from ${result.source}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file4} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file4} --replace`);
+    throw new UsageError(`this would replace the graph planned from ${result.source}${store.graph ? ` (graph ${store.graph})` : ""}. To keep both, give this one a name: msh plan ${file5} -g ${name} (then msh -g ${name} <command>, or export MSHR_GRAPH=${name}). To replace it: ${mshCommand("plan")} ${file5} --replace`);
   }
   const nodes = Object.values(graph.nodes);
   const agents = nodes.filter((n) => nodeKind(n) === "agent").length;
@@ -18164,7 +18431,7 @@ ${warnings.map((w) => `  ${w.node ? `[${w.node}] ` : ""}${w.message}`).join("\n"
 }
 
 // packages/cli/dist/commands-graph.js
-import { setTimeout as sleep4 } from "node:timers/promises";
+import { setTimeout as sleep7 } from "node:timers/promises";
 function patchFailure(err, json) {
   if (!(err instanceof PatchError))
     throw err;
@@ -18261,15 +18528,19 @@ var graphCommands = {
       throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
     const { planId: plan, wasRunning } = run;
     if (values.foreground) {
-      await workerMain(store, {}, plan);
+      const signal = await workerMain(store, {}, plan);
       const events = store.events();
       const state = deriveState(events);
       if (values.strict) {
         const outcome = runOutcome(state);
         out(renderStatus(state, events), { ...statusJson(state), outcome });
+        if (signal)
+          return signalExit(signal);
         return outcome === "done" ? 0 : outcome === "failed" ? 1 : 3;
       }
       out(renderStatus(state, events), statusJson(state));
+      if (signal)
+        return signalExit(signal);
     } else {
       startWorker(store, plan);
       out(`${wasRunning ? "re-evaluating with the current files" : "started"}. next: ${mshCommand("wait")}`, { ok: true });
@@ -18281,8 +18552,22 @@ var graphCommands = {
       throw new UsageError("__worker needs a valid plan ID");
     const store = requireStore2();
     const ads = await memberAdapters(store);
-    await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
-    return 0;
+    const signal = await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
+    return signal ? signalExit(signal) : 0;
+  },
+  async stop({ rest, out, requireStore: requireStore2 }) {
+    const store = requireStore2();
+    const r = await stopRun(store, rest);
+    const ok = r.left.length === 0 && r.worker === void 0 && r.warning === void 0;
+    const what = r.stopped.length ? `stopped: ${r.stopped.join(", ")}` : "nothing was running";
+    const next = rest.length ? `run again: ${mshCommand(`rerun ${rest.join(" ")}`)}` : r.paused ? `the graph is on hold. continue: ${mshCommand("run")}` : "";
+    out([
+      [what, next].filter(Boolean).join(". "),
+      ...r.left.map((p) => `could not end pid ${p.pid} (${p.node}); check it yourself`),
+      ...r.worker !== void 0 ? [`the worker (pid ${r.worker}) has not exited yet`] : [],
+      ...r.warning ? [r.warning] : []
+    ].join("\n"), { ok, ...r });
+    return ok ? 0 : 1;
   },
   worktrees({ rest, out, requireStore: requireStore2 }) {
     const store = requireStore2();
@@ -18332,7 +18617,7 @@ ${sig}` : ""}
 ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJson(state) });
         return 0;
       }
-      await sleep4(200);
+      await sleep7(200);
     }
   },
   add: editCommand,
@@ -18384,11 +18669,11 @@ ${renderStatus(state, events)}`, { reason, failedRequired, signals, ...statusJso
       process.stdout.write(html);
       return 0;
     }
-    const file4 = resolve12(values.out ?? join28(store.dir, "map.html"));
-    writeFileSync11(file4, html);
+    const file5 = resolve12(values.out ?? join29(store.dir, "map.html"));
+    writeFileSync11(file5, html);
     if (values.open)
-      openFile(file4);
-    out(`wrote ${relative3(process.cwd(), file4) || file4}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file4 });
+      openFile(file5);
+    out(`wrote ${relative3(process.cwd(), file5) || file5}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file5 });
     return 0;
   },
   budget({ values, out, requireStore: requireStore2, startWorker }) {
@@ -18445,7 +18730,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       let log2 = "";
       try {
         if (hasCurrentLog(ns))
-          log2 = readFileSync22(store.logPath(id), "utf8");
+          log2 = readFileSync23(store.logPath(id), "utf8");
       } catch {
       }
       if (json)
@@ -18465,6 +18750,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
     return 0;
   }
 };
+var signalExit = (signal) => 128 + constants.signals[signal];
 function gcText(r, store, opts) {
   const parts = [
     [r.cacheRemoved.length, "cache entry", "cache entries"],
@@ -18496,6 +18782,8 @@ function reasonText(reason) {
       return `a node failed. inspect: ${mshCommand("show")} <id> --log`;
     case "done":
       return "all nodes finished";
+    case "stopped":
+      return `the run is stopped. continue: ${mshCommand("run")}`;
     case "idle":
       return "nothing is running and nothing can start";
     case "org":
@@ -18508,8 +18796,8 @@ function reasonText(reason) {
       return `still running (timeout). next: ${mshCommand("wait")}`;
   }
 }
-function openFile(file4) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [file4]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file4]] : ["xdg-open", [file4]];
+function openFile(file5) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [file5]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", file5]] : ["xdg-open", [file5]];
   try {
     spawn2(cmd, args, { detached: true, stdio: "ignore" }).on("error", () => {
     }).unref();
@@ -18518,16 +18806,16 @@ function openFile(file4) {
 }
 
 // packages/cli/dist/help.js
-import { existsSync as existsSync15, readFileSync as readFileSync23 } from "node:fs";
+import { existsSync as existsSync15, readFileSync as readFileSync24 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync23(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync24(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
   if (part && !/^[a-z][a-z0-9-]*$/.test(part))
     throw missingSection();
-  const file4 = part === "inspect" ? "inspect-task-graph/SKILL.md" : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
+  const file5 = part === "inspect" ? "inspect-task-graph/SKILL.md" : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
   for (const base of ["../skill/", "../skills/", "../../../skills/"]) {
-    const path2 = fileURLToPath3(new URL(base + file4, import.meta.url));
+    const path2 = fileURLToPath3(new URL(base + file5, import.meta.url));
     if (existsSync15(path2))
       return path2;
   }
@@ -18548,7 +18836,7 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
                [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]
-  msh rm <id>...               remove nodes
+  msh rm <id>...               remove nodes (a running one is stopped)
   msh dep <id> --needs a,b     set dependencies (--needs "" to clear)
   msh budget [--usd n] [--runs n] [--clear]   show or set the cap on headless agent runs (cost, count)
   msh rerun <id>... [--note s] run again, ignoring the cache; --note gives an agent node
@@ -18559,6 +18847,9 @@ Edit (applied atomically; only changed nodes and their descendants re-run)
 Run
   msh run [--foreground] [--strict]   evaluate the graph; ready nodes run in parallel
                                --foreground --strict exits 0 on completion, 1 on failure, 3 if incomplete
+  msh stop                     stop everything msh is running and hold the graph; msh run continues it
+                               (members and subagents keep their nodes; stop those yourself)
+  msh stop <id>...             stop only these running nodes; they count as failed until msh rerun or msh run
   msh wait [--timeout 60]      block until the agent is needed
   msh next [id]                claim one ready node for the lead to perform
   msh next [id] --client <client> --json   get one worker assignment in task.dispatch
@@ -18660,7 +18951,7 @@ function spawnWorker(store, plan, warn) {
 }
 function commandContext(command, rest, values, explicitDir, pinGraph) {
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync24(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync25(values.file, "utf8").trim() : void 0;
   const text3 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const workerWarnings = /* @__PURE__ */ new Set();
@@ -18738,7 +19029,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync24(path2, "utf8"));
+        process.stdout.write(readFileSync25(path2, "utf8"));
       return 0;
     }
   }

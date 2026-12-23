@@ -41,6 +41,8 @@ export interface NodeState {
   stale?: boolean;
   /** 실행 중에 msh rerun(강제 또는 노트)이 들어옴. 워커는 헤드리스 agent 실행을 멈춘다. */
   restart?: boolean;
+  /** msh stop <id>로 끝낸 실행. 실패지만 그때까지의 로그가 남아 있다. */
+  stopped?: boolean;
   startedAt?: string;
   finishedAt?: string;
   /** 이 그래프에서 실제로 실행된 횟수 (캐시 제외)와 누적 비용. */
@@ -56,6 +58,8 @@ export interface GraphState {
   rev: number;
   /** 이 판에서 적용에 실패한 모양 변경 (열쇠 → 이유, reshape-failed). 워커는 이것을 다시 시도하지 않는다. */
   failedReshapes: ReadonlyMap<string, string>;
+  /** msh stop으로 멈춘 상태: 다음 msh run(reset)이나 새 계획까지 워커가 아무것도 시작하지 않는다. */
+  stopped: boolean;
   /** 현재 failedReshapes 항목이 events 로그에서 처음 받아들여진 인덱스 (requeue 뒤에도 wait가 새 실패를 놓치지 않게). */
   failedReshapeIndex: ReadonlyMap<string, number>;
 }
@@ -90,6 +94,12 @@ export function isDepSatisfied(graph: GraphSpec, nodes: ReadonlyMap<string, Node
   return isOk(s) || (s === "failed" && graph.nodes[dep]?.optional === true);
 }
 
+/** key로 시작한 실행이 지금도 그 노드의 실행인가. 아니면(멈춤, 삭제, 다시 대기) 결과를 받지 않고 프로세스도 끝낸다. */
+export function isCurrentRun(state: Pick<GraphState, "nodes">, id: string, key: string): boolean {
+  const ns = state.nodes.get(id);
+  return ns?.status === "running" && ns.key === key;
+}
+
 /** 아래를 막는 실패: optional이 아닌 노드의 실패. 막힘 표시(markBlocked)와 대기 종료(wait)가 같은 규칙을 쓴다. */
 export function isRequiredFailure(graph: GraphSpec | null, nodes: ReadonlyMap<string, NodeState>, id: string): boolean {
   return nodes.get(id)?.status === "failed" && graph?.nodes[id]?.optional !== true;
@@ -108,7 +118,7 @@ export interface Transition {
  */
 export type StateObserver = (e: TimedEvent, changes: Transition[], nodes: ReadonlyMap<string, NodeState>) => void;
 
-/** 이벤트가 상태를 바꿀 수 있는 노드. undefined면 그래프 전체 (plan, reset, patch). */
+/** 이벤트가 상태를 바꿀 수 있는 노드. undefined면 그래프 전체 (plan, reset, patch, 전체 stop). */
 function reach(e: TimedEvent): string[] | undefined {
   switch (e.type) {
     case "plan":
@@ -119,6 +129,8 @@ function reach(e: TimedEvent): string[] | undefined {
       return [e.id, ...(e.reset ?? [])];
     case "release":
     case "requeue":
+      return e.ids;
+    case "stop":
       return e.ids;
     case "touched":
     case "budget":
@@ -134,6 +146,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   let graph: GraphSpec | null = null;
   let nodes = new Map<string, NodeState>();
   let rev = 0;
+  let stopped = false;
   const failedReshapes = new Map<string, string>();
   const failedReshapeIndex = new Map<string, number>();
   const tally = new Map<string, { attempts: number; cost: number }>();
@@ -150,11 +163,17 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   const unfinishedRerun = (ns?: NodeState) => !!ns?.force &&
     (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
 
+  const countAttempt = (id: string, costUsd = 0) => {
+    const t = tally.get(id) ?? { attempts: 0, cost: 0 };
+    tally.set(id, { attempts: t.attempts + 1, cost: t.cost + costUsd });
+  };
+
   // 상태가 같아도 새 시도를 시작한 경우 그 노드를 관찰자에게 알린다.
   const apply = (e: TimedEvent, index: number): string | undefined => {
     if (e.type === "plan") {
       graph = e.graph;
       rev++;
+      stopped = false;
       failedReshapes.clear();
       failedReshapeIndex.clear();
       nodes = fresh(graph);
@@ -162,8 +181,31 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       return;
     }
     if (!graph) return;
+    if (e.type === "stop") {
+      if (e.ids) {
+        for (const id of e.ids) {
+          const ns = nodes.get(id);
+          if (ns?.status !== "running") continue;
+          countAttempt(id);
+          nodes.set(id, {
+            status: "failed", stopped: true, key: ns.key, note: ns.note, startedAt: ns.startedAt, finishedAt: e.ts,
+            summary: e.reason ?? "stopped with msh stop",
+          });
+        }
+        return;
+      }
+      rev++;
+      stopped = true;
+      for (const [id, ns] of nodes) {
+        if (ns.status !== "running") continue;
+        countAttempt(id);
+        nodes.set(id, { status: "pending", force: true, ...(ns.note ? { note: ns.note } : {}) });
+      }
+      return;
+    }
     if (e.type === "reset") {
       rev++;
+      stopped = false;
       failedReshapes.clear();
       failedReshapeIndex.clear();
       const prev = nodes;
@@ -280,8 +322,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         }
         if (e.key && ns.key && e.key !== ns.key) break;
         if (e.status !== "cached" && e.status !== "skipped") {
-          const t = tally.get(e.id) ?? { attempts: 0, cost: 0 };
-          tally.set(e.id, { attempts: t.attempts + 1, cost: t.cost + (e.costUsd ?? 0) });
+          countAttempt(e.id, e.costUsd);
         }
         if (ns.stale) {
           // 성공한 시도만 캐시에 기록된다. 실패하거나 폐기한 재실행은 이전 성공을 되살리지 않는다.
@@ -331,7 +372,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, rev, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
+  return { graph, nodes, rev, stopped, failedReshapes, failedReshapeIndex, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {
@@ -375,7 +416,7 @@ export interface Upstream {
 
 /** 지난 계획에서 같은 id가 남긴 파일은 현재 실행의 출력이 아니다. */
 export function hasCurrentLog(ns: NodeState): boolean {
-  return ns.status === "running" || ns.status === "cached" || ns.status === "succeeded" || (ns.status === "failed" && ns.outputHash !== undefined);
+  return ns.status === "running" || ns.status === "cached" || ns.status === "succeeded" || (ns.status === "failed" && (ns.outputHash !== undefined || ns.stopped === true));
 }
 
 /** 노드가 기다리는 노드들의 상태·요약·결과. logOf를 주면 run 노드의 출력 파일 경로도 붙인다. */
@@ -411,12 +452,12 @@ export function depOutputs(state: GraphState, id: string): Record<string, string
   return out;
 }
 
-/** 마지막 plan 이후 msh run이 한 번이라도 있었는지. 수정 연산 뒤 워커를 자동으로 띄울지 정한다. */
-export function hasStarted(events: { type: string }[]): boolean {
+/** 마지막 plan 이후 msh run이 있었고 그 뒤로 멈추지 않았는지. 수정 연산 뒤 워커를 자동으로 띄울지 정한다. */
+export function hasStarted(events: { type: string; ids?: string[] }[]): boolean {
   for (let i = events.length - 1; i >= 0; i--) {
-    const t = events[i]!.type;
-    if (t === "reset") return true;
-    if (t === "plan") return false;
+    const { type, ids } = events[i]!;
+    if (type === "reset") return true;
+    if (type === "plan" || (type === "stop" && !ids)) return false;
   }
   return false;
 }

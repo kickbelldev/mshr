@@ -9,7 +9,7 @@ export interface WorkerOwner extends LockOwner {
 }
 
 // PID와 별도로 OS가 기록한 시작 시각을 비교한다. 조회 실패를 소유자의 죽음으로 해석하지 않는다.
-function processStart(pid: number): string {
+export function processStart(pid: number): string {
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("invalid worker PID");
   if (process.platform === "win32") {
     const ticks = execFileSync("powershell.exe", [

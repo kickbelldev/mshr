@@ -20,7 +20,7 @@ export function runOutcome(state: GraphState): "done" | "failed" | "incomplete" 
   return [...state.nodes.values()].every((ns) => isOk(ns.status) || ns.status === "failed") ? "done" : "incomplete";
 }
 
-export type WaitReason = "agent" | "failed" | "done" | "budget" | "idle" | "org" | "long-claim" | "timeout";
+export type WaitReason = "agent" | "failed" | "done" | "budget" | "stopped" | "idle" | "org" | "long-claim" | "timeout";
 
 /**
  * events[start..]가 지난 wait 이후 새로 생긴 이벤트다.
@@ -50,12 +50,15 @@ export function waitReason(state: GraphState, events: TimedEvent[], start: numbe
     (e, k) => e.type === "finish" && e.status === "failed" && isRequiredFailure(state.graph, state.nodes, e.id) && !repeat(start + k),
   );
   const freshReshapeFailure = [...state.failedReshapeIndex.values()].some((i) => i >= start);
-  if (freshFailure || freshReshapeFailure) {
+  const stoppedNode = newEvents.some((e) => e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && isRequiredFailure(state.graph, state.nodes, id)));
+  if (freshFailure || stoppedNode || freshReshapeFailure) {
     return "failed";
   }
   if (newEvents.some((e) => e.type === "budget")) return "budget";
   // 끝난 노드가 남긴 모양 변경(계획 노드의 수정안, 펼칠 목록)이나 적용 실패한 변경이 있으면 아직 완료가 아니다.
   if (runOutcome(state) === "done") return "done";
+  // 멈춘 그래프는 msh run 전까지 진행되지 않는다. 멤버나 서브에이전트가 일하는 중이어도 기다리게 두지 않는다.
+  if (state.stopped) return "stopped";
   if (idle) return "idle";
   return null;
 }

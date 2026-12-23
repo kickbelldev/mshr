@@ -15,6 +15,7 @@ const MARK: Record<NodeStatus, string> = {
 export function statusJson(state: GraphState) {
   return {
     planId: state.planId,
+    ...(state.stopped ? { stopped: true } : {}),
     ...(state.failedReshapes.size > 0 ? { failedReshapes: Object.fromEntries(state.failedReshapes) } : {}),
     nodes: Object.fromEntries(
       [...state.nodes].map(([id, ns]) => {
@@ -72,7 +73,8 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${detail}${spent}`.trimEnd();
   });
   const reshapeFailures = [...state.failedReshapes].map(([key, reason]) => `✗ reshape [${key}]: ${oneLine(reason, 200)}`);
-  return [header, ...(budget ? [budget] : []), ...rows, ...reshapeFailures].join("\n");
+  const stopped = state.stopped ? [`stopped: nothing new starts until ${mshCommand("run", graph)}`] : [];
+  return [header, ...stopped, ...(budget ? [budget] : []), ...rows, ...reshapeFailures].join("\n");
 }
 
 /** budget이 있으면 쓴 만큼과 한도. 닿았으면 그렇다고. */

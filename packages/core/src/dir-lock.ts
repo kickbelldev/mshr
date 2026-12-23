@@ -25,14 +25,25 @@ function readOwner(lock: string): LockOwner | undefined {
   }
 }
 
+/** 끝났지만 부모가 거두지 않은 프로세스인가. init이 고아를 거두지 않는 컨테이너에서는 죽은 워커가 이렇게 남는다. */
+function isZombie(pid: number): boolean {
+  if (process.platform !== "linux") return false;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return /^[ZX]/.test(stat.slice(stat.lastIndexOf(")") + 2));
+  } catch {
+    return false;
+  }
+}
+
 export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
     // EPERM: 살아 있지만 신호를 보낼 권한이 없다
-    return (e as NodeJS.ErrnoException).code === "EPERM";
+    if ((e as NodeJS.ErrnoException).code !== "EPERM") return false;
   }
+  return !isZombie(pid);
 }
 
 const ageOf = (dir: string): number => {

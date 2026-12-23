@@ -771,3 +771,56 @@ it("offers CI exit codes without changing the default foreground behavior", () =
     if (exit === 1) expect(json("run", "--foreground").nodes.a.status).toBe("failed");
   }
 }, 15_000);
+
+describe("msh stop", () => {
+  const until = async (cond: () => boolean) => {
+    for (const end = Date.now() + 8000; !cond(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) throw new Error("timed out");
+  };
+  const lines = () => (existsSync(join(dir, "pids")) ? readFileSync(join(dir, "pids"), "utf8").trim().split("\n").map(Number) : []);
+  const gone = (pid: number) => !alive(pid) || (process.platform === "linux" && /\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, "utf8")));
+  const plan = (run = "echo $$ >> pids; exec sleep 60") => {
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, nodes: { a: { run } } }));
+    msh("plan");
+  };
+
+  it("stops a background run and says how to continue", async () => {
+    plan();
+    expect(json("stop")).toMatchObject({ ok: true, stopped: [], paused: false });
+    msh("run");
+    await until(() => lines().length === 1);
+    expect(msh("stop")).toBe("stopped: a. the graph is on hold. continue: msh run\n");
+    expect(gone(lines()[0]!)).toBe(true);
+    expect(workerPids(dir)).toEqual([]);
+    expect(json("status")).toMatchObject({ stopped: true, nodes: { a: { status: "pending" } } });
+    expect(msh("status")).toContain("stopped: nothing new starts until msh run");
+    expect(msh("wait", "--timeout", "0")).toContain("the run is stopped. continue: msh run");
+    msh("run");
+    await until(() => lines().length === 2);
+    expect(msh("stop", "a")).toContain("run again: msh rerun a");
+    expect(json("status").nodes.a).toMatchObject({ status: "failed", summary: "stopped with msh stop" });
+    expect(spawnSync(process.execPath, [CLI, "stop", "a"], { cwd: dir, encoding: "utf8" })).toMatchObject({ status: 1, stderr: "msh: a is not running (failed). Nothing was stopped\n" });
+  });
+
+  it("does not run a command twice after the worker was killed", async () => {
+    plan();
+    msh("run");
+    await until(() => lines().length === 1);
+    process.kill(workerPids(dir)[0]!, "SIGKILL");
+    msh("run");
+    await until(() => lines().length === 2);
+    expect(gone(lines()[0]!)).toBe(true);
+    msh("stop");
+    expect(lines().every(gone)).toBe(true);
+  });
+
+  it("ends the commands of a foreground run on Ctrl-C", async () => {
+    plan();
+    const child = execFile(process.execPath, [CLI, "run", "--foreground"], { cwd: dir });
+    const exited = new Promise<number | null>((r) => child.on("exit", r));
+    await until(() => lines().length === 1);
+    child.kill("SIGINT");
+    expect(await exited).toBe(130);
+    expect(gone(lines()[0]!)).toBe(true);
+    expect(json("status").stopped).toBe(true);
+  });
+});
