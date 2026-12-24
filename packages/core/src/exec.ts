@@ -17,7 +17,7 @@ import { deriveState, isCurrentRun, upstreamOf, type GraphState, type Upstream }
 import type { Store } from "./store.js";
 import { readTailForAgent, summarizeFile } from "./summarize.js";
 import type { NodeSpec } from "./types.js";
-import { applyWorktree, keptRef, retireWorktree } from "./worktree.js";
+import { applyWorktree, keptRef, preserveWork, retireWorktree } from "./worktree.js";
 
 /** 실행이 끝난 worktree를 치운다. 남은 작업을 보존하지 못해 남겨 뒀으면 그 안내를 돌려준다 (결과 요약에 붙인다). */
 function retire(store: Store, id: string, w: { path: string; share: string[] }): string {
@@ -178,6 +178,8 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         } else {
           summary = summarizeFile(logPath, exitCode, node.report);
         }
+        /** 작업을 돌려놓은 실행이 남긴 말. 아래의 결과 검사는 붙이지 않는다. */
+        const report = summary;
         if (note) summary = `${note}\n${summary}`;
         const read = readResult(resultFile(store, id));
         let result = read.result;
@@ -195,6 +197,20 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         store.withLock(() => {
           const now = deriveState(store.events());
           const ns = now.nodes.get(id);
+          if (!stopped && isCurrentRun(now, id, key) && ns!.handedBack) {
+            // 답을 기다리려고 돌려놓았다: 성공도 실패도 아니고 캐시하지 않는다. 답이 오면 이 말을 받아 새로 시작한다.
+            let kept: string | undefined;
+            try {
+              kept = exec.worktree && preserveWork(store, exec.worktree.path, exec.worktree.share);
+            } catch {
+              // 남기지 못했으면 아래 retire가 worktree를 지우지 않고 경로와 이유를 알린다.
+            }
+            const files = kept ? `\nIts file changes are not in the tree. They are kept as commit ${kept.slice(0, 10)}.` : "";
+            const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+            const text = `The previous attempt put this step back to wait for an answer (see the messages about this step).${files}${left}\nWhat it reported:\n${report}`;
+            store.append({ type: "finish", id, status: "failed", handedBack: true, key, exitCode, summary: limitSummary(text), ...cost(costUsd) });
+            return;
+          }
           if (stopped || !isCurrentRun(now, id, key) || (ns!.stale && exec.worktree)) {
             // 결과를 쓰지 않는다. finish는 stale 노드를 다시 대기시키고 시도·비용만 센다.
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";

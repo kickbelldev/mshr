@@ -2,7 +2,7 @@ import { limitSummary } from "./summary-limit.js";
 import { isDeepStrictEqual } from "node:util";
 import { ancestors } from "./graph.js";
 import { sha256 } from "./hash.js";
-import { MessageLog, type Message } from "./message-log.js";
+import { awaitsAnswer, MessageLog, type Message } from "./message-log.js";
 import { currentPlan } from "./plan.js";
 import type { FinishStatus, ReplyVia, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
@@ -19,6 +19,10 @@ export interface NodeState {
   result?: unknown;
   /** 먼저 기록된 claim의 토큰. 동시에 claim하면 이 토큰을 가진 쪽이 이긴다. */
   claimToken?: string;
+  /** 도는 헤드리스 agent 실행의 token (start). 이것으로 말하고 듣기만 하고, 끝내는 것은 워커다. */
+  runToken?: string;
+  /** 도는 실행이 답을 기다리려고 작업을 돌려놓았다. 실행이 끝나면 결과를 받지 않고 pending으로 돌아간다. */
+  handedBack?: true;
   /** claim한 멤버 이름과 그 세션 id (리드면 없음). 배정 회수와 확인은 세션 id로 한다. */
   claimedBy?: string;
   claimSession?: string;
@@ -96,8 +100,14 @@ export interface GraphState {
   messages: readonly Message[];
   /** 지금까지 쓴 말의 번호 (계획을 바꿔도 이어진다). */
   messageCount: number;
-  /** 배정 token → claim 이벤트 위치. */
+  /** 배정(헤드리스면 실행) token → claim(start) 이벤트 위치. */
   claimedAt: ReadonlyMap<string, number>;
+}
+
+/** 지금 이 작업을 하는 쪽의 token: 배정이거나, 도는 헤드리스 실행. 작업을 돌려놓은 실행은 더 이상 아니다. */
+export function activeToken(ns: NodeState | undefined): string | undefined {
+  if (ns?.status === "claimed") return ns.claimToken;
+  return ns?.status === "running" && !ns.handedBack ? ns.runToken : undefined;
 }
 
 /** 배정을 쥔 쪽의 이름 (사람에게 보일 것). 멤버 이름, 클라이언트 서브에이전트, 리드 본인이면 없음. */
@@ -110,8 +120,8 @@ export function holderOf(ns: NodeState): string | undefined {
  * 조회용 노드 상태: 배정의 token과 반영 계획, 내부 비교값은 뺀다. token은 그 배정을 쥔 쪽만 받는다 (msh next, msh work, msh task --as).
  * 상태를 밖으로 내보내는 출력(JSON 포함)은 이것을 쓴다.
  */
-export function publicNodeState(ns: NodeState): Omit<NodeState, "claimToken" | "stagedPlan" | "claimDeps"> {
-  const { claimToken: _token, stagedPlan: _plan, claimDeps: _deps, ...rest } = ns;
+export function publicNodeState(ns: NodeState): Omit<NodeState, "claimToken" | "runToken" | "stagedPlan" | "claimDeps"> {
+  const { claimToken: _token, runToken: _run, stagedPlan: _plan, claimDeps: _deps, ...rest } = ns;
   return rest;
 }
 
@@ -206,7 +216,9 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     const extra = { ...(force ? { force: true } : {}), ...(note ? { note } : {}) };
     if (prev?.status !== "running") return { status: "pending", ...extra };
     // 실행을 시작할 때의 force/note는 prev에 남아 있다. restart는 이번 요청이 rerun일 때만.
-    return { ...prev, ...extra, stale: true, ...(force || note ? { restart: true } : {}) };
+    // 다시 돌리려고 곧 멈출 실행이므로 말하고 듣는 자격과, 돌려놓은 것도 끝난다.
+    if (force || note) return { ...prev, ...extra, stale: true, restart: true, runToken: undefined, handedBack: undefined };
+    return { ...prev, ...extra, stale: true };
   };
 
   // 재실행을 끝내기 전에는 재평가·재배정으로 이전 성공 캐시가 되살아나면 안 된다.
@@ -329,6 +341,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns = nodes.get(id);
+        if (ns?.runToken !== undefined && activeToken(ns) === e.tokens?.[id]) ns.handedBack = true;
         if (ns?.status !== "claimed") continue;
         // 토큰을 남긴 해제는 그 배정일 때만 (그 사이 다시 넘어간 배정을 늦게 풀지 않게).
         if (e.tokens && e.tokens[id] !== ns.claimToken) continue;
@@ -364,7 +377,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
         if (holds(e.token) && ns.staged === e.to) ns.checkpoint = e.to;
         break;
       case "start":
-        Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
+        Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts, ...(e.token ? { runToken: e.token } : {}) });
         return e.id;
       case "ready":
         if (ns.status !== "pending") break;
@@ -422,6 +435,10 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           if (ask && e.status === "succeeded") ask.answer = { outputHash: e.outputHash!, summary: e.summary };
           else asks.delete(e.id);
         }
+        if (ns.handedBack) {
+          nodes.set(e.id, requeue(undefined, true, [ns.note, e.summary].filter(Boolean).join("\n\n")));
+          break;
+        }
         if (ns.stale) {
           // 성공한 시도만 캐시에 기록된다. 실패하거나 폐기한 재실행은 이전 성공을 되살리지 않는다.
           const retryFresh = ns.restart === true || (ns.force === true && e.status !== "succeeded");
@@ -429,6 +446,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           break;
         }
         delete ns.force;
+        delete ns.runToken;
         Object.assign(ns, {
           status: e.status satisfies FinishStatus,
           key: e.key ?? ns.key,
@@ -532,12 +550,12 @@ function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {
   }
 }
 
-/** 상위 노드가 모두 성공해서 지금 평가할 수 있는 pending 노드. */
+/** 상위 노드가 모두 성공해서 지금 평가할 수 있는 pending 노드. 답을 기다리며 돌려놓은 것은 뺀다. */
 export function launchable(state: GraphState): string[] {
   const { graph, nodes } = state;
   if (!graph) return [];
   return Object.keys(graph.nodes).filter((id) => {
-    if (nodes.get(id)?.status !== "pending") return false;
+    if (nodes.get(id)?.status !== "pending" || awaitsAnswer(state, id)) return false;
     return (graph.nodes[id]!.needs ?? []).every((dep) => isDepSatisfied(graph, nodes, dep));
   });
 }

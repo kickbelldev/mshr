@@ -3,7 +3,7 @@ import type { NodeSpec } from "./types.js";
 
 /**
  * 노드의 명령이 받는 환경. 실행(exec.ts)과 캐시 키(hash.ts)가 같은 값을 보도록 여기서만 만든다.
- * 일반 명령이 실행하는 CLI와 테스트가 부모의 그래프를 열지 않게 하고, 헤드리스 에이전트는 작업 중인 그래프를 유지한다.
+ * 일반 명령이 실행하는 CLI와 테스트가 부모의 그래프를 열지 않게 하고, 헤드리스 에이전트에게는 워커가 지금 도는 그래프를 준다 (engine.ts).
  * 명시한 node.env는 둘 다 존중한다.
  */
 export function nodeEnv(node: NodeSpec): NodeJS.ProcessEnv {

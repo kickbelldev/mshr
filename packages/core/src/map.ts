@@ -208,7 +208,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
     for (const { id, from, to } of changes) {
       const result =
         e.type === "finish" && e.id === id
-          ? { status: e.status, summary: clip(e.summary, nodeKind(specs.get(id)!)), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
+          ? { status: e.handedBack ? "stopped" as const : e.status, summary: clip(e.summary, nodeKind(specs.get(id)!)), ...(e.costUsd ? { costUsd: e.costUsd } : {}) }
           : undefined;
       const s = from && LIVE[from] ? open(id) : undefined;
       // 결과는 시도(run, work)에만 붙는다. 대기는 결과 없이 닫고, 대기에서 바로 끝냈으면(msh done/fail) 길이 0인 작업 구간에 결과를 둔다.

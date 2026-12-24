@@ -50,7 +50,7 @@ A worker cannot be interrupted: it sees a message at its next `msh inbox`, when 
 
 `--wait` returns after 90 seconds so it fits a shell tool's limit, and the worker can wait again. If the answer takes long, the worker can put its step back with `msh hand-back`. The node then stays out of `msh next` until you answer, and its next worker starts with the question and the answer. If a worker ended while its question was open, answer it, then continue that worker in your client or run its `releaseCommand` and hand the node out again.
 
-Headless runners (`runner: claude` or `codex`) cannot use these commands.
+Headless runners (`runner: claude` or `codex`) use the same commands while they run; see [runners](runners.md#talking-while-they-run).
 
 ### When a node is taken back from a running subagent
 

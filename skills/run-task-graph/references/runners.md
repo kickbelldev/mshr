@@ -15,12 +15,22 @@ nodes:
   review:      { agent: "Review the combined result.", runner: host, needs: [test-parser, impl-docs] }
 ```
 
-- Presets: `claude` (`claude -p --output-format json --permission-mode acceptEdits`, file edits only, no shell) and `codex` (`codex exec --full-auto`). `runner: host` leaves the node for client dispatch.
+- Presets: `claude` (`claude -p --output-format json --permission-mode acceptEdits`, file edits, and no shell commands except the msh ones for talking) and `codex` (`codex exec --sandbox workspace-write`). `runner: host` leaves the node for client dispatch.
 - The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its last lines become the summary. A line starting `FAILED:` or a non-zero exit fails the node.
 - `max` caps concurrent nodes per runner (default 3).
 - `budget: { usd: 5, agentRuns: 30 }` at the top of the graph caps what headless agent runs may spend since `msh plan` (retries and automatic send-backs count; cached nodes do not). When it is reached, runs already going finish, no new agent run starts, and `msh wait` returns `the budget is used up`. Then decide: `msh budget --usd 10` (or `--runs n`) to go on, or stop and report. `msh budget` shows what was spent. Set one whenever agents run unattended. `usd` needs a runner that reports cost (the `claude` preset does); otherwise use `agentRuns`.
 
-How to split work for runners:
+## Talking while they run
+
+A headless agent can ask you, the user or another running step, and answer them, with `msh ask`, `tell`, `answer` and `inbox`. Its prompt carries the commands. So keep running `msh wait` while they work: it wakes you with `a worker has a message for you`, and `msh answer <id> "..."` reaches the agent while it is still running.
+
+- A waiting agent keeps its `max` slot, and the wait counts toward the node's `timeout`. Answer soon.
+- If the answer takes long, the agent puts its step back and ends. The node stays `pending`, `waiting for an answer`, and starts again by itself once you answer. The new attempt gets the question, the answer and what the earlier one reported. It counts as another run in `budget`.
+- `msh tell <step> "..."` reaches a running agent only when it reads its messages. If it ends without reading them, `msh wait` tells you; decide whether to `msh rerun <step> --note "..."`.
+- Your own `runners` command must allow the shell commands. For Claude Code add `--allowedTools "Bash(msh ask:*),Bash(msh tell:*),Bash(msh answer:*),Bash(msh inbox:*),Bash(msh hand-back:*)"`. For Codex use `--sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr"`. Do not allow all of `msh`: adding a `run` node is the same as running any command. Without them the agent decides what it can, or fails with the decision it needs.
+
+## How to split work for runners
+
 - One agent node per independent piece of work, each owning **disjoint files** (they share the working directory). Say which files it may touch.
 - Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.

@@ -545,6 +545,14 @@ describe("graph lock", () => {
     expect(store.withLock(() => 2, { timeoutMs: 100 })).toBe(2);
   });
 
+  it.runIf(process.platform === "linux")("never takes a lock held inside another PID namespace, where the same host name hides a live owner", () => {
+    const dead = spawnSync(process.execPath, ["-e", "0"]).pid!;
+    plant({ pid: dead, host: hostname(), pidNs: "pid:[1]", id: "sandboxed" });
+    expect(() => store.withLock(() => 1, { timeoutMs: 100 })).toThrow(/could not lock/);
+    expect(ownerId()).toBe("sandboxed");
+    expect(store.unlock()).toContain(`pid ${dead}`);
+  });
+
   it("reclaims a lock whose owner process is gone, and an ownerless one only once it is old", () => {
     const dead = spawnSync(process.execPath, ["-e", "0"]).pid!;
     plant({ pid: dead, host: hostname(), id: "dead" });

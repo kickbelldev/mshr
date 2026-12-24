@@ -32,7 +32,8 @@ export type Event =
    * 워커가 만든 이벤트(start, ready, 캐시·건너뛰기 finish)의 rev: 워커가 읽은 그래프 판(graphRev).
    * 그 사이 그래프가 바뀌었으면 상태에 반영되지 않는다 (옛 그래프로 계산한 키가 새 노드에 붙지 않게).
    */
-  | { type: "start"; id: string; key: string; rev?: number }
+  /** token: 헤드리스 agent 실행의 신원. 도는 동안 이 token으로 말하고 듣는다 (talk.ts). 결과는 여전히 워커가 기록한다. */
+  | { type: "start"; id: string; key: string; rev?: number; token?: string }
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
   | { type: "ready"; id: string; key: string; rev?: number; /** 승인 노드: 이 물음의 id (approval.ts). 답에 같은 id가 있어야 한다. */ ask?: string }
   /**
@@ -50,7 +51,10 @@ export type Event =
   | { type: "reshape-failed"; key: string; reason: string; rev: number }
   /** 팀 노드가 다른 팀 영역의 파일을 바꿈 (리드에게 알릴 신호). */
   | { type: "touched"; node: string; team: string; files: string[]; outside: { file: string; owner: string }[] }
-  /** claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). tokens: 노드별로 푼 배정 (다른 배정이면 무시). */
+  /**
+   * claim을 풀어 다시 ready로 (세션이 죽었거나 msh release). tokens: 노드별로 푼 배정 (다른 배정이면 무시).
+   * 도는 헤드리스 실행의 token이면 그 실행은 스스로 끝날 때까지 돌고, 결과를 내는 대신 대기로 돌아간다.
+   */
   | { type: "release"; ids: string[]; reason?: string; tokens?: Record<string, string> }
   /**
    * 에이전트끼리의 말 (talk.ts). message: 이 말의 번호. from, token: 보낸 작업과 그 배정 (없으면 리드). to: 받는 작업들 (없으면 리드).
@@ -85,6 +89,8 @@ export type Event =
       ask?: string;
       /** 승인 노드: 사용자가 그 화면에서 직접 답했다 (user-reply.ts). 없으면 리드가 사용자의 답을 옮겨 적은 것. */
       via?: ReplyVia;
+      /** 답을 기다리려고 작업을 돌려놓은 실행의 끝. summary는 다음 시도에 넘길 말이다. */
+      handedBack?: true;
       /** 워커가 낸 캐시·건너뛰기 결과: 그때의 그래프 판. */
       rev?: number;
     };

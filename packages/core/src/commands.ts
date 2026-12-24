@@ -42,6 +42,8 @@ export interface FinishTarget {
   root?: string;
   /** root를 줄 때 그래프 이름 (없으면 main). */
   graph?: string;
+  /** 부르는 쪽이 MSHR_ROOT와 MSHR_GRAPH를 받는다 (헤드리스 러너). 명령에 대상을 적지 않아, 러너가 "msh ask"처럼 앞부분만으로 허용할 수 있다. */
+  inherited?: true;
   /** 결과(JSON)를 쓸 파일. 없으면 자리 표시(result.json). */
   resultPath?: string;
 }
@@ -52,14 +54,15 @@ export interface TalkCommands {
   askUser: string;
   tell: string;
   inbox: string;
+  handBack: string;
 }
 
 /**
  * leadSleeps: 리드가 이 작업자가 끝나야 깨어나는 클라이언트. 기다리면 서로 멈추므로, 리드나 사용자에게 물을 때는 작업을 돌려놓게 한다.
  */
-export function talkCommands(task: Pick<AgentTask, "claim">, target: FinishTarget = {}, leadSleeps = false): TalkCommands | null {
+export function talkCommands(task: Pick<AgentTask, "id" | "claim">, target: FinishTarget = {}, leadSleeps = false): TalkCommands | null {
   if (!task.claim) return null;
-  const cmd = (args: string) => (target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args));
+  const cmd = (args: string) => (target.inherited ? mshCommand(args, "") : target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args));
   const claim = `--claim ${task.claim}`;
   const wait = leadSleeps ? "--hand-back" : "--wait";
   return {
@@ -67,6 +70,7 @@ export function talkCommands(task: Pick<AgentTask, "claim">, target: FinishTarge
     askUser: cmd(`ask user "..." --context "..." --option "..." --option "..." --recommend 1 ${claim} ${wait}`),
     tell: cmd(`tell lead "..." ${claim}`),
     inbox: cmd(`inbox ${claim}`),
+    handBack: cmd(`hand-back ${task.id} ${claim}`),
   };
 }
 

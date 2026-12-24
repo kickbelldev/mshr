@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { askOrReuse } from "./approval.js";
 import { budgetUse, overBudget } from "./budget.js";
 import { cacheLookup, reviewKeyMatches } from "./cache-reuse.js";
+import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
 import { APPROVAL_KEPT, missReasons, readKeyRecord, writeKeyRecord } from "./explain.js";
@@ -17,6 +18,7 @@ import { resultSpec } from "./result-spec.js";
 import { buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
 import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
+import { briefing } from "./talk.js";
 import type { NodeSpec } from "./types.js";
 import { ensureWorktree, isolationOf, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
 
@@ -29,6 +31,8 @@ export interface WorkerOptions {
   pollMs?: number;
   /** 매 반복마다 호출 (세션 확인 등). */
   onTick?: () => void;
+  /** 헤드리스 agent에게 더 줄 환경 변수 (이 msh를 가리키는 PATH). */
+  agentEnv?: Record<string, string>;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -176,11 +180,16 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         const owner = { run: id, attempt: randomUUID() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : undefined;
         // 잠금 안에서 시작이 승인됐을 때만 실행한다 (그 사이 그래프가 바뀌었으면 옛 명령을 돌리지 않는다).
-        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+        const token = randomUUID();
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev, token })) {
           // 그래프가 바뀌었다: 이 판에서 고른 나머지도 낡았으니 새로 읽고 다시 고른다.
           progressed = true;
           break;
         }
+        // 시작을 기록하기 직전에 온 말까지 넣는다. 그 뒤에 온 말은 inbox에 있다.
+        const messages = briefing(deriveState(store.events()), id);
+        // 노드의 env가 다른 그래프를 가리키면 그것을 존중하고, 말하는 명령에만 이 그래프를 박는다.
+        const elsewhere = node.env?.MSHR_ROOT !== undefined || node.env?.MSHR_GRAPH !== undefined;
         const promptFile = join(store.runDir(id), "prompt.md");
         writeFileSync(promptFile, buildPrompt({
           id,
@@ -188,6 +197,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           upstream,
           upstreamPath: join(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
+          messages,
+          talk: { ...talkCommands({ id, claim: token }, elsewhere ? { root: store.root, graph: store.graph } : { inherited: true })!, leadSleeps: false },
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
           cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
           ...(resultSpec(node) ? { result: { describe: resultSpec(node)!, path: resultFile(store, id) } } : {}),
@@ -219,7 +230,10 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
+          env: {
+            ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main",
+            MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
+          },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, { key, agent: true, stop }),

@@ -5773,10 +5773,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep: sep3, value } = collItem;
+        const { start, key, sep: sep4, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep3?.[0],
+          next: key ?? sep4?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -5790,7 +5790,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep3) {
+          if (!keyProps.anchor && !keyProps.tag && !sep4) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map.comment)
@@ -5814,7 +5814,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep3 ?? [], {
+        const valueProps = resolveProps.resolveProps(sep4 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -5830,7 +5830,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep3, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep4, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -5921,7 +5921,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep3 = "";
+        let sep4 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -5935,13 +5935,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep3 + cb;
-              sep3 = "";
+                comment += sep4 + cb;
+              sep4 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep3 += source;
+                sep4 += source;
               hasSpace = true;
               break;
             default:
@@ -5984,18 +5984,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep: sep3, value } = collItem;
+        const { start, key, sep: sep4, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep3?.[0],
+          next: key ?? sep4?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep3 && !value) {
+          if (!props.anchor && !props.tag && !sep4 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -6049,8 +6049,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep3 && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep3, null, props, onError);
+        if (!isMap && !sep4 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep4, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -6062,7 +6062,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep3 ?? [], {
+          const valueProps = resolveProps.resolveProps(sep4 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -6073,8 +6073,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap && !props.found && ctx.options.strict) {
-              if (sep3)
-                for (const st2 of sep3) {
+              if (sep4)
+                for (const st2 of sep4) {
                   if (st2 === valueProps.found)
                     break;
                   if (st2.type === "newline") {
@@ -6091,7 +6091,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep3, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep4, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -6271,7 +6271,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep3 = "";
+      let sep4 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -6288,24 +6288,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep3 + indent.slice(trimIndent) + content;
-          sep3 = "\n";
+          value += sep4 + indent.slice(trimIndent) + content;
+          sep4 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep3 === " ")
-            sep3 = "\n";
-          else if (!prevMoreIndented && sep3 === "\n")
-            sep3 = "\n\n";
-          value += sep3 + indent.slice(trimIndent) + content;
-          sep3 = "\n";
+          if (sep4 === " ")
+            sep4 = "\n";
+          else if (!prevMoreIndented && sep4 === "\n")
+            sep4 = "\n\n";
+          value += sep4 + indent.slice(trimIndent) + content;
+          sep4 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep3 === "\n")
+          if (sep4 === "\n")
             value += "\n";
           else
-            sep3 = "\n";
+            sep4 = "\n";
         } else {
-          value += sep3 + content;
-          sep3 = " ";
+          value += sep4 + content;
+          sep4 = " ";
           prevMoreIndented = false;
         }
       }
@@ -6488,25 +6488,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep3 = " ";
+      let sep4 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep3 === "\n")
-            res += sep3;
+          if (sep4 === "\n")
+            res += sep4;
           else
-            sep3 = "\n";
+            sep4 = "\n";
         } else {
-          res += sep3 + lm;
-          sep3 = " ";
+          res += sep4 + lm;
+          sep4 = " ";
         }
         pos = line.lastIndex;
       }
       const last2 = /[ \t]*(.*)/sy;
       last2.lastIndex = pos;
       match = last2.exec(source);
-      return res + sep3 + (match?.[1] ?? "");
+      return res + sep4 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -7316,14 +7316,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep: sep3, value }) {
+    function stringifyItem({ start, key, sep: sep4, value }) {
       let res = "";
       for (const st2 of start)
         res += st2.source;
       if (key)
         res += stringifyToken(key);
-      if (sep3)
-        for (const st2 of sep3)
+      if (sep4)
+        for (const st2 of sep4)
           res += st2.source;
       if (value)
         res += stringifyToken(value);
@@ -8490,18 +8490,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep3;
+          let sep4;
           if (scalar.end) {
-            sep3 = scalar.end;
-            sep3.push(this.sourceToken);
+            sep4 = scalar.end;
+            sep4.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep3 = [this.sourceToken];
+            sep4 = [this.sourceToken];
           const map = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep: sep3 }]
+            items: [{ start, key: scalar, sep: sep4 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -8654,15 +8654,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it2.key) && !includesToken(it2.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it2.start);
                   const key = it2.key;
-                  const sep3 = it2.sep;
-                  sep3.push(this.sourceToken);
+                  const sep4 = it2.sep;
+                  sep4.push(this.sourceToken);
                   delete it2.key;
                   delete it2.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep: sep3 }]
+                    items: [{ start: start2, key, sep: sep4 }]
                   });
                 } else if (start.length > 0) {
                   it2.sep = it2.sep.concat(start, this.sourceToken);
@@ -8856,13 +8856,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep3 = fc.end.splice(1, fc.end.length);
-            sep3.push(this.sourceToken);
+            const sep4 = fc.end.splice(1, fc.end.length);
+            sep4.push(this.sourceToken);
             const map = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep: sep3 }]
+              items: [{ start, key: fc, sep: sep4 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -9366,10 +9366,11 @@ function runnerModelEnv(runner, model) {
 // packages/core/dist/runners.js
 var HOST = "host";
 var DEFAULT_RUNNER_MAX = 3;
+var TALK_RULES = ["ask", "tell", "answer", "inbox", "hand-back"].map((c) => `Bash(msh ${c}:*)`).join(",");
 var PRESET_RUNNERS = {
-  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
+  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits --allowedTools "' + TALK_RULES + '" ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
   codex: {
-    command: 'codex exec --full-auto ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} "$(cat "$MSHR_PROMPT_FILE")"'
+    command: 'codex exec --sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr" ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"'
   }
 };
 function runnerName(graph, node) {
@@ -9437,7 +9438,7 @@ function buildPrompt(input) {
   const lines = [
     `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
-    input.finish ? "so change only the files this step needs. Run only the msh commands listed below." : "so change only the files this step needs. Do not run msh commands.",
+    input.finish || input.talk ? "so change only the files this step needs. Run only the msh commands listed below." : "so change only the files this step needs. Do not run msh commands.",
     ...input.cwd ? [`Working directory: ${input.cwd}. File paths in the task are relative to it; if a tool needs an absolute path, join them with this directory.`] : [],
     "",
     "## Task",
@@ -9472,6 +9473,9 @@ function buildPrompt(input) {
   }
   if (input.talk) {
     lines.push("", "## Talking to the lead and to other steps", "Do not guess when a decision is missing or two steps disagree: ask. Ask the user only with the command below. Replace ... with your text (or use --file <path>).", `- ask the lead: ${input.talk.ask}`, `- the user has to decide: ${input.talk.askUser}`, "  The user has not seen your work and may answer from this alone. Put one short question in the first text. In --context say in plain words what you were doing, why you cannot decide, and what each choice leads to. Give the choices as --option and number the one you suggest with --recommend; leave both out when there are no clear choices. Write in the user's language. If the reply asks you something back, explain it in --context and ask again.", "  The user reads these texts with Markdown formatting (lists, tables, code, links). When the choice is about how something looks, show it: save a screenshot of each choice as its own PNG file, and put ![what it shows](/absolute/path/without-spaces.png) in that --option, or in --context. Keep the files until you have the answer. The shell runs backticks inside double quotes, so put formatted text in single quotes, and start it with a word, not a dash.", ...input.talk.leadSleeps ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."] : ["- ask another step that is being worked on now: the same command with its id instead of lead"], `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`, `- read messages and see which steps are being worked on now: ${input.talk.inbox}`, "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.");
+    if (!input.finish) {
+      lines.push(`If you have waited long and cannot go on, put the step back: ${input.talk.handBack}`, "Then end your reply with what you finished and what is left. A new attempt gets that text and the answer.", "Read the messages once more right before you finish: nothing can reach you after that.", "If you are not allowed to run these commands, do without them: decide what you safely can and say so in your summary, or finish with FAILED and the decision you need.");
+    }
   }
   if (input.finish) {
     lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", "Then end your reply with the same short summary.");
@@ -10256,14 +10260,15 @@ function mshCommand(args = "", graph = graphName(), root) {
 function talkCommands(task, target = {}, leadSleeps = false) {
   if (!task.claim)
     return null;
-  const cmd = (args) => target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
+  const cmd = (args) => target.inherited ? mshCommand(args, "") : target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
   const claim = `--claim ${task.claim}`;
   const wait = leadSleeps ? "--hand-back" : "--wait";
   return {
     ask: cmd(`ask lead "..." ${claim} ${wait}`),
     askUser: cmd(`ask user "..." --context "..." --option "..." --option "..." --recommend 1 ${claim} ${wait}`),
     tell: cmd(`tell lead "..." ${claim}`),
-    inbox: cmd(`inbox ${claim}`)
+    inbox: cmd(`inbox ${claim}`),
+    handBack: cmd(`hand-back ${task.id} ${claim}`)
   };
 }
 function finishCommands(task, target = {}) {
@@ -11206,14 +11211,13 @@ var detailOf = ({ context, options, recommended }) => ({
   ...options?.length ? { options } : {},
   ...recommended !== void 0 ? { recommended } : {}
 });
-var holds = (nodes, id, token) => {
-  const ns = id === void 0 ? void 0 : nodes.get(id);
-  return ns?.status === "claimed" && ns.claimToken === token;
-};
-var isWorker = (ns) => ns?.status === "claimed" && (ns.claimClient !== void 0 || ns.claimedBy !== void 0);
+var holds = (nodes, id, token) => id !== void 0 && token !== void 0 && activeToken(nodes.get(id)) === token;
+var isWorker = (ns) => ns?.status === "claimed" ? ns.claimClient !== void 0 || ns.claimedBy !== void 0 : activeToken(ns) !== void 0;
 var MessageLog = class {
   messages = [];
-  /** 배정(token)이 시작된 이벤트 위치. */
+  /** 노드마다 도는 헤드리스 실행의 token. */
+  runs = /* @__PURE__ */ new Map();
+  /** 배정이나 헤드리스 실행(token)이 시작된 이벤트 위치. */
   claimedAt = /* @__PURE__ */ new Map();
   /** 지금까지 쓴 번호. 계획을 바꿔도 이어 간다: 지난 계획의 질문에 늦게 온 답이 새 질문에 붙지 않게. */
   count = 0;
@@ -11223,15 +11227,36 @@ var MessageLog = class {
       case "plan":
         this.messages = [];
         this.claimedAt.clear();
+        this.runs.clear();
         return;
       case "claim":
         if (holds(nodes, e.id, e.token))
           this.claimedAt.set(e.token, index);
         break;
+      case "start":
+        if (!holds(nodes, e.id, e.token))
+          break;
+        this.claimedAt.set(e.token, index);
+        this.runs.set(e.id, e.token);
+        break;
+      case "finish": {
+        const token = this.runs.get(e.id);
+        if (token === void 0 || nodes.get(e.id)?.status === "running")
+          break;
+        this.runs.delete(e.id);
+        if (nodes.get(e.id)?.status !== "succeeded")
+          break;
+        for (const m of this.messages) {
+          if (m.question || !m.to?.includes(e.id) || m.index < this.claimedAt.get(token) || m.seen.has(token))
+            continue;
+          Object.assign(m, { forLead: true, leadIndex: index, missedBy: [...m.missedBy ?? [], e.id] });
+        }
+        break;
+      }
       case "message": {
         this.count++;
         const asked = e.question && e.to?.length === 1 ? nodes.get(e.to[0]) : void 0;
-        const toToken = isWorker(asked) ? asked.claimToken : void 0;
+        const toToken = isWorker(asked) ? activeToken(asked) : void 0;
         const forLead = !e.to || e.question === true && toToken === void 0;
         this.messages.push({
           id: e.message,
@@ -11285,19 +11310,24 @@ var MessageLog = class {
     return this.messages.find((m) => m.id === id);
   }
 };
-var waiting = (ns) => ns?.status === "ready" || ns?.status === "pending";
+var waiting = (ns) => ns?.status === "ready" || ns?.status === "pending" || ns?.handedBack === true;
 function awaitsAnswer(state, id) {
   return state.messages.some((m) => m.open && m.handedBack && m.from === id);
 }
 
 // packages/core/dist/state.js
+function activeToken(ns) {
+  if (ns?.status === "claimed")
+    return ns.claimToken;
+  return ns?.status === "running" && !ns.handedBack ? ns.runToken : void 0;
+}
 function holderOf(ns) {
   if (ns.status !== "claimed")
     return void 0;
   return ns.claimedBy ?? (ns.claimClient ? `${ns.claimClient} subagent` : void 0);
 }
 function publicNodeState(ns) {
-  const { claimToken: _token, stagedPlan: _plan, claimDeps: _deps, ...rest } = ns;
+  const { claimToken: _token, runToken: _run, stagedPlan: _plan, claimDeps: _deps, ...rest } = ns;
   return rest;
 }
 var OK = /* @__PURE__ */ new Set(["succeeded", "cached", "skipped"]);
@@ -11364,7 +11394,9 @@ function deriveState(events, observe, observeFrom = 0) {
     const extra = { ...force ? { force: true } : {}, ...note ? { note } : {} };
     if (prev?.status !== "running")
       return { status: "pending", ...extra };
-    return { ...prev, ...extra, stale: true, ...force || note ? { restart: true } : {} };
+    if (force || note)
+      return { ...prev, ...extra, stale: true, restart: true, runToken: void 0, handedBack: void 0 };
+    return { ...prev, ...extra, stale: true };
   };
   const unfinishedRerun = (ns) => !!ns?.force && (ns.status === "pending" || ns.status === "ready" || ns.status === "claimed");
   const countAttempt = (id, costUsd = 0) => {
@@ -11487,6 +11519,8 @@ function deriveState(events, observe, observeFrom = 0) {
     if (e.type === "release") {
       for (const id of e.ids) {
         const ns2 = nodes.get(id);
+        if (ns2?.runToken !== void 0 && activeToken(ns2) === e.tokens?.[id])
+          ns2.handedBack = true;
         if (ns2?.status !== "claimed")
           continue;
         if (e.tokens && e.tokens[id] !== ns2.claimToken)
@@ -11526,7 +11560,7 @@ function deriveState(events, observe, observeFrom = 0) {
           ns.checkpoint = e.to;
         break;
       case "start":
-        Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts });
+        Object.assign(ns, { status: "running", key: e.key, startedAt: e.ts, ...e.token ? { runToken: e.token } : {} });
         return e.id;
       case "ready":
         if (ns.status !== "pending")
@@ -11590,12 +11624,17 @@ function deriveState(events, observe, observeFrom = 0) {
           else
             asks.delete(e.id);
         }
+        if (ns.handedBack) {
+          nodes.set(e.id, requeue(void 0, true, [ns.note, e.summary].filter(Boolean).join("\n\n")));
+          break;
+        }
         if (ns.stale) {
           const retryFresh = ns.restart === true || ns.force === true && e.status !== "succeeded";
           nodes.set(e.id, requeue(void 0, retryFresh, retryFresh ? ns.note : void 0));
           break;
         }
         delete ns.force;
+        delete ns.runToken;
         Object.assign(ns, {
           status: e.status,
           key: e.key ?? ns.key,
@@ -11707,7 +11746,7 @@ function launchable(state) {
   if (!graph)
     return [];
   return Object.keys(graph.nodes).filter((id) => {
-    if (nodes.get(id)?.status !== "pending")
+    if (nodes.get(id)?.status !== "pending" || awaitsAnswer(state, id))
       return false;
     return (graph.nodes[id].needs ?? []).every((dep) => isDepSatisfied(graph, nodes, dep));
   });
@@ -11770,6 +11809,9 @@ function held(state, id, token) {
   const ns = state.nodes.get(id);
   if (ns.status === "claimed" && ns.claimToken === token)
     return ns;
+  if (ns.status === "running" && ns.runToken === token) {
+    throw new Refusal("not-yours", `msh records the result of ${id} itself when your reply ends, so there is nothing to run. Nothing was recorded; end your reply with DONE or FAILED: <reason>.`);
+  }
   const now = ns.status === "claimed" ? "it was handed to someone else" : `it is now ${ns.status}`;
   throw new Refusal("not-yours", `node ${id} is no longer assigned to you (your claim expired, was released or taken over, and ${now}). Nothing was recorded; stop working on it.`);
 }
@@ -11829,6 +11871,11 @@ function decide(state, cmd) {
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id).claimToken ?? ""]));
       return [{ type: "release", ids, reason: cmd.reason, tokens }];
     }
+    case "yield": {
+      if (activeToken(state.nodes.get(cmd.id)) !== cmd.token)
+        held(state, cmd.id, cmd.token);
+      return [{ type: "release", ids: [cmd.id], reason: cmd.reason, tokens: { [cmd.id]: cmd.token } }];
+    }
     case "stage": {
       held(state, cmd.id, cmd.token);
       return [{ type: "stage", id: cmd.id, token: cmd.token, to: cmd.to, plan: cmd.plan }];
@@ -11880,10 +11927,12 @@ var TEXT_LIMIT = 8e3;
 var OPTIONS_MAX = 6;
 var OPTION_LIMIT = 300;
 function senderOf(state, token) {
-  const id = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimToken === token)?.[0];
+  const id = [...state.nodes].find(([, ns]) => activeToken(ns) === token)?.[0];
+  if (!id && [...state.nodes.values()].some((ns) => ns.handedBack && ns.runToken === token)) {
+    throw new Refusal("not-yours", "you already put this step back. Nothing was recorded; end your reply now.");
+  }
   if (!id)
     throw new Refusal("not-yours", "you no longer hold this step (it was finished, released or taken over). Nothing was recorded; stop working on it.");
-  held(state, id, token);
   return { id, token };
 }
 var workers = (state) => [...state.nodes].filter(([, ns]) => isWorker(ns)).map(([id]) => id);
@@ -11952,7 +12001,7 @@ function sendMessage(store, target, text3, opts = {}) {
     if (opts.handBack)
       handBack(store, from.token);
     const m = deriveState(store.events()).messages.find((x) => x.id === id);
-    return { id, to: to ?? [target], forLead: m.forLead };
+    return { id, to: to ?? [target], forLead: m.forLead, headless: (to ?? []).filter((n) => state.nodes.get(n)?.status === "running") };
   });
 }
 function handBack(store, token, id) {
@@ -11962,11 +12011,12 @@ function handBack(store, token, id) {
     if (id !== void 0 && id !== me2.id)
       throw new Refusal("not-yours", `this claim is for ${me2.id}, not ${id}. Nothing was recorded.`);
     const open = state.messages.filter((m) => m.open && m.fromToken === token);
+    const end = state.nodes.get(me2.id).status === "running" ? "end your reply with DONE or FAILED: <reason>" : `end the step with ${mshCommand("done")} or ${mshCommand("fail")}`;
     if (open.length === 0)
-      throw new Error(`${me2.id} has no open question. Ask one first, or end the step with ${mshCommand("done")} or ${mshCommand("fail")}`);
+      throw new Error(`${me2.id} has no open question. Ask one first, or ${end}`);
     for (const m of open)
       store.append({ type: "hand-back", message: m.id, token });
-    transition(store, { type: "revoke", claims: [{ id: me2.id, claim: token }], reason: "waiting for an answer" });
+    transition(store, { type: "yield", id: me2.id, token, reason: "waiting for an answer" });
     return me2;
   });
 }
@@ -11985,7 +12035,8 @@ function answerMessage(store, id, text3, token, via) {
     if (me2 && m.toToken !== me2.token)
       throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
     store.append({ type: "answer", message: id, text: text3, ...me2 ? { by: me2.id } : {}, ...via ? { via } : {} });
-    return { asker: m.from, handedBack: m.handedBack === true };
+    const headless = activeToken(state.nodes.get(m.from)) === m.fromToken && state.nodes.get(m.from).status === "running";
+    return { asker: m.from, handedBack: m.handedBack === true, ...headless ? { headless } : {} };
   });
 }
 function unread(state, me2) {
@@ -12042,12 +12093,13 @@ Answer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}`];
 function leadMessages(state, since = Infinity, graph) {
   return state.messages.filter((m) => m.forLead && (m.question ? m.open : m.index >= since)).map((m) => ({
     id: m.id,
-    from: m.from,
+    from: m.from ?? LEAD,
     question: m.question,
     text: m.text,
     ...m.user ? { user: true } : {},
     ...detailOf(m),
-    ...m.to ? { to: m.to[0] } : {},
+    ...m.to && m.question ? { to: m.to[0] } : {},
+    ...m.missedBy ? { missedBy: m.missedBy } : {},
     ...m.handedBack ? { handedBack: true } : {},
     ...m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}
   }));
@@ -12079,10 +12131,18 @@ import { hostname as hostname2 } from "node:os";
 
 // packages/core/dist/dir-lock.js
 import { randomUUID as randomUUID3 } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync as readlinkSync2, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { hostname } from "node:os";
 import { dirname as dirname3, join as join3 } from "node:path";
 var HELD = /* @__PURE__ */ new Set();
+function pidNamespace() {
+  try {
+    return process.platform === "linux" ? readlinkSync2("/proc/self/ns/pid") : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var samePids = (owner) => owner.host === hostname() && (owner.pidNs === void 0 || owner.pidNs === pidNamespace());
 var OWNERLESS_STALE_MS = 1e4;
 function readOwner(lock) {
   try {
@@ -12119,7 +12179,7 @@ var ageOf = (dir2) => {
   }
 };
 function acquire(lock) {
-  const me2 = { pid: process.pid, host: hostname(), id: randomUUID3() };
+  const me2 = { pid: process.pid, host: hostname(), pidNs: pidNamespace(), id: randomUUID3() };
   const tmp = `${lock}.${me2.id}.tmp`;
   mkdirSync(tmp, { recursive: true });
   writeFileSync2(join3(tmp, "owner.json"), JSON.stringify(me2));
@@ -12155,7 +12215,7 @@ function staleOwner(lock) {
   const owner = readOwner(lock);
   if (!owner)
     return ageOf(lock) > OWNERLESS_STALE_MS ? { owner } : void 0;
-  if (owner.host !== hostname())
+  if (!samePids(owner))
     return void 0;
   return pidAlive(owner.pid) ? void 0 : { owner };
 }
@@ -12215,7 +12275,7 @@ function unlockDirs(paths) {
     if (!existsSync(lock))
       continue;
     const owner = readOwner(lock);
-    if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
+    if (owner && samePids(owner) && pidAlive(owner.pid)) {
       throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
     }
     if (!owner && ageOf(lock) <= OWNERLESS_STALE_MS)
@@ -14970,6 +15030,7 @@ function execCommand(store, id, node, key, exec) {
         } else {
           summary = summarizeFile(logPath, exitCode, node.report);
         }
+        const report2 = summary;
         if (note)
           summary = `${note}
 ${summary}`;
@@ -14989,6 +15050,21 @@ ${summary}`;
         store.withLock(() => {
           const now = deriveState(store.events());
           const ns = now.nodes.get(id);
+          if (!stopped && isCurrentRun(now, id, key) && ns.handedBack) {
+            let kept;
+            try {
+              kept = exec.worktree && preserveWork(store, exec.worktree.path, exec.worktree.share);
+            } catch {
+            }
+            const files2 = kept ? `
+Its file changes are not in the tree. They are kept as commit ${kept.slice(0, 10)}.` : "";
+            const left = exec.worktree ? retire(store, id, exec.worktree) : "";
+            const text3 = `The previous attempt put this step back to wait for an answer (see the messages about this step).${files2}${left}
+What it reported:
+${report2}`;
+            store.append({ type: "finish", id, status: "failed", handedBack: true, key, exitCode, summary: limitSummary(text3), ...cost(costUsd) });
+            return;
+          }
           if (stopped || !isCurrentRun(now, id, key) || ns.stale && exec.worktree) {
             const left = exec.worktree ? retire(store, id, exec.worktree) : "";
             const why = stopped ? `stopped: ${stopped}` : "discarded: the node changed while running";
@@ -15254,10 +15330,13 @@ ${summary}`;
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
         const owner = { run: id, attempt: randomUUID11() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
-        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev })) {
+        const token = randomUUID11();
+        if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev, token })) {
           progressed = true;
           break;
         }
+        const messages = briefing(deriveState(store.events()), id);
+        const elsewhere = node.env?.MSHR_ROOT !== void 0 || node.env?.MSHR_GRAPH !== void 0;
         const promptFile = join15(store.runDir(id), "prompt.md");
         writeFileSync8(promptFile, buildPrompt({
           id,
@@ -15265,6 +15344,8 @@ ${summary}`;
           upstream,
           upstreamPath: join15(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
+          messages,
+          talk: { ...talkCommands({ id, claim: token }, elsewhere ? { root: store.root, graph: store.graph } : { inherited: true }), leadSleeps: false },
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : void 0,
           cwd: resolve7(wtPath ?? store.root, node.cwd ?? "."),
           ...resultSpec(node) ? { result: { describe: resultSpec(node), path: resultFile(store, id) } } : {}
@@ -15301,7 +15382,15 @@ ${r.message}`;
           worktree,
           command: runner.command,
           stdinFile: promptFile,
-          env: { MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id) },
+          env: {
+            ...opts.agentEnv,
+            MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root,
+            MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main",
+            MSHR_PROMPT_FILE: promptFile,
+            MSHR_NODE: id,
+            ...runner.modelEnv,
+            ...dataEnv(store, state, id)
+          },
           agent: true,
           onFail: onFail(id, node),
           onStop: (stop) => stops.set(id, { key, agent: true, stop })
@@ -16207,7 +16296,7 @@ function mapSnapshot(events, graphName2, now = Date.now()) {
     if (e.type === "budget")
       reachedAt ??= t;
     for (const { id, from, to } of changes) {
-      const result = e.type === "finish" && e.id === id ? { status: e.status, summary: clip2(e.summary, nodeKind(specs.get(id))), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
+      const result = e.type === "finish" && e.id === id ? { status: e.handedBack ? "stopped" : e.status, summary: clip2(e.summary, nodeKind(specs.get(id))), ...e.costUsd ? { costUsd: e.costUsd } : {} } : void 0;
       const s = from && LIVE[from] ? open(id) : void 0;
       if (s?.kind === "wait") {
         s.end = t;
@@ -16860,6 +16949,7 @@ function diagnoseGraph(store) {
 
 // packages/cli/dist/input.js
 import { readFileSync as readFileSync17 } from "node:fs";
+import { sep as sep3 } from "node:path";
 var USAGE_EXIT = 2;
 var UsageError = class extends Error {
 };
@@ -16873,6 +16963,7 @@ function missingGraphMessage(root, name, source) {
   }
   return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
 }
+var inHeadlessRun = (store) => process.env.MSHR_PROMPT_FILE?.startsWith(store.dir + sep3) === true;
 function readInput(file5) {
   return readFileSync17(file5 === "-" ? 0 : file5, "utf8");
 }
@@ -19023,6 +19114,10 @@ function renderStatus(state, events, graph) {
   const cost2 = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
   const header = `${state.nodes.size} node${state.nodes.size === 1 ? "" : "s"}: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}${cost2 > 0 ? ` \xB7 agent cost $${cost2.toFixed(2)}` : ""}`;
   const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
+  const asking = (id) => {
+    const on2 = state.messages.filter((m) => m.open && m.from === id).map(waitsOn);
+    return on2.length ? `waiting for an answer from ${[...new Set(on2)].map((w2) => w2 === "lead" || w2 === "user" ? `the ${w2}` : w2).join(", ")}` : "";
+  };
   const rows = [...state.nodes].map(([id, ns]) => {
     const node = state.graph.nodes[id];
     const title = node.title ? oneLine(node.title) : "";
@@ -19032,12 +19127,13 @@ function renderStatus(state, events, graph) {
       detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       let who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph, node)) : "";
-      const asked = state.messages.filter((m) => m.open && m.from === id);
-      if (asked.length)
-        who += `${who ? ", " : ""}waiting for an answer from ${[...new Set(asked.map((m) => waitsOn(m) === "lead" ? "the lead" : waitsOn(m) === "user" ? "the user" : waitsOn(m)))].join(", ")}`;
+      if (asking(id))
+        who += `${who ? ", " : ""}${asking(id)}`;
       detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");
     } else if (ns.status === "running" && ns.startedAt)
-      detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
+      detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1e3)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}${asking(id) ? `, ${asking(id)}` : ""}`;
+    else if (ns.status === "pending")
+      detail = asking(id);
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
@@ -19052,6 +19148,8 @@ function renderStatus(state, events, graph) {
   return [header, ...stopped, ...budget ? [budget] : [], ...rows, ...reshapeFailures, ...pendingApprovals(state, graph).flatMap(renderApproval), ...leadMessages(state, Infinity, graph).flatMap(renderLeadMessage)].join("\n");
 }
 function renderLeadMessage(m) {
+  if (m.missedBy)
+    return [`${m.missedBy.join(", ")} ended without reading this message from ${m.from === "lead" ? "you" : m.from} (${m.id}): ${m.text}`];
   if (!m.question)
     return [`message from ${m.from} (${m.id}): ${m.text}`];
   const why = m.user ? "ask the user this, then pass on what they answered" : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
@@ -19068,7 +19166,7 @@ function renderUserReply(r) {
   ${r.node} reads it with msh inbox. ${LATE_ANSWER}`;
 }
 var LATE_ANSWER = "If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer.";
-var workerCommand = (store, args) => mshCommand(args, store.graph ?? "main", store.root);
+var workerCommand = (store, args) => inHeadlessRun(store) && process.env.MSHR_ROOT ? mshCommand(args, "") : mshCommand(args, store.graph ?? "main", store.root);
 function renderInbox(store, box, claim) {
   const lines = [];
   for (const m of [...box.items, ...box.unanswered]) {
@@ -20365,11 +20463,13 @@ import { readFileSync as readFileSync23 } from "node:fs";
 // packages/cli/dist/commands-talk.js
 import { setTimeout as sleep5 } from "node:timers/promises";
 var body = ({ rest, fileText }) => (fileText() ?? rest.slice(1).join(" ")).trim();
-function claimOf2({ values, command }) {
+function claimOf2({ values, command }, store) {
   if (values.claim === "")
     throw new UsageError("--claim needs the token from your task");
   if (values.claim === void 0 && process.env.MSHR_MEMBER)
     throw new UsageError(`${mshCommand(command)} from a member needs --claim <token> of the task it holds`);
+  if (values.claim === void 0 && inHeadlessRun(store))
+    throw new UsageError(`msh ${command} from a step needs --claim <token>, as in the commands of your prompt`);
   return values.claim;
 }
 function detailFrom({ context, option, recommend }) {
@@ -20394,12 +20494,12 @@ async function waitInbox(store, claim, seconds, out) {
   out(text3, box);
   return 0;
 }
-var handedBack = (id) => `${id} is back in the graph and will be handed out again with the answer. Stop here: do not run msh done, and say in your reply what you finished and what is left.`;
+var handedBack = (id) => `${id} goes back to the graph and starts again once there is an answer. Stop here: do not run msh done, and say in your reply what you finished and what is left.`;
 var askFromStep = async (context) => {
   const { rest, values, out, requireStore: requireStore2 } = context;
   const store = requireStore2();
   const text3 = body(context);
-  const claim = claimOf2(context);
+  const claim = claimOf2(context, store);
   if (!rest[0] || !text3 || !claim) {
     throw new UsageError(`usage: ${mshCommand("ask")} lead|user|<step> "question"|--file f --claim <token> [--context "..."] [--option "..."]... [--recommend n] [--wait | --hand-back], or ${mshCommand("ask")} --role <r> "question" [--as me] [--wait]`);
   }
@@ -20426,26 +20526,31 @@ var talkCommandHandlers = {
     const text3 = body(context);
     if (!rest[0] || !text3)
       throw new UsageError(`usage: ${mshCommand("tell")} lead|all|<step> "text"|--file f [--claim <token>]`);
-    const sent = sendMessage(requireStore2(), rest[0], text3, { token: claimOf2(context) });
-    out(`told ${sent.to.join(", ")} (${sent.id}). ${sent.forLead ? "msh wait shows it to the lead." : "It is read at the next msh inbox, or before msh done at the latest."}`, sent);
+    const store = requireStore2();
+    const sent = sendMessage(store, rest[0], text3, { token: claimOf2(context, store) });
+    const missed = sent.headless.length ? ` If ${sent.headless.join(" or ")} ends without reading it, msh wait tells the lead.` : "";
+    out(`told ${sent.to.join(", ")} (${sent.id}). ${sent.forLead ? "msh wait shows it to the lead." : `It is read at the next msh inbox, or before msh done at the latest.${missed}`}`, sent);
     return 0;
   },
   answer(context) {
-    const { rest, out, requireStore: requireStore2 } = context;
+    const { rest, out, requireStore: requireStore2, startWorker } = context;
     const id = rest[0];
     const text3 = body(context);
     if (!id || !text3)
       throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token>]`);
-    const claim = claimOf2(context);
-    const r = answerMessage(requireStore2(), id, text3, claim);
-    const next = claim !== void 0 ? "" : r.handedBack ? ` ${r.asker} can be handed out again and its next worker gets the answer. next: ${mshCommand("wait")}` : ` ${LATE_ANSWER} next: ${mshCommand("wait")}`;
+    const store = requireStore2();
+    const claim = claimOf2(context, store);
+    const r = answerMessage(store, id, text3, claim);
+    if (!inHeadlessRun(store))
+      startWorker(store, currentPlan(store.events())?.id);
+    const next = claim !== void 0 ? "" : r.handedBack ? ` ${r.asker} can start again and its next worker gets the answer. next: ${mshCommand("wait")}` : r.headless ? ` It is still running and reads the answer with msh inbox. next: ${mshCommand("wait")}` : ` ${LATE_ANSWER} next: ${mshCommand("wait")}`;
     out(`answered ${r.asker}'s question ${id}.${next}`, { ok: true, ...r });
     return 0;
   },
   async inbox(context) {
     const { values, out, requireStore: requireStore2 } = context;
     const store = requireStore2();
-    const claim = claimOf2(context);
+    const claim = claimOf2(context, store);
     if (claim !== void 0) {
       if (values.wait)
         return waitInbox(store, claim, waitSeconds(values), out);
@@ -20472,7 +20577,7 @@ var talkCommandHandlers = {
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync9, writeFileSync as writeFileSync11 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { basename as basename6, dirname as dirname8, join as join28, resolve as resolve12 } from "node:path";
+import { basename as basename6, delimiter, dirname as dirname8, join as join28, resolve as resolve12 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -20965,8 +21070,8 @@ async function membersUp(store, opts) {
           MSHR_SESSION: who.session,
           MSHR_ROOT: store.root,
           ...store.graph ? { MSHR_GRAPH: store.graph } : {},
-          // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
-          PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`
+          // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다.
+          ...mshOnPath(store)
         }
       });
     },
@@ -21027,6 +21132,7 @@ function orgView(store) {
     lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
+var mshOnPath = (store) => ({ PATH: `${mshShimDir(store)}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}` });
 function mshShimDir(store) {
   const dir2 = join28(store.dir, "bin");
   mkdirSync9(dir2, { recursive: true });
@@ -21255,7 +21361,7 @@ function recordAnswer(approved) {
     if (!values.ask || !text3) {
       throw new UsageError(`usage: ${mshCommand(command)} <id> --ask <ask id> ${approved ? "--answer" : "--reason"} "<what the user said>"|--file f (${mshCommand("status")} prints the exact command)`);
     }
-    if (process.env.MSHR_MEMBER)
+    if (process.env.MSHR_MEMBER || inHeadlessRun(store))
       throw new UsageError(`only the lead records the user's answer; tell the lead what ${id} needs`);
     const plan = currentPlan(store.events())?.id;
     const r = answerApproval(store, id, { ask: values.ask, approved, text: text3 });
@@ -21838,7 +21944,7 @@ var graphCommands = {
       throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
     const { planId: plan, wasRunning, held: held2 } = run;
     if (values.foreground) {
-      const signal = await workerMain(store, {}, plan);
+      const signal = await workerMain(store, { agentEnv: mshOnPath(store) }, plan);
       const events = store.events();
       const state = deriveState(events);
       if (values.strict) {
@@ -21863,7 +21969,7 @@ var graphCommands = {
       throw new UsageError("__worker needs a valid plan ID");
     const store = requireStore2();
     const ads = await memberAdapters(store);
-    const signal = await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
+    const signal = await workerMain(store, { agentEnv: mshOnPath(store), onTick: () => throttledReconcile(store, ads) }, rest[0]);
     return signal ? signalExit(signal) : 0;
   },
   async stop({ rest, out, requireStore: requireStore2 }) {

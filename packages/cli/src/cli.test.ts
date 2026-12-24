@@ -57,6 +57,38 @@ describe("msh", () => {
     expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
+  it("lets a headless agent ask, wait and put its step back with the commands in its prompt", () => {
+    // 프롬프트에 적힌 명령을 그대로 셸에서 부르는 가짜 에이전트. 두 번째 시도는 받은 답을 말한다.
+    writeFileSync(join(dir, "agent.mjs"), `
+      import { execSync } from "node:child_process";
+      import { readFileSync } from "node:fs";
+      const prompt = readFileSync(process.env.MSHR_PROMPT_FILE, "utf8");
+      const line = (start) => prompt.split("\\n").find((l) => l.startsWith(start)).slice(start.length);
+      const sh = (cmd) => execSync(cmd, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], cwd: "/" });
+      const refused = (cmd) => { try { sh(cmd); return "ran"; } catch (e) { return e.stderr.trim(); } };
+      if (prompt.includes("Answer from the lead: blue")) console.log("used blue\\nDONE");
+      else {
+        const heard = sh(line("- ask the lead: ").replace("...", "v1 or v2?"));
+        console.log(refused('msh tell lead "no claim"'));
+        console.log(refused('msh approve x --ask y --answer z'));
+        sh(line("- ask the lead: ").replace("...", "red or blue?").replace("--wait", "--hand-back"));
+        console.log(heard.trim() + "\\nDONE");
+      }`);
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nrunner: fake\nrunners: { fake: "${process.execPath} agent.mjs" }\nnodes:\n  a: { agent: paint }\n`);
+    msh("plan");
+    msh("run");
+    const first = json("wait", "--timeout", "20");
+    expect(first).toMatchObject({ reason: "message", messages: [{ id: "m1", text: "v1 or v2?" }] });
+    expect(msh("status")).toMatch(/a +running .*waiting for an answer from the lead/);
+    expect(msh("answer", "m1", "v2")).toContain("still running");
+    expect(json("wait", "--timeout", "20").messages).toMatchObject([{ id: "m2", text: "red or blue?" }]);
+    expect(msh("answer", "m2", "blue")).toContain("can start again");
+    expect(json("wait", "--timeout", "20").reason).toBe("done");
+    expect(json("status").nodes.a).toMatchObject({ status: "succeeded", summary: "used blue" });
+    const prompt = readFileSync(join(dir, ".mshr", "runs", "a", "prompt.md"), "utf8");
+    for (const text of ["(m1):\nv2", "needs --claim <token>", "only the lead records"]) expect(prompt).toContain(text);
+  }, 30_000);
+
   it("asks the user through an approval node and records the answer", () => {
     msh("add", "ok", "--approve", "Merge PR 12?");
     msh("add", "merge", "--run", "echo merged", "--needs", "ok");

@@ -1,3 +1,4 @@
+import { inHeadlessRun } from "./input.js";
 import { budgetUse, describeBudget, finishCommands, holderOf, leadMessages, mshCommand, waitsOn, type Inbox, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
@@ -60,6 +61,10 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
   const cost = [...state.nodes.values()].reduce((sum, ns) => sum + (ns.totalCostUsd ?? 0), 0);
   const header = `${state.nodes.size} node${state.nodes.size === 1 ? "" : "s"}: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}${cost > 0 ? ` · agent cost $${cost.toFixed(2)}` : ""}`;
   const width = Math.max(...[...state.nodes.keys()].map((id) => id.length));
+  const asking = (id: string): string => {
+    const on = state.messages.filter((m) => m.open && m.from === id).map(waitsOn);
+    return on.length ? `waiting for an answer from ${[...new Set(on)].map((w) => (w === "lead" || w === "user" ? `the ${w}` : w)).join(", ")}` : "";
+  };
   const rows = [...state.nodes].map(([id, ns]) => {
     const node = state.graph!.nodes[id]!;
     // id는 명령에 넣는 이름이라 늘 첫 칸에 두고, 사람이 읽는 title은 상태 뒤에 붙인다.
@@ -71,11 +76,11 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
       let who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
       // 지시문이나 물음은 title이 없을 때만 이름을 대신한다.
-      const asked = state.messages.filter((m) => m.open && m.from === id);
-      if (asked.length) who += `${who ? ", " : ""}waiting for an answer from ${[...new Set(asked.map((m) => waitsOn(m) === "lead" ? "the lead" : waitsOn(m) === "user" ? "the user" : waitsOn(m)))].join(", ")}`;
+      if (asking(id)) who += `${who ? ", " : ""}${asking(id)}`;
       detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");
     }
-    else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}`;
+    else if (ns.status === "running" && ns.startedAt) detail = `${Math.round((Date.now() - Date.parse(ns.startedAt)) / 1000)}s${node.timeout ? ` (timeout ${node.timeout}s)` : ""}${asking(id) ? `, ${asking(id)}` : ""}`;
+    else if (ns.status === "pending") detail = asking(id);
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
@@ -92,6 +97,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
 
 /** 에이전트가 리드에게 한 말. */
 export function renderLeadMessage(m: LeadMessage): string[] {
+  if (m.missedBy) return [`${m.missedBy.join(", ")} ended without reading this message from ${m.from === "lead" ? "you" : m.from} (${m.id}): ${m.text}`];
   if (!m.question) return [`message from ${m.from} (${m.id}): ${m.text}`];
   const why = m.user ? "ask the user this, then pass on what they answered"
     : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
@@ -111,8 +117,12 @@ export function renderUserReply(r: UserReplyNews): string {
 /** 답이 왔을 때 물어본 작업자가 이미 끝나 있을 수 있다. */
 export const LATE_ANSWER = "If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer.";
 
-/** 작업자에게 보여 줄 명령. 작업자의 셸은 다른 폴더나 다른 MSHR_GRAPH에 있을 수 있어 -C와 -g를 박는다. */
-export const workerCommand = (store: Store, args: string) => mshCommand(args, store.graph ?? "main", store.root);
+/**
+ * 작업자에게 보여 줄 명령. 작업자의 셸은 다른 폴더나 다른 MSHR_GRAPH에 있을 수 있어 -C와 -g를 박는다.
+ * 헤드리스 실행이 -C 없이 불렀으면 환경으로 대상을 받은 것이므로, 프롬프트의 명령과 같은 모양(러너가 허용한 앞부분)으로 보인다.
+ */
+export const workerCommand = (store: Store, args: string) =>
+  inHeadlessRun(store) && process.env.MSHR_ROOT ? mshCommand(args, "") : mshCommand(args, store.graph ?? "main", store.root);
 
 /** 서브에이전트의 msh inbox. claim: 답 명령에 넣을 배정. */
 export function renderInbox(store: Store, box: Inbox, claim: string): string {

@@ -2,7 +2,7 @@ import { descendants } from "./graph.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import type { Event } from "./events.js";
-import { deriveState, type GraphState, type NodeState } from "./state.js";
+import { activeToken, deriveState, type GraphState, type NodeState } from "./state.js";
 import type { Store } from "./store.js";
 import type { ApplyPlan } from "./worktree.js";
 
@@ -13,6 +13,7 @@ import type { ApplyPlan } from "./worktree.js";
  *   ready              --claim-->     claimed    (새 token)
  *   ready|failed|claimed --takeover--> claimed   (리드, 새 token, 이전 배정은 끝남)
  *   claimed            --revoke-->    ready      (msh release, 멤버 종료, 재배정: 잠금 안에서 본 token으로)
+ *   claimed            --yield-->     ready      (msh hand-back, 같은 token. 도는 헤드리스 실행이면 끝날 때 pending)
  *   claimed            --stage-->     claimed    (반영 예정 커밋과 반영 계획 기록, 같은 token)
  *   claimed            --applied-->   claimed    (반영 확인 체크포인트, 같은 token, stage한 커밋)
  *   claimed            --finish-->    succeeded  (같은 token, 반영 예정이 모두 확인됐을 때. 예전 형식의 멤버 배정은 거절)
@@ -39,6 +40,8 @@ export type Command =
   | { type: "revoke"; ids: string[]; reason: string }
   | { type: "revoke"; claims: { id: string; claim: string }[]; reason: string }
   | { type: "revoke"; session: string; reason: string }
+  /** 하던 쪽이 답을 기다리려고 작업을 스스로 돌려놓는다. 배정이면 바로, 헤드리스 실행이면 그 실행이 끝날 때 돌아간다. */
+  | { type: "yield"; id: string; token: string; reason: string }
   | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   | { type: "applied"; id: string; token: string; to: string }
   | {
@@ -69,6 +72,9 @@ export function held(state: GraphState, id: string, token: string): NodeState {
   if (!isAgent(state, id)) throw new Refusal("not-agent", `not an agent node: ${id}`);
   const ns = state.nodes.get(id)!;
   if (ns.status === "claimed" && ns.claimToken === token) return ns;
+  if (ns.status === "running" && ns.runToken === token) {
+    throw new Refusal("not-yours", `msh records the result of ${id} itself when your reply ends, so there is nothing to run. Nothing was recorded; end your reply with DONE or FAILED: <reason>.`);
+  }
   const now = ns.status === "claimed" ? "it was handed to someone else" : `it is now ${ns.status}`;
   throw new Refusal(
     "not-yours",
@@ -139,6 +145,10 @@ export function decide(state: GraphState, cmd: Command): Event[] {
       if (ids.length === 0) return [];
       const tokens = Object.fromEntries(ids.map((id) => [id, state.nodes.get(id)!.claimToken ?? ""]));
       return [{ type: "release", ids, reason: cmd.reason, tokens }];
+    }
+    case "yield": {
+      if (activeToken(state.nodes.get(cmd.id)) !== cmd.token) held(state, cmd.id, cmd.token);
+      return [{ type: "release", ids: [cmd.id], reason: cmd.reason, tokens: { [cmd.id]: cmd.token } }];
     }
     case "stage": {
       held(state, cmd.id, cmd.token);

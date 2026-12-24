@@ -1,8 +1,8 @@
-import { held, Refusal, transition } from "./assign.js";
+import { Refusal, transition } from "./assign.js";
 import { mshCommand } from "./commands.js";
 import type { QuestionDetail, ReplyVia } from "./events.js";
 import { detailOf, isWorker, type Message } from "./message-log.js";
-import { deriveState, isTerminal, type GraphState } from "./state.js";
+import { activeToken, deriveState, isTerminal, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 
 /**
@@ -10,6 +10,7 @@ import type { Store } from "./store.js";
  * 사용자가 정할 일은 USER에게 묻는다. 리드가 사용자에게 물어 그 답을 전하거나, 사용자가 지도 화면에서 직접 답한다 (user-reply.ts).
  *
  * msh는 일하는 에이전트를 깨울 수 없다. 그래서 받는 쪽은 스스로 msh inbox로 읽고, 읽지 않은 말이 있으면 msh done이 한 번 막는다.
+ * 헤드리스 러너의 에이전트도 도는 동안 같은 방법으로 말한다. msh done이 없으므로 읽지 않고 끝낸 말은 리드에게 간다 (message-log.ts).
  */
 export const LEAD = "lead";
 export const USER = "user";
@@ -25,11 +26,13 @@ export interface Sender {
   token: string;
 }
 
-/** token이 지금 쥔 작업. 배정이 끝났으면 거절한다. */
+/** token이 지금 하는 작업. 배정이나 실행이 끝났으면 거절한다. */
 function senderOf(state: GraphState, token: string): Sender {
-  const id = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimToken === token)?.[0];
+  const id = [...state.nodes].find(([, ns]) => activeToken(ns) === token)?.[0];
+  if (!id && [...state.nodes.values()].some((ns) => ns.handedBack && ns.runToken === token)) {
+    throw new Refusal("not-yours", "you already put this step back. Nothing was recorded; end your reply now.");
+  }
   if (!id) throw new Refusal("not-yours", "you no longer hold this step (it was finished, released or taken over). Nothing was recorded; stop working on it.");
-  held(state, id, token);
   return { id, token };
 }
 
@@ -48,6 +51,8 @@ export interface Sent {
   to: string[];
   /** 지금 답할 쪽이 리드인가 (받는 작업을 아무도 하고 있지 않은 질문도 리드에게 간다). */
   forLead: boolean;
+  /** 받는 쪽 중 도는 헤드리스 작업. 읽지 않고 끝나면 이 말은 리드에게 간다. */
+  headless: string[];
 }
 
 function checkDetail(opts: SendOptions): QuestionDetail {
@@ -99,7 +104,7 @@ export function sendMessage(store: Store, target: string, text: string, opts: Se
     });
     if (opts.handBack) handBack(store, from!.token);
     const m = deriveState(store.events()).messages.find((x) => x.id === id)!;
-    return { id, to: to ?? [target], forLead: m.forLead };
+    return { id, to: to ?? [target], forLead: m.forLead, headless: (to ?? []).filter((n) => state.nodes.get(n)?.status === "running") };
   });
 }
 
@@ -113,15 +118,16 @@ export function handBack(store: Store, token: string, id?: string): Sender {
     const me = senderOf(state, token);
     if (id !== undefined && id !== me.id) throw new Refusal("not-yours", `this claim is for ${me.id}, not ${id}. Nothing was recorded.`);
     const open = state.messages.filter((m) => m.open && m.fromToken === token);
-    if (open.length === 0) throw new Error(`${me.id} has no open question. Ask one first, or end the step with ${mshCommand("done")} or ${mshCommand("fail")}`);
+    const end = state.nodes.get(me.id)!.status === "running" ? "end your reply with DONE or FAILED: <reason>" : `end the step with ${mshCommand("done")} or ${mshCommand("fail")}`;
+    if (open.length === 0) throw new Error(`${me.id} has no open question. Ask one first, or ${end}`);
     for (const m of open) store.append({ type: "hand-back", message: m.id, token });
-    transition(store, { type: "revoke", claims: [{ id: me.id, claim: token }], reason: "waiting for an answer" });
+    transition(store, { type: "yield", id: me.id, token, reason: "waiting for an answer" });
     return me;
   });
 }
 
-/** 질문에 답한다. token이 없으면 리드(via가 있으면 사용자): 다른 에이전트에게 간 질문에도 대신 답할 수 있다. */
-export function answerMessage(store: Store, id: string, text: string, token?: string, via?: ReplyVia): { asker: string; handedBack: boolean } {
+/** 질문에 답한다. headless: 물어본 헤드리스 실행이 지금 돌고 있다. token이 없으면 리드(via가 있으면 사용자): 다른 에이전트에게 간 질문에도 대신 답할 수 있다. */
+export function answerMessage(store: Store, id: string, text: string, token?: string, via?: ReplyVia): { asker: string; handedBack: boolean; headless?: true } {
   if (!text.trim()) throw new Error("the answer is empty");
   return store.withLock(() => {
     const state = deriveState(store.events());
@@ -133,7 +139,8 @@ export function answerMessage(store: Store, id: string, text: string, token?: st
     }
     if (me && m.toToken !== me.token) throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
     store.append({ type: "answer", message: id, text, ...(me ? { by: me.id } : {}), ...(via ? { via } : {}) });
-    return { asker: m.from!, handedBack: m.handedBack === true };
+    const headless = activeToken(state.nodes.get(m.from!)) === m.fromToken && state.nodes.get(m.from!)!.status === "running";
+    return { asker: m.from!, handedBack: m.handedBack === true, ...(headless ? { headless } : {}) };
   });
 }
 
@@ -226,6 +233,8 @@ export interface LeadMessage extends QuestionDetail {
   /** 답이 올 때까지 이 작업은 멈춰 있고 작업자도 없다. */
   handedBack?: true;
   answer?: string;
+  /** 이 말을 읽지 않고 끝난 작업들. from이 리드면 내가 보낸 말이다. */
+  missedBy?: string[];
 }
 
 /** 답을 기다리는 질문 전부와, since 이후에 온 말. */
@@ -233,10 +242,11 @@ export function leadMessages(state: GraphState, since = Infinity, graph?: string
   return state.messages
     .filter((m) => m.forLead && (m.question ? m.open : m.index >= since))
     .map((m) => ({
-      id: m.id, from: m.from!, question: m.question, text: m.text,
+      id: m.id, from: m.from ?? LEAD, question: m.question, text: m.text,
       ...(m.user ? { user: true } : {}),
       ...detailOf(m),
-      ...(m.to ? { to: m.to[0]! } : {}),
+      ...(m.to && m.question ? { to: m.to[0]! } : {}),
+      ...(m.missedBy ? { missedBy: m.missedBy } : {}),
       ...(m.handedBack ? { handedBack: true } : {}),
       ...(m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}),
     }));

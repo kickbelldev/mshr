@@ -1,7 +1,7 @@
 import { CLIENT_ENV } from "./connectors.js";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import {
   bootPrompt,
   claimAgentNode,
@@ -181,8 +181,8 @@ export async function membersUp(store: Store, opts: UpOptions): Promise<CmdResul
           MSHR_SESSION: who.session,
           MSHR_ROOT: store.root,
           ...(store.graph ? { MSHR_GRAPH: store.graph } : {}),
-          // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다. 이 msh를 가리키는 shim을 앞에 둔다.
-          PATH: `${mshShimDir(store)}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          // 터미널 앱이 새 로그인 셸로 띄우면 리드의 PATH를 물려받지 않는다.
+          ...mshOnPath(store),
         },
       });
     },
@@ -246,8 +246,11 @@ export function orgView(store: Store): CmdResult {
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
 
-/** 지금 실행 중인 msh를 그대로 부르는 shim (.mshr/bin/msh). 멤버 PATH 맨 앞에 둔다. */
-export function mshShimDir(store: Store): string {
+/** 멤버와 헤드리스 agent의 PATH: 이 msh를 가리키는 shim을 맨 앞에 둔다. */
+export const mshOnPath = (store: Store) => ({ PATH: `${mshShimDir(store)}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}` });
+
+/** 지금 실행 중인 msh를 그대로 부르는 shim (.mshr/bin/msh). */
+function mshShimDir(store: Store): string {
   const dir = join(store.dir, "bin");
   mkdirSync(dir, { recursive: true });
   // dist/members.js 옆의 index.js, 또는 단일 파일 번들이면 이 파일 자신.

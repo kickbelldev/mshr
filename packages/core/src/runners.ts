@@ -6,16 +6,20 @@ import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 export const HOST = "host";
 export const DEFAULT_RUNNER_MAX = 3;
 
+const TALK_RULES = ["ask", "tell", "answer", "inbox", "hand-back"].map((c) => `Bash(msh ${c}:*)`).join(",");
+
 /**
  * 내장 러너. 기본값은 보수적이다: claude는 파일 편집만 허용하고 셸 명령은 막는다.
+ * 허용하는 셸 명령은 다른 작업과 말하는 msh 명령뿐이다 (그래프를 바꾸는 msh 명령은 셸을 여는 것과 같아 넣지 않는다).
+ * codex는 작업 폴더에만 쓸 수 있다. 말을 기록하고 결과를 쓰도록 프로젝트의 .mshr만 더한다 (노드 cwd나 worktree에서는 작업 폴더 밖이다).
  * 검증(테스트, 빌드)은 run 노드가 맡는 것이 mshr의 전제다. 셸이 필요하면 그래프의 runners에서 덮어쓴다.
  * 노드의 model은 환경 변수로 받는다 (model.ts의 runnerModelEnv: 등급은 러너 이름의 등급표대로).
  */
 export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
-  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
+  claude: { command: 'claude -p --output-format json --permission-mode acceptEdits --allowedTools "' + TALK_RULES + '" ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
   codex: {
     command:
-      'codex exec --full-auto ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} "$(cat "$MSHR_PROMPT_FILE")"',
+      'codex exec --sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr" ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"',
   },
 };
 
@@ -115,10 +119,10 @@ export interface PromptInput {
   cwd?: string;
   /**
    * 끝낼 때 부를 명령 (commands.ts의 finishCommands). 리드 클라이언트의 서브에이전트처럼 스스로 배정을 끝내는 쪽에만 준다.
-   * 없으면 헤드리스 러너: msh를 부르지 않고 마지막 줄(DONE / FAILED)로 알린다.
+   * 없으면 헤드리스 러너: 마지막 줄(DONE / FAILED)로 알린다.
    */
   finish?: { done: string; fail: string };
-  /** 리드와 다른 작업에게 말하는 명령 (commands.ts의 talkCommands). finish와 함께 준다. */
+  /** 리드와 다른 작업에게 말하는 명령 (commands.ts의 talkCommands). */
   talk?: TalkCommands & { leadSleeps: boolean };
   /** 시작하기 전에 이 작업에 온 말과, 앞선 작업자가 묻고 받은 답. */
   messages?: string[];
@@ -130,7 +134,7 @@ export function buildPrompt(input: PromptInput): string {
   const lines = [
     `You are running one step ("${input.id}"${input.title && input.title !== input.id ? `: ${input.title}` : ""}) of a task graph managed by msh (mshr).`,
     "Do only this step. Other steps may be running at the same time in the same directory,",
-    input.finish
+    input.finish || input.talk
       ? "so change only the files this step needs. Run only the msh commands listed below."
       : "so change only the files this step needs. Do not run msh commands.",
     ...(input.cwd
@@ -184,6 +188,14 @@ export function buildPrompt(input: PromptInput): string {
       `- read messages and see which steps are being worked on now: ${input.talk.inbox}`,
       "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.",
     );
+    if (!input.finish) {
+      lines.push(
+        `If you have waited long and cannot go on, put the step back: ${input.talk.handBack}`,
+        "Then end your reply with what you finished and what is left. A new attempt gets that text and the answer.",
+        "Read the messages once more right before you finish: nothing can reach you after that.",
+        "If you are not allowed to run these commands, do without them: decide what you safely can and say so in your summary, or finish with FAILED and the decision you need.",
+      );
+    }
   }
   if (input.finish) {
     lines.push(

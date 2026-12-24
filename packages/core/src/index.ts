@@ -5,7 +5,7 @@ export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from 
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, QuestionDetail, TimedEvent } from "./events.js";
 export { assertValidGraphName, graphName, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
-export { deriveState, depOutputs, hasCurrentLog, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
+export { activeToken, deriveState, depOutputs, hasCurrentLog, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
 export { replaceFile } from "./atomic-file.js";
 export { EventReader } from "./journal.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";

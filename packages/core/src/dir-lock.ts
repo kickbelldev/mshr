@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { mshCommand } from "./commands.js";
@@ -9,9 +9,22 @@ const HELD = new Set<string>();
 export interface LockOwner {
   pid: number;
   host: string;
+  /** Linux: 소유자의 PID 네임스페이스. 샌드박스(Codex 등) 안과 밖은 호스트 이름이 같아도 서로의 PID를 볼 수 없다. */
+  pidNs?: string;
   /** 이번 잠금 하나의 id. 해제와 회수는 이 값을 대조한다. */
   id: string;
 }
+
+function pidNamespace(): string | undefined {
+  try {
+    return process.platform === "linux" ? readlinkSync("/proc/self/ns/pid") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 소유자가 살아 있는지 여기서 PID로 알 수 있는가. */
+const samePids = (owner: LockOwner) => owner.host === hostname() && (owner.pidNs === undefined || owner.pidNs === pidNamespace());
 
 /** 소유자 기록이 아직 없는 잠금을 버려진 것으로 볼 때까지 (mkdir 직후 기록을 쓰기 전에 죽은 경우). */
 const OWNERLESS_STALE_MS = 10_000;
@@ -59,7 +72,7 @@ const ageOf = (dir: string): number => {
  * 비어 있지 않은 디렉터리 위로는 rename이 실패하므로 잡기는 원자적이고, 소유자 없이 잡힌 잠금은 생기지 않는다.
  */
 function acquire(lock: string): LockOwner | undefined {
-  const me: LockOwner = { pid: process.pid, host: hostname(), id: randomUUID() };
+  const me: LockOwner = { pid: process.pid, host: hostname(), pidNs: pidNamespace(), id: randomUUID() };
   const tmp = `${lock}.${me.id}.tmp`;
   mkdirSync(tmp, { recursive: true });
   writeFileSync(join(tmp, "owner.json"), JSON.stringify(me));
@@ -96,14 +109,14 @@ function release(lock: string, me: LockOwner): void {
 
 /**
  * 잠금이 버려졌는가: 같은 호스트의 소유자 프로세스가 죽었다. 살아 있는 소유자는 오래 쥐고 있어도(멈춰 있어도) 버려진 것이 아니다.
- * 다른 호스트의 잠금은 살았는지 알 수 없어 회수하지 않는다 (공유 파일 시스템에서 여러 호스트가 함께 쓰는 것은 지원하지 않는다).
+ * 다른 호스트나 다른 PID 네임스페이스(샌드박스)의 잠금은 살았는지 알 수 없어 회수하지 않는다 (공유 파일 시스템에서 여러 호스트가 함께 쓰는 것은 지원하지 않는다).
  * 소유자 기록이 없는 잠금(예전 버전이 남긴 것)은 오래됐을 때만.
  */
 function staleOwner(lock: string): { owner: LockOwner | undefined } | undefined {
   if (!existsSync(lock)) return undefined;
   const owner = readOwner(lock);
   if (!owner) return ageOf(lock) > OWNERLESS_STALE_MS ? { owner } : undefined;
-  if (owner.host !== hostname()) return undefined;
+  if (!samePids(owner)) return undefined;
   return pidAlive(owner.pid) ? undefined : { owner };
 }
 
@@ -178,7 +191,7 @@ export function unlockDirs(paths: string[]): string | undefined {
   for (const lock of paths) {
     if (!existsSync(lock)) continue;
     const owner = readOwner(lock);
-    if (owner && owner.host === hostname() && pidAlive(owner.pid)) {
+    if (owner && samePids(owner) && pidAlive(owner.pid)) {
       throw new Error(`the lock ${lock} is held by pid ${owner.pid}, which is still running; nothing removed`);
     }
     // 소유자 기록이 없는 잠금은 이 버전이 만들지 않는다 (예전 버전이나 손으로 만든 것). 막 생긴 것이면 두고 본다.

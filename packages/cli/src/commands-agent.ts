@@ -22,7 +22,7 @@ import {
   currentSession,
   finishCommands,
 } from "@mshr/core";
-import { list, needId, UsageError } from "./input.js";
+import { inHeadlessRun, list, needId, UsageError } from "./input.js";
 import { nextForClient } from "./clients.js";
 import { talkCommandHandlers, askFromStep } from "./commands-talk.js";
 import { renderInbox, renderTask } from "./render.js";
@@ -235,7 +235,7 @@ function recordAnswer(approved: boolean): CommandHandler {
     if (!values.ask || !text) {
       throw new UsageError(`usage: ${mshCommand(command)} <id> --ask <ask id> ${approved ? "--answer" : "--reason"} "<what the user said>"|--file f (${mshCommand("status")} prints the exact command)`);
     }
-    if (process.env.MSHR_MEMBER) throw new UsageError(`only the lead records the user's answer; tell the lead what ${id} needs`);
+    if (process.env.MSHR_MEMBER || inHeadlessRun(store)) throw new UsageError(`only the lead records the user's answer; tell the lead what ${id} needs`);
     const plan = currentPlan(store.events())?.id;
     const r = answerApproval(store, id, { ask: values.ask, approved, text });
     startWorker(store, plan);

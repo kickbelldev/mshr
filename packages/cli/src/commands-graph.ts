@@ -49,7 +49,7 @@ import { VERSION } from "./help.js";
 import { embedImages } from "./map-image.js";
 import { createReplier } from "./map-reply.js";
 import { serveMap } from "./serve.js";
-import { memberAdapters, throttledReconcile } from "./members.js";
+import { memberAdapters, mshOnPath, throttledReconcile } from "./members.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CommandHandler } from "./index.js";
 import { tellReleased } from "./commands-agent.js";
@@ -153,7 +153,7 @@ export const graphCommands: Record<string, CommandHandler> = {
     if (!run) throw new UsageError(`no graph. run \`${mshCommand("plan")} <file>\` first`);
     const { planId: plan, wasRunning, held } = run;
     if (values.foreground) {
-      const signal = await workerMain(store, {}, plan);
+      const signal = await workerMain(store, { agentEnv: mshOnPath(store) }, plan);
       const events = store.events();
       const state = deriveState(events);
       if (values.strict) {
@@ -176,7 +176,7 @@ export const graphCommands: Record<string, CommandHandler> = {
     if (rest.length !== 1 || !validPlanId(rest[0]!)) throw new UsageError("__worker needs a valid plan ID");
     const store = requireStore();
     const ads = await memberAdapters(store);
-    const signal = await workerMain(store, { onTick: () => throttledReconcile(store, ads) }, rest[0]);
+    const signal = await workerMain(store, { agentEnv: mshOnPath(store), onTick: () => throttledReconcile(store, ads) }, rest[0]);
     return signal ? signalExit(signal) : 0;
   },
 

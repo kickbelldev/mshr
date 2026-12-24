@@ -43,7 +43,8 @@ it("isolates ordinary commands while preserving overrides, data files and headle
   const nodes = deriveState(store.events()).nodes;
   expect(nodes.get("plain")).toMatchObject({ status: "succeeded", result: 42, summary: "exit 0\n//plain" });
   expect(nodes.get("explicit")?.summary).toBe("exit 0\ninner/local/explicit");
-  expect(nodes.get("agent")?.summary).toContain(`outer/${root}/agent`);
+  // 물려받은 값이 아니라 지금 도는 그래프: 말하는 명령(msh ask)이 이것으로 대상을 찾는다.
+  expect(nodes.get("agent")?.summary).toContain(`main/${root}/agent`);
   expect(process.env.MSHR_GRAPH).toBe("outer");
 });
 

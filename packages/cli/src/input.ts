@@ -1,5 +1,6 @@
 import { mshCommand, Store } from "@mshr/core";
 import { readFileSync } from "node:fs";
+import { sep } from "node:path";
 
 /** 사용 오류(없는 프로젝트·그래프, 잘못된 인자)의 종료 코드. MCP 서버도 이 값으로 "볼 그래프가 없다"를 가린다. */
 export const USAGE_EXIT = 2;
@@ -15,6 +16,9 @@ export function missingGraphMessage(root: string | null, name: string | undefine
   }
   return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
 }
+
+/** 이 그래프의 헤드리스 agent 실행 안에서 부른 명령인가. 다른 프로젝트를 다루는 명령(에이전트가 돌린 테스트 등)은 아니다. */
+export const inHeadlessRun = (store: Store): boolean => process.env.MSHR_PROMPT_FILE?.startsWith(store.dir + sep) === true;
 
 export function readInput(file: string): string {
   return readFileSync(file === "-" ? 0 : file, "utf8");

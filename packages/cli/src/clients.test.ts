@@ -89,10 +89,10 @@ describe("subagents talking through msh", () => {
     const [a, b] = startTwoWorkers();
     b.done();
     a.ask("lead", "v1 or v2?");
-    expect(a.run(`msh -C "${dir}" -g main hand-back a --claim ${a.claim}`).stdout).toContain("a is back in the graph");
+    expect(a.run(`msh -C "${dir}" -g main hand-back a --claim ${a.claim}`).stdout).toContain("a goes back to the graph");
     expect(a.done().stderr).toContain("no longer assigned to you");
     expect(msh("next", "--all", "--client", "claude-code")).toContain("question from a (m1): v1 or v2?");
-    expect(msh("answer", "m1", "v2")).toContain("a can be handed out again");
+    expect(msh("answer", "m1", "v2")).toContain("a can start again");
     expect(msh("next", "--all", "--client", "claude-code")).toContain("Answer from the lead: v2");
   });
 
