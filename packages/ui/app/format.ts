@@ -156,7 +156,9 @@ export function agentOf(n: MapNode): string | undefined {
 /** 아이콘 옆에 적을 담당자. 아이콘이 이미 말해 주는 이름은 적지 않는다. */
 export function agentName(n: MapNode): string | undefined {
   const name = handler(n)?.replace(/^(?:Runner|Route) · | subagent$/g, "");
-  return name === agentOf(n) && providerOf(name) ? undefined : name;
+  const shown = providerOf(agentOf(n));
+  // 클라이언트 이름(claude-code)과 기록된 이름(claude)이 달라도 같은 로고면 같은 쪽이다.
+  return shown && providerOf(name)?.logo === shown.logo ? undefined : name;
 }
 
 export function memberRoute(n: MapNode) {

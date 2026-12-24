@@ -26,7 +26,7 @@ export const hasCrew = (data: MapData) => !!data.messages?.length
 export function Crew({ data, onOpen, children }: Props & { children?: ComponentChildren }) {
   const crew = crewOf(data);
   return (
-    <aside class="mm-card mm-crew" aria-label="Agents">
+    <aside class="mm-crew" aria-label="Agents">
       {children}
       <section>
         <h2>Agents <span class="mm-count">{crew.length}</span></h2>

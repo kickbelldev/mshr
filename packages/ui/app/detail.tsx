@@ -15,7 +15,7 @@ export function Detail(props: Props) {
   const { node, onClose, paths } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const compact = useCompact();
-  if (!compact) return <aside class="mm-card mm-detail"><Contents {...props} /></aside>;
+  if (!compact) return <aside class="mm-detail"><Contents {...props} /></aside>;
   return (
     <>
       <aside class="mm-dock mm-card">

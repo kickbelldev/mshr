@@ -101,23 +101,24 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     setView("Overview");
     setAnswering((cur) => ({ id, seq: (cur?.seq ?? 0) + 1 }));
   };
-  // 좁은 창의 개요에서는 답장 칸이 바로 아래에 있어 같은 물음을 두 번 보이지 않는다.
-  const answersShown = compact && view === "Overview" && !sel && !!controls.onReply;
+  // 답장 칸이 옆(넓은 창)이나 바로 아래(좁은 창의 개요)에 있으면 같은 물음을 두 번 보이지 않는다.
+  const answersShown = !!controls.onReply && !sel && (compact ? view === "Overview" : crew);
   const forYou = controls.onReply && <ForYou data={data} onOpen={crew ? follow : pick} focus={answering} />;
   return (
     <MarkdownProvider onImage={controls.onImage} onLink={controls.onLink}>
     <RepliesProvider onReply={controls.onReply}>
     <div class={`mm${sel ? " has-selection" : ""}`}>
-      <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot} />
-      <div class="mm-switch">
-        <nav aria-label="Run views">
+      <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot}>
+        <nav class="mm-tabs" aria-label="Run views">
           {views.map((v) => (
             <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>
               <Icon name={v} />{v}
             </button>
           ))}
         </nav>
-        {!answersShown && (view !== "Overview" || !compact || (data.messages ?? []).some(forUser)) && <Attention data={data} paths={paths} selected={selected} onGoTo={answer} />}
+      </Header>
+      <div class="mm-notices">
+        {!(compact && answersShown) && (view !== "Overview" || !compact || (data.messages ?? []).some(forUser)) && <Attention data={data} paths={paths} selected={selected} answersShown={answersShown} onGoTo={answer} />}
         {data.nodes.some((n) => n.status === "removed") && (
           <label class="mm-toggle">
             <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.currentTarget.checked)} />
@@ -136,11 +137,11 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         }
       }}>
         {/* Keep the map's search and viewport local to this plan, even between tabs. */}
-        <section class="mm-card mm-view" aria-label="Graph" hidden={!graphActive}>
+        <section class="mm-view mm-graph" aria-label="Graph" hidden={!graphActive}>
           {nodes.length ? <Graph {...shared} active={graphActive} paths={paths} spot={lit && spot} setSpot={setSpot} reveal={reveal} fullWidth={width} zoom={zoom} setZoom={setZoom} />
             : <p class="mm-empty">No visible tasks</p>}
         </section>
-        {!graphActive && <section class="mm-card mm-view" aria-label={view}>
+        {!graphActive && <section class="mm-view" aria-label={view}>
           {!nodes.length ? <p class="mm-empty">No visible tasks</p>
             : view === "Overview" ? <>{!crew && !sel && forYou}{compact && <Messages data={data} recent={2} onOpen={pick} />}<Overview {...shared} paths={paths} /></>
             : <Timeline {...shared} />}

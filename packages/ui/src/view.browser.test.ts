@@ -664,6 +664,9 @@ describe("who runs an agent", () => {
       [node("b", ["a"], { ...agent("b", work("codex subagent", "codex")), needs: ["a"] }), "Agent · Codex", ""],
       [node("c", ["b"], { ...agent("c", headless("claude")), needs: ["b"] }), "Agent · Claude", ""],
       [node("d", ["c"], { ...agent("d", headless("in-house")), needs: ["c"] }), "Agent", "in-house"],
+      // 기록된 이름이 클라이언트 이름과 달라도 같은 로고면 글자를 덧붙이지 않는다. 멤버 이름은 남긴다.
+      [node("f", ["e"], { ...agent("f", work("claude subagent", "claude-code")), needs: ["e"] }), "Agent · Claude Code", ""],
+      [node("g", ["f"], { ...agent("g", work("reviewer", "codex")), needs: ["f"] }), "Agent · Codex", "reviewer"],
       // 멤버 이름은 어느 클라이언트인지 말해 주지 않는다
       [node("e", ["d"], { ...agent("e", work("codex")), needs: ["d"] }), "Agent", "codex"],
     ];
@@ -1003,7 +1006,11 @@ describe("shared task titles", () => {
           .replace("mshrMap.embedded(", "window.controls = Object.assign({ onReply: async (r) => { (window.sent ??= []).push(r); return { ok: true, note: 'Sent.' }; } }, mshrMap.embedded(").replace("));</script>", ")));</script>"));
         const item = page.locator('.mm-for-you [data-for="z"]');
         expect(await item.locator(".mm-question strong").innerText()).toBe("card");
+        // 답장 칸이 옆에 있는 동안에는 할 일 줄에 같은 물음을 다시 적지 않는다.
+        expect(await page.locator(".mm-todo-ask").count()).toBe(0);
+        await page.locator('[data-node="x"]').click();
         expect(await page.locator(".mm-todo-ask .mm-todo-name").innerText()).toBe("Which card?");
+        await page.keyboard.press("Escape");
         expect(await item.locator("td").allInnerTexts()).toEqual(["1", "2"]);
         expect(await item.locator("a").evaluateAll((els) => els.map((el) => el.getAttribute("href")))).toEqual(["https://example.com/d", "https://example.com/far.png"]);
         await item.getByText("Image not available · gone").waitFor();

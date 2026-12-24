@@ -9,8 +9,8 @@ import { labelsOf, type Labels, type Unit } from "./groups.js";
 export const CARD_W = 188;
 const CARD_H = 50;
 const TITLE_LINE = 17;
-/** 카드 안에서 제목이 쓰는 폭: 안쪽 여백과 상태 아이콘을 뺀다. */
-const TITLE_W = CARD_W - 46;
+/** 카드 안에서 제목이 쓰는 폭: 왼쪽의 상태 타일과 안쪽 여백을 뺀다 (graph.css). */
+const TITLE_W = CARD_W - 56;
 
 export const ROW_H = 28;
 export const HEAD_H = 32;

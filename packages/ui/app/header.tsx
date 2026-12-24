@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { useReplies } from "./reply.js";
 import { Icon, Mark, StatusIcon } from "./icons.js";
@@ -5,6 +6,8 @@ import type { MapData, MapNode } from "@mshr/core";
 import { base, phaseIn, projectLabels, secs, type Controls, forUser, oneLine, partyName, summaryLine, type Paths, type Spot, type Task } from "./format.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
+/** 작업이 이보다 많으면 진행 막대를 작업마다 나누지 않고 단계마다 하나로 그린다. */
+const BAR_TASKS_MAX = 40;
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
 const ATTENTION_MAX = 2;
 
@@ -16,11 +19,11 @@ function RunTitle({ controls: { cwd, live }, data }: { controls: Controls; data?
     data.patches.length > 0 && `${data.patches.length} graph edits`,
   ].filter(Boolean).join(" · ") : cwd;
   return (
-    <div class="mm-title">
+    <div class="mm-title" title={data && caption}>
       <Mark />
       <h1>{data?.graph ?? (cwd ? base(cwd) : "mshr map")}</h1>
       {data && live && <span class="mm-live" title="Updating while nodes run">live</span>}
-      {caption && <p class="mm-sub">{caption}</p>}
+      {!data && caption && <p class="mm-sub">{caption}</p>}
     </div>
   );
 }
@@ -38,8 +41,9 @@ function byPhase(data: MapData) {
   return (p: Phase) => phases.get(p) ?? [];
 }
 
-export function Header({ data, controls, spot, setSpot }: {
-  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void;
+/** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
+export function Header({ data, controls, spot, setSpot, children }: {
+  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
 }) {
   const tasks = byPhase(data);
   const count = (p: Phase) => tasks(p).length;
@@ -65,6 +69,7 @@ export function Header({ data, controls, spot, setSpot }: {
   return (
     <header class="mm-head">
       <RunTitle controls={controls} data={data} />
+      {children}
       <ul class="mm-stats">
         {stats.map(([value, name, tone]) => (
           <li key={name} class={tone ? `t-${tone}` : ""}>
@@ -77,7 +82,9 @@ export function Header({ data, controls, spot, setSpot }: {
       <div class="mm-progress">
         <b>{outcome}{count("done")} / {total} completed</b>
         <div class="mm-bar-track" aria-hidden="true">
-          {PROGRESS.filter(count).map((p) => <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />)}
+          {PROGRESS.filter(count).flatMap((p) => total > BAR_TASKS_MAX
+            ? <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />
+            : tasks(p).map((n) => <i key={n.id} class={`p-${p}`} />))}
         </div>
         <div class="mm-progress-key" role="group" aria-label="Highlight tasks by status">
           {PROGRESS.filter(count).map((p) => (
@@ -92,15 +99,15 @@ export function Header({ data, controls, spot, setSpot }: {
   );
 }
 
-/** 사람이 손을 써야 하는 작업. 누르면 그래프에서 그 작업을 보여 준다. */
-export function Attention({ data, paths, selected, onGoTo }: {
-  data: MapData; paths: Paths; selected: string | null; onGoTo: (id: string) => void;
+/** 사람이 손을 써야 하는 작업. 누르면 그래프에서 그 작업을 보여 준다. answersShown: 답장 칸이 이미 보여 그 물음은 뺀다. */
+export function Attention({ data, paths, selected, answersShown, onGoTo }: {
+  data: MapData; paths: Paths; selected: string | null; answersShown: boolean; onGoTo: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const tasks = byPhase(data);
-  const attention = ATTENTION.flatMap((p) => tasks(p).filter((n: Task) => !n.asking && (p !== "failed" || !n.optional)));
+  const attention = ATTENTION.flatMap((p) => tasks(p).filter((n: Task) => !n.asking && !(answersShown && n.ask) && (p !== "failed" || !n.optional)));
   const { onReply } = useReplies();
-  const asked = (data.messages ?? []).filter(forUser);
+  const asked = answersShown ? [] : (data.messages ?? []).filter(forUser);
   if (!attention.length && !asked.length) return null;
   const why = (n: MapNode) => {
     if (phaseIn(n) === "user") return "Needs approval";
