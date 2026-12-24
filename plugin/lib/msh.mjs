@@ -9461,10 +9461,10 @@ function buildPrompt(input) {
     }
   }
   if (input.finish) {
-    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", "Then end your reply with the same short summary.");
+    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know, the main result in the first line. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", "Then end your reply with the same short summary.");
     return lines.join("\n") + "\n";
   }
-  lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
+  lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know. Put the main result in its first line.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
   return lines.join("\n") + "\n";
 }
 
@@ -14711,6 +14711,15 @@ function membersActive(state, members) {
   return false;
 }
 
+// packages/core/dist/headline.js
+function headlineOf(kind, text3) {
+  const lines = (text3 ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");
+  if (kind === "run")
+    return lines.filter((l) => !/^exit \d+$/.test(l)).at(-1);
+  return lines.find((l) => !DECORATION.test(l)) ?? lines[0];
+}
+var DECORATION = /^(#{1,6}\s.*|\*\*[^*]+(:\*\*|\*\*:)|([-*_])\3{2,}|```.*)$/;
+
 // packages/core/dist/summarize.js
 import { closeSync as closeSync3, fstatSync as fstatSync2, openSync as openSync3, readSync as readSync3 } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
@@ -14843,6 +14852,22 @@ function findResult(log2) {
   }
   return void 0;
 }
+function codexReply(log2) {
+  const lines = log2.trimEnd().split("\n").map((l) => l.trimEnd());
+  const used2 = lines.lastIndexOf("tokens used");
+  const start = used2 < 0 ? -1 : lines.lastIndexOf("codex", used2);
+  if (start < 0 || !/^[\d,]+$/.test(lines[used2 + 1] ?? ""))
+    return void 0;
+  const after = lines.slice(used2 + 2).join("\n");
+  return after.trim() ? after : lines.slice(start + 1, used2).join("\n");
+}
+function shorten(lines) {
+  if (lines.length <= AGENT_SUMMARY_LINES)
+    return lines;
+  const tail = lines.slice(1 - AGENT_SUMMARY_LINES);
+  const key = headlineOf("agent", lines.join("\n"));
+  return tail.some((l) => l.trim() === key) ? tail : [key, "...", ...tail];
+}
 var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
 var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
 function readAgentResult(logPath, exitCode) {
@@ -14856,21 +14881,21 @@ function agentSummary(log2, exitCode = 0, found = findResult(log2)) {
   const cli = found?.result;
   const text3 = typeof cli?.result === "string" ? cli.result : cli?.errors?.length ? cli.errors.map(String).join("\n") : void 0;
   const isError = cli?.is_error === true;
-  const lines = (text3 ?? (isError ? "" : log2)).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  const lines = (text3 ?? (isError ? "" : codexReply(log2) ?? log2)).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
   const last2 = strip(lines.at(-1) ?? "");
   const failedLine = FAILED_LINE.test(last2);
   const body2 = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
-  const tail = body2.slice(-AGENT_SUMMARY_LINES);
+  const report2 = shorten(body2);
   const cost2 = typeof cli?.total_cost_usd === "number" ? { costUsd: cli.total_cost_usd } : {};
   if (failedLine)
-    return { summary: limitSummary([last2, ...tail].join("\n")), failed: true, ...cost2 };
+    return { summary: limitSummary([last2, ...report2].join("\n")), failed: true, ...cost2 };
   if (isError) {
-    const [reason = cli.subtype ?? "no reason given", ...more] = tail;
+    const [reason = cli.subtype ?? "no reason given", ...more] = report2;
     return { summary: limitSummary([`agent error: ${reason}`, ...more].join("\n")), failed: true, ...cost2 };
   }
   if (exitCode !== 0)
-    return { summary: summarize(exitCode, [...tail, found?.rest ?? ""].join("\n")), failed: true, ...cost2 };
-  return { summary: limitSummary(tail.join("\n")), failed: false, ...cost2 };
+    return { summary: summarize(exitCode, [...report2, found?.rest ?? ""].join("\n")), failed: true, ...cost2 };
+  return { summary: limitSummary(report2.join("\n")), failed: false, ...cost2 };
 }
 
 // packages/core/dist/run-process.js
@@ -19236,7 +19261,7 @@ function renderStatus(state, events, graph) {
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, FAILURE_WIDTH)}`);
       return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first, FAILURE_WIDTH))}`, ...extra].join("\n");
     } else if (ns.summary)
-      detail = lastLine(ns.summary);
+      detail = oneLine(headlineOf(nodeKind(node), ns.summary) ?? ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(detail)}${spent}`.trimEnd();
   });
@@ -19345,7 +19370,6 @@ function renderTask(task, status) {
   return lines.join("\n");
 }
 var oneLine = (s, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
-var lastLine = (s) => oneLine(s.split("\n").at(-1) ?? "");
 function renderMermaid(state) {
   if (!state.graph)
     return "flowchart TD";

@@ -411,3 +411,14 @@ test('without a phase from msh, the pane falls back to the same rules as core', 
   expect(stateText(rows[5]!)).toBe('working · u-a')
   expect(headline(rows)).toBe('10 nodes: 1 done, 1 running, 1 waiting for you, 2 waiting for members, 1 failed, 1 blocked')
 })
+
+test('each row shows the line that matters: the end of a command output, the start of a report', () => {
+  const rows = toRows(mapOf(
+    'stop',
+    node('test', 'succeeded', { summary: 'exit 0\nbuilding\n3 passed' }),
+    node('impl', 'cached', { kind: 'agent', text: 'Fix it', summary: 'Fixed the parser.\n- changed a.js' }),
+    node('docs', 'failed', { kind: 'agent', text: 'Write docs', summary: 'FAILED: SPEC.md is missing\ntried' }),
+    node('review', 'pending', { kind: 'agent', text: 'Review the change\nCheck the tests' }),
+  ))
+  expect(rows.map(r => r.line)).toEqual(['3 passed', 'Fixed the parser.', 'FAILED: SPEC.md is missing', 'Review the change'])
+})

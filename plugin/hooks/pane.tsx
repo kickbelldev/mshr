@@ -8,6 +8,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Board, NodeRow } from '../types'
 import { Follow, type Ticket } from './follow'
+import { headlineOf } from './headline'
 import { phaseOf } from './phase'
 
 const PANE = 'mshr'
@@ -44,17 +45,12 @@ type MapJson = {
   }[]
 }
 
-const lastLine = (text: string | undefined): string | undefined => {
-  if (!text) return undefined
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l !== '' && !/^exit \d+$/.test(l))
-  return lines[lines.length - 1]
-}
-
 export const toRows = (map: MapJson): NodeRow[] =>
   map.nodes
     .filter(n => n.status !== 'removed')
     .map(n => {
-      const line = n.kind !== 'run' && n.status !== 'succeeded' ? lastLine(n.text) : lastLine(n.summary)
+      // 끝난 노드는 그 결과(실패면 이유), 아직인 에이전트·승인 노드는 지시문이나 물음.
+      const line = headlineOf(n.kind, n.summary) ?? (n.kind !== 'run' ? headlineOf(n.kind, n.text) : undefined)
       // 누가 처리하는지와 단계는 msh가 정한 그대로 쓴다 (core의 routeOf, phaseOf). 패널이 따로 짐작하지 않는다.
       // phase가 없는 예전 msh의 응답만 core에서 복사해 온 같은 규칙(./phase)으로 계산한다.
       return {

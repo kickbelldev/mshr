@@ -66,6 +66,24 @@ describe("msh", () => {
     expect(msh("status")).toContain(`agent error: ${reason}`);
   });
 
+  it("shows in msh status the first line of an agent's report and the last line of a command's output", () => {
+    const report = ["**Summary:**", "Fixed the parser.", ...Array.from({ length: 12 }, (_, i) => `- detail ${i}`), "DONE"].join("\n");
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ type: "result", result: report }));
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({
+      version: 1, runners: { cli: "cat out.json" },
+      nodes: { a: { agent: "x", runner: "cli" }, b: { run: "echo building; echo 3 passed" }, c: { run: "true" }, d: { agent: "y" } },
+    }));
+    msh("plan");
+    spawnSync(process.execPath, [CLI, "run", "--foreground"], { cwd: dir, encoding: "utf8" });
+    const { claim } = json("next", "d").task;
+    msh("done", "d", "--claim", claim, "--summary", "Looks good.\n\n- one nit");
+    const status = msh("status");
+    expect(status).toMatch(/a +succeeded +Fixed the parser\.$/m);
+    expect(status).toMatch(/b +succeeded +3 passed$/m);
+    expect(status).toMatch(/c +succeeded +exit 0$/m);
+    expect(status).toMatch(/d +succeeded +Looks good\.$/m);
+  });
+
   it("lets a headless agent ask, wait and put its step back with the commands in its prompt", () => {
     // 프롬프트에 적힌 명령을 그대로 셸에서 부르는 가짜 에이전트. 두 번째 시도는 받은 답을 말한다.
     writeFileSync(join(dir, "agent.mjs"), `

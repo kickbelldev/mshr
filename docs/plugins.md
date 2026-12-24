@@ -7,7 +7,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 | `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
 | `skills/` | 그래프 실행·위임 지침(run-task-graph)과 기존 그래프 점검 지침(inspect-task-graph) | 전부 |
 | `agents/mshr-step.md` | `@mshr/claude-code`의 `plugin.agents()`에서 생성되는 서브에이전트 정의 (`--subagent mshr:mshr-step`) | Claude Code |
-| `hooks/pane.tsx`, `hooks/latest.ts` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 실행 중에는 2초·대기 중에는 10초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 (`hooks/latest.ts`는 `packages/core/src/latest.ts` 사본) | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
+| `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 실행 중에는 2초·대기 중에는 10초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 (`hooks/latest.ts`는 `packages/core/src/latest.ts` 사본) | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
 | `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령), `mshr_map` 도구(실행 지도 화면을 띄우고 상태 글을 돌려줌), 화면만 부르는 `mshr_map_data`(지도 데이터) | 셸 없는 앱, 화면을 그리는 앱 |
 | `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
 | `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |
@@ -44,16 +44,16 @@ Claude Code·Codex·Antigravity에서는 `--subagent <type>`으로 전체 작업
 
 ## 고친 뒤 플러그인에 반영하기
 
-`plugin/lib/msh.mjs`, `plugin/skills/`, `plugin/agents/`, `plugin/hooks/latest.ts`, 세 매니페스트의 `version`, 그리고 `plugin-antigravity/`의 `agents/`, `skills/`, `lib/`, `bin/`, `assets/`는 생성물이다. CLI나 스킬, 커넥터 서브에이전트를 바꿨으면:
+`plugin/lib/msh.mjs`, `plugin/skills/`, `plugin/agents/`, `plugin/hooks/{headline,latest,phase}.ts`, 세 매니페스트의 `version`, 그리고 `plugin-antigravity/`의 `agents/`, `skills/`, `lib/`, `bin/`, `assets/`는 생성물이다. CLI나 스킬, 커넥터 서브에이전트를 바꿨으면:
 
 ```sh
-pnpm verify                   # 빌드 → 번들(plugin/lib/msh.mjs, plugin/skills/, plugin/agents/, hooks/latest.ts, version) → 테스트
+pnpm verify                   # 빌드 → 번들(plugin/lib/msh.mjs, plugin/skills/, plugin/agents/, hooks/{headline,latest,phase}.ts, version) → 테스트
 pnpm typecheck                # 패키지·UI 앱 타입 검사
 claude plugin test plugin     # 패널 테스트
 claude plugin validate plugin
 ```
 
-`pnpm test`는 `plugin.test.ts`를 통해 번들 최신 여부(`--check`), 매니페스트 버전, 스킬 사본, `plugin/agents/`, `hooks/latest.ts`, MCP 아이콘이 소스와 일치하는지 확인한다. `pnpm release`·`pnpm release:check`도 `pnpm verify`(빌드 → 번들 → 테스트)로 시작하므로, 버전을 올린 직후에도 새 번들로 테스트한다.
+`pnpm test`는 `plugin.test.ts`를 통해 번들 최신 여부(`--check`), 매니페스트 버전, 스킬 사본, `plugin/agents/`, `hooks/{headline,latest,phase}.ts`, MCP 아이콘이 소스와 일치하는지 확인한다. `pnpm release`·`pnpm release:check`도 `pnpm verify`(빌드 → 번들 → 테스트)로 시작하므로, 버전을 올린 직후에도 새 번들로 테스트한다.
 
 ## 확인한 것과 못 한 것
 

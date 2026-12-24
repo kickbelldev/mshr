@@ -31,6 +31,7 @@ export { applyPatch, patchGraph, PatchError, StaleGraph, type PatchResult } from
 export { descendants } from "./graph.js";
 export { summarize, summarizeFile } from "./engine.js";
 export { agentSummary } from "./agent-output.js";
+export { headlineOf } from "./headline.js";
 export { buildPrompt, HOST, PRESET_RUNNERS, resolveNodeRunner, resolveRunner, runnerName, type ResolvedRunner } from "./runners.js";
 export type { OrgLimits, RunnerSpec, TeamSpec } from "./types.js";
 export { claimNext as claimAgentNode, describeTask, checkAssignment, MissingResult, viewTask, type ClaimOptions } from "./agent.js";

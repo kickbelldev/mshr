@@ -16,7 +16,7 @@ nodes:
 ```
 
 - Presets: `claude` (`claude -p --output-format json --permission-mode acceptEdits`, file edits, and no shell commands except the msh ones for talking) and `codex` (`codex exec --sandbox workspace-write`). `runner: host` leaves the node for client dispatch.
-- The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its last lines become the summary. A line starting `FAILED:` or a non-zero exit fails the node.
+- The runner gets a prompt with the instruction and its upstream summaries (stdin and `$MSHR_PROMPT_FILE`). Its reply becomes the summary (a long one keeps its first line and its last lines), and `msh status` shows the first line. A line starting `FAILED:` or a non-zero exit fails the node.
 - `max` caps concurrent nodes per runner (default 3).
 - `budget: { usd: 5, agentRuns: 30 }` at the top of the graph caps what headless agent runs may spend since `msh plan` (retries and automatic send-backs count; cached nodes do not). When it is reached, runs already going finish, no new agent run starts, and `msh wait` returns `the budget is used up`. Then decide: `msh budget --usd 10` (or `--runs n`) to go on, or stop and report. `msh budget` shows what was spent. Set one whenever agents run unattended. `usd` needs a runner that reports cost (the `claude` preset does); otherwise use `agentRuns`.
 

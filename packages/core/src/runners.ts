@@ -202,7 +202,7 @@ export function buildPrompt(input: PromptInput): string {
       "",
       "## When you finish",
       "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)",
-      "of what you did and what later steps need to know. Later steps wait until you do, so call it even if the work was trivial.",
+      "of what you did and what later steps need to know, the main result in the first line. Later steps wait until you do, so call it even if the work was trivial.",
       `- done: ${input.finish.done}`,
       `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`,
       "If msh done shows new messages instead of finishing, act on them and run it again.",
@@ -213,7 +213,7 @@ export function buildPrompt(input: PromptInput): string {
   lines.push(
     "",
     "## When you finish",
-    "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know.",
+    "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know. Put the main result in its first line.",
     "Then write one final line, exactly one of:",
     "DONE",
     "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)",

@@ -2,6 +2,7 @@
 //  - plugin/lib/msh.mjs: packages/cli를 의존성까지 한 파일로 묶은 msh (Node 24+만 있으면 실행)
 //  - <폴더>/skills/: 저장소의 skills/ 사본
 //  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
+//  - plugin/hooks/headline.ts: packages/core/src/headline.ts 사본 (패널과 msh status가 요약에서 같은 줄을 고른다)
 //  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
 //  - plugin/hooks/phase.ts: packages/core/src/phase.ts 사본 (msh map --json에 phase가 없을 때 패널도 core와 같은 단계를 쓴다)
 //  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 아이콘) 사본
@@ -44,8 +45,8 @@ if (check) {
   console.log("plugin/lib/msh.mjs is current");
   process.exit(0);
 }
-// 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: 지도 화면과 같은 규칙("마지막 조회만", 노드 단계)을 복사해 둔다.
-for (const name of ["latest.ts", "phase.ts"]) {
+// 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: core와 같은 규칙("마지막 조회만", 노드 단계, 요약의 핵심 줄)을 복사해 둔다.
+for (const name of ["headline.ts", "latest.ts", "phase.ts"]) {
   writeFileSync(
     new URL(`plugin/hooks/${name}`, root),
     `// 생성 파일: scripts/bundle.mjs가 packages/core/src/${name}를 복사한다. 고치지 말 것.\n${readFileSync(new URL(`packages/core/src/${name}`, root), "utf8")}`,

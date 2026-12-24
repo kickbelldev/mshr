@@ -1,5 +1,5 @@
 import { inHeadlessRun } from "./input.js";
-import { budgetUse, describeBudget, finishCommands, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, headlineOf, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -89,7 +89,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, FAILURE_WIDTH)}`);
       return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first, FAILURE_WIDTH))}`, ...extra].join("\n");
     }
-    else if (ns.summary) detail = lastLine(ns.summary);
+    else if (ns.summary) detail = oneLine(headlineOf(nodeKind(node), ns.summary) ?? ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";
     return `${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(detail)}${spent}`.trimEnd();
   });
@@ -217,7 +217,6 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
 }
 
 export const oneLine = (s: string, max = 80) => (s.length > max ? `${s.slice(0, max - 3)}...` : s).replace(/\s+/g, " ").trim();
-const lastLine = (s: string) => oneLine(s.split("\n").at(-1) ?? "");
 
 export function renderMermaid(state: GraphState): string {
   if (!state.graph) return "flowchart TD";

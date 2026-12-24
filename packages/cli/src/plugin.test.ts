@@ -261,6 +261,12 @@ describe("plugin folder", () => {
     );
   });
 
+  it("gives the pane the same headline rule as msh status", () => {
+    expect(read("plugin/hooks/headline.ts")).toBe(
+      `// 생성 파일: scripts/bundle.mjs가 packages/core/src/headline.ts를 복사한다. 고치지 말 것.\n${read("packages/core/src/headline.ts")}`,
+    );
+  });
+
   it("gives the pane the same node phase rule as core and the map view", () => {
     expect(read("plugin/hooks/phase.ts")).toBe(
       `// 생성 파일: scripts/bundle.mjs가 packages/core/src/phase.ts를 복사한다. 고치지 말 것.\n${read("packages/core/src/phase.ts")}`,

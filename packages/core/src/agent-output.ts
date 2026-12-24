@@ -1,3 +1,4 @@
+import { headlineOf } from "./headline.js";
 import { limitSummary } from "./summary-limit.js";
 import { readTailForAgent, summarize, summarizeFile } from "./summarize.js";
 
@@ -45,6 +46,27 @@ function findResult(log: string): { result: CliResult; rest: string } | undefine
   return undefined;
 }
 
+/**
+ * codex exec는 진행 기록(stderr) 끝에 `codex` 줄과 답을, 그 뒤에 `tokens used`와 숫자를 찍고 답을 stdout에 한 번 더 낸다.
+ * 두 스트림이 한 로그에 섞이므로 stdout의 답이 먼저 왔으면 기록 속의 답을 읽는다.
+ */
+function codexReply(log: string): string | undefined {
+  const lines = log.trimEnd().split("\n").map((l) => l.trimEnd());
+  const used = lines.lastIndexOf("tokens used");
+  const start = used < 0 ? -1 : lines.lastIndexOf("codex", used);
+  if (start < 0 || !/^[\d,]+$/.test(lines[used + 1] ?? "")) return undefined;
+  const after = lines.slice(used + 2).join("\n");
+  return after.trim() ? after : lines.slice(start + 1, used).join("\n");
+}
+
+/** 긴 보고는 핵심 줄과 마지막 줄들을 남긴다. 핵심 줄은 화면이 고르는 것과 같다 (headline.ts). */
+function shorten(lines: string[]): string[] {
+  if (lines.length <= AGENT_SUMMARY_LINES) return lines;
+  const tail = lines.slice(1 - AGENT_SUMMARY_LINES);
+  const key = headlineOf("agent", lines.join("\n"))!;
+  return tail.some((l) => l.trim() === key) ? tail : [key, "...", ...tail];
+}
+
 const strip = (l: string) => l.replace(/[*_`>#]/g, "").trim();
 /** 마지막 줄이 FAILED: <이유>면 실패. "FAILED: no" 같은 부정 답은 실패가 아니다. */
 const FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
@@ -65,21 +87,21 @@ export function agentSummary(log: string, exitCode = 0, found = findResult(log))
   const cli = found?.result;
   const text = typeof cli?.result === "string" ? cli.result : cli?.errors?.length ? cli.errors.map(String).join("\n") : undefined;
   const isError = cli?.is_error === true;
-  const lines = (text ?? (isError ? "" : log))
+  const lines = (text ?? (isError ? "" : (codexReply(log) ?? log)))
     .split("\n")
     .map((l) => l.trimEnd())
     .filter((l) => l.trim() !== "");
   const last = strip(lines.at(-1) ?? "");
   const failedLine = FAILED_LINE.test(last);
   const body = /^DONE[.!]?$/.test(last) || /^FAILED:/i.test(last) ? lines.slice(0, -1) : lines;
-  const tail = body.slice(-AGENT_SUMMARY_LINES);
+  const report = shorten(body);
   const cost = typeof cli?.total_cost_usd === "number" ? { costUsd: cli.total_cost_usd } : {};
-  if (failedLine) return { summary: limitSummary([last, ...tail].join("\n")), failed: true, ...cost };
+  if (failedLine) return { summary: limitSummary([last, ...report].join("\n")), failed: true, ...cost };
   if (isError) {
-    const [reason = cli.subtype ?? "no reason given", ...more] = tail;
+    const [reason = cli.subtype ?? "no reason given", ...more] = report;
     return { summary: limitSummary([`agent error: ${reason}`, ...more].join("\n")), failed: true, ...cost };
   }
   // 에이전트는 실패라고 하지 않았는데 명령이 실패했다: 이유는 나머지 출력에 있다.
-  if (exitCode !== 0) return { summary: summarize(exitCode, [...tail, found?.rest ?? ""].join("\n")), failed: true, ...cost };
-  return { summary: limitSummary(tail.join("\n")), failed: false, ...cost };
+  if (exitCode !== 0) return { summary: summarize(exitCode, [...report, found?.rest ?? ""].join("\n")), failed: true, ...cost };
+  return { summary: limitSummary(report.join("\n")), failed: false, ...cost };
 }

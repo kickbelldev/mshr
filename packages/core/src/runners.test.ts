@@ -259,6 +259,21 @@ describe("agentSummary", async () => {
     expect(agentSummary(authError, 0)).toEqual(expected);
     expect(agentSummary(`warning: slow\n${authError}\nwarning: bye\n`, 1)).toEqual(expected);
   });
+  it("keeps the first line of a long report", () => {
+    const details = Array.from({ length: 12 }, (_, i) => `- detail ${i}`);
+    const result = ["Fixed the parser.", "", ...details, "DONE"].join("\n");
+    expect(agentSummary(JSON.stringify({ type: "result", result })).summary).toBe(["Fixed the parser.", "...", ...details.slice(-7)].join("\n"));
+  });
+  // codex-cli 0.180.0의 codex exec가 stderr와 stdout에 내는 순서.
+  it("reads the reply of codex exec, not its transcript", () => {
+    const transcript = "OpenAI Codex\n--------\nuser\ndo it\n\ncodex\nLooking at it.\nexec\nls\n";
+    const reply = "Fixed the parser.\n\n- changed a.js\nDONE\n";
+    const summary = "Fixed the parser.\n- changed a.js";
+    expect(agentSummary(`${transcript}codex\n${reply}tokens used\n1,234\n${reply}`)).toEqual({ summary, failed: false });
+    // stdout이 먼저 로그에 닿은 경우
+    expect(agentSummary(`${reply}${transcript}codex\n${reply}tokens used\n1,234\n`)).toEqual({ summary, failed: false });
+    expect(agentSummary(`${transcript}codex\nFAILED: SPEC.md is missing\ntokens used\n15\nFAILED: SPEC.md is missing`)).toEqual({ summary: "FAILED: SPEC.md is missing", failed: true });
+  });
   it("uses errors or the subtype when the CLI gives no result text", () => {
     const error = (extra: object) => agentSummary(JSON.stringify({ type: "result", is_error: true, subtype: "error_max_turns", ...extra }), 1).summary;
     expect(error({ errors: ["Reached maximum number of turns (3)"] })).toBe("agent error: Reached maximum number of turns (3)");
