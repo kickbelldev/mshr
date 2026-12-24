@@ -171,4 +171,35 @@ describe.each(["right", "down"] as const)("routing %s", (direction) => {
     expect(boxes.get("c")![side]).toBe(boxes.get("a")![side]);
     expect(boxes.get("d")![side]).toBe(boxes.get("b")![side]);
   });
+
+  // 예시 대시보드의 그래프. 멀리 가는 선(copy → ship)이 끝난 가지(load)를 넘어가고, 곧게 갈 선이 몇 px씩 꺾이던 모양이다.
+  const reminders = [
+    { id: "scope", needs: [] }, { id: "schema", needs: ["scope"] }, { id: "template", needs: ["scope"] },
+    { id: "migrate", needs: ["schema"] }, { id: "send", needs: ["migrate", "template"], width: 234, height: 116 },
+    { id: "load", needs: ["send"] }, { id: "retry", needs: ["send"] }, { id: "settings", needs: ["migrate"] },
+    { id: "history", needs: ["migrate"] }, { id: "copy", needs: ["template"] },
+    { id: "e2e", needs: ["retry", "settings", "history"] }, { id: "review", needs: ["retry", "settings"] },
+    { id: "ship", needs: ["copy", "e2e", "review"] },
+  ];
+
+  it("leaves only the crossing the graph cannot avoid", () => {
+    const { edges } = checkRoutes(reminders, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+    const lines = edges.map((e) => points(e.d));
+    const turn = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    const crosses = (p: Point[], q: Point[]) => p.slice(1).some((b, i) => q.slice(1).some((d, j) => {
+      const [a, c] = [p[i]!, q[j]!];
+      return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+    }));
+    expect(lines.flatMap((p, i) => lines.slice(i + 1).filter((q) => crosses(p, q)))).toHaveLength(1);
+  });
+
+  it("draws a line straight instead of stepping it by a few pixels", () => {
+    const { edges } = checkRoutes(reminders, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+    const side = direction === "right" ? 1 : 0;
+    for (const e of edges) {
+      for (const [, from, to] of e.d.matchAll(/L(\S+) C\S+ \S+ (\S+)/g)) {
+        expect(Math.abs(Number(to!.split(",")[side]) - Number(from!.split(",")[side])), `${e.from} → ${e.to}`).toBeGreaterThan(4);
+      }
+    }
+  });
 });
