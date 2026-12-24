@@ -52,6 +52,10 @@ describe("map view sizing", () => {
     expect(pickDirection(900, { width: 1000 }, { width: 600 })).toBe("right");
     expect(pickDirection(400, { width: 1000 }, { width: 600 })).toBe("down");
     expect(pickDirection(400, { width: 600 }, { width: 900 })).toBe("right");
+    // 옆으로 보던 그래프는 조금 더 길어져도 돌리지 않는다
+    expect(pickDirection(650, { width: 1000 }, { width: 600 })).toBe("down");
+    expect(pickDirection(650, { width: 1000 }, { width: 600 }, "right")).toBe("right");
+    expect(pickDirection(550, { width: 1000 }, { width: 600 }, "right")).toBe("down");
   });
 
   it("spaces timeline ticks by the axis width, labelled in whole units", () => {

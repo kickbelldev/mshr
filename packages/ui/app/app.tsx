@@ -4,11 +4,12 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Crew, hasCrew, Messages } from "./crew.js";
 import { Detail } from "./detail.js";
-import { focusTask, forUser, phaseIn, selectionIn, spotted, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection, type Spot, useCompact, withQuestions } from "./format.js";
+import { focusTask, forUser, phaseClass, phaseIn, selectionIn, spotted, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection, type Spot, useCompact, withQuestions } from "./format.js";
 import { Graph, type Zoom } from "./graph.js";
 import { Attention, Empty, Header } from "./header.js";
 import { Icon } from "./icons.js";
 import { MarkdownProvider } from "./markdown.js";
+import { flash } from "./motion.js";
 import { Overview } from "./overview.js";
 import { ForYou, ReplyNote, RepliesProvider, waitingForUser } from "./reply.js";
 import { Timeline } from "./timeline.js";
@@ -40,6 +41,14 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     const ids = spot ? nodes.filter((n) => spotted(n, spot)).map((n) => n.id) : [];
     return ids.length ? new Set(ids) : null;
   }, [nodes, spot]);
+  // 새로 읽은 데이터에서 상태가 바뀐 작업을 알린다. 새로 생긴 작업은 그래프가 따로 보여 준다.
+  const phases = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    const next = new Map(data.nodes.map((n) => [n.id, `${n.origin} ${phaseClass(n)}`]));
+    const changed = [...next].filter(([id, phase]) => phases.current.has(id) && phases.current.get(id) !== phase);
+    phases.current = next;
+    if (main.current) flash(main.current, new Set(changed.map(([id]) => id)));
+  }, [data]);
   const sel = selectionIn(nodes, picked);
   const selected = sel?.id ?? null;
   useEffect(() => {

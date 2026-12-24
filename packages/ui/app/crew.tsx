@@ -1,7 +1,7 @@
 import type { MapData, MapMessage, MapParty } from "@mshr/core";
 import { type ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { agentName, forUser, partyName, phaseIn, shortStatus, took, type Task } from "./format.js";
+import { agentName, forUser, partyName, phaseClass, phaseIn, shortStatus, took, type Task } from "./format.js";
 import { Kind, StatusIcon } from "./icons.js";
 import { Markdown } from "./markdown.js";
 import { AnswerBox, useReplies } from "./reply.js";
@@ -34,7 +34,7 @@ export function Crew({ data, onOpen, children }: Props & { children?: ComponentC
         {crew.map((n) => {
           const name = agentName(n);
           return (
-            <button key={n.id} type="button" class="mm-row" onClick={() => onOpen(n.id)}>
+            <button key={n.id} type="button" data-row={n.id} class={`mm-row ${phaseClass(n)}`} onClick={() => onOpen(n.id)}>
               <StatusIcon node={n} />
               <span class="mm-row-text">
                 <strong>{n.title ?? n.id}</strong>

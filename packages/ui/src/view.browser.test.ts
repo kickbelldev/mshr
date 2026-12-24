@@ -448,6 +448,52 @@ describe("map view in a browser", () => {
     await page.close();
   });
 
+  describe("when the graph changes", () => {
+    const fan: MapData = { ...serial, pace: "fast", nodes: [node("a", []), node("b", ["a"]), node("c", ["a"], { status: "running" }), node("d", ["b", "c"], { status: "pending" })] };
+    const change = async (reducedMotion: "reduce" | "no-preference", next: MapData) => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion });
+      await page.setContent(renderMapHtml(fan).replace("mshrMap.mount(", "window.view = mshrMap.mount("));
+      await waitForDirection(page, "right");
+      // 갱신한 바로 다음의 모습과 멈춘 뒤의 모습
+      const seen = await page.evaluate(async (data) => {
+        const canvas = document.querySelector(".mm-canvas")!;
+        const spot = () => new Map([...document.querySelectorAll("[data-cell]")].map((el) => [el.getAttribute("data-cell")!, el.getBoundingClientRect().top]));
+        const moving = () => canvas.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
+        const start = spot();
+        (window as never as { view: { update(data: unknown): void } }).view.update(data);
+        const first = spot();
+        const flashed = moving().map((a) => ((a.effect as KeyframeEffect).target as HTMLElement).dataset.node).filter(Boolean);
+        const leaving = document.querySelectorAll(".mm-leaving > button").length;
+        await Promise.all(moving().map((a) => a.finished));
+        await new Promise((done) => setTimeout(done, 400));
+        const end = spot();
+        const ends = [...document.querySelectorAll<HTMLElement>("[data-cell]")].map((el) => el.style.transform);
+        return { start: [...start], first: [...first], end: [...end], ends, flashed, leaving, left: document.querySelectorAll(".mm-leaving > button").length };
+      }, next);
+      await page.close();
+      return { ...seen, start: new Map(seen.start), first: new Map(seen.first), end: new Map(seen.end) };
+    };
+    const without = { ...fan, nodes: [fan.nodes[0]!, fan.nodes[2]!, node("d", ["c"], { status: "pending" })] };
+
+    it("slides cards from where they were and fades out a removed one", async () => {
+      const seen = await change("no-preference", without);
+      expect(Math.abs(seen.first.get("c")! - seen.start.get("c")!)).toBeLessThan(2);
+      expect(Math.abs(seen.end.get("c")! - seen.start.get("c")!)).toBeGreaterThan(10);
+      expect(seen).toMatchObject({ leaving: 1, left: 0 });
+      // 움직임이 끝나면 배치가 정한 자리에 정확히 선다
+      const still = await change("reduce", without);
+      expect(seen.ends).toEqual(still.ends);
+      expect(still.first).toEqual(still.end);
+      expect(still.leaving).toBe(0);
+    });
+
+    it("flashes only the task whose status changed", async () => {
+      const next = { ...fan, nodes: fan.nodes.map((n) => n.id === "c" ? node("c", ["a"]) : n) };
+      expect((await change("no-preference", next)).flashed).toEqual(["c"]);
+      expect((await change("reduce", next)).flashed).toEqual([]);
+    });
+  });
+
   it("keeps a newly clicked selection when a refresh removes the previously selected node", async () => {
     const initial: MapData = {
       ...serial,

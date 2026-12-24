@@ -6,6 +6,7 @@ import { agentName, handler, kindLabel, latestAddition, phaseClass, phaseIn, sec
 import { unitsOf } from "./groups.js";
 import { layout, type Direction, type Edge, type Layout } from "./layout.js";
 import { Minimap } from "./minimap.js";
+import { GraphMotion } from "./motion.js";
 import { ColumnKind, Kind, StatusIcon } from "./icons.js";
 import { CARD_W, sizeUnit, type Cell } from "./size.js";
 
@@ -18,13 +19,16 @@ const layoutFor = (cells: Cell[], direction: Direction) =>
 
 /** 화면 폭에 가까운 그래프는 일부를 스크롤하더라도 좌우 방향을 유지한다. */
 const KEEP_RIGHT_SCALE = 0.8;
+/** 옆으로 놓고 보던 그래프에 작업이 늘 때는 더 넘쳐도 방향을 지킨다. 하나 추가됐다고 전체가 돌아가지 않게. */
+const STAY_RIGHT_SCALE = 0.6;
 
 /**
  * 폭에 맞는 방향: 옆으로(right) 쌓은 그래프가 화면 폭에 가까우면 그대로, 위에서 아래로(down) 쌓은 쪽이
  * 덜 줄여도 되면 그쪽을 쓴다. 사이드 패널처럼 좁은 화면에서 층이 많은 그래프가 잘리지 않게.
+ * current: 같은 폭에서 지금 보고 있는 방향.
  */
-export function pickDirection(avail: number, right: Pick<Layout, "width">, down: Pick<Layout, "width">): Direction {
-  if (avail <= 0 || right.width * KEEP_RIGHT_SCALE <= avail) return "right";
+export function pickDirection(avail: number, right: Pick<Layout, "width">, down: Pick<Layout, "width">, current?: Direction): Direction {
+  if (avail <= 0 || right.width * (current === "right" ? STAY_RIGHT_SCALE : KEEP_RIGHT_SCALE) <= avail) return "right";
   return down.width < right.width ? "down" : "right";
 }
 
@@ -173,7 +177,10 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   const [box, avail, settled] = useWidth<HTMLDivElement>();
   const right = useMemo(() => layoutFor(cells, "right"), [shape, sizes]);
   const down = useMemo(() => layoutFor(cells, "down"), [shape, sizes]);
-  const direction = pickDirection(fullWidth, right, down);
+  const shownIn = useRef<{ width: number; direction?: Direction }>({ width: 0 });
+  const direction = pickDirection(fullWidth, right, down, shownIn.current.width === fullWidth ? shownIn.current.direction : undefined);
+  // 폭을 아직 모르거나 숨긴 동안의 방향은 사용자가 본 것이 아니다.
+  if (fullWidth > 0) shownIn.current = { width: fullWidth, direction };
   const lay = direction === "right" ? right : down;
   const fitted = Math.min(1, (avail || lay.width) / lay.width);
   const scale = zoom === "fit" ? fitted : zoom === "auto" ? Math.max(MIN_AUTO_SCALE, fitted) : zoom;
@@ -205,6 +212,11 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   // scroll 이벤트는 다음 프레임에 온다. 그 전에 갱신이 그려져도 보던 자리를 알도록, DOM이 바뀌기 전인 지금 읽는다.
   remember();
   const previous = useRef({ lay, selected, scale, lit, direction: undefined as Direction | undefined });
+  // 배치가 바뀌면 옛 자리에서 새 자리로 움직인다. 작업이 늘어 쌓는 방향이 바뀔 때도 그렇다. 처음 열 때만 바로 그린다.
+  const motion = useRef<GraphMotion>();
+  motion.current ??= new GraphMotion();
+  const moving = active && !paused.current && lay !== previous.current.lay && previous.current.direction !== undefined;
+  const before = moving && box.current ? motion.current.before(box.current, previous.current.lay, lay, previous.current.scale) : undefined;
   useLayoutEffect(() => {
     if (!active) {
       paused.current = true;
@@ -234,6 +246,10 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
       show(el.querySelector("[data-node]:focus-visible") ?? el.querySelector("[data-node].sel"));
     }
     paused.current = false;
+    if (lay !== last.lay) {
+      if (before) motion.current!.play(el, lay, scale, before);
+      else motion.current!.stop(el, lay);
+    }
     viewport.current = { left: el.scrollLeft, top: el.scrollTop };
     previous.current = { lay, selected, scale, lit, direction };
   }, [active, reveal, avail, lay, scale, selected, lit]);
@@ -283,9 +299,10 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
                 </marker>
               ))}</defs>
               {edges.map((e) => (
-                <path key={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${isHot(e) ? "hot" : "normal"})`} class={isHot(e) ? "hot" : visible ? "dim" : ""} />
+                <path key={`${e.from}>${e.to}`} data-edge={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${isHot(e) ? "hot" : "normal"})`} class={isHot(e) ? "hot" : visible ? "dim" : ""} />
               ))}
             </svg>
+            <div class="mm-leaving" aria-hidden="true" inert><svg class="mm-edges" width={lay.width} height={lay.height} /></div>
             {cells.map((c) => {
               const b = lay.boxes.get(c.id)!;
               const style = { transform: `translate(${b.x}px, ${b.y}px)`, width: b.width, height: b.height };
@@ -352,7 +369,7 @@ function Card({ node: n, added, style, ...task }: Placed & { node: MapNode }) {
   const { note, button } = taskButton(task, n, "mm-node");
   const by = agentName(n);
   return (
-    <button {...button} style={style}>
+    <button {...button} data-cell={n.id} style={style}>
       <StatusIcon node={n} />
       <span class="mm-node-text">
         <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
@@ -375,7 +392,7 @@ function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { ce
   const kind = kindLabel(rows[0]![0]!).toLowerCase();
   const name = `${rows.length} parallel ${rows[0]!.length > 1 ? "branches" : `${kind}s`}`;
   return (
-    <div class={`mm-group-box${task.visible && !rows.flat().some((n) => task.visible!.has(n.id)) ? " dim" : ""}`} role="group" aria-label={name} style={style}>
+    <div class={`mm-group-box${task.visible && !rows.flat().some((n) => task.visible!.has(n.id)) ? " dim" : ""}`} role="group" aria-label={name} data-cell={c.id} style={style}>
       <div class="mm-group-row mm-group-head" style={{ gridTemplateColumns: columns }}>
         {labels ? <>
           <b title={name}>×{rows.length}</b>

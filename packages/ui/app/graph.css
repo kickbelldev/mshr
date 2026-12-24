@@ -28,6 +28,7 @@
 .d-down .mm-sizer { margin-top: 0; }
 .mm-canvas { position: relative; transform-origin: 0 0; }
 .mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.mm-leaving { position: absolute; inset: 0; pointer-events: none; }
 .mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.5; }
 .mm-edges path.hot { stroke: var(--mm-ink); stroke-width: 2; }
 .mm-edges path.dim { opacity: .45; }

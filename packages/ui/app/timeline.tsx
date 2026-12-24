@@ -1,5 +1,5 @@
 import type { MapData, MapNode } from "@mshr/core";
-import { kindLabel, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth } from "./format.js";
+import { kindLabel, phaseClass, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth } from "./format.js";
 import { Kind, StatusIcon } from "./icons.js";
 
 /** 눈금 사이를 이만큼은 띄운다 (px). 폭을 아직 모르면 8칸. */
@@ -81,7 +81,7 @@ export function Timeline({ nodes, data, selected, lit, onPick }: {
           const label = `${name} · ${kindLabel(n)} · ${statusLabel(n)}`;
           const elapsed = timing(n, data.duration);
           return (
-            <button type="button" key={n.id} class={`mm-tl-row k-${n.kind}${n.status === "removed" ? " gone" : ""}${lit && !lit.has(n.id) ? " dim" : ""}`}
+            <button type="button" key={n.id} data-row={n.id} class={`mm-tl-row k-${n.kind} ${phaseClass(n)}${n.status === "removed" ? " gone" : ""}${lit && !lit.has(n.id) ? " dim" : ""}`}
               aria-pressed={selected === n.id} aria-label={label} aria-description={elapsed && `Elapsed ${elapsed}`} title={label} onClick={() => onPick(n.id)}>
               <span class="mm-tl-label">
                 <strong><StatusIcon node={n} /><span>{n.title ?? n.id}</span></strong>
