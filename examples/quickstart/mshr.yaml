@@ -1,0 +1,22 @@
+# 처음 해 보는 예시: 요청대로 코드를 고치고, 검사하고, 사용자의 승인을 받는다. Node.js만 있으면 된다.
+version: 1
+nodes:
+  fix:
+    title: 합계 계산 고치기
+    agent: REQUEST.md를 읽고 src/cart.mjs를 고쳐라. 테스트는 고치지 마라.
+    inputs: [REQUEST.md]        # 요청이 바뀌면 다시 맡긴다
+  syntax:
+    title: 문법 검사
+    run: node --check src/cart.mjs
+    needs: [fix]
+    inputs: [src/cart.mjs]
+  test:
+    title: 테스트
+    run: node --test
+    needs: [fix]                # syntax와 동시에 돈다
+    inputs: ["src/**", "test/**"]
+    fixes: fix                  # 실패하면 테스트 출력을 붙여 fix를 다시 맡긴다
+  ship:
+    title: 반영 승인
+    approve: 고친 합계 계산을 반영할까요?
+    needs: [syntax, test]

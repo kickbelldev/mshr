@@ -1,0 +1,66 @@
+// 처음 쓰는 사람이 따라 하는 문서와 예시가 지금 msh로 그대로 되는지 본다.
+import { parse as parseYaml } from "yaml";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const read = (path: string) => readFileSync(join(root, path), "utf8");
+const DOCS = ["README.md", "docs/README.md", "docs/graph-file.md", "docs/plugins.md", "docs/releasing.md", "examples/README.md", "packages/cli/README.md"];
+
+const env: NodeJS.ProcessEnv = { ...process.env };
+for (const name of ["MSHR_ROOT", "MSHR_GRAPH", "NODE_TEST_CONTEXT"]) delete env[name];
+const node = (cwd: string, args: string[], input?: string) => spawnSync(process.execPath, args, { cwd, env, input, encoding: "utf8" });
+
+function inTemp(work: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), "mshr-docs-"));
+  try {
+    work(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** 엄격한 검사를 경고와 힌트 없이 통과해야 한다. */
+function expectCleanPlan(yaml: string): void {
+  inTemp((dir) => {
+    const r = node(dir, [join(root, "packages/cli/dist/index.js"), "-C", dir, "plan", "-", "--strict"], yaml);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toMatch(/^planned \d+ nodes[^\n]*\n$/);
+    expect(r.status).toBe(0);
+  });
+}
+
+const examples = readdirSync(join(root, "examples"), { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".yaml"));
+const graphs = DOCS.flatMap((path) => [...read(path).matchAll(/```yaml\n([\s\S]*?)```/g)]
+  .map((match) => match[1]!)
+  .filter((yaml) => parseYaml(yaml)?.version === 1)
+  .map((yaml, i) => ({ name: `${path} #${i + 1}`, yaml })));
+
+describe("docs for newcomers", () => {
+  it.each(examples)("examples/%s passes a strict plan", (path) => expectCleanPlan(read(`examples/${path}`)));
+
+  it("finds the graphs shown in the docs", () => expect(graphs.length).toBeGreaterThanOrEqual(3));
+  it.each(graphs)("$name passes a strict plan", ({ yaml }) => expectCleanPlan(yaml));
+
+  it.each(DOCS)("%s links to files that exist", (path) => {
+    const links = [...read(path).matchAll(/\]\(([^)#\s]+)[^)]*\)|(?:src|srcset)="([^"]+)"/g)]
+      .map((match) => (match[1] ?? match[2])!)
+      .filter((link) => !/^[a-z]+:/.test(link));
+    expect(links.filter((link) => !existsSync(join(root, dirname(path), link)))).toEqual([]);
+  });
+
+  it("starts the quickstart with a bug that the edit in the README fixes", () => {
+    const edit = /`(item\.price)`를 `([^`]+)`로 고치고/.exec(read("README.md"))!;
+    inTemp((dir) => {
+      cpSync(join(root, "examples/quickstart"), dir, { recursive: true });
+      expect(node(dir, ["--test"]).status).toBe(1);
+      const file = join(dir, "src/cart.mjs");
+      writeFileSync(file, readFileSync(file, "utf8").replace(edit[1]!, edit[2]!));
+      expect(node(dir, ["--test"]).status).toBe(0);
+    });
+  });
+});

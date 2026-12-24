@@ -24,7 +24,7 @@ msh --version
 ## 써 보기
 
 ```yaml
-# mshr.yaml
+# mshr.yaml (package-lock.json과 lint, test 스크립트가 있는 npm 프로젝트)
 version: 1
 nodes:
   install: { run: npm ci, inputs: [package.json, package-lock.json] }
@@ -39,8 +39,9 @@ msh run             # 백그라운드에서 시작
 msh wait            # 에이전트가 나설 일이 생기면 돌아온다
 msh next            # agent 노드 받기
 msh done review --claim <token> --summary "..."   # msh next가 출력한 명령
+msh map --serve --open   # 계속 갱신되는 실행 지도. 에이전트의 질문과 승인 요청에 바로 답한다
 ```
 
-노드 필드와 그래프 필드 전체 설명은 [저장소 README](https://github.com/kickbelldev/mshr#그래프-파일), 명령은 `msh --help`.
+설치하고 바로 돌려 볼 수 있는 [첫 예시](https://github.com/kickbelldev/mshr/tree/main/examples/quickstart)가 있다. 노드 필드와 그래프 필드 전체 설명은 [그래프 파일 문서](https://github.com/kickbelldev/mshr/blob/main/docs/graph-file.md), 명령은 `msh --help`.
 
 라이선스 MIT.

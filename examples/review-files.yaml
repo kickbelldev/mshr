@@ -1,0 +1,21 @@
+# 실행 중에 펼치기: src/의 파일을 찾아 파일마다 리뷰를 하나씩 나란히 맡기고, 끝에 한 번에 모은다.
+version: 1
+nodes:
+  list:
+    title: 파일 찾기
+    run: >-
+      node -e 'const fs = require("node:fs");
+      const files = fs.readdirSync("src").filter((f) => /\.(js|mjs|ts)$/.test(f)).map((file) => ({ file }));
+      fs.writeFileSync(process.env.MSHR_RESULT, JSON.stringify(files))'
+    inputs: ["src/*"]
+    result: '[{ "file": "cart.mjs" }]'
+  review-{file}:
+    title: 파일 리뷰
+    agent: "src/{file}을 읽고 고칠 점을 심각한 것부터 최대 세 개 적어라. 코드는 고치지 마라."
+    each: { from: list }
+    needs: [list]
+    inputs: ["src/{file}"]      # 바뀐 파일만 다시 리뷰한다
+  summary:
+    title: 리뷰 모으기
+    agent: 파일별 리뷰를 모아 먼저 고칠 것부터 정리해라.
+    needs: ["review-{file}"]
