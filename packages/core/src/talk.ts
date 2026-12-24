@@ -9,7 +9,7 @@ import type { Store } from "./store.js";
  * 에이전트끼리 말하기: 리드 ↔ 서브에이전트(또는 멤버), 서브에이전트끼리.
  * 사용자가 정할 일은 USER에게 묻는다. 리드가 사용자에게 물어 그 답을 전하거나, 사용자가 지도 화면에서 직접 답한다 (user-reply.ts).
  *
- * msh는 일하는 에이전트를 깨울 수 없다. 그래서 받는 쪽은 스스로 msh inbox로 읽고, 읽지 않은 말이 있으면 msh done이 한 번 막는다.
+ * msh는 일하는 에이전트를 깨울 수 없다. 그래서 받는 쪽은 스스로 msh inbox로 읽고, 읽지 않은 말이나 답하지 않은 질문이 있으면 msh done이 한 번 막는다.
  * 헤드리스 러너의 에이전트도 도는 동안 같은 방법으로 말한다. msh done이 없으므로 읽지 않고 끝낸 말은 리드에게 간다 (message-log.ts).
  */
 export const LEAD = "lead";
@@ -126,39 +126,89 @@ export function handBack(store: Store, token: string, id?: string): Sender {
   });
 }
 
+/** 지금 답할 수 있는 질문. me가 없으면 리드. */
+function openQuestion(state: GraphState, id: string, me?: Sender): Message {
+  const m = state.messages.find((x) => x.id === id);
+  if (!m?.question) throw new Refusal("not-open", `no question ${id} in the current plan`);
+  if (!m.open) {
+    throw new Refusal("not-open", m.answer ? `${id} was already answered: ${m.answer.text}` : `${id} is closed: ${m.from} is no longer being worked on by the one who asked. Nothing was recorded.`);
+  }
+  if (me && m.toToken !== me.token) throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
+  return m;
+}
+
 /** 질문에 답한다. headless: 물어본 헤드리스 실행이 지금 돌고 있다. token이 없으면 리드(via가 있으면 사용자): 다른 에이전트에게 간 질문에도 대신 답할 수 있다. */
 export function answerMessage(store: Store, id: string, text: string, token?: string, via?: ReplyVia): { asker: string; handedBack: boolean; headless?: true } {
   if (!text.trim()) throw new Error("the answer is empty");
   return store.withLock(() => {
     const state = deriveState(store.events());
     const me = token === undefined ? undefined : senderOf(state, token);
-    const m = state.messages.find((x) => x.id === id);
-    if (!m?.question) throw new Refusal("not-open", `no question ${id} in the current plan`);
-    if (!m.open) {
-      throw new Refusal("not-open", m.answer ? `${id} was already answered: ${m.answer.text}` : `${id} is closed: ${m.from} is no longer being worked on by the one who asked. Nothing was recorded.`);
-    }
-    if (me && m.toToken !== me.token) throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
+    const m = openQuestion(state, id, me);
     store.append({ type: "answer", message: id, text, ...(me ? { by: me.id } : {}), ...(via ? { via } : {}) });
     const headless = activeToken(state.nodes.get(m.from!)) === m.fromToken && state.nodes.get(m.from!)!.status === "running";
     return { asker: m.from!, handedBack: m.handedBack === true, ...(headless ? { headless } : {}) };
   });
 }
 
+/**
+ * 아직 답할 수 없으니 나중에 답하겠다고 알린다. 물어본 쪽에게 이유가 전해지지만 질문은 열려 있어, 계속 기다릴 수 있다.
+ * 약속한 쪽은 답하지 않고 끝내려 하면 한 번 막히고(closeInbox), 그래도 끝나면 질문이 리드에게 간다.
+ */
+export function deferAnswer(store: Store, id: string, text: string, token: string): { asker: string } {
+  if (!text.trim()) throw new Error("say what the answer is waiting for");
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const m = openQuestion(state, id, senderOf(state, token));
+    store.append({ type: "defer", message: id, text, token });
+    return { asker: m.from! };
+  });
+}
+
 /** 에이전트가 받은 말 하나. 토큰은 싣지 않는다. */
 export interface InboxItem {
   id: string;
-  kind: "question" | "answer" | "message";
+  /** later: 내 질문에 아직 답할 수 없다는 말. 질문은 열려 있다. */
+  kind: "question" | "answer" | "later" | "message";
   from: string;
   text: string;
-  /** answer: 내가 물었던 말. */
+  /** answer, later: 내가 물었던 말. */
   asked?: string;
+  /** answer: 답한 작업이 이미 끝났다. 더 알려 올 것이 없다. */
+  ended?: true;
+  /** answer: 이 답을 기다리는 동안 내가 다른 작업에게 한 답. 이 답으로 달라질 수 있다. */
+  toldMeanwhile?: Told[];
+  /** question: 나중에 답하겠다며 내가 한 말. */
+  promised?: string;
+}
+
+export interface Told {
+  id: string;
+  /** 물어본 작업. */
+  to: string;
+  asked: string;
+  text: string;
+}
+
+/** 내 질문 m의 답을 기다리는 동안 다른 작업에게 한 답. 답이 정해지기 전에 한 말이라, 답이 오면 다시 알릴 것이 있을 수 있다. */
+function toldWhileWaiting(state: GraphState, m: Message): Told[] {
+  return state.messages.flatMap((q) => {
+    const at = q.answer?.by === m.from ? q.answer!.index : -1;
+    // 이미 끝났거나 지운 작업에는 알릴 수 없다.
+    const asker = state.nodes.get(q.from!);
+    if (at < m.index || at > m.answer!.index || !asker || isTerminal(asker.status)) return [];
+    return [{ id: q.id, to: q.from!, asked: q.text, text: q.answer!.text }];
+  });
 }
 
 function unread(state: GraphState, me: Sender): InboxItem[] {
   const since = state.claimedAt.get(me.token) ?? 0;
   return state.messages.flatMap((m): InboxItem[] => {
     if (m.fromToken === me.token) {
-      return m.answer && !m.seen.has(me.token) ? [{ id: m.id, kind: "answer", from: answeredBy(m.answer), text: m.answer.text, asked: m.text }] : [];
+      if (m.seen.has(me.token)) return [];
+      if (!m.answer) return m.open && m.promise ? [{ id: m.id, kind: "later", from: m.promise.by, text: m.promise.text, asked: m.text }] : [];
+      const told = toldWhileWaiting(state, m);
+      const ended = m.answer.by !== undefined && !isWorker(state.nodes.get(m.answer.by));
+      return [{ id: m.id, kind: "answer", from: answeredBy(m.answer), text: m.answer.text, asked: m.text, ...(ended ? { ended } : {}), ...(told.length ? { toldMeanwhile: told } : {}) }];
     }
     if (!m.to?.includes(me.id) || m.index < since || m.seen.has(me.token)) return [];
     if (m.question && !(m.open && m.toToken === me.token)) return [];
@@ -169,7 +219,7 @@ function unread(state: GraphState, me: Sender): InboxItem[] {
 export interface Inbox {
   id: string;
   items: InboxItem[];
-  /** 읽었지만 아직 답하지 않은, 나에게 온 질문. */
+  /** 읽었지만 아직 답하지 않은, 나에게 온 질문. promised가 있으면 나중에 답하겠다고 했다. */
   unanswered: InboxItem[];
   /** 답을 기다리는 내 질문. */
   waitingFor: { id: string; on: string }[];
@@ -177,23 +227,45 @@ export interface Inbox {
   working: { id: string; title?: string }[];
 }
 
+/** 나에게 온, 아직 답하지 않은 질문. */
+const owed = (state: GraphState, token: string) => state.messages.filter((m) => m.open && m.toToken === token);
+
+function inboxOf(state: GraphState, me: Sender): Inbox {
+  const items = unread(state, me);
+  const fresh = new Set(items.map((i) => i.id));
+  return {
+    id: me.id, items,
+    unanswered: owed(state, me.token).filter((m) => !fresh.has(m.id)).map((m) => ({ id: m.id, kind: "question", from: m.from!, text: m.text, ...(m.promise ? { promised: m.promise.text } : {}) })),
+    waitingFor: state.messages.filter((m) => m.open && m.fromToken === me.token).map((m) => ({ id: m.id, on: waitsOn(m) })),
+    working: workers(state).filter((id) => id !== me.id).map((id) => {
+      const title = state.graph!.nodes[id]!.title;
+      return { id, ...(title ? { title } : {}) };
+    }),
+  };
+}
+
 /** 읽지 않은 말을 꺼내고 읽은 것으로 적는다. 잠금 안에서도 부를 수 있다. */
 export function readInbox(store: Store, token: string): Inbox {
   return store.withLock(() => {
     const state = deriveState(store.events());
-    const me = senderOf(state, token);
-    const items = unread(state, me);
-    if (items.length) store.append({ type: "seen", messages: items.map((i) => i.id), token });
-    const fresh = new Set(items.map((i) => i.id));
-    return {
-      id: me.id, items,
-      unanswered: state.messages.filter((m) => m.open && m.toToken === token && !fresh.has(m.id)).map((m) => ({ id: m.id, kind: "question", from: m.from!, text: m.text })),
-      waitingFor: state.messages.filter((m) => m.open && m.fromToken === token).map((m) => ({ id: m.id, on: waitsOn(m) })),
-      working: workers(state).filter((id) => id !== me.id).map((id) => {
-        const title = state.graph!.nodes[id]!.title;
-        return { id, ...(title ? { title } : {}) };
-      }),
-    };
+    const box = inboxOf(state, senderOf(state, token));
+    if (box.items.length) store.append({ type: "seen", messages: box.items.map((i) => i.id), token });
+    return box;
+  });
+}
+
+/**
+ * 작업을 끝내기 전에 볼 것: 읽지 않은 말과 답하지 않은 질문. 없으면 undefined.
+ * 같은 것으로는 한 번만 막는다. 답하지 않고 끝내면 질문은 리드에게 간다.
+ */
+export function closeInbox(store: Store, token: string): Inbox | undefined {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const box = inboxOf(state, senderOf(state, token));
+    const questions = owed(state, token).filter((m) => !m.reminded.has(token));
+    if (box.items.length === 0 && questions.length === 0) return undefined;
+    store.append({ type: "seen", messages: [...new Set([...box.items, ...questions].map((m) => m.id))], token, ending: true });
+    return box;
   });
 }
 
@@ -214,7 +286,10 @@ export function waitsOn(m: Message): string {
 /** 작업을 새로 맡는 쪽에게 전할 것: 시작하기 전에 이 작업에 온 말과, 앞선 작업자가 묻고 받은 답. */
 export function briefing(state: GraphState, id: string): string[] {
   return state.messages.flatMap((m) => {
-    if (m.from === id && m.answer) return [`An earlier worker on this step asked: ${m.text}\nAnswer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}`];
+    if (m.from === id && m.answer) {
+      const told = toldWhileWaiting(state, m).map((t) => `\nBefore that answer, it told ${t.to} (which had asked: ${t.asked}): ${t.text}\nIf the answer changes or completes that, tell ${t.to}.`);
+      return [`An earlier worker on this step asked: ${m.text}\nAnswer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}${told.join("")}`];
+    }
     if (!m.question && m.to?.includes(id)) return [`From ${m.from ?? `the ${LEAD}`}: ${m.text}`];
     return [];
   });
@@ -230,6 +305,8 @@ export interface LeadMessage extends QuestionDetail {
   user?: true;
   /** 원래 물은 작업 (그 작업을 하는 에이전트가 없어 리드에게 왔다). */
   to?: string;
+  /** 그 작업이 나중에 답하겠다며 한 말. */
+  promised?: string;
   /** 답이 올 때까지 이 작업은 멈춰 있고 작업자도 없다. */
   handedBack?: true;
   answer?: string;
@@ -246,6 +323,7 @@ export function leadMessages(state: GraphState, since = Infinity, graph?: string
       ...(m.user ? { user: true } : {}),
       ...detailOf(m),
       ...(m.to && m.question ? { to: m.to[0]! } : {}),
+      ...(m.promise ? { promised: m.promise.text } : {}),
       ...(m.missedBy ? { missedBy: m.missedBy } : {}),
       ...(m.handedBack ? { handedBack: true } : {}),
       ...(m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}),

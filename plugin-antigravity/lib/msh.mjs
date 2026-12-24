@@ -9198,6 +9198,7 @@ var CLI_OPTIONS = {
   session: { type: "string" },
   plan: { type: "string" },
   claim: { type: "string" },
+  later: { type: "boolean" },
   "hand-back": { type: "boolean" },
   "corrupt-worker": { type: "boolean" },
   takeover: { type: "boolean" },
@@ -9454,7 +9455,7 @@ function buildPrompt(input) {
     lines.push("", "## Result to hand to later steps", `Write this as JSON to ${input.result.path} (only JSON, no prose): ${input.result.describe}`, "Later steps read it as data, so keep the shape exactly as described.");
   }
   if (input.talk) {
-    lines.push("", "## Talking to the lead and to other steps", "Do not guess when a decision is missing or two steps disagree: ask. Ask the user only with the command below. Replace ... with your text (or use --file <path>).", `- ask the lead: ${input.talk.ask}`, `- the user has to decide: ${input.talk.askUser}`, "  The user has not seen your work and may answer from this alone. Put one short question in the first text. In --context say in plain words what you were doing, why you cannot decide, and what each choice leads to. Give the choices as --option and number the one you suggest with --recommend; leave both out when there are no clear choices. Write in the user's language. If the reply asks you something back, explain it in --context and ask again.", "  The user reads these texts with Markdown formatting (lists, tables, code, links). When the choice is about how something looks, show it: save a screenshot of each choice as its own PNG file, and put ![what it shows](/absolute/path/without-spaces.png) in that --option, or in --context. Keep the files until you have the answer. The shell runs backticks inside double quotes, so put formatted text in single quotes, and start it with a word, not a dash.", ...input.talk.leadSleeps ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."] : ["- ask another step that is being worked on now: the same command with its id instead of lead"], `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`, `- read messages and see which steps are being worked on now: ${input.talk.inbox}`, "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.");
+    lines.push("", "## Talking to the lead and to other steps", "Do not guess when a decision is missing or two steps disagree: ask. Ask the user only with the command below. Replace ... with your text (or use --file <path>).", `- ask the lead: ${input.talk.ask}`, `- the user has to decide: ${input.talk.askUser}`, "  The user has not seen your work and may answer from this alone. Put one short question in the first text. In --context say in plain words what you were doing, why you cannot decide, and what each choice leads to. Give the choices as --option and number the one you suggest with --recommend; leave both out when there are no clear choices. Write in the user's language. If the reply asks you something back, explain it in --context and ask again.", "  The user reads these texts with Markdown formatting (lists, tables, code, links). When the choice is about how something looks, show it: save a screenshot of each choice as its own PNG file, and put ![what it shows](/absolute/path/without-spaces.png) in that --option, or in --context. Keep the files until you have the answer. The shell runs backticks inside double quotes, so put formatted text in single quotes, and start it with a word, not a dash.", ...input.talk.leadSleeps ? ["  Both put this step back: the lead can only answer after you stop. End your reply right away, without msh done. The step continues with the answer later. To ask another step, use its id instead of lead and --wait instead of --hand-back."] : ["- ask another step that is being worked on now: the same command with its id instead of lead"], `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`, `- read messages and see which steps are being worked on now: ${input.talk.inbox}`, "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.", "An answer is final for the one who asked. When you cannot answer yet, do not answer with a promise: run the printed command with --later and say what it depends on. The question stays open, and you answer it once you know.");
     if (!input.finish) {
       lines.push(`If you have waited long and cannot go on, put the step back: ${input.talk.handBack}`, "Then end your reply with what you finished and what is left. A new attempt gets that text and the answer.", "Read the messages once more right before you finish: nothing can reach you after that.", "If you are not allowed to run these commands, do without them: decide what you safely can and say so in your summary, or finish with FAILED and the decision you need.");
     }
@@ -11236,6 +11237,7 @@ var MessageLog = class {
           open: e.question === true,
           forLead,
           seen: /* @__PURE__ */ new Set(),
+          reminded: /* @__PURE__ */ new Set(),
           ...e.from !== void 0 ? { from: e.from, fromToken: e.token } : {},
           ...e.to ? { to: e.to } : {},
           ...e.user ? { user: true } : {},
@@ -11247,8 +11249,19 @@ var MessageLog = class {
       }
       case "answer": {
         const m = this.find(e.message);
-        if (m?.open)
-          Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...e.by !== void 0 ? { by: e.by } : {}, ...e.via ? { via: e.via } : {} } });
+        if (!m?.open)
+          break;
+        m.seen.delete(m.fromToken);
+        Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, index, ...e.by !== void 0 ? { by: e.by } : {}, ...e.via ? { via: e.via } : {} } });
+        break;
+      }
+      case "defer": {
+        const m = this.find(e.message);
+        if (!m?.open || m.toToken !== e.token || !holds(nodes, m.to[0], e.token))
+          break;
+        m.seen.delete(m.fromToken);
+        m.seen.add(e.token);
+        m.promise = { text: e.text, by: m.to[0] };
         break;
       }
       case "hand-back": {
@@ -11258,8 +11271,12 @@ var MessageLog = class {
         break;
       }
       case "seen":
-        for (const id of e.messages)
-          this.find(id)?.seen.add(e.token);
+        for (const id of e.messages) {
+          const m = this.find(id);
+          m?.seen.add(e.token);
+          if (e.ending)
+            m?.reminded.add(e.token);
+        }
         break;
       default:
         break;
@@ -11332,6 +11349,7 @@ function reach(e) {
     case "reshape-failed":
     case "message":
     case "answer":
+    case "defer":
     case "hand-back":
     case "seen":
       return [];
@@ -11476,7 +11494,7 @@ function deriveState(events, observe, observeFrom = 0) {
     }
     if (e.type === "touched" || e.type === "budget")
       return;
-    if (e.type === "message" || e.type === "answer" || e.type === "hand-back" || e.type === "seen")
+    if (e.type === "message" || e.type === "answer" || e.type === "defer" || e.type === "hand-back" || e.type === "seen")
       return;
     if (e.type === "reshape-failed") {
       if (e.rev === rev && !failedReshapes.has(e.key)) {
@@ -11989,30 +12007,59 @@ function handBack(store, token, id) {
     return me2;
   });
 }
+function openQuestion(state, id, me2) {
+  const m = state.messages.find((x) => x.id === id);
+  if (!m?.question)
+    throw new Refusal("not-open", `no question ${id} in the current plan`);
+  if (!m.open) {
+    throw new Refusal("not-open", m.answer ? `${id} was already answered: ${m.answer.text}` : `${id} is closed: ${m.from} is no longer being worked on by the one who asked. Nothing was recorded.`);
+  }
+  if (me2 && m.toToken !== me2.token)
+    throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
+  return m;
+}
 function answerMessage(store, id, text3, token, via) {
   if (!text3.trim())
     throw new Error("the answer is empty");
   return store.withLock(() => {
     const state = deriveState(store.events());
     const me2 = token === void 0 ? void 0 : senderOf(state, token);
-    const m = state.messages.find((x) => x.id === id);
-    if (!m?.question)
-      throw new Refusal("not-open", `no question ${id} in the current plan`);
-    if (!m.open) {
-      throw new Refusal("not-open", m.answer ? `${id} was already answered: ${m.answer.text}` : `${id} is closed: ${m.from} is no longer being worked on by the one who asked. Nothing was recorded.`);
-    }
-    if (me2 && m.toToken !== me2.token)
-      throw new Refusal("not-yours", `${id} was not asked to you. Nothing was recorded.`);
+    const m = openQuestion(state, id, me2);
     store.append({ type: "answer", message: id, text: text3, ...me2 ? { by: me2.id } : {}, ...via ? { via } : {} });
     const headless = activeToken(state.nodes.get(m.from)) === m.fromToken && state.nodes.get(m.from).status === "running";
     return { asker: m.from, handedBack: m.handedBack === true, ...headless ? { headless } : {} };
+  });
+}
+function deferAnswer(store, id, text3, token) {
+  if (!text3.trim())
+    throw new Error("say what the answer is waiting for");
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const m = openQuestion(state, id, senderOf(state, token));
+    store.append({ type: "defer", message: id, text: text3, token });
+    return { asker: m.from };
+  });
+}
+function toldWhileWaiting(state, m) {
+  return state.messages.flatMap((q2) => {
+    const at2 = q2.answer?.by === m.from ? q2.answer.index : -1;
+    const asker = state.nodes.get(q2.from);
+    if (at2 < m.index || at2 > m.answer.index || !asker || isTerminal(asker.status))
+      return [];
+    return [{ id: q2.id, to: q2.from, asked: q2.text, text: q2.answer.text }];
   });
 }
 function unread(state, me2) {
   const since = state.claimedAt.get(me2.token) ?? 0;
   return state.messages.flatMap((m) => {
     if (m.fromToken === me2.token) {
-      return m.answer && !m.seen.has(me2.token) ? [{ id: m.id, kind: "answer", from: answeredBy(m.answer), text: m.answer.text, asked: m.text }] : [];
+      if (m.seen.has(me2.token))
+        return [];
+      if (!m.answer)
+        return m.open && m.promise ? [{ id: m.id, kind: "later", from: m.promise.by, text: m.promise.text, asked: m.text }] : [];
+      const told = toldWhileWaiting(state, m);
+      const ended = m.answer.by !== void 0 && !isWorker(state.nodes.get(m.answer.by));
+      return [{ id: m.id, kind: "answer", from: answeredBy(m.answer), text: m.answer.text, asked: m.text, ...ended ? { ended } : {}, ...told.length ? { toldMeanwhile: told } : {} }];
     }
     if (!m.to?.includes(me2.id) || m.index < since || m.seen.has(me2.token))
       return [];
@@ -12021,24 +12068,39 @@ function unread(state, me2) {
     return [{ id: m.id, kind: m.question ? "question" : "message", from: m.from ?? LEAD, text: m.text }];
   });
 }
+var owed = (state, token) => state.messages.filter((m) => m.open && m.toToken === token);
+function inboxOf(state, me2) {
+  const items = unread(state, me2);
+  const fresh = new Set(items.map((i) => i.id));
+  return {
+    id: me2.id,
+    items,
+    unanswered: owed(state, me2.token).filter((m) => !fresh.has(m.id)).map((m) => ({ id: m.id, kind: "question", from: m.from, text: m.text, ...m.promise ? { promised: m.promise.text } : {} })),
+    waitingFor: state.messages.filter((m) => m.open && m.fromToken === me2.token).map((m) => ({ id: m.id, on: waitsOn(m) })),
+    working: workers(state).filter((id) => id !== me2.id).map((id) => {
+      const title = state.graph.nodes[id].title;
+      return { id, ...title ? { title } : {} };
+    })
+  };
+}
 function readInbox(store, token) {
   return store.withLock(() => {
     const state = deriveState(store.events());
-    const me2 = senderOf(state, token);
-    const items = unread(state, me2);
-    if (items.length)
-      store.append({ type: "seen", messages: items.map((i) => i.id), token });
-    const fresh = new Set(items.map((i) => i.id));
-    return {
-      id: me2.id,
-      items,
-      unanswered: state.messages.filter((m) => m.open && m.toToken === token && !fresh.has(m.id)).map((m) => ({ id: m.id, kind: "question", from: m.from, text: m.text })),
-      waitingFor: state.messages.filter((m) => m.open && m.fromToken === token).map((m) => ({ id: m.id, on: waitsOn(m) })),
-      working: workers(state).filter((id) => id !== me2.id).map((id) => {
-        const title = state.graph.nodes[id].title;
-        return { id, ...title ? { title } : {} };
-      })
-    };
+    const box = inboxOf(state, senderOf(state, token));
+    if (box.items.length)
+      store.append({ type: "seen", messages: box.items.map((i) => i.id), token });
+    return box;
+  });
+}
+function closeInbox(store, token) {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const box = inboxOf(state, senderOf(state, token));
+    const questions = owed(state, token).filter((m) => !m.reminded.has(token));
+    if (box.items.length === 0 && questions.length === 0)
+      return void 0;
+    store.append({ type: "seen", messages: [...new Set([...box.items, ...questions].map((m) => m.id))], token, ending: true });
+    return box;
   });
 }
 function inboxReady(state, token) {
@@ -12051,9 +12113,13 @@ function waitsOn(m) {
 }
 function briefing(state, id) {
   return state.messages.flatMap((m) => {
-    if (m.from === id && m.answer)
+    if (m.from === id && m.answer) {
+      const told = toldWhileWaiting(state, m).map((t) => `
+Before that answer, it told ${t.to} (which had asked: ${t.asked}): ${t.text}
+If the answer changes or completes that, tell ${t.to}.`);
       return [`An earlier worker on this step asked: ${m.text}
-Answer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}`];
+Answer from ${m.answer.by ?? `the ${answeredBy(m.answer)}`}: ${m.answer.text}${told.join("")}`];
+    }
     if (!m.question && m.to?.includes(id))
       return [`From ${m.from ?? `the ${LEAD}`}: ${m.text}`];
     return [];
@@ -12068,6 +12134,7 @@ function leadMessages(state, since = Infinity, graph) {
     ...m.user ? { user: true } : {},
     ...detailOf(m),
     ...m.to && m.question ? { to: m.to[0] } : {},
+    ...m.promise ? { promised: m.promise.text } : {},
     ...m.missedBy ? { missedBy: m.missedBy } : {},
     ...m.handedBack ? { handedBack: true } : {},
     ...m.question ? { answer: mshCommand(`answer ${m.id} "..."`, graph) } : {}
@@ -15673,8 +15740,8 @@ function completeAgent(store, id, opts) {
     const token = "token" in c ? c.token : randomUUID12();
     const ns0 = state.nodes.get(id);
     if (!takingOver) {
-      const inbox = readInbox(store, token);
-      if (inbox.items.length > 0)
+      const inbox = closeInbox(store, token);
+      if (inbox)
         return { unread: inbox };
     }
     let files;
@@ -19182,7 +19249,7 @@ function renderLeadMessage(m) {
     return [`${m.missedBy.join(", ")} ended without reading this message from ${m.from === "lead" ? "you" : m.from} (${m.id}): ${m.text}`];
   if (!m.question)
     return [`message from ${m.from} (${m.id}): ${m.text}`];
-  const why = m.user ? "ask the user this, then pass on what they answered" : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
+  const why = m.user ? "ask the user this, then pass on what they answered" : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now${m.promised ? `. it had said it would answer later: ${oneLine(m.promised)}` : ""})` : ""}`;
   const detail = [
     ...m.context ? [`  context: ${m.context.split("\n").join("\n    ")}`] : [],
     ...(m.options ?? []).map((o, i) => `  option ${i + 1}${i === m.recommended ? " (recommended)" : ""}: ${o}`)
@@ -19197,22 +19264,37 @@ function renderUserReply(r) {
 }
 var LATE_ANSWER = "If that worker has already ended, continue it in your client, or put its node back (its releaseCommand) so the next worker gets the answer.";
 var workerCommand = (store, args) => inHeadlessRun(store) && process.env.MSHR_ROOT ? mshCommand(args, "") : mshCommand(args, store.graph ?? "main", store.root);
-function renderInbox(store, box, claim) {
-  const lines = [];
-  for (const m of [...box.items, ...box.unanswered]) {
-    if (m.kind === "answer")
-      lines.push(`answer from ${m.from} to your question "${oneLine(m.asked ?? "")}" (${m.id}):`, m.text);
-    else
-      lines.push(`${m.kind} from ${m.from} (${m.id}):`, m.text);
-    if (m.kind === "question")
-      lines.push(`  it is waiting for you: ${workerCommand(store, `answer ${m.id} "..." --claim ${claim}`)}`);
-  }
+function renderQuestion(store, m, claim) {
+  const answer = (rest) => workerCommand(store, `answer ${m.id} "..." ${rest}--claim ${claim}`);
+  return [
+    `question from ${m.from} (${m.id}):`,
+    m.text,
+    ...m.promised !== void 0 ? [`  you said you would answer later: ${m.promised}`, `  it is still waiting. once you know: ${answer("")}`] : [`  it is waiting for you: ${answer("")}`, `  if you cannot answer yet, say what it depends on: ${answer("--later ")}`]
+  ];
+}
+function renderReply(store, m, claim) {
+  if (m.kind === "later")
+    return [`${m.from} cannot answer your question "${oneLine(m.asked ?? "")}" (${m.id}) yet:`, m.text, `  the question stays open: you get the answer, and if ${m.from} ends first, the lead is asked instead.`];
+  const fromStep = m.from !== LEAD && m.from !== USER;
+  return [
+    `answer from ${m.from} to your question "${oneLine(m.asked ?? "")}" (${m.id}):`,
+    m.text,
+    ...!fromStep ? [] : m.ended ? [`  ${m.from} has ended, so nothing more comes from it. if this does not settle your question, ask the lead`] : [`  nothing more comes by itself. if this does not settle your question, ask again: ${workerCommand(store, `ask ${m.from} "..." --claim ${claim} --wait`)}`],
+    ...(m.toldMeanwhile ?? []).flatMap((t) => [
+      `  while you waited for this, ${t.to} asked you "${oneLine(t.asked)}" and you answered: ${oneLine(t.text)}`,
+      `  if you know more now, ${t.to} does not: ${workerCommand(store, `tell ${t.to} "..." --claim ${claim}`)}`
+    ])
+  ];
+}
+function renderInbox(store, box, claim, waited = false) {
+  const lines = [...box.items, ...box.unanswered].flatMap((m) => m.kind === "question" ? renderQuestion(store, m, claim) : m.kind === "message" ? [`message from ${m.from} (${m.id}):`, m.text] : renderReply(store, m, claim));
   if (lines.length === 0)
     lines.push("no new messages");
   if (box.waitingFor.length)
     lines.push(`still unanswered: ${box.waitingFor.map((w2) => `${w2.id} (asked ${w2.on})`).join(", ")}. wait for it: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`);
-  if (box.working.length)
-    lines.push(`being worked on now: ${box.working.map((w2) => w2.title ? `${w2.id} (${oneLine(w2.title)})` : w2.id).join(", ")}`);
+  else if (waited && box.items.length === 0)
+    lines.push(`you have no open question, so there is nothing to wait for. if you still need something from another step, ask it: ${workerCommand(store, `ask <step> "..." --claim ${claim} --wait`)}`);
+  lines.push(box.working.length ? `being worked on now: ${box.working.map((w2) => w2.title ? `${w2.id} (${oneLine(w2.title)})` : w2.id).join(", ")}` : "no other step is being worked on now");
   return lines.join("\n");
 }
 function renderApproval(a4) {
@@ -20514,13 +20596,14 @@ async function waitInbox(store, claim, seconds, out) {
   while (!inboxReady(deriveState(store.events()), claim) && Date.now() < deadline)
     await sleep5(300);
   const box = readInbox(store, claim);
-  const late = box.items.length === 0 && box.unanswered.length === 0 && box.waitingFor.length > 0;
+  const late = box.items.length === 0 && box.unanswered.every((m) => m.promised !== void 0) && box.waitingFor.length > 0;
   const text3 = late ? [
     `no answer yet to ${box.waitingFor.map((w2) => `${w2.id} (asked ${w2.on})`).join(", ")}. Choose one:`,
     `- keep waiting: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`,
     "- do the parts that do not depend on it, then check again",
-    `- if you have waited long and cannot go on, put the step back and end your reply: ${workerCommand(store, `hand-back ${box.id} --claim ${claim}`)}`
-  ].join("\n") : renderInbox(store, box, claim);
+    `- if you have waited long and cannot go on, put the step back and end your reply: ${workerCommand(store, `hand-back ${box.id} --claim ${claim}`)}`,
+    ...box.unanswered.flatMap((m) => renderQuestion(store, m, claim))
+  ].join("\n") : renderInbox(store, box, claim, true);
   out(text3, box);
   return 0;
 }
@@ -20563,13 +20646,20 @@ var talkCommandHandlers = {
     return 0;
   },
   answer(context) {
-    const { rest, out, requireStore: requireStore2, startWorker } = context;
+    const { rest, values, out, requireStore: requireStore2, startWorker } = context;
     const id = rest[0];
     const text3 = body(context);
     if (!id || !text3)
-      throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token>]`);
+      throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token> [--later]]`);
     const store = requireStore2();
     const claim = claimOf2(context, store);
+    if (values.later) {
+      if (claim === void 0)
+        throw new UsageError(`--later is for a worker that was asked. As the lead, leave the question open, or use ${mshCommand("tell")} to say why it takes time`);
+      const { asker } = deferAnswer(store, id, text3, claim);
+      out(`told ${asker} that the answer to ${id} comes later. The question stays open. Once you know: ${workerCommand(store, `answer ${id} "..." --claim ${claim}`)}`, { ok: true, asker, later: true });
+      return 0;
+    }
     const r = answerMessage(store, id, text3, claim);
     if (!inHeadlessRun(store))
       startWorker(store, currentPlan(store.events())?.id);
@@ -21354,10 +21444,12 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
     }
     const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
     if (r.unread) {
-      const text3 = `${id} is not finished yet: messages arrived while you worked.
+      const { items, unanswered } = r.unread;
+      const why = items.length ? "messages arrived while you worked" : "someone still waits for your answer";
+      const owes = unanswered.length || items.some((m) => m.kind === "question") ? " Answer the questions: what you leave open goes to the lead." : "";
+      out(`${id} is not finished yet: ${why}.
 ${renderInbox(store, r.unread, values.claim)}
-Act on them if they change your work, then run the same msh done command again.`;
-      out(text3, { ok: false, unread: r.unread.items });
+Act on this if it changes your work.${owes} Then run the same msh done command again.`, { ok: false, unread: items, unanswered });
       return 1;
     }
     startWorker(store, currentPlan(events)?.id);
@@ -21713,6 +21805,7 @@ Run
                                --hand-back puts the step back; it is handed out again, with the answer, once someone answers
   msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
   msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
+                               --later (a worker): you cannot answer yet; text says what it depends on. The question stays open until you answer; if you end first, it goes to the lead
   msh inbox [--claim <token> [--wait]]   unread messages and the steps being worked on now; without --claim, everything sent to the lead
   msh hand-back <id> --claim <token>   stop waiting for an answer and put the step back until it is answered
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)

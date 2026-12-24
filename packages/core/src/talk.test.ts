@@ -8,7 +8,7 @@ import { readCursor } from "./cursor.js";
 import { runWorker } from "./engine.js";
 import { applyEdits } from "./graph-edits.js";
 import { orgSignals } from "./members.js";
-import { answerMessage, handBack, inboxReady, leadMessages, readInbox, sendMessage } from "./talk.js";
+import { answerMessage, deferAnswer, handBack, inboxReady, leadMessages, readInbox, sendMessage } from "./talk.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import { pollWait } from "./wait.js";
@@ -125,6 +125,60 @@ describe("workers among themselves", () => {
     expect(leadMessages(state())).toEqual([]);
     expect(() => answerMessage(store, id, "x")).toThrow(/closed/);
     expect(() => ask(a, "lead")).toThrow(/no longer hold/);
+  });
+});
+
+describe("an answer that has to wait", () => {
+  it("keeps the question open after a promise, and holds the one who promised back once", () => {
+    const { id } = ask(b, "a");
+    const mine = ask(a, "user").id;
+    readInbox(store, a);
+    expect(() => deferAnswer(store, id, "later", b)).toThrow(/not asked to you/);
+    deferAnswer(store, id, "when the user picks", a);
+    // 약속은 한 번 전하고, 그 뒤로는 답을 기다린다.
+    expect(inboxReady(state(), b)).toBe(true);
+    expect(readInbox(store, b)).toMatchObject({ items: [{ id, kind: "later", from: "a", text: "when the user picks" }], waitingFor: [{ id, on: "a" }] });
+    expect(inboxReady(state(), b)).toBe(false);
+    answerMessage(store, mine, "blue");
+    expect(readInbox(store, a)).toMatchObject({ items: [{ id: mine }], unanswered: [{ id, promised: "when the user picks" }] });
+    expect(completeAgent(store, "a", { claim: a }).unread).toMatchObject({ items: [], unanswered: [{ id }] });
+    expect(state().nodes.get("a")!.status).toBe("claimed");
+    answerMessage(store, id, "blue", a);
+    expect(completeAgent(store, "a", { claim: a })).toEqual({});
+    expect(readInbox(store, b).items).toEqual([{ id, kind: "answer", from: "a", text: "blue", asked: "which one?", ended: true }]);
+  });
+
+  it("goes to the lead, with the promise, when the step ends anyway", () => {
+    const { id } = ask(b, "a");
+    deferAnswer(store, id, "when the user picks", a);
+    completeAgent(store, "a", { claim: a });
+    expect(wait().reason).toBe("timeout");
+    expect(completeAgent(store, "a", { claim: a })).toEqual({});
+    expect(wait()).toMatchObject({ messages: [{ id, from: "b", to: "a", promised: "when the user picks" }] });
+    expect(readInbox(store, b).waitingFor).toEqual([{ id, on: "lead" }]);
+    answerMessage(store, id, "blue");
+    expect(readInbox(store, b).items).toMatchObject([{ kind: "answer", from: "lead", text: "blue" }]);
+  });
+
+  it("reminds a step of what it told others while its own question was open", () => {
+    const before = ask(b, "a", "before?").id;
+    answerMessage(store, before, "settled", a);
+    const mine = ask(a, "user").id;
+    const { id } = ask(b, "a", "which color?");
+    answerMessage(store, id, "I will tell you once it is decided", a);
+    answerMessage(store, mine, "blue");
+    const told = [{ id, to: "b", asked: "which color?", text: "I will tell you once it is decided" }];
+    expect(readInbox(store, a).items).toMatchObject([{ id: mine, kind: "answer", toldMeanwhile: told }]);
+    expect(readInbox(store, a).items).toEqual([]);
+  });
+
+  it("passes the reminder on to the next worker when the step was put back", () => {
+    const { id } = ask(b, "a", "which color?");
+    ask(a, "user", "blue or red?");
+    answerMessage(store, id, "I will tell you", a);
+    handBack(store, a);
+    answerMessage(store, "m2", "blue");
+    expect(claimForClient(store, "codex")[0]!.prompt).toContain("it told b (which had asked: which color?): I will tell you");
   });
 });
 

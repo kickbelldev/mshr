@@ -98,6 +98,30 @@ describe("msh", () => {
     for (const text of ["(m1):\nv2", "needs --claim <token>", "only the lead records"]) expect(prompt).toContain(text);
   }, 30_000);
 
+  it("does not leave a worker waiting for an answer that another one only promised", () => {
+    writeFileSync(join(dir, "mshr.yaml"), "version: 1\nnodes:\n  a: { agent: A }\n  b: { agent: B }\n");
+    msh("plan");
+    msh("run", "--foreground");
+    const [a, b] = json("next", "--all", "--client", "codex").tasks.map((t: { claim: string }) => ["--claim", t.claim]) as [string[], string[]];
+    msh("ask", "user", "blue or red?", ...a);
+    msh("ask", "a", "which color?", ...b);
+    expect(msh("inbox", ...a)).toMatch(/if you cannot answer yet.*answer m2 "\.\.\." --later --claim/);
+    expect(() => msh("answer", "m2", "x", "--later")).toThrow(/for a worker/);
+    // 약속을 답으로 보낸 경우: 물어본 쪽은 더 올 것이 없음을, 약속한 쪽은 알릴 것이 남았음을 듣는다.
+    msh("answer", "m2", "I will tell you", ...a);
+    expect(msh("inbox", "--wait", ...b)).toMatch(/nothing more comes by itself.*ask a "\.\.\."/);
+    expect(msh("inbox", "--wait", ...b)).toContain("there is nothing to wait for");
+    msh("ask", "a", "and now?", ...b);
+    msh("answer", "m3", "when the user picks", "--later", ...a);
+    expect(msh("inbox", "--wait", ...b)).toContain("a cannot answer your question");
+    msh("answer", "m1", "blue");
+    expect(msh("inbox", "--wait", ...a)).toMatch(/b does not: .*tell b [^]*you said you would answer later: when the user picks/);
+    expect(() => msh("done", "a", "--summary", "ok", ...a)).toThrow();
+    msh("done", "a", "--summary", "ok", ...a);
+    expect(msh("status")).toContain("it had said it would answer later: when the user picks");
+    expect(msh("inbox", ...b)).toMatch(/m3 \(asked lead\)[^]*no other step is being worked on now/);
+  }, 30_000);
+
   it("asks the user through an approval node and records the answer", () => {
     msh("add", "ok", "--approve", "Merge PR 12?");
     msh("add", "merge", "--run", "echo merged", "--needs", "ok");

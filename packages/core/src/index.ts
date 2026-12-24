@@ -1,4 +1,4 @@
-export { answerMessage, handBack, inboxReady, leadMessages, readInbox, sendMessage, answeredBy, waitsOn, type Inbox, type InboxItem, type LeadMessage, type Sent } from "./talk.js";
+export { answerMessage, deferAnswer, handBack, inboxReady, leadMessages, readInbox, sendMessage, answeredBy, waitsOn, LEAD, USER, type Inbox, type InboxItem, type Told, type LeadMessage, type Sent } from "./talk.js";
 export { awaitsAnswer, type Message } from "./message-log.js";
 export { finishCommands, mshCommand, talkCommands, type TalkCommands, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";

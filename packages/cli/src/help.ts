@@ -72,6 +72,7 @@ Run
                                --hand-back puts the step back; it is handed out again, with the answer, once someone answers
   msh tell lead|all|<step> "text" --claim <token>   (a worker) tell without waiting. The lead uses it without --claim
   msh answer <message id> "text" [--claim <token>]   answer a question (the lead without --claim)
+                               --later (a worker): you cannot answer yet; text says what it depends on. The question stays open until you answer; if you end first, it goes to the lead
   msh inbox [--claim <token> [--wait]]   unread messages and the steps being worked on now; without --claim, everything sent to the lead
   msh hand-back <id> --claim <token>   stop waiting for an answer and put the step back until it is answered
   msh done|fail <id> --takeover --plan <id> ...   finish a node yourself without its token (a failed node, or someone else's)

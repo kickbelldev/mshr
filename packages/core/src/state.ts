@@ -183,6 +183,7 @@ function reach(e: TimedEvent): string[] | undefined {
     case "reshape-failed":
     case "message":
     case "answer":
+    case "defer":
     case "hand-back":
     case "seen":
       return [];
@@ -330,7 +331,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
     if (e.type === "touched" || e.type === "budget") return;
     // 말은 노드 상태를 바꾸지 않는다 (MessageLog가 따로 재생한다).
-    if (e.type === "message" || e.type === "answer" || e.type === "hand-back" || e.type === "seen") return;
+    if (e.type === "message" || e.type === "answer" || e.type === "defer" || e.type === "hand-back" || e.type === "seen") return;
     if (e.type === "reshape-failed") {
       if (e.rev === rev && !failedReshapes.has(e.key)) {
         failedReshapes.set(e.key, e.reason);

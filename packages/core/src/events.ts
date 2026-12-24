@@ -63,10 +63,12 @@ export type Event =
   | ({ type: "message"; message: string; from?: string; token?: string; to?: string[]; user?: boolean; question?: boolean; text: string } & QuestionDetail)
   /** by: 답한 작업 (없으면 리드). via: 사용자가 그 화면에서 직접 답했다 (user-reply.ts). */
   | { type: "answer"; message: string; text: string; by?: string; via?: ReplyVia }
+  /** 답할 배정(token)이 아직 답할 수 없어 나중에 답하겠다고 했다. text: 무엇이 정해져야 하는지. 질문은 열려 있다. */
+  | { type: "defer"; message: string; text: string; token: string }
   /** 물어본 쪽이 답을 기다리지 않고 작업을 돌려놓았다. 답이 올 때까지 다시 맡기지 않는다. */
   | { type: "hand-back"; message: string; token: string }
-  /** 이 배정이 읽은 말. */
-  | { type: "seen"; messages: string[]; token: string }
+  /** 이 배정이 읽은 말. ending: 작업을 끝내려다 읽었다. 답하지 않은 질문도 다시 보여 주었다. */
+  | { type: "seen"; messages: string[]; token: string; ending?: true }
   /** 반영 예정: 쥔 쪽 작업 공간의 커밋 to를 본 트리에 반영하려 한다. plan: 파일마다 반영 전과 후 (worktree.ts planApply). */
   | { type: "stage"; id: string; token: string; to: string; plan: ApplyPlan }
   /** 체크포인트: 커밋 to까지 본 트리에 반영됐다. 다음 반영은 여기서부터. */

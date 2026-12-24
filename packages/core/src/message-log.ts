@@ -2,11 +2,12 @@ import type { QuestionDetail, ReplyVia, TimedEvent } from "./events.js";
 import { activeToken, type NodeState } from "./state.js";
 
 /**
- * 에이전트끼리 주고받은 말의 상태. 이벤트(message, answer, hand-back, seen)를 재생해 만든다. 보내고 읽는 규칙은 talk.ts.
+ * 에이전트끼리 주고받은 말의 상태. 이벤트(message, answer, defer, hand-back, seen)를 재생해 만든다. 보내고 읽는 규칙은 talk.ts.
  *
  * 주소는 작업(노드) id다: 에이전트는 자기가 쥔 배정으로만 말하고 듣는다. 헤드리스 러너는 배정 대신 도는 실행의 token으로 한다 (activeToken). from, to가 없으면 리드.
  * 질문의 답을 기다리는 쪽과 답할 쪽은 그때의 배정(token)으로 못박는다. 그래서 다음은 기록 없이 상태에서 나온다:
  * - 답할 배정이 끝나면(또는 처음부터 없으면) 질문은 리드에게 넘어간다 (forLead).
+ * - 나중에 답하겠다는 말(promise)은 답이 아니다. 질문이 열려 있으므로 약속한 배정이 답하지 않고 끝나도 위와 같이 리드에게 간다.
  * - 물어본 배정이 끝나면 질문도 닫힌다. 답을 받을 때까지 작업을 돌려놓은 질문(handedBack)만 배정 없이 남는다.
  * - 헤드리스 실행은 msh done을 부르지 않아 막아 세울 수 없다. 읽지 않은 말을 남기고 성공하면 그 말은 리드에게 넘어간다 (missedBy).
  */
@@ -23,7 +24,9 @@ export interface Message extends QuestionDetail {
   question: boolean;
   text: string;
   /** via: 사용자가 그 화면에서 직접 답했다. */
-  answer?: { text: string; by?: string; via?: ReplyVia; ts: string };
+  answer?: { text: string; by?: string; via?: ReplyVia; ts: string; index: number };
+  /** 답할 배정이 나중에 답하겠다고 하며 한 말. */
+  promise?: { text: string; by: string };
   /** 아직 답이 필요한 질문. */
   open: boolean;
   /** 리드가 읽거나 답할 것. */
@@ -37,8 +40,10 @@ export interface Message extends QuestionDetail {
   /** 보낸 때와, 리드의 몫이 된 때의 이벤트 위치. */
   index: number;
   leadIndex?: number;
-  /** 이 말(내가 물은 것이면 그 답)을 읽은 배정. */
+  /** 이 말(내가 물은 것이면 그 답이나 약속)을 읽은 배정. */
   seen: Set<string>;
+  /** 끝내려 할 때 이 질문에 답하지 않았다고 들은 배정. */
+  reminded: Set<string>;
 }
 
 export const detailOf = ({ context, options, recommended }: QuestionDetail): QuestionDetail => ({
@@ -99,7 +104,7 @@ export class MessageLog {
         const toToken = isWorker(asked) ? activeToken(asked) : undefined;
         const forLead = !e.to || (e.question === true && toToken === undefined);
         this.messages.push({
-          id: e.message, ts: e.ts, index, text: e.text, question: e.question === true, open: e.question === true, forLead, seen: new Set(),
+          id: e.message, ts: e.ts, index, text: e.text, question: e.question === true, open: e.question === true, forLead, seen: new Set(), reminded: new Set(),
           ...(e.from !== undefined ? { from: e.from, fromToken: e.token } : {}),
           ...(e.to ? { to: e.to } : {}),
           ...(e.user ? { user: true } : {}),
@@ -111,7 +116,18 @@ export class MessageLog {
       }
       case "answer": {
         const m = this.find(e.message);
-        if (m?.open) Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, ...(e.by !== undefined ? { by: e.by } : {}), ...(e.via ? { via: e.via } : {}) } });
+        if (!m?.open) break;
+        // 약속을 읽은 것은 답을 읽은 것이 아니다.
+        m.seen.delete(m.fromToken!);
+        Object.assign(m, { open: false, answer: { text: e.text, ts: e.ts, index, ...(e.by !== undefined ? { by: e.by } : {}), ...(e.via ? { via: e.via } : {}) } });
+        break;
+      }
+      case "defer": {
+        const m = this.find(e.message);
+        if (!m?.open || m.toToken !== e.token || !holds(nodes, m.to![0], e.token)) break;
+        m.seen.delete(m.fromToken!);
+        m.seen.add(e.token);
+        m.promise = { text: e.text, by: m.to![0]! };
         break;
       }
       case "hand-back": {
@@ -120,7 +136,11 @@ export class MessageLog {
         break;
       }
       case "seen":
-        for (const id of e.messages) this.find(id)?.seen.add(e.token);
+        for (const id of e.messages) {
+          const m = this.find(id);
+          m?.seen.add(e.token);
+          if (e.ending) m?.reminded.add(e.token);
+        }
         break;
       default:
         break;

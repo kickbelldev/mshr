@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { answerMessage, currentPlan, deriveState, handBack, inboxReady, leadMessages, mshCommand, readInbox, sendMessage, type QuestionDetail, type Store } from "@mshr/core";
+import { answerMessage, currentPlan, deferAnswer, deriveState, handBack, inboxReady, leadMessages, mshCommand, readInbox, sendMessage, type QuestionDetail, type Store } from "@mshr/core";
 import { TALK_WAIT_SECONDS } from "./argv.js";
 import type { CommandHandler } from "./index.js";
 import { inHeadlessRun, needId, UsageError } from "./input.js";
-import { LATE_ANSWER, renderInbox, renderLeadMessage, workerCommand } from "./render.js";
+import { LATE_ANSWER, renderInbox, renderLeadMessage, renderQuestion, workerCommand } from "./render.js";
 
 type Context = Parameters<CommandHandler>[0];
 
@@ -36,15 +36,16 @@ async function waitInbox(store: Store, claim: string, seconds: number, out: Cont
   while (!inboxReady(deriveState(store.events()), claim) && Date.now() < deadline) await sleep(300);
   const box = readInbox(store, claim);
   // 읽고도 답하지 않은 질문이 있으면 그것부터 다시 보여 준다 (renderInbox).
-  const late = box.items.length === 0 && box.unanswered.length === 0 && box.waitingFor.length > 0;
+  const late = box.items.length === 0 && box.unanswered.every((m) => m.promised !== undefined) && box.waitingFor.length > 0;
   const text = late
     ? [
         `no answer yet to ${box.waitingFor.map((w) => `${w.id} (asked ${w.on})`).join(", ")}. Choose one:`,
         `- keep waiting: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`,
         "- do the parts that do not depend on it, then check again",
         `- if you have waited long and cannot go on, put the step back and end your reply: ${workerCommand(store, `hand-back ${box.id} --claim ${claim}`)}`,
+        ...box.unanswered.flatMap((m) => renderQuestion(store, m, claim)),
       ].join("\n")
-    : renderInbox(store, box, claim);
+    : renderInbox(store, box, claim, true);
   out(text, box);
   return 0;
 }
@@ -89,12 +90,18 @@ export const talkCommandHandlers: Record<string, CommandHandler> = {
   },
 
   answer(context) {
-    const { rest, out, requireStore, startWorker } = context;
+    const { rest, values, out, requireStore, startWorker } = context;
     const id = rest[0];
     const text = body(context);
-    if (!id || !text) throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token>]`);
+    if (!id || !text) throw new UsageError(`usage: ${mshCommand("answer")} <message id> "text"|--file f [--claim <token> [--later]]`);
     const store = requireStore();
     const claim = claimOf(context, store);
+    if (values.later) {
+      if (claim === undefined) throw new UsageError(`--later is for a worker that was asked. As the lead, leave the question open, or use ${mshCommand("tell")} to say why it takes time`);
+      const { asker } = deferAnswer(store, id, text, claim);
+      out(`told ${asker} that the answer to ${id} comes later. The question stays open. Once you know: ${workerCommand(store, `answer ${id} "..." --claim ${claim}`)}`, { ok: true, asker, later: true });
+      return 0;
+    }
     const r = answerMessage(store, id, text, claim);
     // 답을 기다리던 헤드리스 작업은 워커가 다시 시작한다. 헤드리스 실행 안에서는 그 실행을 띄운 워커가 살아 있다.
     if (!inHeadlessRun(store)) startWorker(store, currentPlan(store.events())?.id);

@@ -43,10 +43,11 @@ Each prompt also carries the commands to talk, with the same `-C`, `-g` and `--c
 | `msh ask lead "..." --wait` | Wakes your `msh wait`. The worker gets your `msh answer`. |
 | `msh ask user "..." --wait` | The same, but the user answers on the run map, or you ask them and pass on their answer. The worker adds `--context`, `--option` and `--recommend` so they can decide without seeing its work. The map shows Markdown, including local images: `--option '![Grid](/tmp/grid.png)'` lets them choose by picture. |
 | `msh ask <step> "..." --wait` | Goes to the worker on that step. If nobody works on it, or that worker ends without answering, it comes to you. |
+| `msh answer <id> "..." --later` | The worker cannot answer yet and says what it depends on. The question stays open; if the worker ends without answering, it comes to you with that text. |
 | `msh tell lead\|all\|<step> "..."` | No answer expected, for example "I renamed parse()". |
 | `msh inbox` | Unread messages, and which steps are being worked on now. |
 
-A worker cannot be interrupted: it sees a message at its next `msh inbox`, when it waits for an answer, or when `msh done` holds it back once to show unread messages. Two workers that wait for each other both get the other's question, so they do not lock up.
+A worker cannot be interrupted: it sees a message at its next `msh inbox`, when it waits for an answer, or when `msh done` holds it back once to show unread messages and questions it has not answered. Two workers that wait for each other both get the other's question, so they do not lock up.
 
 `--wait` returns after 90 seconds so it fits a shell tool's limit, and the worker can wait again. If the answer takes long, the worker can put its step back with `msh hand-back`. The node then stays out of `msh next` until you answer, and its next worker starts with the question and the answer. If a worker ended while its question was open, answer it, then continue that worker in your client or run its `releaseCommand` and hand the node out again.
 

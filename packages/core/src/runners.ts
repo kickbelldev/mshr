@@ -186,6 +186,7 @@ export function buildPrompt(input: PromptInput): string {
       `- tell without waiting: ${input.talk.tell}   (or a step id, or all). Do this when you change something other steps rely on.`,
       `- read messages and see which steps are being worked on now: ${input.talk.inbox}`,
       "Check the messages before large edits. If a question to you arrives, answer it before you go on, because the one who asked is waiting.",
+      "An answer is final for the one who asked. When you cannot answer yet, do not answer with a promise: run the printed command with --later and say what it depends on. The question stays open, and you answer it once you know.",
     );
     if (!input.finish) {
       lines.push(

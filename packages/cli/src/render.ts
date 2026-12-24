@@ -1,5 +1,5 @@
 import { inHeadlessRun } from "./input.js";
-import { budgetUse, describeBudget, finishCommands, holderOf, leadMessages, mshCommand, waitsOn, type Inbox, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -103,7 +103,7 @@ export function renderLeadMessage(m: LeadMessage): string[] {
   if (m.missedBy) return [`${m.missedBy.join(", ")} ended without reading this message from ${m.from === "lead" ? "you" : m.from} (${m.id}): ${m.text}`];
   if (!m.question) return [`message from ${m.from} (${m.id}): ${m.text}`];
   const why = m.user ? "ask the user this, then pass on what they answered"
-    : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now)` : ""}`;
+    : `answer it yourself, or ask the user first if it is theirs to decide${m.to ? ` (it was meant for ${m.to}, which nobody is working on now${m.promised ? `. it had said it would answer later: ${oneLine(m.promised)}` : ""})` : ""}`;
   const detail = [
     ...(m.context ? [`  context: ${m.context.split("\n").join("\n    ")}`] : []),
     ...(m.options ?? []).map((o, i) => `  option ${i + 1}${i === m.recommended ? " (recommended)" : ""}: ${o}`),
@@ -127,17 +127,42 @@ export const LATE_ANSWER = "If that worker has already ended, continue it in you
 export const workerCommand = (store: Store, args: string) =>
   inHeadlessRun(store) && process.env.MSHR_ROOT ? mshCommand(args, "") : mshCommand(args, store.graph ?? "main", store.root);
 
-/** 서브에이전트의 msh inbox. claim: 답 명령에 넣을 배정. */
-export function renderInbox(store: Store, box: Inbox, claim: string): string {
-  const lines: string[] = [];
-  for (const m of [...box.items, ...box.unanswered]) {
-    if (m.kind === "answer") lines.push(`answer from ${m.from} to your question "${oneLine(m.asked ?? "")}" (${m.id}):`, m.text);
-    else lines.push(`${m.kind} from ${m.from} (${m.id}):`, m.text);
-    if (m.kind === "question") lines.push(`  it is waiting for you: ${workerCommand(store, `answer ${m.id} "..." --claim ${claim}`)}`);
-  }
+/** 이 작업자가 답할 질문 하나. claim: 답 명령에 넣을 배정. */
+export function renderQuestion(store: Store, m: InboxItem, claim: string): string[] {
+  const answer = (rest: string) => workerCommand(store, `answer ${m.id} "..." ${rest}--claim ${claim}`);
+  return [
+    `question from ${m.from} (${m.id}):`,
+    m.text,
+    ...(m.promised !== undefined
+      ? [`  you said you would answer later: ${m.promised}`, `  it is still waiting. once you know: ${answer("")}`]
+      : [`  it is waiting for you: ${answer("")}`, `  if you cannot answer yet, say what it depends on: ${answer("--later ")}`]),
+  ];
+}
+
+function renderReply(store: Store, m: InboxItem, claim: string): string[] {
+  if (m.kind === "later") return [`${m.from} cannot answer your question "${oneLine(m.asked ?? "")}" (${m.id}) yet:`, m.text, `  the question stays open: you get the answer, and if ${m.from} ends first, the lead is asked instead.`];
+  const fromStep = m.from !== LEAD && m.from !== USER;
+  return [
+    `answer from ${m.from} to your question "${oneLine(m.asked ?? "")}" (${m.id}):`,
+    m.text,
+    ...(!fromStep ? [] : m.ended
+      ? [`  ${m.from} has ended, so nothing more comes from it. if this does not settle your question, ask the lead`]
+      : [`  nothing more comes by itself. if this does not settle your question, ask again: ${workerCommand(store, `ask ${m.from} "..." --claim ${claim} --wait`)}`]),
+    ...(m.toldMeanwhile ?? []).flatMap((t) => [
+      `  while you waited for this, ${t.to} asked you "${oneLine(t.asked)}" and you answered: ${oneLine(t.text)}`,
+      `  if you know more now, ${t.to} does not: ${workerCommand(store, `tell ${t.to} "..." --claim ${claim}`)}`,
+    ]),
+  ];
+}
+
+/** 서브에이전트의 msh inbox. claim: 답 명령에 넣을 배정. waited: 새 말을 기다리려고 불렀다. */
+export function renderInbox(store: Store, box: Inbox, claim: string, waited = false): string {
+  const lines = [...box.items, ...box.unanswered].flatMap((m) =>
+    m.kind === "question" ? renderQuestion(store, m, claim) : m.kind === "message" ? [`message from ${m.from} (${m.id}):`, m.text] : renderReply(store, m, claim));
   if (lines.length === 0) lines.push("no new messages");
   if (box.waitingFor.length) lines.push(`still unanswered: ${box.waitingFor.map((w) => `${w.id} (asked ${w.on})`).join(", ")}. wait for it: ${workerCommand(store, `inbox --claim ${claim} --wait`)}`);
-  if (box.working.length) lines.push(`being worked on now: ${box.working.map((w) => (w.title ? `${w.id} (${oneLine(w.title)})` : w.id)).join(", ")}`);
+  else if (waited && box.items.length === 0) lines.push(`you have no open question, so there is nothing to wait for. if you still need something from another step, ask it: ${workerCommand(store, `ask <step> "..." --claim ${claim} --wait`)}`);
+  lines.push(box.working.length ? `being worked on now: ${box.working.map((w) => (w.title ? `${w.id} (${oneLine(w.title)})` : w.id)).join(", ")}` : "no other step is being worked on now");
   return lines.join("\n");
 }
 

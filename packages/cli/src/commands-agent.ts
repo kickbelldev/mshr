@@ -196,8 +196,10 @@ export const agentCommands: Record<string, CommandHandler> = {
     // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
     const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
     if (r.unread) {
-      const text = `${id} is not finished yet: messages arrived while you worked.\n${renderInbox(store, r.unread, values.claim!)}\nAct on them if they change your work, then run the same msh done command again.`;
-      out(text, { ok: false, unread: r.unread.items });
+      const { items, unanswered } = r.unread;
+      const why = items.length ? "messages arrived while you worked" : "someone still waits for your answer";
+      const owes = unanswered.length || items.some((m) => m.kind === "question") ? " Answer the questions: what you leave open goes to the lead." : "";
+      out(`${id} is not finished yet: ${why}.\n${renderInbox(store, r.unread, values.claim!)}\nAct on this if it changes your work.${owes} Then run the same msh done command again.`, { ok: false, unread: items, unanswered });
       return 1;
     }
     startWorker(store, currentPlan(events)?.id);

@@ -59,6 +59,7 @@ export const CLI_OPTIONS = {
   session: { type: "string" },
   plan: { type: "string" },
   claim: { type: "string" },
+  later: { type: "boolean" },
   "hand-back": { type: "boolean" },
   "corrupt-worker": { type: "boolean" },
   takeover: { type: "boolean" },

@@ -1,6 +1,6 @@
 import { reviewKeyMatches } from "./cache-reuse.js";
 import { awaitsAnswer } from "./message-log.js";
-import { briefing, readInbox, type Inbox } from "./talk.js";
+import { briefing, closeInbox, type Inbox } from "./talk.js";
 import { limitSummary } from "./summary-limit.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
@@ -190,7 +190,7 @@ export type CompleteOptions = Claim & {
 export interface CompleteResult {
   /** 쥔 쪽 작업 공간을 본 트리에 반영하지 못해 노드를 실패로 기록했을 때 그 이유. */
   failed?: string;
-  /** 읽지 않은 말이 있어 아직 끝내지 않았다. 읽은 것으로 적었으니 다시 done하면 끝난다. */
+  /** 읽지 않은 말이나 답하지 않은 질문이 있어 아직 끝내지 않았다. 알린 것으로 적었으니 다시 done하면 끝난다. */
   unread?: Inbox;
 }
 
@@ -308,8 +308,8 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
     const ns0 = state.nodes.get(id)!;
     if (!takingOver) {
       // 다른 에이전트의 질문이나 바뀐 약속을 못 본 채 끝내지 않게 한 번 막는다.
-      const inbox = readInbox(store, token);
-      if (inbox.items.length > 0) return { unread: inbox };
+      const inbox = closeInbox(store, token);
+      if (inbox) return { unread: inbox };
     }
     let files: string[] | undefined;
     if (!takingOver && ns0.claimWorkspace) {
