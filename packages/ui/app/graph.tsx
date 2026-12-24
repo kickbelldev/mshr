@@ -174,7 +174,7 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   const sizes = cells.map((c) => `${c.id}:${c.width}x${c.height}`).join("|");
 
   // 상세 패널을 열어도 방향이 바뀌지 않게 본문 전체 폭으로 판단한다.
-  const [box, avail, settled] = useWidth<HTMLDivElement>();
+  const [box, avail, settled, measure] = useWidth<HTMLDivElement>();
   const right = useMemo(() => layoutFor(cells, "right"), [shape, sizes]);
   const down = useMemo(() => layoutFor(cells, "down"), [shape, sizes]);
   const shownIn = useRef<{ width: number; direction?: Direction }>({ width: 0 });
@@ -211,6 +211,7 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   };
   // scroll 이벤트는 다음 프레임에 온다. 그 전에 갱신이 그려져도 보던 자리를 알도록, DOM이 바뀌기 전인 지금 읽는다.
   remember();
+  const measured = useRef(false);
   const previous = useRef({ lay, selected, scale, lit, direction: undefined as Direction | undefined });
   // 배치가 바뀌면 옛 자리에서 새 자리로 움직인다. 작업이 늘어 쌓는 방향이 바뀔 때도 그렇다. 처음 열 때만 바로 그린다.
   const motion = useRef<GraphMotion>();
@@ -223,7 +224,16 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
       return;
     }
     const el = box.current;
-    if (!el || !settled()) return;
+    if (!el) return;
+    if (!settled()) {
+      // 화면에 그리기 전에 바로 다시 잰다. 다시 잰 폭으로도 맞지 않으면 되풀이하지 않고 크기 변화 알림에 맡긴다.
+      if (!measured.current) {
+        measured.current = true;
+        measure();
+      }
+      return;
+    }
+    measured.current = false;
     const last = previous.current;
     const show = (target?: Element | null) => target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     const same = selected === last.selected && lit === last.lit && scale === last.scale;

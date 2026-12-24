@@ -58,6 +58,17 @@ async function open(width: number, height: number, data: MapData = serial): Prom
   return page;
 }
 
+/** 크기 변화 알림이 늦게 오는 브라우저. 그 사이에 들어온 입력과 갱신도 제대로 처리하는지 본다. */
+async function openWithLateResize(width: number, height: number, data: MapData): Promise<Page> {
+  const page = await browser.newPage({ viewport: { width, height } });
+  const late = `<script>{
+    const Native = ResizeObserver;
+    window.ResizeObserver = class extends Native { constructor(notify) { super((...args) => setTimeout(notify, 300, ...args)); } };
+  }</script>`;
+  await page.setContent(renderMapHtml(data).replace("<head>", () => `<head>${late}`));
+  return page;
+}
+
 async function openWithScrollbar(width: number, height: number, widths: number[]) {
   const levels = widths.map((size, level) =>
     Array.from({ length: size }, (_, i) => `${level}_${i}`));
@@ -255,18 +266,28 @@ describe("map view in a browser", () => {
   });
 
   it("keeps the direction stable near the fit threshold with a classic scrollbar", async () => {
-    const page = await openWithScrollbar(1050, 390, [1, 6, 1, 1, 1, 1]);
-    await waitForDirection(page, "down");
-    const directions = await page.locator(".mm-scroll").evaluate(async (el) => {
-      const observed = new Set<string>();
-      for (let frame = 0; frame < 12; frame++) {
-        await new Promise(requestAnimationFrame);
-        observed.add(el.className);
-      }
-      return [...observed];
-    });
-    expect(directions).toEqual(["mm-scroll d-down"]);
-    await page.close();
+    // 스크롤바가 본문 폭을 줄이는지는 운영체제마다 다르다 (macOS의 겹침식은 줄이지 않는다).
+    // 그래서 폭마다 방향을 정해 두지 않고, 경계 양쪽을 훑으며 어느 폭에서도 방향이 오가지 않는지 본다.
+    const shown = await Promise.all(Array.from({ length: 11 }, async (_, i) => {
+      const width = 1030 + i * 5;
+      const page = await openWithScrollbar(width, 390, [1, 6, 1, 1, 1, 1]);
+      const directions = await page.locator(".mm-scroll").evaluate(async (el) => {
+        const frames = async (n: number, each = () => {}) => {
+          for (let i = 0; i < n; i++) {
+            await new Promise(requestAnimationFrame);
+            each();
+          }
+        };
+        await frames(5); // 처음 폭을 재고 스크롤바가 자리 잡을 때까지
+        const observed = new Set<string>();
+        await frames(12, () => observed.add(el.className));
+        return [...observed];
+      });
+      await page.close();
+      expect(directions, `${width}px`).toHaveLength(1);
+      return directions[0];
+    }));
+    expect(new Set(shown)).toEqual(new Set(["mm-scroll d-down", "mm-scroll d-right"]));
   });
 
   it("keeps keyboard focus on the chosen node when opening its details", async () => {
@@ -848,7 +869,8 @@ describe("large graphs that grow while they run", () => {
 
   it("keeps the place when an update arrives before the browser reports the last scroll", async () => {
     const chain = Array.from({ length: 24 }, (_, i) => node(`c${i}`, i ? [`c${i - 1}`] : []));
-    const page = await open(420, 700, { ...serial, nodes: chain });
+    const page = await openWithLateResize(420, 700, { ...serial, nodes: chain });
+    await page.waitForTimeout(400); // 본문 폭을 잰 뒤에 그래프를 처음 연다
     await page.getByRole("button", { name: "Graph", exact: true }).click();
     await waitForDirection(page, "down");
     const next = { ...serial, nodes: [...chain.map((n) => n.id === "c2" ? { ...n, needs: ["n0"] } : n), node("n0", ["c1"], { origin: 1 })] };
@@ -979,6 +1001,17 @@ describe("shared task titles", () => {
       expect(await crew.count()).toBe(0);
       await page.keyboard.press("Escape");
       await crew.waitFor();
+      await page.close();
+    });
+
+    it("closes the details with Escape right after an agent opened them, before the graph hears of its new width", async () => {
+      const page = await openWithLateResize(1200, 700, swarm);
+      await page.waitForTimeout(400);
+      await page.locator(".mm-crew .mm-row").first().click();
+      await page.locator("aside.mm-detail").waitFor();
+      expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.node)).toBe("z");
+      await page.keyboard.press("Escape");
+      await page.locator(".mm-crew").waitFor();
       await page.close();
     });
 

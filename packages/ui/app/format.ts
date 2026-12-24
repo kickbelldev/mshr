@@ -56,6 +56,7 @@ function contentWidth(el: HTMLElement): number {
  * 요소의 내용 폭을 따라간다. 처음 그릴 때는 0.
  * settled(): 지금 화면의 폭이 따라간 값과 같은지 — 같으면 이 폭으로 그린 배치가 최종이다.
  * 다르면 곧 크기 변화 알림이 와서 다시 그린다 (예: 상세 패널이 열려 그래프 칸이 좁아진 직후).
+ * measure(): 알림을 기다리지 않고 지금 폭으로 다시 그린다. 알림은 다음 프레임에야 와서 그 사이에 입력이나 갱신이 끼어들 수 있다.
  */
 export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -68,7 +69,8 @@ export function useWidth<T extends HTMLElement>() {
     return () => ro.disconnect();
   }, []);
   const settled = () => !!ref.current && Math.abs(contentWidth(ref.current) - width) < 0.5;
-  return [ref, width, settled] as const;
+  const measure = () => { if (ref.current) setWidth(contentWidth(ref.current)); };
+  return [ref, width, settled, measure] as const;
 }
 
 export const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
