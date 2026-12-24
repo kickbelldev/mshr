@@ -11,7 +11,7 @@ import { CARD_W, sizeUnit, type Cell } from "./size.js";
 
 const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
-const MIN_FIT_SCALE = 0.9; // 13px node titles remain at least 11.7px.
+const MIN_AUTO_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
 const layoutFor = (cells: Cell[], direction: Direction) =>
   layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction });
@@ -28,7 +28,8 @@ export function pickDirection(avail: number, right: Pick<Layout, "width">, down:
   return down.width < right.width ? "down" : "right";
 }
 
-export type Zoom = number | "fit";
+/** auto: 처음 배율. 폭에 맞추되 제목이 읽히는 데까지만 줄인다. fit: 사용자가 고른 맞춤. 아무리 길어도 전체 폭이 보이게 줄인다. */
+export type Zoom = number | "auto" | "fit";
 interface GraphProps {
   active: boolean;
   data: MapData;
@@ -174,8 +175,9 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   const down = useMemo(() => layoutFor(cells, "down"), [shape, sizes]);
   const direction = pickDirection(fullWidth, right, down);
   const lay = direction === "right" ? right : down;
-  const scale = zoom === "fit" ? Math.max(MIN_FIT_SCALE, Math.min(1, (avail || lay.width) / lay.width)) : zoom;
-  const minScale = Math.min(0.4, (avail || lay.width) / lay.width);
+  const fitted = Math.min(1, (avail || lay.width) / lay.width);
+  const scale = zoom === "fit" ? fitted : zoom === "auto" ? Math.max(MIN_AUTO_SCALE, fitted) : zoom;
+  const minScale = Math.min(0.4, fitted);
   const changeZoom = (delta: number) => setZoom(Math.min(MAX_SCALE, Math.max(minScale, Math.round((scale + delta) * 100) / 100)));
 
   const [focusPath, setFocusPath] = useState(false);
@@ -267,7 +269,7 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
           <button aria-label="Zoom out" disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
           <button title="Reset zoom" onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
           <button aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => changeZoom(0.1)}>+</button>
-          <button disabled={!avail} title="Fit graph to width" aria-description="Keeps titles readable. Use the minimap if the graph is wider." onClick={() => setZoom("fit")}>Fit</button>
+          <button disabled={!avail} title="Fit graph to width" aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>Fit</button>
         </div>
       </div>
       <div class={`mm-scroll d-${direction}`} ref={box} onPointerDown={startPan} onScroll={remember}>

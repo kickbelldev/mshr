@@ -1,7 +1,7 @@
 /* Graph. 칸의 폭과 높이, 표의 줄 높이는 size.ts가 정한다. */
 .mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 12px var(--mm-gutter) 8px; color: var(--mm-muted); font-size: .8rem; }
 .mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 6px; font-weight: 550; font-variant-numeric: tabular-nums; }
-.mm-toolbar button:hover:enabled { background: var(--mm-sunken); color: var(--mm-ink); }
+.mm-toolbar button:is(:hover:enabled, [aria-pressed=true]) { background: var(--mm-sunken); color: var(--mm-ink); }
 .mm-toolbar .mm-path-focus[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }
 .mm-zoom { display: flex; align-items: center; margin-left: auto; }
 .mm-find { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; }

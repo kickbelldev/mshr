@@ -400,13 +400,8 @@ describe("map view in a browser", () => {
     await waitForDirection(page, "down");
     const zoom = page.getByTitle("Reset zoom");
     expect(await zoom.innerText()).toBe("100%");
-    await page.getByTitle("Fit graph to width").click();
-    await expect.poll(() => zoom.innerText()).not.toBe("100%");
     const scroll = page.locator(".mm-scroll");
     expect(await scroll.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-    const titleSize = await page.locator(".mm-node-title").first().evaluate(el =>
-      parseFloat(getComputedStyle(el).fontSize) * new DOMMatrix(getComputedStyle(el.closest(".mm-canvas")!).transform).a);
-    expect(titleSize).toBeGreaterThanOrEqual(11.5);
     const mini = page.getByRole("button", { name: "Graph minimap" });
     await mini.focus();
     expect(await mini.evaluate(el => el === document.activeElement)).toBe(true);
@@ -425,6 +420,31 @@ describe("map view in a browser", () => {
     expect(await zoom.innerText()).toBe("110%");
     expect(await page.locator(".mm-scroll button:not(.mm-node)").count()).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.close();
+  });
+
+  it("opens at a readable size and fits the whole width when asked", async () => {
+    // 옆으로 놓이지만 한 화면보다 긴 그래프
+    const long: MapData = { ...serial, nodes: Array.from({ length: 8 }, (_, i) => node(`s${i}`, i ? [`s${i - 1}`] : [])) };
+    const page = await open(1480, 800, long);
+    await waitForDirection(page, "right");
+    const scroll = page.locator(".mm-scroll");
+    const overflow = () => scroll.evaluate((el) => el.scrollWidth - el.clientWidth);
+    const titleSize = await page.locator(".mm-node-title").first().evaluate(el =>
+      parseFloat(getComputedStyle(el).fontSize) * new DOMMatrix(getComputedStyle(el.closest(".mm-canvas")!).transform).a);
+    expect(titleSize).toBeGreaterThanOrEqual(11.5);
+    expect(await overflow()).toBeGreaterThan(0);
+
+    const fit = page.getByTitle("Fit graph to width");
+    await fit.click();
+    await expect.poll(overflow).toBe(0);
+    expect(await fit.getAttribute("aria-pressed")).toBe("true");
+    // 상세를 열어 자리가 좁아져도 계속 전체가 보인다
+    await page.locator('[data-node="s2"]').click();
+    await page.locator("aside.mm-detail").waitFor();
+    await expect.poll(overflow).toBe(0);
+    await page.getByLabel("Zoom in").click();
+    expect(await fit.getAttribute("aria-pressed")).toBe("false");
     await page.close();
   });
 

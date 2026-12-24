@@ -26,7 +26,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
   const [showRemoved, setShowRemoved] = useState(false);
   const [view, setView] = useState<View>(() => window.innerWidth < 900 ? "Overview" : "Graph");
   const graphActive = view === "Graph";
-  const [zoom, setZoom] = useState<Zoom>(() => window.innerWidth >= 900 ? "fit" : 1);
+  const [zoom, setZoom] = useState<Zoom>(() => window.innerWidth >= 900 ? "auto" : 1);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [main, width] = useWidth<HTMLDivElement>();
   const [reveal, setReveal] = useState<Reveal | null>(null);
