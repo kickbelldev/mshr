@@ -242,6 +242,17 @@ describe("agentSummary", async () => {
     expect(r.failed).toBe(true);
     expect(r.summary.split("\n")[0]).toBe("FAILED: SPEC.md is missing");
   });
+  it.each(["no access to the repo", "no spec", "No errors file to read", "none of the tests pass", "nothing was written", "n/a token in config", "no.env is missing", "**no** network", ""])(
+    "records FAILED: %s as a failure",
+    (reason) => {
+      const r = agentSummary(`tried\nFAILED: ${reason}`);
+      expect(r).toEqual({ summary: `FAILED: ${reason.replaceAll("*", "")}`.trim() + "\ntried", failed: true });
+    },
+  );
+  it.each(["no", "No.", "none", "None!", "nothing", "N/A", "no, all good", "none - all steps passed", "n/a (all done)", "no errors", "no issues."])(
+    "does not record FAILED: %s as a failure",
+    (answer) => expect(agentSummary(`did it\nFAILED: ${answer}`)).toEqual({ summary: "did it", failed: false }),
+  );
   it("reads claude --output-format json", () => {
     const r = agentSummary(JSON.stringify({ result: "wrote a.js\nDONE", total_cost_usd: 0.012, is_error: false }));
     expect(r).toEqual({ summary: "wrote a.js", failed: false, costUsd: 0.012 });

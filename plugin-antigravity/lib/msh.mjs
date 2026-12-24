@@ -14869,7 +14869,8 @@ function shorten(lines) {
   return tail.some((l) => l.trim() === key) ? tail : [key, "...", ...tail];
 }
 var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
-var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
+var NO_FAILURE = String.raw`(?:none|nothing|n/a|no(?:\s+(?:failures?|errors?|issues?|problems?))?)(?=$|[.,;:!](?:\s|$)|\s+[-–—(])`;
+var FAILED_LINE = new RegExp(String.raw`^FAILED:(?!\s*${NO_FAILURE})`, "i");
 function readAgentResult(logPath, exitCode) {
   const log2 = readTailForAgent(logPath);
   const found = findResult(log2);

@@ -68,8 +68,13 @@ function shorten(lines: string[]): string[] {
 }
 
 const strip = (l: string) => l.replace(/[*_`>#]/g, "").trim();
-/** 마지막 줄이 FAILED: <이유>면 실패. "FAILED: no" 같은 부정 답은 실패가 아니다. */
-const FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
+/**
+ * 실패가 없다는 답: 부정하는 말만으로 끝나거나 바로 문장 부호가 온다 ("no", "none.", "no errors", "no. all good").
+ * "no access to X"처럼 말이 이어지면 실패한 이유다.
+ */
+const NO_FAILURE = String.raw`(?:none|nothing|n/a|no(?:\s+(?:failures?|errors?|issues?|problems?))?)(?=$|[.,;:!](?:\s|$)|\s+[-–—(])`;
+/** 마지막 줄이 FAILED:면 실패. 이유가 없어도 실패고, 실패가 없다는 답만 아니다. */
+const FAILED_LINE = new RegExp(String.raw`^FAILED:(?!\s*${NO_FAILURE})`, "i");
 
 /**
  * 헤드리스 에이전트의 로그와 종료 코드를 해석한다: 요약, 실패 판정, 비용. 실패면 이유가 요약의 첫 줄이다.
