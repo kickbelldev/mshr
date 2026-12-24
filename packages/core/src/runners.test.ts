@@ -234,7 +234,7 @@ describe("rerun with a note", () => {
 });
 
 describe("agentSummary", async () => {
-  const { agentSummary } = await import("./runners.js");
+  const { agentSummary } = await import("./agent-output.js");
   it("only treats a final FAILED: <reason> line as failure", () => {
     expect(agentSummary("did it\nFAILED: no. all good\n").failed).toBe(false);
     expect(agentSummary("FAILED: x happened\nbut then I fixed it\nDONE").failed).toBe(false);
@@ -245,6 +245,34 @@ describe("agentSummary", async () => {
   it("reads claude --output-format json", () => {
     const r = agentSummary(JSON.stringify({ result: "wrote a.js\nDONE", total_cost_usd: 0.012, is_error: false }));
     expect(r).toEqual({ summary: "wrote a.js", failed: false, costUsd: 0.012 });
+  });
+
+  // claude 2.1.358이 로그인 만료(401)에 내는 순서대로: 이유(result)는 긴 JSON의 끝쪽에 있고 종료 코드는 1이다.
+  const expired = "Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.";
+  const authError = JSON.stringify({
+    duration_api_ms: 0, session_id: "s", total_cost_usd: 0.03, usage: { input_tokens: 0, note: "x".repeat(6000) },
+    terminal_reason: "api_error", is_error: true, subtype: "success", api_error_status: 401, result: expired, type: "result",
+  });
+  it("puts the reason first when the CLI reports an error", () => {
+    const expected = { summary: `agent error: ${expired}`, failed: true, costUsd: 0.03 };
+    expect(agentSummary(authError, 1)).toEqual(expected);
+    expect(agentSummary(authError, 0)).toEqual(expected);
+    expect(agentSummary(`warning: slow\n${authError}\nwarning: bye\n`, 1)).toEqual(expected);
+  });
+  it("uses errors or the subtype when the CLI gives no result text", () => {
+    const error = (extra: object) => agentSummary(JSON.stringify({ type: "result", is_error: true, subtype: "error_max_turns", ...extra }), 1).summary;
+    expect(error({ errors: ["Reached maximum number of turns (3)"] })).toBe("agent error: Reached maximum number of turns (3)");
+    expect(error({})).toBe("agent error: error_max_turns");
+  });
+  it("shows the other output when the command fails after the agent said it was done", () => {
+    const ok = JSON.stringify({ type: "result", result: "wrote a.js\nDONE", is_error: false });
+    expect(agentSummary(`${ok}\nhook error: disk full`, 2)).toEqual({ summary: "exit 2\nhook error: disk full\n...\nwrote a.js", failed: true });
+  });
+  it("records the reason, not the raw JSON, for a headless node", async () => {
+    writeFileSync(join(root, "out.json"), authError);
+    store.append({ type: "plan", graph: { version: 1, runners: { cli: "cat out.json; exit 1" }, nodes: { a: { agent: "x", runner: "cli" } } } });
+    await runWorker(store);
+    expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "failed", summary: `agent error: ${expired}`, totalCostUsd: 0.03 });
   });
 });
 

@@ -1,5 +1,4 @@
 import type { TalkCommands } from "./commands.js";
-import { limitSummary } from "./summary-limit.js";
 import { runnerModelEnv } from "./model.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 
@@ -219,54 +218,4 @@ export function buildPrompt(input: PromptInput): string {
     "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)",
   );
   return lines.join("\n") + "\n";
-}
-
-const AGENT_SUMMARY_LINES = 8;
-
-export interface AgentResult {
-  summary: string;
-  failed: boolean;
-  /** 실패로 판단한 이유. */
-  reason?: string;
-  /** 러너가 알려 준 비용(USD). claude --output-format json일 때. */
-  costUsd?: number;
-}
-
-const strip = (l: string) => l.replace(/[*_`>#]/g, "").trim();
-/** 마지막 줄이 FAILED: <이유>면 실패. "FAILED: no" 같은 부정 답은 실패가 아니다. */
-const FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
-
-/**
- * 헤드리스 에이전트 출력을 해석한다. claude --output-format json 결과면 result 텍스트와 비용을 꺼낸다.
- * 실패 판정은 마지막 줄의 FAILED: 표시만 본다 (본문 중간의 FAILED는 무시).
- */
-export function agentSummary(log: string): AgentResult {
-  let text = log;
-  let costUsd: number | undefined;
-  let isError = false;
-  const trimmed = log.trim();
-  const jsonStart = trimmed.lastIndexOf("\n{");
-  const candidate = trimmed.startsWith("{") ? trimmed : jsonStart >= 0 ? trimmed.slice(jsonStart + 1) : "";
-  if (candidate) {
-    try {
-      const j = JSON.parse(candidate) as { result?: string; total_cost_usd?: number; is_error?: boolean };
-      if (typeof j.result === "string") text = j.result;
-      if (typeof j.total_cost_usd === "number") costUsd = j.total_cost_usd;
-      isError = j.is_error === true;
-    } catch {
-      // 일반 텍스트 출력
-    }
-  }
-  const lines = text
-    .split("\n")
-    .map((l) => l.trimEnd())
-    .filter((l) => l.trim() !== "");
-  const last = strip(lines.at(-1) ?? "");
-  const failedLine = FAILED_LINE.test(last);
-  const body = /^DONE[.!]?$/.test(last) || /^FAILED:/i.test(last) ? lines.slice(0, -1) : lines;
-  const tail = body.slice(-AGENT_SUMMARY_LINES);
-  const failed = failedLine || isError;
-  const reason = failedLine ? last : isError ? "the agent reported an error" : undefined;
-  const summary = limitSummary([...(reason ? [reason] : []), ...tail].join("\n"));
-  return { summary, failed, ...(reason ? { reason } : {}), ...(costUsd !== undefined ? { costUsd } : {}) };
 }

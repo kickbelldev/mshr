@@ -53,6 +53,9 @@ function heldFor(ns: NodeState): string {
   return min >= 1 ? ` (${min}m)` : "";
 }
 
+/** 실패 이유는 문장 뒤쪽에 있을 때가 많아 다른 상태의 한 줄 요약보다 길게 보인다. */
+const FAILURE_WIDTH = 200;
+
 export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: string): string {
   if (!state.graph) return "no graph";
   const budget = state.graph.budget && events ? budgetLine(state, events, graph) : "";
@@ -83,8 +86,8 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     else if (ns.status === "pending") detail = asking(id);
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
-      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
-      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first))}`, ...extra].join("\n");
+      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, FAILURE_WIDTH)}`);
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first, FAILURE_WIDTH))}`, ...extra].join("\n");
     }
     else if (ns.summary) detail = lastLine(ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";

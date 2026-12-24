@@ -9318,24 +9318,6 @@ function undeclaredVars(node) {
   return [...new Set(used2)].filter((name) => !known.has(name) && !name.startsWith("MSHR_"));
 }
 
-// packages/core/dist/summary-limit.js
-var SUMMARY_LIMIT = 4096;
-function limitSummary(text3, limit = SUMMARY_LIMIT) {
-  if (text3.length <= limit)
-    return text3;
-  if (limit < 40)
-    return limit > 0 ? "\u2026" : "";
-  const space = limit - 40;
-  let head2 = Math.floor(space / 2);
-  let tail = text3.length - (space - head2);
-  const low = (i) => text3.charCodeAt(i) >= 56320 && text3.charCodeAt(i) <= 57343;
-  if (low(head2))
-    head2--;
-  if (low(tail))
-    tail++;
-  return text3.slice(0, head2) + ` \u2026 [${tail - head2} chars omitted] \u2026 ` + text3.slice(tail);
-}
-
 // packages/core/dist/model.js
 var MODEL_TIERS = ["fast", "default", "deep"];
 var CLIENT_TIERS = {
@@ -9483,37 +9465,6 @@ function buildPrompt(input) {
   }
   lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
   return lines.join("\n") + "\n";
-}
-var AGENT_SUMMARY_LINES = 8;
-var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
-var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
-function agentSummary(log2) {
-  let text3 = log2;
-  let costUsd;
-  let isError = false;
-  const trimmed = log2.trim();
-  const jsonStart = trimmed.lastIndexOf("\n{");
-  const candidate = trimmed.startsWith("{") ? trimmed : jsonStart >= 0 ? trimmed.slice(jsonStart + 1) : "";
-  if (candidate) {
-    try {
-      const j2 = JSON.parse(candidate);
-      if (typeof j2.result === "string")
-        text3 = j2.result;
-      if (typeof j2.total_cost_usd === "number")
-        costUsd = j2.total_cost_usd;
-      isError = j2.is_error === true;
-    } catch {
-    }
-  }
-  const lines = text3.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
-  const last2 = strip(lines.at(-1) ?? "");
-  const failedLine = FAILED_LINE.test(last2);
-  const body2 = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
-  const tail = body2.slice(-AGENT_SUMMARY_LINES);
-  const failed = failedLine || isError;
-  const reason = failedLine ? last2 : isError ? "the agent reported an error" : void 0;
-  const summary = limitSummary([...reason ? [reason] : [], ...tail].join("\n"));
-  return { summary, failed, ...reason ? { reason } : {}, ...costUsd !== void 0 ? { costUsd } : {} };
 }
 
 // packages/core/dist/terminal.js
@@ -10280,6 +10231,24 @@ function finishCommands(task, target = {}) {
     done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
     fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`)
   };
+}
+
+// packages/core/dist/summary-limit.js
+var SUMMARY_LIMIT = 4096;
+function limitSummary(text3, limit = SUMMARY_LIMIT) {
+  if (text3.length <= limit)
+    return text3;
+  if (limit < 40)
+    return limit > 0 ? "\u2026" : "";
+  const space = limit - 40;
+  let head2 = Math.floor(space / 2);
+  let tail = text3.length - (space - head2);
+  const low = (i) => text3.charCodeAt(i) >= 56320 && text3.charCodeAt(i) <= 57343;
+  if (low(head2))
+    head2--;
+  if (low(tail))
+    tail++;
+  return text3.slice(0, head2) + ` \u2026 [${tail - head2} chars omitted] \u2026 ` + text3.slice(tail);
 }
 
 // packages/core/dist/state.js
@@ -14675,6 +14644,168 @@ function membersActive(state, members) {
   return false;
 }
 
+// packages/core/dist/summarize.js
+import { closeSync as closeSync3, fstatSync as fstatSync2, openSync as openSync3, readSync as readSync3 } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
+var SUMMARY_LINES = 5;
+var ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g;
+var MAX_ERROR_LINES = 8;
+var ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback|denied)\b|not found|no such file|✗|×|✖/i;
+var NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
+function createSummaryAccumulator(exitCode, report2) {
+  let pattern;
+  if (report2) {
+    try {
+      pattern = new RegExp(report2, "i");
+    } catch {
+    }
+  }
+  const picked = [];
+  const useful = [];
+  const errors = /* @__PURE__ */ new Set();
+  const recent = (lines, line, limit) => {
+    lines.push(line);
+    if (lines.length > limit)
+      lines.shift();
+  };
+  return {
+    line(raw) {
+      const visible = raw.slice(-MAX_LINE_LENGTH).replace(ANSI, "").replace(/\r+$/, "");
+      const line = visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+      const trimmed = line.trimStart();
+      if (!trimmed)
+        return;
+      if (pattern?.test(line))
+        recent(picked, line, SUMMARY_LINES);
+      if (NOISE_LINE.test(trimmed))
+        return;
+      recent(useful, line, exitCode === 0 ? SUMMARY_LINES : 3);
+      if (exitCode !== 0 && errors.size < MAX_ERROR_LINES && ERROR_LINE.test(line))
+        errors.add(trimmed);
+    },
+    result() {
+      const header = `exit ${exitCode}`;
+      if (picked.length)
+        return limitSummary([header, ...picked].join("\n"));
+      const tail = useful.filter((line) => !errors.has(line.trim()));
+      return limitSummary([header, ...errors, ...errors.size && tail.length ? ["..."] : [], ...tail].join("\n"));
+    }
+  };
+}
+var MAX_LINE_LENGTH = 1024 * 1024;
+function summarize(exitCode, log2, report2) {
+  const summary = createSummaryAccumulator(exitCode, report2);
+  for (const line of log2.split("\n"))
+    summary.line(line);
+  return summary.result();
+}
+function summarizeFile(path2, exitCode, report2) {
+  const summary = createSummaryAccumulator(exitCode, report2);
+  const decoder = new StringDecoder("utf8");
+  let carry = "";
+  const fd = openSync3(path2, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let length;
+    while ((length = readSync3(fd, buffer, 0, buffer.length, null)) > 0) {
+      const lines = decoder.write(buffer.subarray(0, length)).split("\n");
+      if (lines.length === 1) {
+        carry = (carry + lines[0]).slice(-MAX_LINE_LENGTH);
+        continue;
+      }
+      summary.line(carry + lines[0]);
+      for (let i = 1; i < lines.length - 1; i++)
+        summary.line(lines[i]);
+      carry = lines.at(-1);
+    }
+  } finally {
+    closeSync3(fd);
+  }
+  summary.line(carry + decoder.end());
+  return summary.result();
+}
+function readTailForAgent(path2, maxBytes = 4 * 1024 * 1024) {
+  const fd = openSync3(path2, "r");
+  try {
+    const { size } = fstatSync2(fd);
+    const start = Math.max(0, size - maxBytes);
+    const buffer = Buffer.allocUnsafe(size - start);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync3(fd, buffer, length, buffer.length - length, start + length);
+      if (!n)
+        break;
+      length += n;
+    }
+    let first = 0;
+    if (start > 0) {
+      const nl = buffer.indexOf(10, 0);
+      if (nl !== -1 && nl + 1 < length)
+        first = nl + 1;
+      else
+        while (first < length && (buffer[first] & 192) === 128)
+          first++;
+    }
+    return buffer.toString("utf8", first, length);
+  } finally {
+    closeSync3(fd);
+  }
+}
+
+// packages/core/dist/agent-output.js
+var AGENT_SUMMARY_LINES = 8;
+function parseObject(text3) {
+  try {
+    const j2 = JSON.parse(text3);
+    return j2 && typeof j2 === "object" && !Array.isArray(j2) ? j2 : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function findResult(log2) {
+  const trimmed = log2.trim();
+  const start = trimmed.startsWith("{") ? 0 : trimmed.lastIndexOf("\n{") + 1;
+  const last2 = trimmed[start] === "{" ? parseObject(trimmed.slice(start)) : void 0;
+  if (last2)
+    return { result: last2, rest: trimmed.slice(0, start) };
+  const lines = trimmed.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const result = lines[i].startsWith("{") ? parseObject(lines[i]) : void 0;
+    if (result?.type === "result")
+      return { result, rest: lines.filter((_2, k) => k !== i).join("\n") };
+  }
+  return void 0;
+}
+var strip = (l) => l.replace(/[*_`>#]/g, "").trim();
+var FAILED_LINE = /^FAILED:\s*(?!(no|none|nothing|n\/a)\b)\S/i;
+function readAgentResult(logPath, exitCode) {
+  const log2 = readTailForAgent(logPath);
+  const found = findResult(log2);
+  if (!found && exitCode !== 0)
+    return { summary: summarizeFile(logPath, exitCode), failed: true };
+  return agentSummary(log2, exitCode, found);
+}
+function agentSummary(log2, exitCode = 0, found = findResult(log2)) {
+  const cli = found?.result;
+  const text3 = typeof cli?.result === "string" ? cli.result : cli?.errors?.length ? cli.errors.map(String).join("\n") : void 0;
+  const isError = cli?.is_error === true;
+  const lines = (text3 ?? (isError ? "" : log2)).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+  const last2 = strip(lines.at(-1) ?? "");
+  const failedLine = FAILED_LINE.test(last2);
+  const body2 = /^DONE[.!]?$/.test(last2) || /^FAILED:/i.test(last2) ? lines.slice(0, -1) : lines;
+  const tail = body2.slice(-AGENT_SUMMARY_LINES);
+  const cost2 = typeof cli?.total_cost_usd === "number" ? { costUsd: cli.total_cost_usd } : {};
+  if (failedLine)
+    return { summary: limitSummary([last2, ...tail].join("\n")), failed: true, ...cost2 };
+  if (isError) {
+    const [reason = cli.subtype ?? "no reason given", ...more] = tail;
+    return { summary: limitSummary([`agent error: ${reason}`, ...more].join("\n")), failed: true, ...cost2 };
+  }
+  if (exitCode !== 0)
+    return { summary: summarize(exitCode, [...tail, found?.rest ?? ""].join("\n")), failed: true, ...cost2 };
+  return { summary: limitSummary(tail.join("\n")), failed: false, ...cost2 };
+}
+
 // packages/core/dist/run-process.js
 import { randomUUID as randomUUID10 } from "node:crypto";
 import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync10, rmSync as rmSync5 } from "node:fs";
@@ -14792,108 +14923,6 @@ async function endStrayProcesses(store) {
     return [];
   }));
   return left.flat();
-}
-
-// packages/core/dist/summarize.js
-import { closeSync as closeSync3, fstatSync as fstatSync2, openSync as openSync3, readSync as readSync3 } from "node:fs";
-import { StringDecoder } from "node:string_decoder";
-var SUMMARY_LINES = 5;
-var ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]/g;
-var MAX_ERROR_LINES = 8;
-var ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback|denied)\b|not found|no such file|✗|×|✖/i;
-var NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
-function createSummaryAccumulator(exitCode, report2) {
-  let pattern;
-  if (report2) {
-    try {
-      pattern = new RegExp(report2, "i");
-    } catch {
-    }
-  }
-  const picked = [];
-  const useful = [];
-  const errors = /* @__PURE__ */ new Set();
-  const recent = (lines, line, limit) => {
-    lines.push(line);
-    if (lines.length > limit)
-      lines.shift();
-  };
-  return {
-    line(raw) {
-      const visible = raw.slice(-MAX_LINE_LENGTH).replace(ANSI, "").replace(/\r+$/, "");
-      const line = visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
-      const trimmed = line.trimStart();
-      if (!trimmed)
-        return;
-      if (pattern?.test(line))
-        recent(picked, line, SUMMARY_LINES);
-      if (NOISE_LINE.test(trimmed))
-        return;
-      recent(useful, line, exitCode === 0 ? SUMMARY_LINES : 3);
-      if (exitCode !== 0 && errors.size < MAX_ERROR_LINES && ERROR_LINE.test(line))
-        errors.add(trimmed);
-    },
-    result() {
-      const header = `exit ${exitCode}`;
-      if (picked.length)
-        return limitSummary([header, ...picked].join("\n"));
-      const tail = useful.filter((line) => !errors.has(line.trim()));
-      return limitSummary([header, ...errors, ...errors.size && tail.length ? ["..."] : [], ...tail].join("\n"));
-    }
-  };
-}
-var MAX_LINE_LENGTH = 1024 * 1024;
-function summarizeFile(path2, exitCode, report2) {
-  const summary = createSummaryAccumulator(exitCode, report2);
-  const decoder = new StringDecoder("utf8");
-  let carry = "";
-  const fd = openSync3(path2, "r");
-  try {
-    const buffer = Buffer.allocUnsafe(64 * 1024);
-    let length;
-    while ((length = readSync3(fd, buffer, 0, buffer.length, null)) > 0) {
-      const lines = decoder.write(buffer.subarray(0, length)).split("\n");
-      if (lines.length === 1) {
-        carry = (carry + lines[0]).slice(-MAX_LINE_LENGTH);
-        continue;
-      }
-      summary.line(carry + lines[0]);
-      for (let i = 1; i < lines.length - 1; i++)
-        summary.line(lines[i]);
-      carry = lines.at(-1);
-    }
-  } finally {
-    closeSync3(fd);
-  }
-  summary.line(carry + decoder.end());
-  return summary.result();
-}
-function readTailForAgent(path2, maxBytes = 4 * 1024 * 1024) {
-  const fd = openSync3(path2, "r");
-  try {
-    const { size } = fstatSync2(fd);
-    const start = Math.max(0, size - maxBytes);
-    const buffer = Buffer.allocUnsafe(size - start);
-    let length = 0;
-    while (length < buffer.length) {
-      const n = readSync3(fd, buffer, length, buffer.length - length, start + length);
-      if (!n)
-        break;
-      length += n;
-    }
-    let first = 0;
-    if (start > 0) {
-      const nl = buffer.indexOf(10, 0);
-      if (nl !== -1 && nl + 1 < length)
-        first = nl + 1;
-      else
-        while (first < length && (buffer[first] & 192) === 128)
-          first++;
-    }
-    return buffer.toString("utf8", first, length);
-  } finally {
-    closeSync3(fd);
-  }
 }
 
 // packages/core/dist/exec.js
@@ -15023,9 +15052,9 @@ function execCommand(store, id, node, key, exec) {
         let ok = exitCode === 0;
         let costUsd;
         if (exec.agent) {
-          const a4 = agentSummary(readTailForAgent(logPath));
-          summary = exitCode === 0 ? a4.summary : summarizeFile(logPath, exitCode);
-          ok = ok && !a4.failed;
+          const a4 = readAgentResult(logPath, exitCode);
+          summary = a4.summary;
+          ok = !a4.failed;
           costUsd = a4.costUsd;
         } else {
           summary = summarizeFile(logPath, exitCode, node.report);
@@ -19104,6 +19133,7 @@ function heldFor(ns) {
   const min = ns.claimedAt ? Math.floor((Date.now() - Date.parse(ns.claimedAt)) / 6e4) : 0;
   return min >= 1 ? ` (${min}m)` : "";
 }
+var FAILURE_WIDTH = 200;
 function renderStatus(state, events, graph) {
   if (!state.graph)
     return "no graph";
@@ -19136,8 +19166,8 @@ function renderStatus(state, events, graph) {
       detail = asking(id);
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
-      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, 200)}`);
-      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first))}`, ...extra].join("\n");
+      const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, FAILURE_WIDTH)}`);
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first, FAILURE_WIDTH))}`, ...extra].join("\n");
     } else if (ns.summary)
       detail = lastLine(ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";

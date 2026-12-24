@@ -11,11 +11,11 @@ import { hashOutputs, sha256, sha256File, workFingerprint } from "./hash.js";
 import { detectTouched } from "./members.js";
 import { planOps } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
-import { agentSummary } from "./runners.js";
+import { readAgentResult } from "./agent-output.js";
 import { endGroup, recordProcess } from "./run-process.js";
 import { deriveState, isCurrentRun, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import type { Store } from "./store.js";
-import { readTailForAgent, summarizeFile } from "./summarize.js";
+import { summarizeFile } from "./summarize.js";
 import type { NodeSpec } from "./types.js";
 import { applyWorktree, keptRef, preserveWork, retireWorktree } from "./worktree.js";
 
@@ -171,9 +171,9 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         let ok = exitCode === 0;
         let costUsd: number | undefined;
         if (exec.agent) {
-          const a = agentSummary(readTailForAgent(logPath));
-          summary = exitCode === 0 ? a.summary : summarizeFile(logPath, exitCode);
-          ok = ok && !a.failed;
+          const a = readAgentResult(logPath, exitCode);
+          summary = a.summary;
+          ok = !a.failed;
           costUsd = a.costUsd;
         } else {
           summary = summarizeFile(logPath, exitCode, node.report);

@@ -57,6 +57,15 @@ describe("msh", () => {
     expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
+  it("shows in msh status why a headless agent could not run", () => {
+    const reason = "Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.";
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ usage: { note: "x".repeat(6000) }, is_error: true, result: reason, type: "result" }));
+    writeFileSync(join(dir, "mshr.yaml"), JSON.stringify({ version: 1, runners: { cli: "cat out.json; exit 1" }, nodes: { a: { agent: "x", runner: "cli" } } }));
+    msh("plan");
+    expect(spawnSync(process.execPath, [CLI, "run", "--foreground"], { cwd: dir, encoding: "utf8" }).stdout).toContain(`agent error: ${reason}`);
+    expect(msh("status")).toContain(`agent error: ${reason}`);
+  });
+
   it("lets a headless agent ask, wait and put its step back with the commands in its prompt", () => {
     // 프롬프트에 적힌 명령을 그대로 셸에서 부르는 가짜 에이전트. 두 번째 시도는 받은 답을 말한다.
     writeFileSync(join(dir, "agent.mjs"), `

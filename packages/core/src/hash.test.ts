@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { readTailForAgent, summarize, summarizeFile } from "./engine.js";
 import { hashInputs, sha256, sha256File } from "./hash.js";
-import { agentSummary } from "./runners.js";
+import { agentSummary } from "./agent-output.js";
 
 let dir: string;
 let path: string;
@@ -75,9 +75,8 @@ it("drops a truncated leading line so a cut on '{' does not break trailing agent
   const tail = readTailForAgent(path);
   expect(tail).toBe(resultJson + "\n");
   expect(agentSummary(tail)).toEqual({
-    summary: "the agent reported an error\ndone ok",
+    summary: "agent error: done ok",
     failed: true,
-    reason: "the agent reported an error",
     costUsd: 1.5,
   });
 });
