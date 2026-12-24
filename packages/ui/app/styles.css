@@ -148,9 +148,10 @@ svg { flex-shrink: 0; display: block; }
 .mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mm-ink); }
 .mm-stats .t-fail b { color: var(--mm-fail); }
 .mm-stale { grid-column: 1 / -1; margin: 0; font-size: .83rem; padding: 6px 10px; border-radius: 6px; background: color-mix(in srgb, var(--mm-fail) 10%, var(--mm-panel)); }
-.mm-progress { display: grid; grid-template-columns: auto minmax(80px, 1fr) minmax(0, auto); gap: 4px 14px; align-items: center; font-size: .82rem; }
+/* 막대가 160px보다 짧아질 만큼 단계가 많으면 단계별 개수가 다음 줄로 내려간다. */
+.mm-progress { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: .82rem; }
 .mm-progress > b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.mm-bar-track { display: flex; gap: 3px; height: 7px; }
+.mm-bar-track { flex: 1 1 160px; display: flex; gap: 3px; height: 7px; }
 .mm-bar-track i { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--mm-phase); }
 .mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px; margin-inline: -7px; }
 .mm-progress-key button { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px; font-size: .76rem; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
@@ -198,7 +199,7 @@ svg { flex-shrink: 0; display: block; }
 @media (max-width: 520px) {
   .mm-head { column-gap: 12px; }
   .mm-head:has(.mm-select, .mm-actions button + button) { grid-template: "title stats" "actions actions" "progress progress" "tabs tabs" / minmax(0, 1fr) auto; }
-  .mm-progress { grid-template-columns: minmax(0, 1fr); }
+  .mm-progress > * { flex-basis: 100%; }
   .mm-sub { margin-left: 0; width: 100%; }
   .mm-todo-item { width: 100%; }
 }

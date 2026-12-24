@@ -78,6 +78,26 @@ const inView = (page: Page, id: string) =>
   });
 
 describe("map view in a browser", () => {
+  it("keeps the progress bar readable when many phases share the header", async () => {
+    const busy: MapData = {
+      ...serial, graph: "booking-reminders", duration: 1126,
+      nodes: [
+        ...Array.from({ length: 10 }, (_, i) => node(`done${i}`, [])),
+        node("bad", [], { status: "failed" }),
+        ...["r1", "r2", "r3"].map((id) => node(id, [], { status: "running" })),
+        node("ok", [], { kind: "approval", status: "ready", ask: "q" }),
+        ...["p1", "p2", "p3"].map((id) => node(id, ["ok"], { status: "pending" })),
+      ],
+    };
+    for (const width of [360, 600, 1000, 1200, 1360, 1440, 1720]) {
+      const page = await open(width, 800, busy);
+      const bar = (await page.locator(".mm-bar-track").boundingBox())!;
+      expect(bar.width, `${width}px`).toBeGreaterThanOrEqual(160);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px`).toBe(true);
+      await page.close();
+    }
+  });
+
   it("shows the kind of equally successful nodes and their current executor on a narrow graph", async () => {
     const page = await open(390, 650, { ...serial, nodes: [
       node("test", []),
