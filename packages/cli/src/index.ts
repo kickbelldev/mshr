@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Store, assertValidGraphName, graphName, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
-import { missingGraphMessage, USAGE_EXIT, UsageError } from "./input.js";
+import { enterDir, missingGraphMessage, readInput, USAGE_EXIT, UsageError } from "./input.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
@@ -48,7 +48,7 @@ function commandContext(
   // 긴 글(노트, 질문, 요약, 실패 이유)은 --file로 넘길 수 있다. 셸 인용 문제와 권한 확인을 피한다.
   // 필요할 때 읽는다: done/fail은 대상 노드를 확인한 뒤에 읽는다.
   let fileCache: string | undefined;
-  const fileText = (): string | undefined => (values.file !== undefined ? (fileCache ??= readFileSync(values.file, "utf8").trim()) : undefined);
+  const fileText = (): string | undefined => (values.file !== undefined ? (fileCache ??= readInput(values.file).trim()) : undefined);
   const text = (): string => fileText() ?? rest.join(" ");
   const json = values.json === true;
   // 사용자 지시와 결과는 그대로 출력하고 안내 명령을 만들 때만 그래프를 붙인다.
@@ -81,7 +81,7 @@ async function main(argv: string[]): Promise<number> {
   // 명시한 것이 물려받은 것을 이긴다. -C <폴더>: 그 폴더의 프로젝트를 본다 (물려받은 MSHR_ROOT·MSHR_GRAPH는 쓰지 않는다).
   // 패널·MCP처럼 대상을 정해서 부르는 쪽은 늘 -C를 넘긴다: 멤버 세션 등에서 물려받은 환경이 그 대상을 덮지 못하게.
   if (explicitDir !== undefined) {
-    process.chdir(explicitDir);
+    enterDir(explicitDir);
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }

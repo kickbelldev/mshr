@@ -5,7 +5,7 @@ import { limitSummary } from "./summary-limit.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { decide, finishable, held, Refusal, transition } from "./assign.js";
 import { hashOutputs, sha256, workFingerprint } from "./hash.js";
 import { detectTouched, snapshotClaim } from "./members.js";
@@ -182,7 +182,7 @@ function assignmentState(store: Store, planId?: string): GraphState {
 
 export type CompleteOptions = Claim & {
   summary?: string;
-  outputFile?: string;
+  output?: string;
   /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
   result?: unknown;
 };
@@ -290,11 +290,11 @@ function checkCompletable(state: GraphState, id: string, opts: CompleteOptions):
  * takeover는 리드가 직접 끝내는 것이라 이전 담당자의 작업 공간은 반영하지 않는다.
  */
 export function completeAgent(store: Store, id: string, opts: CompleteOptions): CompleteResult {
-  // 잠금 밖의 빠른 거절: 지난 배정이면 출력 파일도 읽지 않는다. 판정은 아래 잠금 안에서 다시 한다.
+  // 잠금 밖의 빠른 거절: 판정은 아래 잠금 안에서 다시 한다.
   checkCompletable(assignmentState(store, opts.planId), id, opts);
   const original = opts.summary ?? "done";
   const summary = limitSummary(original);
-  const output = opts.outputFile ? readFileSync(opts.outputFile, "utf8") : "";
+  const output = opts.output ?? "";
 
   let after: { node: NodeSpec; by?: string } | undefined;
   const outcome = store.withLock((): CompleteResult => {

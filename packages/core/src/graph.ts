@@ -476,20 +476,11 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     const readers = agents.filter(([, n]) => (n.needs ?? []).includes(id)).map(([a]) => a);
     if (readers.length > 0) out.push({ node: id, message: `fingerprint: exit hides this node's output from ${readers.join(", ")}, which read it: they will not rerun when the output changes but the exit code does not. Drop fingerprint here.` });
   }
-  // 동시에 돌 수 있는 agent 노드: 같은 깊이에 있는 agent 노드 수의 최대.
-  if (agents.length >= 3) {
-    const depth = new Map<string, number>();
-    const d = (id: string, seen = new Set<string>()): number => {
-      if (depth.has(id)) return depth.get(id)!;
-      if (seen.has(id)) return 0;
-      seen.add(id);
-      const v = Math.max(-1, ...(nodes[id]?.needs ?? []).filter((x) => x in nodes).map((x) => d(x, seen))) + 1;
-      depth.set(id, v);
-      return v;
-    };
-    const per = new Map<number, number>();
-    for (const [id] of agents) per.set(d(id), (per.get(d(id)) ?? 0) + 1);
-    if (Math.max(...per.values()) <= 1) out.push({ message: `the ${agents.length} agent nodes can only run one at a time; split independent work so it does not wait on each other` });
+  // agent 노드가 모두 한 줄로 이어져 있으면 동시에 돌 것이 없다. 실행 중에 펼치는 each는 항목마다 노드가 생겨 나란히 돈다.
+  if (agents.length >= 3 && !agents.some(([, n]) => isDynamicEach(n.each))) {
+    const above = new Map(agents.map(([id]) => [id, ancestors(graph, id)]));
+    const ordered = agents.every(([a], i) => agents.slice(i + 1).every(([b]) => above.get(a)!.has(b) || above.get(b)!.has(a)));
+    if (ordered) out.push({ message: `the ${agents.length} agent nodes can only run one at a time; split independent work so it does not wait on each other` });
   }
   return out;
 }

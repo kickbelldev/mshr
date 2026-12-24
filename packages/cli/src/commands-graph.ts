@@ -83,8 +83,9 @@ const previewCommand: CommandHandler = ({ command, rest, values, json, out, requ
 };
 
 const editCommand: CommandHandler = async ({ command, rest, values, json, out, openForEdit, startWorker }) => {
-  const store = openForEdit();
+  // 인자와 파일을 먼저 읽는다: 틀린 명령이 빈 .mshr/를 남기지 않게.
   const ops = editOps(command, rest, values);
+  const store = openForEdit();
   if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
     let change;
     try {
@@ -144,7 +145,7 @@ export const graphCommands: Record<string, CommandHandler> = {
   },
 
   plan({ rest, values, json, out, openOrInit }) {
-    return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit, out, values.strict);
+    return planCommand(rest[0], values.replace === true, json, openOrInit, out, values.strict);
   },
 
   async run({ values, out, requireStore, startWorker }) {

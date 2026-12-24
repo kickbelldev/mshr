@@ -1,11 +1,18 @@
+import { existsSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 import { preparePlan, installPlan, mshCommand, nodeKind, planWarnings, type GraphSpec, type NodeKind, type Store } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { readInput, UsageError } from "./input.js";
 
+/** 파일을 적지 않은 msh plan이 읽는 그래프 파일. */
+const DEFAULT_GRAPH = "mshr.yaml";
+
 /** YAML 1.2는 JSON을 포함하므로 둘 다 같은 파서로 읽는다. */
-function loadGraph(file: string): GraphSpec {
-  const text = readInput(file);
+function loadGraph(file: string | undefined): GraphSpec {
+  if (file === undefined && !existsSync(DEFAULT_GRAPH)) {
+    throw new UsageError(`no ${DEFAULT_GRAPH} in ${process.cwd()}. write your graph there, or name another file: ${mshCommand("plan")} <file>. how to write one: msh skill`);
+  }
+  const text = readInput(file ?? DEFAULT_GRAPH);
   try {
     return parseYaml(text) as GraphSpec;
   } catch (e) {
@@ -19,14 +26,15 @@ function loadGraph(file: string): GraphSpec {
 }
 
 export function planCommand(
-  file: string,
+  named: string | undefined,
   replace: boolean,
   json: boolean,
   openOrInit: () => Store,
   out: (text: string, data: unknown) => void,
   strict = false,
 ): number {
-  const { graph, errors } = preparePlan(loadGraph(file), strict);
+  const { graph, errors } = preparePlan(loadGraph(named), strict);
+  const file = named ?? DEFAULT_GRAPH;
   if (errors.length > 0) {
     if (json) console.log(JSON.stringify({ ok: false, errors }));
     else for (const e of errors) console.error(`error${e.node ? ` [${e.node}]` : ""}: ${e.message}`);

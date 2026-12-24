@@ -57,6 +57,32 @@ describe("msh", () => {
     expect(msh("skill", "teams")).toMatch(/^# mshr: teams/);
   });
 
+  it("says what to do when a file or folder it was given is not there, and leaves nothing behind", () => {
+    const failed = (...args: string[]) => {
+      const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8" });
+      expect(r.status).toBe(2);
+      expect(r.stderr).not.toMatch(/ENOENT|EISDIR/);
+      return r.stderr;
+    };
+    expect(failed("plan")).toMatch(/^msh: no mshr\.yaml in .*msh plan <file>/);
+    expect(failed("plan", "nope.yaml")).toMatch(/cannot read nope\.yaml: it does not exist \(looked in /);
+    expect(failed("plan", ".")).toMatch(/it is a directory/);
+    expect(failed("patch", "nope.json")).toMatch(/cannot read nope\.json/);
+    expect(failed("-C", "nowhere", "status")).toMatch(/cannot use directory .*nowhere: it does not exist/);
+    expect(readdirSync(dir)).toEqual([]);
+
+    msh("add", "write", "--agent", "write it");
+    msh("run");
+    expect(json("wait", "--timeout", "10").reason).toBe("agent");
+    const { claim } = json("next").task;
+    for (const option of ["--file", "--result-file", "--output"]) {
+      expect(failed("done", "write", "--claim", claim, option, "nope.txt")).toMatch(/cannot read nope\.txt/);
+    }
+    writeFileSync(join(dir, "out.txt"), "the output");
+    msh("done", "write", "--claim", claim, "--output", "out.txt");
+    expect(json("status").nodes.write.status).toBe("succeeded");
+  });
+
   it("shows in msh status why a headless agent could not run", () => {
     const reason = "Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.";
     writeFileSync(join(dir, "out.json"), JSON.stringify({ usage: { note: "x".repeat(6000) }, is_error: true, result: reason, type: "result" }));

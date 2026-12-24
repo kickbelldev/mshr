@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   answerApproval,
   claimNext,
@@ -22,7 +21,7 @@ import {
   currentSession,
   finishCommands,
 } from "@mshr/core";
-import { inHeadlessRun, list, needId, UsageError } from "./input.js";
+import { inHeadlessRun, list, needId, readInput, UsageError } from "./input.js";
 import { nextForClient } from "./clients.js";
 import { talkCommandHandlers, askFromStep } from "./commands-talk.js";
 import { renderInbox, renderTask } from "./render.js";
@@ -181,11 +180,12 @@ export const agentCommands: Record<string, CommandHandler> = {
     const id = needId(rest);
     const events = store.events();
     const before = deriveState(events);
-    // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file을 읽지 않고 끝낸다.
+    // 대상과 배정을 먼저 확인한다. 아니면 --file, --result-file, --output을 읽지 않고 끝낸다.
     const claim = claimOf(before, id, values.claim, values.takeover, values.plan, "done");
     const summary = fileText() ?? values.summary;
     let result: unknown;
-    const raw = values["result-file"] !== undefined ? readFileSync(values["result-file"], "utf8") : values.result;
+    const raw = values["result-file"] !== undefined ? readInput(values["result-file"]) : values.result;
+    const output = values.output ? readInput(values.output) : undefined;
     if (raw !== undefined) {
       try {
         result = JSON.parse(raw);
@@ -194,7 +194,7 @@ export const agentCommands: Record<string, CommandHandler> = {
       }
     }
     // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
-    const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...(result !== undefined ? { result } : {}) });
+    const r = completeAgent(store, id, { ...claim, summary, output, ...(result !== undefined ? { result } : {}) });
     if (r.unread) {
       const { items, unanswered } = r.unread;
       const why = items.length ? "messages arrived while you worked" : "someone still waits for your answer";

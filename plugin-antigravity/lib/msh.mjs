@@ -9259,7 +9259,7 @@ function waitBudgetMs(argv) {
 var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "help", "projects", "last"]);
 
 // packages/cli/dist/index.js
-import { readFileSync as readFileSync26 } from "node:fs";
+import { readFileSync as readFileSync24 } from "node:fs";
 import { resolve as resolve15 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
@@ -10134,22 +10134,10 @@ function planWarnings(graph) {
     if (readers.length > 0)
       out.push({ node: id, message: `fingerprint: exit hides this node's output from ${readers.join(", ")}, which read it: they will not rerun when the output changes but the exit code does not. Drop fingerprint here.` });
   }
-  if (agents.length >= 3) {
-    const depth = /* @__PURE__ */ new Map();
-    const d = (id, seen = /* @__PURE__ */ new Set()) => {
-      if (depth.has(id))
-        return depth.get(id);
-      if (seen.has(id))
-        return 0;
-      seen.add(id);
-      const v = Math.max(-1, ...(nodes[id]?.needs ?? []).filter((x) => x in nodes).map((x) => d(x, seen))) + 1;
-      depth.set(id, v);
-      return v;
-    };
-    const per = /* @__PURE__ */ new Map();
-    for (const [id] of agents)
-      per.set(d(id), (per.get(d(id)) ?? 0) + 1);
-    if (Math.max(...per.values()) <= 1)
+  if (agents.length >= 3 && !agents.some(([, n]) => isDynamicEach(n.each))) {
+    const above = new Map(agents.map(([id]) => [id, ancestors(graph, id)]));
+    const ordered = agents.every(([a4], i) => agents.slice(i + 1).every(([b]) => above.get(a4).has(b) || above.get(b).has(a4)));
+    if (ordered)
       out.push({ message: `the ${agents.length} agent nodes can only run one at a time; split independent work so it does not wait on each other` });
   }
   return out;
@@ -15600,7 +15588,7 @@ ${summary}`;
 
 // packages/core/dist/agent.js
 import { randomUUID as randomUUID12 } from "node:crypto";
-import { readFileSync as readFileSync13, writeFileSync as writeFileSync9 } from "node:fs";
+import { writeFileSync as writeFileSync9 } from "node:fs";
 function claimNext(store, opts = {}) {
   const { only, member, client } = opts;
   if (member && client)
@@ -15755,7 +15743,7 @@ function completeAgent(store, id, opts) {
   checkCompletable(assignmentState(store, opts.planId), id, opts);
   const original = opts.summary ?? "done";
   const summary = limitSummary(original);
-  const output = opts.outputFile ? readFileSync13(opts.outputFile, "utf8") : "";
+  const output = opts.output ?? "";
   let after;
   const outcome = store.withLock(() => {
     const state = assignmentState(store, opts.planId);
@@ -16011,7 +15999,7 @@ async function work(store, opts, planId) {
 }
 
 // packages/core/dist/gc.js
-import { lstatSync as lstatSync3, readdirSync as readdirSync4, readFileSync as readFileSync14, realpathSync as realpathSync4, rmSync as rmSync7, statSync as statSync7 } from "node:fs";
+import { lstatSync as lstatSync3, readdirSync as readdirSync4, readFileSync as readFileSync13, realpathSync as realpathSync4, rmSync as rmSync7, statSync as statSync7 } from "node:fs";
 import { basename as basename5, dirname as dirname6, join as join16, resolve as resolve8 } from "node:path";
 var DAY_MS = 864e5;
 var TMP_GRACE_MS = 36e5;
@@ -16047,7 +16035,7 @@ function readKeyStrict(runsDir, id) {
   const path2 = join16(runsDir, id, "key.json");
   let text3;
   try {
-    text3 = readFileSync14(path2, "utf8");
+    text3 = readFileSync13(path2, "utf8");
   } catch (error) {
     const code = error.code;
     if (code === "ENOENT" || code === "ENOTDIR")
@@ -16503,12 +16491,12 @@ function mapSnapshot(events, graphName2, now = Date.now()) {
 }
 
 // packages/core/dist/cursor.js
-import { readFileSync as readFileSync15 } from "node:fs";
+import { readFileSync as readFileSync14 } from "node:fs";
 import { join as join17 } from "node:path";
 var cursorPath = (store) => join17(store.dir, "wait.cursor");
 function readCursor(store) {
   try {
-    return Number(readFileSync15(cursorPath(store), "utf8")) || 0;
+    return Number(readFileSync14(cursorPath(store), "utf8")) || 0;
   } catch {
     return 0;
   }
@@ -16518,7 +16506,7 @@ function writeCursor(store, n) {
 }
 
 // packages/core/dist/wait.js
-import { existsSync as existsSync9, readFileSync as readFileSync16 } from "node:fs";
+import { existsSync as existsSync9, readFileSync as readFileSync15 } from "node:fs";
 import { join as join19 } from "node:path";
 
 // packages/core/dist/client.js
@@ -16779,7 +16767,7 @@ function newSignals(store, events, state, members) {
   let seen = {};
   try {
     if (existsSync9(signalsPath(store))) {
-      const raw = JSON.parse(readFileSync16(signalsPath(store), "utf8"));
+      const raw = JSON.parse(readFileSync15(signalsPath(store), "utf8"));
       seen = Array.isArray(raw) ? Object.fromEntries(raw.map((k) => [String(k), Date.now()])) : raw;
     }
   } catch {
@@ -17070,8 +17058,8 @@ function diagnoseGraph(store) {
 }
 
 // packages/cli/dist/input.js
-import { readFileSync as readFileSync17 } from "node:fs";
-import { sep as sep3 } from "node:path";
+import { readFileSync as readFileSync16 } from "node:fs";
+import { isAbsolute as isAbsolute4, sep as sep3 } from "node:path";
 var USAGE_EXIT = 2;
 var UsageError = class extends Error {
 };
@@ -17086,8 +17074,31 @@ function missingGraphMessage(root, name, source) {
   return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names.length ? `. named graphs: ${names.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
 }
 var inHeadlessRun = (store) => process.env.MSHR_PROMPT_FILE?.startsWith(store.dir + sep3) === true;
+var PATH_PROBLEMS = {
+  ENOENT: "it does not exist",
+  ENOTDIR: "part of the path is not a directory",
+  EISDIR: "it is a directory, not a file",
+  EACCES: "permission denied"
+};
+function pathError(what, path2, error) {
+  const reason = PATH_PROBLEMS[error.code ?? ""];
+  if (!reason)
+    return error;
+  return new UsageError(`cannot ${what} ${path2}: ${reason}${isAbsolute4(path2) ? "" : ` (looked in ${process.cwd()})`}`);
+}
 function readInput(file5) {
-  return readFileSync17(file5 === "-" ? 0 : file5, "utf8");
+  try {
+    return readFileSync16(file5 === "-" ? 0 : file5, "utf8");
+  } catch (error) {
+    throw pathError("read", file5, error);
+  }
+}
+function enterDir(dir2) {
+  try {
+    process.chdir(dir2);
+  } catch (error) {
+    throw pathError("use directory", dir2, error);
+  }
 }
 var list = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 function needId(rest) {
@@ -19395,7 +19406,7 @@ function renderMermaid(state) {
 var APP_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="#F25C1F"/><g transform="translate(11 10) scale(0.66)"><path transform="translate(6.00 0) skewX(-10)" d="M6.00 52.74 L6.00 23.48 C6.00 14.50 12.64 8.00 21.80 8.00 C28.91 8.00 30.60 10.40 31.60 12.60 C32.60 10.40 34.29 8.00 41.40 8.00 C50.56 8.00 57.20 14.50 57.20 23.48 L57.20 41.97 A4.50 4.50 0 0 1 53.81 46.33 L50.81 47.10 A4.50 4.50 0 0 1 45.20 42.74 L45.20 23.17 C45.20 20.46 43.68 18.80 41.40 18.80 C39.12 18.80 37.60 20.46 37.60 23.17 L37.60 46.97 A4.50 4.50 0 0 1 34.21 51.33 L31.21 52.10 A4.50 4.50 0 0 1 25.60 47.74 L25.60 23.17 C25.60 20.46 24.08 18.80 21.80 18.80 C19.52 18.80 18.00 20.46 18.00 23.17 L18.00 51.97 A4.50 4.50 0 0 1 14.61 56.33 L11.61 57.10 A4.50 4.50 0 0 1 6.00 52.74 Z" fill="#FFFFFF"/></g></svg>';
 
 // packages/cli/dist/map-image.js
-import { readFileSync as readFileSync18, statSync as statSync8 } from "node:fs";
+import { readFileSync as readFileSync17, statSync as statSync8 } from "node:fs";
 import { extname, resolve as resolve10 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var IMAGE_LIMIT = 5 * 1024 * 1024;
@@ -19431,7 +19442,7 @@ function readImage(root, src) {
     const stat2 = statSync8(path2);
     if (!stat2.isFile() || stat2.size > IMAGE_LIMIT)
       return void 0;
-    const bytes = readFileSync18(path2);
+    const bytes = readFileSync17(path2);
     const type = imageType(bytes, path2);
     return type && `data:${type};base64,${bytes.toString("base64")}`;
   } catch {
@@ -19452,7 +19463,7 @@ function embedImages(root, map) {
 }
 
 // packages/cli/dist/map-reply.js
-import { isAbsolute as isAbsolute4 } from "node:path";
+import { isAbsolute as isAbsolute5 } from "node:path";
 var isText = (v) => typeof v === "string";
 function readReply(value) {
   const r = value ?? {};
@@ -19467,7 +19478,7 @@ function readReply(value) {
 var createReplier = (startWorker) => (args) => {
   const { cwd, graph, plan, reply: raw } = args ?? {};
   const reply = readReply(raw);
-  if (!isText(cwd) || !isAbsolute4(cwd) || !isText(graph) || !isText(plan) || !reply)
+  if (!isText(cwd) || !isAbsolute5(cwd) || !isText(graph) || !isText(plan) || !reply)
     return { status: "failed", message: "malformed reply" };
   try {
     const root = projectRoot(cwd);
@@ -20080,7 +20091,7 @@ function spawnWorker(cli, store, plan, warn = () => {
 }
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync5, mkdirSync as mkdirSync6, openSync as openSync5, readFileSync as readFileSync19, rmSync as rmSync9, statSync as statSync9 } from "node:fs";
+import { closeSync as closeSync5, mkdirSync as mkdirSync6, openSync as openSync5, readFileSync as readFileSync18, rmSync as rmSync9, statSync as statSync9 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join25 } from "node:path";
 var MAX = 20;
@@ -20088,7 +20099,7 @@ var stateHome = () => process.env.MSHR_STATE_DIR || join25(process.env.XDG_STATE
 var file4 = () => join25(stateHome(), "projects.json");
 function load() {
   try {
-    const list2 = JSON.parse(readFileSync19(file4(), "utf8"));
+    const list2 = JSON.parse(readFileSync18(file4(), "utf8"));
     return Array.isArray(list2) ? list2.filter((p) => typeof p?.path === "string" && typeof p?.at === "number" && (p.graph === void 0 || typeof p.graph === "string")) : [];
   } catch {
     return [];
@@ -20412,7 +20423,7 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), reply }) {
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync7, readdirSync as readdirSync5, readFileSync as readFileSync20, rmSync as rmSync10, statSync as statSync11 } from "node:fs";
+import { mkdirSync as mkdirSync7, readdirSync as readdirSync5, readFileSync as readFileSync19, rmSync as rmSync10, statSync as statSync11 } from "node:fs";
 import { join as join26 } from "node:path";
 var DIR = () => join26(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
@@ -20437,7 +20448,7 @@ function recordCall(session, call, at2 = Date.now()) {
 }
 function lastCall(session) {
   try {
-    const r = JSON.parse(readFileSync20(recordPath2(session), "utf8"));
+    const r = JSON.parse(readFileSync19(recordPath2(session), "utf8"));
     return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
   } catch {
     return void 0;
@@ -20445,7 +20456,7 @@ function lastCall(session) {
 }
 
 // packages/cli/dist/clients.js
-import { existsSync as existsSync14, mkdirSync as mkdirSync8, readFileSync as readFileSync21, writeFileSync as writeFileSync10 } from "node:fs";
+import { existsSync as existsSync14, mkdirSync as mkdirSync8, readFileSync as readFileSync20, writeFileSync as writeFileSync10 } from "node:fs";
 import { dirname as dirname7, join as join27 } from "node:path";
 function dispatchContext(root, client, opts) {
   const ctx = { root, leadClient: leadClientOf() };
@@ -20533,7 +20544,7 @@ function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
     const path2 = join27(base, rel);
-    const now = existsSync14(path2) ? readFileSync21(path2, "utf8") : void 0;
+    const now = existsSync14(path2) ? readFileSync20(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
@@ -20593,9 +20604,6 @@ function connectT3Workflow(root, replace, out) {
   out(lines.join("\n"), { client: dist_default4.name, experimental: true, workflow: { path: path2, state: file5.state, start } });
   return 0;
 }
-
-// packages/cli/dist/commands-agent.js
-import { readFileSync as readFileSync23 } from "node:fs";
 
 // packages/cli/dist/commands-talk.js
 import { setTimeout as sleep5 } from "node:timers/promises";
@@ -20972,7 +20980,7 @@ var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { readFileSync as readFileSync22 } from "node:fs";
+import { readFileSync as readFileSync21 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -21010,7 +21018,7 @@ function bootMessage(env) {
   const file5 = env.MSHR_BOOT_FILE;
   if (!file5)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text3 = readFileSync22(file5, "utf8");
+  const text3 = readFileSync21(file5, "utf8");
   if (text3.trim().length === 0)
     throw new Error(`boot file ${file5} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -21459,7 +21467,8 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
     const claim = claimOf3(before, id, values.claim, values.takeover, values.plan, "done");
     const summary = fileText() ?? values.summary;
     let result;
-    const raw = values["result-file"] !== void 0 ? readFileSync23(values["result-file"], "utf8") : values.result;
+    const raw = values["result-file"] !== void 0 ? readInput(values["result-file"]) : values.result;
+    const output = values.output ? readInput(values.output) : void 0;
     if (raw !== void 0) {
       try {
         result = JSON.parse(raw);
@@ -21467,7 +21476,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
         throw new UsageError(`--result is not valid JSON: ${e.message}`);
       }
     }
-    const r = completeAgent(store, id, { ...claim, summary, outputFile: values.output, ...result !== void 0 ? { result } : {} });
+    const r = completeAgent(store, id, { ...claim, summary, output, ...result !== void 0 ? { result } : {} });
     if (r.unread) {
       const { items, unanswered } = r.unread;
       const why = items.length ? "messages arrived while you worked" : "someone still waits for your answer";
@@ -21633,7 +21642,7 @@ var inspectionCommands = {
 
 // packages/cli/dist/commands-graph.js
 import { spawn as spawn3 } from "node:child_process";
-import { readFileSync as readFileSync25, writeFileSync as writeFileSync12 } from "node:fs";
+import { readFileSync as readFileSync23, writeFileSync as writeFileSync12 } from "node:fs";
 import { constants } from "node:os";
 import { join as join29, relative as relative4, resolve as resolve14 } from "node:path";
 var import_yaml3 = __toESM(require_dist(), 1);
@@ -21715,10 +21724,15 @@ function editOps(command, rest, values) {
 }
 
 // packages/cli/dist/plan.js
+import { existsSync as existsSync15 } from "node:fs";
 import { basename as basename7, relative as relative3, resolve as resolve13 } from "node:path";
 var import_yaml2 = __toESM(require_dist(), 1);
+var DEFAULT_GRAPH = "mshr.yaml";
 function loadGraph(file5) {
-  const text3 = readInput(file5);
+  if (file5 === void 0 && !existsSync15(DEFAULT_GRAPH)) {
+    throw new UsageError(`no ${DEFAULT_GRAPH} in ${process.cwd()}. write your graph there, or name another file: ${mshCommand("plan")} <file>. how to write one: msh skill`);
+  }
+  const text3 = readInput(file5 ?? DEFAULT_GRAPH);
   try {
     return (0, import_yaml2.parse)(text3);
   } catch (e) {
@@ -21730,8 +21744,9 @@ hint: inside [ ] quote ids that contain {name}, e.g. needs: ["research-{tool}"]`
     throw e;
   }
 }
-function planCommand(file5, replace, json, openOrInit2, out, strict = false) {
-  const { graph, errors } = preparePlan(loadGraph(file5), strict);
+function planCommand(named2, replace, json, openOrInit2, out, strict = false) {
+  const { graph, errors } = preparePlan(loadGraph(named2), strict);
+  const file5 = named2 ?? DEFAULT_GRAPH;
   if (errors.length > 0) {
     if (json)
       console.log(JSON.stringify({ ok: false, errors }));
@@ -21768,9 +21783,9 @@ ${warnings.map((w2) => `  ${w2.node ? `[${w2.node}] ` : ""}${w2.message}`).join(
 }
 
 // packages/cli/dist/help.js
-import { existsSync as existsSync15, readFileSync as readFileSync24 } from "node:fs";
+import { existsSync as existsSync16, readFileSync as readFileSync22 } from "node:fs";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-var VERSION = true ? "0.1.0" : JSON.parse(readFileSync24(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.0" : JSON.parse(readFileSync22(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
   if (part && !/^[a-z][a-z0-9-]*$/.test(part))
@@ -21778,7 +21793,7 @@ function skillPath(part) {
   const file5 = part === "inspect" ? "inspect-task-graph/SKILL.md" : part ? `run-task-graph/references/${part}.md` : "run-task-graph/SKILL.md";
   for (const base of ["../skill/", "../skills/", "../../../skills/"]) {
     const path2 = fileURLToPath4(new URL(base + file5, import.meta.url));
-    if (existsSync15(path2))
+    if (existsSync16(path2))
       return path2;
   }
   throw part ? missingSection() : new UsageError("SKILL.md not found in this installation");
@@ -22024,8 +22039,8 @@ var previewCommand = ({ command, rest, values, json, out, requireStore: requireS
   }
 };
 var editCommand = async ({ command, rest, values, json, out, openForEdit: openForEdit2, startWorker }) => {
-  const store = openForEdit2();
   const ops = editOps(command, rest, values);
+  const store = openForEdit2();
   if (command === "team" && (rest[0] === "merge" || rest[0] === "rm")) {
     let change;
     try {
@@ -22083,7 +22098,7 @@ var graphCommands = {
     return 0;
   },
   plan({ rest, values, json, out, openOrInit: openOrInit2 }) {
-    return planCommand(rest[0] ?? "mshr.yaml", values.replace === true, json, openOrInit2, out, values.strict);
+    return planCommand(rest[0], values.replace === true, json, openOrInit2, out, values.strict);
   },
   async run({ values, out, requireStore: requireStore2, startWorker }) {
     const store = requireStore2();
@@ -22320,7 +22335,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       let log2 = "";
       try {
         if (hasCurrentLog(ns))
-          log2 = readFileSync25(store.logPath(id), "utf8");
+          log2 = readFileSync23(store.logPath(id), "utf8");
       } catch {
       }
       if (json)
@@ -22420,7 +22435,7 @@ function requireStore() {
 }
 function commandContext(command, rest, values, explicitDir, pinGraph) {
   let fileCache;
-  const fileText = () => values.file !== void 0 ? fileCache ??= readFileSync26(values.file, "utf8").trim() : void 0;
+  const fileText = () => values.file !== void 0 ? fileCache ??= readInput(values.file).trim() : void 0;
   const text3 = () => fileText() ?? rest.join(" ");
   const json = values.json === true;
   const workerWarnings = /* @__PURE__ */ new Set();
@@ -22447,7 +22462,7 @@ async function main(argv) {
   const hasInheritedGraph = Boolean(process.env.MSHR_GRAPH);
   const explicitGraph = values.graph !== void 0;
   if (explicitDir !== void 0) {
-    process.chdir(explicitDir);
+    enterDir(explicitDir);
     delete process.env.MSHR_ROOT;
     delete process.env.MSHR_GRAPH;
   }
@@ -22498,7 +22513,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync26(path2, "utf8"));
+        process.stdout.write(readFileSync24(path2, "utf8"));
       return 0;
     }
   }

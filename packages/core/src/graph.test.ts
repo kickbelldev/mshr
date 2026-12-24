@@ -98,6 +98,14 @@ describe("planWarnings", () => {
     const w = warn({ a: { agent: "a" }, b: { agent: "b", needs: ["a"] }, c: { agent: "c", needs: ["b"] }, t: { run: "true", needs: ["a", "b", "c"] } });
     expect(w.at(-1)).toMatch(/only run one at a time/);
   });
+
+  it("does not say so when a list found at run time, or another branch, lets agent nodes run side by side", () => {
+    const list = warn({ find: { agent: "list", result: "list" }, "look-{item}": { agent: "look at {item}", each: { from: "find" } }, sum: { agent: "sum up", needs: ["look-{item}"] } });
+    expect(list.join()).not.toMatch(/one at a time/);
+    // 깊이는 서로 다르지만 기다리는 사이가 아니다
+    const branch = warn({ a: { agent: "a" }, r: { run: "true" }, b: { agent: "b", needs: ["r"] }, r2: { run: "true", needs: ["r"] }, c: { agent: "c", needs: ["r2"] } });
+    expect(branch.join()).not.toMatch(/one at a time/);
+  });
 });
 
 it("validates runner commands and concurrency before scheduling", () => {
