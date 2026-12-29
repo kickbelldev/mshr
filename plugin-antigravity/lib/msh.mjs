@@ -22560,7 +22560,7 @@ async function adapterFor(name) {
 }
 var MEMBER_AGENTS = {
   claude: 'claude "$(cat "$MSHR_BOOT_FILE")"',
-  codex: 'codex "$(cat "$MSHR_BOOT_FILE")"'
+  codex: 'codex -c allow_login_shell=false "$(cat "$MSHR_BOOT_FILE")"'
 };
 var adapters = {};
 async function memberAdapters(store) {
