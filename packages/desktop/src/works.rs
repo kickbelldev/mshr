@@ -6,7 +6,7 @@ use crate::{
     app::{Desk, Hint},
     parts::{BOOK, FOLDER, MORE, PLUS, PROJECT, button, choice, icon, menu, menu_rule, plain, state},
     project::Next,
-    scene::{Command, Folder, Group, GroupKind, Home, Moved, Tone, Work, Works},
+    scene::{Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
     theme::{Theme, mix},
 };
 
@@ -219,7 +219,7 @@ impl Desk {
     fn join(&mut self, cx: &mut Context<Self>) {
         let Some(moved) = self.moved.take() else { return };
         if let Some(project) = self.works.projects.iter().find(|project| project.id == moved.project) {
-            let folders = project.folders.iter().chain(&moved.missing).map(|folder| folder.path.clone()).collect();
+            let folders = project.folders.iter().chain(&moved.missing).map(|folder| Member { path: folder.path.clone(), setup: folder.setup.clone() }).collect();
             self.send(Command::Project { id: Some(project.id.clone()), name: project.name.to_string(), folders });
         }
         cx.notify();
