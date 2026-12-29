@@ -12,7 +12,7 @@ use crate::{
 };
 
 pub const WIDTH: f32 = 640.;
-const HINT: &str = "Ask for a change, or add something";
+const HINT: &str = word!("Ask for a change, or add something");
 /// 칸의 위아래에 두는 자리.
 pub const GAP: f32 = 40.;
 
@@ -95,7 +95,7 @@ impl Desk {
                     .truncate()
                     .text_color(color)
                     .cursor_pointer()
-                    .tooltip(|_, cx| Hint::view("Read the whole chat", cx))
+                    .tooltip(|_, cx| Hint::view(say!("Read the whole chat"), cx))
                     .on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Chat, cx)))
                     .child(request.line.clone()),
             )
@@ -108,7 +108,7 @@ impl Desk {
         let taking = self.taking.as_ref() == Some(&join.key);
         if let Some(held) = join.held.as_ref().filter(|_| !taking) {
             let key = join.key.clone();
-            let take = button("take", theme).child("Take over").on_click(cx.listener(move |this, _, window, cx| {
+            let take = button("take", theme).child(say!("Take over")).on_click(cx.listener(move |this, _, window, cx| {
                 this.taking = Some(key.clone());
                 if let Some(input) = this.chats.get(&key) {
                     input.focus_handle(cx).focus(window, cx);
@@ -119,7 +119,7 @@ impl Desk {
         }
         let ready: Vec<_> = self.works.agents.iter().filter(|agent| agent.ready).collect();
         let (Some(agent), Some(input)) = (self.agent(), self.chats.get(&join.key)) else {
-            return vec![row().child(div().flex_1().child("Install Claude Code or Codex to continue this work here."))];
+            return vec![row().child(div().flex_1().child(say!("Install Claude Code or Codex to continue this work here.")))];
         };
         let agents = div().flex().flex_none().gap(px(4.)).children(ready.iter().map(|one| {
             let name = one.name.clone();
@@ -135,8 +135,8 @@ impl Desk {
                 .tooltip(move |_, cx| Hint::view(label.clone(), cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_agent(name.clone(), cx)))
         }));
-        let warning = join.held.as_ref().map(|_| row().child("Stop it there first. This app cannot stop it, and both would change the same files."));
-        input.update(cx, |input, _| input.set_hint("Continue this work here"));
+        let warning = join.held.as_ref().map(|_| row().child(say!("Stop it there first. This app cannot stop it, and both would change the same files.")));
+        input.update(cx, |input, _| input.set_hint(word!("Continue this work here")));
         let line = self.write_line(&join.key, input, None, None, None, theme, cx);
         warning.into_iter().chain([div().flex().items_end().gap(px(8.)).child(agents).child(line.flex_1().min_w_0())]).collect()
     }
@@ -145,10 +145,10 @@ impl Desk {
         let (label, command) = match request.action? {
             LeadAction::Read => {
                 let draft = request.draft.clone()?;
-                return Some(primary("lead", true, theme).child("Read the skill").on_click(cx.listener(move |this, _, window, cx| this.read_draft(&draft, window, cx))).into_any_element());
+                return Some(primary("lead", true, theme).child(say!("Read the skill")).on_click(cx.listener(move |this, _, window, cx| this.read_draft(&draft, window, cx))).into_any_element());
             }
-            LeadAction::Begin => ("Start as planned", Command::Begin),
-            LeadAction::Resume => ("Continue", Command::Resume),
+            LeadAction::Begin => (say!("Start as planned"), Command::Begin),
+            LeadAction::Resume => (say!("Continue"), Command::Resume),
             // 멈추기는 화면 위쪽에 있다.
             LeadAction::Stop => return None,
         };
@@ -162,11 +162,11 @@ impl Desk {
         let notes = self.note_count(&request.key, theme, cx);
         let hint = match request.action {
             // 앞에 둘이 붙으면 자리가 좁다.
-            _ if notes.is_some() && about.is_some() => "Add more",
-            _ if notes.is_some() => "Add anything else, or just send",
-            _ if about.is_some() => "Tell the lead about this task",
-            _ if self.tab == Tab::Code => "Say what to change, or click a line number",
-            Some(LeadAction::Begin) => "Say what to change in the plan",
+            _ if notes.is_some() && about.is_some() => word!("Add more"),
+            _ if notes.is_some() => word!("Add anything else, or just send"),
+            _ if about.is_some() => word!("Tell the lead about this task"),
+            _ if self.tab == Tab::Code => word!("Say what to change, or click a line number"),
+            Some(LeadAction::Begin) => word!("Say what to change in the plan"),
             _ => HINT,
         };
         input.update(cx, |input, _| input.set_hint(hint));
@@ -189,9 +189,9 @@ impl Desk {
                 .bg(theme.sunken)
                 .text_size(px(12.))
                 .child(div().min_w_0().truncate().child(detail.row.title.clone()))
-                .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view("Talk about the whole work instead", cx)).on_click(apart))
+                .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view(say!("Talk about the whole work instead"), cx)).on_click(apart))
         });
-        let later = request.working.then_some("Sent when this turn ends");
+        let later = request.working.then_some(say!("Sent when this turn ends"));
         Some(self.write_line(&request.key, input, tag, notes, later, theme, cx))
     }
 

@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
@@ -24,6 +24,7 @@ use crate::{
     tabs::Tab,
     task::{self, Sight},
     theme::{SANS, Theme, mix},
+    words::{self, Language},
     works::{self, Moving},
 };
 
@@ -163,7 +164,7 @@ impl Desk {
                 }
             }
             this.update(cx, |this, cx| {
-                this.failure = Some("The part of the app that reads mshr stopped. Reopen the window.".into());
+                this.failure = Some(say!("The part of the app that reads mshr stopped. Reopen the window.").into());
                 cx.notify();
             })
             .ok();
@@ -181,6 +182,16 @@ impl Desk {
         self.moved = None;
         self.leave_shelf(window, cx);
         self.leave_composer(window, cx);
+    }
+
+    /// 다른 말로 바꾼다. 다리가 정한 글은 다리가 새로 보낸다.
+    fn speak(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
+        words::choose(language);
+        cx.set_menus(crate::menus());
+        self.send(Command::Language { language: words::language() });
+        self.measured.clear();
+        self.forget_shelf_words();
+        cx.notify();
     }
 
     pub fn send(&mut self, command: Command) {
@@ -265,9 +276,9 @@ impl Desk {
 
     fn draft(&self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) -> Draft {
         let hint = match ask.kind {
-            AskKind::Answer if ask.options.is_empty() => "Answer, or ask something back",
-            AskKind::Answer => "Or write your own answer",
-            AskKind::Approval => "Say what to change, if anything",
+            AskKind::Answer if ask.options.is_empty() => word!("Answer, or ask something back"),
+            AskKind::Answer => word!("Or write your own answer"),
+            AskKind::Approval => word!("Say what to change, if anything"),
         };
         let input = cx.new(|cx| Input::new(hint, cx));
         // 쓴 글에 따라 보내기 단추가 켜진다.
@@ -300,7 +311,7 @@ impl Desk {
         }
         if missing && kind == ReplyKind::Reject {
             // 거절한 이유는 다시 할 작업에 그대로 전해진다.
-            draft.error = Some("Say what to change.".into());
+            draft.error = Some(say!("Say what to change.").into());
             draft.input.focus_handle(cx).focus(window, cx);
             return cx.notify();
         }
@@ -372,15 +383,15 @@ impl Desk {
 
     fn header(&self, scene: &Scene, width: f32, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let small = || div().flex_none().text_size(px(12.)).text_color(theme.muted);
-        // 좁은 창에서 넣는 단추까지 있으면 제목이 보이지 않으므로 급한 것만 남긴다.
-        let crowded = width < 800. && scene.request.as_ref().is_some_and(|request| request.take.is_some());
-        let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
-            small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
-        });
         let away = self.tab_of(scene) != Tab::Map;
         // 답할 카드가 화면 밖에 있으면 그리로 가는 길을 둔다.
         let on_card = |map: &Map, ask: &Ask| map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key));
         let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| away || self.out_of_sight(map, ask)).map(|ask| ask.id.clone().filter(|_| on_card(map, ask))));
+        // 좁은 창에서 다른 단추까지 있으면 제목이 보이지 않으므로 급한 것만 남긴다.
+        let crowded = width < 800. && (hidden.is_some() || scene.request.as_ref().is_some_and(|request| request.take.is_some()));
+        let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
+            small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
+        });
         let working = scene.request.as_ref().is_some_and(|request| request.working);
         div()
             .flex()
@@ -414,7 +425,7 @@ impl Desk {
                 button("answer", theme)
                     .border_color(theme.tone(Tone::User))
                     .text_color(theme.tone_text(Tone::User))
-                    .child("Go to the question")
+                    .child(say!("Go to the question"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.tab = Tab::Map;
                         this.reveal = id.clone();
@@ -424,7 +435,7 @@ impl Desk {
             .child(div().flex().flex_none().gap(px(12.)).children(stats))
             .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
             .when(working, |this| {
-                this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view("Stop the lead agent", cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
+                this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
             }))
     }
 
@@ -469,7 +480,7 @@ impl Desk {
             }
             (Tab::Map, Some(map)) => page.child(self.map(map, request, scene.join.as_ref(), width, theme, cx)),
             _ if request.is_none() && scene.map.is_none() => {
-                page.child(div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(scene.message.clone().unwrap_or_else(|| "No graph yet.".into())))
+                page.child(div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(scene.message.clone().unwrap_or_else(|| say!("No graph yet.").into())))
             }
             (_, map) => {
                 let messages = map.as_ref().map_or(&[][..], |map| &map.messages);
@@ -532,6 +543,7 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &ShowChat, _, cx| this.show_tab(Tab::Chat, cx)))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
+            .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 if this.menu.take().is_some() || std::mem::take(&mut this.look.choosing) {
@@ -583,7 +595,7 @@ impl Render for Desk {
         } else {
             match &scene {
                 Some(scene) => frame.child(self.view(scene, width, &theme, window, cx)),
-                None => frame.child(blank("Loading the map…".into())),
+                None => frame.child(blank(say!("Loading the map…").into())),
             }
         };
         self.scene = scene;

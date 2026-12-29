@@ -5,6 +5,8 @@ use std::{collections::HashMap, sync::Arc};
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 
+use crate::words::Language;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
@@ -795,6 +797,10 @@ pub struct Member {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Command {
+    Language {
+        #[serde(rename = "as")]
+        language: Language,
+    },
     Width { width: f32 },
     Select { id: Option<SharedString> },
     Fold { id: SharedString },

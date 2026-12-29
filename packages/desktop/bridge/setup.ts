@@ -9,6 +9,7 @@ import { closeSync, openSync, statSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
 import { readTailForAgent, settleTrees, setupOf, visibleLine, workDir, type Work } from "@mshr/core";
 import { baseAfter, keepTrees, readLead, saveLead } from "./lead-file.js";
+import { say } from "./words.js";
 
 export const SETUP = "mshr.setup";
 interface Failure { command: string; cwd: string; code: number | null; output: string }
@@ -61,8 +62,8 @@ ${failures.map(({ command, cwd, code }) => `- \`${command}\` in ${cwd} (${endOf(
 
 The output is in ${path}. Get the copy working before you rely on builds or tests. If the command itself is wrong, say so in your report: the user can change it in the project.`;
 
-const endOf = (code: number | null) => (code === null ? "stopped" : `exit ${code}`);
+const endOf = (code: number | null, stopped = "stopped") => (code === null ? stopped : `exit ${code}`);
 
 /** 사용자에게 보일 말. */
-export const failureText = (failures: Failure[]): string => ["The setup command failed. The lead was told to look into it.",
-  ...failures.map(({ command, cwd, code, output }) => `\`\`\`\n${basename(cwd)} $ ${command}\n${output ? `${output}\n` : ""}(${endOf(code)})\n\`\`\``)].join("\n\n");
+export const failureText = (failures: Failure[]): string => [say("The setup command failed. The lead was told to look into it."),
+  ...failures.map(({ command, cwd, code, output }) => `\`\`\`\n${basename(cwd)} $ ${command}\n${output ? `${output}\n` : ""}(${endOf(code, say("stopped"))})\n\`\`\``)].join("\n\n");

@@ -573,8 +573,17 @@ describe("map view in a browser", () => {
     const fan: MapData = { ...serial, pace: "fast", nodes: [node("a", []), node("b", ["a"]), node("c", ["a"], { status: "running" }), node("d", ["b", "c"], { status: "pending" })] };
     const change = async (reducedMotion: "reduce" | "no-preference", next: MapData) => {
       const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion });
+      // 폭을 재기 전의 배치에서는 움직이지 않는다. 그때도 방향은 옆이라, 방향만 보고 바꾸면 느린 컴퓨터에서는 움직임이 없다.
+      await page.evaluate(() => {
+        window.ResizeObserver = class extends ResizeObserver {
+          constructor(ready: ResizeObserverCallback) {
+            super((...seen) => { ready(...seen); setTimeout(() => { document.documentElement.dataset.measured = ""; }, 50); });
+          }
+        };
+      });
       await page.setContent(renderMapHtml(fan).replace("mshrMap.mount(", "window.view = mshrMap.mount("));
       await waitForDirection(page, "right");
+      await page.locator("html[data-measured]").waitFor();
       // 갱신한 바로 다음의 모습과 멈춘 뒤의 모습
       const seen = await page.evaluate(async (data) => {
         const canvas = document.querySelector(".mm-canvas")!;

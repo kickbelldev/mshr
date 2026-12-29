@@ -3,6 +3,7 @@ import type { RunItem } from "../src/contract.js";
 import { oneLine, projectLabels, runName, type Controls } from "./format.js";
 import { Actions } from "./header.js";
 import { Icon, Mark } from "./icons.js";
+import { locale, say } from "./words.js";
 
 /** 상태 아이콘과 색은 지도의 단계(phase.ts)와 같은 것을 쓴다. */
 export const LOOK: Record<RunState, [phase: string, icon: Parameters<typeof Icon>[0]["name"], label: string]> = {
@@ -30,17 +31,17 @@ export const GROUPS: [string, (r: RunItem, now: number) => boolean][] = [
 
 export function ago(at: string, now: number): string {
   const s = Math.max(0, (now - Date.parse(at)) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(at).toLocaleDateString();
+  if (s < 60) return say("just now");
+  if (s < 3600) return say("{n}m ago", { n: Math.floor(s / 60) });
+  if (s < 86400) return say("{n}h ago", { n: Math.floor(s / 3600) });
+  if (s < 7 * 86400) return say("{n}d ago", { n: Math.floor(s / 86400) });
+  return new Date(at).toLocaleDateString(locale);
 }
 
 export function detailOf(r: RunItem): string {
   if (r.detail) return oneLine(r.detail);
-  if (r.past && r.state === "stopped") return "Replaced by a later plan";
-  return r.state === "waiting" && r.done === 0 ? "Not started" : LOOK[r.state][2];
+  if (r.past && r.state === "stopped") return say("Replaced by a later plan");
+  return r.state === "waiting" && r.done === 0 ? say("Not started") : say(LOOK[r.state][2]);
 }
 
 /** 작업 목록: 무엇을 요청했고 어떻게 됐는지. 고르면 그 실행의 지도를 연다. */

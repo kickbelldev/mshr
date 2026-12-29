@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { plainText } from "../src/markdown.js";
 import { providerOf } from "./providers.js";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
+import { locale, say } from "./words.js";
 
 /** 접힌 완료 목록에서는 숨은 행 대신 목록을 여는 제목에 포커스를 둔다. */
 export function focusTask(row?: HTMLElement | null) {
@@ -77,7 +78,8 @@ export function useWidth<T extends HTMLElement>() {
   return [ref, width, settled, measure] as const;
 }
 
-export const secs = (s: number) => (s < 90 ? `${s.toFixed(1)}s` : s < 5400 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m`);
+export const secs = (s: number) => s < 90 ? say("{s}s", { s: s.toLocaleString(locale ?? "en", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : s < 5400 ? say("{m}m {s}s", { m: Math.floor(s / 60), s: Math.round(s % 60) })
+  : say("{h}h {m}m", { h: Math.floor(s / 3600), m: Math.round((s % 3600) / 60) });
 export const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 /** each 등으로 표시 이름이 겹치면 두 줄에서 잘릴 수 있는 제목보다 ID를 먼저 보여 준다. */
@@ -109,15 +111,15 @@ export function withQuestions(data: MapData): MapData & { nodes: Task[] } {
   }) };
 }
 
-export const partyName = (p: MapParty, data: MapData) => p.kind === "lead" ? "Lead" : p.kind === "user" ? "You"
-  : data.nodes.find((n) => n.id === p.node)?.title ?? p.name ?? p.node ?? "Agent";
+export const partyName = (p: MapParty, data: MapData) => p.kind === "lead" ? say("Lead") : p.kind === "user" ? say("You")
+  : data.nodes.find((n) => n.id === p.node)?.title ?? p.name ?? p.node ?? say("Agent");
 export const forUser = (m: MapMessage) => m.waitingOn?.kind === "user";
 
 /** 단계의 색. 답을 기다리는 작업은 도는 중이 아니라 기다리는 색으로 보인다. */
 export const phaseClass = (n: Task) => `p-${n.asking ? "user" : phaseIn(n)}`;
 
 /** 실행의 이름: 사용자가 요청한 일, 없으면 그래프 이름, 그것도 없으면 프로젝트. */
-export const runName = (run: { title?: string; graph?: string }, cwd?: string) => run.title || run.graph || (cwd ? base(cwd) : "mshr map");
+export const runName = (run: { title?: string; graph?: string }, cwd?: string) => run.title || run.graph || (cwd ? base(cwd) : say("mshr map"));
 
 /** 이름이 겹치는 프로젝트에만 구분에 필요한 상위 디렉터리를 붙인다. */
 export function projectLabels(projects: string[]) {
@@ -143,7 +145,7 @@ export const oneLine = (text: string) => plainText(text).replace(/\s+/g, " ");
 /** 미리보기에 쓸 요약. 명령의 출력은 서식이 아니므로 그대로 둔다. */
 export const summaryLine = (n: MapNode) => n.summary && n.kind !== "run" ? oneLine(n.summary) : n.summary;
 
-export const kindLabel = (n: MapNode) => n.kind === "agent" ? "Agent" : n.kind === "approval" ? "Approval" : "Task";
+export const kindLabel = (n: MapNode) => n.kind === "agent" ? say("Agent") : n.kind === "approval" ? say("Approval") : say("Task");
 
 /** 지금 상태를 만든 작업 구간. 종료 상태와 일치하는 마지막 구간만 현재 수행자의 근거로 쓴다. */
 function workOf(n: MapNode) {
@@ -164,39 +166,48 @@ export function agentOf(n: MapNode): string | undefined {
 
 /** 아이콘 옆에 적을 담당자. 아이콘이 이미 말해 주는 이름은 적지 않는다. */
 export function agentName(n: MapNode): string | undefined {
-  const name = handler(n)?.replace(/^(?:Runner|Route) · | subagent$/g, "");
+  const name = handling(n)?.name?.replace(/ subagent$/, "");
   const shown = providerOf(agentOf(n));
   // 클라이언트 이름(claude-code)과 기록된 이름(claude)이 달라도 같은 로고면 같은 쪽이다.
   return shown && providerOf(name)?.logo === shown.logo ? undefined : name;
 }
 
-export function memberRoute(n: MapNode) {
-  return (n.route?.kind === "team" || n.route?.kind === "role") && n.owner ? `Route · ${n.owner}` : undefined;
-}
+/** 맡은 쪽의 이름. 아직 아무도 맡지 않아 정해 둔 길만 알면 그 종류(as)도 있다. */
+type Handling = { as?: "runner" | "route"; name?: string };
+/** 기록에 "claude-code subagent"로 남은 이름을 화면의 언어로 적는다. */
+export const workerName = (name: string) => name.endsWith(" subagent") ? say("{name} subagent", { name: name.slice(0, -" subagent".length) }) : name;
+const spelled = (by: Handling | undefined) => {
+  const name = by?.name && workerName(by.name);
+  return name === undefined ? undefined : by!.as === "runner" ? say("Runner · {name}", { name }) : by!.as === "route" ? say("Route · {name}", { name }) : name;
+};
+const routed = (n: MapNode): Handling | undefined => (n.route?.kind === "team" || n.route?.kind === "role") && n.owner ? { as: "route", name: n.owner } : undefined;
 
-export function handler(n: MapNode) {
+export const memberRoute = (n: MapNode) => spelled(routed(n));
+export const handler = (n: MapNode) => spelled(handling(n));
+
+function handling(n: MapNode): Handling | undefined {
   if (n.kind !== "agent") return undefined;
-  const runner = n.route?.kind === "headless" ? `Runner · ${n.route.runner}` : undefined;
+  const runner: Handling | undefined = n.route?.kind === "headless" ? { as: "runner", name: n.route.runner } : undefined;
   switch (n.status) {
     case "pending":
     case "blocked":
-      return runner ?? memberRoute(n);
+      return runner ?? routed(n);
     case "ready":
     case "running":
-      return runner ?? (n.owner ? `Route · ${n.owner}` : undefined);
+      return runner ?? (n.owner ? { as: "route", name: n.owner } : undefined);
     case "succeeded":
     case "failed": {
       const last = n.segments.at(-1);
       if (last?.kind === "run" && last.status === n.status) return runner;
     }
   }
-  return executor(n);
+  return { name: executor(n) };
 }
 
 export const shortStatus = (n: Task) => {
-  if (n.asking) return forUser(n.asking.message) ? "waiting for your answer" : `waiting for ${n.asking.whom}`;
+  if (n.asking) return forUser(n.asking.message) ? say("waiting for your answer") : say("waiting for {name}", { name: n.asking.whom });
   const phase = phaseIn(n);
-  return phase === "done" && n.status !== "succeeded" ? n.status : PHASE_SHORT[phase];
+  return phase === "done" && n.status !== "succeeded" ? say(n.status) : say(PHASE_SHORT[phase]);
 };
 
 export const triesOf = (n: MapNode) => n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
@@ -204,16 +215,16 @@ export const triesOf = (n: MapNode) => n.segments.filter((s) => s.kind === "run"
 /** 카드와 표의 칸에 적는 한마디. 아이콘이 완료와 실행을 말해 주므로 글자로는 걸린 시간을 적는다. */
 export function noteOf(n: Task, now: number): string {
   const time = phaseIn(n) === "working" || n.status === "succeeded" ? took(n, now) : undefined;
-  const note = n.asking ? "needs answer" : time ?? shortStatus(n);
+  const note = n.asking ? say("needs answer") : time ?? shortStatus(n);
   const tries = triesOf(n);
-  return tries > 1 ? `${note} · ${tries} tries` : note;
+  return tries > 1 ? `${note} · ${say("{n} tries", { n: tries })}` : note;
 }
 
 export const statusLabel = (n: Task) => {
   const p = phaseIn(n);
   if (n.asking) return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
-  if (p === "user") return "waiting for your approval";
-  if (p === "lead" || p === "member") return `waiting for ${n.owner ?? "agent"}`;
+  if (p === "user") return say("waiting for your approval");
+  if (p === "lead" || p === "member") return n.owner ? say("waiting for {name}", { name: n.owner }) : say("waiting for agent");
   return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
 };
 export type Paths = Map<string, Set<string>>;
@@ -232,10 +243,10 @@ export const runnerLabel = (n: MapNode) => {
     .filter(([name, value]) => value && name !== "MSHR_MODEL_TIER")
     .map(([name, value]) => `${name}=${value}`);
   const runner = n.runner ?? (n.route?.kind === "headless" ? n.route.runner : undefined);
-  return [runner && `Runner · ${runner}`, n.model, ...settings].filter(Boolean).join(" · ");
+  return [runner && say("Runner · {name}", { name: runner }), n.model, ...settings].filter(Boolean).join(" · ");
 };
 
-export const skillsLabel = (n: MapNode) => n.skills?.length ? `Skills · ${n.skills.join(", ")}` : undefined;
+export const skillsLabel = (n: MapNode) => n.skills?.length ? say("Skills · {names}", { names: n.skills.join(", ") }) : undefined;
 
 /**
  * 같은 이름으로 계획을 교체하면 planId이 바뀐다. 같은 계획을 다시 읽을 때만 화면 상태를 유지한다.

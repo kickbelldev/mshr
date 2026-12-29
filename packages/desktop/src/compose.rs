@@ -13,8 +13,8 @@ use crate::{
     theme::Theme,
 };
 
-const WORK_HINT: &str = "Describe the work. Say what it should do and how you will know it is done.";
-const SKILL_HINT: &str = "Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.";
+const WORK_HINT: &str = word!("Describe the work. Say what it should do and how you will know it is done.");
+const SKILL_HINT: &str = word!("Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.");
 
 /// 펼쳐 놓은 목록.
 #[derive(Clone, Copy, PartialEq)]
@@ -120,12 +120,12 @@ impl Desk {
         // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
         let project = self.project(&self.works).map(|project| (project.id.clone(), self.used(project).into_iter().map(|folder| folder.path.clone()).collect::<Vec<_>>()));
         let (project, folders, agent) = match (project, self.agent()) {
-            (Some((_, folders)), _) if folders.is_empty() => return self.refuse("This project has no folder to work in. Add one to it first.", cx),
+            (Some((_, folders)), _) if folders.is_empty() => return self.refuse(say!("This project has no folder to work in. Add one to it first."), cx),
             (Some((project, folders)), Some(agent)) => (project, folders, agent),
             // 처음이면 프로젝트부터 만든다. 쓰던 글은 그대로 남는다.
             (None, _) if self.listed => return self.new_project(vec![], Next::Compose, window, cx),
-            (None, _) => return self.refuse("Still opening. Try again in a moment.", cx),
-            (_, None) => return self.refuse("No agent to give this to. Install Claude Code or Codex, then reopen the app.", cx),
+            (None, _) => return self.refuse(say!("Still opening. Try again in a moment."), cx),
+            (_, None) => return self.refuse(say!("No agent to give this to. Install Claude Code or Codex, then reopen the app."), cx),
         };
         let teaching = self.composer.teaching;
         self.composer.sending = true;
@@ -196,7 +196,7 @@ impl Desk {
                 button("project", theme)
                     .max_w(px(260.))
                     .child(icon(PROJECT, 15., 2., theme.muted))
-                    .child(div().min_w_0().truncate().child(project.map_or("New project".into(), |project| project.name.clone())))
+                    .child(div().min_w_0().truncate().child(project.map_or(say!("New project").into(), |project| project.name.clone())))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
                     .when(!open(Choosing::Project), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| {
@@ -210,7 +210,7 @@ impl Desk {
             .when(open(Choosing::Project), |this| this.child(deferred(self.projects(works, project, theme, cx))));
         // 폴더가 하나뿐이면 고를 것이 없다.
         let folders = project.filter(|project| project.folders.len() > 1).map(|project| {
-            div().flex().flex_wrap().items_center().gap(px(6.)).pl(px(4.)).child(div().text_size(px(13.)).text_color(theme.muted).mr(px(2.)).child("Works in")).children(project.folders.iter().map(|folder| {
+            div().flex().flex_wrap().items_center().gap(px(6.)).pl(px(4.)).child(div().text_size(px(13.)).text_color(theme.muted).mr(px(2.)).child(say!("Works in"))).children(project.folders.iter().map(|folder| {
                 let on = !self.composer.without.contains(&folder.path);
                 let path = folder.path.clone();
                 button(SharedString::from(format!("in/{path}")), theme)
@@ -236,9 +236,9 @@ impl Desk {
                     .when(!chosen.is_empty(), |this| this.border_color(theme.ink))
                     .child(icon(BOOK, 15., 2., theme.muted))
                     .child(div().min_w_0().truncate().child(match &chosen[..] {
-                        [] => "Skills".into(),
+                        [] => say!("Skills").into(),
                         [one] => one.clone(),
-                        many => format!("{} skills", many.len()).into(),
+                        many => say!("{n} skills", n = many.len()).into(),
                     }))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
                     .when(!open(Choosing::Skills), |this| {
@@ -262,13 +262,13 @@ impl Desk {
                     if one.ready {
                         this.on_click(cx.listener(move |this, _, _, cx| this.pick_agent(name.clone(), cx)))
                     } else {
-                        this.opacity(0.5).cursor_default().child(div().text_size(px(11.5)).text_color(theme.muted).child("not installed"))
+                        this.opacity(0.5).cursor_default().child(div().text_size(px(11.5)).text_color(theme.muted).child(say!("not installed")))
                     }
                 })
         }));
         let start = primary("start", ready, theme)
             .when(ready, |this| this.on_click(cx.listener(|this, _, window, cx| this.start(window, cx))))
-            .child(if self.composer.sending { "Starting…" } else { "Start" });
+            .child(if self.composer.sending { say!("Starting…") } else { say!("Start") });
         let teaching = self.composer.teaching;
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
         // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
@@ -283,16 +283,17 @@ impl Desk {
         };
         let options = (!teaching).then(|| {
             let direct = (apart && !direct.is_empty()).then(|| {
-                let (names, have) = (direct.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", "), if direct.len() == 1 { "has" } else { "have" });
-                div().pl(px(29.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(format!("{names} {have} no Git commits, so files there change right away."))
+                let names = direct.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
+                let text = if direct.len() == 1 { say!("{folder} has no Git commits, so files there change right away.", folder = names) } else { say!("{folders} have no Git commits, so files there change right away.", folders = names) };
+                div().pl(px(29.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(text)
             });
             div()
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .when(!copied.is_empty(), |this| this.child(option("apart", apart, if copied.len() > 1 { "Keep my folders as they are until I apply the result" } else { "Keep my folder as it is until I apply the result" }, |composer| composer.apart = !composer.apart)))
+                .when(!copied.is_empty(), |this| this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |composer| composer.apart = !composer.apart)))
                 .children(direct)
-                .child(option("review", self.composer.review, "Show me the plan before starting", |composer| composer.review = !composer.review))
+                .child(option("review", self.composer.review, say!("Show me the plan before starting"), |composer| composer.review = !composer.review))
         });
         div().id("composer").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
             div()
@@ -303,7 +304,7 @@ impl Desk {
                 .my_auto()
                 .py(px(32.))
                 .gap(px(14.))
-                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { "What should the new skill teach?" } else { "What should get done?" }))
+                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { say!("What should the new skill teach?") } else { say!("What should get done?") }))
                 .child(
                     floating(theme)
                         .rounded(px(16.))
@@ -315,11 +316,11 @@ impl Desk {
                 .children(options)
                 .child(line().text_color(theme.muted).child(div().flex_none().mt(px(2.)).child(icon(SHIELD, 15., 2., theme.muted))).child(div().flex_1().min_w_0().child(
                     if teaching {
-                        "The agent reads these folders and writes a draft. No agent uses it until you read it and save it."
+                        say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")
                     } else if apart {
-                        "The agent edits a separate copy and runs commands through msh without asking first. It keeps working when you close the app."
+                        say!("The agent edits a separate copy and runs commands through msh without asking first. It keeps working when you close the app.")
                     } else {
-                        "The agent edits files in these folders and runs commands through msh without asking first. It keeps working when you close the app."
+                        say!("The agent edits files in these folders and runs commands through msh without asking first. It keeps working when you close the app.")
                     },
                 ))),
         )
@@ -341,7 +342,7 @@ impl Desk {
                 choice(project.id.clone(), chosen.is_some_and(|chosen| chosen.id == project.id), project.name.clone(), theme).on_click(cx.listener(move |this, _, _, cx| this.pick_project(id.clone(), cx)))
             }))
             .child(menu_rule(theme))
-            .child(choice("new-project", false, "New project…", theme).on_click(cx.listener(|this, _, window, cx| {
+            .child(choice("new-project", false, say!("New project…"), theme).on_click(cx.listener(|this, _, window, cx| {
                 this.composer.choosing = None;
                 this.new_project(vec![], Next::Compose, window, cx);
             })))
@@ -351,7 +352,7 @@ impl Desk {
         dropdown("skill-menu", theme)
             .w(px(360.))
             .on_mouse_down_out(Self::closing(cx))
-            .child(div().px(px(10.)).pt(px(5.)).pb(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child("The lead agent gives each one only to the steps it helps."))
+            .child(div().px(px(10.)).pt(px(5.)).pb(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(say!("The lead agent gives each one only to the steps it helps.")))
             .child(div().id("skill-list").max_h(px(230.)).overflow_y_scroll().children(usable.iter().map(|skill| {
                 let name = skill.name.clone();
                 menu_item(SharedString::from(format!("skill/{name}")), theme)
@@ -368,7 +369,7 @@ impl Desk {
                     }))
             })))
             .child(menu_rule(theme))
-            .child(menu_item("more-skills", theme).child("See all skills…").on_click(cx.listener(|this, _, window, cx| {
+            .child(menu_item("more-skills", theme).child(say!("See all skills…")).on_click(cx.listener(|this, _, window, cx| {
                 this.composer.choosing = None;
                 this.open_shelf(window, cx);
             })))

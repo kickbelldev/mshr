@@ -308,7 +308,7 @@ impl Look {
     fn others(&self, changes: &Changes, file: &Changed) -> Option<SharedString> {
         let only = self.only.as_ref()?;
         let others = changes.tasks.iter().filter(|task| task.id != *only && file.by.contains(&task.id)).map(|task| task.title.as_ref()).collect::<Vec<_>>();
-        (!others.is_empty()).then(|| format!("also changed by {}", others.join(", ")).into())
+        (!others.is_empty()).then(|| say!("also changed by {names}", names = others.join(", ")).into())
     }
 
     /// 한 태스크가 고친 파일만 본다. None이면 모두 보고, 보던 파일에 그대로 있는다.
@@ -373,7 +373,7 @@ impl Look {
                 let split = self.split && self.wide && sheet.as_ref().is_some_and(|sheet| !sheet.old.is_empty() && !sheet.now.is_empty());
                 let notes = self.notes_on(&file.path).map(|note| (note.side, note.line, (note.tall + ROOM * 2.) / ROW)).collect::<Vec<_>>();
                 let places = sheet.as_ref().map(|sheet| places(&sheet.parts, self.opened.get(&file.path), split, &notes)).unwrap_or_default();
-                let note = if shut { None } else { sheet.as_ref().map_or(Some("Reading the file…".into()), |sheet| sheet.note.clone()) };
+                let note = if shut { None } else { sheet.as_ref().map_or(Some(say!("Reading the file…").into()), |sheet| sheet.note.clone()) };
                 let rows = length(&places);
                 let tall = HEAD + if note.is_some() { NOTE } else { 0. } + if rows > 0. { rows + TAIL } else { 0. };
                 let leaf = Leaf { path: file.path.clone(), at, tall, shut, split, note, sheet, places };
@@ -607,7 +607,7 @@ impl Page {
             let start = top + place.top[side] * ROW;
             if place.kind == PartKind::Fold {
                 if !(leaf.split && side == 1) && start > -FOLD * ROW && start < height {
-                    let text = format!("⋯  {} unchanged lines", place.rows[side]);
+                    let text = format!("⋯  {}", say!("{n} unchanged lines", n = place.rows[side]));
                     let y = start + (FOLD - 1.) / 2. * ROW;
                     write(&[(text.as_str(), theme.faint, None)], area(bounds, column.text, [y, y + ROW]), px(PAD), window, cx);
                 }
@@ -883,13 +883,13 @@ impl Desk {
                     .children(dir)
                     .child(div().flex_none().font_weight(FontWeight::MEDIUM).when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())),
             )
-            .children(file.from.clone().map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(format!("was {from}"))))
+            .children(file.from.clone().map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(say!("was {name}", name = from))))
             .children(others.map(|others| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(others)))
             .child(div().flex_1())
             .when(file.how != How::Deleted, |this| {
                 this.child(
                     div().invisible().group_hover("head", |style| style.visible()).child(
-                        plain(path("reveal"), FOLDER, theme).tooltip(|_, cx| Hint::view("Show in the folder", cx)).on_click(move |_, _, cx| {
+                        plain(path("reveal"), FOLDER, theme).tooltip(|_, cx| Hint::view(say!("Show in the folder"), cx)).on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             cx.reveal_path(&place);
                         }),

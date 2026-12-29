@@ -27,7 +27,7 @@ impl Desk {
             )
         });
         let agents = messages.iter().enumerate().map(|(i, said)| self.said(format!("said/{i}"), said, theme, cx)).collect::<Vec<_>>();
-        let title = (request.is_some() && !agents.is_empty()).then(|| heading("Between agents", Some(agents.len()), theme).mt(px(14.)).pt(px(18.)).border_t_1().border_color(theme.line));
+        let title = (request.is_some() && !agents.is_empty()).then(|| heading(say!("Between agents"), Some(agents.len()), theme).mt(px(14.)).pt(px(18.)).border_t_1().border_color(theme.line));
         // 마지막 말로 스크롤할 수 있게 한 줄씩 바로 넣는다.
         let lines = request.into_iter().flat_map(|request| bubbles(request, theme)).chain(doing).chain(title).chain(agents);
         div()

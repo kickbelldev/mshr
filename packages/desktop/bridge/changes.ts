@@ -10,6 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { runGit, topOf, treeOf } from "@mshr/core";
 import { projectLabels } from "../../ui/app/format.js";
 import { diffOf, type Diff } from "./diff.js";
+import { say } from "./words.js";
 
 export interface Changed {
   path: string;
@@ -133,7 +134,7 @@ export function byTask(changes: Changes, wrote: ReadonlyMap<string, ReadonlySet<
   const tasks = [...wrote.keys(), UNKNOWN].flatMap((id): Share[] => {
     const its = files.filter((file) => file.by.includes(id));
     const sum = (key: "added" | "removed") => its.reduce((all, file) => all + file[key], 0);
-    return its.length ? [{ id, title: id === UNKNOWN ? "No task recorded" : titleOf(id), added: sum("added"), removed: sum("removed") }] : [];
+    return its.length ? [{ id, title: id === UNKNOWN ? say("No task recorded") : titleOf(id), added: sum("added"), removed: sum("removed") }] : [];
   });
   return { ...changes, files, tasks: tasks.length > 1 ? tasks : [] };
 }
@@ -147,15 +148,15 @@ export async function sheetOf(path: string, { top, base, now, file }: Source, en
     const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(top, base, now, file, env), file.path);
     return { ...as, ...diff, note: noteOf(file, diff.parts.length > 0, cut) };
   } catch {
-    return { ...as, old: [], now: [], parts: [], note: "This file could not be read." };
+    return { ...as, old: [], now: [], parts: [], note: say("This file could not be read.") };
   }
 }
 
 function noteOf(file: Changed, text: boolean, cut: boolean): string | undefined {
-  if (file.binary) return "This is not a text file, so its changes cannot be shown.";
-  if (cut) return "This file is very long. Only the beginning is shown.";
+  if (file.binary) return say("This is not a text file, so its changes cannot be shown.");
+  if (cut) return say("This file is very long. Only the beginning is shown.");
   if (text) return undefined;
-  return file.how === "renamed" ? "Renamed. The text is the same." : file.how === "changed" ? "Only the file's permissions changed." : "The file is empty.";
+  return file.how === "renamed" ? say("Renamed. The text is the same.") : file.how === "changed" ? say("Only the file's permissions changed.") : say("The file is empty.");
 }
 
 /** 코드의 한 줄에 단 말. old면 바뀌기 전의 줄이다. */
@@ -170,6 +171,6 @@ export interface Remark {
 /** 줄에 단 말을 리드에게 할 말 뒤에 붙인다. 줄 번호는 그 사이 바뀔 수 있어 그 줄의 글도 적는다. */
 export function saidOf(text: string, notes: readonly Remark[]): string {
   const said = notes.map(({ path, old, line, quote, text }) =>
-    `${path}:${line}${old ? " (before the change)" : ""}${quote ? `\n> ${quote.slice(0, 200)}` : ""}\n\n${text}`);
+    `${path}:${line}${old ? ` ${say("(before the change)")}` : ""}${quote ? `\n> ${quote.slice(0, 200)}` : ""}\n\n${text}`);
   return [text, ...said].filter(Boolean).join("\n\n");
 }

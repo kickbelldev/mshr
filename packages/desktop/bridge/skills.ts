@@ -9,6 +9,8 @@ import {
   checkDraft, discardDraft, gather, gatherPlan, listDrafts, listProjects, managedSkills, personalHome, physical, pickSkill, projectHome, projectPicks, projectRoot, repoHome, saveDraft, skillContents,
   skillsIn, writeSkill, type PlaceName, type Project, type Skill, type SkillContents, type SkillHome,
 } from "@mshr/core";
+import { locale } from "../../ui/app/words.js";
+import { fromCore, say } from "./words.js";
 
 /** 목록의 한 줄. */
 interface Row {
@@ -51,22 +53,24 @@ export interface Gathering {
 
 const MAX_TEXT = 40_000;
 const tilde = (text: string) => text.replaceAll(homedir(), "~");
-const many = (names: string[], max = 4) => (names.length > max ? `${names.slice(0, max).join(", ")} and ${names.length - max} more` : names.join(", "));
-const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+const many = (names: string[], max = 4) => (names.length > max ? say("{names} and {n} more", { names: names.slice(0, max).join(", "), n: names.length - max }) : names.join(", "));
+const files = (n: number) => n === 1 ? say("{n} file", { n }) : say("{n} files", { n });
+const both = (names: string[]) => names.join(say(" and "));
+const capital = (text: string) => text.replace(/^[a-z]/, (first) => first.toUpperCase());
 /** SKILL.md 그대로. 꾸며서 보이면 숨은 주석처럼 에이전트만 읽는 글이 가려진다. */
-const shown = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(${text.length - MAX_TEXT} more characters are not shown here)` : text.trimEnd());
-const factsOf = ({ files: all, scripts }: SkillContents) => `${files(all.length)}. ${scripts.length ? `An agent could run ${many(scripts)}` : "No scripts"}`;
+const shown = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n${say("({n} more characters are not shown here)", { n: text.length - MAX_TEXT })}` : text.trimEnd());
+const factsOf = ({ files: all, scripts }: SkillContents) => `${files(all.length)}. ${scripts.length ? say("An agent could run {files}", { files: many(scripts) }) : say("No scripts")}`;
 const notesOf = ({ hidden, text }: SkillContents, moved = false) => [
-  ...(hidden.length ? [`Has characters that do not show on screen but an agent reads: ${many(hidden)}`] : []),
-  ...(moved && /\$\{?(CLAUDE_)?PLUGIN_ROOT/.test(text) ? ["Uses other files of its plugin, which a task does not get"] : []),
+  ...(hidden.length ? [say("Has characters that do not show on screen but an agent reads: {characters}", { characters: many(hidden) })] : []),
+  ...(moved && /\$\{?(CLAUDE_)?PLUGIN_ROOT/.test(text) ? [say("Uses other files of its plugin, which a task does not get")] : []),
 ];
 
-const APP: Record<PlaceName, string> = { shared: "The shared place", "claude-code": "Claude Code", codex: "Codex" };
+const appOf = (place: PlaceName) => place === "shared" ? say("The shared place") : place === "codex" ? "Codex" : "Claude Code";
 function looseNote({ state, places }: Skill): string {
-  const apps = places.filter((p) => p.kind === "own" || p.place === "shared").map((p) => APP[p.place]);
-  if (state === "unlinked") return "Claude Code does not see it";
-  if (state === "differs") return `${apps.join(" and ")} have different versions`;
-  return apps.length > 1 ? `${apps.join(" and ")} each have a copy` : `Only in ${apps[0]}'s own folder`;
+  const apps = places.filter((p) => p.kind === "own" || p.place === "shared").map((p) => appOf(p.place));
+  if (state === "unlinked") return say("Claude Code does not see it");
+  if (state === "differs") return say("{apps} have different versions", { apps: both(apps) });
+  return apps.length > 1 ? say("{apps} each have a copy", { apps: both(apps) }) : say("Only in {app}'s own folder", { app: apps[0]! });
 }
 
 const SEP = "\0";
@@ -107,10 +111,10 @@ export class Skills {
     const loose: Shelf["loose"] = [];
     const rows = new Map<SkillHome, Row[]>();
     for (const { home, ...at } of places) {
-      const label = home.scope === "personal" ? "Personal" : home.label;
+      const label = home.scope === "personal" ? say("Personal") : home.label;
       rows.set(home, skillsIn(home).flatMap((skill) => {
         const key = keyOf(home.dir, skill.name);
-        if (skill.state === "shared" || skill.state === "linked") return [rowOf(key, skill, skill.state === "linked" ? "A link to another folder" : "", at)];
+        if (skill.state === "shared" || skill.state === "linked") return [rowOf(key, skill, skill.state === "linked" ? say("A link to another folder") : "", at)];
         loose.push({ ...rowOf(key, skill, `${label}. ${looseNote(skill)}`, at), choose: skill.state === "differs" });
         return [];
       }));
@@ -127,23 +131,23 @@ export class Skills {
     const everywhere = [...rows.get(personal)!, ...[...managed.values()].flat(), ...loose];
     const groups: Group[] = [
       ...places.map(({ home, project }) => ({
-        title: home.scope === "personal" ? "Personal" : home.label,
-        where: project ? `project, for work in ${many(project.folders.map((folder) => basename(folder))) || "its folders"}` : tilde(home.dir),
+        title: home.scope === "personal" ? say("Personal") : home.label,
+        where: project ? say("project, for work in {folders}", { folders: many(project.folders.map((folder) => basename(folder))) || say("its folders") }) : tilde(home.dir),
         // 프로젝트에는 넣어 둔 개인·플러그인 스킬도 함께 보인다.
-        rows: [...rows.get(home)!, ...(project ? everywhere.filter((row) => row.projects.includes(project.id) && !row.own).map((row) => ({ ...row, note: row.note || "Chosen for this project. The original stays where it is" })) : [])],
-        ...(project ? { hint: "Nothing here yet. Open any skill below to use it in this project, or save a new one here." } : {}),
+        rows: [...rows.get(home)!, ...(project ? everywhere.filter((row) => row.projects.includes(project.id) && !row.own).map((row) => ({ ...row, note: row.note || say("Chosen for this project. The original stays where it is") })) : [])],
+        ...(project ? { hint: say("Nothing here yet. Open any skill below to use it in this project, or save a new one here.") } : {}),
       })),
-      ...[...managed].map(([label, list]) => ({ title: label === "anthropic-skills" ? "Your Claude account" : label, where: label === "anthropic-skills" ? "kept up to date by Claude" : "plugin", rows: list })),
+      ...[...managed].map(([label, list]) => ({ title: label === "anthropic-skills" ? say("Your Claude account") : label, where: label === "anthropic-skills" ? say("kept up to date by Claude") : say("plugin"), rows: list })),
     ].filter((group) => group.rows.length > 0 || "hint" in group);
 
     const drafts = roots.flatMap((root) => listDrafts(root).map((draft): DraftRow => ({
       key: `${DRAFT}${keyOf(root, draft.name)}`, name: draft.name, about: draft.description, ready: draft.problems.length === 0, from: draft.from ?? null,
-      note: draft.problems.length ? `Not ready: ${draft.problems.join("; ")}` : `Written by an agent in ${tilde(root)}`,
+      note: draft.problems.length ? say("Not ready: {problems}", { problems: draft.problems.map(fromCore).join("; ") }) : say("Written by an agent in {folder}", { folder: tilde(root) }),
     })));
     const homes = [
-      ...this.projects.map((p) => ({ key: projectHome(p).dir, label: p.name, about: `every folder of this project` })),
-      { key: personal.dir, label: "Personal", about: "everything you do on this computer" },
-      ...roots.map((root) => ({ key: repoHome(root).dir, label: repoHome(root).label, about: "only this folder, and it can be committed with it" })),
+      ...this.projects.map((p) => ({ key: projectHome(p).dir, label: p.name, about: say("every folder of this project") })),
+      { key: personal.dir, label: say("Personal"), about: say("everything you do on this computer") },
+      ...roots.map((root) => ({ key: repoHome(root).dir, label: repoHome(root).label, about: say("only this folder, and it can be committed with it") })),
     ];
     return { drafts, loose, groups, projects: this.projects.map(({ id, name }) => ({ id, name })), homes };
   }
@@ -157,13 +161,13 @@ export class Skills {
     if (key.startsWith(DRAFT)) {
       const { root, name } = this.draftOf(key);
       const draft = checkDraft(root, name);
-      if (!draft.digest) throw new Error(draft.problems.join("; "));
+      if (!draft.digest) throw new Error(draft.problems.map(fromCore).join("; "));
       this.read.set(key, draft.digest);
       const project = this.projects.find((p) => p.folders.includes(root));
       return { key, facts: factsOf(draft as SkillContents), notes: notesOf(draft as SkillContents), path: draft.dir, text: shown(draft.text!), home: project ? projectHome(project).dir : personalHome().dir };
     }
     const skill = this.found.get(key);
-    if (!skill) throw new Error("This skill is no longer there.");
+    if (!skill) throw new Error(say("This skill is no longer there."));
     const contents = skillContents(skill.dir);
     return { key, facts: factsOf(contents), notes: notesOf(contents, skill.state === "managed"), path: skill.dir, text: shown(contents.text), home: null };
   }
@@ -180,14 +184,14 @@ export class Skills {
         if (!plan) return [];
         if (plan.keep) this.plan.push({ key, code: plan.code, keep: plan.keep });
         return [{
-          key, name, steps: plan.steps.map((step) => tilde(step[0]!.toUpperCase() + step.slice(1))), notes: plan.notes.map((note) => note[0]!.toUpperCase() + note.slice(1)),
+          key, name, steps: plan.steps.map((step) => tilde(capital(fromCore(step)))), notes: plan.notes.map((note) => capital(fromCore(note))),
           versions: plan.versions.length < 2 ? [] : plan.versions.map((v) => ({
-            place: v.places[0]!, label: v.places.map((p) => APP[p]).join(" and "), facts: `${files(v.files)}, changed ${new Date(v.changedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}`,
+            place: v.places[0]!, label: both(v.places.map(appOf)), facts: say("{files}, changed {time}", { files: files(v.files), time: new Date(v.changedAt).toLocaleString(locale ?? "en", { dateStyle: "medium", timeStyle: "short" }) }),
             keep: !!plan.keep && v.places.includes(plan.keep), text: shown(skillContents(v.dirs[0]!).text),
           })),
         }];
       } catch (e) {
-        left.push(tilde(`${name}: ${(e as Error).message}`));
+        left.push(tilde(`${name}: ${fromCore((e as Error).message)}`));
         return [];
       }
     });
@@ -197,7 +201,7 @@ export class Skills {
   /** 마지막으로 보인 대로 모은다. */
   gather(): string {
     const plan = this.plan;
-    if (plan.length === 0) throw new Error("Look at it again first.");
+    if (plan.length === 0) throw new Error(say("Look at it again first."));
     this.plan = [];
     const backups = new Set<string>();
     for (const { key, code, keep } of plan) {
@@ -205,12 +209,13 @@ export class Skills {
       const { backup } = gather(this.homes.get(dir)!, name, code, keep);
       if (backup) backups.add(backup);
     }
-    return `Gathered ${plan.length === 1 ? "1 skill" : `${plan.length} skills`}.${backups.size ? ` What was replaced is in ${tilde(backups.size === 1 ? [...backups][0]! : dirname([...backups][0]!))}` : ""}`;
+    const done = plan.length === 1 ? say("Gathered {n} skill.", { n: 1 }) : say("Gathered {n} skills.", { n: plan.length });
+    return backups.size ? `${done} ${say("What was replaced is in {folder}", { folder: tilde(backups.size === 1 ? [...backups][0]! : dirname([...backups][0]!)) })}` : done;
   }
 
   private home(key: string): SkillHome {
     const home = this.homes.get(key);
-    if (!home) throw new Error("That place is no longer there. Choose again.");
+    if (!home) throw new Error(say("That place is no longer there. Choose again."));
     return home;
   }
 
@@ -222,7 +227,7 @@ export class Skills {
   save(key: string, home: string): void {
     const { root, name } = this.draftOf(key);
     const digest = this.read.get(key);
-    if (!digest) throw new Error("Read it first.");
+    if (!digest) throw new Error(say("Read it first."));
     saveDraft(root, name, digest, this.home(home));
     this.read.delete(key);
   }

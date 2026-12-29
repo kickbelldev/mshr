@@ -8,16 +8,18 @@ import { spawn } from "node:child_process";
 import { text } from "node:stream/consumers";
 import { readWork } from "@mshr/core";
 import { setUp } from "./setup.js";
+import { say, speakIn } from "./words.js";
 
 export async function runLead([id, agent, ...args]: string[]): Promise<void> {
   const prompt = await text(process.stdin);
   const work = readWork(id!);
   // 준비 명령은 사용자가 터미널에서 돌릴 때와 같은 환경에서 돈다.
-  const { MSHR_GRAPH: _, MSHR_DESKTOP: __, ...env } = process.env;
+  const { MSHR_GRAPH: _, MSHR_DESKTOP: __, MSHR_LANGUAGE: language, ...env } = process.env;
+  speakIn(language);
   const note = work && await setUp(work, env, (line) => process.stdout.write(line));
   const child = spawn(agent!, args, { stdio: ["pipe", "inherit", "inherit"] });
   child.once("error", (error) => {
-    console.log(`Could not start ${agent}: ${error.message}`);
+    console.log(say("Could not start {agent}: {why}", { agent: agent!, why: error.message }));
     process.exitCode = 1;
   });
   child.once("exit", (code) => { process.exitCode = code ?? 1; });

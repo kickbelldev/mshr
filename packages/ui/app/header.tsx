@@ -4,6 +4,7 @@ import { useReplies } from "./reply.js";
 import { Icon, Mark, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
 import { base, phaseIn, runName, secs, type Controls, forUser, oneLine, partyName, summaryLine, type Paths, type Spot, type Task } from "./format.js";
+import { say } from "./words.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 작업이 이보다 많으면 진행 막대를 작업마다 나누지 않고 단계마다 하나로 그린다. */
@@ -65,13 +66,13 @@ export function summaryOf(data: MapData) {
   const failed = tasks("failed").length;
   const warnings = tasks("failed").filter((n) => n.optional).length;
   const failures = failed - warnings;
-  const outcome = data.pace !== "stop" || !failed ? "" : failures ? "Finished with failures · " : "Finished with warnings · ";
+  const outcome = data.pace !== "stop" || !failed ? "" : `${failures ? say("Finished with failures") : say("Finished with warnings")} · `;
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
   const stats: [string, string, string?][] = [];
-  if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
-  if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
-  if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
-  stats.push([secs(data.duration), "elapsed"]);
+  if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? say("of {limit}", { limit: `$${data.budget.usd}` }) : say("agent cost")]);
+  if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, say("of {limit} agent runs", { limit: data.budget.agentRuns })]);
+  if (data.budget?.reachedAt !== undefined) stats.push([say("at {time}", { time: secs(data.budget.reachedAt) }), say("budget reached"), "fail"]);
+  stats.push([secs(data.duration), say("elapsed")]);
   return { stats, outcome, failures, warnings, done: tasks("done").length, total: PROGRESS.reduce((sum, p) => sum + tasks(p).length, 0) };
 }
 

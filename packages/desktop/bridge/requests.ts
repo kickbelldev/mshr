@@ -18,6 +18,7 @@ import { treesOf, type Trees } from "./changes.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
 import { failureText, isPending, SETUP, setupLine, type Setup } from "./setup.js";
+import { locale, say } from "./words.js";
 
 /** 작업의 지도가 있는 자리. */
 export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work.graph ? { cwd: work.graph.root, graph: work.graph.name } : { cwd: placesOf(work)[0]!, graph: workGraph(work.id) });
@@ -302,7 +303,7 @@ export class Requests {
     const now = new Date();
     const at = folders.map(physical);
     const gone = skills.filter((name) => !findSkill(at[0]!, name, project));
-    if (gone.length) throw new Error(`These skills are no longer here: ${gone.join(", ")}. Choose again.`);
+    if (gone.length) throw new Error(say("These skills are no longer here: {names}. Choose again.", { names: gone.join(", ") }));
     const id = newWorkId(now);
     const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
     const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
@@ -367,8 +368,8 @@ export class Requests {
   private take<T extends { trees: WorkTree[] }>(id: string, how: (work: Work, env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
     return this.inTurn(id, async () => {
       const [work, record] = [readWork(id), readLead(id)];
-      if (!work?.trees?.some((tree) => !tree.gone) || !record) throw new Error("Everything is already in your folder.");
-      if (this.running(record)) throw new Error("The agents are working on this again. Try once they are done.");
+      if (!work?.trees?.some((tree) => !tree.gone) || !record) throw new Error(say("Everything is already in your folder."));
+      if (this.running(record)) throw new Error(say("The agents are working on this again. Try once they are done."));
       const taken = await how(work, await this.env);
       keepTrees(id, taken.trees);
       return taken;
@@ -389,7 +390,7 @@ export class Requests {
       const lost = record.trees.every(({ path, gone }) => gone || !existsSync(path));
       const trees = lost ? await makeTrees(id, record.folders, env) : await freshen(record, env);
       // 사용자의 폴더를 그대로 두기로 한 일이라, 만들지 못하면 거기서 하지 않고 멈춘다.
-      if (!trees.length) throw new Error(`${record.folders[0]} is no longer a Git repository.`);
+      if (!trees.length) throw new Error(say("{folder} is no longer a Git repository.", { folder: record.folders[0]! }));
       keepTrees(id, trees);
       const now = readLead(id)!;
       saveLead({ ...now, base: baseAfter(record, now.base, trees) });
@@ -495,7 +496,7 @@ export class Requests {
         cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", ...AGENTS[record.agent].env },
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", MSHR_LANGUAGE: locale ?? "en", ...AGENTS[record.agent].env },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});
@@ -504,7 +505,7 @@ export class Requests {
       child.unref();
       saveLead({ ...(readLead(record.id) ?? record), process: { pid: child.pid!, started: processStart(child.pid!) } });
     } catch (error) {
-      appendFileSync(path, `Could not start ${record.agent}: ${(error as Error).message}\n`);
+      appendFileSync(path, `${say("Could not start {agent}: {why}", { agent: record.agent, why: (error as Error).message })}\n`);
       throw error;
     } finally {
       closeSync(log);

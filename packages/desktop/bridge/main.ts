@@ -2,7 +2,7 @@
  * 데스크톱 앱이 함께 띄우는 프로그램. msh mcp에서 지도를 읽어 화면 한 장(scene.ts)으로 바꿔 앱에 넘기고, 앱의 조작을 받는다.
  * msh와의 약속(도구 이름, 결과 모양)과 다시 읽는 규칙은 Claude·ChatGPT 화면과 같은 코드(packages/ui/app/bridge.ts의 follow)다.
  *
- *   node bridge.mjs <msh.mjs> [프로젝트 폴더]
+ *   MSHR_LANGUAGE=<en|ko|…> node bridge.mjs <msh.mjs> [프로젝트 폴더]
  *   표준 입력: Command 한 줄에 하나. 표준 출력: Output 한 줄에 하나.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -22,6 +22,7 @@ import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { doingNow, taskOf, type TaskNow } from "./task.js";
+import { fromCore, say, speakIn } from "./words.js";
 import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, workOf, type Group, type Place } from "./works.js";
 
 type Command =
@@ -64,6 +65,7 @@ type Command =
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
   | { do: "unfold"; path: string }
   | { do: "refresh" }
+  | { do: "language"; as: string }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 interface Folder { path: string; label: string }
 /** apart: worktree를 만들 수 있다. setup: worktree를 만들면 먼저 돌릴 준비 명령. */
@@ -94,6 +96,7 @@ type Output =
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
+speakIn(process.env.MSHR_LANGUAGE);
 const send = (output: Output) => process.stdout.write(JSON.stringify(output) + "\n");
 
 /** msh mcp와 말하는 길. 서버가 죽으면 기다리던 요청을 실패로 끝내고 다음 요청에서 다시 띄운다. */
@@ -111,7 +114,7 @@ function server() {
       pending.clear();
     };
     now.on("error", (e) => gone(e.message));
-    now.on("exit", (code) => gone(`msh mcp stopped (exit ${code})`));
+    now.on("exit", (code) => gone(say("msh mcp stopped (exit {code})", { code: String(code) })));
     now.stdin.on("error", () => {});
     createInterface({ input: now.stdout }).on("line", (line) => {
       const { id, result, error } = JSON.parse(line) as { id: number; result?: unknown; error?: { message: string } };
@@ -125,7 +128,7 @@ function server() {
   return (name: string, args: object) => new Promise<unknown>((done, fail) => {
     child ??= start();
     const id = ++seq;
-    const timer = setTimeout(() => pending.delete(id) && fail(new Error("msh did not answer")), TIMEOUT);
+    const timer = setTimeout(() => pending.delete(id) && fail(new Error(say("msh did not answer"))), TIMEOUT);
     pending.set(id, { done: (v) => (clearTimeout(timer), done(v)), fail: (e) => (clearTimeout(timer), fail(e)) });
     child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
   });
@@ -136,7 +139,7 @@ const env = loginEnv();
 void env.then(({ PATH }) => { if (PATH) process.env.PATH = PATH; });
 const requests = new Requests(resolve(msh), env);
 /** 화면에 보일 이유. msh의 오류는 소문자로 시작한다. */
-const failure = (e: unknown) => (e as Error).message.replace(/^[a-z]/, (first) => first.toUpperCase());
+const failure = (e: unknown) => fromCore((e as Error).message).replace(/^[a-z]/, (first) => first.toUpperCase());
 
 const skills = new Skills();
 const call = server();
@@ -232,9 +235,9 @@ function named(id: string) {
 function ask(text: string) {
   const lead = leadHere();
   if (!lead) return;
-  const note = lead.state === "working" ? "The lead will get this when its turn ends." : "Sent to the lead.";
+  const note = lead.state === "working" ? say("The lead will get this when its turn ends.") : say("Sent to the lead.");
   const answer = (ok: boolean, said: string) => send({ replied: { key: "", ok, closed: false, note: said } });
-  requests.say(lead.id, text).then(() => answer(true, note), (e: Error) => answer(false, `Could not reach the lead: ${e.message}`)).then(list);
+  requests.say(lead.id, text).then(() => answer(true, note), (e: Error) => answer(false, say("Could not reach the lead: {why}", { why: e.message }))).then(list);
 }
 
 const state = new MapState();
@@ -363,19 +366,19 @@ async function registered({ folders: paths, setup }: Project): Promise<Registere
   return labeled(paths).map((folder) => ({ ...folder, apart: parting.has(folder.path), setup: setup[folder.path] ?? "" }));
 }
 
-const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+const files = (n: number) => n === 1 ? say("{n} file", { n }) : say("{n} files", { n });
 /** 따로 고친 것을 넣고, 어떻게 됐는지 알린다. */
 async function take(lead: Lead, how: "apply" | "branch" | "combine") {
   const told = (note: string, ok = true) => send({ replied: { key: "", ok, closed: false, note } });
   try {
     const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, map?.title ?? lead.text.split("\n")[0]!) : requests[how](lead.id));
     clash = taken?.clashes.length && how !== "branch" ? { work: lead.id, files: taken.clashes } : undefined;
-    if (!taken) told("Sent to the lead. You can apply the result when it is done.");
+    if (!taken) told(say("Sent to the lead. You can apply the result when it is done."));
     else if (how === "branch") {
-      if (taken.clashes.length) told(`${taken.clashes[0]} builds on changes you have not committed. Commit them first, or apply this to your folder instead.`, false);
-      else told(taken.files.length ? `Made the branch ${taken.branch} with ${files(taken.files.length)}.` : "There is nothing new to put on a branch.");
+      if (taken.clashes.length) told(say("{file} builds on changes you have not committed. Commit them first, or apply this to your folder instead.", { file: taken.clashes[0]! }), false);
+      else told(taken.files.length ? say("Made the branch {branch} with {files}.", { branch: taken.branch!, files: files(taken.files.length) }) : say("There is nothing new to put on a branch."));
     } else if (clash) told("");
-    else told(taken.files.length ? `Applied ${files(taken.files.length)} to your folder.` : "Your folder already has all of this.");
+    else told(taken.files.length ? say("Applied {files} to your folder.", { files: files(taken.files.length) }) : say("Your folder already has all of this."));
   } catch (e) {
     told(failure(e), false);
   }
@@ -438,7 +441,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   start: ({ makes, ...ask }) => {
     requests.start({ ...ask, ...(makes ? { makes } : {}) }).then(
       (lead) => { open(placeOfWork(lead)); send({ started: { ok: true, note: "" } }); return list(); },
-      (e: Error) => send({ started: { ok: false, note: e.message } }),
+      (e: Error) => send({ started: { ok: false, note: failure(e) } }),
     );
   },
   project: ({ id, name, folders }) => {
@@ -457,9 +460,9 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   more: ({ id }) => { if (!wide.delete(id)) wide.add(id); void list(); },
   say: ({ text, notes, id }) => {
     const lead = leadHere();
-    if (lead) void requests.say(lead.id, (id ? `About the task ${named(id)}:\n\n` : "") + saidOf(text, notes.map((note) => fromLead(lead, note)))).catch(() => {}).then(list);
+    if (lead) void requests.say(lead.id, (id ? `${say("About the task {task}:", { task: named(id) })}\n\n` : "") + saidOf(text, notes.map((note) => fromLead(lead, note)))).catch(() => {}).then(list);
   },
-  mend: ({ id, fix }) => ask(fix ? `The task ${named(id)} failed. Find out why, fix it, then run it again.` : `Run the task ${named(id)} again as it is.`),
+  mend: ({ id, fix }) => ask(fix ? say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) }) : say("Run the task {task} again as it is.", { task: named(id) })),
   join: ({ agent, text, taken }) => {
     if (!at.cwd || at.plan) return;
     const work = workAt(at);
@@ -486,11 +489,20 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   discard: ({ key }) => shelve("discard", () => skills.discard(key)),
   pick: ({ project, name, on }) => { skills.pick(project, name, on); void list(); },
   refresh: () => { refresh(); void list().then(compare); },
+  // 이미 보낸 것도 새 말로 다시 보낸다.
+  language: ({ as }) => {
+    speakIn(as);
+    [told.task, told.doing, listed, compared] = ["", "", "", ""];
+    sheets.clear();
+    paint();
+    refresh();
+    void list().then(compare);
+  },
   reply: ({ key, kind, text }) => {
     const answer = (ok: boolean, closed: boolean, note: string) => send({ replied: { key, ok, closed, note } });
     const node = map?.nodes.find((n) => n.ask === key);
     const reply: MapReply | undefined = kind === "answer" ? { kind, message: key, text } : node && { kind, node: node.id, ask: key, text };
-    if (!controls.onReply || !reply) return answer(false, true, "Nothing was sent: this was already answered.");
+    if (!controls.onReply || !reply) return answer(false, true, say("Nothing was sent: this was already answered."));
     controls.onReply(reply).then((r) => answer(r.ok, !!r.closed, r.note), (e: Error) => answer(false, false, e.message));
   },
 };

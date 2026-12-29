@@ -10,6 +10,7 @@ import type { Phase } from "../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../ui/app/runs.js";
 import type { MapTarget, RunItem } from "../../ui/src/contract.js";
 import { placeOfWork, whereIs, type Lead } from "./requests.js";
+import { say } from "./words.js";
 
 /** 보고 있는 일: 어느 프로젝트의 어느 그래프, 지난 실행이면 그 계획까지. */
 export type Place = Required<Pick<MapTarget, "cwd" | "graph">> & Pick<MapTarget, "plan">;
@@ -54,10 +55,10 @@ export function haltOf(lead: Lead, run?: RunItem, draft?: string): Halt | undefi
   return run.state === "waiting" || (run.state === "working" && lead.state !== "done") ? "stalled" : undefined;
 }
 const untouched = (run: RunItem) => run.stages.flat().every((phase) => phase !== "working" && phase !== "done" && phase !== "failed");
-const HALTED: Record<Halt, { detail: string; look: keyof typeof LOOK }> = {
-  review: { detail: "Look over the plan, then start it", look: "user" },
-  draft: { detail: "Read the new skill, then save it", look: "user" },
-  stalled: { detail: "The lead agent stopped before finishing", look: "stopped" },
+const HALTED: Record<Halt, { detail: () => string; look: keyof typeof LOOK }> = {
+  review: { detail: () => say("Look over the plan, then start it"), look: "user" },
+  draft: { detail: () => say("Read the new skill, then save it"), look: "user" },
+  stalled: { detail: () => say("The lead agent stopped before finishing"), look: "stopped" },
 };
 
 /** 한 단계에 나란히 그리는 막대 수. 더 많으면 급한 상태부터 하나씩, 남는 자리는 가장 많은 상태로 채운다. */
@@ -78,7 +79,7 @@ function unplanned(lead: Lead): RunItem {
   const at = new Date(lead.at).toISOString();
   return {
     ...placeOfWork(lead), planId: "", title: lead.text, startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
-    detail: lead.state === "working" ? (lead.setup ? "Setting up…" : lead.makes ? "Writing a skill…" : "Planning…") : lead.said,
+    detail: lead.state === "working" ? (lead.setup ? say("Setting up…") : lead.makes ? say("Writing a skill…") : say("Planning…")) : lead.said,
   };
 }
 
@@ -146,7 +147,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
     const entry: Entry = {
       key: keyOf(place), project: home?.id ?? "", title,
       // 끝났으면 리드의 보고가 마지막 작업의 결과보다 낫다.
-      detail: halt ? HALTED[halt].detail : apart ? "Done, not in your folder yet" : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
+      detail: halt ? HALTED[halt].detail() : apart ? say("Done, not in your folder yet") : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot,
       track: trackOf(item.stages), when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
@@ -161,9 +162,9 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
     const shown = all.filter((one) => !one.ended || ++ended <= ENDED_SHOWN || wide.has(id) || one.entry.key === at).map((one) => one.entry);
     return { id, kind, title, works: shown, more: all.length - shown.length, wide: wide.has(id) && ended > ENDED_SHOWN };
   };
-  const loose = group("", "loose", projects.length ? "No project" : "Recent");
+  const loose = group("", "loose", projects.length ? say("No project") : say("Recent"));
   return [
-    ...(you.length ? [{ id: "you", kind: "you" as const, title: "Needs you", works: you, more: 0, wide: false }] : []),
+    ...(you.length ? [{ id: "you", kind: "you" as const, title: say("Needs you"), works: you, more: 0, wide: false }] : []),
     ...projects.map((project) => group(project.id, "project", project.name)),
     ...(loose.works.length ? [loose] : []),
   ];

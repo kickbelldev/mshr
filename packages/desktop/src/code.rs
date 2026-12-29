@@ -122,7 +122,7 @@ impl Desk {
         let chosen = only.and_then(|only| changes.tasks.iter().find(|task| task.id == *only));
         let toggle = button("by-task", theme)
             .w_full()
-            .child(div().flex_1().min_w_0().truncate().child(chosen.map_or("All tasks".into(), |task| task.title.clone())))
+            .child(div().flex_1().min_w_0().truncate().child(chosen.map_or(say!("All tasks").into(), |task| task.title.clone())))
             .child(icon(CHEVRON, 14., 2., theme.muted))
             // 펼쳐져 있으면 목록 밖을 누른 것이라 접힌다. 여기서 또 받으면 다시 펼쳐진다.
             .when(!self.look.choosing, |this| {
@@ -149,7 +149,7 @@ impl Desk {
                     this.look.choosing = false;
                     cx.notify();
                 }))
-                .child(line(None, "All tasks".into(), changes.added, changes.removed))
+                .child(line(None, say!("All tasks").into(), changes.added, changes.removed))
                 .child(menu_rule(theme))
                 .children(known)
         });
@@ -162,7 +162,7 @@ impl Desk {
                 .px(px(10.))
                 .pt(px(10.))
                 .child(div().relative().child(toggle).children(menu.map(deferred)))
-                .when(unknown, |this| this.child(div().px(px(6.)).pt(px(8.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child("A command, the lead or you changed these."))),
+                .when(unknown, |this| this.child(div().px(px(6.)).pt(px(8.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(say!("A command, the lead or you changed these.")))),
         )
     }
 
@@ -170,12 +170,13 @@ impl Desk {
     fn steps(&self, changes: &Changes, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let (count, at) = self.look.count(changes);
         let label = match at {
-            Some(at) => format!("{} of {count} changes", at + 1),
-            None => format!("{count} {}", if count == 1 { "change" } else { "changes" }),
+            Some(at) => say!("{at} of {n} changes", at = at + 1, n = count),
+            None if count == 1 => say!("{n} change", n = count),
+            None => say!("{n} changes", n = count),
         };
         let [added, removed] = [self.look.files(changes).map(|file| file.added).sum(), self.look.files(changes).map(|file| file.removed).sum()];
         // 누르면 뜨던 설명도 바뀌게 id를 따로 둔다.
-        let (id, path, hint) = if self.look.split { ("one", UNIFIED, "Show in one column") } else { ("two", SPLIT, "Show side by side") };
+        let (id, path, hint) = if self.look.split { ("one", UNIFIED, say!("Show in one column")) } else { ("two", SPLIT, say!("Show side by side")) };
         div()
             .flex()
             .flex_none()
@@ -187,8 +188,8 @@ impl Desk {
             .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(label))
             .when(at.is_none(), |this| this.child(counts(added, removed, theme).ml(px(8.))))
             .child(div().flex_1())
-            .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view("Previous change (Shift F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
-            .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view("Next change (F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
+            .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view(say!("Previous change (Shift F7)"), cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
+            .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view(say!("Next change (F7)"), cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
             .when(self.look.wide, |this| {
                 this.child(plain(id, path, theme).tooltip(move |_, cx| Hint::view(hint, cx)).on_click(cx.listener(|this, _, _, cx| {
                     this.look.split = !this.look.split;

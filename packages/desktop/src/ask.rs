@@ -22,7 +22,7 @@ impl Desk {
             .when(!ask.context.is_empty(), |this| this.child(long("context", blocks(format!("{}/context", ask.key), &ask.context, theme)).text_color(theme.muted)))
             .when(!ask.basis.is_empty(), |this| {
                 this.child(
-                    div().flex().flex_col().gap(u(2.)).child(div().text_size(u(12.)).text_color(theme.faint).child("Results it builds on")).children(ask.basis.iter().map(|basis| {
+                    div().flex().flex_col().gap(u(2.)).child(div().text_size(u(12.)).text_color(theme.faint).child(say!("Results it builds on"))).children(ask.basis.iter().map(|basis| {
                         row(SharedString::from(format!("{}/{}", ask.key, basis.row.id)), &basis.row, basis.summary.clone(), theme)
                             .rounded(u(6.))
                             .py(u(4.))
@@ -58,7 +58,7 @@ impl Desk {
                         .min_w_0()
                         .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
                         .child(option.text.clone())
-                        .when(option.recommended, |this| this.child(div().text_size(u(12.)).line_height(u(17.)).font_weight(FontWeight::NORMAL).text_color(theme.faint).child("Recommended"))),
+                        .when(option.recommended, |this| this.child(div().text_size(u(12.)).line_height(u(17.)).font_weight(FontWeight::NORMAL).text_color(theme.faint).child(say!("Recommended")))),
                 )
         }))
     }
@@ -66,7 +66,7 @@ impl Desk {
     fn answers(&self, ask: &Ask, draft: &Draft, empty: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let line = div().flex().items_center().justify_end().gap(u(6.)).min_h(u(32.)).child(div().flex_1().min_w_0().text_size(u(12.)).text_color(theme.fail).children(draft.error.clone()));
         if draft.sending {
-            return line.child(div().text_color(theme.muted).child("Sending…")).into_any_element();
+            return line.child(div().text_color(theme.muted).child(say!("Sending…"))).into_any_element();
         }
         let id = |label: &str| SharedString::from(format!("{}/{label}", ask.key));
         let reply = |kind: ReplyKind| {
@@ -74,10 +74,10 @@ impl Desk {
             cx.listener(move |this, _, window, cx| this.reply(&key, kind, window, cx))
         };
         match ask.kind {
-            AskKind::Answer => line.child(primary(id("send"), !empty, theme).child("Send").when(!empty, |this| this.on_click(reply(ReplyKind::Answer)))),
+            AskKind::Answer => line.child(primary(id("send"), !empty, theme).child(say!("Send")).when(!empty, |this| this.on_click(reply(ReplyKind::Answer)))),
             AskKind::Approval => line
-                .child(button(id("reject"), theme).child("Reject").on_click(reply(ReplyKind::Reject)))
-                .child(primary(id("approve"), true, theme).child("Approve").on_click(reply(ReplyKind::Approve))),
+                .child(button(id("reject"), theme).child(say!("Reject")).on_click(reply(ReplyKind::Reject)))
+                .child(primary(id("approve"), true, theme).child(say!("Approve")).on_click(reply(ReplyKind::Approve))),
         }
         .into_any_element()
     }
