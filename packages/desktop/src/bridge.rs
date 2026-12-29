@@ -75,8 +75,8 @@ impl Files {
     /// 묶은 앱에서는 Contents/Resources, 저장소에서는 빌드한 자리.
     fn find() -> Result<Self> {
         let mut choices = vec![];
-        if let Some(packed) = resources() {
-            choices.push(Self { bridge: packed.join("bridge.mjs"), msh: packed.join("msh.mjs") });
+        if let Some(resources) = packed("Resources") {
+            choices.push(Self { bridge: resources.join("bridge.mjs"), msh: resources.join("msh.mjs") });
         }
         if let Some(source) = source() {
             choices.push(Self { bridge: source.join("dist/bridge.mjs"), msh: source.join("../cli/dist/index.js") });
@@ -90,9 +90,9 @@ impl Files {
     }
 }
 
-/// 묶은 앱의 Contents/Resources.
-fn resources() -> Option<PathBuf> {
-    Some(env::current_exe().ok()?.parent()?.parent()?.join("Resources"))
+/// 묶은 앱의 Contents 안에 있는 폴더.
+fn packed(dir: &str) -> Option<PathBuf> {
+    Some(env::current_exe().ok()?.parent()?.parent()?.join(dir))
 }
 
 /// 저장소의 packages/desktop. cargo run이 알려 주고, 빌드한 파일을 바로 띄웠으면 target에서 올라가며 찾는다.
@@ -106,11 +106,14 @@ fn source() -> Option<PathBuf> {
 
 /// 묶은 앱에 실은 라이선스 고지. 저장소에서 띄웠으면 없다.
 pub fn notices() -> Option<PathBuf> {
-    resources().map(|dir| dir.join("THIRD-PARTY-NOTICES.txt")).filter(|path| path.is_file())
+    packed("Resources").map(|dir| dir.join("THIRD-PARTY-NOTICES.txt")).filter(|path| path.is_file())
 }
 
-/// Finder에서 연 앱은 셸의 PATH를 받지 못한다. nvm 등으로 깐 Node는 로그인 셸에 물어 찾는다.
+/// 묶은 앱은 함께 실은 Node를 쓴다. 저장소에서 띄웠으면 이 컴퓨터의 것을 찾는다: nvm 등으로 깐 Node는 로그인 셸에 물어야 나온다.
 fn node() -> Result<PathBuf> {
+    if let Some(path) = packed("Helpers").map(|dir| dir.join("node")).filter(|path| path.is_file()) {
+        return Ok(path);
+    }
     if let Some(path) = env::var_os("MSHR_NODE") {
         return Ok(path.into());
     }

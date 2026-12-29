@@ -1,4 +1,4 @@
-// 앱에 묶이는 것들의 라이선스 고지: Rust 크레이트(cargo-about), npm 패키지(scripts/notices.mjs), Rust 표준 라이브러리.
+// 앱에 묶이는 것들의 라이선스 고지: Rust 크레이트(cargo-about), npm 패키지(scripts/notices.mjs), Rust 표준 라이브러리. Node.js의 글은 bundle-app.mjs가 그 배포본에서 옮긴다.
 // 혼자 돌리면 dist/에 만든다: node notices.mjs   (cargo install --locked cargo-about --features cli)
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
@@ -29,6 +29,7 @@ export async function writeNotices(dir) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "THIRD-PARTY-NOTICES.txt"), `mshr is MIT licensed. The app includes the third-party software below.
 The Rust standard library's notices are in RUST-STANDARD-LIBRARY.html next to this file.
+Node.js and the libraries inside it are covered by NODE-LICENSE.txt, also next to this file.
 The source of each Rust crate, unmodified, is at the address after its name.
 
 ${noticesText(await bundledInApp())}
