@@ -1,3 +1,6 @@
+import { physical } from "@mshr/core";
+import { writesIn } from "./shell-writes.js";
+
 /** 에이전트가 한 일. 어느 에이전트의 기록에서 읽었든(claude-steps.ts, codex-steps.ts) 화면은 이 모양만 안다. */
 export type How = "read" | "search" | "write" | "edit" | "run" | "other";
 export interface Did {
@@ -11,6 +14,8 @@ export interface Did {
   change?: [old: string, now: string][];
   /** 고친 파일의 절대 경로 */
   at?: string;
+  /** 명령이면 쓰겠다고 적은 파일. 정말 바뀌었는지는 바뀐 코드와 견줘야 안다. */
+  writes?: { at: string; name: string }[];
   /** open: 아직 결과가 없다. */
   state: "open" | "done" | "failed";
   /** 허락이 없거나 해서 시작도 하지 못했다. 실패한 명령과 다르다. */
@@ -19,7 +24,7 @@ export interface Did {
 }
 export type Step = { kind: "said"; text: string } | Did;
 
-/** 태스크마다 고친 파일(절대 경로). 명령이 바꾼 파일은 알 수 없다. */
+/** 태스크마다 고친 파일(절대 경로). 명령이 쓰겠다고 적은 파일도 들어 있어, 바뀐 코드와 견줘서 쓴다. */
 export type Wrote = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** 경로를 짧게 부르는 법. label이 비어 있으면 그 폴더 안의 경로만 적는다. */
@@ -29,6 +34,14 @@ export function short(path: string, folders: Folders): string {
   const folder = folders.find((folder) => path.startsWith(`${folder.path}/`));
   return folder ? (folder.label && `${folder.label}/`) + path.slice(folder.path.length + 1) : path;
 }
+
+/** 셸 명령 한 번. cwd: 시작한 폴더. */
+export function ranIn(command: string, cwd: string | undefined, folders: Folders): Pick<Did, "how" | "what" | "writes"> {
+  const writes = writesIn(command, cwd).files.map((path) => ({ at: physical(path), name: short(path, folders) }));
+  return { how: "run", what: hidden(command), ...(writes.length ? { writes } : {}) };
+}
+/** 이 일로 고친 파일. 실패한 명령도 그 전까지는 썼을 수 있다. */
+export const wroteBy = (did: Did): string[] => [...(did.at && did.state === "done" ? [did.at] : []), ...(did.refused ? [] : did.writes ?? []).map(({ at }) => at)];
 
 /** 한 번에 남겨 두는 출력. 앞과 뒤가 중요하고 가운데는 버려도 된다. */
 const OUTPUT = 24_000;

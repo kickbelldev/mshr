@@ -226,7 +226,13 @@ function transcript(steps: Step[]): Line[] {
 function filesOf(steps: Step[], codeOf: Source["codeOf"]): TaskNow["files"] {
   const files = new Map<string, TaskNow["files"][number]>();
   for (const step of steps) {
-    if (step.kind !== "did" || !step.change || step.state !== "done") continue;
+    if (step.kind !== "did") continue;
+    // 명령은 쓰겠다고 적은 파일 가운데 정말 바뀐 것만. 몇 줄을 바꿨는지는 모른다.
+    for (const { at, name } of step.refused ? [] : step.writes ?? []) {
+      const code = codeOf?.(at);
+      if (code && !files.has(name)) files.set(name, { path: name, added: 0, removed: 0, code });
+    }
+    if (!step.change || step.state !== "done") continue;
     const code = step.at && codeOf?.(step.at);
     const file = files.get(step.what) ?? { path: step.what, added: 0, removed: 0, ...(code ? { code } : {}) };
     const lines = changeOf(step);

@@ -1,11 +1,13 @@
 /** Claude Code가 찍은 기록(stream-json)에서 한 일을 읽는다. */
-import { physical } from "@mshr/core";
+import { isInside, physical } from "@mshr/core";
 import { Lines } from "./lines.js";
-import { hidden, kept, parsed, short, takenBy, taskIn, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
+import { writesIn } from "./shell-writes.js";
+import { kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
 
 type Json = Record<string, any>;
 
-function didOf(part: Json, inside: (path: string) => string): Did {
+function didOf(part: Json, folders: Folders, cwd: string | undefined): Did {
+  const inside = (path: string) => short(path, folders);
   const input: Json = part.input ?? {};
   const as = (how: How, what: unknown): Did => ({ kind: "did", call: part.id, how, what: String(what ?? ""), state: "open" });
   const changing = (how: How, path: unknown, old: unknown, now: unknown): Did => ({ ...as(how, inside(String(path ?? ""))), at: physical(String(path ?? "")), change: [[String(old ?? ""), String(now ?? "")]] });
@@ -18,7 +20,7 @@ function didOf(part: Json, inside: (path: string) => string): Did {
     case "Write": return changing("write", input.file_path, "", input.content);
     case "Edit": return changing("edit", input.file_path, input.old_string, input.new_string);
     case "NotebookEdit": return changing("edit", input.notebook_path, "", input.new_source);
-    case "Bash": return as("run", hidden(String(input.command ?? "")));
+    case "Bash": return { ...as("run", ""), ...ranIn(String(input.command ?? ""), cwd, folders) };
   }
   return as("other", [part.name, input.description ?? input.skill].filter(Boolean).join(" "));
 }
@@ -43,11 +45,11 @@ class Steps {
   constructor(private open: Map<string, { did: Did; wrote: Set<string> }>, readonly wrote = new Set<string>()) {}
 
   /** 끝난 호출이 있으면 돌려준다. */
-  add({ type, tool_result_meta }: Json, part: Json, folders: Folders): Did | undefined {
+  add({ type, tool_result_meta }: Json, part: Json, folders: Folders, cwd: string | undefined): Did | undefined {
     // user 줄의 글은 맡긴 말이다. 무엇을 맡겼는지는 태스크에 따로 있다.
     if (type === "assistant" && part.type === "text" && part.text?.trim()) this.list.push({ kind: "said", text: part.text.trim() });
     if (part.type === "tool_use") {
-      const did = didOf(part, (path) => short(path, folders));
+      const did = didOf(part, folders, cwd);
       this.list.push(did);
       this.open.set(did.call, { did, wrote: this.wrote });
     }
@@ -56,7 +58,7 @@ class Steps {
       this.open.delete(did.call);
       const refused = Array.isArray(tool_result_meta) && tool_result_meta.some((meta: Json) => meta.id === did.call && meta.non_execution_kind);
       Object.assign(did, { state: part.is_error ? "failed" : "done", output: outputOf(part.content), ...(part.is_error && refused ? { refused } : {}) });
-      if (did.at && !part.is_error) wrote.add(did.at);
+      for (const at of wroteBy(did)) wrote.add(at);
     }
     return did;
   }
@@ -73,6 +75,8 @@ export class ClaudeLead {
   private owner = new Map<string, string>();
   private tasks = new Map<string, Steps>();
   private open = new Map();
+  /** 서브에이전트의 명령은 언제나 리드가 시작한 폴더에서 시작한다. */
+  private cwd?: string;
 
   constructor(path: string, private folders: Folders) {
     this.lines = new Lines(path);
@@ -95,11 +99,12 @@ export class ClaudeLead {
   }
 
   private take(event: Json | undefined): void {
+    if (event?.type === "system" && event.subtype === "init" && event.cwd) this.cwd = event.cwd;
     const task = event?.parent_tool_use_id ? this.owner.get(event.parent_tool_use_id) : undefined;
     const steps = task === undefined ? undefined : this.tasks.get(task);
     for (const part of partsOf(event)) {
       if (part.type === "tool_use" && (part.name === "Agent" || part.name === "Task")) this.hand(part, task);
-      const did = steps?.add(event!, part, this.folders);
+      const did = steps?.add(event!, part, this.folders, this.cwd);
       const next = did && takenBy(did);
       if (next !== undefined) this.start(event!.parent_tool_use_id, next);
     }
@@ -122,6 +127,9 @@ export class ClaudeLead {
 export class ClaudeRun {
   private lines: Lines;
   private steps = new Steps(new Map());
+  /** 시작한 폴더와, cd로 옮긴 지금 폴더 */
+  private start?: string;
+  private cwd?: string;
 
   constructor(path: string, private folders: Folders) {
     this.lines = new Lines(path);
@@ -131,8 +139,18 @@ export class ClaudeRun {
     for (const line of this.lines.read()) {
       const event = parsed(line);
       // 자기 worktree에서 도는 태스크는 저장소 밖에 있다.
-      if (event?.type === "system" && event.subtype === "init" && event.cwd) this.folders = [...this.folders, { path: event.cwd, label: "" }];
-      for (const part of partsOf(event)) this.steps.add(event!, part, this.folders);
+      if (event?.type === "system" && event.subtype === "init" && event.cwd) {
+        this.start = this.cwd = event.cwd;
+        this.folders = [...this.folders, { path: event.cwd, label: "" }];
+      }
+      for (const part of partsOf(event)) {
+        const did = this.steps.add(event!, part, this.folders, this.cwd);
+        // 옮긴 폴더에서 다음 명령이 시작한다. 시작한 폴더를 벗어났으면 되돌아온다.
+        if (did?.how === "run" && !did.refused && this.start) {
+          const { end } = writesIn(did.what, this.cwd);
+          this.cwd = end === undefined || isInside(end, this.start) ? end : this.start;
+        }
+      }
     }
     return this.steps.list;
   }
