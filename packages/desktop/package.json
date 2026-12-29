@@ -8,7 +8,8 @@
     "build": "node build-bridge.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "start": "pnpm -w build && cargo run --release --",
-    "app": "node bundle-app.mjs"
+    "app": "node bundle-app.mjs",
+    "dmg": "pnpm -w build && node ../../scripts/bundle.mjs --check && node bundle-app.mjs --dmg"
   },
   "dependencies": {
     "@mshr/core": "workspace:*",
