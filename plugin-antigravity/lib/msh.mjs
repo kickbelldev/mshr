@@ -15455,9 +15455,19 @@ import { createWriteStream } from "node:fs";
 // packages/core/dist/headline.js
 function headlineOf(kind, text3) {
   const lines = (text3 ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");
-  if (kind === "run")
-    return lines.filter((l) => !/^exit \d+$/.test(l)).at(-1);
+  if (kind === "run") {
+    const said = lines.filter((l) => !/^exit \d+$/.test(l));
+    const failed = /^exit [1-9]/.test(lines[0] ?? "");
+    return (failed ? said[reasonIn(said)] : void 0) ?? said.filter((l) => !NO_FAILURES.test(l)).at(-1) ?? said.at(-1);
+  }
   return lines.find((l) => !DECORATION.test(l)) ?? lines[0];
+}
+var REASON = /(^|[\s:(])([\w.]*(Error|Exception)|error|panic|panicked|fatal)\b[^:]*:\s*\S/i;
+var FAILED = /^\s*(FAIL|FAILED|not ok|✗|×|✖|✕)(\s|$)|\bFAILED\b/;
+var NO_FAILURES = /^[#ℹ]\s*fail 0$/;
+function reasonIn(lines) {
+  const reason = lines.findIndex((l) => REASON.test(l));
+  return reason >= 0 ? reason : lines.findIndex((l) => FAILED.test(l));
 }
 var DECORATION = /^(#{1,6}\s.*|\*\*[^*]+(:\*\*|\*\*:)|([-*_])\3{2,}|```.*)$/;
 

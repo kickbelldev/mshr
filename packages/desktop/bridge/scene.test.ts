@@ -64,6 +64,18 @@ describe("sceneOf", () => {
     expect(seen({ trees: undefined })).toEqual([undefined, undefined]);
   });
 
+  it("offers to mend what failed once the lead rests, before anything else", () => {
+    const failed = map([node("검사", "failed", { kind: "run", summary: "exit 1\nError: 3 != 4\nat a.js:1" }), node("린트", "failed", { optional: true })], { pace: "stop" });
+    const request = (extra: Partial<LeadHere>) => sceneOf(failed, at, look(), lead({ run: "failed", said: "멈췄습니다.", ...extra })).request!;
+    expect(request({ state: "done" })).toMatchObject({ action: "mend", broken: ["검사"], line: "검사: Error: 3 != 4", doing: "검사: Error: 3 != 4" });
+    expect(request({ state: "stopped" })).toMatchObject({ action: "mend", broken: ["검사"] });
+    expect(request({ state: "working" })).toMatchObject({ action: "stop", line: "멈췄습니다." });
+    expect(request({ state: "failed" }).action).toBe("resume");
+    // 리드가 다시 일하는 동안에는 끝났다고 하지 않는다.
+    const caption = (state: "done" | "working") => sceneOf(failed, at, look(), lead({ run: "failed", state })).caption;
+    expect([caption("done"), caption("working")]).toEqual(["Finished with failures · 0 / 2 completed", "0 / 2 completed"]);
+  });
+
   it("shows a plan the user has not agreed to as untouched", () => {
     const plan = map([node("살피기", "lead"), node("색인", "pending", { needs: ["살피기"] })]);
     const scene = sceneOf(plan, at, look(), lead({ state: "done", review: true, halt: "review" }));

@@ -22,6 +22,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 - `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`lead.ts`)도 같은 파일이다.
   - `scene.ts`: 지도 한 장. `src/scene.rs`의 모양과 짝이고, `scene.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 작업을 합쳐 프로젝트마다 나눈다. 프로젝트와 작업을 읽고 쓰는 일은 `packages/core`의 `projects.ts`와 `works.ts`가 한다.
+  - `notices.ts`: 알림. 목록이 정한 까닭(물음, 볼 계획, 끝남, 실패)이 새로 생긴 일만 고른다. 지금 보고 있는 일이면 앱이 띄우지 않는다.
   - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/core`의 `work-trees.ts`가 한다. 리드의 기록은 `lead-file.ts`, 준비 명령은 `setup.ts`에 있다.
   - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 도는 카드의 한 줄(`doingNow`)도 여기서 나온다.
   - `records.ts`: 태스크가 한 일을 어디서 읽을지 고른다. 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
@@ -57,6 +58,10 @@ works/<id>/
 ## 맡긴 일
 
 작업 하나마다 화면 없이 도는 리드(`claude -p` 또는 `codex exec`)가 하나 있다. 고른 폴더 가운데 첫 폴더에서 시작하고, 나머지 폴더도 읽고 고칠 수 있다. 앱을 닫아도 리드는 계속 돈다. 사용자의 답이나 말은 같은 대화를 이어서 전한다. 리드가 도는 동안 쓴 말은 그 차례가 끝나면 보낸다.
+
+리드가 묻거나, 볼 계획을 세웠거나, 일이 끝나거나 실패하면 어느 작업을 보고 있든 알림이 온다. 알림을 누르면 그 작업이 열린다. 앱 밖에서 하는 일은 물음만 알린다. 앱을 닫아 둔 동안에는 알리지 않는다.
+
+꼭 필요한 태스크가 실패한 채 리드가 멈추면, 아래 칸에 까닭과 함께 고치라고 하거나 다시 돌리라고 하는 단추가 보인다. 끝나거나 실패한 일에 말을 더 걸어 리드가 다시 일하는 동안에는 목록에 도는 것으로 보인다.
 
 "Show me the plan before starting"을 켜면 리드는 계획만 세우고 멈춘다. 사용자가 시작하라고 하면 같은 대화를 이어 일을 시작한다. 계획만 세우는 것은 리드에게 하는 부탁이고, mshr가 막는 것은 아니다.
 

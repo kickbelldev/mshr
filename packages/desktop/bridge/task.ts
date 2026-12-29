@@ -4,7 +4,7 @@
  */
 import { statSync } from "node:fs";
 import { basename } from "node:path";
-import { looksLikeError, readTailForAgent, saysSomething, visibleLine, type MapNode } from "@mshr/core";
+import { looksLikeError, readTailForAgent, reasonIn, saysSomething, tellsFailure, visibleLine, type MapNode } from "@mshr/core";
 import { oneLine, phaseIn } from "../../ui/app/format.js";
 import { paths as icons } from "../../ui/app/icons.js";
 import type { AgentName } from "./agents.js";
@@ -67,11 +67,6 @@ const clip = (text: string) => {
   return line.length > LINE ? `${line.slice(0, LINE)}…` : line;
 };
 
-/** 실패한 까닭을 적은 줄. 집계(1 failed)나 이름뿐인 줄보다 먼저 고른다. */
-const REASON = /(^|[\s:(])([\w.]*(Error|Exception)|error|panic|panicked|fatal)\b[^:]*:\s*\S/i;
-const FAILED = /^\s*(FAIL|FAILED|not ok|✗|×|✖|✕)(\s|$)|\bFAILED\b/;
-const wrong = (line: string) => REASON.test(line) || FAILED.test(line);
-
 let read = { stamp: "", lines: [] as string[] };
 /** 로그의 끝부분. 그대로면 다시 읽지 않는다. */
 function linesOf(path: string): { lines: string[]; cut: boolean } {
@@ -86,7 +81,7 @@ function linesOf(path: string): { lines: string[]; cut: boolean } {
   return { lines: read.lines, cut: size > LOG_BYTES || read.lines.length === LOG_LINES };
 }
 
-const marked = (lines: string[], failed: boolean): Line[] => lines.map((text) => (failed && wrong(text) ? { text, look: "error" } : { text }));
+const marked = (lines: string[], failed: boolean): Line[] => lines.map((text) => (failed && tellsFailure(text) ? { text, look: "error" } : { text }));
 
 /** 실패한 곳 둘레의 몇 줄. 어디인지 모르면 마지막 몇 줄. */
 function excerptOf(lines: string[], at: number): string[] {
@@ -105,7 +100,7 @@ function printed(node: MapNode, path: string | undefined): View[] {
   if (!lines.length) return [{ label: say("Output"), note: phaseIn(node) === "working" ? say("Nothing printed yet.") : say("It printed nothing.") }];
   const all: View = { label: say("Full log"), log: marked(lines, failed), ...(cut ? { note: say("Only the end of a long log is shown.") } : {}) };
   if (!failed) return [{ label: say("Output"), excerpt: marked(excerptOf(lines, -1), false) }, all];
-  const reason = lines.findIndex((line) => REASON.test(line));
+  const reason = reasonIn(lines);
   const at = reason >= 0 ? reason : lines.findIndex(looksLikeError);
   // 명령은 결과를 끝에 찍는다 (몇 개가 실패했는지 등).
   const last = lines.findLast(saysSomething)?.trim();
@@ -180,7 +175,7 @@ function doingOf(group: Did[], busy: boolean): Doing {
   const what = nameOf(did);
   if (state === "failed") {
     const lines = outputOf(did).filter((line) => line.trim());
-    const at = lines.findIndex((line) => REASON.test(line));
+    const at = reasonIn(lines);
     const some = excerptOf(lines, at >= 0 ? at : lines.findIndex(looksLikeError));
     return { ...base, what, lines: marked(some, true).slice(0, 8), open: true };
   }
