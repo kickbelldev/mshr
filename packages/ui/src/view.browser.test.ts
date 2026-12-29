@@ -17,9 +17,10 @@ beforeAll(async () => {
     return chromium.launch({ ...options, channel: "chrome" });
   });
 }, 60_000);
+// 바쁜 Mac에서는 Chromium이 끝나는 데 10초(훅 기본 제한)를 넘기도 한다. Playwright는 30초가 지나면 강제로 끝낸다.
 afterAll(async () => {
   await browser?.close();
-});
+}, 60_000);
 
 const node = (id: string, needs: string[], extra: Partial<MapNode> = {}): MapNode => {
   const n = {
