@@ -4,7 +4,7 @@
 
 ## 실행
 
-Node.js 24 이상과 Rust(stable)가 필요하다. macOS에는 Xcode Command Line Tools가 있으면 된다.
+저장소에서 돌리거나 묶을 때는 Node.js 24 이상과 Rust(stable)가 필요하다. 묶은 앱은 Node.js를 안에 싣고 있어 받는 사람이 따로 깔지 않아도 된다(macOS 13.5 이상). macOS에는 Xcode Command Line Tools가 있으면 된다.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -28,6 +28,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `changes.ts`: 맡긴 일이 바꾼 코드. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
+- `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
 - `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
 
 ## 프로젝트, 작업, 태스크
@@ -116,6 +117,19 @@ works/<id>/
 - 내 폴더에서 바로 고치게 했으면, 도는 동안 다른 일이나 사용자가 고친 것도 함께 보인다.
 - Git 저장소가 아니면 코드 탭을 누를 수 없다. `.gitignore`에 적힌 파일과, Git에 넣지 않은 4MB 넘는 파일은 견주지 않는다.
 - 두 내용은 Git 트리로만 남긴다. 사용자의 인덱스, HEAD, 브랜치는 건드리지 않는다. 내 폴더에서 바로 고친 일은 가리키는 ref가 없어, 오래되어 `git gc`가 치우면 코드를 볼 수 없다.
+
+## 글 쓰기와 복사
+
+글 쓰는 칸은 macOS의 다른 앱과 같은 키를 쓴다(Linux는 괄호 안).
+
+- 되돌리기 ⌘Z(Ctrl Z), 다시 하기 ⇧⌘Z(Ctrl Shift Z, Ctrl Y). 이어서 쓴 낱말 하나, 이어서 지운 것, 붙여 넣은 것이 각각 한 걸음이다(`src/undo.rs`). 조합 중인 한글은 조합이 바뀔 때마다가 아니라 다 쓴 글자로 되돌린다. 고른 답이 쓰던 글을 덮었을 때도 되돌릴 수 있다. 보내고 비운 칸은 되돌리지 않는다.
+- 낱말 단위로 옮기기 ⌥←→(Ctrl ←→), 글의 처음과 끝 ⌘↑↓(Ctrl Home, End). Shift와 함께 누르면 거기까지 고른다.
+- 낱말 지우기 ⌥⌫(Ctrl Backspace), 줄의 처음까지 지우기 ⌘⌫.
+
+대화, 태스크 판, 전체 로그, 바뀐 코드의 글은 끌어서 고르고 ⌘C(Ctrl C)로 복사한다. 두 번 누르면 낱말, 세 번 누르면 줄이나 문단을 고르고, Shift를 누른 채 누르면 거기까지 늘린다. 끝까지 끌면 스크롤된다. 고른 곳은 창에 하나뿐이다.
+
+- 글은 `src/pick.rs`의 `area` 안에 `text`를 놓으면 고를 수 있다. 지도의 카드는 끌면 지도가 움직이므로 고를 수 없다.
+- 바뀐 코드는 한 파일 안에서, 나란히 볼 때는 한쪽에서만 고른다. 사이에 접힌 줄이 있으면 그 줄도 함께 복사한다. 줄 번호와 `+`, `-`는 복사하지 않는다.
 
 ## 스킬
 

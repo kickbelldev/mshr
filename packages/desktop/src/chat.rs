@@ -1,17 +1,18 @@
 //! 대화 탭: 리드와 나눈 말과 리드가 지금 하는 일, 그 아래에 에이전트끼리 나눈 말.
 
-use gpui::{Context, Div, Stateful, div, prelude::*, px};
+use gpui::{Context, Div, div, prelude::*, px};
 
 use crate::{
     app::Desk,
     dock::{GAP, WIDTH},
     parts::{blocks, heading, mark, state},
+    pick,
     scene::{Request, Said, Talk, Tone},
     theme::{Theme, mix},
 };
 
 impl Desk {
-    pub fn chat(&self, request: Option<&Request>, messages: &[Said], theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn chat(&self, request: Option<&Request>, messages: &[Said], theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let doing = request.and_then(|request| {
             let doing = request.doing.clone()?;
             Some(
@@ -30,7 +31,7 @@ impl Desk {
         let title = (request.is_some() && !agents.is_empty()).then(|| heading(say!("Between agents"), Some(agents.len()), theme).mt(px(14.)).pt(px(18.)).border_t_1().border_color(theme.line));
         // 마지막 말로 스크롤할 수 있게 한 줄씩 바로 넣는다.
         let lines = request.into_iter().flat_map(|request| bubbles(request, theme)).chain(doing).chain(title).chain(agents);
-        div()
+        let page = div()
             .id("chat")
             .size_full()
             .overflow_y_scroll()
@@ -43,7 +44,8 @@ impl Desk {
             .pt(px(24.))
             .pb(px(if request.is_some() { self.dock_height + GAP } else { 24. }))
             .line_height(px(21.))
-            .children(lines.map(|line| line.flex_none().w_full().max_w(px(WIDTH))))
+            .children(lines.map(|line| line.flex_none().w_full().max_w(px(WIDTH))));
+        pick::area("chat", self.chat_scroll.clone(), &self.focus, page)
     }
 
     /// 리드의 마지막 말부터 보인다.

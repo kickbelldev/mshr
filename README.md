@@ -24,6 +24,8 @@ mshr is a task graph runtime for multi-step work you hand to AI agents such as C
 2. msh runs the graph in order. It runs commands such as tests and builds itself, and hands steps that need judgment, such as investigating, editing and reviewing, to an agent.
 3. You follow progress on the run map, and answer questions and approval requests there.
 
+The run map opens inside your agent's app or in a browser. There is also a [desktop app](#desktop-app-preview) in preview.
+
 What you get:
 
 - **No idle waiting.** Steps that don't depend on each other run side by side, and the next step starts as soon as the ones it needs are done.
@@ -119,6 +121,40 @@ msh run && msh wait      # nothing changed, so all four finish as cached
 
 There are graphs of other shapes in the [examples](examples/README.md).
 
+## Desktop app (preview)
+
+mshr also has a macOS app where you hand over work, watch it run and answer questions in one window. There is no download yet, so for now you build it from source.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-map-dark.png">
+    <img src="docs/images/app-map-light.png" alt="The desktop app: a list of work in two projects, and the run map of one with a question waiting for the user" width="920">
+  </picture>
+</p>
+
+- **Hand over work from the app.** Describe it and choose Claude Code or Codex to lead. By default you see the plan before anything starts.
+- **All your work in one list.** Work is grouped by project, and a project can hold several repositories. Anything that needs your answer moves to the top.
+- **See what each agent is doing.** Every running step shows its latest action on the map. Click a step for its full activity or log.
+- **Your folder stays as it is.** In a Git repository, the work happens in a separate copy (a worktree) by default, and goes into your folder when you apply it.
+- **Review the code before you apply it.** Compare before and after side by side, for all steps or just one, and click a line number to tell the agent what to change.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-code-dark.png">
+    <img src="docs/images/app-code-light.png" alt="The Code tab: the files the agents changed, before and after side by side" width="920">
+  </picture>
+</p>
+
+To build it you need Node.js 24 or later, pnpm, stable [Rust](https://rustup.rs) and the Xcode Command Line Tools. To do the work, it uses the `claude` or `codex` command already installed on your computer. The first build takes several minutes.
+
+```sh
+git clone https://github.com/kickbelldev/mshr && cd mshr   # skip the clone if you already have it
+pnpm install --frozen-lockfile
+pnpm --filter @mshr/desktop start
+```
+
+The agent leading the work edits files and runs the commands in the graph without asking each time. The [app's README](packages/desktop/README.md) (in Korean) covers the rest.
+
 ## The graph file
 
 The graph lives in `mshr.yaml` at the root of your project. The agent usually writes it, but you can write or edit it too. Each step is a node, and there are three kinds.
@@ -160,7 +196,7 @@ The agent calls the commands that drive the graph. These are for when you want t
 
 ## What it stores
 
-Run history and the cache live in `.mshr/` in your project and stay out of git. A record of recently used projects, and the last graph used in each conversation, goes in `~/.local/state/mshr/`. To clear old cache entries, preview with `msh gc --dry-run` and then run `msh gc`.
+Run history and the cache live in `.mshr/` in your project and stay out of git. A record of recently used projects, and the last graph used in each conversation, goes in `~/.local/state/mshr/`. Work started in the desktop app is kept there too. To clear old cache entries, preview with `msh gc --dry-run` and then run `msh gc`.
 
 Commands in `run` nodes execute on your computer with your permissions. Read a graph file from someone else before you run it.
 

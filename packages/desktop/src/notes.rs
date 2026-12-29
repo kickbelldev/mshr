@@ -28,7 +28,8 @@ pub struct Note {
     pub tall: f32,
 }
 
-fn text_of(sheet: &Sheet, side: usize, line: usize) -> Option<String> {
+/// 한 줄의 글.
+pub fn text_of(sheet: &Sheet, side: usize, line: usize) -> Option<String> {
     let lines = if side == 0 { &sheet.old } else { &sheet.now };
     Some(lines.get(line)?.iter().map(|piece| piece.text.as_ref()).collect())
 }
