@@ -24,6 +24,8 @@ Claude Code, Codex 같은 AI 에이전트에게 여러 단계짜리 일을 맡�
 2. msh가 순서를 지키며 실행한다. 테스트와 빌드 같은 명령은 직접 돌리고, 조사·수정·리뷰처럼 판단이 필요한 작업은 에이전트에게 넘긴다.
 3. 사용자는 실행 지도에서 진행을 보고, 질문과 승인 요청에 답한다.
 
+실행 지도는 쓰던 에이전트의 앱 안이나 브라우저에서 열린다. 시험판 [데스크톱 앱](#데스크톱-앱-시험판)도 있다.
+
 그래서 이런 점이 좋다.
 
 - **기다리지 않는다.** 서로 기대지 않는 작업은 나란히 돌고, 앞 작업이 끝나면 다음 작업이 바로 시작한다.
@@ -119,6 +121,40 @@ msh run && msh wait      # 바뀐 것이 없으니 넷 다 cached로 끝난다
 
 다른 모양의 그래프는 [예시 모음](examples/README.ko.md)에 있다.
 
+## 데스크톱 앱 (시험판)
+
+창 하나에서 일을 맡기고, 진행을 보고, 질문에 답하는 macOS 앱도 있다. 아직 내려받을 수 있는 설치 파일은 없어서, 지금은 소스에서 직접 빌드해야 한다.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-map-dark.ko.png">
+    <img src="docs/images/app-map-light.ko.png" alt="데스크톱 앱: 두 프로젝트에 맡긴 일의 목록과, 사용자의 답을 기다리는 질문이 있는 실행 지도" width="920">
+  </picture>
+</p>
+
+- **앱에서 일을 맡긴다.** 할 일을 쓰고, 이끌 에이전트로 Claude Code나 Codex를 고른다. 기본으로는 시작하기 전에 계획을 먼저 보여 준다.
+- **맡긴 일이 한 목록에 모인다.** 프로젝트별로 나뉘고, 프로젝트 하나에 저장소를 여러 개 담을 수 있다. 내가 답해야 하는 일은 맨 위로 올라온다.
+- **에이전트가 지금 하는 일이 보인다.** 도는 작업마다 방금 한 일이 지도에 한 줄로 나온다. 작업을 누르면 한 일 전체나 로그를 볼 수 있다.
+- **내 폴더는 그대로 있다.** Git 저장소에서는 기본으로 따로 만든 사본(worktree)에서 고치고, 내가 넣을 때 내 폴더에 들어온다.
+- **코드를 보고 나서 넣는다.** 바뀌기 전과 후를 나란히 보고, 작업별로 나눠 볼 수도 있다. 줄 번호를 누르면 그 줄을 어떻게 고칠지 에이전트에게 말할 수 있다.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-code-dark.ko.png">
+    <img src="docs/images/app-code-light.ko.png" alt="코드 탭: 에이전트가 고친 파일을 바뀌기 전과 후로 나란히 본 화면" width="920">
+  </picture>
+</p>
+
+빌드하려면 Node.js 24 이상, pnpm, [Rust](https://rustup.rs)(stable), Xcode Command Line Tools가 필요하다. 맡긴 일은 이 컴퓨터에 깔려 있는 `claude`나 `codex` 명령이 한다. 처음 빌드는 몇 분 걸린다.
+
+```sh
+git clone https://github.com/kickbelldev/mshr && cd mshr   # 이미 받았으면 clone은 건너뛴다
+pnpm install --frozen-lockfile
+pnpm --filter @mshr/desktop start
+```
+
+일을 이끄는 에이전트는 매번 묻지 않고 파일을 고치고 그래프에 적힌 명령을 돌린다. 자세한 내용은 [앱의 README](packages/desktop/README.md)에 있다.
+
 ## 그래프 파일
 
 프로젝트 루트의 `mshr.yaml`이다. 보통은 에이전트가 쓰지만 직접 쓰거나 고쳐도 된다. 작업 하나가 노드 하나이고, 노드는 세 종류다.
@@ -160,7 +196,7 @@ nodes:
 
 ## 저장하는 것
 
-실행 기록과 캐시는 프로젝트의 `.mshr/`에 두고, git에는 올라가지 않는다. 최근에 쓴 프로젝트와 대화마다 마지막으로 쓴 그래프는 `~/.local/state/mshr/`에 적는다. 오래된 캐시는 `msh gc --dry-run`으로 미리 보고 `msh gc`로 지운다.
+실행 기록과 캐시는 프로젝트의 `.mshr/`에 두고, git에는 올라가지 않는다. 최근에 쓴 프로젝트와 대화마다 마지막으로 쓴 그래프는 `~/.local/state/mshr/`에 적는다. 데스크톱 앱에서 맡긴 일의 기록도 여기에 둔다. 오래된 캐시는 `msh gc --dry-run`으로 미리 보고 `msh gc`로 지운다.
 
 `run` 노드의 명령은 내 컴퓨터에서 내 권한으로 실행된다. 남이 준 그래프 파일은 실행하기 전에 읽어 본다.
 
