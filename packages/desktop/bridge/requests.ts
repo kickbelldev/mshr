@@ -12,7 +12,7 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, replaceFile, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
+import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, removeWork, replaceFile, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
 import { treesOf, type Trees } from "./changes.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
@@ -461,6 +461,16 @@ export class Requests {
     return this.launch({ ...record, session: randomUUID() }, `${begin(record)}\n\n${prompt}`, { said, again: true });
   }
 
+  /** 작업을 지운다. 앱 밖에서 하던 일이면 가리키던 것만 지운다. */
+  remove(id: string): Promise<void> {
+    return this.inTurn(id, async () => {
+      const [work, record] = [readWork(id), readLead(id)];
+      if (record && this.running(record)) throw new Error(say("The agents are working on this again. Try once they are done."));
+      if (work) await removeWork(work, await this.env);
+      this.logs.delete(id);
+    });
+  }
+
   stop(id: string): void {
     const record = readLead(id);
     if (!record?.process || !alive(record.process)) return;
@@ -470,6 +480,8 @@ export class Requests {
 
   private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {
     this.launching.add(record.id);
+    // 치워 둔 일이라도 다시 시켰으면 목록에 나온다.
+    if (record.archived) amendWork(record.id, { archived: undefined });
     try {
       await this.spawn({ ...record, end: undefined }, prompt, how);
     } finally {

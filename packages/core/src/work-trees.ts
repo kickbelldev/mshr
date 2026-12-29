@@ -223,6 +223,12 @@ export async function tidyTrees({ id, at: given, trees }: Work, env: Env, now = 
   return true;
 }
 
+/** 작업을 기록, 지도, worktree까지 모두 지운다. 넣지 않은 것도 사라진다. 저장소의 .mshr/에 있는 지도는 그대로다. */
+export async function removeWork({ id, trees = [] }: Work, env: Env): Promise<void> {
+  for (const tree of trees) if (!tree.gone) await dropTree(id, tree, env);
+  await rm(workDir(id), { recursive: true, force: true });
+}
+
 async function clear({ repo, path }: WorkTree, env: Env): Promise<void> {
   await runGit(repo, ["worktree", "remove", "--force", path], env, { slow: true }).catch(() => {});
   await rm(path, { recursive: true, force: true });

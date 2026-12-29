@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { graphRoot, Store } from "./store.js";
-import { applyTrees, branchTrees, catchUp, freshen, makeTrees, tidyTrees } from "./work-trees.js";
+import { applyTrees, branchTrees, catchUp, freshen, makeTrees, removeWork, tidyTrees } from "./work-trees.js";
 import { newWorkId, placesOf, readWork, saveWork, workDir, workGraph, type Work } from "./works.js";
 
 let dir: string;
@@ -227,6 +227,15 @@ describe("a work's own worktrees", () => {
     expect([existsSync(place), git(api, "worktree", "list").split("\n").length, git(api, "for-each-ref", "refs/mshr")]).toEqual([false, 1, ""]);
     expect(read(join(api, "a.txt"))).toBe(lines({ 11: "more" }));
   });
+});
+
+it("removes a work with its copy, and leaves the user's folder alone", async () => {
+  const api = repo("api");
+  const work = await begin(api);
+  write(join(placesOf(work)[0]!, "a.txt"), lines({ 10: "work" }));
+  await removeWork(work, env);
+  expect([existsSync(workDir(work.id)), readWork(work.id), git(api, "worktree", "list").split("\n").length, git(api, "for-each-ref", "refs/mshr")]).toEqual([false, undefined, 1, ""]);
+  expect(read(join(api, "a.txt"))).toBe(lines());
 });
 
 it("keeps the lock out of the user's git status", () => {

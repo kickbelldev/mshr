@@ -2,7 +2,7 @@ import type { Project, Work } from "@mshr/core";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";
-import { groupsOf, haltOf, homeOf, keyOf, placeOf, trackOf, type Board } from "./works.js";
+import { archiveOf, groupsOf, haltOf, homeOf, keyOf, placeOf, trackOf, type Board } from "./works.js";
 
 const NOW = Date.parse("2026-12-29T10:00:00Z");
 const run = (graph: string, extra: Partial<RunItem> = {}): RunItem => ({
@@ -65,6 +65,40 @@ describe("groupsOf", () => {
     expect(groups({ runs: [run("@a")], leads: [lead("a", { state: "stopped" })] })).toMatchObject([
       { title: "Needs you", works: [{ detail: "The lead agent stopped before finishing" }] },
     ]);
+  });
+
+  it("calls work by the name the user gave it", () => {
+    expect(shown({ runs: [run("@a")], works: [work("a", { title: "할인 쿠폰" })] })).toEqual([["Recent", ["할인 쿠폰"]]]);
+  });
+
+  it("puts archived work away under its project, even when it waits for the user", () => {
+    const projects = [project("가게", ["/dev/shop"])];
+    const board = { projects, runs: [run("@a", { title: "치운 일", state: "user" }), run("@b", { title: "끝난 일", state: "done" })], works: [work("a", { archived: true }), work("b")] };
+    const [group] = groups(board);
+    expect(group).toMatchObject({ kind: "project", works: [{ title: "끝난 일" }], more: 0, archive: { count: 1, works: [], open: false } });
+    expect(groups({ ...board, wide: new Set([archiveOf("가게")]) })[0]!.archive).toMatchObject({ open: true, works: [{ title: "치운 일", archived: true }] });
+    // 보고 있는 일은 접혀 있어도 보인다.
+    expect(groups({ ...board, at: keyOf({ cwd: "/dev/shop", graph: "@a" }) })[0]!.archive!.works).toHaveLength(1);
+  });
+
+  it("finds by the title, the request and the folder, archived or not", () => {
+    const projects = [project("가게", ["/dev/shop"]), project("도구", ["/dev/tool"])];
+    const board = { projects, runs: [run("@a", { title: "할인" }), run("@b", { title: "검색 Index", state: "done" })], works: [work("a", { text: "쿠폰을 붙여 줘" }), work("b", { text: "빠르게", archived: true })] };
+    const found = (find: string) => groups({ ...board, find }).map((group) => [group.title, group.works.map((w) => w.title), group.archive?.works.map((w) => w.title)]);
+    expect(found("쿠폰")).toEqual([["가게", ["할인"], undefined]]);
+    expect(found(" index  빠르게 ")).toEqual([["가게", [], ["검색 Index"]]]);
+    expect(found("SHOP".normalize("NFD"))).toEqual([["가게", ["할인"], ["검색 Index"]]]);
+    expect(found("없는 말")).toEqual([]);
+  });
+
+  it("says what can be put away or deleted", () => {
+    const entry = (board: Partial<Board>) => groups(board)[0]!.works[0]!;
+    expect(entry({ runs: [run("@a")], leads: [lead("a")] })).toMatchObject({ busy: true, own: true });
+    // 리드가 죽었으면 맡아 둔 태스크도 멈춘 것이다.
+    expect(entry({ runs: [run("@a", { state: "user" })], leads: [lead("a", { state: "stopped" })] })).toMatchObject({ busy: false, own: true });
+    // 터미널에서 도는 지도는 앱이 멈추지도 지우지도 않는다.
+    expect(entry({ runs: [run("")] })).toMatchObject({ busy: true, own: false });
+    expect(entry({ runs: [run("", { state: "done", stages: [["done"]] })], works: [work("p", { graph: { root: "/dev/shop", name: "" } })] })).toMatchObject({ busy: false, own: false });
   });
 
   it("shows finished work as running again while the lead is back on it", () => {

@@ -224,10 +224,10 @@ function aboutOf(n: Task, now: number): string {
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
-export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home): Scene {
+export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home, named?: string): Scene {
   const tasks = source?.nodes.filter((n) => n.status !== "removed") ?? [];
   const head = {
-    title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
+    title: oneLine(named ?? source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
     home, message: controls.message, request: lead && requestOf(lead, tasks),
     join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,

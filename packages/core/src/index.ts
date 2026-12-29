@@ -102,11 +102,11 @@ export { NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, type 
 export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
 export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, noteDraft, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
 export { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, setupOf, type Project } from "./projects.js";
-export { isInside, listWorks, missingWork, moveWork, newWorkId, placesOf, readWork, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
+export { amendWork, isInside, listWorks, missingWork, newWorkId, placesOf, readWork, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 export { runGit, topOf, treeOf } from "./git-tree.js";
-export { applyTrees, branchTrees, canPart, catchUp, freshen, makeTrees, settleTrees, tidyTrees, type Taken } from "./work-trees.js";
+export { applyTrees, branchTrees, canPart, catchUp, freshen, makeTrees, removeWork, settleTrees, tidyTrees, type Taken } from "./work-trees.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts, 앱의 작업은 work-trees.ts).
 export {
   cleanRefPrefix,

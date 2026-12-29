@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
-import { moveWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
+import { amendWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
 import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
@@ -272,7 +272,7 @@ describe("Requests", () => {
 
   it("goes on in its new project when the work is moved while it runs", async () => {
     const id = await start();
-    moveWork(id, "tools");
+    amendWork(id, { project: "tools" });
     await requests.say(id, "하나 더");
     expect(lead()).toMatchObject({ project: "tools", state: "working" });
     finish(1);
@@ -297,7 +297,7 @@ describe("Requests", () => {
     expect(placeOfWork(taken)).toEqual({ cwd, graph: old });
     expect(readdirSync(join(home, "state/desktop"))).toEqual(["bin"]);
     // 옮긴 뒤에 다시 열어도 새로 받아들이지 않는다.
-    moveWork(taken.id, "shop");
+    amendWork(taken.id, { project: "shop" });
     expect(new Requests("/app/msh.mjs", env()).list().find((one) => one.id === taken.id)!.project).toBe("shop");
   });
 

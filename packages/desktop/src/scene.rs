@@ -471,6 +471,13 @@ pub struct Work {
     pub tone: Tone,
     pub look: SharedString,
     pub icon: SharedString,
+    /// 돌고 있어 치우거나 지울 수 없다.
+    pub busy: bool,
+    pub archived: bool,
+    /// 앱이 기록을 갖고 있어 지울 수 있다.
+    pub own: bool,
+    /// 아직 사용자의 폴더에 넣지 않은 것이 있다.
+    pub unsaved: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -493,6 +500,15 @@ pub struct Group {
     pub more: usize,
     /// 모두 펼쳤다.
     pub wide: bool,
+    pub archive: Option<Archive>,
+}
+
+/// 치워 둔 일들. 접혀 있으면 works에는 보고 있는 것만 있다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Archive {
+    pub count: usize,
+    pub works: Vec<Work>,
+    pub open: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -831,7 +847,13 @@ pub enum Command {
     Project { id: Option<SharedString>, name: String, folders: Vec<Member> },
     Remove { id: SharedString },
     Move { key: SharedString, project: SharedString },
-    /// 끝난 일까지 모두 펼치거나 다시 접는다.
+    /// title이 비었으면 원래 이름으로 되돌린다.
+    Rename { key: SharedString, title: String },
+    Archive { key: SharedString, on: bool },
+    Erase { key: SharedString },
+    /// 맞는 일만 보인다. 비었으면 모두 보인다.
+    Find { text: String },
+    /// 끝난 일이나 치워 둔 일까지 모두 펼치거나 다시 접는다.
     More { id: SharedString },
     Read { key: SharedString },
     Look { items: Vec<LookAt> },

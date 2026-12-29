@@ -34,6 +34,13 @@ export interface Entry {
   track: Phase[][];
   when: string;
   tone: Phase; look: string; icon: string;
+  /** 에이전트나 명령이 돌고 있어 치우거나 지울 수 없다. */
+  busy: boolean;
+  archived: boolean;
+  /** 앱이 기록을 갖고 있어 지울 수 있다. 저장소의 .mshr/에 있는 지도는 앱이 지우지 않는다. */
+  own: boolean;
+  /** 아직 사용자의 폴더에 넣지 않은 것이 있다. */
+  unsaved: boolean;
   /** 사용자를 불러야 하는 까닭. 새로 생기거나 바뀌면 알린다 (notices.ts). */
   call?: Call;
 }
@@ -42,7 +49,11 @@ export interface Entry {
 export interface Call { id: string; what: string; says: string }
 
 /** kind: 프로젝트와 상관없이 사용자를 기다리는 일(you), 프로젝트 하나, 어느 프로젝트에도 속하지 않은 일(loose). */
-export interface Group { id: string; kind: "you" | "project" | "loose"; title: string; works: Entry[]; more: number; wide: boolean }
+export interface Group { id: string; kind: "you" | "project" | "loose"; title: string; works: Entry[]; more: number; wide: boolean; archive: Archive | null }
+/** 치워 둔 일들. 접혀 있으면 works에는 보고 있는 것만 있다. */
+export interface Archive { count: number; works: Entry[]; open: boolean }
+/** 치워 둔 일을 펼친 묶음 (Board.wide) */
+export const archiveOf = (id: string) => `archive/${id}`;
 
 /**
  * 리드가 쉬고 있어 사용자가 손을 써야 하는가.
@@ -133,9 +144,13 @@ export interface Board {
   now: number;
   /** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬 */
   draftOf?: (lead: Lead) => string | undefined;
+  /** 찾는 말. 있으면 치워 둔 것까지 맞는 일만 보인다. */
+  find?: string;
 }
 
-export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf }: Board): Group[] {
+const plainly = (text: string) => text.normalize("NFC").toLowerCase();
+
+export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf, find = "" }: Board): Group[] {
   const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -146,6 +161,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
   // 같은 폴더의 지도가 여럿이어도 폴더는 한 번만 찾는다.
   const byFolder = new Map([...new Set(items.map((item) => foldersOf(item)[0]!))].map((folder) => [folder, projectsOf(folder, projects)[0]]));
 
+  const words = plainly(find).split(/\s+/).filter(Boolean);
   const you: Entry[] = [];
   const homes = new Map<string, { entry: Entry; ended: boolean }[]>([...projects.map((project) => [project.id, []] as [string, []]), ["", []]]);
   for (const run of items) {
@@ -163,7 +179,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
     const folders = foldersOf(item);
     const where = folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
     // 옮기기만 한 지도의 작업에는 맡긴 글이 없다.
-    const title = oneLine(item.title || work?.text || runName(item, item.cwd));
+    const title = oneLine((!item.past && work?.title) || item.title || work?.text || runName(item, item.cwd));
     const spot = waits ? home?.name ?? where : !home || folders.length !== home.folders.length ? where : "";
     // 끝났어도 사용자가 넣어야 자기 폴더에서 볼 수 있다.
     const apart = item.state === "done" && lead && whereIs(lead)?.at === "copy";
@@ -174,22 +190,29 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot,
       track: trackOf(item.stages), when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
+      // 리드가 죽었으면 맡아 둔 태스크도 함께 멈췄다.
+      busy: !halt && (lead?.state === "working" || (lead?.state !== "stopped" && item.stages.flat().includes("working"))),
+      archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy",
     };
-    entry.call = callOf(item, halt, entry, lead);
-    if (waits) you.push(entry);
+    if (words.length && !words.every((word) => plainly([title, work?.text, entry.detail, ...folders].join("\n")).includes(word))) continue;
+    if (!entry.archived) entry.call = callOf(item, halt, entry, lead);
+    if (waits && !entry.archived) you.push(entry);
     else homes.get(entry.project)!.push({ entry, ended: section !== "In progress" });
   }
 
   const group = (id: string, kind: Group["kind"], title: string): Group => {
     let ended = 0;
-    const all = homes.get(id)!;
-    const shown = all.filter((one) => !one.ended || ++ended <= ENDED_SHOWN || wide.has(id) || one.entry.key === at).map((one) => one.entry);
-    return { id, kind, title, works: shown, more: all.length - shown.length, wide: wide.has(id) && ended > ENDED_SHOWN };
+    const all = homes.get(id)!.filter((one) => !one.entry.archived);
+    const put = homes.get(id)!.filter((one) => one.entry.archived);
+    const shown = all.filter((one) => !one.ended || ++ended <= ENDED_SHOWN || !!words.length || wide.has(id) || one.entry.key === at).map((one) => one.entry);
+    const open = !!words.length || wide.has(archiveOf(id));
+    const archive = put.length ? { count: put.length, open, works: put.map((one) => one.entry).filter((entry) => open || entry.key === at) } : null;
+    return { id, kind, title, works: shown, more: all.length - shown.length, wide: wide.has(id) && !words.length && ended > ENDED_SHOWN, archive };
   };
   const loose = group("", "loose", projects.length ? say("No project") : say("Recent"));
   return [
-    ...(you.length ? [{ id: "you", kind: "you" as const, title: say("Needs you"), works: you, more: 0, wide: false }] : []),
+    ...(you.length ? [{ id: "you", kind: "you" as const, title: say("Needs you"), works: you, more: 0, wide: false, archive: null }] : []),
     ...projects.map((project) => group(project.id, "project", project.name)),
-    ...(loose.works.length ? [loose] : []),
-  ];
+    ...(loose.works.length || loose.archive ? [loose] : []),
+  ].filter((one) => !words.length || one.works.length || one.archive);
 }

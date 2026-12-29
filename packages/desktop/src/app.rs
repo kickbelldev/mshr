@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
@@ -20,13 +20,13 @@ use crate::{
     parts::{STOP, button, plain},
     pick,
     project::Editor,
-    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
+    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
     skills::Shelf,
     tabs::Tab,
     task::{self, Sight},
     theme::{SANS, Theme, mix},
     words::{self, Language},
-    works::{self, Moving},
+    works::{self, Finding, Moving, Renaming},
 };
 
 /// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
@@ -57,6 +57,11 @@ pub struct Desk {
     /// 만들거나 고치는 프로젝트. 다른 화면 위에 뜬다.
     pub editor: Option<Editor>,
     pub menu: Option<Moving>,
+    /// 목록에서 찾는 중이다.
+    pub finding: Option<Finding>,
+    pub renaming: Option<Renaming>,
+    /// 지울지 묻고 있는 일
+    pub erasing: Option<Work>,
     pub moved: Option<Moved>,
     pub chats: HashMap<SharedString, Entity<Input>>,
     /// 다른 곳에서 아직 도는데도 가져오기로 한 일
@@ -107,6 +112,9 @@ impl Desk {
             shelf: Shelf::new(window, cx),
             editor: None,
             menu: None,
+            finding: None,
+            renaming: None,
+            erasing: None,
             moved: None,
             chats: HashMap::new(),
             taking: None,
@@ -236,7 +244,9 @@ impl Desk {
     }
 
     fn list(&mut self, works: Works, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.listed && works.at.trim_matches('\0').is_empty() {
+        // 보던 일을 지웠고 남은 일이 없을 때도 요청 화면을 연다.
+        let nothing = |works: &Works| works.at.trim_matches('\0').is_empty();
+        if nothing(&works) && (!self.listed || !nothing(&self.works)) {
             self.compose(window, cx);
         }
         self.listed = true;
@@ -579,9 +589,16 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
+            .on_action(cx.listener(|this, _: &FindWork, window, cx| this.find(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                if this.menu.take().is_some() || std::mem::take(&mut this.look.choosing) {
+                if this.menu.take().is_some() || this.erasing.take().is_some() || std::mem::take(&mut this.look.choosing) {
                     return cx.notify();
+                }
+                if this.renaming.is_some() {
+                    return this.leave_name(false, window, cx);
+                }
+                if this.finding.is_some() {
+                    return this.leave_find(window, cx);
                 }
                 if this.editor.is_some() {
                     return this.leave_project(window, cx);
@@ -607,6 +624,7 @@ impl Render for Desk {
             .font_family(SANS)
             .text_size(px(14.))
             .line_height(px(20.))
+            .relative()
             .bg(theme.bg)
             .text_color(theme.ink);
         let blank = |text: SharedString| div().flex_1().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
@@ -634,6 +652,6 @@ impl Render for Desk {
             }
         };
         self.scene = scene;
-        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx)))
+        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx))).children(self.erasing.as_ref().map(|work| self.erase_sheet(work, &theme, cx)))
     }
 }
