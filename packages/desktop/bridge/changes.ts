@@ -3,7 +3,8 @@
  * 그래서 커밋하지 않은 수정이 있던 폴더에서도 맡긴 뒤에 바뀐 것만 나오고, 도중에 커밋해도 달라지지 않는다.
  * 사용자의 인덱스, HEAD, 브랜치는 건드리지 않는다.
  *
- * 에이전트들이 한 폴더에서 함께 일하므로 어느 작업이 바꿨는지는 알 수 없다. 그동안 사용자가 직접 고친 것도 들어간다.
+ * 에이전트들이 한 폴더에서 함께 일하므로 내용만으로는 어느 태스크가 바꿨는지 알 수 없고, 그동안 사용자가 직접 고친 것도 들어간다.
+ * 태스크는 에이전트의 기록(records.ts)에 있는 만큼만 파일과 잇는다(byTask).
  */
 import { basename, dirname, join } from "node:path";
 import { runGit, topOf, treeOf } from "@mshr/core";
@@ -62,11 +63,18 @@ const patchOf = (top: string, base: string, now: string, file: Changed, env: Env
 const MANY = 2000;
 const TOTAL = 20_000;
 
+/** 한 태스크가 고친 파일들. */
+export interface Share { id: string; title: string; added: number; removed: number }
+/** 어느 태스크가 고쳤는지 모르는 파일은 이 이름으로 모은다. */
+const UNKNOWN = "";
+
 /** 앱에 보이는 것. 코드는 파일마다 따로 보낸다(Sheet). 그래서 한 파일이 바뀌면 그 파일만 다시 읽는다. */
 export interface Changes {
   added: number; removed: number;
-  /** 폴더끼리 모은 순서. 여러 저장소가 바뀌었으면 path, from, dir이 저장소의 이름으로 시작해 서로 겹치지 않는다. at: 절대 경로. large: 펼칠 때 읽는다. */
-  files: (Changed & { at: string; name: string; dir: string; large?: true })[];
+  /** 골라 볼 태스크. 나눌 것이 없으면 비어 있다. */
+  tasks: Share[];
+  /** by: 고친 태스크들. 폴더끼리 모은 순서. 여러 저장소가 바뀌었으면 path, from, dir이 저장소의 이름으로 시작해 서로 겹치지 않는다. at: 절대 경로. large: 펼칠 때 읽는다. */
+  files: (Changed & { at: string; name: string; dir: string; by: string[]; large?: true })[];
 }
 export type Sheet = Omit<Diff, "cut"> & { path: string; key: string; note?: string };
 
@@ -99,14 +107,14 @@ export async function changesOf(base: Trees, now: Trees, env: Env): Promise<Comp
     const named = (path: string) => (tops.length > 1 ? `${labels[i]}/${path}` : path);
     const path = named(source.file.path);
     sources.set(path, source);
-    return { ...source.file, path, at: join(top, source.file.path), ...(source.file.from ? { from: named(source.file.from) } : {}), name: basename(path), dir: path.includes("/") ? dirname(path) : "" };
+    return { ...source.file, path, at: join(top, source.file.path), ...(source.file.from ? { from: named(source.file.from) } : {}), name: basename(path), dir: path.includes("/") ? dirname(path) : "", by: [] };
   })).sort((a, b) => order(a.dir, b.dir) || order(a.name, b.name));
   const sum = (key: "added" | "removed") => files.reduce((all, f) => all + f[key], 0);
   let read = 0;
   return {
     sources,
     changes: {
-      added: sum("added"), removed: sum("removed"),
+      added: sum("added"), removed: sum("removed"), tasks: [],
       files: files.map((f) => {
         const lines = f.added + f.removed;
         const large = lines > MANY || (read += lines) > TOTAL;
@@ -115,6 +123,21 @@ export async function changesOf(base: Trees, now: Trees, env: Env): Promise<Comp
     },
   };
 }
+
+/** 파일마다 고친 태스크를 적고, 태스크마다 모은다. wrote: 태스크마다 고친 파일의 절대 경로. 한 파일을 여러 태스크가 고쳤으면 모두에 들어간다. */
+export function byTask(changes: Changes, wrote: ReadonlyMap<string, ReadonlySet<string>>, titleOf: (id: string) => string): Changes {
+  const files = changes.files.map((file) => {
+    const by = [...wrote].filter(([, paths]) => paths.has(file.at)).map(([id]) => id);
+    return { ...file, by: by.length ? by : [UNKNOWN] };
+  });
+  const tasks = [...wrote.keys(), UNKNOWN].flatMap((id): Share[] => {
+    const its = files.filter((file) => file.by.includes(id));
+    const sum = (key: "added" | "removed") => its.reduce((all, file) => all + file[key], 0);
+    return its.length ? [{ id, title: id === UNKNOWN ? "No task recorded" : titleOf(id), added: sum("added"), removed: sum("removed") }] : [];
+  });
+  return { ...changes, files, tasks: tasks.length > 1 ? tasks : [] };
+}
+
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** 한 파일의 전과 후. path는 화면의 것이다. 그 사이 트리가 치워졌으면 읽지 못했다고 적는다. */

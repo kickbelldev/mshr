@@ -6,8 +6,9 @@ import { readdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { namesTask } from "@mshr/codex";
+import { physical } from "@mshr/core";
 import { Lines } from "./lines.js";
-import { hidden, kept, parsed, short, taskIn, type Did, type Folders, type How, type Step } from "./steps.js";
+import { hidden, kept, parsed, short, taskIn, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
 
 type Json = Record<string, any>;
 
@@ -71,6 +72,7 @@ class Thread {
   private list: Step[] = [];
   /** 아직 끝나지 않은 호출 */
   private open = new Map<string, Did[]>();
+  readonly wrote = new Set<string>();
 
   constructor(private home: string, private id: string, private task: string | undefined, private folders: Folders) {}
 
@@ -145,7 +147,10 @@ class Thread {
       case "FileChange":
         for (const [path, change] of Object.entries((item.changes ?? {}) as Record<string, Json>)) {
           const text = String(change.content ?? "");
+          const at = this.full(change.move_path ?? path);
+          if (!failed) this.wrote.add(at);
           add(change.type === "add" ? "write" : "edit", this.inside(change.move_path ?? path), {
+            at,
             change: change.type === "add" ? [["", text]] : change.type === "delete" ? [[text, ""]] : hunksOf(String(change.unified_diff ?? "")),
             ...(failed ? { output: kept(String(item.stderr ?? "")) } : {}),
           });
@@ -161,8 +166,13 @@ class Thread {
   }
 
   private inside(path: string): string {
-    const cwd = this.cwd.startsWith("file:") ? fileURLToPath(this.cwd) : this.cwd;
-    return short(resolve(cwd, path), this.folders);
+    return short(this.from(path), this.folders);
+  }
+  private full(path: string): string {
+    return physical(this.from(path));
+  }
+  private from(path: string): string {
+    return resolve(this.cwd.startsWith("file:") ? fileURLToPath(this.cwd) : this.cwd, path);
   }
 }
 
@@ -176,6 +186,22 @@ export class CodexLead {
 
   /** 그 태스크를 마지막으로 맡은 서브에이전트가 한 일. 누가 맡았는지, 그 기록이 어디 있는지 모르면 undefined. */
   of(task: string): Step[] | undefined {
+    this.read();
+    return [...this.threads.values()].findLast((thread) => thread.has(task))?.steps();
+  }
+
+  /** ids: 지도의 태스크. 이름만 남은 대화가 어느 태스크인지는 여기서 찾는다. 맡긴 순서다. */
+  wrote(ids: string[]): Wrote {
+    this.read();
+    const all = new Map<string, Set<string>>();
+    for (const thread of this.threads.values()) {
+      const task = ids.find((id) => thread.has(id));
+      if (task !== undefined) all.set(task, new Set([...all.get(task) ?? [], ...thread.wrote]));
+    }
+    return all;
+  }
+
+  private read(): void {
     for (const line of this.lines.read()) {
       const item = parsed(line)?.item;
       if (item?.type !== "collab_tool_call" || item.tool !== "spawn_agent") continue;
@@ -184,6 +210,5 @@ export class CodexLead {
       }
     }
     for (const thread of this.threads.values()) thread.read();
-    return [...this.threads.values()].findLast((thread) => thread.has(task))?.steps();
   }
 }

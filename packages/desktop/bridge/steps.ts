@@ -9,11 +9,16 @@ export interface Did {
   what: string;
   /** 고친 글: 전과 후 */
   change?: [old: string, now: string][];
+  /** 고친 파일의 절대 경로 */
+  at?: string;
   /** open: 아직 결과가 없다. */
   state: "open" | "done" | "failed";
   output?: string;
 }
 export type Step = { kind: "said"; text: string } | Did;
+
+/** 태스크마다 고친 파일(절대 경로). 명령이 바꾼 파일은 알 수 없다. */
+export type Wrote = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** 경로를 짧게 부르는 법. label이 비어 있으면 그 폴더 안의 경로만 적는다. */
 export type Folders = { path: string; label: string }[];

@@ -15,7 +15,7 @@ import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../.
 import { canPart, isInside, listProjects, listWorks, moveWork, newWorkId, physical, placesOf, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, workGraph, workIdOf, type MapData, type Project, type Taken, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
+import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
 import { Records, type Viewed } from "./records.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
@@ -168,6 +168,9 @@ function homeHere() {
 
 /** 보고 있는 일의 폴더의 지금 내용. 아직 읽지 않았으면 없다. */
 let contents: Trees | undefined;
+/** 보고 있는 일이 바꾼 코드와, 그것을 마지막으로 보낸 대로. */
+let shown: Compared | null = null;
+let shared = "null";
 /** 넣으려 했더니 사용자도 고친 파일. 리드가 다시 돌면 지난 말이다. */
 let clash: { work: string; files: string[] } | undefined;
 
@@ -182,6 +185,7 @@ function paint() {
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
   tell();
+  share();
 }
 
 let agentEnv = process.env;
@@ -192,7 +196,7 @@ const told = { task: "null", doing: "{}" };
 function tell() {
   const viewed = map && viewedOf(map);
   const picked = look.picked ? map?.nodes.find((n) => n.id === look.picked!.id) : undefined;
-  const task = viewed && picked ? taskOf(picked, records.of(picked, viewed)) : null;
+  const task = viewed && picked ? taskOf(picked, { ...records.of(picked, viewed), codeOf }) : null;
   const doing = Object.fromEntries((viewed && !viewed.past ? map!.nodes : []).filter((n) => phaseIn(n) === "working").flatMap((n) => {
     const line = doingNow(n, records.of(n, viewed!));
     return line ? [[n.id, line]] : [];
@@ -202,6 +206,8 @@ function tell() {
   if (now.doing !== told.doing) send({ doing });
   Object.assign(told, now);
 }
+/** 이 절대 경로가 코드 탭에서는 무엇인가 */
+const codeOf = (at: string) => shown?.changes.files.find((file) => file.at === at)?.path;
 function viewedOf(map: MapData): Viewed {
   const lead = leadHere();
   return {
@@ -246,7 +252,6 @@ const { draw, refresh } = follow(({ data, controls: given }) => {
   tellLead: async (text) => { const lead = leadHere(); return !!lead && requests.wake(lead.id, text); },
 });
 
-let shown: Compared | null = null;
 let compared = "";
 let comparing = 0;
 /** 앱이 갖고 있는 파일의 내용(key)과, 사용자가 펼친 큰 파일. */
@@ -259,13 +264,26 @@ function ownPath({ trees = [] }: Lead, path: string): string {
   const tree = trees.find((tree) => isInside(path, tree.path));
   return tree ? join(tree.repo, relative(tree.path, path)) : path;
 }
+/** 바뀐 파일과, 그 파일을 고친 태스크를 보낸다. 태스크의 이름은 지도에 있다. */
+function share() {
+  const lead = leadHere();
+  const changes = lead && shown ? sharedOf(lead, shown.changes) : null;
+  const now = JSON.stringify(changes);
+  if (now !== shared) send({ changes });
+  shared = now;
+}
+function sharedOf(lead: Lead, changes: Changes): Changes {
+  const wrote = map ? records.wrote(map.nodes, viewedOf(map)) : new Map<string, Set<string>>();
+  const { files, ...rest } = byTask(changes, wrote, (id) => map?.nodes.find((n) => n.id === id)?.title ?? id);
+  const taken = whereIs(lead, contents)?.at === "folder";
+  return { ...rest, files: taken ? files.map((file) => ({ ...file, at: ownPath(lead, file.at) })) : files };
+}
 /** 바뀐 코드를 다시 견준다. 그 사이 다른 일을 골랐으면 나중 것만 보낸다. */
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
   const now = lead?.base && ((over(lead) && lead.end) || await treesOf(placesOf(lead), await env));
-  const taken = lead && whereIs(lead, now || undefined)?.at === "folder";
-  const key = now ? JSON.stringify([lead!.base, now, taken]) : "";
+  const key = now ? JSON.stringify([lead!.base, now]) : "";
   if (turn !== comparing) return;
   const had = JSON.stringify(lead && whereIs(lead, contents));
   contents = now || undefined;
@@ -275,8 +293,9 @@ async function compare() {
     if (turn !== comparing) return;
     [shown, compared] = [found, key];
     for (const path of sheets.keys()) if (!shown?.sources.has(path)) sheets.delete(path);
-    send({ changes: shown && { ...shown.changes, files: shown.changes.files.map((file) => (taken ? { ...file, at: ownPath(lead, file.at) } : file)) } });
   }
+  share();
+  tell();
   if (!shown) return;
   const { changes, sources } = shown;
   const rest = changes.files.filter((file) => sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
@@ -298,6 +317,7 @@ function open(place: Place) {
     sheets.clear();
     opened.clear();
     send({ changes: null });
+    shared = "null";
   }
   at = place;
   state.target(place);

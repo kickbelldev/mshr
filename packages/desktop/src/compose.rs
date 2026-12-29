@@ -150,8 +150,8 @@ impl Desk {
         self.usable(&self.works).into_iter().filter(on).map(|skill| skill.name.clone()).collect()
     }
 
-    fn toggle_menu(&mut self, which: Choosing, cx: &mut Context<Self>) {
-        self.composer.choosing = (self.composer.choosing != Some(which)).then_some(which);
+    fn unfold_menu(&mut self, which: Choosing, cx: &mut Context<Self>) {
+        self.composer.choosing = Some(which);
         cx.notify();
     }
 
@@ -188,6 +188,8 @@ impl Desk {
         // 프로젝트가 아직 없으면 누를 때 만들게 한다.
         let written = !self.composer.sending && !self.composer.input.read(cx).text().trim().is_empty();
         let ready = written && agent.is_some() && (project.is_none() || !used.is_empty());
+        // 펼친 목록의 단추를 누르면 목록 밖을 누른 것이라 접힌다. 단추까지 받으면 다시 펼쳐진다.
+        let open = |which| self.composer.choosing == Some(which);
         let picker = div()
             .relative()
             .child(
@@ -196,14 +198,16 @@ impl Desk {
                     .child(icon(PROJECT, 15., 2., theme.muted))
                     .child(div().min_w_0().truncate().child(project.map_or("New project".into(), |project| project.name.clone())))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.works.projects.is_empty() {
-                            return this.new_project(vec![], Next::Compose, window, cx);
-                        }
-                        this.toggle_menu(Choosing::Project, cx);
-                    })),
+                    .when(!open(Choosing::Project), |this| {
+                        this.on_click(cx.listener(|this, _, window, cx| {
+                            if this.works.projects.is_empty() {
+                                return this.new_project(vec![], Next::Compose, window, cx);
+                            }
+                            this.unfold_menu(Choosing::Project, cx);
+                        }))
+                    }),
             )
-            .when(self.composer.choosing == Some(Choosing::Project), |this| this.child(deferred(self.projects(works, project, theme, cx))));
+            .when(open(Choosing::Project), |this| this.child(deferred(self.projects(works, project, theme, cx))));
         // 폴더가 하나뿐이면 고를 것이 없다.
         let folders = project.filter(|project| project.folders.len() > 1).map(|project| {
             div().flex().flex_wrap().items_center().gap(px(6.)).pl(px(4.)).child(div().text_size(px(13.)).text_color(theme.muted).mr(px(2.)).child("Works in")).children(project.folders.iter().map(|folder| {
@@ -237,14 +241,16 @@ impl Desk {
                         many => format!("{} skills", many.len()).into(),
                     }))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.usable(&this.works).is_empty() {
-                            return this.open_shelf(window, cx);
-                        }
-                        this.toggle_menu(Choosing::Skills, cx);
-                    })),
+                    .when(!open(Choosing::Skills), |this| {
+                        this.on_click(cx.listener(|this, _, window, cx| {
+                            if this.usable(&this.works).is_empty() {
+                                return this.open_shelf(window, cx);
+                            }
+                            this.unfold_menu(Choosing::Skills, cx);
+                        }))
+                    }),
             )
-            .when(self.composer.choosing == Some(Choosing::Skills), |this| this.child(deferred(self.skill_menu(&self.usable(works), &chosen, theme, cx))));
+            .when(open(Choosing::Skills), |this| this.child(deferred(self.skill_menu(&self.usable(works), &chosen, theme, cx))));
         let agents = div().flex().gap(px(6.)).children(works.agents.iter().map(|one| {
             let on = agent.as_ref() == Some(&one.name);
             let name = one.name.clone();

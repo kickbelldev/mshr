@@ -6,7 +6,7 @@ import { Store, type MapNode } from "@mshr/core";
 import type { AgentName } from "./agents.js";
 import { ClaudeLead, ClaudeRun } from "./claude-steps.js";
 import { CodexLead } from "./codex-steps.js";
-import type { Folders } from "./steps.js";
+import type { Folders, Wrote } from "./steps.js";
 import type { Source } from "./task.js";
 
 /** 보고 있는 작업. plan: 지금 계획의 이름. lead: 앱에서 맡긴 일이면 그 리드와 리드가 찍은 기록. */
@@ -25,7 +25,18 @@ export class Records {
     const base = { log: store.outputLog(node.id), lead: lead?.agent };
     if (node.kind !== "agent") return base;
     const last = node.segments.findLast((segment) => segment.kind !== "wait");
-    return { ...base, steps: last?.kind === "run" ? this.run(node.id, `${plan}/${last.start}`, store, folders) : lead && this.lead(lead, folders).of(node.id) };
+    return { ...base, steps: last?.kind === "run" ? this.run(node.id, `${plan}/${last.start}`, store, folders)?.read() : lead && this.lead(lead, folders).of(node.id) };
+  }
+
+  /** 태스크마다 고친 파일. msh가 띄운 에이전트의 것은 마지막 실행에서 고친 것뿐이다. */
+  wrote(nodes: MapNode[], { store, plan, past, folders, lead }: Viewed): Wrote {
+    const all = new Map(lead && this.lead(lead, folders).wrote(nodes.map((node) => node.id)));
+    for (const node of past ? [] : nodes) {
+      const last = node.segments.findLast((segment) => segment.kind !== "wait");
+      const run = node.kind === "agent" && last?.kind === "run" ? this.run(node.id, `${plan}/${last.start}`, store, folders) : undefined;
+      if (run) all.set(node.id, new Set([...all.get(node.id) ?? [], ...run.wrote()]));
+    }
+    return all;
   }
 
   private run(id: string, attempt: string, store: Store, folders: Folders) {
@@ -34,7 +45,7 @@ export class Records {
     // 다시 돌면 기록을 처음부터 새로 쓴다.
     let run = this.runs.get(path);
     if (run?.attempt !== attempt) this.runs.set(path, (run = { attempt, of: new ClaudeRun(path, folders) }));
-    return run.of.read();
+    return run.of;
   }
 
   private lead({ agent, events }: NonNullable<Viewed["lead"]>, folders: Folders) {

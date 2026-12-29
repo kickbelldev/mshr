@@ -81,6 +81,19 @@ describe("a subagent that a Codex lead started", () => {
     expect(see("cart")).toBeUndefined();
   });
 
+  it("tells which files each task changed, through a second try", () => {
+    const again = THREAD.slice(0, -1) + 1;
+    const wrote = (path: string, status = "completed") => item({ type: "FileChange", id: path, status, changes: { [path]: { type: "add", content: "" } } });
+    writeFileSync(events, lines(spawned(THREAD), spawned(again)));
+    writeFileSync(rollout(), lines(meta(taskName({ id: "cart-page", claim: "1" })), wrote("/work/shop/a.txt"), wrote("/work/shop/no.txt", "failed")));
+    writeFileSync(rollout(again), lines(meta(taskName({ id: "cart-page", claim: "2" }), again), wrote("b.txt")));
+    // 리드의 서브에이전트가 고친 것과 msh가 띄운 claude가 고친 것을 함께 센다.
+    store.runDir("rules");
+    writeFileSync(store.stepsPath("rules"), lines({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Write", input: { file_path: "/work/shop/c.txt", content: "" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] } }));
+    const all = records.wrote([node("work"), node("run", 0, "rules"), node("work", 0, "other")], viewed({ lead: { agent: "codex", events } }));
+    expect(Object.fromEntries([...all].map(([id, paths]) => [id, [...paths]]))).toEqual({ "cart-page": ["/work/shop/a.txt", "/work/shop/b.txt"], rules: ["/work/shop/c.txt"] });
+  });
+
   it("is found by what it was told or by the result it recorded when it has another name", () => {
     const [told, plain, done] = [1, 2, 3].map((n) => THREAD.slice(0, -1) + n) as [string, string, string];
     const prompt = (id: string) => buildPrompt({ id, instruction: "만들기", upstream: [] });
