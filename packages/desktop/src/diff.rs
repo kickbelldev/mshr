@@ -180,14 +180,23 @@ enum What {
 }
 
 impl Aim {
-    /// 스크롤이 어디여야 하나.
-    fn at(&self, leaves: &[Leaf], tall: f32) -> Option<f32> {
+    /// 붙들어 둔 것이 놓인 자리
+    fn place(&self, leaves: &[Leaf]) -> Option<f32> {
         let leaf = leaves.iter().find(|leaf| leaf.path == self.path)?;
         Some(match self.what {
-            What::Head(from) => leaf.at - from,
-            What::Line(line, from) => leaf.body() + leaf.places.iter().find(|place| place.first[0] == line)?.at - from,
-            What::Change(nth) => leaf.body() + leaf.changes().nth(nth)?.at - tall * BEAM,
+            What::Head(_) => leaf.at,
+            What::Line(line, _) => leaf.body() + leaf.places.iter().find(|place| place.first[0] == line)?.at,
+            What::Change(nth) => leaf.body() + leaf.changes().nth(nth)?.at,
         })
+    }
+
+    /// 스크롤이 어디여야 하나.
+    fn at(&self, leaves: &[Leaf], tall: f32) -> Option<f32> {
+        let from = match self.what {
+            What::Head(from) | What::Line(_, from) => from,
+            What::Change(_) => tall * BEAM,
+        };
+        Some(self.place(leaves)? - from)
     }
 }
 
@@ -379,7 +388,9 @@ impl Look {
         let next = match spots.iter().position(|(spot, _)| self.aim.as_ref() == Some(spot)) {
             Some(at) => at.checked_add_signed(step),
             None => {
-                let passed = spots.iter().filter(|(_, at)| *at < self.beam.get() - 0.5).count();
+                // 고르거나 펼친 것이 있으면 거기부터 찾는다. 글의 끝에 가까우면 마주 보는 높이는 이미 그 아래에 있다.
+                let from = self.aim.as_ref().and_then(|aim| aim.place(&self.leaves(changes))).unwrap_or(self.beam.get() - 0.5);
+                let passed = spots.iter().filter(|(_, at)| *at < from).count();
                 if step > 0 { Some(passed) } else { passed.checked_sub(1) }
             }
         };
@@ -715,7 +726,7 @@ impl Desk {
         let heads = leaves.iter().zip(&changes.files).filter(|(leaf, _)| leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
             // 보고 있는 파일의 머리는 위에 붙어 있다가, 파일이 끝나면 함께 밀려 올라간다.
             let y = (leaf.at - scrolled).max(0.).min(leaf.end() - HEAD - scrolled);
-            self.head(file, &changes.root, leaf.shut, theme, cx).absolute().top(px(y * ROW)).left_0().right_0()
+            self.head(file, &changes.root, leaf.shut, theme, cx).absolute().top(px(y * ROW)).left_0().right(px(MARKS))
         }).collect::<Vec<_>>();
         let notes = leaves.iter().filter(|leaf| leaf.end() > scrolled && leaf.at < scrolled + tall).filter_map(|leaf| {
             let note = leaf.note.clone()?;
@@ -827,7 +838,7 @@ impl Desk {
             .gap(px(8.))
             .h(px(HEAD * ROW))
             .pl(px(12.))
-            .pr(px(10. + MARKS))
+            .pr(px(10.))
             .bg(theme.bg)
             .border_t_1()
             .border_b_1()
