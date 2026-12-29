@@ -12,7 +12,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 | `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 실행 중에는 2초·대기 중에는 10초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 (`hooks/latest.ts`는 `packages/core/src/latest.ts` 사본) | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
 | `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령), `mshr_map` 도구(실행 지도 화면을 띄우고 상태 글을 돌려줌), 화면만 부르는 `mshr_map_data`(지도 데이터) | 셸 없는 앱, 화면을 그리는 앱 |
 | `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
-| `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |
+| `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트. `hooks`를 비워 두어 Claude용 `hooks/hooks.json`을 읽지 않게 한다 (Codex는 `modules`를 모른다고 경고한다) | Codex, ChatGPT |
 
 ### Antigravity 플러그인 (`plugin-antigravity/`)
 

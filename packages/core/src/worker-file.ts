@@ -39,7 +39,7 @@ function readWorker(path: string): WorkerOwner | number | CorruptRecord | null {
   if (validPid(value)) return value;
   const owner = value as Partial<WorkerOwner> | null;
   if (!validPid(owner?.pid)) return new CorruptRecord(bytes);
-  if (![owner.host, owner.started, owner.id].every(v => typeof v === "string" && v.trim())) {
+  if (![owner.host, owner.started ?? owner.at, owner.id].every(v => typeof v === "string" && v.trim())) {
     return new CorruptRecord(bytes, owner.pid);
   }
   return owner as WorkerOwner;

@@ -12,7 +12,7 @@ mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, a
 | `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **The mshr panel**: shows the state of the graph's nodes beside the conversation. It opens when the agent calls msh, and refreshes every 2 seconds while something is running and every 10 seconds while waiting. `/mshr-pane` opens it again. To choose which graph to show, it doesn't parse shell commands; it follows the actual calls that msh records for each session (`msh last`). `hooks/latest.ts` is a copy of `packages/core/src/latest.ts` | Claude Code (desktop app, VS Code, wide terminals, mobile) |
 | `msh mcp` (`mcpServers` in plugin.json for Claude, `.mcp.json` for Codex) | A thin local MCP server. It has the `msh` tool (any msh command), the `mshr_map` tool (opens the run map and returns the status as text) and `mshr_map_data` (map data, called only by the view) | Apps without a shell, apps that render views |
 | `.claude-plugin/plugin.json` | Claude manifest | Claude |
-| `.codex-plugin/plugin.json` | Codex/ChatGPT manifest | Codex, ChatGPT |
+| `.codex-plugin/plugin.json` | Codex/ChatGPT manifest. Its empty `hooks` keeps Codex from reading `hooks/hooks.json`, which is for Claude (Codex warns that it does not know `modules`) | Codex, ChatGPT |
 
 ### Antigravity plugin (`plugin-antigravity/`)
 
