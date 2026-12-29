@@ -3,7 +3,7 @@ import { commandOf, parseCli, READ_ONLY } from "./argv.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Store, assertValidGraphName, graphName, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
+import { Store, assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
 import { enterDir, missingGraphMessage, readInput, USAGE_EXIT, UsageError } from "./input.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
@@ -38,7 +38,7 @@ function requireStore(): Store {
   if (!store) {
     // 프로젝트 경계 안에서만 본다 (projectRoot): 하위 프로젝트에서 상위 프로젝트의 그래프로 넘어가지 않는다.
     const source = process.argv.includes("-g") || process.argv.includes("--graph") ? "-g" : "MSHR_GRAPH";
-    throw new UsageError(missingGraphMessage(projectRoot(process.cwd()), graphName(), source));
+    throw new UsageError(missingGraphMessage(graphRoot(process.cwd(), graphName()), graphName(), source));
   }
   return opened(store);
 }

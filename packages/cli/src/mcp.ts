@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import { buildMapData, deriveState, mshCommand, pastMap, projectRoot, Store, type MapData } from "@mshr/core";
+import { buildMapData, deriveState, graphRoot, mshCommand, pastMap, Store, type MapData } from "@mshr/core";
 import { isMapViewUri, MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery, type RunItem } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
@@ -166,8 +166,8 @@ export function createInProcessMapReader(): MapReader {
     try {
       const dir = resolve(cwd);
       if (!statSync(dir).isDirectory()) return { kind: "error", message: `not a directory: ${dir}` };
-      const root = projectRoot(dir);
       const name = graph && graph !== "main" ? graph : undefined;
+      const root = graphRoot(dir, name);
       if (root === null || !Store.has(root, name)) {
         if (root !== null) stores.delete(`${root}\0${name ?? ""}`);
         return { kind: "absent", message: missingGraphMessage(root, name) };
@@ -302,7 +302,7 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), read
     if (name === MAP_IMAGE_TOOL) {
       const { cwd, graph, src, plan } = args;
       const r = given(cwd) && typeof graph === "string" && typeof src === "string" ? await readMap(cwd, graph || undefined, true, typeof plan === "string" ? plan : undefined) : undefined;
-      const image = r?.kind === "map" ? readMapImage(projectRoot(resolve(cwd as string))!, r.map, src as string) : undefined;
+      const image = r?.kind === "map" ? readMapImage(graphRoot(resolve(cwd as string), graph as string)!, r.map, src as string) : undefined;
       return { content: [{ type: "text", text: image ? "image" : "no such image on this map" }], structuredContent: image ? { image } : {} };
     }
     if (name === MAP_REPLY_TOOL && reply) {

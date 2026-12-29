@@ -93,7 +93,7 @@ export function bootMessage(env: Record<string, string>): string {
   const text = readFileSync(file, "utf8");
   if (text.trim().length === 0) throw new Error(`boot file ${file} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k]!)}`);
-  const shim = env.PATH?.split(":").find((d) => /(?:^|\/)\.mshr(?:\/graphs\/[^/]+)?\/bin$/.test(d));
+  const shim = env.PATH?.split(":").find((d) => /(?:^|\/)(?:\.mshr(?:\/graphs\/[^/]+)?|works\/[^/]+)\/bin$/.test(d));
   if (vars.length === 0 && !shim) return text;
   const msh = shim ? shellQuote(`${shim}/msh`) : "msh";
   return (

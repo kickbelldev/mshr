@@ -7,7 +7,7 @@ import { headlineOf } from "@mshr/core/headline";
 import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../ui/app/crew.js";
 import {
-  agentName, agentOf, base, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
+  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
   selectionIn, shortStatus, showTaskId, statusLabel, took, triesOf, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
 } from "../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
@@ -90,10 +90,16 @@ interface Request {
   draft?: string;
 }
 
+export interface Home { id?: string; name: string }
+
 export interface Scene {
   title: string; caption: string; message?: string;
+  /** 속한 프로젝트. 아무 데도 속하지 않으면 id가 없고 폴더 이름이다. 아직 연 일이 없으면 없다. */
+  home?: Home;
   /** 앱에서 맡긴 일이면 그 요청과 리드. 계획이 생기기 전에는 이것만 보인다. */
   request?: Request;
+  /** 앱 밖에서 하던 일이면 여기서 이어 할 길. 지난 실행이면 없다. */
+  join?: Join;
   /** 보고 있는 계획. 바뀌면 앱은 스크롤을 처음으로 되돌린다. */
   plan: string;
   map?: {
@@ -126,6 +132,16 @@ function rowOf(n: Task, now: number): Row {
 
 const written = (n: MapNode, text: string) => (n.kind === "run" ? plain(text) : blocksOf(text));
 
+/** 앱 밖에서 하던 일. 여기서 말을 쓰면 리드를 붙여 이어 한다. held: 다른 곳에서 아직 돌고 있어 먼저 가져오겠다고 해야 한다. */
+interface Join { key: string; held?: { mark: Mark; line: string } }
+function joinOf(source: MapData, key: string): Join | undefined {
+  if (source.past) return undefined;
+  if (source.state !== "working") return { key };
+  const busy = source.nodes.filter((n) => n.phase === "working");
+  const provider = busy.map((n) => providerOf(agentOf(n))).find(Boolean);
+  return { key, held: { mark: provider ? { logo: provider.logo, label: provider.label } : { icon: icons.agent, label: "Agent" }, line: oneLine(`Running outside this app: ${busy.map((n) => n.title ?? n.id).join(", ")}`) } };
+}
+
 /** 보고 있는 일의 리드. */
 export interface LeadHere extends Lead { halt?: Halt; run?: RunState; draft?: string }
 
@@ -140,7 +156,7 @@ function requestOf(lead: LeadHere, tasks: number): Request {
     : lead.halt === "review" ? `Split into ${tasks} tasks. Nothing has changed yet.`
     : lead.state === "failed" ? "Stopped with an error" : undefined;
   return {
-    key: lead.name, agent: { logo, label }, working, failed: lead.state === "failed",
+    key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
     talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
     doing,
     line: (tasks && lead.halt !== "stalled" && said) || (doing ?? "Finished"),
@@ -176,15 +192,15 @@ function aboutOf(n: Task, now: number): string {
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
-export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere): Scene {
-  const project = controls.cwd ? base(controls.cwd) : "";
+export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home): Scene {
   const tasks = source?.nodes.filter((n) => n.status !== "removed").length ?? 0;
   const head = {
     title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
-    message: controls.message, request: lead && requestOf(lead, tasks),
+    home, message: controls.message, request: lead && requestOf(lead, tasks),
+    join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
   };
-  if (!source) return { ...head, caption: project };
+  if (!source) return { ...head, caption: "" };
 
   const data = withQuestions(withTaskLabels(source));
   const now = data.duration;
@@ -225,7 +241,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   return {
     ...head,
     caption: [
-      project !== head.title && project, data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
+      data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
       draft ? `${summary.total} tasks, not started` : `${summary.outcome}${summary.done} / ${summary.total} completed`,
     ].filter(Boolean).join(" · "),
     map: {

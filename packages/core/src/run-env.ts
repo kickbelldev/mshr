@@ -11,6 +11,7 @@ export function nodeEnv(node: NodeSpec): NodeJS.ProcessEnv {
   if (node.run !== undefined) {
     delete env.MSHR_GRAPH;
     delete env.MSHR_ROOT;
+    delete env.MSHR_DIR;
   }
   return { ...env, ...node.env };
 }

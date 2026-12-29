@@ -58,7 +58,8 @@ export class Activity {
   private steps = new Map<string, Step[]>();
   private open = new Map<string, Did>();
 
-  constructor(path: string, private cwd: string) {
+  /** folders: 경로를 짧게 부르는 법. label이 비어 있으면 그 폴더 안의 경로만 적는다. */
+  constructor(path: string, private folders: { path: string; label: string }[]) {
     this.lines = new Lines(path);
   }
 
@@ -84,7 +85,7 @@ export class Activity {
       // user 줄의 글은 맡긴 말이다. 무엇을 맡겼는지는 태스크에 따로 있다.
       if (event.type === "assistant" && part.type === "text" && part.text?.trim()) steps.push({ kind: "said", text: part.text.trim() });
       if (part.type === "tool_use") {
-        const did = didOf(part, (path) => (path.startsWith(`${this.cwd}/`) ? path.slice(this.cwd.length + 1) : path));
+        const did = didOf(part, (path) => this.short(path));
         steps.push(did);
         this.open.set(did.call, did);
       }
@@ -94,6 +95,11 @@ export class Activity {
         if (did) Object.assign(did, { state: part.is_error ? "failed" : "done", output: kept(textOf(part.content)) });
       }
     }
+  }
+
+  private short(path: string): string {
+    const folder = this.folders.find((folder) => path.startsWith(`${folder.path}/`));
+    return folder ? (folder.label && `${folder.label}/`) + path.slice(folder.path.length + 1) : path;
   }
 
   private hand(part: Json, within?: string): void {

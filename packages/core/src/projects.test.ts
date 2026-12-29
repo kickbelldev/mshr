@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listProjects, projectsOf, removeProject, saveProject } from "./projects.js";
+import { listProjects, projectOfGraph, projectsOf, removeProject, saveProject } from "./projects.js";
+import { moveWork, newWorkId, saveWork, workGraph } from "./works.js";
 
 let dir: string;
 const folder = (path: string) => (mkdirSync(join(dir, path), { recursive: true }), join(dir, path));
@@ -10,7 +12,10 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "mshr-projects-")));
   vi.stubEnv("MSHR_STATE_DIR", join(dir, "state"));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 it("keeps a name and several folders, and leaves the folders alone", () => {
   expect(listProjects()).toEqual([]);
@@ -51,4 +56,35 @@ it("finds every project a folder belongs to, the closest first", () => {
   mkdirSync(join(mono, ".mshr"));
   expect(names(mono)).toEqual(["wide", "narrow"]);
   expect([wide.id, narrow.id].every((id) => /^[a-z0-9-]+$/.test(id))).toBe(true);
+});
+
+it("counts another worktree of a registered repository as the same project", () => {
+  const [repo, away] = [folder("repo"), join(dir, "away")];
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: repo, stdio: "pipe" });
+  mkdirSync(join(repo, "packages/app"), { recursive: true });
+  writeFileSync(join(repo, "packages/app/a.txt"), "a\n");
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "one");
+  git("worktree", "add", "-q", "--detach", away);
+  const names = (path: string) => projectsOf(path).map((p) => p.name);
+  expect(names(away)).toEqual([]);
+  saveProject({ name: "app", folders: [join(repo, "packages/app")] });
+  saveProject({ name: "repo", folders: [repo] });
+  expect([names(away), names(join(away, "packages/app"))]).toEqual([["repo"], ["app", "repo"]]);
+  saveProject({ name: "away", folders: [away] });
+  expect(names(away)).toEqual(["away", "repo"]);
+});
+
+it("knows the project a graph was put in, for works of the app and for maps left in the repository", () => {
+  const shop = folder("shop");
+  const at = Date.now();
+  const mine = saveWork({ id: newWorkId(), project: "a", folders: [shop], text: "", at });
+  saveWork({ id: newWorkId(), project: "b", folders: [shop], text: "", at, graph: { root: shop, name: "docs" } });
+  saveWork({ id: newWorkId(), project: "c", folders: [shop], text: "", at, graph: { root: shop, name: "" } });
+  const of = (graph?: string) => projectOfGraph(shop, graph);
+  expect([of(workGraph(mine.id)), of("docs"), of(undefined), of("other")]).toEqual(["a", "b", "c", undefined]);
+  expect(projectOfGraph(folder("web"), "docs")).toBeUndefined();
+  moveWork(mine.id, "b");
+  expect(of(workGraph(mine.id))).toBe("b");
 });

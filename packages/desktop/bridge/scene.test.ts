@@ -22,7 +22,7 @@ const map = (nodes: MapNode[], extra: Partial<MapData> = {}): MapData => ({
 } as MapData);
 const look = (extra: Partial<Look> = {}): Look => ({ width: 1100, picked: null, unfolded: {}, heights: {}, ...extra });
 const lead = (extra: Partial<LeadHere> = {}): LeadHere => ({
-  name: "ask-1", cwd: "/work/shop", agent: "claude", text: "검색을 고쳐 줘", createdAt: "2026-12-01T00:00:00Z", state: "working",
+  id: "20261201000000-ab12", folders: ["/work/shop"], agent: "claude", text: "검색을 고쳐 줘", at: 0, state: "working",
   talk: [{ mine: true, text: "검색을 고쳐 줘" }], ...extra,
 } as LeadHere);
 const at = { cwd: "/work/shop", live: true };
@@ -35,8 +35,8 @@ const working = [
 
 describe("sceneOf", () => {
   it("says on each card what matters in that state", () => {
-    const scene = sceneOf(map(working), at, look(), lead({ said: "**계속** 하고 있습니다." }));
-    expect(scene).toMatchObject({ title: "검색 고치기", caption: "shop · 1 / 4 completed", request: { line: "계속 하고 있습니다.", action: "stop" } });
+    const scene = sceneOf(map(working), at, look(), lead({ said: "**계속** 하고 있습니다." }), { id: "p1", name: "가게" });
+    expect(scene).toMatchObject({ title: "검색 고치기", home: { id: "p1", name: "가게" }, caption: "1 / 4 completed", request: { line: "계속 하고 있습니다.", action: "stop" } });
     expect(cards(scene)).toMatchObject({ 살피기: { about: "이름만 찾습니다." }, 색인: { about: "8.0s" }, 테스트: { about: "pnpm test", ask: undefined } });
     expect(scene.map!.edges.map((e) => e.tone).sort()).toEqual(["live", "live", "next", "next"]);
   });
@@ -52,13 +52,22 @@ describe("sceneOf", () => {
   it("shows a plan the user has not agreed to as untouched", () => {
     const plan = map([node("살피기", "lead"), node("색인", "pending", { needs: ["살피기"] })]);
     const scene = sceneOf(plan, at, look(), lead({ state: "done", review: true, halt: "review" }));
-    expect(scene).toMatchObject({ caption: "shop · 2 tasks, not started", request: { action: "begin", line: "Split into 2 tasks. Nothing has changed yet." }, map: { draft: true, stats: [] } });
+    expect(scene).toMatchObject({ caption: "2 tasks, not started", request: { action: "begin", line: "Split into 2 tasks. Nothing has changed yet." }, map: { draft: true, stats: [] } });
     expect(Object.values(cards(scene)).map((c) => c.look)).toEqual(["pending", "pending"]);
+  });
+
+  it("offers to go on with work from outside the app, and asks first while it still runs there", () => {
+    const join = (data: MapData, l?: LeadHere) => sceneOf(data, at, look(), l).join;
+    const key = "/work/shop\0";
+    expect(join(map(working, { state: "stopped" }))).toEqual({ key });
+    const claimed = working.map((n) => ({ ...n, segments: n.segments.map((s) => ({ ...s, client: "claude-code" })) }));
+    expect(join(map(claimed, { state: "working" }))).toMatchObject({ key, held: { mark: { label: "Claude Code" }, line: "Running outside this app: 색인, 화면" } });
+    expect([join(map(working, { past: true })), join(map(working), lead())]).toEqual([undefined, undefined]);
   });
 
   it("has only the request before there is a plan", () => {
     const scene = sceneOf(null, at, look(), lead());
-    expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "shop", request: { line: "Planning the work", action: "stop" } });
+    expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "", request: { line: "Planning the work", action: "stop" } });
     expect(scene.map).toBeUndefined();
     expect(sceneOf(null, at, look(), lead({ state: "failed", said: "Not logged in" }))).toMatchObject({ request: { line: "Stopped with an error", action: "resume", failed: true } });
   });
@@ -87,7 +96,7 @@ describe("sceneOf", () => {
     const data = map([working[0]!, ...channels, node("승인", "user", { kind: "approval", ask: "a1", needs: ["살피기"], text: "이대로 보낼까요?" })], {
       messages: [question("문자 보내기"), { id: "m1", t: 3, from: { kind: "agent", node: "살피기" }, to: [{ kind: "lead" }], text: "`search.ts`만 봅니다." } as MapMessage],
     });
-    const scene = sceneOf(data, at, look({ picked: { id: "살피기", origin: 0 } as Look["picked"] }), lead());
+    const scene = sceneOf(data, at, look({ picked: { id: "살피기", origin: 0 } as Look["picked"] }), lead(), { id: "p1", name: "가게" });
     expect(scene.map!.asks.map((ask) => scene.map!.cells.some((c) => c.ask === ask.key))).toEqual([false, true]);
     await expect(JSON.stringify(scene, null, 1) + "\n").toMatchFileSnapshot("scene.fixture.json");
   });

@@ -8,7 +8,7 @@ use gpui::{Context, Div, Entity, Focusable, FontWeight, SharedString, Stateful, 
 use crate::{
     app::Desk,
     input::Input,
-    parts::{CHEVRON, CLOSE, PLUS, button, check, floating, heading, icon, menu, menu_item, plain, primary},
+    parts::{CHEVRON, CLOSE, PLUS, button, check, floating, heading, icon, dropdown, menu_item, plain, primary},
     scene::{Command, GatherItem, Gathering, LookAt, Reading, Shelf as Skills, ShelfWork, Shelved, Skill, SkillDraft, Works},
     theme::{MONO, Theme, mix},
 };
@@ -50,6 +50,8 @@ impl Shelf {
 
 impl Desk {
     pub fn open_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.menu = None;
         self.shelf.open = true;
         self.focus.focus(window, cx);
         cx.notify();
@@ -364,7 +366,7 @@ impl Desk {
         let chosen = self.home(works);
         let label = works.shelf.homes.iter().find(|home| Some(&home.key) == chosen.as_ref()).map_or("Choose".into(), |home| home.label.clone());
         let homes = || {
-            menu("homes", theme)
+            dropdown("homes", theme)
                 .w(px(380.))
                 .max_h(px(260.))
                 .overflow_y_scroll()
@@ -375,8 +377,6 @@ impl Desk {
                 .children(works.shelf.homes.iter().map(|home| {
                     let key = home.key.clone();
                     menu_item(home.key.clone(), theme)
-                        .flex()
-                        .gap(px(9.))
                         .child(div().flex_none().when(Some(&home.key) == chosen.as_ref(), |this| this.font_weight(FontWeight::SEMIBOLD)).child(home.label.clone()))
                         .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(home.about.clone()))
                         .on_click(cx.listener(move |this, _, _, cx| {

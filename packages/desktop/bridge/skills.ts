@@ -20,10 +20,8 @@ interface Row {
   note: string;
   /** 이 폴더에서 하는 일에만 쓸 수 있다. 없으면 어디서나. */
   only: string[] | null;
-  /** 이 스킬을 넣어 둔 프로젝트. */
+  /** 이 스킬을 넣어 둔 프로젝트. 그 프로젝트에서 요청하면 처음부터 골라져 있다. */
   projects: string[];
-  /** 요청할 때 처음부터 골라 두는 폴더: 이 스킬을 넣어 둔 프로젝트의 폴더. */
-  chosen: string[];
   /** 프로젝트에만 있는 스킬이라 넣고 뺄 것이 없다. */
   own: boolean;
 }
@@ -102,7 +100,7 @@ export class Skills {
       return {
         key, name: skill.name, about: skill.description, note, own: !!at.project,
         only: at.root ? [at.root, ...this.projects.filter((p) => p.folders.includes(at.root!)).flatMap((p) => p.folders)] : at.project ? at.project.folders : null,
-        projects: into.map((p) => p.id), chosen: into.flatMap((p) => p.folders),
+        projects: into.map((p) => p.id),
       };
     };
 

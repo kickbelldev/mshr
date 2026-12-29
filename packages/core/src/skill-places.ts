@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { replaceFile } from "./atomic-file.js";
-import { projectsOf } from "./projects.js";
+import { listProjects, projectsOf, type Project } from "./projects.js";
 import { aboutOf, digestOf, isSkill, SKILL_NAME, SKILL_REF, skillText } from "./skill-files.js";
 import { physical } from "./store.js";
 
@@ -56,13 +56,19 @@ function repoFolders(root: string): string[] {
   }
 }
 
+/** 맡긴 일이 속한 프로젝트(id)가 먼저이고, 그 폴더를 등록한 다른 프로젝트가 뒤에 온다. */
+function projectsAt(root: string, project: string | undefined): Project[] {
+  const all = listProjects();
+  return [...new Set([...all.filter(({ id }) => id === project), ...projectsOf(root, all)])];
+}
+
 /**
- * root에서 도는 작업이 쓸 수 있는 자리. 가까운 것부터: 그 저장소, 프로젝트, 같은 프로젝트의 다른 저장소, 개인.
+ * root에서 도는 작업이 쓸 수 있는 자리. project는 그 일이 속한 프로젝트로 정해 둔 것이 있을 때 준다(projects.ts의 projectOfGraph). 가까운 것부터: 그 저장소, 프로젝트, 같은 프로젝트의 다른 저장소, 개인.
  * 한 작업이 프로젝트의 여러 저장소에 걸칠 수 있으므로 다른 저장소의 스킬도 이름으로 찾는다.
  */
-export function skillHomes(root: string): SkillHome[] {
+export function skillHomes(root: string, project?: string): SkillHome[] {
   const user = physical(homedir());
-  const projects = projectsOf(root);
+  const projects = projectsAt(root, project);
   const folders = [...new Set([...repoFolders(root), ...projects.flatMap((project) => project.folders.map(physical))])].filter((dir) => dir !== user);
   const here = new Set(repoFolders(root));
   return [...folders.filter((dir) => here.has(dir)).map(repoHome), ...projects.map(projectHome), ...folders.filter((dir) => !here.has(dir)).map(repoHome), personalHome()];
@@ -225,10 +231,10 @@ export function pickSkill(project: { dir: string }, name: string, on: boolean): 
 }
 
 /** root에서 쓸 수 있는 스킬. 같은 이름이 여러 자리에 있으면 모두 보이되, 쓰이는 것은 맨 앞의 것이다. */
-export function listSkills(root: string): Skill[] {
+export function listSkills(root: string, project?: string): Skill[] {
   const seen = new Set<string>();
-  const picks = new Set(projectsOf(root).flatMap(projectPicks));
-  return [...skillHomes(root).flatMap(skillsIn), ...managedSkills(root)].map((found) => {
+  const picks = new Set(projectsAt(root, project).flatMap(projectPicks));
+  return [...skillHomes(root, project).flatMap(skillsIn), ...managedSkills(root)].map((found) => {
     const skill = found.scope === "project" || picks.has(found.name) ? { ...found, picked: true as const } : found;
     if (seen.has(skill.name)) return { ...skill, hidden: true as const };
     seen.add(skill.name);
@@ -237,10 +243,10 @@ export function listSkills(root: string): Skill[] {
 }
 
 /** 노드에 적힌 이름이 가리키는 폴더. */
-export function findSkill(root: string, name: string): string | undefined {
+export function findSkill(root: string, name: string, project?: string): string | undefined {
   if (!SKILL_REF.test(name)) return undefined;
   if (name.includes(":")) return managedSkills(root).find((skill) => skill.name === name)?.dir;
-  for (const home of skillHomes(root)) {
+  for (const home of skillHomes(root, project)) {
     const [first] = placesOf(home, name);
     if (first) return first.dir;
   }

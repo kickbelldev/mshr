@@ -21,6 +21,7 @@ mod graph;
 mod input;
 mod notes;
 mod parts;
+mod project;
 mod said;
 mod scene;
 mod skills;

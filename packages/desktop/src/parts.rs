@@ -35,6 +35,8 @@ pub const PLUS: &str = "M12 5v14M5 12h14";
 pub const MINUS: &str = "M5 12h14";
 pub const FIT: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
 pub const FOLDER: &str = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+pub const PROJECT: &str = "M12 3.5 21 8l-9 4.5L3 8zM3 12l9 4.5 9-4.5M3 16l9 4.5 9-4.5";
+pub const MORE: &str = "M6 12h.01M12 12h.01M18 12h.01";
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
 pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
 pub const NEXT: &str = "m10 7 5 5-5 5";
@@ -197,27 +199,31 @@ pub fn check(on: bool, theme: &Theme) -> Div {
         .when(on, |this| this.child(icon(CHECK, 11., 3.4, theme.panel)))
 }
 
-/// 단추 아래에 펼치는 목록.
+/// 누른 자리에 뜨는 목록.
 pub fn menu(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .absolute()
-        .top(px(34.))
-        .left(px(0.))
-        .min_w(px(240.))
-        .p(px(4.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(theme.line)
-        .bg(theme.panel)
-        .shadow_lg()
-        .occlude()
+    div().id(id).min_w(px(240.)).max_w(px(360.)).p(px(4.)).rounded(px(10.)).border_1().border_color(theme.line).bg(theme.panel).shadow_lg().occlude()
 }
 
-/// 펼친 목록의 한 줄.
+/// 단추 아래에 펼치는 목록.
+pub fn dropdown(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    menu(id, theme).absolute().top(px(34.)).left(px(0.))
+}
+
+/// 목록의 한 줄.
 pub fn menu_item(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
     let hover = theme.sunken;
-    div().id(id).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(13.)).whitespace_nowrap().cursor_pointer().hover(move |style| style.bg(hover))
+    div().id(id).flex().items_center().gap(px(8.)).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(13.)).whitespace_nowrap().cursor_pointer().hover(move |style| style.bg(hover))
+}
+
+/// 여럿 가운데 하나를 고르는 줄.
+pub fn choice(id: impl Into<ElementId>, on: bool, text: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    menu_item(id, theme)
+        .child(div().flex_1().min_w_0().truncate().child(text.into()))
+        .when(on, |this| this.font_weight(FontWeight::SEMIBOLD).child(icon(CHECK, 14., 2.4, theme.ink)))
+}
+
+pub fn menu_rule(theme: &Theme) -> Div {
+    div().h(px(1.)).my(px(4.)).bg(theme.line)
 }
 
 /// 테두리 없이 그림만 있는 단추.

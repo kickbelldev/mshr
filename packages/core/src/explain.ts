@@ -44,7 +44,7 @@ export function readKeyRecord(store: Store, id: string): KeyRecord | null {
 export function skillsAt(store: Store, id: string, node: NodeSpec, key: string | undefined): SkillRef[] {
   if (!node.skills?.length) return [];
   const record = readKeyRecord(store, id);
-  return (record && record.key === key && record.material.skills) || skillRefs(store.root, node);
+  return (record && record.key === key && record.material.skills) || skillRefs(store, node);
 }
 
 export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "at">): void {

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  checkDraft, draftDir, findSkill, gather, gatherPlan, listDrafts, listSkills, mshCommand, noteDraft, personalHome, projectRoot, repoHome, saveDraft, sha256, shellQuote, skillHomes, SKILL_FILE,
+  checkDraft, draftDir, findSkill, gather, gatherPlan, graphName, graphRoot, listDrafts, listSkills, mshCommand, noteDraft, personalHome, projectOfGraph, repoHome, saveDraft, sha256, shellQuote, skillHomes, SKILL_FILE,
   type GatherPlan, type PlaceName, type Skill, type SkillDraft, type SkillHome,
 } from "@mshr/core";
 import { list, UsageError } from "./input.js";
@@ -34,8 +34,11 @@ const NOTE: Partial<Record<Skill["state"], string>> = {
   linked: "a link to another folder",
 };
 
-function show(root: string, out: Out): number {
-  const skills = listSkills(root);
+/** 어디서 부르는가: 그 폴더와, 부른 그래프가 속한 프로젝트로 정해 둔 것. */
+interface Here { root: string; project: string | undefined }
+
+function show({ root, project }: Here, out: Out): number {
+  const skills = listSkills(root, project);
   const drafts = listDrafts(root);
   const loose = skills.filter((s) => s.state === "scattered" || s.state === "differs" || s.state === "unlinked");
   const lines = [
@@ -58,13 +61,13 @@ const describe = (plan: GatherPlan): string[] => [
   ...plan.notes.map((note) => `  note: ${note}`),
 ];
 
-function gatherCommand(root: string, names: string[], { keep, accept }: Values, out: Out): number {
+function gatherCommand({ root, project }: Here, names: string[], { keep, accept }: Values, out: Out): number {
   onlyTheUser(accept);
   if (keep !== undefined && (!PLACES.includes(keep as PlaceName) || names.length !== 1)) throw new UsageError(`--keep takes one of ${PLACES.join(", ")}, with one skill name`);
   const plans: { home: SkillHome; plan: GatherPlan }[] = [];
   const left: { name: string; reason: string }[] = [];
-  for (const home of skillHomes(root)) {
-    const here = names.length ? names : [...new Set(listSkills(root).filter((s) => s.scope === home.scope && s.label === home.label && s.places.length).map((s) => s.name))];
+  for (const home of skillHomes(root, project)) {
+    const here = names.length ? names : [...new Set(listSkills(root, project).filter((s) => s.scope === home.scope && s.label === home.label && s.places.length).map((s) => s.name))];
     for (const name of here) {
       try {
         const plan = gatherPlan(home, name, keep as PlaceName | undefined);
@@ -74,7 +77,7 @@ function gatherCommand(root: string, names: string[], { keep, accept }: Values, 
       }
     }
   }
-  const unknown = names.filter((name) => !findSkill(root, name));
+  const unknown = names.filter((name) => !findSkill(root, name, project));
   if (unknown.length) throw new UsageError(`no such skill: ${unknown.join(", ")}`);
   const ready = plans.filter(({ plan }) => plan.keep);
   const mark = sha256(ready.map(({ plan }) => plan.code).join()).slice(0, 16);
@@ -113,22 +116,23 @@ function draftCommand(root: string, name: string, out: Out): number {
   return draft.problems.length ? 1 : 0;
 }
 
-function homeFor(root: string, to: string | undefined): SkillHome {
+function homeFor({ root, project }: Here, to: string | undefined): SkillHome {
   if (to === undefined || to === "personal") return personalHome();
   if (to === "repo") return repoHome(root);
   if (to === "project") {
-    const projects = skillHomes(root).filter((home) => home.scope === "project");
+    const projects = skillHomes(root, project).filter((home) => home.scope === "project");
     if (projects.length === 1) return projects[0]!;
     throw new UsageError(projects.length ? `this folder is in several projects: ${projects.map((p) => p.label).join(", ")}. Save it in the mshr app` : "this folder is not in a project of the mshr app");
   }
   throw new UsageError("--to takes personal, project or repo");
 }
 
-function saveCommand(root: string, name: string, { to, accept }: Values, out: Out): number {
+function saveCommand(here: Here, name: string, { to, accept }: Values, out: Out): number {
+  const { root } = here;
   onlyTheUser(accept);
   const draft: SkillDraft = checkDraft(root, name);
   if (draft.problems.length) throw new UsageError(`${name} cannot be saved yet: ${draft.problems.join("; ")}`);
-  const home = homeFor(root, to);
+  const home = homeFor(here, to);
   const code = draft.digest!.slice(0, 16);
   if (accept === undefined) {
     out(plain([
@@ -150,12 +154,14 @@ function saveCommand(root: string, name: string, { to, accept }: Values, out: Ou
 
 export function skillsCommand(rest: string[], values: Values, out: Out): number {
   const [action = "list", ...args] = rest;
-  const root = projectRoot(process.cwd()) ?? process.cwd();
+  const graph = graphName();
+  const root = graphRoot(process.cwd(), graph) ?? process.cwd();
+  const here: Here = { root, project: projectOfGraph(root, graph) };
   try {
-    if (action === "list" && args.length === 0) return show(root, out);
-    if (action === "gather") return gatherCommand(root, args.flatMap((arg) => list(arg)), values, out);
+    if (action === "list" && args.length === 0) return show(here, out);
+    if (action === "gather") return gatherCommand(here, args.flatMap((arg) => list(arg)), values, out);
     if (action === "draft" && args.length === 1) return draftCommand(root, args[0]!, out);
-    if (action === "save" && args.length === 1) return saveCommand(root, args[0]!, values, out);
+    if (action === "save" && args.length === 1) return saveCommand(here, args[0]!, values, out);
   } catch (e) {
     throw e instanceof UsageError ? e : new UsageError((e as Error).message);
   }

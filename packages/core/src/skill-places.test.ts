@@ -39,6 +39,17 @@ afterEach(() => {
 });
 
 describe("where skills are", () => {
+  it("puts the project the work was given to before others with the same folder", () => {
+    const [one, two] = [saveProject({ name: "one", folders: [repo] })!, saveProject({ name: "two", folders: [repo] })!];
+    for (const project of [one, two]) skill(projectHome(project).dir, "paint", project.name);
+    const away = saveProject({ name: "away", folders: [] })!;
+    skill(projectHome(away).dir, "sing");
+    expect([one, two].map((project) => read(findSkill(repo, "paint", project.id)!).includes(`\n${project.name}\n`))).toEqual([true, true]);
+    // 폴더가 아니라 작업에 적힌 프로젝트로만 이어진 스킬도 찾는다.
+    expect([findSkill(repo, "sing"), findSkill(repo, "sing", away.id)]).toEqual([undefined, join(projectHome(away).dir, "sing")]);
+    expect(listSkills(repo, away.id).find((s) => s.name === "sing")).toMatchObject({ scope: "project", picked: true });
+  });
+
   it("finds the shared place of the repository, the project and the user, nearest first", () => {
     const web = join(home, "dev", "web");
     mkdirSync(join(web, ".git"), { recursive: true });

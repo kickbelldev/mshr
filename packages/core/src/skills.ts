@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { ValidationError } from "./graph.js";
+import { projectOfGraph } from "./projects.js";
 import { aboutOf, copySkill, digestOf, skillDigest, SKILL_FILE, skillText } from "./skill-files.js";
 import { findSkill } from "./skill-places.js";
 import type { Store } from "./store.js";
@@ -24,15 +25,19 @@ export interface TaskSkill {
 /** 노드가 쓰는 스킬과 그 내용의 해시. 찾을 수 없거나 읽을 수 없으면 null. 캐시 키에 들어간다. */
 export type SkillRef = [name: string, digest: string | null];
 
+/** 어느 그래프가 쓰는가. 폴더가 같아도 그래프가 속한 프로젝트에 따라 찾는 자리가 다르다. */
+export type SkillUser = Pick<Store, "root" | "graph">;
+const dirOf = ({ root, graph }: SkillUser, name: string) => findSkill(root, name, projectOfGraph(root, graph));
+
 /** 노드의 스킬과 지금 내용의 해시. */
-export const skillRefs = (root: string, node: NodeSpec): SkillRef[] =>
+export const skillRefs = (user: SkillUser, node: NodeSpec): SkillRef[] =>
   (node.skills ?? []).map((name) => {
-    const dir = findSkill(root, name);
+    const dir = dirOf(user, name);
     return [name, (dir && digestOf(dir)) || null];
   });
 
-function whyNot(root: string, name: string): string {
-  const dir = findSkill(root, name);
+function whyNot(user: SkillUser, name: string): string {
+  const dir = dirOf(user, name);
   if (!dir) return `skill ${name} is not on this computer. msh skills lists what is here; a new one can be written with msh skills draft`;
   try {
     skillDigest(dir);
@@ -43,8 +48,8 @@ function whyNot(root: string, name: string): string {
 }
 
 /** 쓸 수 없는 스킬을 적은 노드. 계획과 수정은 시작하기 전에 이것으로 거절한다. */
-export function missingSkills(root: string, nodes: Record<string, NodeSpec>): ValidationError[] {
-  return Object.entries(nodes).flatMap(([node, spec]) => skillRefs(root, spec).flatMap(([name, digest]) => (digest ? [] : [{ node, message: whyNot(root, name) }])));
+export function missingSkills(user: SkillUser, nodes: Record<string, NodeSpec>): ValidationError[] {
+  return Object.entries(nodes).flatMap(([node, spec]) => skillRefs(user, spec).flatMap(([name, digest]) => (digest ? [] : [{ node, message: whyNot(user, name) }])));
 }
 
 /** 그래프 폴더에 놓는 사본의 자리. 내용마다 폴더가 달라, 스킬을 고쳐도 돌고 있는 작업이 읽던 것은 그대로다. */
@@ -64,12 +69,12 @@ export function taskSkills(store: Pick<Store, "dir">, refs: SkillRef[]): TaskSki
  * 스킬의 사본을 그래프 폴더에 놓고 작업에게 알릴 것을 돌려준다. 에이전트는 대개 프로젝트 안만 묻지 않고 읽을 수 있다.
  * 사본은 에이전트가 고칠 수 있는 자리에 있으므로, 건넬 때마다 적어 둔 내용 그대로인지 보고 다르면 다시 놓는다.
  */
-export function handOutSkills(store: Pick<Store, "root" | "dir">, refs: SkillRef[]): TaskSkill[] {
+export function handOutSkills(store: Pick<Store, "root" | "graph" | "dir">, refs: SkillRef[]): TaskSkill[] {
   for (const [name, digest] of refs) {
-    if (!digest) throw new Error(whyNot(store.root, name));
+    if (!digest) throw new Error(whyNot(store, name));
     const copy = copyOf(store, name, digest);
     if (digestOf(copy) === digest) continue;
-    const dir = findSkill(store.root, name);
+    const dir = dirOf(store, name);
     if (!dir || digestOf(dir) !== digest) throw new Error(`skill ${name} was changed or removed after this step was made ready. Rerun the step to use it as it is now`);
     copySkill(dir, copy, digest);
   }

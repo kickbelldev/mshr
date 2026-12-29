@@ -1,6 +1,6 @@
 /**
  * 요청을 맡길 수 있는 에이전트. 시작하고 이어 가는 명령과, 그 에이전트가 찍는 한 줄을 읽는 법만 안다.
- * 둘 다 화면 없이 도는 방식이라 묻지 않고 할 수 있는 일을 미리 정한다: 이 폴더의 파일 편집과 msh 명령.
+ * 둘 다 화면 없이 도는 방식이라 묻지 않고 할 수 있는 일을 미리 정한다: 맡긴 폴더의 파일 편집과 msh 명령.
  * msh는 그래프에 적은 명령을 돌리므로 사실상 셸을 쓰는 것과 같다. 요청 화면이 이 점을 사용자에게 알린다.
  */
 export type AgentName = "claude" | "codex";
@@ -13,8 +13,11 @@ export type Entry =
   | { kind: "ended"; ok: boolean; text?: string };
 
 interface Agent {
-  /** 처음이면 session은 앱이 정한 번호, 이어 갈 때는 에이전트가 알려 준 번호. 시킬 말은 표준 입력으로 준다. */
-  args(session: string, resume: boolean): string[];
+  /**
+   * 처음이면 session은 앱이 정한 번호, 이어 갈 때는 에이전트가 알려 준 번호. 시킬 말은 표준 입력으로 준다.
+   * dirs: 시작하는 폴더 말고도 읽고 고칠 폴더 (지도의 기록이 있는 작업의 폴더, 함께 일할 다른 저장소).
+   */
+  args(session: string, resume: boolean, dirs: string[]): string[];
   read(event: Record<string, any>): Entry[];
   env?: Record<string, string>;
 }
@@ -28,8 +31,8 @@ export const AGENTS: Record<AgentName, Agent> = {
   claude: {
     // 서브에이전트가 한 말도 함께 찍는다 (activity.ts). 같은 일을 하는 옵션은 예전 버전이 모르는 옵션이라며 멈춘다.
     env: { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" },
-    args: (session, resume) => [
-      "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
+    args: (session, resume, dirs) => [
+      "-p", "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
       resume ? "--resume" : "--session-id", session,
     ],
     read(event) {
@@ -47,7 +50,7 @@ export const AGENTS: Record<AgentName, Agent> = {
     },
   },
   codex: {
-    args: (session, resume) => ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", ...(resume ? ["resume", session, "-"] : ["-"])],
+    args: (session, resume, dirs) => ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
     read(event) {
       if (event.type === "thread.started") return [{ kind: "session", id: event.thread_id }];
       if (event.type === "turn.completed") return [{ kind: "ended", ok: true }];

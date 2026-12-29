@@ -9,6 +9,7 @@ import { execFile, type ExecFileOptions } from "node:child_process";
 import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { projectLabels } from "../../ui/app/format.js";
 import { diffOf, type Diff } from "./diff.js";
 
 export interface Changed {
@@ -67,6 +68,14 @@ export async function treeOf(cwd: string, env: Env): Promise<string | undefined>
   }
 }
 
+/** 폴더마다의 내용. 일이 여러 저장소에 걸칠 수 있다. Git 저장소가 아닌 폴더는 빠진다. */
+export type Trees = Record<string, string>;
+export async function treesOf(folders: string[], env: Env): Promise<Trees | undefined> {
+  const trees = await Promise.all(folders.map(async (folder) => [folder, await treeOf(folder, env)] as const));
+  const read = trees.filter((one): one is [string, string] => one[1] !== undefined);
+  return read.length ? Object.fromEntries(read) : undefined;
+}
+
 const HOW: Record<string, Changed["how"]> = { A: "added", D: "deleted", R: "renamed" };
 
 export async function changedOf(top: string, base: string, now: string, env: Env): Promise<Changed[]> {
@@ -100,38 +109,62 @@ const TOTAL = 20_000;
 
 /** 앱에 보이는 것. 코드는 파일마다 따로 보낸다(Sheet). 그래서 한 파일이 바뀌면 그 파일만 다시 읽는다. */
 export interface Changes {
-  root: string; added: number; removed: number;
-  /** 폴더끼리 모은 순서. large: 펼칠 때 읽는다. */
-  files: (Changed & { name: string; dir: string; large?: true })[];
+  added: number; removed: number;
+  /** 폴더끼리 모은 순서. 여러 저장소가 바뀌었으면 path, from, dir이 저장소의 이름으로 시작해 서로 겹치지 않는다. at: 절대 경로. large: 펼칠 때 읽는다. */
+  files: (Changed & { at: string; name: string; dir: string; large?: true })[];
 }
 export type Sheet = Omit<Diff, "cut"> & { path: string; key: string; note?: string };
 
-/** 바뀐 것이 없거나 남겨 둔 트리가 이미 치워졌으면 null. */
-export async function changesOf(cwd: string, base: string, now: string, env: Env): Promise<Changes | null> {
-  try {
-    const top = await topOf(cwd, env);
-    const files = (await changedOf(top, base, now, env)).map((f) => ({ ...f, name: basename(f.path), dir: f.path.includes("/") ? dirname(f.path) : "" }));
-    if (!files.length) return null;
-    files.sort((a, b) => order(a.dir, b.dir) || order(a.name, b.name));
-    const sum = (key: "added" | "removed") => files.reduce((all, f) => all + f[key], 0);
-    let read = 0;
-    return {
-      root: top, added: sum("added"), removed: sum("removed"),
+/** 보이는 파일 하나를 읽을 자리: 저장소의 맨 위 폴더와 그 전후 트리, 그 저장소에서의 경로. */
+export interface Source { top: string; base: string; now: string; file: Changed }
+export interface Compared {
+  changes: Changes;
+  /** 화면의 path마다 */
+  sources: Map<string, Source>;
+}
+
+/** 바뀐 것이 없거나 남겨 둔 트리가 모두 치워졌으면 null. */
+export async function changesOf(base: Trees, now: Trees, env: Env): Promise<Compared | null> {
+  const repos = new Map<string, Source[]>();
+  await Promise.all(Object.keys(base).filter((folder) => now[folder]).map(async (folder) => {
+    try {
+      // 한 저장소의 폴더를 여럿 맡겼어도 트리는 저장소 전체의 것이라 한 번만 센다.
+      const top = await topOf(folder, env);
+      const files = await changedOf(top, base[folder]!, now[folder]!, env);
+      if (files.length) repos.set(top, files.map((file) => ({ top, base: base[folder]!, now: now[folder]!, file })));
+    } catch {
+      // 이 저장소만 뺀다.
+    }
+  }));
+  if (!repos.size) return null;
+  const tops = [...repos.keys()];
+  const labels = projectLabels(tops);
+  const sources = new Map<string, Source>();
+  const files = tops.flatMap((top, i) => repos.get(top)!.map((source) => {
+    const named = (path: string) => (tops.length > 1 ? `${labels[i]}/${path}` : path);
+    const path = named(source.file.path);
+    sources.set(path, source);
+    return { ...source.file, path, at: join(top, source.file.path), ...(source.file.from ? { from: named(source.file.from) } : {}), name: basename(path), dir: path.includes("/") ? dirname(path) : "" };
+  })).sort((a, b) => order(a.dir, b.dir) || order(a.name, b.name));
+  const sum = (key: "added" | "removed") => files.reduce((all, f) => all + f[key], 0);
+  let read = 0;
+  return {
+    sources,
+    changes: {
+      added: sum("added"), removed: sum("removed"),
       files: files.map((f) => {
         const lines = f.added + f.removed;
         const large = lines > MANY || (read += lines) > TOTAL;
         return { ...f, ...(large ? { large } : {}) };
       }),
-    };
-  } catch {
-    return null;
-  }
+    },
+  };
 }
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** 한 파일의 전과 후. 그 사이 트리가 치워졌으면 읽지 못했다고 적는다. */
-export async function sheetOf(top: string, base: string, now: string, file: Changes["files"][number], env: Env): Promise<Sheet> {
-  const as = { path: file.path, key: file.key };
+/** 한 파일의 전과 후. path는 화면의 것이다. 그 사이 트리가 치워졌으면 읽지 못했다고 적는다. */
+export async function sheetOf(path: string, { top, base, now, file }: Source, env: Env): Promise<Sheet> {
+  const as = { path, key: file.key };
   try {
     const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(top, base, now, file, env), file.path);
     return { ...as, ...diff, note: noteOf(file, diff.parts.length > 0, cut) };

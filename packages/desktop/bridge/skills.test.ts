@@ -52,8 +52,7 @@ describe("the Skills page", () => {
     expect(names(shelf)).toEqual([["가게", ["brand", "pdf"]], ["Personal", ["pdf"]]]);
     expect(shelf.loose.map((row) => [row.name, row.note, row.choose])).toEqual([["weave", "web. Claude Code does not see it", false], ["cut", "Personal. Claude Code and Codex have different versions", true]]);
     expect(shelf.homes.map((one) => one.label)).toEqual(["가게", "Personal", "shop", "web"]);
-    // 프로젝트에 넣은 스킬은 그 프로젝트의 어느 폴더에서 요청하든 골라져 있다.
-    expect(shelf.groups[1]!.rows[0]).toMatchObject({ projects: [project.id], chosen: [shop, web], only: null });
+    expect(shelf.groups[1]!.rows[0]).toMatchObject({ projects: [project.id], only: null });
     const gathering = skills.look([{ key: shelf.loose[1]!.key, keep: "codex" }]);
     const reading = skills.open(shelf.drafts[0]!.key);
     await expect(steady({ shelf, gathering, reading }).replaceAll(project.id, "p1")).toMatchFileSnapshot("skills.fixture.json");

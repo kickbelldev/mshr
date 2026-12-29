@@ -726,7 +726,7 @@ impl Desk {
         let heads = leaves.iter().zip(&changes.files).filter(|(leaf, _)| leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
             // 보고 있는 파일의 머리는 위에 붙어 있다가, 파일이 끝나면 함께 밀려 올라간다.
             let y = (leaf.at - scrolled).max(0.).min(leaf.end() - HEAD - scrolled);
-            self.head(file, &changes.root, leaf.shut, theme, cx).absolute().top(px(y * ROW)).left_0().right(px(MARKS))
+            self.head(file, leaf.shut, theme, cx).absolute().top(px(y * ROW)).left_0().right(px(MARKS))
         }).collect::<Vec<_>>();
         let notes = leaves.iter().filter(|leaf| leaf.end() > scrolled && leaf.at < scrolled + tall).filter_map(|leaf| {
             let note = leaf.note.clone()?;
@@ -823,10 +823,10 @@ impl Desk {
     }
 
     /// 파일의 머리. 누르면 접고 펼친다.
-    fn head(&self, file: &Changed, root: &str, shut: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn head(&self, file: &Changed, shut: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = |name: &str| SharedString::from(format!("{name}/{}", file.path));
         let dir = (!file.dir.is_empty()).then(|| div().min_w_0().truncate().text_color(theme.faint).child(format!("{}/", file.dir)));
-        let place = std::path::Path::new(root).join(file.path.as_ref());
+        let place = std::path::PathBuf::from(file.at.as_ref());
         let picked = file.clone();
         div()
             .id(path("head"))

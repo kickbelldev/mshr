@@ -1,42 +1,81 @@
+import type { Project, Work } from "@mshr/core";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";
-import { haltOf, keyOf, placeOf, trackOf, worksOf } from "./works.js";
+import { groupsOf, haltOf, homeOf, keyOf, placeOf, trackOf, type Board } from "./works.js";
 
 const NOW = Date.parse("2026-12-29T10:00:00Z");
 const run = (graph: string, extra: Partial<RunItem> = {}): RunItem => ({
   cwd: "/dev/shop", graph, planId: "p1", title: "쿠폰", startedAt: "2026-12-29T09:00:00Z", updatedAt: "2026-12-29T09:58:00Z", state: "working", done: 1, total: 4, stages: [["done"], ["working", "pending"], ["pending"]], ...extra,
 });
-const lead = (name: string, extra: Partial<Lead> = {}): Lead => ({ name, cwd: "/dev/shop", agent: "claude", text: "쿠폰을 붙여 줘", at: NOW - 60_000, state: "working", talk: [], ...extra });
-const shown = (runs: RunItem[], leads: Lead[] = []) => worksOf(runs, leads, NOW).map(({ title, works }) => [title, works.map((w) => w.title)]);
+const work = (id: string, extra: Partial<Work> = {}): Work => ({ id, folders: ["/dev/shop"], text: "쿠폰을 붙여 줘", at: NOW - 60_000, ...extra });
+const lead = (id: string, extra: Partial<Lead> = {}): Lead => ({ ...work(id), agent: "claude", state: "working", talk: [], ...extra });
+const project = (id: string, folders: string[]): Project => ({ id, name: id, folders, at: 1, dir: "" });
+const groups = (board: Partial<Board>) => groupsOf({ runs: [], leads: [], works: board.leads ?? [], projects: [], wide: new Set(), at: "", now: NOW, ...board });
+const shown = (board: Partial<Board>) => groups(board).map(({ title, works }) => [title, works.map((w) => w.title)]);
 
-describe("worksOf", () => {
+describe("groupsOf", () => {
   it("lists a request before it has a plan, then as the run it became", () => {
-    const [group] = worksOf([], [lead("ask-1")], NOW);
-    expect(group).toMatchObject({ title: "In progress", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", project: "shop", track: [], key: keyOf({ cwd: "/dev/shop", graph: "ask-1" }) }] });
-    expect(worksOf([run("ask-1")], [lead("ask-1")], NOW)).toMatchObject([{ works: [{ title: "쿠폰", project: "shop", track: [["done"], ["working", "pending"], ["pending"]] }] }]);
+    const [group] = groups({ leads: [lead("a")] });
+    expect(group).toMatchObject({ kind: "loose", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", place: "shop", track: [], key: keyOf({ cwd: "/dev/shop", graph: "@a" }) }] });
+    expect(groups({ runs: [run("@a")], leads: [lead("a")] })).toMatchObject([{ works: [{ title: "쿠폰", track: [["done"], ["working", "pending"], ["pending"]] }] }]);
   });
 
-  it("puts what needs the user first and what ended last", () => {
-    const runs = [run("a", { title: "끝난 일", state: "done", done: 4 }), run("b", { title: "도는 일" }), run("c", { title: "묻는 일", state: "user" })];
-    expect(shown(runs)).toEqual([["Needs you", ["묻는 일"]], ["In progress", ["도는 일"]], ["Finished", ["끝난 일"]]]);
+  it("puts what needs the user above every project, and says where it belongs", () => {
+    const projects = [project("가게", ["/dev/shop"]), project("도구", ["/dev/tool"])];
+    const runs = [run("b", { title: "도는 일" }), run("c", { title: "묻는 일", state: "user", cwd: "/dev/tool" })];
+    expect(shown({ runs, projects })).toEqual([["Needs you", ["묻는 일"]], ["가게", ["도는 일"]], ["도구", []]]);
+    expect(groups({ runs, projects })[0]).toMatchObject({ kind: "you", works: [{ project: "도구", place: "도구" }] });
+  });
+
+  it("goes by the project written on the work, then by the folder", () => {
+    const projects = [project("가게", ["/dev/shop"]), project("도구", ["/dev/tool"])];
+    const runs = [run("@a", { title: "옮긴 일" }), run("", { title: "터미널에서 만든 것" }), run("", { title: "모르는 폴더", cwd: "/tmp/x" }), run("@gone", { title: "지운 프로젝트" })];
+    const works = [work("a", { project: "도구" }), work("gone", { project: "지워짐" })];
+    expect(shown({ runs, works, projects })).toEqual([["가게", ["터미널에서 만든 것", "지운 프로젝트"]], ["도구", ["옮긴 일"]], ["No project", ["모르는 폴더"]]]);
+    expect(homeOf({ cwd: "/dev/shop", graph: "@a" }, works, projects)?.id).toBe("도구");
+    // 저장소에 그대로 둔 지도도 가리키는 작업이 있으면 그쪽을 따른다.
+    expect(homeOf({ cwd: "/dev/shop", graph: "" }, [work("p", { project: "도구", graph: { root: "/dev/shop", name: "" } })], projects)?.id).toBe("도구");
+  });
+
+  it("names the folder only when the project has others", () => {
+    const projects = [project("가게", ["/dev/api", "/dev/web"])];
+    const runs = [run("", { cwd: "/dev/web" }), run("@a", { cwd: "/dev/api" })];
+    const works = [work("a", { folders: ["/dev/api", "/dev/web"] })];
+    expect(groups({ runs, works, projects })[0]!.works.map((w) => w.place)).toEqual(["web", ""]);
+  });
+
+  it("calls an untitled map by its folder, once, before and after it is moved", () => {
+    const board = { runs: [run("", { title: undefined })], projects: [project("도구", ["/dev/tool"])] };
+    const works = [work("p", { text: "", project: "도구", graph: { root: "/dev/shop", name: "" } })];
+    expect(groups(board)).toMatchObject([{ title: "도구", works: [] }, { title: "No project", works: [{ title: "shop", place: "" }] }]);
+    expect(groups({ ...board, works })).toMatchObject([{ title: "도구", works: [{ title: "shop", place: "" }] }]);
+  });
+
+  it("keeps the last finished works in sight and the rest behind a click", () => {
+    const runs = Array.from({ length: 8 }, (_, i) => run(`g${i}`, { title: `${i}`, state: "done", startedAt: `2026-12-2${8 - i}T09:00:00Z` }));
+    const board = { runs: [...runs, run("old", { title: "도는 일", startedAt: "2026-12-01T09:00:00Z" })], projects: [project("가게", ["/dev/shop"])] };
+    expect(groups(board)[0]).toMatchObject({ more: 3, wide: false });
+    expect(shown(board)[0]![1]).toEqual(["0", "1", "2", "3", "4", "도는 일"]);
+    expect(shown({ ...board, at: keyOf({ cwd: "/dev/shop", graph: "g6" }) })[0]![1]).toEqual(["0", "1", "2", "3", "4", "6", "도는 일"]);
+    expect(groups({ ...board, wide: new Set(["가게"]) })[0]).toMatchObject({ more: 0, wide: true });
   });
 
   it("asks for the user when the lead died with work left", () => {
-    expect(worksOf([run("ask-1")], [lead("ask-1", { state: "stopped" })], NOW)).toMatchObject([
+    expect(groups({ runs: [run("@a")], leads: [lead("a", { state: "stopped" })] })).toMatchObject([
       { title: "Needs you", works: [{ detail: "The lead agent stopped before finishing" }] },
     ]);
   });
 
   it("shows the lead's report once the work is done", () => {
-    const [group] = worksOf([run("ask-1", { state: "done", done: 4, detail: "테스트 통과" })], [lead("ask-1", { state: "done", said: "쿠폰을\n붙였습니다." })], NOW);
+    const [group] = groups({ runs: [run("@a", { state: "done", done: 4, detail: "테스트 통과" })], leads: [lead("a", { state: "done", said: "쿠폰을\n붙였습니다." })] });
     expect(group!.works[0]!.detail).toBe("쿠폰을 붙였습니다.");
   });
 
   it("keeps a past run apart from the graph's current one", () => {
-    const past = run("ask-1", { past: true, planId: "p0", state: "stopped", title: "예전 계획" });
-    const works = worksOf([run("ask-1"), past], [lead("ask-1")], NOW).flatMap((g) => g.works);
-    expect(works.map((w) => placeOf(w.key))).toEqual([{ cwd: "/dev/shop", graph: "ask-1" }, { cwd: "/dev/shop", graph: "ask-1", plan: "p0" }]);
+    const past = run("@a", { past: true, planId: "p0", state: "stopped", title: "예전 계획" });
+    const works = groups({ runs: [run("@a"), past], leads: [lead("a")] }).flatMap((g) => g.works);
+    expect(works.map((w) => placeOf(w.key))).toEqual([{ cwd: "/dev/shop", graph: "@a" }, { cwd: "/dev/shop", graph: "@a", plan: "p0" }]);
   });
 });
 
@@ -57,13 +96,13 @@ describe("haltOf", () => {
     const made = lead("a", { state: "done", makes: "skill" });
     expect(haltOf(made, undefined, "draft:1")).toBe("draft");
     expect(haltOf({ ...made, state: "working" }, undefined, "draft:1")).toBeUndefined();
-    expect(worksOf([], [made], NOW, () => "draft:1")).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Read the new skill, then save it" }] }]);
+    expect(groups({ leads: [made], draftOf: () => "draft:1" })).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Read the new skill, then save it" }] }]);
   });
   it("is a review until the user starts the plan, and only while nothing has run", () => {
     expect(haltOf(lead("a", { state: "done", review: true }), planned)).toBe("review");
     expect(haltOf(lead("a", { state: "working", review: true }), planned)).toBeUndefined();
     expect(haltOf(lead("a", { state: "done", review: true }), run("a", { state: "waiting" }))).toBe("stalled");
-    expect(worksOf([planned], [lead("a", { state: "done", review: true })], NOW)).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Look over the plan, then start it" }] }]);
+    expect(groups({ runs: [{ ...planned, graph: "@a" }], leads: [lead("a", { state: "done", review: true })] })).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Look over the plan, then start it" }] }]);
   });
 });
 

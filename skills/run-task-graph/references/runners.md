@@ -27,7 +27,7 @@ A headless agent can ask you, the user or another running step, and answer them,
 - A waiting agent keeps its `max` slot, and the wait counts toward the node's `timeout`. Answer soon.
 - If the answer takes long, the agent puts its step back and ends. The node stays `pending`, `waiting for an answer`, and starts again by itself once you answer. The new attempt gets the question, the answer and what the earlier one reported. It counts as another run in `budget`.
 - `msh tell <step> "..."` reaches a running agent only when it reads its messages. If it ends without reading them, `msh wait` tells you; decide whether to `msh rerun <step> --note "..."`.
-- Your own `runners` command must allow the shell commands. For Claude Code add `--allowedTools "Bash(msh ask:*),Bash(msh tell:*),Bash(msh answer:*),Bash(msh inbox:*),Bash(msh hand-back:*)"`. For Codex use `--sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr"`. Do not allow all of `msh`: adding a `run` node is the same as running any command. Without them the agent decides what it can, or fails with the decision it needs.
+- Your own `runners` command must allow the shell commands. For Claude Code add `--allowedTools "Bash(msh ask:*),Bash(msh tell:*),Bash(msh answer:*),Bash(msh inbox:*),Bash(msh hand-back:*)"`. For Codex use `--sandbox workspace-write --add-dir "$MSHR_DIR"`, the folder that holds this graph's state. If that folder is outside the project (a graph named `@...`), Claude Code needs `--add-dir "$MSHR_DIR"` too. Do not allow all of `msh`: adding a `run` node is the same as running any command. Without them the agent decides what it can, or fails with the decision it needs.
 
 ## How to split work for runners
 

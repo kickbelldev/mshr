@@ -102,7 +102,8 @@ describe("what a subagent did", () => {
     line("user", "A", result("t1", "Exit code 1\n × 빈 코드는 요청을 보내지 않는다\nAssertionError: expected 0 calls, received 1", true)),
     line("assistant", "A", text("비어 있으면 막을게요."), use("e1", "Edit", { file_path: "/work/shop/cart/Field.tsx", old_string: "a\nb", new_string: "a\nc\nd" })),
   ];
-  const see = (phase: "working" | "done" = "working") => taskOf(node(phase), { steps: new Activity(log, "/work/shop").of("cart"), lead: "claude" });
+  const SHOP = [{ path: "/work/shop", label: "" }];
+  const see = (phase: "working" | "done" = "working") => taskOf(node(phase), { steps: new Activity(log, SHOP).of("cart"), lead: "claude" });
   const brief = (task: TaskNow) => task.views[0]!.steps!.map((step) => ("said" in step ? step.said[0]!.runs[0]!.text : [step.did.verb, step.did.what, step.did.state, step.did.added, step.did.removed].join(" ")));
 
   it("tells the steps of this task in order, without those of other tasks or the lead", () => {
@@ -127,7 +128,7 @@ describe("what a subagent did", () => {
   });
 
   it("reads on as the lead writes, and starts over when the task is handed out again", () => {
-    const activity = new Activity(log, "/work/shop");
+    const activity = new Activity(log, SHOP);
     expect(activity.of("cart")).toBeUndefined();
     const [first, ...rest] = written();
     writeFileSync(log, first! + rest[1]!.slice(0, 40));
@@ -141,6 +142,13 @@ describe("what a subagent did", () => {
   it("counts what a subagent's own subagent does as this task's work", () => {
     writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", use("N", "Agent", { description: "찾아보기", prompt: "찾아 줘" })) + line("assistant", "N", use("g", "Grep", { pattern: "coupon" })));
     expect(brief(see())).toEqual(["Using Agent 찾아보기 open 0 0", "Searching coupon open 0 0"]);
+  });
+
+  it("names the repository when the work has several, and mshr's own records as in a repository", () => {
+    const read = (id: string, path: string) => use(id, "Write", { file_path: path, content: "" });
+    writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", read("1", "/work/api/src/a.ts"), read("2", "/work/web/src/a.ts"), read("3", "/state/works/w/runs/cart/note.md"), read("4", "/work/api-docs/a.md")));
+    const folders = [{ path: "/work/api", label: "api" }, { path: "/work/web", label: "web" }, { path: "/state/works/w", label: ".mshr" }];
+    expect(new Activity(log, folders).of("cart")!.map((step) => step.kind === "did" && step.what)).toEqual(["api/src/a.ts", "web/src/a.ts", ".mshr/runs/cart/note.md", "/work/api-docs/a.md"]);
   });
 
   it("does not leave a finished task looking busy, and hides how it reported to mshr", () => {

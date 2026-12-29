@@ -4,7 +4,7 @@ export { finishCommands, mshCommand, talkCommands, type TalkCommands, type Finis
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, QuestionDetail, TimedEvent } from "./events.js";
-export { assertValidGraphName, graphName, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
+export { assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
 export { activeToken, deriveState, depOutputs, hasCurrentLog, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
 export { replaceFile } from "./atomic-file.js";
 export { EventReader } from "./journal.js";
@@ -95,11 +95,12 @@ export {
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
 export { stateHome } from "./state-home.js";
-export { missingSkills, skillLines, type TaskSkill } from "./skills.js";
+export { missingSkills, skillLines, type SkillUser, type TaskSkill } from "./skills.js";
 export { NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, type SkillContents } from "./skill-files.js";
 export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
 export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, noteDraft, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
-export { listProjects, projectsOf, removeProject, saveProject, type Project } from "./projects.js";
+export { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, type Project } from "./projects.js";
+export { listWorks, missingWork, moveWork, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf, type Work } from "./works.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).

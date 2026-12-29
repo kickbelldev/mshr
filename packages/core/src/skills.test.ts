@@ -76,7 +76,7 @@ describe("skills on a node", () => {
   it("refuses an edit that needs a skill this computer does not have", () => {
     bring("paint");
     plan({ a: { agent: "A" } });
-    expect(missingSkills(store.root, { a: { agent: "x", skills: ["paint", "sing"] } })).toMatchObject([{ node: "a", message: expect.stringContaining("skill sing is not on this computer") }]);
+    expect(missingSkills(store, { a: { agent: "x", skills: ["paint", "sing"] } })).toMatchObject([{ node: "a", message: expect.stringContaining("skill sing is not on this computer") }]);
     expect(() => applyEdits(store, [{ op: "add", id: "b", node: { agent: "B", skills: ["sing"] } }])).toThrow(/sing is not on this computer/);
     applyEdits(store, [{ op: "add", id: "b", node: { agent: "B", skills: ["paint"] } }]);
     removeSkill("paint");

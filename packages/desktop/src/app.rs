@@ -18,12 +18,13 @@ use crate::{
     graph::{Pan, Zoom},
     input::{Input, Submitted},
     parts::{STOP, button, plain},
-    scene::{Ask, AskKind, Changes, Command, Map, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
+    project::Editor,
+    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
+    skills::Shelf,
     tabs::Tab,
     task::{self, Sight},
     theme::{SANS, Theme, mix},
-    skills::Shelf,
-    works,
+    works::{self, Moving},
 };
 
 /// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
@@ -51,7 +52,13 @@ pub struct Desk {
     pub works: Works,
     pub composer: Composer,
     pub shelf: Shelf,
+    /// 만들거나 고치는 프로젝트. 다른 화면 위에 뜬다.
+    pub editor: Option<Editor>,
+    pub menu: Option<Moving>,
+    pub moved: Option<Moved>,
     pub chats: HashMap<SharedString, Entity<Input>>,
+    /// 다른 곳에서 아직 도는데도 가져오기로 한 일
+    pub taking: Option<SharedString>,
     /// 고른 탭. 무엇을 보일지는 tab_of가 정한다.
     pub tab: Tab,
     pub chat_scroll: ScrollHandle,
@@ -92,7 +99,11 @@ impl Desk {
             works: Works::default(),
             composer: Composer::new(window, cx),
             shelf: Shelf::new(window, cx),
+            editor: None,
+            menu: None,
+            moved: None,
             chats: HashMap::new(),
+            taking: None,
             tab: Tab::Map,
             chat_scroll: ScrollHandle::new(),
             changes: None,
@@ -131,6 +142,11 @@ impl Desk {
                     Output::Reading(reading) => this.opened(reading, cx),
                     Output::Gathering(gathering) => this.looked(gathering, cx),
                     Output::Shelved(shelved) => this.shelved(shelved, cx),
+                    Output::Saved(id) => this.saved(id, window, cx),
+                    Output::Moved(moved) => {
+                        this.moved = Some(moved);
+                        cx.notify();
+                    }
                 });
                 if done.is_err() {
                     return;
@@ -143,6 +159,18 @@ impl Desk {
             .ok();
         });
         Ok(())
+    }
+
+    /// 요청, 스킬, 프로젝트 화면이 아니라 고른 일을 보고 있는가.
+    pub fn on_work(&self) -> bool {
+        !self.composing() && !self.shelf.open && self.editor.is_none()
+    }
+
+    pub fn show_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.moved = None;
+        self.leave_shelf(window, cx);
+        self.leave_composer(window, cx);
     }
 
     pub fn send(&mut self, command: Command) {
@@ -171,12 +199,16 @@ impl Desk {
             self.measured.clear();
             self.note = None;
             self.tab = Tab::Map;
+            self.taking = None;
             // 답할 것이 있으면 그 카드부터 보인다.
             self.reveal = scene.map.as_ref().and_then(|map| map.asks.iter().find_map(|ask| ask.id.clone()));
         }
         self.look.work = scene.request.as_ref().map(|request| request.key.clone()).unwrap_or_default();
         if let Some(request) = &scene.request {
-            self.open_chat(request, window, cx);
+            self.open_chat(&request.key, window, cx);
+        }
+        if let Some(join) = &scene.join {
+            self.open_chat(&join.key, window, cx);
         }
         // 새로 고른 카드가 오른쪽에 뜨는 판에 가리면 비켜서 보인다. 판이 뜨는 지금에야 얼마나 가리는지 안다.
         let picked = |scene: &Scene| Some(scene.map.as_ref()?.detail.as_ref()?.row.id.clone());
@@ -214,6 +246,11 @@ impl Desk {
         }
         self.scene = Some(scene);
         cx.notify();
+    }
+
+    /// 이 열쇠의 일을 앱 밖에서 하다가 여기서 이어 하려는 참인가.
+    pub fn joining(&self, key: &SharedString) -> Option<&Join> {
+        self.scene.as_ref()?.join.as_ref().filter(|join| join.key == *key)
     }
 
     fn draft(&self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) -> Draft {
@@ -342,7 +379,16 @@ impl Desk {
                     .flex_col()
                     .min_w_0()
                     .child(div().min_w_0().truncate().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
-                    .child(div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(theme.muted).child(scene.caption.clone())),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(10.))
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(theme.muted)
+                            .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx)))
+                            .child(div().min_w_0().truncate().child(scene.caption.clone())),
+                    ),
             )
             .children(self.tabs(scene, theme, cx))
             .child(div().flex().flex_1().items_center().justify_end().gap(px(10.))
@@ -387,7 +433,7 @@ impl Desk {
     }
 
     fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
+        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(self.moved.as_ref().map(|moved| self.moved_note(moved, theme, cx))).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
             div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
         }));
         let page = div().relative().flex_1().min_h_0();
@@ -402,22 +448,22 @@ impl Desk {
                 self.changes = changes;
                 page.children(code)
             }
-            (Tab::Map, Some(map)) => page.child(self.map(map, request, width, theme, cx)),
+            (Tab::Map, Some(map)) => page.child(self.map(map, request, scene.join.as_ref(), width, theme, cx)),
             _ if request.is_none() && scene.map.is_none() => {
                 page.child(div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(scene.message.clone().unwrap_or_else(|| "No graph yet.".into())))
             }
             (_, map) => {
                 let messages = map.as_ref().map_or(&[][..], |map| &map.messages);
-                page.child(self.chat(request, messages, theme, cx)).children(request.and_then(|request| self.dock(None, Some(request), theme, cx))).children(self.notice(theme, cx))
+                page.child(self.chat(request, messages, theme, cx)).children(self.dock(None, request, scene.join.as_ref(), theme, cx)).children(self.notice(theme, cx))
             }
         })
     }
 
     /// 지도 탭: 지도와 그 위에 떠 있는 것들.
-    fn map(&mut self, map: &Map, request: Option<&Request>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn map(&mut self, map: &Map, request: Option<&Request>, join: Option<&Join>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let panel = map.detail.as_ref().map(|detail| self.task_panel(detail, theme, cx).into_any_element());
         let covered = if panel.is_some() { task::WIDTH } else { 0. };
-        let dock = self.dock(Some(map), request, theme, cx);
+        let dock = self.dock(Some(map), request, join, theme, cx);
         let below = if dock.is_some() { self.dock_height + dock::GAP } else { 0. };
         // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
         let graph = self.graph(map, width, [covered, below], theme, cx);
@@ -428,18 +474,18 @@ impl Desk {
 }
 
 /// 단추 위에 잠시 뜨는 설명.
-pub struct Hint(&'static str);
+pub struct Hint(SharedString);
 
 impl Hint {
-    pub fn view(text: &'static str, cx: &mut gpui::App) -> gpui::AnyView {
-        cx.new(|_| Self(text)).into()
+    pub fn view(text: impl Into<SharedString>, cx: &mut gpui::App) -> gpui::AnyView {
+        cx.new(|_| Self(text.into())).into()
     }
 }
 
 impl Render for Hint {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window.appearance());
-        div().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(theme.ink).text_color(theme.panel).font_family(SANS).text_size(px(12.)).child(self.0)
+        div().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(theme.ink).text_color(theme.panel).font_family(SANS).text_size(px(12.)).child(self.0.clone())
     }
 }
 
@@ -469,6 +515,12 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if this.menu.take().is_some() {
+                    return cx.notify();
+                }
+                if this.editor.is_some() {
+                    return this.leave_project(window, cx);
+                }
                 if this.shelf.open {
                     return this.leave_shelf(window, cx);
                 }
@@ -500,10 +552,15 @@ impl Render for Desk {
         let scene = self.scene.take();
         let frame = frame.child(self.sidebar(&works, &theme, cx));
         self.works = works.clone();
-        let frame = if self.shelf.open {
+        let page = || div().flex().flex_col().flex_1().min_w_0().h_full();
+        let frame = if let Some(editor) = self.editor.take() {
+            let frame = frame.child(page().child(self.project_page(&editor, &works, &theme, cx)));
+            self.editor = Some(editor);
+            frame
+        } else if self.shelf.open {
             frame.child(self.shelf_page(&works, &theme, cx))
         } else if self.composing() {
-            frame.child(div().flex().flex_col().flex_1().min_w_0().h_full().child(self.composer(&works, &theme, cx)))
+            frame.child(page().child(self.composer(&works, &theme, cx)))
         } else {
             match &scene {
                 Some(scene) => frame.child(self.view(scene, width, &theme, window, cx)),
@@ -511,6 +568,6 @@ impl Render for Desk {
             }
         };
         self.scene = scene;
-        frame
+        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx)))
     }
 }
