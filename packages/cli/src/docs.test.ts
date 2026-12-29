@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), "utf8");
-const DOCS = ["README.md", "README.ko.md", "docs/README.md", "docs/graph-file.md", "docs/plugins.md", "docs/releasing.md", "examples/README.md", "packages/cli/README.md"];
+/** 영어(`X.md`)와 한국어(`X.ko.md`)가 같은 내용인 문서. */
+const TRANSLATED = ["README", "docs/graph-file", "docs/plugins", "examples/README"];
+const DOCS = [...TRANSLATED.flatMap((name) => [`${name}.md`, `${name}.ko.md`]), "docs/README.md", "docs/README.ko.md", "docs/how-it-works.md", "docs/releasing.md", "packages/cli/README.md"];
 
 const env: NodeJS.ProcessEnv = { ...process.env };
 for (const name of ["MSHR_ROOT", "MSHR_GRAPH", "NODE_TEST_CONTEXT"]) delete env[name];
@@ -51,6 +53,15 @@ describe("docs for newcomers", () => {
       .map((match) => (match[1] ?? match[2])!)
       .filter((link) => !/^[a-z]+:/.test(link));
     expect(links.filter((link) => !existsSync(join(root, dirname(path), link)))).toEqual([]);
+  });
+
+  // 한쪽에만 항목을 더하거나 빼면 걸린다. 표는 첫 칸의 코드(필드 이름, 파일, 명령)가 같아야 한다.
+  it.each(TRANSLATED)("%s.md and its Korean version have the same outline", (name) => {
+    const outline = (path: string) => read(path).split("\n").flatMap((line) => {
+      const row = /^\| (`[^|]*`) \|/.exec(line);
+      return row ? [row[1]!] : /^(#+ |```\w*|- |\d\. |\|)/.exec(line)?.[1] ?? [];
+    });
+    expect(outline(`${name}.ko.md`)).toEqual(outline(`${name}.md`));
   });
 
   it.each([

@@ -1,62 +1,64 @@
-# 데스크톱 앱 플러그인
+# Desktop app plugins
 
-mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인으로, `plugin-antigravity/`를 Antigravity 플러그인으로 배포한다. 설치하면 바로 쓸 수 있게 필요한 것을 모두 담는다.
+English · [한국어](plugins.ko.md)
 
-| 들어 있는 것 | 하는 일 | 쓰는 앱 |
+mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, and `plugin-antigravity/` as the Antigravity plugin. Each contains everything it needs, so it works as soon as you install it. For the install commands, see the [README](../README.md#install).
+
+| Contents | What it does | Used by |
 | --- | --- | --- |
-| `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
-| `skills/` | 그래프 실행·위임 지침(run-task-graph)과 기존 그래프 점검 지침(inspect-task-graph) | 전부 |
-| `agents/mshr-step.md` | `@mshr/claude-code`의 `plugin.agents()`에서 생성되는 서브에이전트 정의 (`--subagent mshr:mshr-step`) | Claude Code |
-| `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 실행 중에는 2초·대기 중에는 10초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 (`hooks/latest.ts`는 `packages/core/src/latest.ts` 사본) | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |
-| `msh mcp` (Claude는 plugin.json의 `mcpServers`, Codex는 `.mcp.json`) | 얇은 로컬 MCP 서버. `msh` 도구(아무 msh 명령), `mshr_map` 도구(실행 지도 화면을 띄우고 상태 글을 돌려줌), 화면만 부르는 `mshr_map_data`(지도 데이터) | 셸 없는 앱, 화면을 그리는 앱 |
-| `.claude-plugin/plugin.json` | Claude 매니페스트 | Claude |
-| `.codex-plugin/plugin.json` | Codex/ChatGPT 매니페스트 | Codex, ChatGPT |
+| `bin/msh`, `lib/msh.mjs` | msh, with packages/cli bundled into one file (needs only Node.js 24+). Claude Code puts `bin/` on PATH so it works right away. Claude and Codex/ChatGPT both start the MCP server with `bin/msh mcp` | All |
+| `skills/` | Instructions for running and delegating a graph (run-task-graph) and for inspecting an existing one (inspect-task-graph) | All |
+| `agents/mshr-step.md` | Subagent definition generated from `plugin.agents()` in `@mshr/claude-code` (`--subagent mshr:mshr-step`) | Claude Code |
+| `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **The mshr panel**: shows the state of the graph's nodes beside the conversation. It opens when the agent calls msh, and refreshes every 2 seconds while something is running and every 10 seconds while waiting. `/mshr-pane` opens it again. To choose which graph to show, it doesn't parse shell commands; it follows the actual calls that msh records for each session (`msh last`). `hooks/latest.ts` is a copy of `packages/core/src/latest.ts` | Claude Code (desktop app, VS Code, wide terminals, mobile) |
+| `msh mcp` (`mcpServers` in plugin.json for Claude, `.mcp.json` for Codex) | A thin local MCP server. It has the `msh` tool (any msh command), the `mshr_map` tool (opens the run map and returns the status as text) and `mshr_map_data` (map data, called only by the view) | Apps without a shell, apps that render views |
+| `.claude-plugin/plugin.json` | Claude manifest | Claude |
+| `.codex-plugin/plugin.json` | Codex/ChatGPT manifest | Codex, ChatGPT |
 
-### Antigravity 플러그인 (`plugin-antigravity/`)
+### Antigravity plugin (`plugin-antigravity/`)
 
-Claude Code와 Antigravity는 둘 다 플러그인의 `agents/*.md`를 서브에이전트로 읽지만 형식이 다르다 (Antigravity는 `tools` 허용 목록에 자기 도구 이름을 쓰고 `mainAgent`, `model: flash|pro`를 둔다). 한 폴더에 두면 서로 상대의 정의를 고장 난 에이전트로 읽으므로 폴더를 나눴다. 커넥터가 `ClientConnector.plugin.dir`로 자기 폴더를 밝히고, 번들러가 폴더마다 `agents/`를 만든다.
+Claude Code and Antigravity both read a plugin's `agents/*.md` as subagents, but the formats differ: Antigravity uses its own tool names in the `tools` allowlist and has `mainAgent` and `model: flash|pro`. In one folder, each app would read the other's definitions as broken agents, so the folders are separate. A connector names its folder in `ClientConnector.plugin.dir`, and the bundler creates `agents/` in each one.
 
-| 들어 있는 것 | 출처 |
+| Contents | Source |
 | --- | --- |
-| `.antigravity-plugin/plugin.json` | 손으로 쓴 매니페스트 (version만 번들러가 맞춘다) |
-| `mcp_config.json` | `node ${PLUGIN_ROOT}/lib/msh.mjs mcp` (Antigravity는 `command: "node"`면 내장 Node로 띄운다) |
-| `agents/mshr-step{,-fast,-deep}.md` | `@mshr/antigravity`의 `plugin.agents()` (`msh connect antigravity`와 같은 내용). 리드가 `--subagent`에 목록의 이름을 지정하면 그 정의와 모델을 그대로 쓴다 |
-| `skills/` | 저장소의 두 그래프 스킬과 부록 |
-| `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | `plugin/`의 사본 (`scripts/plugin-agents.mjs`의 `MIRRORED`) |
+| `.antigravity-plugin/plugin.json` | A handwritten manifest (the bundler only updates version) |
+| `mcp_config.json` | `node ${PLUGIN_ROOT}/lib/msh.mjs mcp` (with `command: "node"`, Antigravity uses its built-in Node) |
+| `agents/mshr-step{,-fast,-deep}.md` | `plugin.agents()` in `@mshr/antigravity`, the same content as `msh connect antigravity`. If the lead passes one of these names to `--subagent`, that definition and its model are used as they are |
+| `skills/` | The repository's two graph skills and their references |
+| `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | Copies from `plugin/` (`MIRRORED` in `scripts/plugin-agents.mjs`) |
 
-설치: `agy plugin install ./plugin-antigravity` (`agy plugin validate ./plugin-antigravity --strict`로 먼저 검사). 앱에서는 Customizations > Marketplace. GitHub 하위 폴더 주소로 바로 설치되는지는 문서에 없다.
+To install it, run `agy plugin install ./plugin-antigravity`. You can check it first with `agy plugin validate ./plugin-antigravity --strict`. In the app, go to Customizations > Marketplace. Antigravity's documentation doesn't say whether you can install directly from the address of a GitHub subfolder.
 
-마켓플레이스 파일은 저장소 루트에 있다: `.claude-plugin/marketplace.json`(Claude), `.agents/plugins/marketplace.json`(Codex).
+The marketplace files are at the root of the repository: `.claude-plugin/marketplace.json` for Claude and `.agents/plugins/marketplace.json` for Codex.
 
-Claude Code·Codex·Antigravity에서는 `--subagent <type>`으로 전체 작업에 한 종류를 쓰거나 `--subagent fast=quick,deep=expert,default=regular`에 세션의 에이전트 이름을 넣어 등급별로 고른다. 빠진 등급은 default 항목을 거쳐 프로젝트·내장 에이전트로 대체한다. T3 Code에서는 `--provider <id>`로 자식 스레드의 인스턴스를 고른다.
+In Claude Code, Codex and Antigravity, `--subagent <type>` uses one kind of subagent for all the work. To choose by tier, give the names of agents available in the session: `--subagent fast=quick,deep=expert,default=regular`. A tier you leave out falls back to the default entry, then to a project or built-in agent. In T3 Code, `--provider <id>` chooses the instance for child threads.
 
-## 화면은 어디에 뜨나
+## Where the views appear
 
-- **Claude Code**: 플러그인 패널(`hooks/pane.tsx`)이 사이드 패널로 뜬다. 터미널은 144칸 이상일 때 스스로 열리고, 좁으면 `/mshr-pane`으로 연다.
-- **Claude 데스크톱·웹 채팅**: `mshr_map`의 MCP Apps 화면이 대화 안에 뜨고, "Side panel" 버튼으로 사이드 패널(전체 화면 모드)로 옮긴다.
-- **ChatGPT**: 같은 화면에 `entrypoints: [{ type: "global" }]`를 달아 사이드바 앱으로 뜨게 했다 (Plugin Extensions). 로컬 stdio 서버로 뜨는지는 아직 확인하지 못했다.
-- **Antigravity 앱 (v2.34+)**: `mshr_map`에 `_meta["com.google.antigravity/ui"].entrypoints`로 `aux_pane`(대화 옆 패널, 에이전트가 다시 부르면 열린 탭을 갱신)과 `global`(왼쪽 Plugins의 전체 화면)을 단다. Antigravity CLI·IDE는 화면 없이 상태 글만 쓴다.
-- **Codex 앱**: MCP Apps 렌더링이 버전에 따라 안 된다는 보고가 있다 (openai/codex#21019). 화면이 안 떠도 `mshr_map`은 상태를 텍스트로 돌려준다.
-- **지도 데이터 전달**: ChatGPT·Codex의 MCP Apps 브리지는 화면에 넘기는 도구 결과에서 `_meta`를 버린다. 그래서 `mshr_map`은 상태 글과 볼 대상(프로젝트·그래프)만 돌려주고, 화면이 앱 전용 도구 `mshr_map_data`(`_meta.ui.visibility: ["app"]`, `openai/visibility: private`)를 직접 불러 `structuredContent.map`으로 지도 데이터를 받는다. 호스트마다 길이 다르지 않게 Claude에서도 같은 길을 쓴다. 볼 그래프가 없는지(msh 종료 코드 2)는 두 도구가 같은 기준으로 가리고, 화면이 도구를 부르지 못하면 그 이유와 `mshr_map`의 상태 글을 대신 보인다.
-- **화면 주소**: ChatGPT·Codex는 화면 HTML을 주소(`ui://…`)로 캐시해 플러그인을 다시 설치해도 옛 화면을 띄운다. 그래서 주소에 화면 코드의 해시를 넣는다(`ui://mshr/map-<해시>.html`). 이전 버전의 해시 주소와 해시 없는 옛 주소 `ui://mshr/map.html`도 `isMapViewUri`로 받아 지금 화면을 돌려준다.
+- **Claude Code**: the plugin panel (`hooks/pane.tsx`) opens as a side panel. In a terminal it opens by itself at 144 columns or wider; in a narrower one, open it with `/mshr-pane`.
+- **Claude desktop and web chat**: the MCP Apps view from `mshr_map` appears in the conversation. Its "Side panel" button moves it to the side panel (fullscreen mode).
+- **ChatGPT**: the same view declares `entrypoints: [{ type: "global" }]` so that it appears as a sidebar app (Plugin Extensions). We have not yet confirmed that this works with a local stdio server.
+- **Antigravity app (v2.34+)**: `mshr_map` declares two entrypoints in `_meta["com.google.antigravity/ui"].entrypoints`: `aux_pane`, a panel beside the conversation whose open tab is updated when the agent calls the tool again, and `global`, a full view under Plugins on the left. The Antigravity CLI and IDE have no view and use only the status text.
+- **Codex app**: there are reports that MCP Apps rendering doesn't work in some versions (openai/codex#21019). Even when the view doesn't appear, `mshr_map` returns the status as text.
+- **How map data gets to the view**: the MCP Apps bridge in ChatGPT and Codex drops `_meta` from the tool results it passes to a view. So `mshr_map` returns only the status text and what to show (project and graph), and the view gets the map data from `structuredContent.map` by calling the app-only tool `mshr_map_data` itself (`_meta.ui.visibility: ["app"]`, `openai/visibility: private`). Claude uses the same path, so that hosts don't differ. Both tools use the same test for whether there is a graph to show (msh exit code 2). If the view can't call the tool, it shows the reason and the status text from `mshr_map` instead.
+- **View address**: ChatGPT and Codex cache a view's HTML by its address (`ui://…`), so they would show the old view even after you reinstall the plugin. The address therefore contains a hash of the view's code (`ui://mshr/map-<hash>.html`). `isMapViewUri` also accepts addresses with an older hash and the old address without one, `ui://mshr/map.html`, and returns the current view.
 
-화면은 `msh map`의 HTML을 그대로 그린다. 사이드바처럼 프로젝트 없이 열리면 최근에 msh를 쓴 프로젝트(`MSHR_STATE_DIR` > `$XDG_STATE_HOME/mshr` > `~/.local/state/mshr/projects.json`, 읽기 전용 명령 외의 msh 명령이 성공할 때마다 기록)를 보여 주고, 위쪽 목록에서 다른 프로젝트로 바꿀 수 있다. 실행 중인 노드가 있으면 3초(`live`), 대기·미실행 노드가 있으면 10초(`open`, 첫 프로젝트가 아직 없을 때는 5초)마다 `mshr_map_data`를 다시 불러 갱신한다.
+The view renders the same HTML as `msh map`. When it opens without a project, as in a sidebar, it shows the project where msh was used most recently, and you can switch to another from the list at the top. Every msh command that succeeds, except read-only ones, records its project in `projects.json`. That file is in `$MSHR_STATE_DIR` if set, otherwise `$XDG_STATE_HOME/mshr`, otherwise `~/.local/state/mshr`. The view refreshes by calling `mshr_map_data` every 3 seconds while a node is running (`live`), and every 10 seconds while nodes are waiting or haven't run (`open`; every 5 seconds if there is no first project yet).
 
-## 고친 뒤 플러그인에 반영하기
+## Updating the plugins after a change
 
-`plugin/lib/msh.mjs`, `plugin/skills/`, `plugin/agents/`, `plugin/hooks/{headline,latest,phase}.ts`, 세 매니페스트의 `version`, 그리고 `plugin-antigravity/`의 `agents/`, `skills/`, `lib/`, `bin/`, `assets/`는 생성물이다. CLI나 스킬, 커넥터 서브에이전트를 바꿨으면:
+These are generated: `plugin/lib/msh.mjs`, `plugin/skills/`, `plugin/agents/`, `plugin/hooks/{headline,latest,phase}.ts`, the `version` in all three manifests, and `agents/`, `skills/`, `lib/`, `bin/` and `assets/` in `plugin-antigravity/`. After changing the CLI, a skill or a connector's subagents, run:
 
 ```sh
-pnpm verify                   # 빌드 → 번들(plugin/lib/msh.mjs, plugin/skills/, plugin/agents/, hooks/{headline,latest,phase}.ts, version) → 테스트
-pnpm typecheck                # 패키지·UI 앱 타입 검사
-claude plugin test plugin     # 패널 테스트
+pnpm verify                   # build → bundle (plugin/lib/msh.mjs, plugin/skills/, plugin/agents/, hooks/{headline,latest,phase}.ts, version) → test
+pnpm typecheck                # type check the packages and the UI app
+claude plugin test plugin     # panel tests
 claude plugin validate plugin
 ```
 
-`pnpm test`는 `plugin.test.ts`를 통해 번들 최신 여부(`--check`), 매니페스트 버전, 스킬 사본, `plugin/agents/`, `hooks/{headline,latest,phase}.ts`, MCP 아이콘이 소스와 일치하는지 확인한다. `pnpm release`·`pnpm release:check`도 `pnpm verify`(빌드 → 번들 → 테스트)로 시작하므로, 버전을 올린 직후에도 새 번들로 테스트한다.
+Through `plugin.test.ts`, `pnpm test` checks that the bundle is current (`--check`) and that the manifest versions, the skill copies, `plugin/agents/`, `hooks/{headline,latest,phase}.ts` and the MCP icon match their sources. `pnpm release` and `pnpm release:check` also start with `pnpm verify` (build → bundle → test), so even right after a version bump the tests run against a new bundle.
 
-## 확인한 것과 못 한 것
+## What has and hasn't been tested
 
-- 확인: Claude Code에 `--plugin-dir plugin`으로 올려 `msh`가 PATH에 잡히고, MCP 서버가 붙고 `mshr_map`이 응답하는 것. 패널 훅이 로드되는 것과 패널 테스트(네 화면 종류). 지도 화면을 가짜 호스트에 띄워 초기화, 테마, 새로 고침이 도는 것.
-- MCP 설정을 둘로 나눈 이유: Claude는 `${CLAUDE_PLUGIN_ROOT}`만 펼치고 모르는 `${PLUGIN_ROOT}`가 있으면 설정을 잘못됐다고 기록한다. Codex(0.172)는 `${CLAUDE_PLUGIN_ROOT}`를 펼치지 않고 MCP 프로세스에 환경 변수도 거의 주지 않는다(직접 띄워 확인). 그래서 Claude는 `.claude-plugin/plugin.json` 안의 `mcpServers`를 쓰고(그러면 `.mcp.json`은 읽지 않는다), Codex용 `.mcp.json`은 `"cwd": "."`(플러그인 폴더)에서 `./bin/msh mcp`를 띄운다. Codex(ChatGPT 앱 26.1120)는 `.mcp.json`의 `${PLUGIN_ROOT}`를 펼치지 않고 cwd에 글자 그대로 붙여서 서버가 ENOENT로 못 떴다.
-- 아직: 실제 Claude 데스크톱·ChatGPT·Codex·Antigravity 앱에 설치해 화면이 뜨는 것. Antigravity 내장 Node가 msh가 요구하는 버전(24+)인지도 확인 전이다. Codex 앱은 떠 있는 MCP 서버의 도구 목록에서 `_meta["openai/ui"].entrypoints`를 읽어 사이드바 앱을 찾는다(앱 번들에서 확인, 원격 서버 제한은 없었다).
+- Tested: loading the plugin into Claude Code with `--plugin-dir plugin`, where `msh` is on PATH, the MCP server connects and `mshr_map` responds. The panel hook loads, and the panel tests pass (four kinds of screen). In a mock host, the run map initializes, follows the theme and refreshes.
+- Why there are two MCP configurations: Claude expands only `${CLAUDE_PLUGIN_ROOT}`, and logs the configuration as invalid if it contains `${PLUGIN_ROOT}`, which it doesn't know. Codex (0.172) doesn't expand `${CLAUDE_PLUGIN_ROOT}` and passes almost no environment variables to the MCP process (confirmed by starting it). So Claude uses `mcpServers` inside `.claude-plugin/plugin.json`, in which case it doesn't read `.mcp.json`. The `.mcp.json` for Codex starts `./bin/msh mcp` from `"cwd": "."`, the plugin folder. Codex (ChatGPT app 26.1120) didn't expand `${PLUGIN_ROOT}` in `.mcp.json` and appended it literally to cwd, so the server failed to start with ENOENT.
+- Not yet tested: installing it in the actual Claude desktop, ChatGPT, Codex and Antigravity apps and seeing the view appear. We also haven't checked whether Antigravity's built-in Node is the version msh needs (24+). The Codex app finds sidebar apps by reading `_meta["openai/ui"].entrypoints` from the tool list of a running MCP server (seen in the app bundle, with no restriction to remote servers).

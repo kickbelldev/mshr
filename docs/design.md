@@ -79,7 +79,7 @@ nodes:
 | `envInputs` | 결과에 영향을 주는 바깥 환경 변수의 이름 목록. 아래 5절 캐시 참고. |
 | `outputs` | 노드가 만드는 파일 glob. 아래 5절 캐시 참고. |
 
-그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.md)의 노드 필드 표에 있다.
+그 밖의 필드(`title`, `retries`, `fixes`, `optional`, `each`, `vars`, `result`, `when`, `planner`, `runner`, `model`, `team`, `role`, `review`, `report`)는 [그래프 파일 문서](graph-file.ko.md)의 노드 필드 표에 있다.
 
 노드 id는 `[a-z0-9][a-z0-9_-]*`(`each.from` 템플릿 노드는 `[a-z0-9{][a-z0-9_{}-]*`이며 `{이름}`을 포함한다). 그래프는 사이클이 없어야 한다.
 

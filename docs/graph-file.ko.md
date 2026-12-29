@@ -1,0 +1,103 @@
+# 그래프 파일
+
+[English](graph-file.md) · 한국어
+
+바로 돌려 볼 수 있는 예시는 [examples/](../examples/README.ko.md)에 있다.
+
+기본 파일은 프로젝트 루트의 `mshr.yaml`이다 (JSON도 된다).
+
+```yaml
+version: 1
+nodes:
+  install:
+    run: pnpm install --frozen-lockfile  # 설치 폴더가 지워져도 복원하도록 매번 확인
+  build:
+    run: pnpm build
+    needs: [install]
+    inputs: ["src/**", tsconfig.json, package.json, pnpm-lock.yaml]
+    outputs: ["dist/**"]     # test가 dist/를 읽으므로, 빌드 결과가 바뀌면 test가 다시 돈다
+  test:
+    run: pnpm test
+    needs: [build]
+    inputs: ["src/**", "test/**", package.json, pnpm-lock.yaml]
+    optional: true           # 실패해도 review가 원인을 정리할 수 있게 막지 않는다
+  review:
+    agent: 테스트 결과를 보고 실패 원인을 정리해라.
+    needs: [test]
+```
+
+## 노드 필드
+
+노드는 `run`(런타임이 셸로 실행), `agent`(에이전트에게 넘김), `approve`(사용자의 승인을 기다림) 세 종류다. 셋 중 하나만 쓴다.
+
+**기본**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `run` | 문자열 | 셸 명령. msh가 직접 실행한다. |
+| `agent` | 문자열 | 에이전트에게 줄 지시문. |
+| `approve` | 문자열 | 사용자에게 물을 말. `msh approve`나 `msh reject`로 답을 기록할 때까지 아래 노드가 기다린다. 위쪽 노드가 다시 실행되면 새로 묻는다. |
+| `title` | 문자열 | 지도·패널에 id 대신 크게 보이는 짧은 이름. 터미널(`msh status`, `msh resume`)과 서브에이전트 이름에는 id와 함께 나온다. 바꿔도 캐시를 무효화하지 않는다. |
+| `needs` | id 목록 | 먼저 끝나야 하는 노드. 진짜 의존만 적는다 (불필요한 연결은 병렬성을 줄인다). |
+| `inputs` | glob 목록 | 결과에 영향을 주는 파일. 캐시 키에 들어간다. **run 노드는 `inputs`가 있어야 캐시된다.** `needs`에만 의존하면 `inputs: []`. 테스트나 검사 노드는 읽는 소스와 테스트 파일을 적는다. agent 노드는 `inputs` 없이도 캐시되므로, 지시문이 근거로 삼는 파일(명세 등)을 적어야 그 파일을 고쳤을 때 다시 돈다. |
+| `cwd` | 경로 | 실행 폴더 (프로젝트 루트 기준). |
+| `env` | 맵 | 추가 환경 변수. 일반 `run`은 부모의 `MSHR_GRAPH`와 `MSHR_ROOT`를 물려받지 않는다. 같은 그래프를 열려면 명령에 `-C`와 `-g`를 주거나 이 두 변수를 명시한다. |
+| `envInputs` | 이름 목록 | 결과에 영향을 주는 바깥 환경 변수 (예: `[NODE_ENV, API_URL]`). 값이 바뀌면 다시 실행한다. 적지 않은 변수의 변화는 캐시가 알지 못한다. 캐시하는 명령에 `$이름`으로 쓴 변수가 빠져 있으면 `msh plan`이 경고한다. 기록에는 값 대신 해시만 남는다. |
+| `timeout` | 초 | run 노드 제한 시간. 서버, watch 모드, 네트워크처럼 멈출 수 있는 명령에 건다. |
+| `fingerprint` | `log`(기본) \| `exit` | 하위 노드 캐시에 쓸 출력 해시. `exit`는 종료 코드만 본다. 실행 시간이 찍히는 테스트처럼 출력이 매번 바뀌는 명령에 쓴다. 출력을 읽는 하위 agent 노드 앞에서는 쓰지 않는다(`msh plan`이 경고한다). |
+| `outputs` | glob 목록 | 이 노드가 만드는 파일 (예: `["dist/**"]`). 하나도 안 생기면 실패, 내용이 바뀌면 로그가 같아도 아래 노드가 다시 돌고, 캐시가 있어도 파일이 지워지거나 바뀌었으면 다시 실행한다. agent 노드에도 쓸 수 있다. |
+| `report` | 정규식 | 요약에 넣을 줄을 고른다 (예: `"PASS\|FAIL"`). 없으면 마지막 몇 줄. |
+
+**실패와 재시도**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `retries` | 숫자 | 실패하면 자동으로 다시 실행할 횟수 (기본 0, `fixes`가 있으면 2). agent 노드는 실패 요약을 피드백으로 받는다. |
+| `fixes` | id 또는 id 목록 | 이 노드(보통 검사)가 실패하면 적은 위쪽 노드를 검사 출력을 노트로 붙여 다시 돌린다. 같은 출력으로 두 번 실패하면 일찍 멈춘다. |
+| `optional` | `true` | 실패해도 아래 노드를 막지 않는다 (참고용 린트, 실패가 예상되는 테스트). |
+
+**노드 여러 개를 한 번에**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `each` | 맵 목록 | 항목마다 노드를 하나씩 만든다. 노드 id에 `{이름}`이 있어야 한다 (예: `research-{tool}`). 다른 노드의 `needs`에 `research-{tool}`을 쓰면 만들어진 노드 전부를 기다린다. |
+| `each` | `{ from: <id>, path: <위치> }` | 실행 중에 펼친다. `from` 노드의 결과(JSON) 목록에서 항목마다 노드를 만든다. 목록이 바뀌면 다시 펼치고, 그대로인 항목은 캐시를 유지한다. 객체 항목은 `{필드}`, 모든 항목은 `{item}`, `{index}`를 준다. |
+| `vars` | 맵 | 지시문, 명령, `inputs`, `needs`, `fixes` 안의 `{이름}`을 바꾼다. `{id}`는 노드 id. |
+
+`[ ]`나 `{ }` 안에서 `{이름}`이 든 값은 따옴표로 감싼다 (YAML이 맵으로 읽는다). `run` 안의 값은 셸 단어 하나로 인용되어 들어간다.
+
+**결과와 분기**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `result` | 문자열 | 이 노드가 남길 구조화된 결과(JSON)의 모양 설명. run 노드는 `$MSHR_RESULT` 파일에 JSON을 쓰고, 헤드리스 에이전트는 그렇게 하라는 안내를 받고, 대화형 에이전트는 `msh done <id> --result '<json>'`. 아래 노드는 프롬프트에서, run 노드는 `$MSHR_UPSTREAM` JSON 파일에서 본다. |
+| `when` | 조건 | 거짓이면 노드는 `skipped`. 예: `{ from: judge, path: verdict, equals: needs-work }`. 비교는 `equals`, `notEquals`, `in: [...]`, 또는 생략(값이 참인지). `from`은 `needs`에 있어야 한다. 기다리던 노드가 모두 skipped면 이 노드도 skipped. |
+| `planner` | `true` | 결과가 그래프 수정안 `{ "ops": [...] }`이다 (`msh patch`와 같은 연산). 끝나면 엔진이 적용한다. 자기와 자기 위쪽 노드는 못 바꾼다. |
+
+**에이전트 노드 실행**
+
+| 필드 | 값 | 설명 |
+|---|---|---|
+| `runner` | 러너 이름 \| `host` | agent 노드를 누가 처리할지. `claude`, `codex` 또는 그래프의 `runners`에 정의한 이름이면 msh가 헤드리스 에이전트를 띄워 병렬로 돌린다. `host`면 호스트 에이전트가 `msh next`로 받는다. 생략하면 팀의 `runner`(팀이 있을 때) 또는 그래프의 `runner`(팀이 없을 때), 없으면 `host`. |
+| `model` | `fast` \| `default` \| `deep` \| 모델 이름 | agent 노드의 모델. 내장 러너는 `claude`면 fast→haiku, deep→opus, `codex`면 추론 강도 low/high로 바꾸고, 직접 정의한 러너는 `$MSHR_MODEL_TIER`·`$MSHR_MODEL`로 받는다. 리드 클라이언트의 서브에이전트(`msh next --all`)도 같은 등급을 쓴다. 바꾸면 노드를 다시 돌린다. |
+| `team` | 팀 이름 | 이 노드를 맡는 팀 (기능 단위). 그 팀 멤버가 처리한다. |
+| `role` | 역할 이름 | 필요한 역할 (frontend, backend 같은 직무). 팀이 없으면 이 역할을 가진 어느 팀 멤버든 맡는다. |
+| `review` | 역할 이름 | 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 `<id>-review` 노드를 붙인다. 자동 리뷰는 Git 검토 범위가 일치할 때만 캐시를 재사용한다. 격리된 검토나 대상을 확인할 수 없는 경우 다시 검토한다. |
+
+동적 목록에는 영문 소문자와 숫자 위주의 고유 키를 권장한다. 예를 들어 `src/a.ts`와 `src-a.ts`는 같은 ID로 바뀐다. 충돌하면 두 항목의 순번과 ID를 표시하고 확장을 멈춘다. 순서가 고정된 목록은 `{index}`를 써도 된다.
+
+## 그래프 필드
+
+| 필드 | 설명 |
+|---|---|
+| `version` | 항상 `1`. |
+| `nodes` | 노드 id → 노드 정의. |
+| `runner` | agent 노드의 기본 러너. |
+| `budget` | 헤드리스 agent 실행 상한: `{ usd, agentRuns }` (마지막 plan 이후 합계, 재시도 포함). 닿으면 새 agent 실행을 멈추고 `msh wait`가 알린다. `msh budget --usd 10`으로 올린다. 사람 없이 돌릴 때 걸어 두자. |
+| `runners` | 러너 정의. 이름 → 명령 문자열 또는 `{ command, max }`(동시 실행 상한, 기본 3). 프롬프트는 stdin과 `$MSHR_PROMPT_FILE`로 전달된다. 내장 `claude`, `codex`를 덮어쓸 수 있다. |
+| `teams` | 팀 이름 → `{ owns: [glob], runner, isolation, description }`. `owns`는 팀끼리 겹칠 수 없다. |
+| `org` | 조직 안전장치: `maxMembers`(기본 8), `maxPerTeam`(기본 4), `isolation`(`shared` 기본 \| `worktree`), `share`(worktree에 링크할 경로, 기본 `node_modules`). |
+
+## 엄격한 검사와 CI
+
+`msh plan --strict`는 알 수 없는 노드 필드를 오류로 처리한다. 기본 모드에서는 경고만 표시한다. CI에서 `msh run --foreground --strict --json`을 쓰면 `outcome`에 따라 완료는 0, 필수 작업 또는 그래프 확장 실패는 1, 배정 대기 등 미완료는 3으로 종료한다. `--strict`가 없는 `run --foreground`는 노드가 실패해도 0으로 끝난다.
