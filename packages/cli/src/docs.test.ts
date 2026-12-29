@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (path: string) => readFileSync(join(root, path), "utf8");
-const DOCS = ["README.md", "docs/README.md", "docs/graph-file.md", "docs/plugins.md", "docs/releasing.md", "examples/README.md", "packages/cli/README.md"];
+const DOCS = ["README.md", "README.ko.md", "docs/README.md", "docs/graph-file.md", "docs/plugins.md", "docs/releasing.md", "examples/README.md", "packages/cli/README.md"];
 
 const env: NodeJS.ProcessEnv = { ...process.env };
 for (const name of ["MSHR_ROOT", "MSHR_GRAPH", "NODE_TEST_CONTEXT"]) delete env[name];
@@ -53,10 +53,13 @@ describe("docs for newcomers", () => {
     expect(links.filter((link) => !existsSync(join(root, dirname(path), link)))).toEqual([]);
   });
 
-  it("starts the quickstart with a bug that the edit in the README fixes", () => {
-    const edit = /`(item\.price)`를 `([^`]+)`로 고치고/.exec(read("README.md"))!;
+  it.each([
+    ["README.md", "quickstart", /change `(item\.price)` to `([^`]+)`/],
+    ["README.ko.md", "quickstart-ko", /`(item\.price)`를 `([^`]+)`로 고치고/],
+  ])("%s fixes the bug in examples/%s", (readme, example, pattern) => {
+    const edit = pattern.exec(read(readme))!;
     inTemp((dir) => {
-      cpSync(join(root, "examples/quickstart"), dir, { recursive: true });
+      cpSync(join(root, "examples", example), dir, { recursive: true });
       expect(node(dir, ["--test"]).status).toBe(1);
       const file = join(dir, "src/cart.mjs");
       writeFileSync(file, readFileSync(file, "utf8").replace(edit[1]!, edit[2]!));

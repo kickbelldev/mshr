@@ -1,16 +1,16 @@
 # @mshr/codex
 
-[mshr](https://github.com/kickbelldev/mshr) 클라이언트 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(`/subagents`)에 스레드로 보이고, 끝날 때 직접 `msh done`을 부른다. `@mshr/cli`에 함께 들어 있어 따로 설치할 필요는 없다.
+A client connector for [mshr](https://github.com/kickbelldev/mshr) that has Codex subagents do the agent nodes. Subagents appear as threads in the Codex app and CLI (`/subagents`), and each one calls `msh done` itself when it finishes. It ships with `@mshr/cli`, so you don't need to install it separately.
 
 ```sh
-msh connect codex                        # .codex/agents/mshr_step{,_fast,_deep}.toml
-msh next --all --client codex --limit 2 --json     # 빈 슬롯 2개에 배정할 노드 + 노드마다 띄울 에이전트 종류와 메시지
+msh connect codex                        # writes .codex/agents/mshr_step{,_fast,_deep}.toml
+msh next --all --client codex --limit 2 --json     # nodes for 2 free slots, with the agent type and message for each
 ```
 
-- 모델 등급: 등급마다 사용자 정의 에이전트를 따로 둔다 (`fast` → 추론 강도 low, `deep` → high). 서브에이전트를 띄울 때 모델을 고르는 기능이 버전에 따라 막혀 있다는 보고가 있어서다.
-- `msh connect` 전에는 내장 `worker` 에이전트로 넘긴다 (등급은 `reasoning_effort` 힌트로만 전달). `--subagent <type>`을 주면 그 에이전트를 쓰며, 등급이 있으면 `reasoning_effort`도 함께 넘긴다.
-- 서브에이전트는 리드의 샌드박스와 승인 설정을 그대로 받는다. msh가 프로젝트의 `.mshr/`에 쓸 수 있어야 한다.
-- `--subagent <type>`은 모든 노드에 같은 종류를 지정한다. `--subagent fast=quick,deep=expert,default=regular`로 등급별 종류를 지정할 수 있다. 빠진 등급은 `default` 항목, 프로젝트 정의, 내장 에이전트 순서로 선택한다.
-- 리드 사용법: `msh skill clients`.
+- Model tiers: each tier has its own custom agent (`fast` → low reasoning effort, `deep` → high). This is because choosing a model when starting a subagent is reported to be blocked in some versions.
+- Before `msh connect`, nodes go to the built-in `worker` agent, and the tier is passed only as a `reasoning_effort` hint. With `--subagent <type>`, that agent is used, and `reasoning_effort` is passed too when the node has a tier.
+- Subagents inherit the lead's sandbox and approval settings. msh must be able to write to the project's `.mshr/`.
+- `--subagent <type>` uses one type for every node. `--subagent fast=quick,deep=expert,default=regular` sets a type for each tier. A tier you leave out falls back to the `default` entry, then the project's definition, then the built-in agent.
+- Guide for the lead agent: `msh skill clients`.
 
-라이선스 MIT.
+MIT license.

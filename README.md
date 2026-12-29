@@ -5,171 +5,178 @@
   </picture>
 </p>
 
-<p align="center"><b>The agent drives. The graph pulls.</b><br>에이전트는 판단하고, 작업은 그래프가 끈다.</p>
+<p align="center"><b>The agent drives. The graph pulls.</b></p>
 
-Claude Code, Codex 같은 AI 에이전트에게 여러 단계짜리 일을 맡길 때 쓰는 작업 그래프 런타임이다. 에이전트가 할 일과 순서를 파일 하나에 적으면, 명령어 `msh`가 그 순서대로 나란히 돌리고 어디까지 왔는지 화면으로 보여 준다.
+<p align="center">English · <a href="README.ko.md">한국어</a></p>
+
+mshr is a task graph runtime for multi-step work you hand to AI agents such as Claude Code and Codex. The agent writes down the steps and their order in one file. The `msh` command runs them, in parallel where it can, and shows you how far along they are.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/run-map-dark.png">
-    <img src="docs/images/run-map-light.png" alt="실행 지도: 작업 그래프와, 사용자가 답할 질문과 승인 요청" width="920">
+    <img src="docs/images/run-map-light.png" alt="The run map: a task graph, with a question and an approval waiting for the user" width="920">
   </picture>
 </p>
 
-- **기다리지 않는다.** 앞 작업이 끝난 것부터 바로 나란히 돈다. 테스트와 빌드는 msh가 직접 실행하고, 판단이 필요한 작업만 에이전트에게 넘긴다.
-- **같은 일을 두 번 하지 않는다.** 바뀐 파일과 관련된 작업만 다시 돌고, 나머지는 지난 결과를 쓴다.
-- **실패하면 고칠 사람에게 돌아간다.** 테스트가 실패하면 그 출력을 붙여 코드를 고친 에이전트에게 다시 맡긴다.
-- **물어보고 진행한다.** 에이전트의 질문과 승인 요청에 실행 지도에서 바로 답할 수 있다.
-- **일하면서 계획을 바꾼다.** 조사 결과에 따라 작업을 늘리거나, 도는 중에 그래프를 고칠 수 있다.
+## How it works
 
-혼자 금방 끝나는 일이나 명령 하나는 그냥 실행하는 편이 낫다. 단계가 서로 기대거나, 여러 에이전트가 나눠 하거나, 고치고 검사하기를 되풀이할 때 쓴다.
+1. You ask your agent for something, as you normally would. It splits the work into steps and writes a graph file, `mshr.yaml`.
+2. msh runs the graph in order. It runs commands such as tests and builds itself, and hands steps that need judgment, such as investigating, editing and reviewing, to an agent.
+3. You follow progress on the run map, and answer questions and approval requests there.
 
-> 상태: 0.x. 그래프 파일 형식과 명령은 1.0 전까지 바뀔 수 있다.
+What you get:
 
-## 설치
+- **No idle waiting.** Steps that don't depend on each other run side by side, and the next step starts as soon as the ones it needs are done.
+- **No repeated work.** Only steps affected by a changed file run again. The rest reuse their last result.
+- **Failures go back to whoever can fix them.** When a test fails, its output goes back to the agent that changed the code.
+- **An agent for each step.** Have Claude Code implement and Codex review, or use a lighter model just for the easy steps.
+- **Plans that change along the way.** Add steps based on what an investigation finds, or edit the graph while it runs.
 
-Node.js 24 이상이 필요하다 (`node --version`으로 확인). 쓰는 앱에 맞는 것 하나만 고르면 된다. 플러그인에는 msh와 사용법이 함께 들어 있다.
+mshr fits work where steps depend on each other, several agents share the job, or you go back and forth between fixing and checking. For a quick task or a single command, just run it directly.
 
-**Claude Code**: 대화창에 입력한다. 대화 옆에 그래프 상태 패널도 뜬다.
+> Status: 0.x. The graph file format and the commands may change before 1.0.
+
+## Install
+
+You need Node.js 24 or later (check with `node --version`). Automated tests run on macOS and Linux; Windows is untested. msh has no account or API key of its own. The agent you already use does the agent steps, and they count toward your usage there.
+
+Pick the one that matches your app. The plugins include both msh and the instructions that teach the agent to use it.
+
+**Claude Code**: type these in the chat. You also get a panel beside the conversation that shows the state of the graph.
 
 ```
 /plugin marketplace add kickbelldev/mshr
 /plugin install mshr@mshr
 ```
 
-**Codex, ChatGPT 데스크톱**: 터미널에서 실행한다.
+**Codex and ChatGPT desktop**: run these in a terminal.
 
 ```sh
 codex plugin marketplace add kickbelldev/mshr
 codex plugin add mshr@mshr
 ```
 
-**Antigravity**: 저장소를 받아 폴더를 설치한다.
+**Antigravity**: clone the repository and install the folder.
 
 ```sh
 git clone https://github.com/kickbelldev/mshr
 agy plugin install ./mshr/plugin-antigravity
 ```
 
-**터미널에서 직접, 또는 Cursor 같은 다른 에이전트**: npm으로 설치한다.
+**In a terminal, or with another agent such as Cursor**: install from npm.
 
 ```sh
-npm install -g @mshr/cli     # 또는 pnpm add -g @mshr/cli
+npm install -g @mshr/cli     # or pnpm add -g @mshr/cli
 msh --version
 ```
 
-설치 없이 한 번만 써 볼 때는 `npx @mshr/cli --help`.
+To try it once without installing, run `npx @mshr/cli --help`.
 
-다른 에이전트에게는 프로젝트에서 `msh skill >> AGENTS.md`처럼 규칙 파일에 사용법을 넣어 준다. 앱별 자세한 내용은 [플러그인 문서](docs/plugins.md), T3 Code는 `msh connect t3code`를 본다.
+To teach another agent how to use mshr, add the instructions to its rules file from your project, for example `msh skill >> AGENTS.md`. The [plugin docs](docs/plugins.md) (in Korean) cover each app in detail. For T3 Code, see `msh connect t3code`.
 
-설치한 뒤에는 새 대화를 열고 평소처럼 말하면 된다. 에이전트가 그래프를 쓰고 실행한다.
+Once it is installed, open a new conversation and ask as usual. The agent writes the graph and runs it.
 
-> 로그인 오류를 고쳐 줘. 원인 조사, 수정, 테스트, 리뷰를 mshr로 나눠서 진행해.
+> Fix the login error. Use mshr to split it into finding the cause, fixing it, testing and review.
 
-## 처음 해 보기
+## Try it
 
-[examples/quickstart](examples/quickstart)는 버그가 하나 있는 작은 장바구니 코드다. 고치기 → 문법 검사와 테스트 → 승인 순서로 그래프가 이미 짜여 있다.
+[examples/quickstart](examples/quickstart) is a tiny shopping cart with one bug. Its graph is already written: fix the code, run a syntax check and the tests, then ask for approval.
 
 ```sh
-git clone https://github.com/kickbelldev/mshr   # 이미 받았으면 건너뛴다
+git clone https://github.com/kickbelldev/mshr   # skip this if you already have it
 cp -R mshr/examples/quickstart msh-quickstart
 cd msh-quickstart
 ```
 
-**에이전트와 함께**: 이 폴더에서 Claude Code나 Codex를 열고 "mshr.yaml을 mshr로 실행해 줘"라고 한다. 에이전트가 코드를 고치고, 검사가 통과하면 승인할지 묻는다.
+**With an agent**: open Claude Code or Codex in this folder and say "Run mshr.yaml with mshr". The agent fixes the code and, once the checks pass, asks for your approval.
 
-**터미널에서 직접** 에이전트 역할을 해 보면 안에서 무슨 일이 일어나는지 알 수 있다. npm으로 설치한 `msh`를 쓴다.
+**By hand in a terminal**: play the agent yourself to see what happens underneath. This uses the `msh` you installed from npm.
 
 ```sh
-msh plan     # mshr.yaml을 검사하고 불러온다
-msh run      # 뒤에서 시작하고 바로 돌아온다
-msh wait     # 내가 나설 일이 생길 때까지 기다린다
-msh next     # "합계 계산 고치기"를 받는다. 끝낼 때 쓸 명령도 함께 나온다
+msh plan     # check mshr.yaml and load it
+msh run      # start in the background and return right away
+msh wait     # wait until there is something for you to do
+msh next     # take "Fix the cart total"; it also prints the command to finish with
 ```
 
-`src/cart.mjs`에서 `item.price`를 `item.price * item.count`로 고치고, `msh next`가 알려 준 `msh done fix --claim …` 명령에 한 일을 적어 실행한다. 고치지 않고 끝내면 테스트가 실패해 `fix`가 다시 돌아온다.
+In `src/cart.mjs`, change `item.price` to `item.price * item.count`. Then run the `msh done fix --claim …` command that `msh next` printed, with a short summary of what you did. If you finish without fixing the code, the test fails and `fix` comes back to you.
 
 ```sh
-msh wait                 # 문법 검사와 테스트가 돌고, 승인을 기다린다
-msh map --serve --open   # 브라우저에서 그래프를 보고 Approve를 누른다. Ctrl-C로 닫는다
+msh wait                 # the syntax check and tests run, then it waits for approval
+msh map --serve --open   # see the graph in your browser and press Approve; Ctrl-C closes it
 msh wait                 # all nodes finished
-msh run && msh wait      # 바뀐 것이 없으니 넷 다 cached로 끝난다
+msh run && msh wait      # nothing changed, so all four finish as cached
 ```
 
-다른 모양의 그래프는 [예시 모음](examples/README.md)에 있다.
+There are graphs of other shapes in the [examples](examples/README.md) (in Korean).
 
-## 그래프 파일
+## The graph file
 
-프로젝트 루트의 `mshr.yaml`에 적는다. 노드는 세 종류다.
+The graph lives in `mshr.yaml` at the root of your project. The agent usually writes it, but you can write or edit it too. Each step is a node, and there are three kinds.
 
 ```yaml
 version: 1
 nodes:
   build:
-    run: npm run build            # run: msh가 직접 실행한다
+    run: npm run build            # run: msh runs it directly
     inputs: ["src/**", package.json]
   review:
-    agent: 바뀐 코드를 읽고 고칠 점을 찾아라.   # agent: 에이전트에게 맡긴다
+    agent: Read the changed code and list any problems.   # agent: handed to an agent
     needs: [build]
   ship:
-    approve: 배포할까요?           # approve: 사용자의 답을 기다린다
+    approve: Deploy it?           # approve: waits for the user's answer
     needs: [review]
 ```
 
-- `needs`: 먼저 끝나야 하는 노드. 서로 기대지 않는 노드는 동시에 돈다.
-- `inputs`: 결과에 영향을 주는 파일. `run` 노드는 이것을 적어야 바뀌지 않았을 때 지난 결과를 쓴다.
+- `needs`: nodes that must finish first. Nodes that don't depend on each other run at the same time.
+- `inputs`: files that affect the result. A `run` node needs this to reuse its last result when nothing changed.
 
-재시도, 조건, 실행 중에 펼치기, 팀과 예산까지 모든 필드는 [그래프 파일 문서](docs/graph-file.md)에 있다.
+The [graph file reference](docs/graph-file.md) (in Korean) lists every field, including retries, conditions, expanding nodes during a run, teams and budgets.
 
-## 자주 쓰는 명령
+## Useful commands
 
-| 명령 | 하는 일 |
+The agent calls the commands that drive the graph. These are for when you want to look or step in yourself.
+
+| Command | What it does |
 |---|---|
-| `msh status` | 노드마다 한 줄로 지금 상태 |
-| `msh map --serve --open` | 계속 갱신되는 실행 지도. 질문과 승인에 바로 답한다 |
-| `msh map --open` | 지금 상태를 HTML 한 장으로 |
-| `msh show <id> --log` | 노드 하나의 전체 출력 |
-| `msh why <id>` | 왜 다시 돌았는지, 또는 왜 지난 결과를 썼는지 |
-| `msh rerun <id> --note "..."` | 의견을 붙여 다시 맡긴다. 영향은 `msh impact --rerun <id>`로 먼저 본다 |
-| `msh stop` | 돌고 있는 것을 모두 멈춘다. `msh run`으로 이어 간다 |
-| `msh resume` | 새 대화에서 이어받을 때 볼 상황과 다음 행동 |
-| `msh doctor` | 바뀐 파일 중 `inputs`에서 빠진 것 찾기 |
-| `msh gc --dry-run` | 정리할 오래된 캐시 미리 보기. 옵션 없이 실행하면 지운다 |
+| `msh status` | Current state, one line per node |
+| `msh map --serve --open` | Live run map where you can answer questions and approvals |
+| `msh show <id> --log` | Full output of one node |
+| `msh why <id>` | Why a node ran again, or why it reused its last result |
+| `msh rerun <id> --note "..."` | Hand a node out again with your feedback. Preview the effect with `msh impact --rerun <id>` |
+| `msh stop` | Stop everything msh is running; `msh run` picks it up again. Stop subagents your agent started from its own app |
+| `msh resume` | Where things stand and what to do next, for picking work up in a new conversation |
 
-전체 목록은 `msh --help`, 하나만 볼 때는 `msh <명령> --help`. 조회 명령은 `--json`도 받는다.
+`msh --help` lists every command, and `msh <command> --help` shows just one. In a narrow window, the run map starts with [what needs your answer and the task list](docs/images/run-map-narrow.png).
 
-상태는 프로젝트의 `.mshr/`에 저장되고 git에는 올라가지 않는다. 좁은 창에서는 실행 지도가 [답할 것과 작업 목록](docs/images/run-map-narrow.png)부터 보여 준다.
+## What it stores
 
-## 더 읽기
+Run history and the cache live in `.mshr/` in your project and stay out of git. A record of recently used projects, and the last graph used in each conversation, goes in `~/.local/state/mshr/`. To clear old cache entries, preview with `msh gc --dry-run` and then run `msh gc`.
 
-- [예시 모음](examples/README.md)
-- [그래프 파일](docs/graph-file.md): 노드와 그래프의 모든 필드, CI에서 쓰기
-- [플러그인](docs/plugins.md): 앱마다 설치되는 것과 화면이 뜨는 곳
-- 에이전트가 읽는 지침: [그래프 실행](skills/run-task-graph/SKILL.md) (`msh skill`), [기존 그래프 점검](skills/inspect-task-graph/SKILL.md) (`msh skill inspect`), [서브에이전트 연동](skills/run-task-graph/references/clients.md) (`msh skill clients`), [팀 운영](skills/run-task-graph/references/teams.md) (`msh skill teams`)
-- [설계](docs/design.md)
+Commands in `run` nodes execute on your computer with your permissions. Read a graph file from someone else before you run it.
 
-## 패키지
+## Learn more
 
-| 패키지 | 설명 |
-|---|---|
-| [`@mshr/cli`](packages/cli) | `msh` 명령. 나머지는 모두 여기에 들어간다. |
-| [`@mshr/core`](packages/core) | 그래프 모델, 검증, 스케줄러, 캐시 |
-| [`@mshr/ui`](packages/ui) | 실행 지도 화면: `msh map`의 HTML과 MCP Apps 화면(Claude 사이드 패널, ChatGPT·Codex 사이드바) (cli에 포함) |
-| [`@mshr/term-cmux`](packages/term-cmux), [`@mshr/term-herdr`](packages/term-herdr), [`@mshr/term-orca`](packages/term-orca), [`@mshr/term-t3code`](packages/term-t3code) | 대화형 멤버용 터미널 어댑터 (cli에 포함). tmux는 core에 내장. |
-| [`@mshr/claude-code`](packages/claude-code), [`@mshr/codex`](packages/codex), [`@mshr/antigravity`](packages/antigravity), [`@mshr/t3code`](packages/t3code) | 클라이언트 커넥터: 리드 몫 agent 노드를 Claude Code·Codex·Antigravity 서브에이전트, T3 Code 위임 스레드로 넘긴다 (`msh next --all`, `msh connect`; cli에 포함). |
+The agent instructions are in English. The other documents are in Korean for now.
 
-## 개발
+- [Examples](examples/README.md)
+- [Graph file](docs/graph-file.md): every node and graph field, and running in CI
+- [Plugins](docs/plugins.md): what gets installed in each app and where the views appear
+- Instructions the agent reads: [running a graph](skills/run-task-graph/SKILL.md) (`msh skill`), [inspecting an existing graph](skills/inspect-task-graph/SKILL.md) (`msh skill inspect`), [working with subagents](skills/run-task-graph/references/clients.md) (`msh skill clients`), [running teams](skills/run-task-graph/references/teams.md) (`msh skill teams`)
+- [Design](docs/design.md): how it works inside, and the [packages](docs/design.md#7-언어와-패키지-구성)
+
+## Development
 
 ```sh
 git clone https://github.com/kickbelldev/mshr && cd mshr
 pnpm install --frozen-lockfile
-pnpm verify       # 빌드 → 플러그인 번들 갱신 → 테스트
+pnpm verify       # build → refresh the plugin bundles → test
 pnpm typecheck
-export PATH="$PWD/bin:$PATH"   # 저장소의 msh를 바로 쓰기
+export PATH="$PWD/bin:$PATH"   # use msh from this repository
 ```
 
-저장소 작업 규칙은 [AGENTS.md](AGENTS.md), 배포 방법은 [docs/releasing.md](docs/releasing.md), 문서 목록은 [docs/README.md](docs/README.md)에 있다.
+See [AGENTS.md](AGENTS.md) for the repository rules, [docs/releasing.md](docs/releasing.md) for releases, and [docs/README.md](docs/README.md) for a list of all documents.
 
-## 라이선스
+## License
 
 MIT

@@ -1,13 +1,13 @@
 # @mshr/term-herdr
 
-[mshr](https://github.com/kickbelldev/mshr) 멤버를 herdr(`hc` CLI) 백그라운드 터미널에 띄우는 터미널 어댑터. `@mshr/cli`에 함께 들어 있어 따로 설치할 필요는 없다.
+A terminal adapter that starts [mshr](https://github.com/kickbelldev/mshr) members in herdr (`hc` CLI) background terminals. It ships with `@mshr/cli`, so you don't need to install it separately.
 
 ```sh
 msh members up --team app --role dev --term herdr
 ```
 
-- 환경 변수: `MSHR_HERDR_BIN`(바이너리 경로, 기본 `hc`).
-- 어댑터는 자기가 만든 터미널만 다룬다.
-- `status()`는 `hc get --json`이 알려 주는 상태(`working`, `idle`, `done`, `blocked`, `error`, `finished`)를 msh 세션 상태로 바로 전달한다.
+- Environment variable: `MSHR_HERDR_BIN` (path to the binary, default `hc`).
+- The adapter touches only the terminals it created.
+- `status()` passes the state reported by `hc get --json` (`working`, `idle`, `done`, `blocked`, `error`, `finished`) straight through as the msh session state.
 
-라이선스 MIT.
+MIT license.

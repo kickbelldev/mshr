@@ -1,5 +1,5 @@
-/** 장바구니 합계. 5만 원 이상이면 배송비가 없다. */
+/** Cart total in dollars. Shipping is free from $50. */
 export function total(items) {
   const sum = items.reduce((acc, item) => acc + item.price, 0);
-  return sum >= 50_000 ? sum : sum + 3_000;
+  return sum >= 50 ? sum : sum + 5;
 }

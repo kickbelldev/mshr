@@ -14,6 +14,8 @@
 
 모듈별 책임과 불변식은 [설계 문서](docs/design.md)를 따른다. 책임이나 보장하는 동작이 바뀌면 해당 표와 설명도 갱신한다.
 
+`README.md`(영어)와 `README.ko.md`(한국어)는 같은 내용이다. 한쪽을 고치면 다른 쪽과 `examples/quickstart`, `examples/quickstart-ko`도 함께 맞춘다.
+
 ## 빌드와 검증
 
 - Node.js 24 이상과 루트 `package.json`의 pnpm 버전을 사용한다. 의존성은 `pnpm install --frozen-lockfile`로 설치한다.

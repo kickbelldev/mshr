@@ -1,4 +1,4 @@
-# 요청: 장바구니 합계 고치기
+# Request: fix the cart total
 
-같은 상품을 여러 개 담아도 합계에 하나 값만 더해진다. `items`의 `count`만큼 더해야 한다.
-배송비 규칙(합계 5만 원 이상이면 무료, 아니면 3천 원)은 그대로 둔다.
+When a cart holds several of the same item, only one of them is added to the total. Add the price once for each `count` in `items`.
+Keep the shipping rule as it is: free when the items come to $50 or more, otherwise $5.

@@ -4,7 +4,7 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| [../README.md](../README.md) | mshr 소개, 설치, 처음 해 보기, 자주 쓰는 명령 |
+| [../README.ko.md](../README.ko.md), 영어판 [../README.md](../README.md) | mshr 소개, 설치, 처음 해 보기, 자주 쓰는 명령 |
 | [graph-file.md](graph-file.md) | `mshr.yaml`의 노드·그래프 필드 전체, 엄격한 검사와 CI 종료 코드 |
 | [../examples/README.md](../examples/README.md) | 바로 돌려 볼 수 있는 예시 |
 | [design.md](design.md) | 아키텍처, 배정 상태 기계, 불변식, 엔티티 소유권, CLI, 캐시, 상태 저장 |
