@@ -10693,15 +10693,15 @@ function skillLines(skills) {
 var HOST = "host";
 var DEFAULT_RUNNER_MAX = 3;
 var TALK_RULES = ["ask", "tell", "answer", "inbox", "hand-back"].map((c) => `Bash(msh ${c}:*)`).join(",");
-var presets = (away) => ({
+var presets = (away, launch) => ({
   claude: { command: `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format json --permission-mode acceptEdits --allowedTools "${TALK_RULES}" \${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"` },
   codex: {
     // 샌드박스가 읽기는 막지 않아 스킬도 그대로 읽는다.
-    command: `codex exec --sandbox workspace-write --add-dir "${away ? "$MSHR_DIR" : "$MSHR_ROOT/.mshr"}" \${MSHR_MODEL:+-m "$MSHR_MODEL"} \${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"`
+    command: `codex exec ${launch ? "-c allow_login_shell=false " : ""}--sandbox workspace-write --add-dir "${away ? "$MSHR_DIR" : "$MSHR_ROOT/.mshr"}" \${MSHR_MODEL:+-m "$MSHR_MODEL"} \${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"`
   }
 });
-var PRESET_RUNNERS = presets(false);
-var launchOf = ({ name, command }, away) => away && command === PRESET_RUNNERS[name]?.command ? presets(true)[name].command : command;
+var PRESET_RUNNERS = presets(false, false);
+var launchOf = ({ name, command }, away) => command === PRESET_RUNNERS[name]?.command ? presets(away, true)[name].command : command;
 var CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
 function runnerName(graph, node) {
   if (node.runner)
