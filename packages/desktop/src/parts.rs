@@ -38,6 +38,7 @@ pub const FOLDER: &str = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
 pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
 pub const NEXT: &str = "m10 7 5 5-5 5";
+pub const COPY: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
 pub const CODE: &str = "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5";
 pub const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 pub const SPLIT: &str = "M4.5 5h15v14h-15zM12 5v14";
@@ -233,19 +234,6 @@ pub fn floating(theme: &Theme) -> Div {
 pub fn lifted() -> Vec<BoxShadow> {
     let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow { color: hsla(0.64, 0.13, 0.09, alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false };
     vec![shadow(1., 2., 0.05), shadow(8., 24., 0.07)]
-}
-
-pub fn chip(text: SharedString, tone: Option<Tone>, theme: &Theme) -> Div {
-    let chip = div().text_size(u(12.)).text_color(theme.muted).child(text);
-    match tone {
-        Some(tone) if loud(tone) || tone == Tone::Done => chip
-            .px(u(7.))
-            .rounded(u(5.))
-            .bg(mix(theme.tone(tone), 0.12, theme.panel))
-            .text_color(theme.tone_text(tone))
-            .font_weight(FontWeight::SEMIBOLD),
-        _ => chip,
-    }
 }
 
 /// 서식 있는 글. id는 링크를 누를 수 있게 하려고 받는다.

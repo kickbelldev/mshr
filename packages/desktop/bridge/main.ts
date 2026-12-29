@@ -12,13 +12,15 @@ import { createInterface } from "node:readline";
 import { follow, MapState } from "../../ui/app/bridge.js";
 import { type Controls, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
-import { projectRoot, type MapData } from "@mshr/core";
+import { projectRoot, Store, type MapData } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
+import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
 import { changesOf, saidOf, sheetOf, treeOf, type Changes, type Remark, type Sheet } from "./changes.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
+import { taskOf, type Source, type TaskNow } from "./task.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
 
 type Command =
@@ -40,7 +42,10 @@ type Command =
   /** 다른 자리의 스킬을 프로젝트에 넣거나 뺀다. */
   | { do: "pick"; project: string; name: string; on: boolean }
   | { do: "begin" }
-  | { do: "say"; text: string; notes: Remark[] }
+  /** 리드에게 하는 말. notes: 코드의 줄에 단 말. id: 이 태스크에 대한 말이다. */
+  | { do: "say"; text: string; notes: Remark[]; id: string | null }
+  /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
+  | { do: "mend"; id: string; fix: boolean }
   | { do: "resume" }
   | { do: "stop" }
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
@@ -54,6 +59,8 @@ type Output =
   | { desk: Desk }
   /** 보고 있는 일이 바꾼 코드. 바뀐 것이 없거나 알 수 없으면 null. */
   | { changes: Changes | null }
+  /** 고른 태스크가 하고 있는 일. 고르지 않았으면 null. */
+  | { task: TaskNow | null }
   | { sheet: Sheet }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
   | { started: { ok: boolean; note: string } }
@@ -129,6 +136,39 @@ function paint() {
   const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere(), draftOf(lead)), run: runHere()?.state, draft: draftOf(lead) });
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
+  tell();
+}
+
+let activity: { name: string; of: Activity } | undefined;
+let told = "null";
+/** 고른 태스크가 하고 있는 일을 읽어, 바뀌었으면 보낸다. */
+function tell() {
+  const node = look.picked ? map?.nodes.find((n) => n.id === look.picked!.id) : undefined;
+  const task = node ? taskOf(node, sourceOf(node.id)) : null;
+  const now = JSON.stringify(task);
+  if (now !== told) send({ task });
+  told = now;
+}
+function sourceOf(id: string): Source {
+  const lead = leadHere();
+  // 다음 계획이 같은 자리에 쓰므로 지난 실행의 로그는 남지 않는다.
+  if (map!.past) return { past: true };
+  const log = new Store(at.cwd, map!.graph ?? null).outputLog(id);
+  if (lead?.agent !== "claude") return { log, lead: lead?.agent };
+  if (activity?.name !== lead.name) activity = { name: lead.name, of: new Activity(requests.events(lead.name), lead.cwd) };
+  return { log, lead: lead.agent, steps: activity.of.of(id) };
+}
+
+/** 태스크를 가리키는 말. 리드는 id로 찾고 사용자는 제목으로 안다. */
+function named(id: string) {
+  const title = map?.nodes.find((n) => n.id === id)?.title;
+  return title && title !== id ? `"${title}" (${id})` : `"${id}"`;
+}
+/** 단추로 시킨 말. 쓴 글이 없으므로 언제 전해지는지 알린다. */
+function ask(text: string) {
+  const note = leadHere()?.state === "working" ? "The lead will get this when its turn ends." : "Sent to the lead.";
+  const answer = (ok: boolean, said: string) => send({ replied: { key: "", ok, closed: false, note: said } });
+  requests.say(at.graph, text).then(() => answer(true, note), (e: Error) => answer(false, `Could not reach the lead: ${e.message}`)).then(list);
 }
 
 const state = new MapState();
@@ -271,7 +311,8 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   save: ({ key, home }) => shelve("save", () => skills.save(key, home)),
   discard: ({ key }) => shelve("discard", () => skills.discard(key)),
   pick: ({ project, name, on }) => { skills.pick(project, name, on); void list(); },
-  say: ({ text, notes }) => void requests.say(at.graph, saidOf(text, notes)).catch(() => {}).then(list),
+  say: ({ text, notes, id }) => void requests.say(at.graph, (id ? `About the task ${named(id)}:\n\n` : "") + saidOf(text, notes)).catch(() => {}).then(list),
+  mend: ({ id, fix }) => ask(fix ? `The task ${named(id)} failed. Find out why, fix it, then run it again.` : `Run the task ${named(id)} again as it is.`),
   begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
   resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. If it has an msh graph, check msh status first.").catch(() => {}).then(list),
   stop: () => { requests.stop(at.graph); setTimeout(list, 500); },
@@ -300,3 +341,4 @@ async function watch() {
   setTimeout(watch, 3000);
 }
 void watch();
+setInterval(() => { if (look.picked) tell(); }, 1000);

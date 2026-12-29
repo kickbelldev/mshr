@@ -1,0 +1,226 @@
+{
+ "task": {
+  "id": "cart",
+  "live": true,
+  "files": [
+   {
+    "path": "cart/Field.tsx",
+    "added": 2,
+    "removed": 0
+   }
+  ],
+  "views": [
+   {
+    "label": "Activity",
+    "steps": [
+     {
+      "said": [
+       {
+        "kind": "text",
+        "runs": [
+         {
+          "text": "쿠폰 칸을 결제 금액 위에 둘게요."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "did": {
+       "id": "r1",
+       "icon": "M5 3.5h9l5 5v12H5zM14 3.5v5h5",
+       "verb": "Read",
+       "state": "done",
+       "added": 0,
+       "removed": 0,
+       "lines": [
+        {
+         "text": "cart/Cart.tsx"
+        },
+        {
+         "text": "cart/Sum.tsx"
+        }
+       ],
+       "open": false,
+       "what": "2 files"
+      }
+     },
+     {
+      "did": {
+       "id": "w1",
+       "icon": "M12 5v14M5 12h14",
+       "verb": "Wrote",
+       "state": "done",
+       "added": 2,
+       "removed": 0,
+       "lines": [
+        {
+         "text": "a",
+         "look": "added"
+        },
+        {
+         "text": "b",
+         "look": "added"
+        }
+       ],
+       "open": false,
+       "what": "cart/Field.tsx"
+      }
+     },
+     {
+      "did": {
+       "id": "t1",
+       "icon": "M5 7l5 5-5 5M12.5 18H20",
+       "verb": "Ran",
+       "state": "failed",
+       "added": 0,
+       "removed": 0,
+       "lines": [
+        {
+         "text": "Exit code 1"
+        },
+        {
+         "text": " × 빈 코드는 요청을 보내지 않는다",
+         "look": "error"
+        },
+        {
+         "text": "AssertionError: expected 0 calls, received 1",
+         "look": "error"
+        }
+       ],
+       "open": true,
+       "what": "pnpm test cart"
+      }
+     },
+     {
+      "said": [
+       {
+        "kind": "text",
+        "runs": [
+         {
+          "text": "비어 있으면 막을게요."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "did": {
+       "id": "e1",
+       "icon": "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5",
+       "verb": "Editing",
+       "state": "open",
+       "added": 2,
+       "removed": 1,
+       "lines": [
+        {
+         "text": "b",
+         "look": "removed"
+        },
+        {
+         "text": "c",
+         "look": "added"
+        },
+        {
+         "text": "d",
+         "look": "added"
+        }
+       ],
+       "open": true,
+       "what": "cart/Field.tsx"
+      }
+     }
+    ]
+   },
+   {
+    "label": "Full log",
+    "log": [
+     {
+      "text": "쿠폰 칸을 결제 금액 위에 둘게요."
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "› Read cart/Cart.tsx",
+      "look": "head"
+     },
+     {
+      "text": "…"
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "› Read cart/Sum.tsx",
+      "look": "head"
+     },
+     {
+      "text": "…"
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "› Wrote cart/Field.tsx",
+      "look": "head"
+     },
+     {
+      "text": "a",
+      "look": "added"
+     },
+     {
+      "text": "b",
+      "look": "added"
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "› Ran pnpm test cart",
+      "look": "head"
+     },
+     {
+      "text": "Exit code 1"
+     },
+     {
+      "text": " × 빈 코드는 요청을 보내지 않는다",
+      "look": "error"
+     },
+     {
+      "text": "AssertionError: expected 0 calls, received 1",
+      "look": "error"
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "비어 있으면 막을게요."
+     },
+     {
+      "text": ""
+     },
+     {
+      "text": "› Edited cart/Field.tsx",
+      "look": "head"
+     },
+     {
+      "text": "b",
+      "look": "removed"
+     },
+     {
+      "text": "c",
+      "look": "added"
+     },
+     {
+      "text": "d",
+      "look": "added"
+     },
+     {
+      "text": ""
+     }
+    ]
+   }
+  ]
+ }
+}

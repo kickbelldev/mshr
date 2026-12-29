@@ -7,11 +7,12 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, appendFileSync, chmodSync, closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { findSkill, physical, processStart, projectRoot, replaceFile, stateHome } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
 import { treeOf } from "./changes.js";
+import { Lines } from "./lines.js";
 
 interface Record_ {
   /** 그래프 이름이자 파일 이름 */
@@ -124,7 +125,7 @@ const alive = (process: Record_["process"]) => {
   }
 };
 
-/** 로그를 이어서 읽는다. 에이전트가 줄을 다 쓰기 전이면 남겨 뒀다가 다음에 읽는다. */
+/** 에이전트가 찍은 것에서 앱이 쓰는 것을 모은다. */
 class Log {
   /** 지금 차례에 나온 것 */
   entries: Entry[] = [];
@@ -132,25 +133,13 @@ class Log {
   private before: Lead["talk"] = [];
   /** JSON이 아닌 줄. 에이전트가 시작하지 못하거나 죽으면 이유를 글로만 찍는다 (모르는 옵션, 오류 자취). */
   noise = "";
-  private at = 0;
-  private rest = "";
-  constructor(private path: string, private agent: AgentName) {}
+  private lines: Lines;
+  constructor(path: string, private agent: AgentName) {
+    this.lines = new Lines(path);
+  }
 
   read(): this {
-    let file: number;
-    try {
-      file = openSync(this.path, "r");
-    } catch {
-      return this;
-    }
-    const chunk = Buffer.alloc(1 << 16);
-    const parts: Buffer[] = [];
-    for (let n; (n = readSync(file, chunk, 0, chunk.length, this.at)) > 0; this.at += n) parts.push(Buffer.from(chunk.subarray(0, n)));
-    closeSync(file);
-    const lines = (this.rest + Buffer.concat(parts).toString("latin1")).split("\n");
-    this.rest = lines.pop()!;
-    // 여러 바이트 글자가 읽은 자리에서 끊길 수 있어 줄이 다 모인 뒤에 푼다.
-    for (const line of lines) this.take(Buffer.from(line, "latin1").toString("utf8"));
+    for (const line of this.lines.read()) this.take(line);
     return this;
   }
 
@@ -205,6 +194,9 @@ export class Requests {
   }
 
   private file = (name: string, kind: "json" | "jsonl") => join(this.dir, `${name}.${kind}`);
+
+  /** 그 요청의 에이전트가 찍은 것 그대로인 파일. */
+  events = (name: string) => this.file(name, "jsonl");
 
   /** 최근 것부터. 이름이 시각으로 시작해 이름 순서가 곧 맡긴 순서다. */
   private names = () => readdirSync(this.dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().reverse().slice(0, MAX);
@@ -362,7 +354,7 @@ export class Requests {
         cwd: record.cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: record.name, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1" },
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: record.name, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", ...AGENTS[record.agent].env },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});

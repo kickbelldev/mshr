@@ -8,7 +8,7 @@ import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../ui/app/crew.js";
 import {
   agentName, agentOf, base, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
-  selectionIn, shortStatus, showTaskId, statusLabel, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
+  selectionIn, shortStatus, showTaskId, statusLabel, took, triesOf, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
 } from "../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
 import { unitsOf, type Unit } from "../../ui/app/groups.js";
@@ -63,11 +63,18 @@ export interface Ask {
   options: { text: string; pick: string; recommended: boolean }[];
   basis: { row: Row; summary?: string }[];
 }
+/**
+ * 고른 태스크. 위에는 지금 어떤지(status)와 결과나 할 일(top), 그 아래에는 한 일(task.ts가 따로 보낸다), 맨 아래에는
+ * 누르면 펼쳐지는 줄(folds)이 있다.
+ */
 interface Detail {
-  row: Row; id?: string; chips: { text: string; tone?: Phase }[];
-  sections: { title: string; blocks?: Block[]; rows?: Row[]; error?: boolean }[];
-  messages: Said[];
+  row: Row; status: string;
+  top: { blocks: Block[]; error: boolean }[];
+  folds: Fold[];
+  /** 앱에서 맡긴 일이 실패했을 때 리드에게 시킬 수 있다. */
+  mend: boolean;
 }
+interface Fold { title: string; hint: string; mono?: boolean; blocks?: Block[]; rows?: Row[]; said?: Said[] }
 
 /** 앱에서 맡긴 일의 리드와 나눈 말. */
 interface Request {
@@ -232,7 +239,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
       }),
       asks,
       messages: [...(data.messages ?? [])].reverse().filter((m) => !forUser(m)).map((m) => saidOf(m, data)),
-      detail: selected ? detailOf(selected, data, nodes, blocked, row) : undefined,
+      detail: selected ? detailOf(selected, data, nodes, blocked, row, lead) : undefined,
     },
   };
 }
@@ -287,32 +294,62 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
   return [...asked, ...waiting];
 }
 
-function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Set<string>>, row: (n: Task) => Row): Detail {
+/** 제목 아래 한 줄: 누가 얼마나 하고 있나, 어떻게 끝났나. */
+function statusOf(n: Task, now: number): string {
   const phase = phaseIn(n);
-  const worker = executor(n);
-  const roots = blocked.get(n.id);
-  const chips: Detail["chips"] = [{ text: worker ? shortStatus(n) : statusLabel(n), tone: statusIcon(n).phase }];
-  for (const text of [
-    kindLabel(n), worker && `Worker · ${worker}`, phase !== "member" && memberRoute(n), runnerLabel(n), skillsLabel(n),
-    n.answeredBy && (n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"),
-    n.optional && "optional", n.origin > 0 && `added by edit ${n.origin}`,
-  ]) if (text) chips.push({ text });
-  const sections: Detail["sections"] = [];
-  const add = (title: string, more: Omit<Detail["sections"][number], "title">) => sections.push({ title, ...more });
-  const links = (title: string, list: Task[]) => { if (list.length) add(`${title} · ${list.length}`, { rows: list.map(row) }); };
-  if (n.summary) add("Summary", { blocks: written(n, n.summary), error: phase === "failed" });
-  if (n.result !== undefined) add("Result", { blocks: plain(JSON.stringify(n.result, null, 2)) });
-  if (n.outputs?.length) add("Outputs", { blocks: plain(n.outputs.join("\n")) });
-  links("Blocked by", nodes.filter((o) => roots?.has(o.id)));
-  links("Needs", nodes.filter((o) => n.needs.includes(o.id) && !roots?.has(o.id)));
-  links("Needed by", nodes.filter((o) => o.needs.includes(n.id)));
-  add(n.kind === "agent" ? "Instruction" : n.kind === "approval" ? "Question" : "Command", { blocks: written(n, n.text) });
-  const tries = n.segments.filter((s) => s.kind !== "wait");
-  if (tries.length) add(`Attempts · ${tries.length}`, { blocks: tries.map((s) => ({
-    kind: "text", runs: [{ text: `${secs(s.start)} – ${s.end === undefined ? "…" : secs(s.end)}  ` }, { text: s.status, bold: true }, ...(s.costUsd ? [{ text: `  $${s.costUsd.toFixed(2)}` }] : [])],
-  })) });
-  return {
-    row: row(n), id: showTaskId(n) ? n.id : undefined, chips, sections,
-    messages: (data.messages ?? []).filter((m) => involves(m, n.id) && !forUser(m)).map((m) => saidOf(m, data)),
+  const time = took(n, now);
+  const who = providerOf(agentOf(n))?.label ?? executor(n);
+  const tries = triesOf(n);
+  const running = () => (who ? `${who} working for ${time ?? "a moment"}` : `Running for ${time ?? "a moment"}`);
+  const text = n.asking || !["working", "done", "failed"].includes(phase) ? statusLabel(n)
+    : phase === "working" ? running()
+    : phase === "failed" ? (time ? `Failed after ${time}` : "Failed")
+    : n.status === "succeeded" ? (time ? `Done in ${time}` : "Done")
+    : n.status === "cached" ? "Used an earlier result" : shortStatus(n);
+  const line = text.charAt(0).toUpperCase() + text.slice(1);
+  return tries > 1 ? `${line} · try ${tries}` : line;
+}
+
+function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Set<string>>, row: (n: Task) => Row, lead?: LeadHere): Detail {
+  const phase = phaseIn(n);
+  const ended = phase === "done" || phase === "failed";
+  const waiting = !ended && phase !== "working";
+  const work = written(n, n.text);
+  const top: Detail["top"] = [];
+  // 명령의 요약은 로그에서 뽑은 것이라 로그로 보인다.
+  if (ended && n.summary && n.kind !== "run") top.push({ blocks: written(n, n.summary), error: phase === "failed" });
+  // 아직 시작하지 않았으면 할 일이 곧 내용이다.
+  if (waiting) top.push({ blocks: work, error: false });
+
+  const folds: Fold[] = [];
+  const links = (title: string, list: Task[]) => {
+    if (list.length) folds.push({ title, hint: list.map((o) => o.title ?? o.id).join(", "), rows: list.map(row) });
   };
+  if (!waiting) folds.push({ title: n.kind === "agent" ? "Instructions" : n.kind === "approval" ? "Question" : "Command", hint: oneLine(n.text), mono: n.kind === "run", blocks: work });
+  if (n.result !== undefined) folds.push({ title: "Result data", hint: JSON.stringify(n.result), mono: true, blocks: plain(JSON.stringify(n.result, null, 2)) });
+  if (n.outputs?.length) folds.push({ title: "Output files", hint: n.outputs.join(", "), mono: true, blocks: plain(n.outputs.join("\n")) });
+  const tries = n.segments.filter((s) => s.kind !== "wait");
+  if (tries.length > 1) folds.push({ title: "Attempts", hint: `${tries.length} so far`, blocks: tries.map((s) => triedOf(n, s, data.duration)) });
+  const messages = (data.messages ?? []).filter((m) => involves(m, n.id) && !forUser(m)).map((m) => saidOf(m, data));
+  if (messages.length) folds.push({ title: "Messages", hint: messages.length === 1 ? "1 message" : `${messages.length} messages`, said: messages });
+  const roots = blocked.get(n.id);
+  const stopped = nodes.filter((o) => blocked.get(o.id)?.has(n.id));
+  links("Blocked by", nodes.filter((o) => roots?.has(o.id)));
+  links("Waiting on this", stopped);
+  links("Before this", nodes.filter((o) => n.needs.includes(o.id) && !roots?.has(o.id)));
+  links("After this", nodes.filter((o) => o.needs.includes(n.id) && !stopped.includes(o)));
+  const about = [
+    showTaskId(n) && `ID · ${n.id}`, kindLabel(n), executor(n) && `Worker · ${executor(n)}`, phase !== "member" && memberRoute(n), runnerLabel(n), skillsLabel(n),
+    n.answeredBy && (n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"),
+    n.optional && "Optional", n.origin > 0 && `Added by edit ${n.origin}`,
+  ].filter((text) => typeof text === "string" && text !== "") as string[];
+  folds.push({ title: "Details", hint: about.join(", "), blocks: about.map((text) => ({ kind: "text", runs: [{ text }] })) });
+  return { row: row(n), status: statusOf(n, data.duration), top, folds, mend: phase === "failed" && !!lead && !data.past };
+}
+
+/** 지난 시도 한 줄: 어떻게 됐나, 얼마나 걸렸나, 왜 실패했나. */
+function triedOf(n: MapNode, s: MapNode["segments"][number], now: number): Block {
+  const why = s.status === "succeeded" ? undefined : headlineOf(n.kind, s.summary);
+  const rest = [secs((s.end ?? now) - s.start), s.costUsd && `$${s.costUsd.toFixed(2)}`, why && oneLine(why)].filter(Boolean).join(" · ");
+  return { kind: "text", runs: [{ text: s.status, bold: true }, { text: `  ${rest}` }] };
 }

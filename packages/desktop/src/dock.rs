@@ -1,12 +1,12 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
 
-use gpui::{AnyElement, Context, Div, Focusable as _, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Focusable as _, SharedString, Window, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
-    parts::{UP, floating, icon, mark, primary},
-    scene::{Command, LeadAction, Map, Request},
+    parts::{CLOSE, UP, floating, icon, mark, plain, primary},
+    scene::{Command, Detail, LeadAction, Map, Request},
     tabs::Tab,
     theme::Theme,
 };
@@ -32,7 +32,7 @@ impl Desk {
                 .children(asks.into_iter().enumerate().map(|(i, ask)| rule(ask.px(px(16.)).py(px(12.)), i)))
         });
         let first = usize::from(asks.is_some());
-        let parts = request.into_iter().flat_map(|request| [map.is_some().then(|| self.lead_line(request, theme, cx)), self.say_line(request, theme, cx)]).flatten();
+        let parts = request.into_iter().flat_map(|request| [map.is_some().then(|| self.lead_line(request, theme, cx)), self.say_line(request, map.and_then(|map| map.detail.as_ref()), theme, cx)]).flatten();
         let dock = floating(theme).occlude().w_full().max_w(px(WIDTH)).children(asks).children(parts.enumerate().map(|(i, part)| rule(part.px(px(12.)).py(px(9.)).pl(px(16.)), i + first)));
         let (desk, known) = (cx.weak_entity(), self.dock_height);
         let place = div().absolute().left(px(20.)).right(px(20.)).bottom(px(20.)).flex().justify_center().on_children_prepainted(move |bounds, _, cx| {
@@ -64,7 +64,7 @@ impl Desk {
             .border_color(theme.line)
             .bg(theme.panel)
             .child(div().flex().items_center().h(px(30.)).child(mark(&request.agent, 16., theme)))
-            .children(self.say_line(request, theme, cx).map(|line| line.flex_1().min_w_0()))
+            .children(self.say_line(request, None, theme, cx).map(|line| line.flex_1().min_w_0()))
             .children(self.lead_action(request, theme, cx))
             .into_any_element()
     }
@@ -109,16 +109,42 @@ impl Desk {
         Some(primary("lead", true, theme).child(label).on_click(cx.listener(move |this, _, _, _| this.send(command.clone()))).into_any_element())
     }
 
-    fn say_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    /// about: 고른 태스크. 떼지 않으면 그 태스크에 대한 말로 보낸다.
+    fn say_line(&self, request: &Request, about: Option<&Detail>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let input = self.chats.get(&request.key)?;
+        let about = about.filter(|_| !self.sight.apart);
         let notes = self.note_count(&request.key, theme, cx);
         let hint = match request.action {
+            // 앞에 둘이 붙으면 자리가 좁다.
+            _ if notes.is_some() && about.is_some() => "Add more",
             _ if notes.is_some() => "Add anything else, or just send",
+            _ if about.is_some() => "Tell the lead about this task",
             _ if self.tab == Tab::Code => "Say what to change, or click a line number",
             Some(LeadAction::Begin) => "Say what to change in the plan",
             _ => HINT,
         };
         input.update(cx, |input, _| input.set_hint(hint));
+        let tag = about.map(|detail| {
+            let apart = cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.sight.apart = true;
+                cx.notify();
+            });
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .h(px(26.))
+                .mb(px(2.))
+                .max_w(px(200.))
+                .pl(px(9.))
+                .pr(px(3.))
+                .rounded(px(7.))
+                .bg(theme.sunken)
+                .text_size(px(12.))
+                .child(div().min_w_0().truncate().child(detail.row.title.clone()))
+                .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view("Talk about the whole work instead", cx)).on_click(apart))
+        });
         let empty = notes.is_none() && input.read(cx).text().trim().is_empty();
         let key = request.key.clone();
         let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
@@ -127,6 +153,7 @@ impl Desk {
                 .flex()
                 .items_end()
                 .gap(px(10.))
+                .children(tag)
                 .children(notes)
                 .child(div().flex_1().min_w_0().py(px(5.)).child(input.clone()))
                 .when(!empty && request.working, |this| this.child(div().flex_none().text_size(px(12.)).line_height(px(30.)).text_color(theme.faint).child("Sent when this turn ends")))
@@ -151,7 +178,8 @@ impl Desk {
         let text = input.read(cx).text().trim().to_string();
         let notes = self.remarks(key, cx);
         if !text.is_empty() || !notes.is_empty() {
-            self.send(Command::Say { text, notes });
+            let id = self.selected().filter(|_| self.tab == Tab::Map && !self.sight.apart).cloned();
+            self.send(Command::Say { text, notes, id });
             self.drop_notes(key);
             input.update(cx, |input, cx| {
                 input.set_text("", window, cx);
