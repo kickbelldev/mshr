@@ -11347,7 +11347,7 @@ function reach(e) {
       return [e.id];
   }
 }
-function deriveState(events, observe, observeFrom = 0) {
+function deriveState(events, observe2, observeFrom = 0) {
   let graph = null;
   let nodes = /* @__PURE__ */ new Map();
   let rev = 0;
@@ -11666,7 +11666,7 @@ function deriveState(events, observe, observeFrom = 0) {
   };
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
-    if (!observe || i < observeFrom) {
+    if (!observe2 || i < observeFrom) {
       step2(e, i);
       continue;
     }
@@ -11686,7 +11686,7 @@ function deriveState(events, observe, observeFrom = 0) {
         if (!prev.has(id))
           changes.push({ id, to: ns.status });
     }
-    observe(e, changes, nodes);
+    observe2(e, changes, nodes);
   }
   for (const [id, t] of tally) {
     const ns = nodes.get(id);
@@ -16826,11 +16826,21 @@ function newSignals(store, events, state, members) {
   replaceFile(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
+function observe(store) {
+  for (let events = store.events(); ; ) {
+    const worker = workerStatus(store);
+    if (worker.kind !== "free")
+      return { events, worker };
+    const latest = store.events();
+    if (latest.length === events.length)
+      return { events, worker };
+    events = latest;
+  }
+}
 function pollWait(store, start, deadline, warn) {
-  const events = store.events();
+  const { events, worker } = observe(store);
   const state = deriveState(events);
   const members = loadMembers(store);
-  const worker = workerStatus(store);
   if ("warning" in worker)
     warn?.(worker.warning);
   const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
