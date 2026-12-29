@@ -1,12 +1,12 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
 
-use gpui::{AnyElement, Context, Div, Entity, Focusable as _, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, SharedString, Window, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
-    parts::{UP, button, floating, icon, logo, mark, primary},
-    scene::{Command, Join, LeadAction, Map, Request},
+    parts::{CLOSE, UP, button, floating, icon, logo, mark, plain, primary},
+    scene::{Command, Detail, Join, LeadAction, Map, Request},
     tabs::Tab,
     theme::Theme,
 };
@@ -35,7 +35,7 @@ impl Desk {
         let mut parts: Vec<Div> = vec![];
         if let Some(request) = request {
             parts.extend(map.is_some().then(|| self.lead_line(request, theme, cx)));
-            parts.extend(self.say_line(request, theme, cx));
+            parts.extend(self.say_line(request, map.and_then(|map| map.detail.as_ref()), theme, cx));
         }
         if let Some(join) = join {
             parts.extend(self.join_lines(join, theme, cx));
@@ -71,7 +71,7 @@ impl Desk {
             .border_color(theme.line)
             .bg(theme.panel)
             .child(div().flex().items_center().h(px(30.)).child(mark(&request.agent, 16., theme)))
-            .children(self.say_line(request, theme, cx).map(|line| line.flex_1().min_w_0()))
+            .children(self.say_line(request, None, theme, cx).map(|line| line.flex_1().min_w_0()))
             .children(self.lead_action(request, theme, cx))
             .into_any_element()
     }
@@ -137,7 +137,7 @@ impl Desk {
         }));
         let warning = join.held.as_ref().map(|_| row().child("Stop it there first. This app cannot stop it, and both would change the same files."));
         input.update(cx, |input, _| input.set_hint("Continue this work here"));
-        let line = self.write_line(&join.key, input, None, None, theme, cx);
+        let line = self.write_line(&join.key, input, None, None, None, theme, cx);
         warning.into_iter().chain([div().flex().items_end().gap(px(8.)).child(agents).child(line.flex_1().min_w_0())]).collect()
     }
 
@@ -155,22 +155,49 @@ impl Desk {
         Some(primary("lead", true, theme).child(label).on_click(cx.listener(move |this, _, _, _| this.send(command.clone()))).into_any_element())
     }
 
-    fn say_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    /// about: 고른 태스크. 떼지 않으면 그 태스크에 대한 말로 보낸다.
+    fn say_line(&self, request: &Request, about: Option<&Detail>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let input = self.chats.get(&request.key)?;
+        let about = about.filter(|_| !self.sight.apart);
         let notes = self.note_count(&request.key, theme, cx);
         let hint = match request.action {
+            // 앞에 둘이 붙으면 자리가 좁다.
+            _ if notes.is_some() && about.is_some() => "Add more",
             _ if notes.is_some() => "Add anything else, or just send",
+            _ if about.is_some() => "Tell the lead about this task",
             _ if self.tab == Tab::Code => "Say what to change, or click a line number",
             Some(LeadAction::Begin) => "Say what to change in the plan",
             _ => HINT,
         };
         input.update(cx, |input, _| input.set_hint(hint));
+        let tag = about.map(|detail| {
+            let apart = cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.sight.apart = true;
+                cx.notify();
+            });
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .h(px(26.))
+                .mb(px(2.))
+                .max_w(px(200.))
+                .pl(px(9.))
+                .pr(px(3.))
+                .rounded(px(7.))
+                .bg(theme.sunken)
+                .text_size(px(12.))
+                .child(div().min_w_0().truncate().child(detail.row.title.clone()))
+                .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view("Talk about the whole work instead", cx)).on_click(apart))
+        });
         let later = request.working.then_some("Sent when this turn ends");
-        Some(self.write_line(&request.key, input, notes, later, theme, cx))
+        Some(self.write_line(&request.key, input, tag, notes, later, theme, cx))
     }
 
-    /// 글 쓰는 칸과 보내기 단추. notes: 함께 보낼, 코드에 단 말. later: 글을 쓰는 동안 그 옆에 보일 말.
-    fn write_line(&self, key: &SharedString, input: &Entity<Input>, notes: Option<Div>, later: Option<&'static str>, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    /// 글 쓰는 칸과 보내기 단추. tag: 무엇에 대한 말인가. notes: 함께 보낼, 코드에 단 말. later: 글을 쓰는 동안 그 옆에 보일 말.
+    #[allow(clippy::too_many_arguments)]
+    fn write_line(&self, key: &SharedString, input: &Entity<Input>, tag: Option<Div>, notes: Option<Div>, later: Option<&'static str>, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let empty = notes.is_none() && input.read(cx).text().trim().is_empty();
         let key = key.clone();
         let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
@@ -178,6 +205,7 @@ impl Desk {
             .flex()
             .items_end()
             .gap(px(10.))
+            .children(tag)
             .children(notes)
             .child(div().flex_1().min_w_0().py(px(5.)).child(input.clone()))
             .children(later.filter(|_| !empty).map(|later| div().flex_none().text_size(px(12.)).line_height(px(30.)).text_color(theme.faint).child(later)))
@@ -208,7 +236,10 @@ impl Desk {
                 let Some(agent) = self.agent() else { return };
                 Command::Join { agent, text, taken: join.held.is_some() }
             }
-            None => Command::Say { text, notes },
+            None => {
+                let id = self.selected().filter(|_| self.tab == Tab::Map && !self.sight.apart).cloned();
+                Command::Say { text, notes, id }
+            }
         };
         self.taking = None;
         self.drop_notes(key);

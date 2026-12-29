@@ -12,13 +12,15 @@ import { createInterface } from "node:readline";
 import { follow, MapState } from "../../ui/app/bridge.js";
 import { base, type Controls, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
-import { listProjects, listWorks, moveWork, newWorkId, physical, projectRoot, projectsOf, removeProject, saveProject, saveWork, type MapData, type Project, type Work } from "@mshr/core";
+import { listProjects, listWorks, moveWork, newWorkId, physical, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, type MapData, type Project, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
+import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
 import { changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet } from "./changes.js";
 import { loginEnv, placeOfWork, Requests, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
+import { taskOf, type Source, type TaskNow } from "./task.js";
 import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, workOf, type Group, type Place } from "./works.js";
 
 type Command =
@@ -47,9 +49,12 @@ type Command =
   /** 다른 자리의 스킬을 프로젝트에 넣거나 뺀다. */
   | { do: "pick"; project: string; name: string; on: boolean }
   | { do: "begin" }
-  | { do: "say"; text: string; notes: Remark[] }
+  /** 리드에게 하는 말. notes: 코드의 줄에 단 말. id: 이 태스크에 대한 말이다. */
+  | { do: "say"; text: string; notes: Remark[]; id: string | null }
   /** 앱 밖에서 하던 일을 이어서 시킨다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
   | { do: "join"; agent: AgentName; text: string; taken: boolean }
+  /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
+  | { do: "mend"; id: string; fix: boolean }
   | { do: "resume" }
   | { do: "stop" }
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
@@ -64,6 +69,8 @@ type Output =
   | { desk: Desk }
   /** 보고 있는 일이 바꾼 코드. 바뀐 것이 없거나 알 수 없으면 null. */
   | { changes: Changes | null }
+  /** 고른 태스크가 하고 있는 일. 고르지 않았으면 null. */
+  | { task: TaskNow | null }
   | { sheet: Sheet }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
   | { started: { ok: boolean; note: string } }
@@ -154,6 +161,47 @@ function paint() {
   const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere(), draftOf(lead)), run: runHere()?.state, draft: draftOf(lead) }, homeHere());
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
+  tell();
+}
+
+let activity: { work: string; of: Activity } | undefined;
+let told = "null";
+/** 고른 태스크가 하고 있는 일을 읽어, 바뀌었으면 보낸다. */
+function tell() {
+  const node = look.picked ? map?.nodes.find((n) => n.id === look.picked!.id) : undefined;
+  const task = node ? taskOf(node, sourceOf(node.id)) : null;
+  const now = JSON.stringify(task);
+  if (now !== told) send({ task });
+  told = now;
+}
+function sourceOf(id: string): Source {
+  const lead = leadHere();
+  // 다음 계획이 같은 자리에 쓰므로 지난 실행의 로그는 남지 않는다.
+  if (map!.past) return { past: true };
+  const log = new Store(at.cwd, map!.graph ?? null).outputLog(id);
+  if (lead?.agent !== "claude") return { log, lead: lead?.agent };
+  if (activity?.work !== lead.id) activity = { work: lead.id, of: new Activity(requests.events(lead.id), foldersOf(lead)) };
+  return { log, lead: lead.agent, steps: activity.of.of(id) };
+}
+
+/** 에이전트가 쓴 파일의 자리를 짧게 부르는 법. 폴더가 여럿이면 이름을 앞에 붙인다. 작업의 기록은 저장소에 둘 때와 같게 부른다. */
+const foldersOf = (lead: Lead): Folder[] => [
+  ...(lead.folders.length > 1 ? labeled(lead.folders) : lead.folders.map((path) => ({ path, label: "" }))),
+  { path: workDir(lead.id), label: ".mshr" },
+];
+
+/** 태스크를 가리키는 말. 리드는 id로 찾고 사용자는 제목으로 안다. */
+function named(id: string) {
+  const title = map?.nodes.find((n) => n.id === id)?.title;
+  return title && title !== id ? `"${title}" (${id})` : `"${id}"`;
+}
+/** 단추로 시킨 말. 쓴 글이 없으므로 언제 전해지는지 알린다. */
+function ask(text: string) {
+  const lead = leadHere();
+  if (!lead) return;
+  const note = lead.state === "working" ? "The lead will get this when its turn ends." : "Sent to the lead.";
+  const answer = (ok: boolean, said: string) => send({ replied: { key: "", ok, closed: false, note: said } });
+  requests.say(lead.id, text).then(() => answer(true, note), (e: Error) => answer(false, `Could not reach the lead: ${e.message}`)).then(list);
 }
 
 const state = new MapState();
@@ -318,7 +366,11 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     void list().then(() => missing.length && send({ moved: { project: to.id, name: to.name, missing } }));
   },
   more: ({ id }) => { if (!wide.delete(id)) wide.add(id); void list(); },
-  say: ({ text, notes }) => { const lead = leadHere(); if (lead) void requests.say(lead.id, saidOf(text, notes.map((note) => fromLead(lead, note)))).catch(() => {}).then(list); },
+  say: ({ text, notes, id }) => {
+    const lead = leadHere();
+    if (lead) void requests.say(lead.id, (id ? `About the task ${named(id)}:\n\n` : "") + saidOf(text, notes.map((note) => fromLead(lead, note)))).catch(() => {}).then(list);
+  },
+  mend: ({ id, fix }) => ask(fix ? `The task ${named(id)} failed. Find out why, fix it, then run it again.` : `Run the task ${named(id)} again as it is.`),
   join: ({ agent, text, taken }) => {
     if (!at.cwd || at.plan) return;
     const work = workAt(at);
@@ -367,3 +419,4 @@ async function watch() {
   setTimeout(watch, 3000);
 }
 void watch();
+setInterval(() => { if (look.picked) tell(); }, 1000);

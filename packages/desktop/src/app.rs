@@ -17,12 +17,12 @@ use crate::{
     dock,
     graph::{Pan, Zoom},
     input::{Input, Submitted},
-    panel,
     parts::{STOP, button, plain},
     project::Editor,
-    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, Output, Replied, ReplyKind, Request, Scene, Tone, Works},
+    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
     skills::Shelf,
     tabs::Tab,
+    task::{self, Sight},
     theme::{SANS, Theme, mix},
     works::{self, Moving},
 };
@@ -66,6 +66,9 @@ pub struct Desk {
     pub look: Look,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
     pub listed: bool,
+    /// 고른 태스크가 하고 있는 일
+    pub task: Option<TaskNow>,
+    pub sight: Sight,
     scene: Option<Scene>,
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
@@ -106,6 +109,8 @@ impl Desk {
             changes: None,
             look: Look::default(),
             listed: false,
+            task: None,
+            sight: Sight::default(),
             scene: None,
             bridge: None,
             failure: None,
@@ -132,6 +137,7 @@ impl Desk {
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
+                    Output::Task(task) => this.worked(task, cx),
                     Output::Sheet(sheet) => this.put_sheet(sheet, cx),
                     Output::Reading(reading) => this.opened(reading, cx),
                     Output::Gathering(gathering) => this.looked(gathering, cx),
@@ -203,6 +209,11 @@ impl Desk {
         }
         if let Some(join) = &scene.join {
             self.open_chat(&join.key, window, cx);
+        }
+        // 새로 고른 카드가 오른쪽에 뜨는 판에 가리면 비켜서 보인다. 판이 뜨는 지금에야 얼마나 가리는지 안다.
+        let picked = |scene: &Scene| Some(scene.map.as_ref()?.detail.as_ref()?.row.id.clone());
+        if let Some(id) = picked(&scene).filter(|id| self.selected() != Some(id)) {
+            self.reveal = Some(id);
         }
         window.set_window_title(&format!("{} · mshr", scene.title));
         let asks = scene.map.as_ref().map_or(&[][..], |map| &map.asks);
@@ -314,15 +325,13 @@ impl Desk {
         }
     }
 
-    fn selected(&self) -> Option<&SharedString> {
+    pub fn selected(&self) -> Option<&SharedString> {
         Some(&self.scene.as_ref()?.map.as_ref()?.detail.as_ref()?.row.id)
     }
 
     /// 그래프에서 누르면 고르고, 고른 것을 다시 누르면 닫는다.
     pub fn pick_task(&mut self, id: &SharedString, cx: &mut Context<Self>) {
         let id = (self.selected() != Some(id)).then(|| id.clone());
-        // 오른쪽에 뜨는 상세에 가리면 비켜서 보인다.
-        self.reveal = id.clone();
         self.send(Command::Select { id });
         cx.notify();
     }
@@ -452,8 +461,8 @@ impl Desk {
 
     /// 지도 탭: 지도와 그 위에 떠 있는 것들.
     fn map(&mut self, map: &Map, request: Option<&Request>, join: Option<&Join>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
-        let panel = map.detail.as_ref().map(|detail| self.panel(detail.row.title.clone(), self.detail(detail, theme, cx), theme, cx).into_any_element());
-        let covered = if panel.is_some() { panel::WIDTH } else { 0. };
+        let panel = map.detail.as_ref().map(|detail| self.task_panel(detail, theme, cx).into_any_element());
+        let covered = if panel.is_some() { task::WIDTH } else { 0. };
         let dock = self.dock(Some(map), request, join, theme, cx);
         let below = if dock.is_some() { self.dock_height + dock::GAP } else { 0. };
         // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.

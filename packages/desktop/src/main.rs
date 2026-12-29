@@ -20,12 +20,13 @@ mod dock;
 mod graph;
 mod input;
 mod notes;
-mod panel;
 mod parts;
 mod project;
+mod said;
 mod scene;
 mod skills;
 mod tabs;
+mod task;
 mod theme;
 mod works;
 

@@ -19,6 +19,7 @@ interface Agent {
    */
   args(session: string, resume: boolean, dirs: string[]): string[];
   read(event: Record<string, any>): Entry[];
+  env?: Record<string, string>;
 }
 
 const oneLine = (text: unknown, max = 160) => {
@@ -28,12 +29,14 @@ const oneLine = (text: unknown, max = 160) => {
 
 export const AGENTS: Record<AgentName, Agent> = {
   claude: {
+    // 서브에이전트가 한 말도 함께 찍는다 (activity.ts). 같은 일을 하는 옵션은 예전 버전이 모르는 옵션이라며 멈춘다.
+    env: { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" },
     args: (session, resume, dirs) => [
       "-p", "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
       resume ? "--resume" : "--session-id", session,
     ],
     read(event) {
-      // 서브에이전트가 한 말은 지도가 보여 준다.
+      // 서브에이전트가 한 일은 태스크를 눌렀을 때 보인다 (activity.ts).
       if (event.parent_tool_use_id) return [];
       if (event.type === "system" && event.subtype === "init") return [{ kind: "session", id: event.session_id }];
       if (event.type === "result") return [{ kind: "ended", ok: !event.is_error, text: event.result ?? event.errors?.join("\n") }];

@@ -1,0 +1,175 @@
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildPrompt, summarize, type MapNode } from "@mshr/core";
+import { Activity } from "./activity.js";
+import { changedLines, taskOf, type TaskNow } from "./task.js";
+
+let dir: string, log: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "mshr-task-"));
+  log = join(dir, "log");
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const node = (phase: "working" | "done" | "failed" | "pending", extra: Partial<MapNode> = {}): MapNode => ({
+  id: "cart", kind: "agent", text: "쿠폰 칸 만들기", needs: [], origin: 0, phase,
+  status: { working: "running", done: "succeeded", failed: "failed", pending: "pending" }[phase],
+  segments: phase === "pending" ? [] : [{ kind: extra.kind === "run" ? "run" : "work", start: 0, status: "running", client: "claude-code" }], ...extra,
+} as MapNode);
+const command = (phase: "working" | "done" | "failed", summary?: string) => node(phase, { kind: "run", text: "pnpm test", summary });
+
+/** claude -p --output-format stream-json이 찍는 줄. */
+const line = (type: "assistant" | "user", parent: string | null, ...content: object[]) => `${JSON.stringify({ type, parent_tool_use_id: parent, message: { content } })}\n`;
+const text = (text: string) => ({ type: "text", text });
+const use = (id: string, name: string, input: object) => ({ type: "tool_use", id, name, input });
+const result = (id: string, content: unknown, is_error = false) => ({ type: "tool_result", tool_use_id: id, content, is_error });
+const hand = (call: string, id: string) => use(call, "Agent", { description: `msh ${id}`, run_in_background: true, prompt: buildPrompt({ id, title: "장바구니 화면", instruction: "만들기", upstream: [] }) });
+
+const VITEST = `
+ RUN  v4.0.1 /work/shop
+
+ \x1b[31m❯\x1b[39m src/apply.test.ts (24 tests | 1 failed) 12ms
+   \x1b[31m×\x1b[39m 둘을 함께 쓰면 정액을 먼저 뺀다 4ms
+
+ FAIL  src/apply.test.ts > 둘을 함께 쓰면 정액을 먼저 뺀다
+AssertionError: expected 17000 to be 17100 // Object.is equality
+
+- Expected
++ Received
+
+ ❯ src/apply.test.ts:41:17
+     41|   expect(total).toBe(17100);
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 23 passed (24)
+   Duration  312ms
+`;
+
+describe("what a command printed", () => {
+  it("opens a failed command at the reason, and keeps the whole log one press away", () => {
+    writeFileSync(log, VITEST);
+    const [error, full] = taskOf(command("failed", summarize(1, VITEST)), { log }).views;
+    expect(error).toMatchObject({ label: "Error", title: "AssertionError: expected 17000 to be 17100 // Object.is equality", about: "exit 1 · Tests  1 failed | 23 passed (24)" });
+    expect(error!.excerpt!.slice(0, 2)).toEqual([
+      { text: " FAIL  src/apply.test.ts > 둘을 함께 쓰면 정액을 먼저 뺀다", look: "error" },
+      { text: "AssertionError: expected 17000 to be 17100 // Object.is equality", look: "error" },
+    ]);
+    expect(error!.excerpt).toContainEqual({ text: "     41|   expect(total).toBe(17100);" });
+    // 색 표시는 빼고 보인다.
+    expect(full).toMatchObject({ label: "Full log" });
+    expect(full!.log).toContainEqual({ text: "   × 둘을 함께 쓰면 정액을 먼저 뺀다 4ms", look: "error" });
+  });
+
+  it("follows a running command to its last lines", () => {
+    const view = () => taskOf(command("working"), { log }).views[0];
+    writeFileSync(log, "");
+    expect(taskOf(command("working"), {})).toMatchObject({ live: true, views: [{ note: "Nothing printed yet." }] });
+    appendFileSync(log, Array.from({ length: 30 }, (_, i) => `step ${i}\n`).join(""));
+    expect(view()!.excerpt!.at(-1)).toEqual({ text: "step 29" });
+    appendFileSync(log, "10%\r90%\r");
+    expect(view()!.excerpt!.at(-1)).toEqual({ text: "90%" });
+    // 도는 중에는 error라는 글자가 있어도 실패가 아니다.
+    appendFileSync(log, "\nerror: retrying\n");
+    expect(view()).toMatchObject({ label: "Output" });
+    expect(view()!.excerpt!.at(-1)).toEqual({ text: "error: retrying" });
+  });
+
+  it("shows the end when nothing says why it failed", () => {
+    writeFileSync(log, "one\ntwo\n");
+    expect(taskOf(command("failed", "exit 3\ntwo"), { log }).views[0]).toMatchObject({ title: "two", about: "exit 3", excerpt: [{ text: "one" }, { text: "two" }] });
+  });
+
+  it("says that an earlier run has no log, and shows nothing for a task that has not started", () => {
+    writeFileSync(log, "다음 계획의 로그");
+    expect(taskOf(command("done"), { log, past: true }).views).toEqual([{ label: "Output", note: "The log of an earlier run is not kept." }]);
+    expect(taskOf(node("pending"), { log }).views).toEqual([]);
+  });
+});
+
+describe("what a subagent did", () => {
+  const written = () => [
+    line("assistant", null, text("나눠 맡깁니다."), hand("A", "cart"), hand("B", "copy")),
+    line("user", null, result("A", "launched")),
+    line("assistant", "A", text("쿠폰 칸을 결제 금액 위에 둘게요.")),
+    line("assistant", "A", use("r1", "Read", { file_path: "/work/shop/cart/Cart.tsx" }), use("r2", "Read", { file_path: "/work/shop/cart/Sum.tsx" })),
+    line("assistant", "B", use("b1", "Read", { file_path: "/work/shop/copy.ts" })),
+    line("user", "A", result("r1", "…"), result("r2", [{ type: "text", text: "…" }])),
+    line("assistant", "A", use("w1", "Write", { file_path: "/work/shop/cart/Field.tsx", content: "a\nb\n" })),
+    line("user", "A", result("w1", "ok")),
+    line("assistant", "A", use("t1", "Bash", { command: "pnpm test cart" })),
+    line("user", "A", result("t1", "Exit code 1\n × 빈 코드는 요청을 보내지 않는다\nAssertionError: expected 0 calls, received 1", true)),
+    line("assistant", "A", text("비어 있으면 막을게요."), use("e1", "Edit", { file_path: "/work/shop/cart/Field.tsx", old_string: "a\nb", new_string: "a\nc\nd" })),
+  ];
+  const SHOP = [{ path: "/work/shop", label: "" }];
+  const see = (phase: "working" | "done" = "working") => taskOf(node(phase), { steps: new Activity(log, SHOP).of("cart"), lead: "claude" });
+  const brief = (task: TaskNow) => task.views[0]!.steps!.map((step) => ("said" in step ? step.said[0]!.runs[0]!.text : [step.did.verb, step.did.what, step.did.state, step.did.added, step.did.removed].join(" ")));
+
+  it("tells the steps of this task in order, without those of other tasks or the lead", () => {
+    writeFileSync(log, written().join(""));
+    const task = see();
+    expect(brief(task)).toEqual([
+      "쿠폰 칸을 결제 금액 위에 둘게요.", "Read 2 files done 0 0", "Wrote cart/Field.tsx done 2 0", "Ran pnpm test cart failed 0 0", "비어 있으면 막을게요.", "Editing cart/Field.tsx open 2 1",
+    ]);
+    const steps = task.views[0]!.steps!.flatMap((step) => ("did" in step ? [step.did] : []));
+    expect(steps.filter((step) => step.open).map((step) => step.what)).toEqual(["pnpm test cart", "cart/Field.tsx"]);
+    expect(steps[2]!.lines).toContainEqual({ text: "AssertionError: expected 0 calls, received 1", look: "error" });
+    expect(steps[3]!.lines).toEqual([{ text: "b", look: "removed" }, { text: "c", look: "added" }, { text: "d", look: "added" }]);
+    // 아직 끝나지 않은 고치기는 바뀐 파일로 세지 않는다.
+    expect(task.files).toEqual([{ path: "cart/Field.tsx", added: 2, removed: 0 }]);
+    expect(task.views[1]!.log).toContainEqual({ text: "› Ran pnpm test cart", look: "head" });
+  });
+
+  it("writes what the app reads", async () => {
+    // src/scene.rs의 테스트가 이 파일을 읽는다.
+    writeFileSync(log, written().join(""));
+    await expect(JSON.stringify({ task: see() }, null, 1) + "\n").toMatchFileSnapshot("task.fixture.json");
+  });
+
+  it("reads on as the lead writes, and starts over when the task is handed out again", () => {
+    const activity = new Activity(log, SHOP);
+    expect(activity.of("cart")).toBeUndefined();
+    const [first, ...rest] = written();
+    writeFileSync(log, first! + rest[1]!.slice(0, 40));
+    expect(activity.of("cart")).toEqual([]);
+    appendFileSync(log, rest[1]!.slice(40));
+    expect(activity.of("cart")).toHaveLength(1);
+    appendFileSync(log, line("assistant", null, hand("A2", "cart")) + line("assistant", "A2", text("다시 봅니다.")) + line("assistant", "A", text("늦게 온 말")));
+    expect(activity.of("cart")!.map((step) => step.kind === "said" && step.text)).toContain("다시 봅니다.");
+  });
+
+  it("counts what a subagent's own subagent does as this task's work", () => {
+    writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", use("N", "Agent", { description: "찾아보기", prompt: "찾아 줘" })) + line("assistant", "N", use("g", "Grep", { pattern: "coupon" })));
+    expect(brief(see())).toEqual(["Using Agent 찾아보기 open 0 0", "Searching coupon open 0 0"]);
+  });
+
+  it("names the repository when the work has several, and mshr's own records as in a repository", () => {
+    const read = (id: string, path: string) => use(id, "Write", { file_path: path, content: "" });
+    writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", read("1", "/work/api/src/a.ts"), read("2", "/work/web/src/a.ts"), read("3", "/state/works/w/runs/cart/note.md"), read("4", "/work/api-docs/a.md")));
+    const folders = [{ path: "/work/api", label: "api" }, { path: "/work/web", label: "web" }, { path: "/state/works/w", label: ".mshr" }];
+    expect(new Activity(log, folders).of("cart")!.map((step) => step.kind === "did" && step.what)).toEqual(["api/src/a.ts", "web/src/a.ts", ".mshr/runs/cart/note.md", "/work/api-docs/a.md"]);
+  });
+
+  it("does not leave a finished task looking busy, and hides how it reported to mshr", () => {
+    const secret = "msh done cart --claim 0123abcd --summary 끝";
+    writeFileSync(log, written().join("") + line("assistant", "A", use("d", "Bash", { command: secret })));
+    const task = see("done");
+    expect(brief(task).at(-1)).toBe("Edited cart/Field.tsx done 2 1");
+    expect(JSON.stringify(task)).not.toContain("0123abcd");
+  });
+
+  it("says why there is nothing to show", () => {
+    const note = (source: Parameters<typeof taskOf>[1]) => taskOf(node("working"), source).views[0]!.note;
+    expect(note({})).toContain("only for work you start in this app");
+    expect(note({ lead: "codex" })).toContain("Codex");
+    expect(note({ lead: "claude" })).toContain("may have done it itself");
+  });
+});
+
+it("finds the lines that changed", () => {
+  const brief = (old: string, now: string) => changedLines(old, now).map(({ text, look }) => `${look === "added" ? "+" : "-"}${text}`);
+  expect(brief("a\nb\nc\nd", "a\nB\nc\nD\nd")).toEqual(["-b", "+B", "+D"]);
+  expect(brief("", "a\n")).toEqual(["+a"]);
+  expect(brief("a", "a")).toEqual([]);
+});

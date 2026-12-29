@@ -8,11 +8,12 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { findSkill, listWorks, newWorkId, physical, processStart, readWork, replaceFile, saveWork, stateHome, workDir, workGraph, type Work } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
 import { treesOf, type Trees } from "./changes.js";
+import { Lines } from "./lines.js";
 
 interface LeadFile {
   agent: AgentName;
@@ -147,7 +148,7 @@ const alive = (process: Record_["process"]) => {
   }
 };
 
-/** 로그를 이어서 읽는다. 에이전트가 줄을 다 쓰기 전이면 남겨 뒀다가 다음에 읽는다. */
+/** 에이전트가 찍은 것에서 앱이 쓰는 것을 모은다. */
 class Log {
   /** 지금 차례에 나온 것 */
   entries: Entry[] = [];
@@ -155,25 +156,13 @@ class Log {
   private before: Lead["talk"] = [];
   /** JSON이 아닌 줄. 에이전트가 시작하지 못하거나 죽으면 이유를 글로만 찍는다 (모르는 옵션, 오류 자취). */
   noise = "";
-  private at = 0;
-  private rest = "";
-  constructor(private path: string, private agent: AgentName) {}
+  private lines: Lines;
+  constructor(path: string, private agent: AgentName) {
+    this.lines = new Lines(path);
+  }
 
   read(): this {
-    let file: number;
-    try {
-      file = openSync(this.path, "r");
-    } catch {
-      return this;
-    }
-    const chunk = Buffer.alloc(1 << 16);
-    const parts: Buffer[] = [];
-    for (let n; (n = readSync(file, chunk, 0, chunk.length, this.at)) > 0; this.at += n) parts.push(Buffer.from(chunk.subarray(0, n)));
-    closeSync(file);
-    const lines = (this.rest + Buffer.concat(parts).toString("latin1")).split("\n");
-    this.rest = lines.pop()!;
-    // 여러 바이트 글자가 읽은 자리에서 끊길 수 있어 줄이 다 모인 뒤에 푼다.
-    for (const line of lines) this.take(Buffer.from(line, "latin1").toString("utf8"));
+    for (const line of this.lines.read()) this.take(line);
     return this;
   }
 
@@ -249,6 +238,9 @@ export class Requests {
   }
 
   private file = (id: string, kind: "json" | "jsonl") => join(workDir(id), `lead.${kind}`);
+
+  /** 그 작업의 리드가 찍은 것 그대로인 파일. */
+  events = (id: string) => this.file(id, "jsonl");
 
   /** 최근 것부터. 터미널에서 만든 지도를 옮겨 온 작업에는 리드가 없다. */
   list(works = listWorks(WORKS_MAX)): Lead[] {
@@ -420,7 +412,7 @@ export class Requests {
         cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1" },
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", ...AGENTS[record.agent].env },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});

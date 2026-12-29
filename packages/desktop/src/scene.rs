@@ -230,28 +230,102 @@ pub struct Said {
     pub note: Option<SharedString>,
 }
 
+/// 결과나 할 일.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Chip {
-    pub text: SharedString,
-    pub tone: Option<Tone>,
+pub struct Top {
+    pub blocks: Vec<Block>,
+    pub error: bool,
 }
 
+/// 접어 둔 한 줄과, 펼치면 나오는 것.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Section {
+pub struct Drawer {
     pub title: SharedString,
+    pub hint: SharedString,
+    #[serde(default)]
+    pub mono: bool,
     pub blocks: Option<Vec<Block>>,
     pub rows: Option<Vec<Row>>,
-    #[serde(default)]
-    pub error: bool,
+    pub said: Option<Vec<Said>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Detail {
     pub row: Row,
-    pub id: Option<SharedString>,
-    pub chips: Vec<Chip>,
-    pub sections: Vec<Section>,
-    pub messages: Vec<Said>,
+    pub status: SharedString,
+    pub top: Vec<Top>,
+    pub folds: Vec<Drawer>,
+    pub mend: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLook {
+    Error,
+    Added,
+    Removed,
+    Head,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LogLine {
+    pub text: SharedString,
+    pub look: Option<LogLook>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DoingState {
+    Open,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Doing {
+    pub id: SharedString,
+    pub icon: SharedString,
+    pub verb: SharedString,
+    pub what: SharedString,
+    pub state: DoingState,
+    pub added: usize,
+    pub removed: usize,
+    pub lines: Vec<LogLine>,
+    pub open: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StepShown {
+    Said(Vec<Block>),
+    Did(Doing),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct View {
+    pub label: SharedString,
+    pub title: Option<SharedString>,
+    pub about: Option<SharedString>,
+    pub note: Option<SharedString>,
+    pub steps: Option<Vec<StepShown>>,
+    pub excerpt: Option<Vec<LogLine>>,
+    pub log: Option<Arc<Vec<LogLine>>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Touched {
+    pub path: SharedString,
+    pub added: usize,
+    pub removed: usize,
+}
+
+/// 고른 태스크가 하고 있는 일 (bridge/task.ts의 `TaskNow`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct TaskNow {
+    pub id: SharedString,
+    pub live: bool,
+    pub views: Vec<View>,
+    pub files: Vec<Touched>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -670,6 +744,7 @@ pub enum Output {
     Changes(Option<Changes>),
     Saved(Option<SharedString>),
     Moved(Moved),
+    Task(Option<TaskNow>),
     Sheet(Arc<Sheet>),
     Reading(Reading),
     Gathering(Gathering),
@@ -700,9 +775,10 @@ pub enum Command {
     Discard { key: SharedString },
     Pick { project: SharedString, name: SharedString, on: bool },
     Begin,
-    Say { text: String, notes: Vec<Remark> },
+    Say { text: String, notes: Vec<Remark>, id: Option<SharedString> },
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
     Join { agent: SharedString, text: String, taken: bool },
+    Mend { id: SharedString, fix: bool },
     Resume,
     Stop,
     Unfold { path: SharedString },
@@ -747,8 +823,9 @@ mod tests {
         assert_eq!(scene.request.unwrap().action, Some(LeadAction::Stop));
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
         assert_eq!(map.loose_asks().count(), 1);
-        assert!(map.detail.is_some());
         assert_eq!(scene.home.unwrap().name, "가게");
+        let detail = map.detail.unwrap();
+        assert!(detail.folds.iter().any(|fold| fold.said.is_some()) && detail.folds.iter().any(|fold| fold.rows.is_some()));
     }
 
     #[test]
@@ -759,6 +836,16 @@ mod tests {
         let sent = |command| serde_json::to_string(&command).unwrap();
         assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec!["/dev/api".into()] }), r#"{"do":"project","id":null,"name":"shop","folders":["/dev/api"]}"#);
         assert_eq!(sent(Command::Move { key: "k".into(), project: "p".into() }), r#"{"do":"move","key":"k","project":"p"}"#);
+    }
+
+    #[test]
+    fn reads_the_task_the_bridge_writes() {
+        let Output::Task(Some(task)) = serde_json::from_str(include_str!("../bridge/task.fixture.json")).unwrap() else { panic!() };
+        let steps = task.views[0].steps.as_ref().unwrap();
+        assert!(matches!(steps[0], StepShown::Said(_)));
+        assert!(steps.iter().any(|step| matches!(step, StepShown::Did(doing) if doing.state == DoingState::Failed && doing.lines.iter().any(|line| line.look == Some(LogLook::Error)))));
+        assert!(task.live && task.views[1].log.is_some());
+        assert!(matches!(serde_json::from_str(r#"{"task":null}"#).unwrap(), Output::Task(None)));
     }
 
     /// 스킬 화면도 같다 (skills.test.ts가 고쳐 쓴다).

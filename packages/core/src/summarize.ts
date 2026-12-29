@@ -10,6 +10,17 @@ const ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*
 /** 테스트 러너가 마지막에 찍는 시간·집계 줄. 요약에 넣어도 정보가 없다. */
 const NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
 
+/** 터미널에 보이는 대로의 한 줄: 색과 커서 표시를 빼고, 덮어쓴 줄(\r)은 마지막 것만 남긴다. */
+export function visibleLine(raw: string): string {
+  const visible = raw.replace(ANSI, "").replace(/\r+$/, "");
+  return visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+}
+
+/** 내용이 있는 줄. 빈 줄과, 테스트 러너가 찍는 시간·집계 줄은 아니다. */
+export const saysSomething = (line: string): boolean => line.trim() !== "" && !NOISE_LINE.test(line.trimStart());
+/** 실패한 까닭일 수 있는 줄. */
+export const looksLikeError = (line: string): boolean => ERROR_LINE.test(line) && saysSomething(line);
+
 /**
  * 성공이면 마지막 몇 줄. 실패면 오류처럼 보이는 줄을 먼저 골라 주고 마지막 몇 줄을 붙인다.
  * 마지막 줄만으로는 실패 원인이 안 보이는 경우가 많다 (테스트 러너는 끝에 시간을 찍는다).
@@ -32,8 +43,7 @@ function createSummaryAccumulator(exitCode: number, report?: string) {
   };
   return {
     line(raw: string) {
-      const visible = raw.slice(-MAX_LINE_LENGTH).replace(ANSI, "").replace(/\r+$/, "");
-      const line = visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+      const line = visibleLine(raw.slice(-MAX_LINE_LENGTH));
       const trimmed = line.trimStart();
       if (!trimmed) return;
       if (pattern?.test(line)) recent(picked, line, SUMMARY_LINES);

@@ -9,7 +9,7 @@ const node = (id: string, phase: MapNode["phase"], extra: Partial<MapNode> = {})
   const ran = phase === "done" || phase === "failed" || phase === "working";
   return {
     id, kind: "agent", text: `${id} 하기`, title: id, needs: [], origin: 0, phase, status,
-    segments: ran ? [{ kind: "work", start: 1, ...(phase === "working" ? {} : { end: 5 }), status, by: "claude-code" } as MapNode["segments"][number]] : [],
+    segments: ran ? [{ kind: extra.kind === "run" ? "run" : "work", start: 1, ...(phase === "working" ? {} : { end: 5 }), status, by: "claude-code", client: "claude-code" } as MapNode["segments"][number]] : [],
     ...extra,
   };
 };
@@ -70,6 +70,22 @@ describe("sceneOf", () => {
     expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "", request: { line: "Planning the work", action: "stop" } });
     expect(scene.map).toBeUndefined();
     expect(sceneOf(null, at, look(), lead({ state: "failed", said: "Not logged in" }))).toMatchObject({ request: { line: "Stopped with an error", action: "resume", failed: true } });
+  });
+
+  it("tells how the picked task is going first, and folds its instructions and neighbors below", () => {
+    const failed = map([
+      node("살피기", "done"), node("검사", "failed", { kind: "run", text: "pnpm test", needs: ["살피기"], summary: "exit 1\nAssertionError: 1 != 2" }), node("출시", "blocked", { needs: ["검사"] }), node("문구", "working", { needs: ["살피기"] }),
+    ]);
+    const detail = (id: string, by?: LeadHere) => sceneOf(failed, at, look({ picked: { id, origin: 0 } as Look["picked"] }), by).map!.detail!;
+    const folds = (id: string) => Object.fromEntries(detail(id).folds.map((fold) => [fold.title, fold.hint]));
+    expect(detail("검사", lead())).toMatchObject({ status: "Failed after 4.0s", top: [], mend: true });
+    expect(folds("검사")).toMatchObject({ Command: "pnpm test", "Waiting on this": "출시", "Before this": "살피기" });
+    // 이 앱에서 맡긴 일이 아니면 시킬 리드가 없다.
+    expect(detail("검사").mend).toBe(false);
+    expect(detail("문구")).toMatchObject({ status: "Claude Code working for 8.0s", top: [] });
+    // 아직 시작하지 않은 태스크는 할 일이 곧 내용이다.
+    expect(detail("출시").top).toMatchObject([{ blocks: [{ runs: [{ text: "출시 하기" }] }] }]);
+    expect(folds("출시")).toMatchObject({ "Blocked by": "검사" });
   });
 
   it("writes what the app reads", async () => {

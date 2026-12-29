@@ -21,6 +21,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `scene.ts`: 지도 한 장. `src/scene.rs`의 모양과 짝이고, `scene.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 요청을 합친다.
   - `requests.ts`: 앱에서 맡긴 요청과 그 리드 에이전트.
+  - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 명령은 `runs/<태스크>/log`에서, Claude 서브에이전트는 리드의 기록(`activity.ts`)에서 읽는다.
   - `changes.ts`: 맡긴 일이 바꾼 코드. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
@@ -31,6 +32,20 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 "Show me the plan before starting"을 켜면 리드는 계획만 세우고 멈춘다. 사용자가 시작하라고 하면 같은 대화를 이어 일을 시작한다. 계획만 세우는 것은 리드에게 하는 부탁이고, mshr가 막는 것은 아니다.
 
 리드는 묻지 않고 그 폴더의 파일을 고치고 `msh`를 부른다. `msh`가 그래프에 적힌 명령을 돌리므로 셸을 쓰는 것과 같다.
+
+## 태스크
+
+카드를 누르면 오른쪽에 그 태스크가 지금 하는 일이 뜬다. 도는 동안에는 1초마다 새로 읽고, 맨 아래를 보고 있으면 따라 내려간다. 시킨 일, 앞뒤 태스크, 지난 시도는 아래쪽에 접혀 있다.
+
+- 명령: 찍은 글의 마지막 몇 줄. 실패했으면 까닭을 적은 줄과 그 둘레부터 보인다. "Full log"에 전체가 있다(긴 로그는 끝의 512KB).
+- 에이전트: 한 말, 읽고 고친 파일, 돌린 명령을 차례로. 한 줄을 누르면 바뀐 줄이나 출력이 펼쳐진다. 끝났으면 결과가 맨 위에 온다.
+- 실패한 태스크는 리드에게 고치라고 하거나 다시 돌리라고 할 수 있다. 태스크를 고른 채 아래 칸에 쓴 말은 그 태스크에 대한 말로 리드에게 간다. 태스크를 맡은 에이전트에게 바로 가지는 않는다.
+
+보이지 않는 것도 있고, 그때는 까닭을 적는다.
+
+- 에이전트가 한 일은 앱에서 Claude에게 맡긴 일에서만 보인다. Codex 서브에이전트가 한 일은 아직 읽지 못하고, 앱 밖에서 돌린 서브에이전트의 기록은 mshr에 없다. 서브에이전트가 한 말은 Claude Code 2.1.211부터 나온다.
+- 다시 돌리면 로그가 새로 써진다. 지난 시도는 결과 한 줄만, 지난 계획은 로그 없이 보인다.
+- 로그에는 명령이 찍은 비밀 값이 있을 수 있다. 앱은 이 컴퓨터의 파일을 읽기만 하고, 지도 데이터(MCP)에는 싣지 않는다.
 
 ## 지도, 코드, 대화
 
