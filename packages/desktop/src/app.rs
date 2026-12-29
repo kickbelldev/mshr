@@ -69,6 +69,8 @@ pub struct Desk {
     pub listed: bool,
     /// 고른 태스크가 하고 있는 일
     pub task: Option<TaskNow>,
+    /// 도는 태스크마다 지금 하는 일 한 줄. 카드에 보인다.
+    pub doing: HashMap<SharedString, SharedString>,
     pub sight: Sight,
     scene: Option<Scene>,
     bridge: Option<Bridge>,
@@ -113,6 +115,7 @@ impl Desk {
             look: Look::default(),
             listed: false,
             task: None,
+            doing: HashMap::new(),
             sight: Sight::default(),
             scene: None,
             bridge: None,
@@ -142,6 +145,10 @@ impl Desk {
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
                     Output::Task(task) => this.worked(task, cx),
+                    Output::Doing(doing) => {
+                        this.doing = doing;
+                        cx.notify();
+                    }
                     Output::Sheet(sheet) => this.put_sheet(sheet, cx),
                     Output::Reading(reading) => this.opened(reading, cx),
                     Output::Gathering(gathering) => this.looked(gathering, cx),

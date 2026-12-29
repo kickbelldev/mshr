@@ -243,6 +243,21 @@ impl Desk {
             _ => theme.line_strong,
         };
         let hover = theme.muted;
+        // 도는 카드는 둘째 줄을 넓게 쓴다: 상태 그림은 제목 옆에 있고, 하는 일을 알면 걸린 시간은 오른쪽 끝으로 간다.
+        let working = row.tone == Tone::Working;
+        let doing = self.doing.get(&row.id).filter(|_| working).cloned();
+        let title = div()
+            .flex_1()
+            .min_w_0()
+            .text_size(u(if row.mono { 12.5 } else { 13. }))
+            .line_height(u(17.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .when(todo && !draft, |this| this.text_color(theme.muted))
+            .when(row.mono, |this| this.font_family(MONO))
+            .line_clamp(2)
+            .child(row.title.clone());
+        let line = div().text_size(u(12.)).line_height(u(17.));
+        let about = line.text_color(if loud(row.tone) { theme.tone_text(row.tone) } else { theme.faint });
         div()
             .id(row.id.clone())
             .size_full()
@@ -268,19 +283,17 @@ impl Desk {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .text_size(u(if row.mono { 12.5 } else { 13. }))
-                            .line_height(u(17.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(todo && !draft, |this| this.text_color(theme.muted))
-                            .when(row.mono, |this| this.font_family(MONO))
-                            .line_clamp(2)
-                            .child(row.title.clone()),
-                    )
-                    .child(div().truncate().text_size(u(12.)).line_height(u(17.)).text_color(if loud(row.tone) { theme.tone_text(row.tone) } else { theme.faint }).child(item.about.clone())),
+                    .child(div().flex().items_start().gap(u(9.)).child(title).children(working.then(|| status(row, 16., theme))))
+                    .child(match doing {
+                        Some(doing) => about
+                            .flex()
+                            .gap(u(8.))
+                            .child(div().flex_1().min_w_0().truncate().text_color(theme.muted).child(doing))
+                            .child(div().flex_none().child(item.about.clone())),
+                        None => about.truncate().child(item.about.clone()),
+                    }),
             )
-            .when(!draft, |this| this.child(status(row, 16., theme)))
+            .when(!draft && !working, |this| this.child(status(row, 16., theme)))
             .children(item.fresh.then(|| fresh(theme)))
     }
 

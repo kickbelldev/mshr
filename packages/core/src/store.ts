@@ -10,6 +10,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -240,6 +241,14 @@ export class Store {
     return join(this.runDir(id), "log");
   }
 
+  /**
+   * 헤드리스 에이전트가 하는 일의 기록 (한 줄에 하나, 에이전트가 찍은 JSON 그대로). 도는 동안 늘어난다.
+   * 결과와 오류는 log에 있고 뒤의 작업은 그것만 읽는다. 이것은 사람이 볼 때만 쓴다.
+   */
+  stepsPath(id: string): string {
+    return join(this.dir, "runs", id, "steps.jsonl");
+  }
+
   /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
   outputLog(id: string): string | undefined {
     const path = resolve(this.dir, "runs", id, "log");
@@ -265,6 +274,8 @@ export class Store {
   /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
   restoreLog(key: string, id: string): void {
     const from = join(this.dir, "cache", `${key}.log`);
+    // 되살린 결과를 낸 실행의 것이 아니다.
+    rmSync(this.stepsPath(id), { force: true });
     if (existsSync(from)) copyFileSync(from, this.logPath(id));
     else writeFileSync(this.logPath(id), "");
   }

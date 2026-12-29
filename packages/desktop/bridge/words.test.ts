@@ -18,7 +18,7 @@ const LITERAL = String.raw`"((?:[^"\\]|\\.)*)"`;
 const literals = (text: string, before: string) => [...text.matchAll(new RegExp(before + LITERAL, "g"))].map((m) => JSON.parse(`"${m[1]}"`) as string);
 /** 표에 담아 두고 쓰는 자리에서 say(표[...])로 옮기는 글. */
 const listed = [
-  ...Object.values(PHASE_SHORT), ...Object.values(RUNS).map(([, , label]) => label), ...Object.values(STEPS).flatMap(({ open, done }) => [open, done]),
+  ...Object.values(PHASE_SHORT), ...Object.values(RUNS).map(([, , label]) => label), ...Object.values(STEPS).flatMap(({ open, done, failed }) => [open, done, failed]),
   "succeeded", "failed", "running", "waiting", "stopped", "cached", "skipped",
 ];
 const said = new Set([...rust.flatMap(([, text]) => literals(text, String.raw`\b(?:say|word)!\(\s*`)), ...script.flatMap(([, text]) => literals(text, String.raw`\bsay\(\s*`)), ...listed]);

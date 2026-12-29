@@ -85,7 +85,7 @@ msh next --all --client codex --limit 2 --json
 
 For one named worker assignment, use `msh next review --client codex --json`. Read `task.dispatch` to start its worker. If `review` is unavailable, the command returns `task: null`. Omit the ID to take the next eligible node.
 
-Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message` verbatim and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
+Start a separate worker for each returned task in the same turn. In Codex pass `dispatch.message` and `dispatch.task_name` verbatim and use the agent, model, and reasoning effort fields supported by the spawn tool. Other supported clients are `claude-code`, `antigravity`, and `t3code`. Follow [the client dispatch instructions](references/clients.md) for the exact payload and wake-up behavior.
 
 Each worker receives its instruction, upstream results, and exact `msh done` and `msh fail` commands. It records its summary or reason using the supplied project, graph, and claim. For structured results, write the requested file and include `--result-file` as instructed. Downstream nodes consume the recorded result. If the worker returns without recording it, check `msh status` and complete the still-claimed assignment with its original command and result. If no slots are free, run `msh wait`: it leaves out the ready nodes you did not claim until one of your workers ends. While slots are free, claim again before waiting.
 
