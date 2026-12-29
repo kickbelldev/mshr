@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -68,6 +69,29 @@ describe("Requests", () => {
     finish(1);
     await settled("done");
     expect(lead()).toMatchObject({ said: "보고 1", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }, { mine: false, text: "보고 1" }], doing: undefined });
+  });
+
+  it("keeps the folder as it was given and as the work left it, until the work goes on", async () => {
+    execFileSync("git", ["init", "-q"], { cwd });
+    writeFileSync(join(cwd, "mine.txt"), "이미 고치던 것");
+    const graph = await start();
+    const { base } = lead();
+    await requests.settle(graph);
+    expect(lead().end).toBeUndefined();
+
+    finish(1);
+    await settled("done");
+    await requests.settle(graph);
+    const { end } = lead();
+    const files = (tree: string) => execFileSync("git", ["ls-tree", "--name-only", tree], { cwd, encoding: "utf8" }).trim().split("\n");
+    expect([files(base!), files(end!)]).toEqual([["mine.txt"], ["go-1", "mine.txt", "turn-1.json"]]);
+
+    writeFileSync(join(cwd, "later.txt"), "끝난 뒤에 고친 것");
+    await requests.settle(graph);
+    expect(lead().end).toBe(end);
+    await requests.say(graph, "하나 더");
+    expect(lead()).toMatchObject({ base, state: "working" });
+    expect(lead().end).toBeUndefined();
   });
 
   it("keeps the state for the next launch of the app", async () => {

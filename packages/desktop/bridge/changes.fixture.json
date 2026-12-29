@@ -1,0 +1,92 @@
+{
+ "changes": {
+  "root": "/work/shop",
+  "added": 1,
+  "removed": 1,
+  "files": [
+   {
+    "path": "a.ts",
+    "how": "changed",
+    "added": 1,
+    "removed": 1,
+    "binary": false,
+    "name": "a.ts",
+    "dir": ""
+   },
+   {
+    "path": "logo.png",
+    "how": "added",
+    "added": 0,
+    "removed": 0,
+    "binary": true,
+    "name": "logo.png",
+    "dir": ""
+   },
+   {
+    "path": "new name.ts",
+    "from": "old name.ts",
+    "how": "renamed",
+    "added": 0,
+    "removed": 0,
+    "binary": false,
+    "name": "new name.ts",
+    "dir": ""
+   }
+  ],
+  "shown": {
+   "path": "a.ts",
+   "lines": [
+    {
+     "kind": "gap",
+     "text": "line 16"
+    },
+    {
+     "kind": "same",
+     "old": 17,
+     "now": 17,
+     "text": "line 17"
+    },
+    {
+     "kind": "same",
+     "old": 18,
+     "now": 18,
+     "text": "line 18"
+    },
+    {
+     "kind": "same",
+     "old": 19,
+     "now": 19,
+     "text": "line 19"
+    },
+    {
+     "kind": "removed",
+     "old": 20,
+     "text": "line 20"
+    },
+    {
+     "kind": "added",
+     "now": 20,
+     "text": "line twenty"
+    },
+    {
+     "kind": "same",
+     "old": 21,
+     "now": 21,
+     "text": "line 21"
+    },
+    {
+     "kind": "same",
+     "old": 22,
+     "now": 22,
+     "text": "line 22"
+    },
+    {
+     "kind": "same",
+     "old": 23,
+     "now": 23,
+     "text": "line 23"
+    }
+   ]
+  }
+ }
+}

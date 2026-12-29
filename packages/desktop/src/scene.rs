@@ -376,6 +376,60 @@ pub struct Replied {
     pub note: SharedString,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    Added,
+    Deleted,
+    Changed,
+    Renamed,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Changed {
+    pub path: SharedString,
+    pub name: SharedString,
+    pub dir: SharedString,
+    pub from: Option<SharedString>,
+    pub how: How,
+    pub added: usize,
+    pub removed: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineKind {
+    Same,
+    Added,
+    Removed,
+    Gap,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Line {
+    pub kind: LineKind,
+    pub old: Option<usize>,
+    pub now: Option<usize>,
+    pub text: SharedString,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Shown {
+    pub path: SharedString,
+    pub lines: Vec<Line>,
+    pub note: Option<SharedString>,
+}
+
+/// 보고 있는 일이 바꾼 코드 (bridge/changes.ts의 `Changes`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Changes {
+    pub root: SharedString,
+    pub added: usize,
+    pub removed: usize,
+    pub files: Vec<Changed>,
+    pub shown: Shown,
+}
+
 /// 다리가 앱에 보내는 한 줄.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -384,6 +438,7 @@ pub enum Output {
     Desk(Works),
     Replied(Replied),
     Started(Started),
+    Changes(Option<Changes>),
 }
 
 /// 앱이 다리에 보내는 한 줄.
@@ -400,6 +455,7 @@ pub enum Command {
     Say { text: String },
     Resume,
     Stop,
+    Read { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
 }
@@ -425,6 +481,14 @@ mod tests {
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
         assert_eq!(map.loose_asks().count(), 1);
         assert!(map.detail.is_some());
+    }
+
+    #[test]
+    fn reads_the_changes_the_bridge_writes() {
+        let Output::Changes(Some(changes)) = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap() else { panic!() };
+        assert_eq!(changes.files.iter().map(|file| file.how).collect::<Vec<_>>(), [How::Changed, How::Added, How::Renamed]);
+        assert_eq!(changes.shown.lines.iter().filter(|line| line.kind == LineKind::Added).count(), 1);
+        assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));
     }
 
     #[test]
