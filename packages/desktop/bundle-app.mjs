@@ -1,4 +1,4 @@
-// macOS에서 dist/mshr.app을 만든다: 실행 파일, 함께 띄우는 Node 프로그램(bridge.mjs, msh.mjs), 아이콘, 라이선스 고지, Info.plist.
+// macOS에서 dist/mshr.app을 만든다: 실행 파일, 함께 띄우는 Node 프로그램(bridge.mjs, msh.mjs)과 그것을 돌릴 Node.js, 아이콘, 라이선스 고지, Info.plist.
 // 저장소를 먼저 빌드한다 (pnpm build && pnpm bundle). --dmg를 붙이면 나눠줄 dist/mshr-<버전>-arm64.dmg까지 만든다.
 //
 //   MSHR_SIGN_IDENTITY   "Developer ID Application: 이름 (팀)". 없으면 이 컴퓨터에서만 쓰는 서명(ad hoc)을 한다.
@@ -8,6 +8,7 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, wri
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NODE_MACOS, nodeRuntime } from "./node-runtime.mjs";
 import { TARGET, writeNotices } from "./notices.mjs";
 
 if (process.platform !== "darwin") throw new Error("mshr.app can only be built on macOS");
@@ -23,16 +24,19 @@ run("cargo", ["build", "--release", "--locked", "--target", TARGET], { CARGO_ENC
 const { target_directory } = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: here, encoding: "utf8" }));
 
 const app = join(here, "dist/mshr.app");
-const [programs, resources] = ["MacOS", "Resources"].map((dir) => join(app, "Contents", dir));
+const [programs, helpers, resources] = ["MacOS", "Helpers", "Resources"].map((dir) => join(app, "Contents", dir));
 rmSync(app, { recursive: true, force: true });
-for (const dir of [programs, resources]) mkdirSync(dir, { recursive: true });
+for (const dir of [programs, helpers, resources]) mkdirSync(dir, { recursive: true });
 copyFileSync(join(target_directory, TARGET, "release/mshr-desktop"), join(programs, "mshr-desktop"));
 copyFileSync(join(here, "dist/bridge.mjs"), join(resources, "bridge.mjs"));
 copyFileSync(join(here, "../../plugin/lib/msh.mjs"), join(resources, "msh.mjs"));
 for (const file of [join(programs, "mshr-desktop"), join(resources, "bridge.mjs"), join(resources, "msh.mjs")]) {
   if (readFileSync(file).includes(homedir())) throw new Error(`${file} contains the path of your home folder`);
 }
+const node = await nodeRuntime();
+copyFileSync(node.program, join(helpers, "node"));
 copyFileSync(join(here, "../../LICENSE"), join(resources, "LICENSE.txt"));
+copyFileSync(node.license, join(resources, "NODE-LICENSE.txt"));
 await writeNotices(resources);
 
 // sips는 1024px 그림을 icns로 바로 바꾸지 못하므로 크기별 그림을 만들어 묶는다.
@@ -50,7 +54,7 @@ rmSync(icons, { recursive: true });
 
 const info = {
   CFBundleIdentifier: "dev.mshr.desktop", CFBundleName: "mshr", CFBundleDisplayName: "mshr", CFBundleExecutable: "mshr-desktop", CFBundleIconFile: "mshr",
-  CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "12.0",
+  CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: NODE_MACOS,
   NSHumanReadableCopyright: /^Copyright.*$/m.exec(readFileSync(join(here, "../../LICENSE"), "utf8"))[0],
   LSApplicationCategoryType: "public.app-category.developer-tools",
 };
@@ -61,6 +65,8 @@ ${Object.entries(info).map(([key, value]) => `  <key>${key}</key><string>${value
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `);
+// Node는 다시 서명하지 않는다. nodejs.org의 서명에 V8이 코드를 만들어 돌리는 데 필요한 권한이 들어 있다.
+run("codesign", ["--verify", "--strict", join(helpers, "node")]);
 const sign = (path, ...options) => run("codesign", ["--force", "--sign", identity ?? "-", ...(identity ? ["--timestamp", ...options] : []), path]);
 sign(app, "--options", "runtime");
 run("codesign", ["--verify", "--strict", app]);

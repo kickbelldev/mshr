@@ -24,7 +24,7 @@ npm `@mshr` 스코프에 `packages/*`의 패키지 11개를 같은 버전으로 
 
 ## 데스크톱 앱
 
-npm이 아니라 GitHub Release에 설치 파일(`mshr-<버전>-arm64.dmg`)로 낸다. macOS 12 이상, Apple 실리콘용 하나다. 버전은 `@mshr/cli`와 같고, 앱 안의 msh도 그 버전이다. 앱이 스스로 업데이트하지는 않는다. 쓰는 사람의 컴퓨터에 Node.js 24 이상과, 일을 맡길 `claude`나 `codex`가 있어야 한다.
+npm이 아니라 GitHub Release에 설치 파일(`mshr-<버전>-arm64.dmg`)로 낸다. macOS 13.5 이상, Apple 실리콘용 하나다. 버전은 `@mshr/cli`와 같고, 앱 안의 msh도 그 버전이다. 앱이 스스로 업데이트하지는 않는다. Node.js는 앱에 들어 있고, 쓰는 사람의 컴퓨터에는 일을 맡길 `claude`나 `codex`만 있으면 된다.
 
 ### 처음 한 번
 
@@ -34,17 +34,20 @@ npm이 아니라 GitHub Release에 설치 파일(`mshr-<버전>-arm64.dmg`)로 �
 
 ### 매번
 
-1. 위의 npm 배포에서 태그를 만든 커밋에서, 고친 것이 없는 상태로 만든다.
+1. Node.js 24의 [새 보안 판](https://nodejs.org/en/blog/vulnerability)이 나왔으면 [packages/desktop/node-runtime.mjs](../packages/desktop/node-runtime.mjs)의 버전과 체크섬을 올려 먼저 main에 넣는다. 앱에 든 Node는 사용자가 따로 올릴 수 없다.
+2. 위의 npm 배포에서 태그를 만든 커밋에서, 고친 것이 없는 상태로 만든다.
 
    ```sh
    MSHR_SIGN_IDENTITY="Developer ID Application: <이름> (<팀>)" MSHR_NOTARY_PROFILE=mshr pnpm --filter @mshr/desktop dmg
    ```
 
-2. 확인: 만든 dmg를 브라우저로 내려받은 것처럼 다른 Mac이나 다른 계정에서 연다. 앱을 Applications로 옮기고 띄워 일을 하나 맡겨 보고, Help > Third-Party Notices가 열리는지 본다.
-3. 그 태그의 GitHub Release에 dmg를 붙인다.
+3. 확인: 만든 dmg를 브라우저로 내려받은 것처럼 다른 Mac이나 다른 계정에서 연다. 앱을 Applications로 옮기고 띄워 일을 하나 맡겨 보고, Help > Third-Party Notices가 열리는지 본다.
+4. 그 태그의 GitHub Release에 dmg를 붙인다.
+
+앱에 든 Node.js는 Node.js Foundation이 서명한 그대로다. 그 서명에는 Apple이 공증에서 보통 거절하는 권한(`get-task-allow`)이 있다. 우리 앱에 넣은 채로 통과하는지는 아직 제출해 보지 않았다. 거절되면 `node`를 우리 인증서로 다시 서명하되, `codesign -d --entitlements -`로 본 권한에서 그것만 뺀다.
 
 두 환경 변수가 없으면 공증하지 않은 dmg가 나온다. 받은 사람이 한 번 열어 막힌 뒤 시스템 설정 > 개인정보 보호 및 보안에서 "그래도 열기"를 눌러야 하므로, 시험해 볼 사람에게만 건넨다. Homebrew의 공식 cask도 Gatekeeper 검사를 통과하지 못하는 앱을 받지 않는다.
 
 앱은 dmg에서 바로 띄우지 말고 Applications로 옮겨 쓰라고 안내한다. 에이전트가 부르는 `msh`가 앱 안에 있어서, dmg를 빼면 돌던 일이 msh를 찾지 못한다.
 
-앱에는 `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html`이 들어간다. 고지는 묶을 때 저절로 만들어진다 ([packages/desktop/notices.mjs](../packages/desktop/notices.mjs)).
+앱에는 `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html`, `NODE-LICENSE.txt`가 들어간다. 고지는 묶을 때 저절로 만들어진다 ([packages/desktop/notices.mjs](../packages/desktop/notices.mjs)).

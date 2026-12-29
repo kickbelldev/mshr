@@ -4,7 +4,7 @@
 
 ## 실행
 
-Node.js 24 이상과 Rust(stable)가 필요하다. macOS에는 Xcode Command Line Tools가 있으면 된다.
+저장소에서 돌리거나 묶을 때는 Node.js 24 이상과 Rust(stable)가 필요하다. 묶은 앱은 Node.js를 안에 싣고 있어 받는 사람이 따로 깔지 않아도 된다(macOS 13.5 이상). macOS에는 Xcode Command Line Tools가 있으면 된다.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -28,6 +28,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `changes.ts`: 맡긴 일이 바꾼 코드. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
+- `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
 - `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
 
 ## 프로젝트, 작업, 태스크
