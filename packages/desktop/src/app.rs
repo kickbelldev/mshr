@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FitGraph, FollowComputer, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, SpeakEnglish, SpeakKorean, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
@@ -376,15 +376,15 @@ impl Desk {
 
     fn header(&self, scene: &Scene, width: f32, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let small = || div().flex_none().text_size(px(12.)).text_color(theme.muted);
-        // 좁은 창에서 넣는 단추까지 있으면 제목이 보이지 않으므로 급한 것만 남긴다.
-        let crowded = width < 800. && scene.request.as_ref().is_some_and(|request| request.take.is_some());
-        let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
-            small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
-        });
         let away = self.tab_of(scene) != Tab::Map;
         // 답할 카드가 화면 밖에 있으면 그리로 가는 길을 둔다.
         let on_card = |map: &Map, ask: &Ask| map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key));
         let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| away || self.out_of_sight(map, ask)).map(|ask| ask.id.clone().filter(|_| on_card(map, ask))));
+        // 좁은 창에서 다른 단추까지 있으면 제목이 보이지 않으므로 급한 것만 남긴다.
+        let crowded = width < 800. && (hidden.is_some() || scene.request.as_ref().is_some_and(|request| request.take.is_some()));
+        let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
+            small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
+        });
         let working = scene.request.as_ref().is_some_and(|request| request.working);
         div()
             .flex()
@@ -536,9 +536,7 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &ShowChat, _, cx| this.show_tab(Tab::Chat, cx)))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &FollowComputer, _, cx| this.speak(None, cx)))
-            .on_action(cx.listener(|this, _: &SpeakEnglish, _, cx| this.speak(Some(Language::English), cx)))
-            .on_action(cx.listener(|this, _: &SpeakKorean, _, cx| this.speak(Some(Language::Korean), cx)))
+            .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 if this.menu.take().is_some() || std::mem::take(&mut this.look.choosing) {

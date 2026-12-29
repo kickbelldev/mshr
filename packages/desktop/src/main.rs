@@ -34,10 +34,15 @@ mod task;
 mod theme;
 mod works;
 
-use gpui::{App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
+use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, FollowComputer, SpeakEnglish, SpeakKorean]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange]);
+
+/// 이 말로 바꾼다. None이면 컴퓨터의 언어를 따른다.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = mshr, no_json)]
+struct Speak(Option<Language>);
 
 /// 말을 바꾸면 다시 만든다. 말의 이름은 그 말로 적어, 읽지 못하는 말로 바꿔도 돌아올 수 있다.
 fn menus() -> Vec<Menu> {
@@ -60,12 +65,11 @@ fn menus() -> Vec<Menu> {
             MenuItem::action(say!("Actual Size"), ResetZoom),
             MenuItem::action(say!("Fit to Width"), FitGraph),
             MenuItem::separator(),
-            MenuItem::submenu(Menu::new(say!("Language")).items([
-                MenuItem::action(say!("Same as This Computer"), FollowComputer).checked(chosen.is_none()),
-                MenuItem::separator(),
-                MenuItem::action("English", SpeakEnglish).checked(chosen == Some(Language::English)),
-                MenuItem::action("한국어", SpeakKorean).checked(chosen == Some(Language::Korean)),
-            ])),
+            MenuItem::submenu(Menu::new(say!("Language")).items(
+                [MenuItem::action(say!("Same as This Computer"), Speak(None)).checked(chosen.is_none()), MenuItem::separator()]
+                    .into_iter()
+                    .chain(Language::all().map(|language| MenuItem::action(language.name(), Speak(Some(language))).checked(chosen == Some(language)))),
+            )),
         ]),
         Menu::new(say!("Window")).items([MenuItem::action(say!("Close"), CloseWindow)]),
     ]

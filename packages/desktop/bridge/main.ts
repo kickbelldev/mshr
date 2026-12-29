@@ -2,7 +2,7 @@
  * 데스크톱 앱이 함께 띄우는 프로그램. msh mcp에서 지도를 읽어 화면 한 장(scene.ts)으로 바꿔 앱에 넘기고, 앱의 조작을 받는다.
  * msh와의 약속(도구 이름, 결과 모양)과 다시 읽는 규칙은 Claude·ChatGPT 화면과 같은 코드(packages/ui/app/bridge.ts의 follow)다.
  *
- *   MSHR_LANGUAGE=<en|ko> node bridge.mjs <msh.mjs> [프로젝트 폴더]
+ *   MSHR_LANGUAGE=<en|ko|…> node bridge.mjs <msh.mjs> [프로젝트 폴더]
  *   표준 입력: Command 한 줄에 하나. 표준 출력: Output 한 줄에 하나.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -21,7 +21,7 @@ import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { taskOf, type Source, type TaskNow } from "./task.js";
-import { fromCore, say, speakIn, type Language } from "./words.js";
+import { BOOKS, fromCore, say, speakIn, type Language } from "./words.js";
 import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, workOf, type Group, type Place } from "./works.js";
 
 type Command =
@@ -93,7 +93,7 @@ type Output =
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
-speakIn(process.env.MSHR_LANGUAGE === "ko" ? "ko" : "en");
+speakIn(process.env.MSHR_LANGUAGE! in BOOKS ? process.env.MSHR_LANGUAGE as Language : "en");
 const send = (output: Output) => process.stdout.write(JSON.stringify(output) + "\n");
 
 /** msh mcp와 말하는 길. 서버가 죽으면 기다리던 요청을 실패로 끝내고 다음 요청에서 다시 띄운다. */

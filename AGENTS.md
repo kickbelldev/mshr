@@ -4,7 +4,7 @@
 
 - 그래프의 실행·배정·편집·대기 규칙은 `packages/core/src`에서 바꾼다. `packages/cli/src`는 인자와 파일을 읽고 Core의 결과에 따라 워커를 띄우거나 터미널에 알린다. MCP, 지도 UI, 플러그인에서 같은 규칙을 다시 구현하지 않는다.
 - 지도 화면은 `packages/ui`가 맡는다. 브라우저 코드는 `app/`, HTML에 싣는 함수와 화면 주소는 `src/page.ts`, MCP 서버와 주고받는 도구 이름과 결과 모양은 `src/contract.ts` 한 곳에 둔다. `packages/cli/src/mcp.ts`는 이것을 가져다 쓰고 따로 정의하지 않는다.
-- 데스크톱 앱은 `packages/desktop`이 맡는다. Rust(`src/`)는 그리기와 입력만 하고, 무엇을 보일지는 Node 쪽 `bridge/`가 `packages/ui/app`의 함수로 정한다. 배치·문구·상태 규칙을 Rust에 다시 쓰지 않는다. `bridge/scene.ts`의 모양을 바꾸면 `src/scene.rs`도 함께 바꾼다. 화면에 새 글을 넣을 때는 영어 문장을 `say`(Rust는 `say!`)로 감싸고 `packages/desktop/words/ko.json`에 한국어를 넣는다.
+- 데스크톱 앱은 `packages/desktop`이 맡는다. Rust(`src/`)는 그리기와 입력만 하고, 무엇을 보일지는 Node 쪽 `bridge/`가 `packages/ui/app`의 함수로 정한다. 배치·문구·상태 규칙을 Rust에 다시 쓰지 않는다. `bridge/scene.ts`의 모양을 바꾸면 `src/scene.rs`도 함께 바꾼다. 화면에 새 글을 넣을 때는 영어 문장을 `say`(Rust는 `say!`)로 감싸고 `packages/desktop/words/`의 언어 파일마다 번역을 넣는다.
 - 계획과 워커 소유권은 `lifecycle.ts`, 편집 후 재실행과 배정 해제 알림 대상은 `graph-edits.ts`, 대기 종료 사유는 `wait.ts`가 결정한다. CLI에서 그래프 잠금을 잡거나 `events.jsonl`에 직접 쓰지 않는다.
 - 사용자 승인의 물음과 답은 `approval.ts`가 맡고, 유효한 물음은 `deriveState`의 `asks`로만 판단한다. 승인을 노드 캐시에 저장하지 않는다.
 - 사용자가 화면에서 직접 한 답은 `user-reply.ts`의 `replyAsUser`로만 기록한다. `via`를 남기는 CLI 명령을 만들지 않는다: 에이전트가 사용자인 것처럼 기록하게 된다.

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { plainText } from "../src/markdown.js";
 import { providerOf } from "./providers.js";
 import { PHASE_SHORT, phaseOf, type Phase } from "./phase.js";
-import { say } from "./words.js";
+import { locale, say } from "./words.js";
 
 /** 접힌 완료 목록에서는 숨은 행 대신 목록을 여는 제목에 포커스를 둔다. */
 export function focusTask(row?: HTMLElement | null) {
@@ -78,7 +78,7 @@ export function useWidth<T extends HTMLElement>() {
   return [ref, width, settled, measure] as const;
 }
 
-export const secs = (s: number) => s < 90 ? say("{s}s", { s: s.toFixed(1) }) : s < 5400 ? say("{m}m {s}s", { m: Math.floor(s / 60), s: Math.round(s % 60) })
+export const secs = (s: number) => s < 90 ? say("{s}s", { s: s.toLocaleString(locale ?? "en", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : s < 5400 ? say("{m}m {s}s", { m: Math.floor(s / 60), s: Math.round(s % 60) })
   : say("{h}h {m}m", { h: Math.floor(s / 3600), m: Math.round((s % 3600) / 60) });
 export const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 

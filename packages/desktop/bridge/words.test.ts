@@ -4,9 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { secs } from "../../ui/app/format.js";
 import { PHASE_SHORT } from "../../ui/app/phase.js";
 import { LOOK as RUNS } from "../../ui/app/runs.js";
-import ko from "../words/ko.json";
 import { LOOK as STEPS } from "./task.js";
-import { fromCore, say, speakIn } from "./words.js";
+import { BOOKS, fromCore, say, speakIn } from "./words.js";
 
 const at = (path: string) => new URL(path, import.meta.url);
 /** 주석을 뺀 소스. */
@@ -27,20 +26,26 @@ const holes = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
 
 afterEach(() => speakIn("en"));
 
-describe("ko.json", () => {
+it("offers in the menu every language there is a file for", () => {
+  const files = readdirSync(at("../words/")).map((name) => name.replace(".json", "")).sort();
+  const menu = [...rust.find(([name]) => name === "words.rs")![1].match(/= languages!\[([^\]]*)\]/)![1]!.matchAll(/^\s*"([^"]+)" "/gm)].map((m) => m[1]!);
+  expect([Object.keys(BOOKS).sort(), menu.sort()]).toEqual([files, files]);
+});
+
+describe.each(Object.entries(BOOKS))("%s.json", (_, { app, core }) => {
   it("has every text the app says, and nothing it no longer says", () => {
-    expect([...said].filter((text) => !(text in ko.app))).toEqual([]);
-    expect(Object.keys(ko.app).filter((text) => !said.has(text))).toEqual([]);
+    expect([...said].filter((text) => !(text in app))).toEqual([]);
+    expect(Object.keys(app).filter((text) => !said.has(text))).toEqual([]);
   });
 
   it("fills in the same values", () => {
-    for (const [from, to] of Object.entries({ ...ko.app, ...ko.core })) expect([from, holes(to)]).toEqual([from, holes(from)]);
+    for (const [from, to] of Object.entries({ ...app, ...core })) expect([from, holes(to)]).toEqual([from, holes(from)]);
   });
 
   it("knows core's messages by the text core has now", () => {
     const plain = (text: string) => text.replace(/\$?\{[^{}]*\}/g, "{}");
-    const core = sources("../../core/src/", /^(skill-moves|work-trees)\.ts$/).map(([, text]) => plain(text)).join("\n");
-    expect(Object.keys(ko.core).filter((text) => !core.includes(plain(text)))).toEqual([]);
+    const source = sources("../../core/src/", /^(skill-moves|work-trees)\.ts$/).map(([, text]) => plain(text)).join("\n");
+    expect(Object.keys(core).filter((text) => !source.includes(plain(text)))).toEqual([]);
   });
 });
 
@@ -48,6 +53,10 @@ it("wraps the text the window draws", () => {
   // 글을 그대로 그리면 다른 말로 바꿔도 영어로 남는다.
   const bare = rust.flatMap(([name, text]) => literals(text, String.raw`(?:\.child|Hint::view|heading|Input::new|set_hint)\(\s*`).filter((found) => /[A-Za-z]{2}/.test(found)).map((found) => `${name}: ${found}`));
   expect(bare).toEqual([]);
+});
+
+it("writes dates in every language", () => {
+  for (const language of Object.keys(BOOKS)) expect(new Date(0).toLocaleString(language, { dateStyle: "medium" })).toBeTruthy();
 });
 
 it("speaks Korean once told to, and leaves unknown text alone", () => {
