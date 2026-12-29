@@ -96,7 +96,7 @@ it("previews downstream resets, runner changes, removals and released claims fro
     { op: "remove", id: "obsolete" },
   ];
   const events = store.events();
-  const preview = previewEdits(events, ops);
+  const preview = previewEdits(events, ops, store);
   expect(preview).toMatchObject({
     reset: ["build", "review", "qa"], force: ["build"], removed: ["obsolete"],
     released: ["review", "qa", "obsolete"], unchanged: ["docs"],
@@ -111,8 +111,8 @@ it("previews downstream resets, runner changes, removals and released claims fro
 
 it("previews spec-only assignments and rejects the same invalid graph as apply", () => {
   const assign: PatchOp[] = [{ op: "team", name: "qa", team: {} }, { op: "assign", id: "a", team: "qa" }];
-  expect(previewEdits(store.events(), assign)).toMatchObject({ affected: ["a"], reset: [], unchanged: [] });
+  expect(previewEdits(store.events(), assign, store)).toMatchObject({ affected: ["a"], reset: [], unchanged: [] });
   const invalid: PatchOp[] = [{ op: "rewire", id: "a", needs: ["a"] }];
-  expect(() => previewEdits(store.events(), invalid)).toThrow(/cycle/);
+  expect(() => previewEdits(store.events(), invalid, store)).toThrow(/cycle/);
   expect(() => applyEdits(store, invalid)).toThrow(/cycle/);
 });

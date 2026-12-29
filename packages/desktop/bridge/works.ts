@@ -41,12 +41,14 @@ export interface Group { id: string; kind: "you" | "project" | "loose"; title: s
 /**
  * 리드가 쉬고 있어 사용자가 손을 써야 하는가.
  * review: 계획을 세우고 사용자가 시작하라고 하기를 기다린다. stalled: 할 일이 남았는데 리드가 멈췄다.
+ * draft: 새 스킬을 써 두고 사용자가 읽기를 기다린다.
  * 사용자의 답을 기다리거나, 리드가 할 말을 마친 뒤 명령 작업이 도는 동안 쉬는 것은 정상이다.
  * 리드가 중간에 죽었으면 맡아 둔 작업도 함께 멈췄으므로 도는 것으로 적혀 있어도 멈춘 것이다.
  */
-export type Halt = "review" | "stalled";
-export function haltOf(lead: Lead, run?: RunItem): Halt | undefined {
+export type Halt = "review" | "draft" | "stalled";
+export function haltOf(lead: Lead, run?: RunItem, draft?: string): Halt | undefined {
   if (lead.state === "working") return undefined;
+  if (draft) return "draft";
   if (!run) return lead.state === "stopped" ? "stalled" : undefined;
   if (lead.review && lead.state === "done" && untouched(run)) return "review";
   return run.state === "waiting" || (run.state === "working" && lead.state !== "done") ? "stalled" : undefined;
@@ -54,6 +56,7 @@ export function haltOf(lead: Lead, run?: RunItem): Halt | undefined {
 const untouched = (run: RunItem) => run.stages.flat().every((phase) => phase !== "working" && phase !== "done" && phase !== "failed");
 const HALTED: Record<Halt, { detail: string; look: keyof typeof LOOK }> = {
   review: { detail: "Look over the plan, then start it", look: "user" },
+  draft: { detail: "Read the new skill, then save it", look: "user" },
   stalled: { detail: "The lead agent stopped before finishing", look: "stopped" },
 };
 
@@ -75,7 +78,7 @@ function unplanned(lead: Lead): RunItem {
   const at = new Date(lead.at).toISOString();
   return {
     ...placeOfWork(lead), planId: "", title: lead.text, startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
-    detail: lead.state === "working" ? "Planning…" : lead.said,
+    detail: lead.state === "working" ? (lead.makes ? "Writing a skill…" : "Planning…") : lead.said,
   };
 }
 
@@ -107,9 +110,11 @@ export interface Board {
   /** 보고 있는 일. 접혀 있어도 보인다. */
   at: string;
   now: number;
+  /** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬 */
+  draftOf?: (lead: Lead) => string | undefined;
 }
 
-export function groupsOf({ runs, leads, works, projects, wide, at, now }: Board): Group[] {
+export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf }: Board): Group[] {
   const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -124,7 +129,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now }: Board)
     const place: Place = { cwd: item.cwd, graph: item.graph, ...(item.past ? { plan: item.planId } : {}) };
     const lead = leadOf(leads, place);
     const work = workOf(works, place);
-    const halt = lead && haltOf(lead, runOf(runs, place));
+    const halt = lead && haltOf(lead, runOf(runs, place), draftOf?.(lead));
     const state = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
     const home = projects.find((project) => project.id === work?.project) ?? byFolder.get(item.cwd);

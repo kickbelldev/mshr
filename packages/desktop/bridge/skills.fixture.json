@@ -1,0 +1,159 @@
+{
+ "shelf": {
+  "drafts": [
+   {
+    "key": "draft:/tmp/home/dev/shop\u0000deploy",
+    "name": "deploy",
+    "about": "deploy 다루기",
+    "ready": true,
+    "from": null,
+    "note": "Written by an agent in ~/dev/shop"
+   }
+  ],
+  "loose": [
+   {
+    "key": "/tmp/home/dev/web/.agents/skills\u0000weave",
+    "name": "weave",
+    "about": "weave 다루기",
+    "note": "web. Claude Code does not see it",
+    "own": false,
+    "only": [
+     "/tmp/home/dev/web",
+     "/tmp/home/dev/shop",
+     "/tmp/home/dev/web"
+    ],
+    "projects": [],
+    "choose": false
+   },
+   {
+    "key": "/tmp/home/.agents/skills\u0000cut",
+    "name": "cut",
+    "about": "cut 다루기",
+    "note": "Personal. Claude Code and Codex have different versions",
+    "own": false,
+    "only": null,
+    "projects": [],
+    "choose": true
+   }
+  ],
+  "groups": [
+   {
+    "title": "가게",
+    "where": "project, for work in shop, web",
+    "rows": [
+     {
+      "key": "/tmp/state/projects/p1/.agents/skills\u0000brand",
+      "name": "brand",
+      "about": "brand 다루기",
+      "note": "",
+      "own": true,
+      "only": [
+       "/tmp/home/dev/shop",
+       "/tmp/home/dev/web"
+      ],
+      "projects": [
+       "p1"
+      ]
+     },
+     {
+      "key": "/tmp/home/.agents/skills\u0000pdf",
+      "name": "pdf",
+      "about": "pdf 다루기",
+      "note": "Chosen for this project. The original stays where it is",
+      "own": false,
+      "only": null,
+      "projects": [
+       "p1"
+      ]
+     }
+    ],
+    "hint": "Nothing here yet. Open any skill below to use it in this project, or save a new one here."
+   },
+   {
+    "title": "Personal",
+    "where": "~/.agents/skills",
+    "rows": [
+     {
+      "key": "/tmp/home/.agents/skills\u0000pdf",
+      "name": "pdf",
+      "about": "pdf 다루기",
+      "note": "",
+      "own": false,
+      "only": null,
+      "projects": [
+       "p1"
+      ]
+     }
+    ]
+   }
+  ],
+  "projects": [
+   {
+    "id": "p1",
+    "name": "가게"
+   }
+  ],
+  "homes": [
+   {
+    "key": "/tmp/state/projects/p1/.agents/skills",
+    "label": "가게",
+    "about": "every folder of this project"
+   },
+   {
+    "key": "/tmp/home/.agents/skills",
+    "label": "Personal",
+    "about": "everything you do on this computer"
+   },
+   {
+    "key": "/tmp/home/dev/shop/.agents/skills",
+    "label": "shop",
+    "about": "only this folder, and it can be committed with it"
+   },
+   {
+    "key": "/tmp/home/dev/web/.agents/skills",
+    "label": "web",
+    "about": "only this folder, and it can be committed with it"
+   }
+  ]
+ },
+ "gathering": {
+  "items": [
+   {
+    "key": "/tmp/home/.agents/skills\u0000cut",
+    "name": "cut",
+    "steps": [
+     "Move ~/.codex/skills/cut to ~/.agents/skills/cut",
+     "Move ~/.claude/skills/cut to the backup folder",
+     "Link ~/.claude/skills/cut to it, for Claude Code"
+    ],
+    "notes": [],
+    "versions": [
+     {
+      "place": "claude-code",
+      "label": "Claude Code",
+      "facts": "1 file, changed Dec 29, 2026, 9:00 AM",
+      "keep": false,
+      "text": "---\nname: cut\ndescription: cut 다루기\n---\n하나"
+     },
+     {
+      "place": "codex",
+      "label": "Codex",
+      "facts": "1 file, changed Dec 29, 2026, 9:00 AM",
+      "keep": true,
+      "text": "---\nname: cut\ndescription: cut 다루기\n---\n둘"
+     }
+    ]
+   }
+  ],
+  "left": [],
+  "ready": 1
+ },
+ "reading": {
+  "key": "draft:/tmp/home/dev/shop\u0000deploy",
+  "facts": "1 file. No scripts",
+  "notes": [],
+  "path": "/tmp/home/dev/shop/.mshr/skill-drafts/deploy",
+  "text": "---\nname: deploy\ndescription: deploy 다루기\n---\n본문",
+  "home": "/tmp/state/projects/p1/.agents/skills"
+ }
+}

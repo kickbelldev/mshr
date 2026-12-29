@@ -103,7 +103,7 @@ export function wordsOf(old: string[], now: string[]): [Span[][], Span[][]] {
     else j++;
   }
   const letters = (words: string[], kept?: Set<number>) => words.reduce((sum, word, i) => sum + (/^\s/.test(word) || (kept && !kept.has(i)) ? 0 : word.length), 0);
-  if (letters(a, keptA) < 0.3 * Math.min(letters(a), letters(b))) return none;
+  if (letters(a, keptA) < 0.4 * Math.min(letters(a), letters(b))) return none;
   return [spansOf(a, joined(a, keptA), old.length), spansOf(b, joined(b, keptB), now.length)];
 }
 
@@ -146,7 +146,7 @@ const LOOKS: Record<string, Look> = {
   string: "string", regexp: "string", code: "string",
   comment: "comment", quote: "comment", meta: "comment",
   number: "number", symbol: "number",
-  title: "name", name: "name", attr: "name", attribute: "name", property: "name",
+  title: "name", name: "name", attr: "name", attribute: "name",
 };
 
 /** 코드의 종류는 파일 이름의 끝으로 안다. 모르는 종류면 색을 입히지 않는다. */

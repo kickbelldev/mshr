@@ -1,11 +1,11 @@
-//! 지도 오른쪽에 뜨는 판: 고른 작업의 상세, 또는 지금까지 오간 말.
+//! 지도 오른쪽에 뜨는 판: 고른 작업의 상세.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     app::Desk,
-    parts::{CLOSE, blocks, chip, floating, heading, mark, plain, row},
-    scene::{Detail, Party, Request, Said, Section, Talk},
+    parts::{CLOSE, blocks, chip, floating, mark, plain, row},
+    scene::{Detail, Party, Said, Section},
     theme::{MONO, Theme, mix},
 };
 
@@ -50,7 +50,7 @@ impl Desk {
         }
     }
 
-    fn said(&self, id: String, said: &Said, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    pub fn said(&self, id: String, said: &Said, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let to = match said.to.as_slice() {
             [one] => self.party(format!("{id}/to"), one, theme, cx),
             many => div().child(format!("{} agents", many.len())).into_any_element(),
@@ -79,18 +79,6 @@ impl Desk {
             .children(said.note.clone().map(|note| div().text_size(px(12.)).text_color(theme.muted).child(note)))
     }
 
-    /// 리드와 나눈 말, 그 아래에 에이전트끼리 나눈 말.
-    pub fn talk(&self, request: Option<&Request>, messages: &[Said], theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id("talk")
-            .track_scroll(&self.talk_scroll)
-            .children(request.into_iter().flat_map(|request| bubbles(request, theme)))
-            .when(!messages.is_empty(), |this| {
-                this.when(request.is_some(), |this| this.child(heading("Between agents", Some(messages.len()), theme).pt(px(14.)).border_t_1().border_color(theme.line)))
-                    .children(messages.iter().enumerate().map(|(i, said)| self.said(format!("said/{i}"), said, theme, cx)))
-            })
-    }
-
     pub fn detail(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let section = |title: AnyElement| div().flex().flex_col().gap(px(5.)).pt(px(12.)).border_t_1().border_color(theme.line).child(title);
         let name = |text: SharedString| div().text_size(px(12.)).text_color(theme.faint).child(text).into_any_element();
@@ -117,16 +105,4 @@ impl Desk {
                 this.child(section(name("Messages".into())).gap(px(12.)).children(detail.messages.iter().enumerate().map(|(i, said)| self.said(format!("detail/said/{i}"), said, theme, cx))))
             })
     }
-}
-
-/// 사용자가 한 말은 바탕을 깔아 구분한다. 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
-pub fn bubbles(request: &Request, theme: &Theme) -> Vec<Div> {
-    let last = request.talk.len().saturating_sub(1);
-    let bubble = |(i, talk): (usize, &Talk)| {
-        blocks(format!("talk/{i}"), &talk.text, theme)
-            .flex_none()
-            .when(talk.mine, |this| this.px(px(12.)).py(px(9.)).rounded(px(10.)).bg(theme.sunken))
-            .when(request.failed && !talk.mine && i == last, |this| this.p(px(10.)).rounded(px(8.)).bg(mix(theme.fail, 0.09, theme.panel)))
-    };
-    request.talk.iter().enumerate().map(bubble).collect()
 }

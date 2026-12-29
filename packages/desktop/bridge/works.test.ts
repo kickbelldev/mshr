@@ -92,6 +92,12 @@ describe("haltOf", () => {
     expect(haltOf(lead("a", { state: "failed" }), run("a"))).toBe("stalled");
     expect(haltOf(lead("a", { state: "stopped" }))).toBe("stalled");
   });
+  it("waits for the user to read a new skill", () => {
+    const made = lead("a", { state: "done", makes: "skill" });
+    expect(haltOf(made, undefined, "draft:1")).toBe("draft");
+    expect(haltOf({ ...made, state: "working" }, undefined, "draft:1")).toBeUndefined();
+    expect(groups({ leads: [made], draftOf: () => "draft:1" })).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Read the new skill, then save it" }] }]);
+  });
   it("is a review until the user starts the plan, and only while nothing has run", () => {
     expect(haltOf(lead("a", { state: "done", review: true }), planned)).toBe("review");
     expect(haltOf(lead("a", { state: "working", review: true }), planned)).toBeUndefined();

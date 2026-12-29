@@ -16,7 +16,7 @@ const turn = readdirSync(".").filter((f) => f.startsWith("turn-")).length + 1;
 if (existsSync("broken")) { console.error("error: unknown option"); process.exit(1); }
 out({ type: "system", subtype: "init" });
 out({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "msh status" } }] } });
-writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: readFileSync(0, "utf8"), graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE }));
+writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: readFileSync(0, "utf8"), graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE, desktop: process.env.MSHR_DESKTOP, state: process.env.MSHR_STATE_DIR }));
 setInterval(() => {
   if (!existsSync("go-" + turn)) return;
   out({ type: "result", is_error: false, result: "보고 " + turn });
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 const turns = () => readdirSync(cwd).filter((f) => f.startsWith("turn-")).length;
-const turn = (n: number) => JSON.parse(readFileSync(join(cwd, `turn-${n}.json`), "utf8")) as { argv: string[]; prompt: string; graph: string; path: string; nested?: string };
+const turn = (n: number) => JSON.parse(readFileSync(join(cwd, `turn-${n}.json`), "utf8")) as { argv: string[]; prompt: string; graph: string; path: string; nested?: string; desktop?: string; state?: string };
 const begun = (n: number) => vi.waitFor(() => { if (!existsSync(join(cwd, `turn-${n}.json`))) throw new Error(`turn ${n} has not begun`); turn(n); }, 5000);
 const finish = (n: number) => writeFileSync(join(cwd, `go-${n}`), "");
 const lead = () => requests.list()[0]!;
@@ -240,6 +240,30 @@ describe("Requests", () => {
     await begun(3);
     expect(turn(3).prompt).toContain("agreed to it");
     expect(lead().review).toBeUndefined();
+  });
+
+  it("tells the lead which skills the user chose, and keeps the lead from changing skills", async () => {
+    await expect(requests.start({ folders: [cwd], agent: "claude", text: "쿠폰", skills: ["pdf"] })).rejects.toThrow("no longer here: pdf");
+    mkdirSync(join(cwd, ".agents/skills/pdf"), { recursive: true });
+    writeFileSync(join(cwd, ".agents/skills/pdf/SKILL.md"), "---\nname: pdf\ndescription: PDF 다루기\n---\n본문\n");
+    await requests.start({ folders: [cwd], agent: "claude", text: "쿠폰", skills: ["pdf"] });
+    await begun(1);
+    expect(turn(1).prompt).toContain("The user chose these skills for this work: pdf.");
+    expect(turn(1)).toMatchObject({ desktop: "1", state: join(home, "state") });
+    expect(lead().skills).toEqual(["pdf"]);
+  });
+
+  it("asks for a skill draft instead of a graph, and keeps to that in later turns", async () => {
+    await requests.start({ folders: [cwd], agent: "claude", text: "배포하는 법", makes: "skill" });
+    await begun(1);
+    expect(turn(1).prompt).toContain("msh skills draft <name>");
+    expect(turn(1).prompt).not.toContain("Always plan a graph");
+    finish(1);
+    await settled("done");
+    await requests.say(lead().id, "더 짧게");
+    await begun(2);
+    expect(turn(2).prompt).toMatch(/about the new skill:\n\n더 짧게\n\nChange the draft/);
+    expect(turn(2).prompt).not.toContain("msh graph (msh patch");
   });
 
   it("shows what the agent printed when it dies, and starts over if it never opened a conversation", async () => {

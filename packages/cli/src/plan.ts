@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
-import { preparePlan, installPlan, mshCommand, nodeKind, planWarnings, type GraphSpec, type NodeKind, type Store } from "@mshr/core";
+import { graphName, graphRoot, preparePlan, installPlan, missingSkills, mshCommand, nodeKind, planWarnings, type GraphSpec, type NodeKind, type Store } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { readInput, UsageError } from "./input.js";
 
@@ -34,6 +34,7 @@ export function planCommand(
   strict = false,
 ): number {
   const { graph, errors } = preparePlan(loadGraph(named), strict);
+  if (errors.length === 0) errors.push(...missingSkills({ root: graphRoot(process.cwd(), graphName()) ?? process.cwd(), graph: graphName() }, graph.nodes));
   const file = named ?? DEFAULT_GRAPH;
   if (errors.length > 0) {
     if (json) console.log(JSON.stringify({ ok: false, errors }));

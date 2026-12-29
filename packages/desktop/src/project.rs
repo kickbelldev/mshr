@@ -47,6 +47,7 @@ impl Desk {
         input.update(cx, |input, cx| input.set_text(name, window, cx));
         input.focus_handle(cx).focus(window, cx);
         self.menu = None;
+        self.shelf.open = false;
         self.editor = Some(Editor { id, name: input, folders, next, removing: false, error: None });
         cx.notify();
     }
@@ -54,7 +55,7 @@ impl Desk {
     pub fn leave_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor = None;
         if self.composing() {
-            return self.compose(window, cx);
+            return self.compose_again(window, cx);
         }
         self.focus.focus(window, cx);
         cx.notify();
@@ -84,6 +85,10 @@ impl Desk {
         // 옮긴 작업의 폴더를 더한 것처럼 이 화면 밖에서도 저장한다.
         let Some(editor) = self.editor.take() else { return };
         match (id, editor.next) {
+            (Some(id), Next::Compose) if self.composing() => {
+                self.pick_project(id, cx);
+                self.compose_again(window, cx);
+            }
             (Some(id), Next::Compose) => self.compose_in(id, window, cx),
             (Some(id), Next::Move(key)) => {
                 self.send(Command::Move { key, project: id });
@@ -186,6 +191,13 @@ impl Desk {
                 .child(button("keep", theme).child("Keep").on_click(ask(false)))
                 .into_any_element()
         });
+        // 프로젝트의 폴더에 둔 스킬은 지우지 않지만 더는 찾을 길이 없다.
+        let skills = works.shelf.skills().filter(|skill| skill.own && editor.id.as_ref().is_some_and(|id| skill.projects.contains(id))).count();
+        let leaving = match skills {
+            0 => "Only the project goes away. Its folders and work stay.".to_string(),
+            1 => "The project goes away, and agents can no longer use its skill. Its folders and work stay.".to_string(),
+            many => format!("The project goes away, and agents can no longer use its {many} skills. Its folders and work stay."),
+        };
         div().id("project").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
             div()
                 .flex()
@@ -212,7 +224,7 @@ impl Desk {
                 )
                 .children(suggested)
                 .children(editor.error.map(|error| div().text_size(px(13.)).text_color(theme.fail).child(error)))
-                .when(editor.removing, |this| this.child(muted("Only the project goes away. Its folders and works stay.".into())))
+                .when(editor.removing, |this| this.child(muted(leaving.into())))
                 .child(div().flex().items_center().gap(px(8.)).children(remove).child(div().flex_1()).child(back).child(save)),
         )
     }

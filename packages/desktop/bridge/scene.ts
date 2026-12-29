@@ -7,7 +7,7 @@ import { headlineOf } from "@mshr/core/headline";
 import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../ui/app/crew.js";
 import {
-  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs,
+  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
   selectionIn, shortStatus, showTaskId, statusLabel, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
 } from "../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
@@ -75,9 +75,12 @@ interface Request {
   key: string; agent: Mark; talk: { mine: boolean; text: Block[] }[];
   /** 접어 두었을 때 보일 한 줄: 하는 일이나 마지막으로 한 말 */
   line: string;
+  /** 나눈 말이 다 보이는 대화 탭에서 그 끝에 적을, 지금 하는 일 */
+  doing?: string;
   working: boolean; failed: boolean;
-  /** 사용자가 누를 것. begin: 계획대로 시작 */
-  action?: "stop" | "resume" | "begin";
+  /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기 */
+  action?: "stop" | "resume" | "begin" | "read";
+  draft?: string;
 }
 
 export interface Home { id?: string; name: string }
@@ -133,20 +136,24 @@ function joinOf(source: MapData, key: string): Join | undefined {
 }
 
 /** 보고 있는 일의 리드. */
-export interface LeadHere extends Lead { halt?: Halt; run?: RunState }
+export interface LeadHere extends Lead { halt?: Halt; run?: RunState; draft?: string }
 
 function requestOf(lead: LeadHere, tasks: number): Request {
   const { logo, label } = providerOf(lead.agent)!;
   const working = lead.state === "working";
   const said = lead.said && oneLine(lead.said);
+  const doing = lead.halt === "stalled" ? "Stopped before finishing"
+    : lead.makes && !tasks ? (working ? "Writing the skill" : lead.halt === "draft" ? "The skill is ready to read. No agent uses it until you save it." : lead.state === "failed" ? "Stopped with an error" : "Finished")
+    : !tasks ? (working ? "Planning the work" : lead.state === "failed" ? "Stopped with an error" : "Finished without a plan")
+    : working ? "Working on it"
+    : lead.halt === "review" ? `Split into ${tasks} tasks. Nothing has changed yet.`
+    : lead.state === "failed" ? "Stopped with an error" : undefined;
   return {
     key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
     talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
-    // 계획이 없으면 나눈 말이 모두 보이므로 하는 일만 적는다.
-    line: lead.halt === "stalled" ? "Stopped before finishing"
-      : !tasks ? (working ? "Planning the work" : lead.state === "failed" ? "Stopped with an error" : "Finished without a plan")
-      : said ?? (working ? "Working on it" : lead.halt === "review" ? `Split into ${tasks} tasks. Nothing has changed yet.` : "Finished"),
-    action: working ? "stop" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined,
+    doing,
+    line: (tasks && lead.halt !== "stalled" && said) || (doing ?? "Finished"),
+    action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined, draft: lead.draft,
   };
 }
 
@@ -302,7 +309,7 @@ function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Se
   const roots = blocked.get(n.id);
   const chips: Detail["chips"] = [{ text: worker ? shortStatus(n) : statusLabel(n), tone: statusIcon(n).phase }];
   for (const text of [
-    kindLabel(n), worker && `Worker · ${worker}`, phase !== "member" && memberRoute(n), runnerLabel(n),
+    kindLabel(n), worker && `Worker · ${worker}`, phase !== "member" && memberRoute(n), runnerLabel(n), skillsLabel(n),
     n.answeredBy && (n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"),
     n.optional && "optional", n.origin > 0 && `added by edit ${n.origin}`,
   ]) if (text) chips.push({ text });

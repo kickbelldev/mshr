@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listProjects, projectsOf, removeProject, saveProject } from "./projects.js";
+import { listProjects, projectOfGraph, projectsOf, removeProject, saveProject } from "./projects.js";
+import { moveWork, newWorkId, saveWork, workGraph } from "./works.js";
 
 let dir: string;
 const folder = (path: string) => (mkdirSync(join(dir, path), { recursive: true }), join(dir, path));
@@ -70,4 +71,17 @@ it("counts another worktree of a registered repository as the same project", () 
   expect([names(away), names(join(away, "packages/app"))]).toEqual([["repo"], ["app", "repo"]]);
   saveProject({ name: "away", folders: [away] });
   expect(names(away)).toEqual(["away", "repo"]);
+});
+
+it("knows the project a graph was put in, for works of the app and for maps left in the repository", () => {
+  const shop = folder("shop");
+  const at = Date.now();
+  const mine = saveWork({ id: newWorkId(), project: "a", folders: [shop], text: "", at });
+  saveWork({ id: newWorkId(), project: "b", folders: [shop], text: "", at, graph: { root: shop, name: "docs" } });
+  saveWork({ id: newWorkId(), project: "c", folders: [shop], text: "", at, graph: { root: shop, name: "" } });
+  const of = (graph?: string) => projectOfGraph(shop, graph);
+  expect([of(workGraph(mine.id)), of("docs"), of(undefined), of("other")]).toEqual(["a", "b", "c", undefined]);
+  expect(projectOfGraph(folder("web"), "docs")).toBeUndefined();
+  moveWork(mine.id, "b");
+  expect(of(workGraph(mine.id))).toBe("b");
 });

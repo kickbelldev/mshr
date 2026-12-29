@@ -41,7 +41,7 @@ function currentKey(store: Store, state: GraphState, id: string, runner: Resolve
   const node = graph.nodes[id]!;
   const isolated = isolatedReviewPossible(graph, node, runner);
   const scope = node.reviewOf === undefined ? undefined : { isolated, outputs: graph.nodes[node.reviewOf]?.outputs };
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id, scope);
+  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id, scope, store.graph);
   return { isolated, material, key: keyOf(material) };
 }
 

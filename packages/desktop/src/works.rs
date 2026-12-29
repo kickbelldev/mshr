@@ -4,7 +4,7 @@ use gpui::{AnyElement, Context, Div, FontWeight, MouseButton, MouseDownEvent, Pi
 
 use crate::{
     app::{Desk, Hint},
-    parts::{FOLDER, MORE, PLUS, PROJECT, button, icon, menu, menu_item, menu_rule, plain, state},
+    parts::{BOOK, FOLDER, MORE, PLUS, PROJECT, button, choice, icon, menu, menu_rule, plain, state},
     project::Next,
     scene::{Command, Folder, Group, GroupKind, Home, Moved, Tone, Work, Works},
     theme::{Theme, mix},
@@ -52,13 +52,37 @@ impl Desk {
                 // 투명한 제목 줄 위에 그리므로 macOS의 창 단추 자리인 왼쪽을 비운다.
                 div().flex().flex_none().items_center().justify_end().h(px(56.)).px(px(12.)).child(
                     button("new", theme)
-                        .when(self.composing(), |this| this.border_color(theme.ink))
+                        .when(self.composing() && !self.shelf.open, |this| this.border_color(theme.ink))
                         .child(icon(PLUS, 15., 2.2, theme.ink))
                         .child("New")
                         .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
                 ),
             )
             .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().children(groups).when(self.listed, |this| this.child(another)))
+            .child(
+                div().flex_none().p(px(8.)).border_t_1().border_color(theme.line).child(
+                    div()
+                        .id("skills")
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .px(px(10.))
+                        .h(px(34.))
+                        .rounded(px(9.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .cursor_pointer()
+                        .map(|this| if self.shelf.open { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
+                        .child(icon(BOOK, 16., 2., theme.muted))
+                        .child(div().flex_1().child("Skills"))
+                        // 읽어 달라는 초안은 사용자가 답할 것이다.
+                        .child(match works.shelf.drafts.len() {
+                            0 => div().font_weight(FontWeight::NORMAL).text_color(theme.muted).child(works.shelf.count().to_string()),
+                            n => div().text_color(theme.tone_text(Tone::User)).child(format!("{n} to read")),
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| this.open_shelf(window, cx))),
+                ),
+            )
     }
 
     fn group(&self, group: &Group, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -116,7 +140,7 @@ impl Desk {
     /// 옮길 프로젝트를 고르는 목록. 새 프로젝트로 옮기면 그 일의 폴더를 처음부터 넣어 둔다.
     pub fn moving(&self, menu_of: &Moving, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let key = menu_of.key.clone();
-        let list = menu(theme)
+        let list = menu("move", theme)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.menu = None;
                 cx.notify();
@@ -125,7 +149,7 @@ impl Desk {
             .children(works.projects.iter().map(|project| {
                 let here = menu_of.project.as_ref() == Some(&project.id);
                 let (key, project_id) = (key.clone(), project.id.clone());
-                menu_item(SharedString::from(format!("to/{project_id}")), here, project.name.clone(), theme).on_click(cx.listener(move |this, _, _, cx| {
+                choice(SharedString::from(format!("to/{project_id}")), here, project.name.clone(), theme).on_click(cx.listener(move |this, _, _, cx| {
                     this.menu = None;
                     if !here {
                         this.send(Command::Move { key: key.clone(), project: project_id.clone() });
@@ -134,7 +158,7 @@ impl Desk {
                 }))
             }))
             .when(!works.projects.is_empty(), |this| this.child(menu_rule(theme)))
-            .child(menu_item("to/new", false, "New project…", theme).on_click(cx.listener(move |this, _, window, cx| {
+            .child(choice("to/new", false, "New project…", theme).on_click(cx.listener(move |this, _, window, cx| {
                 // 열쇠는 폴더로 시작한다 (bridge/works.ts의 keyOf).
                 let path = key.split('\0').next().unwrap_or_default().to_string();
                 let folder = this.works.folders.iter().find(|folder| *folder.path == *path).cloned();
@@ -144,7 +168,7 @@ impl Desk {
     }
 
     /// 머리말에 적는, 보고 있는 일이 속한 곳. 누르면 다른 프로젝트로 옮긴다.
-    pub fn home(&self, home: &Home, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn belongs(&self, home: &Home, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let hover = theme.ink;
         let project = home.id.clone();
         div()
@@ -182,7 +206,7 @@ impl Desk {
             .rounded(px(8.))
             .text_size(px(13.))
             .bg(theme.sunken)
-            .child(div().flex_1().min_w_0().child(format!("Moved to {}. The work also uses {names}, which is not in the project.", moved.name)))
+            .child(div().flex_1().min_w_0().child(format!("Moved to {}. It works in {names}, not in the project yet.", moved.name)))
             .child(button("join", theme).h(px(28.)).child(format!("Add to {}", moved.name)).on_click(cx.listener(|this, _, _, cx| this.join(cx))))
             .child(button("leave", theme).h(px(28.)).child("Not now").on_click(cx.listener(|this, _, _, cx| {
                 this.moved = None;
@@ -200,7 +224,7 @@ impl Desk {
     }
 
     fn work(&self, work: &Work, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let here = work.key == works.at && self.on_map();
+        let here = work.key == works.at && self.on_work();
         let key = work.key.clone();
         let (menu_key, project) = (work.key.clone(), work.project.clone());
         let open_menu = move |this: &mut Self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
@@ -234,7 +258,7 @@ impl Desk {
             .map(|this| if here { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
             .on_mouse_down(MouseButton::Right, cx.listener(open_menu.clone()))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.show_map(window, cx);
+                this.show_work(window, cx);
                 this.send(Command::Open { key: key.clone() });
                 cx.notify();
             }))

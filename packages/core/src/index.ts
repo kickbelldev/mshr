@@ -94,7 +94,11 @@ export {
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
 export { stateHome } from "./state-home.js";
-export { listProjects, projectsOf, removeProject, saveProject, type Project } from "./projects.js";
+export { missingSkills, skillLines, type SkillUser, type TaskSkill } from "./skills.js";
+export { NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, type SkillContents } from "./skill-files.js";
+export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
+export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, noteDraft, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
+export { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, type Project } from "./projects.js";
 export { listWorks, missingWork, moveWork, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf, type Work } from "./works.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";

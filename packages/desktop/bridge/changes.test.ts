@@ -1,15 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changedOf, changesOf, treeOf, treesOf } from "./changes.js";
+import { changedOf, changesOf, saidOf, sheetOf, treeOf, treesOf } from "./changes.js";
 
 let top: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: top, encoding: "utf8" });
 const write = (path: string, text: string | Buffer) => writeFileSync(join(top, path), text);
 const tree = async () => (await treeOf(top, process.env))!;
-const since = async (base: string) => changedOf(top, base, await tree(), process.env);
+const since = async (base: string) => (await changedOf(top, base, await tree(), process.env)).map(({ key: _, ...file }) => file);
 const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}\n`).join("");
 
 beforeEach(() => {
@@ -72,13 +72,15 @@ describe("changes", () => {
     renameSync(join(top, "old name.ts"), join(top, "new name.ts"));
     write("logo.png", Buffer.from([0, 1]));
     const now = await tree();
-    const between = (from: string, to: string, at?: string) => changesOf({ [top]: from }, { [top]: to }, at, process.env);
-    const changes = (await between(base, now))!;
-    expect(changes.shown.path).toBe("a.ts");
-    await expect(JSON.stringify({ changes }, null, 1).replaceAll(top, "/work/shop") + "\n").toMatchFileSnapshot("changes.fixture.json");
-    expect((await between(base, now, join(top, "logo.png")))!.shown).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
+    const between = (from: string, to: string) => changesOf({ [top]: from }, { [top]: to }, process.env);
+    const { changes, sources } = (await between(base, now))!;
+    const sheets = await Promise.all(changes.files.map(({ path }) => sheetOf(path, sources.get(path)!, process.env)));
+    expect(changes.files.map((file) => file.path)).toEqual(["a.ts", "logo.png", "new name.ts"]);
+    expect(sheets[1]).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
+    await expect(JSON.stringify([{ changes }, { sheet: sheets[0] }], null, 1).replaceAll(top, "/work/shop") + "\n").toMatchFileSnapshot("changes.fixture.json");
     expect(await between(base, base)).toBeNull();
     expect(await between("0".repeat(40), now)).toBeNull();
+    expect((await sheetOf("a.ts", { ...sources.get("a.ts")!, now: "0".repeat(40) }, process.env)).note).toBe("This file could not be read.");
   });
 
   it("puts what changed in several repositories in one list, and counts a repository once", async () => {
@@ -90,12 +92,38 @@ describe("changes", () => {
     const base = (await treesOf(folders, process.env))!;
     expect(Object.keys(base)).toEqual([top, join(top, "docs"), web]);
     write("a.ts", "one\n");
-    expect((await changesOf(base, (await treesOf(folders, process.env))!, undefined, process.env))!.files).toMatchObject([{ path: "a.ts", at: join(top, "a.ts") }]);
+    expect((await changesOf(base, (await treesOf(folders, process.env))!, process.env))!.changes.files).toMatchObject([{ path: "a.ts", dir: "" }]);
 
     writeFileSync(join(web, "a.ts"), "two\n");
-    const both = (await changesOf(base, (await treesOf(folders, process.env))!, join(web, "a.ts"), process.env))!;
-    expect(both.files.map(({ path, repo }) => [path, repo])).toEqual(expect.arrayContaining([["a.ts", top.split("/").at(-1)], ["a.ts", web.split("/").at(-1)]]));
-    expect(both).toMatchObject({ added: 2, removed: 30, shown: { at: join(web, "a.ts"), old: [] } });
+    const { changes, sources } = (await changesOf(base, (await treesOf(folders, process.env))!, process.env))!;
+    const [here, there] = [top, web].map((dir) => `${basename(dir)}/a.ts`) as [string, string];
+    expect(changes.files.map(({ path }) => path).sort()).toEqual([here, there].sort());
+    expect(changes).toMatchObject({ added: 2, removed: 30 });
+    expect(sources.get(there)).toMatchObject({ top: web, file: { path: "a.ts" } });
+    expect(await sheetOf(there, sources.get(there)!, process.env)).toMatchObject({ path: there, old: [], now: [[{ text: "two" }]] });
     for (const dir of [web, notes]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("keeps folders together, and leaves very large changes until they are opened", async () => {
+    const base = await tree();
+    for (const dir of ["src", "src/cart"]) mkdirSync(join(top, dir), { recursive: true });
+    write("src/a.ts", "one\n");
+    write("src/cart/b.ts", "one\n");
+    write("src/z.ts", numbered(2001));
+    const { files } = (await changesOf({ [top]: base }, { [top]: await tree() }, process.env))!.changes;
+    expect(files.map((file) => [file.path, !!file.large])).toEqual([["src/a.ts", false], ["src/z.ts", true], ["src/cart/b.ts", false]]);
+    write("src/a.ts", "two\n");
+    const next = (await changesOf({ [top]: base }, { [top]: await tree() }, process.env))!.changes.files;
+    expect(next.map((file, i) => file.key === files[i]!.key)).toEqual([false, true, true]);
+  });
+});
+
+describe("saidOf", () => {
+  it("puts each note after what the user says, with the line it is about", () => {
+    const note = { path: "src/a.ts", old: false, line: 3, quote: "const a = 1;", text: "Name this better" };
+    expect(saidOf("Two things", [note, { ...note, old: true, quote: "", text: "Why did this go?" }])).toBe(
+      "Two things\n\nsrc/a.ts:3\n> const a = 1;\n\nName this better\n\nsrc/a.ts:3 (before the change)\n\nWhy did this go?");
+    expect(saidOf("", [note])).toMatch(/^src\/a\.ts:3\n/);
+    expect(saidOf("Only this", [])).toBe("Only this");
   });
 });

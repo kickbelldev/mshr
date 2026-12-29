@@ -16,6 +16,7 @@ import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import { buildPrompt, DEFAULT_RUNNER_MAX, launchOf, resolveNodeRunner } from "./runners.js";
+import { handedSkillsDir, handOutSkills, type TaskSkill } from "./skills.js";
 import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
 import { workIdOf } from "./works.js";
@@ -153,7 +154,20 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         if (outcome === "stale") break;
         continue;
       }
+      // 스킬을 건넬 수 없으면(가져온 적이 없거나 내용이 바뀌었으면) 없이 시작하지 않고 실패로 알린다.
+      const equip = (): TaskSkill[] | null => {
+        try {
+          return handOutSkills(store, material.skills ?? []);
+        } catch (e) {
+          failNow(store, state.rev, id, (e as Error).message);
+          return null;
+        }
+      };
       if (node.agent !== undefined && !runner) {
+        if (!equip()) {
+          progressed = true;
+          continue;
+        }
         if (recordIfCurrent(store, state.rev, id, { type: "ready", id, key, rev: state.rev })) {
           decide("handed-over");
         }
@@ -173,6 +187,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             if (!budgetRecorded(store.events())) recordIf(store, (now) => now.rev === state.rev, { type: "budget", reason: why, limit: graph.budget, spent });
             continue;
           }
+        }
+        const skills = equip();
+        if (!skills) {
+          progressed = true;
+          continue;
         }
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         // 격리: 실행 시도마다 자기 worktree에서 실행하고, 성공하면 변경을 본 트리에 반영한다.
@@ -199,6 +218,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           upstreamPath: join(store.runDir(id), "upstream.json"),
           note: state.nodes.get(id)?.note,
           messages,
+          skills,
           talk: { ...talkCommands({ id, claim: token }, elsewhere ? { root: store.root, graph: store.graph } : { inherited: true })!, leadSleeps: false },
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
           cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
@@ -233,7 +253,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main", MSHR_DIR: store.dir,
-            MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
+            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
           },
           agent: true,
           onFail: onFail(id, node),

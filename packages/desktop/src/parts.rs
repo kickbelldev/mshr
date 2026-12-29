@@ -38,6 +38,8 @@ pub const FOLDER: &str = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2
 pub const PROJECT: &str = "M12 3.5 21 8l-9 4.5L3 8zM3 12l9 4.5 9-4.5M3 16l9 4.5 9-4.5";
 pub const MORE: &str = "M6 12h.01M12 12h.01M18 12h.01";
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
+pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
+pub const NEXT: &str = "m10 7 5 5-5 5";
 pub const CODE: &str = "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5";
 pub const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 pub const SPLIT: &str = "M4.5 5h15v14h-15zM12 5v14";
@@ -46,6 +48,7 @@ pub const RENAME: &str = "M4 12h15M13 6l6 6-6 6";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
 pub const UP: &str = "M12 19V5M6 11l6-6 6 6";
 pub const STOP: &str = "M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z";
+pub const BOOK: &str = "M12 6.5C10.3 5.2 7.8 4.5 4 4.5v13c3.8 0 6.3.7 8 2 1.7-1.3 4.2-2 8-2v-13c-3.8 0-6.3.7-8 2zM12 6.5v13";
 pub const SHIELD: &str = "M12 3l7 2.6v6c0 4.4-2.9 7.7-7 9.4-4.1-1.7-7-5-7-9.4v-6z";
 pub const TALK: &str = "M5.6 4.5h12.8c1.3 0 2.3 1 2.3 2.3v7.4c0 1.3-1 2.3-2.3 2.3H11l-4.5 3.8v-3.8h-.9c-1.3 0-2.3-1-2.3-2.3V6.8c0-1.3 1-2.3 2.3-2.3z";
 
@@ -180,36 +183,52 @@ pub fn primary(id: impl Into<ElementId>, ready: bool, theme: &Theme) -> Stateful
     }
 }
 
-/// 테두리 없이 그림만 있는 단추.
-pub fn plain(id: impl Into<ElementId>, path: &str, theme: &Theme) -> Stateful<Div> {
-    let hover = mix(theme.ink, 0.07, theme.panel);
-    div().id(id).flex().flex_none().items_center().justify_center().size(u(28.)).rounded(u(7.)).cursor_pointer().hover(move |style| style.bg(hover)).child(icon(path, 16., 2., theme.muted))
-}
-
-/// 단추 아래나 누른 자리에 뜨는 목록.
-pub fn menu(theme: &Theme) -> Div {
-    div().min_w(px(240.)).max_w(px(360.)).p(px(4.)).rounded(px(10.)).border_1().border_color(theme.line).bg(theme.panel).shadow_lg().occlude()
-}
-
-pub fn menu_item(id: impl Into<ElementId>, on: bool, text: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
-    let hover = theme.sunken;
+/// 켜고 끄는 네모.
+pub fn check(on: bool, theme: &Theme) -> Div {
     div()
-        .id(id)
         .flex()
+        .flex_none()
         .items_center()
-        .gap(px(8.))
-        .px(px(10.))
-        .py(px(6.))
-        .rounded(px(6.))
-        .text_size(px(13.))
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover))
+        .justify_center()
+        .size(px(15.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(if on { theme.ink } else { theme.faint })
+        .bg(if on { theme.ink } else { theme.panel })
+        .when(on, |this| this.child(icon(CHECK, 11., 3.4, theme.panel)))
+}
+
+/// 누른 자리에 뜨는 목록.
+pub fn menu(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    div().id(id).min_w(px(240.)).max_w(px(360.)).p(px(4.)).rounded(px(10.)).border_1().border_color(theme.line).bg(theme.panel).shadow_lg().occlude()
+}
+
+/// 단추 아래에 펼치는 목록.
+pub fn dropdown(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    menu(id, theme).absolute().top(px(34.)).left(px(0.))
+}
+
+/// 목록의 한 줄.
+pub fn menu_item(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    let hover = theme.sunken;
+    div().id(id).flex().items_center().gap(px(8.)).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(13.)).whitespace_nowrap().cursor_pointer().hover(move |style| style.bg(hover))
+}
+
+/// 여럿 가운데 하나를 고르는 줄.
+pub fn choice(id: impl Into<ElementId>, on: bool, text: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    menu_item(id, theme)
         .child(div().flex_1().min_w_0().truncate().child(text.into()))
         .when(on, |this| this.font_weight(FontWeight::SEMIBOLD).child(icon(CHECK, 14., 2.4, theme.ink)))
 }
 
 pub fn menu_rule(theme: &Theme) -> Div {
     div().h(px(1.)).my(px(4.)).bg(theme.line)
+}
+
+/// 테두리 없이 그림만 있는 단추.
+pub fn plain(id: impl Into<ElementId>, path: &str, theme: &Theme) -> Stateful<Div> {
+    let hover = mix(theme.ink, 0.07, theme.panel);
+    div().id(id).flex().flex_none().items_center().justify_center().size(u(28.)).rounded(u(7.)).cursor_pointer().hover(move |style| style.bg(hover)).child(icon(path, 16., 2., theme.muted))
 }
 
 /// 그래프 위에 떠 있는 판.
