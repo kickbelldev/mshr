@@ -17,6 +17,7 @@
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
+  "hooks": {},
   "interface": {
     "displayName": "mshr",
     "shortDescription": "Task graph runtime for coding agents",

@@ -242,6 +242,12 @@ describe("plugin folder", () => {
     expect(codex.mcpServers).toBe("./.mcp.json");
   });
 
+  // hooks가 없으면 Codex는 hooks/hooks.json을 읽고, Claude 패널의 modules를 몰라 시작할 때마다 경고한다. []로는 막지 못한다.
+  it("keeps Codex from reading the Claude panel's hooks file", () => {
+    expect(JSON.parse(read("plugin/hooks/hooks.json"))).toHaveProperty("modules");
+    expect(JSON.parse(read("plugin/.codex-plugin/plugin.json")).hooks).toEqual({});
+  });
+
   it("gives every other client's plugin folder the same msh, icon and skill as plugin/", async () => {
     const { MIRRORED } = await import(new URL("scripts/plugin-agents.mjs", root).href);
     const { MAIN_PLUGIN, pluginFolders } = await import("./connectors.js");
