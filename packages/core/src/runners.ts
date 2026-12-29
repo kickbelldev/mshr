@@ -37,13 +37,17 @@ export interface Launch { command: string; steps: boolean }
 /**
  * 내장 러너를 띄울 명령. 하는 일은 그대로라 캐시 키는 언제나 runner.command로 만든다. 사용자가 정한 명령은 바꾸지 않는다.
  * - claude는 끝날 때 한 번 찍는 결과(json) 대신 하는 일을 그때그때 찍게 한다(stream-json). 마지막 줄은 같은 결과다.
+ * - codex는 로그인 셸을 쓰지 않게 한다. 로그인 셸은 PATH의 순서를 바꿔, 지금 도는 msh 대신 사용자가 전에 깐 msh가 잡힌다.
  * - away: 그래프의 기록이 저장소 밖에 있다 (앱에서 맡긴 작업). 그 폴더를 열어 줘야 앞 작업의 결과를 읽고 제 결과를 쓴다.
  */
 export function launchOf({ command }: Pick<ResolvedRunner, "command">, away: boolean): Launch {
   if (command === PRESET_RUNNERS.claude!.command || command === CLAUDE_WITH_SKILLS) {
     return { command: command.replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
   }
-  if (away && command === PRESET_RUNNERS.codex!.command) return { command: command.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR"), steps: false };
+  if (command === PRESET_RUNNERS.codex!.command) {
+    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ");
+    return { command: away ? safe.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
+  }
   return { command, steps: false };
 }
 

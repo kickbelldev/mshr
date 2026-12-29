@@ -3,7 +3,7 @@
  * 저장소에 쓰는 일은 worktree.ts와 work-trees.ts에 있다.
  */
 import { execFile, type ExecFileOptions } from "node:child_process";
-import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -33,6 +33,13 @@ export const outside = (path: string) => !path.split("/").includes(".mshr");
 /** 저장소의 맨 위 폴더. 하위 폴더에서 맡겨도 에이전트는 그 밖의 파일까지 고칠 수 있다. */
 export const topOf = async (cwd: string, env: Env) => (await runGit(cwd, ["rev-parse", "--show-toplevel"], env)).replace(/\n$/, "");
 
+/** 시각까지 옮긴다. Git은 인덱스와 같은 초에 바뀐 파일만 내용을 다시 읽는데, 사본의 시각이 늦으면 그런 파일을 그대로인 것으로 본다. */
+async function copyIndex(from: string, to: string): Promise<void> {
+  const { atime, mtime } = await stat(from);
+  await copyFile(from, to);
+  await utimes(to, atime, mtime);
+}
+
 /** 작업 폴더의 지금 내용을 담은 트리. .gitignore에 적힌 것과 .mshr은 뺀다. Git 저장소가 아니거나 읽지 못하면 undefined. */
 export async function treeOf(cwd: string, env: Env): Promise<string | undefined> {
   let dir: string | undefined;
@@ -41,13 +48,13 @@ export async function treeOf(cwd: string, env: Env): Promise<string | undefined>
     dir = await mkdtemp(join(tmpdir(), "mshr-index-"));
     const index = { ...env, GIT_INDEX_FILE: join(dir, "index") };
     // 사용자의 인덱스를 베끼면 바뀌지 않은 파일을 다시 읽지 않는다. 아직 아무것도 넣지 않은 저장소에는 없다.
-    await copyFile(resolve(top, (await runGit(top, ["rev-parse", "--git-path", "index"], env)).trim()), index.GIT_INDEX_FILE).catch(() => {});
+    await copyIndex(resolve(top, (await runGit(top, ["rev-parse", "--git-path", "index"], env)).trim()), index.GIT_INDEX_FILE).catch(() => {});
     const fresh = listed(await runGit(top, ["diff-files", "--name-only", "-z"], index)).filter(outside);
     // 폴더(/로 끝난다)는 안에 있는 다른 저장소다.
     for (const path of listed(await runGit(top, ["ls-files", "-o", "--exclude-standard", "-z"], index))) {
       if (path.endsWith("/") || !outside(path)) continue;
-      const stat = await lstat(join(top, path)).catch(() => undefined);
-      if (stat && stat.size <= LARGE) fresh.push(path);
+      const file = await lstat(join(top, path)).catch(() => undefined);
+      if (file && file.size <= LARGE) fresh.push(path);
     }
     if (fresh.length) await runGit(top, ["update-index", "--add", "--remove", "-z", "--stdin"], index, { input: fresh.join("\0") + "\0" });
     return (await runGit(top, ["write-tree"], index)).trim();

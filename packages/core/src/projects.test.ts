@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listProjects, projectOfGraph, projectsOf, removeProject, saveProject } from "./projects.js";
+import { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, setupOf } from "./projects.js";
 import { moveWork, newWorkId, saveWork, workGraph } from "./works.js";
 
 let dir: string;
@@ -30,6 +30,21 @@ it("keeps a name and several folders, and leaves the folders alone", () => {
   // 지운 프로젝트를 다시 살리지 않고, 프로젝트의 폴더 밖은 가리킬 수 없다.
   expect(saveProject({ id: shop.id, name: "x", folders: [] })).toBeUndefined();
   expect(saveProject({ id: "../x", name: "x", folders: [] })).toBeUndefined();
+});
+
+it("keeps a setup command for each folder, and gives it to the work's copies only", () => {
+  const [api, web, notes] = [folder("api"), folder("web"), folder("notes")];
+  const shop = saveProject({ name: "shop", folders: [api, web, notes], setup: { [api]: " pnpm install ", [web]: "npm ci", [notes]: " ", "/gone": "rm -rf /" } })!;
+  expect(shop.setup).toEqual({ [api]: "pnpm install", [web]: "npm ci" });
+  // 이름만 고쳐도 남고, 뺀 폴더의 것은 없어진다.
+  expect(saveProject({ id: shop.id, name: "가게", folders: [api, notes] })?.setup).toEqual({ [api]: "pnpm install" });
+  expect(saveProject({ id: shop.id, name: "가게", folders: [api, web], setup: { [api]: "make deps", [web]: "npm ci" } })?.setup).toEqual({ [api]: "make deps", [web]: "npm ci" });
+
+  const work = saveWork({ id: newWorkId(), project: shop.id, folders: [api, web], text: "", at: 1 });
+  const trees = [{ repo: api, path: "/copy/api", synced: "" }];
+  expect(setupOf(work)).toEqual([]);
+  expect(setupOf({ ...work, trees })).toEqual([{ cwd: "/copy/api", command: "make deps" }]);
+  expect([setupOf({ ...work, trees, project: undefined }), setupOf({ ...work, trees, project: "../x" })]).toEqual([[], []]);
 });
 
 it("keeps what else is in the project's folder when it is removed", () => {

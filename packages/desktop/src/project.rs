@@ -1,4 +1,4 @@
-//! 프로젝트 화면: 이름과, 함께 다룰 저장소나 폴더. 폴더에는 아무것도 적지 않는다.
+//! 프로젝트 화면: 이름과, 함께 다룰 저장소나 폴더, 폴더마다의 준비 명령. 폴더에는 아무것도 적지 않는다.
 
 use gpui::{Context, Entity, Focusable, FontWeight, PathPromptOptions, SharedString, Window, div, prelude::*, px};
 
@@ -6,8 +6,8 @@ use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
     parts::{CLOSE, FOLDER, PLUS, button, icon, plain, primary},
-    scene::{Command, Folder, Project, Works},
-    theme::Theme,
+    scene::{Command, Folder, Member, Project, Works},
+    theme::{MONO, Theme},
 };
 
 /// 만든 뒤에 할 일.
@@ -20,11 +20,16 @@ pub enum Next {
     Back,
 }
 
+struct Row {
+    folder: Folder,
+    setup: Entity<Input>,
+}
+
 pub struct Editor {
     /// 없으면 새 프로젝트다.
     id: Option<SharedString>,
     name: Entity<Input>,
-    folders: Vec<Folder>,
+    folders: Vec<Row>,
     next: Next,
     /// 지울지 한 번 더 묻는다.
     removing: bool,
@@ -48,8 +53,16 @@ impl Desk {
         input.focus_handle(cx).focus(window, cx);
         self.menu = None;
         self.shelf.open = false;
+        let folders = folders.into_iter().map(|folder| Self::folder_row(folder, window, cx)).collect();
         self.editor = Some(Editor { id, name: input, folders, next, removing: false, error: None });
         cx.notify();
+    }
+
+    fn folder_row(folder: Folder, window: &mut Window, cx: &mut Context<Self>) -> Row {
+        let setup = cx.new(|cx| Input::new("Setup command, such as pnpm install", cx).line());
+        setup.update(cx, |input, cx| input.set_text(&folder.setup, window, cx));
+        cx.subscribe_in(&setup, window, |this, _, _: &Submitted, _, cx| this.save_project(cx)).detach();
+        Row { folder, setup }
     }
 
     pub fn leave_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -64,13 +77,14 @@ impl Desk {
     /// 이름을 쓰지 않았으면 첫 폴더의 이름을 쓴다.
     fn project_name(&self, editor: &Editor, cx: &Context<Self>) -> String {
         let written = editor.name.read(cx).text().trim().to_string();
-        if written.is_empty() { editor.folders.first().map_or(String::new(), |folder| folder.label.to_string()) } else { written }
+        if written.is_empty() { editor.folders.first().map_or(String::new(), |row| row.folder.label.to_string()) } else { written }
     }
 
     fn save_project(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = &self.editor else { return };
         let name = self.project_name(editor, cx);
-        let command = Command::Project { id: editor.id.clone(), name, folders: editor.folders.iter().map(|folder| folder.path.clone()).collect() };
+        let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
+        let command = Command::Project { id: editor.id.clone(), name, folders };
         let empty = editor.folders.is_empty();
         if let Some(editor) = &mut self.editor {
             editor.error = empty.then_some("Add a repository or folder first.");
@@ -98,10 +112,11 @@ impl Desk {
         }
     }
 
-    fn add_folder(&mut self, folder: Folder, cx: &mut Context<Self>) {
+    fn add_folder(&mut self, folder: Folder, window: &mut Window, cx: &mut Context<Self>) {
+        let row = Self::folder_row(folder, window, cx);
         if let Some(editor) = &mut self.editor {
-            if editor.folders.iter().all(|one| one.path != folder.path) {
-                editor.folders.push(folder);
+            if editor.folders.iter().all(|one| one.folder.path != row.folder.path) {
+                editor.folders.push(row);
             }
             editor.error = None;
         }
@@ -112,10 +127,10 @@ impl Desk {
         let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Add".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 for path in paths {
                     let label = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
-                    this.add_folder(Folder { path: path.to_string_lossy().into_owned().into(), label, apart: false }, cx);
+                    this.add_folder(Folder { path: path.to_string_lossy().into_owned().into(), label, apart: false, setup: "".into() }, window, cx);
                 }
             })
             .ok();
@@ -126,18 +141,19 @@ impl Desk {
     pub fn project_page(&self, editor: &Editor, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let label = |text: &'static str| div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(text);
         let muted = |text: SharedString| div().text_size(px(13.)).line_height(px(19.5)).text_color(theme.muted).child(text);
-        let first = editor.folders.first().map(|folder| folder.label.clone());
-        let fresh: Vec<_> = works.folders.iter().filter(|folder| editor.folders.iter().all(|one| one.path != folder.path)).take(6).collect();
+        let first = editor.folders.first().map(|row| row.folder.label.clone());
+        let fresh: Vec<_> = works.folders.iter().filter(|folder| editor.folders.iter().all(|one| one.folder.path != folder.path)).take(6).collect();
         let several = editor.folders.len() > 1;
-        let folders = editor.folders.iter().enumerate().map(|(i, folder)| {
-            div()
+        // 준비 명령은 사본에서만 돌리므로, 사본을 만들 수 없는 폴더에는 적을 칸이 없다. 아직 저장하지 않은 폴더는 어느 쪽인지 모른다.
+        let direct = |folder: &Folder| works.projects.iter().flat_map(|project| &project.folders).any(|one| one.path == folder.path && !one.apart);
+        let folders = editor.folders.iter().enumerate().map(|(i, Row { folder, setup })| {
+            let line = div()
                 .flex()
                 .items_center()
                 .gap(px(10.))
                 .h(px(44.))
                 .pl(px(12.))
                 .pr(px(8.))
-                .when(i > 0, |this| this.border_t_1().border_color(theme.line))
                 .child(icon(FOLDER, 16., 2., theme.muted))
                 .child(div().flex_none().max_w(px(220.)).truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(folder.label.clone()))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.faint).child(folder.path.clone()))
@@ -147,7 +163,21 @@ impl Desk {
                         editor.folders.remove(i);
                     }
                     cx.notify();
-                })))
+                })));
+            let setup = (!direct(folder)).then(|| {
+                div()
+                    .flex()
+                    .gap(px(10.))
+                    .pl(px(12.))
+                    .pr(px(12.))
+                    .pb(px(11.))
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .line_height(px(20.))
+                    .child(div().flex_none().w(px(16.)).text_center().text_color(theme.faint).child("$"))
+                    .child(div().flex_1().min_w_0().child(setup.clone()))
+            });
+            div().flex().flex_col().when(i > 0, |this| this.border_t_1().border_color(theme.line)).child(line).children(setup)
         });
         let add = button("add", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child("Add folder").on_click(cx.listener(|this, _, window, cx| this.choose_folders(window, cx)));
         let suggested = (!fresh.is_empty()).then(|| {
@@ -157,7 +187,7 @@ impl Desk {
                     .max_w(px(300.))
                     .child(icon(PLUS, 13., 2.2, theme.muted))
                     .child(div().min_w_0().truncate().child(folder.label.clone()))
-                    .on_click(cx.listener(move |this, _, _, cx| this.add_folder(pick.clone(), cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.add_folder(pick.clone(), window, cx)))
             })))
         });
         let back = button("back", theme).child("Cancel").on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
@@ -218,7 +248,7 @@ impl Desk {
                         .flex_col()
                         .gap(px(8.))
                         .child(label("Repositories and folders"))
-                        .child(muted("One request can work in all of them.".into()))
+                        .child(muted("One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.".into()))
                         .when(!editor.folders.is_empty(), |this| this.child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(folders)))
                         .child(div().flex().child(add)),
                 )

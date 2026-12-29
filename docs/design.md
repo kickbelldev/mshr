@@ -228,7 +228,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
-| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `core/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp` | `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
+| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `core/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
@@ -341,7 +341,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 헤드리스 러너 (구현됨)
 
-agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 셸 명령은 아래 소통용 msh 명령만 허용, 모델 환경 변수 반영), `codex`(`codex exec --sandbox workspace-write`, 프로젝트의 `.mshr`에도 쓰기 허용, 모델·추론 강도 환경 변수 반영)이고, 기록이 저장소 밖에 있는 작업(`@<id>`)이면 둘 다 그 폴더(`MSHR_DIR`)를 열어 준다. 내장 `claude`는 실제로는 한 일을 줄마다 찍는 `stream-json`으로 띄운다(`runners.ts`의 `launchOf`). 마지막 결과 줄만 `log`에 남기고 나머지는 `runs/<node>/steps.jsonl`에 적어, 도는 동안 데스크톱 앱이 읽는다. 뒤 작업과 캐시, 요약이 보는 `log`는 `--output-format json`일 때와 같다. 폴더를 여는 것과 찍는 방식은 하는 일을 바꾸지 않아 캐시 키에는 넣지 않는다. 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 에이전트의 답이 요약이 되고(길면 핵심인 첫 줄과 마지막 줄들), `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너의 로그와 종료 코드는 `agent-output.ts`만 해석한다. 답은 `claude`면 결과 JSON, `codex`면 진행 기록 뒤의 마지막 답에서 읽고, 그 밖의 러너는 출력 전체를 답으로 본다. `claude`의 결과 JSON이 오류를 알리면 종료 코드와 상관없이 그 이유가 요약의 첫 줄(`agent error: ...`)이 된다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 셸 명령은 아래 소통용 msh 명령만 허용, 모델 환경 변수 반영), `codex`(`codex exec --sandbox workspace-write`, 프로젝트의 `.mshr`에도 쓰기 허용, 모델·추론 강도 환경 변수 반영)이고, 기록이 저장소 밖에 있는 작업(`@<id>`)이면 둘 다 그 폴더(`MSHR_DIR`)를 열어 준다. 내장 `claude`는 실제로는 한 일을 줄마다 찍는 `stream-json`으로 띄운다(`runners.ts`의 `launchOf`). 마지막 결과 줄만 `log`에 남기고 나머지는 `runs/<node>/steps.jsonl`에 적어, 도는 동안 데스크톱 앱이 읽는다. 뒤 작업과 캐시, 요약이 보는 `log`는 `--output-format json`일 때와 같다. `codex`는 로그인 셸을 끄고(`-c allow_login_shell=false`) 띄운다: 로그인 셸은 `PATH`의 순서를 바꿔 지금 도는 msh 대신 전에 깐 msh를 찾는다. `msh members up`으로 띄우는 `codex`도 같다. `~/.zshenv`는 그래도 읽히므로 거기서 `PATH` 앞에 넣은 msh는 막지 못한다. 폴더를 여는 것과 찍는 방식, 셸의 종류는 하는 일을 바꾸지 않아 캐시 키에는 넣지 않는다. 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 에이전트의 답이 요약이 되고(길면 핵심인 첫 줄과 마지막 줄들), `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너의 로그와 종료 코드는 `agent-output.ts`만 해석한다. 답은 `claude`면 결과 JSON, `codex`면 진행 기록 뒤의 마지막 답에서 읽고, 그 밖의 러너는 출력 전체를 답으로 본다. `claude`의 결과 JSON이 오류를 알리면 종료 코드와 상관없이 그 이유가 요약의 첫 줄(`agent error: ...`)이 된다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
 
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
@@ -546,11 +546,12 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 
 ```
 <상태 폴더>/
-  projects/<id>/project.json   이름, 등록한 폴더, 만든 시각
+  projects/<id>/project.json   이름, 등록한 폴더와 폴더마다의 준비 명령, 만든 시각
   projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
   works/<id>/work.json         속한 프로젝트, 일하는 폴더, 맡긴 말과 시각, worktree
   works/<id>/trees/<저장소>/    이 작업이 고치는 worktree
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
+  works/<id>/setup.log         준비 명령이 찍은 것
   works/<id>/graph.yaml        리드가 쓴 그래프
   works/<id>/events.jsonl …    `.mshr/` 안과 같은 모양의 기록
 ```
@@ -564,6 +565,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   - 그때 "합치기"를 고르면 합친 결과를 충돌 표시와 함께 worktree에 쓰고 `synced`를 원래 폴더의 내용으로 옮긴 뒤, 리드에게 풀게 한다. 그 뒤로는 겹치지 않으므로 그대로 넣을 수 있다.
   - 브랜치로 넣으면 원래 폴더에는 없으므로 `synced`를 옮기지 않고 `branch`에 적는다.
   - 다시 시작할 때 넣지 않은 것이 없으면 원래 폴더의 지금 내용과 커밋에서 시작한다. 한 작업의 worktree를 만지는 일은 `requests.ts`가 차례로 한다.
+  - 프로젝트에 적어 둔 준비 명령은 worktree를 새로 만들 때마다 리드보다 먼저 돈다(`setup.ts`). 저장소에 적힌 명령은 읽지 않는다: 받아 온 저장소가 사용자 몰래 명령을 돌리지 못하게, 사용자가 앱에 직접 적은 것만 돌린다. 준비 명령을 돌리고 리드를 띄우는 프로그램(`lead.ts`)이 앱과 따로 돌아, 앱을 닫아도 이어진다. 어디까지 했는지는 `lead.jsonl`에 남기고, 끝났다는 줄이 없으면 다음에 리드를 띄울 때 처음부터 다시 돌린다. 끝나면 그때의 내용을 `synced`로 삼아(`settleTrees`), 명령이 바꾼 것을 작업이 바꾼 것과 섞지 않는다.
   - `refs/mshr/works/<id>/{base,synced}`가 두 내용을 붙잡아 `git gc`가 치우지 않는다. worktree를 치울 때 함께 지운다.
 
 ### 계획 교체와 워커 실행

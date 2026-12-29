@@ -10,7 +10,7 @@ const run = (graph: string, extra: Partial<RunItem> = {}): RunItem => ({
 });
 const work = (id: string, extra: Partial<Work> = {}): Work => ({ id, folders: ["/dev/shop"], text: "쿠폰을 붙여 줘", at: NOW - 60_000, ...extra });
 const lead = (id: string, extra: Partial<Lead> = {}): Lead => ({ ...work(id), agent: "claude", state: "working", talk: [], ...extra });
-const project = (id: string, folders: string[]): Project => ({ id, name: id, folders, at: 1, dir: "" });
+const project = (id: string, folders: string[]): Project => ({ id, name: id, folders, setup: {}, at: 1, dir: "" });
 const groups = (board: Partial<Board>) => groupsOf({ runs: [], leads: [], works: board.leads ?? [], projects: [], wide: new Set(), at: "", now: NOW, ...board });
 const shown = (board: Partial<Board>) => groups(board).map(({ title, works }) => [title, works.map((w) => w.title)]);
 

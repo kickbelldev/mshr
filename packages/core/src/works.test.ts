@@ -74,7 +74,9 @@ it("opens the work's folder to the built-in runners, and leaves custom ones alon
   expect(launch("claude", true).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p /);
   // 스킬을 받는 작업도 앞 작업의 결과를 읽고 제 결과를 써야 한다.
   expect(launch("claude", true, ["review"]).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p .*Read\(\/\$MSHR_SKILLS_DIR/);
-  expect(launch("codex", false)).toEqual({ command: PRESET_RUNNERS.codex!.command, steps: false });
+  // 로그인 셸이면 사용자가 전에 깐 msh가 먼저 잡힌다. 캐시 키가 되는 명령에는 넣지 않는다.
+  for (const away of [false, true]) expect(launch("codex", away).command).toMatch(/^codex exec -c allow_login_shell=false /);
+  expect(PRESET_RUNNERS.codex!.command).not.toContain("allow_login_shell");
   expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
   expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
 });

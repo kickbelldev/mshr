@@ -10194,14 +10194,18 @@ var home2 = () => join7(stateHome(), "projects");
 function read(id) {
   const dir2 = join7(home2(), id);
   try {
-    const { name, folders, at: at2 } = JSON.parse(readFileSync7(join7(dir2, "project.json"), "utf8"));
+    const { name, folders, setup: setup2, at: at2 } = JSON.parse(readFileSync7(join7(dir2, "project.json"), "utf8"));
     if (typeof name !== "string" || typeof at2 !== "number" || !Array.isArray(folders) || !folders.every((f) => typeof f === "string"))
       return void 0;
-    return { id, name, folders, at: at2, dir: dir2 };
+    return { id, name, folders, setup: commandsOf(setup2, folders), at: at2, dir: dir2 };
   } catch {
     return void 0;
   }
 }
+var commandsOf = (setup2, folders) => Object.fromEntries(Object.entries(setup2 ?? {}).flatMap(([path2, command]) => {
+  const folder2 = physical(path2);
+  return typeof command === "string" && command.trim() && folders.includes(folder2) ? [[folder2, command.trim()]] : [];
+}));
 function listProjects() {
   let ids;
   try {
@@ -10584,8 +10588,10 @@ function launchOf({ command }, away) {
   if (command === PRESET_RUNNERS.claude.command || command === CLAUDE_WITH_SKILLS) {
     return { command: command.replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
   }
-  if (away && command === PRESET_RUNNERS.codex.command)
-    return { command: command.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR"), steps: false };
+  if (command === PRESET_RUNNERS.codex.command) {
+    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ");
+    return { command: away ? safe.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
+  }
   return { command, steps: false };
 }
 function runnerName(graph, node) {
@@ -22721,7 +22727,7 @@ async function adapterFor(name) {
 }
 var MEMBER_AGENTS = {
   claude: 'claude "$(cat "$MSHR_BOOT_FILE")"',
-  codex: 'codex "$(cat "$MSHR_BOOT_FILE")"'
+  codex: 'codex -c allow_login_shell=false "$(cat "$MSHR_BOOT_FILE")"'
 };
 var adapters = {};
 async function memberAdapters(store) {

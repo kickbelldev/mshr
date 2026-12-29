@@ -13,7 +13,7 @@ npm `@mshr` 스코프에 `packages/*`의 패키지 11개를 같은 버전으로 
 
 1. 버전 올리기: `packages/*/package.json`의 `version`을 모두 같은 값으로 (예: `0.1.0` → `0.1.1`). 플러그인 쪽(`plugin/lib/msh.mjs`, `plugin/skills/`, `plugin/agents/`, `plugin/hooks/{headline,latest,phase}.ts`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`의 `version`)은 손대지 않는다: 다음 단계의 번들이 `@mshr/cli` 버전으로 다시 만든다. 번들된 `msh --version`도 그 버전을 쓴다.
 2. 확인: `pnpm release:check`와 `pnpm typecheck`. `release:check`는 빌드 → 플러그인 번들(`pnpm bundle`) → 테스트(`pnpm verify`) 순서로 돈 뒤, 패키지마다 올라갈 파일 목록을 보여 준다 (실제로 올리지는 않는다). `pnpm typecheck`는 `packages/ui/app/`을 포함한 전체 타입 검사를 실행한다. 테스트가 번들 뒤에 도는 이유: 테스트는 번들과 매니페스트가 CLI 버전과 같은지 확인하므로, 버전을 올린 직후에는 번들을 새로 만들어야 통과한다. 번들과 매니페스트 변경분도 함께 커밋한다.
-3. 커밋하고 main에 반영한 뒤 `git tag v0.1.1 && git push --tags`.
+3. 커밋하고 main에 반영한 뒤 `git tag v0.1.1 && git push origin v0.1.1`. 이 태그가 CI를 Ubuntu와 macOS에서 돌린다. PR과 main의 CI는 Ubuntu만 돌리므로, 둘 다 통과한 것을 보고 다음 단계로 간다. 러너를 받지 못해 취소됐으면 그 job만 다시 돌린다. 테스트가 실패했으면 고쳐서 main에 넣고 태그를 그 커밋으로 옮긴다 (아직 npm에 내기 전이라 같은 버전을 써도 된다).
 4. 배포: `pnpm release` (pnpm은 의존 순서대로 core부터 낸다. 이미 그 버전이 있는 패키지는 건너뛴다).
 5. 확인: `npm install -g @mshr/cli && msh --version && msh skill | head -3`.
 
@@ -21,3 +21,30 @@ npm `@mshr` 스코프에 `packages/*`의 패키지 11개를 같은 버전으로 
 
 - 모든 패키지: `dist/`, `README.md`, `LICENSE`, `package.json`.
 - `@mshr/cli` 빌드 시 `scripts/copy-skill.mjs`가 저장소의 `skills/`를 패키지의 `skill/`로 복사한다. `msh skill`은 실행 지침을, `msh skill inspect`는 점검 지침을 출력한다. `msh skill clients`와 `msh skill teams`로 위임과 팀 운영 부록을 읽을 수 있다.
+
+## 데스크톱 앱
+
+npm이 아니라 GitHub Release에 설치 파일(`mshr-<버전>-arm64.dmg`)로 낸다. macOS 12 이상, Apple 실리콘용 하나다. 버전은 `@mshr/cli`와 같고, 앱 안의 msh도 그 버전이다. 앱이 스스로 업데이트하지는 않는다. 쓰는 사람의 컴퓨터에 Node.js 24 이상과, 일을 맡길 `claude`나 `codex`가 있어야 한다.
+
+### 처음 한 번
+
+1. Rust(stable)와 `cargo install --locked cargo-about --features cli`.
+2. 서명: [Apple Developer Program](https://developer.apple.com/programs/)에 가입하고 "Developer ID Application" 인증서를 만들어 키체인에 넣는다. `security find-identity -v -p codesigning`에 보이는 이름을 쓴다.
+3. 공증: 앱 암호를 만들어 `xcrun notarytool store-credentials mshr --apple-id <Apple ID> --team-id <팀>`으로 저장한다. 비밀 값은 키체인에만 남고 저장소에는 적지 않는다.
+
+### 매번
+
+1. 위의 npm 배포에서 태그를 만든 커밋에서, 고친 것이 없는 상태로 만든다.
+
+   ```sh
+   MSHR_SIGN_IDENTITY="Developer ID Application: <이름> (<팀>)" MSHR_NOTARY_PROFILE=mshr pnpm --filter @mshr/desktop dmg
+   ```
+
+2. 확인: 만든 dmg를 브라우저로 내려받은 것처럼 다른 Mac이나 다른 계정에서 연다. 앱을 Applications로 옮기고 띄워 일을 하나 맡겨 보고, Help > Third-Party Notices가 열리는지 본다.
+3. 그 태그의 GitHub Release에 dmg를 붙인다.
+
+두 환경 변수가 없으면 공증하지 않은 dmg가 나온다. 받은 사람이 한 번 열어 막힌 뒤 시스템 설정 > 개인정보 보호 및 보안에서 "그래도 열기"를 눌러야 하므로, 시험해 볼 사람에게만 건넨다. Homebrew의 공식 cask도 Gatekeeper 검사를 통과하지 못하는 앱을 받지 않는다.
+
+앱은 dmg에서 바로 띄우지 말고 Applications로 옮겨 쓰라고 안내한다. 에이전트가 부르는 `msh`가 앱 안에 있어서, dmg를 빼면 돌던 일이 msh를 찾지 못한다.
+
+앱에는 `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `RUST-STANDARD-LIBRARY.html`이 들어간다. 고지는 묶을 때 저절로 만들어진다 ([packages/desktop/notices.mjs](../packages/desktop/notices.mjs)).

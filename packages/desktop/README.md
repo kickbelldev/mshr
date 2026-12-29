@@ -12,34 +12,39 @@ pnpm --filter @mshr/desktop start            # 저장소에서 바로 띄운다
 pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/mshr.app을 만든다
 ```
 
+`app`과 `dmg`는 라이선스 고지를 모으는 [cargo-about](https://github.com/EmbarkStudios/cargo-about)도 쓴다: `cargo install --locked cargo-about --features cli`. 다른 사람에게 나눠줄 설치 파일은 [배포 문서](../../docs/releasing.md#데스크톱-앱)를 따라 만든다.
+
 폴더를 붙여 띄우면(`cargo run -- ~/work/shop`) 그 폴더의 지도부터 연다.
 
 ## 구조
 
 - `src/` (Rust): 그리기, 스크롤과 배율, 글 입력만 한다. 무엇을 보일지는 정하지 않는다.
-- `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다.
+- `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`lead.ts`)도 같은 파일이다.
   - `scene.ts`: 지도 한 장. `src/scene.rs`의 모양과 짝이고, `scene.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 작업을 합쳐 프로젝트마다 나눈다. 프로젝트와 작업을 읽고 쓰는 일은 `packages/core`의 `projects.ts`와 `works.ts`가 한다.
-  - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/core`의 `work-trees.ts`가 한다.
+  - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/core`의 `work-trees.ts`가 한다. 리드의 기록은 `lead-file.ts`, 준비 명령은 `setup.ts`에 있다.
   - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 도는 카드의 한 줄(`doingNow`)도 여기서 나온다.
   - `records.ts`: 태스크가 한 일을 어디서 읽을지 고른다. 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
   - `changes.ts`: 맡긴 일이 바꾼 코드. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
+- `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
+
 ## 프로젝트, 작업, 태스크
 
-프로젝트는 저장소와 폴더를 여러 개 담고, 그 안에 작업(지도 하나)이, 작업 안에 태스크(노드)가 있다. 왼쪽 목록은 프로젝트마다 나뉘고, 사용자를 기다리는 일만 어느 프로젝트의 것이든 맨 위에 모인다. 프로젝트의 이름을 누르면 이름과 폴더를 고치거나 지울 수 있다. 지워도 폴더와 작업은 그대로 있다.
+프로젝트는 저장소와 폴더를 여러 개 담고, 그 안에 작업(지도 하나)이, 작업 안에 태스크(노드)가 있다. 왼쪽 목록은 프로젝트마다 나뉘고, 사용자를 기다리는 일만 어느 프로젝트의 것이든 맨 위에 모인다. 프로젝트의 이름을 누르면 이름과 폴더, 폴더마다의 준비 명령을 고치거나 지울 수 있다. 지워도 폴더와 작업은 그대로 있다.
 
 프로젝트와 작업은 이 컴퓨터의 상태 폴더(`~/.local/state/mshr/`)에 나란히 있다. 저장소의 파일은 건드리지 않는다.
 
 ```
 projects/<id>/
-  project.json     이름과 등록한 폴더
+  project.json     이름과 등록한 폴더, 폴더마다의 준비 명령
   .agents/skills/  프로젝트의 스킬
 works/<id>/
   work.json        속한 프로젝트, 일하는 폴더, 맡긴 말, worktree
   trees/<저장소>/   이 작업이 고치는 worktree
   lead.json(l)     리드 에이전트와 그 기록
+  setup.log        준비 명령이 찍은 것
   graph.yaml       리드가 쓴 그래프
   events.jsonl …   지도의 기록 (저장소의 .mshr/과 같은 모양)
 ```
@@ -65,6 +70,7 @@ works/<id>/
 - 맡길 때의 내용에서 시작한다. 커밋하지 않은 수정도 들어가고, HEAD는 사용자의 것과 같다.
 - Git이 무시하는 것 가운데 `node_modules`, `.env*`, `CLAUDE.local.md`, `.claude/settings.local.json`은 복사한다. macOS에서는 내용을 함께 쓰는 사본(APFS clone)이라 자리를 거의 차지하지 않는다. 더 필요한 것은 저장소의 `.worktreeinclude`에 `.gitignore`와 같은 방식으로 적는다.
 - 커밋이 있는 Git 저장소만 된다. 다른 폴더는 바로 고치고, 맡기는 화면에 그렇게 적는다. 앱 밖에서 하던 일을 이어 할 때도 원래 폴더에서 한다.
+- 프로젝트 화면에서 폴더마다 준비 명령(`pnpm install` 등)을 적어 두면, worktree를 새로 만들 때마다 그 안의 같은 폴더에서 리드보다 먼저 돌린다. 실패해도 리드는 시작하고, 무엇이 실패했는지 리드와 대화에 함께 알린다. 도중에 멈췄으면 다음에 처음부터 다시 돌린다. 잠금 파일처럼 이 명령이 바꾼 것은 이 일이 바꾼 것으로 치지 않아, 사용자의 폴더에 들어가지 않는다.
 - worktree는 사용자의 폴더를 지키는 경계가 아니다. 리드에게 원래 폴더를 고치지 말라고 할 뿐이고, 명령은 어디든 닿을 수 있다.
 
 일이 쉬고 있으면 오른쪽 위에서 넣는다. 지금 어디에 있는지는 제목 아래에 보인다.

@@ -57,6 +57,17 @@ describe("changes", () => {
     expect(await since(base)).toEqual(changed);
   });
 
+  it("sees an edit made in the same second as the last git add, even one of the same length", async () => {
+    const base = await tree();
+    // 초가 막 바뀐 때에 넣고 고쳐, 두 일이 같은 초에 들게 한다.
+    await new Promise((done) => setTimeout(done, 1020 - (Date.now() % 1000)));
+    write("b.ts", "1\n");
+    git("add", "b.ts");
+    write("b.ts", "2\n");
+    await new Promise((done) => setTimeout(done, 1100));
+    expect(git("diff", base, await tree(), "--", "b.ts")).toContain("+2");
+  });
+
   it("starts from nothing in a new repository, and says nothing outside one", async () => {
     rmSync(join(top, ".git"), { recursive: true });
     expect(await treeOf(top, process.env)).toBeUndefined();

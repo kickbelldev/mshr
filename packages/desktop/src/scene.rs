@@ -374,6 +374,8 @@ pub enum LeadAction {
 pub struct Talk {
     pub mine: bool,
     pub text: Vec<Block>,
+    /// 무엇이 실패했다는 말
+    pub failed: bool,
 }
 
 /// 앱에서 맡긴 요청과 그 일을 이끄는 에이전트.
@@ -486,6 +488,9 @@ pub struct Folder {
     /// 사본(worktree)을 만들어 고칠 수 있다. 커밋이 있는 Git 저장소만 된다. 프로젝트의 폴더에만 있다.
     #[serde(default)]
     pub apart: bool,
+    /// 사본을 만들면 에이전트보다 먼저 돌릴 준비 명령. 이것도 프로젝트의 폴더에만 있다.
+    #[serde(default)]
+    pub setup: SharedString,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -779,6 +784,13 @@ pub enum Output {
     Shelved(Shelved),
 }
 
+/// 프로젝트에 등록할 폴더와 그 준비 명령.
+#[derive(Clone, Debug, Serialize)]
+pub struct Member {
+    pub path: SharedString,
+    pub setup: SharedString,
+}
+
 /// 앱이 다리에 보내는 한 줄.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
@@ -790,7 +802,7 @@ pub enum Command {
     Open { key: SharedString },
     Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, text: String, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
     /// id가 없으면 새로 만든다.
-    Project { id: Option<SharedString>, name: String, folders: Vec<SharedString> },
+    Project { id: Option<SharedString>, name: String, folders: Vec<Member> },
     Remove { id: SharedString },
     Move { key: SharedString, project: SharedString },
     /// 끝난 일까지 모두 펼치거나 다시 접는다.
@@ -876,7 +888,7 @@ mod tests {
         let Output::Moved(moved) = serde_json::from_str(r#"{"moved":{"project":"p","name":"shop","missing":[{"path":"/dev/web","label":"web"}]}}"#).unwrap() else { panic!() };
         assert_eq!(moved.missing[0].label, "web");
         let sent = |command| serde_json::to_string(&command).unwrap();
-        assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec!["/dev/api".into()] }), r#"{"do":"project","id":null,"name":"shop","folders":["/dev/api"]}"#);
+        assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec![Member { path: "/dev/api".into(), setup: "npm ci".into() }] }), r#"{"do":"project","id":null,"name":"shop","folders":[{"path":"/dev/api","setup":"npm ci"}]}"#);
         assert_eq!(sent(Command::Take { how: TakeHow::Combine }), r#"{"do":"take","how":"combine"}"#);
         assert_eq!(sent(Command::Move { key: "k".into(), project: "p".into() }), r#"{"do":"move","key":"k","project":"p"}"#);
     }

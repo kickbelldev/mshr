@@ -12,31 +12,12 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, replaceFile, saveWork, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
+import { applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, replaceFile, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
 import { treesOf, type Trees } from "./changes.js";
+import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
-
-interface LeadFile {
-  agent: AgentName;
-  session: string;
-  /** 마지막으로 띄운 프로세스. PID가 재사용됐는지 시작 시각으로 가린다. */
-  process?: { pid: number; started: string };
-  /** 리드가 도는 동안 사용자가 더 쓴 말. 이번 차례가 끝나면 보낸다. */
-  later?: string[];
-  /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
-  review?: boolean;
-  /** 앱 밖에서 하던 일을 이어받았다. taken: 사용자가 먼저 하던 에이전트의 몫까지 가져오라고 했다. */
-  joined?: "left" | "taken";
-  /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더(placesOf)마다의 내용(changes.ts의 treesOf). 도는 동안에는 end가 없다. */
-  base?: Trees;
-  end?: Trees;
-  /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */
-  skills?: string[];
-  /** 새 스킬을 써 달라는 요청. 그래프를 만들지 않고 초안 하나를 쓴다. */
-  makes?: "skill";
-}
-type Record_ = Work & LeadFile;
+import { failureText, isPending, SETUP, setupLine, type Setup } from "./setup.js";
 
 /** 작업의 지도가 있는 자리. */
 export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work.graph ? { cwd: work.graph.root, graph: work.graph.name } : { cwd: placesOf(work)[0]!, graph: workGraph(work.id) });
@@ -49,22 +30,15 @@ export function whereIs({ trees = [], end }: Pick<Lead, "trees" | "end">, now: T
   return left ? { at: "copy" } : branch ? { at: "branch", name: branch.name } : trees.some((tree) => tree.at) ? { at: "folder" } : undefined;
 }
 
-/** 원래 폴더와 새로 맞춘 worktree에서는, 이제부터 바뀐 것을 그 내용과 견준다. */
-const baseAfter = ({ folders, trees = [] }: Record_, base: Trees = {}, fresh: WorkTree[]): Trees =>
-  Object.fromEntries(placesOf({ folders, trees: fresh }).flatMap((place) => {
-    const tree = fresh.find(({ path }) => isInside(place, path));
-    const same = !tree || trees.some(({ path, synced, gone }) => path === tree.path && synced === tree.synced && !gone);
-    const content = same ? base[place] : tree.synced;
-    return content ? [[place, content] as const] : [];
-  }));
-
 export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
   /** working: 돌고 있다. done, failed: 할 말을 마치고 끝났다. stopped: 중간에 멈췄다. */
   state: "working" | "done" | "failed" | "stopped";
   /** 가장 최근에 한 말. 끝났으면 마지막 보고나 실패 이유. */
   said?: string;
-  /** 사용자가 한 말과, 차례마다 리드가 마지막으로 한 말. */
-  talk: { mine: boolean; text: string }[];
+  /** 사용자가 한 말과, 차례마다 리드가 마지막으로 한 말. failed: 준비 명령이 실패했다고 앱이 알리는 말. */
+  talk: { mine: boolean; text: string; failed?: true }[];
+  /** 리드를 시작하기 전에 돌리고 있는 준비 명령 */
+  setup?: string;
   /** 지금 하는 일 */
   doing?: string;
 }
@@ -187,6 +161,7 @@ class Log {
   private before: Lead["talk"] = [];
   /** JSON이 아닌 줄. 에이전트가 시작하지 못하거나 죽으면 이유를 글로만 찍는다 (모르는 옵션, 오류 자취). */
   noise = "";
+  setup?: Setup;
   private lines: Lines;
   constructor(path: string, private agent: AgentName) {
     this.lines = new Lines(path);
@@ -199,7 +174,7 @@ class Log {
 
   private take(line: string): void {
     if (!line.trim()) return;
-    let event: { type?: string; text?: string };
+    let event: { type?: string; text?: string } & Partial<Setup>;
     try {
       event = JSON.parse(line) as typeof event;
     } catch {
@@ -210,6 +185,11 @@ class Log {
       this.before = [...this.talk(), ...(event.text ? [{ mine: true, text: event.text }] : [])];
       this.entries = [];
       this.noise = "";
+      return;
+    }
+    if (event.type === SETUP) {
+      this.setup = event as Setup;
+      if (this.setup.state === "failed") this.before = [...this.before, { mine: false, text: failureText(this.setup.failures), failed: true }];
       return;
     }
     const read = AGENTS[this.agent].read(event);
@@ -241,7 +221,8 @@ export class Requests {
   /** 작업마다 worktree를 만지는 마지막 일. 넣는 중에 다시 시작하거나 두 번 넣지 않게 차례로 한다. */
   private turns = new Map<string, Promise<unknown>>();
 
-  constructor(msh: string, private env: Promise<NodeJS.ProcessEnv>) {
+  /** starter: 준비 명령을 돌리고 리드를 띄우는 프로그램 (lead.ts). */
+  constructor(msh: string, private env: Promise<NodeJS.ProcessEnv>, private starter = process.argv[1]!) {
     mkdirSync(join(this.dir, "bin"), { recursive: true });
     // 에이전트가 부르는 msh는 언제나 이 앱의 것이다. 사용자가 msh를 깔지 않았어도 된다.
     const shim = join(this.dir, "bin", "msh");
@@ -261,8 +242,8 @@ export class Requests {
         const work = saveWork({ id, folders: [cwd], text, at, graph: { root: cwd, name } });
         // 아직 도는 에이전트가 쓰고 있어도 이름만 바뀌므로 이어서 찍힌다.
         const log = join(this.dir, `${name}.jsonl`);
-        if (existsSync(log)) renameSync(log, this.file(id, "jsonl"));
-        this.save({ ...work, ...lead, base: trees(base), end: trees(end) });
+        if (existsSync(log)) renameSync(log, eventsOf(id));
+        saveLead({ ...work, ...lead, base: trees(base), end: trees(end) });
       } catch {
         continue; // 읽지 못한 것은 그대로 둔다.
       }
@@ -270,35 +251,17 @@ export class Requests {
     }
   }
 
-  private file = (id: string, kind: "json" | "jsonl") => join(workDir(id), `lead.${kind}`);
-
-  /** 그 작업의 리드가 찍은 것 그대로인 파일. */
-  events = (id: string) => this.file(id, "jsonl");
-
   /** 최근 것부터. 터미널에서 만든 지도를 옮겨 온 작업에는 리드가 없다. */
   list(works = listWorks(WORKS_MAX)): Lead[] {
     return works.flatMap((work) => {
-      const record = this.record(work.id, work);
+      const record = readLead(work.id, work);
       return record ? [this.lead(record)] : [];
     });
   }
 
-  private record(id: string, work = readWork(id)): Record_ | undefined {
-    try {
-      return work && { ...(JSON.parse(readFileSync(this.file(id, "json"), "utf8")) as LeadFile), ...work };
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
-  private save({ id, agent, session, process, later, review, joined, base, end, skills, makes }: Record_): void {
-    replaceFile(this.file(id, "json"), JSON.stringify({ agent, session, process, later, review, joined, skills, makes, base, end } satisfies LeadFile, null, 1) + "\n");
-  }
-
   private log(record: Record_): Log {
     let log = this.logs.get(record.id);
-    if (!log) this.logs.set(record.id, (log = new Log(this.file(record.id, "jsonl"), record.agent)));
+    if (!log) this.logs.set(record.id, (log = new Log(eventsOf(record.id), record.agent)));
     return log;
   }
 
@@ -316,6 +279,7 @@ export class Requests {
       said: log.said(running),
       talk: [...log.talk(running), ...later.map((text) => ({ mine: true, text }))],
       doing: running ? log.last("did")?.text : undefined,
+      ...(running && log.setup?.state === "running" ? { setup: log.setup.command } : {}),
     };
   }
 
@@ -342,6 +306,7 @@ export class Requests {
     const id = newWorkId(now);
     const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
     const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
+    this.needSetup(work);
     const base = await treesOf(placesOf(work), await this.env);
     const record: Record_ = { ...work, agent, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}), base };
     await this.launch(record, begin(record), { said: text });
@@ -350,13 +315,13 @@ export class Requests {
 
   /** 앱 밖에서 하던 일에 리드를 붙인다. 고치던 파일이 거기 있으므로 원래 돌던 폴더에서 이어 한다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
   async join(work: Work, { agent, text, taken }: { agent: AgentName; text: string; taken: boolean }): Promise<void> {
-    if (this.record(work.id)) return this.say(work.id, text);
+    if (readLead(work.id)) return this.say(work.id, text);
     // 폴더를 읽는 동안에도 앱에서 맡긴 일로 보이고, 그새 더 쓴 말은 later에 쌓인다.
     this.launching.add(work.id);
     try {
-      this.save({ ...work, agent, session: randomUUID(), joined: taken ? "taken" : "left" });
+      saveLead({ ...work, agent, session: randomUUID(), joined: taken ? "taken" : "left" });
       const base = await treesOf(work.folders, await this.env);
-      const record = this.record(work.id);
+      const record = readLead(work.id);
       if (record) await this.tell({ ...record, base }, [text, ...record.later ?? []]);
     } finally {
       this.launching.delete(work.id);
@@ -366,14 +331,14 @@ export class Requests {
   /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
   async settle(id: string): Promise<void> {
     const resting = () => {
-      const record = this.record(id);
+      const record = readLead(id);
       return record?.base && !record.end && !this.running(record) ? record : undefined;
     };
     const work = resting();
     const end = work && await treesOf(placesOf(work), await this.env);
     // 읽는 동안 다시 시작했을 수 있다.
     const record = end && resting();
-    if (record) this.save({ ...record, end });
+    if (record) saveLead({ ...record, end });
   }
 
   /** 따로 고친 것을 사용자의 폴더에 넣는다. 겹치는 곳이 있으면 아무것도 쓰지 않고 그 파일들을 알린다. */
@@ -390,8 +355,8 @@ export class Requests {
   async combine(id: string): Promise<Taken | undefined> {
     const { clashes } = await this.take(id, async (work, env) => {
       const caught = await catchUp(work, env);
-      const record = this.record(id)!;
-      this.save({ ...record, base: baseAfter(record, record.base, caught.trees) });
+      const record = readLead(id)!;
+      saveLead({ ...record, base: baseAfter(record, record.base, caught.trees) });
       return caught;
     });
     if (!clashes.length) return this.apply(id);
@@ -401,11 +366,11 @@ export class Requests {
 
   private take<T extends { trees: WorkTree[] }>(id: string, how: (work: Work, env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
     return this.inTurn(id, async () => {
-      const [work, record] = [readWork(id), this.record(id)];
+      const [work, record] = [readWork(id), readLead(id)];
       if (!work?.trees?.some((tree) => !tree.gone) || !record) throw new Error("Everything is already in your folder.");
       if (this.running(record)) throw new Error("The agents are working on this again. Try once they are done.");
       const taken = await how(work, await this.env);
-      this.keepTrees(id, taken.trees);
+      keepTrees(id, taken.trees);
       return taken;
     });
   }
@@ -416,44 +381,45 @@ export class Requests {
     return turn;
   }
 
-  /** 그 사이 작업을 다른 프로젝트로 옮겼을 수 있어 다시 읽고 적는다. */
-  private keepTrees(id: string, trees: WorkTree[]): void {
-    const work = readWork(id);
-    if (work) saveWork({ ...work, trees });
-  }
-
   /** 다시 시작하기 전에: 치운 worktree는 다시 만들고, 넣지 않은 것이 없으면 사용자의 지금 코드에서 시작하게 한다. */
   private renew(id: string): Promise<void> {
     return this.inTurn(id, async () => {
-      const [record, env] = [this.record(id), await this.env];
+      const [record, env] = [readLead(id), await this.env];
       if (!record?.trees) return;
-      const trees = record.trees.every(({ path, gone }) => gone || !existsSync(path)) ? await makeTrees(id, record.folders, env) : await freshen(record, env);
+      const lost = record.trees.every(({ path, gone }) => gone || !existsSync(path));
+      const trees = lost ? await makeTrees(id, record.folders, env) : await freshen(record, env);
       // 사용자의 폴더를 그대로 두기로 한 일이라, 만들지 못하면 거기서 하지 않고 멈춘다.
       if (!trees.length) throw new Error(`${record.folders[0]} is no longer a Git repository.`);
-      this.keepTrees(id, trees);
-      const now = this.record(id)!;
-      this.save({ ...now, base: baseAfter(record, now.base, trees) });
+      keepTrees(id, trees);
+      const now = readLead(id)!;
+      saveLead({ ...now, base: baseAfter(record, now.base, trees) });
+      if (lost) this.needSetup(now);
     });
+  }
+
+  /** worktree를 새로 만들었으면, 리드를 띄울 때 준비 명령부터 돌리게 적어 둔다. */
+  private needSetup(work: Work): void {
+    if (setupOf(work).length) appendFileSync(eventsOf(work.id), setupLine({ state: "due" }));
   }
 
   /** 다 넣고 오래된 worktree를 치운다. 바뀐 코드는 원래 폴더의 것으로 계속 보인다. */
   async tidy(): Promise<void> {
     for (const { id, trees } of listWorks()) {
       if (trees?.length) await this.inTurn(id, async () => {
-        const record = this.record(id);
+        const record = readLead(id);
         // 읽지 못하는 worktree는 무엇이 남았는지 알 수 없으므로 그대로 둔다.
         if (!record || this.running(record) || !await tidyTrees(record, await this.env).catch(() => false)) return;
         const back = (trees?: Trees) => trees && Object.fromEntries(placesOf(record).flatMap((place, i) => (trees[place] ? [[record.folders[i]!, trees[place]] as const] : [])));
-        this.keepTrees(id, record.trees!.map((tree) => ({ ...tree, gone: true })));
-        const now = this.record(id)!;
-        this.save({ ...now, base: back(now.base), end: back(now.end) });
+        keepTrees(id, record.trees!.map((tree) => ({ ...tree, gone: true })));
+        const now = readLead(id)!;
+        saveLead({ ...now, base: back(now.base), end: back(now.end) });
       });
     }
   }
 
   /** 멈춘 리드를 이어서 돌린다. 돌고 있으면 msh로 알게 되므로 그대로 둔다. 앱에서 맡긴 일이 아니면 false. */
   async wake(id: string, prompt: string): Promise<boolean> {
-    const record = this.record(id);
+    const record = readLead(id);
     if (!record) return false;
     if (!this.running(record)) await this.resume(record, prompt);
     return true;
@@ -461,23 +427,23 @@ export class Requests {
 
   /** 사용자가 계획대로 시작하라고 했다. */
   async begin(id: string): Promise<void> {
-    const record = this.record(id);
+    const record = readLead(id);
     if (record?.review && !this.running(record)) await this.resume({ ...record, review: undefined }, "The user looked over the plan and agreed to it. Start the work now, and lead it to the end.");
   }
 
   /** 사용자가 리드에게 더 하는 말. 화면 없이 도는 에이전트는 도는 중에 말을 받지 못하므로, 그때는 적어 두고 차례가 끝나면 보낸다. */
   async say(id: string, text: string): Promise<void> {
-    const record = this.record(id);
+    const record = readLead(id);
     if (!record) return;
     const later = [...record.later ?? [], text];
-    if (this.running(record)) this.save({ ...record, later });
+    if (this.running(record)) saveLead({ ...record, later });
     else await this.tell(record, later);
   }
 
   /** 차례가 끝난 리드에게 적어 둔 말을 보낸다. 사용자가 멈췄거나 죽은 리드는 사용자가 다시 시킬 때까지 깨우지 않는다. */
   async deliver(): Promise<void> {
     for (const work of listWorks(WORKS_MAX)) {
-      const record = this.record(work.id, work);
+      const record = readLead(work.id, work);
       if (record?.later?.length && !this.running(record) && this.lead(record).state !== "stopped") await this.tell(record, record.later);
     }
   }
@@ -495,7 +461,7 @@ export class Requests {
   }
 
   stop(id: string): void {
-    const record = this.record(id);
+    const record = readLead(id);
     if (!record?.process || !alive(record.process)) return;
     // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
     process.kill(-record.process.pid, "SIGTERM");
@@ -514,16 +480,18 @@ export class Requests {
   private async spawn(record: Record_, prompt: string, { said, resume = false, again }: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {
     // 상태 폴더는 앱이 읽는 것과 같게 한다: Finder에서 연 앱은 셸 설정의 XDG_STATE_HOME을 모른다. 다르면 고른 스킬을 찾지 못한다.
     const { MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE_CODE_ENTRYPOINT: ____, ...env } = await this.env;
-    this.save({ ...record, process: undefined });
-    const path = this.file(record.id, "jsonl");
+    saveLead({ ...record, process: undefined });
+    const path = eventsOf(record.id);
     appendFileSync(path, JSON.stringify({ type: TURN, at: Date.now(), text: said }) + "\n");
     const log = openSync(path, "a");
     try {
       if (again) await this.renew(record.id);
       // 그 사이 worktree가 바뀌었거나 사용자가 말을 더 했을 수 있다.
-      record = this.record(record.id) ?? record;
+      record = readLead(record.id) ?? record;
       const { cwd, graph } = placeOfWork(record);
-      const child = spawn(record.agent, AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)]), {
+      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)]);
+      const [program, given] = isPending(this.log(record).read().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
+      const child = spawn(program, given, {
         cwd,
         detached: true,
         stdio: ["pipe", log, log],
@@ -534,7 +502,7 @@ export class Requests {
       child.stdin!.on("error", () => {});
       child.stdin!.end(prompt);
       child.unref();
-      this.save({ ...(this.record(record.id) ?? record), process: { pid: child.pid!, started: processStart(child.pid!) } });
+      saveLead({ ...(readLead(record.id) ?? record), process: { pid: child.pid!, started: processStart(child.pid!) } });
     } catch (error) {
       appendFileSync(path, `Could not start ${record.agent}: ${(error as Error).message}\n`);
       throw error;

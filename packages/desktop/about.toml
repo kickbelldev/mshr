@@ -1,0 +1,33 @@
+# cargo-about 설정: 앱에 정적으로 묶이는 Rust 크레이트의 라이선스 고지를 만든다 (notices.mjs가 부른다).
+# 여기 없는 라이선스의 크레이트가 들어오면 고지를 만들지 못하고 멈춘다. 의무를 확인한 뒤에 더한다.
+# 앞에 적은 것을 먼저 고른다: "MIT OR Apache-2.0"이면 MIT.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "NCSA",
+    "CC0-1.0",
+    # 파일 단위 공개 의무. 고치지 않고 쓰고, 고지에 소스 주소를 적는 것으로 지킨다.
+    "MPL-2.0",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
+
+# 라이선스 글을 담고 있는데 cargo-about이 알아보지 못하는 크레이트. 파일을 통째로 싣는다. 판이 바뀌어 글이 달라지면 checksum이 맞지 않는다.
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[exr.clarify]
+license = "BSD-3-Clause"
+[[exr.clarify.files]]
+path = "LICENSE.md"
+checksum = "97e4d3aa7a9e8ac31979c16ca8bb2b628a9cb72c3362185ad2bf4ad77f43551f"

@@ -48,10 +48,13 @@ export async function adapterFor(name: string): Promise<TerminalAdapter> {
   return BUNDLED[name] ?? loadAdapter(name);
 }
 
-/** 멤버로 띄울 대화형 에이전트. 첫 메시지(작업 루프 안내)는 $MSHR_BOOT_FILE에 있다. */
+/**
+ * 멤버로 띄울 대화형 에이전트. 첫 메시지(작업 루프 안내)는 $MSHR_BOOT_FILE에 있다.
+ * codex는 로그인 셸을 끈다: 로그인 셸은 PATH의 순서를 바꿔, mshOnPath로 앞에 둔 msh 대신 전에 깐 msh가 잡힌다.
+ */
 export const MEMBER_AGENTS: Record<string, string> = {
   claude: 'claude "$(cat "$MSHR_BOOT_FILE")"',
-  codex: 'codex "$(cat "$MSHR_BOOT_FILE")"',
+  codex: 'codex -c allow_login_shell=false "$(cat "$MSHR_BOOT_FILE")"',
 };
 
 export interface CmdResult {
