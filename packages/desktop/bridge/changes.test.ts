@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changedOf, changesOf, linesOf, treeOf } from "./changes.js";
+import { changedOf, changesOf, treeOf } from "./changes.js";
 
 let top: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: top, encoding: "utf8" });
@@ -56,21 +56,6 @@ describe("changes", () => {
     expect(await since(base)).toEqual(changed);
   });
 
-  it("numbers the lines on both sides and marks what it skips", async () => {
-    const base = await tree();
-    write("a.ts", numbered(30).replace("line 2\n", "").replace("line 20\n", "line 20\n\tadded\r\n"));
-    const [file] = await since(base);
-    const { lines, cut } = await linesOf(top, base, await tree(), file!, process.env);
-    expect(cut).toBe(false);
-    expect(lines.slice(0, 3)).toEqual([
-      { kind: "same", old: 1, now: 1, text: "line 1" },
-      { kind: "removed", old: 2, text: "line 2" },
-      { kind: "same", old: 3, now: 2, text: "line 3" },
-    ]);
-    expect(lines.filter((line) => line.kind === "gap")).toHaveLength(1);
-    expect(lines.find((line) => line.kind === "added")).toEqual({ kind: "added", now: 20, text: "    added" });
-  });
-
   it("starts from nothing in a new repository, and says nothing outside one", async () => {
     rmSync(join(top, ".git"), { recursive: true });
     expect(await treeOf(top, process.env)).toBeUndefined();
@@ -83,22 +68,15 @@ describe("changes", () => {
   it("writes what the app reads", async () => {
     // src/scene.rs의 테스트가 이 파일을 읽는다.
     const base = await tree();
-    write("a.ts", numbered(30).replace("line 20\n", "line twenty\n"));
+    write("a.ts", numbered(30).replace("line 20\n", "line twenty\n").replace("line 25\n", ""));
     renameSync(join(top, "old name.ts"), join(top, "new name.ts"));
     write("logo.png", Buffer.from([0, 1]));
-    const changes = (await changesOf(top, base, undefined, undefined, process.env))!;
+    const now = await tree();
+    const changes = (await changesOf(top, base, now, undefined, process.env))!;
     expect(changes.shown.path).toBe("a.ts");
     await expect(JSON.stringify({ changes: { ...changes, root: "/work/shop" } }, null, 1) + "\n").toMatchFileSnapshot("changes.fixture.json");
-    expect((await changesOf(top, base, undefined, "logo.png", process.env))!.shown).toMatchObject({ lines: [], note: expect.stringContaining("not a text file") });
+    expect((await changesOf(top, base, now, "logo.png", process.env))!.shown).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
     expect(await changesOf(top, base, base, undefined, process.env)).toBeNull();
-    expect(await changesOf(top, "0".repeat(40), undefined, undefined, process.env)).toBeNull();
-  });
-
-  it("cuts a very long file and very long lines", async () => {
-    const base = await tree();
-    write("big.txt", `${"x".repeat(5000)}\n${numbered(9000)}`);
-    const [file] = await since(base);
-    const { lines, cut } = await linesOf(top, base, await tree(), file!, process.env);
-    expect([lines.length, cut, lines[0]!.text.length]).toEqual([4000, true, 1001]);
+    expect(await changesOf(top, "0".repeat(40), now, undefined, process.env)).toBeNull();
   });
 });

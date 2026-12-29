@@ -14,6 +14,7 @@ mod ask;
 mod bridge;
 mod code;
 mod compose;
+mod diff;
 mod dock;
 mod graph;
 mod input;
@@ -25,7 +26,7 @@ mod works;
 
 use gpui::{App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowChanges]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowChanges, NextChange, PreviousChange]);
 
 fn main() {
     let project = std::env::args_os().nth(1).map(Into::into);
@@ -38,6 +39,8 @@ fn main() {
             KeyBinding::new(chord!("n"), NewRequest, None),
             KeyBinding::new(chord!("r"), Refresh, None),
             KeyBinding::new(chord!("d"), ShowChanges, None),
+            KeyBinding::new("f7", NextChange, None),
+            KeyBinding::new("shift-f7", PreviousChange, None),
             KeyBinding::new(chord!("="), ZoomIn, None),
             KeyBinding::new(chord!("-"), ZoomOut, None),
             KeyBinding::new(chord!("0"), ResetZoom, None),
@@ -50,6 +53,9 @@ fn main() {
             Menu::new("File").items([MenuItem::action("New Request", NewRequest)]),
             Menu::new("View").items([
                 MenuItem::action("Changed Files", ShowChanges),
+                MenuItem::action("Next Change", NextChange),
+                MenuItem::action("Previous Change", PreviousChange),
+                MenuItem::separator(),
                 MenuItem::action("Refresh", Refresh),
                 MenuItem::separator(),
                 MenuItem::action("Zoom In", ZoomIn),

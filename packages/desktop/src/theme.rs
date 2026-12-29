@@ -1,8 +1,9 @@
 //! 색. 바탕은 무채색이고, 색은 작업 상태에만 쓴다. 주황은 사용자가 답할 것에만 쓴다.
+//! 바뀐 코드를 볼 때만 따로 색을 쓴다: 바뀐 곳은 파랑, 더한 곳은 초록, 뺀 곳은 회색이고, 코드에도 색을 입힌다.
 
 use gpui::{Rgba, WindowAppearance, rgb};
 
-use crate::scene::Tone;
+use crate::scene::{PartKind, Token, Tone};
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -21,6 +22,9 @@ pub struct Theme {
     pub work: Rgba,
     you: Rgba,
     you_text: Rgba,
+    string: Rgba,
+    number: Rgba,
+    name: Rgba,
 }
 
 /// a를 t만큼, 나머지는 b. CSS의 color-mix(in srgb, a t, b)와 같다.
@@ -51,6 +55,9 @@ impl Theme {
                 work: rgb(0x7fb0ff),
                 you: rgb(0xff7a3d),
                 you_text: rgb(0xff9565),
+                string: rgb(0x86c98f),
+                number: rgb(0x5fc3cf),
+                name: rgb(0x9fd0e6),
             },
             _ => Self {
                 bg: rgb(0xf7f7f8),
@@ -68,6 +75,9 @@ impl Theme {
                 work: rgb(0x2461c4),
                 you: rgb(0xe4520f),
                 you_text: rgb(0xb83c0b),
+                string: rgb(0x0f7031),
+                number: rgb(0x0b6fa8),
+                name: rgb(0x00627a),
             },
         }
     }
@@ -82,6 +92,45 @@ impl Theme {
             Tone::User => self.you,
             Tone::Queued | Tone::Lead | Tone::Member => mix(self.work, 0.4, self.edge),
             Tone::Pending | Tone::Removed => self.faint,
+        }
+    }
+
+    /// 바뀐 곳의 바탕.
+    pub fn change(&self, kind: PartKind) -> Rgba {
+        match kind {
+            PartKind::Changed => mix(self.work, 0.15, self.panel),
+            PartKind::Added => mix(self.ok, 0.17, self.panel),
+            PartKind::Removed => mix(self.ink, 0.1, self.panel),
+            PartKind::Same => self.panel,
+            PartKind::Fold => self.sunken,
+        }
+    }
+
+    /// 바뀐 줄 안에서 바뀐 단어의 바탕.
+    pub fn change_strong(&self, kind: PartKind) -> Rgba {
+        match kind {
+            PartKind::Changed => mix(self.work, 0.34, self.panel),
+            PartKind::Added => mix(self.ok, 0.4, self.panel),
+            _ => mix(self.ink, 0.24, self.panel),
+        }
+    }
+
+    /// 찾아간 바뀐 곳의 테두리와 눈금.
+    pub fn change_line(&self, kind: PartKind) -> Rgba {
+        match kind {
+            PartKind::Changed => mix(self.work, 0.7, self.panel),
+            PartKind::Added => mix(self.ok, 0.7, self.panel),
+            _ => mix(self.ink, 0.42, self.panel),
+        }
+    }
+
+    pub fn code(&self, token: Token) -> Rgba {
+        match token {
+            Token::Keyword => self.work,
+            Token::String => self.string,
+            Token::Comment => self.faint,
+            Token::Number => self.number,
+            Token::Name => self.name,
         }
     }
 

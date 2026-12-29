@@ -5,13 +5,15 @@ use std::{collections::{HashMap, HashSet}, path::PathBuf};
 use anyhow::Result;
 use futures::StreamExt as _;
 use gpui::{
-    Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, UniformListScrollHandle, Window, div, prelude::*, px,
+    Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
 };
 
 use crate::{
-    CloseWindow, Dismiss, FitGraph, NewRequest, Refresh, ResetZoom, ShowChanges, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChanges, ZoomIn, ZoomOut,
     bridge::Bridge,
+    code::SPLIT_FROM,
     compose::Composer,
+    diff::Look,
     dock,
     graph::{Pan, Zoom},
     input::{Input, Submitted},
@@ -53,7 +55,9 @@ pub struct Desk {
     pub changes: Option<Changes>,
     /// 지도 대신 바뀐 코드를 보고 있는가.
     pub reading: bool,
-    pub code_scroll: UniformListScrollHandle,
+    pub look: Look,
+    /// 이전 바뀐 곳을 찾아 앞 파일로 넘어가는 중인가.
+    pub backward: bool,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
     pub listed: bool,
     scene: Option<Scene>,
@@ -90,7 +94,8 @@ impl Desk {
             talk_scroll: ScrollHandle::new(),
             changes: None,
             reading: false,
-            code_scroll: UniformListScrollHandle::new(),
+            look: Look::default(),
+            backward: false,
             listed: false,
             scene: None,
             bridge: None,
@@ -366,15 +371,17 @@ impl Desk {
         )
     }
 
-    fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let blank = |text: SharedString| div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
         let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
             div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
         }));
         let request = scene.request.as_ref();
+        let covered = if self.talking || scene.map.as_ref().is_some_and(|map| map.detail.is_some()) { panel::WIDTH } else { 0. };
+        self.look.wide = width - covered >= SPLIT_FROM;
         // 그리는 동안 상태를 고쳐야 하므로 잠시 꺼내 둔다.
         let changes = self.changes.take();
-        let code = |this: &Self, covered, cx: &mut Context<Self>| changes.as_ref().filter(|_| this.reading).map(|changes| this.code(changes, covered, theme, cx));
+        let code = |this: &Self, covered, cx: &mut Context<Self>| changes.as_ref().filter(|_| this.reading).map(|changes| this.code(changes, covered, theme, window, cx));
         let Some(map) = &scene.map else {
             let code = code(self, [0., self.dock_height + dock::GAP], cx);
             self.changes = changes;
@@ -389,7 +396,6 @@ impl Desk {
             None if self.talking => Some(self.panel("Messages".into(), self.talk(request, &map.messages, theme, cx), theme, cx).into_any_element()),
             None => None,
         };
-        let covered = if panel.is_some() { panel::WIDTH } else { 0. };
         let dock = self.dock(Some(map), request, theme, cx);
         let below = if request.is_some() || map.loose_asks().next().is_some() { self.dock_height + dock::GAP } else { 0. };
         // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
@@ -453,6 +459,8 @@ impl Render for Desk {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ShowChanges, _, cx| this.read_code(cx)))
+            .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
+            .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 if this.composing() {
@@ -487,7 +495,7 @@ impl Render for Desk {
             frame.child(div().flex().flex_col().flex_1().min_w_0().h_full().child(self.composer(&works, &theme, cx)))
         } else {
             match &scene {
-                Some(scene) => frame.child(self.view(scene, width, &theme, cx)),
+                Some(scene) => frame.child(self.view(scene, width, &theme, window, cx)),
                 None => frame.child(blank("Loading the map…".into())),
             }
         };

@@ -2,13 +2,13 @@
  "changes": {
   "root": "/work/shop",
   "added": 1,
-  "removed": 1,
+  "removed": 2,
   "files": [
    {
     "path": "a.ts",
     "how": "changed",
     "added": 1,
-    "removed": 1,
+    "removed": 2,
     "binary": false,
     "name": "a.ts",
     "dir": ""
@@ -35,56 +35,608 @@
   ],
   "shown": {
    "path": "a.ts",
-   "lines": [
+   "old": [
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "1",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "2",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "3",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "4",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "5",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "6",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "7",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "8",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "9",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "10",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "11",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "12",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "13",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "14",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "15",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "16",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "17",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "18",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "19",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "20",
+      "look": "number",
+      "mark": true
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "21",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "22",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "23",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "24",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "25",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "26",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "27",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "28",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "29",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "30",
+      "look": "number"
+     }
+    ]
+   ],
+   "now": [
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "1",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "2",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "3",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "4",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "5",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "6",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "7",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "8",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "9",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "10",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "11",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "12",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "13",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "14",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "15",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "16",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "17",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "18",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "19",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "twenty",
+      "mark": true
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "21",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "22",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "23",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "24",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "26",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "27",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "28",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "29",
+      "look": "number"
+     }
+    ],
+    [
+     {
+      "text": "line "
+     },
+     {
+      "text": "30",
+      "look": "number"
+     }
+    ]
+   ],
+   "parts": [
     {
-     "kind": "gap",
-     "text": "line 16"
+     "kind": "fold",
+     "old": [
+      0,
+      15
+     ],
+     "now": [
+      0,
+      15
+     ]
     },
     {
      "kind": "same",
-     "old": 17,
-     "now": 17,
-     "text": "line 17"
+     "old": [
+      15,
+      4
+     ],
+     "now": [
+      15,
+      4
+     ]
+    },
+    {
+     "kind": "changed",
+     "old": [
+      19,
+      1
+     ],
+     "now": [
+      19,
+      1
+     ]
     },
     {
      "kind": "same",
-     "old": 18,
-     "now": 18,
-     "text": "line 18"
-    },
-    {
-     "kind": "same",
-     "old": 19,
-     "now": 19,
-     "text": "line 19"
+     "old": [
+      20,
+      4
+     ],
+     "now": [
+      20,
+      4
+     ]
     },
     {
      "kind": "removed",
-     "old": 20,
-     "text": "line 20"
-    },
-    {
-     "kind": "added",
-     "now": 20,
-     "text": "line twenty"
-    },
-    {
-     "kind": "same",
-     "old": 21,
-     "now": 21,
-     "text": "line 21"
+     "old": [
+      24,
+      1
+     ],
+     "now": [
+      24,
+      0
+     ]
     },
     {
      "kind": "same",
-     "old": 22,
-     "now": 22,
-     "text": "line 22"
-    },
-    {
-     "kind": "same",
-     "old": 23,
-     "now": 23,
-     "text": "line 23"
+     "old": [
+      25,
+      5
+     ],
+     "now": [
+      24,
+      5
+     ]
     }
    ]
   }

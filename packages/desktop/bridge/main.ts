@@ -15,7 +15,7 @@ import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../.
 import { projectRoot, type MapData } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, type Changes } from "./changes.js";
+import { changesOf, treeOf, type Changes } from "./changes.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
@@ -132,13 +132,13 @@ let comparing = 0;
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
-  const changes = lead?.base ? await changesOf(lead.cwd, lead.base, over(lead) ? lead.end : undefined, reading, await env) : null;
-  if (turn === comparing) show(changes);
-}
-function show(changes: Changes | null) {
-  const now = JSON.stringify(changes);
-  if (now !== compared) send({ changes });
-  compared = now;
+  const now = lead?.base && ((over(lead) && lead.end) || await treeOf(lead.cwd, await env));
+  const key = now ? [lead!.base, now, reading].join() : "";
+  if (turn !== comparing || key === compared) return;
+  const changes = now ? await changesOf(lead!.cwd, lead!.base!, now, reading, await env) : null;
+  if (turn !== comparing) return;
+  compared = key;
+  send({ changes });
 }
 
 function open(place: Place) {
@@ -146,7 +146,8 @@ function open(place: Place) {
     // 지난 일의 코드를 새로 연 일의 것으로 보이지 않게 먼저 지운다.
     comparing++;
     reading = undefined;
-    show(null);
+    compared = "";
+    send({ changes: null });
   }
   at = place;
   state.target(place);

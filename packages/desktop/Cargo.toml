@@ -16,7 +16,7 @@ futures = "0.3"
 gpui = "0.3.0"
 # runtime_shaders: Xcode 전체가 아니라 Command Line Tools만 있어도 macOS에서 빌드된다.
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 unicode-segmentation = "1"
 

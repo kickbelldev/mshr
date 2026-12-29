@@ -9,6 +9,7 @@ import { execFile, type ExecFileOptions } from "node:child_process";
 import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { diffOf, type Diff } from "./diff.js";
 
 export interface Changed {
   path: string;
@@ -19,13 +20,9 @@ export interface Changed {
   /** 글이 아니라 줄로 보일 수 없다. */
   binary: boolean;
 }
-/** 바뀐 코드의 한 줄. gap: 사이에 바뀌지 않아 건너뛴 줄이 있다. */
-export interface Line { kind: "same" | "added" | "removed" | "gap"; old?: number; now?: number; text: string }
 
 /** Git에 넣지 않은 파일 가운데 이보다 큰 것은 견주지 않는다: 데이터나 빌드 결과를 맡길 때마다 저장소에 복사하지 않게. */
 const LARGE = 4 << 20;
-const LINES = 4000;
-const WIDTH = 1000;
 
 type Env = NodeJS.ProcessEnv;
 function git(cwd: string, args: string[], env: Env, input?: string): Promise<string> {
@@ -90,67 +87,40 @@ export async function changedOf(top: string, base: string, now: string, env: Env
   return files;
 }
 
-/** 한 파일의 바뀐 줄과 그 둘레. cut: 너무 길어 뒤를 잘랐다. */
-export async function linesOf(top: string, base: string, now: string, file: Changed, env: Env): Promise<{ lines: Line[]; cut: boolean }> {
-  const patch = await git(top, [
-    "--literal-pathspecs", "diff-tree", "-r", "-M", "-p", "--no-color", "--no-ext-diff", "--no-textconv", base, now, "--", ...(file.from ? [file.from] : []), file.path,
-  ], env);
-  const lines: Line[] = [];
-  let [old, next] = [0, 0];
-  for (const raw of patch.slice(Math.max(0, patch.search(/^@@ /m))).split("\n").slice(0, -1)) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(raw);
-    if (hunk) {
-      [old, next] = [Number(hunk[1]), Number(hunk[2])];
-      // 파일의 첫 줄부터면 건너뛴 것이 없다.
-      if (lines.length || Math.max(old, next) > 1) lines.push({ kind: "gap", text: shown(hunk[3]!) });
-      continue;
-    }
-    if (lines.length >= LINES) return { lines, cut: true };
-    const text = shown(raw.slice(1));
-    if (raw[0] === "+") lines.push({ kind: "added", now: next++, text });
-    else if (raw[0] === "-") lines.push({ kind: "removed", old: old++, text });
-    else if (raw[0] === " ") lines.push({ kind: "same", old: old++, now: next++, text });
-  }
-  return { lines, cut: false };
-}
+/** 한 파일의 전과 후. 바뀌지 않은 줄도 모두 담는다. */
+const patchOf = (top: string, base: string, now: string, file: Changed, env: Env) => git(top, [
+  "--literal-pathspecs", "diff-tree", "-r", "-M", "-p", "-U1000000", "--no-color", "--no-ext-diff", "--no-textconv", base, now, "--", ...(file.from ? [file.from] : []), file.path,
+], env);
 
 /** 앱에 보이는 것. 파일을 고르지 않았으면 읽을 줄이 있는 첫 파일을 보인다. */
 export interface Changes {
   root: string; added: number; removed: number;
   files: (Changed & { name: string; dir: string })[];
-  shown: { path: string; lines: Line[]; note?: string };
+  shown: Omit<Diff, "cut"> & { path: string; note?: string };
 }
 
-/** now가 없으면 폴더의 지금 내용과 견준다. 바뀐 것이 없거나 남겨 둔 트리가 이미 치워졌으면 null. */
-export async function changesOf(cwd: string, base: string, now: string | undefined, path: string | undefined, env: Env): Promise<Changes | null> {
+/** 바뀐 것이 없거나 남겨 둔 트리가 이미 치워졌으면 null. */
+export async function changesOf(cwd: string, base: string, now: string, path: string | undefined, env: Env): Promise<Changes | null> {
   try {
     const top = await topOf(cwd, env);
-    now ??= await treeOf(cwd, env);
-    const files = now ? await changedOf(top, base, now, env) : [];
+    const files = await changedOf(top, base, now, env);
     const file = files.find((f) => f.path === path) ?? files.find((f) => f.how !== "deleted" && f.added + f.removed > 0) ?? files[0];
     if (!file) return null;
-    const { lines, cut } = file.binary ? { lines: [], cut: false } : await linesOf(top, base, now!, file, env);
+    const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(top, base, now, file, env), file.path);
     const sum = (key: "added" | "removed") => files.reduce((all, f) => all + f[key], 0);
     return {
       root: top, added: sum("added"), removed: sum("removed"),
       files: files.map((f) => ({ ...f, name: basename(f.path), dir: f.path.includes("/") ? dirname(f.path) : "" })),
-      shown: { path: file.path, lines, note: noteOf(file, lines, cut) },
+      shown: { path: file.path, ...diff, note: noteOf(file, diff.parts.length > 0, cut) },
     };
   } catch {
     return null;
   }
 }
 
-function noteOf(file: Changed, lines: Line[], cut: boolean): string | undefined {
+function noteOf(file: Changed, text: boolean, cut: boolean): string | undefined {
   if (file.binary) return "This is not a text file, so its changes cannot be shown.";
-  if (cut) return `Only the first ${LINES.toLocaleString("en")} lines are shown.`;
-  if (lines.length) return undefined;
+  if (cut) return "This file is very long. Only the beginning is shown.";
+  if (text) return undefined;
   return file.how === "renamed" ? "Renamed. The text is the same." : file.how === "changed" ? "Only the file's permissions changed." : "The file is empty.";
-}
-
-/** 화면에 그대로 찍을 글: 탭은 네 칸 자리에 맞춘 빈칸으로, 한 줄로 뭉친 파일은 앞부분만. */
-function shown(text: string): string {
-  let out = "";
-  for (const part of text.replace(/\r$/, "").slice(0, WIDTH).split(/(\t)/)) out += part === "\t" ? " ".repeat(4 - (out.length % 4)) : part;
-  return text.length > WIDTH ? `${out}…` : out;
 }

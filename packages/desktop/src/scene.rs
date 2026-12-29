@@ -1,5 +1,7 @@
 //! 다리(bridge/scene.ts)가 보내는 화면 한 장. 모양은 그쪽의 `Scene`과 짝이다.
 
+use std::sync::Arc;
+
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 
@@ -396,28 +398,59 @@ pub struct Changed {
     pub removed: usize,
 }
 
+/// 코드에서 무엇인지. 색을 고르는 데 쓴다.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum LineKind {
-    Same,
-    Added,
-    Removed,
-    Gap,
+pub enum Token {
+    Keyword,
+    String,
+    Comment,
+    Number,
+    Name,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct Line {
-    pub kind: LineKind,
-    pub old: Option<usize>,
-    pub now: Option<usize>,
+pub struct Piece {
     pub text: SharedString,
+    pub look: Option<Token>,
+    /// 바뀐 줄 안에서 바뀐 단어
+    #[serde(default)]
+    pub mark: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PartKind {
+    Same,
+    Fold,
+    Changed,
+    Added,
+    Removed,
+}
+
+/// 전과 후의 같은 자리. 각각 (시작하는 줄, 줄 수).
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Part {
+    pub kind: PartKind,
+    pub old: (usize, usize),
+    pub now: (usize, usize),
+}
+
+/// 고른 파일의 전과 후 (bridge/diff.ts의 `Diff`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Shown {
     pub path: SharedString,
-    pub lines: Vec<Line>,
+    pub old: Vec<Vec<Piece>>,
+    pub now: Vec<Vec<Piece>>,
+    pub parts: Vec<Part>,
     pub note: Option<SharedString>,
+}
+
+impl Shown {
+    /// 바뀐 곳의 수
+    pub fn changes(&self) -> usize {
+        self.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count()
+    }
 }
 
 /// 보고 있는 일이 바꾼 코드 (bridge/changes.ts의 `Changes`).
@@ -427,7 +460,7 @@ pub struct Changes {
     pub added: usize,
     pub removed: usize,
     pub files: Vec<Changed>,
-    pub shown: Shown,
+    pub shown: Arc<Shown>,
 }
 
 /// 다리가 앱에 보내는 한 줄.
@@ -487,7 +520,8 @@ mod tests {
     fn reads_the_changes_the_bridge_writes() {
         let Output::Changes(Some(changes)) = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap() else { panic!() };
         assert_eq!(changes.files.iter().map(|file| file.how).collect::<Vec<_>>(), [How::Changed, How::Added, How::Renamed]);
-        assert_eq!(changes.shown.lines.iter().filter(|line| line.kind == LineKind::Added).count(), 1);
+        assert_eq!(changes.shown.changes(), 2);
+        assert!(changes.shown.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
         assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));
     }
 

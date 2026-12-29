@@ -1,21 +1,21 @@
-//! 맡긴 일이 바꾼 코드: 왼쪽에 바뀐 파일, 오른쪽에 고른 파일의 바뀐 줄. 지도가 있던 자리에 뜬다.
+//! 맡긴 일이 바꾼 코드: 왼쪽에 바뀐 파일, 오른쪽에 고른 파일의 전과 후(diff.rs). 지도가 있던 자리에 뜬다.
 
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, ListHorizontalSizingBehavior, Pixels, Point, SharedString, Stateful, div, prelude::*, px, uniform_list,
+    AnyElement, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, uniform_list,
 };
 
 use crate::{
-    app::Desk,
-    parts::{CODE, FOLDER, MINUS, PLUS, RENAME, button, icon, plain},
-    scene::{Changed, Changes, Command, How, Line, LineKind, Tone},
+    app::{Desk, Hint},
+    parts::{CODE, DOWN, FOLDER, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, button, icon, plain},
+    scene::{Changed, Changes, Command, How, Shown, Tone},
     theme::{MONO, Theme, mix},
 };
 
 const FILES: f32 = 264.;
-const ROW: f32 = 20.;
-const GUTTER: f32 = 112.;
+/// 이보다 좁으면 전과 후를 한 줄로 늘어놓는다. 나란히 놓으면 한 줄에 몇 글자 보이지 않는다.
+pub const SPLIT_FROM: f32 = FILES + 600.;
 
 /// 더하고 뺀 줄 수. 없는 쪽은 적지 않는다.
 fn counts(added: usize, removed: usize, theme: &Theme) -> Div {
@@ -26,11 +26,32 @@ fn counts(added: usize, removed: usize, theme: &Theme) -> Div {
 impl Desk {
     pub fn changed(&mut self, changes: Option<Changes>, cx: &mut Context<Self>) {
         let path = |changes: &Option<Changes>| changes.as_ref().map(|changes| changes.shown.path.clone());
+        let count = changes.as_ref().map_or(0, |changes| changes.shown.changes());
         if path(&changes) != path(&self.changes) {
-            self.code_scroll.0.borrow().base_handle.set_offset(Point::default());
+            // 새로 연 파일은 처음 바뀐 곳부터 보인다. 이전 것을 찾아 거슬러 왔으면 마지막 것부터.
+            self.look.reset();
+            self.look.go(if self.backward { count.checked_sub(1) } else { (count > 0).then_some(0) });
+        } else if self.look.spot.is_some_and(|spot| spot >= count) {
+            self.look.spot = None;
         }
+        if let Some(changes) = &changes {
+            self.look.measure(&changes.shown);
+        }
+        self.backward = false;
         self.reading &= changes.is_some();
         self.changes = changes;
+        cx.notify();
+    }
+
+    /// 다음(1) 또는 이전(-1) 바뀐 곳으로. 이 파일에 더 없으면 옆 파일로 넘어간다.
+    pub fn step(&mut self, step: isize, cx: &mut Context<Self>) {
+        let Some(changes) = self.changes.as_ref().filter(|_| self.reading) else { return };
+        if let Some(change) = self.look.neighbor(&changes.shown, step) {
+            self.look.go(Some(change));
+        } else if let Some(file) = changes.files.iter().position(|file| file.path == changes.shown.path).and_then(|i| changes.files.get(i.checked_add_signed(step)?)) {
+            self.backward = step < 0;
+            self.send(Command::Read { path: file.path.clone() });
+        }
         cx.notify();
     }
 
@@ -54,26 +75,13 @@ impl Desk {
     }
 
     /// below: 아래쪽 칸에 가린 높이. right: 오른쪽 판에 가린 폭.
-    pub fn code(&self, changes: &Changes, [right, below]: [f32; 2], theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub fn code(&self, changes: &Changes, [right, below]: [f32; 2], theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *theme;
         let shown = &changes.shown;
         let files = uniform_list("files", changes.files.len(), cx.processor(move |this, range: Range<usize>, _, cx| {
             let Some(changes) = &this.changes else { return vec![] };
             range.filter_map(|i| changes.files.get(i)).map(|file| this.file(file, file.path == changes.shown.path, &theme, cx)).collect::<Vec<_>>()
         }));
-        // 가장 긴 줄에 폭을 맞춰야 옆으로 끝까지 밀 수 있다.
-        let longest = shown.lines.iter().enumerate().max_by_key(|(_, line)| line.text.chars().count()).map(|(i, _)| i);
-        let lines = uniform_list("lines", shown.lines.len(), cx.processor(move |this, range: Range<usize>, _, _| {
-            let Some(changes) = &this.changes else { return vec![] };
-            let slid = this.code_scroll.0.borrow().base_handle.offset().x;
-            range.filter_map(|i| changes.shown.lines.get(i)).map(|line| row(line, slid, &theme)).collect::<Vec<_>>()
-        }))
-        .with_width_from_item(longest)
-        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-        .track_scroll(&self.code_scroll)
-        .flex_1()
-        .min_h_0()
-        .pb(px(below));
         let from = changes.files.iter().find(|file| file.path == shown.path).and_then(|file| file.from.clone());
         let place = std::path::Path::new(changes.root.as_ref()).join(shown.path.as_ref());
         let name = div()
@@ -89,8 +97,9 @@ impl Desk {
             .child(div().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(shown.path.clone()))
             .children(from.map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(format!("was {from}"))))
             .child(div().flex_1())
+            .children(self.steps(shown, &theme, cx))
             .when(place.exists(), |this| {
-                this.child(plain("reveal", FOLDER, &theme).tooltip(|_, cx| crate::app::Hint::view("Show in the folder", cx)).on_click(move |_, _, cx| cx.reveal_path(&place)))
+                this.child(plain("reveal", FOLDER, &theme).tooltip(|_, cx| Hint::view("Show in the folder", cx)).on_click(move |_, _, cx| cx.reveal_path(&place)))
             });
         div()
             .absolute()
@@ -102,9 +111,44 @@ impl Desk {
             .bg(theme.panel)
             .child(div().flex_none().w(px(FILES)).h_full().p(px(8.)).pb(px(below)).border_r_1().border_color(theme.line).bg(theme.bg).child(files.size_full()))
             .child(
-                div().flex().flex_col().flex_1().min_w_0().h_full().child(name).children(shown.note.clone().map(|note| div().flex_none().px(px(16.)).py(px(10.)).text_size(px(13.)).text_color(theme.muted).child(note))).child(lines),
+                div().flex().flex_col().flex_1().min_w_0().h_full().child(name).children(shown.note.clone().map(|note| div().flex_none().px(px(16.)).py(px(10.)).text_size(px(13.)).text_color(theme.muted).child(note))).child(self.diff(shown, below, &theme, window, cx)),
             )
             .into_any_element()
+    }
+
+    /// 바뀐 곳을 오가는 단추와, 나란히 볼지 고르는 단추.
+    fn steps(&self, shown: &Shown, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let count = shown.changes();
+        if count == 0 {
+            return vec![];
+        }
+        let at = match self.look.spot {
+            Some(spot) if count > 1 => format!("{} of {count} changes", spot + 1),
+            _ => format!("{count} {}", if count == 1 { "change" } else { "changes" }),
+        };
+        let mut out = vec![
+            div().flex_none().text_size(px(12.)).text_color(theme.muted).child(at).into_any_element(),
+            div()
+                .flex()
+                .flex_none()
+                .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view("Previous change (Shift F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
+                .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view("Next change (F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
+                .into_any_element(),
+        ];
+        if self.look.wide && !shown.old.is_empty() && !shown.now.is_empty() {
+            // 누르면 뜨던 설명도 바뀌게 id를 따로 둔다.
+            let (id, path, hint) = if self.look.split { ("one", UNIFIED, "Show in one column") } else { ("two", SPLIT, "Show side by side") };
+            out.push(
+                plain(id, path, theme)
+                    .tooltip(move |_, cx| Hint::view(hint, cx))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.look.split = !this.look.split;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        out
     }
 
     fn file(&self, file: &Changed, on: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -141,40 +185,4 @@ impl Desk {
             .child(counts(file.added, file.removed, theme))
             .on_click(cx.listener(move |this, _, _, _| this.send(Command::Read { path: chosen.clone() })))
     }
-}
-
-/// slid: 옆으로 민 만큼(왼쪽이 음수). 줄 번호는 밀려 나가지 않고 제자리에 남는다.
-fn row(line: &Line, slid: Pixels, theme: &Theme) -> Div {
-    let number = |n: Option<usize>| div().flex_none().w(px(44.)).pr(px(8.)).text_right().text_color(theme.faint).children(n.map(|n| n.to_string()));
-    let (sign, color, bg) = match line.kind {
-        LineKind::Added => ("+", theme.tone(Tone::Done), mix(theme.tone(Tone::Done), 0.11, theme.panel)),
-        LineKind::Removed => ("−", theme.tone(Tone::Failed), mix(theme.tone(Tone::Failed), 0.11, theme.panel)),
-        LineKind::Same => ("", theme.muted, theme.panel),
-        LineKind::Gap => ("⋯", theme.muted, theme.sunken),
-    };
-    let gutter = div()
-        .absolute()
-        .top(px(0.))
-        .left(-slid)
-        .flex()
-        .w(px(GUTTER))
-        .h_full()
-        .bg(bg)
-        .child(number(line.old))
-        .child(number(line.now))
-        .child(div().w(px(18.)).text_center().text_color(color).child(sign));
-    div()
-        .relative()
-        .min_w_full()
-        .h(px(ROW))
-        .pl(px(GUTTER))
-        .pr(px(24.))
-        .bg(bg)
-        .font_family(MONO)
-        .text_size(px(12.))
-        .line_height(px(ROW))
-        .whitespace_nowrap()
-        .when(line.kind == LineKind::Gap, |this| this.text_color(theme.muted))
-        .child(line.text.clone())
-        .child(gutter)
 }
