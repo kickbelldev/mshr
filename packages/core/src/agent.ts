@@ -68,6 +68,9 @@ export interface ClaimOptions {
   member?: SessionRef;
   /** 리드가 이 클라이언트의 서브에이전트에게 넘기려고 쥔다 (client.ts). 멤버 claim과 함께 쓰지 않는다. */
   client?: string;
+  /** client와 함께: 그 서브에이전트가 스스로 더 가져가도 되는 작업 수, 또는 스스로 가져가는 배정이면 그 서브에이전트. */
+  more?: number;
+  worker?: { id: string; startedAs: string };
 }
 
 /**
@@ -78,7 +81,7 @@ export interface ClaimOptions {
  * 그래서 쥔 배정이 있는 동안 그 worktree가 다른 배정을 위해 다시 맞춰지는 일은 없다.
  */
 export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | null {
-  const { only, member, client } = opts;
+  const { only, member, client, more, worker } = opts;
   if (member && client) throw new Error("a claim is either a member's or the lead's client's, not both");
   const token = randomUUID();
   return store.withLock(() => {
@@ -115,7 +118,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     // 같은 폴더에서 일하는 팀 노드: 끝날 때 경계 침범을 가려내려고 지금 바뀌어 있는 파일을 적어 둔다.
     const team = graph.nodes[id]!.team;
     if (!sync && team && graph.teams && isolationOf(graph, team) === "shared") snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(client ? { client } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
+    for (const e of decide(state, { type: "claim", id, token, ...(member ? { by: member } : {}), ...(client ? { client, more, worker } : {}), ...(sync ? { base: sync.base, workspace } : {}) })) store.append(e);
     return { ...task, claim: token, ...(workspace ? { workspace } : {}), ...(sync?.leftover ? { leftover: sync.leftover } : {}) };
   });
 }
@@ -193,6 +196,8 @@ export type CompleteOptions = Claim & {
   output?: string;
   /** 구조화된 결과 (JSON). 노드에 result가 선언돼 있으면 필요하다. */
   result?: unknown;
+  /** 끝낸 뒤 이어서 할 작업을 찾는다 (next-step.ts의 takeNextStep). */
+  next?: boolean;
 };
 
 export interface CompleteResult {
@@ -346,7 +351,7 @@ export function completeAgent(store: Store, id: string, opts: CompleteOptions): 
       store.cachePut(ns.key, { outputHash, summary, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
     }
     if (takingOver) transition(store, { type: "takeover", id, token, planId: opts.planId! });
-    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
+    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult, ...(opts.next ? { next: true } : {}) });
     if (!takingOver && ns0.claimedAt && node.team) {
       const t = detectTouched(store, state, id, ns0.claimedAt, files);
       if (t && t.outside.length > 0) store.append({ type: "touched", ...t });

@@ -39,6 +39,7 @@ export function statusJson(state: GraphState) {
             ...(route ? { route, owner: ownerLabel(route) } : {}),
             ...(ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
             ...(ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}),
+            ...(ns.status === "claimed" && ns.claimStartedAs ? { startedAs: ns.claimStartedAs } : {}),
             ...(ns.status === "claimed" && ns.claimedAt ? { claimedAt: ns.claimedAt } : {}),
           },
         ];
@@ -77,7 +78,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
-      let who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
+      let who = holderOf(ns) ? `${holderOf(ns)}${ns.claimStartedAs ? ` started for ${ns.claimStartedAs}` : ""}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
       // 지시문이나 물음은 title이 없을 때만 이름을 대신한다.
       if (asking(id)) who += `${who ? ", " : ""}${asking(id)}`;
       detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");

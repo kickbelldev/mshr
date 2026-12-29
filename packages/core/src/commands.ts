@@ -46,6 +46,8 @@ export interface FinishTarget {
   inherited?: true;
   /** 결과(JSON)를 쓸 파일. 없으면 자리 표시(result.json). */
   resultPath?: string;
+  /** 끝내면서 다음 작업을 받을 수 있는 서브에이전트. */
+  next?: boolean;
 }
 
 /** 일하는 도중 리드와 다른 작업에게 말하는 명령 (talk.ts). 배정을 쥔 쪽에게만 나온다. */
@@ -84,7 +86,7 @@ export function finishCommands(task: Pick<AgentTask, "id" | "claim" | "result">,
   const cmd = (args: string) => (target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args));
   const result = task.result ? ` --result-file ${shellQuote(target.resultPath ?? "result.json")}` : "";
   return {
-    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
+    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}${target.next ? " --next" : ""}`),
     fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`),
   };
 }

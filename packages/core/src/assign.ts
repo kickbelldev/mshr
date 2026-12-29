@@ -29,8 +29,9 @@ export type Command =
    * 준비된 노드를 쥔다. by, session: 멤버 이름과 그 세션 id (리드면 둘 다 없음).
    * workspace, base: 멤버 worktree 경로와 맞춘 커밋. 완료 때 이 배정에 확정된 값을 그대로 쓴다 (members.json을 다시 찾지 않는다).
    * client: 리드가 자기 클라이언트의 서브에이전트에게 넘기려고 쥔 배정이면 그 클라이언트 이름 (client.ts).
+   * more: 그 서브에이전트가 스스로 더 가져가도 되는 작업 수. worker: 스스로 가져간 배정이면 그 서브에이전트 (next-step.ts).
    */
-  | { type: "claim"; id: string; token: string; by?: { name: string; session: string }; client?: string; workspace?: string; base?: string }
+  | { type: "claim"; id: string; token: string; by?: { name: string; session: string }; client?: string; workspace?: string; base?: string; more?: number; worker?: { id: string; startedAs: string } }
   /** 리드가 노드를 직접 맡는다 (실패한 노드를 고쳐 끝내거나, 쥔 쪽 대신 끝낼 때). */
   | { type: "takeover"; id: string; token: string; planId: string }
   /**
@@ -51,6 +52,8 @@ export type Command =
       outputHash: string;
       summary: string;
       result?: unknown;
+      /** 이어서 할 작업을 찾는다. 리드가 허락한 수가 남은 서브에이전트일 때만 기록한다. */
+      next?: boolean;
     }
   | { type: "fail"; id: string; token: string; reason: string };
 
@@ -115,6 +118,8 @@ export function decide(state: GraphState, cmd: Command): Event[] {
           // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
           workspace: cmd.workspace ?? null,
           ...(cmd.workspace ? { base: cmd.base! } : {}),
+          ...(cmd.more ? { more: cmd.more } : {}),
+          ...(cmd.worker ? { worker: cmd.worker } : {}),
         },
       ];
     }
@@ -174,6 +179,7 @@ export function decide(state: GraphState, cmd: Command): Event[] {
           summary: cmd.summary,
           ...(cmd.result !== undefined ? { result: cmd.result } : {}),
           claim: cmd.token,
+          ...(cmd.next && [...state.workers.values()].some((w) => w.token === cmd.token && w.more > 0) ? { next: true as const } : {}),
         },
       ];
     }

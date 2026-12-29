@@ -137,7 +137,7 @@ export interface PromptInput {
    * 끝낼 때 부를 명령 (commands.ts의 finishCommands). 리드 클라이언트의 서브에이전트처럼 스스로 배정을 끝내는 쪽에만 준다.
    * 없으면 헤드리스 러너: 마지막 줄(DONE / FAILED)로 알린다.
    */
-  finish?: { done: string; fail: string };
+  finish?: { done: string; fail: string; /** 이 작업을 끝낸 뒤 스스로 더 가져가도 되는 작업 수. */ more: number };
   /** 리드와 다른 작업에게 말하는 명령 (commands.ts의 talkCommands). */
   talk?: TalkCommands & { leadSleeps: boolean };
   /** 시작하기 전에 이 작업에 온 말과, 앞선 작업자가 묻고 받은 답. */
@@ -224,7 +224,13 @@ export function buildPrompt(input: PromptInput): string {
       `- done: ${input.finish.done}`,
       `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`,
       "If msh done shows new messages instead of finishing, act on them and run it again.",
-      "Then end your reply with the same short summary.",
+      ...(input.finish.more > 0
+        ? [
+            `The lead lets you go on after this step, with up to ${input.finish.more} more. --next records this result and then hands you another step that is ready, printed the same way as this one. It can wait up to a minute for one.`,
+            "Each step is a task of its own: do it from its own text, and record it with its own commands. Leave --next out when you have little room left to work carefully.",
+            "When msh gives you no other step, end your reply with a short summary of each step you did.",
+          ]
+        : ["Then end your reply with the same short summary, one for each step if you did several."]),
     );
     return lines.join("\n") + "\n";
   }
