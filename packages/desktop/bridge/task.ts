@@ -35,7 +35,8 @@ export interface TaskNow {
   /** 하는 중이면 새로 생긴 것을 따라 내려간다. */
   live: boolean;
   views: View[];
-  files: { path: string; added: number; removed: number }[];
+  /** code: 코드 탭에서 이 파일의 경로. 지금은 바뀐 것이 없으면 없다. */
+  files: { path: string; added: number; removed: number; code?: string }[];
 }
 
 export interface Source {
@@ -47,6 +48,8 @@ export interface Source {
   lead?: AgentName;
   /** 다음 계획으로 바뀐 지난 실행인가 */
   past?: boolean;
+  /** 이 절대 경로가 코드 탭에서는 무엇인가 */
+  codeOf?: (at: string) => string | undefined;
 }
 
 const LOG_BYTES = 512 * 1024;
@@ -213,11 +216,12 @@ function transcript(steps: Step[]): Line[] {
   }).slice(-LOG_LINES);
 }
 
-function filesOf(steps: Step[]): TaskNow["files"] {
-  const files = new Map<string, { path: string; added: number; removed: number }>();
+function filesOf(steps: Step[], codeOf: Source["codeOf"]): TaskNow["files"] {
+  const files = new Map<string, TaskNow["files"][number]>();
   for (const step of steps) {
     if (step.kind !== "did" || !step.change || step.state !== "done") continue;
-    const file = files.get(step.what) ?? { path: step.what, added: 0, removed: 0 };
+    const code = step.at && codeOf?.(step.at);
+    const file = files.get(step.what) ?? { path: step.what, added: 0, removed: 0, ...(code ? { code } : {}) };
     const lines = changeOf(step);
     files.set(step.what, { ...file, added: file.added + count(lines, "added"), removed: file.removed + count(lines, "removed") });
   }
@@ -238,5 +242,5 @@ export function taskOf(node: MapNode, source: Source): TaskNow {
   if (node.kind === "run" || last === "run") return { ...now, views: source.past ? [{ label: say("Output"), note: say("The log of an earlier run is not kept.") }] : printed(node, source.log) };
   if (node.kind === "approval") return { ...now, views: [] };
   if (!source.steps) return { ...now, views: [{ label: say("Activity"), note: unseen(source) }] };
-  return { ...now, views: did(source.steps, live), files: filesOf(source.steps) };
+  return { ...now, views: did(source.steps, live), files: filesOf(source.steps, source.codeOf) };
 }

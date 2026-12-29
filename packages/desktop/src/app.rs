@@ -541,7 +541,7 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &SpeakKorean, _, cx| this.speak(Some(Language::Korean), cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                if this.menu.take().is_some() {
+                if this.menu.take().is_some() || std::mem::take(&mut this.look.choosing) {
                     return cx.notify();
                 }
                 if this.editor.is_some() {

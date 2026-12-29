@@ -32,6 +32,11 @@
     "{n} changes": "바뀐 곳 {n}개",
     "Show in one column": "한 줄로 보기",
     "Show side by side": "나란히 보기",
+    "All tasks": "모든 태스크",
+    "No task recorded": "어느 태스크인지 모름",
+    "A command, the lead or you changed these.": "명령이나 리드가, 또는 내가 직접 고친 파일이에요.",
+    "also changed by {names}": "함께 고친 태스크: {names}",
+    "See this in the code": "코드에서 보기",
     "Previous change (Shift F7)": "이전 바뀐 곳 (Shift F7)",
     "Next change (F7)": "다음 바뀐 곳 (F7)",
 

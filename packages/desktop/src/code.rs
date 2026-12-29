@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, Svg, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Svg, Window, deferred, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
-    parts::{DOWN, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, icon, plain},
+    parts::{CHEVRON, DOWN, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, button, dropdown, icon, menu_item, menu_rule, plain},
     scene::{Changed, Changes, Command, How, Sheet, Tone},
     tabs::Tab,
     theme::{Theme, mix},
@@ -75,7 +75,7 @@ impl Desk {
         let here = self.look.here();
         let mut files = div().id("files").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.));
         let mut dir = None;
-        for file in &changes.files {
+        for file in self.look.files(changes) {
             if dir != Some(&file.dir) {
                 files = files.child(div().flex_none().truncate().px(px(8.)).pt(px(if dir.is_some() { 12. } else { 2. })).pb(px(3.)).text_size(px(12.)).text_color(theme.faint).child(if file.dir.is_empty() { "/".into() } else { file.dir.clone() }));
                 dir = Some(&file.dir);
@@ -88,9 +88,82 @@ impl Desk {
             .border_t_1()
             .border_color(theme.line)
             .bg(theme.panel)
-            .child(div().flex().flex_col().flex_none().w(px(FILES)).h_full().border_r_1().border_color(theme.line).bg(theme.bg).child(self.steps(changes, theme, cx)).child(files))
+            .child(div().flex().flex_col().flex_none().w(px(FILES)).h_full().border_r_1().border_color(theme.line).bg(theme.bg).children(self.tasks(changes, theme, cx)).child(self.steps(changes, theme, cx)).child(files))
             .child(div().flex().flex_col().flex_1().min_w_0().h_full().child(diff).children(dock))
             .into_any_element()
+    }
+
+    /// 한 태스크가 고친 코드만 보거나(None이면 모두), 그 가운데 한 파일로 간다.
+    pub fn code_of(&mut self, task: Option<SharedString>, path: Option<&SharedString>, cx: &mut Context<Self>) {
+        let Some(changes) = &self.changes else { return };
+        self.look.choose(changes, task);
+        self.show_tab(Tab::Code, cx);
+        if let Some(path) = path {
+            self.see_file(path, cx);
+        }
+    }
+
+    /// 이 파일로 간다. 접어 둔 파일이면 펼쳐서 보인다.
+    fn see_file(&mut self, path: &SharedString, cx: &mut Context<Self>) {
+        let Some(file) = self.changes.as_ref().and_then(|changes| changes.files.iter().find(|file| file.path == *path)).cloned() else { return };
+        if self.look.shut(&file) {
+            self.fold_file(&file, cx);
+        }
+        self.look.go(&file.path);
+        cx.notify();
+    }
+
+    /// 어느 태스크가 고친 코드를 볼지 고르는 단추. 태스크로 나눌 수 없으면 없다.
+    fn tasks(&self, changes: &Changes, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        if changes.tasks.is_empty() {
+            return None;
+        }
+        let only = self.look.only.as_ref();
+        let chosen = only.and_then(|only| changes.tasks.iter().find(|task| task.id == *only));
+        let toggle = button("by-task", theme)
+            .w_full()
+            .child(div().flex_1().min_w_0().truncate().child(chosen.map_or(say!("All tasks").into(), |task| task.title.clone())))
+            .child(icon(CHEVRON, 14., 2., theme.muted))
+            // 펼쳐져 있으면 목록 밖을 누른 것이라 접힌다. 여기서 또 받으면 다시 펼쳐진다.
+            .when(!self.look.choosing, |this| {
+                this.on_click(cx.listener(|this, _, _, cx| {
+                    this.look.choosing = true;
+                    cx.notify();
+                }))
+            });
+        let choose = |id: Option<SharedString>| cx.listener(move |this: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| this.code_of(id.clone(), None, cx));
+        let menu = self.look.choosing.then(|| {
+            let line = |id: Option<SharedString>, title: SharedString, added, removed| {
+                let on = only == id.as_ref();
+                menu_item(SharedString::from(format!("only/{}", id.as_deref().unwrap_or("*"))), theme)
+                    .child(div().flex_1().min_w_0().truncate().when(on, |this| this.font_weight(FontWeight::SEMIBOLD)).child(title))
+                    .child(counts(added, removed, theme))
+                    .on_click(choose(id))
+            };
+            let known = changes.tasks.iter().map(|task| line(Some(task.id.clone()), task.title.clone(), task.added, task.removed));
+            dropdown("tasks", theme)
+                .w(px(340.))
+                .max_h(px(420.))
+                .overflow_y_scroll()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.look.choosing = false;
+                    cx.notify();
+                }))
+                .child(line(None, say!("All tasks").into(), changes.added, changes.removed))
+                .child(menu_rule(theme))
+                .children(known)
+        });
+        let unknown = only.is_some_and(|only| only.is_empty());
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .px(px(10.))
+                .pt(px(10.))
+                .child(div().relative().child(toggle).children(menu.map(deferred)))
+                .when(unknown, |this| this.child(div().px(px(6.)).pt(px(8.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(say!("A command, the lead or you changed these.")))),
+        )
     }
 
     /// 바뀐 곳을 오가는 단추와, 나란히 볼지 고르는 단추.
@@ -101,6 +174,7 @@ impl Desk {
             None if count == 1 => say!("{n} change", n = count),
             None => say!("{n} changes", n = count),
         };
+        let [added, removed] = [self.look.files(changes).map(|file| file.added).sum(), self.look.files(changes).map(|file| file.removed).sum()];
         // 누르면 뜨던 설명도 바뀌게 id를 따로 둔다.
         let (id, path, hint) = if self.look.split { ("one", UNIFIED, say!("Show in one column")) } else { ("two", SPLIT, say!("Show side by side")) };
         div()
@@ -112,7 +186,7 @@ impl Desk {
             .pr(px(8.))
             .gap(px(2.))
             .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(label))
-            .when(at.is_none(), |this| this.child(counts(changes.added, changes.removed, theme).ml(px(8.))))
+            .when(at.is_none(), |this| this.child(counts(added, removed, theme).ml(px(8.))))
             .child(div().flex_1())
             .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view(say!("Previous change (Shift F7)"), cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
             .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view(say!("Next change (F7)"), cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
@@ -126,7 +200,7 @@ impl Desk {
 
     fn file(&self, file: &Changed, on: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let hover = theme.sunken;
-        let chosen = file.clone();
+        let path = file.path.clone();
         div()
             .id(SharedString::from(format!("file/{}", file.path)))
             .flex()
@@ -141,13 +215,6 @@ impl Desk {
             .map(|this| if on { this.bg(mix(theme.ink, 0.07, theme.bg)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
             .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).child(div().min_w_0().truncate().when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())).children(how(file.how, theme)))
             .child(counts(file.added, file.removed, theme))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                // 접어 둔 파일을 목록에서 고르면 펼쳐서 보인다.
-                if this.look.shut(&chosen) {
-                    this.fold_file(&chosen, cx);
-                }
-                this.look.go(&chosen.path);
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |this, _, _, cx| this.see_file(&path, cx)))
     }
 }
