@@ -79,7 +79,7 @@ impl Desk {
     /// 리드가 마지막으로 한 말, 또는 사용자가 누를 것.
     fn lead_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let begin = request.action == Some(LeadAction::Begin);
-        let color = if request.failed { theme.fail } else if begin { theme.ink } else { theme.muted };
+        let color = if request.failed || !request.broken.is_empty() { theme.fail } else if begin { theme.ink } else { theme.muted };
         div()
             .flex()
             .items_center()
@@ -149,6 +149,11 @@ impl Desk {
             }
             LeadAction::Begin => (say!("Start as planned"), Command::Begin),
             LeadAction::Resume => (say!("Continue"), Command::Resume),
+            LeadAction::Mend => {
+                let again = button("again-all", theme).child(say!("Run again")).on_click(self.ask_lead(&request.broken, false, cx));
+                let fix = primary("lead", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_lead(&request.broken, true, cx));
+                return Some(div().flex().flex_none().gap(px(8.)).child(again).child(fix).into_any_element());
+            }
             // 멈추기는 화면 위쪽에 있다.
             LeadAction::Stop => return None,
         };

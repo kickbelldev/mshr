@@ -125,8 +125,6 @@ fn main() {
             }
         })
         .detach();
-        // 알림을 누르면 앱을 앞으로 가져온다.
-        cx.on_system_notification_response(|_, cx| cx.activate(true));
 
         let bounds = Bounds::centered(None, size(px(1440.), px(860.)), cx);
         cx.open_window(

@@ -314,7 +314,6 @@
       "label": "Agent · Claude Code"
      }
     },
-    "line": "몇 개씩 보여 줄까요?",
     "question": [
      {
       "kind": "text",
@@ -369,7 +368,6 @@
       "label": "Approval"
      }
     },
-    "line": "이대로 보낼까요?",
     "question": [
      {
       "kind": "text",
