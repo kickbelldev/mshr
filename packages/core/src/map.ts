@@ -53,6 +53,8 @@ export interface MapNode {
   model?: string;
   /** Model settings passed to the runner process. A custom command may ignore them. */
   modelEnv?: Record<string, string>;
+  /** 이 작업에게 준 스킬. */
+  skills?: string[];
   /** 누가 처리하나 (core의 routeOf). 에이전트 노드만. */
   route?: Route;
   /** route를 사람이 읽는 이름으로 (ownerLabel): lead agent, team a/backend, role qa, 러너 이름. */
@@ -270,6 +272,7 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
       ...(runner ? { runner } : {}),
       ...(model ? { model } : {}),
       ...(resolved && n.model ? { modelEnv: resolved.modelEnv } : {}),
+      ...(n.skills?.length ? { skills: n.skills } : {}),
       ...(route ? { route, owner: ownerLabel(route) } : {}),
       ...(ns && holderOf(ns) ? { claimedBy: holderOf(ns) } : {}),
       ...(n.optional ? { optional: true } : {}),

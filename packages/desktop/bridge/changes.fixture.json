@@ -1,40 +1,48 @@
-{
- "changes": {
-  "root": "/work/shop",
-  "added": 1,
-  "removed": 2,
-  "files": [
-   {
-    "path": "a.ts",
-    "how": "changed",
-    "added": 1,
-    "removed": 2,
-    "binary": false,
-    "name": "a.ts",
-    "dir": ""
-   },
-   {
-    "path": "logo.png",
-    "how": "added",
-    "added": 0,
-    "removed": 0,
-    "binary": true,
-    "name": "logo.png",
-    "dir": ""
-   },
-   {
-    "path": "new name.ts",
-    "from": "old name.ts",
-    "how": "renamed",
-    "added": 0,
-    "removed": 0,
-    "binary": false,
-    "name": "new name.ts",
-    "dir": ""
-   }
-  ],
-  "shown": {
+[
+ {
+  "changes": {
+   "root": "/work/shop",
+   "added": 1,
+   "removed": 2,
+   "files": [
+    {
+     "path": "a.ts",
+     "how": "changed",
+     "added": 1,
+     "removed": 2,
+     "binary": false,
+     "key": "100644 100644 ac9837cd58bc91b0837922be433d758edb362434 3c612aebb6424e09179169d743211eb488e62ec9 M",
+     "name": "a.ts",
+     "dir": ""
+    },
+    {
+     "path": "logo.png",
+     "how": "added",
+     "added": 0,
+     "removed": 0,
+     "binary": true,
+     "key": "000000 100644 0000000000000000000000000000000000000000 bdc955b7b2e610ad5a72302b139a2e6cb325519a A",
+     "name": "logo.png",
+     "dir": ""
+    },
+    {
+     "path": "new name.ts",
+     "from": "old name.ts",
+     "how": "renamed",
+     "added": 0,
+     "removed": 0,
+     "binary": false,
+     "key": "100644 100644 624b469cb073d1245cfe818f6622ed2fa7b74606 624b469cb073d1245cfe818f6622ed2fa7b74606 R100",
+     "name": "new name.ts",
+     "dir": ""
+    }
+   ]
+  }
+ },
+ {
+  "sheet": {
    "path": "a.ts",
+   "key": "100644 100644 ac9837cd58bc91b0837922be433d758edb362434 3c612aebb6424e09179169d743211eb488e62ec9 M",
    "old": [
     [
      {
@@ -641,4 +649,4 @@
    ]
   }
  }
-}
+]

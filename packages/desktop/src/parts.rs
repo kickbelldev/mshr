@@ -36,6 +36,7 @@ pub const MINUS: &str = "M5 12h14";
 pub const FIT: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
 pub const FOLDER: &str = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
+pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
 pub const NEXT: &str = "m10 7 5 5-5 5";
 pub const COPY: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
 pub const CODE: &str = "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5";
@@ -46,6 +47,7 @@ pub const RENAME: &str = "M4 12h15M13 6l6 6-6 6";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
 pub const UP: &str = "M12 19V5M6 11l6-6 6 6";
 pub const STOP: &str = "M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z";
+pub const BOOK: &str = "M12 6.5C10.3 5.2 7.8 4.5 4 4.5v13c3.8 0 6.3.7 8 2 1.7-1.3 4.2-2 8-2v-13c-3.8 0-6.3.7-8 2zM12 6.5v13";
 pub const SHIELD: &str = "M12 3l7 2.6v6c0 4.4-2.9 7.7-7 9.4-4.1-1.7-7-5-7-9.4v-6z";
 pub const TALK: &str = "M5.6 4.5h12.8c1.3 0 2.3 1 2.3 2.3v7.4c0 1.3-1 2.3-2.3 2.3H11l-4.5 3.8v-3.8h-.9c-1.3 0-2.3-1-2.3-2.3V6.8c0-1.3 1-2.3 2.3-2.3z";
 
@@ -178,6 +180,44 @@ pub fn primary(id: impl Into<ElementId>, ready: bool, theme: &Theme) -> Stateful
     } else {
         button.cursor_default().border_color(gpui::transparent_black()).bg(mix(theme.ink, 0.08, theme.panel)).text_color(theme.faint)
     }
+}
+
+/// 켜고 끄는 네모.
+pub fn check(on: bool, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(15.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(if on { theme.ink } else { theme.faint })
+        .bg(if on { theme.ink } else { theme.panel })
+        .when(on, |this| this.child(icon(CHECK, 11., 3.4, theme.panel)))
+}
+
+/// 단추 아래에 펼치는 목록.
+pub fn menu(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top(px(34.))
+        .left(px(0.))
+        .min_w(px(240.))
+        .p(px(4.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme.line)
+        .bg(theme.panel)
+        .shadow_lg()
+        .occlude()
+}
+
+/// 펼친 목록의 한 줄.
+pub fn menu_item(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    let hover = theme.sunken;
+    div().id(id).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(13.)).whitespace_nowrap().cursor_pointer().hover(move |style| style.bg(hover))
 }
 
 /// 테두리 없이 그림만 있는 단추.

@@ -19,6 +19,8 @@ export interface Changed {
   added: number; removed: number;
   /** 글이 아니라 줄로 보일 수 없다. */
   binary: boolean;
+  /** 전과 후의 내용과 모드. 같으면 다시 읽을 것이 없다. */
+  key: string;
 }
 
 /** Git에 넣지 않은 파일 가운데 이보다 큰 것은 견주지 않는다: 데이터나 빌드 결과를 맡길 때마다 저장소에 복사하지 않게. */
@@ -74,9 +76,9 @@ export async function changedOf(top: string, base: string, now: string, env: Env
   let at = 0;
   // 먼저 파일마다 ":<모드> <모드> <해시> <해시> <상태>"와 이름이, 그다음 같은 순서로 줄 수가 온다.
   while (parts[at]?.startsWith(":")) {
-    const status = parts[at]!.split(" ")[4]![0]!;
+    const [status, key] = [parts[at]!.split(" ")[4]![0]!, parts[at]!.slice(1)];
     const from = status === "R" ? parts[++at] : undefined;
-    files.push({ path: parts[at + 1]!, ...(from ? { from } : {}), how: HOW[status] ?? "changed", added: 0, removed: 0, binary: false });
+    files.push({ path: parts[at + 1]!, ...(from ? { from } : {}), how: HOW[status] ?? "changed", added: 0, removed: 0, binary: false, key });
     at += 2;
   }
   for (const file of files) {
@@ -92,29 +94,49 @@ const patchOf = (top: string, base: string, now: string, file: Changed, env: Env
   "--literal-pathspecs", "diff-tree", "-r", "-M", "-p", "-U1000000", "--no-color", "--no-ext-diff", "--no-textconv", base, now, "--", ...(file.from ? [file.from] : []), file.path,
 ], env);
 
-/** 앱에 보이는 것. 파일을 고르지 않았으면 읽을 줄이 있는 첫 파일을 보인다. */
+/** 이보다 많이 바뀐 파일과, 앞의 파일들까지 합쳐 이보다 많아진 뒤의 파일은 사용자가 펼칠 때 읽는다. */
+const MANY = 2000;
+const TOTAL = 20_000;
+
+/** 앱에 보이는 것. 코드는 파일마다 따로 보낸다(Sheet). 그래서 한 파일이 바뀌면 그 파일만 다시 읽는다. */
 export interface Changes {
   root: string; added: number; removed: number;
-  files: (Changed & { name: string; dir: string })[];
-  shown: Omit<Diff, "cut"> & { path: string; note?: string };
+  /** 폴더끼리 모은 순서. large: 펼칠 때 읽는다. */
+  files: (Changed & { name: string; dir: string; large?: true })[];
 }
+export type Sheet = Omit<Diff, "cut"> & { path: string; key: string; note?: string };
 
 /** 바뀐 것이 없거나 남겨 둔 트리가 이미 치워졌으면 null. */
-export async function changesOf(cwd: string, base: string, now: string, path: string | undefined, env: Env): Promise<Changes | null> {
+export async function changesOf(cwd: string, base: string, now: string, env: Env): Promise<Changes | null> {
   try {
     const top = await topOf(cwd, env);
-    const files = await changedOf(top, base, now, env);
-    const file = files.find((f) => f.path === path) ?? files.find((f) => f.how !== "deleted" && f.added + f.removed > 0) ?? files[0];
-    if (!file) return null;
-    const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(top, base, now, file, env), file.path);
+    const files = (await changedOf(top, base, now, env)).map((f) => ({ ...f, name: basename(f.path), dir: f.path.includes("/") ? dirname(f.path) : "" }));
+    if (!files.length) return null;
+    files.sort((a, b) => order(a.dir, b.dir) || order(a.name, b.name));
     const sum = (key: "added" | "removed") => files.reduce((all, f) => all + f[key], 0);
+    let read = 0;
     return {
       root: top, added: sum("added"), removed: sum("removed"),
-      files: files.map((f) => ({ ...f, name: basename(f.path), dir: f.path.includes("/") ? dirname(f.path) : "" })),
-      shown: { path: file.path, ...diff, note: noteOf(file, diff.parts.length > 0, cut) },
+      files: files.map((f) => {
+        const lines = f.added + f.removed;
+        const large = lines > MANY || (read += lines) > TOTAL;
+        return { ...f, ...(large ? { large } : {}) };
+      }),
     };
   } catch {
     return null;
+  }
+}
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** 한 파일의 전과 후. 그 사이 트리가 치워졌으면 읽지 못했다고 적는다. */
+export async function sheetOf(top: string, base: string, now: string, file: Changes["files"][number], env: Env): Promise<Sheet> {
+  const as = { path: file.path, key: file.key };
+  try {
+    const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(top, base, now, file, env), file.path);
+    return { ...as, ...diff, note: noteOf(file, diff.parts.length > 0, cut) };
+  } catch {
+    return { ...as, old: [], now: [], parts: [], note: "This file could not be read." };
   }
 }
 
@@ -123,4 +145,20 @@ function noteOf(file: Changed, text: boolean, cut: boolean): string | undefined 
   if (cut) return "This file is very long. Only the beginning is shown.";
   if (text) return undefined;
   return file.how === "renamed" ? "Renamed. The text is the same." : file.how === "changed" ? "Only the file's permissions changed." : "The file is empty.";
+}
+
+/** 코드의 한 줄에 단 말. old면 바뀌기 전의 줄이다. */
+export interface Remark {
+  path: string;
+  old: boolean;
+  line: number;
+  quote: string;
+  text: string;
+}
+
+/** 줄에 단 말을 리드에게 할 말 뒤에 붙인다. 줄 번호는 그 사이 바뀔 수 있어 그 줄의 글도 적는다. */
+export function saidOf(text: string, notes: readonly Remark[]): string {
+  const said = notes.map(({ path, old, line, quote, text }) =>
+    `${path}:${line}${old ? " (before the change)" : ""}${quote ? `\n> ${quote.slice(0, 200)}` : ""}\n\n${text}`);
+  return [text, ...said].filter(Boolean).join("\n\n");
 }

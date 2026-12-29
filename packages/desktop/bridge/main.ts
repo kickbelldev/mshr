@@ -16,8 +16,9 @@ import { projectRoot, Store, type MapData } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, treeOf, type Changes } from "./changes.js";
+import { changesOf, saidOf, sheetOf, treeOf, type Changes, type Remark, type Sheet } from "./changes.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
+import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { taskOf, type Source, type TaskNow } from "./task.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
@@ -29,20 +30,30 @@ type Command =
   /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
-  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean }
+  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean; skills: string[]; makes: "skill" | null }
+  /** 스킬이나 초안의 글을 읽는다. */
+  | { do: "read"; key: string }
+  /** 모으면 무엇이 바뀌는지 본다. gather는 마지막으로 본 대로 한다. */
+  | { do: "look"; items: Parameters<Skills["look"]>[0] }
+  | { do: "gather" }
+  | { do: "write"; home: string; name: string; about: string; text: string }
+  | { do: "save"; key: string; home: string }
+  | { do: "discard"; key: string }
+  /** 다른 자리의 스킬을 프로젝트에 넣거나 뺀다. */
+  | { do: "pick"; project: string; name: string; on: boolean }
   | { do: "begin" }
-  /** 리드에게 하는 말. id: 이 태스크에 대한 말이다. */
-  | { do: "say"; text: string; id: string | null }
+  /** 리드에게 하는 말. notes: 코드의 줄에 단 말. id: 이 태스크에 대한 말이다. */
+  | { do: "say"; text: string; notes: Remark[]; id: string | null }
   /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
   | { do: "mend"; id: string; fix: boolean }
   | { do: "resume" }
   | { do: "stop" }
-  /** 바뀐 파일 하나를 골라 본다. */
-  | { do: "read"; path: string }
+  /** 많이 바뀌어 접어 둔 파일을 펼친다. */
+  | { do: "unfold"; path: string }
   | { do: "refresh" }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 /** 왼쪽 목록과, 새 요청 화면에서 고를 것. */
-interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[] }
+interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Shelf }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
@@ -50,8 +61,13 @@ type Output =
   | { changes: Changes | null }
   /** 고른 태스크가 하고 있는 일. 고르지 않았으면 null. */
   | { task: TaskNow | null }
+  | { sheet: Sheet }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
-  | { started: { ok: boolean; note: string } };
+  | { started: { ok: boolean; note: string } }
+  | { reading: Reading }
+  | { gathering: Gathering }
+  /** 스킬 폴더를 바꾸는 일이 끝났다. what: 무엇을 하던 것인가. */
+  | { shelved: { what: "gather" | "write" | "save" | "read" | "discard"; ok: boolean; note: string } };
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
@@ -94,6 +110,10 @@ function server() {
 
 const env = loginEnv();
 const requests = new Requests(resolve(msh), env);
+/** 화면에 보일 이유. msh의 오류는 소문자로 시작한다. */
+const failure = (e: unknown) => (e as Error).message.replace(/^[a-z]/, (first) => first.toUpperCase());
+
+const skills = new Skills();
 const call = server();
 let runs: RunItem[] = [];
 let leads: Lead[] = [];
@@ -104,6 +124,8 @@ let controls: Controls = {};
 let target = "";
 let look: Look = { width: 0, picked: null, unfolded: {}, heights: {} };
 
+/** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬. */
+const draftOf = (lead: Lead) => drafts.find((draft) => draft.from === lead.name && draft.ready)?.key;
 const leadHere = () => leadOf(leads, at);
 const runHere = () => runOf(runs, at);
 /** 리드도 작업도 멈춰 폴더를 더 고치지 않는다. 사용자가 답하면 이어서 도는 일은 아직 끝나지 않았다. */
@@ -111,7 +133,7 @@ const over = (lead: Lead) => lead.state !== "working" && !["working", "user"].in
 
 function paint() {
   const lead = leadHere();
-  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere()), run: runHere()?.state });
+  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere(), draftOf(lead)), run: runHere()?.state, draft: draftOf(lead) });
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
   tell();
@@ -165,29 +187,49 @@ const { draw, refresh } = follow(({ data, controls: given }) => {
   tellLead: (text) => requests.wake(at.graph, text),
 });
 
-let reading: string | undefined;
+let changes: Changes | null = null;
 let compared = "";
 let comparing = 0;
-/** 바뀐 코드를 다시 견준다. 그 사이 다른 일이나 다른 파일을 골랐으면 나중 것만 보낸다. */
+/** 앱이 갖고 있는 파일의 내용(key)과, 사용자가 펼친 큰 파일. */
+const sheets = new Map<string, string>();
+const opened = new Set<string>();
+/** 한 번에 읽는 파일 수 */
+const ABREAST = 8;
+/** 바뀐 코드를 다시 견준다. 그 사이 다른 일을 골랐으면 나중 것만 보낸다. */
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
   const now = lead?.base && ((over(lead) && lead.end) || await treeOf(lead.cwd, await env));
-  const key = now ? [lead!.base, now, reading].join() : "";
-  if (turn !== comparing || key === compared) return;
-  const changes = now ? await changesOf(lead!.cwd, lead!.base!, now, reading, await env) : null;
+  const key = now ? [lead!.base, now].join() : "";
   if (turn !== comparing) return;
-  compared = key;
-  send({ changes });
+  if (key !== compared) {
+    const found = now ? await changesOf(lead!.cwd, lead!.base!, now, await env) : null;
+    if (turn !== comparing) return;
+    [changes, compared] = [found, key];
+    for (const path of sheets.keys()) if (!changes?.files.some((file) => file.path === path)) sheets.delete(path);
+    send({ changes });
+  }
+  if (!now || !changes) return;
+  const { root, files } = changes;
+  const rest = files.filter((file) => sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
+  for (let i = 0; i < rest.length; i += ABREAST) {
+    const read = await Promise.all(rest.slice(i, i + ABREAST).map(async (file) => sheetOf(root, lead!.base!, now, file, await env)));
+    if (turn !== comparing) return;
+    for (const sheet of read) {
+      sheets.set(sheet.path, sheet.key);
+      send({ sheet });
+    }
+  }
 }
 
 function open(place: Place) {
   if (keyOf(place) !== keyOf(at)) {
     // 지난 일의 코드를 새로 연 일의 것으로 보이지 않게 먼저 지운다.
     comparing++;
-    reading = undefined;
-    compared = "";
-    send({ changes: null });
+    [changes, compared] = [null, ""];
+    sheets.clear();
+    opened.clear();
+    send({ changes });
   }
   at = place;
   state.target(place);
@@ -195,29 +237,46 @@ function open(place: Place) {
   refresh();
 }
 
+let drafts: Shelf["drafts"] = [];
+/** 스킬을 바꾸고, 바뀐 목록을 먼저 보낸 뒤 끝났다고 알린다. */
+function shelve(what: Extract<Output, { shelved: unknown }>["shelved"]["what"], work: () => string | void) {
+  let done: { ok: boolean; note: string };
+  try {
+    done = { ok: true, note: work() ?? "" };
+  } catch (e) {
+    done = { ok: false, note: failure(e) };
+  }
+  void list().catch(() => {}).then(() => send({ shelved: { what, ...done } }));
+}
+
 let listed = "";
 /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
 async function list() {
   const had = runHere()?.updatedAt;
-  const before = JSON.stringify(leadHere());
+  const lead = () => JSON.stringify([leadHere(), leadHere() && draftOf(leadHere()!)]);
+  const before = lead();
   await requests.deliver().catch(() => {});
   const read = ((await call(MAP_RUNS_TOOL, {})) as MapResult).structuredContent?.runs;
   // 읽지 못했으면 지난 목록을 그대로 둔다.
   [runs, leads] = [read ?? runs, requests.list()];
   for (const lead of leads) if (over(lead)) await requests.settle(lead.name);
+  const folders = [...new Set([...(project ? [resolve(project)] : []), ...runs.map((run) => run.cwd), ...leads.map((lead) => lead.cwd)])];
+  const shelf = skills.shelf(folders);
+  // 아직 쓰는 중인 초안은 다 쓴 뒤에 보인다.
+  drafts = shelf.drafts = shelf.drafts.filter((draft) => !leads.some((lead) => lead.name === draft.from && lead.state === "working"));
   if (!at.cwd) {
     const root = project && projectRoot(project);
     const first = runs.find((run) => !run.past && (!root || run.cwd === root));
     if (first) open({ cwd: first.cwd, graph: first.graph });
   } else {
     if (runHere()?.updatedAt !== had) refresh();
-    if (JSON.stringify(leadHere()) !== before) paint();
+    if (lead() !== before) paint();
   }
-  const folders = [...new Set([...(project ? [resolve(project)] : []), ...runs.map((run) => run.cwd), ...leads.map((lead) => lead.cwd)])];
   const desk: Desk = {
-    groups: worksOf(runs, leads, Date.now()), at: keyOf(at),
+    groups: worksOf(runs, leads, Date.now(), draftOf), at: keyOf(at),
     folders: folders.map((path) => ({ path, label: basename(path) })),
     agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
+    shelf,
   };
   const now = JSON.stringify(desk);
   if (now !== listed) send({ desk });
@@ -233,18 +292,31 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
   height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list().then(compare); },
-  start: ({ cwd, agent, text, review }) => {
-    requests.start({ cwd, agent, text, review }).then(
+  start: ({ cwd, agent, text, review, skills, makes }) => {
+    requests.start({ cwd, agent, text, review, skills, ...(makes ? { makes } : {}) }).then(
       (place) => { open(place); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: e.message } }),
     );
   },
-  say: ({ text, id }) => void requests.say(at.graph, id ? `About the task ${named(id)}:\n\n${text}` : text).catch(() => {}).then(list),
+  read: ({ key }) => {
+    try {
+      send({ reading: skills.open(key) });
+    } catch (e) {
+      send({ shelved: { what: "read", ok: false, note: failure(e) } });
+    }
+  },
+  look: ({ items }) => send({ gathering: skills.look(items) }),
+  gather: () => shelve("gather", () => skills.gather()),
+  write: ({ home, name, about, text }) => shelve("write", () => skills.write(home, { name, about, text })),
+  save: ({ key, home }) => shelve("save", () => skills.save(key, home)),
+  discard: ({ key }) => shelve("discard", () => skills.discard(key)),
+  pick: ({ project, name, on }) => { skills.pick(project, name, on); void list(); },
+  say: ({ text, notes, id }) => void requests.say(at.graph, (id ? `About the task ${named(id)}:\n\n` : "") + saidOf(text, notes)).catch(() => {}).then(list),
   mend: ({ id, fix }) => ask(fix ? `The task ${named(id)} failed. Find out why, fix it, then run it again.` : `Run the task ${named(id)} again as it is.`),
   begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
-  resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),
+  resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. If it has an msh graph, check msh status first.").catch(() => {}).then(list),
   stop: () => { requests.stop(at.graph); setTimeout(list, 500); },
-  read: ({ path }) => { reading = path; void compare(); },
+  unfold: ({ path }) => { opened.add(path); void compare(); },
   refresh: () => { refresh(); void list().then(compare); },
   reply: ({ key, kind, text }) => {
     const answer = (ok: boolean, closed: boolean, note: string) => send({ replied: { key, ok, closed, note } });

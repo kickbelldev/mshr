@@ -35,6 +35,7 @@ A headless agent can ask you, the user or another running step, and answer them,
 - Follow each agent node with its own `run` check (tests, typecheck) so failures are caught per piece and only that piece is redone.
 - Put integration work (wiring modules together, final review) in a later node that `needs` the checks.
 - Use a cheaper model for simple nodes: give the node `model: fast` (or `deep` for hard ones, or a model name). The `claude` and `codex` presets pass it on (`fast` is haiku or low reasoning effort, `deep` is opus or high); your own runners get `$MSHR_MODEL_TIER` and `$MSHR_MODEL`. Changing a node's model reruns it. The map shows each agent node's runner and model.
+- Nodes with `skills` get readable copies under `$MSHR_SKILLS_DIR`. The presets can read them. If your own Claude Code command runs in another folder or a worktree, add `Read(/$MSHR_SKILLS_DIR/**)` to its `--allowedTools`.
 
 When a check after an agent node fails, retry the agent node with feedback. The check re-runs automatically:
 

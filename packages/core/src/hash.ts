@@ -7,6 +7,7 @@ import { runnerModelEnv } from "./model.js";
 import type { ResolvedRunner } from "./runners.js";
 import { resultSpec } from "./result-spec.js";
 import { hashEnvInputs } from "./run-env.js";
+import { skillRefs, type SkillRef } from "./skills.js";
 import type { NodeSpec } from "./types.js";
 
 export { sha256, sha256File } from "./file-chunks.js";
@@ -66,6 +67,7 @@ export interface KeyMaterial {
   planner?: true;
   model?: string;
   modelEnv?: Record<string, string>;
+  skills?: SkillRef[];
 }
 
 /**
@@ -145,5 +147,6 @@ export function keyMaterial(
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
     ...(node.model ? { model: node.model } : {}),
     ...(node.model && modelEnv ? { modelEnv } : {}),
+    ...(node.skills?.length ? { skills: skillRefs(root, node) } : {}),
   };
 }

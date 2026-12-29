@@ -1,16 +1,15 @@
-//! 맡긴 일이 바꾼 코드: 왼쪽에 바뀐 파일, 오른쪽에 고른 파일의 전과 후(diff.rs). 지도가 있던 자리에 뜬다.
+//! 맡긴 일이 바꾼 코드: 왼쪽에 폴더별로 바뀐 파일, 오른쪽에 모든 파일의 전과 후(diff.rs). 코드 탭에 보인다.
 
-use std::ops::Range;
+use std::sync::Arc;
 
-use gpui::{
-    AnyElement, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, uniform_list,
-};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, Svg, Window, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
-    parts::{CODE, DOWN, FOLDER, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, button, icon, plain},
-    scene::{Changed, Changes, Command, How, Shown, Tone},
-    theme::{MONO, Theme, mix},
+    parts::{DOWN, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, icon, plain},
+    scene::{Changed, Changes, Command, How, Sheet, Tone},
+    tabs::Tab,
+    theme::{Theme, mix},
 };
 
 const FILES: f32 = 264.;
@@ -23,166 +22,131 @@ pub fn counts(added: usize, removed: usize, theme: &Theme) -> Div {
     div().flex().flex_none().gap(px(5.)).text_size(px(12.)).children(count("+", added, Tone::Done)).children(count("−", removed, Tone::Failed))
 }
 
+/// 파일을 더했는지, 지웠는지, 옮겼는지. 고치기만 했으면 없다.
+pub fn how(how: How, theme: &Theme) -> Option<Svg> {
+    let (path, color) = match how {
+        How::Added => (PLUS, theme.tone(Tone::Done)),
+        How::Deleted => (MINUS, theme.tone(Tone::Failed)),
+        How::Renamed => (RENAME, theme.muted),
+        How::Changed => return None,
+    };
+    Some(icon(path, 13., 2.2, color))
+}
+
 impl Desk {
     pub fn changed(&mut self, changes: Option<Changes>, cx: &mut Context<Self>) {
-        let path = |changes: &Option<Changes>| changes.as_ref().map(|changes| changes.shown.path.clone());
-        let count = changes.as_ref().map_or(0, |changes| changes.shown.changes());
-        if path(&changes) != path(&self.changes) {
-            // 새로 연 파일은 처음 바뀐 곳부터 보인다. 이전 것을 찾아 거슬러 왔으면 마지막 것부터.
-            self.look.reset();
-            self.look.go(if self.backward { count.checked_sub(1) } else { (count > 0).then_some(0) });
-        } else if self.look.spot.is_some_and(|spot| spot >= count) {
-            self.look.spot = None;
+        match &changes {
+            Some(changes) => self.look.keep(changes),
+            None => self.look.reset(),
         }
-        if let Some(changes) = &changes {
-            self.look.measure(&changes.shown);
+        if changes.is_none() && self.tab == Tab::Code {
+            self.tab = Tab::Map;
         }
-        self.backward = false;
-        self.reading &= changes.is_some();
         self.changes = changes;
         cx.notify();
     }
 
-    /// 다음(1) 또는 이전(-1) 바뀐 곳으로. 이 파일에 더 없으면 옆 파일로 넘어간다.
+    pub fn put_sheet(&mut self, sheet: Arc<Sheet>, cx: &mut Context<Self>) {
+        self.look.put(sheet);
+        cx.notify();
+    }
+
+    /// 다음(1) 또는 이전(-1) 바뀐 곳으로. 파일이 끝나면 다음 파일로 이어진다.
     pub fn step(&mut self, step: isize, cx: &mut Context<Self>) {
-        let Some(changes) = self.changes.as_ref().filter(|_| self.reading) else { return };
-        if let Some(change) = self.look.neighbor(&changes.shown, step) {
-            self.look.go(Some(change));
-        } else if let Some(file) = changes.files.iter().position(|file| file.path == changes.shown.path).and_then(|i| changes.files.get(i.checked_add_signed(step)?)) {
-            self.backward = step < 0;
-            self.send(Command::Read { path: file.path.clone() });
+        let Some(changes) = self.changes.as_ref().filter(|_| self.tab == Tab::Code) else { return };
+        self.look.step(changes, step);
+        cx.notify();
+    }
+
+    pub fn fold_file(&mut self, file: &Changed, cx: &mut Context<Self>) {
+        let Some(changes) = &self.changes else { return };
+        self.look.toggle(changes, file);
+        // 많이 바뀐 파일은 펼칠 때 읽는다.
+        if file.large && !self.look.shut(file) {
+            self.send(Command::Unfold { path: file.path.clone() });
         }
         cx.notify();
     }
 
-    /// 지도와 바뀐 코드 사이를 오간다.
-    pub fn read_code(&mut self, cx: &mut Context<Self>) {
-        self.reading = !self.reading && self.changes.is_some();
-        cx.notify();
-    }
-
-    pub fn code_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let changes = self.changes.as_ref()?;
-        let files = changes.files.len();
-        Some(
-            button("changes", theme)
-                .when(self.reading, |this| this.border_color(theme.ink))
-                .child(icon(CODE, 15., 2., theme.muted))
-                .child(format!("{files} {} changed", if files == 1 { "file" } else { "files" }))
-                .child(counts(changes.added, changes.removed, theme))
-                .on_click(cx.listener(|this, _, _, cx| this.read_code(cx))),
-        )
-    }
-
-    /// below: 아래쪽 칸에 가린 높이. right: 오른쪽 판에 가린 폭.
-    pub fn code(&self, changes: &Changes, [right, below]: [f32; 2], theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = *theme;
-        let shown = &changes.shown;
-        let files = uniform_list("files", changes.files.len(), cx.processor(move |this, range: Range<usize>, _, cx| {
-            let Some(changes) = &this.changes else { return vec![] };
-            range.filter_map(|i| changes.files.get(i)).map(|file| this.file(file, file.path == changes.shown.path, &theme, cx)).collect::<Vec<_>>()
-        }));
-        let from = changes.files.iter().find(|file| file.path == shown.path).and_then(|file| file.from.clone());
-        let place = std::path::Path::new(changes.root.as_ref()).join(shown.path.as_ref());
-        let name = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .h(px(40.))
-            .pl(px(16.))
-            .pr(px(8.))
-            .border_b_1()
-            .border_color(theme.line)
-            .child(div().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(shown.path.clone()))
-            .children(from.map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(format!("was {from}"))))
-            .child(div().flex_1())
-            .children(self.steps(shown, &theme, cx))
-            .when(place.exists(), |this| {
-                this.child(plain("reveal", FOLDER, &theme).tooltip(|_, cx| Hint::view("Show in the folder", cx)).on_click(move |_, _, cx| cx.reveal_path(&place)))
-            });
+    /// dock: 리드에게 말하는 칸. 코드를 가리지 않게 아래에 붙인다.
+    pub fn code(&self, changes: &Changes, dock: Option<AnyElement>, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        // 어느 파일을 보고 있는지는 그림을 놓은 뒤에 안다.
+        let diff = self.diff(changes, theme, window, cx);
+        let here = self.look.here();
+        let mut files = div().id("files").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().px(px(8.)).pb(px(12.));
+        let mut dir = None;
+        for file in &changes.files {
+            if dir != Some(&file.dir) {
+                files = files.child(div().flex_none().truncate().px(px(8.)).pt(px(if dir.is_some() { 12. } else { 2. })).pb(px(3.)).text_size(px(12.)).text_color(theme.faint).child(if file.dir.is_empty() { "/".into() } else { file.dir.clone() }));
+                dir = Some(&file.dir);
+            }
+            files = files.child(self.file(file, file.path == here, theme, cx));
+        }
         div()
-            .absolute()
-            .inset_0()
+            .size_full()
             .flex()
-            .pr(px(right))
             .border_t_1()
             .border_color(theme.line)
             .bg(theme.panel)
-            .child(div().flex_none().w(px(FILES)).h_full().p(px(8.)).pb(px(below)).border_r_1().border_color(theme.line).bg(theme.bg).child(files.size_full()))
-            .child(
-                div().flex().flex_col().flex_1().min_w_0().h_full().child(name).children(shown.note.clone().map(|note| div().flex_none().px(px(16.)).py(px(10.)).text_size(px(13.)).text_color(theme.muted).child(note))).child(self.diff(shown, below, &theme, window, cx)),
-            )
+            .child(div().flex().flex_col().flex_none().w(px(FILES)).h_full().border_r_1().border_color(theme.line).bg(theme.bg).child(self.steps(changes, theme, cx)).child(files))
+            .child(div().flex().flex_col().flex_1().min_w_0().h_full().child(diff).children(dock))
             .into_any_element()
     }
 
     /// 바뀐 곳을 오가는 단추와, 나란히 볼지 고르는 단추.
-    fn steps(&self, shown: &Shown, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let count = shown.changes();
-        if count == 0 {
-            return vec![];
-        }
-        let at = match self.look.spot {
-            Some(spot) if count > 1 => format!("{} of {count} changes", spot + 1),
-            _ => format!("{count} {}", if count == 1 { "change" } else { "changes" }),
+    fn steps(&self, changes: &Changes, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let (count, at) = self.look.count(changes);
+        let label = match at {
+            Some(at) => format!("{} of {count} changes", at + 1),
+            None => format!("{count} {}", if count == 1 { "change" } else { "changes" }),
         };
-        let mut out = vec![
-            div().flex_none().text_size(px(12.)).text_color(theme.muted).child(at).into_any_element(),
-            div()
-                .flex()
-                .flex_none()
-                .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view("Previous change (Shift F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
-                .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view("Next change (F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
-                .into_any_element(),
-        ];
-        if self.look.wide && !shown.old.is_empty() && !shown.now.is_empty() {
-            // 누르면 뜨던 설명도 바뀌게 id를 따로 둔다.
-            let (id, path, hint) = if self.look.split { ("one", UNIFIED, "Show in one column") } else { ("two", SPLIT, "Show side by side") };
-            out.push(
-                plain(id, path, theme)
-                    .tooltip(move |_, cx| Hint::view(hint, cx))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.look.split = !this.look.split;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-        }
-        out
+        // 누르면 뜨던 설명도 바뀌게 id를 따로 둔다.
+        let (id, path, hint) = if self.look.split { ("one", UNIFIED, "Show in one column") } else { ("two", SPLIT, "Show side by side") };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(44.))
+            .pl(px(16.))
+            .pr(px(8.))
+            .gap(px(2.))
+            .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(label))
+            .when(at.is_none(), |this| this.child(counts(changes.added, changes.removed, theme).ml(px(8.))))
+            .child(div().flex_1())
+            .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view("Previous change (Shift F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
+            .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view("Next change (F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
+            .when(self.look.wide, |this| {
+                this.child(plain(id, path, theme).tooltip(move |_, cx| Hint::view(hint, cx)).on_click(cx.listener(|this, _, _, cx| {
+                    this.look.split = !this.look.split;
+                    cx.notify();
+                })))
+            })
     }
 
     fn file(&self, file: &Changed, on: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (path, color) = match file.how {
-            How::Added => (PLUS, theme.tone(Tone::Done)),
-            How::Deleted => (MINUS, theme.tone(Tone::Failed)),
-            How::Renamed => (RENAME, theme.muted),
-            How::Changed => (CODE, theme.muted),
-        };
         let hover = theme.sunken;
-        let chosen = file.path.clone();
+        let chosen = file.clone();
         div()
             .id(SharedString::from(format!("file/{}", file.path)))
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(8.))
-            .w_full()
-            .h(px(30.))
+            .h(px(28.))
             .px(px(8.))
             .rounded(px(7.))
             .cursor_pointer()
             .text_size(px(13.))
             .map(|this| if on { this.bg(mix(theme.ink, 0.07, theme.bg)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
-            .child(icon(path, 13., 2.2, color))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(6.))
-                    .child(div().flex_none().max_w(px(170.)).truncate().when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone()))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.faint).font_weight(FontWeight::NORMAL).child(file.dir.clone())),
-            )
+            .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).child(div().min_w_0().truncate().when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())).children(how(file.how, theme)))
             .child(counts(file.added, file.removed, theme))
-            .on_click(cx.listener(move |this, _, _, _| this.send(Command::Read { path: chosen.clone() })))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                // 접어 둔 파일을 목록에서 고르면 펼쳐서 보인다.
+                if this.look.shut(&chosen) {
+                    this.fold_file(&chosen, cx);
+                }
+                this.look.go(&chosen.path);
+                cx.notify();
+            }))
     }
 }

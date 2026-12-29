@@ -11,6 +11,8 @@ pub struct Theme {
     pub side: Rgba,
     pub panel: Rgba,
     pub sunken: Rgba,
+    /// 여럿 가운데 고른 것. 어두울 때도 둘레보다 밝다.
+    pub raised: Rgba,
     pub ink: Rgba,
     pub muted: Rgba,
     pub faint: Rgba,
@@ -44,6 +46,7 @@ impl Theme {
                 side: rgb(0x0b0c0e),
                 panel: rgb(0x17181b),
                 sunken: rgb(0x212227),
+                raised: rgb(0x303138),
                 ink: rgb(0xf0f0f2),
                 muted: rgb(0xadb0b8),
                 faint: rgb(0x92959e),
@@ -64,6 +67,7 @@ impl Theme {
                 side: rgb(0xf1f1f3),
                 panel: rgb(0xffffff),
                 sunken: rgb(0xf0f0f2),
+                raised: rgb(0xffffff),
                 ink: rgb(0x17181c),
                 muted: rgb(0x565962),
                 faint: rgb(0x6a6d75),
@@ -98,9 +102,9 @@ impl Theme {
     /// 바뀐 곳의 바탕.
     pub fn change(&self, kind: PartKind) -> Rgba {
         match kind {
-            PartKind::Changed => mix(self.work, 0.15, self.panel),
-            PartKind::Added => mix(self.ok, 0.17, self.panel),
-            PartKind::Removed => mix(self.ink, 0.1, self.panel),
+            PartKind::Changed => mix(self.work, 0.11, self.panel),
+            PartKind::Added => mix(self.ok, 0.12, self.panel),
+            PartKind::Removed => mix(self.ink, 0.07, self.panel),
             PartKind::Same => self.panel,
             PartKind::Fold => self.sunken,
         }
@@ -109,9 +113,9 @@ impl Theme {
     /// 바뀐 줄 안에서 바뀐 단어의 바탕.
     pub fn change_strong(&self, kind: PartKind) -> Rgba {
         match kind {
-            PartKind::Changed => mix(self.work, 0.34, self.panel),
-            PartKind::Added => mix(self.ok, 0.4, self.panel),
-            _ => mix(self.ink, 0.24, self.panel),
+            PartKind::Changed => mix(self.work, 0.25, self.panel),
+            PartKind::Added => mix(self.ok, 0.28, self.panel),
+            _ => mix(self.ink, 0.17, self.panel),
         }
     }
 

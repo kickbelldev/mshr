@@ -11,7 +11,7 @@ use crate::{
     app::{Desk, Hint},
     code::counts,
     parts::{CHEVRON, CLOSE, COPY, NEXT, blocks, button, floating, icon, mark, plain, primary, row, state},
-    scene::{Command, Detail, Doing, DoingState, LogLine, LogLook, Sheet, StepShown, TaskNow, Tone, Touched, View},
+    scene::{Command, Detail, Doing, DoingState, Drawer, LogLine, LogLook, StepShown, TaskNow, Tone, Touched, View},
     theme::{MONO, Theme, mix},
 };
 
@@ -106,7 +106,7 @@ impl Desk {
                     .child(div().text_size(px(14.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(detail.row.title.clone()))
                     .child(div().truncate().text_size(px(12.)).line_height(px(18.)).text_color(theme.tone_text(detail.row.tone)).child(detail.status.clone())),
             )
-            .children(self.tabs(views, theme, cx))
+            .children(self.views(views, theme, cx))
             .child(plain("close", CLOSE, theme).on_click(cx.listener(|this, _, _, cx| this.close(cx))));
         let body = match view.and_then(|view| view.log.clone().map(|log| (view, log))) {
             Some((view, log)) => self.log(view, log, theme, cx).into_any_element(),
@@ -115,7 +115,7 @@ impl Desk {
         div().flex_none().w(px(WIDTH)).h_full().pr(px(16.)).pb(px(16.)).child(floating(theme).occlude().flex().flex_col().size_full().overflow_hidden().child(head).child(body))
     }
 
-    fn tabs(&self, views: &[View], theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    fn views(&self, views: &[View], theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let tab = |(i, view): (usize, &View)| {
             let on = i == self.sight.view;
             div()
@@ -293,7 +293,7 @@ impl Desk {
         div().flex().flex_col().border_t_1().border_color(theme.line).child(line).when(open, |this| this.child(div().pb(px(12.)).child(inside(cx))))
     }
 
-    fn fold(&self, fold: &Sheet, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn fold(&self, fold: &Drawer, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let hint = div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).when(fold.mono, |this| this.font_family(MONO).text_size(px(11.5))).child(fold.hint.clone());
         let inside = |cx: &mut Context<Self>| {
             let id = |part: &str| SharedString::from(format!("fold/{}/{part}", fold.title));

@@ -1,32 +1,27 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
-//! 계획이 생기기 전에는 그 위 가운데에 지금까지 나눈 말을 보인다.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, Focusable as _, SharedString, Window, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
-    panel::bubbles,
-    parts::{CLOSE, TALK, UP, button, floating, icon, mark, plain, primary, state},
-    scene::{Command, Detail, LeadAction, Map, Request, Tone},
+    parts::{CLOSE, UP, floating, icon, mark, plain, primary},
+    scene::{Command, Detail, LeadAction, Map, Request},
+    tabs::Tab,
     theme::Theme,
 };
 
-const WIDTH: f32 = 640.;
+pub const WIDTH: f32 = 640.;
 const HINT: &str = "Ask for a change, or add something";
 /// 칸의 위아래에 두는 자리.
 pub const GAP: f32 = 40.;
 
 impl Desk {
-    /// 지도 위에 떠 있는 칸. 앱에서 맡긴 일이 아니고 답할 것도 없으면 오간 말을 여는 단추만 있다.
+    /// 지도와 대화 위에 떠 있는 칸. 앱에서 맡긴 일이 아니고 답할 것도 없으면 없다. map: 대화에서는 말이 다 보이므로 할 말만 적는다.
     pub fn dock(&self, map: Option<&Map>, request: Option<&Request>, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let asks = map.map(|map| self.loose_asks(map.loose_asks(), theme, cx)).unwrap_or_default();
-        let messages = map.map_or(0, |map| map.messages.len());
         if request.is_none() && asks.is_empty() {
-            return (messages > 0).then(|| {
-                let open = button("messages", theme).child(icon(TALK, 15., 2., theme.muted)).child(format!("Messages {messages}")).on_click(cx.listener(|this, _, _, cx| this.open_talk(cx)));
-                div().absolute().left(px(20.)).bottom(px(20.)).occlude().child(open).into_any_element()
-            });
+            return None;
         }
         let rule = |part: Div, i: usize| part.when(i > 0, |this| this.border_t_1().border_color(theme.line));
         let asks = (!asks.is_empty()).then(|| {
@@ -55,9 +50,29 @@ impl Desk {
         Some(place.child(dock).into_any_element())
     }
 
+    /// 코드를 볼 때는 떠 있지 않고 코드 아래에 한 줄로 붙는다. 물음은 지도로 돌아가 답한다.
+    pub fn bar(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_none()
+            .items_end()
+            .gap(px(10.))
+            .py(px(11.))
+            .pl(px(16.))
+            .pr(px(12.))
+            .border_t_1()
+            .border_color(theme.line)
+            .bg(theme.panel)
+            .child(div().flex().items_center().h(px(30.)).child(mark(&request.agent, 16., theme)))
+            .children(self.say_line(request, None, theme, cx).map(|line| line.flex_1().min_w_0()))
+            .children(self.lead_action(request, theme, cx))
+            .into_any_element()
+    }
+
     /// 리드가 마지막으로 한 말, 또는 사용자가 누를 것.
     fn lead_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let begin = request.action == Some(LeadAction::Begin);
+        let color = if request.failed { theme.fail } else if begin { theme.ink } else { theme.muted };
         div()
             .flex()
             .items_center()
@@ -65,23 +80,27 @@ impl Desk {
             .min_h(px(32.))
             .text_size(px(13.))
             .child(mark(&request.agent, 16., theme))
-            .child(div().flex_1().min_w_0().truncate().text_color(if request.failed { theme.fail } else if begin { theme.ink } else { theme.muted }).child(request.line.clone()))
             .child(
                 div()
-                    .id("all-messages")
-                    .flex_none()
-                    .text_size(px(12.))
-                    .text_color(theme.muted)
+                    .id("said")
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(color)
                     .cursor_pointer()
-                    .hover(|style| style.underline())
-                    .on_click(cx.listener(|this, _, _, cx| this.open_talk(cx)))
-                    .child("All messages"),
+                    .tooltip(|_, cx| Hint::view("Read the whole chat", cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Chat, cx)))
+                    .child(request.line.clone()),
             )
             .children(self.lead_action(request, theme, cx))
     }
 
-    fn lead_action(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn lead_action(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (label, command) = match request.action? {
+            LeadAction::Read => {
+                let draft = request.draft.clone()?;
+                return Some(primary("lead", true, theme).child("Read the skill").on_click(cx.listener(move |this, _, window, cx| this.read_draft(&draft, window, cx))).into_any_element());
+            }
             LeadAction::Begin => ("Start as planned", Command::Begin),
             LeadAction::Resume => ("Continue", Command::Resume),
             // 멈추기는 화면 위쪽에 있다.
@@ -94,8 +113,13 @@ impl Desk {
     fn say_line(&self, request: &Request, about: Option<&Detail>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let input = self.chats.get(&request.key)?;
         let about = about.filter(|_| !self.sight.apart);
+        let notes = self.note_count(&request.key, theme, cx);
         let hint = match request.action {
+            // 앞에 둘이 붙으면 자리가 좁다.
+            _ if notes.is_some() && about.is_some() => "Add more",
+            _ if notes.is_some() => "Add anything else, or just send",
             _ if about.is_some() => "Tell the lead about this task",
+            _ if self.tab == Tab::Code => "Say what to change, or click a line number",
             Some(LeadAction::Begin) => "Say what to change in the plan",
             _ => HINT,
         };
@@ -121,7 +145,7 @@ impl Desk {
                 .child(div().min_w_0().truncate().child(detail.row.title.clone()))
                 .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view("Talk about the whole work instead", cx)).on_click(apart))
         });
-        let empty = input.read(cx).text().trim().is_empty();
+        let empty = notes.is_none() && input.read(cx).text().trim().is_empty();
         let key = request.key.clone();
         let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
         Some(
@@ -130,34 +154,11 @@ impl Desk {
                 .items_end()
                 .gap(px(10.))
                 .children(tag)
+                .children(notes)
                 .child(div().flex_1().min_w_0().py(px(5.)).child(input.clone()))
                 .when(!empty && request.working, |this| this.child(div().flex_none().text_size(px(12.)).line_height(px(30.)).text_color(theme.faint).child("Sent when this turn ends")))
                 .child(send.when(!empty, |this| this.on_click(cx.listener(move |this, _, window, cx| this.say(&key, window, cx))))),
         )
-    }
-
-    /// 계획이 생기기 전: 지금까지 나눈 말과, 리드가 무엇을 하는지.
-    pub fn request_page(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let doing = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(9.))
-            .text_color(theme.muted)
-            .when(request.working, |this| this.child(state(Tone::Working, "working", "", 16., theme)))
-            .child(mark(&request.agent, 16., theme))
-            .child(div().flex_1().min_w_0().truncate().child(request.line.clone()))
-            .children(self.lead_action(request, theme, cx));
-        div()
-            .id("request")
-            .size_full()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .items_center()
-            .px(px(32.))
-            .pb(px(self.dock_height + GAP))
-            .child(div().flex().flex_col().gap(px(14.)).w_full().max_w(px(WIDTH)).pt(px(24.)).text_size(px(14.)).line_height(px(21.)).children(bubbles(request, theme)).child(doing))
     }
 
     /// 일마다 리드에게 쓰던 말을 따로 둔다.
@@ -175,9 +176,11 @@ impl Desk {
     fn say(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.chats.get(key).cloned() else { return };
         let text = input.read(cx).text().trim().to_string();
-        if !text.is_empty() {
-            let id = self.selected().filter(|_| !self.sight.apart).cloned();
-            self.send(Command::Say { text, id });
+        let notes = self.remarks(key, cx);
+        if !text.is_empty() || !notes.is_empty() {
+            let id = self.selected().filter(|_| self.tab == Tab::Map && !self.sight.apart).cloned();
+            self.send(Command::Say { text, notes, id });
+            self.drop_notes(key);
             input.update(cx, |input, cx| {
                 input.set_text("", window, cx);
                 input.focus_handle(cx).focus(window, cx);
