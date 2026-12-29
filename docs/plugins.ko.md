@@ -2,7 +2,7 @@
 
 [English](plugins.md) · 한국어
 
-mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인으로, `plugin-antigravity/`를 Antigravity 플러그인으로 배포한다. 설치하면 바로 쓸 수 있게 필요한 것을 모두 담는다. 설치 명령은 [README](../README.ko.md#설치)에 있다.
+mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인으로, `plugin-antigravity/`를 Antigravity 플러그인으로 배포한다. 설치하면 바로 쓸 수 있게 필요한 것을 모두 담는다. 설치 명령은 [README](../README.ko.md#설치)에 있고, `msh setup`은 깔린 앱을 찾아 같은 일을 한 번에 한다.
 
 | 들어 있는 것 | 하는 일 | 쓰는 앱 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Claude Code와 Antigravity는 둘 다 플러그인의 `agents/*.md`를 서브에
 | `skills/` | 저장소의 두 그래프 스킬과 부록 |
 | `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | `plugin/`의 사본 (`scripts/plugin-agents.mjs`의 `MIRRORED`) |
 
-설치: `agy plugin install ./plugin-antigravity` (`agy plugin validate ./plugin-antigravity --strict`로 먼저 검사). 앱에서는 Customizations > Marketplace. GitHub 하위 폴더 주소로 바로 설치되는지는 문서에 없다.
+설치: `agy plugin install ./plugin-antigravity` (`agy plugin validate ./plugin-antigravity --strict`로 먼저 검사). 앱에서는 Customizations > Marketplace. `agy` 1.6.5는 README처럼 GitHub 하위 폴더 주소에서도 바로 설치한다. 저장소 전체 주소를 주면 Claude용 `plugin/`까지 설치하니 쓰지 않는다.
 
 마켓플레이스 파일은 저장소 루트에 있다: `.claude-plugin/marketplace.json`(Claude), `.agents/plugins/marketplace.json`(Codex).
 

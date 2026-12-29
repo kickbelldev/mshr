@@ -642,7 +642,7 @@ var require_scan = __commonJS({
 var require_parse = __commonJS({
   "node_modules/.pnpm/picomatch@4.0.7/node_modules/picomatch/lib/parse.js"(exports, module) {
     "use strict";
-    var constants2 = require_constants();
+    var constants3 = require_constants();
     var utils = require_utils();
     var {
       MAX_LENGTH,
@@ -650,7 +650,7 @@ var require_parse = __commonJS({
       REGEX_NON_SPECIAL_CHARS,
       REGEX_SPECIAL_CHARS_BACKREF,
       REPLACEMENTS
-    } = constants2;
+    } = constants3;
     var expandRange = (args, options) => {
       if (typeof options.expandRange === "function") {
         return options.expandRange(...args, options);
@@ -859,7 +859,7 @@ var require_parse = __commonJS({
       if (options.maxExtglobRecursion === false) {
         return { risky: false };
       }
-      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants2.DEFAULT_MAX_EXTGLOB_RECURSION;
+      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants3.DEFAULT_MAX_EXTGLOB_RECURSION;
       const branches = splitTopLevel(body2).map((branch) => branch.trim());
       if (branches.length > 1) {
         if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
@@ -905,8 +905,8 @@ var require_parse = __commonJS({
       const bos = { type: "bos", value: "", output: opts.prepend || "" };
       const tokens = [bos];
       const capture = opts.capture ? "" : "?:";
-      const PLATFORM_CHARS = constants2.globChars(opts.windows);
-      const EXTGLOB_CHARS = constants2.extglobChars(PLATFORM_CHARS);
+      const PLATFORM_CHARS = constants3.globChars(opts.windows);
+      const EXTGLOB_CHARS = constants3.extglobChars(PLATFORM_CHARS);
       const {
         DOT_LITERAL,
         PLUS_LITERAL,
@@ -1602,7 +1602,7 @@ var require_parse = __commonJS({
         NO_DOTS_SLASH,
         STAR,
         START_ANCHOR
-      } = constants2.globChars(opts.windows);
+      } = constants3.globChars(opts.windows);
       const nodot = opts.dot ? NO_DOTS : NO_DOT;
       const slashDot = opts.dot ? NO_DOTS_SLASH : NO_DOT;
       const capture = opts.capture ? "" : "?:";
@@ -1660,7 +1660,7 @@ var require_picomatch = __commonJS({
     var scan = require_scan();
     var parse = require_parse();
     var utils = require_utils();
-    var constants2 = require_constants();
+    var constants3 = require_constants();
     var isObject = (val) => val && typeof val === "object" && !Array.isArray(val);
     var picomatch3 = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
@@ -1788,7 +1788,7 @@ var require_picomatch = __commonJS({
         return /$^/;
       }
     };
-    picomatch3.constants = constants2;
+    picomatch3.constants = constants3;
     module.exports = picomatch3;
   }
 });
@@ -9246,6 +9246,8 @@ function waitBudgetMs(argv) {
   };
   if (command === "run" && values.foreground)
     return 0;
+  if (command === "setup")
+    return 6e5;
   if (command === "wait")
     return own(60);
   if (command === "work")
@@ -16520,7 +16522,7 @@ function stopEarlierWorker(worker) {
 function stopReleasedWork(ids) {
   return `Work on ${ids.join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
 }
-function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
+function clientGuide(name, intro, dispatch5, setup2, wait = clientWaitHint) {
   return [
     intro,
     "",
@@ -16530,7 +16532,7 @@ function clientGuide(name, intro, dispatch5, setup, wait = clientWaitHint) {
     `4. ${wait}`,
     `5. ${clientFinishHint}`,
     "",
-    setup
+    setup2
   ].join("\n");
 }
 var STEP_AGENT_INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The task you receive is the whole job:
@@ -17055,6 +17057,17 @@ function diagnoseGraph(store) {
     removed,
     warnings
   };
+}
+
+// packages/core/dist/plugin-setup.js
+var PLUGIN_REPO = "kickbelldev/mshr";
+var PLUGIN_NAME = "mshr";
+var MARKETPLACE_NAME = "mshr";
+var PLUGIN_ID = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
+function rowsOf(value) {
+  if (!Array.isArray(value) || value.some((row) => row === null || typeof row !== "object"))
+    throw new Error("unexpected list format");
+  return value;
 }
 
 // packages/cli/dist/input.js
@@ -19500,6 +19513,25 @@ import { spawn as spawn2 } from "node:child_process";
 // packages/antigravity/dist/index.js
 import { existsSync as existsSync11 } from "node:fs";
 import { join as join21 } from "node:path";
+
+// packages/antigravity/dist/plugin-setup.js
+var PLUGIN_URL = `https://github.com/${PLUGIN_REPO}/tree/main/plugin-antigravity`;
+var pluginSetup = {
+  app: "Antigravity",
+  command: "agy",
+  places: ["~/.local/bin/agy"],
+  installed(cli) {
+    const row = rowsOf(cli.read(["plugin", "list", "--json"])).find((p) => p.name === PLUGIN_NAME);
+    if (!row)
+      return void 0;
+    return { enabled: row.enabled !== false, ...typeof row.version === "string" ? { version: row.version } : {} };
+  },
+  // 설치와 갱신이 같은 명령이다: 이미 있으면 폴더를 통째로 바꾼다.
+  install: (cli) => cli.run(["plugin", "install", PLUGIN_URL]),
+  enableHint: `agy plugin enable ${PLUGIN_NAME}`
+};
+
+// packages/antigravity/dist/index.js
 var AGENTS = { default: "mshr-step", fast: "mshr-step-fast", deep: "mshr-step-deep" };
 var TIERS = { fast: { model: "flash" }, deep: { model: "pro" } };
 var BUILTIN = "self";
@@ -19564,6 +19596,7 @@ var connector = {
   setupFiles: () => definitions(agentFile),
   // Claude Code도 plugin/agents/*.md를 읽는데 형식(tools 이름 등)이 달라, Antigravity 플러그인은 폴더를 따로 쓴다.
   plugin: { dir: "plugin-antigravity", agents: () => definitions((name) => `${name}.md`) },
+  pluginSetup,
   guide,
   hint: () => invokeHint
 };
@@ -19572,6 +19605,36 @@ var dist_default = connector;
 // packages/claude-code/dist/index.js
 import { existsSync as existsSync12 } from "node:fs";
 import { join as join22 } from "node:path";
+
+// packages/claude-code/dist/plugin-setup.js
+var marketplace = (cli) => rowsOf(cli.read(["plugin", "marketplace", "list", "--json"])).find((m) => m.name === MARKETPLACE_NAME);
+var pluginSetup2 = {
+  app: "Claude Code",
+  command: "claude",
+  places: ["~/.local/bin/claude"],
+  installed(cli) {
+    const row = rowsOf(cli.read(["plugin", "list", "--json"])).find((p) => p.id === PLUGIN_ID && p.scope === "user");
+    if (!row)
+      return void 0;
+    const source = marketplace(cli);
+    const from = source?.repo === PLUGIN_REPO ? void 0 : source?.path ?? source?.url ?? source?.repo;
+    return {
+      enabled: row.enabled !== false,
+      ...typeof row.version === "string" ? { version: row.version } : {},
+      ...typeof from === "string" ? { from } : {}
+    };
+  },
+  install(cli, before) {
+    if (marketplace(cli))
+      cli.run(["plugin", "marketplace", "update", MARKETPLACE_NAME]);
+    else
+      cli.run(["plugin", "marketplace", "add", PLUGIN_REPO]);
+    cli.run(["plugin", before ? "update" : "install", PLUGIN_ID, "--scope", "user"]);
+  },
+  enableHint: `claude plugin enable ${PLUGIN_ID}`
+};
+
+// packages/claude-code/dist/index.js
 var AGENT_NAME = "mshr-step";
 var AGENT_FILE = `.claude/agents/${AGENT_NAME}.md`;
 var PLUGIN_AGENT = `mshr:${AGENT_NAME}`;
@@ -19624,6 +19687,7 @@ var connector2 = {
   dispatch: dispatch2,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
   plugin: { dir: "plugin", agents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }) },
+  pluginSetup: pluginSetup2,
   guide: guide2,
   hint: (n) => n > 1 ? `Call the Agent tool ${n} times in ONE message (one call per task, with its dispatch fields), so the subagents run in parallel.` : "Call the Agent tool with the task's dispatch fields."
 };
@@ -19632,6 +19696,41 @@ var dist_default2 = connector2;
 // packages/codex/dist/index.js
 import { existsSync as existsSync13 } from "node:fs";
 import { join as join23 } from "node:path";
+
+// packages/codex/dist/plugin-setup.js
+function marketplace2(cli) {
+  const list2 = cli.read(["plugin", "marketplace", "list", "--json"]);
+  const row = rowsOf(list2?.marketplaces).find((m) => m.name === MARKETPLACE_NAME);
+  return row && (row.marketplaceSource ?? {});
+}
+var pluginSetup3 = {
+  app: "Codex / ChatGPT desktop",
+  command: "codex",
+  places: ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"],
+  installed(cli) {
+    const list2 = cli.read(["plugin", "list", "--json"]);
+    const row = rowsOf(list2?.installed).find((p) => p.pluginId === PLUGIN_ID);
+    if (!row)
+      return void 0;
+    const from = row.marketplaceSource?.source;
+    return {
+      enabled: row.enabled !== false,
+      ...typeof row.version === "string" ? { version: row.version } : {},
+      ...typeof from === "string" && !from.includes(`github.com/${PLUGIN_REPO}`) ? { from } : {}
+    };
+  },
+  install(cli) {
+    const source = marketplace2(cli);
+    if (!source)
+      cli.run(["plugin", "marketplace", "add", PLUGIN_REPO]);
+    else if (source.sourceType === "git")
+      cli.run(["plugin", "marketplace", "upgrade", MARKETPLACE_NAME]);
+    cli.run(["plugin", "add", PLUGIN_ID]);
+  },
+  enableHint: `set enabled = true under [plugins."${PLUGIN_ID}"] in ~/.codex/config.toml`
+};
+
+// packages/codex/dist/index.js
 var AGENTS2 = { default: "mshr_step", fast: "mshr_step_fast", deep: "mshr_step_deep" };
 var TIERS3 = CLIENT_TIERS.codex;
 var agentFile2 = (name) => `.codex/agents/${name}.toml`;
@@ -19678,6 +19777,7 @@ var connector3 = {
     [agentFile2(AGENTS2.fast)]: toml(AGENTS2.fast, TIERS3.fast.effort),
     [agentFile2(AGENTS2.deep)]: toml(AGENTS2.deep, TIERS3.deep.effort)
   }),
+  pluginSetup: pluginSetup3,
   guide: guide3,
   hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
 };
@@ -20432,10 +20532,10 @@ var sessionOf = (env = process.env) => {
   return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
 };
 var recordPath2 = (session) => join26(DIR(), `${session}.json`);
-function recordCall(session, call, at2 = Date.now()) {
+function recordCall(session, call2, at2 = Date.now()) {
   try {
     mkdirSync7(DIR(), { recursive: true });
-    const rec = { id: `${at2}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at: at2, ...call };
+    const rec = { id: `${at2}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at: at2, ...call2 };
     const file5 = recordPath2(session);
     replaceFile(file5, JSON.stringify(rec) + "\n");
     for (const f of readdirSync5(DIR())) {
@@ -20605,6 +20705,131 @@ function connectT3Workflow(root, replace, out) {
   return 0;
 }
 
+// packages/cli/dist/setup.js
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { accessSync, constants, statSync as statSync12 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { delimiter, join as join28 } from "node:path";
+var COMMAND_TIMEOUT_MS = 18e4;
+var setups = () => Object.values(CONNECTORS).flatMap((c) => c.pluginSetup ? [[c.name, c.pluginSetup]] : []);
+function runnable(path2) {
+  try {
+    accessSync(path2, constants.X_OK);
+    return statSync12(path2).isFile();
+  } catch {
+    return false;
+  }
+}
+function findCommand(setup2) {
+  const onPath = (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir2) => join28(dir2, setup2.command));
+  const places = (setup2.places ?? []).map((p) => p.replace(/^~(?=\/)/, homedir4()));
+  return [...onPath, ...places].find(runnable);
+}
+function call(file5, shown, args) {
+  const r = spawnSync2(file5, args, {
+    encoding: "utf8",
+    timeout: COMMAND_TIMEOUT_MS,
+    stdio: ["ignore", "pipe", "pipe"],
+    // 저장소를 받을 때 로그인 창에서 멈추지 않게 한다.
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
+  });
+  if (r.error || r.status !== 0) {
+    const timedOut = r.error?.code === "ETIMEDOUT";
+    const why = timedOut ? `no answer in ${COMMAND_TIMEOUT_MS / 1e3}s` : r.error?.message ?? (r.stderr.trim() || r.stdout.trim() || `exit ${r.status}`);
+    throw new Error(`${shown} ${args.join(" ")}: ${why}`);
+  }
+  return r.stdout;
+}
+function setUp(client, setup2, dryRun, progress) {
+  const base = { client, app: setup2.app };
+  const file5 = findCommand(setup2);
+  if (!file5)
+    return { ...base, state: "not-found" };
+  const commands2 = [];
+  const cli = {
+    read(args) {
+      const text3 = call(file5, setup2.command, args);
+      try {
+        return JSON.parse(text3);
+      } catch {
+        throw new Error(`${setup2.command} ${args.join(" ")} did not print JSON; update ${setup2.app} and try again`);
+      }
+    },
+    run(args) {
+      const line = [setup2.command, ...args].join(" ");
+      commands2.push(line);
+      if (dryRun)
+        return;
+      progress(`$ ${line}`);
+      call(file5, setup2.command, args);
+    }
+  };
+  try {
+    const before = setup2.installed(cli);
+    if (before && !before.enabled)
+      return { ...base, ...before, state: "off" };
+    setup2.install(cli, before);
+    if (dryRun)
+      return { ...base, state: "dry-run", commands: commands2 };
+    const after = setup2.installed(cli);
+    if (!after)
+      throw new Error(`${setup2.app} accepted the commands but does not list the plugin`);
+    const { version, from } = after;
+    const state = !before ? "installed" : before.version === version ? "current" : "updated";
+    return { ...base, state, ...version ? { version } : {}, ...from ? { from } : {} };
+  } catch (e) {
+    return { ...base, state: "failed", reason: e.message };
+  }
+}
+function render(r, setup2) {
+  const detail = `${r.version ? ` ${r.version}` : ""}${r.from ? ` (from ${r.from})` : ""}`;
+  switch (r.state) {
+    case "installed":
+      return `${r.app}: installed mshr${detail}`;
+    case "updated":
+      return `${r.app}: updated mshr to${detail}`;
+    case "current":
+      return `${r.app}: mshr${detail} is already up to date`;
+    case "off":
+      return `${r.app}: mshr${detail} is installed but turned off, so it was left alone. To turn it on: ${setup2.enableHint}`;
+    case "not-found":
+      return `${r.app}: skipped, no ${setup2.command} command found`;
+    case "failed":
+      return `${r.app}: failed
+  ${r.reason.replaceAll("\n", "\n  ")}`;
+    case "dry-run":
+      return [`${r.app}: would run`, ...r.commands.map((c) => `  ${c}`)].join("\n");
+  }
+}
+function setup(names, opts, out) {
+  const all = setups();
+  const known = all.map(([name]) => name).join(", ");
+  for (const name of names) {
+    let connector5;
+    try {
+      connector5 = connectorFor(name);
+    } catch (e) {
+      throw new UsageError(e.message);
+    }
+    if (!connector5.pluginSetup)
+      throw new UsageError(`${name} has no plugin to install (${mshCommand(`connect ${name}`)} shows how to use it). Plugins: ${known}`);
+  }
+  const targets = names.length ? all.filter(([name]) => names.includes(name)) : all;
+  const progress = opts.json ? () => {
+  } : (line) => console.error(line);
+  const done = targets.map(([name, s]) => ({ setup: s, result: setUp(name, s, opts.dryRun, progress) }));
+  const results = done.map((d) => d.result);
+  const found = results.some((r) => r.state !== "not-found");
+  const lines = done.map((d) => render(d.result, d.setup));
+  if (!found)
+    lines.push("", `No supported app was found on this computer. For another agent, add the instructions to its rules file: ${mshCommand("skill")} >> AGENTS.md`);
+  else if (results.some((r) => r.state === "installed" || r.state === "updated"))
+    lines.push("", "Restart the app or open a new conversation to load the plugin.");
+  out(lines.join("\n"), { results });
+  const failed = results.some((r) => r.state === "failed" || names.length > 0 && r.state === "not-found");
+  return failed || !found ? 1 : 0;
+}
+
 // packages/cli/dist/commands-talk.js
 import { setTimeout as sleep5 } from "node:timers/promises";
 var body = ({ rest, fileText }) => (fileText() ?? rest.slice(1).join(" ")).trim();
@@ -20730,7 +20955,7 @@ var talkCommandHandlers = {
 // packages/cli/dist/members.js
 import { chmodSync, mkdirSync as mkdirSync9, writeFileSync as writeFileSync11 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { basename as basename6, delimiter, dirname as dirname8, join as join28, resolve as resolve12 } from "node:path";
+import { basename as basename6, delimiter as delimiter2, dirname as dirname8, join as join29, resolve as resolve12 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -21209,7 +21434,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve12(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join28(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join29(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync11(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -21285,13 +21510,13 @@ function orgView(store) {
     lines.push("signals:", ...signals.map((s) => `  ! ${describeSignal(s)}`));
   return { text: lines.join("\n"), data: { teams: graph.teams ?? {}, members: view, signals } };
 }
-var mshOnPath = (store) => ({ PATH: `${mshShimDir(store)}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}` });
+var mshOnPath = (store) => ({ PATH: `${mshShimDir(store)}${delimiter2}${process.env.PATH ?? "/usr/bin:/bin"}` });
 function mshShimDir(store) {
-  const dir2 = join28(store.dir, "bin");
+  const dir2 = join29(store.dir, "bin");
   mkdirSync9(dir2, { recursive: true });
   const self = fileURLToPath3(import.meta.url);
-  const cli = basename6(self) === "members.js" ? join28(dirname8(self), "index.js") : self;
-  const shim = join28(dir2, "msh");
+  const cli = basename6(self) === "members.js" ? join29(dirname8(self), "index.js") : self;
+  const shim = join29(dir2, "msh");
   writeFileSync11(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -21624,14 +21849,14 @@ function renderDoctor(r) {
     lines.push(`${w2.node ? "[" + w2.node + "] " : ""}${w2.message}`);
   return lines.join("\n");
 }
-function inspect2(read, render) {
+function inspect2(read, render2) {
   return ({ command, rest, requireStore: requireStore2, out, json }) => {
     if (rest.length)
       throw new UsageError(`usage: ${mshCommand(command)} [--json]`);
     const report2 = read(requireStore2());
     if (!report2)
       throw new UsageError(`no graph: ${mshCommand("plan")} first`);
-    out(json ? "" : render(report2), report2);
+    out(json ? "" : render2(report2), report2);
     return 0;
   };
 }
@@ -21643,8 +21868,8 @@ var inspectionCommands = {
 // packages/cli/dist/commands-graph.js
 import { spawn as spawn3 } from "node:child_process";
 import { readFileSync as readFileSync23, writeFileSync as writeFileSync12 } from "node:fs";
-import { constants } from "node:os";
-import { join as join29, relative as relative4, resolve as resolve14 } from "node:path";
+import { constants as constants2 } from "node:os";
+import { join as join30, relative as relative4, resolve as resolve14 } from "node:path";
 var import_yaml3 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -21874,9 +22099,12 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (--kept also removes refs/mshr/kept/*, the saved unapplied work)
 
 Setup
+  msh setup [client]... [--dry-run]   once per computer: install or update the mshr plugin in the apps found here
+                               (Claude Code, Codex / ChatGPT desktop, Antigravity). A plugin you turned off stays off
   msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
                                references: teams, clients, node-fields, dynamic-work, runners, graph-state
-  msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
+                               hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
@@ -22274,7 +22502,7 @@ This address lets whoever opens it answer as the user, so give it only to the us
       process.stdout.write(html);
       return 0;
     }
-    const file5 = resolve14(values.out ?? join29(store.dir, "map.html"));
+    const file5 = resolve14(values.out ?? join30(store.dir, "map.html"));
     writeFileSync12(file5, html);
     if (values.open)
       openFile(file5);
@@ -22358,7 +22586,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
   }
 };
 var SERVE_IDLE_MS = 60 * 60 * 1e3;
-var signalExit = (signal) => 128 + constants.signals[signal];
+var signalExit = (signal) => 128 + constants2.signals[signal];
 function gcText(r, store, opts) {
   const parts = [
     [r.cacheRemoved.length, "cache entry", "cache entries"],
@@ -22482,8 +22710,8 @@ async function main(argv) {
     throw new UsageError("--strict requires plan or run --foreground");
   if (values.timeout !== void 0 && (!Number.isFinite(Number(values.timeout)) || Number(values.timeout) < 0))
     throw new UsageError("--timeout must be a non-negative number of seconds");
-  if (values["dry-run"] && command !== "patch" && command !== "gc")
-    throw new UsageError("--dry-run requires patch or gc");
+  if (values["dry-run"] && command !== "patch" && command !== "gc" && command !== "setup")
+    throw new UsageError("--dry-run requires patch, gc or setup");
   if (values.rerun !== void 0 && command !== "impact")
     throw new UsageError("--rerun requires impact");
   graphName();
@@ -22501,13 +22729,15 @@ async function main(argv) {
     }
     case "last": {
       const session = sessionOf();
-      const call = session ? lastCall(session) ?? null : null;
+      const call2 = session ? lastCall(session) ?? null : null;
       const project = recentFor(process.cwd()) ?? null;
-      out([call ? `last call: msh ${call.command} in ${call.dir}${call.graph ? ` (-g ${call.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call, project, file: session ? recordPath2(session) : null });
+      out([call2 ? `last call: msh ${call2.command} in ${call2.dir}${call2.graph ? ` (-g ${call2.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call: call2, project, file: session ? recordPath2(session) : null });
       return 0;
     }
     case "connect":
       return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
+    case "setup":
+      return setup(rest, { dryRun: values["dry-run"] === true, json: values.json === true }, out);
     case "skill": {
       const path2 = skillPath(rest[0]);
       if (values.path)

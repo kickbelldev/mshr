@@ -101,9 +101,12 @@ Org (teams own features; members are interactive agent sessions in a team, with 
                                (--kept also removes refs/mshr/kept/*, the saved unapplied work)
 
 Setup
+  msh setup [client]... [--dry-run]   once per computer: install or update the mshr plugin in the apps found here
+                               (Claude Code, Codex / ChatGPT desktop, Antigravity). A plugin you turned off stays off
   msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
                                references: teams, clients, node-fields, dynamic-work, runners, graph-state
-  msh connect [${CLIENT_NAMES}] [--replace]   install the client's subagent definitions and print how to hand nodes to them
+  msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
+                               hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there

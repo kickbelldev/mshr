@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { pluginSetup } from "./plugin-setup.js";
 
 /**
  * Codex 커넥터: agent 노드를 Codex 서브에이전트로 처리한다. 서브에이전트는 Codex 앱과 CLI(/subagents)에 스레드로 보이고,
@@ -67,6 +68,7 @@ const connector: ClientConnector = {
     [agentFile(AGENTS.fast)]: toml(AGENTS.fast, TIERS.fast.effort),
     [agentFile(AGENTS.deep)]: toml(AGENTS.deep, TIERS.deep.effort),
   }),
+  pluginSetup,
   guide,
   hint: (n) =>
     n > 1

@@ -128,3 +128,4 @@ export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoic
 export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientWaitHint, clientWorking, parseSubagent, pickSubagent, stopEarlierWorker, stopReleasedWork, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
 export { resumeGraph, type ResumeReport } from "./resume.js";
 export { diagnoseGraph, type DoctorReport } from "./doctor.js";
+export { MARKETPLACE_NAME, PLUGIN_ID, PLUGIN_NAME, PLUGIN_REPO, rowsOf, type AppCli, type InstalledPlugin, type PluginSetup } from "./plugin-setup.js";

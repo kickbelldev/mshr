@@ -2,7 +2,7 @@
 
 English · [한국어](plugins.ko.md)
 
-mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, and `plugin-antigravity/` as the Antigravity plugin. Each contains everything it needs, so it works as soon as you install it. For the install commands, see the [README](../README.md#install).
+mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, and `plugin-antigravity/` as the Antigravity plugin. Each contains everything it needs, so it works as soon as you install it. For the install commands, see the [README](../README.md#install). `msh setup` finds the apps on your computer and does the same for all of them at once.
 
 | Contents | What it does | Used by |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Claude Code and Antigravity both read a plugin's `agents/*.md` as subagents, but
 | `skills/` | The repository's two graph skills and their references |
 | `lib/msh.mjs`, `bin/msh`, `assets/icon.png` | Copies from `plugin/` (`MIRRORED` in `scripts/plugin-agents.mjs`) |
 
-To install it, run `agy plugin install ./plugin-antigravity`. You can check it first with `agy plugin validate ./plugin-antigravity --strict`. In the app, go to Customizations > Marketplace. Antigravity's documentation doesn't say whether you can install directly from the address of a GitHub subfolder.
+To install it, run `agy plugin install ./plugin-antigravity`. You can check it first with `agy plugin validate ./plugin-antigravity --strict`. In the app, go to Customizations > Marketplace. `agy` 1.6.5 also installs directly from the address of the GitHub subfolder, as in the README. Don't give it the address of the whole repository: it then installs `plugin/`, which is for Claude, as well.
 
 The marketplace files are at the root of the repository: `.claude-plugin/marketplace.json` for Claude and `.agents/plugins/marketplace.json` for Codex.
 

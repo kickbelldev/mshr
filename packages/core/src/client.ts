@@ -7,6 +7,7 @@ import { awaitsAnswer } from "./message-log.js";
 import { resultFile, writeUpstream } from "./engine.js";
 import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
+import type { PluginSetup } from "./plugin-setup.js";
 import { buildPrompt, routeOf } from "./runners.js";
 import type { TimedEvent } from "./events.js";
 import { eventsSincePlan } from "./plan.js";
@@ -44,6 +45,8 @@ export interface ClientConnector {
    * 플러그인을 등록한 세션에서 리드가 --subagent로 고를 수 있다.
    */
   readonly plugin?: PluginFolder;
+  /** msh setup이 이 앱에 mshr 플러그인을 설치하는 법. 플러그인을 설치할 앱이 따로 없는 커넥터(T3 Code)에는 없다. */
+  readonly pluginSetup?: PluginSetup;
   /** 리드가 이 클라이언트에서 노드를 넘기는 방법 (msh connect가 보여 준다). */
   readonly guide: string;
   /** msh next --all 결과에 붙는 한 줄: 지금 받은 작업들을 어떻게 넘길지 (n: 작업 수). */
