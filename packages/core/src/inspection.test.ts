@@ -29,7 +29,7 @@ afterEach(() => {
 
 it("isolates ordinary commands while preserving overrides, data files and headless context", async () => {
   vi.stubEnv("MSHR_GRAPH", "outer");
-  vi.stubEnv("MSHR_ROOT", root);
+  vi.stubEnv("MSHR_ROOT", join(root, "outer"));
   const echo = 'printf "%s/%s/%s" "$MSHR_GRAPH" "$MSHR_ROOT" "$MSHR_NODE"';
   store.append({ type: "plan", graph: {
     version: 1, runners: { inspect: { command: echo } },
@@ -44,7 +44,7 @@ it("isolates ordinary commands while preserving overrides, data files and headle
   expect(nodes.get("plain")).toMatchObject({ status: "succeeded", result: 42, summary: "exit 0\n//plain" });
   expect(nodes.get("explicit")?.summary).toBe("exit 0\ninner/local/explicit");
   // 물려받은 값이 아니라 지금 도는 그래프: 말하는 명령(msh ask)이 이것으로 대상을 찾는다.
-  expect(nodes.get("agent")?.summary).toContain(`main/${root}/agent`);
+  expect(nodes.get("agent")?.summary).toContain(`main/${store.root}/agent`);
   expect(process.env.MSHR_GRAPH).toBe("outer");
 });
 
