@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -12,7 +12,10 @@ beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "mshr-projects-")));
   vi.stubEnv("MSHR_STATE_DIR", join(dir, "state"));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 it("keeps a name and several folders, and leaves the folders alone", () => {
   expect(listProjects()).toEqual([]);

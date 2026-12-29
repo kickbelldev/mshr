@@ -122,13 +122,15 @@ impl Desk {
                 .child(if group.wide { "Show less".to_string() } else { format!("{} more", group.more) })
                 .on_click(cx.listener(move |this, _, _, _| this.send(Command::More { id: id.clone() })))
         });
+        // 답을 기다리는 일은 맨 위에 따로 모인다.
+        let empty = group.works.is_empty() && group.more == 0 && !works.groups.iter().any(|other| other.works.iter().any(|work| work.project == group.id));
         div()
             .flex()
             .flex_col()
             .gap(px(2.))
             .child(head)
             .children(group.works.iter().map(|work| self.work(work, works, theme, cx)))
-            .when(group.works.is_empty() && group.more == 0, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child("Nothing here yet")))
+            .when(empty, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child("Nothing here yet")))
             .children(more)
     }
 

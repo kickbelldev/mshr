@@ -6,6 +6,7 @@
 - If a worker was killed, the next `msh run` ends the commands it left behind before starting them again; `msh stop` ends them without starting anything. On Windows leftover commands are not tracked.
 - `msh plan` replaces the whole graph and is refused while a run is in progress; use the edit commands then. Planning a graph from a different file than the current one is refused unless you pass `--replace`.
 - Several graphs side by side (e.g. the project's build graph plus a graph for one task): `msh plan graphs/task.yaml -g task`, then `msh -g task <command>` or `export MSHR_GRAPH=task`. Each named graph has its own state, cache and members.
+- A graph named `@<id>` was started in the mshr desktop app. Its state is in `~/.local/state/mshr/works/<id>/`, not in `.mshr/`, and `msh -g @<id>` works from any folder.
 - `msh -C <dir> <command>` targets the project at `<dir>`, ignoring inherited `MSHR_ROOT`/`MSHR_GRAPH` from the environment.
 - `msh <command> --help` shows just that command's usage.
 - Edit commands change the loaded graph, not your YAML file. `msh export <file>` writes the current graph back when you want to keep the edits.

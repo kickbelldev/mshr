@@ -75,7 +75,7 @@ nodes:
 | `approve` | 사용자에게 물을 말. 있으면 승인 노드. 사용자가 답할 때까지 아래 노드가 기다린다. 2절 사용자 승인 참고. |
 | `needs` | 의존 노드 id 목록. 모두 성공해야 준비 상태가 된다. |
 | `inputs` | 캐시 키에 들어갈 파일 glob 목록. run 노드는 이것을 선언해야(빈 목록 포함) 캐시된다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으므로 항상 실행한다. |
-| `cwd`, `env` | 일반 run은 부모의 MSHR_ROOT·MSHR_GRAPH를 제거한 뒤 명시한 env, 실행별 MSHR_NODE·MSHR_RESULT·MSHR_UPSTREAM 순으로 적용한다. 헤드리스 에이전트는 그래프 환경을 유지한다. 이 변경 전의 run 캐시는 runEnv로 구별한다. |
+| `cwd`, `env` | 일반 run은 부모의 MSHR_ROOT·MSHR_GRAPH·MSHR_DIR을 제거한 뒤 명시한 env, 실행별 MSHR_NODE·MSHR_RESULT·MSHR_UPSTREAM 순으로 적용한다. 헤드리스 에이전트는 그래프 환경을 유지한다. 이 변경 전의 run 캐시는 runEnv로 구별한다. |
 | `timeout` | run 노드 제한 시간(초). |
 | `fingerprint` | 출력 해시 방식. `log`(기본): 종료 코드 + 전체 출력. `exit`: 종료 코드만. 실행 시간이 찍히는 테스트처럼 출력이 매번 달라지는 명령용. 출력을 읽는 하위 agent 노드 앞에서는 쓰지 않는다(`msh plan`이 경고한다). |
 | `envInputs` | 결과에 영향을 주는 바깥 환경 변수의 이름 목록. 아래 5절 캐시 참고. |
@@ -255,7 +255,9 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
-| 앱에서 맡긴 요청 | 그래프 이름 (`ask-…`) | `packages/desktop/bridge/requests.ts` (`Requests`) | `start` | `list` | `say`, `wake`, `begin`, `stop`, `settle`(끝난 때의 폴더 내용) | | 데스크톱 앱 |
+| 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `core/projects.ts` | `saveProject` | `listProjects`, 폴더로 `projectsOf`, 그래프로 `projectOfGraph` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
+| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `core/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `moveWork`(다른 프로젝트로) | | `Store`(기록의 자리), 데스크톱 앱 |
+| 작업의 리드 | 작업 id | `packages/desktop/bridge/requests.ts` (`Requests`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
 
@@ -337,7 +339,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 헤드리스 러너 (구현됨)
 
-agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 셸 명령은 아래 소통용 msh 명령만 허용, 모델 환경 변수 반영), `codex`(`codex exec --sandbox workspace-write`, 프로젝트의 `.mshr`에도 쓰기 허용, 모델·추론 강도 환경 변수 반영)이고, 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 에이전트의 답이 요약이 되고(길면 핵심인 첫 줄과 마지막 줄들), `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너의 로그와 종료 코드는 `agent-output.ts`만 해석한다. 답은 `claude`면 결과 JSON, `codex`면 진행 기록 뒤의 마지막 답에서 읽고, 그 밖의 러너는 출력 전체를 답으로 본다. `claude`의 결과 JSON이 오류를 알리면 종료 코드와 상관없이 그 이유가 요약의 첫 줄(`agent error: ...`)이 된다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
+agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh가 헤드리스 에이전트 CLI를 띄워 병렬로 실행한다. 프리셋은 `claude`(`claude -p --output-format json --permission-mode acceptEdits`, 셸 명령은 아래 소통용 msh 명령만 허용, 모델 환경 변수 반영), `codex`(`codex exec --sandbox workspace-write`, 프로젝트의 `.mshr`에도 쓰기 허용, 모델·추론 강도 환경 변수 반영)이고, 기록이 저장소 밖에 있는 작업(`@<id>`)이면 둘 다 그 폴더(`MSHR_DIR`)를 열어 준다. 폴더를 여는 것은 하는 일을 바꾸지 않아 캐시 키에는 넣지 않는다. 그래프의 `runners`에서 명령을 덮어쓰거나 새로 정의한다. 프롬프트(지시문, 상위 요약, 재시도 피드백)는 stdin과 `MSHR_PROMPT_FILE`로 전달한다. 에이전트의 답이 요약이 되고(길면 핵심인 첫 줄과 마지막 줄들), `FAILED:` 줄이나 0이 아닌 종료 코드는 실패다. 러너의 로그와 종료 코드는 `agent-output.ts`만 해석한다. 답은 `claude`면 결과 JSON, `codex`면 진행 기록 뒤의 마지막 답에서 읽고, 그 밖의 러너는 출력 전체를 답으로 본다. `claude`의 결과 JSON이 오류를 알리면 종료 코드와 상관없이 그 이유가 요약의 첫 줄(`agent error: ...`)이 된다. 러너별 동시 실행 상한(`max`, 기본 3). `msh rerun <id> --note "..."`는 다음 시도의 프롬프트에 피드백을 붙인다.
 
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
@@ -358,7 +360,7 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 - **Claude Code에는 링크를 둔다.** Codex(0.180)는 저장소와 개인의 `.agents/skills`를 읽는다. Claude Code(2.1.358)는 읽지 않지만 `.claude/skills` 안의 폴더 링크는 따라간다. 그래서 `.claude/skills/<이름>`을 원본으로 가는 상대 경로 링크로 만든다. Antigravity는 저장소의 `.agents/skills`를 읽는다. 개인 자리를 읽는지는 아직 실제 앱으로 확인하지 못했다.
 - **프로젝트의 스킬은 저장소에 링크하지 않는다.** 이 컴퓨터에서만 맞는 링크가 저장소마다 Git의 변경으로 나타나기 때문이다. 그래서 mshr로 맡긴 일에서만 쓰이고, 사용자가 터미널에서 직접 띄운 에이전트에게는 보이지 않는다. 개인이나 플러그인의 스킬을 프로젝트에 넣으면 사본을 만들지 않고 `<프로젝트>/skills.json`에 이름만 적는다.
 - **플러그인과 claude.ai 계정의 스킬은 옮기지 않는다.** 그 앱이 갱신하기 때문이다. `플러그인:스킬`이라는 이름으로 작업에 줄 수는 있다. 플러그인의 훅, MCP 서버, 에이전트 정의는 쓰지 않는다.
-- 같은 이름이 여러 곳에 있으면 가까운 것을 쓴다: 저장소, 프로젝트, 같은 프로젝트의 다른 저장소, 개인 순이다.
+- 같은 이름이 여러 곳에 있으면 가까운 것을 쓴다: 저장소, 프로젝트, 같은 프로젝트의 다른 저장소, 개인 순이다. 한 폴더가 여러 프로젝트에 들어 있으면 작업이 속한 프로젝트를 먼저 본다.
 
 **모으기** (`msh skills gather`)
 
@@ -368,7 +370,7 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 
 **새 스킬**
 
-- 사용자가 앱에서 직접 쓰거나 에이전트에게 시킨다. 에이전트가 쓴 것은 `<프로젝트 폴더>/.mshr/skill-drafts/<이름>/`에 초안으로 있고, 사용자가 읽고 저장하기 전에는 어느 에이전트에게도 보이지 않는다.
+- 사용자가 앱에서 직접 쓰거나 에이전트에게 시킨다. 에이전트가 쓴 것은 `<일하는 폴더>/.mshr/skill-drafts/<이름>/`에 초안으로 있고, 사용자가 읽고 저장하기 전에는 어느 에이전트에게도 보이지 않는다.
 - 헤드리스 작업과 데스크톱 앱의 리드에게서는 `--accept`를 받지 않는다. 사용자가 모르고 스킬이 바뀌는 것을 막는 확인이다. 셸을 마음대로 쓰는 에이전트까지 막는 경계는 아니다.
 
 **작업에 건네기**
@@ -520,6 +522,25 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
 ```
 
 DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다. 사용자별 최근 프로젝트와 세션 추적 기록은 `$MSHR_STATE_DIR`(없으면 `$XDG_STATE_HOME/mshr`, 기본 `~/.local/state/mshr/`) 아래의 `projects.json`, `sessions/<session>.json`에 저장한다.
+
+### 프로젝트와 작업
+
+데스크톱 앱은 일을 프로젝트 > 작업(지도 하나) > 태스크(노드)로 나눈다. 프로젝트와 작업은 상태 폴더에 나란히 있고, 저장소에는 아무것도 적지 않는다. 저장소의 `.mshr/`에 있는 그래프는 그대로 두고 함께 보인다.
+
+```
+<상태 폴더>/
+  projects/<id>/project.json   이름, 등록한 폴더, 만든 시각
+  projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
+  works/<id>/work.json         속한 프로젝트, 일하는 폴더, 맡긴 말과 시각
+  works/<id>/lead.json(l)      리드 에이전트와 그 기록
+  works/<id>/graph.yaml        리드가 쓴 그래프
+  works/<id>/events.jsonl …    `.mshr/` 안과 같은 모양의 기록
+```
+
+- **소속은 `work.json`의 `project` 하나다.** 프로젝트는 자기 작업을 적지 않고, 도는 에이전트에게 프로젝트를 정해 넘기지도 않는다. 그래서 도는 중에도 이 값만 바꾸면 옮겨진다. 값이 없거나 그 프로젝트가 지워졌으면 일하는 폴더를 등록한 프로젝트로 본다. 연결된 worktree는 본 폴더를 등록한 프로젝트에 속한다.
+- **작업은 그래프 이름 `@<id>`로 부른다.** `Store`가 이 이름을 `works/<id>/`로 푼다. 어디서 부르든 그 작업의 첫 폴더에서 일하므로 `msh -g @<id>`에는 `-C`가 필요 없다. 잠금은 둘로 나뉜다: 그래프 잠금은 작업의 폴더에, 본 트리 잠금은 저장소의 `.mshr/`에 있어 같은 저장소의 다른 그래프와 함께 쓴다.
+- **일하는 폴더(`root`)와 기록의 폴더(`dir`)가 다르다.** 기록의 경로는 늘 `Store.dir`에서 만든다. 헤드리스 에이전트는 이 폴더를 `MSHR_DIR`로 받는다.
+- **앱 밖에서 만든 지도는 옮기지 않고 가리킨다.** 다른 프로젝트로 옮기거나 앱에서 이어 할 때만 `graph: { root, name }`을 적은 작업을 만든다. 터미널에서 돌리던 에이전트는 같은 자리를 계속 쓴다.
 
 ### 계획 교체와 워커 실행
 
