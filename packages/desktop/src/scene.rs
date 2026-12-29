@@ -1,5 +1,7 @@
 //! 다리(bridge/scene.ts)가 보내는 화면 한 장. 모양은 그쪽의 `Scene`과 짝이다.
 
+use std::sync::Arc;
+
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 
@@ -304,7 +306,9 @@ pub struct Request {
     pub key: SharedString,
     pub talk: Vec<Talk>,
     pub agent: Mark,
+    /// 아래쪽 칸에 보일 한 줄과, 나눈 말이 다 보일 때 그 끝에 적을 지금 하는 일
     pub line: SharedString,
+    pub doing: Option<SharedString>,
     pub working: bool,
     pub failed: bool,
     pub action: Option<LeadAction>,
@@ -513,6 +517,86 @@ pub struct Replied {
     pub note: SharedString,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    Added,
+    Deleted,
+    Changed,
+    Renamed,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Changed {
+    pub path: SharedString,
+    pub name: SharedString,
+    pub dir: SharedString,
+    pub from: Option<SharedString>,
+    pub how: How,
+    pub added: usize,
+    pub removed: usize,
+    /// 많이 바뀌어 펼칠 때 읽는 파일
+    #[serde(default)]
+    pub large: bool,
+}
+
+/// 코드에서 무엇인지. 색을 고르는 데 쓴다.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Token {
+    Keyword,
+    String,
+    Comment,
+    Number,
+    Name,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Piece {
+    pub text: SharedString,
+    pub look: Option<Token>,
+    /// 바뀐 줄 안에서 바뀐 단어
+    #[serde(default)]
+    pub mark: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PartKind {
+    Same,
+    Fold,
+    Changed,
+    Added,
+    Removed,
+}
+
+/// 전과 후의 같은 자리. 각각 (시작하는 줄, 줄 수).
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Part {
+    pub kind: PartKind,
+    pub old: (usize, usize),
+    pub now: (usize, usize),
+}
+
+/// 한 파일의 전과 후 (bridge/changes.ts의 `Sheet`). note: 줄로 보일 수 없거나 다 보이지 않는 까닭.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Sheet {
+    pub path: SharedString,
+    pub old: Vec<Vec<Piece>>,
+    pub now: Vec<Vec<Piece>>,
+    pub parts: Vec<Part>,
+    pub note: Option<SharedString>,
+}
+
+/// 보고 있는 일이 바꾼 파일 (bridge/changes.ts의 `Changes`). 코드는 파일마다 따로 온다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Changes {
+    pub root: SharedString,
+    pub added: usize,
+    pub removed: usize,
+    pub files: Vec<Changed>,
+}
+
 /// 다리가 앱에 보내는 한 줄.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -521,6 +605,8 @@ pub enum Output {
     Desk(Works),
     Replied(Replied),
     Started(Started),
+    Changes(Option<Changes>),
+    Sheet(Arc<Sheet>),
     Reading(Reading),
     Gathering(Gathering),
     Shelved(Shelved),
@@ -544,11 +630,22 @@ pub enum Command {
     Discard { key: SharedString },
     Pick { project: SharedString, name: SharedString, on: bool },
     Begin,
-    Say { text: String },
+    Say { text: String, notes: Vec<Remark> },
     Resume,
     Stop,
+    Unfold { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
+}
+
+/// 코드의 한 줄에 단 말 (bridge/changes.ts의 `Remark`). old: 바뀌기 전의 줄인가. line은 1부터 센다.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Remark {
+    pub path: SharedString,
+    pub old: bool,
+    pub line: usize,
+    pub quote: String,
+    pub text: String,
 }
 
 /// 모아 볼 스킬. keep: 내용이 서로 다를 때 남길 자리.
@@ -598,6 +695,16 @@ mod tests {
         let names = |folder: Option<SharedString>| shelf.usable(folder.as_ref()).iter().map(|skill| skill.name.to_string()).collect::<Vec<_>>();
         assert_eq!(names(None), ["pdf", "cut"]);
         assert_eq!(names(Some("/tmp/home/dev/web".into())), ["brand", "pdf", "weave", "cut"]);
+    }
+
+    #[test]
+    fn reads_the_changes_the_bridge_writes() {
+        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap();
+        let [Output::Changes(Some(changes)), Output::Sheet(sheet)] = lines.as_slice() else { panic!() };
+        assert_eq!(changes.files.iter().map(|file| file.how).collect::<Vec<_>>(), [How::Changed, How::Added, How::Renamed]);
+        assert_eq!(sheet.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count(), 2);
+        assert!(sheet.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
+        assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));
     }
 
     #[test]

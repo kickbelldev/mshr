@@ -15,6 +15,7 @@
     "@mshr/ui": "workspace:*"
   },
   "devDependencies": {
+    "lowlight": "^3.3.0",
     "marked": "^18.4.4",
     "preact": "^10.29.8"
   },

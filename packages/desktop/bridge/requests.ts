@@ -11,6 +11,7 @@ import { accessSync, appendFileSync, chmodSync, closeSync, constants, mkdirSync,
 import { delimiter, join } from "node:path";
 import { findSkill, physical, processStart, projectRoot, replaceFile, stateHome } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
+import { treeOf } from "./changes.js";
 
 interface Record_ {
   /** 그래프 이름이자 파일 이름 */
@@ -26,6 +27,9 @@ interface Record_ {
   later?: string[];
   /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
   review?: boolean;
+  /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더 내용(changes.ts의 treeOf). 도는 동안에는 end가 없다. */
+  base?: string;
+  end?: string;
   /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */
   skills?: string[];
   /** 새 스킬을 써 달라는 요청. 그래프를 만들지 않고 초안 하나를 쓴다. */
@@ -268,9 +272,23 @@ export class Requests {
     const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/\D/g, "");
     const name = `ask-${stamp}-${randomUUID().slice(0, 4)}`;
     // msh와 같은 규칙으로 프로젝트를 정한다: 하위 폴더를 골라도 그 프로젝트의 그래프가 된다.
-    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}) };
+    const root = projectRoot(cwd) ?? physical(cwd);
+    const record: Record_ = { name, cwd: root, agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}), base: await treeOf(root, await this.env) };
     await this.launch(record, begin(record), { said: text });
     return { cwd: record.cwd, graph: name };
+  }
+
+  /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
+  async settle(name: string): Promise<void> {
+    const resting = () => {
+      const record = this.record(name);
+      return record?.base && !record.end && !this.running(record) ? record : undefined;
+    };
+    const cwd = resting()?.cwd;
+    const end = cwd && await treeOf(cwd, await this.env);
+    // 읽는 동안 다시 시작했을 수 있다.
+    const record = end && resting();
+    if (record) this.save({ ...record, end });
   }
 
   /** 멈춘 리드를 이어서 돌린다. 돌고 있으면 msh로 알게 되므로 그대로 둔다. 앱에서 맡긴 일이 아니면 false. */
@@ -326,7 +344,7 @@ export class Requests {
   private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean }): Promise<void> {
     this.launching.add(record.name);
     try {
-      await this.spawn(record, prompt, how);
+      await this.spawn({ ...record, end: undefined }, prompt, how);
     } finally {
       this.launching.delete(record.name);
     }

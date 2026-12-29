@@ -12,20 +12,25 @@ macro_rules! chord {
 mod app;
 mod ask;
 mod bridge;
+mod chat;
+mod code;
 mod compose;
+mod diff;
 mod dock;
 mod graph;
 mod input;
+mod notes;
 mod panel;
 mod parts;
 mod scene;
 mod skills;
+mod tabs;
 mod theme;
 mod works;
 
 use gpui::{App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange]);
 
 fn main() {
     let project = std::env::args_os().nth(1).map(Into::into);
@@ -37,6 +42,11 @@ fn main() {
             KeyBinding::new(chord!("w"), CloseWindow, None),
             KeyBinding::new(chord!("n"), NewRequest, None),
             KeyBinding::new(chord!("r"), Refresh, None),
+            KeyBinding::new(chord!("1"), ShowMap, None),
+            KeyBinding::new(chord!("2"), ShowCode, None),
+            KeyBinding::new(chord!("3"), ShowChat, None),
+            KeyBinding::new("f7", NextChange, None),
+            KeyBinding::new("shift-f7", PreviousChange, None),
             KeyBinding::new(chord!("="), ZoomIn, None),
             KeyBinding::new(chord!("-"), ZoomOut, None),
             KeyBinding::new(chord!("0"), ResetZoom, None),
@@ -48,6 +58,13 @@ fn main() {
             Menu::new("mshr").items([MenuItem::action("Quit mshr", Quit)]),
             Menu::new("File").items([MenuItem::action("New Request", NewRequest)]),
             Menu::new("View").items([
+                MenuItem::action("Map", ShowMap),
+                MenuItem::action("Code", ShowCode),
+                MenuItem::action("Chat", ShowChat),
+                MenuItem::separator(),
+                MenuItem::action("Next Change", NextChange),
+                MenuItem::action("Previous Change", PreviousChange),
+                MenuItem::separator(),
                 MenuItem::action("Refresh", Refresh),
                 MenuItem::separator(),
                 MenuItem::action("Zoom In", ZoomIn),
