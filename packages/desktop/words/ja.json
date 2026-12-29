@@ -137,7 +137,8 @@
     "Edit project": "プロジェクトを編集",
     "Leave it empty to call it {name}.": "空欄にすると {name} という名前になります。",
     "Repositories and folders": "リポジトリとフォルダ",
-    "One request can work in all of them.": "1 つの作業でこれらすべてを変更できます。",
+    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "1 つの作業でこれらすべてを変更できます。準備コマンドは、そのフォルダーのコピーを新しく作るたびに、エージェントが始める前に実行されます。",
+    "Setup command, such as pnpm install": "準備コマンド (例: pnpm install)",
 
     "Find a skill": "スキルを探す",
     "Use when writing release notes for this app": "このアプリのリリースノートを書くときに使う",
@@ -414,6 +415,9 @@
     "The lead agent stopped before finishing": "リードエージェントが途中で停止しました",
     "Writing a skill…": "スキルを書いています…",
     "Planning…": "計画中…",
+    "Setting up…": "準備中…",
+    "Setting up: {command}": "準備中: {command}",
+    "The setup command failed. The lead was told to look into it.": "準備コマンドが失敗しました。リードに調べるよう伝えました。",
     "Done, not in your folder yet": "完了、まだ自分のフォルダにありません",
     "No project": "プロジェクトなし",
     "Recent": "最近"

@@ -137,7 +137,8 @@
     "Edit project": "编辑项目",
     "Leave it empty to call it {name}.": "留空则命名为 {name}。",
     "Repositories and folders": "仓库和文件夹",
-    "One request can work in all of them.": "一项工作可以更改所有这些文件夹。",
+    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "一项工作可以更改所有这些文件夹。每次新建某个文件夹的副本时，都会在智能体开始之前运行它的准备命令。",
+    "Setup command, such as pnpm install": "准备命令，例如 pnpm install",
 
     "Find a skill": "查找技能",
     "Use when writing release notes for this app": "为这个应用写发行说明时使用",
@@ -414,6 +415,9 @@
     "The lead agent stopped before finishing": "主导智能体未完成就停止了",
     "Writing a skill…": "正在写技能…",
     "Planning…": "正在制定计划…",
+    "Setting up…": "正在准备…",
+    "Setting up: {command}": "正在准备：{command}",
+    "The setup command failed. The lead was told to look into it.": "准备命令失败了。已告诉主导智能体去查看。",
     "Done, not in your folder yet": "已完成，还不在你的文件夹中",
     "No project": "没有项目",
     "Recent": "最近"

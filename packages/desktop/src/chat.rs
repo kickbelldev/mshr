@@ -53,14 +53,13 @@ impl Desk {
     }
 }
 
-/// 사용자가 한 말은 바탕을 깔아 구분한다. 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
+/// 사용자가 한 말과, 실패했다는 말은 바탕을 깔아 구분한다.
 fn bubbles(request: &Request, theme: &Theme) -> Vec<Div> {
-    let last = request.talk.len().saturating_sub(1);
     let bubble = |(i, talk): (usize, &Talk)| {
         blocks(format!("talk/{i}"), &talk.text, theme)
             .flex_none()
             .when(talk.mine, |this| this.px(px(12.)).py(px(9.)).rounded(px(10.)).bg(theme.sunken))
-            .when(request.failed && !talk.mine && i == last, |this| this.p(px(10.)).rounded(px(8.)).bg(mix(theme.fail, 0.09, theme.panel)))
+            .when(talk.failed, |this| this.p(px(10.)).rounded(px(8.)).bg(mix(theme.fail, 0.09, theme.panel)))
     };
     request.talk.iter().enumerate().map(bubble).collect()
 }

@@ -137,7 +137,8 @@
     "Edit project": "編輯專案",
     "Leave it empty to call it {name}.": "留空則命名為 {name}。",
     "Repositories and folders": "儲存庫和資料夾",
-    "One request can work in all of them.": "一項工作可以變更所有這些資料夾。",
+    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "一項工作可以變更所有這些資料夾。每次新建某個資料夾的副本時，都會在代理開始之前執行它的準備指令。",
+    "Setup command, such as pnpm install": "準備指令，例如 pnpm install",
 
     "Find a skill": "尋找技能",
     "Use when writing release notes for this app": "為這個應用程式寫版本說明時使用",
@@ -414,6 +415,9 @@
     "The lead agent stopped before finishing": "主導代理未完成就停止了",
     "Writing a skill…": "正在寫技能…",
     "Planning…": "正在制定計畫…",
+    "Setting up…": "正在準備…",
+    "Setting up: {command}": "正在準備：{command}",
+    "The setup command failed. The lead was told to look into it.": "準備指令失敗了。已告訴主導代理去查看。",
     "Done, not in your folder yet": "已完成，還不在你的資料夾中",
     "No project": "沒有專案",
     "Recent": "最近"

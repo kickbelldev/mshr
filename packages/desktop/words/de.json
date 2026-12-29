@@ -137,7 +137,8 @@
     "Edit project": "Projekt bearbeiten",
     "Leave it empty to call it {name}.": "Leer lassen, um es {name} zu nennen.",
     "Repositories and folders": "Repositorys und Ordner",
-    "One request can work in all of them.": "Eine Arbeit kann in allen Änderungen machen.",
+    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "Eine Arbeit kann in allen Änderungen machen. Ein Vorbereitungsbefehl läuft in jeder neuen Kopie seines Ordners, bevor der Agent beginnt.",
+    "Setup command, such as pnpm install": "Vorbereitungsbefehl, zum Beispiel pnpm install",
 
     "Find a skill": "Skill suchen",
     "Use when writing release notes for this app": "Beim Schreiben von Versionshinweisen für diese App verwenden",
@@ -414,6 +415,9 @@
     "The lead agent stopped before finishing": "Der leitende Agent hat vor dem Ende gestoppt",
     "Writing a skill…": "Skill wird geschrieben…",
     "Planning…": "Planung läuft…",
+    "Setting up…": "Vorbereitung läuft…",
+    "Setting up: {command}": "Vorbereitung: {command}",
+    "The setup command failed. The lead was told to look into it.": "Der Vorbereitungsbefehl ist fehlgeschlagen. Der leitende Agent wurde gebeten, sich das anzusehen.",
     "Done, not in your folder yet": "Fertig, noch nicht in deinem Ordner",
     "No project": "Kein Projekt",
     "Recent": "Zuletzt"

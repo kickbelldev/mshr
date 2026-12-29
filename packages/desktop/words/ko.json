@@ -137,7 +137,8 @@
     "Edit project": "프로젝트 고치기",
     "Leave it empty to call it {name}.": "비워 두면 이렇게 불러요: {name}",
     "Repositories and folders": "저장소와 폴더",
-    "One request can work in all of them.": "작업 하나가 이 폴더들을 모두 고칠 수 있어요.",
+    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "작업 하나가 이 폴더들을 모두 고칠 수 있어요. 준비 명령은 그 폴더의 사본을 새로 만들 때마다 에이전트보다 먼저 실행돼요.",
+    "Setup command, such as pnpm install": "준비 명령 (예: pnpm install)",
 
     "Find a skill": "스킬 찾기",
     "Use when writing release notes for this app": "이 앱의 릴리스 노트를 쓸 때 사용",
@@ -414,6 +415,9 @@
     "The lead agent stopped before finishing": "리드 에이전트가 끝내기 전에 멈췄어요",
     "Writing a skill…": "스킬을 쓰는 중…",
     "Planning…": "계획을 세우는 중…",
+    "Setting up…": "준비하는 중…",
+    "Setting up: {command}": "준비하는 중: {command}",
+    "The setup command failed. The lead was told to look into it.": "준비 명령이 실패했어요. 리드에게 살펴보라고 전했어요.",
     "Done, not in your folder yet": "완료, 아직 내 폴더에 없음",
     "No project": "프로젝트 없음",
     "Recent": "최근 작업"

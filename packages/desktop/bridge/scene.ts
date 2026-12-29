@@ -81,7 +81,7 @@ interface Fold { title: string; hint: string; mono?: boolean; blocks?: Block[]; 
 /** 앱에서 맡긴 일의 리드와 나눈 말. */
 interface Request {
   /** 쓰던 말을 일마다 따로 두려고 앱이 쓰는 이름 */
-  key: string; agent: Mark; talk: { mine: boolean; text: Block[] }[];
+  key: string; agent: Mark; talk: { mine: boolean; text: Block[]; failed: boolean }[];
   /** 접어 두었을 때 보일 한 줄: 하는 일이나 마지막으로 한 말 */
   line: string;
   /** 나눈 말이 다 보이는 대화 탭에서 그 끝에 적을, 지금 하는 일 */
@@ -160,7 +160,8 @@ function requestOf(lead: LeadHere, tasks: number): Request {
   const { logo, label } = providerOf(lead.agent)!;
   const working = lead.state === "working";
   const said = lead.said && oneLine(lead.said);
-  const doing = lead.halt === "stalled" ? say("Stopped before finishing")
+  const doing = lead.setup ? say("Setting up: {command}", { command: lead.setup })
+    : lead.halt === "stalled" ? say("Stopped before finishing")
     : lead.makes && !tasks ? (working ? say("Writing the skill") : lead.halt === "draft" ? say("The skill is ready to read. No agent uses it until you save it.") : lead.state === "failed" ? say("Stopped with an error") : say("Finished"))
     : !tasks ? (working ? say("Planning the work") : lead.state === "failed" ? say("Stopped with an error") : say("Finished without a plan"))
     : working ? say("Working on it")
@@ -168,9 +169,10 @@ function requestOf(lead: LeadHere, tasks: number): Request {
     : lead.state === "failed" ? say("Stopped with an error") : undefined;
   return {
     key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
-    talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
+    // 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
+    talk: lead.talk.map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,
-    line: (tasks && lead.halt !== "stalled" && said) || (doing ?? say("Finished")),
+    line: (tasks && !lead.setup && lead.halt !== "stalled" && said) || (doing ?? say("Finished")),
     action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined, draft: lead.draft,
     ...(lead.ready && lead.where?.at === "copy" ? { take: lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {} } : {}),
   };

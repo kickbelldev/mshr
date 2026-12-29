@@ -79,7 +79,7 @@ function unplanned(lead: Lead): RunItem {
   const at = new Date(lead.at).toISOString();
   return {
     ...placeOfWork(lead), planId: "", title: lead.text, startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
-    detail: lead.state === "working" ? (lead.makes ? say("Writing a skill…") : say("Planning…")) : lead.said,
+    detail: lead.state === "working" ? (lead.setup ? say("Setting up…") : lead.makes ? say("Writing a skill…") : say("Planning…")) : lead.said,
   };
 }
 

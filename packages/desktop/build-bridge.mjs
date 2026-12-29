@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("./", import.meta.url);
 await build({
-  entryPoints: [fileURLToPath(new URL("bridge/main.ts", root))],
+  entryPoints: [fileURLToPath(new URL("bridge/index.ts", root))],
   outfile: fileURLToPath(new URL("dist/bridge.mjs", root)),
   bundle: true,
   loader: { ".svg": "text" },
