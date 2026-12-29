@@ -40,7 +40,7 @@ class Steps {
   /** wrote: 고친 파일. 다시 맡겨도 지난번에 고친 것이 코드에 남아 있으므로 이어서 모은다. */
   constructor(readonly wrote = new Set<string>()) {}
 
-  add(type: string, part: Json, folders: Folders): void {
+  add({ type, tool_result_meta }: Json, part: Json, folders: Folders): void {
     // user 줄의 글은 맡긴 말이다. 무엇을 맡겼는지는 태스크에 따로 있다.
     if (type === "assistant" && part.type === "text" && part.text?.trim()) this.list.push({ kind: "said", text: part.text.trim() });
     if (part.type === "tool_use") {
@@ -52,7 +52,8 @@ class Steps {
       const did = this.open.get(part.tool_use_id);
       this.open.delete(part.tool_use_id);
       if (!did) return;
-      Object.assign(did, { state: part.is_error ? "failed" : "done", output: outputOf(part.content) });
+      const refused = Array.isArray(tool_result_meta) && tool_result_meta.some((meta: Json) => meta.id === did.call && meta.non_execution_kind);
+      Object.assign(did, { state: part.is_error ? "failed" : "done", output: outputOf(part.content), ...(part.is_error && refused ? { refused } : {}) });
       if (did.at && !part.is_error) this.wrote.add(did.at);
     }
   }
@@ -93,7 +94,7 @@ export class ClaudeLead {
     const steps = task === undefined ? undefined : this.tasks.get(task);
     for (const part of partsOf(event)) {
       if (part.type === "tool_use" && (part.name === "Agent" || part.name === "Task")) this.hand(part, task);
-      steps?.add(event!.type, part, this.folders);
+      steps?.add(event!, part, this.folders);
     }
   }
 
@@ -120,7 +121,7 @@ export class ClaudeRun {
       const event = parsed(line);
       // 자기 worktree에서 도는 태스크는 저장소 밖에 있다.
       if (event?.type === "system" && event.subtype === "init" && event.cwd) this.folders = [...this.folders, { path: event.cwd, label: "" }];
-      for (const part of partsOf(event)) this.steps.add(event!.type, part, this.folders);
+      for (const part of partsOf(event)) this.steps.add(event!, part, this.folders);
     }
     return this.steps.list;
   }

@@ -206,6 +206,10 @@ describe("the line on the card of a running task", () => {
     expect(line(did("run", "# 준비\ncd /work/shop\nset -e\n\npnpm build\npnpm test"))).toBe("Running pnpm build …");
     expect(line(did("run", "cd /work/shop\npnpm test\n"))).toBe("Running pnpm test");
     expect(line(did("run", "cd /work/shop"))).toBe("Running cd /work/shop");
+    // 막힌 것은 한 것처럼 적지 않는다. 실패한 명령은 돌기는 했다.
+    expect(line(did("run", "node --test", { state: "failed", refused: true }))).toBe("Could not run node --test");
+    expect(line(did("run", "pnpm test", { state: "failed" }))).toBe("Ran pnpm test");
+    expect(line(did("edit", "src/cart/Cart.tsx", { state: "failed", change: [["a", "b"]] }))).toBe("Could not edit Cart.tsx");
     // 결과를 적는 명령은 하는 일이 아니다.
     expect(line(did("run", "pnpm test", { state: "done" }), did("run", "msh done cart --claim …"))).toBe("Ran pnpm test");
     expect(line()).toBeUndefined();

@@ -40,6 +40,22 @@ describe("a claude that msh runs in the background", () => {
   });
 });
 
+/** claude 2.1.358이 찍은 줄에서 쓰는 값만 추렸다. */
+it("tells a command that was not allowed from one that ran and failed", () => {
+  const call = (id: string, command: string, content: string, meta: object) => [
+    { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: true }] }, tool_result_meta: [{ id, ...meta }] },
+  ];
+  store.runDir("cart-page");
+  writeFileSync(store.stepsPath("cart-page"), lines(
+    ...call("a", "node --test", "This command requires approval", { non_execution_kind: "user-rejected", permission_decision: { decision: "reject", source: "config" } }),
+    ...call("b", "pnpm test", "Exit code 1", { permission_decision: { decision: "accept", source: "config" } }),
+  ));
+  expect(records.of(node("run"), viewed()).steps).toEqual([
+    expect.objectContaining({ what: "node --test", state: "failed", refused: true }), expect.not.objectContaining({ refused: true }),
+  ]);
+});
+
 /** codex 0.180이 남긴 것에서 쓰는 줄과 값만 추렸다. */
 describe("a subagent that a Codex lead started", () => {
   const THREAD = "01a2c1e5-b2c8-77a1-8b90-f528f6c3bac0";

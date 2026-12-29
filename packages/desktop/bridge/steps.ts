@@ -13,6 +13,8 @@ export interface Did {
   at?: string;
   /** open: 아직 결과가 없다. */
   state: "open" | "done" | "failed";
+  /** 허락이 없거나 해서 시작도 하지 못했다. 실패한 명령과 다르다. */
+  refused?: true;
   output?: string;
 }
 export type Step = { kind: "said"; text: string } | Did;

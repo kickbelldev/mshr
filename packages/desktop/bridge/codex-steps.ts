@@ -127,7 +127,7 @@ class Thread {
     }
     const failed = item.status === "failed" || item.status === "declined";
     const add = (how: How, what: string, more: Partial<Did> = {}) => {
-      this.list.push({ kind: "did", call: `${item.id}/${what}`, how, what, state: failed ? "failed" : "done", ...more });
+      this.list.push({ kind: "did", call: `${item.id}/${what}`, how, what, state: failed ? "failed" : "done", ...(item.status === "declined" ? { refused: true } : {}), ...more });
       for (const [call, doing] of this.open) this.open.set(call, doing.filter((did) => did.what !== what));
     };
     switch (item.type) {

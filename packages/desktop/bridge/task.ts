@@ -113,14 +113,17 @@ function printed(node: MapNode, path: string | undefined): View[] {
   return [{ label: "Error", title, about: [code, last !== title && last].filter(Boolean).join(" · ") || undefined, excerpt: marked(excerptOf(lines, at), true) }, all];
 }
 
-const LOOK: Record<How, { icon: string; open: string; done: string; many?: (n: number) => string }> = {
-  read: { icon: "M5 3.5h9l5 5v12H5zM14 3.5v5h5", open: "Reading", done: "Read", many: (n) => `${n} files` },
-  search: { icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21", open: "Searching", done: "Searched", many: (n) => `${n} times` },
-  write: { icon: "M12 5v14M5 12h14", open: "Writing", done: "Wrote" },
-  edit: { icon: "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5", open: "Editing", done: "Edited" },
-  run: { icon: icons.run, open: "Running", done: "Ran" },
-  other: { icon: icons.pending, open: "Using", done: "Used" },
+const LOOK: Record<How, { icon: string; open: string; done: string; failed: string; many?: (n: number) => string }> = {
+  read: { icon: "M5 3.5h9l5 5v12H5zM14 3.5v5h5", open: "Reading", done: "Read", failed: "Could not read", many: (n) => `${n} files` },
+  search: { icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21", open: "Searching", done: "Searched", failed: "Could not search", many: (n) => `${n} times` },
+  write: { icon: "M12 5v14M5 12h14", open: "Writing", done: "Wrote", failed: "Could not write" },
+  edit: { icon: "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5", open: "Editing", done: "Edited", failed: "Could not edit" },
+  run: { icon: icons.run, open: "Running", done: "Ran", failed: "Could not run" },
+  other: { icon: icons.pending, open: "Using", done: "Used", failed: "Could not use" },
 };
+
+/** 한 일을 부르는 말. 명령은 실패했어도 돌기는 했다. */
+const verbOf = ({ how, refused }: Did, state: Did["state"]) => LOOK[how][state === "failed" && how === "run" && !refused ? "done" : state];
 
 /** 바뀐 줄만. 앞뒤로 같은 줄을 빼고, 짧으면 가운데의 같은 줄도 뺀다. */
 export function changedLines(before: string, after: string): Line[] {
@@ -170,7 +173,7 @@ function doingOf(group: Did[], busy: boolean): Doing {
   const look = LOOK[did.how];
   // 태스크가 끝났으면 결과를 못 받은 호출도 끝난 것이다.
   const state = group.some((one) => one.state === "open") ? (busy ? "open" : "done") : group.length === 1 ? did.state : "done";
-  const base = { id: group[0]!.call, icon: look.icon, verb: state === "open" ? look.open : look.done, state, added: 0, removed: 0, lines: [], open: false };
+  const base = { id: group[0]!.call, icon: look.icon, verb: verbOf(did, state), state, added: 0, removed: 0, lines: [], open: false };
   if (group.length > 1) return { ...base, what: look.many!(group.length), lines: group.slice(0, DETAIL).map((one) => ({ text: one.what })) };
   const what = nameOf(did);
   if (state === "failed") {
@@ -215,7 +218,7 @@ function transcript(steps: Step[]): Line[] {
   return steps.flatMap((step): Line[] => {
     if (step.kind === "said") return [...step.text.split("\n").map((text) => ({ text: clip(text) })), { text: "" }];
     const [first, ...rest] = step.what.split("\n");
-    const head: Line[] = [{ text: clip(`› ${LOOK[step.how].done} ${first}`), look: "head" }, ...rest.map((text): Line => ({ text: clip(`  ${text}`), look: "head" }))];
+    const head: Line[] = [{ text: clip(`› ${verbOf(step, step.state === "open" ? "done" : step.state)} ${first}`), look: "head" }, ...rest.map((text): Line => ({ text: clip(`  ${text}`), look: "head" }))];
     return [...head, ...changeOf(step), ...(step.change && step.state !== "failed" ? [] : marked(outputOf(step), step.state === "failed")), { text: "" }];
   }).slice(-LOG_LINES);
 }
