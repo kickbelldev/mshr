@@ -1,6 +1,6 @@
 //! 고른 태스크: 지금 무엇을 하고 있나, 무엇이 잘못됐나. 도는 동안에는 새로 생긴 것을 따라 내려간다.
 
-use std::{collections::HashSet, ops::Range, sync::Arc};
+use std::{collections::HashSet, ops::Range, slice::from_ref, sync::Arc};
 
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FontWeight, ListHorizontalSizingBehavior, Point, ScrollHandle, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div,
@@ -257,15 +257,16 @@ impl Desk {
         }
         let id = &detail.row.id;
         place
-            .child(primary("fix", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_lead(id, true, cx)))
-            .child(button("again", theme).child(say!("Run again")).on_click(self.ask_lead(id, false, cx)))
+            .child(primary("fix", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_lead(from_ref(id), true, cx)))
+            .child(button("again", theme).child(say!("Run again")).on_click(self.ask_lead(from_ref(id), false, cx)))
     }
 
-    fn ask_lead(&self, id: &SharedString, fix: bool, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let id = id.clone();
+    /// 실패한 태스크들을 리드에게 고치라고 하거나(fix) 그대로 다시 돌리라고 한다.
+    pub fn ask_lead(&self, ids: &[SharedString], fix: bool, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let ids = ids.to_vec();
         cx.listener(move |this, _, _, cx| {
             this.sight.asked = true;
-            this.send(Command::Mend { id: id.clone(), fix });
+            this.send(Command::Mend { ids: ids.clone(), fix });
             cx.notify();
         })
     }

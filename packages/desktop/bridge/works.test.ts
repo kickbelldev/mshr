@@ -67,6 +67,16 @@ describe("groupsOf", () => {
     ]);
   });
 
+  it("shows finished work as running again while the lead is back on it", () => {
+    for (const state of ["done", "failed"] as const) {
+      const [group] = groups({ runs: [run("@a", { state, detail: "지난 결과" })], leads: [lead("a", { said: "살펴보고 있습니다." })] });
+      expect(group!.works[0]).toMatchObject({ tone: "working", detail: "Working on it" });
+      expect(group!.works[0]!.call).toBeUndefined();
+    }
+    // 사용자의 답을 기다리는 것은 리드가 돌고 있어도 그대로다.
+    expect(groups({ runs: [run("@a", { state: "user", detail: "몇 개씩?" })], leads: [lead("a")] })[0]).toMatchObject({ kind: "you", works: [{ detail: "몇 개씩?" }] });
+  });
+
   it("shows the lead's report once the work is done", () => {
     const [group] = groups({ runs: [run("@a", { state: "done", done: 4, detail: "테스트 통과" })], leads: [lead("a", { state: "done", said: "쿠폰을\n붙였습니다." })] });
     expect(group!.works[0]!.detail).toBe("쿠폰을 붙였습니다.");

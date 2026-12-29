@@ -17,6 +17,7 @@ import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
 import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
 import { eventsOf } from "./lead-file.js";
+import { Notices, type News } from "./notices.js";
 import { Records, type Viewed } from "./records.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
@@ -57,7 +58,7 @@ type Command =
   /** 앱 밖에서 하던 일을 이어서 시킨다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
   | { do: "join"; agent: AgentName; text: string; taken: boolean }
   /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
-  | { do: "mend"; id: string; fix: boolean }
+  | { do: "mend"; ids: string[]; fix: boolean }
   | { do: "resume" }
   | { do: "stop" }
   /** 따로 고친 것을 내 폴더에 넣거나(apply) 새 브랜치에 넣는다(branch). combine: 나도 고친 곳을 리드가 합치게 한다. */
@@ -75,6 +76,8 @@ interface Desk { groups: Group[]; at: string; projects: { id: string; name: stri
 type Output =
   | { scene: Scene }
   | { desk: Desk }
+  /** 사용자를 불러야 할 일이 새로 생겼거나, 더는 부를 일이 아니다. */
+  | { news: News }
   /** 보고 있는 일이 바꾼 코드. 바뀐 것이 없거나 알 수 없으면 null. */
   | { changes: Changes | null }
   /** 고른 태스크가 하고 있는 일. 고르지 않았으면 null. */
@@ -387,6 +390,7 @@ async function take(lead: Lead, how: "apply" | "branch" | "combine") {
 }
 
 let listed = "";
+const notices = new Notices();
 /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
 async function list() {
   const had = runHere()?.updatedAt;
@@ -416,8 +420,9 @@ async function list() {
     if (here() !== before) paint();
   }
   const last = works.find((work) => projects.some(({ id }) => id === work.project))?.project;
+  const board = { runs, leads, works, projects, wide, at: keyOf(at), now: Date.now(), draftOf };
   const desk: Desk = {
-    groups: groupsOf({ runs, leads, works, projects, wide, at: keyOf(at), now: Date.now(), draftOf }), at: keyOf(at),
+    groups: groupsOf(board), at: keyOf(at),
     projects: await Promise.all(projects.map(async (one) => ({ id: one.id, name: one.name, folders: await registered(one) }))),
     first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
     folders: labeled(folders),
@@ -427,6 +432,9 @@ async function list() {
   const now = JSON.stringify(desk);
   if (now !== listed) send({ desk });
   listed = now;
+  // 오래전에 시작한 일은 끝나면서 접힌다. 접힌 일도 알린다.
+  const news = notices.read(groupsOf({ ...board, wide: new Set(["", ...projects.map(({ id }) => id)]) }));
+  if (news.show.length || news.gone.length) send({ news });
 }
 
 const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void } = {
@@ -462,7 +470,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     const lead = leadHere();
     if (lead) void requests.say(lead.id, (id ? `${say("About the task {task}:", { task: named(id) })}\n\n` : "") + saidOf(text, notes.map((note) => fromLead(lead, note)))).catch(() => {}).then(list);
   },
-  mend: ({ id, fix }) => ask(fix ? say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) }) : say("Run the task {task} again as it is.", { task: named(id) })),
+  mend: ({ ids, fix }) => ask(ids.map((id) => (fix ? say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) }) : say("Run the task {task} again as it is.", { task: named(id) }))).join("\n")),
   join: ({ agent, text, taken }) => {
     if (!at.cwd || at.plan) return;
     const work = workAt(at);

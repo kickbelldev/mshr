@@ -260,9 +260,7 @@ impl Desk {
             .map(|this| if here { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
             .on_mouse_down(MouseButton::Right, cx.listener(open_menu.clone()))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.show_work(window, cx);
-                this.send(Command::Open { key: key.clone() });
-                cx.notify();
+                this.open_work(&key, window, cx);
             }))
             .child(div().flex_none().pt(px(2.)).child(state(work.tone, &work.look, &work.icon, 16., theme)))
             .child(

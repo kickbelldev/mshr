@@ -34,7 +34,12 @@ export interface Entry {
   track: Phase[][];
   when: string;
   tone: Phase; look: string; icon: string;
+  /** 사용자를 불러야 하는 까닭. 새로 생기거나 바뀌면 알린다 (notices.ts). */
+  call?: Call;
 }
+
+/** id: 같은 까닭으로 두 번 알리지 않게 구별하는 글. what: 알림의 제목에 붙일 상태. says: 그 아래 적을 말. */
+export interface Call { id: string; what: string; says: string }
 
 /** kind: 프로젝트와 상관없이 사용자를 기다리는 일(you), 프로젝트 하나, 어느 프로젝트에도 속하지 않은 일(loose). */
 export interface Group { id: string; kind: "you" | "project" | "loose"; title: string; works: Entry[]; more: number; wide: boolean }
@@ -60,6 +65,21 @@ const HALTED: Record<Halt, { detail: () => string; look: keyof typeof LOOK }> = 
   draft: { detail: () => say("Read the new skill, then save it"), look: "user" },
   stalled: { detail: () => say("The lead agent stopped before finishing"), look: "stopped" },
 };
+
+/**
+ * 일이 지금 어떤 상태인가. 지도는 태스크만 보므로, 다 끝났거나 실패한 뒤에 리드가 다시 일하고 있으면 도는 것이다.
+ * 사용자의 답을 기다리는 것은 리드가 돌고 있어도 그대로다.
+ */
+export const stateOf = (run: RunItem, lead: Lead | undefined): RunItem["state"] => (lead?.state === "working" && run.state !== "user" ? "working" : run.state);
+
+/** 앱 밖에서 하는 일은 거기서 결과를 보므로 물음만 알린다. */
+function callOf(run: RunItem, halt: Halt | undefined, entry: Pick<Entry, "detail">, lead: Lead | undefined): Call | undefined {
+  if (run.past) return undefined;
+  if (halt) return { id: halt, what: say(LOOK.user[2]), says: entry.detail };
+  if (run.state === "user") return { id: `user:${run.detail ?? ""}`, what: say(LOOK.user[2]), says: entry.detail };
+  if (!lead || (run.state !== "done" && run.state !== "failed")) return undefined;
+  return { id: run.state, what: say(LOOK[run.state][2]), says: run.state === "done" && lead.said ? oneLine(lead.said) : entry.detail };
+}
 
 /** 한 단계에 나란히 그리는 막대 수. 더 많으면 급한 상태부터 하나씩, 남는 자리는 가장 많은 상태로 채운다. */
 const TRACK_MAX = 3;
@@ -128,15 +148,18 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
 
   const you: Entry[] = [];
   const homes = new Map<string, { entry: Entry; ended: boolean }[]>([...projects.map((project) => [project.id, []] as [string, []]), ["", []]]);
-  for (const item of items) {
-    const place: Place = { cwd: item.cwd, graph: item.graph, ...(item.past ? { plan: item.planId } : {}) };
+  for (const run of items) {
+    const place: Place = { cwd: run.cwd, graph: run.graph, ...(run.past ? { plan: run.planId } : {}) };
     const lead = leadOf(leads, place);
+    const state = stateOf(run, lead);
+    // 끝난 뒤에 다시 시킨 일의 결과는 아직 지난 것이다.
+    const item: RunItem = state === run.state ? run : { ...run, state, detail: say("Working on it") };
     const work = workOf(works, place);
     const halt = lead && haltOf(lead, runOf(runs, place), draftOf?.(lead));
-    const state = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
+    const section = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
     const home = projects.find((project) => project.id === work?.project) ?? byFolder.get(foldersOf(item)[0]!);
-    const waits = state === "Needs you";
+    const waits = section === "Needs you";
     const folders = foldersOf(item);
     const where = folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
     // 옮기기만 한 지도의 작업에는 맡긴 글이 없다.
@@ -152,8 +175,9 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
       place: spot === title ? "" : spot,
       track: trackOf(item.stages), when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
     };
+    entry.call = callOf(item, halt, entry, lead);
     if (waits) you.push(entry);
-    else homes.get(entry.project)!.push({ entry, ended: state !== "In progress" });
+    else homes.get(entry.project)!.push({ entry, ended: section !== "In progress" });
   }
 
   const group = (id: string, kind: Group["kind"], title: string): Group => {

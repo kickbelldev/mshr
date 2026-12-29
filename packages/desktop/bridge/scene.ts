@@ -59,8 +59,6 @@ interface Party { name: string; id?: string; mark?: Mark }
 export interface Ask {
   /** 이 물음에만 붙는 이름. 물음이 바뀌면 달라진다. */
   key: string; kind: "answer" | "approval"; id?: string; who: Party;
-  /** 알림에 쓸 한 줄 */
-  line: string;
   question: Block[]; context: Block[];
   options: { text: string; pick: string; recommended: boolean }[];
   basis: { row: Row; summary?: string }[];
@@ -87,8 +85,9 @@ interface Request {
   /** 나눈 말이 다 보이는 대화 탭에서 그 끝에 적을, 지금 하는 일 */
   doing?: string;
   working: boolean; failed: boolean;
-  /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기 */
-  action?: "stop" | "resume" | "begin" | "read";
+  /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기. mend: 실패한 태스크(broken)를 고치거나 다시 돌리기 */
+  action?: "stop" | "resume" | "begin" | "read" | "mend";
+  broken?: string[];
   draft?: string;
   /** 따로 고친 것을 사용자가 넣을 수 있다. clash: 사용자도 고쳐서 넣지 못한 파일을 알리는 말. */
   take?: { clash?: string };
@@ -156,7 +155,12 @@ export interface LeadHere extends Lead {
   clashes?: string[];
 }
 
-function requestOf(lead: LeadHere, tasks: number): Request {
+/** 리드가 쉬고 있는데(마쳤거나 도중에 멈췄거나) 꼭 필요한 태스크가 실패한 채면, 다음은 그것을 고치는 것이다. */
+const brokenIn = (nodes: MapNode[], lead: LeadHere) => ((lead.state === "done" || lead.state === "stopped") && lead.run === "failed" ? nodes.filter((n) => phaseIn(n) === "failed" && !n.optional) : []);
+
+function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
+  const tasks = nodes.length;
+  const broken = brokenIn(nodes, lead);
   const { logo, label } = providerOf(lead.agent)!;
   const working = lead.state === "working";
   const said = lead.said && oneLine(lead.said);
@@ -166,14 +170,16 @@ function requestOf(lead: LeadHere, tasks: number): Request {
     : !tasks ? (working ? say("Planning the work") : lead.state === "failed" ? say("Stopped with an error") : say("Finished without a plan"))
     : working ? say("Working on it")
     : lead.halt === "review" ? say("Split into {n} tasks. Nothing has changed yet.", { n: tasks })
-    : lead.state === "failed" ? say("Stopped with an error") : undefined;
+    : lead.state === "failed" ? say("Stopped with an error")
+    : broken[0] ? [broken[0].title ?? broken[0].id, resultOf(broken[0])].filter(Boolean).join(": ") : undefined;
   return {
     key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
     // 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
     talk: lead.talk.map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,
-    line: (tasks && !lead.setup && lead.halt !== "stalled" && said) || (doing ?? say("Finished")),
-    action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined, draft: lead.draft,
+    line: (tasks && !lead.setup && lead.halt !== "stalled" && !broken.length && said) || (doing ?? say("Finished")),
+    action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
+    ...(broken.length ? { broken: broken.map((n) => n.id) } : {}),
     ...(lead.ready && lead.where?.at === "copy" ? { take: lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {} } : {}),
   };
 }
@@ -219,7 +225,7 @@ function aboutOf(n: Task, now: number): string {
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
 export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home): Scene {
-  const tasks = source?.nodes.filter((n) => n.status !== "removed").length ?? 0;
+  const tasks = source?.nodes.filter((n) => n.status !== "removed") ?? [];
   const head = {
     title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
     home, message: controls.message, request: lead && requestOf(lead, tasks),
@@ -268,7 +274,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
     ...head,
     caption: [
       data.past && say("Planned {time}", { time: new Date(data.startedAt).toLocaleString(locale) }),
-      draft ? say("{n} tasks, not started", { n: summary.total }) : `${summary.outcome}${say("{done} / {total} completed", { done: summary.done, total: summary.total })}`,
+      draft ? say("{n} tasks, not started", { n: summary.total }) : `${lead?.state === "working" ? "" : summary.outcome}${say("{done} / {total} completed", { done: summary.done, total: summary.total })}`,
       lead && whereabouts(lead),
     ].filter(Boolean).join(" · "),
     map: {
@@ -328,13 +334,13 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
     const who = partyOf(m.from, data);
     const picks = picksOf(m.options ?? []);
     return {
-      key: m.id, kind: "answer", id: who.id, who, line: oneLine(m.text), question: blocksOf(m.text), context: m.context ? blocksOf(m.context) : [],
+      key: m.id, kind: "answer", id: who.id, who, question: blocksOf(m.text), context: m.context ? blocksOf(m.context) : [],
       options: (m.options ?? []).map((text, i) => ({ text: oneLine(text), pick: picks[i]!, recommended: i === m.recommended })),
       basis: m.context ? [] : basis(byId.get(who.id ?? "")),
     };
   });
   const waiting = data.nodes.filter((n) => n.ask && phaseIn(n) === "user").map((n): Ask => ({
-    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, line: oneLine(n.text), question: blocksOf(n.text), context: [], options: [], basis: basis(n),
+    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, question: blocksOf(n.text), context: [], options: [], basis: basis(n),
   }));
   return [...asked, ...waiting];
 }

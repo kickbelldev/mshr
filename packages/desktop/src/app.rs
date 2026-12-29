@@ -19,7 +19,7 @@ use crate::{
     input::{Input, Submitted},
     parts::{STOP, button, plain},
     project::Editor,
-    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
+    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
     skills::Shelf,
     tabs::Tab,
     task::{self, Sight},
@@ -128,6 +128,18 @@ impl Desk {
         if let Err(error) = this.connect(project, window, cx) {
             this.failure = Some(format!("{error:#}").into());
         }
+        // 알림을 누르면 그 일을 연다.
+        let (desk, handle) = (cx.weak_entity(), window.window_handle());
+        cx.on_system_notification_response(move |response, cx| {
+            cx.activate(true);
+            let desk = desk.clone();
+            handle
+                .update(cx, |_, window, cx| {
+                    window.activate_window();
+                    desk.update(cx, |this, cx| this.open_work(&response.tag, window, cx)).ok();
+                })
+                .ok();
+        });
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         this.focus.focus(window, cx);
         this
@@ -141,6 +153,7 @@ impl Desk {
                 let done = this.update_in(cx, |this, window, cx| match message {
                     Output::Scene(scene) => this.take(*scene, window, cx),
                     Output::Desk(works) => this.list(works, window, cx),
+                    Output::News(news) => this.tell(news, window, cx),
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
@@ -182,6 +195,27 @@ impl Desk {
         self.moved = None;
         self.leave_shelf(window, cx);
         self.leave_composer(window, cx);
+    }
+
+    /// key: 목록의 한 줄 (Work의 key).
+    pub fn open_work(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_work(window, cx);
+        self.send(Command::Open { key: key.clone() });
+        cx.dismiss_system_notification(key).detach();
+        cx.notify();
+    }
+
+    /// 사용자를 부를 일을 알린다. 지금 보고 있는 일은 화면이 말한다.
+    fn tell(&mut self, news: News, window: &Window, cx: &mut Context<Self>) {
+        let watched = (window.is_window_active() && self.on_work()).then(|| self.works.at.clone());
+        for Notice { key, title, body } in news.show {
+            if watched.as_ref() != Some(&key) {
+                cx.show_system_notification(SystemNotification { tag: key, title, body, actions: vec![] });
+            }
+        }
+        for key in news.gone {
+            cx.dismiss_system_notification(&key).detach();
+        }
     }
 
     /// 다른 말로 바꾼다. 다리가 정한 글은 다리가 새로 보낸다.
@@ -238,29 +272,13 @@ impl Desk {
         }
         window.set_window_title(&format!("{} · mshr", scene.title));
         let asks = scene.map.as_ref().map_or(&[][..], |map| &map.asks);
-        let away = !window.is_window_active();
         for ask in asks {
             if self.drafts.contains_key(&ask.key) {
                 continue;
             }
             self.drafts.insert(ask.key.clone(), self.draft(ask, window, cx));
-            // 창을 보고 있지 않을 때 새 물음이 오면 알린다.
-            if away {
-                cx.show_system_notification(SystemNotification {
-                    tag: ask.key.clone(),
-                    title: format!("{} · {}", scene.title, ask.who.name).into(),
-                    body: ask.line.clone(),
-                    actions: vec![],
-                });
-            }
         }
-        self.drafts.retain(|key, _| {
-            let open = asks.iter().any(|ask| ask.key == *key);
-            if !open {
-                cx.dismiss_system_notification(key).detach();
-            }
-            open
-        });
+        self.drafts.retain(|key, _| asks.iter().any(|ask| ask.key == *key));
         // 쓰던 칸이 사라지면 창이 초점을 돌려받는다. 그러지 않으면 단축키가 듣지 않는다.
         if wrote && !writing(self, window, cx) {
             self.focus.focus(window, cx);

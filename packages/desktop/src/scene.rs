@@ -215,7 +215,6 @@ pub struct Ask {
     pub kind: AskKind,
     pub id: Option<SharedString>,
     pub who: Party,
-    pub line: SharedString,
     pub question: Vec<Block>,
     pub context: Vec<Block>,
     pub options: Vec<Choice>,
@@ -361,6 +360,21 @@ impl Map {
     }
 }
 
+/// 사용자를 불러야 할 일 (bridge/notices.ts). gone: 더는 부를 일이 아니라 띄워 둔 알림을 거둘 것.
+#[derive(Clone, Debug, Deserialize)]
+pub struct News {
+    pub show: Vec<Notice>,
+    pub gone: Vec<SharedString>,
+}
+
+/// key: 어느 일인가 (Work의 key).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Notice {
+    pub key: SharedString,
+    pub title: SharedString,
+    pub body: SharedString,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LeadAction {
@@ -369,6 +383,8 @@ pub enum LeadAction {
     Begin,
     /// 새로 쓴 스킬을 읽는다.
     Read,
+    /// 실패한 태스크를 고치거나 다시 돌린다.
+    Mend,
 }
 
 /// 사용자와 리드가 나눈 말 하나.
@@ -394,6 +410,9 @@ pub struct Request {
     pub action: Option<LeadAction>,
     /// 이 일이 쓴 스킬의 초안
     pub draft: Option<SharedString>,
+    /// 실패한 태스크들. action이 Mend일 때만 있다.
+    #[serde(default)]
+    pub broken: Vec<SharedString>,
     /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
     pub take: Option<Take>,
 }
@@ -772,6 +791,7 @@ pub struct Changes {
 pub enum Output {
     Scene(Box<Scene>),
     Desk(Works),
+    News(News),
     Replied(Replied),
     Started(Started),
     Changes(Option<Changes>),
@@ -824,7 +844,7 @@ pub enum Command {
     Say { text: String, notes: Vec<Remark>, id: Option<SharedString> },
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
     Join { agent: SharedString, text: String, taken: bool },
-    Mend { id: SharedString, fix: bool },
+    Mend { ids: Vec<SharedString>, fix: bool },
     Resume,
     Stop,
     /// 따로 고친 것을 넣는다.
