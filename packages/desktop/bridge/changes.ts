@@ -4,7 +4,7 @@
  * 사용자의 인덱스, HEAD, 브랜치는 건드리지 않는다.
  *
  * 에이전트들이 한 폴더에서 함께 일하므로 내용만으로는 어느 태스크가 바꿨는지 알 수 없고, 그동안 사용자가 직접 고친 것도 들어간다.
- * 태스크는 에이전트의 기록(activity.ts)에 있는 만큼만 파일과 잇는다(byTask).
+ * 태스크는 에이전트의 기록(records.ts)에 있는 만큼만 파일과 잇는다(byTask).
  */
 import { basename, dirname, join } from "node:path";
 import { runGit, topOf, treeOf } from "@mshr/core";

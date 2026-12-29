@@ -11,7 +11,7 @@ import { hashOutputs, sha256, sha256File, workFingerprint } from "./hash.js";
 import { detectTouched } from "./members.js";
 import { planOps } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
-import { readAgentResult } from "./agent-output.js";
+import { readAgentResult, splitSteps } from "./agent-output.js";
 import { endGroup, recordProcess } from "./run-process.js";
 import { deriveState, isCurrentRun, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import type { Store } from "./store.js";
@@ -86,6 +86,8 @@ export interface ExecSpec {
   stdinFile?: string;
   /** 헤드리스 에이전트 실행: 요약과 실패 판정이 다르다. */
   agent: boolean;
+  /** 표준 출력이 한 일의 기록이다: 결과만 로그에 두고 나머지는 stepsPath에 적는다 (runners.ts의 launchOf). */
+  steps?: boolean;
   /** 이 worktree에서 실행하고, 성공하면 base 이후 변경을 본 트리에 반영한다. */
   worktree?: { path: string; base: string; share: string[] };
   /** run 노드: 캐시 키를 만든 입력 파일의 해시. 도는 동안 바뀌었으면 결과를 캐시하지 않는다. */
@@ -96,6 +98,7 @@ export interface ExecSpec {
 
 export function execCommand(store: Store, id: string, node: NodeSpec, key: string, exec: ExecSpec): Promise<void> {
   const logPath = store.logPath(id);
+  rmSync(store.stepsPath(id), { force: true });
   const changedInputs = exec.inputs ? watchInputs(store.root, node, exec.inputs) : () => [];
   return new Promise((done) => {
     let child: ReturnType<typeof spawn>;
@@ -130,7 +133,8 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
     }
     const forget = child.pid === undefined ? undefined : recordProcess(store, id, key, child.pid);
     const log = createWriteStream(logPath);
-    child.stdout!.pipe(log, { end: false });
+    const steps = exec.steps ? splitSteps(child.stdout!, log, store.stepsPath(id)) : undefined;
+    if (!steps) child.stdout!.pipe(log, { end: false });
     child.stderr!.pipe(log, { end: false });
 
     let timedOut = false;
@@ -165,6 +169,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       // 끝내는 중이면 셸이 먼저 끝났어도 그룹의 나머지까지 끝난 뒤에 기록한다.
       await ending;
       forget?.();
+      steps?.end();
       log.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}\n`);
         let summary: string;

@@ -3,12 +3,13 @@
  * 도는 동안에는 지도보다 자주 바뀌므로 화면(Scene)과 따로 보낸다.
  */
 import { statSync } from "node:fs";
+import { basename } from "node:path";
 import { looksLikeError, readTailForAgent, saysSomething, visibleLine, type MapNode } from "@mshr/core";
-import { phaseIn } from "../../ui/app/format.js";
+import { oneLine, phaseIn } from "../../ui/app/format.js";
 import { paths as icons } from "../../ui/app/icons.js";
-import type { Did, How, Step } from "./activity.js";
 import type { AgentName } from "./agents.js";
 import { blocksOf, type Block } from "./blocks.js";
+import type { Did, How, Step } from "./steps.js";
 
 /** 고정폭 글 한 줄. head: 원본 로그에서 한 일의 이름. */
 export interface Line { text: string; look?: "error" | "added" | "removed" | "head" }
@@ -41,7 +42,7 @@ export interface TaskNow {
 export interface Source {
   /** 명령이나 헤드리스 에이전트가 찍은 글이 있는 파일 */
   log?: string;
-  /** 서브에이전트가 한 일 */
+  /** 맡은 에이전트가 한 일 */
   steps?: Step[];
   /** 앱에서 맡긴 일이면 그 리드 */
   lead?: AgentName;
@@ -98,7 +99,7 @@ function excerptOf(lines: string[], at: number): string[] {
 function printed(node: MapNode, path: string | undefined): View[] {
   const failed = phaseIn(node) === "failed";
   const { lines, cut } = path ? linesOf(path) : { lines: [], cut: false };
-  // --output-format json으로 도는 에이전트는 끝날 때 한 줄만 찍는다. 그 안의 말은 요약에 있다.
+  // 결과를 끝에 JSON 한 줄로만 찍는 러너도 있다. 그 안의 말은 요약에 있다.
   if (node.kind === "agent" && lines[0]?.startsWith("{")) return [{ label: "Output", note: "This agent only reports when it finishes." }];
   if (!lines.length) return [{ label: "Output", note: phaseIn(node) === "working" ? "Nothing printed yet." : "It printed nothing." }];
   const all: View = { label: "Full log", log: marked(lines, failed), ...(cut ? { note: "Only the end of a long log is shown." } : {}) };
@@ -112,14 +113,17 @@ function printed(node: MapNode, path: string | undefined): View[] {
   return [{ label: "Error", title, about: [code, last !== title && last].filter(Boolean).join(" · ") || undefined, excerpt: marked(excerptOf(lines, at), true) }, all];
 }
 
-const LOOK: Record<How, { icon: string; open: string; done: string; many?: (n: number) => string }> = {
-  read: { icon: "M5 3.5h9l5 5v12H5zM14 3.5v5h5", open: "Reading", done: "Read", many: (n) => `${n} files` },
-  search: { icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21", open: "Searching", done: "Searched", many: (n) => `${n} times` },
-  write: { icon: "M12 5v14M5 12h14", open: "Writing", done: "Wrote" },
-  edit: { icon: "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5", open: "Editing", done: "Edited" },
-  run: { icon: icons.run, open: "Running", done: "Ran" },
-  other: { icon: icons.pending, open: "Using", done: "Used" },
+const LOOK: Record<How, { icon: string; open: string; done: string; failed: string; many?: (n: number) => string }> = {
+  read: { icon: "M5 3.5h9l5 5v12H5zM14 3.5v5h5", open: "Reading", done: "Read", failed: "Could not read", many: (n) => `${n} files` },
+  search: { icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21", open: "Searching", done: "Searched", failed: "Could not search", many: (n) => `${n} times` },
+  write: { icon: "M12 5v14M5 12h14", open: "Writing", done: "Wrote", failed: "Could not write" },
+  edit: { icon: "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5", open: "Editing", done: "Edited", failed: "Could not edit" },
+  run: { icon: icons.run, open: "Running", done: "Ran", failed: "Could not run" },
+  other: { icon: icons.pending, open: "Using", done: "Used", failed: "Could not use" },
 };
+
+/** 한 일을 부르는 말. 명령은 실패했어도 돌기는 했다. */
+const verbOf = ({ how, refused }: Did, state: Did["state"]) => LOOK[how][state === "failed" && how === "run" && !refused ? "done" : state];
 
 /** 바뀐 줄만. 앞뒤로 같은 줄을 빼고, 짧으면 가운데의 같은 줄도 뺀다. */
 export function changedLines(before: string, after: string): Line[] {
@@ -155,14 +159,23 @@ const outputOf = (did: Did) => (did.output ? did.output.split("\n").map((line) =
 /** 결과를 mshr에 적는 명령. 무엇을 적었는지는 결과에 있다. */
 const reporting = (step: Step) => step.kind === "did" && step.how === "run" && /^\s*(\S*\/)?msh(\.mjs)?\s/.test(step.what);
 
+/** 하려는 일이 아닌 줄: 어디서 돌리는지, 셸 설정, 주석 */
+const SETUP = /^\s*(#.*|(cd|set)\s[^&;|]*(&&|;)?\s*)?$/;
+/** 한 일을 부르는 한 줄. 여러 줄 명령은 하려는 일이 나오는 첫 줄로 부른다. */
+function nameOf({ how, what }: Did): string {
+  const lines = what.split("\n");
+  const at = how === "run" ? Math.max(0, lines.findIndex((line) => !SETUP.test(line))) : 0;
+  return lines[at]!.trim() + (lines.slice(at + 1).some((line) => line.trim()) ? " …" : "");
+}
+
 function doingOf(group: Did[], busy: boolean): Doing {
   const did = group.at(-1)!;
   const look = LOOK[did.how];
   // 태스크가 끝났으면 결과를 못 받은 호출도 끝난 것이다.
   const state = group.some((one) => one.state === "open") ? (busy ? "open" : "done") : group.length === 1 ? did.state : "done";
-  const base = { id: group[0]!.call, icon: look.icon, verb: state === "open" ? look.open : look.done, state, added: 0, removed: 0, lines: [], open: false };
+  const base = { id: group[0]!.call, icon: look.icon, verb: verbOf(did, state), state, added: 0, removed: 0, lines: [], open: false };
   if (group.length > 1) return { ...base, what: look.many!(group.length), lines: group.slice(0, DETAIL).map((one) => ({ text: one.what })) };
-  const what = did.what.split("\n")[0]! + (did.what.includes("\n") ? " …" : "");
+  const what = nameOf(did);
   if (state === "failed") {
     const lines = outputOf(did).filter((line) => line.trim());
     const at = lines.findIndex((line) => REASON.test(line));
@@ -176,25 +189,21 @@ function doingOf(group: Did[], busy: boolean): Doing {
   return { ...base, what, lines: did.how === "run" ? outputOf(did).slice(-DETAIL).map((text) => ({ text })) : [] };
 }
 
-function did(steps: Step[], busy: boolean): View[] {
-  const shown: NonNullable<View["steps"]> = [];
-  let group: Did[] = [];
-  const close = () => {
-    if (group.length) shown.push({ did: doingOf(group, busy) });
-    group = [];
-  };
+/** 화면의 한 줄이 될 것. 잇따라 읽고 찾은 것은 한 줄로 묶는다. */
+function rowsOf(steps: Step[]): (string | Did[])[] {
+  const rows: (string | Did[])[] = [];
   for (const step of steps) {
     if (reporting(step)) continue;
-    if (step.kind === "said") {
-      close();
-      shown.push({ said: blocksOf(step.text) });
-      continue;
-    }
-    // 잇따라 읽고 찾은 것은 한 줄로 묶는다.
-    if (group.length && !(step.how === group[0]!.how && LOOK[step.how].many)) close();
-    group.push(step);
+    const group = rows.at(-1);
+    if (step.kind === "said") rows.push(step.text);
+    else if (Array.isArray(group) && step.how === group[0]!.how && LOOK[step.how].many) group.push(step);
+    else rows.push([step]);
   }
-  close();
+  return rows;
+}
+
+function did(steps: Step[], busy: boolean): View[] {
+  const shown: NonNullable<View["steps"]> = rowsOf(steps).map((row) => (typeof row === "string" ? { said: blocksOf(row) } : { did: doingOf(row, busy) }));
   const last = shown.at(-1);
   // 지금 고치고 있는 곳은 펼쳐 둔다.
   if (busy && last && "did" in last && (last.did.added || last.did.removed)) last.did.open = true;
@@ -209,7 +218,7 @@ function transcript(steps: Step[]): Line[] {
   return steps.flatMap((step): Line[] => {
     if (step.kind === "said") return [...step.text.split("\n").map((text) => ({ text: clip(text) })), { text: "" }];
     const [first, ...rest] = step.what.split("\n");
-    const head: Line[] = [{ text: clip(`› ${LOOK[step.how].done} ${first}`), look: "head" }, ...rest.map((text): Line => ({ text: clip(`  ${text}`), look: "head" }))];
+    const head: Line[] = [{ text: clip(`› ${verbOf(step, step.state === "open" ? "done" : step.state)} ${first}`), look: "head" }, ...rest.map((text): Line => ({ text: clip(`  ${text}`), look: "head" }))];
     return [...head, ...changeOf(step), ...(step.change && step.state !== "failed" ? [] : marked(outputOf(step), step.state === "failed")), { text: "" }];
   }).slice(-LOG_LINES);
 }
@@ -228,16 +237,37 @@ function filesOf(steps: Step[], codeOf: Source["codeOf"]): TaskNow["files"] {
 
 /** 서브에이전트가 한 일을 볼 수 없는 까닭. */
 const unseen = ({ lead, past }: Source) => past ? "What the agent did in an earlier run is not kept."
-  : lead === "codex" ? "Codex does not pass on what its subagents do. Their result shows up here when they finish."
+  : lead === "codex" ? "Codex has no record that says which subagent took this task. The lead agent may have done it itself."
   : lead ? "There is no record of a subagent for this task. The lead agent may have done it itself."
   : "What the agent does shows up only for work you start in this app.";
+
+/** 카드 한 줄에 보려고 거슬러 읽는 만큼 */
+const RECENT = 60;
+const LAST_BYTES = 8 * 1024;
+
+/** 도는 카드에 적을 지금 하는 일 한 줄. 아직 모르면 undefined. */
+export function doingNow(node: MapNode, { steps, log }: Source): string | undefined {
+  if (phaseIn(node) !== "working") return undefined;
+  const row = steps && rowsOf(steps.slice(-RECENT)).at(-1);
+  if (typeof row === "string") return oneLine(row);
+  if (row) {
+    const { verb, what } = doingOf(row, true);
+    // 카드는 좁다: 파일은 이름만, 명령은 어디서 돌리는지를 뺀다.
+    const brief = row.length > 1 ? what : row[0]!.change || row[0]!.how === "read" ? basename(what) : what.replace(/^cd [^&;]+(&&|;)\s*/, "");
+    return `${verb} ${brief}`;
+  }
+  if (steps || !log) return undefined;
+  const last = readTailForAgent(log, LAST_BYTES).split("\n").map(visibleLine).findLast(saysSomething);
+  // 끝의 결과(JSON)만 찍는 러너가 막 끝났다.
+  return last && !(node.kind === "agent" && last.startsWith("{")) ? clip(last.trim()) : undefined;
+}
 
 export function taskOf(node: MapNode, source: Source): TaskNow {
   const live = phaseIn(node) === "working";
   const now = { id: node.id, live, files: [] };
   const last = node.segments.findLast((segment) => segment.kind !== "wait")?.kind;
   if (!last || last === "skip" || (!live && !["done", "failed"].includes(phaseIn(node)))) return { ...now, views: [] };
-  if (node.kind === "run" || last === "run") return { ...now, views: source.past ? [{ label: "Output", note: "The log of an earlier run is not kept." }] : printed(node, source.log) };
+  if (node.kind === "run" || (last === "run" && !source.steps?.length)) return { ...now, views: source.past ? [{ label: "Output", note: "The log of an earlier run is not kept." }] : printed(node, source.log) };
   if (node.kind === "approval") return { ...now, views: [] };
   if (!source.steps) return { ...now, views: [{ label: "Activity", note: unseen(source) }] };
   return { ...now, views: did(source.steps, live), files: filesOf(source.steps, source.codeOf) };

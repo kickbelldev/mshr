@@ -1,5 +1,5 @@
 import { currentPlan } from "./plan.js";
-import { existsSync, fstatSync, mkdtempSync, readdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, fstatSync, mkdtempSync, readdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,6 +41,42 @@ describe("headless agent runners", () => {
     await runWorker(store);
     expect(readFileSync(key, "utf8")).toBe("last approved key");
     expect(readFileSync(prompt, "utf8")).toBe("last approved prompt");
+  });
+
+  it("keeps what the built-in claude does apart from its result, while it runs", async () => {
+    // claude --output-format stream-json이 찍는 순서. 한 줄이 두 번에 나뉘어 올 수 있고, 마지막 줄에는 줄바꿈이 없을 수 있다.
+    writeFileSync(join(root, "claude"), `#!/bin/sh
+case "$*" in *"--output-format stream-json --verbose"*) ;; *) exit 9 ;; esac
+echo '{"type":"system","subtype":"init","cwd":"/work"}'
+echo 'warning: slow' >&2
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"파'
+sleep 0.1
+echo '일부터 볼게요."}]}}'
+until [ -e go ]; do sleep 0.05; done
+printf '{"total_cost_usd":0.02,"is_error":false,"result":"wrote a.js\\\\nDONE","type":"result"}'
+`);
+    chmodSync(join(root, "claude"), 0o755);
+    vi.stubEnv("PATH", `${root}:${process.env.PATH}`);
+    writeFileSync(store.logPath("a"), "");
+    writeFileSync(store.stepsPath("a"), "the attempt before\n");
+    store.append({ type: "plan", graph: { version: 1, nodes: { a: { agent: "x", runner: "claude" } } } });
+    const running = runWorker(store);
+    const steps = () => (existsSync(store.stepsPath("a")) ? readFileSync(store.stepsPath("a"), "utf8").trim().split("\n") : []);
+    await vi.waitFor(() => expect(steps().map((line) => JSON.parse(line).type)).toEqual(["system", "assistant"]), { timeout: 5000 });
+    expect(JSON.parse(steps()[1]!).message.content[0].text).toBe("파일부터 볼게요.");
+    writeFileSync(join(root, "go"), "");
+    await running;
+    vi.unstubAllEnvs();
+    // 뒤의 작업과 캐시가 읽는 로그는 결과만 찍게 했을 때와 같다.
+    const log = readFileSync(store.logPath("a"), "utf8").split("\n");
+    expect(log[0]).toBe("warning: slow");
+    expect(JSON.parse(log[1]!)).toMatchObject({ type: "result", result: "wrote a.js\nDONE" });
+    expect(log).toHaveLength(2);
+    expect(steps()).toHaveLength(2);
+    expect(store.events().at(-1)).toMatchObject({ type: "finish", status: "succeeded", summary: "wrote a.js", costUsd: 0.02 });
+    // 캐시로 되살린 결과에는 다른 실행의 기록을 붙이지 않는다.
+    store.restoreLog("some-key", "a");
+    expect(existsSync(store.stepsPath("a"))).toBe(false);
   });
 
   it("validates planner ops against the graph at finish lock acquisition", async () => {

@@ -1,0 +1,56 @@
+/** 태스크가 한 일이 어디에 적혀 있는지 고르고, 읽던 자리를 기억해 새로 생긴 것만 읽는다. */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { Store, type MapNode } from "@mshr/core";
+import type { AgentName } from "./agents.js";
+import { ClaudeLead, ClaudeRun } from "./claude-steps.js";
+import { CodexLead } from "./codex-steps.js";
+import type { Folders, Wrote } from "./steps.js";
+import type { Source } from "./task.js";
+
+/** 보고 있는 작업. plan: 지금 계획의 이름. lead: 앱에서 맡긴 일이면 그 리드와 리드가 찍은 기록. */
+export interface Viewed { store: Store; plan: string; past: boolean; folders: Folders; lead?: { agent: AgentName; events: string } }
+
+export class Records {
+  private leads = new Map<string, ClaudeLead | CodexLead>();
+  private runs = new Map<string, { attempt: string; of: ClaudeRun }>();
+
+  /** env: 에이전트를 띄운 환경. Codex가 기록을 두는 곳이 여기에 있다. */
+  constructor(private env: () => NodeJS.ProcessEnv) {}
+
+  of(node: MapNode, { store, plan, past, folders, lead }: Viewed): Source {
+    // 다음 계획이 같은 자리에 쓰므로 지난 실행의 로그는 남지 않는다.
+    if (past) return { past };
+    const base = { log: store.outputLog(node.id), lead: lead?.agent };
+    if (node.kind !== "agent") return base;
+    const last = node.segments.findLast((segment) => segment.kind !== "wait");
+    return { ...base, steps: last?.kind === "run" ? this.run(node.id, `${plan}/${last.start}`, store, folders)?.read() : lead && this.lead(lead, folders).of(node.id) };
+  }
+
+  /** 태스크마다 고친 파일. msh가 띄운 에이전트의 것은 마지막 실행에서 고친 것뿐이다. */
+  wrote(nodes: MapNode[], { store, plan, past, folders, lead }: Viewed): Wrote {
+    const all = new Map(lead && this.lead(lead, folders).wrote(nodes.map((node) => node.id)));
+    for (const node of past ? [] : nodes) {
+      const last = node.segments.findLast((segment) => segment.kind !== "wait");
+      const run = node.kind === "agent" && last?.kind === "run" ? this.run(node.id, `${plan}/${last.start}`, store, folders) : undefined;
+      if (run) all.set(node.id, new Set([...all.get(node.id) ?? [], ...run.wrote()]));
+    }
+    return all;
+  }
+
+  private run(id: string, attempt: string, store: Store, folders: Folders) {
+    const path = store.stepsPath(id);
+    if (!existsSync(path)) return undefined;
+    // 다시 돌면 기록을 처음부터 새로 쓴다.
+    let run = this.runs.get(path);
+    if (run?.attempt !== attempt) this.runs.set(path, (run = { attempt, of: new ClaudeRun(path, folders) }));
+    return run.of;
+  }
+
+  private lead({ agent, events }: NonNullable<Viewed["lead"]>, folders: Folders) {
+    let lead = this.leads.get(events);
+    if (!lead) this.leads.set(events, (lead = agent === "codex" ? new CodexLead(events, this.env().CODEX_HOME || join(homedir(), ".codex"), folders) : new ClaudeLead(events, folders)));
+    return lead;
+  }
+}

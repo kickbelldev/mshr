@@ -1,6 +1,6 @@
 //! 다리(bridge/scene.ts)가 보내는 화면 한 장. 모양은 그쪽의 `Scene`과 짝이다.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
@@ -776,6 +776,8 @@ pub enum Output {
     Saved(Option<SharedString>),
     Moved(Moved),
     Task(Option<TaskNow>),
+    /// 도는 태스크마다 지금 하는 일 한 줄
+    Doing(HashMap<SharedString, SharedString>),
     Sheet(Arc<Sheet>),
     Reading(Reading),
     Gathering(Gathering),
@@ -899,6 +901,8 @@ mod tests {
         assert!(steps.iter().any(|step| matches!(step, StepShown::Did(doing) if doing.state == DoingState::Failed && doing.lines.iter().any(|line| line.look == Some(LogLook::Error)))));
         assert!(task.live && task.views[1].log.is_some());
         assert!(matches!(serde_json::from_str(r#"{"task":null}"#).unwrap(), Output::Task(None)));
+        let Output::Doing(doing) = serde_json::from_str(r#"{"doing":{"cart":"Editing Cart.tsx"}}"#).unwrap() else { panic!() };
+        assert_eq!(doing["cart"], "Editing Cart.tsx");
     }
 
     /// 스킬 화면도 같다 (skills.test.ts가 고쳐 쓴다).

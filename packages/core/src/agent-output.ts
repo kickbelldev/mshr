@@ -1,3 +1,5 @@
+import { createWriteStream } from "node:fs";
+import type { Readable, Writable } from "node:stream";
 import { headlineOf } from "./headline.js";
 import { limitSummary } from "./summary-limit.js";
 import { readTailForAgent, summarize, summarizeFile } from "./summarize.js";
@@ -7,8 +9,37 @@ const AGENT_SUMMARY_LINES = 8;
 export interface AgentResult {
   summary: string;
   failed: boolean;
-  /** 러너가 알려 준 비용(USD). claude --output-format json일 때. */
+  /** 러너가 알려 준 비용(USD). claude일 때. */
   costUsd?: number;
+}
+
+/**
+ * claude --output-format stream-json이 찍는 것을 나눠 적는다: 한 일은 steps에, 결과와 JSON이 아닌 줄은 log에.
+ * 그래서 log는 --output-format json으로 돌린 것과 같고, 그것을 읽는 쪽(요약, 캐시, 뒤의 작업)은 둘을 가리지 않는다.
+ * end는 줄바꿈 없이 끝난 마지막 줄까지 적는다.
+ */
+export function splitSteps(out: Readable, log: Writable, steps: string): { end: () => void } {
+  const file = createWriteStream(steps);
+  let rest: Buffer[] = [];
+  const put = (line: Buffer) => {
+    const text = line.toString("utf8");
+    const type = text.startsWith("{") ? parseObject(text)?.type : undefined;
+    (type === undefined || type === "result" ? log : file).write(line);
+  };
+  out.on("data", (chunk: Buffer) => {
+    let from = 0;
+    for (let nl; (nl = chunk.indexOf(0x0a, from)) !== -1; from = nl + 1) {
+      put(Buffer.concat([...rest, chunk.subarray(from, nl + 1)]));
+      rest = [];
+    }
+    if (from < chunk.length) rest.push(chunk.subarray(from));
+  });
+  return {
+    end: () => {
+      if (rest.length) put(Buffer.concat(rest));
+      file.end();
+    },
+  };
 }
 
 /** claude --output-format json이 마지막에 내는 결과. 다른 필드가 많아 로그 원문으로는 이유가 보이지 않는다. */

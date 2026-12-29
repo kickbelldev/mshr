@@ -96,6 +96,9 @@ importers:
 
   packages/desktop:
     dependencies:
+      '@mshr/codex':
+        specifier: workspace:*
+        version: link:../codex
       '@mshr/core':
         specifier: workspace:*
         version: link:../core

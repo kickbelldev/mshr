@@ -9228,7 +9228,7 @@ function runnerModelEnv(runner, model) {
 import { join as join10 } from "node:path";
 
 // packages/core/dist/projects.js
-import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync7, rmdirSync, rmSync as rmSync4 } from "node:fs";
+import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync7, rmdirSync, rmSync as rmSync5 } from "node:fs";
 import { dirname as dirname3, join as join7, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
 
 // packages/core/dist/atomic-file.js
@@ -9774,7 +9774,7 @@ function refreshSnapshot(dir2, graph) {
 
 // packages/core/dist/store.js
 import { randomUUID as randomUUID4 } from "node:crypto";
-import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync6, readdirSync as readdirSync2, realpathSync, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { appendFileSync as appendFileSync2, copyFileSync, existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync6, readdirSync as readdirSync2, realpathSync, rmSync as rmSync4, statSync as statSync3, writeFileSync as writeFileSync3 } from "node:fs";
 
 // packages/core/dist/journal.js
 import { appendFileSync, closeSync as closeSync2, existsSync as existsSync2, fstatSync, openSync as openSync2, readFileSync as readFileSync4, readSync as readSync2, statSync as statSync2 } from "node:fs";
@@ -10149,6 +10149,13 @@ var Store = class _Store {
   logPath(id) {
     return join6(this.runDir(id), "log");
   }
+  /**
+   * 헤드리스 에이전트가 하는 일의 기록 (한 줄에 하나, 에이전트가 찍은 JSON 그대로). 도는 동안 늘어난다.
+   * 결과와 오류는 log에 있고 뒤의 작업은 그것만 읽는다. 이것은 사람이 볼 때만 쓴다.
+   */
+  stepsPath(id) {
+    return join6(this.dir, "runs", id, "steps.jsonl");
+  }
   /** 노드의 마지막 출력 파일 (절대 경로). 없거나 비었으면 undefined. */
   outputLog(id) {
     const path2 = resolve2(this.dir, "runs", id, "log");
@@ -10173,6 +10180,7 @@ var Store = class _Store {
   /** 캐시에 저장된 로그를 노드의 runs/ 디렉터리로 되살린다. */
   restoreLog(key, id) {
     const from = join6(this.dir, "cache", `${key}.log`);
+    rmSync4(this.stepsPath(id), { force: true });
     if (existsSync3(from))
       copyFileSync(from, this.logPath(id));
     else
@@ -10240,7 +10248,7 @@ function projectOfGraph(root, graph) {
 // packages/core/dist/skill-files.js
 var import_yaml = __toESM(require_dist(), 1);
 import { randomUUID as randomUUID5 } from "node:crypto";
-import { chmodSync, copyFileSync as copyFileSync2, lstatSync, mkdirSync as mkdirSync5, readdirSync as readdirSync4, readFileSync as readFileSync8, renameSync as renameSync3, rmSync as rmSync5, statSync as statSync4 } from "node:fs";
+import { chmodSync, copyFileSync as copyFileSync2, lstatSync, mkdirSync as mkdirSync5, readdirSync as readdirSync4, readFileSync as readFileSync8, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync4 } from "node:fs";
 import { dirname as dirname4, join as join8, relative as relative3, sep as sep3 } from "node:path";
 var SKILL_FILE = "SKILL.md";
 var SKILL_NAME = /^[A-Za-z0-9][\w.-]{0,63}$/;
@@ -10302,10 +10310,10 @@ function copySkill(from, to, digest2) {
     }
     if (skillDigest(temp) !== digest2)
       throw new Error("its files changed while they were copied");
-    rmSync5(to, { recursive: true, force: true });
+    rmSync6(to, { recursive: true, force: true });
     renameSync3(temp, to);
   } finally {
-    rmSync5(temp, { recursive: true, force: true });
+    rmSync6(temp, { recursive: true, force: true });
   }
 }
 function frontmatter(text3) {
@@ -10568,16 +10576,24 @@ function skillLines(skills) {
 var HOST = "host";
 var DEFAULT_RUNNER_MAX = 3;
 var TALK_RULES = ["ask", "tell", "answer", "inbox", "hand-back"].map((c) => `Bash(msh ${c}:*)`).join(",");
-var presets = (away, launch) => ({
-  claude: { command: `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format json --permission-mode acceptEdits --allowedTools "${TALK_RULES}" \${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"` },
+var PRESET_RUNNERS = {
+  claude: { command: `claude -p --output-format json --permission-mode acceptEdits --allowedTools "${TALK_RULES}" \${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"` },
   codex: {
     // 샌드박스가 읽기는 막지 않아 스킬도 그대로 읽는다.
-    command: `codex exec ${launch ? "-c allow_login_shell=false " : ""}--sandbox workspace-write --add-dir "${away ? "$MSHR_DIR" : "$MSHR_ROOT/.mshr"}" \${MSHR_MODEL:+-m "$MSHR_MODEL"} \${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"`
+    command: `codex exec --sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr" \${MSHR_MODEL:+-m "$MSHR_MODEL"} \${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"`
   }
-});
-var PRESET_RUNNERS = presets(false, false);
-var launchOf = ({ name, command }, away) => command === PRESET_RUNNERS[name]?.command ? presets(away, true)[name].command : command;
+};
 var CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
+function launchOf({ command }, away) {
+  if (command === PRESET_RUNNERS.claude.command || command === CLAUDE_WITH_SKILLS) {
+    return { command: command.replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
+  }
+  if (command === PRESET_RUNNERS.codex.command) {
+    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ");
+    return { command: away ? safe.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
+  }
+  return { command, steps: false };
+}
 function runnerName(graph, node) {
   if (node.runner)
     return node.runner;
@@ -13262,7 +13278,7 @@ function leadMessages(state, since = Infinity, graph) {
 }
 
 // packages/core/dist/client.js
-import { rmSync as rmSync9 } from "node:fs";
+import { rmSync as rmSync10 } from "node:fs";
 import { join as join22, resolve as resolve9 } from "node:path";
 
 // packages/core/dist/budget.js
@@ -13736,7 +13752,7 @@ function fromList(state, id, from, path2) {
 // packages/core/dist/worktree.js
 import { execFileSync as execFileSync4 } from "node:child_process";
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { existsSync as existsSync5, lstatSync as lstatSync4, mkdirSync as mkdirSync7, readFileSync as readFileSync10, rmSync as rmSync6, symlinkSync } from "node:fs";
+import { existsSync as existsSync5, lstatSync as lstatSync4, mkdirSync as mkdirSync7, readFileSync as readFileSync10, rmSync as rmSync7, symlinkSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { basename as basename4, dirname as dirname8, join as join13 } from "node:path";
 function git(cwd, args, env, input) {
@@ -13790,7 +13806,7 @@ function snapshotCommit(store) {
 function ensureWorktree(store, owner, share) {
   const path2 = worktreePath(store.root, store.graph, owner);
   if (!existsSync5(join13(path2, ".git"))) {
-    rmSync6(path2, { recursive: true, force: true });
+    rmSync7(path2, { recursive: true, force: true });
     mkdirSync7(dirname8(path2), { recursive: true });
     const snap = store.withTreeLock(() => snapshotCommit(store));
     git(store.root, ["worktree", "add", "--detach", path2, snap]);
@@ -13880,7 +13896,7 @@ function withTempIndex(store, fn2) {
   try {
     return fn2({ GIT_INDEX_FILE: index });
   } finally {
-    rmSync6(index, { force: true });
+    rmSync7(index, { force: true });
   }
 }
 function loadMain(store, env, paths) {
@@ -13996,7 +14012,7 @@ function removeWorktree(store, path2) {
   try {
     git(store.root, ["worktree", "remove", "--force", path2]);
   } catch {
-    rmSync6(path2, { recursive: true, force: true });
+    rmSync7(path2, { recursive: true, force: true });
     pruneWorktrees(store.root);
   }
 }
@@ -15430,8 +15446,11 @@ function watchInputs(root, node, keyed) {
 // packages/core/dist/exec.js
 import { spawn } from "node:child_process";
 import { setTimeout as sleep2 } from "node:timers/promises";
-import { closeSync as closeSync4, createWriteStream, existsSync as existsSync9, openSync as openSync4, readFileSync as readFileSync16, rmSync as rmSync8, writeFileSync as writeFileSync8 } from "node:fs";
+import { closeSync as closeSync4, createWriteStream as createWriteStream2, existsSync as existsSync9, openSync as openSync4, readFileSync as readFileSync16, rmSync as rmSync9, writeFileSync as writeFileSync8 } from "node:fs";
 import { basename as basename5, join as join20, resolve as resolve7 } from "node:path";
+
+// packages/core/dist/agent-output.js
+import { createWriteStream } from "node:fs";
 
 // packages/core/dist/headline.js
 function headlineOf(kind, text3) {
@@ -15555,6 +15574,31 @@ function readTailForAgent(path2, maxBytes = 4 * 1024 * 1024) {
 
 // packages/core/dist/agent-output.js
 var AGENT_SUMMARY_LINES = 8;
+function splitSteps(out, log2, steps) {
+  const file5 = createWriteStream(steps);
+  let rest = [];
+  const put = (line) => {
+    const text3 = line.toString("utf8");
+    const type = text3.startsWith("{") ? parseObject(text3)?.type : void 0;
+    (type === void 0 || type === "result" ? log2 : file5).write(line);
+  };
+  out.on("data", (chunk) => {
+    let from = 0;
+    for (let nl; (nl = chunk.indexOf(10, from)) !== -1; from = nl + 1) {
+      put(Buffer.concat([...rest, chunk.subarray(from, nl + 1)]));
+      rest = [];
+    }
+    if (from < chunk.length)
+      rest.push(chunk.subarray(from));
+  });
+  return {
+    end: () => {
+      if (rest.length)
+        put(Buffer.concat(rest));
+      file5.end();
+    }
+  };
+}
 function parseObject(text3) {
   try {
     const j2 = JSON.parse(text3);
@@ -15626,7 +15670,7 @@ function agentSummary(log2, exitCode = 0, found = findResult(log2)) {
 
 // packages/core/dist/run-process.js
 import { randomUUID as randomUUID12 } from "node:crypto";
-import { mkdirSync as mkdirSync9, readdirSync as readdirSync7, readFileSync as readFileSync15, rmSync as rmSync7 } from "node:fs";
+import { mkdirSync as mkdirSync9, readdirSync as readdirSync7, readFileSync as readFileSync15, rmSync as rmSync8 } from "node:fs";
 import { hostname as hostname4, uptime } from "node:os";
 import { join as join19 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15650,7 +15694,7 @@ function recordProcess(store, node, key, pid) {
   const record = { id: randomUUID12(), node, key, pid, host: hostname4(), ...started === void 0 ? {} : { started }, at: (/* @__PURE__ */ new Date()).toISOString() };
   mkdirSync9(folder(store), { recursive: true });
   replaceFile(file3(store, record.id), JSON.stringify(record));
-  return () => rmSync7(file3(store, record.id), { force: true });
+  return () => rmSync8(file3(store, record.id), { force: true });
 }
 function readProcesses(store) {
   let names2;
@@ -15754,7 +15798,7 @@ async function endStrayProcesses(store) {
       return p.host === hostname4() ? [p] : [];
     if (found === "live" && !await endGroup(p.pid))
       return [p];
-    rmSync7(file3(store, p.id), { force: true });
+    rmSync8(file3(store, p.id), { force: true });
     return [];
   }));
   return left.flat();
@@ -15775,7 +15819,7 @@ function resultFile(store, id, claim) {
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
-  rmSync8(result, { force: true });
+  rmSync9(result, { force: true });
   const upstream = join20(store.runDir(id), "upstream.json");
   writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
@@ -15809,6 +15853,7 @@ function failedSameWay(store, id, summary) {
 var cost = (c) => c === void 0 ? {} : { costUsd: c };
 function execCommand(store, id, node, key, exec) {
   const logPath = store.logPath(id);
+  rmSync9(store.stepsPath(id), { force: true });
   const changedInputs = exec.inputs ? watchInputs(store.root, node, exec.inputs) : () => [];
   return new Promise((done) => {
     let child;
@@ -15845,8 +15890,10 @@ function execCommand(store, id, node, key, exec) {
       return;
     }
     const forget = child.pid === void 0 ? void 0 : recordProcess(store, id, key, child.pid);
-    const log2 = createWriteStream(logPath);
-    child.stdout.pipe(log2, { end: false });
+    const log2 = createWriteStream2(logPath);
+    const steps = exec.steps ? splitSteps(child.stdout, log2, store.stepsPath(id)) : void 0;
+    if (!steps)
+      child.stdout.pipe(log2, { end: false });
     child.stderr.pipe(log2, { end: false });
     let timedOut = false;
     let stopped;
@@ -15880,6 +15927,7 @@ function execCommand(store, id, node, key, exec) {
         clearTimeout(timer);
       await ending;
       forget?.();
+      steps?.end();
       log2.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}
 `);
@@ -16240,7 +16288,7 @@ ${r.message}`;
         }
         job = execCommand(store, id, node, key, {
           worktree,
-          command: launchOf(runner, workIdOf(store.graph) !== void 0),
+          ...launchOf(runner, workIdOf(store.graph) !== void 0),
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv,
@@ -16457,7 +16505,7 @@ function clientTask(store, task, leadSleeps, more) {
     throw new Error(`${task.id}: no claim to hand over`);
   const resultPath = resultFile(store, task.id, task.claim);
   if (task.result)
-    rmSync9(resultPath, { force: true });
+    rmSync10(resultPath, { force: true });
   const target = { root: store.root, graph: store.graph ?? "main", resultPath };
   const finish = { ...finishCommands(task, { ...target, next: more > 0 }), more };
   const talk = { ...talkCommands(task, target, leadSleeps), leadSleeps };
@@ -16767,7 +16815,7 @@ async function work(store, opts, planId) {
 }
 
 // packages/core/dist/skill-moves.js
-import { cpSync, existsSync as existsSync10, lstatSync as lstatSync5, mkdirSync as mkdirSync10, readdirSync as readdirSync8, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync10, symlinkSync as symlinkSync2, writeFileSync as writeFileSync10 } from "node:fs";
+import { cpSync, existsSync as existsSync10, lstatSync as lstatSync5, mkdirSync as mkdirSync10, readdirSync as readdirSync8, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync11, symlinkSync as symlinkSync2, writeFileSync as writeFileSync10 } from "node:fs";
 import { basename as basename6, dirname as dirname9, join as join23, relative as relative6 } from "node:path";
 var backupDir = () => join23(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
 var Moves = class _Moves {
@@ -16783,7 +16831,7 @@ var Moves = class _Moves {
       if (e.code !== "EXDEV")
         throw e;
       cpSync(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
-      rmSync10(from, { recursive: true });
+      rmSync11(from, { recursive: true });
     }
     this.undo.push(() => new _Moves().move(to, from));
   }
@@ -16795,7 +16843,7 @@ var Moves = class _Moves {
   link(at2, target) {
     mkdirSync10(dirname9(at2), { recursive: true });
     symlinkSync2(relative6(physical(dirname9(at2)), physical(target)), at2, "dir");
-    this.undo.push(() => rmSync10(at2));
+    this.undo.push(() => rmSync11(at2));
   }
   /** 다 되거나, 아무것도 바뀌지 않거나. */
   static all(work3) {
@@ -16945,8 +16993,8 @@ function saveDraft(root, name, digest2, home3) {
   mkdirSync10(home3.dir, { recursive: true });
   copySkill(draft.dir, target, digest2);
   Moves.all((moves) => showToClaude(moves, home3, name));
-  rmSync10(draft.dir, { recursive: true, force: true });
-  rmSync10(fromFile(root, name), { force: true });
+  rmSync11(draft.dir, { recursive: true, force: true });
+  rmSync11(fromFile(root, name), { force: true });
   return target;
 }
 
@@ -16957,7 +17005,7 @@ var LARGE = 4 << 20;
 var KEEP = 7 * 24 * 36e5;
 
 // packages/core/dist/gc.js
-import { lstatSync as lstatSync6, readdirSync as readdirSync9, readFileSync as readFileSync18, realpathSync as realpathSync5, rmSync as rmSync11, statSync as statSync8 } from "node:fs";
+import { lstatSync as lstatSync6, readdirSync as readdirSync9, readFileSync as readFileSync18, realpathSync as realpathSync5, rmSync as rmSync12, statSync as statSync8 } from "node:fs";
 import { basename as basename7, dirname as dirname10, join as join24, resolve as resolve10 } from "node:path";
 var DAY_MS = 864e5;
 var TMP_GRACE_MS = 36e5;
@@ -17217,7 +17265,7 @@ function gcStore(store, opts = {}) {
       const plan = planRepo(store);
       const local = planLocal(store, days, now);
       for (const f of plan.tmpFiles)
-        rmSync11(join24(store.dir, f), { recursive: true, force: true });
+        rmSync12(join24(store.dir, f), { recursive: true, force: true });
       for (const ref of [...plan.cleanRefs, ...plan.planRefs, ...dropKept ? plan.keptRefs : []])
         deleteRef(store.root, ref);
       const pruned = plan.git ? pruneWorktrees(store.root) : false;
@@ -17227,13 +17275,13 @@ function gcStore(store, opts = {}) {
     const runsDir = join24(store.dir, "runs");
     for (const { files } of repo.local.cache)
       for (const f of files)
-        rmSync11(join24(cacheDir, f), { force: true });
+        rmSync12(join24(cacheDir, f), { force: true });
     for (const f of repo.local.cacheTmp)
-      rmSync11(join24(cacheDir, f), { force: true });
+      rmSync12(join24(cacheDir, f), { force: true });
     for (const d of repo.local.runDirs)
-      rmSync11(join24(runsDir, d), { recursive: true, force: true });
+      rmSync12(join24(runsDir, d), { recursive: true, force: true });
     for (const f of repo.local.claimFiles)
-      rmSync11(join24(runsDir, f), { force: true });
+      rmSync12(join24(runsDir, f), { force: true });
     return buildResult(false, dropKept, repo.local, repo);
   });
 }
@@ -20794,6 +20842,7 @@ var connector2 = {
 var dist_default2 = connector2;
 
 // packages/codex/dist/index.js
+import { createHash as createHash5 } from "node:crypto";
 import { existsSync as existsSync15 } from "node:fs";
 import { join as join30 } from "node:path";
 
@@ -20845,6 +20894,9 @@ function toml(name, effort) {
     ""
   ].join("\n");
 }
+var short = (text3) => createHash5("sha256").update(text3).digest("hex").slice(0, 4);
+var stem = (id) => `${id.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "task"}_${short(id)}`;
+var taskName = ({ id, claim }) => `${stem(id)}_${short(claim)}`;
 function dispatch3(task, ctx) {
   const c = modelChoice(task.model, TIERS3);
   const tier = c.tier ?? "default";
@@ -20854,6 +20906,7 @@ function dispatch3(task, ctx) {
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
+    task_name: taskName(task),
     title: subagentTitle(task),
     ...c.model ? { model: c.model } : {},
     ...!own && c.effort ? { reasoning_effort: c.effort } : {},
@@ -20861,7 +20914,8 @@ function dispatch3(task, ctx) {
   };
 }
 var guide3 = clientGuide("codex", `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`, `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
-   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   as its task, word for word. If the spawn tool takes a task_name, use dispatch.task_name exactly: it is how
+   the user's screen finds what the subagent is doing. When dispatch.model or dispatch.reasoning_effort is present, set that model and
    reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`, `model: fast \u2192 ${AGENTS2.fast} (low reasoning effort), deep \u2192 ${AGENTS2.deep} (high), default \u2192 ${AGENTS2.default}.
 Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
 Install these agent types into the project: msh connect codex (until then, dispatch falls back to the built-in worker).
@@ -20879,12 +20933,12 @@ var connector3 = {
   }),
   pluginSetup: pluginSetup3,
   guide: guide3,
-  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
+  hint: (n) => n > 1 ? `Spawn ${n} subagents now, all at once (type dispatch.agent, name dispatch.task_name, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.` : "Spawn one subagent (type dispatch.agent, name dispatch.task_name, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present)."
 };
 var dist_default3 = connector3;
 
 // packages/t3code/dist/index.js
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 
 // packages/t3code/dist/provider.js
 var PROVIDER_IDS = { claude: "claudeAgent", codex: "codex" };
@@ -21175,7 +21229,7 @@ function mshInvocation(argv = process.argv, execPath = process.execPath) {
   return script ? `${shellQuote(execPath)} ${shellQuote(script)}` : void 0;
 }
 function requestId(claim) {
-  return `mshr-${createHash5("sha256").update(claim).digest("hex").slice(0, 32)}`;
+  return `mshr-${createHash6("sha256").update(claim).digest("hex").slice(0, 32)}`;
 }
 function delegateTarget(sel) {
   return {
@@ -21291,7 +21345,7 @@ function spawnWorker(cli, store, plan, warn = () => {
 }
 
 // packages/cli/dist/recent.js
-import { closeSync as closeSync5, mkdirSync as mkdirSync11, openSync as openSync5, readFileSync as readFileSync23, rmSync as rmSync12, statSync as statSync10 } from "node:fs";
+import { closeSync as closeSync5, mkdirSync as mkdirSync11, openSync as openSync5, readFileSync as readFileSync23, rmSync as rmSync13, statSync as statSync10 } from "node:fs";
 import { join as join32 } from "node:path";
 var MAX = 20;
 var file4 = () => join32(stateHome(), "projects.json");
@@ -21315,7 +21369,7 @@ function locked(fn2) {
     } catch {
       try {
         if (Date.now() - statSync10(lock).mtimeMs > 5e3)
-          rmSync12(lock, { force: true });
+          rmSync13(lock, { force: true });
       } catch {
       }
       sleepSync(20);
@@ -21324,7 +21378,7 @@ function locked(fn2) {
     try {
       fn2();
     } finally {
-      rmSync12(lock, { force: true });
+      rmSync13(lock, { force: true });
     }
     return;
   }
@@ -21672,7 +21726,7 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, r
 }
 
 // packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync12, readdirSync as readdirSync10, readFileSync as readFileSync24, rmSync as rmSync13, statSync as statSync12 } from "node:fs";
+import { mkdirSync as mkdirSync12, readdirSync as readdirSync10, readFileSync as readFileSync24, rmSync as rmSync14, statSync as statSync12 } from "node:fs";
 import { join as join33 } from "node:path";
 var DIR = () => join33(stateHome(), "sessions");
 var KEEP_MS = 7 * 24 * 3600 * 1e3;
@@ -21690,7 +21744,7 @@ function recordCall(session, call2, at2 = Date.now()) {
     for (const f of readdirSync10(DIR())) {
       const p = join33(DIR(), f);
       if (at2 - statSync12(p).mtimeMs > KEEP_MS)
-        rmSync13(p, { force: true });
+        rmSync14(p, { force: true });
     }
   } catch {
   }
@@ -23509,11 +23563,11 @@ function helpFor(command) {
 }
 
 // packages/cli/dist/serve.js
-import { createHash as createHash6, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
+import { createHash as createHash7, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 var SCREEN_TOOLS = [MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL];
 var MAX_BODY = 64 * 1024;
-var digest = (text3) => createHash6("sha256").update(text3).digest();
+var digest = (text3) => createHash7("sha256").update(text3).digest();
 async function serveMap(store, version, reply, idle) {
   const key = randomBytes2(24).toString("base64url");
   const expected = digest(`Bearer ${key}`);
