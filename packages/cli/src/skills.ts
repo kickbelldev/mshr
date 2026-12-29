@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { listSkills, mshCommand, removeSkill, saveSkill, sha256, shellQuote, SKILL_FILE, skillDir, type SkillRecord } from "@mshr/core";
+import { acceptCode, listSkills, mshCommand, removeSkill, saveSkill, shellQuote, SKILL_FILE, skillDir, type SkillRecord } from "@mshr/core";
 import { list, UsageError } from "./input.js";
 import { oneLine } from "./render.js";
 import { openSource, type FoundSkill, type SourceContents } from "./skill-source.js";
@@ -10,9 +10,6 @@ type Out = (text: string, data: unknown) => void;
 const plain = (text: string) => text.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
 
 const from = (s: { source: string; commit?: string }) => `${s.source}${s.commit ? ` @ ${s.commit.slice(0, 10)}` : ""}`;
-
-/** 사용자가 본 바로 그 내용이라는 표시. 고른 스킬의 이름과 내용이 모두 들어간다. */
-const acceptCode = (skills: FoundSkill[]) => sha256(JSON.stringify(skills.map((s) => [s.name, s.digest]))).slice(0, 32);
 
 function pick({ skills, unusable, leftOut, source }: SourceContents, only: string[]): FoundSkill[] {
   const missing = only.filter((name) => !skills.some((s) => s.name === name));
@@ -42,8 +39,9 @@ function describe(s: FoundSkill, brief: boolean): string[] {
  * 그 사이 내용이 바뀌었으면 표시가 달라 저장하지 않는다. 앱 화면도 같은 두 걸음을 --json으로 쓴다.
  */
 function add(source: string, only: string[], accept: string | undefined, out: Out): number {
-  // 이미 맡은 일을 하는 에이전트가 자기나 다른 작업에게 줄 지시문을 들이지 못하게 한다.
+  // 사용자가 보지 않는 곳에서 도는 에이전트가 자기나 다른 작업에게 줄 지시문을 들이지 못하게 한다: 헤드리스 작업과, 데스크톱 앱의 리드.
   if (accept !== undefined && process.env.MSHR_PROMPT_FILE) throw new UsageError("a step cannot add skills; only the user decides that. Ask with msh ask user");
+  if (accept !== undefined && process.env.MSHR_DESKTOP) throw new UsageError("only the user adds skills, on the Skills page of the mshr app. Ask with msh ask user");
   return openSource(source, (contents, root) => {
     const picked = pick(contents, only);
     const code = acceptCode(picked);

@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join, relative, sep } from "node:path";
 import { findSkill, physical, sha256, SKILL_FILE, SKILL_NAME, skillDigest, skillDir, skillFiles, type SkillRecord } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
 import { UsageError } from "./input.js";
+import { parseSource } from "./skill-address.js";
 
 /**
  * 스킬과 플러그인을 가져올 곳을 열어 무엇이 들어 있는지 읽는다. 여기서는 아무것도 저장하거나 실행하지 않는다.
@@ -44,25 +45,6 @@ export interface SourceContents {
   leftOut: { plugin: string; parts: string[] }[];
 }
 
-type Place = { kind: "folder"; dir: string } | { kind: "git"; url: string; ref?: string; path: string; name: string };
-
-/** 폴더는 ./, /, ~로 시작한다. 나머지는 GitHub의 owner/repo이거나 Git 주소다. */
-export function parseSource(source: string): Place {
-  if (/^(\.{0,2}\/|\.{1,2}$|~(\/|$))/.test(source)) return { kind: "folder", dir: resolve(source.replace(/^~/, homedir())) };
-  const short = /^([\w.-]+)\/([\w.-]+)$/.exec(source);
-  if (short) return { kind: "git", url: `https://github.com/${short[1]}/${short[2]}.git`, path: "", name: short[2]! };
-  const page = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/#?]+)(?:\/([^#?]*))?)?\/?$/.exec(source);
-  if (page) {
-    const path = decodeURIComponent(page[4] ?? "").replace(/(^|\/)SKILL\.md$/, "").replace(/\/+$/, "");
-    if (path.split("/").includes("..")) throw new UsageError(`not a folder in that repository: ${path}`);
-    return { kind: "git", url: `https://github.com/${page[1]}/${page[2]}.git`, ...(page[3] ? { ref: decodeURIComponent(page[3]) } : {}), path, name: page[2]! };
-  }
-  if (/^https:\/\/[^/]*@/.test(source)) throw new UsageError("leave the user name and token out of the address (it is saved with the skill); Git uses your own sign-in");
-  const git = /^((?:https|ssh):\/\/[^\s#]+|[\w.-]+@[\w.-]+:[^\s#]+)(?:#(\S+))?$/.exec(source);
-  if (git) return { kind: "git", url: git[1]!, ...(git[2] ? { ref: git[2] } : {}), path: "", name: basename(git[1]!).replace(/\.git$/, "") };
-  throw new UsageError(`cannot tell where to get skills from: ${source}. Use owner/repo, a GitHub or Git address (https or ssh), or a folder starting with ./, / or ~`);
-}
-
 /** 저장소의 한 커밋만 받는다. 저장소의 훅, 서브모듈, 다른 전송 방식은 쓰지 않는다. */
 function fetchCommit({ url, ref }: { url: string; ref?: string }, dir: string): string {
   const git = (...args: string[]) => {
@@ -72,6 +54,8 @@ function fetchCommit({ url, ref }: { url: string; ref?: string }, dir: string): 
     });
     if (r.error || r.status !== 0) {
       const slow = (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+      // 없는 저장소와 볼 수 없는 저장소를 GitHub은 구별해 주지 않고, Git은 이름을 물으려다 실패했다고만 말한다.
+      if (/could not read (Username|Password)|Repository not found/.test(r.stderr ?? "")) throw new Error(`could not get ${url}: there is no such repository, or it is private and Git on this computer is not signed in to it`);
       throw new Error(`could not get ${url}${ref ? ` (${ref})` : ""}: ${slow ? `no answer in ${FETCH_TIMEOUT_MS / 1000}s` : (r.error?.message ?? r.stderr.trim())}`);
     }
     return r.stdout.trim();

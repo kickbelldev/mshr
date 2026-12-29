@@ -1,14 +1,23 @@
-//! 새 작업 요청: 어느 폴더에서, 누구에게, 무엇을 맡길지.
+//! 새 작업 요청: 어느 폴더에서, 누구에게, 어떤 스킬로, 무엇을 맡길지.
+
+use std::collections::BTreeSet;
 
 use gpui::{Context, Entity, Focusable, FontWeight, PathPromptOptions, SharedString, Window, deferred, div, prelude::*, px};
 
 use crate::{
     app::Desk,
     input::{Input, Submitted},
-    parts::{CHECK, CHEVRON, FOLDER, SHIELD, button, floating, icon, logo, primary},
+    parts::{BOOK, CHEVRON, FOLDER, SHIELD, button, check, floating, icon, logo, menu, menu_item, primary},
     scene::{Command, Folder, Started, Works},
     theme::Theme,
 };
+
+/// 펼쳐 놓은 목록.
+#[derive(Clone, Copy, PartialEq)]
+enum Choosing {
+    Folder,
+    Skills,
+}
 
 pub struct Composer {
     /// 요청 화면을 보고 있는가. 쓰던 글은 닫아도 남는다.
@@ -16,7 +25,9 @@ pub struct Composer {
     input: Entity<Input>,
     folder: Option<Folder>,
     agent: Option<SharedString>,
-    choosing: bool,
+    choosing: Option<Choosing>,
+    /// 이 일에 쓸 스킬. 어느 작업에 줄지는 리드가 정한다.
+    skills: BTreeSet<SharedString>,
     /// 계획을 먼저 보고 시작한다.
     review: bool,
     sending: bool,
@@ -28,7 +39,7 @@ impl Composer {
         let input = cx.new(|cx| Input::new("Describe the work. Say what it should do and how you will know it is done.", cx).page());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |this, _, _: &Submitted, _, cx| this.start(cx)).detach();
-        Self { open: false, input, folder: None, agent: None, choosing: false, review: true, sending: false, error: None }
+        Self { open: false, input, folder: None, agent: None, choosing: None, skills: BTreeSet::new(), review: true, sending: false, error: None }
     }
 }
 
@@ -38,6 +49,7 @@ impl Desk {
     }
 
     pub fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shelf.open = false;
         self.composer.open = true;
         self.composer.input.focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -45,7 +57,7 @@ impl Desk {
 
     pub fn leave_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.open = false;
-        self.composer.choosing = false;
+        self.composer.choosing = None;
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -74,7 +86,22 @@ impl Desk {
         };
         self.composer.sending = true;
         self.composer.error = None;
-        self.send(Command::Start { cwd: folder.path, agent, text, review: self.composer.review });
+        self.send(Command::Start { cwd: folder.path, agent, text, review: self.composer.review, skills: self.chosen_skills() });
+        cx.notify();
+    }
+
+    /// 고른 뒤에 지운 스킬은 뺀다.
+    fn chosen_skills(&self) -> Vec<SharedString> {
+        self.composer.skills.iter().filter(|name| self.works.shelf.iter().any(|skill| skill.name == **name)).cloned().collect()
+    }
+
+    /// 요청을 쓰다가 가져온 스킬은 쓰려고 가져온 것이다.
+    pub fn choose_skills(&mut self, names: Vec<SharedString>) {
+        self.composer.skills.extend(names);
+    }
+
+    fn toggle_menu(&mut self, which: Choosing, cx: &mut Context<Self>) {
+        self.composer.choosing = (self.composer.choosing != Some(which)).then_some(which);
         cx.notify();
     }
 
@@ -85,7 +112,7 @@ impl Desk {
 
     fn pick_folder(&mut self, folder: Folder, cx: &mut Context<Self>) {
         self.composer.folder = Some(folder);
-        self.composer.choosing = false;
+        self.composer.choosing = None;
         self.composer.error = None;
         cx.notify();
     }
@@ -93,6 +120,7 @@ impl Desk {
     pub fn started(&mut self, started: Started, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.sending = false;
         if started.ok {
+            self.composer.skills.clear();
             self.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
             self.leave_composer(window, cx);
         } else {
@@ -102,7 +130,7 @@ impl Desk {
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.choosing = false;
+        self.composer.choosing = None;
         let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Choose".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
@@ -132,11 +160,32 @@ impl Desk {
                         if this.works.folders.is_empty() {
                             return this.choose_folder(window, cx);
                         }
-                        this.composer.choosing = !this.composer.choosing;
-                        cx.notify();
+                        this.toggle_menu(Choosing::Folder, cx);
                     })),
             )
-            .when(self.composer.choosing, |this| this.child(deferred(self.folders(works, folder.as_ref(), theme, cx))));
+            .when(self.composer.choosing == Some(Choosing::Folder), |this| this.child(deferred(self.folders(works, folder.as_ref(), theme, cx))));
+        let chosen = self.chosen_skills();
+        let skills = div()
+            .relative()
+            .child(
+                button("choose-skills", theme)
+                    .max_w(px(220.))
+                    .when(!chosen.is_empty(), |this| this.border_color(theme.ink))
+                    .child(icon(BOOK, 15., 2., theme.muted))
+                    .child(div().min_w_0().truncate().child(match &chosen[..] {
+                        [] => "Skills".into(),
+                        [one] => one.clone(),
+                        many => format!("{} skills", many.len()).into(),
+                    }))
+                    .child(icon(CHEVRON, 14., 2., theme.muted))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.works.shelf.is_empty() {
+                            return this.open_shelf(window, cx);
+                        }
+                        this.toggle_menu(Choosing::Skills, cx);
+                    })),
+            )
+            .when(self.composer.choosing == Some(Choosing::Skills), |this| this.child(deferred(self.skill_menu(works, &chosen, theme, cx))));
         let agents = div().flex().gap(px(6.)).children(works.agents.iter().map(|one| {
             let on = agent.as_ref() == Some(&one.name);
             let name = one.name.clone();
@@ -174,7 +223,7 @@ impl Desk {
                     floating(theme)
                         .rounded(px(16.))
                         .child(div().px(px(20.)).pt(px(16.)).pb(px(6.)).text_size(px(15.)).line_height(px(24.)).child(self.composer.input.clone()))
-                        .child(div().flex().flex_wrap().items_center().gap(px(8.)).p(px(12.)).child(picker).child(agents).child(div().flex_1()).child(start)),
+                        .child(div().flex().flex_wrap().items_center().gap(px(8.)).p(px(12.)).child(picker).child(agents).child(skills).child(div().flex_1()).child(start)),
                 )
                 .children(self.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
                 .child(
@@ -185,20 +234,7 @@ impl Desk {
                             this.composer.review = !this.composer.review;
                             cx.notify();
                         }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .size(px(15.))
-                                .mt(px(2.))
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(if review { theme.ink } else { theme.faint })
-                                .bg(if review { theme.ink } else { theme.panel })
-                                .when(review, |this| this.child(icon(CHECK, 11., 3.4, theme.panel))),
-                        )
+                        .child(check(review, theme).mt(px(2.)))
                         .child("Show me the plan before starting"),
                 )
                 .child(line().text_color(theme.muted).child(div().flex_none().mt(px(2.)).child(icon(SHIELD, 15., 2., theme.muted))).child(div().flex_1().min_w_0().child(
@@ -207,33 +243,53 @@ impl Desk {
         )
     }
 
+    /// 목록 밖을 누르면 접는다.
+    fn closing(cx: &mut Context<Self>) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(|this, _, _, cx| {
+            this.composer.choosing = None;
+            cx.notify();
+        })
+    }
+
     fn folders(&self, works: &Works, chosen: Option<&Folder>, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = theme.sunken;
-        let item = |id: SharedString| div().id(id).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(13.)).whitespace_nowrap().cursor_pointer().hover(move |style| style.bg(hover));
-        div()
-            .absolute()
-            .top(px(34.))
-            .left(px(0.))
-            .min_w(px(240.))
-            .p(px(4.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(theme.line)
-            .bg(theme.panel)
-            .shadow_lg()
-            .occlude()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.composer.choosing = false;
-                cx.notify();
-            }))
+        menu("folders", theme)
+            .on_mouse_down_out(Self::closing(cx))
             .children(works.folders.iter().take(10).map(|folder| {
                 let pick = folder.clone();
-                item(folder.path.clone())
+                menu_item(folder.path.clone(), theme)
                     .when(chosen.is_some_and(|chosen| chosen.path == folder.path), |this| this.font_weight(FontWeight::SEMIBOLD))
                     .child(folder.label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_folder(pick.clone(), cx)))
             }))
             .child(div().h(px(1.)).my(px(4.)).bg(theme.line))
-            .child(item("other".into()).child("Choose another folder…").on_click(cx.listener(|this, _, window, cx| this.choose_folder(window, cx))))
+            .child(menu_item("other", theme).child("Choose another folder…").on_click(cx.listener(|this, _, window, cx| this.choose_folder(window, cx))))
+    }
+
+    fn skill_menu(&self, works: &Works, chosen: &[SharedString], theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        menu("skill-menu", theme)
+            .w(px(360.))
+            .on_mouse_down_out(Self::closing(cx))
+            .child(div().px(px(10.)).pt(px(5.)).pb(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child("The lead agent gives each one only to the steps it helps."))
+            .child(div().id("skill-list").max_h(px(230.)).overflow_y_scroll().children(works.shelf.iter().map(|skill| {
+                let name = skill.name.clone();
+                menu_item(SharedString::from(format!("skill/{name}")), theme)
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .child(check(chosen.contains(&name), theme))
+                    .child(div().flex_none().max_w(px(170.)).truncate().child(name.clone()))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(skill.about.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.composer.skills.remove(&name) {
+                            this.composer.skills.insert(name.clone());
+                        }
+                        cx.notify();
+                    }))
+            })))
+            .child(div().h(px(1.)).my(px(4.)).bg(theme.line))
+            .child(menu_item("more-skills", theme).child("Add skills…").on_click(cx.listener(|this, _, window, cx| {
+                this.composer.choosing = None;
+                this.open_shelf(window, cx);
+            })))
     }
 }

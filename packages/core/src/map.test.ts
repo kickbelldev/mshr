@@ -20,11 +20,11 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe("buildMapData", () => {
   it("separates requested tiers from the inherited runner settings", () => {
     store.append({ type: "plan", graph: { version: 1, runner: "codex", teams: { writers: {} }, nodes: {
-      review: { agent: "review", model: "fast" },
+      review: { agent: "review", model: "fast", skills: ["pdf"] },
       write: { agent: "write", model: "fast", team: "writers" },
     } } });
     const [review, write] = buildMapData(store.events())!.nodes;
-    expect(review).toMatchObject({ runner: "codex", model: "fast", modelEnv: { MSHR_REASONING_EFFORT: "low" } });
+    expect(review).toMatchObject({ skills: ["pdf"], runner: "codex", model: "fast", modelEnv: { MSHR_REASONING_EFFORT: "low" } });
     expect(write).toMatchObject({ runner: "host", model: "fast" });
     expect(write).not.toHaveProperty("modelEnv");
   });

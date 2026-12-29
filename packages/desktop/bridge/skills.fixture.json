@@ -1,0 +1,31 @@
+{
+ "source": "acme/kit",
+ "from": "acme/kit @ 719bc4d",
+ "items": [
+  {
+   "name": "pdf",
+   "about": "pdf 다루기",
+   "facts": "2 files, 14 KB. An agent could run fill.py",
+   "notes": [
+    "Mshr leaves out its hooks",
+    "Replaces the one from acme/old @ abcdef0. Changed: SKILL.md, fill.py (new)"
+   ],
+   "same": false,
+   "text": "---\nname: pdf\n---\n<!-- 숨은 말 -->\n본문",
+   "link": "https://github.com/acme/kit/tree/719bc4d770aa/skills/pdf"
+  },
+  {
+   "name": "brand",
+   "about": "brand 다루기",
+   "facts": "1 file, 900 B. No scripts",
+   "notes": [],
+   "same": true,
+   "text": "---\nname: brand\n---\n<!-- 숨은 말 -->\n본문",
+   "link": "https://github.com/acme/kit/tree/719bc4d770aa/skills/brand"
+  }
+ ],
+ "left": [
+  "kit also has hooks, MCP servers. mshr brings in skills only.",
+  "Cannot add old: it has no description"
+ ]
+}

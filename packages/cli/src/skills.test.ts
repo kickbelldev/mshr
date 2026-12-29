@@ -2,14 +2,15 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { frontmatter, parseSource } from "./skill-source.js";
+import { parseSource } from "./skill-address.js";
+import { frontmatter } from "./skill-source.js";
 import { tempDir } from "./testdir.js";
 
 const CLI = join(import.meta.dirname, "..", "dist", "index.js");
 let base: string;
 let repo: string;
 
-const env = (extra: object = {}) => ({ ...process.env, MSHR_STATE_DIR: join(base, "state"), MSHR_ROOT: "", MSHR_GRAPH: "", MSHR_PROMPT_FILE: "", ...extra });
+const env = (extra: object = {}) => ({ ...process.env, MSHR_STATE_DIR: join(base, "state"), MSHR_ROOT: "", MSHR_GRAPH: "", MSHR_PROMPT_FILE: "", MSHR_DESKTOP: "", ...extra });
 const run = (args: string[], extra?: object) => spawnSync(process.execPath, [CLI, ...args], { cwd: base, encoding: "utf8", env: env(extra) });
 const json = (...args: string[]) => {
   const r = run([...args, "--json"]);
@@ -123,6 +124,7 @@ describe("msh skills", () => {
     put("paint/SKILL.md", skill("paint"));
     const { accept } = json("skills", "add", "./repo");
     expect(run(["skills", "add", "./repo", "--accept", accept], { MSHR_PROMPT_FILE: "/x/prompt.md" })).toMatchObject({ status: 2, stderr: expect.stringContaining("only the user decides") });
+    expect(run(["skills", "add", "./repo", "--accept", accept], { MSHR_DESKTOP: "1" })).toMatchObject({ status: 2, stderr: expect.stringContaining("only the user adds skills") });
     expect(json("skills")).toEqual({ skills: [] });
   });
 

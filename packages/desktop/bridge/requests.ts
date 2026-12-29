@@ -9,8 +9,7 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { physical, processStart, projectRoot, replaceFile } from "@mshr/core";
-import { stateHome } from "../../cli/src/recent.js";
+import { findSkill, physical, processStart, projectRoot, replaceFile, stateHome } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
 
 interface Record_ {
@@ -27,6 +26,8 @@ interface Record_ {
   later?: string[];
   /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
   review?: boolean;
+  /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */
+  skills?: string[];
 }
 
 export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
@@ -44,7 +45,7 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
 const TURN = "mshr.turn";
 const MAX = 50;
 
-const opening = ({ text, name, review }: Record_) => `The user made this request in the mshr desktop app:
+const opening = ({ text, name, review, skills }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
@@ -54,7 +55,10 @@ Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow i
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to .mshr/${name}.yaml.
 - msh already points at this request's own graph (${name}). Do not pass -g or -C.
 - The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
-${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
+${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
+
+const withSkills = (skills: string[]) => `- The user chose these skills for this work: ${skills.join(", ")}. msh skills list says what each is for. Give each one, with \`skills: [name]\` on the node, to the steps it helps and to no others. Do not use skills the user did not choose.
+`;
 
 /** 계획을 먼저 보기로 했을 때. */
 const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
@@ -232,12 +236,14 @@ export class Requests {
     return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name) }));
   }
 
-  async start({ cwd, agent, text, review }: { cwd: string; agent: AgentName; text: string; review?: boolean }): Promise<{ cwd: string; graph: string }> {
+  async start({ cwd, agent, text, review, skills = [] }: { cwd: string; agent: AgentName; text: string; review?: boolean; skills?: string[] }): Promise<{ cwd: string; graph: string }> {
+    const gone = skills.filter((name) => !findSkill(name));
+    if (gone.length) throw new Error(`These skills are no longer here: ${gone.join(", ")}. Choose again.`);
     const now = new Date();
     const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/\D/g, "");
     const name = `ask-${stamp}-${randomUUID().slice(0, 4)}`;
     // msh와 같은 규칙으로 프로젝트를 정한다: 하위 폴더를 골라도 그 프로젝트의 그래프가 된다.
-    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}) };
+    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}) };
     await this.launch(record, opening(record), { said: text });
     return { cwd: record.cwd, graph: name };
   }
@@ -302,6 +308,7 @@ export class Requests {
   }
 
   private async spawn(record: Record_, prompt: string, { said, resume = false }: { said?: string; resume?: boolean }): Promise<void> {
+    // 상태 폴더는 앱이 읽는 것과 같게 한다: Finder에서 연 앱은 셸 설정의 XDG_STATE_HOME을 모른다. 다르면 고른 스킬을 찾지 못한다.
     const { MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE_CODE_ENTRYPOINT: ____, ...env } = await this.env;
     this.save({ ...record, process: undefined });
     const path = this.file(record.name, "jsonl");
@@ -312,7 +319,7 @@ export class Requests {
         cwd: record.cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: record.name },
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: record.name, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1" },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});

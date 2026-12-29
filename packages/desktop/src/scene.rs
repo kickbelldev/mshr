@@ -359,6 +359,56 @@ pub struct Works {
     pub at: SharedString,
     pub folders: Vec<Folder>,
     pub agents: Vec<Agent>,
+    pub shelf: Vec<Kept>,
+    pub nearby: Vec<Nearby>,
+}
+
+/// 가져온 스킬.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Kept {
+    pub name: SharedString,
+    pub about: SharedString,
+    pub from: SharedString,
+}
+
+/// 이 컴퓨터에서 바로 볼 수 있는 스킬 폴더.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Nearby {
+    pub source: SharedString,
+    pub label: SharedString,
+}
+
+/// 가져올 곳에 있는 스킬 하나.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SkillItem {
+    pub name: SharedString,
+    pub about: SharedString,
+    pub facts: SharedString,
+    pub notes: Vec<SharedString>,
+    pub same: bool,
+    pub text: SharedString,
+    pub link: Option<SharedString>,
+}
+
+/// 가져올 곳을 본 결과. 아직 아무것도 가져오지 않았다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Found {
+    pub from: SharedString,
+    pub items: Vec<SkillItem>,
+    pub left: Vec<SharedString>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Looked {
+    Found(Found),
+    Failed { error: SharedString },
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Added {
+    pub skills: Vec<SharedString>,
+    pub error: Option<SharedString>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -384,6 +434,8 @@ pub enum Output {
     Desk(Works),
     Replied(Replied),
     Started(Started),
+    Found(Looked),
+    Added(Added),
 }
 
 /// 앱이 다리에 보내는 한 줄.
@@ -395,7 +447,10 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { cwd: SharedString, agent: SharedString, text: String, review: bool },
+    Start { cwd: SharedString, agent: SharedString, text: String, review: bool, skills: Vec<SharedString> },
+    Look { source: Option<String> },
+    Add { skills: Vec<SharedString> },
+    Remove { skill: SharedString },
     Begin,
     Say { text: String },
     Resume,
@@ -425,6 +480,15 @@ mod tests {
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
         assert_eq!(map.loose_asks().count(), 1);
         assert!(map.detail.is_some());
+    }
+
+    /// 스킬 화면도 같다 (skills.test.ts가 고쳐 쓴다).
+    #[test]
+    fn reads_the_skills_the_bridge_found() {
+        let Looked::Found(found) = serde_json::from_str(include_str!("../bridge/skills.fixture.json")).unwrap() else { panic!("not found") };
+        assert_eq!(found.items.len(), 2);
+        assert!(found.items.iter().any(|item| item.same) && found.items.iter().any(|item| item.link.is_some()));
+        assert!(matches!(serde_json::from_str(r#"{"error":"no such folder"}"#).unwrap(), Looked::Failed { .. }));
     }
 
     #[test]

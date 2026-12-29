@@ -16,6 +16,7 @@ import { projectRoot, type MapData } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
+import { Skills, type Found, type Kept, type Nearby } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
 
@@ -26,7 +27,12 @@ type Command =
   /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
-  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean }
+  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean; skills: string[] }
+  /** 가져올 곳에 무엇이 있는지 본다. null이면 보던 것을 버린다. */
+  | { do: "look"; source: string | null }
+  /** 본 것 가운데 고른 스킬을 가져온다. */
+  | { do: "add"; skills: string[] }
+  | { do: "remove"; skill: string }
   | { do: "begin" }
   | { do: "say"; text: string }
   | { do: "resume" }
@@ -34,12 +40,14 @@ type Command =
   | { do: "refresh" }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 /** 왼쪽 목록과, 새 요청 화면에서 고를 것. */
-interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[] }
+interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Kept[]; nearby: Nearby[] }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
-  | { started: { ok: boolean; note: string } };
+  | { started: { ok: boolean; note: string } }
+  | { found: Found | { error: string } }
+  | { added: { skills: string[]; error: string | null } };
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
@@ -80,7 +88,9 @@ function server() {
   });
 }
 
-const requests = new Requests(resolve(msh), loginEnv());
+const env = loginEnv();
+const requests = new Requests(resolve(msh), env);
+const skills = new Skills(resolve(msh), env);
 const call = server();
 let runs: RunItem[] = [];
 let leads: Lead[] = [];
@@ -146,6 +156,8 @@ async function list() {
     groups: worksOf(runs, leads, Date.now()), at: keyOf(at),
     folders: folders.map((path) => ({ path, label: basename(path) })),
     agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
+    shelf: skills.kept(),
+    nearby: skills.nearby(),
   };
   const now = JSON.stringify(desk);
   if (now !== listed) send({ desk });
@@ -161,12 +173,19 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
   height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list(); },
-  start: ({ cwd, agent, text, review }) => {
-    requests.start({ cwd, agent, text, review }).then(
+  start: ({ cwd, agent, text, review, skills }) => {
+    requests.start({ cwd, agent, text, review, skills }).then(
       (place) => { open(place); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: e.message } }),
     );
   },
+  look: ({ source }) => void skills.look(source).then((found) => found && send({ found }), (e: Error) => send({ found: { error: e.message } })),
+  // 목록을 먼저 보내야 앱이 새 스킬을 바로 고를 수 있다.
+  add: ({ skills: names }) => void skills.add(names).then(
+    () => list().catch(() => {}).then(() => send({ added: { skills: names, error: null } })),
+    (e: Error) => send({ added: { skills: [], error: e.message } }),
+  ),
+  remove: ({ skill }) => { skills.remove(skill); void list(); },
   say: ({ text }) => void requests.say(at.graph, text).catch(() => {}).then(list),
   begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
   resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),

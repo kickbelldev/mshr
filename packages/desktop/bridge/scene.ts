@@ -7,7 +7,7 @@ import { headlineOf } from "@mshr/core/headline";
 import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../ui/app/crew.js";
 import {
-  agentName, agentOf, base, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs,
+  agentName, agentOf, base, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
   selectionIn, shortStatus, showTaskId, statusLabel, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
 } from "../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
@@ -286,7 +286,7 @@ function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Se
   const roots = blocked.get(n.id);
   const chips: Detail["chips"] = [{ text: worker ? shortStatus(n) : statusLabel(n), tone: statusIcon(n).phase }];
   for (const text of [
-    kindLabel(n), worker && `Worker · ${worker}`, phase !== "member" && memberRoute(n), runnerLabel(n),
+    kindLabel(n), worker && `Worker · ${worker}`, phase !== "member" && memberRoute(n), runnerLabel(n), skillsLabel(n),
     n.answeredBy && (n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"),
     n.optional && "optional", n.origin > 0 && `added by edit ${n.origin}`,
   ]) if (text) chips.push({ text });

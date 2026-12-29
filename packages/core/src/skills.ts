@@ -73,6 +73,9 @@ export function skillDigest(dir: string): string {
   return sha256(JSON.stringify(skillFiles(dir).map((file) => [file, executable(join(dir, file)), sha256File(join(dir, file))])));
 }
 
+/** 사용자가 본 바로 그 내용이라는 표시. 고른 스킬의 이름과 내용이 모두 들어간다. */
+export const acceptCode = (skills: { name: string; digest: string }[]): string => sha256(JSON.stringify(skills.map((s) => [s.name, s.digest]))).slice(0, 32);
+
 /** 내용이 digest인 스킬 폴더를 to에 놓는다. 다 복사한 뒤 이름을 바꾸므로 반만 복사된 폴더가 보이지 않는다. */
 function place(from: string, to: string, digest: string): void {
   const temp = `${to}.${randomUUID()}`;
