@@ -4,7 +4,7 @@
 use std::{ops::Range, sync::Arc};
 
 use gpui::{
-    Action, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
+    Action, App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString,
     Style, TextAlign, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, div, fill, point, prelude::*, px, relative, size,
 };
@@ -96,6 +96,9 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct Submitted;
 
+/// 글이 아니라 그림이나 파일을 붙여 넣었다. files를 켠 칸만 알린다.
+pub struct Pasted(pub ClipboardItem);
+
 pub struct Input {
     focus: FocusHandle,
     text: String,
@@ -117,9 +120,17 @@ pub struct Input {
     bare: bool,
     /// 줄바꿈 대신 Enter로 보낸다.
     line: bool,
+    files: bool,
+}
+
+/// 표처럼 글과 그림이 함께 오는 것은 글로 붙인다. 파일은 이름이 글로 함께 와도 파일이다.
+fn has_files(item: &ClipboardItem) -> bool {
+    let entries = item.entries();
+    entries.iter().any(|entry| matches!(entry, ClipboardEntry::ExternalPaths(_))) || (item.text().is_none() && entries.iter().any(|entry| matches!(entry, ClipboardEntry::Image(_))))
 }
 
 impl EventEmitter<Submitted> for Input {}
+impl EventEmitter<Pasted> for Input {}
 
 impl Focusable for Input {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -145,12 +156,18 @@ impl Input {
             max_height: 160.,
             bare: false,
             line: false,
+            files: false,
         }
     }
 
     /// 길게 쓰는 칸.
     pub fn page(self) -> Self {
         Self { min_height: 110., max_height: 360., bare: true, ..self }
+    }
+
+    /// 여러 줄을 고치는, 테두리 있는 칸.
+    pub fn tall(self) -> Self {
+        Self { min_height: 150., max_height: 260., ..self }
     }
 
     /// 이름처럼 한 줄로 쓰는 칸.
@@ -161,6 +178,11 @@ impl Input {
     /// 한마디씩 주고받는 칸.
     pub fn line(self) -> Self {
         Self { min_height: 20., max_height: 140., bare: true, line: true, ..self }
+    }
+
+    /// 그림과 파일도 받는 칸.
+    pub fn files(self) -> Self {
+        Self { files: true, ..self }
     }
 
     pub fn set_hint(&mut self, hint: &'static str) {
@@ -558,7 +580,10 @@ impl Render for Input {
                 this.select_to(this.text.len(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &Paste, window, cx| {
-                if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                let Some(item) = cx.read_from_clipboard() else { return };
+                if this.files && has_files(&item) {
+                    cx.emit(Pasted(item));
+                } else if let Some(text) = item.text() {
                     this.replace(None, &text.replace("\r\n", "\n"), Edit::Whole, window, cx);
                 }
             }))

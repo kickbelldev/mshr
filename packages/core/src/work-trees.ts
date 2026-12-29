@@ -152,7 +152,9 @@ export async function freshen(work: Work, env: Env): Promise<WorkTree[]> {
     }
     // 내용이 같아도 사용자가 그새 커밋했을 수 있다.
     await runGit(tree.path, ["reset", "--quiet", (await runGit(tree.repo, ["rev-parse", "HEAD"], env)).trim()], env, { slow: true });
-    trees.push(await settle(work.id, tree, env));
+    const fresh = await settle(work.id, tree, env);
+    // 원래 폴더에서 들어온 것은 작업이 바꾼 것이 아니므로 풀 리퀘스트에 더하지 않는다.
+    trees.push(fresh.pull ? { ...fresh, pull: { ...fresh.pull, tree: fresh.synced } } : fresh);
   }
   return trees;
 }
@@ -177,10 +179,10 @@ export async function catchUp(work: Work, env: Env): Promise<{ trees: WorkTree[]
   return { trees, clashes };
 }
 
-/** 사용자의 지금 커밋 위에, 맡긴 뒤로 바뀐 것만 담은 커밋 하나로 새 브랜치를 만든다. 체크아웃하지 않는다. */
-export async function branchTrees(work: Work, title: string, env: Env): Promise<Taken & { branch: string }> {
+/** 새 브랜치를 만들면 어디에 무엇이 들어갈지. 아무것도 쓰지 않는다. plans: 넣을 것이 있는 저장소. */
+export async function toBranch(work: Work, title: string, env: Env): Promise<{ branch: string; plans: { tree: WorkTree; head: string; now: string; from: string; merged: { tree: string; clashes: string[] } }[]; clashes: string[] }> {
   const all = work.trees ?? [];
-  const plans = (await Promise.all(all.map(async (tree) => {
+  const plans = (await Promise.all(all.filter(({ gone }) => !gone).map(async (tree) => {
     const [head, now] = [(await runGit(tree.repo, ["rev-parse", "HEAD"], env)).trim(), await contentOf(tree.path, env)];
     const base = (await runGit(tree.repo, ["rev-parse", `${refOf(work.id, "base")}^{tree}`], env)).trim();
     const from = (await runGit(tree.repo, ["rev-parse", `${head}^{tree}`], env)).trim();
@@ -188,6 +190,22 @@ export async function branchTrees(work: Work, title: string, env: Env): Promise<
   }))).filter(({ from, merged }) => merged.tree !== from);
   const clashes = plans.flatMap(({ tree, merged }) => named(all, tree, merged.clashes));
   const branch = await freeBranch(plans.map(({ tree }) => tree.repo), title, env);
+  return { branch, plans, clashes };
+}
+
+/** 올린 브랜치의 끝(tip) 위에, 그 뒤로(since) worktree에서 바뀐 것만 담은 커밋을 만든다. 브랜치는 옮기지 않는다. 바뀐 것이 없으면 commit이 없다. */
+export async function commitOnto({ repo, path }: WorkTree, tip: string, since: string, message: string, env: Env): Promise<{ commit?: string; now: string; clashes: string[] }> {
+  const now = await contentOf(path, env);
+  const from = (await runGit(repo, ["rev-parse", `${tip}^{tree}`], env)).trim();
+  const merged = await merge(repo, since, from, now, env);
+  if (merged.clashes.length || merged.tree === from) return { now, clashes: merged.clashes };
+  return { commit: (await runGit(repo, ["commit-tree", merged.tree, "-p", tip, "-m", message], env)).trim(), now, clashes: [] };
+}
+
+/** 사용자의 지금 커밋 위에, 맡긴 뒤로 바뀐 것만 담은 커밋 하나로 새 브랜치를 만든다. 체크아웃하지 않는다. */
+export async function branchTrees(work: Work, title: string, env: Env): Promise<Taken & { branch: string }> {
+  const all = work.trees ?? [];
+  const { plans, clashes, branch } = await toBranch(work, title, env);
   if (clashes.length || !plans.length) return { trees: all, files: [], clashes, branch };
   const files: string[] = [];
   const trees = new Map(all.map((tree) => [tree, tree]));
@@ -221,6 +239,12 @@ export async function tidyTrees({ id, at: given, trees }: Work, env: Env, now = 
   for (const { path, synced, branch } of trees) if (![synced, branch?.tree].includes(await contentOf(path, env))) return false;
   for (const tree of trees) await dropTree(id, tree, env);
   return true;
+}
+
+/** 작업을 기록, 지도, worktree까지 모두 지운다. 넣지 않은 것도 사라진다. 저장소의 .mshr/에 있는 지도는 그대로다. */
+export async function removeWork({ id, trees = [] }: Work, env: Env): Promise<void> {
+  for (const tree of trees) if (!tree.gone) await dropTree(id, tree, env);
+  await rm(workDir(id), { recursive: true, force: true });
 }
 
 async function clear({ repo, path }: WorkTree, env: Env): Promise<void> {

@@ -413,14 +413,68 @@ pub struct Request {
     /// 실패한 태스크들. action이 Mend일 때만 있다.
     #[serde(default)]
     pub broken: Vec<SharedString>,
+    /// 일이 다 끝났을 때의 보고
+    pub report: Option<Report>,
     /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
     pub take: Option<Take>,
+    /// 만든 브랜치를 아직 올리지 않았다.
+    #[serde(default)]
+    pub waits: bool,
+    /// 올린 풀 리퀘스트
+    #[serde(default)]
+    pub pulls: Vec<Pull>,
 }
 
-/// clash: 사용자도 같은 곳을 고쳐 넣지 못했다는 말.
+/// checks: 통과한 명령들.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Report {
+    pub text: Vec<Block>,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Check {
+    pub id: SharedString,
+    pub title: SharedString,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Pull {
+    pub label: SharedString,
+    pub url: SharedString,
+}
+
+/// 풀 리퀘스트로 올리기 전에 보일 것 (bridge/pull-requests.ts의 `Proposal`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Proposal {
+    pub key: SharedString,
+    pub about: SharedString,
+    pub title: String,
+    pub body: String,
+    pub notes: Vec<SharedString>,
+}
+
+/// 고친 폴더를 열 수 있는 앱.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Opener {
+    pub id: SharedString,
+    pub label: SharedString,
+    pub kind: OpenerKind,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenerKind {
+    Editor,
+    Terminal,
+    Folder,
+}
+
+/// clash: 사용자도 같은 곳을 고쳐 넣지 못했다는 말. pull: 더할 수 있는 풀 리퀘스트.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Take {
     pub clash: Option<SharedString>,
+    pub pull: Option<SharedString>,
 }
 
 /// 앱 밖에서 하던 일. 여기서 말을 쓰면 앱이 리드를 붙여 이어 한다.
@@ -471,6 +525,13 @@ pub struct Work {
     pub tone: Tone,
     pub look: SharedString,
     pub icon: SharedString,
+    /// 돌고 있어 치우거나 지울 수 없다.
+    pub busy: bool,
+    pub archived: bool,
+    /// 앱이 기록을 갖고 있어 지울 수 있다.
+    pub own: bool,
+    /// 아직 사용자의 폴더에 넣지 않은 것이 있다.
+    pub unsaved: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -493,6 +554,15 @@ pub struct Group {
     pub more: usize,
     /// 모두 펼쳤다.
     pub wide: bool,
+    pub archive: Option<Archive>,
+}
+
+/// 치워 둔 일들. 접혀 있으면 works에는 보고 있는 것만 있다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Archive {
+    pub count: usize,
+    pub works: Vec<Work>,
+    pub open: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -520,6 +590,14 @@ pub struct Agent {
     pub label: SharedString,
     pub logo: SharedString,
     pub ready: bool,
+    /// 고를 수 있는 모델. 없으면 에이전트의 설정을 따를 뿐이다.
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Model {
+    pub id: SharedString,
+    pub label: SharedString,
 }
 
 /// 왼쪽 목록과, 새 요청에서 고를 수 있는 것.
@@ -533,6 +611,7 @@ pub struct Works {
     /// 최근에 쓴 폴더
     pub folders: Vec<Folder>,
     pub agents: Vec<Agent>,
+    pub openers: Vec<Opener>,
     pub shelf: Shelf,
 }
 
@@ -793,6 +872,7 @@ pub enum Output {
     Desk(Works),
     News(News),
     Replied(Replied),
+    Proposal(Proposal),
     Started(Started),
     Changes(Option<Changes>),
     Saved(Option<SharedString>),
@@ -826,12 +906,18 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, text: String, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
+    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
     /// id가 없으면 새로 만든다.
     Project { id: Option<SharedString>, name: String, folders: Vec<Member> },
     Remove { id: SharedString },
     Move { key: SharedString, project: SharedString },
-    /// 끝난 일까지 모두 펼치거나 다시 접는다.
+    /// title이 비었으면 원래 이름으로 되돌린다.
+    Rename { key: SharedString, title: String },
+    Archive { key: SharedString, on: bool },
+    Erase { key: SharedString },
+    /// 맞는 일만 보인다. 비었으면 모두 보인다.
+    Find { text: String },
+    /// 끝난 일이나 치워 둔 일까지 모두 펼치거나 다시 접는다.
     More { id: SharedString },
     Read { key: SharedString },
     Look { items: Vec<LookAt> },
@@ -841,14 +927,18 @@ pub enum Command {
     Discard { key: SharedString },
     Pick { project: SharedString, name: SharedString, on: bool },
     Begin,
-    Say { text: String, notes: Vec<Remark>, id: Option<SharedString> },
+    Say { text: String, files: Vec<SharedString>, notes: Vec<Remark>, id: Option<SharedString> },
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
-    Join { agent: SharedString, text: String, taken: bool },
+    Join { agent: SharedString, text: String, files: Vec<SharedString>, taken: bool },
     Mend { ids: Vec<SharedString>, fix: bool },
     Resume,
     Stop,
     /// 따로 고친 것을 넣는다.
     Take { how: TakeHow },
+    Propose,
+    Publish { key: SharedString, title: String, body: String, draft: bool },
+    /// 고친 폴더를 이 앱에서 연다.
+    Launch { app: SharedString },
     Unfold { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
@@ -863,6 +953,8 @@ pub enum TakeHow {
     Branch,
     /// 나도 고친 곳을 리드가 합치게 한다.
     Combine,
+    /// 올린 풀 리퀘스트에 더한다.
+    Extend,
 }
 
 /// 코드의 한 줄에 단 말 (bridge/changes.ts의 `Remark`). old: 바뀌기 전의 줄인가. line은 1부터 센다.

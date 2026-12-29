@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PRESET_RUNNERS, launchOf, resolveNodeRunner } from "./runners.js";
 import { Store } from "./store.js";
-import { listWorks, moveWork, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf } from "./works.js";
+import { amendWork, listWorks, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf } from "./works.js";
 
 let dir: string;
 const folder = (path: string) => (mkdirSync(join(dir, path), { recursive: true }), join(dir, path));
@@ -26,10 +26,19 @@ it("moves between projects by changing one value, newest work first", () => {
   expect(listWorks().map((w) => w.id)).toEqual([now.id, old.id]);
   expect(listWorks(1)).toEqual([now]);
   writeFileSync(join(workDir(old.id), "lead.jsonl"), "talk");
-  expect(moveWork(old.id, "shop")).toEqual({ ...old, project: "shop" });
-  expect(moveWork(old.id, undefined)).toEqual(old);
+  expect(amendWork(old.id, { project: "shop" })).toEqual({ ...old, project: "shop" });
+  expect(amendWork(old.id, { project: undefined })).toEqual(old);
   expect(readdirSync(workDir(old.id)).sort()).toEqual(["lead.jsonl", "work.json"]);
-  expect(moveWork("20260101000000-ffff", "shop")).toBeUndefined();
+  expect(amendWork("20260101000000-ffff", { project: "shop" })).toBeUndefined();
+});
+
+it("keeps the name and the archive mark the user gave it", () => {
+  const { id } = work([folder("api")]);
+  amendWork(id, { title: "로그인", archived: true });
+  expect(readWork(id)).toMatchObject({ title: "로그인", archived: true, text: "add login" });
+  // 이름을 지우면 원래대로 부른다.
+  amendWork(id, { title: "", archived: undefined });
+  expect(Object.keys(readWork(id)!)).toEqual(["id", "folders", "text", "at"]);
 });
 
 it("does not take a name the user gave a graph for a work", () => {

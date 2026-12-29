@@ -1,9 +1,7 @@
 /** 태스크가 한 일이 어디에 적혀 있는지 고르고, 읽던 자리를 기억해 새로 생긴 것만 읽는다. */
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { Store, type MapNode } from "@mshr/core";
-import type { AgentName } from "./agents.js";
+import { codexHome, type AgentName } from "./agents.js";
 import { ClaudeLead, ClaudeRun } from "./claude-steps.js";
 import { CodexLead } from "./codex-steps.js";
 import type { Folders, Wrote } from "./steps.js";
@@ -50,7 +48,7 @@ export class Records {
 
   private lead({ agent, events }: NonNullable<Viewed["lead"]>, folders: Folders) {
     let lead = this.leads.get(events);
-    if (!lead) this.leads.set(events, (lead = agent === "codex" ? new CodexLead(events, this.env().CODEX_HOME || join(homedir(), ".codex"), folders) : new ClaudeLead(events, folders)));
+    if (!lead) this.leads.set(events, (lead = agent === "codex" ? new CodexLead(events, codexHome(this.env()), folders) : new ClaudeLead(events, folders)));
     return lead;
   }
 }

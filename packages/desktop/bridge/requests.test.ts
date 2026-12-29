@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
-import { moveWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
+import { amendWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
 import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
@@ -13,6 +13,13 @@ const { existsSync, readFileSync, readdirSync, writeFileSync } = require("node:f
 const argv = process.argv.slice(2), at = (n) => argv[argv.indexOf(n) + 1];
 const session = argv.includes("--resume") ? at("--resume") : at("--session-id");
 const out = (o) => console.log(JSON.stringify({ session_id: session, parent_tool_use_id: null, ...o }));
+if (argv.includes("--input-format")) {
+  const { type, request } = JSON.parse(readFileSync(0, "utf8"));
+  const models = [["default", "Default (recommended)"], ["opus", "Opus"], ["next", "Next"]].map(([value, displayName]) => ({ value, displayName }));
+  console.log("a line from a plugin");
+  if (type === "control_request" && request.subtype === "initialize" && at("--settings").includes("disableAllHooks")) out({ type: "control_response", response: { response: { models } } });
+  process.exit(0);
+}
 const turn = readdirSync(".").filter((f) => f.startsWith("turn-")).length + 1;
 if (existsSync("broken")) { console.error("error: unknown option"); process.exit(1); }
 out({ type: "system", subtype: "init" });
@@ -272,7 +279,7 @@ describe("Requests", () => {
 
   it("goes on in its new project when the work is moved while it runs", async () => {
     const id = await start();
-    moveWork(id, "tools");
+    amendWork(id, { project: "tools" });
     await requests.say(id, "하나 더");
     expect(lead()).toMatchObject({ project: "tools", state: "working" });
     finish(1);
@@ -297,7 +304,7 @@ describe("Requests", () => {
     expect(placeOfWork(taken)).toEqual({ cwd, graph: old });
     expect(readdirSync(join(home, "state/desktop"))).toEqual(["bin"]);
     // 옮긴 뒤에 다시 열어도 새로 받아들이지 않는다.
-    moveWork(taken.id, "shop");
+    amendWork(taken.id, { project: "shop" });
     expect(new Requests("/app/msh.mjs", env()).list().find((one) => one.id === taken.id)!.project).toBe("shop");
   });
 
@@ -461,10 +468,51 @@ console.log(JSON.stringify({ type: "turn.completed" }));
     await settled("done");
   });
 
+  it("keeps attached files with the work, and shows only their names", async () => {
+    const shot = join(home, "shot.png");
+    writeFileSync(shot, "처음");
+    const { id } = await requests.start({ folders: [cwd], agent: "claude", model: "opus", text: "이렇게 겹쳐 보여요\n\n고쳐 줘", files: [shot] });
+    await begun(1);
+    const kept = join(workDir(id), "files", "shot.png");
+    expect(turn(1).prompt).toContain(`Attached files:\n- ${kept}`);
+    expect(lead().talk[0]!.text).toBe("이렇게 겹쳐 보여요\n\n고쳐 줘\n\nAttached files:\n- shot.png");
+    finish(1);
+    await settled("done");
+
+    // 이름이 같아도 앞의 것을 덮지 않고, 모델은 이어 할 때도 같다.
+    writeFileSync(shot, "다음");
+    await requests.say(id, "", [shot]);
+    await begun(2);
+    expect(turn(2).prompt).toContain(join(workDir(id), "files", "shot-2.png"));
+    expect(readFileSync(kept, "utf8")).toBe("처음");
+    for (const n of [1, 2]) expect(turn(n).argv.slice(0, 3)).toEqual(["-p", "--model", "opus"]);
+  });
+
+  it("offers the models that Claude Code itself lists, and none when it does not answer", async () => {
+    const claude = async () => (await requests.agents())[0]!;
+    expect(await claude()).toEqual({ name: "claude", ready: true, models: [{ id: "opus", label: "Opus" }, { id: "next", label: "Next" }] });
+
+    writeFileSync(join(home, "tools", "claude"), "#!/bin/sh\necho 'error: unknown option' >&2\nexit 1\n");
+    expect((await claude()).models).toHaveLength(2);
+    requests = new Requests("/app/msh.mjs", env());
+    expect(await claude()).toEqual({ name: "claude", ready: true, models: [] });
+  });
+
+  it("offers the Codex models that Codex itself last listed", async () => {
+    vi.stubEnv("PATH", "");
+    writeFileSync(join(home, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "b", display_name: "B", visibility: "list", priority: 2 }, { slug: "h", display_name: "H", visibility: "hide", priority: 0 }, { slug: "a", display_name: "A", visibility: "list", priority: 1 },
+    ] }));
+    writeFileSync(join(home, "tools", "codex"), "");
+    chmodSync(join(home, "tools", "codex"), 0o755);
+    requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: join(home, "tools"), CODEX_HOME: home }));
+    expect((await requests.agents())[1]!.models).toEqual([{ id: "a", label: "A" }, { id: "b", label: "B" }]);
+  });
+
   it("says which agents are installed and why one could not start", async () => {
     vi.stubEnv("PATH", "");
     requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: join(home, "tools") }));
-    expect(await requests.agents()).toEqual([{ name: "claude", ready: true }, { name: "codex", ready: false }]);
+    expect(await requests.agents()).toEqual([{ name: "claude", ready: true, models: expect.arrayContaining([{ id: "opus", label: "Opus" }]) }, { name: "codex", ready: false, models: [] }]);
     await expect(requests.start({ folders: [cwd], agent: "codex", text: "쿠폰" })).rejects.toThrow();
     expect(lead()).toMatchObject({ state: "stopped", said: expect.stringContaining("Could not start codex") });
   });

@@ -9,7 +9,8 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
+    attach::{self, Attached},
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
@@ -17,16 +18,19 @@ use crate::{
     dock,
     graph::{Pan, Zoom},
     input::{Copy, Input, Submitted},
+    keep::Kept,
+    open::Unfolded,
     parts::{STOP, button, plain},
     pick,
     project::Editor,
-    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
+    propose::{self, Proposing},
+    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
     skills::Shelf,
     tabs::Tab,
     task::{self, Sight},
     theme::{SANS, Theme, mix},
     words::{self, Language},
-    works::{self, Moving},
+    works::{self, Finding, Moving, Renaming},
 };
 
 /// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
@@ -57,13 +61,24 @@ pub struct Desk {
     /// 만들거나 고치는 프로젝트. 다른 화면 위에 뜬다.
     pub editor: Option<Editor>,
     pub menu: Option<Moving>,
+    /// 목록에서 찾는 중이다.
+    pub finding: Option<Finding>,
+    pub renaming: Option<Renaming>,
+    /// 지울지 묻고 있는 일
+    pub erasing: Option<Work>,
     pub moved: Option<Moved>,
     pub chats: HashMap<SharedString, Entity<Input>>,
+    /// 할 말마다 붙인 파일. 열쇠는 일의 key, 요청 창은 keep::REQUEST.
+    pub attached: HashMap<SharedString, Attached>,
+    /// 마지막으로 적어 둔, 껐다 켜도 남는 것
+    pub kept: Kept,
+    pub keeping: Option<Task<()>>,
     /// 다른 곳에서 아직 도는데도 가져오기로 한 일
     pub taking: Option<SharedString>,
     /// 고른 탭. 무엇을 보일지는 tab_of가 정한다.
     pub tab: Tab,
     pub chat_scroll: ScrollHandle,
+    pub report_scroll: ScrollHandle,
     pub changes: Option<Changes>,
     pub look: Look,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
@@ -77,8 +92,14 @@ pub struct Desk {
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
     note: Option<Replied>,
-    /// 따로 고친 것을 넣는 중이다.
-    pub applying: bool,
+    /// 따로 고친 것을 넣는 중이다. 그동안 단추에 적을 말(word!).
+    pub applying: Option<&'static str>,
+    /// 위쪽 단추에서 펼친 목록
+    pub unfolded: Option<Unfolded>,
+    /// 끝난 일의 보고를 한 줄로 접어 두었다.
+    pub brief: bool,
+    pub opener: Option<SharedString>,
+    pub proposing: Option<Proposing>,
     width: f32,
     _listen: Task<()>,
 }
@@ -91,6 +112,10 @@ impl Focusable for Desk {
 
 impl Desk {
     pub fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let kept = Kept::read();
+        attach::sweep(&kept.drafts.values().flat_map(|unsent| &unsent.files).collect::<Vec<_>>());
+        let opener = kept.opener.clone();
+        let attached = kept.drafts.iter().map(|(key, unsent)| (key.clone(), Attached::from(unsent.files.clone()))).collect();
         let mut this = Self {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -103,15 +128,22 @@ impl Desk {
             measured: HashSet::new(),
             drafts: HashMap::new(),
             works: Works::default(),
-            composer: Composer::new(window, cx),
+            composer: Composer::new(&kept, window, cx),
             shelf: Shelf::new(window, cx),
             editor: None,
             menu: None,
+            finding: None,
+            renaming: None,
+            erasing: None,
             moved: None,
             chats: HashMap::new(),
+            attached,
+            kept,
+            keeping: None,
             taking: None,
             tab: Tab::Map,
             chat_scroll: ScrollHandle::new(),
+            report_scroll: ScrollHandle::new(),
             changes: None,
             look: Look::default(),
             listed: false,
@@ -122,7 +154,11 @@ impl Desk {
             bridge: None,
             failure: None,
             note: None,
-            applying: false,
+            applying: None,
+            unfolded: None,
+            brief: false,
+            opener,
+            proposing: None,
             width: 0.,
             _listen: Task::ready(()),
         };
@@ -141,6 +177,13 @@ impl Desk {
                 })
                 .ok();
         });
+        cx.observe_self(|this, cx| this.keep_soon(cx)).detach();
+        cx.on_app_quit(|this, cx| {
+            this.keep_now(cx);
+            async {}
+        })
+        .detach();
+        cx.on_release(|this, cx| this.keep_now(cx)).detach();
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         this.focus.focus(window, cx);
         this
@@ -156,6 +199,7 @@ impl Desk {
                     Output::Desk(works) => this.list(works, window, cx),
                     Output::News(news) => this.tell(news, window, cx),
                     Output::Replied(replied) => this.replied(replied, cx),
+                    Output::Proposal(proposal) => this.proposed(proposal, window, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
                     Output::Task(task) => this.worked(task, cx),
@@ -236,7 +280,9 @@ impl Desk {
     }
 
     fn list(&mut self, works: Works, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.listed && works.at.trim_matches('\0').is_empty() {
+        // 보던 일을 지웠고 남은 일이 없을 때도 요청 화면을 연다.
+        let nothing = |works: &Works| works.at.trim_matches('\0').is_empty();
+        if nothing(&works) && (!self.listed || !nothing(&self.works)) {
             self.compose(window, cx);
         }
         self.listed = true;
@@ -254,6 +300,10 @@ impl Desk {
             self.drafts.clear();
             self.measured.clear();
             self.note = None;
+            self.unfolded = None;
+            self.brief = false;
+            self.report_scroll.set_offset(Point::default());
+            self.unpick(cx);
             self.tab = Tab::Map;
             self.taking = None;
             // 답할 것이 있으면 그 카드부터 보인다.
@@ -349,7 +399,12 @@ impl Desk {
             }
         }
         // 물음에 대한 답이 아니면 단추로 시킨 일이 끝난 것이다.
-        self.applying &= !replied.key.is_empty();
+        if replied.key.is_empty() {
+            self.applying = None;
+        }
+        if replied.key == propose::KEY && self.published(&replied) {
+            return cx.notify();
+        }
         // 띄울 말이 따로 있으면(clash_note) 여기는 비어 있다.
         if replied.note.is_empty() {
             return cx.notify();
@@ -450,7 +505,8 @@ impl Desk {
                             .line_height(px(16.))
                             .text_color(theme.muted)
                             .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx)))
-                            .child(div().min_w_0().truncate().child(scene.caption.clone())),
+                            .child(div().min_w_0().truncate().child(scene.caption.clone()))
+                            .children(scene.request.iter().flat_map(|request| &request.pulls).map(|pull| self.pull_link(pull, theme))),
                     ),
             )
             .children(self.tabs(scene, theme, cx))
@@ -467,6 +523,7 @@ impl Desk {
                     }))
             }))
             .child(div().flex().flex_none().gap(px(12.)).children(stats))
+            .children(self.open_button(theme, cx))
             .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
             .when(working, |this| {
                 this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
@@ -579,9 +636,20 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.open_folder(cx)))
+            .on_action(cx.listener(|this, _: &FindWork, window, cx| this.find(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                if this.menu.take().is_some() || std::mem::take(&mut this.look.choosing) {
+                if this.menu.take().is_some() || this.erasing.take().is_some() || std::mem::take(&mut this.look.choosing) {
                     return cx.notify();
+                }
+                if this.unfolded.take().is_some() || this.leave_proposal(window, cx) {
+                    return cx.notify();
+                }
+                if this.renaming.is_some() {
+                    return this.leave_name(false, window, cx);
+                }
+                if this.finding.is_some() {
+                    return this.leave_find(window, cx);
                 }
                 if this.editor.is_some() {
                     return this.leave_project(window, cx);
@@ -607,6 +675,7 @@ impl Render for Desk {
             .font_family(SANS)
             .text_size(px(14.))
             .line_height(px(20.))
+            .relative()
             .bg(theme.bg)
             .text_color(theme.ink);
         let blank = |text: SharedString| div().flex_1().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
@@ -634,6 +703,6 @@ impl Render for Desk {
             }
         };
         self.scene = scene;
-        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx)))
+        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx))).children(self.erasing.as_ref().map(|work| self.erase_sheet(work, &theme, cx))).children(self.proposing.as_ref().map(|proposing| self.proposal_sheet(proposing, &theme, cx)))
     }
 }

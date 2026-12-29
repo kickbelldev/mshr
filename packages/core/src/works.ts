@@ -22,6 +22,8 @@ export interface WorkTree {
   at?: number;
   /** 원래 폴더 대신 넣은 브랜치와, 그때의 내용 */
   branch?: { name: string; tree: string };
+  /** 올린 풀 리퀘스트의 주소와 브랜치, 거기까지 올린 내용. 원래 폴더에 넣은 뒤에도 남는다. */
+  pull?: { url: string; branch: string; tree: string };
   /** 다 넣고 오래돼 치웠다. 더 시키면 다시 만든다. */
   gone?: true;
 }
@@ -31,6 +33,10 @@ export interface Work {
   id: string;
   /** 속한 프로젝트의 id. 없거나 지워진 프로젝트면 어디에도 속하지 않는다. */
   project?: string;
+  /** 사용자가 지은 이름. 없으면 지도의 제목이나 맡긴 말로 부른다. */
+  title?: string;
+  /** 사용자가 목록에서 치워 두었다. 다시 시키면 풀린다. */
+  archived?: true;
   /** 맡긴 폴더의 물리 경로. 첫 폴더에서 시작한다. 프로젝트의 목록이 바뀌어도 그대로다. */
   folders: string[];
   /** 이 작업만의 worktree. 있으면 그 저장소의 폴더에서는 여기서 일한다(placesOf). 없으면 맡긴 폴더에서 바로 고친다. */
@@ -79,11 +85,13 @@ export function workDir(id: string): string {
 export function readWork(id: string): Work | undefined {
   if (!ID.test(id)) return undefined;
   try {
-    const { project, folders, trees, text, at, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
+    const { project, title, archived, folders, trees, text, at, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
     if (typeof text !== "string" || typeof at !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string")) return undefined;
     return {
       id, folders, text, at,
       ...(typeof project === "string" ? { project } : {}),
+      ...(typeof title === "string" && title ? { title } : {}),
+      ...(archived === true ? { archived } : {}),
       ...(Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {}),
       ...(typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}),
     };
@@ -111,8 +119,8 @@ export function saveWork(work: Work): Work {
   return work;
 }
 
-/** 다른 프로젝트로 옮긴다 (undefined면 어디에도 속하지 않게). 기록은 그 자리에 있고, 도는 일은 그대로 돈다. */
-export function moveWork(id: string, project: string | undefined): Work | undefined {
+/** 사용자가 정하는 것만 바꾼다: 프로젝트(undefined면 어디에도 속하지 않게), 이름, 보관. 기록은 그 자리에 있고, 도는 일은 그대로 돈다. */
+export function amendWork(id: string, change: Partial<Pick<Work, "project" | "title" | "archived">>): Work | undefined {
   const work = readWork(id);
-  return work && saveWork({ ...work, project });
+  return work && saveWork({ ...work, ...change });
 }

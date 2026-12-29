@@ -24,7 +24,8 @@ import { tickLabel } from "../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "./blocks.js";
 import type { Lead, Whereabouts } from "./requests.js";
 import { say } from "./words.js";
-import type { Halt } from "./works.js";
+import { pullsOf, waits } from "./pull-requests.js";
+import { titleOf, type Halt } from "./works.js";
 
 /** 사용자가 고르고 펼친 것. */
 export interface Look {
@@ -89,8 +90,14 @@ interface Request {
   action?: "stop" | "resume" | "begin" | "read" | "mend";
   broken?: string[];
   draft?: string;
+  /** 일이 다 끝났으면, 마지막 보고와 통과한 명령(테스트 등) 가운데 마지막 몇 개 */
+  report?: { text: Block[]; checks: { id: string; title: string }[] };
   /** 따로 고친 것을 사용자가 넣을 수 있다. clash: 사용자도 고쳐서 넣지 못한 파일을 알리는 말. */
-  take?: { clash?: string };
+  take?: { clash?: string; pull?: string };
+  /** 만든 브랜치를 아직 올리지 않았다. */
+  waits?: true;
+  /** 올린 풀 리퀘스트 */
+  pulls?: { label: string; url: string }[];
 }
 
 export interface Home { id?: string; name: string }
@@ -158,11 +165,15 @@ export interface LeadHere extends Lead {
 /** 리드가 쉬고 있는데(마쳤거나 도중에 멈췄거나) 꼭 필요한 태스크가 실패한 채면, 다음은 그것을 고치는 것이다. */
 const brokenIn = (nodes: MapNode[], lead: LeadHere) => ((lead.state === "done" || lead.state === "stopped") && lead.run === "failed" ? nodes.filter((n) => phaseIn(n) === "failed" && !n.optional) : []);
 
+/** 보고 옆에 보일 명령의 수. 더 있으면 앞의 것부터 뺀다. */
+const CHECKS_MAX = 3;
+
 function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
   const tasks = nodes.length;
   const broken = brokenIn(nodes, lead);
   const { logo, label } = providerOf(lead.agent)!;
   const working = lead.state === "working";
+  const pulls = pullsOf(lead.trees);
   const said = lead.said && oneLine(lead.said);
   const doing = lead.setup ? say("Setting up: {command}", { command: lead.setup })
     : lead.halt === "stalled" ? say("Stopped before finishing")
@@ -180,7 +191,10 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     line: (tasks && !lead.setup && lead.halt !== "stalled" && !broken.length && said) || (doing ?? say("Finished")),
     action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
     ...(broken.length ? { broken: broken.map((n) => n.id) } : {}),
-    ...(lead.ready && lead.where?.at === "copy" ? { take: lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {} } : {}),
+    ...(tasks && lead.said && lead.state === "done" && lead.run === "done" && !lead.halt ? { report: { text: blocksOf(lead.said), checks: nodes.filter((n) => n.kind === "run" && phaseIn(n) === "done").slice(-CHECKS_MAX).map((n) => ({ id: n.id, title: n.title ?? n.id })) } } : {}),
+    ...(lead.ready && lead.where?.at === "copy" ? { take: { ...(lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {}), ...(pulls.length ? { pull: pulls.map(({ label }) => label).join(", ") } : {}) } } : {}),
+    ...(lead.ready && lead.where?.at === "branch" && lead.trees?.some(waits) ? { waits: true } : {}),
+    ...(pulls.length ? { pulls } : {}),
   };
 }
 
@@ -224,10 +238,10 @@ function aboutOf(n: Task, now: number): string {
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
-export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home): Scene {
+export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home, named?: string): Scene {
   const tasks = source?.nodes.filter((n) => n.status !== "removed") ?? [];
   const head = {
-    title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
+    title: oneLine(named ?? source?.title ?? (titleOf(lead?.text) || null) ?? runName(source ?? {}, controls.cwd)),
     home, message: controls.message, request: lead && requestOf(lead, tasks),
     join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,

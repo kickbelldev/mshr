@@ -64,6 +64,13 @@ describe("sceneOf", () => {
     expect(seen({ trees: undefined })).toEqual([undefined, undefined]);
   });
 
+  it("brings the whole report and what was checked together once everything is done", () => {
+    const nodes = [node("고치기", "done"), ...["준비", "린트", "타입", "테스트"].map((id) => node(id, "done", { kind: "run" }))];
+    const report = (extra: Partial<LeadHere>) => sceneOf(map(nodes), at, look(), lead({ state: "done", run: "done", said: "고쳤습니다.\n\n시간대는 남았습니다.", ...extra })).request!.report;
+    expect(report({})).toMatchObject({ text: [{ kind: "text" }, { kind: "text" }], checks: [{ id: "린트" }, { id: "타입" }, { id: "테스트" }] });
+    for (const extra of [{ state: "working" }, { run: "failed" }, { halt: "review" }, { said: undefined }] as Partial<LeadHere>[]) expect(report(extra)).toBeUndefined();
+  });
+
   it("offers to mend what failed once the lead rests, before anything else", () => {
     const failed = map([node("검사", "failed", { kind: "run", summary: "exit 1\nError: 3 != 4\nat a.js:1" }), node("린트", "failed", { optional: true })], { pace: "stop" });
     const request = (extra: Partial<LeadHere>) => sceneOf(failed, at, look(), lead({ run: "failed", said: "멈췄습니다.", ...extra })).request!;

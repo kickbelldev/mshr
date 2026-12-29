@@ -1,22 +1,39 @@
 //! 왼쪽 칸: 새 요청 단추와, 프로젝트마다의 작업 목록. 무엇이 어디에 속하고 어떤 상태인지는 다리(bridge/works.ts)가 정한다.
 
-use gpui::{AnyElement, Context, Div, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, anchored, deferred, div, point, prelude::*, px};
+use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
-    parts::{BOOK, FOLDER, MORE, PLUS, PROJECT, button, choice, icon, menu, menu_rule, plain, state},
+    input::{Input, Submitted},
+    parts::{ARCHIVE, BOOK, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, TRASH, button, choice, icon, menu, menu_item, menu_rule, over, plain, sheet, state},
     project::Next,
-    scene::{Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
+    scene::{Archive, Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
     theme::{Theme, mix},
 };
 
-/// 작업을 옮길 프로젝트를 고르는 목록.
+/// 한 작업에서 연 목록: 그 작업에 할 일(work가 있을 때), 또는 옮길 프로젝트.
 pub struct Moving {
     key: SharedString,
+    work: Option<Work>,
     /// 지금 속한 프로젝트
     project: Option<SharedString>,
     at: Point<Pixels>,
 }
+
+pub struct Finding {
+    input: Entity<Input>,
+    _watch: Subscription,
+}
+
+/// 목록의 그 자리에서 이름을 고친다.
+pub struct Renaming {
+    key: SharedString,
+    input: Entity<Input>,
+    _watch: [Subscription; 2],
+}
+
+/// macOS의 창 단추가 놓이는 폭
+const LIGHTS: f32 = if cfg!(target_os = "macos") { 72. } else { 0. };
 
 pub const WIDTH: f32 = 296.;
 
@@ -50,15 +67,38 @@ impl Desk {
             .bg(theme.side)
             .child(
                 // 투명한 제목 줄 위에 그리므로 macOS의 창 단추 자리인 왼쪽을 비운다.
-                div().flex().flex_none().items_center().justify_end().h(px(56.)).px(px(12.)).child(
-                    button("new", theme)
-                        .when(self.composing() && !self.shelf.open, |this| this.border_color(theme.ink))
-                        .child(icon(PLUS, 15., 2.2, theme.ink))
-                        .child(say!("New"))
-                        .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
-                ),
+                div().flex().flex_none().items_center().justify_end().gap(px(6.)).h(px(56.)).px(px(12.)).map(|this| match &self.finding {
+                    Some(finding) => this.child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .items_center()
+                            .gap(px(8.))
+                            .ml(px(LIGHTS))
+                            .h(px(32.))
+                            .pl(px(10.))
+                            .pr(px(4.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(theme.ink)
+                            .bg(theme.panel)
+                            .text_size(px(13.))
+                            .child(icon(SEARCH, 15., 2., theme.muted))
+                            .child(div().flex_1().min_w_0().child(finding.input.clone()))
+                            .child(plain("found", CLOSE, theme).size(px(24.)).on_click(cx.listener(|this, _, window, cx| this.leave_find(window, cx)))),
+                    ),
+                    None => this
+                        .when(self.listed, |this| this.child(plain("find", SEARCH, theme).tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
+                        .child(
+                            button("new", theme)
+                                .when(self.composing() && !self.shelf.open, |this| this.border_color(theme.ink))
+                                .child(icon(PLUS, 15., 2.2, theme.ink))
+                                .child(say!("New"))
+                                .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
+                        ),
+                }),
             )
-            .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().children(groups).when(self.listed, |this| this.child(another)))
+            .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().when(self.finding.is_some() && groups.is_empty(), |this| this.child(div().p(px(10.)).text_size(px(13.)).text_color(theme.muted).child(say!("No matches")))).children(groups).when(self.listed && self.finding.is_none(), |this| this.child(another)))
             .child(
                 div().flex_none().p(px(8.)).border_t_1().border_color(theme.line).child(
                     div()
@@ -123,7 +163,7 @@ impl Desk {
                 .on_click(cx.listener(move |this, _, _, _| this.send(Command::More { id: id.clone() })))
         });
         // 답을 기다리는 일은 맨 위에 따로 모인다.
-        let empty = group.works.is_empty() && group.more == 0 && !works.groups.iter().any(|other| other.works.iter().any(|work| work.project == group.id));
+        let empty = group.works.is_empty() && group.more == 0 && group.archive.is_none() && !works.groups.iter().any(|other| other.works.iter().any(|work| work.project == group.id));
         div()
             .flex()
             .flex_col()
@@ -132,11 +172,159 @@ impl Desk {
             .children(group.works.iter().map(|work| self.work(work, works, theme, cx)))
             .when(empty, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child(say!("Nothing here yet"))))
             .children(more)
+            .children(group.archive.as_ref().map(|archive| self.archive(&group.id, archive, works, theme, cx)))
+    }
+
+    /// 프로젝트의 끝에 접어 두는, 치워 둔 일들.
+    fn archive(&self, id: &SharedString, archive: &Archive, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let (hover, key) = (theme.ink, format!("archive/{id}"));
+        let send = Command::More { id: key.clone().into() };
+        let finding = self.finding.is_some();
+        let head = div()
+            .id(SharedString::from(key))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(10.))
+            .py(px(5.))
+            .text_size(px(12.))
+            .text_color(theme.faint)
+            .child(icon(ARCHIVE, 14., 2., theme.faint))
+            .child(say!("Archived"))
+            .child(archive.count.to_string())
+            .when(!finding, |this| {
+                this.cursor_pointer()
+                    .hover(move |style| style.text_color(hover))
+                    .child(div().flex_1())
+                    .child(icon(if archive.open { CHEVRON } else { NEXT }, 14., 2., theme.faint))
+                    .on_click(cx.listener(move |this, _, _, _| this.send(send.clone())))
+            });
+        div().flex().flex_col().gap(px(2.)).child(head).children(archive.works.iter().map(|work| self.work(work, works, theme, cx)))
+    }
+
+    pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finding.is_none() {
+            let input = cx.new(|cx| Input::new(say!("Find work"), cx).line());
+            let _watch = cx.observe(&input, |this, input, cx| {
+                let text = input.read(cx).text().to_string();
+                this.send(Command::Find { text });
+            });
+            self.finding = Some(Finding { input, _watch });
+        }
+        if let Some(finding) = &self.finding {
+            finding.input.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn leave_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finding = None;
+        self.send(Command::Find { text: String::new() });
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn rename(&mut self, work: &Work, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| Input::new(say!("Name"), cx).line());
+        input.update(cx, |input, cx| input.set_text(&work.title, window, cx));
+        let focus = input.focus_handle(cx);
+        focus.focus(window, cx);
+        let _watch = [
+            cx.subscribe_in(&input, window, |this, _, _: &Submitted, window, cx| this.leave_name(true, window, cx)),
+            // 다른 곳을 누르면 쓴 대로 둔다.
+            cx.on_blur(&focus, window, |this, window, cx| this.leave_name(true, window, cx)),
+        ];
+        self.renaming = Some(Renaming { key: work.key.clone(), input, _watch });
+        cx.notify();
+    }
+
+    pub fn leave_name(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Renaming { key, input, .. }) = self.renaming.take() else { return };
+        if keep {
+            let title = input.read(cx).text().trim().to_string();
+            self.send(Command::Rename { key, title });
+        }
+        if input.focus_handle(cx).is_focused(window) {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// 되돌릴 수 없으므로 무엇이 사라지는지 말하고 묻는다.
+    pub fn erase_sheet(&self, work: &Work, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let close = |this: &mut Self, cx: &mut Context<Self>| {
+            this.erasing = None;
+            cx.notify();
+        };
+        let (gone, put) = (work.key.clone(), work.key.clone());
+        let warning = if work.unsaved {
+            say!("The map, the chat and its copy of your code go away, with changes that are not in your folder yet. This cannot be undone.")
+        } else {
+            say!("The map and the chat go away. Your folder stays as it is. This cannot be undone.")
+        };
+        let buttons = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(button("cancel", theme).child(say!("Cancel")).on_click(cx.listener(move |this, _, _, cx| close(this, cx))))
+            .when(!work.archived, |this| {
+                this.child(button("put", theme).child(say!("Archive")).on_click(cx.listener(move |this, _, _, cx| {
+                    this.send(Command::Archive { key: put.clone(), on: true });
+                    close(this, cx);
+                })))
+            })
+            .child(button("erase", theme).border_color(theme.fail).text_color(theme.fail).child(say!("Delete")).on_click(cx.listener(move |this, _, _, cx| {
+                this.send(Command::Erase { key: gone.clone() });
+                this.forget(&gone);
+                close(this, cx);
+            })));
+        let card = sheet("erasing", 440., theme)
+            .on_mouse_down_out(cx.listener(move |this, _, _, cx| close(this, cx)))
+            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(say!("Delete “{title}”?", title = work.title)))
+            .child(div().text_size(px(13.)).text_color(theme.muted).child(warning))
+            .child(buttons);
+        over(card)
     }
 
     pub fn open_move(&mut self, key: SharedString, project: Option<SharedString>, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.menu = Some(Moving { key, project: project.filter(|id| !id.is_empty()), at });
+        self.menu = Some(Moving { key, work: None, project: project.filter(|id| !id.is_empty()), at });
         cx.notify();
+    }
+
+    /// 목록의 한 작업에 할 일.
+    fn doing_to(&self, work: &Work, list: Stateful<Div>, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let item = |id: &'static str, path: &str, text: &'static str| menu_item(id, theme).child(icon(path, 15., 2., theme.muted)).child(div().flex_1().child(text));
+        let (named, put) = (work.clone(), work.clone());
+        let erased = work.clone();
+        // 도는 일은 멈춘 뒤에 치우거나 지운다.
+        let still = |item: Stateful<Div>, on_click: Box<dyn Fn(&mut Self, &mut Context<Self>)>, cx: &mut Context<Self>| {
+            if work.busy {
+                return item.opacity(0.4).cursor_default().tooltip(|_, cx| Hint::view(say!("Stop it first"), cx));
+            }
+            item.on_click(cx.listener(move |this, _, _, cx| {
+                this.menu = None;
+                on_click(this, cx);
+                cx.notify();
+            }))
+        };
+        let archive = item("archive", ARCHIVE, if work.archived { say!("Unarchive") } else { say!("Archive") });
+        let archive = still(archive, Box::new(move |this, _| this.send(Command::Archive { key: put.key.clone(), on: !put.archived })), cx);
+        list.child(item("rename", PENCIL, say!("Rename")).on_click(cx.listener(move |this, _, window, cx| {
+            this.menu = None;
+            this.rename(&named, window, cx);
+        })))
+        .child(archive)
+        .child(item("moving", FOLDER, say!("Move to another project")).child(icon(NEXT, 14., 2., theme.faint)).on_click(cx.listener(|this, _, _, cx| {
+            if let Some(menu) = &mut this.menu {
+                menu.work = None;
+            }
+            cx.notify();
+        })))
+        .when(work.own, |this| {
+            let red = menu_item("delete", theme).text_color(theme.fail).child(icon(TRASH, 15., 2., theme.fail)).child(div().flex_1().child(say!("Delete…")));
+            this.child(menu_rule(theme)).child(still(red, Box::new(move |this, _| this.erasing = Some(erased.clone())), cx))
+        })
     }
 
     /// 옮길 프로젝트를 고르는 목록. 새 프로젝트로 옮기면 그 일의 폴더를 처음부터 넣어 둔다.
@@ -146,7 +334,12 @@ impl Desk {
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.menu = None;
                 cx.notify();
-            }))
+            }));
+        let place = |list: Stateful<Div>| deferred(anchored().position(menu_of.at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1);
+        if let Some(work) = &menu_of.work {
+            return place(self.doing_to(work, list.min_w(px(200.)), theme, cx));
+        }
+        let list = list
             .child(div().px(px(10.)).pt(px(5.)).pb(px(3.)).text_size(px(12.)).text_color(theme.faint).child(say!("Move to")))
             .children(works.projects.iter().map(|project| {
                 let here = menu_of.project.as_ref() == Some(&project.id);
@@ -166,7 +359,7 @@ impl Desk {
                 let folder = this.works.folders.iter().find(|folder| *folder.path == *path).cloned();
                 this.new_project(folder.into_iter().collect::<Vec<Folder>>(), Next::Move(key.clone()), window, cx);
             })));
-        deferred(anchored().position(menu_of.at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1)
+        place(list)
     }
 
     /// 머리말에 적는, 보고 있는 일이 속한 곳. 누르면 다른 프로젝트로 옮긴다.
@@ -228,10 +421,13 @@ impl Desk {
     fn work(&self, work: &Work, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let here = work.key == works.at && self.on_work();
         let key = work.key.clone();
-        let (menu_key, project) = (work.key.clone(), work.project.clone());
+        let of = work.clone();
         let open_menu = move |this: &mut Self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
             cx.stop_propagation();
-            this.open_move(menu_key.clone(), Some(project.clone()), event.position, cx);
+            this.open_move(of.key.clone(), Some(of.project.clone()), event.position, cx);
+            if let Some(menu) = &mut this.menu {
+                menu.work = Some(of.clone());
+            }
         };
         let (hover, press) = (mix(theme.ink, 0.04, theme.side), mix(theme.ink, 0.1, theme.side));
         let small = || div().text_size(px(12.)).line_height(px(17.)).text_color(theme.faint);
@@ -275,16 +471,19 @@ impl Desk {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).child(work.title.clone()))
+                            .child(match self.renaming.as_ref().filter(|renaming| renaming.key == work.key) {
+                                Some(renaming) => div().flex_1().min_w_0().text_size(px(13.)).border_b_1().border_color(theme.ink).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(renaming.input.clone()),
+                                None => div().flex_1().min_w_0().truncate().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).when(work.archived, |this| this.text_color(theme.muted)).child(work.title.clone()),
+                            })
                             .child(
-                                // 올려놓으면 시각 자리에 옮기는 단추가 나온다.
+                                // 올려놓으면 시각 자리에 할 일을 펴는 단추가 나온다.
                                 div()
                                     .relative()
                                     .flex_none()
                                     .child(small().group_hover("work", |style| style.opacity(0.)).child(work.when.clone()))
                                     .child(
                                         div()
-                                            .id("move")
+                                            .id("more")
                                             .absolute()
                                             .right(px(-4.))
                                             .top(px(-3.))

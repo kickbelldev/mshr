@@ -15,6 +15,7 @@ mod words;
 mod app;
 mod apply;
 mod ask;
+mod attach;
 mod bridge;
 mod chat;
 mod code;
@@ -23,10 +24,13 @@ mod diff;
 mod dock;
 mod graph;
 mod input;
+mod keep;
 mod notes;
+mod open;
 mod parts;
 mod pick;
 mod project;
+mod propose;
 mod said;
 mod scene;
 mod skills;
@@ -39,7 +43,7 @@ mod works;
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, ShowNotices]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, FindWork, OpenFolder, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, ShowNotices]);
 
 /// 이 말로 바꾼다. None이면 컴퓨터의 언어를 따른다.
 #[derive(Clone, PartialEq, Action)]
@@ -51,7 +55,7 @@ fn menus() -> Vec<Menu> {
     let chosen = words::chosen();
     let mut menus = vec![
         Menu::new("mshr").items([MenuItem::action(say!("Quit mshr"), Quit)]),
-        Menu::new(say!("File")).items([MenuItem::action(say!("New Request"), NewRequest)]),
+        Menu::new(say!("File")).items([MenuItem::action(say!("New Request"), NewRequest), MenuItem::action(say!("Find Work"), FindWork), MenuItem::separator(), MenuItem::action(say!("Open Folder in Editor"), OpenFolder)]),
         Menu::new(say!("Edit")).items([
             MenuItem::action(say!("Undo"), input::Undo),
             MenuItem::action(say!("Redo"), input::Redo),
@@ -101,6 +105,8 @@ fn main() {
             KeyBinding::new(chord!("q"), Quit, None),
             KeyBinding::new(chord!("w"), CloseWindow, None),
             KeyBinding::new(chord!("n"), NewRequest, None),
+            KeyBinding::new(chord!("f"), FindWork, None),
+            KeyBinding::new(chord!("o"), OpenFolder, None),
             KeyBinding::new(chord!("r"), Refresh, None),
             KeyBinding::new(chord!("1"), ShowMap, None),
             KeyBinding::new(chord!("2"), ShowCode, None),
