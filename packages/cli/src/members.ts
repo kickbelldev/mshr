@@ -210,11 +210,10 @@ export function moveMember(store: Store, name: string, team: string, roles?: str
 }
 
 export function orgView(store: Store): CmdResult {
-  const events = store.events();
+  const { events, seen: members } = store.observe(() => loadMembers(store));
   const state = deriveState(events);
   const graph = state.graph;
   if (!graph) return { text: "no graph", data: {} };
-  const members = loadMembers(store);
   // 표와 JSON이 같은 계산을 쓴다.
   const view = Object.fromEntries(Object.entries(members).map(([n, m]) => [n, { ...m, ...memberStatus(state, n, m) }]));
   const lines: string[] = [];

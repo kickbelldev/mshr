@@ -116,25 +116,10 @@ function newSignals(store: Store, events: TimedEvent[], state: GraphState, membe
   return fresh;
 }
 
-/**
- * 기록과 워커를 어긋나지 않게 함께 읽는다. 기록을 읽은 뒤에 워커가 마지막 노드를 끝내고 물러나면,
- * 옛 기록으로는 노드가 돌고 있는데 워커는 없어 끝난 그래프를 idle로 잘못 알린다. 워커가 없을 때 기록이 늘었으면 다시 읽는다.
- */
-function observe(store: Store) {
-  for (let events = store.events(); ; ) {
-    const worker = workerStatus(store);
-    if (worker.kind !== "free") return { events, worker };
-    const latest = store.events();
-    if (latest.length === events.length) return { events, worker };
-    events = latest;
-  }
-}
-
 /** 대기 중 한 번의 관찰. 단말 동기화와 다음 관찰까지 기다리는 일은 호출자가 맡는다. */
 export function pollWait(store: Store, start: number, deadline: number, warn?: (message: string) => void) {
-  const { events, worker } = observe(store);
+  const { events, seen: { worker, members } } = store.observe(() => ({ worker: workerStatus(store), members: loadMembers(store) }));
   const state = deriveState(events);
-  const members = loadMembers(store);
   if ("warning" in worker) warn?.(worker.warning);
   // 클라이언트 서브에이전트가 쥔 노드는 곧 그쪽이 msh done으로 끝낸다: 리드에게 idle로 알리지 않는다.
   const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
