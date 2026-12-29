@@ -8,6 +8,7 @@ use crate::{
     input::{Input, Submitted},
     code::counts,
     parts::{CHECK, CHEVRON, CLOSE, CODE, FOLD_UP, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
+    pick,
     scene::{Command, Detail, Join, LeadAction, Map, Report, Request, Tone},
     tabs::Tab,
     theme::Theme,
@@ -132,7 +133,8 @@ impl Desk {
                 .on_click(cx.listener(move |this, _, _, cx| this.go_to(&id, cx)))
         });
         let chips: Vec<_> = changed.into_iter().chain(checks).collect();
-        let text = div().id("report").max_h(px(190.)).overflow_y_scroll().text_size(px(13.5)).line_height(px(21.)).child(blocks("report", &report.text, theme));
+        let text = div().id("report").max_h(px(190.)).overflow_y_scroll().track_scroll(&self.report_scroll).text_size(px(13.5)).line_height(px(21.)).child(blocks("report", &report.text, theme));
+        let text = pick::area("report", self.report_scroll.clone(), &self.focus, text);
         div()
             .flex()
             .items_start()
@@ -150,6 +152,7 @@ impl Desk {
             .tooltip(move |_, cx| Hint::view(if brief { say!("Show the whole report") } else { say!("Fold the report") }, cx))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.brief = !this.brief;
+                this.unpick(cx);
                 cx.notify();
             }))
     }

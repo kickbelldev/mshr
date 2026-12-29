@@ -78,6 +78,7 @@ pub struct Desk {
     /// 고른 탭. 무엇을 보일지는 tab_of가 정한다.
     pub tab: Tab,
     pub chat_scroll: ScrollHandle,
+    pub report_scroll: ScrollHandle,
     pub changes: Option<Changes>,
     pub look: Look,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
@@ -142,6 +143,7 @@ impl Desk {
             taking: None,
             tab: Tab::Map,
             chat_scroll: ScrollHandle::new(),
+            report_scroll: ScrollHandle::new(),
             changes: None,
             look: Look::default(),
             listed: false,
@@ -300,6 +302,8 @@ impl Desk {
             self.note = None;
             self.unfolded = None;
             self.brief = false;
+            self.report_scroll.set_offset(Point::default());
+            self.unpick(cx);
             self.tab = Tab::Map;
             self.taking = None;
             // 답할 것이 있으면 그 카드부터 보인다.
