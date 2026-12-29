@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { waitBudgetMs } from "./argv.js";
+import { setup as runSetup } from "./setup.js";
 import { tempDir } from "./testdir.js";
 
 const CLI = fileURLToPath(new URL("../dist/index.js", import.meta.url));
@@ -19,8 +20,8 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** 앱의 명령 흉내. replies: 인자 → 답 (문자열은 표준 출력, { fail }은 표준 오류와 종료 코드 1). 부른 인자는 순서대로 적는다. */
 type Reply = string | { fail: string };
-function app(command: string, replies: Record<string, unknown>): void {
-  const file = join(bin, command);
+function app(command: string, replies: Record<string, unknown>, file = join(bin, command)): void {
+  mkdirSync(dirname(file), { recursive: true });
   const table: Record<string, Reply> = Object.fromEntries(
     Object.entries(replies).map(([k, v]) => [k, typeof v === "string" || (v && typeof v === "object" && "fail" in v) ? (v as Reply) : JSON.stringify(v)]),
   );
@@ -43,7 +44,22 @@ const changes = (command: string) => {
   const log = join(dir, `${command}.log`);
   return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => l && !l.endsWith("--json")) : [];
 };
-const setup = (...args: string[]) => spawnSync(process.execPath, [CLI, "setup", ...args], { cwd: dir, encoding: "utf8", env: { HOME: dir, PATH: bin } });
+/** 이 컴퓨터에 진짜로 깔린 앱은 찾지 않는다: PATH, 홈, 앱 폴더를 모두 임시 폴더로 준다. */
+function setup(...args: string[]) {
+  const progress: string[] = [];
+  let stdout = "";
+  let results: unknown;
+  const status = runSetup(
+    args.filter((a) => !a.startsWith("--")),
+    { dryRun: args.includes("--dry-run"), progress: (line) => progress.push(line) },
+    (text, data) => {
+      stdout = `${text}\n`;
+      ({ results } = data as { results: unknown });
+    },
+    { path: bin, home: dir, root: dir },
+  );
+  return { status, stdout, results, progress };
+}
 
 const claudeRow = (over = {}) => ({ id: "mshr@mshr", version: "0.2.0", scope: "user", enabled: true, ...over });
 const GITHUB = { name: "mshr", source: "github", repo: "kickbelldev/mshr" };
@@ -69,7 +85,13 @@ describe("msh setup", () => {
     expect(changes("codex")).toEqual(["plugin marketplace add kickbelldev/mshr", "plugin add mshr@mshr"]);
     expect(r.stdout).toContain("Claude Code: installed mshr 0.2.0\nCodex / ChatGPT desktop: installed mshr 0.2.0\nAntigravity: skipped, no agy command found");
     expect(r.stdout).toContain("open a new conversation");
-    expect(existsSync(join(dir, ".mshr"))).toBe(false);
+    expect(r.progress).toEqual([...changes("claude").map((c) => `$ claude ${c}`), ...changes("codex").map((c) => `$ codex ${c}`)]);
+  });
+
+  it("finds a command that came with the app when it is not on PATH", () => {
+    app("codex", { "plugin list --json": { installed: [codexRow({ enabled: false })] } }, join(dir, "Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"));
+    app("agy", { "plugin list --json": [{ name: "mshr", enabled: false }] }, join(dir, ".local/bin/agy"));
+    expect(setup("codex", "antigravity").results).toMatchObject([{ client: "codex", state: "off" }, { client: "antigravity", state: "off" }]);
   });
 
   it("updates an installed plugin from the source it already uses", () => {
@@ -123,10 +145,9 @@ describe("msh setup", () => {
   it("goes on to the next app when one fails, and reports it", () => {
     app("claude", { "plugin list --json": [], "plugin marketplace list --json": [], "plugin marketplace add kickbelldev/mshr": { fail: "no network" } });
     freshCodex();
-    const r = setup("--json");
+    const r = setup();
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout).results).toMatchObject([
+    expect(r.results).toMatchObject([
       { client: "claude-code", state: "failed", reason: "claude plugin marketplace add kickbelldev/mshr: no network" },
       { client: "codex", state: "installed", version: "0.2.0" },
       { client: "antigravity", state: "not-found" },
@@ -152,9 +173,11 @@ describe("msh setup", () => {
   });
 
   it("fails when a named app is missing, has no plugin, or nothing is installed", () => {
-    expect(setup("codex").status).toBe(1);
-    expect(setup("t3code")).toMatchObject({ status: 2, stderr: expect.stringContaining("t3code has no plugin to install") });
-    expect(setup("cursor")).toMatchObject({ status: 2, stderr: expect.stringContaining("unknown client: cursor") });
+    expect(setup("codex")).toMatchObject({ status: 1, results: [{ client: "codex", state: "not-found" }] });
+    // 이름이 틀리면 앱을 찾기 전에 멈추므로 진짜 msh로 본다.
+    const msh = (...args: string[]) => spawnSync(process.execPath, [CLI, "setup", ...args], { cwd: dir, encoding: "utf8" });
+    expect(msh("t3code")).toMatchObject({ status: 2, stderr: expect.stringContaining("t3code has no plugin to install") });
+    expect(msh("cursor", "--dry-run")).toMatchObject({ status: 2, stderr: expect.stringContaining("unknown client: cursor") });
     const none = setup();
     expect(none.status).toBe(1);
     expect(none.stdout).toContain("msh skill >> AGENTS.md");

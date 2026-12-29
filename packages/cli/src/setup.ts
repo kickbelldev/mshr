@@ -23,6 +23,15 @@ interface SetupResult {
   reason?: string;
 }
 
+/** 앱의 명령을 찾는 곳. 테스트는 이 컴퓨터에 깔린 앱을 건드리지 않게 다른 곳을 준다. */
+export interface Host {
+  path: string;
+  home: string;
+  /** 앱에 딸려 온 명령의 절대 경로를 찾을 뿌리. */
+  root: string;
+}
+const thisComputer = (): Host => ({ path: process.env.PATH ?? "", home: homedir(), root: "/" });
+
 const setups = (): [string, PluginSetup][] => Object.values(CONNECTORS).flatMap((c) => (c.pluginSetup ? [[c.name, c.pluginSetup]] : []));
 
 function runnable(path: string): boolean {
@@ -35,9 +44,9 @@ function runnable(path: string): boolean {
 }
 
 /** 앱의 명령. PATH가 먼저고, 없으면 앱에 딸려 온 자리를 본다. */
-function findCommand(setup: PluginSetup): string | undefined {
-  const onPath = (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => join(dir, setup.command));
-  const places = (setup.places ?? []).map((p) => p.replace(/^~(?=\/)/, homedir()));
+function findCommand(setup: PluginSetup, host: Host): string | undefined {
+  const onPath = host.path.split(delimiter).filter(Boolean).map((dir) => join(dir, setup.command));
+  const places = (setup.places ?? []).map((p) => (p.startsWith("~/") ? join(host.home, p.slice(2)) : join(host.root, p)));
   return [...onPath, ...places].find(runnable);
 }
 
@@ -57,9 +66,9 @@ function call(file: string, shown: string, args: readonly string[]): string {
   return r.stdout;
 }
 
-function setUp(client: string, setup: PluginSetup, dryRun: boolean, progress: (line: string) => void): SetupResult {
+function setUp(client: string, setup: PluginSetup, dryRun: boolean, progress: (line: string) => void, host: Host): SetupResult {
   const base = { client, app: setup.app };
-  const file = findCommand(setup);
+  const file = findCommand(setup, host);
   if (!file) return { ...base, state: "not-found" };
   const commands: string[] = [];
   const cli: AppCli = {
@@ -112,7 +121,7 @@ function render(r: SetupResult, setup: PluginSetup): string {
  * msh setup [client...]: 이 컴퓨터에 깔린 앱을 찾아 mshr 플러그인을 설치하거나 최신으로 맞춘다. 앱마다 따로 해서 하나가 실패해도 나머지는 한다.
  * msh connect와 다르다: connect는 프로젝트마다 서브에이전트 정의를 쓰고, setup은 컴퓨터에 한 번 플러그인을 설치하며 프로젝트를 건드리지 않는다.
  */
-export function setup(names: readonly string[], opts: { dryRun: boolean; json: boolean }, out: Out): number {
+export function setup(names: readonly string[], opts: { dryRun: boolean; progress?: (line: string) => void }, out: Out, host: Host = thisComputer()): number {
   const all = setups();
   const known = all.map(([name]) => name).join(", ");
   for (const name of names) {
@@ -125,8 +134,8 @@ export function setup(names: readonly string[], opts: { dryRun: boolean; json: b
     if (!connector.pluginSetup) throw new UsageError(`${name} has no plugin to install (${mshCommand(`connect ${name}`)} shows how to use it). Plugins: ${known}`);
   }
   const targets = names.length ? all.filter(([name]) => names.includes(name)) : all;
-  const progress = opts.json ? () => {} : (line: string) => console.error(line);
-  const done = targets.map(([name, s]) => ({ setup: s, result: setUp(name, s, opts.dryRun, progress) }));
+  const progress = opts.progress ?? (() => {});
+  const done = targets.map(([name, s]) => ({ setup: s, result: setUp(name, s, opts.dryRun, progress, host) }));
   const results = done.map((d) => d.result);
   const found = results.some((r) => r.state !== "not-found");
   const lines = done.map((d) => render(d.result, d.setup));

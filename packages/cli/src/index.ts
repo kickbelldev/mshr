@@ -134,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
       return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
 
     case "setup":
-      return setup(rest, { dryRun: values["dry-run"] === true, json: values.json === true }, out);
+      return setup(rest, { dryRun: values["dry-run"] === true, ...(values.json ? {} : { progress: (line: string) => console.error(line) }) }, out);
 
     case "skill": {
       const path = skillPath(rest[0]);

@@ -20711,6 +20711,7 @@ import { accessSync, constants, statSync as statSync12 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
 import { delimiter, join as join28 } from "node:path";
 var COMMAND_TIMEOUT_MS = 18e4;
+var thisComputer = () => ({ path: process.env.PATH ?? "", home: homedir4(), root: "/" });
 var setups = () => Object.values(CONNECTORS).flatMap((c) => c.pluginSetup ? [[c.name, c.pluginSetup]] : []);
 function runnable(path2) {
   try {
@@ -20720,9 +20721,9 @@ function runnable(path2) {
     return false;
   }
 }
-function findCommand(setup2) {
-  const onPath = (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir2) => join28(dir2, setup2.command));
-  const places = (setup2.places ?? []).map((p) => p.replace(/^~(?=\/)/, homedir4()));
+function findCommand(setup2, host) {
+  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join28(dir2, setup2.command));
+  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join28(host.home, p.slice(2)) : join28(host.root, p));
   return [...onPath, ...places].find(runnable);
 }
 function call(file5, shown, args) {
@@ -20740,9 +20741,9 @@ function call(file5, shown, args) {
   }
   return r.stdout;
 }
-function setUp(client, setup2, dryRun, progress) {
+function setUp(client, setup2, dryRun, progress, host) {
   const base = { client, app: setup2.app };
-  const file5 = findCommand(setup2);
+  const file5 = findCommand(setup2, host);
   if (!file5)
     return { ...base, state: "not-found" };
   const commands2 = [];
@@ -20801,7 +20802,7 @@ function render(r, setup2) {
       return [`${r.app}: would run`, ...r.commands.map((c) => `  ${c}`)].join("\n");
   }
 }
-function setup(names, opts, out) {
+function setup(names, opts, out, host = thisComputer()) {
   const all = setups();
   const known = all.map(([name]) => name).join(", ");
   for (const name of names) {
@@ -20815,9 +20816,9 @@ function setup(names, opts, out) {
       throw new UsageError(`${name} has no plugin to install (${mshCommand(`connect ${name}`)} shows how to use it). Plugins: ${known}`);
   }
   const targets = names.length ? all.filter(([name]) => names.includes(name)) : all;
-  const progress = opts.json ? () => {
-  } : (line) => console.error(line);
-  const done = targets.map(([name, s]) => ({ setup: s, result: setUp(name, s, opts.dryRun, progress) }));
+  const progress = opts.progress ?? (() => {
+  });
+  const done = targets.map(([name, s]) => ({ setup: s, result: setUp(name, s, opts.dryRun, progress, host) }));
   const results = done.map((d) => d.result);
   const found = results.some((r) => r.state !== "not-found");
   const lines = done.map((d) => render(d.result, d.setup));
@@ -22737,7 +22738,7 @@ async function main(argv) {
     case "connect":
       return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
     case "setup":
-      return setup(rest, { dryRun: values["dry-run"] === true, json: values.json === true }, out);
+      return setup(rest, { dryRun: values["dry-run"] === true, ...values.json ? {} : { progress: (line) => console.error(line) } }, out);
     case "skill": {
       const path2 = skillPath(rest[0]);
       if (values.path)
