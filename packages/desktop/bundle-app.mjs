@@ -1,25 +1,39 @@
-// macOS에서 dist/mshr.app을 만든다: 실행 파일, 함께 띄우는 Node 프로그램(bridge.mjs, msh.mjs), 아이콘, Info.plist.
-// 저장소를 먼저 빌드한다 (pnpm build && pnpm bundle). 이 컴퓨터에서 쓰는 서명(ad hoc)만 하고 공증은 하지 않는다.
+// macOS에서 dist/mshr.app을 만든다: 실행 파일, 함께 띄우는 Node 프로그램(bridge.mjs, msh.mjs), 아이콘, 라이선스 고지, Info.plist.
+// 저장소를 먼저 빌드한다 (pnpm build && pnpm bundle). --dmg를 붙이면 나눠줄 dist/mshr-<버전>-arm64.dmg까지 만든다.
+//
+//   MSHR_SIGN_IDENTITY   "Developer ID Application: 이름 (팀)". 없으면 이 컴퓨터에서만 쓰는 서명(ad hoc)을 한다.
+//   MSHR_NOTARY_PROFILE  xcrun notarytool store-credentials로 저장한 이름. 있으면 Apple의 공증을 받아 dmg에 붙인다.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TARGET, writeNotices } from "./notices.mjs";
 
 if (process.platform !== "darwin") throw new Error("mshr.app can only be built on macOS");
 const here = fileURLToPath(new URL("./", import.meta.url));
-const run = (command, args) => execFileSync(command, args, { cwd: here, stdio: "inherit" });
+const run = (command, args, env = {}) => execFileSync(command, args, { cwd: here, stdio: "inherit", env: { ...process.env, ...env } });
+const { MSHR_SIGN_IDENTITY: identity, MSHR_NOTARY_PROFILE: profile } = process.env;
+const dmg = process.argv.includes("--dmg");
+if (profile && !(identity && dmg)) throw new Error("Notarizing needs MSHR_SIGN_IDENTITY and --dmg");
 const { version } = JSON.parse(readFileSync(join(here, "../cli/package.json"), "utf8"));
 
-run("cargo", ["build", "--release", "--locked"]);
+// 오류 글에 들어가는 소스 경로에서 만든 사람의 홈 폴더를 지운다.
+run("cargo", ["build", "--release", "--locked", "--target", TARGET], { CARGO_ENCODED_RUSTFLAGS: `--remap-path-prefix=${homedir()}=~` });
 const { target_directory } = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: here, encoding: "utf8" }));
 
 const app = join(here, "dist/mshr.app");
 const [programs, resources] = ["MacOS", "Resources"].map((dir) => join(app, "Contents", dir));
 rmSync(app, { recursive: true, force: true });
 for (const dir of [programs, resources]) mkdirSync(dir, { recursive: true });
-copyFileSync(join(target_directory, "release/mshr-desktop"), join(programs, "mshr-desktop"));
+copyFileSync(join(target_directory, TARGET, "release/mshr-desktop"), join(programs, "mshr-desktop"));
 copyFileSync(join(here, "dist/bridge.mjs"), join(resources, "bridge.mjs"));
 copyFileSync(join(here, "../../plugin/lib/msh.mjs"), join(resources, "msh.mjs"));
+for (const file of [join(programs, "mshr-desktop"), join(resources, "bridge.mjs"), join(resources, "msh.mjs")]) {
+  if (readFileSync(file).includes(homedir())) throw new Error(`${file} contains the path of your home folder`);
+}
+copyFileSync(join(here, "../../LICENSE"), join(resources, "LICENSE.txt"));
+await writeNotices(resources);
 
 // sips는 1024px 그림을 icns로 바로 바꾸지 못하므로 크기별 그림을 만들어 묶는다.
 const icons = join(here, "dist/mshr.iconset");
@@ -37,6 +51,7 @@ rmSync(icons, { recursive: true });
 const info = {
   CFBundleIdentifier: "dev.mshr.desktop", CFBundleName: "mshr", CFBundleDisplayName: "mshr", CFBundleExecutable: "mshr-desktop", CFBundleIconFile: "mshr",
   CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "12.0",
+  NSHumanReadableCopyright: /^Copyright.*$/m.exec(readFileSync(join(here, "../../LICENSE"), "utf8"))[0],
   LSApplicationCategoryType: "public.app-category.developer-tools",
 };
 writeFileSync(join(app, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
@@ -46,5 +61,25 @@ ${Object.entries(info).map(([key, value]) => `  <key>${key}</key><string>${value
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `);
-run("codesign", ["--force", "--sign", "-", app]);
+const sign = (path, ...options) => run("codesign", ["--force", "--sign", identity ?? "-", ...(identity ? ["--timestamp", ...options] : []), path]);
+sign(app, "--options", "runtime");
+run("codesign", ["--verify", "--strict", app]);
 console.log(app);
+
+if (dmg) {
+  const disk = join(here, "dist/disk");
+  const image = join(here, `dist/mshr-${version}-arm64.dmg`);
+  rmSync(disk, { recursive: true, force: true });
+  mkdirSync(disk);
+  cpSync(app, join(disk, "mshr.app"), { recursive: true, verbatimSymlinks: true });
+  symlinkSync("/Applications", join(disk, "Applications"));
+  run("hdiutil", ["create", "-volname", "mshr", "-srcfolder", disk, "-format", "UDZO", "-ov", image]);
+  rmSync(disk, { recursive: true });
+  sign(image);
+  if (profile) {
+    run("xcrun", ["notarytool", "submit", image, "--keychain-profile", profile, "--wait"]);
+    run("xcrun", ["stapler", "staple", image]);
+    run("spctl", ["--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", image]);
+  } else console.warn("Not notarized: on other Macs, Gatekeeper blocks this app until the user allows it in System Settings.");
+  console.log(image);
+}

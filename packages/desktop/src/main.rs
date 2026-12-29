@@ -33,7 +33,7 @@ mod works;
 
 use gpui::{App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, ShowNotices]);
 
 fn main() {
     let project = std::env::args_os().nth(1).map(Into::into);
@@ -57,7 +57,12 @@ fn main() {
             KeyBinding::new("escape", Dismiss, None),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.set_menus([
+        let notices = bridge::notices();
+        let help = notices.is_some().then(|| Menu::new("Help").items([MenuItem::action("Third-Party Notices", ShowNotices)]));
+        if let Some(path) = notices {
+            cx.on_action(move |_: &ShowNotices, cx| cx.open_with_system(&path));
+        }
+        let menus = [
             Menu::new("mshr").items([MenuItem::action("Quit mshr", Quit)]),
             Menu::new("File").items([MenuItem::action("New Request", NewRequest)]),
             Menu::new("View").items([
@@ -76,7 +81,8 @@ fn main() {
                 MenuItem::action("Fit to Width", FitGraph),
             ]),
             Menu::new("Window").items([MenuItem::action("Close", CloseWindow)]),
-        ]);
+        ];
+        cx.set_menus(menus.into_iter().chain(help));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

@@ -12,6 +12,8 @@ pnpm --filter @mshr/desktop start            # 저장소에서 바로 띄운다
 pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/mshr.app을 만든다
 ```
 
+`app`과 `dmg`는 라이선스 고지를 모으는 [cargo-about](https://github.com/EmbarkStudios/cargo-about)도 쓴다: `cargo install --locked cargo-about --features cli`. 다른 사람에게 나눠줄 설치 파일은 [배포 문서](../../docs/releasing.md#데스크톱-앱)를 따라 만든다.
+
 폴더를 붙여 띄우면(`cargo run -- ~/work/shop`) 그 폴더의 지도부터 연다.
 
 ## 구조
@@ -24,6 +26,8 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 명령은 `runs/<태스크>/log`에서, Claude 서브에이전트는 리드의 기록(`activity.ts`)에서 읽는다.
   - `changes.ts`: 맡긴 일이 바꾼 코드. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
+
+- `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
 
 ## 프로젝트, 작업, 태스크
 
