@@ -13,7 +13,7 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Bounds, Context, CursorStyle, Div, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, PathBuilder, Pixels, Rgba, SharedString,
+    AnyElement, App, Bounds, Context, CursorStyle, Div, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels, Rgba, SharedString,
     Stateful, TextAlign, TextRun, Window, canvas, div, fill, font, point, prelude::*, px, relative, size,
 };
 
@@ -21,6 +21,7 @@ use crate::{
     app::{Desk, Hint},
     code::{counts, how},
     parts::{CHEVRON, FOLDER, NEXT, icon, plain},
+    notes::{Note, ROOM},
     scene::{Changed, Changes, How, Part, PartKind, Piece, Sheet},
     theme::{MONO, Theme},
 };
@@ -41,7 +42,7 @@ const TAIL: f32 = 0.6;
 const BEAM: f32 = 1. / 3.;
 
 /// 한 덩어리가 놓이는 자리. 단위는 줄이고 파일 칸의 위에서 잰다. 두 개짜리는 [전, 후].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Place {
     kind: PartKind,
     /// 스크롤이 지나는 자리와 길이
@@ -53,31 +54,45 @@ struct Place {
     /// 그 쪽 글의 몇 번째 줄부터 몇 줄인가
     first: [usize; 2],
     rows: [usize; 2],
+    /// 줄에 단 말의 자리: 몇 줄 뒤에 얼마나 띄우나
+    gaps: [Vec<(usize, f32)>; 2],
 }
 
 impl Place {
+    /// 이 쪽의 줄이 덩어리의 위에서 떨어진 만큼
+    fn row(&self, side: usize, row: usize) -> f32 {
+        row as f32 + self.gaps[side].iter().filter(|(after, _)| *after <= row).map(|(_, high)| high).sum::<f32>()
+    }
+
     fn changes(&self) -> bool {
         !matches!(self.kind, PartKind::Same | PartKind::Fold)
     }
 }
 
 /// opened: 펼친 덩어리가 시작하는 전의 줄. 일을 맡긴 때의 글은 바뀌지 않아, 보는 동안 코드가 더 바뀌어도 펼친 곳이 남는다.
-fn places(parts: &[Part], opened: Option<&HashSet<usize>>, split: bool) -> Vec<Place> {
+/// notes: 말을 단 줄(쪽, 줄)과 그 아래에 띄울 높이.
+fn places(parts: &[Part], opened: Option<&HashSet<usize>>, split: bool, notes: &[(usize, usize, f32)]) -> Vec<Place> {
     let mut at = 0.;
     let mut top = [0.; 2];
     parts
         .iter()
         .map(|part| {
-            let kind = if part.kind == PartKind::Fold && opened.is_some_and(|opened| opened.contains(&part.old.0)) { PartKind::Same } else { part.kind };
-            let rows = [part.old.1, part.now.1];
-            let high = if kind == PartKind::Fold { [FOLD; 2] } else { rows.map(|rows| rows as f32) };
             let first = [part.old.0, part.now.0];
+            let rows = [part.old.1, part.now.1];
+            let mut gaps = [0, 1].map(|side| notes.iter().filter(|(on, line, _)| *on == side && (first[side]..first[side] + rows[side]).contains(line)).map(|(_, line, high)| (line - first[side] + 1, *high)).collect::<Vec<_>>());
+            let noted = gaps.iter().any(|gaps| !gaps.is_empty());
+            let kind = if part.kind == PartKind::Fold && (noted || opened.is_some_and(|opened| opened.contains(&part.old.0))) { PartKind::Same } else { part.kind };
+            if kind == PartKind::Same {
+                // 그대로인 줄은 띄운 뒤에도 나란해야 한다.
+                gaps = [gaps.concat(), gaps.concat()];
+            }
+            let high = [0, 1].map(|side| if kind == PartKind::Fold { FOLD } else { rows[side] as f32 + gaps[side].iter().map(|(_, high)| high).sum::<f32>() });
             let place = if split {
-                Place { kind, at, tall: high[0].max(high[1]), top, high, first, rows }
+                Place { kind, at, tall: high[0].max(high[1]), top, high, first, rows, gaps }
             } else {
                 // 한 줄로 늘어놓으면 뺀 줄 아래에 더한 줄이 온다. 그대로인 줄은 한 번만 놓는다.
                 let old = if matches!(kind, PartKind::Same | PartKind::Fold) { 0. } else { high[0] };
-                Place { kind, at, tall: old + high[1], top: [at, at + old], high, first, rows }
+                Place { kind, at, tall: old + high[1], top: [at, at + old], high, first, rows, gaps }
             };
             at += place.tall;
             top = [top[0] + high[0], top[1] + high[1]];
@@ -220,6 +235,11 @@ pub struct Look {
     aim: Option<Aim>,
     anchor: RefCell<Anchor>,
     beam: Cell<f32>,
+    /// 지난번에 그린 그림의 자리
+    hovered: Rc<RefCell<Option<Hitbox>>>,
+    /// 보고 있는 일과, 일마다 달아 둔 말
+    pub work: SharedString,
+    pub notes: Vec<Note>,
 }
 
 impl Default for Look {
@@ -234,6 +254,9 @@ impl Default for Look {
             aim: None,
             anchor: RefCell::default(),
             beam: Cell::default(),
+            hovered: Rc::default(),
+            work: SharedString::default(),
+            notes: vec![],
         }
     }
 }
@@ -241,13 +264,24 @@ impl Default for Look {
 impl Look {
     /// 다른 일의 코드를 처음부터 본다.
     pub fn reset(&mut self) {
-        let Self { split, wide, .. } = *self;
-        *self = Self { split, wide, ..Self::default() };
+        let Self { split, wide, work, notes, .. } = std::mem::take(self);
+        *self = Self { split, wide, work, notes, ..Self::default() };
     }
 
     pub fn put(&mut self, sheet: Arc<Sheet>) {
         let longest = sheet.old.iter().chain(&sheet.now).map(cells).max().unwrap_or(0);
+        for note in self.notes.iter_mut().filter(|note| note.work == self.work && note.path == sheet.path) {
+            note.follow(&sheet);
+        }
         self.sheets.insert(sheet.path.clone(), (sheet, longest));
+    }
+
+    pub fn sheet(&self, path: &SharedString) -> Option<&Sheet> {
+        self.sheets.get(path).map(|(sheet, _)| sheet.as_ref())
+    }
+
+    fn notes_on<'a>(&'a self, path: &'a SharedString) -> impl Iterator<Item = &'a Note> {
+        self.notes.iter().filter(move |note| note.work == self.work && note.path == *path)
     }
 
     /// 이제 바뀌지 않은 파일의 코드를 버린다.
@@ -300,7 +334,8 @@ impl Look {
                 let sheet = self.sheets.get(&file.path).map(|(sheet, _)| sheet.clone()).filter(|_| !shut);
                 // 한쪽에만 글이 있으면(새 파일, 지운 파일) 나눌 것이 없다.
                 let split = self.split && self.wide && sheet.as_ref().is_some_and(|sheet| !sheet.old.is_empty() && !sheet.now.is_empty());
-                let places = sheet.as_ref().map(|sheet| places(&sheet.parts, self.opened.get(&file.path), split)).unwrap_or_default();
+                let notes = self.notes_on(&file.path).map(|note| (note.side, note.line, (note.tall + ROOM * 2.) / ROW)).collect::<Vec<_>>();
+                let places = sheet.as_ref().map(|sheet| places(&sheet.parts, self.opened.get(&file.path), split, &notes)).unwrap_or_default();
                 let note = if shut { None } else { sheet.as_ref().map_or(Some("Reading the file…".into()), |sheet| sheet.note.clone()) };
                 let rows = length(&places);
                 let tall = HEAD + if note.is_some() { NOTE } else { 0. } + if rows > 0. { rows + TAIL } else { 0. };
@@ -380,6 +415,21 @@ fn columns(leaf: &Leaf, sheet: &Sheet, width: f32) -> Vec<Column> {
     [0, 1].map(|side| Column { side, area: [0., width], text, numbers: numbers.clone() }).into()
 }
 
+/// 마우스 밑에 있는 것.
+#[derive(Clone, Debug, PartialEq)]
+enum Under {
+    /// 접어 둔 줄. 누르면 펼친다.
+    Fold { path: SharedString, line: usize },
+    /// 코드 한 줄. 줄 번호를 누르면 말을 단다.
+    Line { path: SharedString, side: usize, line: usize, numbers: bool },
+}
+
+impl Under {
+    fn presses(&self) -> bool {
+        matches!(self, Self::Fold { .. } | Self::Line { numbers: true, .. })
+    }
+}
+
 /// 한 번 그릴 것.
 struct Page {
     leaves: Vec<Leaf>,
@@ -388,6 +438,7 @@ struct Page {
     beam: f32,
     /// 옆으로 민 만큼
     slid: Pixels,
+    under: Option<Under>,
     theme: Theme,
 }
 
@@ -400,20 +451,45 @@ impl Page {
         })
     }
 
-    /// 접어 둔 줄. 누르면 펼친다.
-    fn folds(&self, bounds: Bounds<Pixels>, window: &mut Window) -> Vec<(SharedString, usize, Hitbox)> {
+    /// 줄에 단 말을 놓을 자리: 왼쪽, 위, 폭.
+    fn boxes<'a>(&self, look: &'a Look, [width, height]: [f32; 2]) -> Vec<(&'a Note, [f32; 3])> {
         let mut out = vec![];
-        for (leaf, sheet, top) in self.visible(bounds.size.height.into()) {
-            for column in columns(leaf, sheet, bounds.size.width.into()) {
-                for place in leaf.places.iter().filter(|place| place.kind == PartKind::Fold) {
-                    let y = top[column.side] + place.top[column.side] * ROW;
-                    if y > -FOLD * ROW && y < f32::from(bounds.size.height) {
-                        out.push((leaf.path.clone(), place.first[0], window.insert_hitbox(area(bounds, column.area, [y, y + FOLD * ROW]), HitboxBehavior::Normal)));
-                    }
+        for (leaf, sheet, top) in self.visible(height) {
+            let columns = columns(leaf, sheet, width);
+            for note in look.notes.iter().filter(|note| note.work == look.work && note.path == leaf.path) {
+                let side = note.side;
+                let Some(place) = leaf.places.iter().find(|place| (place.first[side]..place.first[side] + place.rows[side]).contains(&note.line)) else { continue };
+                // 한 줄로 늘어놓으면 그대로인 줄은 후의 자리에만 있다.
+                let on = if leaf.split || place.changes() { side } else { 1 };
+                let y = top[on] + (place.top[on] + place.row(on, note.line - place.first[side]) + 1.) * ROW + ROOM;
+                if y > -note.tall && y < height {
+                    let [from, to] = columns[side].text;
+                    out.push((note, [from + PAD / 2., y, (to - from - PAD).clamp(0., 560.)]));
                 }
             }
         }
         out
+    }
+
+    /// 이 점에 있는 것. 그림의 왼쪽 위에서 잰다.
+    fn under(&self, [x, y]: [f32; 2], [width, height]: [f32; 2]) -> Option<Under> {
+        for (leaf, sheet, top) in self.visible(height) {
+            for column in columns(leaf, sheet, width).iter().filter(|column| (column.area[0]..column.area[1]).contains(&x)) {
+                let side = column.side;
+                let rows = (y - top[side]) / ROW;
+                let shown = |place: &&Place| leaf.split || side == 1 || place.changes();
+                let Some(place) = leaf.places.iter().filter(shown).find(|place| (place.top[side]..place.top[side] + place.high[side]).contains(&rows)) else { continue };
+                let path = leaf.path.clone();
+                if place.kind == PartKind::Fold {
+                    return Some(Under::Fold { path, line: place.first[0] });
+                }
+                let rows = rows - place.top[side];
+                let row = (0..place.rows[side]).rfind(|row| place.row(side, *row) <= rows).filter(|row| rows < place.row(side, *row) + 1.)?;
+                let numbers = column.numbers.iter().any(|(from, _)| (*from..from + NUMBERS).contains(&x));
+                return Some(Under::Line { path, side, line: place.first[side] + row, numbers });
+            }
+        }
+        None
     }
 
     fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -498,12 +574,17 @@ impl Page {
                 }
                 continue;
             }
-            let shown = (-start / ROW).max(0.) as usize..((height - start) / ROW).ceil().clamp(0., place.rows[side] as f32) as usize;
+            let gaps = place.gaps[side].iter().map(|(_, high)| high).sum::<f32>();
+            let shown = (-start / ROW - gaps).max(0.) as usize..((height - start) / ROW).ceil().clamp(0., place.rows[side] as f32) as usize;
             for i in shown {
-                let y = start + i as f32 * ROW;
+                let y = start + place.row(side, i) * ROW;
                 let band = |x: [f32; 2]| area(bounds, x, [y, y + ROW]);
                 for (x, one) in &column.numbers {
                     if !leaf.split && place.changes() && *one != side {
+                        continue;
+                    }
+                    if *one == side && self.under == Some(Under::Line { path: leaf.path.clone(), side, line: place.first[side] + i, numbers: true }) {
+                        plus(band([*x, *x + NUMBERS]), theme, window);
                         continue;
                     }
                     number_in((place.first[*one] + i + 1).to_string(), band([*x, *x + NUMBERS]), theme.faint, window, cx);
@@ -606,6 +687,17 @@ fn write(pieces: &[(&str, Rgba, Option<Rgba>)], cell: Bounds<Pixels>, indent: Pi
     });
 }
 
+/// 줄 번호 자리에 뜨는, 말을 다는 단추.
+fn plus(cell: Bounds<Pixels>, theme: &Theme, window: &mut Window) {
+    let side = 16.;
+    let box_ = Bounds { origin: cell.origin + point(cell.size.width - px(side + 8.), px((ROW - side) / 2.)), size: size(px(side), px(side)) };
+    window.paint_quad(fill(box_, theme.ink).corner_radii(px(4.)));
+    let center = box_.center();
+    for (w, h) in [(8., 1.5), (1.5, 8.)] {
+        paint(Bounds { origin: center - point(px(w / 2.), px(h / 2.)), size: size(px(w), px(h)) }, theme.panel, window);
+    }
+}
+
 fn number_in(number: String, cell: Bounds<Pixels>, color: Rgba, window: &mut Window, cx: &mut App) {
     let line = shape(&[(&number, color, None)], window);
     line.paint(point(cell.right() - px(10.) - line.width(), cell.top()), px(ROW), TextAlign::Left, None, window, cx).ok();
@@ -650,34 +742,65 @@ impl Desk {
             .child(div().flex_none().w(relative(part)).h(rows))
             .child(div().flex_none().w(longest + px(taken)).h(rows));
 
-        let page = Rc::new(Page { leaves, aim: look.aim.clone(), scrolled, beam, slid: look.scroll.offset().x, theme: *theme });
+        // 지난번에 놓인 자리로 마우스 밑의 줄과 말을 단 칸의 자리를 안다.
+        let frame = look.scroll.bounds();
+        let mut page = Page { leaves, aim: look.aim.clone(), scrolled, beam, slid: look.scroll.offset().x, under: None, theme: *theme };
+        let width = f32::from(frame.size.width);
+        let boxes = page.boxes(look, [width, tall * ROW]).into_iter().map(|(note, [x, y, width])| self.note_box(note, theme, cx).absolute().left(px(x)).top(px(y)).w(px(width))).collect::<Vec<_>>();
+        page.under = look.hovered.borrow().as_ref().filter(|hover| hover.is_hovered(window)).and_then(|_| {
+            let at = window.mouse_position() - frame.origin;
+            page.under([at.x, at.y].map(f32::from), [width, tall * ROW])
+        });
+        let page = Rc::new(page);
         let (painter, desk) = (page.clone(), cx.weak_entity());
         let again = desk.clone();
+        let hovered = look.hovered.clone();
         let picture = canvas(
             move |bounds, window, cx| {
-                if (f32::from(bounds.size.height) / ROW - tall).abs() > 0.01 {
+                if (f32::from(bounds.size.height) / ROW - tall).abs() > 0.01 || bounds != frame {
                     // 그리는 도중에는 다시 그려 달라고 할 수 없다.
                     cx.defer(move |cx| {
                         again.update(cx, |_, cx| cx.notify()).ok();
                     });
                 }
-                page.folds(bounds, window)
+                let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+                hovered.replace(Some(hitbox.clone()));
+                hitbox
             },
-            move |bounds, folds, window, cx| {
+            move |bounds, hitbox, window, cx| {
                 window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| painter.paint(bounds, window, cx));
-                for (.., hitbox) in &folds {
-                    window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+                if page.under.as_ref().is_some_and(Under::presses) {
+                    window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
                 }
+                let under = {
+                    let hitbox = hitbox.clone();
+                    let page = page.clone();
+                    move |at: gpui::Point<Pixels>, window: &Window| {
+                        let at = at - bounds.origin;
+                        hitbox.is_hovered(window).then(|| page.under([at.x, at.y].map(f32::from), [bounds.size.width, bounds.size.height].map(f32::from))).flatten()
+                    }
+                };
+                let (find, moved) = (under.clone(), desk.clone());
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase.bubble() && find(event.position, window) != page.under {
+                        moved.update(cx, |_, cx| cx.notify()).ok();
+                    }
+                });
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                     if !phase.bubble() || event.button != MouseButton::Left {
                         return;
                     }
-                    let Some((path, fold, _)) = folds.iter().find(|(.., hitbox)| hitbox.is_hovered(window)) else { return };
-                    desk.update(cx, |this, cx| {
-                        if let Some(changes) = &this.changes {
-                            this.look.unfold(changes, path, *fold);
+                    let Some(under) = under(event.position, window).filter(Under::presses) else { return };
+                    // 누른 자리의 바탕이 초점을 가져가면 새로 연 칸에 쓸 수 없다.
+                    window.prevent_default();
+                    desk.update(cx, |this, cx| match under {
+                        Under::Fold { path, line } => {
+                            if let Some(changes) = &this.changes {
+                                this.look.unfold(changes, &path, line);
+                            }
+                            cx.notify();
                         }
-                        cx.notify();
+                        Under::Line { path, side, line, .. } => this.add_note(&path, side, line, window, cx),
                     })
                     .ok();
                 });
@@ -685,7 +808,7 @@ impl Desk {
         )
         .absolute()
         .size_full();
-        div().relative().flex_1().min_h_0().overflow_hidden().child(scroller).child(picture).children(notes).children(heads).into_any_element()
+        div().relative().flex_1().min_h_0().overflow_hidden().child(scroller).child(picture).children(notes).children(boxes).children(heads).into_any_element()
     }
 
     /// 파일의 머리. 누르면 접고 펼친다.
@@ -763,7 +886,7 @@ mod tests {
 
     #[test]
     fn faces_the_same_lines_at_the_beam_and_stays_in_the_box() {
-        let places = places(&sample(), None, true);
+        let places = places(&sample(), None, true, &[]);
         let total = FOLD + 4. + 10. + 30. + 5. + 40.;
         assert_eq!(length(&places), total);
         // 칸에 들어올 때는 양쪽 모두 위에, 나갈 때는 아래에 붙는다.
@@ -792,17 +915,29 @@ mod tests {
     #[test]
     fn opens_folds_and_stacks_both_sides_in_one_column() {
         let opened = HashSet::from([0]);
-        assert_eq!(length(&places(&sample(), Some(&opened), true)), 50. + 4. + 10. + 30. + 5. + 40.);
-        let one = places(&sample(), None, false);
+        assert_eq!(length(&places(&sample(), Some(&opened), true, &[])), 50. + 4. + 10. + 30. + 5. + 40.);
+        let one = places(&sample(), None, false, &[]);
         assert_eq!(length(&one), FOLD + 4. + 12. + 30. + 5. + 40.);
         assert_eq!([one[2].top, one[4].top], [[5.4, 7.4], [47.4, 52.4]]);
     }
 
     #[test]
+    fn makes_room_under_a_line_with_a_note() {
+        // 바뀐 곳에서는 단 쪽만, 그대로인 곳에서는 두 쪽 모두 띄운다. 접힌 곳에 달린 말은 펼쳐 보인다.
+        let changed = &places(&sample(), None, true, &[(1, 56, 3.)])[2];
+        assert_eq!((changed.high, changed.tall), ([2., 13.], 13.));
+        assert_eq!([changed.row(1, 2), changed.row(1, 3)], [2., 6.]);
+        let same = &places(&sample(), None, true, &[(0, 50, 3.)])[1];
+        assert_eq!((same.high, same.row(1, 1)), ([7., 7.], 4.));
+        assert_eq!(places(&sample(), None, true, &[(1, 10, 3.)])[0].kind, PartKind::Same);
+        assert_eq!(length(&places(&sample(), None, false, &[(0, 54, 3.)])), FOLD + 4. + 15. + 30. + 5. + 40.);
+    }
+
+    #[test]
     fn keeps_what_you_read_in_place_when_lines_above_it_change() {
         let shown = |opened: Option<&HashSet<usize>>, split| {
-            let first = leaf("a", 0., places(&sample(), opened, split));
-            let second = leaf("b", first.end(), places(&sample(), None, split));
+            let first = leaf("a", 0., places(&sample(), opened, split, &[]));
+            let second = leaf("b", first.end(), places(&sample(), None, split, &[]));
             vec![first, second]
         };
         let before = shown(None, true);

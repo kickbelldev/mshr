@@ -108,7 +108,8 @@ impl Desk {
 
     fn say_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let input = self.chats.get(&request.key)?;
-        let empty = input.read(cx).text().trim().is_empty();
+        let notes = self.note_count(&request.key, theme, cx);
+        let empty = notes.is_none() && input.read(cx).text().trim().is_empty();
         let key = request.key.clone();
         let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
         Some(
@@ -116,6 +117,7 @@ impl Desk {
                 .flex()
                 .items_end()
                 .gap(px(10.))
+                .children(notes)
                 .child(div().flex_1().min_w_0().py(px(5.)).child(input.clone()))
                 .when(!empty && request.working, |this| this.child(div().flex_none().text_size(px(12.)).line_height(px(30.)).text_color(theme.faint).child("Sent when this turn ends")))
                 .child(send.when(!empty, |this| this.on_click(cx.listener(move |this, _, window, cx| this.say(&key, window, cx))))),
@@ -162,8 +164,10 @@ impl Desk {
     fn say(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.chats.get(key).cloned() else { return };
         let text = input.read(cx).text().trim().to_string();
-        if !text.is_empty() {
-            self.send(Command::Say { text });
+        let notes = self.remarks(key, cx);
+        if !text.is_empty() || !notes.is_empty() {
+            self.send(Command::Say { text, notes });
+            self.drop_notes(key);
             input.update(cx, |input, cx| {
                 input.set_text("", window, cx);
                 input.focus_handle(cx).focus(window, cx);

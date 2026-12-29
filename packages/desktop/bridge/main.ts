@@ -15,7 +15,7 @@ import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../.
 import { projectRoot, type MapData } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, sheetOf, treeOf, type Changes, type Sheet } from "./changes.js";
+import { changesOf, saidOf, sheetOf, treeOf, type Changes, type Remark, type Sheet } from "./changes.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
@@ -29,7 +29,7 @@ type Command =
   | { do: "open"; key: string }
   | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean }
   | { do: "begin" }
-  | { do: "say"; text: string }
+  | { do: "say"; text: string; notes: Remark[] }
   | { do: "resume" }
   | { do: "stop" }
   /** 바뀐 파일 하나를 골라 본다. */
@@ -220,7 +220,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
       (e: Error) => send({ started: { ok: false, note: e.message } }),
     );
   },
-  say: ({ text }) => void requests.say(at.graph, text).catch(() => {}).then(list),
+  say: ({ text, notes }) => void requests.say(at.graph, saidOf(text, notes)).catch(() => {}).then(list),
   begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
   resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),
   stop: () => { requests.stop(at.graph); setTimeout(list, 500); },

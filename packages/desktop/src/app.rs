@@ -164,6 +164,7 @@ impl Desk {
             // 답할 것이 있으면 그 카드부터 보인다.
             self.reveal = scene.map.as_ref().and_then(|map| map.asks.iter().find_map(|ask| ask.id.clone()));
         }
+        self.look.work = scene.request.as_ref().map(|request| request.key.clone()).unwrap_or_default();
         if let Some(request) = &scene.request {
             self.open_chat(request, window, cx);
         }
@@ -463,6 +464,9 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 if this.composing() {
                     return this.leave_composer(window, cx);
+                }
+                if this.leave_note(window, cx) {
+                    return;
                 }
                 this.focus.focus(window, cx);
                 // 떠 있는 것부터 하나씩 닫는다.

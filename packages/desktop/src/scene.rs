@@ -481,12 +481,22 @@ pub enum Command {
     Open { key: SharedString },
     Start { cwd: SharedString, agent: SharedString, text: String, review: bool },
     Begin,
-    Say { text: String },
+    Say { text: String, notes: Vec<Remark> },
     Resume,
     Stop,
     Read { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
+}
+
+/// 코드의 한 줄에 단 말 (bridge/changes.ts의 `Remark`). old: 바뀌기 전의 줄인가. line은 1부터 센다.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Remark {
+    pub path: SharedString,
+    pub old: bool,
+    pub line: usize,
+    pub quote: String,
+    pub text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

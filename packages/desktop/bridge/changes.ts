@@ -146,3 +146,19 @@ function noteOf(file: Changed, text: boolean, cut: boolean): string | undefined 
   if (text) return undefined;
   return file.how === "renamed" ? "Renamed. The text is the same." : file.how === "changed" ? "Only the file's permissions changed." : "The file is empty.";
 }
+
+/** 코드의 한 줄에 단 말. old면 바뀌기 전의 줄이다. */
+export interface Remark {
+  path: string;
+  old: boolean;
+  line: number;
+  quote: string;
+  text: string;
+}
+
+/** 줄에 단 말을 리드에게 할 말 뒤에 붙인다. 줄 번호는 그 사이 바뀔 수 있어 그 줄의 글도 적는다. */
+export function saidOf(text: string, notes: readonly Remark[]): string {
+  const said = notes.map(({ path, old, line, quote, text }) =>
+    `${path}:${line}${old ? " (before the change)" : ""}${quote ? `\n> ${quote.slice(0, 200)}` : ""}\n${text}`);
+  return [text, ...said].filter(Boolean).join("\n\n");
+}

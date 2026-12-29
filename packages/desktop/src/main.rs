@@ -18,6 +18,7 @@ mod diff;
 mod dock;
 mod graph;
 mod input;
+mod notes;
 mod panel;
 mod parts;
 mod scene;
