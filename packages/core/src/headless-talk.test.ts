@@ -22,13 +22,13 @@ const prompt = (id: string) => readFileSync(join(store.runDir(id), "prompt.md"),
 const starts = (id: string) => store.events().filter((e) => e.type === "start" && e.id === id).length;
 
 /** 시도마다 go 파일이 생길 때까지 돌다가 그 내용을 답으로 낸다. */
-const runners = { agent: 'n=$(cat "$MSHR_NODE.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$MSHR_NODE.n"; while [ ! -f "$MSHR_ROOT/$MSHR_NODE.go$n" ]; do sleep 0.02; done; cat "$MSHR_ROOT/$MSHR_NODE.go$n"' };
+const runners = { agent: 'n=$(cat "$MSHR_NODE.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$MSHR_NODE.n"; touch "$MSHR_ROOT/$MSHR_NODE.up$n"; while [ ! -f "$MSHR_ROOT/$MSHR_NODE.go$n" ]; do sleep 0.02; done; cat "$MSHR_ROOT/$MSHR_NODE.go$n"' };
 const end = (id: string, attempt = 1, text = "finished\nDONE") => writeFileSync(join(root, `${id}.go${attempt}`), text);
 const plan = (nodes: GraphSpec["nodes"], extra: Partial<GraphSpec> = {}) => store.append({ type: "plan", graph: { version: 1, runner: "agent", runners, nodes, ...extra } });
 const until = (what: () => boolean) => expect.poll(what, { timeout: 8000, interval: 10 }).toBe(true);
-/** 도는 실행의 token (프롬프트의 명령에서 읽는다). */
+/** 도는 실행의 token (프롬프트의 명령에서 읽는다). 러너가 시도 번호를 적은 뒤에 돌려준다: 그 전에 다시 실행하면 다음 시도가 같은 번호를 쓴다. */
 const running = async (id: string, attempt = 1) => {
-  await until(() => status(id) === "running" && starts(id) === attempt && existsSync(join(store.runDir(id), "prompt.md")) && prompt(id).includes(state().nodes.get(id)!.runToken!));
+  await until(() => status(id) === "running" && starts(id) === attempt && existsSync(join(store.runDir(id), "prompt.md")) && prompt(id).includes(state().nodes.get(id)!.runToken!) && existsSync(join(root, `${id}.up${attempt}`)));
   return /msh ask lead "\.\.\." --claim (\S+) --wait/.exec(prompt(id))![1]!;
 };
 let worker: Promise<void>;
