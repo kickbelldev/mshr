@@ -26,6 +26,8 @@ export async function bundleApp() {
     jsx: "automatic",
     jsxImportSource: "preact",
     minify: true,
+    // 번역의 글자를 \u로 풀어 쓰면 두 배로 커진다. 페이지는 늘 UTF-8이다 (src/page.ts).
+    charset: "utf8",
     legalComments: "none",
     logLevel: "warning",
   });

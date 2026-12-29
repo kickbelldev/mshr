@@ -6,6 +6,7 @@ import { Bar, RunTitle } from "./header.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 import { MarkdownProvider } from "./markdown.js";
 import { ForYou, RepliesProvider, ReplyNote } from "./reply.js";
+import { say } from "./words.js";
 
 /** 채팅 안에서 한 번에 보이는 작업 수. 나머지는 지도에서 본다. */
 const ROWS_MAX = 3;
@@ -50,7 +51,7 @@ function Summary({ data: source, controls, onOpen }: { data: MapData; controls: 
                 <span class="mm-time">{took(n, data.duration)}</span>
               </button>
             ))}
-            {rows.length > ROWS_MAX && <button type="button" class="mm-more" onClick={() => onOpen()}>+{rows.length - ROWS_MAX} more</button>}
+            {rows.length > ROWS_MAX && <button type="button" class="mm-more" onClick={() => onOpen()}>{say("+{n} more", { n: rows.length - ROWS_MAX })}</button>}
           </div>}
         </div>
       </RepliesProvider>
@@ -59,14 +60,14 @@ function Summary({ data: source, controls, onOpen }: { data: MapData; controls: 
 }
 
 const OpenMap = ({ onOpen }: { onOpen: () => void }) =>
-  <button type="button" class="mm-btn mm-open" onClick={() => onOpen()} aria-label="Open the map" title="Open the map"><Icon name="expand" /></button>;
+  <button type="button" class="mm-btn mm-open" onClick={() => onOpen()} aria-label={say("Open the map")} title={say("Open the map")}><Icon name="expand" /></button>;
 
 export function Card({ data, controls, onOpen }: { data: MapData | null; controls: Controls; onOpen: (task?: string) => void }) {
   if (data) return <Summary key={targetOf(data, controls)} data={data} controls={controls} onOpen={onOpen} />;
   return (
     <div class="mm mm-chat">
       <header class="mm-chat-head"><RunTitle controls={{ cwd: controls.cwd }} /><OpenMap onOpen={onOpen} /></header>
-      <p class="mm-chat-result">{controls.message ?? "No graph yet."}</p>
+      <p class="mm-chat-result">{controls.message ?? say("No graph yet.")}</p>
     </div>
   );
 }

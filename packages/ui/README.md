@@ -9,6 +9,8 @@ A narrow panel opens on Overview, which lists failed, running, waiting and block
 - `mapViewHtml(version)`, `MAP_VIEW_URI`, `isMapViewUri(uri)`, `MAP_VIEW_MIME`: the MCP Apps view and its address
 - `MAP_DATA_TOOL`, `MAP_IMAGE_TOOL`, `MapContent`, `MapResult`: the names and result shapes of the tools the view uses to get map data and images (the contract an MCP server has to meet)
 
+The view is in English, Korean, Japanese, Chinese (Simplified and Traditional), Spanish, French, German and Brazilian Portuguese. It follows the language the app reports (`locale` in the MCP Apps host context), or the browser's language when the app reports none and in the page from `msh map`. Any other language gets English. The translations are in `words/`, keyed by the English text; `app/words.test.ts` finds missing ones.
+
 The view's code is in `app/` (Preact). The build bundles the JS and CSS and inlines them in the HTML, so it opens without external files or a network.
 
 MIT license.

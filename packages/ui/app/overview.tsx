@@ -3,8 +3,10 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { description, focusTask, phaseIn, secs, summaryLine, type Paths } from "./format.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 import type { Phase } from "./phase.js";
+import { say } from "./words.js";
 
-const groups: [Phase, string][] = [
+/** 화면에 적을 때 say로 옮긴다. */
+export const groups: [Phase, string][] = [
   ["failed", "Failed"], ["working", "Running"], ["user", "Waiting for your approval"], ["lead", "Waiting for lead"],
   ["member", "Waiting for members"], ["queued", "Queued"], ["blocked", "Blocked"],
   ["pending", "Pending"], ["done", "Completed"], ["removed", "Removed"],
@@ -51,7 +53,7 @@ export function Overview({ data, nodes, paths, selected, lit, onPick }: {
         const Heading = collapsible ? "summary" : "h2";
         return (
           <Group key={phase} class={`mm-group p-${phase}`}>
-            <Heading>{label} <span class="mm-count">{items.length}</span></Heading>
+            <Heading>{say(label)} <span class="mm-count">{items.length}</span></Heading>
             {items.map((n) => {
               const last = n.segments.at(-1);
               return (

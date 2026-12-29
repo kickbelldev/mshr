@@ -9,6 +9,7 @@ import { Minimap } from "./minimap.js";
 import { GraphMotion } from "./motion.js";
 import { ColumnKind, Kind, StatusIcon } from "./icons.js";
 import { CARD_W, sizeUnit, type Cell } from "./size.js";
+import { say } from "./words.js";
 
 const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
@@ -64,8 +65,8 @@ function FindNode({ nodes, selected, onFind }: Pick<GraphProps, "nodes" | "selec
     onFind(matches[next]!.id);
   };
   return (
-    <div class="mm-find" role="search" aria-label="Graph nodes">
-      <input type="search" aria-label="Find node" placeholder="Find node" value={query}
+    <div class="mm-find" role="search" aria-label={say("Graph nodes")}>
+      <input type="search" aria-label={say("Find node")} placeholder={say("Find node")} value={query}
         onInput={(e) => setQuery(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.isComposing) return;
@@ -78,11 +79,11 @@ function FindNode({ nodes, selected, onFind }: Pick<GraphProps, "nodes" | "selec
             setQuery("");
           }
         }} />
-      <span role="status">{term && (index >= 0 ? `${index + 1} of ${matches.length}`
-        : `${matches.length} ${matches.length === 1 ? "match" : "matches"}`)}</span>
+      <span role="status">{term && (index >= 0 ? say("{at} of {n}", { at: index + 1, n: matches.length })
+        : matches.length === 1 ? say("{n} match", { n: 1 }) : say("{n} matches", { n: matches.length }))}</span>
       {term && <>
-        <button aria-label="Previous match" title="Previous match (Shift+Enter)" disabled={!matches.length} onClick={() => step(true)}>‹</button>
-        <button aria-label="Next match" title="Next match (Enter)" disabled={!matches.length} onClick={() => step(false)}>›</button>
+        <button aria-label={say("Previous match")} title={say("Previous match (Shift+Enter)")} disabled={!matches.length} onClick={() => step(true)}>‹</button>
+        <button aria-label={say("Next match")} title={say("Next match (Enter)")} disabled={!matches.length} onClick={() => step(false)}>›</button>
       </>}
     </div>
   );
@@ -93,9 +94,9 @@ function Edits({ data, spot, setSpot }: Pick<GraphProps, "data" | "spot" | "setS
   const edits = data.patches.map((p, i) => ({ ...p, n: i + 1 })).filter((p) => p.added.length || p.removed.length).reverse();
   if (!edits.length) return null;
   return (
-    <select class="mm-select mm-edits" aria-label="Graph edits" title="Show what a graph edit changed" value={spot && "edit" in spot ? spot.edit : ""}
+    <select class="mm-select mm-edits" aria-label={say("Graph edits")} title={say("Show what a graph edit changed")} value={spot && "edit" in spot ? spot.edit : ""}
       onChange={(e) => setSpot(e.currentTarget.value ? { edit: Number(e.currentTarget.value) } : null)}>
-      <option value="">Edits · {edits.length}</option>
+      <option value="">{say("Edits")} · {edits.length}</option>
       {edits.map((p) => (
         <option key={p.n} value={p.n}>
           {[`${secs(p.t)}:`, p.added.length && `+${p.added.length}`, p.removed.length && `−${p.removed.length}`].filter(Boolean).join(" ")}
@@ -293,14 +294,14 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
           else box.current?.querySelector<HTMLElement>("[data-node].sel")?.scrollIntoView({ block: "nearest", inline: "nearest" });
         }} />
         <Edits data={data} spot={spot} setSpot={setSpot} />
-        {selected && <button class="mm-path-focus" aria-pressed={focusPath} title="Trace all dependencies and dependents"
-          onClick={() => { setSpot(null); setFocusPath(!focusPath); }}>Focus path</button>}
+        {selected && <button class="mm-path-focus" aria-pressed={focusPath} title={say("Trace all dependencies and dependents")}
+          onClick={() => { setSpot(null); setFocusPath(!focusPath); }}>{say("Focus path")}</button>}
         <Minimap scroll={box} active={active} layout={lay} scale={scale} selected={selected && cellOf.get(selected)!} />
-        <div class="mm-zoom" role="group" aria-label="Graph zoom">
-          <button aria-label="Zoom out" disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
-          <button title="Reset zoom" onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
-          <button aria-label="Zoom in" disabled={scale >= MAX_SCALE} onClick={() => changeZoom(0.1)}>+</button>
-          <button disabled={!avail} title="Fit graph to width" aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>Fit</button>
+        <div class="mm-zoom" role="group" aria-label={say("Graph zoom")}>
+          <button aria-label={say("Zoom out")} disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
+          <button title={say("Reset zoom")} onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
+          <button aria-label={say("Zoom in")} disabled={scale >= MAX_SCALE} onClick={() => changeZoom(0.1)}>+</button>
+          <button disabled={!avail} title={say("Fit graph to width")} aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>{say("Fit")}</button>
         </div>
       </div>
       <div class={`mm-scroll d-${direction}`} ref={box} onPointerDown={startPan} onScroll={remember}>
@@ -359,7 +360,7 @@ interface TaskProps {
 /** 카드와 표의 칸이 같이 쓰는 버튼 속성: 이름, 선택, 단계. */
 function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, look: string) {
   const tries = triesOf(n);
-  const state = [shortStatus(n), phaseIn(n) === "working" && took(n, data.duration), tries > 1 && `${tries} tries`].filter(Boolean).join(" · ");
+  const state = [shortStatus(n), phaseIn(n) === "working" && took(n, data.duration), tries > 1 && say("{n} tries", { n: tries })].filter(Boolean).join(" · ");
   const label = [kindLabel(n), handler(n), n.title ?? n.id, state].filter(Boolean).join(" · ");
   return {
     note: noteOf(n, data.duration),
@@ -390,7 +391,7 @@ function Card({ node: n, added, style, ...task }: Placed & { node: MapNode }) {
           <span class="mm-state">{note}</span>
         </span>
       </span>
-      {added > 0 && n.origin === added && <span class="mm-new">new</span>}
+      {added > 0 && n.origin === added && <span class="mm-new">{say("new")}</span>}
     </button>
   );
 }
@@ -400,8 +401,10 @@ function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { ce
   const isNew = (row: MapNode[]) => added > 0 && row.every((n) => n.origin === added);
   const allNew = rows.every(isNew);
   const columns = [labels && `${c.labelWidth}px`, ...c.columnWidths.map((w) => `${w}px`)].filter(Boolean).join(" ");
-  const kind = kindLabel(rows[0]![0]!).toLowerCase();
-  const name = `${rows.length} parallel ${rows[0]!.length > 1 ? "branches" : `${kind}s`}`;
+  const n = rows.length;
+  const { kind } = rows[0]![0]!;
+  const name = rows[0]!.length > 1 ? say("{n} parallel branches", { n }) : kind === "agent" ? say("{n} parallel agents", { n })
+    : kind === "approval" ? say("{n} parallel approvals", { n }) : say("{n} parallel tasks", { n });
   return (
     <div class={`mm-group-box${task.visible && !rows.flat().some((n) => task.visible!.has(n.id)) ? " dim" : ""}`} role="group" aria-label={name} data-cell={c.id} style={style}>
       <div class="mm-group-row mm-group-head" style={{ gridTemplateColumns: columns }}>
@@ -412,7 +415,7 @@ function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { ce
             return <span key={column[0]!.id} class="mm-group-column"><ColumnKind nodes={column} /><span title={label}>{label}</span></span>;
           })}
         </> : <b class="mm-group-name">{name}</b>}
-        {allNew && <span class="mm-new">new</span>}
+        {allNew && <span class="mm-new">{say("new")}</span>}
       </div>
       {shown.map((i) => {
         const row = rows[i]!;
@@ -435,7 +438,7 @@ function Table({ cell: c, added, style, open, onToggle, ...task }: Placed & { ce
         );
       })}
       {(open ? c.finished : rows.length - shown.length) > 0 && <button class="mm-group-fold" aria-expanded={open} onClick={onToggle}>
-        {open ? "Hide finished" : `Show ${rows.length - shown.length} finished`}
+        {open ? say("Hide finished") : say("Show {n} finished", { n: rows.length - shown.length })}
       </button>}
     </div>
   );

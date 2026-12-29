@@ -91,6 +91,16 @@ const inView = (page: Page, id: string) =>
   });
 
 describe("map view in a browser", () => {
+  it("speaks the language of the browser, and English when it has no translation", async () => {
+    for (const [locale, tab] of [["ko-KR", "시간순"], ["zh-TW", "時間軸"], ["it-IT", "Timeline"]] as const) {
+      const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, locale });
+      await page.setContent(renderMapHtml(serial));
+      await page.getByRole("button", { name: tab, exact: true }).click();
+      expect(await page.locator(".mm-tl-row").count()).toBe(5);
+      await page.close();
+    }
+  });
+
   it("keeps the progress bar readable when many phases share the header", async () => {
     const busy: MapData = {
       ...serial, graph: "booking-reminders", duration: 1126,
@@ -348,8 +358,8 @@ describe("map view in a browser", () => {
       run({ title: "Forgotten", planId: "p3", state: "working", updatedAt: "2026-01-01T00:00:00Z" }),
     ];
     /** 도구를 부르면 답하고 받은 호출을 모으는 앱. host: 앱이 알려 주는 자리. moves: 패널로 옮겨 달라는 요청을 들어주는지. */
-    async function app(size: { width: number; height: number }, host: object, opened: object, moves = true) {
-      const page = await browser.newPage({ viewport: size });
+    async function app(size: { width: number; height: number }, host: object, opened: object, moves = true, locale = "en-US") {
+      const page = await browser.newPage({ viewport: size, locale });
       await page.setContent('<!doctype html><body style="margin:0">');
       await page.evaluate(({ html, map, runs, host, opened, moves }) => {
         const calls: unknown[] = ((window as unknown as { calls: unknown }).calls = []) as never;
@@ -419,6 +429,25 @@ describe("map view in a browser", () => {
       await page.evaluate(() => (window as unknown as { send: (m: object) => void }).send({ method: "ui/notifications/host-context-changed", params: { displayMode: "inline" } }));
       await row.waitFor();
       expect((await calls()).at(-1)).toEqual(["mshr_map_data", { cwd: "/work/shop", graph: "" }]);
+      await page.close();
+    });
+
+    it("speaks the language of the app, and changes with it", async () => {
+      // 브라우저의 언어보다 앱이 알려 준 언어가 먼저다.
+      const { page, view } = await app({ width: 500, height: 800 }, { ...panel, locale: "ko-KR" }, { cwd: "/work/shop", picked: false, graph: "" }, true, "ja-JP");
+      await view.getByRole("heading", { name: "작업 목록" }).waitFor();
+      await view.locator(".mm-row").first().waitFor();
+      expect(await view.locator(".mm-group > h2").allInnerTexts()).toEqual(["내가 답할 것 1", "끝났어요 2", "하다 만 것 1"]);
+      expect(await view.locator("html").getAttribute("lang")).toBe("ko");
+      await page.evaluate(() => (window as unknown as { send: (m: object) => void }).send({ method: "ui/notifications/host-context-changed", params: { locale: "fr" } }));
+      await view.getByRole("heading", { name: "Exécutions" }).waitFor();
+      expect(await view.locator(".mm-row").count()).toBe(4);
+      await page.close();
+    });
+
+    it("speaks the language of the browser when the app does not say", async () => {
+      const { page, view } = await app({ width: 500, height: 800 }, panel, { cwd: "/work/shop", picked: false, graph: "" }, true, "ja-JP");
+      await view.getByRole("heading", { name: "実行" }).waitFor();
       await page.close();
     });
 
