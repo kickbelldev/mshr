@@ -37,6 +37,8 @@ function git(cwd: string, args: string[], env: Env, input?: string): Promise<str
   });
 }
 const listed = (text: string) => text.split("\0").filter(Boolean);
+/** mshr이 쓰는 폴더의 밖인가. */
+const outside = (path: string) => !path.split("/").includes(".mshr");
 
 /** 저장소의 맨 위 폴더. 하위 폴더에서 맡겨도 에이전트는 그 밖의 파일까지 고칠 수 있다. */
 export const topOf = async (cwd: string, env: Env) => (await git(cwd, ["rev-parse", "--show-toplevel"], env)).replace(/\n$/, "");
@@ -50,11 +52,10 @@ export async function treeOf(cwd: string, env: Env): Promise<string | undefined>
     const index = { ...env, GIT_INDEX_FILE: join(dir, "index") };
     // 사용자의 인덱스를 베끼면 바뀌지 않은 파일을 다시 읽지 않는다. 아직 아무것도 넣지 않은 저장소에는 없다.
     await copyFile(resolve(top, (await git(top, ["rev-parse", "--git-path", "index"], env)).trim()), index.GIT_INDEX_FILE).catch(() => {});
-    await git(top, ["add", "-u", "--", ".", ":(exclude,glob)**/.mshr/**"], index);
-    const fresh: string[] = [];
+    const fresh = listed(await git(top, ["diff-files", "--name-only", "-z"], index)).filter(outside);
     // 폴더(/로 끝난다)는 안에 있는 다른 저장소다.
     for (const path of listed(await git(top, ["ls-files", "-o", "--exclude-standard", "-z"], index))) {
-      if (path.endsWith("/") || path.split("/").includes(".mshr")) continue;
+      if (path.endsWith("/") || !outside(path)) continue;
       const stat = await lstat(join(top, path)).catch(() => undefined);
       if (stat && stat.size <= LARGE) fresh.push(path);
     }
