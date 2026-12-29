@@ -15,7 +15,7 @@ import { h, render } from "preact";
 import { MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, nextMapQuery, type MapImageArgs, type MapReply, type MapReplyArgs, type MapResult, type MapTarget, type RunItem } from "../src/contract.js";
 import type { Controls, ReplyResult } from "./format.js";
 import { runsMoving } from "./runs.js";
-import { Screen, type ScreenName } from "./screen.js";
+import { Screen, type ScreenName, type ScreenProps } from "./screen.js";
 
 type Json = Record<string, unknown>;
 type MapView = { target?: MapTarget; map: MapData | null; live: boolean; message?: string };
@@ -147,7 +147,7 @@ export class MapState {
 }
 
 /** 화면이 서버를 부르는 길. MCP 앱은 호스트를 거치고(connect), msh map --serve는 직접 부른다(serve). */
-interface Link {
+export interface Link {
   call(name: string, args: object): Promise<unknown>;
   /** 리드와 이어진 대화에 사용자의 답을 알린다. 알렸으면 true. */
   tellLead?(text: string): Promise<boolean>;
@@ -172,8 +172,13 @@ export function replyText(reply: MapReply, question: string): string {
   return `On the mshr map I ${did} "${question}"${reply.text.trim() ? `: ${reply.text.trim()}` : "."}\n\nmshr already recorded this. If you lead this graph, continue with msh wait.`;
 }
 
-/** 지도를 읽고 그리고 답을 보내는 한 벌. 서버를 부르는 길만 다르다. */
-function follow(el: HTMLElement, state: MapState, link: Link) {
+/** 화면을 그리는 쪽. 바뀔 때마다 그릴 것 전부를 받는다. */
+type Show = (screen: ScreenProps) => void;
+
+const onPage = (el: HTMLElement): Show => (screen) => render(h(Screen, screen), el);
+
+/** 지도를 읽고 그리고 답을 보내는 한 벌. 서버를 부르는 길과 그리는 쪽만 다르다 (데스크톱 앱은 packages/desktop/bridge). */
+export function follow(show: Show, state: MapState, link: Link) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let shown = "";
 
@@ -226,14 +231,14 @@ function follow(el: HTMLElement, state: MapState, link: Link) {
           onImage: imageFrom(state.view),
           ...link.controls?.(),
         };
-    render(h(Screen, {
+    show({
       name, controls, data: state.view.map, runs: state.runs,
       onOpenRun: (run) => go(() => {
         link.opened?.();
         state.open(run);
       }),
       onOpenMap: (task) => link.openMap?.(task),
-    }), el);
+    });
     link.drawn?.();
   }
 
@@ -266,7 +271,7 @@ function follow(el: HTMLElement, state: MapState, link: Link) {
 export function serve(el: HTMLElement): void {
   const key = location.hash.slice(1);
   const state = new MapState();
-  const { draw, refresh } = follow(el, state, {
+  const { draw, refresh } = follow(onPage(el), state, {
     rest: 10_000,
     async call(name, args) {
       const res = await fetch("/call", {
@@ -321,7 +326,7 @@ export function connect(el: HTMLElement, version: string): void {
   };
   new ResizeObserver(resize).observe(document.body);
 
-  const { draw, refresh, stop } = follow(el, state, {
+  const { draw, refresh, stop } = follow(onPage(el), state, {
     call: (name, args) => rpc("tools/call", { name, arguments: args }),
     async tellLead(text) {
       // 목록에서 고른 다른 실행은 이 대화의 리드가 맡은 것이 아닐 수 있다.

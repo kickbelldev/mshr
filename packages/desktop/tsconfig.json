@@ -1,0 +1,6 @@
+{
+  "extends": "../ui/app/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["node"] },
+  "include": ["bridge", "../ui/app/logos/svg.d.ts"]
+}

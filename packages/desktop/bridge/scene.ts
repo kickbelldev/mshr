@@ -1,0 +1,311 @@
+/**
+ * 앱이 그대로 그릴 화면 한 장. 무엇을 어디에 어떤 말로 보일지는 모두 여기서 정하고, Rust 쪽은 그리기만 한다.
+ * 배치, 묶음, 단계, 문구는 지도 화면(packages/ui/app)의 함수를 그대로 쓴다: 앱이 같은 규칙을 다시 만들지 않는다.
+ */
+import type { MapData, MapMessage, MapNode, MapParty, RunState } from "@mshr/core";
+import { headlineOf } from "@mshr/core/headline";
+import { blockingPaths } from "@mshr/core/phase";
+import { involves } from "../../ui/app/crew.js";
+import {
+  agentName, agentOf, base, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs,
+  selectionIn, shortStatus, showTaskId, statusLabel, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
+} from "../../ui/app/format.js";
+import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
+import { unitsOf, type Unit } from "../../ui/app/groups.js";
+import { summaryOf } from "../../ui/app/header.js";
+import { columnProvider, paths as icons, statusIcon } from "../../ui/app/icons.js";
+import type { Direction } from "../../ui/app/layout.js";
+import type { Phase } from "../../ui/app/phase.js";
+import { providerOf, type Provider } from "../../ui/app/providers.js";
+import { picksOf } from "../../ui/app/reply.js";
+import { sizeUnit, textWidth, type Cell } from "../../ui/app/size.js";
+import { tickLabel } from "../../ui/app/timeline.js";
+import { blocksOf, plain, type Block } from "./blocks.js";
+import type { Lead } from "./requests.js";
+import type { Halt } from "./works.js";
+
+/** 사용자가 고르고 펼친 것. */
+export interface Look {
+  /** 그래프가 놓일 폭. */
+  width: number;
+  picked: Selection | null;
+  unfolded: Record<string, boolean>;
+  /** 물음을 펼친 카드의 높이. 글이 차지하는 높이는 그려 봐야 알아서 앱이 재서 알려 준다. */
+  heights: Record<string, number>;
+  /** 지금 보고 있는 방향. 폭이 그대로면 작업이 늘어도 지킨다. */
+  shown?: { width: number; direction: Direction };
+}
+
+/** 작업 종류의 그림: 선으로 그린 아이콘(path)이나 실행하는 쪽의 로고(svg). */
+interface Mark { icon?: string; logo?: string; label: string }
+interface Row {
+  id: string; title: string; mono: boolean;
+  tone: Phase; look: string; icon: string;
+  mark: Mark; by?: string; note: string;
+}
+/** about: 카드의 둘째 줄. 도는 중이면 걸린 시간, 끝났으면 결과, 아직이면 할 일. */
+interface Item extends Row { about: string; selected: boolean; dim: boolean; fresh: boolean }
+interface Table {
+  id: string; name: string; labeled: boolean; count: number; fresh: boolean;
+  labelWidth: number; columnWidths: number[];
+  columns: { label: string; mark: Mark }[];
+  rows: { label?: string; fresh: boolean; items: Item[] }[];
+  fold?: { open: boolean; label: string };
+}
+interface Said { from: Party; to: Party[]; when: string; text: Block[]; answer?: Block[]; note?: string }
+interface Party { name: string; id?: string; mark?: Mark }
+export interface Ask {
+  /** 이 물음에만 붙는 이름. 물음이 바뀌면 달라진다. */
+  key: string; kind: "answer" | "approval"; id?: string; who: Party;
+  /** 알림에 쓸 한 줄 */
+  line: string;
+  question: Block[]; context: Block[];
+  options: { text: string; pick: string; recommended: boolean }[];
+  basis: { row: Row; summary?: string }[];
+}
+interface Detail {
+  row: Row; id?: string; chips: { text: string; tone?: Phase }[];
+  sections: { title: string; blocks?: Block[]; rows?: Row[]; error?: boolean }[];
+  messages: Said[];
+}
+
+/** 앱에서 맡긴 일의 리드와 나눈 말. */
+interface Request {
+  /** 쓰던 말을 일마다 따로 두려고 앱이 쓰는 이름 */
+  key: string; agent: Mark; talk: { mine: boolean; text: Block[] }[];
+  /** 접어 두었을 때 보일 한 줄: 하는 일이나 마지막으로 한 말 */
+  line: string;
+  working: boolean; failed: boolean;
+  /** 사용자가 누를 것. begin: 계획대로 시작 */
+  action?: "stop" | "resume" | "begin";
+}
+
+export interface Scene {
+  title: string; caption: string; message?: string;
+  /** 앱에서 맡긴 일이면 그 요청과 리드. 계획이 생기기 전에는 이것만 보인다. */
+  request?: Request;
+  /** 보고 있는 계획. 바뀌면 앱은 스크롤을 처음으로 되돌린다. */
+  plan: string;
+  map?: {
+    stats: { value: string; name: string; failed: boolean }[];
+    width: number; height: number; direction: Direction;
+    /** live: 도는 작업으로 간다. next: 아직 하지 않은 작업으로 간다. hot, dim: 고른 작업과 이어졌는지. */
+    edges: { d: string; tone: "plain" | "live" | "next" | "hot" | "dim" }[];
+    cells: { x: number; y: number; width: number; height: number; item?: Item; table?: Table; ask?: string }[];
+    /** 아직 시작하지 않은 계획 */
+    draft: boolean;
+    /** 사용자가 답할 것. 카드에 자리가 있으면 그 칸(cells의 ask)에, 없으면 아래쪽에 보인다. */
+    asks: Ask[]; messages: Said[]; detail?: Detail;
+  };
+}
+
+const markOf = (node: MapNode, provider: Provider | undefined): Mark => provider
+  ? { logo: provider.logo, label: `${kindLabel(node)} · ${provider.label}` }
+  : { icon: icons[node.kind], label: kindLabel(node) };
+
+function rowOf(n: Task, now: number): Row {
+  const status = statusIcon(n);
+  return {
+    id: n.id, title: n.title ?? n.id, mono: !n.title,
+    tone: status.phase, look: status.look, icon: icons[status.phase === "user" ? "ask" : status.icon],
+    mark: markOf(n, providerOf(agentOf(n))), by: agentName(n),
+    // 표의 좁은 칸에도 들어가게 짧게. 무엇을 답할지는 물음에 있다.
+    note: status.phase === "user" ? "needs you" : noteOf(n, now),
+  };
+}
+
+const written = (n: MapNode, text: string) => (n.kind === "run" ? plain(text) : blocksOf(text));
+
+/** 보고 있는 일의 리드. */
+export interface LeadHere extends Lead { halt?: Halt; run?: RunState }
+
+function requestOf(lead: LeadHere, tasks: number): Request {
+  const { logo, label } = providerOf(lead.agent)!;
+  const working = lead.state === "working";
+  const said = lead.said && oneLine(lead.said);
+  return {
+    key: lead.name, agent: { logo, label }, working, failed: lead.state === "failed",
+    talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
+    // 계획이 없으면 나눈 말이 모두 보이므로 하는 일만 적는다.
+    line: lead.halt === "stalled" ? "Stopped before finishing"
+      : !tasks ? (working ? "Planning the work" : lead.state === "failed" ? "Stopped with an error" : "Finished without a plan")
+      : said ?? (working ? "Working on it" : lead.halt === "review" ? `Split into ${tasks} tasks. Nothing has changed yet.` : "Finished"),
+    action: working ? "stop" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined,
+  };
+}
+
+const CARD_W = 204;
+/** 카드에서 제목이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.rs의 card). */
+const CARD_TITLE_W = CARD_W - 78;
+const ASK_W = 320;
+/** 재기 전의 어림. 한 번 그리면 잰 높이로 바뀐다. */
+const ASK_H = 280;
+
+/** 칸의 크기. 물음이 있는 카드는 그 자리에서 답할 수 있게 펼친다. 표는 지도 화면과 같다. */
+function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => string | undefined): Cell & { ask?: string } {
+  const cell = sizeUnit(unit, !!look.unfolded[unit.id], keep);
+  if (unit.rows.length > 1) return cell;
+  const n = unit.rows[0]![0]!;
+  const ask = askOf(n);
+  if (ask) return { ...cell, ask, width: ASK_W, height: look.heights[ask] ?? ASK_H };
+  return { ...cell, width: CARD_W, height: textWidth(n.title ?? n.id, 13) > CARD_TITLE_W ? 71 : 54 };
+}
+
+/** 결과에서 한 줄. 명령은 종료 코드 말고 마지막에 찍은 말이다. */
+const resultOf = (n: MapNode) => oneLine(headlineOf(n.kind, n.summary) ?? "") || undefined;
+
+function aboutOf(n: Task, now: number): string {
+  const phase = phaseIn(n);
+  if (n.asking || phase === "working" || phase === "user") return noteOf(n, now);
+  if (phase === "done" || phase === "failed") return resultOf(n) ?? noteOf(n, now);
+  return phase === "blocked" ? shortStatus(n) : oneLine(n.text);
+}
+
+/** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
+export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere): Scene {
+  const project = controls.cwd ? base(controls.cwd) : "";
+  const tasks = source?.nodes.filter((n) => n.status !== "removed").length ?? 0;
+  const head = {
+    title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
+    message: controls.message, request: lead && requestOf(lead, tasks),
+    plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
+  };
+  if (!source) return { ...head, caption: project };
+
+  const data = withQuestions(withTaskLabels(source));
+  const now = data.duration;
+  const nodes: Task[] = data.nodes.filter((n) => n.status !== "removed");
+  const row = (n: Task) => rowOf(n, now);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const blocked = blockingPaths(nodes.map((n) => ({ ...n, phase: phaseIn(n) })));
+  const selected = selectionIn(nodes, look.picked);
+  const path = selected ? highlight(nodes, selected.id, blocked, false) : null;
+  const summary = summaryOf(data);
+  const draft = lead?.halt === "review";
+
+  const asks = asksOf(data, byId, row);
+  const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id)?.key;
+  const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf));
+  const [right, down] = [layoutFor(cells, "right"), layoutFor(cells, "down")];
+  const direction = pickDirection(look.width, right, down, look.shown?.width === look.width ? look.shown.direction : undefined);
+  const lay = direction === "right" ? right : down;
+  const cellOfTask = new Map(cells.flatMap((c) => c.rows.flat().map((n) => [n.id, c] as const)));
+  const hot = new Set<string>();
+  if (path) for (const n of nodes) for (const dep of n.needs) if (path.hot(dep, n.id)) hot.add(`${cellOfTask.get(dep)?.id}>${cellOfTask.get(n.id)?.id}`);
+  const byCell = new Map(cells.map((c) => [c.id, c.rows.flat() as Task[]]));
+  const toneOf = (to: string) => {
+    const phases = byCell.get(to)!.map((n) => (n.asking ? "user" : phaseIn(n)));
+    return phases.includes("working") ? "live" as const : phases.every((p) => p === "pending" || draft) ? "next" as const : "plain" as const;
+  };
+  const edges = lay.edges.map(({ from, to, d }) => ({ d, tone: !path ? toneOf(to) : hot.has(`${from}>${to}`) ? "hot" as const : "dim" as const }));
+  // 강조한 선을 마지막에 그려 다른 선에 가리지 않게 한다.
+  const front = (tone: string) => Number(tone === "hot" || tone === "live");
+
+  const added = latestAddition(data);
+  const fresh = (n: MapNode) => added > 0 && n.origin === added;
+  const item = (n: Task): Item => ({
+    ...row(n), ...(draft ? { tone: "pending", look: "pending", icon: icons.pending } : {}),
+    about: aboutOf(n, now), selected: n.id === selected?.id, dim: !!path && !path.visible.has(n.id), fresh: fresh(n),
+  });
+
+  return {
+    ...head,
+    caption: [
+      project !== head.title && project, data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
+      draft ? `${summary.total} tasks, not started` : `${summary.outcome}${summary.done} / ${summary.total} completed`,
+    ].filter(Boolean).join(" · "),
+    map: {
+      stats: draft ? [] : summary.stats.map(([value, name, tone]) => ({ value, name, failed: tone === "fail" })),
+      width: lay.width, height: lay.height, direction, draft,
+      edges: edges.sort((a, b) => front(a.tone) - front(b.tone)),
+      cells: cells.map((c) => {
+        const { x, y, width, height } = lay.boxes.get(c.id)!;
+        const box = { x, y, width: Math.min(width, c.width), height };
+        return c.rows.length > 1 ? { ...box, table: tableOf(c, item, fresh, !!look.unfolded[c.id]) } : { ...box, item: item(c.rows[0]![0]!), ask: c.ask };
+      }),
+      asks,
+      messages: [...(data.messages ?? [])].reverse().filter((m) => !forUser(m)).map((m) => saidOf(m, data)),
+      detail: selected ? detailOf(selected, data, nodes, blocked, row) : undefined,
+    },
+  };
+}
+
+function tableOf(c: Cell, item: (n: Task) => Item, fresh: (n: MapNode) => boolean, open: boolean): Table {
+  const { rows, labels } = c;
+  const isNew = rows.map((r) => r.every(fresh));
+  const allNew = isNew.every(Boolean);
+  const kind = kindLabel(rows[0]![0]!).toLowerCase();
+  const hidden = rows.length - c.shown.length;
+  return {
+    id: c.id, name: `${rows.length} parallel ${rows[0]!.length > 1 ? "branches" : `${kind}s`}`, labeled: !!labels, count: rows.length, fresh: allNew,
+    labelWidth: c.labelWidth, columnWidths: c.columnWidths,
+    columns: labels ? labels.columns.map((label, i) => {
+      const column = rows.map((r) => r[i]!);
+      return { label, mark: markOf(column[0]!, columnProvider(column)) };
+    }) : [],
+    rows: c.shown.map((i) => ({ label: labels?.rows[i], fresh: !allNew && isNew[i]!, items: rows[i]!.map(item) })),
+    ...((open ? c.finished : hidden) > 0 ? { fold: { open, label: open ? "Hide finished" : `Show ${hidden} finished` } } : {}),
+  };
+}
+
+function partyOf(p: MapParty, data: MapData): Party {
+  const node = p.kind === "agent" ? data.nodes.find((n) => n.id === p.node) : undefined;
+  return { name: partyName(p, data), ...(node ? { id: node.id, mark: markOf(node, providerOf(agentOf(node))) } : {}) };
+}
+
+function saidOf(m: MapMessage, data: MapData): Said {
+  const ended = data.pace === "stop";
+  return {
+    from: partyOf(m.from, data), to: m.to.map((p) => partyOf(p, data)),
+    when: ended ? tickLabel(m.t) : `${tickLabel(Math.max(0, data.duration - m.t))} ago`,
+    text: blocksOf(m.text), answer: m.answer && blocksOf(m.answer.text),
+    note: m.waitingOn ? `Waiting for ${partyName(m.waitingOn, data)}` : m.closed ? "Closed without an answer" : undefined,
+  };
+}
+
+function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): Ask[] {
+  const basis = (n: MapNode | undefined) => (n?.needs ?? []).flatMap((id) => byId.get(id) ?? []).map((b) => ({ row: row(b), summary: resultOf(b) }));
+  const asked = (data.messages ?? []).filter(forUser).map((m): Ask => {
+    const who = partyOf(m.from, data);
+    const picks = picksOf(m.options ?? []);
+    return {
+      key: m.id, kind: "answer", id: who.id, who, line: oneLine(m.text), question: blocksOf(m.text), context: m.context ? blocksOf(m.context) : [],
+      options: (m.options ?? []).map((text, i) => ({ text: oneLine(text), pick: picks[i]!, recommended: i === m.recommended })),
+      basis: m.context ? [] : basis(byId.get(who.id ?? "")),
+    };
+  });
+  const waiting = data.nodes.filter((n) => n.ask && phaseIn(n) === "user").map((n): Ask => ({
+    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? "Approval", id: n.id, mark: markOf(n, undefined) }, line: oneLine(n.text), question: blocksOf(n.text), context: [], options: [], basis: basis(n),
+  }));
+  return [...asked, ...waiting];
+}
+
+function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Set<string>>, row: (n: Task) => Row): Detail {
+  const phase = phaseIn(n);
+  const worker = executor(n);
+  const roots = blocked.get(n.id);
+  const chips: Detail["chips"] = [{ text: worker ? shortStatus(n) : statusLabel(n), tone: statusIcon(n).phase }];
+  for (const text of [
+    kindLabel(n), worker && `Worker · ${worker}`, phase !== "member" && memberRoute(n), runnerLabel(n),
+    n.answeredBy && (n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"),
+    n.optional && "optional", n.origin > 0 && `added by edit ${n.origin}`,
+  ]) if (text) chips.push({ text });
+  const sections: Detail["sections"] = [];
+  const add = (title: string, more: Omit<Detail["sections"][number], "title">) => sections.push({ title, ...more });
+  const links = (title: string, list: Task[]) => { if (list.length) add(`${title} · ${list.length}`, { rows: list.map(row) }); };
+  if (n.summary) add("Summary", { blocks: written(n, n.summary), error: phase === "failed" });
+  if (n.result !== undefined) add("Result", { blocks: plain(JSON.stringify(n.result, null, 2)) });
+  if (n.outputs?.length) add("Outputs", { blocks: plain(n.outputs.join("\n")) });
+  links("Blocked by", nodes.filter((o) => roots?.has(o.id)));
+  links("Needs", nodes.filter((o) => n.needs.includes(o.id) && !roots?.has(o.id)));
+  links("Needed by", nodes.filter((o) => o.needs.includes(n.id)));
+  add(n.kind === "agent" ? "Instruction" : n.kind === "approval" ? "Question" : "Command", { blocks: written(n, n.text) });
+  const tries = n.segments.filter((s) => s.kind !== "wait");
+  if (tries.length) add(`Attempts · ${tries.length}`, { blocks: tries.map((s) => ({
+    kind: "text", runs: [{ text: `${secs(s.start)} – ${s.end === undefined ? "…" : secs(s.end)}  ` }, { text: s.status, bold: true }, ...(s.costUsd ? [{ text: `  $${s.costUsd.toFixed(2)}` }] : [])],
+  })) });
+  return {
+    row: row(n), id: showTaskId(n) ? n.id : undefined, chips, sections,
+    messages: (data.messages ?? []).filter((m) => involves(m, n.id) && !forUser(m)).map((m) => saidOf(m, data)),
+  };
+}

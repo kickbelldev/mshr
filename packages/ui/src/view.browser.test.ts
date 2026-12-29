@@ -339,7 +339,7 @@ describe("map view in a browser", () => {
 
   describe("in an app", () => {
     const run = (extra: Partial<RunItem>): RunItem => ({
-      cwd: "/work/shop", graph: "", planId: "p1", startedAt: serial.startedAt, updatedAt: new Date().toISOString(), state: "done", done: 5, total: 5, ...extra,
+      cwd: "/work/shop", graph: "", planId: "p1", startedAt: serial.startedAt, updatedAt: new Date().toISOString(), state: "done", done: 5, total: 5, stages: [], ...extra,
     });
     const runs = [
       run({ title: "Send reminders", state: "user", detail: "Publish **now**?", done: 4 }),

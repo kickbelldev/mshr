@@ -46,10 +46,10 @@ function byPhase(data: MapData) {
 export function Bar({ data, outcome = "" }: { data: MapData; outcome?: string }) {
   const tasks = byPhase(data);
   const count = (p: Phase) => tasks(p).length;
-  const total = PROGRESS.reduce((sum, p) => sum + count(p), 0);
+  const { done, total } = summaryOf(data);
   return (
     <>
-      <b>{outcome}{count("done")} / {total} completed</b>
+      <b>{outcome}{done} / {total} completed</b>
       <div class="mm-bar-track" aria-hidden="true">
         {PROGRESS.filter(count).flatMap((p) => total > BAR_TASKS_MAX
           ? <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />
@@ -59,21 +59,29 @@ export function Bar({ data, outcome = "" }: { data: MapData; outcome?: string })
   );
 }
 
-/** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
-export function Header({ data, controls, spot, setSpot, children }: {
-  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
-}) {
+/** 실행이 얼마나 갔고 무엇을 썼는지. outcome은 끝난 실행의 결과다. */
+export function summaryOf(data: MapData) {
   const tasks = byPhase(data);
-  const count = (p: Phase) => tasks(p).length;
+  const failed = tasks("failed").length;
   const warnings = tasks("failed").filter((n) => n.optional).length;
-  const failures = count("failed") - warnings;
-  const outcome = data.pace !== "stop" || !count("failed") ? "" : failures ? "Finished with failures · " : "Finished with warnings · ";
+  const failures = failed - warnings;
+  const outcome = data.pace !== "stop" || !failed ? "" : failures ? "Finished with failures · " : "Finished with warnings · ";
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
   const stats: [string, string, string?][] = [];
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
   if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
   if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
   stats.push([secs(data.duration), "elapsed"]);
+  return { stats, outcome, failures, warnings, done: tasks("done").length, total: PROGRESS.reduce((sum, p) => sum + tasks(p).length, 0) };
+}
+
+/** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
+export function Header({ data, controls, spot, setSpot, children }: {
+  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
+}) {
+  const tasks = byPhase(data);
+  const count = (p: Phase) => tasks(p).length;
+  const { stats, outcome, failures, warnings } = summaryOf(data);
 
   const label = (p: Phase) => {
     if (p === "failed") return [failures && `${failures} failed`, warnings && `${warnings} optional failed`].filter(Boolean).join(" · ");

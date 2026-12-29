@@ -1,4 +1,5 @@
 import type { TimedEvent } from "./events.js";
+import { layersOf } from "./layers.js";
 import { type MapData, mapSnapshot } from "./map.js";
 import type { NodePhase } from "./phase.js";
 import { allPlans } from "./plan.js";
@@ -21,6 +22,8 @@ export interface RunSummary {
   /** 끝난 작업 수와 전체 작업 수 (지운 작업은 뺀다). */
   done: number;
   total: number;
+  /** 단계마다 그 안의 작업이 어떤 상태인지 (지운 작업은 뺀다). 목록에서 어디까지 갔는지 보이는 작은 지도다. */
+  stages: NodePhase[][];
   /** 다음 계획으로 바뀐 지난 실행. 지도는 planId로 연다 (pastMap). */
   past?: true;
 }
@@ -45,6 +48,8 @@ export function runsOf(events: TimedEvent[], graph?: string, known: readonly Run
     const map = mapUntil(events, end, graph);
     if (past && !map.nodes.some((n) => n.segments.some((s) => s.kind === "run" || s.kind === "work"))) return [];
     const nodes = map.nodes.filter((n) => n.phase !== "removed");
+    // 사용자에게 묻고 멈춘 작업은 도는 중이 아니라 사용자를 기다린다.
+    const asking = new Set((map.messages ?? []).flatMap((m) => (m.waitingOn?.kind === "user" && m.waits ? [m.waits] : [])));
     return [{
       planId: id,
       graph: graph ?? "",
@@ -56,6 +61,7 @@ export function runsOf(events: TimedEvent[], graph?: string, known: readonly Run
       ...(map.detail ? { detail: map.detail } : {}),
       done: nodes.filter((n) => n.phase === "done").length,
       total: nodes.length,
+      stages: layersOf(nodes).map((layer) => layer.map((n) => (asking.has(n.id) ? "user" : n.phase))),
       ...(past ? { past: true as const } : {}),
     }];
   });
