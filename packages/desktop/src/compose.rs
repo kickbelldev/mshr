@@ -36,6 +36,8 @@ pub struct Composer {
     skills: Option<BTreeSet<SharedString>>,
     /// 일이 아니라 새 스킬을 써 달라는 요청이다.
     teaching: bool,
+    /// 내 폴더는 그대로 두고 사본에서 고친다.
+    apart: bool,
     /// 계획을 먼저 보고 시작한다.
     review: bool,
     sending: bool,
@@ -47,7 +49,7 @@ impl Composer {
         let input = cx.new(|cx| Input::new(WORK_HINT, cx).page());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |this, _, _: &Submitted, window, cx| this.start(window, cx)).detach();
-        Self { open: false, input, project: None, without: HashSet::new(), agent: None, choosing: None, skills: None, teaching: false, review: true, sending: false, error: None }
+        Self { open: false, input, project: None, without: HashSet::new(), agent: None, choosing: None, skills: None, teaching: false, apart: true, review: true, sending: false, error: None }
     }
 }
 
@@ -128,7 +130,7 @@ impl Desk {
         let teaching = self.composer.teaching;
         self.composer.sending = true;
         self.composer.error = None;
-        self.send(Command::Start { project, folders, agent, text, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, makes: teaching.then_some("skill") });
+        self.send(Command::Start { project, folders, agent, text, apart: self.composer.apart && !teaching, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, makes: teaching.then_some("skill") });
         cx.notify();
     }
 
@@ -261,8 +263,31 @@ impl Desk {
         let start = primary("start", ready, theme)
             .when(ready, |this| this.on_click(cx.listener(|this, _, window, cx| this.start(window, cx))))
             .child(if self.composer.sending { "Starting…" } else { "Start" });
-        let (review, teaching) = (self.composer.review, self.composer.teaching);
+        let teaching = self.composer.teaching;
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
+        // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
+        let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart);
+        let apart = self.composer.apart && !copied.is_empty() && !teaching;
+        let option = |id: &'static str, on: bool, text: &'static str, flip: fn(&mut Composer)| {
+            let press = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
+                flip(&mut this.composer);
+                cx.notify();
+            });
+            line().id(id).cursor_pointer().on_click(press).child(check(on, theme).mt(px(2.))).child(text)
+        };
+        let options = (!teaching).then(|| {
+            let direct = (apart && !direct.is_empty()).then(|| {
+                let (names, have) = (direct.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", "), if direct.len() == 1 { "has" } else { "have" });
+                div().pl(px(29.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(format!("{names} {have} no Git commits, so files there change right away."))
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .when(!copied.is_empty(), |this| this.child(option("apart", apart, if copied.len() > 1 { "Keep my folders as they are until I apply the result" } else { "Keep my folder as it is until I apply the result" }, |composer| composer.apart = !composer.apart)))
+                .children(direct)
+                .child(option("review", self.composer.review, "Show me the plan before starting", |composer| composer.review = !composer.review))
+        });
         div().id("composer").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
             div()
                 .flex()
@@ -281,20 +306,12 @@ impl Desk {
                 )
                 .children(folders)
                 .children(self.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
-                .when(!teaching, |this| this.child(
-                    line()
-                        .id("review")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.composer.review = !this.composer.review;
-                            cx.notify();
-                        }))
-                        .child(check(review, theme).mt(px(2.)))
-                        .child("Show me the plan before starting"),
-                ))
+                .children(options)
                 .child(line().text_color(theme.muted).child(div().flex_none().mt(px(2.)).child(icon(SHIELD, 15., 2., theme.muted))).child(div().flex_1().min_w_0().child(
                     if teaching {
                         "The agent reads these folders and writes a draft. No agent uses it until you read it and save it."
+                    } else if apart {
+                        "The agent edits a separate copy and runs commands through msh without asking first. It keeps working when you close the app."
                     } else {
                         "The agent edits files in these folders and runs commands through msh without asking first. It keeps working when you close the app."
                     },

@@ -6,18 +6,18 @@
  *   표준 입력: Command 한 줄에 하나. 표준 출력: Output 한 줄에 하나.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { follow, MapState } from "../../ui/app/bridge.js";
 import { base, type Controls, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
-import { listProjects, listWorks, moveWork, newWorkId, physical, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, type MapData, type Project, type Work } from "@mshr/core";
+import { canPart, isInside, listProjects, listWorks, moveWork, newWorkId, physical, placesOf, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, workGraph, workIdOf, type MapData, type Project, type Taken, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet } from "./changes.js";
-import { loginEnv, placeOfWork, Requests, WORKS_MAX, type Lead } from "./requests.js";
+import { changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
+import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { taskOf, type Source, type TaskNow } from "./task.js";
@@ -30,7 +30,8 @@ type Command =
   /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
-  | { do: "start"; project: string; folders: string[]; agent: AgentName; text: string; review: boolean; skills: string[]; makes: "skill" | null }
+  /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. */
+  | { do: "start"; project: string; folders: string[]; agent: AgentName; text: string; apart: boolean; review: boolean; skills: string[]; makes: "skill" | null }
   /** 프로젝트를 만들거나(id가 null) 고친다. */
   | { do: "project"; id: string | null; name: string; folders: string[] }
   | { do: "remove"; id: string }
@@ -57,13 +58,17 @@ type Command =
   | { do: "mend"; id: string; fix: boolean }
   | { do: "resume" }
   | { do: "stop" }
+  /** 따로 고친 것을 내 폴더에 넣거나(apply) 새 브랜치에 넣는다(branch). combine: 나도 고친 곳을 리드가 합치게 한다. */
+  | { do: "take"; how: "apply" | "branch" | "combine" }
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
   | { do: "unfold"; path: string }
   | { do: "refresh" }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 interface Folder { path: string; label: string }
+/** apart: worktree를 만들 수 있다. */
+interface Registered extends Folder { apart: boolean }
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
-interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Folder[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Shelf }
+interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Shelf }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
@@ -72,6 +77,7 @@ type Output =
   /** 고른 태스크가 하고 있는 일. 고르지 않았으면 null. */
   | { task: TaskNow | null }
   | { sheet: Sheet }
+  /** key가 비었으면 단추로 시킨 일이 끝난 것이다. */
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
   | { started: { ok: boolean; note: string } }
   /** 저장한 프로젝트. 그새 지워졌으면 null. */
@@ -123,6 +129,8 @@ function server() {
 }
 
 const env = loginEnv();
+// 저장소가 쓰는 필터(git-lfs 등)를 core가 부르는 Git도 찾게 한다.
+void env.then(({ PATH }) => { if (PATH) process.env.PATH = PATH; });
 const requests = new Requests(resolve(msh), env);
 /** 화면에 보일 이유. msh의 오류는 소문자로 시작한다. */
 const failure = (e: unknown) => (e as Error).message.replace(/^[a-z]/, (first) => first.toUpperCase());
@@ -156,9 +164,19 @@ function homeHere() {
   return project ? { id: project.id, name: project.name } : { name: base(at.cwd) };
 }
 
+/** 보고 있는 일의 폴더의 지금 내용. 아직 읽지 않았으면 없다. */
+let contents: Trees | undefined;
+/** 넣으려 했더니 사용자도 고친 파일. 리드가 다시 돌면 지난 말이다. */
+let clash: { work: string; files: string[] } | undefined;
+
 function paint() {
-  const lead = leadHere();
-  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere(), draftOf(lead)), run: runHere()?.state, draft: draftOf(lead) }, homeHere());
+  const [lead, run] = [leadHere(), runHere()];
+  const halt = lead && haltOf(lead, run, draftOf(lead));
+  if (lead?.state === "working") clash = undefined;
+  const scene = sceneOf(map, controls, look, lead && {
+    ...lead, halt, run: run?.state, draft: draftOf(lead),
+    where: whereIs(lead, contents), ready: over(lead) || halt === "stalled", clashes: clash?.work === lead.id ? clash.files : undefined,
+  }, homeHere());
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
   tell();
@@ -186,7 +204,7 @@ function sourceOf(id: string): Source {
 
 /** 에이전트가 쓴 파일의 자리를 짧게 부르는 법. 폴더가 여럿이면 이름을 앞에 붙인다. 작업의 기록은 저장소에 둘 때와 같게 부른다. */
 const foldersOf = (lead: Lead): Folder[] => [
-  ...(lead.folders.length > 1 ? labeled(lead.folders) : lead.folders.map((path) => ({ path, label: "" }))),
+  ...labeled(lead.folders).map(({ label }, i, { length }) => ({ path: placesOf(lead)[i]!, label: length > 1 ? label : "" })),
   { path: workDir(lead.id), label: ".mshr" },
 ];
 
@@ -228,19 +246,28 @@ const sheets = new Map<string, string>();
 const opened = new Set<string>();
 /** 한 번에 읽는 파일 수 */
 const ABREAST = 8;
+/** worktree의 파일이 사용자의 폴더에서는 어디에 있는가. */
+function ownPath({ trees = [] }: Lead, path: string): string {
+  const tree = trees.find((tree) => isInside(path, tree.path));
+  return tree ? join(tree.repo, relative(tree.path, path)) : path;
+}
 /** 바뀐 코드를 다시 견준다. 그 사이 다른 일을 골랐으면 나중 것만 보낸다. */
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
-  const now = lead?.base && ((over(lead) && lead.end) || await treesOf(lead.folders, await env));
-  const key = now ? JSON.stringify([lead!.base, now]) : "";
+  const now = lead?.base && ((over(lead) && lead.end) || await treesOf(placesOf(lead), await env));
+  const taken = lead && whereIs(lead, now || undefined)?.at === "folder";
+  const key = now ? JSON.stringify([lead!.base, now, taken]) : "";
   if (turn !== comparing) return;
+  const had = JSON.stringify(lead && whereIs(lead, contents));
+  contents = now || undefined;
+  if (had !== JSON.stringify(lead && whereIs(lead, contents))) paint();
   if (key !== compared) {
     const found = now ? await changesOf(lead!.base!, now, await env) : null;
     if (turn !== comparing) return;
     [shown, compared] = [found, key];
     for (const path of sheets.keys()) if (!shown?.sources.has(path)) sheets.delete(path);
-    send({ changes: shown?.changes ?? null });
+    send({ changes: shown && { ...shown.changes, files: shown.changes.files.map((file) => (taken ? { ...file, at: ownPath(lead, file.at) } : file)) } });
   }
   if (!shown) return;
   const { changes, sources } = shown;
@@ -259,7 +286,7 @@ function open(place: Place) {
   if (keyOf(place) !== keyOf(at)) {
     // 지난 일의 코드를 새로 연 일의 것으로 보이지 않게 먼저 지운다.
     comparing++;
-    [shown, compared] = [null, ""];
+    [shown, compared, contents] = [null, "", undefined];
     sheets.clear();
     opened.clear();
     send({ changes: null });
@@ -298,6 +325,34 @@ function fromLead(lead: Lead, note: Remark): Remark {
   return at ? { ...note, path: relative(placeOfWork(lead).cwd, at) } : note;
 }
 
+/** worktree를 만들 수 있는 것으로 확인한 폴더. 아닌 폴더는 사용자가 저장소로 만들 수 있어 다시 본다. */
+const parting = new Set<string>();
+async function registered(paths: string[]): Promise<Registered[]> {
+  const given = await env;
+  await Promise.all(paths.map(async (path) => { if (!parting.has(path) && await canPart(path, given)) parting.add(path); }));
+  return labeled(paths).map((folder) => ({ ...folder, apart: parting.has(folder.path) }));
+}
+
+const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
+/** 따로 고친 것을 넣고, 어떻게 됐는지 알린다. */
+async function take(lead: Lead, how: "apply" | "branch" | "combine") {
+  const told = (note: string, ok = true) => send({ replied: { key: "", ok, closed: false, note } });
+  try {
+    const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, map?.title ?? lead.text.split("\n")[0]!) : requests[how](lead.id));
+    clash = taken?.clashes.length && how !== "branch" ? { work: lead.id, files: taken.clashes } : undefined;
+    if (!taken) told("Sent to the lead. You can apply the result when it is done.");
+    else if (how === "branch") {
+      if (taken.clashes.length) told(`${taken.clashes[0]} builds on changes you have not committed. Commit them first, or apply this to your folder instead.`, false);
+      else told(taken.files.length ? `Made the branch ${taken.branch} with ${files(taken.files.length)}.` : "There is nothing new to put on a branch.");
+    } else if (clash) told("");
+    else told(taken.files.length ? `Applied ${files(taken.files.length)} to your folder.` : "Your folder already has all of this.");
+  } catch (e) {
+    told(failure(e), false);
+  }
+  await list().then(compare);
+  paint();
+}
+
 let listed = "";
 /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
 async function list() {
@@ -311,8 +366,11 @@ async function list() {
   [works, projects] = [listWorks(WORKS_MAX), listProjects()];
   leads = requests.list(works);
   for (const lead of leads) if (over(lead)) await requests.settle(lead.id);
+  // 치운 worktree를 다시 만들면 일하는 자리가 바뀐다.
+  const moved = works.find((work) => !work.graph && workGraph(work.id) === at.graph);
+  if (moved && placeOfWork(moved).cwd !== at.cwd) open({ ...at, cwd: placeOfWork(moved).cwd });
   const opened = project && physical(project);
-  const folders = [...new Set([...(opened ? [opened] : []), ...runs.map((run) => run.cwd), ...works.flatMap((work) => work.folders)])];
+  const folders = [...new Set([...(opened ? [opened] : []), ...runs.filter((run) => !workIdOf(run.graph)).map((run) => run.cwd), ...works.flatMap((work) => work.folders)])];
   const shelf = skills.shelf(folders);
   // 아직 쓰는 중인 초안은 다 쓴 뒤에 보인다.
   drafts = shelf.drafts = shelf.drafts.filter((draft) => !leads.some((lead) => isDraftOf(lead, draft) && lead.state === "working"));
@@ -327,7 +385,7 @@ async function list() {
   const last = works.find((work) => projects.some(({ id }) => id === work.project))?.project;
   const desk: Desk = {
     groups: groupsOf({ runs, leads, works, projects, wide, at: keyOf(at), now: Date.now(), draftOf }), at: keyOf(at),
-    projects: projects.map(({ id, name, folders }) => ({ id, name, folders: labeled(folders) })),
+    projects: await Promise.all(projects.map(async ({ id, name, folders }) => ({ id, name, folders: await registered(folders) }))),
     first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
     folders: labeled(folders),
     agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
@@ -381,6 +439,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   begin: () => { const lead = leadHere(); if (lead) void requests.begin(lead.id).catch(() => {}).then(list); },
   resume: () => { const lead = leadHere(); if (lead) void requests.wake(lead.id, "Continue this work from where it stopped. If it has an msh graph, check msh status first.").catch(() => {}).then(list); },
   stop: () => { const lead = leadHere(); if (lead) requests.stop(lead.id); setTimeout(list, 500); },
+  take: ({ how }) => { const lead = leadHere(); if (lead) void take(lead, how); },
   unfold: ({ path }) => { opened.add(path); void compare(); },
   read: ({ key }) => {
     try {
@@ -419,4 +478,8 @@ async function watch() {
   setTimeout(watch, 3000);
 }
 void watch();
+/** 다 넣고 오래된 worktree를 치운다. 앱을 며칠씩 켜 둘 수 있다. */
+const tidy = () => void requests.tidy().catch((e: Error) => process.stderr.write(`mshr: could not clear old copies: ${e.message}\n`));
+tidy();
+setInterval(tidy, 6 * 3_600_000);
 setInterval(() => { if (look.picked) tell(); }, 1000);

@@ -21,7 +21,7 @@ import { picksOf } from "../../ui/app/reply.js";
 import { sizeUnit, textWidth, type Cell } from "../../ui/app/size.js";
 import { tickLabel } from "../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "./blocks.js";
-import type { Lead } from "./requests.js";
+import type { Lead, Whereabouts } from "./requests.js";
 import type { Halt } from "./works.js";
 
 /** 사용자가 고르고 펼친 것. */
@@ -88,6 +88,8 @@ interface Request {
   /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기 */
   action?: "stop" | "resume" | "begin" | "read";
   draft?: string;
+  /** 따로 고친 것을 사용자가 넣을 수 있다. clash: 사용자도 고쳐서 넣지 못한 파일을 알리는 말. */
+  take?: { clash?: string };
 }
 
 export interface Home { id?: string; name: string }
@@ -143,7 +145,14 @@ function joinOf(source: MapData, key: string): Join | undefined {
 }
 
 /** 보고 있는 일의 리드. */
-export interface LeadHere extends Lead { halt?: Halt; run?: RunState; draft?: string }
+export interface LeadHere extends Lead {
+  halt?: Halt; run?: RunState; draft?: string;
+  /** 따로 고친 것이 지금 어디에 있는가. ready: 고치는 일이 쉬고 있어 넣을 수 있다. */
+  where?: Whereabouts;
+  ready?: boolean;
+  /** 사용자도 고쳐서 넣지 못한 파일 */
+  clashes?: string[];
+}
 
 function requestOf(lead: LeadHere, tasks: number): Request {
   const { logo, label } = providerOf(lead.agent)!;
@@ -161,7 +170,17 @@ function requestOf(lead: LeadHere, tasks: number): Request {
     doing,
     line: (tasks && lead.halt !== "stalled" && said) || (doing ?? "Finished"),
     action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined, draft: lead.draft,
+    ...(lead.ready && lead.where?.at === "copy" ? { take: lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {} } : {}),
   };
+}
+
+const clashOf = ([first, ...rest]: string[]) => `You also changed ${first}${rest.length ? ` and ${rest.length} more` : ""} in your folder, so nothing was applied.`;
+
+/** 따로 고치는 일이면, 고친 것이 어디에 있는지. */
+function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
+  if (!trees?.length) return undefined;
+  if (!ready) return "In a separate copy";
+  return where && { copy: "Not in your folder yet", folder: "In your folder", branch: `On branch ${where.at === "branch" && where.name}` }[where.at];
 }
 
 const CARD_W = 204;
@@ -200,7 +219,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
     join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
   };
-  if (!source) return { ...head, caption: "" };
+  if (!source) return { ...head, caption: (lead && whereabouts(lead)) ?? "" };
 
   const data = withQuestions(withTaskLabels(source));
   const now = data.duration;
@@ -243,6 +262,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
     caption: [
       data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
       draft ? `${summary.total} tasks, not started` : `${summary.outcome}${summary.done} / ${summary.total} completed`,
+      lead && whereabouts(lead),
     ].filter(Boolean).join(" · "),
     map: {
       stats: draft ? [] : summary.stats.map(([value, name, tone]) => ({ value, name, failed: tone === "fail" })),

@@ -26,7 +26,7 @@ function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: strin
   }).trim();
 }
 
-const IDENT = { GIT_AUTHOR_NAME: "mshr", GIT_AUTHOR_EMAIL: "mshr@localhost", GIT_COMMITTER_NAME: "mshr", GIT_COMMITTER_EMAIL: "mshr@localhost" };
+export const IDENT = { GIT_AUTHOR_NAME: "mshr", GIT_AUTHOR_EMAIL: "mshr@localhost", GIT_COMMITTER_NAME: "mshr", GIT_COMMITTER_EMAIL: "mshr@localhost" };
 
 /** 함께 쓰는 경로 중 .gitignore로 이미 빠지지 않는 것만 pathspec으로 뺀다 (무시된 경로를 적으면 git add가 실패한다). */
 function excludes(cwd: string, share: string[]): string[] {
@@ -341,6 +341,24 @@ export function installPlan(store: Store, plan: ApplyPlan): { ok: true } | { ok:
       }
     }),
   );
+}
+
+/**
+ * 본 트리마다 읽은 내용(from)을 to로 바꾼다. 둘 다 Git 트리다. 바뀐 파일은 커밋하지 않은 수정으로 남는다.
+ * 읽은 뒤에 같은 곳이 또 바뀐 트리가 하나라도 있으면 어디에도 쓰지 않는다. files: 바꾼 파일, 또는 쓰지 못하게 한 파일.
+ */
+export function replaceTrees(changes: { store: Store; from: string; to: string }[]): { ok: boolean; files: string[]; error?: string }[] {
+  const planned = changes.map(({ store, from, to }) => ({ store, plan: store.withTreeLock(() => planApply(store, store.root, from, to, `tree/${randomUUID()}`)) }));
+  try {
+    const stuck = planned.some(({ plan }) => !plan.ok);
+    return planned.map(({ store, plan }) => {
+      if (!plan.ok) return plan;
+      // 계획한 뒤에 바뀐 것은 installPlan이 다시 확인한다.
+      return stuck ? { ok: false, files: [] } : { files: plan.files, ...store.withTreeLock(() => installPlan(store, plan.plan)) };
+    });
+  } finally {
+    for (const { store, plan } of planned) if (plan.ok) dropPlan(store, plan.plan);
+  }
 }
 
 /** 헤드리스 실행: worktree의 변경을 커밋하고, base 이후 변경만 본 트리에 반영한다 (충돌이면 아무것도 쓰지 않는다). */

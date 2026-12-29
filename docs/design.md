@@ -228,6 +228,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
+| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `core/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp` | `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
@@ -525,22 +526,29 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 
 ### 프로젝트와 작업
 
-데스크톱 앱은 일을 프로젝트 > 작업(지도 하나) > 태스크(노드)로 나눈다. 프로젝트와 작업은 상태 폴더에 나란히 있고, 저장소에는 아무것도 적지 않는다. 저장소의 `.mshr/`에 있는 그래프는 그대로 두고 함께 보인다.
+데스크톱 앱은 일을 프로젝트 > 작업(지도 하나) > 태스크(노드)로 나눈다. 프로젝트와 작업은 상태 폴더에 나란히 있고, 저장소의 파일은 건드리지 않는다. 저장소의 `.mshr/`에 있는 그래프는 그대로 두고 함께 보인다.
 
 ```
 <상태 폴더>/
   projects/<id>/project.json   이름, 등록한 폴더, 만든 시각
   projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
-  works/<id>/work.json         속한 프로젝트, 일하는 폴더, 맡긴 말과 시각
+  works/<id>/work.json         속한 프로젝트, 일하는 폴더, 맡긴 말과 시각, worktree
+  works/<id>/trees/<저장소>/    이 작업이 고치는 worktree
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
   works/<id>/graph.yaml        리드가 쓴 그래프
   works/<id>/events.jsonl …    `.mshr/` 안과 같은 모양의 기록
 ```
 
 - **소속은 `work.json`의 `project` 하나다.** 프로젝트는 자기 작업을 적지 않고, 도는 에이전트에게 프로젝트를 정해 넘기지도 않는다. 그래서 도는 중에도 이 값만 바꾸면 옮겨진다. 값이 없거나 그 프로젝트가 지워졌으면 일하는 폴더를 등록한 프로젝트로 본다. 연결된 worktree는 본 폴더를 등록한 프로젝트에 속한다.
-- **작업은 그래프 이름 `@<id>`로 부른다.** `Store`가 이 이름을 `works/<id>/`로 푼다. 어디서 부르든 그 작업의 첫 폴더에서 일하므로 `msh -g @<id>`에는 `-C`가 필요 없다. 잠금은 둘로 나뉜다: 그래프 잠금은 작업의 폴더에, 본 트리 잠금은 저장소의 `.mshr/`에 있어 같은 저장소의 다른 그래프와 함께 쓴다.
+- **작업은 그래프 이름 `@<id>`로 부른다.** `Store`가 이 이름을 `works/<id>/`로 푼다. 어디서 부르든 그 작업의 첫 폴더(worktree가 있으면 그 안의 같은 자리)에서 일하므로 `msh -g @<id>`에는 `-C`가 필요 없다. 잠금은 둘로 나뉜다: 그래프 잠금은 작업의 폴더에, 본 트리 잠금은 저장소의 `.mshr/`에 있어 같은 저장소의 다른 그래프와 함께 쓴다.
 - **일하는 폴더(`root`)와 기록의 폴더(`dir`)가 다르다.** 기록의 경로는 늘 `Store.dir`에서 만든다. 헤드리스 에이전트는 이 폴더를 `MSHR_DIR`로 받는다.
 - **앱 밖에서 만든 지도는 옮기지 않고 가리킨다.** 다른 프로젝트로 옮기거나 앱에서 이어 할 때만 `graph: { root, name }`을 적은 작업을 만든다. 터미널에서 돌리던 에이전트는 같은 자리를 계속 쓴다.
+- **작업은 저장소마다 worktree를 하나 두고 거기서 고칠 수 있다.** 앱의 기본값이다. `org.isolation`의 worktree가 태스크 하나를 본 트리에서 떼어 놓는 것이라면, 이것은 작업 하나를 통째로 사용자의 폴더에서 떼어 놓는다. 그래서 그래프에게는 이 worktree가 본 트리다(`Store.root`). `work.json`의 `folders`는 맡긴 폴더 그대로이고, 일하는 자리는 `placesOf`가 `trees`를 보고 정한다.
+  - 원래 폴더의 지금 내용(`treeOf`: 커밋하지 않은 수정까지)에서 시작한다. 넣을 때는 마지막으로 맞춘 내용(`synced`), 원래 폴더의 지금 내용, worktree의 지금 내용을 `git merge-tree`로 합치고, 결과는 멤버의 반영과 같은 길(`planApply` → `installPlan`)로 쓴다. 겹치는 파일이 하나라도 있으면 어느 저장소에도 쓰지 않는다.
+  - 그때 "합치기"를 고르면 합친 결과를 충돌 표시와 함께 worktree에 쓰고 `synced`를 원래 폴더의 내용으로 옮긴 뒤, 리드에게 풀게 한다. 그 뒤로는 겹치지 않으므로 그대로 넣을 수 있다.
+  - 브랜치로 넣으면 원래 폴더에는 없으므로 `synced`를 옮기지 않고 `branch`에 적는다.
+  - 다시 시작할 때 넣지 않은 것이 없으면 원래 폴더의 지금 내용과 커밋에서 시작한다. 한 작업의 worktree를 만지는 일은 `requests.ts`가 차례로 한다.
+  - `refs/mshr/works/<id>/{base,synced}`가 두 내용을 붙잡아 `git gc`가 치우지 않는다. worktree를 치울 때 함께 지운다.
 
 ### 계획 교체와 워커 실행
 

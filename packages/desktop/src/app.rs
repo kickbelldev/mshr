@@ -73,6 +73,8 @@ pub struct Desk {
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
     note: Option<Replied>,
+    /// 따로 고친 것을 넣는 중이다.
+    pub applying: bool,
     width: f32,
     _listen: Task<()>,
 }
@@ -115,6 +117,7 @@ impl Desk {
             bridge: None,
             failure: None,
             note: None,
+            applying: false,
             width: 0.,
             _listen: Task::ready(()),
         };
@@ -308,6 +311,12 @@ impl Desk {
                 return cx.notify();
             }
         }
+        // 물음에 대한 답이 아니면 단추로 시킨 일이 끝난 것이다.
+        self.applying &= !replied.key.is_empty();
+        // 띄울 말이 따로 있으면(clash_note) 여기는 비어 있다.
+        if replied.note.is_empty() {
+            return cx.notify();
+        }
         let passing = replied.ok;
         self.note = Some(replied);
         cx.notify();
@@ -354,9 +363,11 @@ impl Desk {
         self.scene.as_ref()?.request.as_ref()
     }
 
-    fn header(&self, scene: &Scene, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(&self, scene: &Scene, width: f32, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let small = || div().flex_none().text_size(px(12.)).text_color(theme.muted);
-        let stats = scene.map.iter().flat_map(|map| &map.stats).map(|stat| {
+        // 좁은 창에서 넣는 단추까지 있으면 제목이 보이지 않으므로 급한 것만 남긴다.
+        let crowded = width < 800. && scene.request.as_ref().is_some_and(|request| request.take.is_some());
+        let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
             small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
         });
         let away = self.tab_of(scene) != Tab::Map;
@@ -404,6 +415,7 @@ impl Desk {
                     }))
             }))
             .child(div().flex().flex_none().gap(px(12.)).children(stats))
+            .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
             .when(working, |this| {
                 this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view("Stop the lead agent", cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
             }))
@@ -433,7 +445,7 @@ impl Desk {
     }
 
     fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(self.moved.as_ref().map(|moved| self.moved_note(moved, theme, cx))).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
+        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, width, theme, cx)).children(self.moved.as_ref().map(|moved| self.moved_note(moved, theme, cx))).children(scene.request.as_ref().and_then(|request| self.clash_note(request, theme, cx))).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
             div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
         }));
         let page = div().relative().flex_1().min_h_0();
@@ -446,7 +458,7 @@ impl Desk {
                 let bar = request.map(|request| self.bar(request, theme, cx));
                 let code = changes.as_ref().map(|changes| self.code(changes, bar, theme, window, cx));
                 self.changes = changes;
-                page.children(code)
+                page.children(code).children(self.notice(theme, cx))
             }
             (Tab::Map, Some(map)) => page.child(self.map(map, request, scene.join.as_ref(), width, theme, cx)),
             _ if request.is_none() && scene.map.is_none() => {

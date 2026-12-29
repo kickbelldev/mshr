@@ -3,7 +3,7 @@ import { commandOf, parseCli, READ_ONLY } from "./argv.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Store, assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
+import { Store, assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, MissingResult, projectRoot, readWork, workIdOf } from "@mshr/core";
 import { enterDir, missingGraphMessage, readInput, USAGE_EXIT, UsageError } from "./input.js";
 import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
@@ -175,7 +175,9 @@ main(process.argv.slice(2)).then(
     // 보기만 하는 명령은 기록하지 않는다: 열어 둔 화면의 자동 갱신이 다른 프로젝트를 맨 앞으로 올리지 않게.
     const command = commandOf(process.argv.slice(2));
     if (!skipBookkeeping && code === 0 && used && command !== undefined && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
-      recordProject(used.root, Date.now(), used.graph);
+      // 앱의 작업이 고치는 worktree는 그 작업의 것이라, 사용자가 연 프로젝트는 원래 폴더다.
+      const work = readWork(workIdOf(used.graph) ?? "");
+      recordProject(work?.folders[0] ?? used.root, Date.now(), used.graph);
     }
   },
   (err: unknown) => {
