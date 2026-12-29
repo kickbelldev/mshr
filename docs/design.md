@@ -32,6 +32,8 @@ mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 �
 
 편집 전 상태를 읽고 변경을 기록한 뒤 재실행 대상을 정하는 과정은 Core가 한 그래프 잠금 안에서 끝낸다. 호출자는 반환된 계획 ID를 그대로 전달한다. 워커가 늦게 시작하면 Core가 소유권을 얻을 때 계획 ID를 다시 확인한다.
 
+워커를 띄울지는 `lifecycle.ts`의 `requestWorker`가 정한다. 죽은 워커가 돌리다 만 노드도 이때 바로 대기시켜서, 새 워커가 소유권을 얻기 전의 `msh wait`가 할 일이 없다고 보지 않는다.
+
 새 규칙은 Core API만으로 허용·거절 조건을 시험한다. 계획 교체나 배정 변경을 다룰 때는 같은 노드 ID를 다시 쓴 경우도 포함한다. CLI와 번들에서는 같은 요청의 종료 코드와 JSON, 지도와 상태 조회가 일치하는지 확인한다.
 
 ### 읽기 전용 조회
@@ -97,6 +99,7 @@ nodes:
 - `msh wait`는 넘길 agent 노드를 실패·예산·새 승인 물음보다 먼저 알린다. 이때 커서를 아직 알리지 않은 가장 이른 이벤트에 두어 다음 wait가 알린다.
 - 리드가 준비된 노드를 남기고 서브에이전트에게 넘겼으면 자리가 다 찬 것으로 보고, 그때 쥔 배정이 하나라도 끝날 때까지 남은 노드로 깨우지 않는다(`client.ts`의 `clientSlotsFull`). 남은 노드는 결과의 `waitingForSlot`에 싣는다. 실패와 예산 등 다른 사유는 그대로 알린다.
 - `wait.ts`의 runOutcome은 알림 커서와 별도로 그래프 전체를 판정한다. `msh run --foreground --strict`의 종료 코드는 done 0, failed 1, incomplete 3이다.
+- 기록과 `worker.pid`·`members.json`을 함께 보고 판단하는 조회(`pollWait`, `resumeGraph`, `msh org`)는 `Store.observe`로 읽는다. 파일을 고치는 쪽은 기록을 먼저 남기므로, 읽는 동안 기록이 늘지 않았으면 같은 시점의 모습이다. 잠금은 잡지 않는다.
 - `exec.ts`는 제한 시간이 지나면 SIGTERM을 보내고 500ms 후에도 종료되지 않으면 SIGKILL을 보낸다. POSIX에서는 프로세스 그룹, Windows에서는 직접 실행한 프로세스가 대상이다.
 - `summary-limit.ts`는 UTF-16 기준으로 요약은 4,096, 지도 요약은 1,024, 에이전트에 전달하는 상위 요약은 합계 16,384 코드 단위까지 앞뒤를 남긴다. JSON 결과와 원문 로그는 별도로 보존한다. 건너뛴 노드는 같은 ID의 과거 로그를 전달하지 않는다.
 - MCP 지도는 갱신 실패 시 마지막 화면을 유지하고 실시간 표시를 끈다. 마지막 성공 시각과 재시도 안내를 표시하며 성공하면 원래 상태로 돌아간다. 타임라인 항목은 키보드로 선택할 수 있다.
@@ -240,7 +243,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
 | 적용할 모양 변경과 남은 일 | `Reshape.key` (`expand:<템플릿>:<목록 해시>`, `plan:<노드>:<수정안 해시>`) | `core/reshape.ts` (`nextReshape`, `hasPendingReshape`, `hasPendingWork`), 실패 기록은 `core/state.ts` (`failedReshapes` 맵) | 끝난 계획 노드의 결과, 바뀐 `each.from` 목록 | `nextReshape`, `hasPendingReshape`, `hasPendingWork` | 워커가 `patchGraph`로 적용, 실패는 `reshape-failed` 기록 (처음 펼치기는 템플릿 실패) | 적용됨, 또는 `plan`·`reset`·`patch`가 실패 기록을 지움 | `engine.ts`, `worker.ts`, `wait.ts`, `map.ts`, `render.ts` |
-| 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
+| 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`requestWorker`, `acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |

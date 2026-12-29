@@ -183,6 +183,21 @@ export class Store {
     return this.reader.read();
   }
 
+  /**
+   * 기록과 다른 상태 파일(worker.pid, members.json)을 같은 시점의 것으로 함께 읽는다. 잠금은 잡지 않는다.
+   * 따로 읽으면 그 사이에 끝난 일 때문에 옛 기록과 새 파일이 섞인다: 노드는 돌고 있는데 워커가 없거나,
+   * 배정은 남았는데 멤버가 없어 끝난 그래프를 멈춘 것으로 본다. 파일을 고치는 쪽은 늘 기록을 먼저 남기므로
+   * (워커는 노드를 끝낸 뒤 물러나고, 멤버는 배정을 거둔 뒤 지워진다), 읽는 동안 기록이 늘지 않았으면 둘은 어긋나지 않는다.
+   */
+  observe<T>(read: () => T): { events: TimedEvent[]; seen: T } {
+    for (let events = this.events(); ; ) {
+      const seen = read();
+      const latest = this.events();
+      if (latest.length === events.length) return { events, seen };
+      events = latest;
+    }
+  }
+
   runDir(id: string): string {
     const dir = join(this.dir, "runs", id);
     mkdirSync(dir, { recursive: true });

@@ -118,7 +118,7 @@ export { budgetUse, describeBudget, overBudget, type BudgetUse } from "./budget.
 export { type MapMessage, type MapParty } from "./messages.js";
 export { buildMapData, type MapData, type MapNode, type MapSegment, type MapPatch, type NodePhase, type Pace, paceOf, phaseOf } from "./map.js";
 export { Latest } from "./latest.js";
-export { beginRun, installPlan, workerPid } from "./lifecycle.js";
+export { beginRun, installPlan, requestWorker, workerPid } from "./lifecycle.js";
 export { currentPlan, validPlanId } from "./plan.js";
 export { readCursor } from "./cursor.js";
 export { pollWait, runOutcome, touchedSince } from "./wait.js";

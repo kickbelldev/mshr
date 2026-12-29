@@ -11347,7 +11347,7 @@ function reach(e) {
       return [e.id];
   }
 }
-function deriveState(events, observe2, observeFrom = 0) {
+function deriveState(events, observe, observeFrom = 0) {
   let graph = null;
   let nodes = /* @__PURE__ */ new Map();
   let rev = 0;
@@ -11666,7 +11666,7 @@ function deriveState(events, observe2, observeFrom = 0) {
   };
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
-    if (!observe2 || i < observeFrom) {
+    if (!observe || i < observeFrom) {
       step2(e, i);
       continue;
     }
@@ -11686,7 +11686,7 @@ function deriveState(events, observe2, observeFrom = 0) {
         if (!prev.has(id))
           changes.push({ id, to: ns.status });
     }
-    observe2(e, changes, nodes);
+    observe(e, changes, nodes);
   }
   for (const [id, t] of tally) {
     const ns = nodes.get(id);
@@ -12789,6 +12789,21 @@ var Store = class _Store {
   /** Returns cached read-only `TimedEvent` objects for this graph; callers must not mutate them in place. */
   events() {
     return this.reader.read();
+  }
+  /**
+   * 기록과 다른 상태 파일(worker.pid, members.json)을 같은 시점의 것으로 함께 읽는다. 잠금은 잡지 않는다.
+   * 따로 읽으면 그 사이에 끝난 일 때문에 옛 기록과 새 파일이 섞인다: 노드는 돌고 있는데 워커가 없거나,
+   * 배정은 남았는데 멤버가 없어 끝난 그래프를 멈춘 것으로 본다. 파일을 고치는 쪽은 늘 기록을 먼저 남기므로
+   * (워커는 노드를 끝낸 뒤 물러나고, 멤버는 배정을 거둔 뒤 지워진다), 읽는 동안 기록이 늘지 않았으면 둘은 어긋나지 않는다.
+   */
+  observe(read) {
+    for (let events = this.events(); ; ) {
+      const seen = read();
+      const latest = this.events();
+      if (latest.length === events.length)
+        return { events, seen };
+      events = latest;
+    }
   }
   runDir(id) {
     const dir2 = join6(this.dir, "runs", id);
@@ -15927,17 +15942,35 @@ function beginRun(store) {
     return { planId, wasRunning, held: held2 };
   });
 }
+function resumable(store, planId) {
+  const events = store.events();
+  if (currentPlan(events)?.id !== planId)
+    return null;
+  const state = deriveState(events);
+  return state.stopped ? null : state;
+}
+function requeueOrphans(store, state) {
+  const ids = [...state.nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
+  if (ids.length > 0)
+    store.append({ type: "requeue", ids });
+}
+function requestWorker(store, planId) {
+  return withWorkerStatus(store, (status) => {
+    if ("warning" in status)
+      return { start: false, warning: status.warning };
+    const state = status.kind === "free" ? resumable(store, planId) : null;
+    if (!state)
+      return { start: false };
+    requeueOrphans(store, state);
+    return { start: true };
+  });
+}
 function acquireWorker(store, planId) {
   return claimWorker(store, () => {
-    const events = store.events();
-    if (currentPlan(events)?.id !== planId)
+    const state = resumable(store, planId);
+    if (!state)
       return false;
-    const state = deriveState(events);
-    if (state.stopped)
-      return false;
-    const orphans = [...state.nodes].filter(([, ns]) => ns.status === "running").map(([id]) => id);
-    if (orphans.length > 0)
-      store.append({ type: "requeue", ids: orphans });
+    requeueOrphans(store, state);
     return true;
   });
 }
@@ -16826,21 +16859,9 @@ function newSignals(store, events, state, members) {
   replaceFile(signalsPath(store), JSON.stringify(seen));
   return fresh;
 }
-function observe(store) {
-  for (let events = store.events(); ; ) {
-    const worker = workerStatus(store);
-    if (worker.kind !== "free")
-      return { events, worker };
-    const latest = store.events();
-    if (latest.length === events.length)
-      return { events, worker };
-    events = latest;
-  }
-}
 function pollWait(store, start, deadline, warn) {
-  const { events, worker } = observe(store);
+  const { events, seen: { worker, members } } = store.observe(() => ({ worker: workerStatus(store), members: loadMembers(store) }));
   const state = deriveState(events);
-  const members = loadMembers(store);
   if ("warning" in worker)
     warn?.(worker.warning);
   const idle = worker.kind === "free" && !hasPendingWork(state, events, store) && !membersActive(state, members) && !clientWorking(state);
@@ -16958,12 +16979,11 @@ function questionState(store, question) {
 
 // packages/core/dist/resume.js
 function resumeGraph(store) {
-  const events = store.events();
+  const { events, seen: worker } = store.observe(() => workerStatus(store));
   const snapshot = mapSnapshot(events, store.graph);
   if (!snapshot)
     return null;
   const { map, state } = snapshot;
-  const worker = workerStatus(store);
   const outcome = runOutcome(state);
   const started = hasStarted(events);
   const reached = map.budget ? overBudget(state.graph?.budget, map.budget.spent) : null;
@@ -20232,10 +20252,10 @@ function spawnWorker(cli, store, plan, warn = () => {
 }) {
   if (!plan)
     return;
-  const worker = workerStatus(store);
-  if ("warning" in worker)
-    warn(`worker not started: ${worker.warning}`);
-  if (worker.kind !== "free")
+  const { start, warning } = requestWorker(store, plan);
+  if (warning)
+    warn(`worker not started: ${warning}`);
+  if (!start)
     return;
   const args = [cli, "-C", store.root, "-g", store.graph ?? "main", "__worker", plan];
   spawn2(process.execPath, args, { cwd: store.root, env: stripClientEnv(), detached: true, stdio: "ignore" }).unref();
@@ -21527,12 +21547,11 @@ function moveMember(store, name, team, roles) {
   return deferred ? { text: `${name} will move to ${team} after its current node`, data: { deferred } } : { text: `${name} moved to ${team}`, data: { deferred } };
 }
 function orgView(store) {
-  const events = store.events();
+  const { events, seen: members } = store.observe(() => loadMembers(store));
   const state = deriveState(events);
   const graph = state.graph;
   if (!graph)
     return { text: "no graph", data: {} };
-  const members = loadMembers(store);
   const view = Object.fromEntries(Object.entries(members).map(([n, m]) => [n, { ...m, ...memberStatus(state, n, m) }]));
   const lines = [];
   const teams = Object.entries(graph.teams ?? {});

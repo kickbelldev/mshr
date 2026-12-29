@@ -11,11 +11,10 @@ import { workerStatus } from "./worker-file.js";
 
 /** 읽기 전용 인수인계. pollWait의 커서·알림, 배정, 워커에 손대지 않는다. */
 export function resumeGraph(store: Store) {
-  const events = store.events();
+  const { events, seen: worker } = store.observe(() => workerStatus(store));
   const snapshot = mapSnapshot(events, store.graph);
   if (!snapshot) return null;
   const { map, state } = snapshot;
-  const worker = workerStatus(store);
   const outcome = runOutcome(state);
   const started = hasStarted(events);
   const reached = map.budget ? overBudget(state.graph?.budget, map.budget.spent) : null;
