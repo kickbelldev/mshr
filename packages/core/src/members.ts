@@ -1,6 +1,7 @@
 import { awaitsAnswer } from "./message-log.js";
 import { mshCommand } from "./commands.js";
 import { transition } from "./assign.js";
+import { startedFor } from "./client.js";
 import { alive, canMove, editMembers, heldBy, loadMembers, type MemberInfo, type Members } from "./session.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -202,7 +203,7 @@ export type Signal =
    * 클라이언트 서브에이전트에게 넘긴 배정이 오래 끝나지 않음. 서브에이전트가 살아 있는지는 클라이언트만 알아서,
    * msh는 멈췄다고 판정하지 않고 쥔 시간만 알린다. level은 알림 차수 (쥔 시간이 두 배가 될 때마다 1씩 오른다).
    */
-  | { kind: "long-claim"; node: string; client: string; claimedAt: string; heldSec: number; level: number };
+  | { kind: "long-claim"; node: string; client: string; startedAs?: string; claimedAt: string; heldSec: number; level: number };
 
 /** 질문이 이만큼 준비된 채로 남으면 리드에게 알린다. */
 export const ASK_STALL_MS = 60_000;
@@ -335,7 +336,7 @@ function longClaims(state: GraphState, now: number): Signal[] {
     const age = now - Date.parse(ns.claimedAt);
     if (!(age >= LONG_CLAIM_MS)) return [];
     const level = Math.floor(Math.log2(age / LONG_CLAIM_MS));
-    return [{ kind: "long-claim", node, client: ns.claimClient, claimedAt: ns.claimedAt, heldSec: Math.floor(age / 1000), level }];
+    return [{ kind: "long-claim", node, client: ns.claimClient, ...(ns.claimStartedAs ? { startedAs: ns.claimStartedAs } : {}), claimedAt: ns.claimedAt, heldSec: Math.floor(age / 1000), level }];
   });
 }
 
@@ -361,7 +362,7 @@ export function describeSignal(s: Signal): string {
         ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: ${command} next ${s.node}, then the ${command} done command it prints)`
         : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with ${command} next ${s.node}, or ${command} members up --role ${s.role})`;
     case "long-claim":
-      return `node ${s.node} has been held by a ${s.client} subagent for ${Math.floor(s.heldSec / 60)}m without a result. Check that subagent: if it is still working, keep waiting; if it ended, finish the node with the done or fail command from its task (with that claim token), or put it back with ${command} release ${s.node}`;
+      return `node ${s.node} has been held by a ${s.client} subagent${startedFor(s.startedAs)} for ${Math.floor(s.heldSec / 60)}m without a result. Check that subagent: if it is still working, keep waiting; if it ended, finish the node with the done or fail command from its task (with that claim token${s.startedAs ? `; ${command} task ${s.node} shows them` : ""}), or put it back with ${command} release ${s.node}`;
   }
 }
 

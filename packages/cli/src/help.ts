@@ -57,12 +57,14 @@ Run
   msh wait [--timeout 60]      block until the agent is needed (a node to hand out, a failure, a worker's question, ...)
   msh next [id]                claim one ready node for the lead to perform
   msh next [id] --client <client> --json   get one worker assignment in task.dispatch
-  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+  msh next --all [--client ${CLIENT_NAMES}] [--limit N] [--more N]   claim ready nodes up to your free slots
                                start one worker per returned dispatch; each worker records its own result
+                               --more lets each worker take up to N more ready nodes on its own as it finishes
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
-  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
+  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f] [--next]
                                finish a node you claimed (msh next and msh work print the exact command)
+                               --next (a worker the lead started with --more): then get the next ready node; waits up to 60s for one
   msh fail <id> --claim <token> [--reason s | --file f]
   msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
   msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason

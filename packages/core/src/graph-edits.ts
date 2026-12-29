@@ -19,6 +19,8 @@ export interface ReleasedClaim {
   by?: string;
   session?: string;
   client?: string;
+  /** 스스로 가져간 배정이면 그 서브에이전트를 띄울 때 넘긴 작업. */
+  startedAs?: string;
 }
 
 function releasedClaims(before: GraphState, after: GraphState): ReleasedClaim[] {
@@ -29,6 +31,7 @@ function releasedClaims(before: GraphState, after: GraphState): ReleasedClaim[] 
       ...(ns.claimedBy ? { by: ns.claimedBy } : {}),
       ...(ns.claimSession ? { session: ns.claimSession } : {}),
       ...(ns.claimClient ? { client: ns.claimClient } : {}),
+      ...(ns.claimStartedAs ? { startedAs: ns.claimStartedAs } : {}),
     }));
 }
 

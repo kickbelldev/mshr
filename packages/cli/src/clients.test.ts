@@ -365,3 +365,59 @@ it("selects T3 from nested markers and uses the underlying lead provider's effor
   expect(out.client).toBe("t3code");
   expect(out.tasks[0].dispatch.arguments.target).toEqual({ options: [{ id: "effort", value: "low" }] });
 });
+
+describe("workers that take the next step themselves", () => {
+  const until = (ok: () => boolean) => {
+    for (let i = 0; i < 100 && !ok(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  };
+  const worker = (prompt: string) => {
+    const command = prompt.split("\n").find((l) => l.startsWith("- done: "))!.slice(8).replace("...", "ok").replace(/^msh /, `"${process.execPath}" "${CLI}" `);
+    return spawnSync(command, { shell: true, cwd: "/", encoding: "utf8", env: { ...env(), MSHR_GRAPH: "other" } }).stdout;
+  };
+
+  it("finishes more steps than there are slots, and leaves the review to another worker", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1
+nodes:
+  a: { agent: "do a" }
+  b: { agent: "do b" }
+  c: { agent: "do c" }
+  check-a: { run: "true", needs: [a] }
+  review: { agent: "review a", needs: [check-a] }
+`);
+    msh("plan");
+    msh("run");
+    until(() => (msh("status").match(/ready {2}/g) ?? []).length >= 3);
+    const next = JSON.parse(msh("next", "--all", "--client", "codex", "--limit", "1", "--more", "5", "--json"));
+    expect(next.hint).toContain("msh task <id>");
+    const b = worker(next.tasks[0].dispatch.message);
+    expect(b).toContain("a done. Your next step is b.");
+    expect(msh("status")).toContain("codex subagent started for a");
+    expect(JSON.parse(msh("status", "--json")).nodes.b).toMatchObject({ client: "codex", startedAs: "a" });
+    const c = worker(b);
+    expect(c).toContain("b done. Your next step is c.");
+    until(() => JSON.parse(msh("status", "--json")).nodes.review.status === "ready");
+    expect(worker(c)).toContain("c done. There is no other step for you. End your reply now.");
+    expect(JSON.parse(msh("wait", "--timeout", "5", "--json")).reason).toBe("agent");
+    const [review] = JSON.parse(msh("next", "--all", "--client", "codex", "--json")).tasks;
+    expect(review.id).toBe("review");
+    expect(worker(review.dispatch.message)).toContain("review done. next: msh wait");
+    expect(JSON.parse(msh("wait", "--timeout", "5", "--json")).reason).toBe("done");
+  });
+
+  it("waits for a command that leads to a step it may take", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { agent: "do a" }\n  slow: { run: "sleep 2" }\n  b: { agent: "do b", needs: [slow] }\n`);
+    msh("plan");
+    msh("run");
+    until(() => JSON.parse(msh("status", "--json")).nodes.a.status === "ready");
+    const [a] = JSON.parse(msh("next", "--all", "--client", "codex", "--more", "1", "--json")).tasks;
+    expect(worker(a.dispatch.message)).toContain("a done. Your next step is b.");
+  });
+
+  it("refuses --more where it cannot work", () => {
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nnodes:\n  a: { agent: "do a" }\n`);
+    msh("plan");
+    expect(() => msh("next", "--all", "--client", "t3code", "--more", "2")).toThrow(/you wake only when a child ends/);
+    expect(() => msh("next", "--all", "--client", "codex", "--more", "x")).toThrow(/non-negative integer/);
+    expect(() => msh("next", "a", "--more", "2")).toThrow(/--more requires next --all/);
+  });
+});

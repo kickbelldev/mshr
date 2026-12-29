@@ -20,6 +20,9 @@ import {
   type Caller,
   currentSession,
   finishCommands,
+  takeNextStep,
+  NEXT_WAIT_MS,
+  type ClaimedClientTask,
 } from "@mshr/core";
 import { inHeadlessRun, list, needId, readInput, UsageError } from "./input.js";
 import { nextForClient } from "./clients.js";
@@ -155,11 +158,12 @@ export const agentCommands: Record<string, CommandHandler> = {
     if (values.all && rest.length) throw new UsageError("next --all does not accept a node id");
     if (rest.length > 1) throw new UsageError("next accepts at most one node id");
     if (values.all) return nextForClient(store, {
-      all: true, client: values.client, limit: values.limit, subagent: values.subagent, provider: values.provider, workflow: values.workflow === true,
+      all: true, client: values.client, limit: values.limit, more: values.more, subagent: values.subagent, provider: values.provider, workflow: values.workflow === true,
     }, out);
     if (values.provider !== undefined) throw new UsageError("--provider requires next --all");
     if (values.workflow) throw new UsageError("--workflow requires next --all --client t3code");
     if (values.limit !== undefined) throw new UsageError("--limit requires next --all");
+    if (values.more !== undefined) throw new UsageError("--more requires next --all");
     if (values.subagent !== undefined) throw new UsageError("--subagent requires next --all");
     if (values.client !== undefined) {
       const unsupported = Object.keys(values).find(key => !["dir", "graph", "json", "client"].includes(key));
@@ -194,7 +198,7 @@ export const agentCommands: Record<string, CommandHandler> = {
       }
     }
     // 쥔 멤버의 worktree 반영은 core가 배정의 일부로 한다 (검증 → 반영 예정 → 반영 → 체크포인트 → 완료).
-    const r = completeAgent(store, id, { ...claim, summary, output, ...(result !== undefined ? { result } : {}) });
+    const r = completeAgent(store, id, { ...claim, summary, output, ...(result !== undefined ? { result } : {}), next: values.next });
     if (r.unread) {
       const { items, unanswered } = r.unread;
       const why = items.length ? "messages arrived while you worked" : "someone still waits for your answer";
@@ -208,6 +212,11 @@ export const agentCommands: Record<string, CommandHandler> = {
       return 1;
     }
     await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+    if (values.next && values.claim !== undefined) {
+      const { text, task } = await nextStep(store, values.claim);
+      out(`${id} done. ${text}`, { ok: true, task });
+      return 0;
+    }
     out(`${id} done. next: ${mshCommand("wait")}`, { ok: true });
     return 0;
   },
@@ -249,6 +258,25 @@ function recordAnswer(approved: boolean): CommandHandler {
     out(`${id} ${approved ? "approved" : "rejected"}.${sent} next: ${mshCommand("wait")}`, { ok: true, sentBack: r.sentBack });
     return 0;
   };
+}
+
+/** 작업을 끝낸 서브에이전트에게 이어서 할 작업을 준다. 앞 작업은 이미 기록됐으므로, 주지 못해도 done은 성공이다. */
+async function nextStep(store: Store, claim: string): Promise<{ text: string; task: Pick<ClaimedClientTask, "id" | "prompt" | "releaseCommand"> | null }> {
+  const deadline = Date.now() + NEXT_WAIT_MS;
+  const none = "There is no other step for you. End your reply now.";
+  try {
+    for (;;) {
+      const next = takeNextStep(store, claim, Date.now() >= deadline);
+      if (next.kind === "none") return { text: none, task: null };
+      if (next.kind === "task") {
+        const { id, prompt, releaseCommand } = next.task;
+        return { text: `Your next step is ${id}. If it does not suit you, put it back and end your reply: ${releaseCommand}\n\n${prompt}`, task: { id, prompt, releaseCommand } };
+      }
+      await sleep(300);
+    }
+  } catch (e) {
+    return { text: `The next step could not be handed over (${(e as Error).message}). ${none}`, task: null };
+  }
 }
 
 /**

@@ -2,7 +2,8 @@ import { currentPlan, eventsSincePlan } from "./plan.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFile } from "./atomic-file.js";
-import { clientSlotsFull, clientWorking, readyLeadNodes } from "./client.js";
+import { clientSlotsFull, clientWorking } from "./client.js";
+import { readyForLead } from "./next-step.js";
 import { writeCursor } from "./cursor.js";
 import { leadMessages } from "./talk.js";
 import { type TimedEvent } from "./events.js";
@@ -65,7 +66,7 @@ function unreadNews(state: GraphState, events: TimedEvent[], start: number): { r
 /** events[start..]가 지난 wait 이후 새로 생긴 이벤트다. */
 export function waitReason(state: GraphState, events: TimedEvent[], start: number, idle: boolean): WaitReason | null {
   // 자리가 다 찬 동안 남은 ready 노드는 리드가 할 일이 아니다. 하나가 끝나면 다시 알린다.
-  if (readyLeadNodes(state).length > 0 && !clientSlotsFull(state, events)) return "agent";
+  if (readyForLead(state).length > 0 && !clientSlotsFull(state, events)) return "agent";
   const news = unreadNews(state, events, start);
   const first = NEWS.find((reason) => news.some((n) => n.reason === reason));
   if (first) return first;
@@ -136,6 +137,6 @@ export function pollWait(store: Store, start: number, deadline: number, warn?: (
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
   // 자리를 기다리며 남아 있는 노드. 자리가 더 있는 리드는 기다리지 않고 넘길 수 있다.
-  const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
+  const waitingForSlot = reason === "agent" ? [] : readyForLead(state);
   return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
 }

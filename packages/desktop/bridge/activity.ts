@@ -1,7 +1,7 @@
 /**
  * 태스크를 맡은 서브에이전트가 한 일. 리드(claude -p)가 찍은 기록에 서브에이전트의 줄도 함께 있고, 그 줄에는
  * 서브에이전트를 띄운 Agent 호출의 번호(parent_tool_use_id)가 붙어 있다. 그 호출이 어느 태스크였는지는 맡긴 말의 첫 줄
- * (core의 buildPrompt)이 말해 준다.
+ * (core의 buildPrompt)이 말해 준다. 서브에이전트가 끝내면서 다음 태스크를 스스로 가져가면(msh done --next) 그 명령의 출력에 같은 첫 줄이 있다.
  */
 import { physical } from "@mshr/core";
 import { Lines } from "./lines.js";
@@ -30,7 +30,9 @@ type Json = Record<string, any>;
 const OUTPUT = 24_000;
 const kept = (text: string) => (text.length > OUTPUT ? `${text.slice(0, OUTPUT / 3)}\n…\n${text.slice(-OUTPUT * 2 / 3)}` : text);
 
-const TASK = /^You are running one step \("([^"]+)"/;
+const TASK = /^You are running one step \("([^"]+)"/m;
+/** 태스크를 끝내면서 다음 것을 받는 명령. 다른 명령이 우연히 같은 글을 찍은 것과 구별한다. */
+const GOES_ON = /(^|[\s/])msh(\.mjs)?\s[^]*\bdone\s[^]*--next\b/;
 /** 배정 번호는 이 태스크를 끝낼 수 있는 값이라 화면에 두지 않는다. */
 const hidden = (command: string) => command.replace(/(--claim[= ]+)\S+/g, "$1…");
 
@@ -111,6 +113,8 @@ export class Activity {
         if (!open) continue;
         Object.assign(open.did, { state: part.is_error ? "failed" : "done", output: kept(textOf(part.content)) });
         if (open.did.at && !part.is_error) this.wrote.get(open.task)!.add(open.did.at);
+        const next = open.did.how === "run" && open.did.state === "done" && GOES_ON.test(open.did.what) ? TASK.exec(open.did.output!)?.[1] : undefined;
+        if (next !== undefined) this.start(event.parent_tool_use_id, next);
       }
     }
   }
@@ -120,12 +124,16 @@ export class Activity {
     return folder ? (folder.label && `${folder.label}/`) + path.slice(folder.path.length + 1) : path;
   }
 
-  private hand(part: Json, within?: string): void {
-    const task = within ?? TASK.exec(String(part.input?.prompt ?? ""))?.[1];
-    if (task === undefined) return;
-    this.owner.set(part.id, task);
-    // 다시 맡겼으면 새로 시작한다.
-    if (!within) this.steps.set(task, []);
+  /** 이 서브에이전트가 이제부터 하는 일은 이 태스크의 것이다. 다시 맡겼으면 새로 시작한다. */
+  private start(agent: string, task: string): void {
+    this.owner.set(agent, task);
+    this.steps.set(task, []);
     if (!this.wrote.has(task)) this.wrote.set(task, new Set());
+  }
+
+  private hand(part: Json, within?: string): void {
+    const task = TASK.exec(String(part.input?.prompt ?? ""))?.[1];
+    if (within) this.owner.set(part.id, within);
+    else if (task !== undefined) this.start(part.id, task);
   }
 }
