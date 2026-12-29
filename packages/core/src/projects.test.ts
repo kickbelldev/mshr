@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, setupOf } from "./projects.js";
-import { moveWork, newWorkId, saveWork, workGraph } from "./works.js";
+import { amendWork, newWorkId, saveWork, workGraph } from "./works.js";
 
 let dir: string;
 const folder = (path: string) => (mkdirSync(join(dir, path), { recursive: true }), join(dir, path));
@@ -100,6 +100,6 @@ it("knows the project a graph was put in, for works of the app and for maps left
   const of = (graph?: string) => projectOfGraph(shop, graph);
   expect([of(workGraph(mine.id)), of("docs"), of(undefined), of("other")]).toEqual(["a", "b", "c", undefined]);
   expect(projectOfGraph(folder("web"), "docs")).toBeUndefined();
-  moveWork(mine.id, "b");
+  amendWork(mine.id, { project: "b" });
   expect(of(workGraph(mine.id))).toBe("b");
 });
