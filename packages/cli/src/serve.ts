@@ -15,7 +15,7 @@ import { createInProcessMapReader, mcpHandler } from "./mcp.js";
  * - Host가 이 컴퓨터가 아니면(DNS 바꿔치기), Origin이 이 페이지가 아니면 거절하고, 다른 페이지의 틀 안에서 열리지 않게 한다.
  * 같은 사용자로 도는 프로그램까지 막지는 못한다. 그런 프로그램은 기록 파일도 직접 쓸 수 있다.
  *
- * 프로젝트와 그래프는 열 때 정한 것 하나뿐이고, 요청이 바꿀 수 없다.
+ * 프로젝트와 그래프는 열 때 정한 것 하나뿐이고, 요청이 바꿀 수 없다. 그래서 다른 실행으로 옮겨 가는 작업 목록(MAP_RUNS_TOOL)도 주지 않는다.
  */
 const SCREEN_TOOLS: unknown[] = [MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL];
 const MAX_BODY = 64 * 1024;
@@ -76,10 +76,7 @@ export async function serveMap(store: Store, version: string, reply: Replier, id
     }
     if (!SCREEN_TOOLS.includes(body?.name)) return refuse(404, "unknown tool");
     const answer = await handler({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: body!.name, arguments: { ...body!.arguments, ...fixed } } });
-    const result = answer!.result as { structuredContent?: { projects?: string[] } };
-    // 다른 프로젝트로 옮겨 갈 수 없으므로 고르는 목록도 주지 않는다.
-    if (result.structuredContent) delete result.structuredContent.projects;
-    send(200, "application/json", JSON.stringify(result));
+    send(200, "application/json", JSON.stringify(answer!.result));
   }
 
   const server = createServer((req, res) => {

@@ -23,7 +23,7 @@ type View = typeof views[number];
 
 function App({ data: source, controls }: { data: MapData; controls: Controls }) {
   const data = useMemo(() => withQuestions(withTaskLabels(source)), [source]);
-  const [picked, setPicked] = useState<Selection | null>(null);
+  const [picked, setPicked] = useState<Selection | null>(() => data.nodes.find((n) => n.id === controls.start) ?? null);
   const [showRemoved, setShowRemoved] = useState(false);
   const [view, setView] = useState<View>(() => window.innerWidth < 900 ? "Overview" : "Graph");
   const graphActive = view === "Graph";
@@ -134,6 +134,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
             Show removed
           </label>
         )}
+        {data.past && <p class="mm-past">Earlier run. A later plan replaced it, so it no longer changes.</p>}
         <ReplyNote />
       </div>
       <div ref={main} class={`mm-main${sel ? " has-detail" : crew ? " has-crew" : ""}`} onKeyDown={(event) => {
@@ -164,11 +165,13 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
   );
 }
 
-/** 같은 계획을 갱신할 때는 선택·보기·스크롤 상태를 유지한다. */
+/** 실행 하나의 지도 전체. 같은 계획을 갱신할 때는 선택·보기·스크롤 상태를 유지한다. */
+export const MapScreen = ({ data, controls }: { data: MapData | null; controls: Controls }) =>
+  data ? <App key={targetOf(data, controls)} data={data} controls={controls} /> : <Empty controls={controls} />;
+
 export function mount(el: HTMLElement, data: MapData | null, controls: Controls = {}) {
   let cur = { data, controls };
-  const draw = () =>
-    render(cur.data ? <App key={targetOf(cur.data, cur.controls)} data={cur.data} controls={cur.controls} /> : <Empty controls={cur.controls} />, el);
+  const draw = () => render(<MapScreen {...cur} />, el);
   draw();
   return {
     update(next?: MapData | null, nextControls?: Controls) {

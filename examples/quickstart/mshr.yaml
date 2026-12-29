@@ -1,5 +1,6 @@
 # A first example: change code as requested, check it, and get the user's approval. Needs only Node.js.
 version: 1
+title: Fix the cart total
 nodes:
   fix:
     title: Fix the cart total
