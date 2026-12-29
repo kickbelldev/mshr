@@ -84,7 +84,7 @@ export interface NodeSpec {
    * 그 클라이언트의 모델(또는 추론 강도)로 바꾼다 (model.ts). 바꾸면 노드를 다시 돌린다.
    */
   model?: string;
-  /** 이 agent 노드에게 줄 스킬의 이름. 사용자가 보관함에 가져온 것만 쓸 수 있다 (skills.ts). 내용이 바뀌면 노드를 다시 돌린다. */
+  /** 이 agent 노드에게 줄 스킬의 이름. 이 컴퓨터에 있는 것을 이름으로 찾는다 (skill-places.ts). 플러그인의 스킬은 <플러그인>:<스킬>. 내용이 바뀌면 노드를 다시 돌린다. */
   skills?: string[];
   /** 지시문, 명령, inputs, needs 안의 {이름}을 바꾼다. {id}는 노드 id. */
   vars?: Record<string, string>;

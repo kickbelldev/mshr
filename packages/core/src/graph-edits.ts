@@ -33,14 +33,14 @@ function releasedClaims(before: GraphState, after: GraphState): ReleasedClaim[] 
 }
 
 /** 새로 넣거나 바꾸는 노드가 이 컴퓨터에 없는 스킬을 쓰면 거절한다. 이미 있던 노드는 보지 않는다: 관계없는 편집까지 막힌다. */
-function requireSkills(ops: PatchOp[]): void {
-  const errors = ops.flatMap((op) => (op.op === "add" || op.op === "replace") && Array.isArray(op.node?.skills) ? missingSkills({ [op.id]: op.node }) : []);
+function requireSkills(root: string, ops: PatchOp[]): void {
+  const errors = ops.flatMap((op) => (op.op === "add" || op.op === "replace") && Array.isArray(op.node?.skills) ? missingSkills(root, { [op.id]: op.node }) : []);
   if (errors.length) throw new PatchError(errors);
 }
 
 /** Replay the same proposed events as patchGraph against one journal snapshot. */
-export function previewEdits(events: TimedEvent[], ops: PatchOp[]) {
-  requireSkills(ops);
+export function previewEdits(events: TimedEvent[], ops: PatchOp[], root: string) {
+  requireSkills(root, ops);
   const before = deriveState(events);
   const { result, events: proposed } = preparePatch(before, ops);
   const ts = new Date().toISOString();
@@ -57,7 +57,7 @@ export function previewEdits(events: TimedEvent[], ops: PatchOp[]) {
 
 /** 편집, 배정 해제 알림, 재실행 대상은 모두 같은 그래프 상태를 기준으로 한다. */
 export function applyEdits(store: Store, ops: PatchOp[]) {
-  requireSkills(ops);
+  requireSkills(store.root, ops);
   return store.withLock(() => {
     const before = deriveState(store.events());
     const result = patchGraph(store, ops);

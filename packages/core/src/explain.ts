@@ -40,11 +40,11 @@ export function readKeyRecord(store: Store, id: string): KeyRecord | null {
   }
 }
 
-/** key로 내놓은 노드가 쓰는 스킬: 내놓을 때 적은 내용 그대로다. 그 기록이 아직 없으면 지금 보관함의 것. */
+/** key로 내놓은 노드가 쓰는 스킬: 내놓을 때 적은 내용 그대로다. 그 기록이 아직 없으면 지금 있는 것. */
 export function skillsAt(store: Store, id: string, node: NodeSpec, key: string | undefined): SkillRef[] {
   if (!node.skills?.length) return [];
   const record = readKeyRecord(store, id);
-  return (record && record.key === key && record.material.skills) || skillRefs(node);
+  return (record && record.key === key && record.material.skills) || skillRefs(store.root, node);
 }
 
 export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "at">): void {

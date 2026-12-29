@@ -147,6 +147,6 @@ export function keyMaterial(
     // 모델을 바꾸면 다른 노드다 (지정하지 않았으면 키를 예전과 같게 둔다).
     ...(node.model ? { model: node.model } : {}),
     ...(node.model && modelEnv ? { modelEnv } : {}),
-    ...(node.skills?.length ? { skills: skillRefs(node) } : {}),
+    ...(node.skills?.length ? { skills: skillRefs(root, node) } : {}),
   };
 }

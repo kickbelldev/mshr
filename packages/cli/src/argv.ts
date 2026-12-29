@@ -73,7 +73,8 @@ export const CLI_OPTIONS = {
   subagent: { type: "string" },
   model: { type: "string" },
   skills: { type: "string", multiple: true },
-  only: { type: "string", multiple: true },
+  keep: { type: "string" },
+  to: { type: "string" },
   accept: { type: "string" },
   "dry-run": { type: "boolean" },
   kept: { type: "boolean" },
@@ -118,8 +119,6 @@ export function waitBudgetMs(argv: string[]): number {
   if (command === "run" && values.foreground) return 0;
   // 앱마다 명령을 여러 번 부르고 저장소도 받는다.
   if (command === "setup") return 600_000;
-  // 저장소를 받는다.
-  if (command === "skills") return 180_000;
   if (command === "wait") return own(60);
   if (command === "work") return own(120);
   if (command === "ask" && values.wait) return own(600);

@@ -1,6 +1,6 @@
 import { undeclaredVars } from "./run-env.js";
 import { HOST, resolveRunner } from "./runners.js";
-import { SKILL_NAME } from "./skills.js";
+import { SKILL_REF } from "./skill-files.js";
 import { shellQuote } from "./terminal.js";
 import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
@@ -115,7 +115,7 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
     } else if (node.model !== undefined && node.agent === undefined) errors.push({ node: id, message: "`model` only applies to agent nodes" });
     if (node.skills !== undefined) {
-      if (!Array.isArray(node.skills) || !node.skills.every((s) => typeof s === "string" && SKILL_NAME.test(s))) errors.push({ node: id, message: "`skills` must be a list of skill names (see msh skills list)" });
+      if (!Array.isArray(node.skills) || !node.skills.every((s) => typeof s === "string" && SKILL_REF.test(s))) errors.push({ node: id, message: "`skills` must be a list of skill names (see msh skills list)" });
       else if (new Set(node.skills).size !== node.skills.length) errors.push({ node: id, message: "`skills` names the same skill twice" });
       else if (node.agent === undefined) errors.push({ node: id, message: "`skills` only applies to agent nodes" });
     }

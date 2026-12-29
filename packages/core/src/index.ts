@@ -94,7 +94,11 @@ export {
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
 export { stateHome } from "./state-home.js";
-export { acceptCode, findSkill, listSkills, missingSkills, removeSkill, saveSkill, SKILL_FILE, SKILL_NAME, skillDigest, skillDir, skillFiles, skillLines, type SkillRecord, type TaskSkill } from "./skills.js";
+export { missingSkills, skillLines, type TaskSkill } from "./skills.js";
+export { NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, type SkillContents } from "./skill-files.js";
+export { findSkill, listSkills, personalHome, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
+export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
+export { listProjects, projectsOf, removeProject, saveProject, type Project } from "./projects.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).
