@@ -49,6 +49,8 @@
     "Skills": "Habilidades",
     "{n} skills": "{n} habilidades",
     "not installed": "não instalado",
+    "Show the whole report": "Ver o relatório completo",
+    "Fold the report": "Recolher o relatório",
     "Make a pull request…": "Criar um pull request…",
     "Make a pull request": "Criar um pull request",
     "Open pull request": "Abrir pull request",

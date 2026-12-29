@@ -49,6 +49,8 @@
     "Skills": "Skills",
     "{n} skills": "{n} Skills",
     "not installed": "nicht installiert",
+    "Show the whole report": "Ganzen Bericht anzeigen",
+    "Fold the report": "Bericht einklappen",
     "Make a pull request…": "Pull-Request erstellen…",
     "Make a pull request": "Pull-Request erstellen",
     "Open pull request": "Pull-Request öffnen",

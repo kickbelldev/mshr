@@ -95,6 +95,8 @@ pub struct Desk {
     pub applying: Option<&'static str>,
     /// 위쪽 단추에서 펼친 목록
     pub unfolded: Option<Unfolded>,
+    /// 끝난 일의 보고를 한 줄로 접어 두었다.
+    pub brief: bool,
     pub opener: Option<SharedString>,
     pub proposing: Option<Proposing>,
     width: f32,
@@ -152,6 +154,7 @@ impl Desk {
             note: None,
             applying: None,
             unfolded: None,
+            brief: false,
             opener,
             proposing: None,
             width: 0.,
@@ -296,6 +299,7 @@ impl Desk {
             self.measured.clear();
             self.note = None;
             self.unfolded = None;
+            self.brief = false;
             self.tab = Tab::Map;
             self.taking = None;
             // 답할 것이 있으면 그 카드부터 보인다.

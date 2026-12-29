@@ -413,6 +413,8 @@ pub struct Request {
     /// 실패한 태스크들. action이 Mend일 때만 있다.
     #[serde(default)]
     pub broken: Vec<SharedString>,
+    /// 일이 다 끝났을 때의 보고
+    pub report: Option<Report>,
     /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
     pub take: Option<Take>,
     /// 만든 브랜치를 아직 올리지 않았다.
@@ -421,6 +423,19 @@ pub struct Request {
     /// 올린 풀 리퀘스트
     #[serde(default)]
     pub pulls: Vec<Pull>,
+}
+
+/// checks: 통과한 명령들.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Report {
+    pub text: Vec<Block>,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Check {
+    pub id: SharedString,
+    pub title: SharedString,
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -49,6 +49,8 @@
     "Skills": "技能",
     "{n} skills": "{n} 个技能",
     "not installed": "未安装",
+    "Show the whole report": "显示完整报告",
+    "Fold the report": "折叠报告",
     "Make a pull request…": "创建拉取请求…",
     "Make a pull request": "创建拉取请求",
     "Open pull request": "提交拉取请求",

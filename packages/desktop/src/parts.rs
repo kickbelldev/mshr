@@ -38,6 +38,7 @@ pub const FOLDER: &str = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2
 pub const PROJECT: &str = "M12 3.5 21 8l-9 4.5L3 8zM3 12l9 4.5 9-4.5M3 16l9 4.5 9-4.5";
 pub const MORE: &str = "M6 12h.01M12 12h.01M18 12h.01";
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
+pub const FOLD_UP: &str = "m7 14 5-5 5 5";
 pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
 pub const NEXT: &str = "m10 7 5 5-5 5";
 pub const COPY: &str = "M9 9h11v11H9zM5 15H4V4h11v1";

@@ -49,6 +49,8 @@
     "Skills": "스킬",
     "{n} skills": "스킬 {n}개",
     "not installed": "설치 안 됨",
+    "Show the whole report": "보고 전체 보기",
+    "Fold the report": "보고 접기",
     "Make a pull request…": "PR 만들기…",
     "Make a pull request": "PR 만들기",
     "Open pull request": "PR 올리기",

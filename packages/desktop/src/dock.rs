@@ -1,13 +1,14 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
 
-use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
     attach::accept_pastes,
     input::{Input, Submitted},
-    parts::{CLOSE, UP, button, floating, icon, logo, mark, plain, primary},
-    scene::{Command, Detail, Join, LeadAction, Map, Request},
+    code::counts,
+    parts::{CHECK, CHEVRON, CLOSE, CODE, FOLD_UP, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
+    scene::{Command, Detail, Join, LeadAction, Map, Report, Request, Tone},
     tabs::Tab,
     theme::Theme,
 };
@@ -35,7 +36,10 @@ impl Desk {
         let first = usize::from(asks.is_some());
         let mut parts: Vec<Div> = vec![];
         if let Some(request) = request {
-            parts.extend(map.is_some().then(|| self.lead_line(request, theme, cx)));
+            parts.extend(map.is_some().then(|| match request.report.as_ref().filter(|_| !self.brief) {
+                Some(report) => self.report(request, report, theme, cx),
+                None => self.lead_line(request, theme, cx),
+            }));
             parts.extend(self.say_line(request, map.and_then(|map| map.detail.as_ref()), theme, cx));
         }
         if let Some(join) = join {
@@ -106,6 +110,48 @@ impl Desk {
                     .child(request.line.clone()),
             )
             .children(self.lead_action(request, theme, cx))
+            .children(request.report.is_some().then(|| self.fold_report(theme, cx)))
+    }
+
+    /// 끝난 일의 보고와, 바뀐 코드와 통과한 명령으로 가는 길. 지도가 가리면 한 줄로 접는다.
+    fn report(&self, request: &Request, report: &Report, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let chip = |id: SharedString| button(id, theme).h(px(30.)).max_w(px(220.)).px(px(10.)).text_size(px(12.5));
+        let changed = self.changes.as_ref().map(|changes| {
+            let n = changes.files.len();
+            chip("changed".into())
+                .child(icon(CODE, 14., 2., theme.ink))
+                .child(if n == 1 { say!("{n} file", n = n) } else { say!("{n} files", n = n) })
+                .child(counts(changes.added, changes.removed, theme))
+                .on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Code, cx)))
+        });
+        let checks = report.checks.iter().map(|check| {
+            let id = check.id.clone();
+            chip(format!("check/{id}").into())
+                .child(state(Tone::Done, "done", CHECK, 14., theme))
+                .child(div().min_w_0().truncate().child(check.title.clone()))
+                .on_click(cx.listener(move |this, _, _, cx| this.go_to(&id, cx)))
+        });
+        let chips: Vec<_> = changed.into_iter().chain(checks).collect();
+        let text = div().id("report").max_h(px(190.)).overflow_y_scroll().text_size(px(13.5)).line_height(px(21.)).child(blocks("report", &report.text, theme));
+        div()
+            .flex()
+            .items_start()
+            .gap(px(9.))
+            .py(px(4.))
+            .child(div().flex_none().pt(px(3.)).child(mark(&request.agent, 16., theme)))
+            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(12.)).child(text).when(!chips.is_empty(), |this| this.child(div().flex().flex_wrap().gap(px(8.)).children(chips))))
+            .child(self.fold_report(theme, cx))
+    }
+
+    /// 보고를 한 줄로 접거나 다시 펼친다.
+    fn fold_report(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let brief = self.brief;
+        plain("fold-report", if brief { FOLD_UP } else { CHEVRON }, theme)
+            .tooltip(move |_, cx| Hint::view(if brief { say!("Show the whole report") } else { say!("Fold the report") }, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.brief = !this.brief;
+                cx.notify();
+            }))
     }
 
     /// 앱 밖에서 하던 일을 이어서 시키는 줄. 다른 곳에서 아직 돌고 있으면 가져오겠다고 한 뒤에 쓸 수 있다.

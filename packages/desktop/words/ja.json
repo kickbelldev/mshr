@@ -49,6 +49,8 @@
     "Skills": "スキル",
     "{n} skills": "スキル {n} 件",
     "not installed": "未インストール",
+    "Show the whole report": "報告全体を表示",
+    "Fold the report": "報告を折りたたむ",
     "Make a pull request…": "プルリクエストを作成…",
     "Make a pull request": "プルリクエストを作成",
     "Open pull request": "プルリクエストを送信",
