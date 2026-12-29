@@ -1,6 +1,6 @@
 {
   "name": "@mshr/t3code",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "T3 Code connector for mshr: agent nodes run as T3 Code delegated threads, and the T3 provider and model table shared with @mshr/term-t3code",
   "keywords": [
     "mshr",
