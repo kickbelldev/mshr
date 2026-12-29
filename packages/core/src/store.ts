@@ -18,7 +18,7 @@ import { holdsDirLock, unlockDirs, withDirLock } from "./dir-lock.js";
 import { appendEvent, EventReader } from "./journal.js";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Event, TimedEvent } from "./events.js";
-import { missingWork, readWork, workDir, workIdOf } from "./works.js";
+import { missingWork, placesOf, readWork, workDir, workIdOf } from "./works.js";
 
 export interface CacheEntry {
   outputHash: string;
@@ -77,8 +77,10 @@ export function projectRoot(from: string): string | null {
 
 /** from에서 부른 name 그래프가 일하는 폴더. 앱에서 맡긴 작업은 어디서 불러도 그 작업의 첫 폴더다. 없으면 null. */
 export function graphRoot(from: string, name: string | undefined): string | null {
-  const work = workIdOf(name);
-  return work ? readWork(work)?.folders[0] ?? null : projectRoot(from);
+  const id = workIdOf(name);
+  if (!id) return projectRoot(from);
+  const work = readWork(id);
+  return work ? placesOf(work)[0]! : null;
 }
 
 /**
@@ -176,6 +178,8 @@ export class Store {
    * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
    */
   withTreeLock<T>(fn: () => T, opts: { timeoutMs?: number } = {}): T {
+    mkdirSync(join(this.treeRoot, STATE_DIR), { recursive: true });
+    ignoreState(this.treeRoot);
     return withDirLock(join(this.treeRoot, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
   }
 

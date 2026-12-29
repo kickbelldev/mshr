@@ -115,7 +115,7 @@ impl Desk {
             this.update(cx, |this, cx| {
                 for path in paths {
                     let label = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
-                    this.add_folder(Folder { path: path.to_string_lossy().into_owned().into(), label }, cx);
+                    this.add_folder(Folder { path: path.to_string_lossy().into_owned().into(), label, apart: false }, cx);
                 }
             })
             .ok();

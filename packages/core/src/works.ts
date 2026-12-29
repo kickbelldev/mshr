@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { replaceFile } from "./atomic-file.js";
 import { stateHome } from "./state-home.js";
@@ -12,12 +12,29 @@ import { stateHome } from "./state-home.js";
  * 어느 프로젝트의 일인지는 여기 적은 project 하나뿐이다. 프로젝트는 자기 작업을 적지 않고, 도는 에이전트에게 프로젝트를 정해 넘기지도 않는다.
  * 그래서 도는 중에도 이 값만 바꾸면 다른 프로젝트로 옮겨진다. 프로젝트가 필요하면 그때마다 다시 읽는다.
  */
+export interface WorkTree {
+  /** 원래 저장소의 맨 위 폴더 */
+  repo: string;
+  path: string;
+  /** 여기까지는 원래 폴더와 맞췄다 (Git 트리). 이 뒤로 바뀐 것이 아직 넣지 않은 것이다. */
+  synced: string;
+  /** 원래 폴더나 브랜치에 마지막으로 넣은 시각 */
+  at?: number;
+  /** 원래 폴더 대신 넣은 브랜치와, 그때의 내용 */
+  branch?: { name: string; tree: string };
+  /** 다 넣고 오래돼 치웠다. 더 시키면 다시 만든다. */
+  gone?: true;
+}
+
+/** 작업마다 원래 저장소 대신 고치는 worktree(<작업의 폴더>/trees/<저장소 이름>/)를 둘 수 있다. */
 export interface Work {
   id: string;
   /** 속한 프로젝트의 id. 없거나 지워진 프로젝트면 어디에도 속하지 않는다. */
   project?: string;
-  /** 일하는 폴더의 물리 경로. 첫 폴더에서 시작한다. 프로젝트의 목록이 바뀌어도 그대로다. */
+  /** 맡긴 폴더의 물리 경로. 첫 폴더에서 시작한다. 프로젝트의 목록이 바뀌어도 그대로다. */
   folders: string[];
+  /** 이 작업만의 worktree. 있으면 그 저장소의 폴더에서는 여기서 일한다(placesOf). 없으면 맡긴 폴더에서 바로 고친다. */
+  trees?: WorkTree[];
   /** 맡긴 말 */
   text: string;
   /** 맡긴 시각 */
@@ -40,6 +57,18 @@ export const workGraph = (id: string): string => `@${id}`;
 export const workIdOf = (graph: string | undefined): string | undefined =>
   graph?.startsWith("@") && ID.test(graph.slice(1)) ? graph.slice(1) : undefined;
 
+/** path가 folder이거나 그 안에 있는가. */
+export const isInside = (path: string, folder: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
+
+/** 실제로 일하는 폴더: 맡긴 폴더마다, worktree가 있으면 그 안의 같은 자리. */
+export function placesOf({ folders, trees = [] }: Pick<Work, "folders" | "trees">): string[] {
+  return folders.map((folder) => {
+    // 저장소 안에 다른 저장소가 있으면 안쪽 것이 그 폴더의 저장소다.
+    const [tree] = trees.filter(({ repo, gone }) => !gone && isInside(folder, repo)).sort((a, b) => b.repo.length - a.repo.length);
+    return tree ? join(tree.path, relative(tree.repo, folder)) : folder;
+  });
+}
+
 export const missingWork = (graph: string): string => `no work ${graph}: the mshr app did not start it, or it was removed`;
 
 export function workDir(id: string): string {
@@ -50,11 +79,12 @@ export function workDir(id: string): string {
 export function readWork(id: string): Work | undefined {
   if (!ID.test(id)) return undefined;
   try {
-    const { project, folders, text, at, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
+    const { project, folders, trees, text, at, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
     if (typeof text !== "string" || typeof at !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string")) return undefined;
     return {
       id, folders, text, at,
       ...(typeof project === "string" ? { project } : {}),
+      ...(Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {}),
       ...(typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}),
     };
   } catch {

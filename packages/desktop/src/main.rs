@@ -10,6 +10,7 @@ macro_rules! chord {
 }
 
 mod app;
+mod apply;
 mod ask;
 mod bridge;
 mod chat;

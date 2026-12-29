@@ -46,6 +46,7 @@ pub const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 pub const SPLIT: &str = "M4.5 5h15v14h-15zM12 5v14";
 pub const UNIFIED: &str = "M4.5 5h15v14h-15zM8 10h8M8 14h8";
 pub const RENAME: &str = "M4 12h15M13 6l6 6-6 6";
+pub const BRANCH: &str = "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
 pub const UP: &str = "M12 19V5M6 11l6-6 6 6";
 pub const STOP: &str = "M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z";
