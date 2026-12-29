@@ -34,10 +34,11 @@ describe("grouping repeated branches", () => {
     expect(units.map((u) => [u.id, u.needs])).toEqual([["core", []], ["do-a", ["core"]]]);
   });
 
-  it("groups three or more single-step siblings of one kind", () => {
+  it("groups single-step commands from three, and single-step agent tasks from four", () => {
     const siblings = (kind: "run" | "agent", ...xs: string[]) => xs.map((x) => n(x, ["root"], kind));
     expect(shapes([n("root"), ...siblings("run", "a", "b", "c")])).toEqual(["root", "a | b | c"]);
-    expect(shapes([n("root"), ...siblings("agent", "a", "b", "c")])).toEqual(["root", "a | b | c"]);
+    expect(shapes([n("root"), ...siblings("agent", "a", "b", "c")])).toHaveLength(4);
+    expect(shapes([n("root"), ...siblings("agent", "a", "b", "c", "d")])).toEqual(["root", "a | b | c | d"]);
     expect(shapes([n("root"), ...siblings("run", "a", "b")])).toHaveLength(3);
     expect(shapes([n("root"), ...siblings("run", "a", "b"), ...siblings("agent", "c")])).toHaveLength(4);
   });
