@@ -16,11 +16,15 @@ export function focusTask(row?: HTMLElement | null) {
 /** 화면을 띄운 쪽(MCP 앱)이 주는 조작. msh map HTML 한 장에는 없다. */
 export interface Controls {
   live?: boolean;
-  projects?: string[];
   cwd?: string;
-  onPick?: (project: string) => void;
+  /** 작업 목록으로 간다. 다른 실행을 고를 수 없는 화면(파일로 연 지도, msh map --serve)에는 없다. */
+  onRuns?: () => void;
   onRefresh?: () => void;
   onSidePanel?: () => void;
+  /** 채팅 안에서 펼친 지도를 다시 요약으로 접는다. */
+  onLess?: () => void;
+  /** 이 작업의 상세를 연 채로 시작한다 (채팅 안 요약에서 고른 작업). */
+  start?: string;
   /** 사용자의 답을 기록한다. 없으면(파일로 연 지도) 화면에서 답할 수 없어 리드에게 답하라고 알린다. */
   onReply?: (reply: MapReply) => Promise<ReplyResult>;
   /** 글에 든 그림을 data: 주소로 읽는다. 읽지 못하면 undefined. */
@@ -111,6 +115,9 @@ export const forUser = (m: MapMessage) => m.waitingOn?.kind === "user";
 
 /** 단계의 색. 답을 기다리는 작업은 도는 중이 아니라 기다리는 색으로 보인다. */
 export const phaseClass = (n: Task) => `p-${n.asking ? "user" : phaseIn(n)}`;
+
+/** 실행의 이름: 사용자가 요청한 일, 없으면 그래프 이름, 그것도 없으면 프로젝트. */
+export const runName = (run: { title?: string; graph?: string }, cwd?: string) => run.title || run.graph || (cwd ? base(cwd) : "mshr map");
 
 /** 이름이 겹치는 프로젝트에만 구분에 필요한 상위 디렉터리를 붙인다. */
 export function projectLabels(projects: string[]) {

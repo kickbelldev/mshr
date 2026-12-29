@@ -168,6 +168,8 @@ export interface Budget {
 
 export interface GraphSpec {
   version: 1;
+  /** 이 실행으로 사용자가 요청한 일을 한 줄로. 작업 목록과 지도 제목에 보인다. 캐시 키에는 들어가지 않는다. */
+  title?: string;
   /** 헤드리스 agent 실행 상한. */
   budget?: Budget;
   /** agent 노드의 기본 러너. */

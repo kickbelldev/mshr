@@ -1,4 +1,4 @@
-import type { MapData, UserReply } from "@mshr/core";
+import type { MapData, RunSummary, UserReply } from "@mshr/core";
 
 /**
  * 지도 화면과 MCP 서버(@mshr/cli의 msh mcp) 사이의 약속. 양쪽이 이 파일만 보고 맞춘다.
@@ -8,6 +8,13 @@ import type { MapData, UserReply } from "@mshr/core";
  * 에이전트가 부르는 mshr_map 결과는 무엇을 볼지(cwd, graph)만 정하고 map은 싣지 않는다.
  */
 export const MAP_DATA_TOOL = "mshr_map_data";
+
+/** 작업 목록을 읽는 도구. 화면만 부른다. 최근에 msh를 쓴 프로젝트들의 실행을 structuredContent.runs로, 최근에 바뀐 것부터 받는다. */
+export const MAP_RUNS_TOOL = "mshr_map_runs";
+/** 목록의 한 줄: 어느 프로젝트의 실행인지와 core의 요약 (runs.ts). */
+export interface RunItem extends RunSummary {
+  cwd: string;
+}
 
 /**
  * 사용자가 화면에서 한 답을 기록하는 도구. 화면만 부른다: 이 도구로 온 답은 사용자가 직접 한 것으로 기록된다 (core의 user-reply.ts).
@@ -32,10 +39,12 @@ export const MAP_IMAGE_TOOL = "mshr_map_image";
 export interface MapImageArgs {
   cwd: string;
   graph: string;
+  plan?: string;
   src: string;
 }
 
-export type MapTarget = { cwd?: string; graph?: string };
+/** plan: 지난 실행을 볼 때만. 없으면 그래프의 지금 계획을 본다 (계획이 바뀌면 새 계획으로 따라간다). */
+export type MapTarget = { cwd?: string; graph?: string; plan?: string };
 
 /** mshr_map·MAP_DATA_TOOL 결과의 structuredContent. */
 export interface MapContent {
@@ -53,14 +62,14 @@ export interface MapContent {
   open?: boolean;
   /** 그리지 못한 이유 */
   error?: string;
-  /** 고를 수 있는 최근 프로젝트 */
-  projects?: string[];
   /** mshr_map만: 상태 글 */
   status?: string;
   /** MAP_REPLY_TOOL만: 답을 기록했는지 */
   reply?: MapReplyStatus;
   /** MAP_IMAGE_TOOL만: data: 주소로 된 그림. 읽지 못했으면 없다. */
   image?: string;
+  /** MAP_RUNS_TOOL만: 작업 목록 */
+  runs?: RunItem[];
   /** MAP_DATA_TOOL만: 지도 데이터 */
   map?: MapData | null;
 }

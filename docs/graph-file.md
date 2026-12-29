@@ -91,6 +91,7 @@ For lists that expand during a run, use unique keys made mostly of lowercase let
 | Field | Description |
 |---|---|
 | `version` | Always `1`. |
+| `title` | One line that says what was asked for. It names the run in the list of runs and on the map. Without it, they show the graph name or the project folder. |
 | `nodes` | Node id → node definition. |
 | `runner` | Default runner for agent nodes. |
 | `budget` | Limit on headless agent runs: `{ usd, agentRuns }`, counted since the last plan and including retries. When it is reached, msh starts no more agent runs and `msh wait` reports it. Raise it with `msh budget --usd 10`. Set one when you leave a graph running unattended. |

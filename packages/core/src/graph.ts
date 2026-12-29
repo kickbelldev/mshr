@@ -28,6 +28,9 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
   if (graph.version !== 1) {
     errors.push({ message: `unsupported version: ${String(graph.version)}` });
   }
+  if (graph.title !== undefined && (typeof graph.title !== "string" || graph.title.trim() === "")) {
+    errors.push({ message: "`title` must be one line that says what was asked for" });
+  }
   if (!graph.nodes || typeof graph.nodes !== "object") {
     errors.push({ message: "graph must have a `nodes` map" });
     return errors;

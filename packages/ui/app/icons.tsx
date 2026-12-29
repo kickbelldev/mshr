@@ -9,6 +9,8 @@ const paths = {
   refresh: "M20 10a8 8 0 1 0-2 8M20 4v6h-6",
   close: "M6 6l12 12M18 6 6 18",
   next: "m9 6 6 6-6 6",
+  back: "m15 6-6 6 6 6",
+  expand: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
   done: "m5 12 4 4L19 6",
   failed: "M12 6v7m0 4v.2",
   working: "M12 3a9 9 0 1 1-9 9",
