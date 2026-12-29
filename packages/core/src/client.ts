@@ -262,6 +262,7 @@ function clientTask(store: Store, task: AgentTask, leadSleeps: boolean): Claimed
     upstreamPath,
     note: task.note,
     messages: task.messages,
+    skills: task.skills,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
     cwd: resolve(store.root, task.cwd ?? "."),
     ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),

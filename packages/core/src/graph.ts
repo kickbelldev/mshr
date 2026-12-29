@@ -1,5 +1,6 @@
 import { undeclaredVars } from "./run-env.js";
 import { HOST, resolveRunner } from "./runners.js";
+import { SKILL_REF } from "./skill-files.js";
 import { shellQuote } from "./terminal.js";
 import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
@@ -113,6 +114,11 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.model !== undefined && (typeof node.model !== "string" || node.model.trim() === "")) {
       errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
     } else if (node.model !== undefined && node.agent === undefined) errors.push({ node: id, message: "`model` only applies to agent nodes" });
+    if (node.skills !== undefined) {
+      if (!Array.isArray(node.skills) || !node.skills.every((s) => typeof s === "string" && SKILL_REF.test(s))) errors.push({ node: id, message: "`skills` must be a list of skill names (see msh skills list)" });
+      else if (new Set(node.skills).size !== node.skills.length) errors.push({ node: id, message: "`skills` names the same skill twice" });
+      else if (node.agent === undefined) errors.push({ node: id, message: "`skills` only applies to agent nodes" });
+    }
     if (node.result !== undefined && typeof node.result !== "string") errors.push({ node: id, message: "`result` must be a description of the JSON this node hands over" });
     if (node.report !== undefined) {
       if (typeof node.report !== "string") errors.push({ node: id, message: "`report` must be a regex string" });
@@ -428,7 +434,7 @@ const nodeFields = {
   title: true, run: true, agent: true, approve: true, needs: true, inputs: true, outputs: true, cwd: true, env: true, envInputs: true,
   timeout: true, fingerprint: true, runner: true, team: true, role: true, review: true, reviewOf: true,
   askedBy: true, questionId: true, askedSession: true, askWaits: true, retries: true, report: true,
-  fixes: true, result: true, planner: true, when: true, optional: true, model: true, vars: true, each: true,
+  fixes: true, result: true, planner: true, when: true, optional: true, model: true, skills: true, vars: true, each: true,
 } satisfies Record<keyof NodeSpec, true>;
 
 /** 승인 노드가 받는 필드. optional은 거절해도 아래로 넘어가게 하므로 받지 않는다. */

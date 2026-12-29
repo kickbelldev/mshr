@@ -241,6 +241,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 헤드리스 실행 결과 해석 | 실행 로그와 종료 코드 | `core/agent-output.ts` (`readAgentResult`) | `readAgentResult` | | | | `exec.ts` |
 | 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`. `claimForClient`가 노드마다 디스패치와 알림을 만들고 실패 시 이번 호출의 배정을 모두 돌려놓는다. 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 프로젝트·그래프·토큰을 고정한 `releaseCommand`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저). `leadClientOf`는 T3 안쪽 클라이언트를 찾고, 워커와 로컬 멤버 셸은 리드의 클라이언트 표시를 지운다 | | | `msh next --all`, `msh connect` |
 | 앱 플러그인 설치 | 커넥터 이름 | 계약은 `core/plugin-setup.ts`(`PluginSetup`). 앱의 명령 이름·목록 모양·설치 순서는 커넥터 패키지의 `plugin-setup.ts`, 명령을 부르고 결과를 확인하는 것은 CLI `setup.ts` | `PluginSetup.install` | `PluginSetup.installed` (앱의 목록 명령. msh가 따로 기록하지 않는다) | | | `msh setup` |
+| 스킬 | 자리(저장소, 프로젝트, 개인, 플러그인) + 이름. 내용은 해시(digest) | 어디에 있고 누구에게 보이는지는 `core/skill-places.ts`, 파일을 읽고 해시를 내는 것은 `core/skill-files.ts` | 에이전트는 초안까지(`draftDir`), 저장은 사용자가(`saveDraft`, `writeSkill`) | `listSkills`, `findSkill`, 노드가 쓰는 것은 `skillRefs` | 흩어진 것 모으기 `gatherPlan`, `gather`(`core/skill-moves.ts`). 프로젝트에 넣기 `pickSkill` | mshr는 지우지 않는다. 모으면서 밀려난 것은 `<상태 폴더>/skill-backups/` | `msh skills`, 데스크톱 앱의 Skills. 작업에게 건네는 것은 `handOutSkills`(`engine.ts`, `claimNext`) |
 | T3 프로바이더·모델 선택 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (`selectModel`: 인스턴스 id·기본 모델·추론 강도 옵션·T3 등급표 `TIERS`, 리드 프로바이더 감지). Core `CLIENT_TIERS`에는 넣지 않는다 (러너 이름으로도 찾는 표라 같은 이름의 사용자 러너에 번진다) | `selectModel` | | | | T3 커넥터(`delegate_task` target), `@mshr/term-t3code` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
@@ -279,6 +280,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
 | `msh setup [client...] [--dry-run]` | 이 컴퓨터에 깔린 앱을 찾아 mshr 플러그인을 설치하거나 최신으로 맞춤. 앱의 명령만 부르고 프로젝트는 건드리지 않는다. 이미 등록된 출처와 사용자가 꺼 둔 상태는 그대로 둔다 |
+| `msh skills [list]`, `gather [name...] [--keep shared\|claude-code\|codex] [--accept <code>]`, `draft <name>`, `save <name> [--to personal\|project\|repo] [--accept <code>]` | 이 컴퓨터의 스킬을 보고, 흩어진 것을 `.agents/skills`로 모으고, 새 스킬의 초안을 쓰고 저장한다. `gather`와 `save`는 먼저 무엇을 할지만 보여 주고, 화면에 나온 표시를 `--accept`로 줄 때만 한다. 4절 스킬 참고 |
 | `msh connect [client] [--replace]` | 프로젝트에 클라이언트의 서브에이전트 정의를 쓰고 사용법을 출력. Claude Code·Antigravity 플러그인에는 정의가 이미 들어 있다 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
@@ -340,6 +342,43 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
 리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client t3code|claude-code|codex|antigravity [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. `msh connect [claude-code|codex|antigravity|t3code]`는 프로젝트에 서브에이전트 정의 파일을 설치해 두고(플러그인을 쓰는 Claude Code 세션에서는 `--subagent mshr:mshr-step` 선택 가능), 그동안 `msh wait`는 idle로 알리지 않는다. 단일 `--subagent <type>`은 모든 노드에 적용한다. 등급별 매핑은 해당 등급, default 항목, 커넥터 기본 선택 순서로 적용한다. T3는 `--provider <id>`로 인스턴스를 고르고 워크플로에서만 `--workflow`로 완전한 `dispatch.selection`을 요청한다. 기한(lease)은 두지 않는다. 서브에이전트가 살아 있는지는 클라이언트만 알기 때문이다. 대신 배정을 쥔 지 10분이 되면, 그 뒤로는 쥔 시간이 두 배가 될 때마다(20분, 40분…) `msh wait`가 `long-claim` 이유로 한 번씩 알리고 배정은 그대로 둔다. 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `release <id> --claim <token>`으로 해당 배정만 돌려놓는다. T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다. 드라이버는 같은 대기 응답의 `failedRequired`만 복구 대상으로 안내하고, 돌려줄 때는 회차에서 받은 배정 토큰을 확인한다.
+
+### 스킬
+
+에이전트마다 스킬 폴더가 따로 있어 같은 스킬이 여러 벌로 갈라진다. mshr는 원본을 `.agents/skills` 한 곳에 두고 모두가 그것을 쓰게 하며, 작업마다 필요한 것만 골라 준다.
+
+**어디에 두는가**
+
+| 범위 | 원본 | 쓰이는 곳 |
+|---|---|---|
+| 저장소 | `<저장소>/.agents/skills/<이름>/` | 그 저장소의 일. Git으로 함께 쓴다 |
+| 프로젝트 | `<상태 폴더>/projects/<id>/.agents/skills/<이름>/` | 앱에서 묶은 저장소와 폴더 모두 |
+| 개인 | `~/.agents/skills/<이름>/` | 이 사용자의 모든 일 |
+
+- **Claude Code에는 링크를 둔다.** Codex(0.180)는 저장소와 개인의 `.agents/skills`를 읽는다. Claude Code(2.1.358)는 읽지 않지만 `.claude/skills` 안의 폴더 링크는 따라간다. 그래서 `.claude/skills/<이름>`을 원본으로 가는 상대 경로 링크로 만든다. Antigravity는 저장소의 `.agents/skills`를 읽는다. 개인 자리를 읽는지는 아직 실제 앱으로 확인하지 못했다.
+- **프로젝트의 스킬은 저장소에 링크하지 않는다.** 이 컴퓨터에서만 맞는 링크가 저장소마다 Git의 변경으로 나타나기 때문이다. 그래서 mshr로 맡긴 일에서만 쓰이고, 사용자가 터미널에서 직접 띄운 에이전트에게는 보이지 않는다. 개인이나 플러그인의 스킬을 프로젝트에 넣으면 사본을 만들지 않고 `<프로젝트>/skills.json`에 이름만 적는다.
+- **플러그인과 claude.ai 계정의 스킬은 옮기지 않는다.** 그 앱이 갱신하기 때문이다. `플러그인:스킬`이라는 이름으로 작업에 줄 수는 있다. 플러그인의 훅, MCP 서버, 에이전트 정의는 쓰지 않는다.
+- 같은 이름이 여러 곳에 있으면 가까운 것을 쓴다: 저장소, 프로젝트, 같은 프로젝트의 다른 저장소, 개인 순이다.
+
+**모으기** (`msh skills gather`)
+
+- 사용자가 본 그대로일 때만 한다. 무엇을 옮기고 어디에 링크를 만들지 먼저 보이고, 그 사이 파일이 바뀌었으면 거절한다. 내용이 다른 사본이 있으면 어느 것을 남길지 사용자가 고른다.
+- 지우지 않는다. 밀려난 폴더는 `<상태 폴더>/skill-backups/<시각>/`에 남는다. 도중에 실패하면 한 일을 되돌린다.
+- 다른 곳으로 가는 링크는 사용자나 다른 도구가 만든 것이므로 건드리지 않는다. 안에 링크가 든 폴더는 옮기지 않는다.
+
+**새 스킬**
+
+- 사용자가 앱에서 직접 쓰거나 에이전트에게 시킨다. 에이전트가 쓴 것은 `<프로젝트 폴더>/.mshr/skill-drafts/<이름>/`에 초안으로 있고, 사용자가 읽고 저장하기 전에는 어느 에이전트에게도 보이지 않는다.
+- 헤드리스 작업과 데스크톱 앱의 리드에게서는 `--accept`를 받지 않는다. 사용자가 모르고 스킬이 바뀌는 것을 막는 확인이다. 셸을 마음대로 쓰는 에이전트까지 막는 경계는 아니다.
+
+**작업에 건네기**
+
+노드의 `skills: [이름]`에 적으면 그 작업의 프롬프트에 이름, 설명, `SKILL.md`의 자리가 들어간다. 헤드리스 러너, 리드의 서브에이전트, 팀 멤버가 모두 같은 글을 받는다.
+
+- 클라이언트의 스킬 기능으로 켜고 끄지 않는다. 작업마다 다른 스킬을 켜는 방법이 앱마다 다르거나 없고, 등록한 스킬은 허용 도구를 늘리거나 훅을 달 수 있다. 파일로 읽으면 작업은 자기 러너의 권한 안에서만 따른다. 대신 이미 깔린 스킬은 노드에 적지 않아도 그 에이전트에게 보인다. `skills`는 꼭 읽게 할 것을 정하는 것이지 나머지를 가리는 것이 아니다.
+- 그래프 폴더의 `skills/<해시>/<이름>/`에 사본을 둔다. 에이전트는 대개 프로젝트 안만 묻지 않고 읽기 때문이다. 사본은 에이전트가 고칠 수 있으므로 건넬 때마다 해시를 확인하고, 다르면 원본에서 다시 놓는다.
+- 내용의 해시가 캐시 키에 들어가 스킬이 바뀌면 그 스킬을 쓰는 노드만 다시 돈다. 이미 내놓은(ready) 노드의 스킬이 그 뒤에 바뀌거나 없어졌으면 다른 내용으로 돌리지 않고 실패로 알린다.
+- 없는 스킬을 쓰는 계획과 편집은 시작 전에 거절한다.
 
 ### 일하는 도중의 소통
 

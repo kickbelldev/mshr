@@ -34,5 +34,6 @@
 - `optional: true`: if it fails, later nodes go on anyway (e.g. an advisory lint).
 - `report`: a regex that picks the lines for the summary (e.g. `report: "SMOKE|PASS|FAIL"`). Use it when the useful line is not near the end of the output.
 - `cwd`, `env`, `timeout` (seconds). Set `timeout` on anything that might hang (servers, watch modes, network). `msh status` shows how long a running node has been going.
+- `skills: [name, ...]` on an agent node: skills on this computer, by the names `msh skills` lists. A plugin's skill is written `plugin:skill`. When two places have the same name, the nearest one is used: this repository, then its project in the mshr app, then the user's own. The step's prompt names each skill, says when it is for and where to read it. Give a step only the skills its work needs. The node reruns when a skill's content changes. A skill that is not on this computer makes `msh plan` fail, so leave it out or ask the user.
 
 Shell commands start without inherited `MSHR_ROOT` and `MSHR_GRAPH`. To target another graph from a command, pass `msh -C <dir> -g <name>` or set those variables in the node’s `env`. Headless agents receive their graph context.

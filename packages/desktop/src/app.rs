@@ -19,6 +19,7 @@ use crate::{
     parts::{STOP, button, plain},
     scene::{Ask, AskKind, Command, Output, Replied, ReplyKind, Scene, Tone, Works},
     theme::{SANS, Theme, mix},
+    skills::Shelf,
     works,
 };
 
@@ -46,6 +47,7 @@ pub struct Desk {
     pub drafts: HashMap<SharedString, Draft>,
     pub works: Works,
     pub composer: Composer,
+    pub shelf: Shelf,
     pub chats: HashMap<SharedString, Entity<Input>>,
     /// 오간 말을 펼쳐 보고 있는가.
     talking: bool,
@@ -81,6 +83,7 @@ impl Desk {
             drafts: HashMap::new(),
             works: Works::default(),
             composer: Composer::new(window, cx),
+            shelf: Shelf::new(window, cx),
             chats: HashMap::new(),
             talking: false,
             talk_scroll: ScrollHandle::new(),
@@ -110,6 +113,9 @@ impl Desk {
                     Output::Desk(works) => this.list(works, window, cx),
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
+                    Output::Reading(reading) => this.opened(reading, cx),
+                    Output::Gathering(gathering) => this.looked(gathering, cx),
+                    Output::Shelved(shelved) => this.shelved(shelved, cx),
                 });
                 if done.is_err() {
                     return;
@@ -427,6 +433,9 @@ impl Render for Desk {
             }))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if this.shelf.open {
+                    return this.leave_shelf(window, cx);
+                }
                 if this.composing() {
                     return this.leave_composer(window, cx);
                 }
@@ -450,7 +459,9 @@ impl Render for Desk {
         let scene = self.scene.take();
         let frame = frame.child(self.sidebar(&works, &theme, cx));
         self.works = works.clone();
-        let frame = if self.composing() {
+        let frame = if self.shelf.open {
+            frame.child(self.shelf_page(&works, &theme, cx))
+        } else if self.composing() {
             frame.child(div().flex().flex_col().flex_1().min_w_0().h_full().child(self.composer(&works, &theme, cx)))
         } else {
             match &scene {

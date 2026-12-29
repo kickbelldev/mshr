@@ -80,6 +80,7 @@ nodes:
 |---|---|---|
 | `runner` | 러너 이름 \| `host` | agent 노드를 누가 처리할지. `claude`, `codex` 또는 그래프의 `runners`에 정의한 이름이면 msh가 헤드리스 에이전트를 띄워 병렬로 돌린다. `host`면 호스트 에이전트가 `msh next`로 받는다. 생략하면 팀의 `runner`(팀이 있을 때) 또는 그래프의 `runner`(팀이 없을 때), 없으면 `host`. |
 | `model` | `fast` \| `default` \| `deep` \| 모델 이름 | agent 노드의 모델. 내장 러너는 `claude`면 fast→haiku, deep→opus, `codex`면 추론 강도 low/high로 바꾸고, 직접 정의한 러너는 `$MSHR_MODEL_TIER`·`$MSHR_MODEL`로 받는다. 리드 클라이언트의 서브에이전트(`msh next --all`)도 같은 등급을 쓴다. 바꾸면 노드를 다시 돌린다. |
+| `skills` | 이름 목록 | 이 agent 노드에게 줄 스킬 (예: `[frontend-design, my-plugin:charts]`). `msh skills`에 나오는 이름으로 적는다. 작업의 프롬프트에 스킬마다 이름, 설명, 읽을 자리가 들어간다. 스킬의 내용이 바뀌면 노드를 다시 돌린다. |
 | `team` | 팀 이름 | 이 노드를 맡는 팀 (기능 단위). 그 팀 멤버가 처리한다. |
 | `role` | 역할 이름 | 필요한 역할 (frontend, backend 같은 직무). 팀이 없으면 이 역할을 가진 어느 팀 멤버든 맡는다. |
 | `review` | 역할 이름 | 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 `<id>-review` 노드를 붙인다. 자동 리뷰는 Git 검토 범위가 일치할 때만 캐시를 재사용한다. 격리된 검토나 대상을 확인할 수 없는 경우 다시 검토한다. |

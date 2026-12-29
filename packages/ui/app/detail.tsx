@@ -1,7 +1,7 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import { useMemo, useRef } from "preact/hooks";
-import { description, executor, kindLabel, memberRoute, phaseClass, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, statusLabel, type Paths, useCompact } from "./format.js";
+import { description, executor, kindLabel, memberRoute, phaseClass, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, skillsLabel, statusLabel, type Paths, useCompact } from "./format.js";
 import { involves, MessageList } from "./crew.js";
 import { Markdown } from "./markdown.js";
 import { ApprovalBox, useReplies } from "./reply.js";
@@ -97,6 +97,7 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
         {worker && <span class="mm-chip mm-worker">Worker · {worker}</span>}
         {route && <span class="mm-chip">{route}</span>}
         {runner && <span class="mm-chip" title={command}>{runner}</span>}
+        {skillsLabel(n) && <span class="mm-chip">{skillsLabel(n)}</span>}
         {n.answeredBy && <span class="mm-chip">{n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"}</span>}
         {n.optional && <span class="mm-chip">optional</span>}
         {n.origin > 0 && <span class="mm-chip">added by edit {n.origin}</span>}

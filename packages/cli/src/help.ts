@@ -37,7 +37,7 @@ Plan
 
 Edit (applied atomically; only changed nodes and their descendants re-run)
   msh add <id> --run "cmd" | --agent "text" | --approve "question" [--needs a,b] [--inputs glob]... [--outputs glob]...
-               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--team t] [--role r] [--review role]
+               [--runner claude|codex|host|<name>] [--model fast|default|deep|<name>] [--skills a,b] [--team t] [--role r] [--review role]
                [--retries n] [--fixes node]... [--cwd dir] [--timeout sec]
                [--env-inputs NAME]... [--fingerprint exit] [--replace]
   msh rm <id>...               remove nodes (a running one is stopped)
@@ -105,6 +105,13 @@ Setup
                                (Claude Code, Codex / ChatGPT desktop, Antigravity). A plugin you turned off stays off
   msh skill [inspect|teams|clients] [--path]   read the run guide, inspection guide, or a reference
                                references: teams, clients, node-fields, dynamic-work, runners, graph-state
+  msh skills                   every skill on this computer: shared ones (.agents/skills), those in one agent's own folder, and plugins'.
+                               Give one to an agent node with skills: [name]
+  msh skills gather [name...] [--keep shared|claude-code|codex] [--accept <code>]
+                               keep one original in .agents/skills, which Codex and others read, and link it for Claude Code.
+                               Shows what it would move; --accept (printed there) then does exactly that. Replaced copies are backed up
+  msh skills draft <name>      write a new skill: prints where, then checks it. Agents do not see it until the user saves it
+  msh skills save <name> [--to personal|project|repo] [--accept <code>]   show a draft; --accept saves exactly what was shown
   msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
                                hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead

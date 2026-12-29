@@ -4,7 +4,7 @@ use gpui::{AnyElement, Context, Div, FontWeight, Stateful, div, prelude::*, px};
 
 use crate::{
     app::Desk,
-    parts::{PLUS, button, heading, icon, state},
+    parts::{BOOK, PLUS, button, heading, icon, state},
     scene::{Command, Tone, Work, Works},
     theme::{Theme, mix},
 };
@@ -21,6 +21,7 @@ impl Desk {
                 .child(heading(group.title.clone(), Some(group.works.len()), theme).text_size(px(12.)).text_color(theme.muted).px(px(10.)).pb(px(4.)))
                 .children(group.works.iter().map(|work| self.work(work, works, theme, cx)))
         }).collect();
+        let hover = mix(theme.ink, 0.04, theme.side);
         div()
             .flex()
             .flex_col()
@@ -34,17 +35,41 @@ impl Desk {
                 // 투명한 제목 줄 위에 그리므로 macOS의 창 단추 자리인 왼쪽을 비운다.
                 div().flex().flex_none().items_center().justify_end().h(px(56.)).px(px(12.)).child(
                     button("new", theme)
-                        .when(self.composing(), |this| this.border_color(theme.ink))
+                        .when(self.composing() && !self.shelf.open, |this| this.border_color(theme.ink))
                         .child(icon(PLUS, 15., 2.2, theme.ink))
                         .child("New")
                         .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
                 ),
             )
             .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().children(groups))
+            .child(
+                div().flex_none().p(px(8.)).border_t_1().border_color(theme.line).child(
+                    div()
+                        .id("skills")
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .px(px(10.))
+                        .h(px(34.))
+                        .rounded(px(9.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .cursor_pointer()
+                        .map(|this| if self.shelf.open { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
+                        .child(icon(BOOK, 16., 2., theme.muted))
+                        .child(div().flex_1().child("Skills"))
+                        // 읽어 달라는 초안은 사용자가 답할 것이다.
+                        .child(match works.shelf.drafts.len() {
+                            0 => div().font_weight(FontWeight::NORMAL).text_color(theme.muted).child(works.shelf.count().to_string()),
+                            n => div().text_color(theme.tone_text(Tone::User)).child(format!("{n} to read")),
+                        })
+                        .on_click(cx.listener(|this, _, window, cx| this.open_shelf(window, cx))),
+                ),
+            )
     }
 
     fn work(&self, work: &Work, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let here = work.key == works.at && !self.composing();
+        let here = work.key == works.at && !self.composing() && !self.shelf.open;
         let key = work.key.clone();
         let hover = mix(theme.ink, 0.04, theme.side);
         let small = || div().text_size(px(12.)).line_height(px(17.)).text_color(theme.faint);
@@ -70,6 +95,7 @@ impl Desk {
             .cursor_pointer()
             .map(|this| if here { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
             .on_click(cx.listener(move |this, _, window, cx| {
+                this.leave_shelf(window, cx);
                 this.leave_composer(window, cx);
                 this.send(Command::Open { key: key.clone() });
                 cx.notify();

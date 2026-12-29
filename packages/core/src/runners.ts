@@ -1,5 +1,6 @@
 import type { TalkCommands } from "./commands.js";
 import { runnerModelEnv } from "./model.js";
+import { skillLines, type TaskSkill } from "./skills.js";
 import type { GraphSpec, NodeSpec, RunnerSpec } from "./types.js";
 
 export const HOST = "host";
@@ -17,10 +18,17 @@ const TALK_RULES = ["ask", "tell", "answer", "inbox", "hand-back"].map((c) => `B
 export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
   claude: { command: 'claude -p --output-format json --permission-mode acceptEdits --allowedTools "' + TALK_RULES + '" ${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"' },
   codex: {
+    // 샌드박스가 읽기는 막지 않아 스킬도 그대로 읽는다.
     command:
       'codex exec --sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr" ${MSHR_MODEL:+-m "$MSHR_MODEL"} ${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"',
   },
 };
+
+/**
+ * claude는 작업 폴더 밖을 읽으려면 허락이 필요하다: 노드 cwd나 worktree에서 일해도 건넨 스킬은 읽게 한다. 쓰기는 열지 않는다.
+ * 스킬을 받는 노드만 이 명령을 쓴다. 명령은 캐시 키에 들어가므로 나머지 노드는 다시 돌지 않는다.
+ */
+const CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude!.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
 
 /**
  * agent 노드의 러너 이름. host면 사람이 붙은 쪽(팀 멤버 또는 리드)이 처리한다.
@@ -98,7 +106,8 @@ export interface ResolvedRunner extends RunnerSpec {
 export function resolveNodeRunner(graph: GraphSpec, node: NodeSpec): ResolvedRunner | null {
   if (node.agent === undefined) return null;
   const name = runnerName(graph, node);
-  const spec = resolveRunner(graph, name);
+  let spec = resolveRunner(graph, name);
+  if (spec && node.skills?.length && spec === PRESET_RUNNERS.claude) spec = { ...spec, command: CLAUDE_WITH_SKILLS };
   return spec && { ...spec, name, modelEnv: runnerModelEnv(name, node.model) };
 }
 
@@ -112,6 +121,8 @@ export interface PromptInput {
   note?: string;
   /** 이 노드가 남길 결과(JSON)의 설명과, 그 JSON을 쓸 파일. */
   result?: { describe: string; path: string };
+  /** 이 노드에게 준 스킬 (skills.ts). */
+  skills?: TaskSkill[];
   /** 역할 노트 (역할 이름 → 내용). */
   roleNotes?: Record<string, string>;
   /** 에이전트가 일하는 디렉터리 (절대 경로). 파일 도구가 절대 경로를 요구하는 러너가 있어 알려 준다. */
@@ -160,6 +171,7 @@ export function buildPrompt(input: PromptInput): string {
   }
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);
   if (input.messages?.length) lines.push("", "## Messages about this step", ...input.messages.flatMap((m, i) => (i ? ["", m] : [m])));
+  if (input.skills?.length) lines.push("", "## Skills for this step", ...skillLines(input.skills));
   for (const [role, text] of Object.entries(input.roleNotes ?? {})) {
     if (text) lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text);
   }
