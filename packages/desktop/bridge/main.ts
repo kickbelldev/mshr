@@ -15,7 +15,7 @@ import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../.
 import { projectRoot, type MapData } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, treeOf, type Changes } from "./changes.js";
+import { changesOf, sheetOf, treeOf, type Changes, type Sheet } from "./changes.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
@@ -43,6 +43,7 @@ type Output =
   | { desk: Desk }
   /** 보고 있는 일이 바꾼 코드. 바뀐 것이 없거나 알 수 없으면 null. */
   | { changes: Changes | null }
+  | { sheet: Sheet }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
   | { started: { ok: boolean; note: string } };
 
@@ -125,29 +126,49 @@ const { draw, refresh } = follow(({ data, controls: given }) => {
   tellLead: (text) => requests.wake(at.graph, text),
 });
 
-let reading: string | undefined;
+let changes: Changes | null = null;
 let compared = "";
 let comparing = 0;
-/** 바뀐 코드를 다시 견준다. 그 사이 다른 일이나 다른 파일을 골랐으면 나중 것만 보낸다. */
+/** 앱이 갖고 있는 파일의 내용(key)과, 사용자가 펼친 큰 파일. */
+const sheets = new Map<string, string>();
+const opened = new Set<string>();
+/** 한 번에 읽는 파일 수 */
+const ABREAST = 8;
+/** 바뀐 코드를 다시 견준다. 그 사이 다른 일을 골랐으면 나중 것만 보낸다. */
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
   const now = lead?.base && ((over(lead) && lead.end) || await treeOf(lead.cwd, await env));
-  const key = now ? [lead!.base, now, reading].join() : "";
-  if (turn !== comparing || key === compared) return;
-  const changes = now ? await changesOf(lead!.cwd, lead!.base!, now, reading, await env) : null;
+  const key = now ? [lead!.base, now].join() : "";
   if (turn !== comparing) return;
-  compared = key;
-  send({ changes });
+  if (key !== compared) {
+    const found = now ? await changesOf(lead!.cwd, lead!.base!, now, await env) : null;
+    if (turn !== comparing) return;
+    [changes, compared] = [found, key];
+    for (const path of sheets.keys()) if (!changes?.files.some((file) => file.path === path)) sheets.delete(path);
+    send({ changes });
+  }
+  if (!now || !changes) return;
+  const { root, files } = changes;
+  const rest = files.filter((file) => sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
+  for (let i = 0; i < rest.length; i += ABREAST) {
+    const read = await Promise.all(rest.slice(i, i + ABREAST).map(async (file) => sheetOf(root, lead!.base!, now, file, await env)));
+    if (turn !== comparing) return;
+    for (const sheet of read) {
+      sheets.set(sheet.path, sheet.key);
+      send({ sheet });
+    }
+  }
 }
 
 function open(place: Place) {
   if (keyOf(place) !== keyOf(at)) {
     // 지난 일의 코드를 새로 연 일의 것으로 보이지 않게 먼저 지운다.
     comparing++;
-    reading = undefined;
-    compared = "";
-    send({ changes: null });
+    [changes, compared] = [null, ""];
+    sheets.clear();
+    opened.clear();
+    send({ changes });
   }
   at = place;
   state.target(place);
@@ -203,7 +224,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
   resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),
   stop: () => { requests.stop(at.graph); setTimeout(list, 500); },
-  read: ({ path }) => { reading = path; void compare(); },
+  read: ({ path }) => { opened.add(path); void compare(); },
   refresh: () => { refresh(); void list().then(compare); },
   reply: ({ key, kind, text }) => {
     const answer = (ok: boolean, closed: boolean, note: string) => send({ replied: { key, ok, closed, note } });

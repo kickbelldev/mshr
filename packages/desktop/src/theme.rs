@@ -98,9 +98,9 @@ impl Theme {
     /// 바뀐 곳의 바탕.
     pub fn change(&self, kind: PartKind) -> Rgba {
         match kind {
-            PartKind::Changed => mix(self.work, 0.15, self.panel),
-            PartKind::Added => mix(self.ok, 0.17, self.panel),
-            PartKind::Removed => mix(self.ink, 0.1, self.panel),
+            PartKind::Changed => mix(self.work, 0.11, self.panel),
+            PartKind::Added => mix(self.ok, 0.12, self.panel),
+            PartKind::Removed => mix(self.ink, 0.07, self.panel),
             PartKind::Same => self.panel,
             PartKind::Fold => self.sunken,
         }
@@ -109,9 +109,9 @@ impl Theme {
     /// 바뀐 줄 안에서 바뀐 단어의 바탕.
     pub fn change_strong(&self, kind: PartKind) -> Rgba {
         match kind {
-            PartKind::Changed => mix(self.work, 0.34, self.panel),
-            PartKind::Added => mix(self.ok, 0.4, self.panel),
-            _ => mix(self.ink, 0.24, self.panel),
+            PartKind::Changed => mix(self.work, 0.25, self.panel),
+            PartKind::Added => mix(self.ok, 0.28, self.panel),
+            _ => mix(self.ink, 0.17, self.panel),
         }
     }
 

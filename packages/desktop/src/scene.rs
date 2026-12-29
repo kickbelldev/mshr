@@ -396,6 +396,9 @@ pub struct Changed {
     pub how: How,
     pub added: usize,
     pub removed: usize,
+    /// 많이 바뀌어 펼칠 때 읽는 파일
+    #[serde(default)]
+    pub large: bool,
 }
 
 /// 코드에서 무엇인지. 색을 고르는 데 쓴다.
@@ -436,9 +439,9 @@ pub struct Part {
     pub now: (usize, usize),
 }
 
-/// 고른 파일의 전과 후 (bridge/diff.ts의 `Diff`).
+/// 한 파일의 전과 후 (bridge/changes.ts의 `Sheet`). note: 줄로 보일 수 없거나 다 보이지 않는 까닭.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Shown {
+pub struct Sheet {
     pub path: SharedString,
     pub old: Vec<Vec<Piece>>,
     pub now: Vec<Vec<Piece>>,
@@ -446,21 +449,13 @@ pub struct Shown {
     pub note: Option<SharedString>,
 }
 
-impl Shown {
-    /// 바뀐 곳의 수
-    pub fn changes(&self) -> usize {
-        self.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count()
-    }
-}
-
-/// 보고 있는 일이 바꾼 코드 (bridge/changes.ts의 `Changes`).
+/// 보고 있는 일이 바꾼 파일 (bridge/changes.ts의 `Changes`). 코드는 파일마다 따로 온다.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Changes {
     pub root: SharedString,
     pub added: usize,
     pub removed: usize,
     pub files: Vec<Changed>,
-    pub shown: Arc<Shown>,
 }
 
 /// 다리가 앱에 보내는 한 줄.
@@ -472,6 +467,7 @@ pub enum Output {
     Replied(Replied),
     Started(Started),
     Changes(Option<Changes>),
+    Sheet(Arc<Sheet>),
 }
 
 /// 앱이 다리에 보내는 한 줄.
@@ -518,10 +514,11 @@ mod tests {
 
     #[test]
     fn reads_the_changes_the_bridge_writes() {
-        let Output::Changes(Some(changes)) = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap() else { panic!() };
+        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap();
+        let [Output::Changes(Some(changes)), Output::Sheet(sheet)] = lines.as_slice() else { panic!() };
         assert_eq!(changes.files.iter().map(|file| file.how).collect::<Vec<_>>(), [How::Changed, How::Added, How::Renamed]);
-        assert_eq!(changes.shown.changes(), 2);
-        assert!(changes.shown.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
+        assert_eq!(sheet.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count(), 2);
+        assert!(sheet.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
         assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));
     }
 

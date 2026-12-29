@@ -54,6 +54,23 @@ impl Desk {
         Some(place.child(dock).into_any_element())
     }
 
+    /// 코드를 볼 때는 떠 있지 않고 코드 아래에 붙는다. 물음은 지도로 돌아가 답한다.
+    pub fn bar(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .py(px(6.))
+            .pl(px(16.))
+            .pr(px(12.))
+            .border_t_1()
+            .border_color(theme.line)
+            .bg(theme.panel)
+            .child(self.lead_line(request, theme, cx))
+            .children(self.say_line(request, theme, cx))
+            .into_any_element()
+    }
+
     /// 리드가 마지막으로 한 말, 또는 사용자가 누를 것.
     fn lead_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let begin = request.action == Some(LeadAction::Begin);

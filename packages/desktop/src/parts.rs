@@ -36,6 +36,7 @@ pub const MINUS: &str = "M5 12h14";
 pub const FIT: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
 pub const FOLDER: &str = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
+pub const NEXT: &str = "m10 7 5 5-5 5";
 pub const CODE: &str = "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5";
 pub const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 pub const SPLIT: &str = "M4.5 5h15v14h-15zM12 5v14";

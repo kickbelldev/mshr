@@ -56,8 +56,6 @@ pub struct Desk {
     /// 지도 대신 바뀐 코드를 보고 있는가.
     pub reading: bool,
     pub look: Look,
-    /// 이전 바뀐 곳을 찾아 앞 파일로 넘어가는 중인가.
-    pub backward: bool,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
     pub listed: bool,
     scene: Option<Scene>,
@@ -95,7 +93,6 @@ impl Desk {
             changes: None,
             reading: false,
             look: Look::default(),
-            backward: false,
             listed: false,
             scene: None,
             bridge: None,
@@ -123,6 +120,7 @@ impl Desk {
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
+                    Output::Sheet(sheet) => this.put_sheet(sheet, cx),
                 });
                 if done.is_err() {
                     return;
@@ -317,7 +315,7 @@ impl Desk {
         });
         // 답할 카드가 화면 밖에 있으면 그리로 가는 길을 둔다.
         let on_card = |map: &Map, ask: &Ask| map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key));
-        let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| if self.reading { on_card(map, ask) } else { self.out_of_sight(map, ask) })).and_then(|ask| ask.id.clone());
+        let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| self.reading || self.out_of_sight(map, ask)).map(|ask| ask.id.clone().filter(|_| on_card(map, ask))));
         let working = scene.request.as_ref().is_some_and(|request| request.working);
         div()
             .flex()
@@ -337,7 +335,7 @@ impl Desk {
                     .child("Go to the question")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.reading = false;
-                        this.reveal = Some(id.clone());
+                        this.reveal = id.clone();
                         cx.notify();
                     }))
             }))
@@ -381,12 +379,14 @@ impl Desk {
         self.look.wide = width - covered >= SPLIT_FROM;
         // 그리는 동안 상태를 고쳐야 하므로 잠시 꺼내 둔다.
         let changes = self.changes.take();
-        let code = |this: &Self, covered, cx: &mut Context<Self>| changes.as_ref().filter(|_| this.reading).map(|changes| this.code(changes, covered, theme, window, cx));
+        let code = changes.as_ref().filter(|_| self.reading).map(|changes| {
+            let bar = request.map(|request| self.bar(request, theme, cx));
+            self.code(changes, covered, bar, theme, window, cx)
+        });
+        self.changes = changes;
         let Some(map) = &scene.map else {
-            let code = code(self, [0., self.dock_height + dock::GAP], cx);
-            self.changes = changes;
             return main.child(div().relative().flex_1().min_h_0().map(|this| match request {
-                Some(request) if code.is_some() => this.children(code).children(self.dock(None, Some(request), theme, cx)),
+                Some(_) if code.is_some() => this.children(code),
                 Some(request) => this.child(self.request_page(request, theme, cx)).children(self.dock(None, Some(request), theme, cx)),
                 None => this.child(blank(scene.message.clone().unwrap_or_else(|| "No graph yet.".into()))),
             }));
@@ -396,12 +396,10 @@ impl Desk {
             None if self.talking => Some(self.panel("Messages".into(), self.talk(request, &map.messages, theme, cx), theme, cx).into_any_element()),
             None => None,
         };
-        let dock = self.dock(Some(map), request, theme, cx);
         let below = if request.is_some() || map.loose_asks().next().is_some() { self.dock_height + dock::GAP } else { 0. };
-        // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
-        let code = code(self, [covered, below], cx);
-        self.changes = changes;
         let reading = code.is_some();
+        let dock = if reading { None } else { self.dock(Some(map), request, theme, cx) };
+        // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
         let graph = code.unwrap_or_else(|| self.graph(map, width, [covered, below], theme, cx));
         // 판은 지도를 밀지 않고 위에 뜬다. 보던 카드가 제자리에 남는다.
         let over = div()
