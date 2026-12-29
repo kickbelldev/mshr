@@ -39,6 +39,9 @@ impl Desk {
         if tab == Tab::Chat && self.tab != tab {
             self.chat_to_end();
         }
+        if self.tab != tab {
+            self.unpick(cx);
+        }
         self.tab = tab;
         cx.notify();
     }

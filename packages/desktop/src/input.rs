@@ -1,44 +1,92 @@
 //! 여러 줄을 쓰는 답장 칸. gpui의 예제 examples/input.rs(Apache-2.0)를 바탕으로 줄바꿈과 위아래 이동을 더했다.
 //! 한글 같은 조합 입력은 운영체제가 EntityInputHandler로 넘겨주고, 조합 중인 글자에는 밑줄을 긋는다.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString,
+    Action, App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString,
     Style, TextAlign, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions, div, fill, point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{parts::u, theme::Theme};
+use crate::{
+    parts::u,
+    pick::{Laid, word_at},
+    theme::Theme,
+    undo::{Change, Edit, History},
+};
 
-actions!(
-    reply,
-    [Backspace, Delete, Left, Right, Up, Down, SelectLeft, SelectRight, SelectUp, SelectDown, SelectAll, Home, End, Paste, Cut, Copy, Newline, Submit]
-);
+actions!(reply, [SelectAll, Paste, Cut, Copy, Undo, Redo, Newline, Submit]);
+
+/// 커서가 갈 곳.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum To {
+    Left,
+    Right,
+    Up,
+    Down,
+    WordLeft,
+    WordRight,
+    LineStart,
+    LineEnd,
+    Start,
+    End,
+}
+
+/// 커서를 옮긴다.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = reply, no_json)]
+struct Move(To);
+
+/// 여기까지 고른다.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = reply, no_json)]
+struct Select(To);
+
+/// 고른 것을 지운다. 고른 것이 없으면 여기까지 지운다.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = reply, no_json)]
+struct Erase(To);
 
 const CONTEXT: Option<&str> = Some("Reply");
+const MAC: bool = cfg!(target_os = "macos");
+
+/// 커서를 옮기는 키. Shift와 함께 누르면 거기까지 고른다.
+macro_rules! moves {
+    ($($key:literal => $to:expr),* $(,)?) => {
+        [$(KeyBinding::new($key, Move($to), CONTEXT), KeyBinding::new(concat!("shift-", $key), Select($to), CONTEXT)),*]
+    };
+}
+
+macro_rules! erases {
+    ($($key:literal => $to:expr),* $(,)?) => {
+        [$(KeyBinding::new($key, Erase($to), CONTEXT)),*]
+    };
+}
 
 pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys(moves! { "left" => To::Left, "right" => To::Right, "up" => To::Up, "down" => To::Down, "home" => To::LineStart, "end" => To::LineEnd });
+    cx.bind_keys(erases! { "backspace" => To::Left, "shift-backspace" => To::Left, "delete" => To::Right });
+    if MAC {
+        cx.bind_keys(moves! {
+            "alt-left" => To::WordLeft, "alt-right" => To::WordRight,
+            "cmd-left" => To::LineStart, "cmd-right" => To::LineEnd,
+            "cmd-up" => To::Start, "cmd-down" => To::End,
+        });
+        cx.bind_keys(erases! { "alt-backspace" => To::WordLeft, "alt-delete" => To::WordRight, "cmd-backspace" => To::LineStart, "cmd-delete" => To::LineEnd });
+    } else {
+        cx.bind_keys(moves! { "ctrl-left" => To::WordLeft, "ctrl-right" => To::WordRight, "ctrl-home" => To::Start, "ctrl-end" => To::End });
+        cx.bind_keys(erases! { "ctrl-backspace" => To::WordLeft, "ctrl-delete" => To::WordRight });
+        cx.bind_keys([KeyBinding::new("ctrl-y", Redo, CONTEXT)]);
+    }
     cx.bind_keys([
-        KeyBinding::new("backspace", Backspace, CONTEXT),
-        KeyBinding::new("delete", Delete, CONTEXT),
-        KeyBinding::new("left", Left, CONTEXT),
-        KeyBinding::new("right", Right, CONTEXT),
-        KeyBinding::new("up", Up, CONTEXT),
-        KeyBinding::new("down", Down, CONTEXT),
-        KeyBinding::new("shift-left", SelectLeft, CONTEXT),
-        KeyBinding::new("shift-right", SelectRight, CONTEXT),
-        KeyBinding::new("shift-up", SelectUp, CONTEXT),
-        KeyBinding::new("shift-down", SelectDown, CONTEXT),
-        KeyBinding::new("home", Home, CONTEXT),
-        KeyBinding::new("end", End, CONTEXT),
-        KeyBinding::new("cmd-left", Home, CONTEXT),
-        KeyBinding::new("cmd-right", End, CONTEXT),
         KeyBinding::new(chord!("a"), SelectAll, CONTEXT),
         KeyBinding::new(chord!("v"), Paste, CONTEXT),
         KeyBinding::new(chord!("c"), Copy, CONTEXT),
         KeyBinding::new(chord!("x"), Cut, CONTEXT),
+        KeyBinding::new(chord!("z"), Undo, CONTEXT),
+        KeyBinding::new(chord!("shift-z"), Redo, CONTEXT),
         KeyBinding::new("enter", Newline, CONTEXT),
         KeyBinding::new("shift-enter", Newline, CONTEXT),
         KeyBinding::new(chord!("enter"), Submit, CONTEXT),
@@ -56,55 +104,19 @@ pub struct Input {
     selection: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
+    history: History,
+    /// 마지막으로 그린 글의 자리. 마우스와 위아래 이동, 조합 창의 위치를 여기서 찾는다.
     laid: Option<Laid>,
     dragging: bool,
+    scroll: ScrollHandle,
+    /// 커서를 옮겼으니 다음에 그릴 때 커서가 보이게 스크롤한다.
+    follow: bool,
     min_height: f32,
     max_height: f32,
     /// 테두리 없이, 놓인 자리의 글자 크기로 쓴다.
     bare: bool,
     /// 줄바꿈 대신 Enter로 보낸다.
     line: bool,
-}
-
-/// 마지막으로 그린 글의 자리. 마우스와 위아래 이동, 조합 창의 위치를 여기서 찾는다.
-struct Laid {
-    lines: Vec<WrappedLine>,
-    bounds: Bounds<Pixels>,
-    line_height: Pixels,
-}
-
-impl Laid {
-    fn point_of(&self, index: usize) -> Point<Pixels> {
-        let mut start = 0;
-        let mut y = px(0.);
-        for line in &self.lines {
-            if index <= start + line.len() {
-                let at = line.position_for_index(index - start, self.line_height).unwrap_or_default();
-                return point(at.x, at.y + y);
-            }
-            start += line.len() + 1;
-            y += line.size(self.line_height).height;
-        }
-        point(px(0.), y)
-    }
-
-    fn index_at(&self, at: Point<Pixels>) -> usize {
-        if at.y < px(0.) {
-            return 0;
-        }
-        let mut start = 0;
-        let mut y = px(0.);
-        for line in &self.lines {
-            let height = line.size(self.line_height).height;
-            if at.y < y + height {
-                let (Ok(index) | Err(index)) = line.closest_index_for_position(point(at.x.max(px(0.)), at.y - y), self.line_height);
-                return start + index;
-            }
-            start += line.len() + 1;
-            y += height;
-        }
-        start.saturating_sub(1)
-    }
 }
 
 impl EventEmitter<Submitted> for Input {}
@@ -124,8 +136,11 @@ impl Input {
             selection: 0..0,
             reversed: false,
             marked: None,
+            history: History::default(),
             laid: None,
             dragging: false,
+            scroll: ScrollHandle::new(),
+            follow: false,
             min_height: 38.,
             max_height: 160.,
             bare: false,
@@ -156,10 +171,16 @@ impl Input {
         &self.text
     }
 
+    /// 칸을 이 글로 새로 채운다. 그 전으로는 되돌리지 않는다.
     pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.rewrite(text, window, cx);
+        self.history = History::default();
+    }
+
+    /// 쓰던 글을 이 글로 바꾼다. 되돌릴 수 있다.
+    pub fn rewrite(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.marked = None;
-        self.selection = 0..self.text.len();
-        self.replace(None, text, window, cx);
+        self.replace(Some(0..self.text.len()), text, Edit::Whole, window, cx);
     }
 
     fn cursor(&self) -> usize {
@@ -169,6 +190,12 @@ impl Input {
     fn move_to(&mut self, index: usize, window: &Window, cx: &mut Context<Self>) {
         self.selection = index..index;
         self.reversed = false;
+        self.moved(window, cx);
+    }
+
+    fn moved(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.history.seal();
+        self.follow = true;
         window.notify_text_selection_changed(&self.focus);
         cx.notify();
     }
@@ -177,8 +204,7 @@ impl Input {
         let anchor = if self.reversed { self.selection.end } else { self.selection.start };
         self.reversed = index < anchor;
         self.selection = index.min(anchor)..index.max(anchor);
-        window.notify_text_selection_changed(&self.focus);
-        cx.notify();
+        self.moved(window, cx);
     }
 
     fn before(&self, index: usize) -> usize {
@@ -187,6 +213,32 @@ impl Input {
 
     fn after(&self, index: usize) -> usize {
         self.text[index..].graphemes(true).next().map_or(self.text.len(), |g| index + g.len())
+    }
+
+    fn place(&self, to: To) -> usize {
+        let at = self.cursor();
+        match to {
+            To::Left => self.before(at),
+            To::Right => self.after(at),
+            To::Up => self.beside(-1.),
+            To::Down => self.beside(1.),
+            // 낱말의 처음과 끝. 사이의 빈칸과 문장 부호는 건너뛴다.
+            To::WordLeft => self.text[..at].unicode_word_indices().next_back().map_or(0, |(i, _)| i),
+            To::WordRight => self.text[at..].unicode_word_indices().next().map_or(self.text.len(), |(i, word)| at + i + word.len()),
+            To::LineStart => self.line_edge(false),
+            To::LineEnd => self.line_edge(true),
+            To::Start => 0,
+            To::End => self.text.len(),
+        }
+    }
+
+    fn go(&mut self, to: To, window: &Window, cx: &mut Context<Self>) {
+        let index = match to {
+            To::Left if !self.selection.is_empty() => self.selection.start,
+            To::Right if !self.selection.is_empty() => self.selection.end,
+            _ => self.place(to),
+        };
+        self.move_to(index, window, cx);
     }
 
     /// 한 줄 위(-1)나 아래(1)의 같은 자리.
@@ -207,11 +259,22 @@ impl Input {
         }
     }
 
-    fn erase(&mut self, to: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selection.is_empty() {
-            self.select_to(to, window, cx);
+    fn erase(&mut self, to: To, window: &mut Window, cx: &mut Context<Self>) {
+        let (at, edit) = (self.cursor(), if matches!(to, To::Left | To::Right) { Edit::Erased } else { Edit::Whole });
+        let range = if self.selection.is_empty() {
+            // 줄의 끝에서 줄 끝까지 지우면 줄바꿈을 지운다.
+            let index = match (to, self.place(to)) {
+                (To::LineStart, index) if index == at => self.before(at),
+                (To::LineEnd, index) if index == at => self.after(at),
+                (_, index) => index,
+            };
+            index.min(at)..index.max(at)
+        } else {
+            self.selection.clone()
+        };
+        if !range.is_empty() {
+            self.replace(Some(range), "", edit, window, cx);
         }
-        self.replace(None, "", window, cx);
     }
 
     fn copy(&self, cx: &mut Context<Self>) {
@@ -220,19 +283,49 @@ impl Input {
         }
     }
 
+    /// 이 높이의 줄이 칸 밖에 있으면 보이게 스크롤한다.
+    fn reveal(&self, top: Pixels, line_height: Pixels, window: &Window) {
+        let (view, offset) = (self.scroll.bounds(), self.scroll.offset());
+        let by = (view.top() - top).max(px(0.)) + (view.bottom() - top - line_height).min(px(0.));
+        if by != px(0.) {
+            let scroll = self.scroll.clone();
+            window.on_next_frame(move |window, _| {
+                scroll.set_offset(point(offset.x, (offset.y + by).clamp(-scroll.max_offset().y, px(0.))));
+                window.refresh();
+            });
+        }
+    }
+
     fn index_under(&self, position: Point<Pixels>) -> usize {
         self.laid.as_ref().map_or(0, |laid| laid.index_at(position - laid.bounds.origin))
     }
 
-    fn replace(&mut self, range: Option<Range<usize>>, new: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let range = range.or(self.marked.take()).unwrap_or(self.selection.clone());
-        self.marked = None;
+    /// range가 없으면 조합 중인 글자를, 그것도 없으면 고른 것을 바꾼다.
+    fn replace(&mut self, range: Option<Range<usize>>, new: &str, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
+        let marked = self.marked.take();
+        let edit = if marked.is_some() { Edit::Composed } else { edit };
+        let range = range.or(marked).unwrap_or(self.selection.clone());
+        self.history.record(&self.text, &range, new, &self.selection, edit);
+        self.put(&range, new, window, cx);
+    }
+
+    fn put(&mut self, range: &Range<usize>, new: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.text.replace_range(range.clone(), new);
         let end = range.start + new.len();
         self.selection = end..end;
         self.reversed = false;
+        self.follow = true;
         window.notify_text_input_changed(&self.focus);
         cx.notify();
+    }
+
+    /// 되돌리거나 다시 한 것을 적용한다. 조합하던 글자는 거기서 끝난 것으로 본다.
+    fn step(&mut self, change: Option<Change>, window: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        if let Some(change) = change {
+            self.put(&change.range, &change.text, window, cx);
+            self.selection = change.selection;
+        }
     }
 
     /// 범위를 벗어난 값은 글의 끝으로 본다.
@@ -294,7 +387,7 @@ impl EntityInputHandler for Input {
 
     fn replace_text_in_range(&mut self, range: Option<Range<usize>>, new: &str, window: &mut Window, cx: &mut Context<Self>) {
         let range = range.map(|range| self.range_from_utf16(&range));
-        self.replace(range, new, window, cx);
+        self.replace(range, new, Edit::Typed, window, cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -306,7 +399,7 @@ impl EntityInputHandler for Input {
         cx: &mut Context<Self>,
     ) {
         let range = range.map(|range| self.range_from_utf16(&range));
-        self.replace(range, new, window, cx);
+        self.replace(range, new, Edit::Typed, window, cx);
         let end = self.selection.end;
         let start = end - new.len();
         self.marked = (!new.is_empty()).then_some(start..end);
@@ -416,32 +509,27 @@ impl Element for Written {
             (input.focus.clone(), input.selection.clone(), input.cursor(), input.text.is_empty())
         };
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.input.clone()), cx);
-        let laid = Laid { lines: std::mem::take(lines), bounds, line_height: window.line_height() };
+        let laid = Laid::new(lines.iter().map(|line| Arc::clone(line)).collect(), bounds, window.line_height());
         let theme = Theme::of(window.appearance());
-
         if !selection.is_empty() && !empty {
-            let (start, end) = (laid.point_of(selection.start), laid.point_of(selection.end));
-            let mut y = start.y;
-            while y <= end.y {
-                let left = if y == start.y { start.x } else { px(0.) };
-                let right = if y == end.y { end.x } else { bounds.size.width };
-                window.paint_quad(fill(
-                    Bounds::from_corners(bounds.origin + point(left, y), bounds.origin + point(right, y + laid.line_height)),
-                    gpui::Hsla::from(theme.tone(crate::scene::Tone::Working)).opacity(0.22),
-                ));
-                y += laid.line_height;
-            }
+            laid.paint(&selection, &theme, window);
         }
         let mut origin = bounds.origin;
-        for line in &laid.lines {
+        for line in lines.iter() {
             line.paint(origin, laid.line_height, TextAlign::Left, None, window, cx).ok();
             origin.y += line.size(laid.line_height).height;
         }
+        let at = if empty { Point::default() } else { laid.point_of(cursor) };
         if focus.is_focused(window) && selection.is_empty() {
-            let at = if empty { Point::default() } else { laid.point_of(cursor) };
             window.paint_quad(fill(Bounds::new(bounds.origin + at, size(px(1.5), laid.line_height)), theme.ink));
         }
-        self.input.update(cx, |input, _| input.laid = (!empty).then_some(laid));
+        let line_height = laid.line_height;
+        self.input.update(cx, |input, _| {
+            input.laid = (!empty).then_some(laid);
+            if std::mem::take(&mut input.follow) {
+                input.reveal(bounds.top() + at.y, line_height, window);
+            }
+        });
     }
 }
 
@@ -454,49 +542,51 @@ impl Render for Input {
             .key_context(if self.line { "Reply line" } else { "Reply" })
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
-            .on_action(cx.listener(|this, _: &Backspace, window, cx| this.erase(this.before(this.cursor()), window, cx)))
-            .on_action(cx.listener(|this, _: &Delete, window, cx| this.erase(this.after(this.cursor()), window, cx)))
-            .on_action(cx.listener(|this, _: &Left, window, cx| {
-                let to = if this.selection.is_empty() { this.before(this.cursor()) } else { this.selection.start };
-                this.move_to(to, window, cx)
+            .on_action(cx.listener(|this, Move(to), window, cx| this.go(*to, window, cx)))
+            .on_action(cx.listener(|this, Select(to), window, cx| this.select_to(this.place(*to), window, cx)))
+            .on_action(cx.listener(|this, Erase(to), window, cx| this.erase(*to, window, cx)))
+            .on_action(cx.listener(|this, _: &Undo, window, cx| {
+                let change = this.history.undo();
+                this.step(change, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &Right, window, cx| {
-                let to = if this.selection.is_empty() { this.after(this.cursor()) } else { this.selection.end };
-                this.move_to(to, window, cx)
+            .on_action(cx.listener(|this, _: &Redo, window, cx| {
+                let change = this.history.redo();
+                this.step(change, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &Up, window, cx| this.move_to(this.beside(-1.), window, cx)))
-            .on_action(cx.listener(|this, _: &Down, window, cx| this.move_to(this.beside(1.), window, cx)))
-            .on_action(cx.listener(|this, _: &SelectLeft, window, cx| this.select_to(this.before(this.cursor()), window, cx)))
-            .on_action(cx.listener(|this, _: &SelectRight, window, cx| this.select_to(this.after(this.cursor()), window, cx)))
-            .on_action(cx.listener(|this, _: &SelectUp, window, cx| this.select_to(this.beside(-1.), window, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, window, cx| this.select_to(this.beside(1.), window, cx)))
-            .on_action(cx.listener(|this, _: &Home, window, cx| this.move_to(this.line_edge(false), window, cx)))
-            .on_action(cx.listener(|this, _: &End, window, cx| this.move_to(this.line_edge(true), window, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
                 this.move_to(0, window, cx);
                 this.select_to(this.text.len(), window, cx)
             }))
             .on_action(cx.listener(|this, _: &Paste, window, cx| {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    this.replace(None, &text.replace("\r\n", "\n"), window, cx);
+                    this.replace(None, &text.replace("\r\n", "\n"), Edit::Whole, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(cx)))
             .on_action(cx.listener(|this, _: &Cut, window, cx| {
                 this.copy(cx);
                 if !this.selection.is_empty() {
-                    this.replace(None, "", window, cx);
+                    this.replace(None, "", Edit::Whole, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &Newline, window, cx| this.replace(None, "\n", window, cx)))
+            .on_action(cx.listener(|this, _: &Newline, window, cx| this.replace(None, "\n", Edit::Typed, window, cx)))
             .on_action(cx.listener(|_, _: &Submit, _, cx| cx.emit(Submitted)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.dragging = true;
+                    this.dragging = event.click_count < 2;
                     window.focus(&this.focus, cx);
                     let index = this.index_under(event.position);
-                    if event.modifiers.shift { this.select_to(index, window, cx) } else { this.move_to(index, window, cx) }
+                    if event.modifiers.shift {
+                        return this.select_to(index, window, cx);
+                    }
+                    this.move_to(index, window, cx);
+                    if event.click_count > 1 {
+                        // 두 번 누르면 낱말을, 세 번 누르면 줄을 고른다.
+                        let range = if event.click_count == 2 { word_at(&this.text, index) } else { this.line_edge(false)..this.line_edge(true) };
+                        this.move_to(range.start, window, cx);
+                        this.select_to(range.end, window, cx);
+                    }
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
@@ -510,6 +600,7 @@ impl Render for Input {
             .min_h(u(self.min_height))
             .max_h(u(self.max_height))
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .when(!self.bare, |this| {
                 this.px(u(11.))
                     .py(u(8.))
@@ -551,15 +642,127 @@ mod tests {
     fn erases_whole_characters_and_selections(cx: &mut TestAppContext) {
         with_input(cx, |input, window, cx| {
             input.set_text("a👨‍👩‍👧한", window, cx);
-            input.erase(input.before(input.cursor()), window, cx);
-            input.erase(input.before(input.cursor()), window, cx);
+            input.erase(To::Left, window, cx);
+            input.erase(To::Left, window, cx);
             assert_eq!(input.text(), "a");
             input.set_text("one two", window, cx);
             input.move_to(3, window, cx);
             input.select_to(0, window, cx);
             assert_eq!((input.selection.clone(), input.cursor()), (0..3, 0));
-            input.erase(0, window, cx);
+            input.erase(To::Start, window, cx);
             assert_eq!(input.text(), " two");
+        });
+    }
+
+    #[gpui::test]
+    fn undoes_typing_word_by_word(cx: &mut TestAppContext) {
+        with_input(cx, |input, window, cx| {
+            let undo = |input: &mut Input, window: &mut Window, cx: &mut Context<Input>| {
+                let change = input.history.undo();
+                input.step(change, window, cx);
+            };
+            let redo = |input: &mut Input, window: &mut Window, cx: &mut Context<Input>| {
+                let change = input.history.redo();
+                input.step(change, window, cx);
+            };
+            for ch in "one two".chars() {
+                input.replace_text_in_range(None, &ch.to_string(), window, cx);
+            }
+            input.erase(To::Left, window, cx);
+            input.erase(To::Left, window, cx);
+            assert_eq!(input.text(), "one t");
+            undo(input, window, cx);
+            assert_eq!((input.text(), input.selection.clone()), ("one two", 7..7));
+            undo(input, window, cx);
+            assert_eq!(input.text(), "one ");
+            redo(input, window, cx);
+            assert_eq!((input.text(), input.selection.clone()), ("one two", 7..7));
+            // 고른 것을 덮어썼으면 고른 채로 돌아온다. 새로 고치면 다시 하기는 없다.
+            input.move_to(0, window, cx);
+            input.select_to(3, window, cx);
+            input.replace_text_in_range(None, "1", window, cx);
+            assert_eq!(input.text(), "1 two");
+            undo(input, window, cx);
+            assert_eq!((input.text(), input.selection.clone()), ("one two", 0..3));
+            input.erase(To::Left, window, cx);
+            redo(input, window, cx);
+            assert_eq!(input.text(), " two");
+            // 고른 답으로 바꾼 것은 되돌리고, 새로 채운 칸은 되돌리지 않는다.
+            input.rewrite("답", window, cx);
+            undo(input, window, cx);
+            assert_eq!(input.text(), " two");
+            input.set_text("", window, cx);
+            undo(input, window, cx);
+            assert_eq!(input.text(), "");
+        });
+    }
+
+    #[gpui::test]
+    fn undoes_composed_hangul_as_written(cx: &mut TestAppContext) {
+        with_input(cx, |input, window, cx| {
+            let compose = |input: &mut Input, steps: &[&str], window: &mut Window, cx: &mut Context<Input>| {
+                for typed in steps {
+                    input.replace_and_mark_text_in_range(None, typed, Some(1..1), window, cx);
+                }
+            };
+            let commit = |input: &mut Input, typed: &str, window: &mut Window, cx: &mut Context<Input>| input.replace_text_in_range(None, typed, window, cx);
+            let undo = |input: &mut Input, window: &mut Window, cx: &mut Context<Input>| {
+                let change = input.history.undo();
+                input.step(change, window, cx);
+            };
+            // "한글 써" 에서 "써"는 아직 조합 중이다.
+            compose(input, &["ㅎ", "하", "한"], window, cx);
+            commit(input, "한", window, cx);
+            compose(input, &["ㄱ", "그", "글"], window, cx);
+            commit(input, "글", window, cx);
+            commit(input, " ", window, cx);
+            compose(input, &["ㅆ", "써"], window, cx);
+            assert_eq!(input.text(), "한글 써");
+            undo(input, window, cx);
+            assert_eq!((input.text(), input.marked.clone(), input.selection.clone()), ("한글 ", None, 7..7));
+            // 다시 한 글자는 조합 중이 아니라, 그 뒤에 이어 쓴다.
+            let change = input.history.redo();
+            input.step(change, window, cx);
+            compose(input, &["ㅂ"], window, cx);
+            assert_eq!(input.text(), "한글 써ㅂ");
+            undo(input, window, cx);
+            undo(input, window, cx);
+            undo(input, window, cx);
+            assert_eq!(input.text(), "");
+            // 조합하다 그만둔 것은 한 걸음이 아니다.
+            commit(input, "가", window, cx);
+            input.move_to(0, window, cx);
+            compose(input, &["ㄴ", ""], window, cx);
+            undo(input, window, cx);
+            assert_eq!(input.text(), "");
+        });
+    }
+
+    #[gpui::test]
+    fn moves_and_erases_by_word_and_line(cx: &mut TestAppContext) {
+        with_input(cx, |input, window, cx| {
+            input.set_text("쿠폰을 고쳐줘. now\nlast line", window, cx);
+            let at = |input: &Input| input.text()[..input.cursor()].to_string();
+            let mut go = |input: &mut Input, to: To| {
+                input.go(to, window, cx);
+                at(input)
+            };
+            assert_eq!(go(input, To::Start), "");
+            assert_eq!(go(input, To::WordRight), "쿠폰을");
+            assert_eq!(go(input, To::WordRight), "쿠폰을 고쳐줘");
+            assert_eq!(go(input, To::LineEnd), "쿠폰을 고쳐줘. now");
+            assert_eq!(go(input, To::WordLeft), "쿠폰을 고쳐줘. ");
+            assert_eq!(go(input, To::WordLeft), "쿠폰을 ");
+            assert_eq!(go(input, To::End), "쿠폰을 고쳐줘. now\nlast line");
+            input.erase(To::WordLeft, window, cx);
+            assert_eq!(input.text(), "쿠폰을 고쳐줘. now\nlast ");
+            input.erase(To::LineStart, window, cx);
+            assert_eq!(input.text(), "쿠폰을 고쳐줘. now\n");
+            input.erase(To::LineStart, window, cx);
+            assert_eq!(input.text(), "쿠폰을 고쳐줘. now");
+            input.select_to(input.place(To::WordLeft), window, cx);
+            input.erase(To::WordLeft, window, cx);
+            assert_eq!(input.text(), "쿠폰을 고쳐줘. ");
         });
     }
 }

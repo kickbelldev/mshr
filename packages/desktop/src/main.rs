@@ -25,6 +25,7 @@ mod graph;
 mod input;
 mod notes;
 mod parts;
+mod pick;
 mod project;
 mod said;
 mod scene;
@@ -32,6 +33,7 @@ mod skills;
 mod tabs;
 mod task;
 mod theme;
+mod undo;
 mod works;
 
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
@@ -50,6 +52,15 @@ fn menus() -> Vec<Menu> {
     let mut menus = vec![
         Menu::new("mshr").items([MenuItem::action(say!("Quit mshr"), Quit)]),
         Menu::new(say!("File")).items([MenuItem::action(say!("New Request"), NewRequest)]),
+        Menu::new(say!("Edit")).items([
+            MenuItem::action(say!("Undo"), input::Undo),
+            MenuItem::action(say!("Redo"), input::Redo),
+            MenuItem::separator(),
+            MenuItem::action(say!("Cut"), input::Cut),
+            MenuItem::action(say!("Copy"), input::Copy),
+            MenuItem::action(say!("Paste"), input::Paste),
+            MenuItem::action(say!("Select All"), input::SelectAll),
+        ]),
         Menu::new(say!("View")).items([
             MenuItem::action(say!("Map"), ShowMap),
             MenuItem::action(say!("Code"), ShowCode),
@@ -85,6 +96,7 @@ fn main() {
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_app_identity("dev.mshr.desktop", "mshr");
         input::bind_keys(cx);
+        pick::init(cx);
         cx.bind_keys([
             KeyBinding::new(chord!("q"), Quit, None),
             KeyBinding::new(chord!("w"), CloseWindow, None),
@@ -100,6 +112,7 @@ fn main() {
             KeyBinding::new(chord!("0"), ResetZoom, None),
             KeyBinding::new(chord!("9"), FitGraph, None),
             KeyBinding::new("escape", Dismiss, None),
+            KeyBinding::new(chord!("c"), input::Copy, Some("Desk")),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
         if let Some(path) = bridge::notices() {

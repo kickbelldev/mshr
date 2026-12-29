@@ -3,11 +3,11 @@
 use std::{cell::RefCell, collections::HashMap, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, App, BoxShadow, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, InteractiveText, Rems, Rgba, SharedString, Stateful, StyledText,
-    TimedTransformation, Transformation, UnderlineStyle, Window, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
+    AnyElement, BoxShadow, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
 };
 
 use crate::{
+    pick::{self, Text},
     scene::{Block, BlockKind, Mark, Row, Tone},
     theme::{MONO, Theme, loud, mix},
 };
@@ -243,7 +243,7 @@ pub fn lifted() -> Vec<BoxShadow> {
     vec![shadow(1., 2., 0.05), shadow(8., 24., 0.07)]
 }
 
-/// 서식 있는 글. id는 링크를 누를 수 있게 하려고 받는다.
+/// 서식 있는 글. id는 고른 곳과 누른 링크를 찾는 이름이라 화면에서 하나뿐이어야 한다.
 pub fn blocks(id: impl Into<SharedString>, blocks: &[Block], theme: &Theme) -> Div {
     let id = id.into();
     let mut column = div().flex().flex_col().min_w_0().gap(u(6.));
@@ -265,10 +265,10 @@ pub fn blocks(id: impl Into<SharedString>, blocks: &[Block], theme: &Theme) -> D
     column
 }
 
-fn runs(id: SharedString, block: &Block, theme: &Theme) -> AnyElement {
+fn runs(id: SharedString, block: &Block, theme: &Theme) -> Text {
     let mut text = String::new();
     let mut highlights = vec![];
-    let (mut ranges, mut links) = (vec![], vec![]);
+    let mut links = vec![];
     for run in &block.runs {
         let range = text.len()..text.len() + run.text.len();
         text.push_str(&run.text);
@@ -282,17 +282,15 @@ fn runs(id: SharedString, block: &Block, theme: &Theme) -> AnyElement {
         // 브라우저로 여는 것은 웹 주소뿐이다. 글에 적힌 다른 주소(file: 등)는 글자로만 보인다.
         if let Some(link) = run.link.as_ref().filter(|link| link.starts_with("https://") || link.starts_with("http://")) {
             style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.muted.into()), wavy: false });
-            ranges.push(range.clone());
-            links.push(link.clone());
+            links.push((range.clone(), link.clone()));
         }
         if style != HighlightStyle::default() && !range.is_empty() {
             highlights.push((range, style));
         }
     }
-    let styled = StyledText::new(text).with_highlights(highlights);
-    if links.is_empty() {
-        return styled.into_any_element();
+    let text = pick::text(id, text).highlights(highlights).links(links);
+    match block.kind {
+        BlockKind::Item => text.item(format!("{}{} ", "  ".repeat(block.depth), block.mark.as_deref().unwrap_or("-"))),
+        _ => text,
     }
-    InteractiveText::new(id, styled).on_click(ranges, move |index, _: &mut Window, cx: &mut App| cx.open_url(&links[index])).into_any_element()
 }
-

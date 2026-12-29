@@ -3,7 +3,7 @@
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
 use gpui::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FontWeight, ListHorizontalSizingBehavior, Point, ScrollHandle, ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, div,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Div, FontWeight, ListHorizontalSizingBehavior, Point, ScrollHandle, ScrollStrategy, SharedString, UniformListScrollHandle, Window, div,
     prelude::*, px, uniform_list,
 };
 
@@ -11,6 +11,7 @@ use crate::{
     app::{Desk, Hint},
     code::counts,
     parts::{CHEVRON, CLOSE, COPY, NEXT, blocks, button, floating, icon, mark, plain, primary, row, state},
+    pick::{self, Key},
     scene::{Command, Detail, Doing, DoingState, Drawer, LogLine, LogLook, StepShown, TaskNow, Tone, Touched, View},
     theme::{MONO, Theme, mix},
 };
@@ -61,7 +62,10 @@ impl Desk {
             self.sight = Sight::default();
             self.sight.follow([live; 2]);
         } else if live {
-            self.sight.follow(self.sight.at_end());
+            // 글을 고르는 동안에는 마우스 밑에서 움직이지 않게 한다.
+            if !pick::picking(cx) {
+                self.sight.follow(self.sight.at_end());
+            }
             self.sight.asked = false;
         }
         self.task = task;
@@ -135,12 +139,13 @@ impl Desk {
     /// 로그 전체. 길어도 보이는 줄만 그린다.
     fn log(&self, view: &View, log: Arc<Vec<LogLine>>, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let widest = log.iter().enumerate().max_by_key(|(_, line)| line.text.len()).map(|(i, _)| i);
-        let (shown, colors) = (log.clone(), *theme);
-        let lines = uniform_list("log", log.len(), move |range: Range<usize>, _, _| range.filter_map(|i| shown.get(i)).map(|line| log_line(line, &colors).whitespace_nowrap().px(px(PAD))).collect::<Vec<_>>())
+        let (lines_of, colors) = (log.clone(), *theme);
+        let lines = uniform_list("log", log.len(), move |range: Range<usize>, _, _| range.filter_map(|i| Some((i, lines_of.get(i)?))).map(|(i, line)| log_line(Key::Line(i), line, &colors).whitespace_nowrap().px(px(PAD))).collect::<Vec<_>>())
             .track_scroll(&self.sight.log)
             .with_width_from_item(widest)
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .size_full();
+        let lines = pick::area("log", self.sight.log.0.borrow().base_handle.clone(), &self.focus, lines).log(log.clone());
         let copy = plain("copy", COPY, theme).tooltip(|_, cx| Hint::view(say!("Copy the log"), cx)).on_click(cx.listener(move |_, _, _, cx| {
             let text = log.iter().map(|line| line.text.as_ref()).collect::<Vec<_>>().join("\n");
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -156,12 +161,12 @@ impl Desk {
             .child(div().absolute().top(px(8.)).right(px(10.)).rounded(px(7.)).bg(theme.panel).child(copy))
     }
 
-    fn overview(&self, detail: &Detail, task: Option<&TaskNow>, view: Option<&View>, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn overview(&self, detail: &Detail, task: Option<&TaskNow>, view: Option<&View>, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let top = detail.top.iter().enumerate().map(|(i, top)| {
             blocks(format!("top/{i}"), &top.blocks, theme).when(top.error, |this| this.px(px(12.)).py(px(10.)).rounded(px(8.)).bg(mix(theme.fail, 0.08, theme.panel)))
         });
         let files = task.map_or(&[][..], |task| &task.files);
-        div()
+        let page = div()
             .id("task")
             .track_scroll(&self.sight.scroll)
             .flex()
@@ -194,7 +199,8 @@ impl Desk {
                     .pb(px(6.))
                     .when(!files.is_empty(), |this| this.child(self.files(files, theme, cx)))
                     .children(detail.folds.iter().map(|fold| self.fold(fold, theme, cx))),
-            )
+            );
+        pick::area("task", self.sight.scroll.clone(), &self.focus, page)
     }
 
     fn seen(&self, view: &View, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -207,8 +213,8 @@ impl Desk {
                 .flex()
                 .flex_col()
                 .gap(px(3.))
-                .child(div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).line_clamp(4).child(title))
-                .children(view.about.clone().map(|about| div().font_family(MONO).text_size(px(11.5)).text_color(theme.muted).line_clamp(2).child(about)))
+                .child(div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).line_clamp(4).child(pick::text("title", title)))
+                .children(view.about.clone().map(|about| div().font_family(MONO).text_size(px(11.5)).text_color(theme.muted).line_clamp(2).child(pick::text("about", about))))
         });
         div()
             .flex()
@@ -216,7 +222,7 @@ impl Desk {
             .gap(px(12.))
             .children(view.note.clone().map(|note| div().text_color(theme.muted).child(note)))
             .children(title)
-            .children(view.excerpt.as_ref().map(|lines| printed(lines, theme)))
+            .children(view.excerpt.as_ref().map(|lines| printed("excerpt", lines, theme)))
             .when(view.steps.as_ref().is_some_and(|steps| !steps.is_empty()), |this| this.child(div().flex().flex_col().gap(px(2.)).children(steps)))
     }
 
@@ -224,7 +230,7 @@ impl Desk {
     fn doing(&self, doing: &Doing, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let open = !doing.lines.is_empty() && doing.open != self.sight.turned.contains(&doing.id);
         let busy = doing.state == DoingState::Open;
-        let (id, hover) = (doing.id.clone(), theme.sunken);
+        let (id, name, hover) = (doing.id.clone(), format!("lines/{}", doing.id), theme.sunken);
         let line = div()
             .id(SharedString::from(format!("did/{id}")))
             .flex()
@@ -247,7 +253,7 @@ impl Desk {
                     cx.notify();
                 }))
             });
-        div().flex().flex_col().child(line).when(open, |this| this.child(printed(&doing.lines, theme).ml(px(24.)).mt(px(4.)).mb(px(8.))))
+        div().flex().flex_col().child(line).when(open, |this| this.child(printed(&name, &doing.lines, theme).ml(px(24.)).mt(px(4.)).mb(px(8.))))
     }
 
     fn mend(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -347,7 +353,7 @@ impl Desk {
 }
 
 /// 로그나 바뀐 줄 몇 개. 긴 줄은 다음 줄로 넘긴다.
-fn printed(lines: &[LogLine], theme: &Theme) -> Div {
+fn printed(id: &str, lines: &[LogLine], theme: &Theme) -> Div {
     div()
         .flex()
         .flex_col()
@@ -359,18 +365,22 @@ fn printed(lines: &[LogLine], theme: &Theme) -> Div {
         .overflow_hidden()
         .font_family(MONO)
         .text_size(px(11.5))
-        .children(lines.iter().map(|line| log_line(line, theme).px(px(12.))))
+        .children(lines.iter().enumerate().map(|(i, line)| log_line(format!("{id}/{i}").into(), line, theme).px(px(12.))))
 }
 
-fn log_line(line: &LogLine, theme: &Theme) -> Div {
+/// 화면에 보이는 한 줄과, 거기서 앞에 붙인 글자의 수.
+pub fn shown(line: &LogLine) -> (SharedString, usize) {
     let sign = match line.look {
         Some(LogLook::Added) => "+ ",
         Some(LogLook::Removed) => "- ",
-        _ => "",
+        _ => return (line.text.clone(), 0),
     };
-    // 빈 줄도 한 줄만큼 자리를 차지한다.
-    let text = if line.text.is_empty() && sign.is_empty() { " ".into() } else if sign.is_empty() { line.text.clone() } else { format!("{sign}{}", line.text).into() };
-    let text = div().line_height(px(LINE)).min_h(px(LINE)).child(text);
+    (format!("{sign}{}", line.text).into(), sign.len())
+}
+
+fn log_line(key: Key, line: &LogLine, theme: &Theme) -> Div {
+    let (text, sign) = shown(line);
+    let text = div().line_height(px(LINE)).min_h(px(LINE)).child(pick::text(key, text).line(sign));
     match line.look {
         Some(LogLook::Error) => text.bg(mix(theme.fail, 0.09, theme.panel)).text_color(theme.fail),
         Some(LogLook::Added) => text.bg(mix(theme.tone(Tone::Done), 0.1, theme.panel)),
