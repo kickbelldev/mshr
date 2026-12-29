@@ -23,6 +23,8 @@ interface LeadFile {
   later?: string[];
   /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
   review?: boolean;
+  /** 앱 밖에서 하던 일을 이어받았다. taken: 사용자가 먼저 하던 에이전트의 몫까지 가져오라고 했다. */
+  joined?: "left" | "taken";
   /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더마다의 내용(changes.ts의 treesOf). 도는 동안에는 end가 없다. */
   base?: Trees;
   end?: Trees;
@@ -48,7 +50,23 @@ const TURN = "mshr.turn";
 /** 목록에 두는 작업 수. 오래된 것부터 뺀다. */
 export const WORKS_MAX = 200;
 
-const opening = ({ id, text, folders, review }: Record_) => `The user made this request in the mshr desktop app:
+const APP_ONLY = `- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+`;
+
+/** 앱 밖에서 하던 일을 이어받을 때. 무엇을 할지는 사용자의 말(followUp)이 뒤에 붙는다. */
+const joining = ({ joined }: Record_) => `The user opened work that is already under way in the mshr desktop app, and wants you to lead it from here.
+
+It is an msh (mshr) task graph that another agent, or the user in a terminal, started in this folder. You cannot see that conversation. The graph holds what was planned, done and decided.
+- Run \`msh skill\` first and follow it. Then run \`msh resume\` and \`msh status\` to see what is done and what is left.
+- msh already points at this graph. Do not pass -g or -C.
+- This folder may hold unfinished changes from that work or from the user. Look at them before you edit, and do not undo them.
+${joined === "taken" ? `- The user says the earlier agent no longer works on this. If steps are still held by it, put them back with \`msh release <id>\` and do them again.
+` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
+`}${APP_ONLY}`;
+
+const opening = (record: Record_) => (record.joined ? joining(record) : first(record));
+
+const first = ({ id, text, folders, review }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
@@ -57,8 +75,7 @@ ${text.trim()}
 Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
 - msh already points at this request's own graph. Do not pass -g or -C.
-${folders.length > 1 ? spanning(folders) : ""}- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
-${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
+${folders.length > 1 ? spanning(folders) : ""}${APP_ONLY}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
 
 /** 여러 저장소나 폴더에 걸친 일. */
 const spanning = ([first, ...rest]: string[]) => `- This work may span these folders:
@@ -221,8 +238,8 @@ export class Requests {
   }
 
   /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
-  private save({ id, agent, session, process, later, review, base, end }: Record_): void {
-    replaceFile(this.file(id, "json"), JSON.stringify({ agent, session, process, later, review, base, end } satisfies LeadFile, null, 1) + "\n");
+  private save({ id, agent, session, process, later, review, joined, base, end }: Record_): void {
+    replaceFile(this.file(id, "json"), JSON.stringify({ agent, session, process, later, review, joined, base, end } satisfies LeadFile, null, 1) + "\n");
   }
 
   private log(record: Record_): Log {
@@ -270,6 +287,21 @@ export class Requests {
     const record: Record_ = { ...work, agent, session: randomUUID(), ...(review ? { review } : {}), base };
     await this.launch(record, opening(record), { said: text });
     return this.lead(record);
+  }
+
+  /** 앱 밖에서 하던 일에 리드를 붙인다. 고치던 파일이 거기 있으므로 원래 돌던 폴더에서 이어 한다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
+  async join(work: Work, { agent, text, taken }: { agent: AgentName; text: string; taken: boolean }): Promise<void> {
+    if (this.record(work.id)) return this.say(work.id, text);
+    // 폴더를 읽는 동안에도 앱에서 맡긴 일로 보이고, 그새 더 쓴 말은 later에 쌓인다.
+    this.launching.add(work.id);
+    try {
+      this.save({ ...work, agent, session: randomUUID(), joined: taken ? "taken" : "left" });
+      const base = await treesOf(work.folders, await this.env);
+      const record = this.record(work.id);
+      if (record) await this.tell({ ...record, base }, [text, ...record.later ?? []]);
+    } finally {
+      this.launching.delete(work.id);
+    }
   }
 
   /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */

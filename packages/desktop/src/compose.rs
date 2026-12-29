@@ -73,9 +73,14 @@ impl Desk {
     }
 
     /// 고르지 않았으면 쓸 수 있는 첫 에이전트.
-    fn agent(&self) -> Option<SharedString> {
+    pub fn agent(&self) -> Option<SharedString> {
         let ready = |name: &SharedString| self.works.agents.iter().any(|agent| agent.ready && agent.name == *name);
         self.composer.agent.clone().filter(ready).or_else(|| self.works.agents.iter().find(|agent| agent.ready).map(|agent| agent.name.clone()))
+    }
+
+    pub fn pick_agent(&mut self, name: SharedString, cx: &mut Context<Self>) {
+        self.composer.agent = Some(name);
+        cx.notify();
     }
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,10 +181,7 @@ impl Desk {
                 .child(one.label.clone())
                 .map(|this| {
                     if one.ready {
-                        this.on_click(cx.listener(move |this, _, _, cx| {
-                            this.composer.agent = Some(name.clone());
-                            cx.notify();
-                        }))
+                        this.on_click(cx.listener(move |this, _, _, cx| this.pick_agent(name.clone(), cx)))
                     } else {
                         this.opacity(0.5).cursor_default().child(div().text_size(px(11.5)).text_color(theme.muted).child("not installed"))
                     }

@@ -56,6 +56,15 @@ describe("sceneOf", () => {
     expect(Object.values(cards(scene)).map((c) => c.look)).toEqual(["pending", "pending"]);
   });
 
+  it("offers to go on with work from outside the app, and asks first while it still runs there", () => {
+    const join = (data: MapData, l?: LeadHere) => sceneOf(data, at, look(), l).join;
+    const key = "/work/shop\0";
+    expect(join(map(working, { state: "stopped" }))).toEqual({ key });
+    const claimed = working.map((n) => ({ ...n, segments: n.segments.map((s) => ({ ...s, client: "claude-code" })) }));
+    expect(join(map(claimed, { state: "working" }))).toMatchObject({ key, held: { mark: { label: "Claude Code" }, line: "Running outside this app: 색인, 화면" } });
+    expect([join(map(working, { past: true })), join(map(working), lead())]).toEqual([undefined, undefined]);
+  });
+
   it("has only the request before there is a plan", () => {
     const scene = sceneOf(null, at, look(), lead());
     expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "", request: { line: "Planning the work", action: "stop" } });

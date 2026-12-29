@@ -37,6 +37,8 @@ type Command =
   | { do: "more"; id: string }
   | { do: "begin" }
   | { do: "say"; text: string }
+  /** 앱 밖에서 하던 일을 이어서 시킨다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
+  | { do: "join"; agent: AgentName; text: string; taken: boolean }
   | { do: "resume" }
   | { do: "stop" }
   /** 바뀐 파일 하나를 골라 본다. */
@@ -176,6 +178,14 @@ function open(place: Place) {
   refresh();
 }
 
+/** 이 자리의 작업. 앱 밖에서 만든 지도면 저장소에 그대로 두고, 그 자리를 가리키는 작업을 만든다. */
+function workAt(place: Place, project?: string): Work {
+  const known = workOf(works, place);
+  if (known) return (project && moveWork(known.id, project)) || known;
+  const run = runs.find((run) => run.cwd === place.cwd && run.graph === place.graph);
+  return saveWork({ id: newWorkId(), ...(project ? { project } : {}), folders: [place.cwd], text: run?.title ?? "", at: run ? Date.parse(run.startedAt) : Date.now(), graph: { root: place.cwd, name: place.graph } });
+}
+
 const labeled = (paths: string[]): Folder[] => projectLabels(paths).map((label, i) => ({ path: paths[i]!, label }));
 
 let listed = "";
@@ -235,20 +245,21 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   },
   remove: ({ id }) => { removeProject(id); void list(); },
   move: ({ key, project }) => {
-    const [place, to] = [placeOf(key), projects.find(({ id }) => id === project)];
+    const to = projects.find(({ id }) => id === project);
     if (!to) return;
-    let work = workOf(works, place);
-    if (work) moveWork(work.id, to.id);
-    // 터미널에서 만든 지도는 저장소에 그대로 두고, 그 자리를 가리키는 작업을 만든다.
-    else {
-      const run = runs.find((run) => run.cwd === place.cwd && run.graph === place.graph);
-      work = saveWork({ id: newWorkId(), project: to.id, folders: [place.cwd], text: run?.title ?? "", at: run ? Date.parse(run.startedAt) : Date.now(), graph: { root: place.cwd, name: place.graph } });
-    }
+    const work = workAt(placeOf(key), to.id);
     const missing = labeled(work.folders).filter(({ path }) => !to.folders.includes(path));
     void list().then(() => missing.length && send({ moved: { project: to.id, name: to.name, missing } }));
   },
   more: ({ id }) => { if (!wide.delete(id)) wide.add(id); void list(); },
   say: ({ text }) => { const lead = leadHere(); if (lead) void requests.say(lead.id, text).catch(() => {}).then(list); },
+  join: ({ agent, text, taken }) => {
+    if (!at.cwd || at.plan) return;
+    const work = workAt(at);
+    // 목록에 바로 앱의 일로 보이게, 띄우는 동안 한 번 읽고 띄운 뒤에 다시 읽는다.
+    const done = requests.join(work, { agent, text, taken }).catch(() => {});
+    void list().then(() => done).then(list);
+  },
   begin: () => { const lead = leadHere(); if (lead) void requests.begin(lead.id).catch(() => {}).then(list); },
   resume: () => { const lead = leadHere(); if (lead) void requests.wake(lead.id, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list); },
   stop: () => { const lead = leadHere(); if (lead) requests.stop(lead.id); setTimeout(list, 500); },

@@ -88,6 +88,8 @@ export interface Scene {
   home?: Home;
   /** 앱에서 맡긴 일이면 그 요청과 리드. 계획이 생기기 전에는 이것만 보인다. */
   request?: Request;
+  /** 앱 밖에서 하던 일이면 여기서 이어 할 길. 지난 실행이면 없다. */
+  join?: Join;
   /** 보고 있는 계획. 바뀌면 앱은 스크롤을 처음으로 되돌린다. */
   plan: string;
   map?: {
@@ -119,6 +121,16 @@ function rowOf(n: Task, now: number): Row {
 }
 
 const written = (n: MapNode, text: string) => (n.kind === "run" ? plain(text) : blocksOf(text));
+
+/** 앱 밖에서 하던 일. 여기서 말을 쓰면 리드를 붙여 이어 한다. held: 다른 곳에서 아직 돌고 있어 먼저 가져오겠다고 해야 한다. */
+interface Join { key: string; held?: { mark: Mark; line: string } }
+function joinOf(source: MapData, key: string): Join | undefined {
+  if (source.past) return undefined;
+  if (source.state !== "working") return { key };
+  const busy = source.nodes.filter((n) => n.phase === "working");
+  const provider = busy.map((n) => providerOf(agentOf(n))).find(Boolean);
+  return { key, held: { mark: provider ? { logo: provider.logo, label: provider.label } : { icon: icons.agent, label: "Agent" }, line: oneLine(`Running outside this app: ${busy.map((n) => n.title ?? n.id).join(", ")}`) } };
+}
 
 /** 보고 있는 일의 리드. */
 export interface LeadHere extends Lead { halt?: Halt; run?: RunState }
@@ -171,6 +183,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   const head = {
     title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
     home, message: controls.message, request: lead && requestOf(lead, tasks),
+    join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
   };
   if (!source) return { ...head, caption: "" };

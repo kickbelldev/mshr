@@ -310,6 +310,20 @@ pub struct Request {
     pub action: Option<LeadAction>,
 }
 
+/// 앱 밖에서 하던 일. 여기서 말을 쓰면 앱이 리드를 붙여 이어 한다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Join {
+    pub key: SharedString,
+    /// 다른 곳에서 아직 돌고 있다. 가져오겠다고 한 뒤에만 말을 쓸 수 있다.
+    pub held: Option<Held>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Held {
+    pub mark: Mark,
+    pub line: SharedString,
+}
+
 /// 보고 있는 일이 속한 곳. 프로젝트가 없으면 폴더 이름이다.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Home {
@@ -324,6 +338,7 @@ pub struct Scene {
     pub message: Option<SharedString>,
     pub caption: SharedString,
     pub request: Option<Request>,
+    pub join: Option<Join>,
     pub plan: SharedString,
     pub map: Option<Map>,
 }
@@ -543,6 +558,8 @@ pub enum Command {
     More { id: SharedString },
     Begin,
     Say { text: String },
+    /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
+    Join { agent: SharedString, text: String, taken: bool },
     Resume,
     Stop,
     Read { path: SharedString },

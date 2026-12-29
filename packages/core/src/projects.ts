@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
-import { join, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { replaceFile } from "./atomic-file.js";
 import { stateHome } from "./state-home.js";
@@ -70,14 +70,28 @@ export function removeProject(id: string): void {
   }
 }
 
-/** 폴더 path에서 하는 일이 속한 프로젝트. 바로 그 폴더를 등록한 것부터 온다. */
+/** path가 저장소의 연결된 worktree 안이면, 그 저장소의 본 폴더에서 같은 자리. 본 폴더이거나 저장소가 아니면 undefined. */
+function inMainCheckout(path: string): string | undefined {
+  for (let dir = path; ; dir = dirname(dir)) {
+    try {
+      // 연결된 worktree의 .git은 폴더가 아니라 "gitdir: <본 폴더>/.git/worktrees/<이름>"이라고 적힌 파일이다.
+      const git = resolve(dir, readFileSync(join(dir, ".git"), "utf8").replace(/^gitdir:\s*/, "").trim());
+      return dirname(git).endsWith(join(sep, ".git", "worktrees")) ? physical(join(dirname(dirname(dirname(git))), relative(dir, path))) : undefined;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EISDIR" || dirname(dir) === dir) return undefined;
+    }
+  }
+}
+
+/** 폴더 path에서 하는 일이 속한 프로젝트. 바로 그 폴더를 등록한 것부터 오고, 같은 저장소의 다른 worktree를 등록한 것이 마지막에 온다. */
 export function projectsOf(path: string, projects: Project[] = listProjects()): Project[] {
-  const at = physical(path);
-  const near = [
+  const here = physical(path);
+  const main = inMainCheckout(here);
+  const near = (main && main !== here ? [here, main] : [here]).flatMap((at) => [
     (folder: string) => at === folder,
     // 하위 폴더를 등록했어도 그래프는 그 위의 .mshr/에 있을 수 있다.
     (folder: string) => at === projectRoot(folder),
     (folder: string) => at.startsWith(folder.endsWith(sep) ? folder : folder + sep),
-  ];
+  ]);
   return [...new Set(near.flatMap((fits) => projects.filter((project) => project.folders.some(fits))))];
 }

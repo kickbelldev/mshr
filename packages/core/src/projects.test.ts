@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,4 +52,22 @@ it("finds every project a folder belongs to, the closest first", () => {
   mkdirSync(join(mono, ".mshr"));
   expect(names(mono)).toEqual(["wide", "narrow"]);
   expect([wide.id, narrow.id].every((id) => /^[a-z0-9-]+$/.test(id))).toBe(true);
+});
+
+it("counts another worktree of a registered repository as the same project", () => {
+  const [repo, away] = [folder("repo"), join(dir, "away")];
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: repo, stdio: "pipe" });
+  mkdirSync(join(repo, "packages/app"), { recursive: true });
+  writeFileSync(join(repo, "packages/app/a.txt"), "a\n");
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "one");
+  git("worktree", "add", "-q", "--detach", away);
+  const names = (path: string) => projectsOf(path).map((p) => p.name);
+  expect(names(away)).toEqual([]);
+  saveProject({ name: "app", folders: [join(repo, "packages/app")] });
+  saveProject({ name: "repo", folders: [repo] });
+  expect([names(away), names(join(away, "packages/app"))]).toEqual([["repo"], ["app", "repo"]]);
+  saveProject({ name: "away", folders: [away] });
+  expect(names(away)).toEqual(["away", "repo"]);
 });

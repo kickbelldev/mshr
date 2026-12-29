@@ -20,7 +20,7 @@ use crate::{
     panel,
     parts::{STOP, button, plain},
     project::Editor,
-    scene::{Ask, AskKind, Changes, Command, Map, Moved, Output, Replied, ReplyKind, Scene, Tone, Works},
+    scene::{Ask, AskKind, Changes, Command, Join, LeadAction, Map, Moved, Output, Replied, ReplyKind, Scene, Tone, Works},
     theme::{SANS, Theme, mix},
     works::{self, Moving},
 };
@@ -54,6 +54,8 @@ pub struct Desk {
     pub menu: Option<Moving>,
     pub moved: Option<Moved>,
     pub chats: HashMap<SharedString, Entity<Input>>,
+    /// 다른 곳에서 아직 도는데도 가져오기로 한 일
+    pub taking: Option<SharedString>,
     /// 오간 말을 펼쳐 보고 있는가.
     talking: bool,
     pub talk_scroll: ScrollHandle,
@@ -98,6 +100,7 @@ impl Desk {
             menu: None,
             moved: None,
             chats: HashMap::new(),
+            taking: None,
             talking: false,
             talk_scroll: ScrollHandle::new(),
             changes: None,
@@ -187,11 +190,16 @@ impl Desk {
             self.measured.clear();
             self.note = None;
             self.talking = false;
+            self.taking = None;
             // 답할 것이 있으면 그 카드부터 보인다.
             self.reveal = scene.map.as_ref().and_then(|map| map.asks.iter().find_map(|ask| ask.id.clone()));
         }
         if let Some(request) = &scene.request {
-            self.open_chat(request, window, cx);
+            let hint = if request.action == Some(LeadAction::Begin) { "Say what to change in the plan" } else { "Ask for a change, or add something" };
+            self.open_chat(&request.key, hint, window, cx);
+        }
+        if let Some(join) = &scene.join {
+            self.open_chat(&join.key, "Continue this work here", window, cx);
         }
         window.set_window_title(&format!("{} · mshr", scene.title));
         let asks = scene.map.as_ref().map_or(&[][..], |map| &map.asks);
@@ -224,6 +232,11 @@ impl Desk {
         }
         self.scene = Some(scene);
         cx.notify();
+    }
+
+    /// 이 열쇠의 일을 앱 밖에서 하다가 여기서 이어 하려는 참인가.
+    pub fn joining(&self, key: &SharedString) -> Option<&Join> {
+        self.scene.as_ref()?.join.as_ref().filter(|join| join.key == *key)
     }
 
     fn draft(&self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) -> Draft {
@@ -411,8 +424,8 @@ impl Desk {
             let code = code(self, [0., self.dock_height + dock::GAP], cx);
             self.changes = changes;
             return main.child(div().relative().flex_1().min_h_0().map(|this| match request {
-                Some(request) if code.is_some() => this.children(code).children(self.dock(None, Some(request), theme, cx)),
-                Some(request) => this.child(self.request_page(request, theme, cx)).children(self.dock(None, Some(request), theme, cx)),
+                Some(request) if code.is_some() => this.children(code).children(self.dock(None, Some(request), None, theme, cx)),
+                Some(request) => this.child(self.request_page(request, theme, cx)).children(self.dock(None, Some(request), None, theme, cx)),
                 None => this.child(blank(scene.message.clone().unwrap_or_else(|| "No graph yet.".into()))),
             }));
         };
@@ -421,8 +434,8 @@ impl Desk {
             None if self.talking => Some(self.panel("Messages".into(), self.talk(request, &map.messages, theme, cx), theme, cx).into_any_element()),
             None => None,
         };
-        let dock = self.dock(Some(map), request, theme, cx);
-        let below = if request.is_some() || map.loose_asks().next().is_some() { self.dock_height + dock::GAP } else { 0. };
+        let dock = self.dock(Some(map), request, scene.join.as_ref(), theme, cx);
+        let below = if request.is_some() || scene.join.is_some() || map.loose_asks().next().is_some() { self.dock_height + dock::GAP } else { 0. };
         // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
         let code = code(self, [covered, below], cx);
         self.changes = changes;
@@ -449,18 +462,18 @@ impl Desk {
 }
 
 /// 단추 위에 잠시 뜨는 설명.
-pub struct Hint(&'static str);
+pub struct Hint(SharedString);
 
 impl Hint {
-    pub fn view(text: &'static str, cx: &mut gpui::App) -> gpui::AnyView {
-        cx.new(|_| Self(text)).into()
+    pub fn view(text: impl Into<SharedString>, cx: &mut gpui::App) -> gpui::AnyView {
+        cx.new(|_| Self(text.into())).into()
     }
 }
 
 impl Render for Hint {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window.appearance());
-        div().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(theme.ink).text_color(theme.panel).font_family(SANS).text_size(px(12.)).child(self.0)
+        div().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(theme.ink).text_color(theme.panel).font_family(SANS).text_size(px(12.)).child(self.0.clone())
     }
 }
 

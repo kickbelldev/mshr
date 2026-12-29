@@ -144,6 +144,39 @@ describe("Requests", () => {
     expect(requests.list()).toEqual([]);
   });
 
+  it("leads work that began outside the app, where it was", async () => {
+    execFileSync("git", ["init", "-q"], { cwd });
+    writeFileSync(join(cwd, "half.txt"), "하다 만 것");
+    const work = saveWork({ id: "20261229100000-abcd", folders: [cwd], text: "", at: 1, graph: { root: cwd, name: "coupon" } });
+    const joined = requests.join(work, { agent: "claude", text: "마저 해 줘", taken: false });
+    // 폴더를 읽는 동안에 더 쓴 말도 첫 차례에 함께 간다.
+    expect(lead()).toMatchObject({ id: work.id, state: "working" });
+    await requests.say(work.id, "테스트도");
+    await joined;
+    await begun(1);
+    const { prompt, graph, argv } = turn(1);
+    expect([graph, argv.includes("--session-id")]).toEqual(["coupon", true]);
+    for (const text of ["msh resume", "Leave a step alone", "마저 해 줘\n\n테스트도"]) expect(prompt).toContain(text);
+    expect(prompt).not.toContain("graph.yaml");
+    expect(lead().base).toHaveProperty([cwd]);
+    finish(1);
+    await settled("done");
+    expect(lead().talk).toEqual([{ mine: true, text: "마저 해 줘\n\n테스트도" }, { mine: false, text: "보고 1" }]);
+    // 다음 말은 같은 대화로 간다.
+    await requests.join(work, { agent: "claude", text: "하나 더", taken: false });
+    await begun(2);
+    expect(turn(2).argv).toContain("--resume");
+    expect(turn(2).prompt).not.toContain("msh resume");
+  });
+
+  it("takes back what the earlier agent held when the user says it is gone", async () => {
+    const work = saveWork({ id: "20261229100000-abcd", folders: [cwd], text: "", at: 1, graph: { root: cwd, name: "" } });
+    await requests.join(work, { agent: "claude", text: "이어서", taken: true });
+    await begun(1);
+    expect(turn(1).prompt).toContain("msh release <id>");
+    expect(turn(1).prompt).not.toContain("Leave a step alone");
+  });
+
   it("keeps the state for the next launch of the app", async () => {
     await start();
     expect(new Requests("/app/msh.mjs", env()).list()[0]!.state).toBe("working");
