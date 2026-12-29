@@ -1,14 +1,15 @@
 //! 작업 그래프. 자리와 문구는 다리가 정해서 오고, 여기서는 배율과 스크롤만 다룬다.
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, ScrollEvent,
-    SharedString, Stateful, Window, canvas, div, hsla, point, prelude::*, px,
+    AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
+    MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, ScrollEvent, SharedString, Size, Stateful, Window, canvas, div, point, prelude::*, px, size,
 };
 
 use crate::{
     app::Desk,
-    parts::{icon, mark, status},
-    scene::{Cell, Direction, Edge, EdgeTone, Item, Map, Row, Step, Table, Tone},
+    dock,
+    parts::{FIT, MINUS, PLUS, lifted, mark, note, plain, status, u},
+    scene::{Ask, Cell, Command, Direction, Edge, EdgeTone, Item, Map, Step, Table, Tone},
     theme::{MONO, Theme, loud, mix},
 };
 
@@ -18,6 +19,8 @@ const MIN_SCALE: f32 = 0.3;
 const MIN_AUTO_SCALE: f32 = 0.9;
 const ROW: f32 = 28.;
 const HEAD: f32 = 32.;
+/// 고른 작업과 이어지지 않은 것의 흐린 정도.
+const DIM: f32 = 0.35;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Zoom {
@@ -44,6 +47,46 @@ pub struct Pan {
     offset: Point<Pixels>,
 }
 
+/// 안의 길이(parts::u)를 배율만큼 키워 그린다.
+struct Scaled {
+    scale: f32,
+    board: AnyElement,
+}
+
+impl Scaled {
+    fn within<R>(&mut self, window: &mut Window, draw: impl FnOnce(&mut AnyElement, &mut Window) -> R) -> R {
+        let rem = window.rem_size() * self.scale;
+        window.with_rem_size(Some(rem), |window| draw(&mut self.board, window))
+    }
+}
+
+impl Element for Scaled {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        (self.within(window, |board, window| board.request_layout(window, cx)), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        self.within(window, |board, window| {
+            board.prepaint(window, cx);
+        });
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        self.within(window, |board, window| board.paint(window, cx));
+    }
+}
+
 impl Desk {
     /// 보고 있던 곳(at)이 화면의 같은 자리에 남게 배율을 바꾼다.
     pub fn zoom_to(&mut self, scale: f32, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
@@ -58,20 +101,28 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn graph(&mut self, map: &Map, room: f32, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// covered: 오른쪽과 아래에 떠 있는 것이 가리는 폭과 높이. 그만큼 더 스크롤할 수 있다.
+    pub fn graph(&mut self, map: &Map, room: f32, covered: [f32; 2], theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let scale = self.zoom.scale(map, room);
         self.scale = scale;
-        if let Some(id) = self.reveal.take() {
+        self.covered = covered;
+        if let Some(id) = self.reveal.take_if(|id| {
+            // 처음 그릴 때는 아직 창의 크기를, 물음이 있는 카드는 재기 전의 높이를 모른다. 알 때까지 미룬다.
+            let ask = map.asks.iter().find(|ask| ask.id.as_ref() == Some(id) && map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key)));
+            !self.scroll.bounds().is_empty() && covered[1] != dock::GAP && ask.is_none_or(|ask| self.measured.contains(&ask.key))
+        }) {
             self.show(map, &id, scale);
         }
-        let look = Look { theme: *theme, scale };
         let board = div()
             .relative()
             .flex_none()
-            .w(px(map.width * scale))
-            .h(px(map.height * scale))
-            .child(edges(map.edges.clone(), look))
-            .children(map.cells.iter().map(|cell| self.cell(cell, look, cx)));
+            .w(u(map.width))
+            .h(u(map.height))
+            .text_size(u(13.))
+            .line_height(u(18.))
+            .child(edges(map.edges.clone(), *theme, scale))
+            .children(map.cells.iter().map(|cell| self.cell(map, cell, theme, cx)));
+        let board = div().flex_none().child(Scaled { scale, board: board.into_any_element() });
         div()
             .id("graph")
             .size_full()
@@ -107,9 +158,17 @@ impl Desk {
                     .flex()
                     .min_w_full()
                     .min_h_full()
-                    .items_start()
-                    // 남는 자리는 여백이 나눠 갖는다. 가운데 맞춤(justify_center)은 넘치는 그래프의 왼쪽을 스크롤할 수 없게 자른다.
-                    .child(if map.direction == Direction::Right { board.m_auto() } else { board.mx_auto() }),
+                    .pb(px(covered[1]))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .min_w_full()
+                            .items_start()
+                            // 남는 자리는 여백이 나눠 갖는다. 가운데 맞춤(justify_center)은 넘치는 그래프의 왼쪽을 스크롤할 수 없게 자른다.
+                            .child(if map.direction == Direction::Right { board.m_auto() } else { board.mx_auto() }),
+                    )
+                    .child(div().flex_none().w(px(covered[0]))),
             )
             .into_any_element()
     }
@@ -121,46 +180,47 @@ impl Desk {
                 || cell.table.as_ref().is_some_and(|table| table.rows.iter().flat_map(|row| &row.items).any(|item| &*item.row.id == id))
         };
         let Some(cell) = map.cells.iter().find(holds) else { return };
-        let view = self.scroll.bounds().size;
-        let nearest = |offset: Pixels, start: f32, length: f32, room: Pixels, whole: f32| {
-            let whole = px(whole * scale);
-            if whole <= room {
-                return offset;
-            }
-            let (start, end) = (px(start * scale) - px(16.), px((start + length) * scale) + px(16.));
-            if start + offset < px(0.) {
-                -start
-            } else if end + offset > room {
-                (room - end).min(px(0.))
-            } else {
-                offset
-            }
+        let ([x, y], room) = self.frame(map);
+        let nearest = |offset: Pixels, margin: Pixels, start: f32, length: f32, room: Pixels| {
+            let (start, end) = (margin + px(start * scale) - px(16.), margin + px((start + length) * scale) + px(16.));
+            let shift = if end + offset > room { room - end } else { offset };
+            // 다 들어가지 않으면 앞쪽부터 보인다.
+            if start + shift < px(0.) { -start } else { shift }.min(px(0.))
         };
         let offset = self.scroll.offset();
-        self.scroll.set_offset(point(
-            nearest(offset.x, cell.x, cell.width, view.width, map.width),
-            nearest(offset.y, cell.y, cell.height, view.height, map.height),
-        ));
+        self.scroll.set_offset(point(nearest(offset.x, x, cell.x, cell.width, room.width), nearest(offset.y, y, cell.y, cell.height, room.height)));
     }
 
-    fn cell(&self, cell: &Cell, look: Look, cx: &mut Context<Self>) -> AnyElement {
-        let Look { theme, .. } = look;
-        let s = |value: f32| look.px(value);
-        let place = |this: Div| this.absolute().left(s(cell.x)).top(s(cell.y)).w(s(cell.width)).h(s(cell.height));
+    /// 그래프가 놓이는 자리의 여백과, 떠 있는 것에 가리지 않는 크기.
+    fn frame(&self, map: &Map) -> ([Pixels; 2], Size<Pixels>) {
+        let view = self.scroll.bounds().size;
+        let [right, below] = self.covered.map(px);
+        let spare = |room: Pixels, length: f32| ((room - px(length * self.scale)) / 2.).max(px(0.));
+        let y = if map.direction == Direction::Right { spare(view.height - below, map.height) } else { px(0.) };
+        ([spare(view.width, map.width), y], size(view.width - right, view.height - below))
+    }
+
+    fn cell(&self, map: &Map, cell: &Cell, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let place = div().absolute().left(u(cell.x)).top(u(cell.y)).w(u(cell.width)).h(u(cell.height));
         if let Some(item) = &cell.item {
-            return place(div()).child(self.card(item, look, cx)).into_any_element();
+            let asked = cell.ask.as_ref().and_then(|key| map.asks.iter().find(|ask| ask.key == *key));
+            return match asked {
+                Some(ask) => self.asking(place, item, ask, cell.height, theme, cx),
+                None => place.child(self.card(item, map.draft, theme, cx)),
+            }
+            .into_any_element();
         }
         let Some(table) = &cell.table else { return div().into_any_element() };
         let dim = table.rows.iter().flat_map(|row| &row.items).all(|item| item.dim);
-        place(div())
-            .rounded(s(10.))
+        place
+            .rounded(u(11.))
             .border_1()
-            .border_color(theme.line)
+            .border_color(if map.draft { theme.edge } else { theme.line_strong })
             .bg(theme.panel)
-            .shadow(soft())
-            .when(dim, |this| this.opacity(0.35))
-            .child(self.table(table, look, cx))
-            .children(table.fresh.then(|| fresh(look)))
+            .when(map.draft, |this| this.border_dashed())
+            .when(dim, |this| this.opacity(DIM))
+            .child(self.table(table, theme, cx))
+            .children(table.fresh.then(|| fresh(theme)))
             .into_any_element()
     }
 
@@ -169,88 +229,134 @@ impl Desk {
         cx.listener(move |this, _, _, cx| this.pick_task(&id, cx))
     }
 
-    fn card(&self, item: &Item, look: Look, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Look { theme, .. } = look;
-        let s = |value: f32| look.px(value);
+    fn card(&self, item: &Item, draft: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = &item.row;
-        let waiting = row.tone == Tone::Pending;
-        let (tile, color) = theme.tile(row.tone, &row.look);
+        let todo = matches!(row.tone, Tone::Pending | Tone::Blocked);
+        let edge = match row.tone {
+            _ if item.selected => theme.ink,
+            tone if loud(tone) => theme.tone(tone),
+            _ if draft => theme.edge,
+            _ => theme.line_strong,
+        };
         let hover = theme.muted;
         div()
             .id(row.id.clone())
             .size_full()
             .flex()
             .items_center()
-            .gap(s(10.))
-            .pr(s(11.))
-            .rounded(s(10.))
+            .gap(u(9.))
+            .px(u(11.))
+            .rounded(u(11.))
             .border_1()
-            .border_color(if item.selected { theme.ink } else { theme.line })
-            .bg(if waiting { mix(theme.panel, 0.45, theme.bg) } else { theme.panel })
-            .when(!waiting, |this| this.shadow(soft()))
+            .border_color(edge)
+            .bg(theme.panel)
+            .when(draft, |this| this.border_dashed())
             .when(item.selected, |this| this.shadow(ring(theme.ink.into())))
-            .when(item.dim, |this| this.opacity(0.35))
-            .hover(|style| if item.selected { style.opacity(1.) } else { style.opacity(1.).border_color(hover) })
+            .when(item.dim, |this| this.opacity(DIM))
+            .hover(|style| if item.selected || loud(row.tone) { style.opacity(1.) } else { style.opacity(1.).border_color(hover) })
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(self.pick(&row.id, cx))
-            .child(div().flex().flex_none().items_center().justify_center().h_full().w(s(34.)).rounded_l(s(9.)).bg(tile).child(status(row, 16. * look.scale, color)))
+            .child(mark(&row.mark, 18., theme))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap(s(2.))
                     .child(
                         div()
-                            .text_size(s(if row.mono { 12.5 } else { 13. }))
-                            .line_height(s(17.))
-                            .font_weight(if waiting || row.tone == Tone::Blocked { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD })
+                            .text_size(u(if row.mono { 12.5 } else { 13. }))
+                            .line_height(u(17.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(todo && !draft, |this| this.text_color(theme.muted))
                             .when(row.mono, |this| this.font_family(MONO))
                             .line_clamp(2)
                             .child(row.title.clone()),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(s(6.))
-                            .text_size(s(11.5))
-                            .line_height(s(16.))
-                            .text_color(theme.muted)
-                            .child(mark(&row.mark, 14. * look.scale, &theme))
-                            .children(row.by.clone().map(|by| div().min_w_0().truncate().child(by)))
-                            .child(div().flex_1())
-                            .child(said(row, look)),
-                    ),
+                    .child(div().truncate().text_size(u(12.)).line_height(u(17.)).text_color(if loud(row.tone) { theme.tone_text(row.tone) } else { theme.faint }).child(item.about.clone())),
             )
-            .children(item.fresh.then(|| fresh(look)))
+            .when(!draft, |this| this.child(status(row, 16., theme)))
+            .children(item.fresh.then(|| fresh(theme)))
     }
 
-    fn table(&self, table: &Table, look: Look, cx: &mut Context<Self>) -> Div {
-        let Look { theme, .. } = look;
-        let s = |value: f32| look.px(value);
-        let line = |height: f32| div().flex().flex_none().items_center().h(s(height)).text_size(s(12.5)).line_height(s(18.));
-        let mut head = line(HEAD).text_size(s(11.5)).text_color(theme.muted);
+    /// 물음이 있는 카드: 그 자리에서 답한다. 글이 차지하는 높이를 재서 다리에 알리면 다리가 자리를 다시 잡는다.
+    fn asking(&self, place: Div, item: &Item, ask: &Ask, height: f32, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let row = &item.row;
+        let (key, scale, desk) = (ask.key.clone(), self.scale, cx.weak_entity());
+        place
+            .on_children_prepainted(move |bounds, _, cx| {
+                let Some(measured) = bounds.first().map(|bounds| f32::from(bounds.size.height) / scale) else { return };
+                let settled = (measured - height).abs() <= 1.5;
+                if settled && desk.read_with(cx, |this, _| this.measured.contains(&key)).unwrap_or(true) {
+                    return;
+                }
+                let (desk, key) = (desk.clone(), key.clone());
+                // 그리는 도중에는 다시 그려 달라고 할 수 없다.
+                cx.defer(move |cx| {
+                    desk.update(cx, |this, cx| {
+                        if settled {
+                            this.measured.insert(key);
+                            cx.notify();
+                        } else {
+                            this.send(Command::Height { key, height: measured.ceil() });
+                        }
+                    })
+                    .ok();
+                });
+            })
+            .child(
+                div()
+                    .id(row.id.clone())
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(u(8.))
+                    .p(u(14.))
+                    .rounded(u(12.))
+                    .border_1()
+                    .border_color(if item.selected { theme.ink } else { theme.tone(Tone::User) })
+                    .bg(theme.panel)
+                    .shadow(lifted())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .id("head")
+                            .flex()
+                            .items_center()
+                            .gap(u(9.))
+                            .cursor_pointer()
+                            .on_click(self.pick(&row.id, cx))
+                            .child(mark(&row.mark, 18., theme))
+                            .child(div().flex_1().min_w_0().truncate().text_size(u(12.)).text_color(theme.muted).child(row.title.clone()))
+                            .child(status(row, 16., theme)),
+                    )
+                    .child(self.ask(ask, theme, cx)),
+            )
+    }
+
+    fn table(&self, table: &Table, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let line = |height: f32| div().flex().flex_none().items_center().h(u(height)).text_size(u(12.5)).line_height(u(18.));
+        let mut head = line(HEAD).text_size(u(11.5)).text_color(theme.muted);
         head = if table.labeled {
-            head.child(div().flex_none().w(s(table.label_width)).px(s(9.)).text_color(theme.ink).font_weight(FontWeight::SEMIBOLD).child(format!("×{}", table.count)))
+            head.child(div().flex_none().w(u(table.label_width)).px(u(9.)).text_color(theme.ink).font_weight(FontWeight::SEMIBOLD).child(format!("×{}", table.count)))
                 .children(table.columns.iter().zip(&table.column_widths).map(|(column, width)| {
                     div()
                         .flex()
                         .flex_none()
                         .items_center()
-                        .gap(s(5.))
-                        .w(s(*width))
-                        .px(s(9.))
-                        .child(mark(&column.mark, 14. * look.scale, &theme))
+                        .gap(u(5.))
+                        .w(u(*width))
+                        .px(u(9.))
+                        .child(mark(&column.mark, 14., theme))
                         .child(div().min_w_0().truncate().child(column.label.clone()))
                 }))
         } else {
-            head.child(div().px(s(9.)).text_color(theme.ink).font_weight(FontWeight::SEMIBOLD).child(table.name.clone()))
+            head.child(div().px(u(9.)).text_color(theme.ink).font_weight(FontWeight::SEMIBOLD).child(table.name.clone()))
         };
-        let rule = move |this: Div| this.border_t_1().border_color(theme.line);
-        let mut body = div().flex().flex_col().size_full().overflow_hidden().rounded(s(9.)).child(head);
+        let line_color = theme.line;
+        let rule = move |this: Div| this.border_t_1().border_color(line_color);
+        let mut body = div().flex().flex_col().size_full().overflow_hidden().rounded(u(9.)).child(head);
         for branch in &table.rows {
             let all_dim = branch.items.iter().all(|item| item.dim);
             body = body.child(
@@ -260,16 +366,16 @@ impl Desk {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .gap(s(5.))
-                            .w(s(table.label_width))
-                            .pl(s(10.))
-                            .pr(s(6.))
+                            .gap(u(5.))
+                            .w(u(table.label_width))
+                            .pl(u(10.))
+                            .pr(u(6.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(all_dim, |this| this.opacity(0.35))
+                            .when(all_dim, |this| this.opacity(DIM))
                             .child(div().min_w_0().truncate().child(label))
-                            .children(branch.fresh.then(|| div().flex_none().size(s(6.)).rounded_full().bg(theme.ink)))
+                            .children(branch.fresh.then(|| div().flex_none().size(u(6.)).rounded_full().bg(theme.ink)))
                     }))
-                    .children(branch.items.iter().zip(&table.column_widths).map(|(item, width)| self.slot(item, *width, table.labeled, branch.items.len() == 1, look, cx))),
+                    .children(branch.items.iter().zip(&table.column_widths).map(|(item, width)| self.slot(item, *width, table.labeled, branch.items.len() == 1, theme, cx))),
             );
         }
         if let Some(fold) = &table.fold {
@@ -279,143 +385,118 @@ impl Desk {
                 rule(line(ROW))
                     .id(SharedString::from(format!("fold/{id}")))
                     .justify_center()
-                    .text_size(s(11.5))
+                    .text_size(u(11.5))
                     .text_color(theme.muted)
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .hover(move |style| style.bg(hover))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, _| this.send(crate::scene::Command::Fold { id: id.clone() })))
+                    .on_click(cx.listener(move |this, _, _, _| this.send(Command::Fold { id: id.clone() })))
                     .child(fold.label.clone()),
             );
         }
         body
     }
 
-    fn slot(&self, item: &Item, width: f32, labeled: bool, single: bool, look: Look, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Look { theme, .. } = look;
-        let s = |value: f32| look.px(value);
+    fn slot(&self, item: &Item, width: f32, labeled: bool, single: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = &item.row;
         let hover = theme.sunken;
-        let color = match row.tone {
-            Tone::Done if &*row.look == "done" => theme.tone(Tone::Done),
-            Tone::Done | Tone::Pending | Tone::Removed => theme.muted,
-            tone => theme.tone_text(tone),
-        };
         div()
             .id(row.id.clone())
             .flex()
             .flex_none()
             .items_center()
-            .gap(s(6.))
+            .gap(u(6.))
             .h_full()
-            .w(s(width))
-            .px(s(8.))
-            .text_size(s(11.5))
+            .w(u(width))
+            .pl(u(8.))
+            .pr(u(3.))
+            .text_size(u(11.5))
             .text_color(theme.muted)
             .when(loud(row.tone), |this| this.bg(mix(theme.tone(row.tone), 0.1, theme.panel)))
-            .when(item.dim, |this| this.opacity(0.35))
-            .when(item.selected, |this| this.rounded(s(5.)).border_2().border_color(theme.ink))
+            .when(item.dim, |this| this.opacity(DIM))
+            .when(item.selected, |this| this.rounded(u(5.)).border_2().border_color(theme.ink))
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(self.pick(&row.id, cx))
-            .child(status(row, 14. * look.scale, color))
+            .child(status(row, 14., theme))
             .when(!labeled, |this| {
-                this.child(mark(&row.mark, 14. * look.scale, &theme)).child(
-                    div().flex_1().min_w_0().truncate().text_size(s(12.5)).text_color(theme.ink).font_weight(FontWeight::MEDIUM).child(row.title.clone()),
+                this.child(mark(&row.mark, 14., theme)).child(
+                    div().flex_1().min_w_0().truncate().text_size(u(12.5)).text_color(theme.ink).font_weight(FontWeight::MEDIUM).child(row.title.clone()),
                 )
             })
             .children(row.by.clone().filter(|_| single).map(|by| div().min_w_0().truncate().child(by)))
-            .when(row.tone != Tone::Pending, |this| this.child(said(row, look)))
+            .when(row.tone != Tone::Pending, |this| this.child(note(row, theme).flex_1().min_w_0().truncate()))
     }
-}
-
-#[derive(Clone, Copy)]
-struct Look {
-    theme: Theme,
-    scale: f32,
-}
-
-impl Look {
-    fn px(self, value: f32) -> Pixels {
-        px(value * self.scale)
-    }
-}
-
-fn said(row: &Row, look: Look) -> Div {
-    crate::parts::note(row, &look.theme)
-}
-
-fn soft() -> Vec<gpui::BoxShadow> {
-    vec![gpui::BoxShadow { color: hsla(0., 0., 0., 0.04), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]
 }
 
 fn ring(color: gpui::Hsla) -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow { color, offset: Point::default(), blur_radius: px(0.), spread_radius: px(1.), inset: false }]
 }
 
-fn fresh(look: Look) -> Div {
-    let s = |value: f32| look.px(value);
+fn fresh(theme: &Theme) -> Div {
     div()
         .absolute()
-        .top(s(-8.))
-        .right(s(8.))
-        .px(s(6.))
-        .rounded(s(4.))
-        .bg(look.theme.ink)
-        .text_color(look.theme.panel)
-        .text_size(s(10.5))
-        .line_height(s(15.))
+        .top(u(-8.))
+        .right(u(10.))
+        .px(u(6.))
+        .rounded(u(4.))
+        .bg(theme.ink)
+        .text_color(theme.panel)
+        .text_size(u(10.5))
+        .line_height(u(15.))
         .font_weight(FontWeight::SEMIBOLD)
         .child("new")
 }
 
-fn edges(edges: Vec<Edge>, look: Look) -> impl IntoElement {
+/// 의존마다 선 하나. 도는 작업으로 가는 선은 그 색이고, 아직 하지 않은 작업으로 가는 선은 점선이다.
+fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
-            let Look { theme, .. } = look;
-            let at = |x: f32, y: f32| bounds.origin + point(look.px(x), look.px(y));
+            let at = |[x, y]: [f32; 2]| bounds.origin + point(px(x * scale), px(y * scale));
             for edge in &edges {
-                let (color, width) = match edge.tone {
-                    EdgeTone::Plain => (theme.line_strong.into(), 1.5),
-                    EdgeTone::Hot => (gpui::Hsla::from(theme.ink), 2.),
-                    EdgeTone::Dim => (gpui::Hsla::from(theme.line_strong).opacity(0.45), 1.5),
+                let (color, width): (Hsla, f32) = match edge.tone {
+                    EdgeTone::Plain | EdgeTone::Next => (theme.edge.into(), 1.5),
+                    EdgeTone::Live => (theme.work.into(), 1.5),
+                    EdgeTone::Hot => (theme.ink.into(), 2.),
+                    EdgeTone::Dim => (Hsla::from(theme.edge).opacity(DIM), 1.5),
                 };
-                let mut line = PathBuilder::stroke(look.px(width));
+                let mut line = PathBuilder::stroke(px(width * scale));
+                if edge.tone == EdgeTone::Next {
+                    line = line.dash_array(&[px(4. * scale), px(4. * scale)]);
+                }
                 let mut end = [0.; 2];
                 let mut before = end;
                 for step in &edge.d {
                     match *step {
-                        Step::Move([x, y]) => {
-                            line.move_to(at(x, y));
-                            end = [x, y];
+                        Step::Move(to) => {
+                            line.move_to(at(to));
+                            end = to;
                         }
-                        Step::Line([x, y]) => {
-                            line.line_to(at(x, y));
+                        Step::Line(to) => {
+                            line.line_to(at(to));
                             before = end;
-                            end = [x, y];
+                            end = to;
                         }
                         Step::Curve([ax, ay, bx, by, x, y]) => {
-                            line.cubic_bezier_to(at(x, y), at(ax, ay), at(bx, by));
+                            line.cubic_bezier_to(at([x, y]), at([ax, ay]), at([bx, by]));
                             before = [bx, by];
                             end = [x, y];
                         }
                     }
                 }
-                if let Ok(path) = line.build() {
-                    window.paint_path(path, color);
-                }
-                // 화살표: 마지막 직선 방향으로, 끝에서 8만큼.
+                // 화살표: 마지막 직선 방향으로, 끝에서 5.5만큼.
                 let (dx, dy) = (end[0] - before[0], end[1] - before[1]);
                 let length = dx.hypot(dy).max(0.001);
                 let (dx, dy) = (dx / length, dy / length);
-                let tail = [end[0] - dx * 8., end[1] - dy * 8.];
-                let tip = [end[0] - dx, end[1] - dy];
-                let mut head = PathBuilder::fill();
-                head.add_polygon(&[at(tail[0] - dy * 3.5, tail[1] + dx * 3.5), at(tip[0], tip[1]), at(tail[0] + dy * 3.5, tail[1] - dx * 3.5)], true);
-                if let Ok(path) = head.build() {
+                let tail = [end[0] - dx * 5.5, end[1] - dy * 5.5];
+                let mut head = PathBuilder::stroke(px(width * scale));
+                head.move_to(at([tail[0] - dy * 3.5, tail[1] + dx * 3.5]));
+                head.line_to(at([end[0] - dx, end[1] - dy]));
+                head.line_to(at([tail[0] + dy * 3.5, tail[1] - dx * 3.5]));
+                for path in [line, head].into_iter().filter_map(|path| path.build().ok()) {
                     window.paint_path(path, color);
                 }
             }
@@ -425,37 +506,50 @@ fn edges(edges: Vec<Edge>, look: Look) -> impl IntoElement {
     .size_full()
 }
 
-/// 배율 조절. 그래프 오른쪽 위에 떠 있다.
 impl Desk {
-    pub fn zoom_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let hover = theme.sunken;
-        let part = |id: &'static str, width: f32| {
-            div().id(id).flex().items_center().justify_center().h(px(26.)).min_w(px(width)).px(px(6.)).rounded(px(5.)).cursor_pointer().hover(move |style| style.bg(hover))
-        };
+    /// 배율 조절. 아래쪽 칸과 겹치면 위에 둔다.
+    pub fn zoom_bar(&self, high: bool, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .absolute()
-            .top(px(12.))
-            .right(px(16.))
-            .flex()
+            .right(px(20.))
+            .map(|this| if high { this.top(px(8.)) } else { this.bottom(px(20.)) })
             .occlude()
-            .p(px(2.))
-            .rounded(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .p(px(4.))
+            .rounded(px(10.))
             .border_1()
-            .border_color(theme.line)
+            .border_color(theme.line_strong)
             .bg(theme.panel)
-            .text_size(px(12.5))
-            .text_color(theme.muted)
-            .child(part("out", 26.).child(icon("M6 12h12", 14., 2., theme.muted)).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale - 0.1, None, cx))))
-            .child(part("whole", 44.).child(format!("{:.0}%", self.scale * 100.)).on_click(cx.listener(|this, _, _, cx| this.zoom_to(1., None, cx))))
-            .child(part("in", 26.).child(icon("M6 12h12M12 6v12", 14., 2., theme.muted)).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale + 0.1, None, cx))))
+            .child(plain("out", MINUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale - 0.1, None, cx))))
             .child(
-                part("fit", 26.)
-                    .child("Fit")
-                    .when(self.zoom == Zoom::Fit, |this| this.bg(theme.sunken).text_color(theme.ink))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.zoom = Zoom::Fit;
-                        cx.notify();
-                    })),
+                div()
+                    .id("whole")
+                    .w(px(40.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .text_color(theme.muted)
+                    .cursor_pointer()
+                    .child(format!("{:.0}%", self.scale * 100.))
+                    .on_click(cx.listener(|this, _, _, cx| this.zoom_to(1., None, cx))),
             )
+            .child(plain("in", PLUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale + 0.1, None, cx))))
+            .child(plain("fit", FIT, theme).when(self.zoom == Zoom::Fit, |this| this.bg(theme.sunken)).on_click(cx.listener(|this, _, _, cx| {
+                this.zoom = Zoom::Fit;
+                cx.notify();
+            })))
+    }
+
+    /// 물음이 있는 카드가 화면 밖에 있는가.
+    pub fn out_of_sight(&self, map: &Map, ask: &Ask) -> bool {
+        let ([x, y], room) = self.frame(map);
+        let offset = self.scroll.offset();
+        // 물음의 첫 줄까지 보이면 보이는 것으로 친다.
+        let hidden = |start: Pixels, room: Pixels| start < px(0.) || start + px(60. * self.scale) > room;
+        map.cells
+            .iter()
+            .find(|cell| cell.ask.as_ref() == Some(&ask.key))
+            .is_some_and(|cell| hidden(x + px(cell.x * self.scale) + offset.x, room.width) || hidden(y + px(cell.y * self.scale) + offset.y, room.height))
     }
 }

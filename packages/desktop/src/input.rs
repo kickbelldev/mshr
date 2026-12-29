@@ -10,7 +10,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::theme::Theme;
+use crate::{parts::u, theme::Theme};
 
 actions!(
     reply,
@@ -42,6 +42,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Newline, CONTEXT),
         KeyBinding::new("shift-enter", Newline, CONTEXT),
         KeyBinding::new(chord!("enter"), Submit, CONTEXT),
+        KeyBinding::new("enter", Submit, Some("Reply && line")),
     ]);
 }
 
@@ -57,6 +58,11 @@ pub struct Input {
     laid: Option<Laid>,
     dragging: bool,
     min_height: f32,
+    max_height: f32,
+    /// 테두리 없이, 놓인 자리의 글자 크기로 쓴다.
+    bare: bool,
+    /// 줄바꿈 대신 Enter로 보낸다.
+    line: bool,
 }
 
 /// 마지막으로 그린 글의 자리. 마우스와 위아래 이동, 조합 창의 위치를 여기서 찾는다.
@@ -119,13 +125,25 @@ impl Input {
             marked: None,
             laid: None,
             dragging: false,
-            min_height: 58.,
+            min_height: 38.,
+            max_height: 160.,
+            bare: false,
+            line: false,
         }
     }
 
-    pub fn tall(mut self, min_height: f32) -> Self {
-        self.min_height = min_height;
-        self
+    /// 길게 쓰는 칸.
+    pub fn page(self) -> Self {
+        Self { min_height: 110., max_height: 360., bare: true, ..self }
+    }
+
+    /// 한마디씩 주고받는 칸.
+    pub fn line(self) -> Self {
+        Self { min_height: 20., max_height: 140., bare: true, line: true, ..self }
+    }
+
+    pub fn set_hint(&mut self, hint: &'static str) {
+        self.placeholder = hint.into();
     }
 
     pub fn text(&self) -> &str {
@@ -317,7 +335,7 @@ impl Written {
         let input = self.input.read(cx);
         let empty = input.text.is_empty();
         let text = if empty { input.placeholder.clone() } else { SharedString::from(input.text.clone()) };
-        let color = if empty { Theme::of(window.appearance()).muted.into() } else { style.color };
+        let color = if empty { Theme::of(window.appearance()).faint.into() } else { style.color };
         let run = |len: usize, marked: bool| TextRun {
             len,
             font: style.font(),
@@ -350,8 +368,9 @@ impl Element for Written {
         style.size.width = relative(1.).into();
         let this = Written { input: self.input.clone() };
         let line_height = window.line_height();
-        // 재는 때에는 둘러싼 글자 모양이 없으므로 미리 받아 둔다.
-        let font = window.text_style();
+        // 재는 때에는 둘러싼 글자 모양과 배율이 없으므로 미리 받아 둔다.
+        let mut font = window.text_style();
+        font.font_size = font.font_size.to_pixels(window.rem_size()).into();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
             let width = known.width.or(match available.width {
                 gpui::AvailableSpace::Definite(width) => Some(width),
@@ -426,7 +445,7 @@ impl Render for Input {
         let focused = self.focus.is_focused(window);
         div()
             .id("reply")
-            .key_context("Reply")
+            .key_context(if self.line { "Reply line" } else { "Reply" })
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(|this, _: &Backspace, window, cx| this.erase(this.before(this.cursor()), window, cx)))
@@ -482,17 +501,19 @@ impl Render for Input {
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.dragging = false))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.dragging = false))
             .w_full()
-            .min_h(px(self.min_height))
-            .max_h(px(self.min_height + 180.))
+            .min_h(u(self.min_height))
+            .max_h(u(self.max_height))
             .overflow_y_scroll()
-            .px(px(11.))
-            .py(px(9.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(if focused { theme.ink } else { theme.line_strong })
-            .bg(theme.panel)
-            .text_size(px(13.))
-            .line_height(px(19.))
+            .when(!self.bare, |this| {
+                this.px(u(11.))
+                    .py(u(8.))
+                    .rounded(u(8.))
+                    .border_1()
+                    .border_color(if focused { theme.ink } else { theme.line_strong })
+                    .bg(theme.panel)
+                    .text_size(u(13.))
+                    .line_height(u(20.))
+            })
             .child(Written { input: cx.entity() })
     }
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";
-import { keyOf, placeOf, stalled, worksOf } from "./works.js";
+import { haltOf, keyOf, placeOf, trackOf, worksOf } from "./works.js";
 
 const NOW = Date.parse("2026-12-29T10:00:00Z");
 const run = (graph: string, extra: Partial<RunItem> = {}): RunItem => ({
-  cwd: "/dev/shop", graph, planId: "p1", title: "쿠폰", startedAt: "2026-12-29T09:00:00Z", updatedAt: "2026-12-29T09:58:00Z", state: "working", done: 1, total: 4, ...extra,
+  cwd: "/dev/shop", graph, planId: "p1", title: "쿠폰", startedAt: "2026-12-29T09:00:00Z", updatedAt: "2026-12-29T09:58:00Z", state: "working", done: 1, total: 4, stages: [["done"], ["working", "pending"], ["pending"]], ...extra,
 });
 const lead = (name: string, extra: Partial<Lead> = {}): Lead => ({ name, cwd: "/dev/shop", agent: "claude", text: "쿠폰을 붙여 줘", at: NOW - 60_000, state: "working", talk: [], ...extra });
 const shown = (runs: RunItem[], leads: Lead[] = []) => worksOf(runs, leads, NOW).map(({ title, works }) => [title, works.map((w) => w.title)]);
@@ -13,8 +13,8 @@ const shown = (runs: RunItem[], leads: Lead[] = []) => worksOf(runs, leads, NOW)
 describe("worksOf", () => {
   it("lists a request before it has a plan, then as the run it became", () => {
     const [group] = worksOf([], [lead("ask-1")], NOW);
-    expect(group).toMatchObject({ title: "In progress", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", meta: "shop", key: keyOf({ cwd: "/dev/shop", graph: "ask-1" }) }] });
-    expect(worksOf([run("ask-1")], [lead("ask-1")], NOW)).toMatchObject([{ works: [{ title: "쿠폰", meta: "shop · 1 / 4" }] }]);
+    expect(group).toMatchObject({ title: "In progress", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", project: "shop", track: [], key: keyOf({ cwd: "/dev/shop", graph: "ask-1" }) }] });
+    expect(worksOf([run("ask-1")], [lead("ask-1")], NOW)).toMatchObject([{ works: [{ title: "쿠폰", project: "shop", track: [["done"], ["working", "pending"], ["pending"]] }] }]);
   });
 
   it("puts what needs the user first and what ended last", () => {
@@ -40,16 +40,29 @@ describe("worksOf", () => {
   });
 });
 
-describe("stalled", () => {
-  it("is false while something can still move the work forward", () => {
-    expect(stalled(lead("a"), run("a"))).toBe(false);
-    expect(stalled(lead("a", { state: "done" }), run("a", { state: "user" }))).toBe(false);
+describe("haltOf", () => {
+  const planned = run("a", { state: "waiting", done: 0, stages: [["lead"], ["pending"]] });
+  it("is nothing while something can still move the work forward", () => {
+    expect(haltOf(lead("a"), run("a"))).toBeUndefined();
+    expect(haltOf(lead("a", { state: "done" }), run("a", { state: "user" }))).toBeUndefined();
     // 리드가 할 말을 마친 뒤에도 명령 작업은 계속 돈다.
-    expect(stalled(lead("a", { state: "done" }), run("a"))).toBe(false);
+    expect(haltOf(lead("a", { state: "done" }), run("a"))).toBeUndefined();
   });
-  it("is true when only the lead could continue and it is gone", () => {
-    expect(stalled(lead("a", { state: "done" }), run("a", { state: "waiting" }))).toBe(true);
-    expect(stalled(lead("a", { state: "failed" }), run("a"))).toBe(true);
-    expect(stalled(lead("a", { state: "stopped" }))).toBe(true);
+  it("is stalled when only the lead could continue and it is gone", () => {
+    expect(haltOf(lead("a", { state: "done" }), planned)).toBe("stalled");
+    expect(haltOf(lead("a", { state: "failed" }), run("a"))).toBe("stalled");
+    expect(haltOf(lead("a", { state: "stopped" }))).toBe("stalled");
   });
+  it("is a review until the user starts the plan, and only while nothing has run", () => {
+    expect(haltOf(lead("a", { state: "done", review: true }), planned)).toBe("review");
+    expect(haltOf(lead("a", { state: "working", review: true }), planned)).toBeUndefined();
+    expect(haltOf(lead("a", { state: "done", review: true }), run("a", { state: "waiting" }))).toBe("stalled");
+    expect(worksOf([planned], [lead("a", { state: "done", review: true })], NOW)).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Look over the plan, then start it" }] }]);
+  });
+});
+
+it("trackOf keeps three bars a stage and never hides what needs attention", () => {
+  expect(trackOf([["done"], ["done", "working", "pending"]])).toEqual([["done"], ["done", "working", "pending"]]);
+  expect(trackOf([[...Array(9).fill("done"), "user"]])).toEqual([["user", "done", "done"]]);
+  expect(trackOf([["done", "done", "pending", "working", "failed", "user"]])).toEqual([["user", "failed", "working"]]);
 });

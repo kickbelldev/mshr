@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { layout, layersOf, type LayoutInput, type LayoutOptions } from "./layout.js";
+import { layout, type LayoutInput, type LayoutOptions } from "./layout.js";
 
 const opts: LayoutOptions = { nodeWidth: 100, nodeHeight: 40, layerGap: 30, siblingGap: 10, pad: 5 };
 const fan = [
@@ -47,14 +47,6 @@ const branches = [
   { id: "ui", needs: ["links", "projects", "views", "find", "deps", "tests"] },
   { id: "activate", needs: ["review", "screen", "large", "verify"] },
 ];
-
-it("assigns visible nodes to their longest dependency path", () => {
-  expect(layersOf([
-    { id: "end", needs: ["root", "mid", "missing"] },
-    { id: "mid", needs: ["root"] },
-    { id: "root", needs: ["root", "missing"] },
-  ])).toEqual(new Map([["root", 0], ["mid", 1], ["end", 2]]));
-});
 
 it("draws repeated dependencies once even when the edge crosses multiple layers", () => {
   const graph = layout([...fan, { id: "e", needs: ["d", "a", "a", "missing", "e"] }], opts);

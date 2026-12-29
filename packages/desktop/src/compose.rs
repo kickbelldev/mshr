@@ -5,9 +5,9 @@ use gpui::{Context, Entity, Focusable, FontWeight, PathPromptOptions, SharedStri
 use crate::{
     app::Desk,
     input::{Input, Submitted},
-    parts::{CHEVRON, FOLDER, button, icon, logo},
+    parts::{CHECK, CHEVRON, FOLDER, SHIELD, button, floating, icon, logo, primary},
     scene::{Command, Folder, Started, Works},
-    theme::{Theme, mix},
+    theme::Theme,
 };
 
 pub struct Composer {
@@ -17,16 +17,18 @@ pub struct Composer {
     folder: Option<Folder>,
     agent: Option<SharedString>,
     choosing: bool,
+    /// 계획을 먼저 보고 시작한다.
+    review: bool,
     sending: bool,
     error: Option<SharedString>,
 }
 
 impl Composer {
     pub fn new(window: &mut Window, cx: &mut Context<Desk>) -> Self {
-        let input = cx.new(|cx| Input::new("Describe the work. Say what it should do and how you will know it is done.", cx).tall(150.));
+        let input = cx.new(|cx| Input::new("Describe the work. Say what it should do and how you will know it is done.", cx).page());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |this, _, _: &Submitted, _, cx| this.start(cx)).detach();
-        Self { open: false, input, folder: None, agent: None, choosing: false, sending: false, error: None }
+        Self { open: false, input, folder: None, agent: None, choosing: false, review: true, sending: false, error: None }
     }
 }
 
@@ -67,7 +69,7 @@ impl Desk {
         }
         self.composer.sending = true;
         self.composer.error = None;
-        self.send(Command::Start { cwd: folder.path, agent, text });
+        self.send(Command::Start { cwd: folder.path, agent, text, review: self.composer.review });
         cx.notify();
     }
 
@@ -123,7 +125,7 @@ impl Desk {
             let on = agent.as_ref() == Some(&one.name);
             let name = one.name.clone();
             button(SharedString::from(format!("agent/{name}")), theme)
-                .when(on, |this| this.border_color(theme.ink).font_weight(FontWeight::SEMIBOLD))
+                .when(on, |this| this.border_color(theme.ink))
                 .child(logo(&one.logo, 15.))
                 .child(one.label.clone())
                 .map(|this| {
@@ -137,16 +139,11 @@ impl Desk {
                     }
                 })
         }));
-        let start = button("start", theme)
-            .font_weight(FontWeight::SEMIBOLD)
-            .map(|this| {
-                if ready {
-                    this.bg(theme.ink).border_color(theme.ink).text_color(theme.panel).on_click(cx.listener(|this, _, _, cx| this.start(cx)))
-                } else {
-                    this.cursor_default().border_color(gpui::transparent_black()).bg(mix(theme.ink, 0.08, theme.panel)).text_color(theme.muted)
-                }
-            })
+        let start = primary("start", ready, theme)
+            .when(ready, |this| this.on_click(cx.listener(|this, _, _, cx| this.start(cx))))
             .child(if self.composer.sending { "Starting…" } else { "Start" });
+        let review = self.composer.review;
+        let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
         div().id("composer").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
             div()
                 .flex()
@@ -156,13 +153,41 @@ impl Desk {
                 .my_auto()
                 .py(px(32.))
                 .gap(px(14.))
-                .child(div().text_size(px(22.)).line_height(px(30.)).font_weight(FontWeight::BOLD).child("What should get done?"))
-                .child(self.composer.input.clone())
-                .child(div().flex().flex_wrap().items_center().gap(px(8.)).child(picker).child(agents).child(div().flex_1()).child(start))
-                .children(self.composer.error.clone().map(|error| div().text_size(px(12.8)).text_color(theme.fail).child(error)))
-                .child(div().text_size(px(12.8)).line_height(px(19.)).text_color(theme.muted).child(
-                    "The agent edits files in this folder and runs commands through msh without asking first. Its questions and approvals show up here, and it keeps working when you close the app.",
-                )),
+                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child("What should get done?"))
+                .child(
+                    floating(theme)
+                        .rounded(px(16.))
+                        .child(div().px(px(20.)).pt(px(16.)).pb(px(6.)).text_size(px(15.)).line_height(px(24.)).child(self.composer.input.clone()))
+                        .child(div().flex().flex_wrap().items_center().gap(px(8.)).p(px(12.)).child(picker).child(agents).child(div().flex_1()).child(start)),
+                )
+                .children(self.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
+                .child(
+                    line()
+                        .id("review")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.composer.review = !this.composer.review;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(15.))
+                                .mt(px(2.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(if review { theme.ink } else { theme.faint })
+                                .bg(if review { theme.ink } else { theme.panel })
+                                .when(review, |this| this.child(icon(CHECK, 11., 3.4, theme.panel))),
+                        )
+                        .child("Show me the plan before starting"),
+                )
+                .child(line().text_color(theme.muted).child(div().flex_none().mt(px(2.)).child(icon(SHIELD, 15., 2., theme.muted))).child(div().flex_1().min_w_0().child(
+                    "The agent edits files in this folder and runs commands through msh without asking first. It keeps working when you close the app.",
+                ))),
         )
     }
 

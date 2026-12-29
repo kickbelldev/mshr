@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+
+import type { MapData, MapMessage, MapNode } from "@mshr/core";
+import type { LeadHere, Look, Scene } from "./scene.js";
+import { sceneOf } from "./scene.js";
+
+const node = (id: string, phase: MapNode["phase"], extra: Partial<MapNode> = {}): MapNode => {
+  const status = { done: "succeeded", failed: "failed", working: "running", pending: "pending" }[phase as string] ?? "waiting";
+  const ran = phase === "done" || phase === "failed" || phase === "working";
+  return {
+    id, kind: "agent", text: `${id} 하기`, title: id, needs: [], origin: 0, phase, status,
+    segments: ran ? [{ kind: "work", start: 1, ...(phase === "working" ? {} : { end: 5 }), status, by: "claude-code" } as MapNode["segments"][number]] : [],
+    ...extra,
+  };
+};
+const question = (from: string, extra: Partial<MapMessage> = {}): MapMessage => ({
+  id: `q-${from}`, t: 6, from: { kind: "agent", node: from }, to: [{ kind: "user" }], waitingOn: { kind: "user" }, waits: from,
+  text: "몇 개씩 보여 줄까요?", options: ["20개", "50개"], recommend: 1, ...extra,
+} as MapMessage);
+const map = (nodes: MapNode[], extra: Partial<MapData> = {}): MapData => ({
+  title: "검색 고치기", source: "mshr.yaml", planId: "p1", startedAt: "2026-12-01T00:00:00Z", duration: 9, nodes, patches: [], pace: "live", ...extra,
+} as MapData);
+const look = (extra: Partial<Look> = {}): Look => ({ width: 1100, picked: null, unfolded: {}, heights: {}, ...extra });
+const lead = (extra: Partial<LeadHere> = {}): LeadHere => ({
+  name: "ask-1", cwd: "/work/shop", agent: "claude", text: "검색을 고쳐 줘", createdAt: "2026-12-01T00:00:00Z", state: "working",
+  talk: [{ mine: true, text: "검색을 고쳐 줘" }], ...extra,
+} as LeadHere);
+const at = { cwd: "/work/shop", live: true };
+const cards = (scene: Scene) => Object.fromEntries(scene.map!.cells.flatMap((c) => (c.item ? [[c.item.id, { ...c.item, ask: c.ask, width: c.width, height: c.height }]] : [])));
+
+const working = [
+  node("살피기", "done", { summary: "이름만 찾습니다.\n설명은 찾지 않습니다." }), node("색인", "working", { needs: ["살피기"] }), node("화면", "working", { needs: ["살피기"] }),
+  node("테스트", "pending", { kind: "run", text: "pnpm test", needs: ["색인", "화면"] }),
+];
+
+describe("sceneOf", () => {
+  it("says on each card what matters in that state", () => {
+    const scene = sceneOf(map(working), at, look(), lead({ said: "**계속** 하고 있습니다." }));
+    expect(scene).toMatchObject({ title: "검색 고치기", caption: "shop · 1 / 4 completed", request: { line: "계속 하고 있습니다.", action: "stop" } });
+    expect(cards(scene)).toMatchObject({ 살피기: { about: "이름만 찾습니다." }, 색인: { about: "8.0s" }, 테스트: { about: "pnpm test", ask: undefined } });
+    expect(scene.map!.edges.map((e) => e.tone).sort()).toEqual(["live", "live", "next", "next"]);
+  });
+
+  it("opens the card that asks the user, at the height the app measured", () => {
+    const asked = map(working, { messages: [question("화면")] });
+    const [before, after] = [look(), look({ heights: { "q-화면": 333 } })].map((l) => cards(sceneOf(asked, at, l)).화면!);
+    expect(before).toMatchObject({ ask: "q-화면", tone: "user", note: "needs you" });
+    expect(after!.height).toBe(333);
+    expect(after!.width).toBeGreaterThan(cards(sceneOf(map(working), at, look())).화면!.width);
+  });
+
+  it("shows a plan the user has not agreed to as untouched", () => {
+    const plan = map([node("살피기", "lead"), node("색인", "pending", { needs: ["살피기"] })]);
+    const scene = sceneOf(plan, at, look(), lead({ state: "done", review: true, halt: "review" }));
+    expect(scene).toMatchObject({ caption: "shop · 2 tasks, not started", request: { action: "begin", line: "Split into 2 tasks. Nothing has changed yet." }, map: { draft: true, stats: [] } });
+    expect(Object.values(cards(scene)).map((c) => c.look)).toEqual(["pending", "pending"]);
+  });
+
+  it("has only the request before there is a plan", () => {
+    const scene = sceneOf(null, at, look(), lead());
+    expect(scene).toMatchObject({ title: "검색을 고쳐 줘", caption: "shop", request: { line: "Planning the work", action: "stop" } });
+    expect(scene.map).toBeUndefined();
+    expect(sceneOf(null, at, look(), lead({ state: "failed", said: "Not logged in" }))).toMatchObject({ request: { line: "Stopped with an error", action: "resume", failed: true } });
+  });
+
+  it("writes what the app reads", async () => {
+    // 표로 묶인 작업의 물음은 카드가 없어 아래쪽 칸으로 간다. src/scene.rs의 테스트가 이 파일을 읽는다.
+    const channels = ["이메일", "푸시", "문자", "앱"].flatMap((name) => [
+      node(`${name} 보내기`, name === "문자" ? "working" : "done", { needs: ["살피기"] }), node(`${name} 시험`, "pending", { kind: "run", text: "pnpm test", needs: [`${name} 보내기`] }),
+    ]);
+    const data = map([working[0]!, ...channels, node("승인", "user", { kind: "approval", ask: "a1", needs: ["살피기"], text: "이대로 보낼까요?" })], {
+      messages: [question("문자 보내기"), { id: "m1", t: 3, from: { kind: "agent", node: "살피기" }, to: [{ kind: "lead" }], text: "`search.ts`만 봅니다." } as MapMessage],
+    });
+    const scene = sceneOf(data, at, look({ picked: { id: "살피기", origin: 0 } as Look["picked"] }), lead());
+    expect(scene.map!.asks.map((ask) => scene.map!.cells.some((c) => c.ask === ask.key))).toEqual([false, true]);
+    await expect(JSON.stringify(scene, null, 1) + "\n").toMatchFileSnapshot("scene.fixture.json");
+  });
+});

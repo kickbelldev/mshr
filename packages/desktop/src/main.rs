@@ -10,14 +10,15 @@ macro_rules! chord {
 }
 
 mod app;
+mod ask;
 mod bridge;
 mod compose;
+mod dock;
 mod graph;
 mod input;
+mod panel;
 mod parts;
-mod request;
 mod scene;
-mod side;
 mod theme;
 mod works;
 
@@ -68,7 +69,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("mshr".into()), appears_transparent: true, traffic_light_position: Some(point(px(18.), px(18.))) }),
+                titlebar: Some(TitlebarOptions { title: Some("mshr".into()), appears_transparent: true, traffic_light_position: Some(point(px(18.), px(21.))) }),
                 window_min_size: Some(size(px(980.), px(560.))),
                 app_id: Some("dev.mshr.desktop".into()),
                 ..Default::default()

@@ -3,7 +3,7 @@
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
     Done,
@@ -42,6 +42,7 @@ pub struct Row {
 pub struct Item {
     #[serde(flatten)]
     pub row: Row,
+    pub about: SharedString,
     pub selected: bool,
     pub dim: bool,
     pub fresh: bool,
@@ -88,12 +89,16 @@ pub struct Cell {
     pub height: f32,
     pub item: Option<Item>,
     pub table: Option<Table>,
+    /// 이 칸에서 답할 물음
+    pub ask: Option<SharedString>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EdgeTone {
     Plain,
+    Live,
+    Next,
     Hot,
     Dim,
 }
@@ -255,41 +260,25 @@ pub struct Stat {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct Bar {
-    pub tone: Tone,
-    pub weight: f32,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct Key {
-    pub tone: Tone,
-    pub label: SharedString,
-    pub on: bool,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct Todo {
-    pub row: Row,
-    pub why: SharedString,
-}
-
-#[derive(Clone, Debug, Deserialize)]
 pub struct Map {
-    pub progress: SharedString,
     pub stats: Vec<Stat>,
-    pub bars: Vec<Bar>,
-    pub keys: Vec<Key>,
-    pub todo: Vec<Todo>,
     pub width: f32,
     pub height: f32,
     pub direction: Direction,
     pub edges: Vec<Edge>,
     pub cells: Vec<Cell>,
-    pub side: bool,
+    /// 아직 시작하지 않은 계획
+    pub draft: bool,
     pub asks: Vec<Ask>,
-    pub crew: Vec<Row>,
     pub messages: Vec<Said>,
     pub detail: Option<Detail>,
+}
+
+impl Map {
+    /// 카드에 자리가 없어 아래쪽에서 답할 물음.
+    pub fn loose_asks(&self) -> impl Iterator<Item = &Ask> {
+        self.asks.iter().filter(|ask| !self.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -297,6 +286,7 @@ pub struct Map {
 pub enum LeadAction {
     Stop,
     Resume,
+    Begin,
 }
 
 /// 사용자와 리드가 나눈 말 하나.
@@ -313,10 +303,7 @@ pub struct Request {
     pub talk: Vec<Talk>,
     pub agent: Mark,
     pub line: SharedString,
-    pub tone: Tone,
-    pub look: SharedString,
-    pub icon: SharedString,
-    pub doing: Option<SharedString>,
+    pub working: bool,
     pub failed: bool,
     pub action: Option<LeadAction>,
 }
@@ -324,7 +311,6 @@ pub struct Request {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Scene {
     pub title: SharedString,
-    pub live: bool,
     pub message: Option<SharedString>,
     pub caption: SharedString,
     pub request: Option<Request>,
@@ -337,12 +323,13 @@ pub struct Work {
     pub key: SharedString,
     pub title: SharedString,
     pub detail: SharedString,
-    pub meta: SharedString,
+    pub project: SharedString,
+    /// 단계마다 나란한 작업들의 상태
+    pub track: Vec<Vec<Tone>>,
     pub when: SharedString,
     pub tone: Tone,
     pub look: SharedString,
     pub icon: SharedString,
-    pub logo: Option<SharedString>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -405,10 +392,11 @@ pub enum Output {
 pub enum Command {
     Width { width: f32 },
     Select { id: Option<SharedString> },
-    Phase { phase: Option<Tone> },
     Fold { id: SharedString },
+    Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { cwd: SharedString, agent: SharedString, text: String },
+    Start { cwd: SharedString, agent: SharedString, text: String, review: bool },
+    Begin,
     Say { text: String },
     Resume,
     Stop,
@@ -427,6 +415,17 @@ pub enum ReplyKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 다리가 실제로 만든 화면(scene.test.ts가 고쳐 쓴다)을 앱이 읽을 수 있는가.
+    #[test]
+    fn reads_the_scene_the_bridge_writes() {
+        let scene: Scene = serde_json::from_str(include_str!("../bridge/scene.fixture.json")).unwrap();
+        let map = scene.map.unwrap();
+        assert_eq!(scene.request.unwrap().action, Some(LeadAction::Stop));
+        assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
+        assert_eq!(map.loose_asks().count(), 1);
+        assert!(map.detail.is_some());
+    }
 
     #[test]
     fn reads_the_paths_layout_ts_writes() {

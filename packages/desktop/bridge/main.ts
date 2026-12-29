@@ -13,20 +13,21 @@ import { follow, MapState } from "../../ui/app/bridge.js";
 import { type Controls, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { projectRoot, type MapData } from "@mshr/core";
-import type { Phase } from "../../ui/app/phase.js";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
-import { keyOf, leadOf, placeOf, runOf, stalled, worksOf, type Place } from "./works.js";
+import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
 
 type Command =
   | { do: "width"; width: number }
   | { do: "select"; id: string | null }
-  | { do: "phase"; phase: Phase | null }
   | { do: "fold"; id: string }
+  /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
+  | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
-  | { do: "start"; cwd: string; agent: AgentName; text: string }
+  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean }
+  | { do: "begin" }
   | { do: "say"; text: string }
   | { do: "resume" }
   | { do: "stop" }
@@ -88,14 +89,14 @@ let at: Place = { cwd: "", graph: "" };
 let map: MapData | null = null;
 let controls: Controls = {};
 let target = "";
-let look: Look = { width: 0, picked: null, phase: null, unfolded: {} };
+let look: Look = { width: 0, picked: null, unfolded: {}, heights: {} };
 
 const leadHere = () => leadOf(leads, at);
 const runHere = () => runOf(runs, at);
 
 function paint() {
   const lead = leadHere();
-  const scene = sceneOf(map, controls, look, lead && { ...lead, stalled: stalled(lead, runHere()), run: runHere()?.state });
+  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere()), run: runHere()?.state });
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
 }
@@ -105,7 +106,7 @@ const { draw, refresh } = follow(({ data, controls: given }) => {
   [map, controls] = [data, given];
   // 계획이 바뀌면 고른 것도 처음부터.
   const now = map ? targetOf(map, controls) : "";
-  if (now !== target) look = { width: look.width, picked: null, phase: null, unfolded: {} };
+  if (now !== target) look = { width: look.width, picked: null, unfolded: {}, heights: {} };
   target = now;
   look.picked = map && selectionIn(map.nodes, look.picked);
   paint();
@@ -155,19 +156,19 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   width: (c) => { if (look.width !== c.width) { look.width = c.width; paint(); } },
   select: ({ id }) => {
     look.picked = map?.nodes.find((n) => n.id === id && n.status !== "removed") ?? null;
-    look.phase = null;
     paint();
   },
-  phase: ({ phase }) => { look.phase = phase; paint(); },
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
+  height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list(); },
-  start: ({ cwd, agent, text }) => {
-    requests.start({ cwd, agent, text }).then(
+  start: ({ cwd, agent, text, review }) => {
+    requests.start({ cwd, agent, text, review }).then(
       (place) => { open(place); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: e.message } }),
     );
   },
   say: ({ text }) => void requests.say(at.graph, text).catch(() => {}).then(list),
+  begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
   resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),
   stop: () => { requests.stop(at.graph); setTimeout(list, 500); },
   refresh: () => { refresh(); void list(); },

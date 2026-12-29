@@ -25,6 +25,8 @@ interface Record_ {
   process?: { pid: number; started: string };
   /** 리드가 도는 동안 사용자가 더 쓴 말. 이번 차례가 끝나면 보낸다. */
   later?: string[];
+  /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
+  review?: boolean;
 }
 
 export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
@@ -42,7 +44,7 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
 const TURN = "mshr.turn";
 const MAX = 50;
 
-export const opening = (text: string, name: string) => `The user made this request in the mshr desktop app:
+const opening = ({ text, name, review }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
@@ -52,13 +54,18 @@ Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow i
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to .mshr/${name}.yaml.
 - msh already points at this request's own graph (${name}). Do not pass -g or -C.
 - The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
-- When the graph is finished, end with a short report in the user's language.`;
+${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
 
-const followUp = (text: string) => `The user wrote in the mshr desktop app:
+/** 계획을 먼저 보기로 했을 때. */
+const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
+`;
+
+const followUp = (text: string, review?: boolean) => `The user wrote in the mshr desktop app:
 
 ${text.trim()}
 
-If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
+${review ? `The user has not agreed to the plan yet. Change the plan to match, then stop again:
+${PLAN_ONLY}` : ""}If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
 
 /** 사용자의 로그인 셸이 갖는 환경. Finder에서 연 앱은 셸 설정의 PATH와 키를 받지 못한다. */
 export function loginEnv(): Promise<NodeJS.ProcessEnv> {
@@ -225,13 +232,13 @@ export class Requests {
     return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name) }));
   }
 
-  async start({ cwd, agent, text }: { cwd: string; agent: AgentName; text: string }): Promise<{ cwd: string; graph: string }> {
+  async start({ cwd, agent, text, review }: { cwd: string; agent: AgentName; text: string; review?: boolean }): Promise<{ cwd: string; graph: string }> {
     const now = new Date();
     const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/\D/g, "");
     const name = `ask-${stamp}-${randomUUID().slice(0, 4)}`;
     // msh와 같은 규칙으로 프로젝트를 정한다: 하위 폴더를 골라도 그 프로젝트의 그래프가 된다.
-    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID() };
-    await this.launch(record, opening(text, name), { said: text });
+    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}) };
+    await this.launch(record, opening(record), { said: text });
     return { cwd: record.cwd, graph: name };
   }
 
@@ -241,6 +248,12 @@ export class Requests {
     if (!record) return false;
     if (!this.running(record)) await this.resume(record, prompt);
     return true;
+  }
+
+  /** 사용자가 계획대로 시작하라고 했다. */
+  async begin(name: string): Promise<void> {
+    const record = this.record(name);
+    if (record?.review && !this.running(record)) await this.resume({ ...record, review: undefined }, "The user looked over the plan and agreed to it. Start the work now, and lead it to the end.");
   }
 
   /** 사용자가 리드에게 더 하는 말. 화면 없이 도는 에이전트는 도는 중에 말을 받지 못하므로, 그때는 적어 두고 차례가 끝나면 보낸다. */
@@ -262,14 +275,14 @@ export class Requests {
 
   private tell(record: Record_, said: string[]): Promise<void> {
     const text = said.join("\n\n");
-    return this.resume({ ...record, later: undefined }, followUp(text), text);
+    return this.resume({ ...record, later: undefined }, followUp(text, record.review), text);
   }
 
   private async resume(record: Record_, prompt: string, said?: string): Promise<void> {
     const { session } = this.log(record).read();
     if (session) return this.launch({ ...record, session }, prompt, { said, resume: true });
     // 대화를 열기도 전에 멈췄으면 처음부터 다시 맡긴다.
-    return this.launch({ ...record, session: randomUUID() }, `${opening(record.text, record.name)}\n\n${prompt}`, { said });
+    return this.launch({ ...record, session: randomUUID() }, `${opening(record)}\n\n${prompt}`, { said });
   }
 
   stop(name: string): void {

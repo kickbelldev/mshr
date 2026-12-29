@@ -25,8 +25,8 @@ describe("runsOf", () => {
       { type: "claim", id: "review", token: "t" },
     );
     expect(runsOf(events, "parser")).toEqual([
-      { planId: id(1), graph: "parser", title: "Fix the parser", source: "mshr.yaml", startedAt: at(0), updatedAt: at(2), state: "failed", detail: "Test it: 3 failed", done: 0, total: 1, past: true },
-      { planId: id(3), graph: "parser", title: "Ship the parser", source: "mshr.yaml", startedAt: at(4), updatedAt: at(8), state: "working", detail: "Review it", done: 1, total: 2 },
+      { planId: id(1), graph: "parser", title: "Fix the parser", source: "mshr.yaml", startedAt: at(0), updatedAt: at(2), state: "failed", detail: "Test it: 3 failed", done: 0, total: 1, stages: [["failed"]], past: true },
+      { planId: id(3), graph: "parser", title: "Ship the parser", source: "mshr.yaml", startedAt: at(4), updatedAt: at(8), state: "working", detail: "Review it", done: 1, total: 2, stages: [["done"], ["working"]] },
     ]);
     const finished = [...events, ...log({ type: "finish", id: "review", key: "k", claim: "t", status: "succeeded", outputHash: "h", summary: "## Result\nNo regressions.\nDetails" })];
     expect(runsOf(finished)[1]).toMatchObject({ graph: "", state: "done", detail: "No regressions.", done: 2 });

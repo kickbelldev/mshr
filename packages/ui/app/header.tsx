@@ -7,21 +7,18 @@ import { base, phaseIn, runName, secs, type Controls, forUser, oneLine, partyNam
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 작업이 이보다 많으면 진행 막대를 작업마다 나누지 않고 단계마다 하나로 그린다. */
-export const BAR_TASKS_MAX = 40;
+const BAR_TASKS_MAX = 40;
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
 const ATTENTION_MAX = 2;
 
-/** 실행이 어디에서 언제 나왔는지. */
-export const captionOf = (data: MapData, cwd?: string) => [
-  cwd && (data.title || data.graph) && base(cwd),
-  data.title && data.graph,
-  data.source !== "-" && data.source,
-  `Planned ${new Date(data.startedAt).toLocaleString()}`,
-  data.patches.length > 0 && `${data.patches.length} graph edits`,
-].filter(Boolean).join(" · ");
-
 export function RunTitle({ controls: { cwd, live, onRuns }, data }: { controls: Controls; data?: MapData }) {
-  const caption = data ? captionOf(data, cwd) : cwd;
+  const caption = data ? [
+    cwd && (data.title || data.graph) && base(cwd),
+    data.title && data.graph,
+    data.source !== "-" && data.source,
+    `Planned ${new Date(data.startedAt).toLocaleString()}`,
+    data.patches.length > 0 && `${data.patches.length} graph edits`,
+  ].filter(Boolean).join(" · ") : cwd;
   return (
     <div class="mm-title" title={data && caption}>
       {onRuns ? <button class="mm-back" onClick={onRuns} aria-label="All runs" title="All runs"><Icon name="back" /><Mark /></button> : <Mark />}
@@ -47,32 +44,44 @@ function byPhase(data: MapData) {
 
 /** 끝난 수와 단계별 색 막대. outcome: 끝난 실행의 결과를 앞에 붙인다. */
 export function Bar({ data, outcome = "" }: { data: MapData; outcome?: string }) {
-  const { done, total, phases } = summaryOf(data);
+  const tasks = byPhase(data);
+  const count = (p: Phase) => tasks(p).length;
+  const { done, total } = summaryOf(data);
   return (
     <>
       <b>{outcome}{done} / {total} completed</b>
       <div class="mm-bar-track" aria-hidden="true">
-        {phases.flatMap(({ phase: p, tasks }) => total > BAR_TASKS_MAX
-          ? <i key={p} class={`p-${p}`} style={{ flexGrow: tasks.length }} />
-          : tasks.map((n) => <i key={n.id} class={`p-${p}`} />))}
+        {PROGRESS.filter(count).flatMap((p) => total > BAR_TASKS_MAX
+          ? <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />
+          : tasks(p).map((n) => <i key={n.id} class={`p-${p}`} />))}
       </div>
     </>
   );
 }
 
-/** 머리말이 말하는 것: 진행, 단계별 개수, 비용과 시간. */
+/** 실행이 얼마나 갔고 무엇을 썼는지. outcome은 끝난 실행의 결과다. */
 export function summaryOf(data: MapData) {
   const tasks = byPhase(data);
-  const count = (p: Phase) => tasks(p).length;
+  const failed = tasks("failed").length;
   const warnings = tasks("failed").filter((n) => n.optional).length;
-  const failures = count("failed") - warnings;
-  const outcome = data.pace !== "stop" || !count("failed") ? "" : failures ? "Finished with failures · " : "Finished with warnings · ";
+  const failures = failed - warnings;
+  const outcome = data.pace !== "stop" || !failed ? "" : failures ? "Finished with failures · " : "Finished with warnings · ";
   const cost = data.nodes.flatMap((n) => n.segments).reduce((a, s) => a + (s.costUsd ?? 0), 0);
   const stats: [string, string, string?][] = [];
   if (cost > 0 || data.budget?.usd) stats.push([`$${cost.toFixed(2)}`, data.budget?.usd ? `of $${data.budget.usd}` : "agent cost"]);
   if (data.budget?.agentRuns) stats.push([`${data.budget.spent.runs}`, `of ${data.budget.agentRuns} agent runs`]);
   if (data.budget?.reachedAt !== undefined) stats.push([`at ${secs(data.budget.reachedAt)}`, "budget reached", "fail"]);
   stats.push([secs(data.duration), "elapsed"]);
+  return { stats, outcome, failures, warnings, done: tasks("done").length, total: PROGRESS.reduce((sum, p) => sum + tasks(p).length, 0) };
+}
+
+/** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
+export function Header({ data, controls, spot, setSpot, children }: {
+  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
+}) {
+  const tasks = byPhase(data);
+  const count = (p: Phase) => tasks(p).length;
+  const { stats, outcome, failures, warnings } = summaryOf(data);
 
   const label = (p: Phase) => {
     if (p === "failed") return [failures && `${failures} failed`, warnings && `${warnings} optional failed`].filter(Boolean).join(" · ");
@@ -80,15 +89,6 @@ export function summaryOf(data: MapData) {
     const reused = (["cached", "skipped"] as const).map((s) => [tasks(p).filter((n) => n.status === s).length, s] as const);
     return [`${count(p)} done`, ...reused.filter(([n]) => n).map(([n, s]) => `${n} ${s}`)].join(" · ");
   };
-  const phases = PROGRESS.filter(count).map((phase) => ({ phase, label: label(phase), tasks: tasks(phase) }));
-  return { stats, outcome, done: count("done"), total: phases.reduce((sum, { tasks }) => sum + tasks.length, 0), phases };
-}
-
-/** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
-export function Header({ data, controls, spot, setSpot, children }: {
-  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
-}) {
-  const { stats, outcome, phases } = summaryOf(data);
   const chosen = spot && "phase" in spot ? spot.phase : undefined;
 
   return (
@@ -107,10 +107,10 @@ export function Header({ data, controls, spot, setSpot, children }: {
       <div class="mm-progress">
         <Bar data={data} outcome={outcome} />
         <div class="mm-progress-key" role="group" aria-label="Highlight tasks by status">
-          {phases.map(({ phase: p, label }) => (
+          {PROGRESS.filter(count).map((p) => (
             <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title="Highlight these tasks"
               onClick={() => setSpot(chosen === p ? null : { phase: p })}>
-              <i />{label}
+              <i />{label(p)}
             </button>
           ))}
         </div>
@@ -119,28 +119,22 @@ export function Header({ data, controls, spot, setSpot, children }: {
   );
 }
 
-/** 사람이 손을 써야 하는 작업. answersShown: 답장 칸이 따로 보이는 물음은 뺀다. */
-export function attentionOf(data: MapData, answersShown: boolean): MapNode[] {
-  const tasks = byPhase(data);
-  return ATTENTION.flatMap((p) => tasks(p).filter((n: Task) => !n.asking && !(answersShown && n.ask) && (p !== "failed" || !n.optional)));
-}
-
-export function attentionReason(n: MapNode, paths: Paths): string {
-  if (phaseIn(n) === "user") return "Needs approval";
-  if (phaseIn(n) !== "failed") return `Waiting for ${n.owner ?? "agent"}`;
-  const blocked = [...paths.values()].filter((roots) => roots.has(n.id)).length;
-  return blocked ? `Failed · blocks ${blocked}` : "Failed";
-}
-
 /** 사람이 손을 써야 하는 작업. 누르면 그래프에서 그 작업을 보여 준다. answersShown: 답장 칸이 이미 보여 그 물음은 뺀다. */
 export function Attention({ data, paths, selected, answersShown, onGoTo }: {
   data: MapData; paths: Paths; selected: string | null; answersShown: boolean; onGoTo: (id: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const attention = attentionOf(data, answersShown);
+  const tasks = byPhase(data);
+  const attention = ATTENTION.flatMap((p) => tasks(p).filter((n: Task) => !n.asking && !(answersShown && n.ask) && (p !== "failed" || !n.optional)));
   const { onReply } = useReplies();
   const asked = answersShown ? [] : (data.messages ?? []).filter(forUser);
   if (!attention.length && !asked.length) return null;
+  const why = (n: MapNode) => {
+    if (phaseIn(n) === "user") return "Needs approval";
+    if (phaseIn(n) !== "failed") return `Waiting for ${n.owner ?? "agent"}`;
+    const blocked = [...paths.values()].filter((roots) => roots.has(n.id)).length;
+    return blocked ? `Failed · blocks ${blocked}` : "Failed";
+  };
   return (
     <div class="mm-todo">
       {asked.map((m) => {
@@ -157,7 +151,7 @@ export function Attention({ data, paths, selected, answersShown, onGoTo }: {
         <button key={n.id} class={`mm-todo-item p-${phaseIn(n)}${selected === n.id ? " sel" : ""}`} onClick={() => onGoTo(n.id)} title={summaryLine(n) ?? n.id}>
           <StatusIcon node={n} />
           <span class="mm-todo-name">{n.title ?? n.id}</span>
-          <span class="mm-todo-why">{attentionReason(n, paths)}</span>
+          <span class="mm-todo-why">{why(n)}</span>
         </button>
       ))}
       {attention.length > ATTENTION_MAX && (

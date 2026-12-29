@@ -113,6 +113,28 @@ describe("Requests", () => {
     expect(turn(2).prompt).toContain("잠깐\n\n다시 해 줘");
   });
 
+  it("waits for the user to agree when the user asked to see the plan first", async () => {
+    const { graph } = await requests.start({ cwd, agent: "claude", text: "쿠폰을 붙여 줘", review: true });
+    await begun(1);
+    expect(turn(1).prompt).toContain("look over the plan before any work starts");
+    await requests.begin(graph); // 아직 계획을 세우는 중이다
+    finish(1);
+    await settled("done");
+    expect(turns()).toBe(1);
+
+    await requests.say(graph, "문구는 빼 줘");
+    await begun(2);
+    expect(turn(2).prompt).toMatch(/문구는 빼 줘[\s\S]*has not agreed to the plan yet/);
+    finish(2);
+    await settled("done");
+    expect(lead().review).toBe(true);
+
+    await requests.begin(graph);
+    await begun(3);
+    expect(turn(3).prompt).toContain("agreed to it");
+    expect(lead().review).toBeUndefined();
+  });
+
   it("shows what the agent printed when it dies, and starts over if it never opened a conversation", async () => {
     writeFileSync(join(cwd, "broken"), "");
     const { graph } = await requests.start({ cwd, agent: "claude", text: "쿠폰을 붙여 줘" });

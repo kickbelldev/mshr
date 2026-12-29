@@ -4,7 +4,7 @@ import type { RunItem } from "../src/contract.js";
 import { inChat, MapState } from "./bridge.js";
 
 const run = (cwd: string, extra: Partial<RunItem> = {}): RunItem => ({
-  cwd, graph: "", planId: "p1", startedAt: "2026-12-01T00:00:00Z", updatedAt: new Date().toISOString(), state: "done", done: 1, total: 1, ...extra,
+  cwd, graph: "", planId: "p1", startedAt: "2026-12-01T00:00:00Z", updatedAt: new Date().toISOString(), state: "done", done: 1, total: 1, stages: [["done"]], ...extra,
 });
 
 const map = { source: "x", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [] };
