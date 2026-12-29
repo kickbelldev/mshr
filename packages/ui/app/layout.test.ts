@@ -48,6 +48,16 @@ const branches = [
   { id: "activate", needs: ["review", "screen", "large", "verify"] },
 ];
 
+it("keeps tasks with no links after the linked ones, in plan order", () => {
+  const { boxes } = layout([
+    { id: "one", needs: [] }, ...fan.map((n) => ({ ...n })), { id: "two", needs: [] },
+    // 처음 순서로는 엇갈려서 다른 순서를 고르게 되는 가지
+    { id: "p", needs: [] }, { id: "q", needs: ["p"] }, { id: "r", needs: ["q"] }, { id: "s", needs: ["q"] }, { id: "t", needs: ["s"] }, { id: "u", needs: ["p", "r"] },
+  ], opts);
+  const first = [...boxes.values()].filter((b) => b.layer === 0).sort((a, b) => a.y - b.y).map((b) => b.id);
+  expect(first.slice(-2)).toEqual(["one", "two"]);
+});
+
 it("draws repeated dependencies once even when the edge crosses multiple layers", () => {
   const graph = layout([...fan, { id: "e", needs: ["d", "a", "a", "missing", "e"] }], opts);
   const incoming = graph.edges.filter(e => e.to === "e");
@@ -144,6 +154,10 @@ function checkRoutes(nodes: LayoutInput[], options: LayoutOptions) {
   return graph;
 }
 
+/** 층 사이마다 선이 나가는 자리와 들어가는 자리 (옆 축) */
+const gaps = (d: string, direction: "right" | "down") =>
+  [...d.matchAll(/L(\S+) C\S+ \S+ \S+ L\S+ C\S+ \S+ (\S+)/g)].map((m) => [m[1]!, m[2]!].map((p) => Number(p.split(",")[direction === "right" ? 1 : 0])) as [number, number]);
+
 describe.each(["right", "down"] as const)("routing %s", (direction) => {
   it("draws every dependency as its own line around the cards", () => {
     checkRoutes(branches, { direction, nodeWidth: 176, nodeHeight: 88, layerGap: direction === "right" ? 36 : 28, siblingGap: 12, pad: 12 });
@@ -174,23 +188,51 @@ describe.each(["right", "down"] as const)("routing %s", (direction) => {
     { id: "ship", needs: ["copy", "e2e", "review"] },
   ];
 
-  it("leaves only the crossing the graph cannot avoid", () => {
-    const { edges } = checkRoutes(reminders, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+  const crossings = (nodes: LayoutInput[]) => {
+    const { edges } = checkRoutes(nodes, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
     const lines = edges.map((e) => points(e.d));
     const turn = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
     const crosses = (p: Point[], q: Point[]) => p.slice(1).some((b, i) => q.slice(1).some((d, j) => {
       const [a, c] = [p[i]!, q[j]!];
       return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
     }));
-    expect(lines.flatMap((p, i) => lines.slice(i + 1).filter((q) => crosses(p, q)))).toHaveLength(1);
+    return lines.flatMap((p, i) => lines.slice(i + 1).filter((q) => crosses(p, q))).length;
+  };
+
+  it("leaves only the crossing the graph cannot avoid", () => {
+    expect(crossings(reminders)).toBe(1);
+  });
+
+  it("does not settle for a crossing that another starting order avoids", () => {
+    expect(crossings([
+      { id: "a", needs: [] }, { id: "b", needs: ["a"] }, { id: "c", needs: ["b"] }, { id: "d", needs: ["b"] },
+      { id: "e", needs: ["d"] }, { id: "f", needs: ["a", "c"] },
+    ])).toBe(0);
+  });
+
+  it("turns every corner in a visible curve, however far the line goes sideways", () => {
+    const sinks = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, needs: ["a", "b"] }));
+    for (const nodes of [reminders, branches, [{ id: "a", needs: [] }, { id: "b", needs: [] }, ...sinks, { id: "end", needs: sinks.map((n) => n.id) }]]) {
+      const { edges } = layout(nodes, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+      for (const e of edges) {
+        for (const [, start, ...rest] of e.d.matchAll(/(\S+) C(\S+) (\S+) (\S+)/g)) {
+          const curve = [start!.replace(/^[ML]/, ""), ...rest].map((p) => p!.split(",").map(Number) as Point);
+          for (const [p, q, r] of [curve, [...curve].reverse()] as Point[][]) {
+            const [ux, uy, vx, vy] = [q![0] - p![0], q![1] - p![1], r![0] - q![0], r![1] - q![1]];
+            const bend = Math.abs(ux * vy - uy * vx);
+            if (bend > 0.01) expect((1.5 * Math.hypot(ux, uy) ** 3) / bend, `${e.from} → ${e.to}`).toBeGreaterThan(5.5);
+          }
+        }
+      }
+    }
   });
 
   it("draws a line straight instead of stepping it by a few pixels", () => {
     const { edges } = checkRoutes(reminders, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
-    const side = direction === "right" ? 1 : 0;
     for (const e of edges) {
-      for (const [, from, to] of e.d.matchAll(/L(\S+) C\S+ \S+ (\S+)/g)) {
-        expect(Math.abs(Number(to!.split(",")[side]) - Number(from!.split(",")[side])), `${e.from} → ${e.to}`).toBeGreaterThan(4);
+      for (const [from, to] of gaps(e.d, direction)) {
+        const step = Math.abs(to - from);
+        if (step > 0.01) expect(step, `${e.from} → ${e.to}`).toBeGreaterThan(4);
       }
     }
   });

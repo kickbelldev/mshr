@@ -608,6 +608,42 @@ describe("map view in a browser", () => {
       expect(still.leaving).toBe(0);
     });
 
+    it("draws the graph in place when it opens, without moving it there", async () => {
+      // 폭을 재기 전에는 옆으로, 재고 나면 아래로 놓이는 그래프
+      const chain = { ...fan, nodes: Array.from({ length: 12 }, (_, i) => node(`s${i}`, i ? [`s${i - 1}`] : [])) };
+      const page = await browser.newPage({ viewport: { width: 1100, height: 800 }, reducedMotion: "no-preference" });
+      const watch = `<script>window.drawn = new Set();
+        new MutationObserver((all) => all.forEach((m) => m.target.dataset?.edge === "s0>s1" && drawn.add(m.target.getAttribute("d"))))
+          .observe(document, { subtree: true, attributes: true, attributeFilter: ["d"] });</script>`;
+      await page.setContent(renderMapHtml(chain).replace("<head>", () => `<head>${watch}`));
+      await waitForDirection(page, "down");
+      await page.waitForTimeout(500);
+      const last = await page.locator('[data-edge="s0>s1"]').getAttribute("d");
+      expect(await page.evaluate(() => [...(window as never as { drawn: Set<string> }).drawn])).toEqual([last]);
+      await page.close();
+    });
+
+    it("keeps curves smooth while a line changes shape", async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion: "no-preference" });
+      await page.setContent(renderMapHtml(fan).replace("mshrMap.mount(", "window.view = mshrMap.mount("));
+      await waitForDirection(page, "right");
+      // c와 d 사이에 한 층이 끼어 b → d가 그 층을 지나가게 된다
+      const next = { ...fan, nodes: [...fan.nodes.slice(0, 3), node("mid", ["c"], { status: "pending" }), node("d", ["b", "mid"], { status: "pending" })] };
+      const shapes = await page.evaluate(async (data) => {
+        const line = () => document.querySelector('[data-edge="b>d"]')!.getAttribute("d")!;
+        (window as never as { view: { update(data: unknown): void } }).view.update(data);
+        const seen = [line()];
+        for (const until = performance.now() + 600; performance.now() < until; seen.push(line())) await new Promise(requestAnimationFrame);
+        return seen;
+      }, next);
+      // 움직이는 동안은 점을 이어 그린다. 점 사이가 멀면 도는 곳이 각져 보인다
+      const moving = shapes.filter((d) => !d.includes("C")).map((d) => d.slice(1).split(" L").map((p) => p.split(",").map(Number)));
+      expect(moving.length).toBeGreaterThan(1);
+      const gaps = moving.flatMap((points) => points.slice(1).map(([x, y], i) => Math.hypot(x! - points[i]![0]!, y! - points[i]![1]!)));
+      expect(Math.max(...gaps)).toBeLessThan(6);
+      await page.close();
+    });
+
     it("flashes only the task whose status changed", async () => {
       const next = { ...fan, nodes: fan.nodes.map((n) => n.id === "c" ? node("c", ["a"]) : n) };
       expect((await change("no-preference", next)).flashed).toEqual(["c"]);
