@@ -90,7 +90,7 @@ Everything is in files under `.mshr/` in your project. There is no database.
 | --- | --- |
 | `events.jsonl` | An append-only log of every change. The current state is always computed from it |
 | `graph.json` | A copy of the current graph, for reading |
-| `runs/<node>/` | Each node's log, prompt and result, and why the cache was or wasn't used |
+| `runs/<node>/` | Each node's log, prompt and result, what the built-in `claude` runner did (`steps.jsonl`), and why the cache was or wasn't used |
 | `cache/` | Cached results |
 | `graphs/<name>/` | The same files for each named graph (`msh -g <name>`) |
 

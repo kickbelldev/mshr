@@ -11,6 +11,7 @@
     "app": "node bundle-app.mjs"
   },
   "dependencies": {
+    "@mshr/codex": "workspace:*",
     "@mshr/core": "workspace:*",
     "@mshr/ui": "workspace:*"
   },

@@ -14,27 +14,38 @@ const TALK_RULES = ["ask", "tell", "answer", "inbox", "hand-back"].map((c) => `B
  * codex는 작업 폴더에만 쓸 수 있다. 말을 기록하고 결과를 쓰도록 그래프의 기록이 있는 폴더만 더한다 (노드 cwd나 worktree에서는 작업 폴더 밖이다).
  * 검증(테스트, 빌드)은 run 노드가 맡는 것이 mshr의 전제다. 셸이 필요하면 그래프의 runners에서 덮어쓴다.
  * 노드의 model은 환경 변수로 받는다 (model.ts의 runnerModelEnv: 등급은 러너 이름의 등급표대로).
- * away: 그래프의 기록이 저장소 밖에 있다 (앱에서 맡긴 작업). 그러면 claude도 그 폴더를 열어 줘야 앞 작업의 결과를 읽고 제 결과를 쓴다.
+ * 실제로 띄울 때는 launchOf가 조금 바꾼다.
  */
-const presets = (away: boolean): Record<string, RunnerSpec> => ({
-  claude: { command: `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format json --permission-mode acceptEdits --allowedTools "${TALK_RULES}" \${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"` },
+export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
+  claude: { command: `claude -p --output-format json --permission-mode acceptEdits --allowedTools "${TALK_RULES}" \${MSHR_MODEL:+--model "$MSHR_MODEL"} < "$MSHR_PROMPT_FILE"` },
   codex: {
     // 샌드박스가 읽기는 막지 않아 스킬도 그대로 읽는다.
     command:
-      `codex exec --sandbox workspace-write --add-dir "${away ? "$MSHR_DIR" : "$MSHR_ROOT/.mshr"}" \${MSHR_MODEL:+-m "$MSHR_MODEL"} \${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"`,
+      `codex exec --sandbox workspace-write --add-dir "$MSHR_ROOT/.mshr" \${MSHR_MODEL:+-m "$MSHR_MODEL"} \${MSHR_REASONING_EFFORT:+-c model_reasoning_effort="$MSHR_REASONING_EFFORT"} - < "$MSHR_PROMPT_FILE"`,
   },
-});
-export const PRESET_RUNNERS = presets(false);
-
-/** 실제로 부를 명령. 폴더를 여는 것은 하는 일을 바꾸지 않으므로 캐시 키는 언제나 runner.command로 만든다. */
-export const launchOf = ({ name, command }: Pick<ResolvedRunner, "name" | "command">, away: boolean): string =>
-  away && command === PRESET_RUNNERS[name]?.command ? presets(true)[name]!.command : command;
+};
 
 /**
  * claude는 작업 폴더 밖을 읽으려면 허락이 필요하다: 노드 cwd나 worktree에서 일해도 건넨 스킬은 읽게 한다. 쓰기는 열지 않는다.
  * 스킬을 받는 노드만 이 명령을 쓴다. 명령은 캐시 키에 들어가므로 나머지 노드는 다시 돌지 않는다.
  */
 const CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude!.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
+
+/** 실제로 부를 명령. steps: 결과만이 아니라 한 일을 하나씩 찍는다 (agent-output.ts의 splitSteps가 나눠 적는다). */
+export interface Launch { command: string; steps: boolean }
+
+/**
+ * 내장 러너를 띄울 명령. 하는 일은 그대로라 캐시 키는 언제나 runner.command로 만든다. 사용자가 정한 명령은 바꾸지 않는다.
+ * - claude는 끝날 때 한 번 찍는 결과(json) 대신 하는 일을 그때그때 찍게 한다(stream-json). 마지막 줄은 같은 결과다.
+ * - away: 그래프의 기록이 저장소 밖에 있다 (앱에서 맡긴 작업). 그 폴더를 열어 줘야 앞 작업의 결과를 읽고 제 결과를 쓴다.
+ */
+export function launchOf({ command }: Pick<ResolvedRunner, "command">, away: boolean): Launch {
+  if (command === PRESET_RUNNERS.claude!.command || command === CLAUDE_WITH_SKILLS) {
+    return { command: command.replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
+  }
+  if (away && command === PRESET_RUNNERS.codex!.command) return { command: command.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR"), steps: false };
+  return { command, steps: false };
+}
 
 /**
  * agent 노드의 러너 이름. host면 사람이 붙은 쪽(팀 멤버 또는 리드)이 처리한다.

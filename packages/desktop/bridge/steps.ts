@@ -1,0 +1,42 @@
+/** 에이전트가 한 일. 어느 에이전트의 기록에서 읽었든(claude-steps.ts, codex-steps.ts) 화면은 이 모양만 안다. */
+export type How = "read" | "search" | "write" | "edit" | "run" | "other";
+export interface Did {
+  kind: "did";
+  /** 이 호출의 번호 */
+  call: string;
+  how: How;
+  /** 무엇을: 파일, 명령, 찾은 말 */
+  what: string;
+  /** 고친 글: 전과 후 */
+  change?: [old: string, now: string][];
+  /** open: 아직 결과가 없다. */
+  state: "open" | "done" | "failed";
+  output?: string;
+}
+export type Step = { kind: "said"; text: string } | Did;
+
+/** 경로를 짧게 부르는 법. label이 비어 있으면 그 폴더 안의 경로만 적는다. */
+export type Folders = { path: string; label: string }[];
+
+export function short(path: string, folders: Folders): string {
+  const folder = folders.find((folder) => path.startsWith(`${folder.path}/`));
+  return folder ? (folder.label && `${folder.label}/`) + path.slice(folder.path.length + 1) : path;
+}
+
+/** 한 번에 남겨 두는 출력. 앞과 뒤가 중요하고 가운데는 버려도 된다. */
+const OUTPUT = 24_000;
+export const kept = (text: string) => (text.length > OUTPUT ? `${text.slice(0, OUTPUT / 3)}\n…\n${text.slice(-OUTPUT * 2 / 3)}` : text);
+
+/** 배정 번호는 이 태스크를 끝낼 수 있는 값이라 화면에 두지 않는다. */
+export const hidden = (command: string) => command.replace(/(--claim[= ]+)\S+/g, "$1…");
+
+/** 맡긴 말(core의 buildPrompt)의 첫 줄이 어느 태스크인지 말해 준다. */
+export const taskIn = (prompt: unknown) => /^You are running one step \("([^"]+)"/m.exec(String(prompt ?? ""))?.[1];
+
+export function parsed(line: string): Record<string, any> | undefined {
+  try {
+    return JSON.parse(line) as Record<string, any>;
+  } catch {
+    return undefined; // 다른 글이 섞였거나 잘린 줄
+  }
+}

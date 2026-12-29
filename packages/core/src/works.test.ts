@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PRESET_RUNNERS, launchOf } from "./runners.js";
+import { PRESET_RUNNERS, launchOf, resolveNodeRunner } from "./runners.js";
 import { Store } from "./store.js";
 import { listWorks, moveWork, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf } from "./works.js";
 
@@ -69,9 +69,12 @@ it("shares the tree lock with the graphs of the project around its folder", () =
 });
 
 it("opens the work's folder to the built-in runners, and leaves custom ones alone", () => {
-  const runner = (name: string) => ({ name, command: PRESET_RUNNERS[name]!.command });
-  expect(launchOf(runner("claude"), false)).toBe(PRESET_RUNNERS.claude!.command);
-  expect(launchOf(runner("claude"), true)).toMatch(/^claude --add-dir "\$MSHR_DIR" -p /);
-  expect(launchOf(runner("codex"), true)).toContain('--add-dir "$MSHR_DIR"');
-  expect(launchOf({ name: "claude", command: "my-claude" }, true)).toBe("my-claude");
+  const launch = (runner: string, away: boolean, skills?: string[]) => launchOf(resolveNodeRunner({ version: 1, nodes: {} }, { agent: "x", runner, ...(skills ? { skills } : {}) })!, away);
+  expect(launch("claude", false).command).toMatch(/^claude -p /);
+  expect(launch("claude", true).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p /);
+  // 스킬을 받는 작업도 앞 작업의 결과를 읽고 제 결과를 써야 한다.
+  expect(launch("claude", true, ["review"]).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p .*Read\(\/\$MSHR_SKILLS_DIR/);
+  expect(launch("codex", false)).toEqual({ command: PRESET_RUNNERS.codex!.command, steps: false });
+  expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
+  expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
 });

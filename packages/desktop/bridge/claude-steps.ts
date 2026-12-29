@@ -1,0 +1,110 @@
+/** Claude Code가 찍은 기록(stream-json)에서 한 일을 읽는다. */
+import { Lines } from "./lines.js";
+import { hidden, kept, parsed, short, taskIn, type Did, type Folders, type How, type Step } from "./steps.js";
+
+type Json = Record<string, any>;
+
+function didOf(part: Json, inside: (path: string) => string): Did {
+  const input: Json = part.input ?? {};
+  const as = (how: How, what: unknown, change?: Did["change"]): Did => ({ kind: "did", call: part.id, how, what: String(what ?? ""), state: "open", ...(change ? { change } : {}) });
+  switch (part.name) {
+    case "Read": return as("read", inside(input.file_path ?? ""));
+    case "Glob":
+    case "Grep": return as("search", input.pattern);
+    case "WebSearch": return as("search", input.query);
+    case "WebFetch": return as("read", input.url);
+    case "Write": return as("write", inside(input.file_path ?? ""), [["", String(input.content ?? "")]]);
+    case "Edit": return as("edit", inside(input.file_path ?? ""), [[String(input.old_string ?? ""), String(input.new_string ?? "")]]);
+    case "NotebookEdit": return as("edit", inside(input.notebook_path ?? ""), [["", String(input.new_source ?? "")]]);
+    case "Bash": return as("run", hidden(String(input.command ?? "")));
+  }
+  return as("other", [part.name, input.description ?? input.skill].filter(Boolean).join(" "));
+}
+
+const textOf = (content: unknown): string => typeof content === "string" ? content
+  : Array.isArray(content) ? content.map((part: Json) => part.text ?? "").filter(Boolean).join("\n") : "";
+
+/** 도구가 실패한 까닭은 모델이 읽을 표시로 감싸여 온다. */
+const outputOf = (content: unknown) => kept(textOf(content).replace(/^<tool_use_error>([^]*)<\/tool_use_error>$/, "$1"));
+
+/** 한 줄에 든 말과 호출. 아니면 빈 목록. */
+const partsOf = (event: Json | undefined): Json[] => (event?.type === "assistant" || event?.type === "user") && Array.isArray(event.message?.content) ? event.message.content : [];
+
+/** 한 태스크가 한 일을 차례로 모은다. */
+class Steps {
+  list: Step[] = [];
+  private open = new Map<string, Did>();
+
+  add(type: string, part: Json, folders: Folders): void {
+    // user 줄의 글은 맡긴 말이다. 무엇을 맡겼는지는 태스크에 따로 있다.
+    if (type === "assistant" && part.type === "text" && part.text?.trim()) this.list.push({ kind: "said", text: part.text.trim() });
+    if (part.type === "tool_use") {
+      const did = didOf(part, (path) => short(path, folders));
+      this.list.push(did);
+      this.open.set(did.call, did);
+    }
+    if (part.type === "tool_result") {
+      const did = this.open.get(part.tool_use_id);
+      this.open.delete(part.tool_use_id);
+      if (did) Object.assign(did, { state: part.is_error ? "failed" : "done", output: outputOf(part.content) });
+    }
+  }
+}
+
+/**
+ * 태스크를 맡은 서브에이전트가 한 일. 리드(claude -p)가 찍은 기록에 서브에이전트의 줄도 함께 있고, 그 줄에는
+ * 서브에이전트를 띄운 Agent 호출의 번호(parent_tool_use_id)가 붙어 있다. 그 호출이 어느 태스크였는지는 맡긴 말이 말해 준다.
+ */
+export class ClaudeLead {
+  private lines: Lines;
+  /** Agent 호출 → 태스크. 서브에이전트가 또 띄운 서브에이전트의 일도 그 태스크의 일이다. */
+  private owner = new Map<string, string>();
+  private tasks = new Map<string, Steps>();
+
+  constructor(path: string, private folders: Folders) {
+    this.lines = new Lines(path);
+  }
+
+  /** 그 태스크를 마지막으로 맡은 서브에이전트가 한 일. 맡긴 기록이 없으면 undefined. */
+  of(task: string): Step[] | undefined {
+    for (const line of this.lines.read()) this.take(parsed(line));
+    return this.tasks.get(task)?.list;
+  }
+
+  private take(event: Json | undefined): void {
+    const task = event?.parent_tool_use_id ? this.owner.get(event.parent_tool_use_id) : undefined;
+    const steps = task === undefined ? undefined : this.tasks.get(task);
+    for (const part of partsOf(event)) {
+      if (part.type === "tool_use" && (part.name === "Agent" || part.name === "Task")) this.hand(part, task);
+      steps?.add(event!.type, part, this.folders);
+    }
+  }
+
+  private hand(part: Json, within?: string): void {
+    const task = within ?? taskIn(part.input?.prompt);
+    if (task === undefined) return;
+    this.owner.set(part.id, task);
+    // 다시 맡겼으면 새로 시작한다.
+    if (!within) this.tasks.set(task, new Steps());
+  }
+}
+
+/** msh가 화면 없이 띄운 claude가 한 일 (core의 stepsPath). 기록 하나가 태스크 하나의 한 번 실행이다. */
+export class ClaudeRun {
+  private lines: Lines;
+  private steps = new Steps();
+
+  constructor(path: string, private folders: Folders) {
+    this.lines = new Lines(path);
+  }
+
+  read(): Step[] {
+    for (const line of this.lines.read()) {
+      const event = parsed(line);
+      // 자기 worktree에서 도는 태스크는 저장소 밖에 있다.
+      if (event?.type === "system" && event.subtype === "init" && event.cwd) this.folders = [...this.folders, { path: event.cwd, label: "" }];
+      for (const part of partsOf(event)) this.steps.add(event!.type, part, this.folders);
+    }
+    return this.steps.list;
+  }
+}

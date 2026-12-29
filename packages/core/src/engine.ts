@@ -249,7 +249,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         }
         job = execCommand(store, id, node, key, {
           worktree,
-          command: launchOf(runner, workIdOf(store.graph) !== undefined),
+          ...launchOf(runner, workIdOf(store.graph) !== undefined),
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main", MSHR_DIR: store.dir,

@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildPrompt, summarize, type MapNode } from "@mshr/core";
-import { Activity } from "./activity.js";
-import { changedLines, taskOf, type TaskNow } from "./task.js";
+import { ClaudeLead } from "./claude-steps.js";
+import type { Did, Step } from "./steps.js";
+import { changedLines, doingNow, taskOf, type TaskNow } from "./task.js";
 
 let dir: string, log: string;
 beforeEach(() => {
@@ -103,7 +104,7 @@ describe("what a subagent did", () => {
     line("assistant", "A", text("비어 있으면 막을게요."), use("e1", "Edit", { file_path: "/work/shop/cart/Field.tsx", old_string: "a\nb", new_string: "a\nc\nd" })),
   ];
   const SHOP = [{ path: "/work/shop", label: "" }];
-  const see = (phase: "working" | "done" = "working") => taskOf(node(phase), { steps: new Activity(log, SHOP).of("cart"), lead: "claude" });
+  const see = (phase: "working" | "done" = "working") => taskOf(node(phase), { steps: new ClaudeLead(log, SHOP).of("cart"), lead: "claude" });
   const brief = (task: TaskNow) => task.views[0]!.steps!.map((step) => ("said" in step ? step.said[0]!.runs[0]!.text : [step.did.verb, step.did.what, step.did.state, step.did.added, step.did.removed].join(" ")));
 
   it("tells the steps of this task in order, without those of other tasks or the lead", () => {
@@ -128,7 +129,7 @@ describe("what a subagent did", () => {
   });
 
   it("reads on as the lead writes, and starts over when the task is handed out again", () => {
-    const activity = new Activity(log, SHOP);
+    const activity = new ClaudeLead(log, SHOP);
     expect(activity.of("cart")).toBeUndefined();
     const [first, ...rest] = written();
     writeFileSync(log, first! + rest[1]!.slice(0, 40));
@@ -137,6 +138,11 @@ describe("what a subagent did", () => {
     expect(activity.of("cart")).toHaveLength(1);
     appendFileSync(log, line("assistant", null, hand("A2", "cart")) + line("assistant", "A2", text("다시 봅니다.")) + line("assistant", "A", text("늦게 온 말")));
     expect(activity.of("cart")!.map((step) => step.kind === "said" && step.text)).toContain("다시 봅니다.");
+  });
+
+  it("says why a tool failed without the marks around it", () => {
+    writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", use("e", "Edit", { file_path: "/work/shop/a.ts", old_string: "a", new_string: "b" })) + line("user", "A", result("e", "<tool_use_error>File has not been read yet.</tool_use_error>", true)));
+    expect(new ClaudeLead(log, SHOP).of("cart")).toMatchObject([{ state: "failed", output: "File has not been read yet." }]);
   });
 
   it("counts what a subagent's own subagent does as this task's work", () => {
@@ -148,7 +154,7 @@ describe("what a subagent did", () => {
     const read = (id: string, path: string) => use(id, "Write", { file_path: path, content: "" });
     writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", read("1", "/work/api/src/a.ts"), read("2", "/work/web/src/a.ts"), read("3", "/state/works/w/runs/cart/note.md"), read("4", "/work/api-docs/a.md")));
     const folders = [{ path: "/work/api", label: "api" }, { path: "/work/web", label: "web" }, { path: "/state/works/w", label: ".mshr" }];
-    expect(new Activity(log, folders).of("cart")!.map((step) => step.kind === "did" && step.what)).toEqual(["api/src/a.ts", "web/src/a.ts", ".mshr/runs/cart/note.md", "/work/api-docs/a.md"]);
+    expect(new ClaudeLead(log, folders).of("cart")!.map((step) => step.kind === "did" && step.what)).toEqual(["api/src/a.ts", "web/src/a.ts", ".mshr/runs/cart/note.md", "/work/api-docs/a.md"]);
   });
 
   it("does not leave a finished task looking busy, and hides how it reported to mshr", () => {
@@ -164,6 +170,32 @@ describe("what a subagent did", () => {
     expect(note({})).toContain("only for work you start in this app");
     expect(note({ lead: "codex" })).toContain("Codex");
     expect(note({ lead: "claude" })).toContain("may have done it itself");
+  });
+});
+
+describe("the line on the card of a running task", () => {
+  const did = (how: Did["how"], what: string, more: Partial<Did> = {}): Did => ({ kind: "did", call: what, how, what, state: "open", ...more });
+  const line = (...steps: Step[]) => doingNow(node("working"), { steps });
+
+  it("says the last thing the agent did or said, short enough for a card", () => {
+    expect(line({ kind: "said", text: "**쿠폰 칸**부터\n볼게요." })).toBe("쿠폰 칸부터 볼게요.");
+    expect(line(did("read", "src/cart/Cart.tsx"))).toBe("Reading Cart.tsx");
+    expect(line(did("read", "a.ts", { state: "done" }), did("read", "b.ts", { state: "done" }))).toBe("Read 2 files");
+    expect(line(did("edit", "src/cart/Cart.tsx", { change: [["a", "b"]] }))).toBe("Editing Cart.tsx");
+    expect(line(did("run", "cd /work/shop && pnpm test cart"))).toBe("Running pnpm test cart");
+    expect(line(did("run", "# 준비\ncd /work/shop\nset -e\n\npnpm build\npnpm test"))).toBe("Running pnpm build …");
+    expect(line(did("run", "cd /work/shop\npnpm test\n"))).toBe("Running pnpm test");
+    expect(line(did("run", "cd /work/shop"))).toBe("Running cd /work/shop");
+    // 결과를 적는 명령은 하는 일이 아니다.
+    expect(line(did("run", "pnpm test", { state: "done" }), did("run", "msh done cart --claim …"))).toBe("Ran pnpm test");
+    expect(line()).toBeUndefined();
+  });
+
+  it("says the last line a command printed, and nothing once it is over", () => {
+    writeFileSync(log, "building\n\x1b[32m[3/9] web\x1b[39m\n\n");
+    expect(doingNow(command("working"), { log })).toBe("[3/9] web");
+    expect(doingNow(command("working"), {})).toBeUndefined();
+    expect(doingNow(command("done"), { log })).toBeUndefined();
   });
 });
 

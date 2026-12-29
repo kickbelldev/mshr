@@ -10,17 +10,17 @@ import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { follow, MapState } from "../../ui/app/bridge.js";
-import { base, type Controls, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
+import { base, type Controls, phaseIn, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { canPart, isInside, listProjects, listWorks, moveWork, newWorkId, physical, placesOf, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, workGraph, workIdOf, type MapData, type Project, type Taken, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
-import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
 import { changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
+import { Records, type Viewed } from "./records.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
-import { taskOf, type Source, type TaskNow } from "./task.js";
+import { doingNow, taskOf, type TaskNow } from "./task.js";
 import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, workOf, type Group, type Place } from "./works.js";
 
 type Command =
@@ -76,6 +76,8 @@ type Output =
   | { changes: Changes | null }
   /** 고른 태스크가 하고 있는 일. 고르지 않았으면 null. */
   | { task: TaskNow | null }
+  /** 도는 태스크마다 지금 하는 일 한 줄. 아직 모르는 태스크는 없다. */
+  | { doing: Record<string, string> }
   | { sheet: Sheet }
   /** key가 비었으면 단추로 시킨 일이 끝난 것이다. */
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
@@ -182,24 +184,30 @@ function paint() {
   tell();
 }
 
-let activity: { work: string; of: Activity } | undefined;
-let told = "null";
-/** 고른 태스크가 하고 있는 일을 읽어, 바뀌었으면 보낸다. */
+let agentEnv = process.env;
+void env.then((now) => { agentEnv = now; });
+const records = new Records(() => agentEnv);
+const told = { task: "null", doing: "{}" };
+/** 고른 태스크와 도는 태스크들이 하고 있는 일을 읽어, 바뀌었으면 보낸다. */
 function tell() {
-  const node = look.picked ? map?.nodes.find((n) => n.id === look.picked!.id) : undefined;
-  const task = node ? taskOf(node, sourceOf(node.id)) : null;
-  const now = JSON.stringify(task);
-  if (now !== told) send({ task });
-  told = now;
+  const viewed = map && viewedOf(map);
+  const picked = look.picked ? map?.nodes.find((n) => n.id === look.picked!.id) : undefined;
+  const task = viewed && picked ? taskOf(picked, records.of(picked, viewed)) : null;
+  const doing = Object.fromEntries((viewed && !viewed.past ? map!.nodes : []).filter((n) => phaseIn(n) === "working").flatMap((n) => {
+    const line = doingNow(n, records.of(n, viewed!));
+    return line ? [[n.id, line]] : [];
+  }));
+  const now = { task: JSON.stringify(task), doing: JSON.stringify(doing) };
+  if (now.task !== told.task) send({ task });
+  if (now.doing !== told.doing) send({ doing });
+  Object.assign(told, now);
 }
-function sourceOf(id: string): Source {
+function viewedOf(map: MapData): Viewed {
   const lead = leadHere();
-  // 다음 계획이 같은 자리에 쓰므로 지난 실행의 로그는 남지 않는다.
-  if (map!.past) return { past: true };
-  const log = new Store(at.cwd, map!.graph ?? null).outputLog(id);
-  if (lead?.agent !== "claude") return { log, lead: lead?.agent };
-  if (activity?.work !== lead.id) activity = { work: lead.id, of: new Activity(requests.events(lead.id), foldersOf(lead)) };
-  return { log, lead: lead.agent, steps: activity.of.of(id) };
+  return {
+    store: new Store(at.cwd, map.graph ?? null), plan: map.planId ?? map.startedAt, past: !!map.past,
+    folders: lead ? foldersOf(lead) : [{ path: at.cwd, label: "" }], ...(lead ? { lead: { agent: lead.agent, events: requests.events(lead.id) } } : {}),
+  };
 }
 
 /** 에이전트가 쓴 파일의 자리를 짧게 부르는 법. 폴더가 여럿이면 이름을 앞에 붙인다. 작업의 기록은 저장소에 둘 때와 같게 부른다. */
@@ -482,4 +490,4 @@ void watch();
 const tidy = () => void requests.tidy().catch((e: Error) => process.stderr.write(`mshr: could not clear old copies: ${e.message}\n`));
 tidy();
 setInterval(tidy, 6 * 3_600_000);
-setInterval(() => { if (look.picked) tell(); }, 1000);
+setInterval(tell, 1000);

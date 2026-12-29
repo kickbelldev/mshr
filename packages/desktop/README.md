@@ -21,7 +21,8 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `scene.ts`: 지도 한 장. `src/scene.rs`의 모양과 짝이고, `scene.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 작업을 합쳐 프로젝트마다 나눈다. 프로젝트와 작업을 읽고 쓰는 일은 `packages/core`의 `projects.ts`와 `works.ts`가 한다.
   - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/core`의 `work-trees.ts`가 한다.
-  - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 명령은 `runs/<태스크>/log`에서, Claude 서브에이전트는 리드의 기록(`activity.ts`)에서 읽는다.
+  - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 도는 카드의 한 줄(`doingNow`)도 여기서 나온다.
+  - `records.ts`: 태스크가 한 일을 어디서 읽을지 고른다. 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
   - `changes.ts`: 맡긴 일이 바꾼 코드. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
@@ -75,6 +76,8 @@ works/<id>/
 
 ## 태스크
 
+도는 카드에는 지금 하는 일이 한 줄로 보인다. 에이전트는 마지막으로 한 일이나 말, 명령은 마지막으로 찍은 줄이다.
+
 카드를 누르면 오른쪽에 그 태스크가 지금 하는 일이 뜬다. 도는 동안에는 1초마다 새로 읽고, 맨 아래를 보고 있으면 따라 내려간다. 시킨 일, 앞뒤 태스크, 지난 시도는 아래쪽에 접혀 있다.
 
 - 명령: 찍은 글의 마지막 몇 줄. 실패했으면 까닭을 적은 줄과 그 둘레부터 보인다. "Full log"에 전체가 있다(긴 로그는 끝의 512KB).
@@ -83,7 +86,9 @@ works/<id>/
 
 보이지 않는 것도 있고, 그때는 까닭을 적는다.
 
-- 에이전트가 한 일은 앱에서 Claude에게 맡긴 일에서만 보인다. Codex 서브에이전트가 한 일은 아직 읽지 못하고, 앱 밖에서 돌린 서브에이전트의 기록은 mshr에 없다. 서브에이전트가 한 말은 Claude Code 2.1.211부터 나온다.
+- 서브에이전트가 한 일은 앱에서 맡긴 작업에서만 보인다. 앱 밖에서 돌린 서브에이전트의 기록은 어디에 있는지 mshr가 모른다. msh가 띄운 내장 `claude` 러너가 한 일은 어디서 시작했든 보인다. 그래프에서 명령을 직접 정한 러너와 `codex` 러너는 찍은 글을 그대로 보인다.
+- Codex는 맡긴 말을 암호화해 적는다. 그래서 어느 서브에이전트가 어느 태스크를 맡았는지는 리드가 붙인 이름(`dispatch.task_name`)으로 알고, 이름이 다르면 그 서브에이전트가 `msh done`을 부를 때 안다.
+- Claude 서브에이전트가 한 말은 Claude Code 2.1.211부터 나온다.
 - 다시 돌리면 로그가 새로 써진다. 지난 시도는 결과 한 줄만, 지난 계획은 로그 없이 보인다.
 - 로그에는 명령이 찍은 비밀 값이 있을 수 있다. 앱은 이 컴퓨터의 파일을 읽기만 하고, 지도 데이터(MCP)에는 싣지 않는다.
 

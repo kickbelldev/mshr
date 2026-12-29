@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
@@ -28,6 +29,17 @@ function toml(name: string, effort?: string): string {
   ].join("\n");
 }
 
+const short = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 4);
+const stem = (id: string) => `${id.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "task"}_${short(id)}`;
+
+/**
+ * 서브에이전트의 task_name. 요즘 모델(multi-agent v2)은 맡긴 말을 암호로 남겨, 서브에이전트가 어느 작업을 하는지 Codex의 기록에서
+ * 알 수 있는 것이 이 이름뿐이다. 소문자·숫자·밑줄만 되고 한 대화에서 다시 쓸 수 없어, 작업을 가리는 글자와 배정을 가리는 글자를 붙인다.
+ */
+export const taskName = ({ id, claim }: Pick<ClientTask, "id" | "claim">): string => `${stem(id)}_${short(claim)}`;
+/** 그 작업을 맡은 서브에이전트의 이름인가. */
+export const namesTask = (name: string, id: string): boolean => name.slice(0, -5) === stem(id) && /_[0-9a-f]{4}$/.test(name);
+
 export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string, unknown> {
   const c = modelChoice(task.model, TIERS);
   const tier = c.tier ?? "default";
@@ -38,6 +50,7 @@ export function dispatch(task: ClientTask, ctx: DispatchContext): Record<string,
   return {
     action: "spawn_agent",
     agent: picked ?? (own ? name : "worker"),
+    task_name: taskName(task),
     title: subagentTitle(task),
     ...(c.model ? { model: c.model } : {}),
     ...(!own && c.effort ? { reasoning_effort: c.effort } : {}),
@@ -49,7 +62,8 @@ export const guide = clientGuide(
   "codex",
   `Codex: hand agent nodes to subagents so they show up as threads (app sidebar, /subagents in the CLI).`,
   `For every task in "tasks", spawn one subagent of the type in dispatch.agent and give it dispatch.message
-   as its task, word for word. When dispatch.model or dispatch.reasoning_effort is present, set that model and
+   as its task, word for word. If the spawn tool takes a task_name, use dispatch.task_name exactly: it is how
+   the user's screen finds what the subagent is doing. When dispatch.model or dispatch.reasoning_effort is present, set that model and
    reasoning effort on the spawn too. Spawn them all at once; they are independent and run in parallel.`,
   `model: fast → ${AGENTS.fast} (low reasoning effort), deep → ${AGENTS.deep} (high), default → ${AGENTS.default}.
 Use --subagent <type> for all nodes or --subagent fast=quick,deep=expert,default=regular per tier. Missing tiers use the default entry, then the installed type or worker.
@@ -72,8 +86,8 @@ const connector: ClientConnector = {
   guide,
   hint: (n) =>
     n > 1
-      ? `Spawn ${n} subagents now, all at once (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.`
-      : "Spawn one subagent (type dispatch.agent, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present).",
+      ? `Spawn ${n} subagents now, all at once (type dispatch.agent, name dispatch.task_name, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present), so they run in parallel.`
+      : "Spawn one subagent (type dispatch.agent, name dispatch.task_name, task dispatch.message word for word, plus dispatch.model / dispatch.reasoning_effort when present).",
 };
 
 export default connector;
