@@ -56,6 +56,25 @@ it("tells a command that was not allowed from one that ran and failed", () => {
   ]);
 });
 
+it("counts the files a command says it writes, from the folder it is in", () => {
+  let n = 0;
+  const bash = (command: string, meta: object = {}) => {
+    const id = `t${n++}`;
+    return [
+      { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "", is_error: "non_execution_kind" in meta }] }, tool_result_meta: [{ id, ...meta }] },
+    ];
+  };
+  store.runDir("cart-page");
+  writeFileSync(store.stepsPath("cart-page"), lines(
+    { type: "system", subtype: "init", cwd: "/work/shop" },
+    ...bash("sed -i s/a/b/ a.ts"), ...bash("cd web"), ...bash("touch b.ts"), ...bash("rm no.ts", { non_execution_kind: "user-rejected" }), ...bash("cd /tmp"), ...bash("touch c.ts"),
+  ));
+  const wrote = [...records.wrote([node("run")], viewed()).get("cart-page")!];
+  expect(wrote).toEqual(expect.arrayContaining(["/work/shop/a.ts", "/work/shop/web/b.ts", "/work/shop/c.ts"]));
+  expect(wrote).not.toContain("/work/shop/no.ts");
+});
+
 /** codex 0.180이 남긴 것에서 쓰는 줄과 값만 추렸다. */
 describe("a subagent that a Codex lead started", () => {
   const THREAD = "01a2c1e5-b2c8-77a1-8b90-f528f6c3bac0";
@@ -118,12 +137,12 @@ describe("a subagent that a Codex lead started", () => {
     const wrote = (path: string, status = "completed") => item({ type: "FileChange", id: path, status, changes: { [path]: { type: "add", content: "" } } });
     writeFileSync(events, lines(spawned(THREAD), spawned(again)));
     writeFileSync(rollout(), lines(meta(taskName({ id: "cart-page", claim: "1" })), wrote("/work/shop/a.txt"), wrote("/work/shop/no.txt", "failed")));
-    writeFileSync(rollout(again), lines(meta(taskName({ id: "cart-page", claim: "2" }), again), wrote("b.txt")));
+    writeFileSync(rollout(again), lines(meta(taskName({ id: "cart-page", claim: "2" }), again), wrote("b.txt"), ran("cat > d.txt <<'EOF'\nx > y\nEOF", 0, "")));
     // 리드의 서브에이전트가 고친 것과 msh가 띄운 claude가 고친 것을 함께 센다.
     store.runDir("rules");
     writeFileSync(store.stepsPath("rules"), lines({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "Write", input: { file_path: "/work/shop/c.txt", content: "" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] } }));
     const all = records.wrote([node("work"), node("run", 0, "rules"), node("work", 0, "other")], viewed({ lead: { agent: "codex", events } }));
-    expect(Object.fromEntries([...all].map(([id, paths]) => [id, [...paths]]))).toEqual({ "cart-page": ["/work/shop/a.txt", "/work/shop/b.txt"], rules: ["/work/shop/c.txt"] });
+    expect(Object.fromEntries([...all].map(([id, paths]) => [id, [...paths]]))).toEqual({ "cart-page": ["/work/shop/a.txt", "/work/shop/b.txt", "/work/shop/d.txt"], rules: ["/work/shop/c.txt"] });
   });
 
   it("is found by what it was told or by the result it recorded when it has another name", () => {

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { namesTask } from "@mshr/codex";
 import { physical } from "@mshr/core";
 import { Lines } from "./lines.js";
-import { hidden, kept, parsed, short, takenBy, taskIn, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
+import { hidden, kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
 
 type Json = Record<string, any>;
 
@@ -30,6 +30,7 @@ function rolloutOf(home: string, thread: string): string | undefined {
   return undefined;
 }
 
+const pathOf = (place: string) => (place.startsWith("file:") ? fileURLToPath(place) : place);
 const textOf = (content: unknown) => (Array.isArray(content) ? content.map((part: Json) => part.text ?? "").join("") : "");
 const commandOf = (command: string[]) => (command.length === 3 && command[1]!.startsWith("-") ? command[2]! : command.join(" "));
 
@@ -137,12 +138,13 @@ class Thread {
     const add = (how: How, what: string, more: Partial<Did> = {}) => {
       const did: Did = { kind: "did", call: `${item.id}/${what}`, how, what, state: failed ? "failed" : "done", ...(item.status === "declined" ? { refused: true } : {}), ...more };
       this.now.list.push(did);
+      for (const at of wroteBy(did)) this.now.wrote.add(at);
       for (const [call, doing] of this.open) this.open.set(call, doing.filter((did) => did.what !== what));
       return did;
     };
     switch (item.type) {
       case "CommandExecution": {
-        const command = hidden(commandOf(item.command ?? []));
+        const { what: command, writes } = ranIn(commandOf(item.command ?? []), pathOf(item.cwd ?? this.cwd), this.folders);
         const output = kept(item.aggregated_output ?? "");
         const parts: Json[] = item.parsed_cmd ?? [];
         // 이름을 알려 주지 않은 서브에이전트도 결과를 적을 때는 어느 태스크인지 안다.
@@ -151,7 +153,7 @@ class Thread {
         if (!failed && only("read")) for (const part of parts) add("read", this.inside(part.path));
         else if (!failed && only("search") && parts[0]!.query) add("search", parts[0]!.query);
         else {
-          const next = takenBy(add("run", command, { output }));
+          const next = takenBy(add("run", command, { output, ...(writes ? { writes } : {}) }));
           if (next !== undefined) this.turns.push({ task: next, since: at, list: [], wrote: new Set() });
         }
         for (const [call, doing] of this.open) this.open.set(call, doing.filter((did) => did.what !== command));
@@ -160,10 +162,8 @@ class Thread {
       case "FileChange":
         for (const [path, change] of Object.entries((item.changes ?? {}) as Record<string, Json>)) {
           const text = String(change.content ?? "");
-          const file = this.full(change.move_path ?? path);
-          if (!failed) this.now.wrote.add(file);
           add(change.type === "add" ? "write" : "edit", this.inside(change.move_path ?? path), {
-            at: file,
+            at: physical(this.from(change.move_path ?? path)),
             change: change.type === "add" ? [["", text]] : change.type === "delete" ? [[text, ""]] : hunksOf(String(change.unified_diff ?? "")),
             ...(failed ? { output: kept(String(item.stderr ?? "")) } : {}),
           });
@@ -181,11 +181,8 @@ class Thread {
   private inside(path: string): string {
     return short(this.from(path), this.folders);
   }
-  private full(path: string): string {
-    return physical(this.from(path));
-  }
   private from(path: string): string {
-    return resolve(this.cwd.startsWith("file:") ? fileURLToPath(this.cwd) : this.cwd, path);
+    return resolve(pathOf(this.cwd), path);
   }
 }
 

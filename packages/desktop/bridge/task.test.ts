@@ -148,6 +148,13 @@ describe("what a subagent did", () => {
     ]);
   });
 
+  it("lists what a command wrote only when that file did change", () => {
+    const run = (id: string, command: string) => line("assistant", "A", use(id, "Bash", { command })) + line("user", "A", result(id, ""));
+    writeFileSync(log, `${JSON.stringify({ type: "system", subtype: "init", cwd: "/work/shop" })}\n` + line("assistant", null, hand("A", "cart")) + run("r", "cat > cart/a.ts <<'EOF'\nx\nEOF\ntouch same.ts"));
+    const codeOf = (at: string) => (at === "/work/shop/cart/a.ts" ? "cart/a.ts" : undefined);
+    expect(taskOf(node("done"), { steps: new ClaudeLead(log, SHOP).of("cart"), codeOf }).files).toEqual([{ path: "cart/a.ts", added: 0, removed: 0, code: "cart/a.ts" }]);
+  });
+
   it("reads on as the lead writes, and starts over when the task is handed out again", () => {
     const activity = new ClaudeLead(log, SHOP);
     expect(activity.of("cart")).toBeUndefined();
