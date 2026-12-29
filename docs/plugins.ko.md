@@ -7,6 +7,7 @@ mshr는 `plugin/` 폴더 하나를 Claude와 Codex/ChatGPT 양쪽 플러그인�
 | 들어 있는 것 | 하는 일 | 쓰는 앱 |
 | --- | --- | --- |
 | `bin/msh`, `lib/msh.mjs` | packages/cli를 한 파일로 묶은 msh (Node.js 24+만 필요). Claude Code는 `bin/`을 PATH에 올려 바로 쓰고, Claude·Codex/ChatGPT 모두 `bin/msh mcp`로 MCP 서버를 띄운다 | 전부 |
+| `lib/THIRD-PARTY-NOTICES.txt` | `lib/msh.mjs`에 묶인 오픈소스 패키지와 로고의 라이선스 고지. 실제로 묶인 것에서 만든다 | 전부 |
 | `skills/` | 그래프 실행·위임 지침(run-task-graph)과 기존 그래프 점검 지침(inspect-task-graph) | 전부 |
 | `agents/mshr-step.md` | `@mshr/claude-code`의 `plugin.agents()`에서 생성되는 서브에이전트 정의 (`--subagent mshr:mshr-step`) | Claude Code |
 | `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **mshr 패널**: 대화 옆에 그래프 노드 상태를 띄운다. 에이전트가 msh를 부르면 열리고, 실행 중에는 2초·대기 중에는 10초마다 갱신한다. `/mshr-pane`으로 다시 연다. 어느 그래프를 보일지는 셸 명령을 해석하지 않고 msh가 세션마다 적은 실제 호출(`msh last`)을 따른다 (`hooks/latest.ts`는 `packages/core/src/latest.ts` 사본) | Claude Code (데스크톱 앱, VS Code, 넓은 터미널, 모바일) |

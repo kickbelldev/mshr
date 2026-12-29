@@ -22,6 +22,11 @@ describe("map pages", () => {
     expect(html).not.toMatch(/<\/script(?![>])/i);
   });
 
+  it("carries the licenses of what is bundled into it, also in a page that is passed on alone", () => {
+    const html = renderMapHtml({ nodes: [], patches: [] } as never);
+    for (const notice of [/preact [\d.]+ \(MIT\)/, /marked [\d.]+ \(MIT\)/, "LobeHub Icons (MIT)", "Copyright (c) 2023 LobeHub", "Copyright (c) 2015-present Jason Miller"]) expect(html).toMatch(notice);
+  });
+
   it("carries the data in the one-page HTML without breaking out of its script tag", () => {
     const html = renderMapHtml({ graph: "</script><b>", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [], pace: "stop" } as never);
     expect(html).toContain("mshrMap.mount");
