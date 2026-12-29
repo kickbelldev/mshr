@@ -120,7 +120,7 @@ impl Desk {
 
     pub fn project_page(&self, editor: &Editor, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let label = |text: &'static str| div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(text);
-        let muted = |text: &'static str| div().text_size(px(13.)).line_height(px(19.5)).text_color(theme.muted).child(text);
+        let muted = |text: SharedString| div().text_size(px(13.)).line_height(px(19.5)).text_color(theme.muted).child(text);
         let first = editor.folders.first().map(|folder| folder.label.clone());
         let fresh: Vec<_> = works.folders.iter().filter(|folder| editor.folders.iter().all(|one| one.path != folder.path)).take(6).collect();
         let several = editor.folders.len() > 1;
@@ -146,7 +146,7 @@ impl Desk {
         });
         let add = button("add", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child("Add folder").on_click(cx.listener(|this, _, window, cx| this.choose_folders(window, cx)));
         let suggested = (!fresh.is_empty()).then(|| {
-            div().flex().flex_col().gap(px(8.)).child(muted("Used recently")).child(div().flex().flex_wrap().gap(px(6.)).children(fresh.into_iter().map(|folder| {
+            div().flex().flex_col().gap(px(8.)).child(muted("Used recently".into())).child(div().flex().flex_wrap().gap(px(6.)).children(fresh.into_iter().map(|folder| {
                 let pick = folder.clone();
                 button(SharedString::from(format!("recent/{}", folder.path)), theme)
                     .max_w(px(300.))
@@ -198,7 +198,7 @@ impl Desk {
                 .gap(px(20.))
                 .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if editor.id.is_some() { "Edit project" } else { "New project" }))
                 .child(div().flex().flex_col().gap(px(8.)).child(label("Name")).child(editor.name.clone()).children(
-                    first.filter(|_| editor.name.read(cx).text().trim().is_empty()).map(|first| muted("").child(format!("Leave it empty to call it {first}."))),
+                    first.filter(|_| editor.name.read(cx).text().trim().is_empty()).map(|first| muted(format!("Leave it empty to call it {first}.").into())),
                 ))
                 .child(
                     div()
@@ -206,13 +206,13 @@ impl Desk {
                         .flex_col()
                         .gap(px(8.))
                         .child(label("Repositories and folders"))
-                        .child(muted("One request can work in all of them."))
+                        .child(muted("One request can work in all of them.".into()))
                         .when(!editor.folders.is_empty(), |this| this.child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(folders)))
                         .child(div().flex().child(add)),
                 )
                 .children(suggested)
                 .children(editor.error.map(|error| div().text_size(px(13.)).text_color(theme.fail).child(error)))
-                .when(editor.removing, |this| this.child(muted("Only the project goes away. Its folders and works stay.")))
+                .when(editor.removing, |this| this.child(muted("Only the project goes away. Its folders and works stay.".into())))
                 .child(div().flex().items_center().gap(px(8.)).children(remove).child(div().flex_1()).child(back).child(save)),
         )
     }
