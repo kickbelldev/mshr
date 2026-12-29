@@ -12341,8 +12341,32 @@ function processStart(pid) {
     throw new Error(`cannot identify worker ${pid}`);
   return start;
 }
+function readableStart(pid) {
+  try {
+    return processStart(pid);
+  } catch (err) {
+    const { code } = err;
+    if (code === "EPERM" || code === "EACCES")
+      return void 0;
+    throw err;
+  }
+}
+function matchProcess(pid, mark) {
+  const started = readableStart(pid);
+  if (started === void 0)
+    return "unknown";
+  if (mark.started !== void 0)
+    return started === mark.started ? "same" : "other";
+  const began = Date.parse(`${started} UTC`);
+  const at2 = Date.parse(mark.at ?? "");
+  if (Number.isNaN(began) || Number.isNaN(at2))
+    return "unknown";
+  return began <= at2 ? "same" : "other";
+}
 function newWorkerOwner() {
-  return { pid: process.pid, host: hostname2(), id: randomUUID4(), started: processStart(process.pid) };
+  const owner = { pid: process.pid, host: hostname2(), id: randomUUID4() };
+  const started = readableStart(process.pid);
+  return started === void 0 ? { ...owner, at: (/* @__PURE__ */ new Date()).toISOString() } : { ...owner, started };
 }
 function localWorker(owner) {
   if (owner === null)
@@ -12352,7 +12376,7 @@ function localWorker(owner) {
   if (!pidAlive(owner.pid))
     return null;
   try {
-    return processStart(owner.pid) === owner.started ? owner.pid : null;
+    return matchProcess(owner.pid, owner) === "other" ? null : owner.pid;
   } catch (err) {
     if (!pidAlive(owner.pid))
       return null;
@@ -12394,7 +12418,7 @@ function readWorker(path2) {
   const owner = value;
   if (!validPid(owner?.pid))
     return new CorruptRecord(bytes);
-  if (![owner.host, owner.started, owner.id].every((v) => typeof v === "string" && v.trim())) {
+  if (![owner.host, owner.started ?? owner.at, owner.id].every((v) => typeof v === "string" && v.trim())) {
     return new CorruptRecord(bytes, owner.pid);
   }
   return owner;
@@ -14905,12 +14929,12 @@ function recordProcess(store, node, key, pid) {
     };
   let started;
   try {
-    started = processStart(pid);
+    started = readableStart(pid);
   } catch {
     return () => {
     };
   }
-  const record = { id: randomUUID10(), node, key, pid, host: hostname4(), started, at: (/* @__PURE__ */ new Date()).toISOString() };
+  const record = { id: randomUUID10(), node, key, pid, host: hostname4(), ...started === void 0 ? {} : { started }, at: (/* @__PURE__ */ new Date()).toISOString() };
   mkdirSync4(folder(store), { recursive: true });
   replaceFile(file2(store, record.id), JSON.stringify(record));
   return () => rmSync5(file2(store, record.id), { force: true });
@@ -14971,21 +14995,38 @@ async function endGroup(pgid) {
   signalGroup(pgid, "SIGKILL");
   return groupGone(pgid, KILL_GRACE_MS);
 }
+function bootedAt() {
+  try {
+    return Date.now() - uptime() * 1e3;
+  } catch {
+    return void 0;
+  }
+}
 function probe(p) {
+  const here = p.host === hostname4();
   if (pidAlive(p.pid)) {
+    if (p.started === void 0 && !here)
+      return "unknown";
     try {
-      if (processStart(p.pid) === p.started)
+      const match = matchProcess(p.pid, p);
+      if (match === "same")
         return "live";
+      if (match === "unknown")
+        return "unknown";
     } catch {
       if (pidAlive(p.pid))
         return "unknown";
     }
-    return p.host === hostname4() ? "gone" : "unknown";
+    return here ? "gone" : "unknown";
   }
-  if (p.host !== hostname4())
+  if (!here)
     return "unknown";
-  const booted = Date.now() - uptime() * 1e3;
-  return Date.parse(p.at) >= booted - 2e3 && groupAlive(p.pid) ? "live" : "gone";
+  if (!groupAlive(p.pid))
+    return "gone";
+  const booted = bootedAt();
+  if (booted === void 0)
+    return "unknown";
+  return Date.parse(p.at) >= booted - 2e3 ? "live" : "gone";
 }
 async function endStrayProcesses(store) {
   const processes = readProcesses(store);
@@ -14997,7 +15038,7 @@ async function endStrayProcesses(store) {
       return [];
     const found = probe(p);
     if (found === "unknown")
-      return [];
+      return p.host === hostname4() ? [p] : [];
     if (found === "live" && !await endGroup(p.pid))
       return [p];
     rmSync5(file2(store, p.id), { force: true });
