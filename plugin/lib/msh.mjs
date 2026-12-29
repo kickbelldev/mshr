@@ -3997,10 +3997,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep: sep7, value } = collItem;
+        const { start, key, sep: sep8, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep7?.[0],
+          next: key ?? sep8?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4014,7 +4014,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep7) {
+          if (!keyProps.anchor && !keyProps.tag && !sep8) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map.comment)
@@ -4038,7 +4038,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep7 ?? [], {
+        const valueProps = resolveProps.resolveProps(sep8 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4054,7 +4054,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep7, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep8, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4145,7 +4145,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep7 = "";
+        let sep8 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4159,13 +4159,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep7 + cb;
-              sep7 = "";
+                comment += sep8 + cb;
+              sep8 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep7 += source;
+                sep8 += source;
               hasSpace = true;
               break;
             default:
@@ -4208,18 +4208,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep: sep7, value } = collItem;
+        const { start, key, sep: sep8, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep7?.[0],
+          next: key ?? sep8?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep7 && !value) {
+          if (!props.anchor && !props.tag && !sep8 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4273,8 +4273,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep7 && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep7, null, props, onError);
+        if (!isMap && !sep8 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep8, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4286,7 +4286,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep7 ?? [], {
+          const valueProps = resolveProps.resolveProps(sep8 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4297,8 +4297,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap && !props.found && ctx.options.strict) {
-              if (sep7)
-                for (const st2 of sep7) {
+              if (sep8)
+                for (const st2 of sep8) {
                   if (st2 === valueProps.found)
                     break;
                   if (st2.type === "newline") {
@@ -4315,7 +4315,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep7, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep8, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4495,7 +4495,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep7 = "";
+      let sep8 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4512,24 +4512,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep7 + indent.slice(trimIndent) + content;
-          sep7 = "\n";
+          value += sep8 + indent.slice(trimIndent) + content;
+          sep8 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep7 === " ")
-            sep7 = "\n";
-          else if (!prevMoreIndented && sep7 === "\n")
-            sep7 = "\n\n";
-          value += sep7 + indent.slice(trimIndent) + content;
-          sep7 = "\n";
+          if (sep8 === " ")
+            sep8 = "\n";
+          else if (!prevMoreIndented && sep8 === "\n")
+            sep8 = "\n\n";
+          value += sep8 + indent.slice(trimIndent) + content;
+          sep8 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep7 === "\n")
+          if (sep8 === "\n")
             value += "\n";
           else
-            sep7 = "\n";
+            sep8 = "\n";
         } else {
-          value += sep7 + content;
-          sep7 = " ";
+          value += sep8 + content;
+          sep8 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4712,25 +4712,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep7 = " ";
+      let sep8 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep7 === "\n")
-            res += sep7;
+          if (sep8 === "\n")
+            res += sep8;
           else
-            sep7 = "\n";
+            sep8 = "\n";
         } else {
-          res += sep7 + lm;
-          sep7 = " ";
+          res += sep8 + lm;
+          sep8 = " ";
         }
         pos = line.lastIndex;
       }
       const last2 = /[ \t]*(.*)/sy;
       last2.lastIndex = pos;
       match = last2.exec(source);
-      return res + sep7 + (match?.[1] ?? "");
+      return res + sep8 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5540,14 +5540,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep: sep7, value }) {
+    function stringifyItem({ start, key, sep: sep8, value }) {
       let res = "";
       for (const st2 of start)
         res += st2.source;
       if (key)
         res += stringifyToken(key);
-      if (sep7)
-        for (const st2 of sep7)
+      if (sep8)
+        for (const st2 of sep8)
           res += st2.source;
       if (value)
         res += stringifyToken(value);
@@ -6714,18 +6714,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep7;
+          let sep8;
           if (scalar.end) {
-            sep7 = scalar.end;
-            sep7.push(this.sourceToken);
+            sep8 = scalar.end;
+            sep8.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep7 = [this.sourceToken];
+            sep8 = [this.sourceToken];
           const map = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep: sep7 }]
+            items: [{ start, key: scalar, sep: sep8 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -6878,15 +6878,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it2.key) && !includesToken(it2.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it2.start);
                   const key = it2.key;
-                  const sep7 = it2.sep;
-                  sep7.push(this.sourceToken);
+                  const sep8 = it2.sep;
+                  sep8.push(this.sourceToken);
                   delete it2.key;
                   delete it2.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep: sep7 }]
+                    items: [{ start: start2, key, sep: sep8 }]
                   });
                 } else if (start.length > 0) {
                   it2.sep = it2.sep.concat(start, this.sourceToken);
@@ -7080,13 +7080,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep7 = fc.end.splice(1, fc.end.length);
-            sep7.push(this.sourceToken);
+            const sep8 = fc.end.splice(1, fc.end.length);
+            sep8.push(this.sourceToken);
             const map = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep: sep7 }]
+              items: [{ start, key: fc, sep: sep8 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -9358,7 +9358,7 @@ import { join as join10 } from "node:path";
 
 // packages/core/dist/projects.js
 import { mkdirSync as mkdirSync4, readdirSync as readdirSync3, readFileSync as readFileSync7, rmdirSync, rmSync as rmSync4 } from "node:fs";
-import { dirname as dirname3, join as join7, relative, resolve as resolve3, sep } from "node:path";
+import { dirname as dirname3, join as join7, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
 
 // packages/core/dist/atomic-file.js
 import { randomUUID } from "node:crypto";
@@ -10058,11 +10058,18 @@ import { basename, dirname as dirname2, join as join6, resolve as resolve2 } fro
 
 // packages/core/dist/works.js
 import { mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync5 } from "node:fs";
-import { join as join5 } from "node:path";
+import { join as join5, relative, sep } from "node:path";
 var ID = /^\d{14}-[0-9a-f]{4}$/;
 var home = () => join5(stateHome(), "works");
 var workGraph = (id) => `@${id}`;
 var workIdOf = (graph) => graph?.startsWith("@") && ID.test(graph.slice(1)) ? graph.slice(1) : void 0;
+var isInside = (path2, folder2) => path2 === folder2 || path2.startsWith(folder2.endsWith(sep) ? folder2 : folder2 + sep);
+function placesOf({ folders, trees = [] }) {
+  return folders.map((folder2) => {
+    const [tree] = trees.filter(({ repo, gone }) => !gone && isInside(folder2, repo)).sort((a4, b) => b.repo.length - a4.repo.length);
+    return tree ? join5(tree.path, relative(tree.repo, folder2)) : folder2;
+  });
+}
 var missingWork = (graph) => `no work ${graph}: the mshr app did not start it, or it was removed`;
 function workDir(id) {
   if (!ID.test(id))
@@ -10073,7 +10080,7 @@ function readWork(id) {
   if (!ID.test(id))
     return void 0;
   try {
-    const { project, folders, text: text3, at: at2, graph } = JSON.parse(readFileSync5(join5(home(), id, "work.json"), "utf8"));
+    const { project, folders, trees, text: text3, at: at2, graph } = JSON.parse(readFileSync5(join5(home(), id, "work.json"), "utf8"));
     if (typeof text3 !== "string" || typeof at2 !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string"))
       return void 0;
     return {
@@ -10082,6 +10089,7 @@ function readWork(id) {
       text: text3,
       at: at2,
       ...typeof project === "string" ? { project } : {},
+      ...Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {},
       ...typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}
     };
   } catch {
@@ -10126,8 +10134,11 @@ function projectRoot(from) {
   }
 }
 function graphRoot(from, name) {
-  const work3 = workIdOf(name);
-  return work3 ? readWork(work3)?.folders[0] ?? null : projectRoot(from);
+  const id = workIdOf(name);
+  if (!id)
+    return projectRoot(from);
+  const work3 = readWork(id);
+  return work3 ? placesOf(work3)[0] : null;
 }
 function ignoreState(root) {
   try {
@@ -10208,6 +10219,8 @@ var Store = class _Store {
    * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
    */
   withTreeLock(fn2, opts = {}) {
+    mkdirSync3(join6(this.treeRoot, STATE_DIR), { recursive: true });
+    ignoreState(this.treeRoot);
     return withDirLock(join6(this.treeRoot, STATE_DIR, "tree.lock"), fn2, opts.timeoutMs);
   }
   /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
@@ -10323,7 +10336,7 @@ function inMainCheckout(path2) {
   for (let dir2 = path2; ; dir2 = dirname3(dir2)) {
     try {
       const git2 = resolve3(dir2, readFileSync7(join7(dir2, ".git"), "utf8").replace(/^gitdir:\s*/, "").trim());
-      return dirname3(git2).endsWith(join7(sep, ".git", "worktrees")) ? physical(join7(dirname3(dirname3(dirname3(git2))), relative(dir2, path2))) : void 0;
+      return dirname3(git2).endsWith(join7(sep2, ".git", "worktrees")) ? physical(join7(dirname3(dirname3(dirname3(git2))), relative2(dir2, path2))) : void 0;
     } catch (error) {
       if (error.code === "EISDIR" || dirname3(dir2) === dir2)
         return void 0;
@@ -10337,7 +10350,7 @@ function projectsOf(path2, projects = listProjects()) {
     (folder2) => at2 === folder2,
     // 하위 폴더를 등록했어도 그래프는 그 위의 .mshr/에 있을 수 있다.
     (folder2) => at2 === projectRoot(folder2),
-    (folder2) => at2.startsWith(folder2.endsWith(sep) ? folder2 : folder2 + sep)
+    (folder2) => at2.startsWith(folder2.endsWith(sep2) ? folder2 : folder2 + sep2)
   ]);
   return [...new Set(near.flatMap((fits) => projects.filter((project) => project.folders.some(fits))))];
 }
@@ -10353,7 +10366,7 @@ function projectOfGraph(root, graph) {
 var import_yaml = __toESM(require_dist(), 1);
 import { randomUUID as randomUUID5 } from "node:crypto";
 import { chmodSync, copyFileSync as copyFileSync2, lstatSync, mkdirSync as mkdirSync5, readdirSync as readdirSync4, readFileSync as readFileSync8, renameSync as renameSync3, rmSync as rmSync5, statSync as statSync4 } from "node:fs";
-import { dirname as dirname4, join as join8, relative as relative2, sep as sep2 } from "node:path";
+import { dirname as dirname4, join as join8, relative as relative3, sep as sep3 } from "node:path";
 var SKILL_FILE = "SKILL.md";
 var SKILL_NAME = /^[A-Za-z0-9][\w.-]{0,63}$/;
 var NEW_SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -10380,12 +10393,12 @@ function skillFiles(dir2) {
       if (entry.isDirectory())
         walk2(path2);
       else if (entry.isFile()) {
-        files.push(relative2(dir2, path2).split(sep2).join("/"));
+        files.push(relative3(dir2, path2).split(sep3).join("/"));
         bytes += lstatSync(path2).size;
         if (files.length > MAX_FILES || bytes > MAX_BYTES)
           throw new Error(`it is too large (the limit is ${MAX_FILES} files and ${MAX_BYTES / 1024 / 1024} MB)`);
       } else
-        throw new Error(`${relative2(dir2, path2)} is a link or a special file; a skill may hold only regular files`);
+        throw new Error(`${relative3(dir2, path2)} is a link or a special file; a skill may hold only regular files`);
     }
   };
   walk2(dir2);
@@ -10460,7 +10473,7 @@ function skillContents(dir2) {
 // packages/core/dist/skill-places.js
 import { existsSync as existsSync4, lstatSync as lstatSync2, mkdirSync as mkdirSync6, readdirSync as readdirSync5, readFileSync as readFileSync9, realpathSync as realpathSync2 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename2, dirname as dirname5, join as join9, sep as sep3 } from "node:path";
+import { basename as basename2, dirname as dirname5, join as join9, sep as sep4 } from "node:path";
 var SHARED = join9(".agents", "skills");
 var claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join9(homedir2(), ".claude");
 var codexHome = () => process.env.CODEX_HOME || join9(homedir2(), ".codex");
@@ -10515,7 +10528,7 @@ var isThere = (path2) => {
     return false;
   }
 };
-function placesOf(home3, name) {
+function placesOf2(home3, name) {
   const original = real(join9(home3.dir, name));
   const at2 = (place, dir2) => {
     const path2 = join9(dir2, name);
@@ -10549,7 +10562,7 @@ var namesIn = (dir2) => {
 function skillsIn(home3) {
   const names2 = [...new Set([home3.dir, ...home3.apps.map(({ dir: dir2 }) => dir2)].flatMap(namesIn))].sort();
   return names2.flatMap((name) => {
-    const places = placesOf(home3, name);
+    const places = placesOf2(home3, name);
     return places.length ? [{ name, description: aboutOf(skillText(places[0].dir)), scope: home3.scope, label: home3.label, state: stateOf(places, home3), dir: places[0].dir, places }] : [];
   });
 }
@@ -10584,7 +10597,7 @@ function plugins(root) {
 }
 function skillFolders(plugin) {
   const more = [".claude-plugin", ".codex-plugin"].flatMap((folder2) => readJson(join9(plugin, folder2, "plugin.json")).skills ?? []);
-  const inside = more.filter((path2) => typeof path2 === "string").map((path2) => join9(plugin, path2)).filter((dir2) => dir2.startsWith(plugin + sep3));
+  const inside = more.filter((path2) => typeof path2 === "string").map((path2) => join9(plugin, path2)).filter((dir2) => dir2.startsWith(plugin + sep4));
   const folders = [join9(plugin, "skills"), ...inside].flatMap((dir2) => isSkill(dir2) ? [dir2] : namesIn(dir2).sort().map((name) => join9(dir2, name)));
   return [...new Set(folders.map((dir2) => dir2.replace(/[/\\]+$/, "")))];
 }
@@ -10617,7 +10630,7 @@ function findSkill(root, name, project) {
   if (name.includes(":"))
     return managedSkills(root).find((skill) => skill.name === name)?.dir;
   for (const home3 of skillHomes(root, project)) {
-    const [first] = placesOf(home3, name);
+    const [first] = placesOf2(home3, name);
     if (first)
       return first.dir;
   }
@@ -11512,7 +11525,7 @@ function reviewTarget(root, subject) {
 
 // packages/core/dist/hash.js
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { isAbsolute as isAbsolute3, join as join12, relative as relative4, resolve as resolve6, sep as sep5 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join12, relative as relative5, resolve as resolve6, sep as sep6 } from "node:path";
 
 // node_modules/.pnpm/tinyglobby@0.2.17/node_modules/tinyglobby/dist/index.mjs
 import { readdir, readdirSync as readdirSync6, realpath, realpathSync as realpathSync4, stat, statSync as statSync5 } from "fs";
@@ -11521,12 +11534,12 @@ import { fileURLToPath } from "url";
 
 // node_modules/.pnpm/fdir@6.5.0_picomatch@4.0.7/node_modules/fdir/dist/index.mjs
 import { createRequire } from "module";
-import { basename as basename3, dirname as dirname7, normalize, relative as relative3, resolve as resolve4, sep as sep4 } from "path";
+import { basename as basename3, dirname as dirname7, normalize, relative as relative4, resolve as resolve4, sep as sep5 } from "path";
 import * as nativeFs from "fs";
 var __require2 = /* @__PURE__ */ createRequire(import.meta.url);
 function cleanPath(path2) {
   let normalized = normalize(path2);
-  if (normalized.length > 1 && normalized[normalized.length - 1] === sep4) normalized = normalized.substring(0, normalized.length - 1);
+  if (normalized.length > 1 && normalized[normalized.length - 1] === sep5) normalized = normalized.substring(0, normalized.length - 1);
   return normalized;
 }
 var SLASHES_REGEX = /[\\/]/g;
@@ -11553,7 +11566,7 @@ function joinPathWithRelativePath(root, options) {
   return function(filename, directoryPath) {
     const sameRoot = directoryPath.startsWith(root);
     if (sameRoot) return directoryPath.slice(root.length) + filename;
-    else return convertSlashes(relative3(root, directoryPath), options.pathSeparator) + options.pathSeparator + filename;
+    else return convertSlashes(relative4(root, directoryPath), options.pathSeparator) + options.pathSeparator + filename;
   };
 }
 function joinPath(filename) {
@@ -11911,7 +11924,7 @@ var Builder = class {
   options = {
     maxDepth: Infinity,
     suppressErrors: true,
-    pathSeparator: sep4,
+    pathSeparator: sep5,
     filters: []
   };
   globFunction;
@@ -12284,8 +12297,8 @@ function getCrawler(globInput, inputOptions = {}) {
   return patterns.length > 0 ? buildCrawler(options, patterns) : [];
 }
 function globSync(globInput, options) {
-  const [crawler, relative8] = getCrawler(globInput, options);
-  return crawler ? formatPaths(crawler.sync(), relative8) : [];
+  const [crawler, relative9] = getCrawler(globInput, options);
+  return crawler ? formatPaths(crawler.sync(), relative9) : [];
 }
 
 // packages/core/dist/result-spec.js
@@ -12311,9 +12324,9 @@ function workFingerprint(root, node, id) {
   if (node.outputs)
     return null;
   const cwd = resolve6(root, node.cwd ?? ".");
-  const inside = relative4(root, cwd);
-  const outside = inside === ".." || inside.startsWith(`..${sep5}`) || isAbsolute3(inside);
-  const states = (outside ? [root, cwd] : [root]).map((dir2) => reviewTarget(dir2, id));
+  const inside = relative5(root, cwd);
+  const outside2 = inside === ".." || inside.startsWith(`..${sep6}`) || isAbsolute3(inside);
+  const states = (outside2 ? [root, cwd] : [root]).map((dir2) => reviewTarget(dir2, id));
   return states.includes(null) ? randomUUID6() : sha256(JSON.stringify(states));
 }
 function keyOf(material) {
@@ -15219,13 +15232,13 @@ function detectTouched(store, state, id, claimedAt, known) {
     if (overlapped)
       activeTeams.add(other.team);
   }
-  const outside = [];
+  const outside2 = [];
   for (const file5 of files) {
     const owner = owners.find((o) => o.match(file5))?.name;
     if (owner && owner !== node.team && (known || !activeTeams.has(owner)))
-      outside.push({ file: file5, owner });
+      outside2.push({ file: file5, owner });
   }
-  return { node: id, team: node.team, files, outside };
+  return { node: id, team: node.team, files, outside: outside2 };
 }
 function membersActive(state, members) {
   for (const [name, m] of Object.entries(members)) {
@@ -16601,7 +16614,7 @@ async function work(store, opts, planId) {
 
 // packages/core/dist/skill-moves.js
 import { cpSync, existsSync as existsSync10, lstatSync as lstatSync5, mkdirSync as mkdirSync10, readdirSync as readdirSync8, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync9, symlinkSync as symlinkSync2, writeFileSync as writeFileSync10 } from "node:fs";
-import { basename as basename6, dirname as dirname9, join as join22, relative as relative5 } from "node:path";
+import { basename as basename6, dirname as dirname9, join as join22, relative as relative6 } from "node:path";
 var backupDir = () => join22(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
 var Moves = class _Moves {
   undo = [];
@@ -16627,7 +16640,7 @@ var Moves = class _Moves {
   }
   link(at2, target) {
     mkdirSync10(dirname9(at2), { recursive: true });
-    symlinkSync2(relative5(physical(dirname9(at2)), physical(target)), at2, "dir");
+    symlinkSync2(relative6(physical(dirname9(at2)), physical(target)), at2, "dir");
     this.undo.push(() => rmSync9(at2));
   }
   /** 다 되거나, 아무것도 바뀌지 않거나. */
@@ -16653,7 +16666,7 @@ function showToClaude(moves, home3, name) {
 }
 var changedAt = (dir2) => Math.max(...skillFiles(dir2).map((file5) => lstatSync5(join22(dir2, file5)).mtimeMs));
 function gatherPlan(home3, name, keep) {
-  const places = placesOf(home3, name);
+  const places = placesOf2(home3, name);
   const state = stateOf(places, home3);
   if (!["scattered", "differs", "unlinked"].includes(state))
     return void 0;
@@ -16707,7 +16720,7 @@ function gather(home3, name, code, keep) {
     throw new Error(`the ${plan.versions.length} copies of ${name} differ; choose which one to keep`);
   if (plan.code !== code)
     throw new Error(`${name} changed since it was shown. Nothing was moved; look again`);
-  const mine = placesOf(home3, name).filter((p) => p.place === "shared" || p.kind === "own");
+  const mine = placesOf2(home3, name).filter((p) => p.place === "shared" || p.kind === "own");
   const same = plan.versions.find((v) => v.places.includes(plan.keep));
   const stays = same.places.includes("shared") ? "shared" : plan.keep;
   const { backup } = Moves.all((moves) => {
@@ -16782,6 +16795,12 @@ function saveDraft(root, name, digest2, home3) {
   rmSync9(fromFile(root, name), { force: true });
   return target;
 }
+
+// packages/core/dist/git-tree.js
+var LARGE = 4 << 20;
+
+// packages/core/dist/work-trees.js
+var KEEP = 7 * 24 * 36e5;
 
 // packages/core/dist/gc.js
 import { lstatSync as lstatSync6, readdirSync as readdirSync9, readFileSync as readFileSync18, realpathSync as realpathSync5, rmSync as rmSync10, statSync as statSync8 } from "node:fs";
@@ -16949,7 +16968,7 @@ function projectStores(store) {
     all.push(new Store(store.root, null));
   }
   for (const work3 of listWorks()) {
-    if (work3.folders[0] === store.root && hasAnyStrict(workDir(work3.id), GRAPH_STATE_FILES))
+    if (placesOf(work3)[0] === store.root && hasAnyStrict(workDir(work3.id), GRAPH_STATE_FILES))
       all.push(new Store(store.root, workGraph(work3.id)));
   }
   const graphsRoot = join23(store.root, STATE_DIR, "graphs");
@@ -18043,7 +18062,7 @@ function rowsOf(value) {
 
 // packages/cli/dist/input.js
 import { readFileSync as readFileSync21 } from "node:fs";
-import { isAbsolute as isAbsolute4, sep as sep6 } from "node:path";
+import { isAbsolute as isAbsolute4, sep as sep7 } from "node:path";
 var USAGE_EXIT = 2;
 var UsageError = class extends Error {
 };
@@ -18059,7 +18078,7 @@ function missingGraphMessage(root, name, source) {
   }
   return `no ${name ? `graph ${name}` : "default graph"} in ${root}${names2.length ? `. named graphs: ${names2.join(", ")} (use msh -g <name> ...)` : ". run `msh plan <file>` first"}`;
 }
-var inHeadlessRun = (store) => process.env.MSHR_PROMPT_FILE?.startsWith(store.dir + sep6) === true;
+var inHeadlessRun = (store) => process.env.MSHR_PROMPT_FILE?.startsWith(store.dir + sep7) === true;
 var PATH_PROBLEMS = {
   ENOENT: "it does not exist",
   ENOTDIR: "part of the path is not a directory",
@@ -21253,7 +21272,7 @@ function createRunsReader() {
 var graphs = () => [
   ...recentProjects().flatMap(({ path: cwd }) => graphsOf(cwd).map((name) => ({ cwd, name }))),
   // 아직 계획이 없는 작업은 기록이 없어 빈 목록이 된다.
-  ...listWorks(RUNS_MAX).filter((work3) => !work3.graph).map(({ id, folders }) => ({ cwd: folders[0], name: workGraph(id) }))
+  ...listWorks(RUNS_MAX).filter((work3) => !work3.graph).map((work3) => ({ cwd: placesOf(work3)[0], name: workGraph(work3.id) }))
 ];
 function graphsOf(cwd) {
   try {
@@ -23063,7 +23082,7 @@ var inspectionCommands = {
 import { spawn as spawn3 } from "node:child_process";
 import { readFileSync as readFileSync28, writeFileSync as writeFileSync13 } from "node:fs";
 import { constants as constants2 } from "node:os";
-import { join as join38, relative as relative7, resolve as resolve15 } from "node:path";
+import { join as join38, relative as relative8, resolve as resolve15 } from "node:path";
 var import_yaml4 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -23146,7 +23165,7 @@ function editOps(command, rest, values) {
 
 // packages/cli/dist/plan.js
 import { existsSync as existsSync18 } from "node:fs";
-import { basename as basename9, relative as relative6, resolve as resolve14 } from "node:path";
+import { basename as basename9, relative as relative7, resolve as resolve14 } from "node:path";
 var import_yaml3 = __toESM(require_dist(), 1);
 var DEFAULT_GRAPH = "mshr.yaml";
 function loadGraph(file5) {
@@ -23179,7 +23198,7 @@ function planCommand(named2, replace, json, openOrInit2, out, strict = false) {
     return 1;
   }
   const store = openOrInit2();
-  const source = file5 === "-" ? "-" : relative6(store.root, resolve14(file5));
+  const source = file5 === "-" ? "-" : relative7(store.root, resolve14(file5));
   const result = installPlan2(store, graph, source, replace);
   if ("warning" in result)
     throw new UsageError(result.warning);
@@ -23708,7 +23727,7 @@ This address lets whoever opens it answer as the user, so give it only to the us
     writeFileSync13(file5, html);
     if (values.open)
       openFile(file5);
-    out(`wrote ${relative7(process.cwd(), file5) || file5}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file5 });
+    out(`wrote ${relative8(process.cwd(), file5) || file5}${values.open ? "" : ` (open it in a browser, or ${mshCommand("map --open")})`}`, { ok: true, file: file5 });
     return 0;
   },
   budget({ values, out, requireStore: requireStore2, startWorker }) {
@@ -23969,7 +23988,8 @@ main(process.argv.slice(2)).then((code) => {
   traceCall();
   const command = commandOf(process.argv.slice(2));
   if (!skipBookkeeping && code === 0 && used && command !== void 0 && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
-    recordProject(used.root, Date.now(), used.graph);
+    const work3 = readWork(workIdOf(used.graph) ?? "");
+    recordProject(work3?.folders[0] ?? used.root, Date.now(), used.graph);
   }
 }, (err) => {
   console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { moveWork, readWork, saveWork, workDir, workGraph } from "@mshr/core";
-import { placeOfWork, Requests, type Lead } from "./requests.js";
+import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
 const AGENT = `#!${process.execPath}
@@ -106,6 +106,89 @@ describe("Requests", () => {
     const { argv, prompt } = turn(1);
     expect(argv.slice(argv.indexOf("--add-dir") + 1, argv.indexOf("--output-format"))).toEqual([workDir(id), web]);
     expect(prompt).toContain(`  - ${cwd} (you start here)\n  - ${web}\n`);
+  });
+
+  describe("in a separate copy", () => {
+    let place: string, id: string;
+    const git = (at: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: at, encoding: "utf8" }).trim();
+    const text = (at: string) => readFileSync(join(at, "a.txt"), "utf8");
+    const prompt = (n: number) => (JSON.parse(readFileSync(join(place, `turn-${n}.json`), "utf8")) as { prompt: string }).prompt;
+    const ran = async (n: number) => {
+      await vi.waitFor(() => prompt(n), 5000);
+      writeFileSync(join(place, `go-${n}`), "");
+      await settled("done");
+      await requests.settle(id);
+    };
+    beforeEach(async () => {
+      git(cwd, "init", "-q");
+      writeFileSync(join(cwd, ".gitignore"), "turn-*\ngo-*\n");
+      writeFileSync(join(cwd, "a.txt"), "1\n2\n3\n4\n5\n");
+      git(cwd, "add", "-A");
+      git(cwd, "commit", "-qm", "first");
+      ({ id } = await requests.start({ folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘", apart: true }));
+      place = placeOfWork(lead()).cwd;
+      await ran(1);
+    });
+
+    it("works there until the user puts the result into their folder", async () => {
+      expect(place).toBe(join(workDir(id), "trees/shop"));
+      expect(prompt(1)).toContain(`Do not edit the user's own folder: ${cwd}.`);
+      expect(whereIs(lead())).toBeUndefined();
+
+      await requests.say(id, "고쳐 줘");
+      writeFileSync(join(place, "a.txt"), "1\n2\n3\n4\nwork\n");
+      await ran(2);
+      expect([whereIs(lead()), text(cwd)]).toEqual([{ at: "copy" }, "1\n2\n3\n4\n5\n"]);
+      expect(await requests.apply(id)).toMatchObject({ files: ["a.txt"], clashes: [] });
+      expect([whereIs(lead()), text(cwd)]).toEqual([{ at: "folder" }, "1\n2\n3\n4\nwork\n"]);
+
+      // 다 넣은 뒤에 더 시키면 사용자의 지금 코드에서 시작하고, 바뀐 코드도 거기서부터 보인다.
+      writeFileSync(join(cwd, "a.txt"), "mine\n2\n3\n4\nwork\n");
+      await requests.say(id, "하나 더");
+      await ran(3);
+      expect(text(place)).toBe("mine\n2\n3\n4\nwork\n");
+      expect(lead().base).toEqual(lead().end);
+    });
+
+    it("has the lead combine what the user changed in the same place", async () => {
+      await requests.say(id, "고쳐 줘");
+      writeFileSync(join(place, "a.txt"), "work\n2\n3\n4\n5\n");
+      writeFileSync(join(cwd, "a.txt"), "mine\n2\n3\n4\n5\n");
+      await vi.waitFor(() => prompt(2), 5000);
+      await expect(requests.apply(id)).rejects.toThrow("working on this again");
+      await ran(2);
+      expect(await requests.apply(id)).toMatchObject({ files: [], clashes: ["a.txt"] });
+      expect(text(cwd)).toBe("mine\n2\n3\n4\n5\n");
+
+      expect(await requests.combine(id)).toBeUndefined();
+      await vi.waitFor(() => prompt(3), 5000);
+      expect(prompt(3)).toContain("- a.txt\n");
+      expect(text(place)).toMatch(/mine\n=======\nwork/);
+      writeFileSync(join(place, "a.txt"), "mine and work\n2\n3\n4\n5\n");
+      await ran(3);
+      expect(await requests.apply(id)).toMatchObject({ files: ["a.txt"], clashes: [] });
+      expect(text(cwd)).toBe("mine and work\n2\n3\n4\n5\n");
+    });
+
+    it("makes the copy again when an old one was cleared", async () => {
+      await requests.say(id, "고쳐 줘");
+      writeFileSync(join(place, "a.txt"), "work\n");
+      await ran(2);
+      const [work, old] = [readWork(id)!, Date.now() - 8 * 24 * 3_600_000];
+      await requests.apply(id);
+      await requests.tidy();
+      expect(existsSync(place)).toBe(true);
+      saveWork({ ...work, trees: readWork(id)!.trees!.map((tree) => ({ ...tree, at: old })) });
+      await requests.tidy();
+      // 바뀐 코드는 사용자의 폴더의 것으로 남는다.
+      expect([existsSync(place), placeOfWork(lead()).cwd, Object.keys(lead().base!), Object.keys(lead().end!), whereIs(lead())]).toEqual([false, cwd, [cwd], [cwd], { at: "folder" }]);
+
+      await requests.say(id, "하나 더");
+      expect(placeOfWork(lead()).cwd).toBe(place);
+      await vi.waitFor(() => expect(readdirSync(place)).toContain("turn-1.json"), 5000);
+      expect(text(place)).toBe("work\n");
+      expect(Object.keys(lead().base!)).toEqual([place]);
+    });
   });
 
   it("goes on in its new project when the work is moved while it runs", async () => {

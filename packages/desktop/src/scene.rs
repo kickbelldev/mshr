@@ -388,6 +388,14 @@ pub struct Request {
     pub action: Option<LeadAction>,
     /// 이 일이 쓴 스킬의 초안
     pub draft: Option<SharedString>,
+    /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
+    pub take: Option<Take>,
+}
+
+/// clash: 사용자도 같은 곳을 고쳐 넣지 못했다는 말.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Take {
+    pub clash: Option<SharedString>,
 }
 
 /// 앱 밖에서 하던 일. 여기서 말을 쓰면 앱이 리드를 붙여 이어 한다.
@@ -473,6 +481,9 @@ pub struct Project {
 pub struct Folder {
     pub path: SharedString,
     pub label: SharedString,
+    /// 사본(worktree)을 만들어 고칠 수 있다. 커밋이 있는 Git 저장소만 된다. 프로젝트의 폴더에만 있다.
+    #[serde(default)]
+    pub apart: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -760,7 +771,7 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, text: String, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
+    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, text: String, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
     /// id가 없으면 새로 만든다.
     Project { id: Option<SharedString>, name: String, folders: Vec<SharedString> },
     Remove { id: SharedString },
@@ -781,9 +792,22 @@ pub enum Command {
     Mend { id: SharedString, fix: bool },
     Resume,
     Stop,
+    /// 따로 고친 것을 넣는다.
+    Take { how: TakeHow },
     Unfold { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TakeHow {
+    /// 내 폴더에 커밋하지 않은 수정으로
+    Apply,
+    /// 새 브랜치로
+    Branch,
+    /// 나도 고친 곳을 리드가 합치게 한다.
+    Combine,
 }
 
 /// 코드의 한 줄에 단 말 (bridge/changes.ts의 `Remark`). old: 바뀌기 전의 줄인가. line은 1부터 센다.
@@ -820,7 +844,8 @@ mod tests {
     fn reads_the_scene_the_bridge_writes() {
         let scene: Scene = serde_json::from_str(include_str!("../bridge/scene.fixture.json")).unwrap();
         let map = scene.map.unwrap();
-        assert_eq!(scene.request.unwrap().action, Some(LeadAction::Stop));
+        let request = scene.request.unwrap();
+        assert_eq!((request.action, request.take.is_some()), (Some(LeadAction::Stop), false));
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
         assert_eq!(map.loose_asks().count(), 1);
         assert_eq!(scene.home.unwrap().name, "가게");
@@ -835,6 +860,7 @@ mod tests {
         assert_eq!(moved.missing[0].label, "web");
         let sent = |command| serde_json::to_string(&command).unwrap();
         assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec!["/dev/api".into()] }), r#"{"do":"project","id":null,"name":"shop","folders":["/dev/api"]}"#);
+        assert_eq!(sent(Command::Take { how: TakeHow::Combine }), r#"{"do":"take","how":"combine"}"#);
         assert_eq!(sent(Command::Move { key: "k".into(), project: "p".into() }), r#"{"do":"move","key":"k","project":"p"}"#);
     }
 

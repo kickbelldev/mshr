@@ -72,6 +72,14 @@ describe("groupsOf", () => {
     expect(group!.works[0]!.detail).toBe("쿠폰을 붙였습니다.");
   });
 
+  it("goes by the folder the user gave, and says when the result is not there yet", () => {
+    const tree = { repo: "/dev/shop", path: "/works/a/trees/shop", synced: "t1" };
+    const own = lead("a", { state: "done", said: "붙였습니다.", trees: [tree], end: { "/works/a/trees/shop": "t2" } });
+    const board = { runs: [run("@a", { cwd: tree.path, state: "done" })], projects: [project("가게", ["/dev/shop"])] };
+    expect(groups({ ...board, leads: [own] })).toMatchObject([{ title: "가게", works: [{ detail: "Done, not in your folder yet", place: "" }] }]);
+    expect(groups({ ...board, leads: [{ ...own, trees: [{ ...tree, synced: "t2", at: 1 }] }] })).toMatchObject([{ works: [{ detail: "붙였습니다." }] }]);
+  });
+
   it("keeps a past run apart from the graph's current one", () => {
     const past = run("@a", { past: true, planId: "p0", state: "stopped", title: "예전 계획" });
     const works = groups({ runs: [run("@a"), past], leads: [lead("a")] }).flatMap((g) => g.works);

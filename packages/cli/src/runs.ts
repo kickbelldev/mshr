@@ -1,4 +1,4 @@
-import { listWorks, type RunSummary, runsOf, Store, workGraph } from "@mshr/core";
+import { listWorks, placesOf, type RunSummary, runsOf, Store, workGraph } from "@mshr/core";
 import type { RunItem } from "@mshr/ui";
 
 import { recentProjects } from "./recent.js";
@@ -39,7 +39,7 @@ export function createRunsReader(): () => RunItem[] {
 const graphs = (): { cwd: string; name?: string }[] => [
   ...recentProjects().flatMap(({ path: cwd }) => graphsOf(cwd).map((name) => ({ cwd, name }))),
   // 아직 계획이 없는 작업은 기록이 없어 빈 목록이 된다.
-  ...listWorks(RUNS_MAX).filter((work) => !work.graph).map(({ id, folders }) => ({ cwd: folders[0]!, name: workGraph(id) })),
+  ...listWorks(RUNS_MAX).filter((work) => !work.graph).map((work) => ({ cwd: placesOf(work)[0]!, name: workGraph(work.id) })),
 ];
 
 function graphsOf(cwd: string): (string | undefined)[] {

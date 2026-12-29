@@ -9,7 +9,7 @@ import { base, oneLine, projectLabels, runName } from "../../ui/app/format.js";
 import type { Phase } from "../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../ui/app/runs.js";
 import type { MapTarget, RunItem } from "../../ui/src/contract.js";
-import { placeOfWork, type Lead } from "./requests.js";
+import { placeOfWork, whereIs, type Lead } from "./requests.js";
 
 /** 보고 있는 일: 어느 프로젝트의 어느 그래프, 지난 실행이면 그 계획까지. */
 export type Place = Required<Pick<MapTarget, "cwd" | "graph">> & Pick<MapTarget, "plan">;
@@ -96,8 +96,8 @@ export const runOf = (runs: RunItem[], at: Pick<Place, "cwd" | "graph">) => runs
  * 일하는 폴더를 등록한 프로젝트로 보고, 그런 프로젝트도 없으면 어디에도 속하지 않는다.
  */
 export function homeOf(at: Place, works: Work[], projects: Project[]): Project | undefined {
-  const given = workOf(works, at)?.project;
-  return projects.find((project) => project.id === given) ?? projectsOf(at.cwd, projects)[0];
+  const work = workOf(works, at);
+  return projects.find((project) => project.id === work?.project) ?? projectsOf(work?.folders[0] ?? at.cwd, projects)[0];
 }
 
 /** 프로젝트마다 늘 보이는 끝난 일의 수. 나머지는 펼쳐야 보인다. */
@@ -118,10 +118,12 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
   const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  const paths = [...new Set([...items.map((item) => item.cwd), ...works.flatMap((work) => work.folders)])];
+  // 따로 고치는 일도 사용자가 맡긴 폴더의 이름으로 부른다.
+  const foldersOf = (item: RunItem) => workOf(works, item)?.folders ?? [item.cwd];
+  const paths = [...new Set([...items.flatMap(foldersOf), ...works.flatMap((work) => work.folders)])];
   const labels = new Map(projectLabels(paths).map((label, i) => [paths[i]!, label]));
   // 같은 폴더의 지도가 여럿이어도 폴더는 한 번만 찾는다.
-  const byFolder = new Map([...new Set(items.map((item) => item.cwd))].map((cwd) => [cwd, projectsOf(cwd, projects)[0]]));
+  const byFolder = new Map([...new Set(items.map((item) => foldersOf(item)[0]!))].map((folder) => [folder, projectsOf(folder, projects)[0]]));
 
   const you: Entry[] = [];
   const homes = new Map<string, { entry: Entry; ended: boolean }[]>([...projects.map((project) => [project.id, []] as [string, []]), ["", []]]);
@@ -132,17 +134,19 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf 
     const halt = lead && haltOf(lead, runOf(runs, place), draftOf?.(lead));
     const state = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
-    const home = projects.find((project) => project.id === work?.project) ?? byFolder.get(item.cwd);
+    const home = projects.find((project) => project.id === work?.project) ?? byFolder.get(foldersOf(item)[0]!);
     const waits = state === "Needs you";
-    const folders = work?.folders ?? [item.cwd];
+    const folders = foldersOf(item);
     const where = folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
     // 옮기기만 한 지도의 작업에는 맡긴 글이 없다.
     const title = oneLine(item.title || work?.text || runName(item, item.cwd));
     const spot = waits ? home?.name ?? where : !home || folders.length !== home.folders.length ? where : "";
+    // 끝났어도 사용자가 넣어야 자기 폴더에서 볼 수 있다.
+    const apart = item.state === "done" && lead && whereIs(lead)?.at === "copy";
     const entry: Entry = {
       key: keyOf(place), project: home?.id ?? "", title,
       // 끝났으면 리드의 보고가 마지막 작업의 결과보다 낫다.
-      detail: halt ? HALTED[halt].detail : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
+      detail: halt ? HALTED[halt].detail : apart ? "Done, not in your folder yet" : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot,
       track: trackOf(item.stages), when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],

@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { readMembersStrict } from "./session.js";
 import { deriveState } from "./state.js";
 import { STATE_DIR, Store } from "./store.js";
-import { listWorks, workDir, workGraph } from "./works.js";
+import { listWorks, placesOf, workDir, workGraph } from "./works.js";
 import {
   cleanRefPrefix,
   deleteRef,
@@ -242,7 +242,7 @@ function projectStores(store: Store): Store[] {
     all.push(new Store(store.root, null));
   }
   for (const work of listWorks()) {
-    if (work.folders[0] === store.root && hasAnyStrict(workDir(work.id), GRAPH_STATE_FILES)) all.push(new Store(store.root, workGraph(work.id)));
+    if (placesOf(work)[0] === store.root && hasAnyStrict(workDir(work.id), GRAPH_STATE_FILES)) all.push(new Store(store.root, workGraph(work.id)));
   }
   const graphsRoot = join(store.root, STATE_DIR, "graphs");
   let dirents;

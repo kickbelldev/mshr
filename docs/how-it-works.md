@@ -94,7 +94,7 @@ Everything is in files under `.mshr/` in your project. There is no database.
 | `cache/` | Cached results |
 | `graphs/<name>/` | The same files for each named graph (`msh -g <name>`) |
 
-Work started in the desktop app is the exception: its files are in `~/.local/state/mshr/works/<id>/`, and `msh -g @<id>` opens it from any folder.
+Work started in the desktop app is the exception: its files are in `~/.local/state/mshr/works/<id>/`, and `msh -g @<id>` opens it from any folder. By default the app also gives each piece of work its own Git worktree there, starting from your folder as it is. Your folder changes only when you apply the result or put it on a branch.
 
 Because the state comes from the log, you can pick up with `msh run` after a crash. The next worker first ends any commands the old one left behind (on Windows, msh doesn't track these, and inside a macOS sandbox it can't verify them, so it leaves them running).
 

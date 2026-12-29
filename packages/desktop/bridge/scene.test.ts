@@ -49,6 +49,21 @@ describe("sceneOf", () => {
     expect(after!.width).toBeGreaterThan(cards(sceneOf(map(working), at, look())).화면!.width);
   });
 
+  it("says where the work's changes are, and offers to apply them only once the agents rest", () => {
+    const own = { trees: [{ repo: "/work/shop", path: "/works/1/trees/shop", synced: "a" }] };
+    const seen = (extra: Partial<LeadHere>) => {
+      const { caption, request } = sceneOf(map([node("색인", "done")]), at, look(), lead({ ...own, state: "done", ready: true, ...extra }));
+      return [caption.split(" · ")[1], request!.take];
+    };
+    expect(seen({ state: "working", ready: false, where: { at: "copy" } })).toEqual(["In a separate copy", undefined]);
+    expect(seen({})).toEqual([undefined, undefined]);
+    expect(seen({ where: { at: "copy" } })).toEqual(["Not in your folder yet", {}]);
+    expect(seen({ where: { at: "copy" }, clashes: ["a.ts", "b.ts"] })[1]).toEqual({ clash: "You also changed a.ts and 1 more in your folder, so nothing was applied." });
+    expect(seen({ where: { at: "folder" } })).toEqual(["In your folder", undefined]);
+    expect(seen({ where: { at: "branch", name: "mshr/search" } })).toEqual(["On branch mshr/search", undefined]);
+    expect(seen({ trees: undefined })).toEqual([undefined, undefined]);
+  });
+
   it("shows a plan the user has not agreed to as untouched", () => {
     const plan = map([node("살피기", "lead"), node("색인", "pending", { needs: ["살피기"] })]);
     const scene = sceneOf(plan, at, look(), lead({ state: "done", review: true, halt: "review" }));

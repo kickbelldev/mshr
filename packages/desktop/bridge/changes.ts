@@ -5,10 +5,8 @@
  *
  * 에이전트들이 한 폴더에서 함께 일하므로 어느 작업이 바꿨는지는 알 수 없다. 그동안 사용자가 직접 고친 것도 들어간다.
  */
-import { execFile, type ExecFileOptions } from "node:child_process";
-import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { runGit, topOf, treeOf } from "@mshr/core";
 import { projectLabels } from "../../ui/app/format.js";
 import { diffOf, type Diff } from "./diff.js";
 
@@ -24,50 +22,7 @@ export interface Changed {
   key: string;
 }
 
-/** Git에 넣지 않은 파일 가운데 이보다 큰 것은 견주지 않는다: 데이터나 빌드 결과를 맡길 때마다 저장소에 복사하지 않게. */
-const LARGE = 4 << 20;
-
 type Env = NodeJS.ProcessEnv;
-function git(cwd: string, args: string[], env: Env, input?: string): Promise<string> {
-  const options: ExecFileOptions = { cwd, env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: 64 << 20, timeout: 20_000 };
-  return new Promise((done, fail) => {
-    const child = execFile("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.safecrlf=false", ...args], options, (error, out) => (error ? fail(error) : done(String(out))));
-    child.stdin!.on("error", () => {});
-    child.stdin!.end(input);
-  });
-}
-const listed = (text: string) => text.split("\0").filter(Boolean);
-/** mshr이 쓰는 폴더의 밖인가. */
-const outside = (path: string) => !path.split("/").includes(".mshr");
-
-/** 저장소의 맨 위 폴더. 하위 폴더에서 맡겨도 에이전트는 그 밖의 파일까지 고칠 수 있다. */
-export const topOf = async (cwd: string, env: Env) => (await git(cwd, ["rev-parse", "--show-toplevel"], env)).replace(/\n$/, "");
-
-/** 작업 폴더의 지금 내용을 담은 트리. .gitignore에 적힌 것과 .mshr은 뺀다. Git 저장소가 아니거나 읽지 못하면 undefined. */
-export async function treeOf(cwd: string, env: Env): Promise<string | undefined> {
-  let dir: string | undefined;
-  try {
-    const top = await topOf(cwd, env);
-    dir = await mkdtemp(join(tmpdir(), "mshr-index-"));
-    const index = { ...env, GIT_INDEX_FILE: join(dir, "index") };
-    // 사용자의 인덱스를 베끼면 바뀌지 않은 파일을 다시 읽지 않는다. 아직 아무것도 넣지 않은 저장소에는 없다.
-    await copyFile(resolve(top, (await git(top, ["rev-parse", "--git-path", "index"], env)).trim()), index.GIT_INDEX_FILE).catch(() => {});
-    const fresh = listed(await git(top, ["diff-files", "--name-only", "-z"], index)).filter(outside);
-    // 폴더(/로 끝난다)는 안에 있는 다른 저장소다.
-    for (const path of listed(await git(top, ["ls-files", "-o", "--exclude-standard", "-z"], index))) {
-      if (path.endsWith("/") || !outside(path)) continue;
-      const stat = await lstat(join(top, path)).catch(() => undefined);
-      if (stat && stat.size <= LARGE) fresh.push(path);
-    }
-    if (fresh.length) await git(top, ["update-index", "--add", "--remove", "-z", "--stdin"], index, fresh.join("\0") + "\0");
-    return (await git(top, ["write-tree"], index)).trim();
-  } catch {
-    return undefined;
-  } finally {
-    if (dir) await rm(dir, { recursive: true, force: true });
-  }
-}
-
 /** 폴더마다의 내용. 일이 여러 저장소에 걸칠 수 있다. Git 저장소가 아닌 폴더는 빠진다. */
 export type Trees = Record<string, string>;
 export async function treesOf(folders: string[], env: Env): Promise<Trees | undefined> {
@@ -80,7 +35,7 @@ const HOW: Record<string, Changed["how"]> = { A: "added", D: "deleted", R: "rena
 
 export async function changedOf(top: string, base: string, now: string, env: Env): Promise<Changed[]> {
   if (base === now) return [];
-  const parts = (await git(top, ["diff-tree", "-r", "-M", "-z", "--raw", "--numstat", base, now], env)).split("\0");
+  const parts = (await runGit(top, ["diff-tree", "-r", "-M", "-z", "--raw", "--numstat", base, now], env)).split("\0");
   const files: Changed[] = [];
   let at = 0;
   // 먼저 파일마다 ":<모드> <모드> <해시> <해시> <상태>"와 이름이, 그다음 같은 순서로 줄 수가 온다.
@@ -99,7 +54,7 @@ export async function changedOf(top: string, base: string, now: string, env: Env
 }
 
 /** 한 파일의 전과 후. 바뀌지 않은 줄도 모두 담는다. */
-const patchOf = (top: string, base: string, now: string, file: Changed, env: Env) => git(top, [
+const patchOf = (top: string, base: string, now: string, file: Changed, env: Env) => runGit(top, [
   "--literal-pathspecs", "diff-tree", "-r", "-M", "-p", "-U1000000", "--no-color", "--no-ext-diff", "--no-textconv", base, now, "--", ...(file.from ? [file.from] : []), file.path,
 ], env);
 
