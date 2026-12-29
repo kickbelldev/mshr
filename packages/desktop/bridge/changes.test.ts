@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { treeOf } from "@mshr/core";
-import { changedOf, changesOf, saidOf, sheetOf, treesOf } from "./changes.js";
+import { byTask, changedOf, changesOf, saidOf, sheetOf, treesOf } from "./changes.js";
 
 let top: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: top, encoding: "utf8" });
@@ -78,10 +78,28 @@ describe("changes", () => {
     const sheets = await Promise.all(changes.files.map(({ path }) => sheetOf(path, sources.get(path)!, process.env)));
     expect(changes.files.map((file) => file.path)).toEqual(["a.ts", "logo.png", "new name.ts"]);
     expect(sheets[1]).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
-    await expect(JSON.stringify([{ changes }, { sheet: sheets[0] }], null, 1).replaceAll(top, "/work/shop") + "\n").toMatchFileSnapshot("changes.fixture.json");
+    const given = byTask(changes, new Map([["count", new Set([join(top, "a.ts")])]]), () => "Count again");
+    await expect(JSON.stringify([{ changes: given }, { sheet: sheets[0] }], null, 1).replaceAll(top, "/work/shop") + "\n").toMatchFileSnapshot("changes.fixture.json");
     expect(await between(base, base)).toBeNull();
     expect(await between("0".repeat(40), now)).toBeNull();
     expect((await sheetOf("a.ts", { ...sources.get("a.ts")!, now: "0".repeat(40) }, process.env)).note).toBe("This file could not be read.");
+  });
+
+  it("sorts the files by the tasks that changed them, and says which it does not know", async () => {
+    const base = await tree();
+    for (const name of ["a.ts", "b.ts", "c.ts"]) write(name, "one\n");
+    const { changes } = (await changesOf({ [top]: base }, { [top]: await tree() }, process.env))!;
+    const wrote = (tasks: Record<string, string[]>) => new Map(Object.entries(tasks).map(([id, names]) => [id, new Set(names.map((name) => join(top, name)))]));
+    const see = (tasks: Record<string, string[]>) => byTask(changes, wrote(tasks), (id) => id.toUpperCase());
+    // 고쳤다가 되돌린 파일은 바뀐 것이 없고, 아무것도 남기지 않은 태스크는 나오지 않는다.
+    const { files, tasks } = see({ two: ["b.ts", "gone.ts"], one: ["a.ts", "b.ts"], none: ["gone.ts"] });
+    expect(files.map(({ path, by }) => [path, by])).toEqual([["a.ts", ["one"]], ["b.ts", ["two", "one"]], ["c.ts", [""]]]);
+    expect(tasks).toEqual([
+      { id: "two", title: "TWO", added: 1, removed: 0 }, { id: "one", title: "ONE", added: 2, removed: 30 }, { id: "", title: "No task recorded", added: 1, removed: 0 },
+    ]);
+    // 하나뿐이면 고를 것이 없다.
+    expect(see({}).tasks).toEqual([]);
+    expect(see({ one: ["a.ts", "b.ts", "c.ts"] }).tasks).toEqual([]);
   });
 
   it("puts what changed in several repositories in one list, and counts a repository once", async () => {

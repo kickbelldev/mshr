@@ -309,6 +309,7 @@ impl Desk {
         self.sheet(fold.title.clone(), hint.into_any_element(), inside, theme, cx)
     }
 
+    /// 이 태스크가 고친 파일. 누르면 코드 탭에서 이 태스크가 고친 코드를 본다.
     fn files(&self, files: &[Touched], theme: &Theme, cx: &mut Context<Self>) -> Div {
         let [added, removed] = [files.iter().map(|file| file.added).sum(), files.iter().map(|file| file.removed).sum()];
         let hint = div()
@@ -319,15 +320,29 @@ impl Desk {
             .text_color(theme.muted)
             .child(format!("{} {}", files.len(), if files.len() == 1 { "file" } else { "files" }))
             .child(counts(added, removed, theme));
-        let line = |file: &Touched| {
+        let task = self.task.as_ref().map(|task| task.id.clone());
+        let line = |file: &Touched, cx: &mut Context<Self>| {
+            let (task, code, hover) = (task.clone(), file.code.clone(), theme.sunken);
             div()
+                .id(SharedString::from(format!("touched/{}", file.path)))
                 .flex()
                 .items_center()
                 .gap(px(8.))
+                .mx(px(-6.))
+                .px(px(6.))
+                .py(px(3.))
+                .rounded(px(6.))
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(file.path.clone()))
                 .child(counts(file.added, file.removed, theme))
+                .when_some(code, |this, code| {
+                    this.cursor_pointer()
+                        .hover(move |style| style.bg(hover))
+                        .tooltip(|_, cx| Hint::view("See this in the code", cx))
+                        .on_click(cx.listener(move |this, _, _, cx| this.code_of(task.clone(), Some(&code), cx)))
+                })
         };
-        self.sheet("Changed files".into(), hint.into_any_element(), |_| div().flex().flex_col().gap(px(4.)).children(files.iter().map(line)).into_any_element(), theme, cx)
+        let inside = |cx: &mut Context<Self>| div().flex().flex_col().children(files.iter().map(|file| line(file, cx))).into_any_element();
+        self.sheet("Changed files".into(), hint.into_any_element(), inside, theme, cx)
     }
 }
 
