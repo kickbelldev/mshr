@@ -214,9 +214,11 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
   const measured = useRef(false);
   const previous = useRef({ lay, selected, scale, lit, direction: undefined as Direction | undefined });
   // 배치가 바뀌면 옛 자리에서 새 자리로 움직인다. 작업이 늘어 쌓는 방향이 바뀔 때도 그렇다. 처음 열 때만 바로 그린다.
+  // 폭을 알기 전에 그린 배치는 사용자가 본 것이 아니므로 거기서 움직여 오지 않는다.
   const motion = useRef<GraphMotion>();
+  const seen = useRef(false);
   motion.current ??= new GraphMotion();
-  const moving = active && !paused.current && lay !== previous.current.lay && previous.current.direction !== undefined;
+  const moving = active && seen.current && !paused.current && lay !== previous.current.lay;
   const before = moving && box.current ? motion.current.before(box.current, previous.current.lay, lay, previous.current.scale) : undefined;
   useLayoutEffect(() => {
     if (!active) {
@@ -263,6 +265,9 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
     viewport.current = { left: el.scrollLeft, top: el.scrollTop };
     previous.current = { lay, selected, scale, lit, direction };
   }, [active, reveal, avail, lay, scale, selected, lit]);
+  useLayoutEffect(() => {
+    seen.current ||= fullWidth > 0;
+  }, [fullWidth]);
 
   // Ctrl/⌘+휠(트랙패드 확대 동작 포함)로 확대한다. 막지 않으면 브라우저가 페이지를 확대한다.
   const zoomBy = useRef(changeZoom);
