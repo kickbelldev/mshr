@@ -62,7 +62,7 @@ impl Desk {
             return cx.notify();
         }
         let Some(quote) = self.look.sheet(path).and_then(|sheet| text_of(sheet, side, line)) else { return };
-        let input = cx.new(|cx| Input::new("What should change here?", cx).line());
+        let input = cx.new(|cx| Input::new(word!("What should change here?"), cx).line());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         // Enter는 아래쪽 칸으로 넘긴다. 거기서 한 번 더 누르면 모두 보낸다.
         let key = work.clone();
@@ -117,8 +117,8 @@ impl Desk {
                 .bg(theme.sunken)
                 .text_size(px(12.))
                 .child(icon(TALK, 13., 2., theme.muted))
-                .child(format!("{count} {}", if count == 1 { "note" } else { "notes" }))
-                .child(plain("drop-notes", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view("Remove the notes", cx)).on_click(cx.listener(move |this, _, _, cx| {
+                .child(if count == 1 { say!("{n} note", n = count) } else { say!("{n} notes", n = count) })
+                .child(plain("drop-notes", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view(say!("Remove the notes"), cx)).on_click(cx.listener(move |this, _, _, cx| {
                     this.drop_notes(&work);
                     cx.notify();
                 })))
@@ -142,7 +142,7 @@ impl Desk {
             .bg(theme.panel)
             .text_size(px(13.))
             .child(div().flex_1().min_w_0().py(px(5.)).child(note.input.clone()))
-            .child(plain(SharedString::from(format!("note/{id}")), CLOSE, theme).tooltip(|_, cx| Hint::view("Remove this note", cx)).on_click(cx.listener(move |this, _, window, cx| {
+            .child(plain(SharedString::from(format!("note/{id}")), CLOSE, theme).tooltip(|_, cx| Hint::view(say!("Remove this note"), cx)).on_click(cx.listener(move |this, _, window, cx| {
                 this.look.notes.retain(|note| note.input.entity_id() != id);
                 this.focus.focus(window, cx);
                 cx.notify();

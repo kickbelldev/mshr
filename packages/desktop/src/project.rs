@@ -41,7 +41,7 @@ impl Desk {
     }
 
     fn edit(&mut self, id: Option<SharedString>, name: &str, folders: Vec<Folder>, next: Next, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| Input::new("Name", cx).short());
+        let input = cx.new(|cx| Input::new(word!("Name"), cx).short());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |this, _, _: &Submitted, _, cx| this.save_project(cx)).detach();
         input.update(cx, |input, cx| input.set_text(name, window, cx));
@@ -73,7 +73,7 @@ impl Desk {
         let command = Command::Project { id: editor.id.clone(), name, folders: editor.folders.iter().map(|folder| folder.path.clone()).collect() };
         let empty = editor.folders.is_empty();
         if let Some(editor) = &mut self.editor {
-            editor.error = empty.then_some("Add a repository or folder first.");
+            editor.error = empty.then_some(say!("Add a repository or folder first."));
         }
         if !empty {
             self.send(command);
@@ -109,7 +109,7 @@ impl Desk {
     }
 
     fn choose_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Add".into()) });
+        let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some(say!("Add").into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
             this.update(cx, |this, cx| {
@@ -141,17 +141,17 @@ impl Desk {
                 .child(icon(FOLDER, 16., 2., theme.muted))
                 .child(div().flex_none().max_w(px(220.)).truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).child(folder.label.clone()))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.faint).child(folder.path.clone()))
-                .when(several && i == 0, |this| this.child(div().flex_none().text_size(px(12.)).text_color(theme.muted).child("Work starts here")))
-                .child(plain(SharedString::from(format!("drop/{}", folder.path)), CLOSE, theme).tooltip(|_, cx| Hint::view("Take this folder out", cx)).on_click(cx.listener(move |this, _, _, cx| {
+                .when(several && i == 0, |this| this.child(div().flex_none().text_size(px(12.)).text_color(theme.muted).child(say!("Work starts here"))))
+                .child(plain(SharedString::from(format!("drop/{}", folder.path)), CLOSE, theme).tooltip(|_, cx| Hint::view(say!("Take this folder out"), cx)).on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(editor) = &mut this.editor {
                         editor.folders.remove(i);
                     }
                     cx.notify();
                 })))
         });
-        let add = button("add", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child("Add folder").on_click(cx.listener(|this, _, window, cx| this.choose_folders(window, cx)));
+        let add = button("add", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child(say!("Add folder")).on_click(cx.listener(|this, _, window, cx| this.choose_folders(window, cx)));
         let suggested = (!fresh.is_empty()).then(|| {
-            div().flex().flex_col().gap(px(8.)).child(muted("Used recently".into())).child(div().flex().flex_wrap().gap(px(6.)).children(fresh.into_iter().map(|folder| {
+            div().flex().flex_col().gap(px(8.)).child(muted(say!("Used recently").into())).child(div().flex().flex_wrap().gap(px(6.)).children(fresh.into_iter().map(|folder| {
                 let pick = folder.clone();
                 button(SharedString::from(format!("recent/{}", folder.path)), theme)
                     .max_w(px(300.))
@@ -160,12 +160,12 @@ impl Desk {
                     .on_click(cx.listener(move |this, _, _, cx| this.add_folder(pick.clone(), cx)))
             })))
         });
-        let back = button("back", theme).child("Cancel").on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
+        let back = button("back", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
         let save = primary("save", !editor.folders.is_empty(), theme)
             .child(match (&editor.id, &editor.next) {
-                (Some(_), _) => "Save",
-                (None, Next::Move(_)) => "Create and move",
-                _ => "Create project",
+                (Some(_), _) => say!("Save"),
+                (None, Next::Move(_)) => say!("Create and move"),
+                _ => say!("Create project"),
             })
             .on_click(cx.listener(|this, _, _, cx| this.save_project(cx)));
         let remove = editor.id.clone().map(|id| {
@@ -178,25 +178,25 @@ impl Desk {
                 })
             };
             if !editor.removing {
-                return button("remove", theme).child("Remove project").on_click(ask(true)).into_any_element();
+                return button("remove", theme).child(say!("Remove project")).on_click(ask(true)).into_any_element();
             }
             div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(button("really", theme).border_color(theme.fail).text_color(theme.fail).child("Remove").on_click(cx.listener(move |this, _, window, cx| {
+                .child(button("really", theme).border_color(theme.fail).text_color(theme.fail).child(say!("Remove")).on_click(cx.listener(move |this, _, window, cx| {
                     this.send(Command::Remove { id: id.clone() });
                     this.leave_project(window, cx);
                 })))
-                .child(button("keep", theme).child("Keep").on_click(ask(false)))
+                .child(button("keep", theme).child(say!("Keep")).on_click(ask(false)))
                 .into_any_element()
         });
         // 프로젝트의 폴더에 둔 스킬은 지우지 않지만 더는 찾을 길이 없다.
         let skills = works.shelf.skills().filter(|skill| skill.own && editor.id.as_ref().is_some_and(|id| skill.projects.contains(id))).count();
         let leaving = match skills {
-            0 => "Only the project goes away. Its folders and work stay.".to_string(),
-            1 => "The project goes away, and agents can no longer use its skill. Its folders and work stay.".to_string(),
-            many => format!("The project goes away, and agents can no longer use its {many} skills. Its folders and work stay."),
+            0 => say!("Only the project goes away. Its folders and work stay.").to_string(),
+            1 => say!("The project goes away, and agents can no longer use its skill. Its folders and work stay.").to_string(),
+            many => say!("The project goes away, and agents can no longer use its {n} skills. Its folders and work stay.", n = many),
         };
         div().id("project").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
             div()
@@ -208,17 +208,17 @@ impl Desk {
                 .pt(px(120.))
                 .pb(px(32.))
                 .gap(px(20.))
-                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if editor.id.is_some() { "Edit project" } else { "New project" }))
-                .child(div().flex().flex_col().gap(px(8.)).child(label("Name")).child(editor.name.clone()).children(
-                    first.filter(|_| editor.name.read(cx).text().trim().is_empty()).map(|first| muted(format!("Leave it empty to call it {first}.").into())),
+                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if editor.id.is_some() { say!("Edit project") } else { say!("New project") }))
+                .child(div().flex().flex_col().gap(px(8.)).child(label(say!("Name"))).child(editor.name.clone()).children(
+                    first.filter(|_| editor.name.read(cx).text().trim().is_empty()).map(|first| muted(say!("Leave it empty to call it {name}.", name = first).into())),
                 ))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(8.))
-                        .child(label("Repositories and folders"))
-                        .child(muted("One request can work in all of them.".into()))
+                        .child(label(say!("Repositories and folders")))
+                        .child(muted(say!("One request can work in all of them.").into()))
                         .when(!editor.folders.is_empty(), |this| this.child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(folders)))
                         .child(div().flex().child(add)),
                 )

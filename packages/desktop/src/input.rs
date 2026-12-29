@@ -51,7 +51,8 @@ pub struct Submitted;
 pub struct Input {
     focus: FocusHandle,
     text: String,
-    placeholder: SharedString,
+    /// 아직 옮기지 않은 글(word!). 말을 바꾸면 따라 바뀌게 그릴 때 옮긴다.
+    placeholder: &'static str,
     selection: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
@@ -115,11 +116,11 @@ impl Focusable for Input {
 }
 
 impl Input {
-    pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+    pub fn new(placeholder: &'static str, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
             text: String::new(),
-            placeholder: placeholder.into(),
+            placeholder,
             selection: 0..0,
             reversed: false,
             marked: None,
@@ -148,7 +149,7 @@ impl Input {
     }
 
     pub fn set_hint(&mut self, hint: &'static str) {
-        self.placeholder = hint.into();
+        self.placeholder = hint;
     }
 
     pub fn text(&self) -> &str {
@@ -339,7 +340,7 @@ impl Written {
     fn shape(&self, style: &TextStyle, width: Option<Pixels>, window: &mut Window, cx: &App) -> Vec<WrappedLine> {
         let input = self.input.read(cx);
         let empty = input.text.is_empty();
-        let text = if empty { input.placeholder.clone() } else { SharedString::from(input.text.clone()) };
+        let text = if empty { crate::words::say(input.placeholder).into() } else { SharedString::from(input.text.clone()) };
         let color = if empty { Theme::of(window.appearance()).faint.into() } else { style.color };
         let run = |len: usize, marked: bool| TextRun {
             len,

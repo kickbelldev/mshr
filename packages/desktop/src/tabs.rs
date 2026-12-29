@@ -72,9 +72,9 @@ impl Desk {
                 .tooltip(move |_, cx| Hint::view(hint, cx))
                 .when(ready, |this| this.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx))))
         };
-        let map = tab(Tab::Map, GRAPH, "Map", None, scene.map.is_some(), if scene.map.is_some() { key!("1") } else { "No plan yet" });
-        let code = request.then(|| tab(Tab::Code, CODE, "Code", code, files.is_some(), if files.is_some() { key!("2") } else { "No files changed yet" }));
-        let chat = tab(Tab::Chat, TALK, "Chat", None, true, key!("3"));
+        let map = tab(Tab::Map, GRAPH, say!("Map"), None, scene.map.is_some(), if scene.map.is_some() { key!("1") } else { say!("No plan yet") });
+        let code = request.then(|| tab(Tab::Code, CODE, say!("Code"), code, files.is_some(), if files.is_some() { key!("2") } else { say!("No files changed yet") }));
+        let chat = tab(Tab::Chat, TALK, say!("Chat"), None, true, key!("3"));
         Some(div().flex().flex_none().gap(px(2.)).p(px(3.)).rounded(px(9.)).bg(mix(theme.ink, 0.06, theme.bg)).child(map).children(code).child(chat))
     }
 }

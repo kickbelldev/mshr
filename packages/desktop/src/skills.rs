@@ -42,7 +42,7 @@ const MANY: usize = 8;
 
 impl Shelf {
     pub fn new(_: &mut Window, cx: &mut Context<Desk>) -> Self {
-        let find = cx.new(|cx| Input::new("Find a skill", cx).line());
+        let find = cx.new(|cx| Input::new(word!("Find a skill"), cx).line());
         cx.observe(&find, |_, _, cx| cx.notify()).detach();
         Self { open: false, find, spot: None, reading: None, gathering: None, keep: HashMap::new(), form: None, home: None, choosing_home: false, busy: false, note: None }
     }
@@ -75,6 +75,13 @@ impl Desk {
         self.shelf.reading = None;
         self.shelf.home = None;
         self.shelf.choosing_home = false;
+    }
+
+    /// 다리가 이미 보낸 글은 앞서 쓰던 말이라 접는다. 쓰던 새 스킬은 남는다.
+    pub fn forget_shelf_words(&mut self) {
+        self.close_reading();
+        self.shelf.gathering = None;
+        self.shelf.note = None;
     }
 
     pub fn read_draft(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,8 +164,8 @@ impl Desk {
             };
             self.shelf.form = Some(Form {
                 name: field("release-notes", false, cx),
-                about: field("Use when writing release notes for this app", false, cx),
-                text: field("What an agent should do, and what it would otherwise get wrong", true, cx),
+                about: field(word!("Use when writing release notes for this app"), false, cx),
+                text: field(word!("What an agent should do, and what it would otherwise get wrong"), true, cx),
             });
         }
         if let Some(form) = &self.shelf.form {
@@ -178,11 +185,11 @@ impl Desk {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child("Skills"))
-            .child(button("ask-skill", theme).child("Ask an agent to write one").on_click(cx.listener(|this, _, window, cx| this.ask_for(true, window, cx))))
-            .child(button("write-skill", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child("Write one").on_click(cx.listener(|this, _, window, cx| this.write_skill(window, cx))))
+            .child(div().flex_1().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(say!("Skills")))
+            .child(button("ask-skill", theme).child(say!("Ask an agent to write one")).on_click(cx.listener(|this, _, window, cx| this.ask_for(true, window, cx))))
+            .child(button("write-skill", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child(say!("Write one")).on_click(cx.listener(|this, _, window, cx| this.write_skill(window, cx))))
             .child(plain("close-skills", CLOSE, theme).on_click(cx.listener(|this, _, window, cx| this.leave_shelf(window, cx))));
-        let about = "Instructions your agents follow for a particular kind of work. Each one is kept once, in a shared .agents/skills folder, and every agent uses that one.";
+        let about = say!("Instructions your agents follow for a particular kind of work. Each one is kept once, in a shared .agents/skills folder, and every agent uses that one.");
         let page = div()
             .flex()
             .flex_col()
@@ -198,7 +205,7 @@ impl Desk {
             }))
             .children(shelf.form.as_ref().map(|form| self.form(form, works, theme, cx)))
             .when(!skills.drafts.is_empty(), |this| {
-                this.child(heading("Read these before agents use them", Some(skills.drafts.len()), theme).mt(px(12.)))
+                this.child(heading(say!("Read these before agents use them"), Some(skills.drafts.len()), theme).mt(px(12.)))
                     .child(list(theme).children(skills.drafts.iter().enumerate().map(|(index, draft)| self.draft_row(draft, index, works, theme, cx))))
             });
         let page = match &shelf.gathering {
@@ -244,15 +251,15 @@ impl Desk {
                         .items_center()
                         .gap(px(10.))
                         .mt(px(12.))
-                        .child(heading("Not shared by every agent", Some(loose.len()), theme).flex_1())
+                        .child(heading(say!("Not shared by every agent"), Some(loose.len()), theme).flex_1())
                         .when(easy.len() > 1, |this| {
-                            this.child(button("gather-all", theme).h(px(28.)).child(format!("Gather {}…", easy.len())).on_click(cx.listener(move |this, _, _, cx| this.look(easy.clone(), cx))))
+                            this.child(button("gather-all", theme).h(px(28.)).child(say!("Gather {n}…", n = easy.len())).on_click(cx.listener(move |this, _, _, cx| this.look(easy.clone(), cx))))
                         }),
                 )
                 .child(list(theme).children(loose.iter().enumerate().map(|(index, skill)| self.skill_row(skill, spot("loose", &skill.key), index, true, skills, theme, cx))))
             })
             .children(groups)
-            .when(total == 0, |this| this.child(small(theme).mt(px(12.)).child("There are no skills on this computer yet.")))
+            .when(total == 0, |this| this.child(small(theme).mt(px(12.)).child(say!("There are no skills on this computer yet."))))
     }
 
     fn skill_row(&self, skill: &Skill, spot: SharedString, index: usize, loose: bool, skills: &Skills, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -261,7 +268,7 @@ impl Desk {
             let key = skill.key.clone();
             button(SharedString::from(format!("gather/{key}")), theme)
                 .h(px(28.))
-                .child(if skill.choose { "Choose…" } else { "Gather…" })
+                .child(if skill.choose { say!("Choose…") } else { say!("Gather…") })
                 .on_click(cx.listener(move |this, _, _, cx| this.look(vec![key.clone()], cx)))
         });
         let reading = open.then(|| {
@@ -277,7 +284,7 @@ impl Desk {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, _| this.send(Command::Pick { project: id.clone(), name: name.clone(), on: !on })))
                     .child(check(on, theme))
-                    .child(format!("Use for work in {}", project.name))
+                    .child(say!("Use for work in {project}", project = project.name))
             }));
             self.reading(&skill.key, theme, cx).when(!skill.own && !skills.projects.is_empty(), |this| this.child(projects))
         });
@@ -295,11 +302,11 @@ impl Desk {
                     .flex_wrap()
                     .items_center()
                     .gap(px(8.))
-                    .child(small(theme).child("Save it for"))
+                    .child(small(theme).child(say!("Save it for")))
                     .child(self.home_picker(works, theme, cx))
                     .child(div().flex_1())
-                    .child(button("discard", theme).child("Discard").on_click(cx.listener(move |this, _, _, cx| this.shelve(Command::Discard { key: discard.clone() }, cx))))
-                    .child(primary("save", ready, theme).child("Save").when(ready, |this| {
+                    .child(button("discard", theme).child(say!("Discard")).on_click(cx.listener(move |this, _, _, cx| this.shelve(Command::Discard { key: discard.clone() }, cx))))
+                    .child(primary("save", ready, theme).child(say!("Save")).when(ready, |this| {
                         this.on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(home) = this.home(&this.works) {
                                 this.shelve(Command::Save { key: save.clone(), home }, cx);
@@ -344,7 +351,7 @@ impl Desk {
 
     fn reading(&self, key: &SharedString, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let column = div().flex().flex_col().gap(px(10.));
-        let Some(reading) = self.shelf.reading.as_ref().filter(|reading| reading.key == *key) else { return column.child(small(theme).child("Opening…")) };
+        let Some(reading) = self.shelf.reading.as_ref().filter(|reading| reading.key == *key) else { return column.child(small(theme).child(say!("Opening…"))) };
         let path = reading.path.clone();
         column
             .child(
@@ -355,7 +362,7 @@ impl Desk {
                         .underline()
                         .cursor_pointer()
                         .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(Path::new(path.as_ref()))))
-                        .child("Open its folder"),
+                        .child(say!("Open its folder")),
                 ),
             )
             .children(reading.notes.iter().map(|note| warning(note.clone(), theme)))
@@ -364,7 +371,7 @@ impl Desk {
 
     fn home_picker(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let chosen = self.home(works);
-        let label = works.shelf.homes.iter().find(|home| Some(&home.key) == chosen.as_ref()).map_or("Choose".into(), |home| home.label.clone());
+        let label = works.shelf.homes.iter().find(|home| Some(&home.key) == chosen.as_ref()).map_or(say!("Choose").into(), |home| home.label.clone());
         let homes = || {
             dropdown("homes", theme)
                 .w(px(380.))
@@ -405,8 +412,8 @@ impl Desk {
             .rounded(px(12.))
             .flex()
             .flex_col()
-            .child(field("Name", &form.name))
-            .child(field("When to use", &form.about))
+            .child(field(say!("Name"), &form.name))
+            .child(field(say!("When to use"), &form.about))
             .child(div().px(px(16.)).py(px(10.)).child(form.text.clone()))
             .child(
                 div()
@@ -414,15 +421,15 @@ impl Desk {
                     .items_center()
                     .gap(px(8.))
                     .p(px(12.))
-                    .child(small(theme).pl(px(4.)).child("Save it for"))
+                    .child(small(theme).pl(px(4.)).child(say!("Save it for")))
                     .child(self.home_picker(works, theme, cx))
                     .child(div().flex_1())
-                    .child(button("drop-form", theme).child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                    .child(button("drop-form", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                         this.shelf.form = None;
                         this.close_reading();
                         cx.notify();
                     })))
-                    .child(primary("write", ready, theme).child("Save").when(ready, |this| this.on_click(cx.listener(|this, _, _, cx| this.save_form(cx))))),
+                    .child(primary("write", ready, theme).child(say!("Save")).when(ready, |this| this.on_click(cx.listener(|this, _, _, cx| this.save_form(cx))))),
             )
     }
 
@@ -440,7 +447,7 @@ impl Desk {
             .flex_col()
             .gap(px(10.))
             .mt(px(12.))
-            .child(heading("What will change", None, theme))
+            .child(heading(say!("What will change"), None, theme))
             .when(!gathering.items.is_empty(), |this| this.child(list(theme).children(gathering.items.iter().enumerate().map(|(index, item)| self.gather_item(item, index, theme, cx)))))
             .children(gathering.left.iter().map(|line| warning(line.clone(), theme)))
     }
@@ -454,7 +461,7 @@ impl Desk {
             .py(px(11.))
             .when(index > 0, |this| this.border_t_1().border_color(theme.line))
             .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(13.5)).child(item.name.clone()))
-            .when(!item.versions.is_empty(), |this| this.child(small(theme).child("These are different. Choose the one to keep. The other goes to a backup folder.")))
+            .when(!item.versions.is_empty(), |this| this.child(small(theme).child(say!("These are different. Choose the one to keep. The other goes to a backup folder."))))
             .when(!item.versions.is_empty(), |this| {
                 this.child(div().flex().gap(px(10.)).my(px(6.)).children(item.versions.iter().map(|version| {
                     let (key, place) = (item.key.clone(), version.place.clone());
@@ -484,9 +491,9 @@ impl Desk {
     fn decide(&self, gathering: &Gathering, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let ready = gathering.ready > 0 && !self.shelf.busy;
         let label = match gathering.ready {
-            0 => "Gather".to_string(),
-            1 => "Gather 1 skill".to_string(),
-            n => format!("Gather {n} skills"),
+            0 => say!("Gather").to_string(),
+            1 => say!("Gather {n} skill", n = 1),
+            n => say!("Gather {n} skills", n = n),
         };
         div().flex().flex_none().justify_center().px(px(32.)).py(px(12.)).border_t_1().border_color(theme.line).bg(theme.panel).child(
             div()
@@ -495,8 +502,8 @@ impl Desk {
                 .w_full()
                 .max_w(px(760.))
                 .gap(px(10.))
-                .child(small(theme).flex_1().min_w_0().mr(px(10.)).child("Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder."))
-                .child(button("cancel", theme).child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                .child(small(theme).flex_1().min_w_0().mr(px(10.)).child(say!("Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.")))
+                .child(button("cancel", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                     this.shelf.gathering = None;
                     this.shelf.keep.clear();
                     cx.notify();

@@ -22,7 +22,7 @@ impl Bridge {
     pub fn start(project: Option<PathBuf>) -> Result<(Self, mpsc::UnboundedReceiver<Output>)> {
         let files = Files::find()?;
         let mut process = Process::new(node()?);
-        process.arg(&files.bridge).arg(&files.msh);
+        process.arg(&files.bridge).arg(&files.msh).env("MSHR_LANGUAGE", crate::words::language().code());
         if let Some(project) = project {
             process.arg(project);
         }
@@ -30,7 +30,7 @@ impl Bridge {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .context("could not start Node.js")?;
+            .context(say!("could not start Node.js"))?;
         let input = child.stdin.take().context("no stdin")?;
         let output = child.stdout.take().context("no stdout")?;
         let (send, receive) = mpsc::unbounded();
@@ -120,5 +120,5 @@ fn node() -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    bail!("Node.js 24 or newer was not found. Install it, or set MSHR_NODE to its path.")
+    bail!("{}", say!("Node.js 24 or newer was not found. Install it, or set MSHR_NODE to its path."))
 }

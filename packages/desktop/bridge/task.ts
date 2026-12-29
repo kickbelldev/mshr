@@ -9,6 +9,7 @@ import { paths as icons } from "../../ui/app/icons.js";
 import type { Did, How, Step } from "./activity.js";
 import type { AgentName } from "./agents.js";
 import { blocksOf, type Block } from "./blocks.js";
+import { say } from "./words.js";
 
 /** 고정폭 글 한 줄. head: 원본 로그에서 한 일의 이름. */
 export interface Line { text: string; look?: "error" | "added" | "removed" | "head" }
@@ -96,22 +97,23 @@ function printed(node: MapNode, path: string | undefined): View[] {
   const failed = phaseIn(node) === "failed";
   const { lines, cut } = path ? linesOf(path) : { lines: [], cut: false };
   // --output-format json으로 도는 에이전트는 끝날 때 한 줄만 찍는다. 그 안의 말은 요약에 있다.
-  if (node.kind === "agent" && lines[0]?.startsWith("{")) return [{ label: "Output", note: "This agent only reports when it finishes." }];
-  if (!lines.length) return [{ label: "Output", note: phaseIn(node) === "working" ? "Nothing printed yet." : "It printed nothing." }];
-  const all: View = { label: "Full log", log: marked(lines, failed), ...(cut ? { note: "Only the end of a long log is shown." } : {}) };
-  if (!failed) return [{ label: "Output", excerpt: marked(excerptOf(lines, -1), false) }, all];
+  if (node.kind === "agent" && lines[0]?.startsWith("{")) return [{ label: say("Output"), note: say("This agent only reports when it finishes.") }];
+  if (!lines.length) return [{ label: say("Output"), note: phaseIn(node) === "working" ? say("Nothing printed yet.") : say("It printed nothing.") }];
+  const all: View = { label: say("Full log"), log: marked(lines, failed), ...(cut ? { note: say("Only the end of a long log is shown.") } : {}) };
+  if (!failed) return [{ label: say("Output"), excerpt: marked(excerptOf(lines, -1), false) }, all];
   const reason = lines.findIndex((line) => REASON.test(line));
   const at = reason >= 0 ? reason : lines.findIndex(looksLikeError);
   // 명령은 결과를 끝에 찍는다 (몇 개가 실패했는지 등).
   const last = lines.findLast(saysSomething)?.trim();
   const title = (at < 0 ? last ?? lines.at(-1)! : lines[at]!).trim();
   const code = /^exit \d+/.exec(node.summary ?? "")?.[0];
-  return [{ label: "Error", title, about: [code, last !== title && last].filter(Boolean).join(" · ") || undefined, excerpt: marked(excerptOf(lines, at), true) }, all];
+  return [{ label: say("Error"), title, about: [code, last !== title && last].filter(Boolean).join(" · ") || undefined, excerpt: marked(excerptOf(lines, at), true) }, all];
 }
 
-const LOOK: Record<How, { icon: string; open: string; done: string; many?: (n: number) => string }> = {
-  read: { icon: "M5 3.5h9l5 5v12H5zM14 3.5v5h5", open: "Reading", done: "Read", many: (n) => `${n} files` },
-  search: { icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21", open: "Searching", done: "Searched", many: (n) => `${n} times` },
+/** open: 하는 중, done: 한 뒤의 말. 쓰는 자리에서 say로 옮긴다. */
+export const LOOK: Record<How, { icon: string; open: string; done: string; many?: (n: number) => string }> = {
+  read: { icon: "M5 3.5h9l5 5v12H5zM14 3.5v5h5", open: "Reading", done: "Read", many: (n) => say("{n} files", { n }) },
+  search: { icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21", open: "Searching", done: "Searched", many: (n) => say("{n} times", { n }) },
   write: { icon: "M12 5v14M5 12h14", open: "Writing", done: "Wrote" },
   edit: { icon: "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5", open: "Editing", done: "Edited" },
   run: { icon: icons.run, open: "Running", done: "Ran" },
@@ -157,7 +159,7 @@ function doingOf(group: Did[], busy: boolean): Doing {
   const look = LOOK[did.how];
   // 태스크가 끝났으면 결과를 못 받은 호출도 끝난 것이다.
   const state = group.some((one) => one.state === "open") ? (busy ? "open" : "done") : group.length === 1 ? did.state : "done";
-  const base = { id: group[0]!.call, icon: look.icon, verb: state === "open" ? look.open : look.done, state, added: 0, removed: 0, lines: [], open: false };
+  const base = { id: group[0]!.call, icon: look.icon, verb: say(state === "open" ? look.open : look.done), state, added: 0, removed: 0, lines: [], open: false };
   if (group.length > 1) return { ...base, what: look.many!(group.length), lines: group.slice(0, DETAIL).map((one) => ({ text: one.what })) };
   const what = did.what.split("\n")[0]! + (did.what.includes("\n") ? " …" : "");
   if (state === "failed") {
@@ -197,8 +199,8 @@ function did(steps: Step[], busy: boolean): View[] {
   if (busy && last && "did" in last && (last.did.added || last.did.removed)) last.did.open = true;
   const hidden = shown.length - STEPS;
   return [
-    { label: "Activity", steps: shown.slice(-STEPS), note: hidden > 0 ? `${hidden} earlier steps are in the full log.` : shown.length ? undefined : busy ? "Just started." : "It finished without using any tools." },
-    { label: "Full log", log: transcript(steps) },
+    { label: say("Activity"), steps: shown.slice(-STEPS), note: hidden > 0 ? say("{n} earlier steps are in the full log.", { n: hidden }) : shown.length ? undefined : busy ? say("Just started.") : say("It finished without using any tools.") },
+    { label: say("Full log"), log: transcript(steps) },
   ];
 }
 
@@ -206,7 +208,7 @@ function transcript(steps: Step[]): Line[] {
   return steps.flatMap((step): Line[] => {
     if (step.kind === "said") return [...step.text.split("\n").map((text) => ({ text: clip(text) })), { text: "" }];
     const [first, ...rest] = step.what.split("\n");
-    const head: Line[] = [{ text: clip(`› ${LOOK[step.how].done} ${first}`), look: "head" }, ...rest.map((text): Line => ({ text: clip(`  ${text}`), look: "head" }))];
+    const head: Line[] = [{ text: clip(`› ${say(LOOK[step.how].done)} ${first}`), look: "head" }, ...rest.map((text): Line => ({ text: clip(`  ${text}`), look: "head" }))];
     return [...head, ...changeOf(step), ...(step.change && step.state !== "failed" ? [] : marked(outputOf(step), step.state === "failed")), { text: "" }];
   }).slice(-LOG_LINES);
 }
@@ -223,18 +225,18 @@ function filesOf(steps: Step[]): TaskNow["files"] {
 }
 
 /** 서브에이전트가 한 일을 볼 수 없는 까닭. */
-const unseen = ({ lead, past }: Source) => past ? "What the agent did in an earlier run is not kept."
-  : lead === "codex" ? "Codex does not pass on what its subagents do. Their result shows up here when they finish."
-  : lead ? "There is no record of a subagent for this task. The lead agent may have done it itself."
-  : "What the agent does shows up only for work you start in this app.";
+const unseen = ({ lead, past }: Source) => past ? say("What the agent did in an earlier run is not kept.")
+  : lead === "codex" ? say("Codex does not pass on what its subagents do. Their result shows up here when they finish.")
+  : lead ? say("There is no record of a subagent for this task. The lead agent may have done it itself.")
+  : say("What the agent does shows up only for work you start in this app.");
 
 export function taskOf(node: MapNode, source: Source): TaskNow {
   const live = phaseIn(node) === "working";
   const now = { id: node.id, live, files: [] };
   const last = node.segments.findLast((segment) => segment.kind !== "wait")?.kind;
   if (!last || last === "skip" || (!live && !["done", "failed"].includes(phaseIn(node)))) return { ...now, views: [] };
-  if (node.kind === "run" || last === "run") return { ...now, views: source.past ? [{ label: "Output", note: "The log of an earlier run is not kept." }] : printed(node, source.log) };
+  if (node.kind === "run" || last === "run") return { ...now, views: source.past ? [{ label: say("Output"), note: say("The log of an earlier run is not kept.") }] : printed(node, source.log) };
   if (node.kind === "approval") return { ...now, views: [] };
-  if (!source.steps) return { ...now, views: [{ label: "Activity", note: unseen(source) }] };
+  if (!source.steps) return { ...now, views: [{ label: say("Activity"), note: unseen(source) }] };
   return { ...now, views: did(source.steps, live), files: filesOf(source.steps) };
 }

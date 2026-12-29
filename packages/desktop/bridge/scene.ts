@@ -8,7 +8,7 @@ import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../ui/app/crew.js";
 import {
   agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
-  selectionIn, shortStatus, showTaskId, statusLabel, took, triesOf, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
+  selectionIn, shortStatus, showTaskId, statusLabel, took, triesOf, type Controls, type Selection, type Task, withQuestions, withTaskLabels, workerName,
 } from "../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
 import { unitsOf, type Unit } from "../../ui/app/groups.js";
@@ -17,11 +17,13 @@ import { columnProvider, paths as icons, statusIcon } from "../../ui/app/icons.j
 import type { Direction } from "../../ui/app/layout.js";
 import type { Phase } from "../../ui/app/phase.js";
 import { providerOf, type Provider } from "../../ui/app/providers.js";
+import { locale } from "../../ui/app/words.js";
 import { picksOf } from "../../ui/app/reply.js";
 import { sizeUnit, textWidth, type Cell } from "../../ui/app/size.js";
 import { tickLabel } from "../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "./blocks.js";
 import type { Lead, Whereabouts } from "./requests.js";
+import { say } from "./words.js";
 import type { Halt } from "./works.js";
 
 /** 사용자가 고르고 펼친 것. */
@@ -128,7 +130,7 @@ function rowOf(n: Task, now: number): Row {
     tone: status.phase, look: status.look, icon: icons[status.phase === "user" ? "ask" : status.icon],
     mark: markOf(n, providerOf(agentOf(n))), by: agentName(n),
     // 표의 좁은 칸에도 들어가게 짧게. 무엇을 답할지는 물음에 있다.
-    note: status.phase === "user" ? "needs you" : noteOf(n, now),
+    note: status.phase === "user" ? say("needs you") : noteOf(n, now),
   };
 }
 
@@ -141,7 +143,7 @@ function joinOf(source: MapData, key: string): Join | undefined {
   if (source.state !== "working") return { key };
   const busy = source.nodes.filter((n) => n.phase === "working");
   const provider = busy.map((n) => providerOf(agentOf(n))).find(Boolean);
-  return { key, held: { mark: provider ? { logo: provider.logo, label: provider.label } : { icon: icons.agent, label: "Agent" }, line: oneLine(`Running outside this app: ${busy.map((n) => n.title ?? n.id).join(", ")}`) } };
+  return { key, held: { mark: provider ? { logo: provider.logo, label: provider.label } : { icon: icons.agent, label: say("Agent") }, line: oneLine(say("Running outside this app: {tasks}", { tasks: busy.map((n) => n.title ?? n.id).join(", ") })) } };
 }
 
 /** 보고 있는 일의 리드. */
@@ -158,29 +160,32 @@ function requestOf(lead: LeadHere, tasks: number): Request {
   const { logo, label } = providerOf(lead.agent)!;
   const working = lead.state === "working";
   const said = lead.said && oneLine(lead.said);
-  const doing = lead.halt === "stalled" ? "Stopped before finishing"
-    : lead.makes && !tasks ? (working ? "Writing the skill" : lead.halt === "draft" ? "The skill is ready to read. No agent uses it until you save it." : lead.state === "failed" ? "Stopped with an error" : "Finished")
-    : !tasks ? (working ? "Planning the work" : lead.state === "failed" ? "Stopped with an error" : "Finished without a plan")
-    : working ? "Working on it"
-    : lead.halt === "review" ? `Split into ${tasks} tasks. Nothing has changed yet.`
-    : lead.state === "failed" ? "Stopped with an error" : undefined;
+  const doing = lead.halt === "stalled" ? say("Stopped before finishing")
+    : lead.makes && !tasks ? (working ? say("Writing the skill") : lead.halt === "draft" ? say("The skill is ready to read. No agent uses it until you save it.") : lead.state === "failed" ? say("Stopped with an error") : say("Finished"))
+    : !tasks ? (working ? say("Planning the work") : lead.state === "failed" ? say("Stopped with an error") : say("Finished without a plan"))
+    : working ? say("Working on it")
+    : lead.halt === "review" ? say("Split into {n} tasks. Nothing has changed yet.", { n: tasks })
+    : lead.state === "failed" ? say("Stopped with an error") : undefined;
   return {
     key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
     talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
     doing,
-    line: (tasks && lead.halt !== "stalled" && said) || (doing ?? "Finished"),
+    line: (tasks && lead.halt !== "stalled" && said) || (doing ?? say("Finished")),
     action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined, draft: lead.draft,
     ...(lead.ready && lead.where?.at === "copy" ? { take: lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {} } : {}),
   };
 }
 
-const clashOf = ([first, ...rest]: string[]) => `You also changed ${first}${rest.length ? ` and ${rest.length} more` : ""} in your folder, so nothing was applied.`;
+const clashOf = ([first, ...rest]: string[]) => rest.length
+  ? say("You also changed {file} and {n} more in your folder, so nothing was applied.", { file: first!, n: rest.length })
+  : say("You also changed {file} in your folder, so nothing was applied.", { file: first! });
 
 /** 따로 고치는 일이면, 고친 것이 어디에 있는지. */
 function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
   if (!trees?.length) return undefined;
-  if (!ready) return "In a separate copy";
-  return where && { copy: "Not in your folder yet", folder: "In your folder", branch: `On branch ${where.at === "branch" && where.name}` }[where.at];
+  if (!ready) return say("In a separate copy");
+  if (!where) return undefined;
+  return where.at === "branch" ? say("On branch {name}", { name: where.name }) : where.at === "copy" ? say("Not in your folder yet") : say("In your folder");
 }
 
 const CARD_W = 204;
@@ -260,8 +265,8 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   return {
     ...head,
     caption: [
-      data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
-      draft ? `${summary.total} tasks, not started` : `${summary.outcome}${summary.done} / ${summary.total} completed`,
+      data.past && say("Planned {time}", { time: new Date(data.startedAt).toLocaleString(locale) }),
+      draft ? say("{n} tasks, not started", { n: summary.total }) : `${summary.outcome}${say("{done} / {total} completed", { done: summary.done, total: summary.total })}`,
       lead && whereabouts(lead),
     ].filter(Boolean).join(" · "),
     map: {
@@ -284,17 +289,19 @@ function tableOf(c: Cell, item: (n: Task) => Item, fresh: (n: MapNode) => boolea
   const { rows, labels } = c;
   const isNew = rows.map((r) => r.every(fresh));
   const allNew = isNew.every(Boolean);
-  const kind = kindLabel(rows[0]![0]!).toLowerCase();
+  const { length: n } = rows;
+  const kind = rows[0]![0]!.kind;
+  const name = rows[0]!.length > 1 ? say("{n} parallel branches", { n }) : kind === "agent" ? say("{n} parallel agents", { n }) : kind === "approval" ? say("{n} parallel approvals", { n }) : say("{n} parallel tasks", { n });
   const hidden = rows.length - c.shown.length;
   return {
-    id: c.id, name: `${rows.length} parallel ${rows[0]!.length > 1 ? "branches" : `${kind}s`}`, labeled: !!labels, count: rows.length, fresh: allNew,
+    id: c.id, name, labeled: !!labels, count: rows.length, fresh: allNew,
     labelWidth: c.labelWidth, columnWidths: c.columnWidths,
     columns: labels ? labels.columns.map((label, i) => {
       const column = rows.map((r) => r[i]!);
       return { label, mark: markOf(column[0]!, columnProvider(column)) };
     }) : [],
     rows: c.shown.map((i) => ({ label: labels?.rows[i], fresh: !allNew && isNew[i]!, items: rows[i]!.map(item) })),
-    ...((open ? c.finished : hidden) > 0 ? { fold: { open, label: open ? "Hide finished" : `Show ${hidden} finished` } } : {}),
+    ...((open ? c.finished : hidden) > 0 ? { fold: { open, label: open ? say("Hide finished") : say("Show {n} finished", { n: hidden }) } } : {}),
   };
 }
 
@@ -307,9 +314,9 @@ function saidOf(m: MapMessage, data: MapData): Said {
   const ended = data.pace === "stop";
   return {
     from: partyOf(m.from, data), to: m.to.map((p) => partyOf(p, data)),
-    when: ended ? tickLabel(m.t) : `${tickLabel(Math.max(0, data.duration - m.t))} ago`,
+    when: ended ? tickLabel(m.t) : say("{time} ago", { time: tickLabel(Math.max(0, data.duration - m.t)) }),
     text: blocksOf(m.text), answer: m.answer && blocksOf(m.answer.text),
-    note: m.waitingOn ? `Waiting for ${partyName(m.waitingOn, data)}` : m.closed ? "Closed without an answer" : undefined,
+    note: m.waitingOn ? say("Waiting for {name}", { name: partyName(m.waitingOn, data) }) : m.closed ? say("Closed without an answer") : undefined,
   };
 }
 
@@ -325,7 +332,7 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
     };
   });
   const waiting = data.nodes.filter((n) => n.ask && phaseIn(n) === "user").map((n): Ask => ({
-    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? "Approval", id: n.id, mark: markOf(n, undefined) }, line: oneLine(n.text), question: blocksOf(n.text), context: [], options: [], basis: basis(n),
+    key: n.ask!, kind: "approval", id: n.id, who: { name: n.title ?? say("Approval"), id: n.id, mark: markOf(n, undefined) }, line: oneLine(n.text), question: blocksOf(n.text), context: [], options: [], basis: basis(n),
   }));
   return [...asked, ...waiting];
 }
@@ -334,16 +341,16 @@ function asksOf(data: MapData, byId: Map<string, Task>, row: (n: Task) => Row): 
 function statusOf(n: Task, now: number): string {
   const phase = phaseIn(n);
   const time = took(n, now);
-  const who = providerOf(agentOf(n))?.label ?? executor(n);
+  const who = providerOf(agentOf(n))?.label ?? (executor(n) && workerName(executor(n)!));
   const tries = triesOf(n);
-  const running = () => (who ? `${who} working for ${time ?? "a moment"}` : `Running for ${time ?? "a moment"}`);
+  const running = () => time ? (who ? say("{name} working for {time}", { name: who, time }) : say("Running for {time}", { time })) : who ? say("{name} just started", { name: who }) : say("Just started");
   const text = n.asking || !["working", "done", "failed"].includes(phase) ? statusLabel(n)
     : phase === "working" ? running()
-    : phase === "failed" ? (time ? `Failed after ${time}` : "Failed")
-    : n.status === "succeeded" ? (time ? `Done in ${time}` : "Done")
-    : n.status === "cached" ? "Used an earlier result" : shortStatus(n);
+    : phase === "failed" ? (time ? say("Failed after {time}", { time }) : say("Failed"))
+    : n.status === "succeeded" ? (time ? say("Done in {time}", { time }) : say("Done"))
+    : n.status === "cached" ? say("Used an earlier result") : shortStatus(n);
   const line = text.charAt(0).toUpperCase() + text.slice(1);
-  return tries > 1 ? `${line} · try ${tries}` : line;
+  return tries > 1 ? `${line} · ${say("try {n}", { n: tries })}` : line;
 }
 
 function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Set<string>>, row: (n: Task) => Row, lead?: LeadHere): Detail {
@@ -361,25 +368,25 @@ function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Se
   const links = (title: string, list: Task[]) => {
     if (list.length) folds.push({ title, hint: list.map((o) => o.title ?? o.id).join(", "), rows: list.map(row) });
   };
-  if (!waiting) folds.push({ title: n.kind === "agent" ? "Instructions" : n.kind === "approval" ? "Question" : "Command", hint: oneLine(n.text), mono: n.kind === "run", blocks: work });
-  if (n.result !== undefined) folds.push({ title: "Result data", hint: JSON.stringify(n.result), mono: true, blocks: plain(JSON.stringify(n.result, null, 2)) });
-  if (n.outputs?.length) folds.push({ title: "Output files", hint: n.outputs.join(", "), mono: true, blocks: plain(n.outputs.join("\n")) });
+  if (!waiting) folds.push({ title: n.kind === "agent" ? say("Instructions") : n.kind === "approval" ? say("Question") : say("Command"), hint: oneLine(n.text), mono: n.kind === "run", blocks: work });
+  if (n.result !== undefined) folds.push({ title: say("Result data"), hint: JSON.stringify(n.result), mono: true, blocks: plain(JSON.stringify(n.result, null, 2)) });
+  if (n.outputs?.length) folds.push({ title: say("Output files"), hint: n.outputs.join(", "), mono: true, blocks: plain(n.outputs.join("\n")) });
   const tries = n.segments.filter((s) => s.kind !== "wait");
-  if (tries.length > 1) folds.push({ title: "Attempts", hint: `${tries.length} so far`, blocks: tries.map((s) => triedOf(n, s, data.duration)) });
+  if (tries.length > 1) folds.push({ title: say("Attempts"), hint: say("{n} so far", { n: tries.length }), blocks: tries.map((s) => triedOf(n, s, data.duration)) });
   const messages = (data.messages ?? []).filter((m) => involves(m, n.id) && !forUser(m)).map((m) => saidOf(m, data));
-  if (messages.length) folds.push({ title: "Messages", hint: messages.length === 1 ? "1 message" : `${messages.length} messages`, said: messages });
+  if (messages.length) folds.push({ title: say("Messages"), hint: messages.length === 1 ? say("{n} message", { n: 1 }) : say("{n} messages", { n: messages.length }), said: messages });
   const roots = blocked.get(n.id);
   const stopped = nodes.filter((o) => blocked.get(o.id)?.has(n.id));
-  links("Blocked by", nodes.filter((o) => roots?.has(o.id)));
-  links("Waiting on this", stopped);
-  links("Before this", nodes.filter((o) => n.needs.includes(o.id) && !roots?.has(o.id)));
-  links("After this", nodes.filter((o) => o.needs.includes(n.id) && !stopped.includes(o)));
+  links(say("Blocked by"), nodes.filter((o) => roots?.has(o.id)));
+  links(say("Waiting on this"), stopped);
+  links(say("Before this"), nodes.filter((o) => n.needs.includes(o.id) && !roots?.has(o.id)));
+  links(say("After this"), nodes.filter((o) => o.needs.includes(n.id) && !stopped.includes(o)));
   const about = [
-    showTaskId(n) && `ID · ${n.id}`, kindLabel(n), executor(n) && `Worker · ${executor(n)}`, phase !== "member" && memberRoute(n), runnerLabel(n), skillsLabel(n),
-    n.answeredBy && (n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"),
-    n.optional && "Optional", n.origin > 0 && `Added by edit ${n.origin}`,
+    showTaskId(n) && `ID · ${n.id}`, kindLabel(n), executor(n) && say("Worker · {name}", { name: workerName(executor(n)!) }), phase !== "member" && memberRoute(n), runnerLabel(n), skillsLabel(n),
+    n.answeredBy && (n.answeredBy === "user" ? say("You answered here") : say("Recorded by the lead")),
+    n.optional && say("Optional"), n.origin > 0 && say("Added by edit {n}", { n: n.origin }),
   ].filter((text) => typeof text === "string" && text !== "") as string[];
-  folds.push({ title: "Details", hint: about.join(", "), blocks: about.map((text) => ({ kind: "text", runs: [{ text }] })) });
+  folds.push({ title: say("Details"), hint: about.join(", "), blocks: about.map((text) => ({ kind: "text", runs: [{ text }] })) });
   return { row: row(n), status: statusOf(n, data.duration), top, folds, mend: phase === "failed" && !!lead && !data.past };
 }
 
@@ -387,5 +394,5 @@ function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Se
 function triedOf(n: MapNode, s: MapNode["segments"][number], now: number): Block {
   const why = s.status === "succeeded" ? undefined : headlineOf(n.kind, s.summary);
   const rest = [secs((s.end ?? now) - s.start), s.costUsd && `$${s.costUsd.toFixed(2)}`, why && oneLine(why)].filter(Boolean).join(" · ");
-  return { kind: "text", runs: [{ text: s.status, bold: true }, { text: `  ${rest}` }] };
+  return { kind: "text", runs: [{ text: say(s.status), bold: true }, { text: `  ${rest}` }] };
 }

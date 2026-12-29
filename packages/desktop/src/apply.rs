@@ -13,12 +13,12 @@ impl Desk {
     pub fn apply_buttons(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         request.take.as_ref().filter(|take| take.clash.is_none())?;
         let press = |how: TakeHow| cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.apply(how, cx));
-        let branch = plain("branch", BRANCH, theme).tooltip(|_, cx| Hint::view("Put it on a new branch instead", cx)).on_click(press(TakeHow::Branch));
+        let branch = plain("branch", BRANCH, theme).tooltip(|_, cx| Hint::view(say!("Put it on a new branch instead"), cx)).on_click(press(TakeHow::Branch));
         let apply = match (self.applying, request.action) {
-            (true, _) => primary("apply", false, theme).child("Applying…"),
+            (true, _) => primary("apply", false, theme).child(say!("Applying…")),
             // 멈춘 일은 이어서 하는 것이 먼저다.
-            (_, Some(_)) => button("apply", theme).child("Apply to my folder").on_click(press(TakeHow::Apply)),
-            _ => primary("apply", true, theme).child("Apply to my folder").on_click(press(TakeHow::Apply)),
+            (_, Some(_)) => button("apply", theme).child(say!("Apply to my folder")).on_click(press(TakeHow::Apply)),
+            _ => primary("apply", true, theme).child(say!("Apply to my folder")).on_click(press(TakeHow::Apply)),
         };
         Some(div().flex().flex_none().items_center().gap(px(6.)).when(!self.applying, |this| this.child(branch)).child(apply))
     }
@@ -28,7 +28,7 @@ impl Desk {
         let clash = request.take.as_ref()?.clash.clone()?;
         let combine = primary("combine", !self.applying, theme)
             .h(px(28.))
-            .child("Let the lead combine them")
+            .child(say!("Let the lead combine them"))
             .when(!self.applying, |this| this.on_click(cx.listener(|this, _, _, cx| this.apply(TakeHow::Combine, cx))));
         Some(
             div()

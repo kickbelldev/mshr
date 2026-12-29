@@ -1,6 +1,7 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { kindLabel, phaseClass, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth } from "./format.js";
 import { Kind, StatusIcon } from "./icons.js";
+import { say } from "./words.js";
 
 /** 눈금 사이를 이만큼은 띄운다 (px). 폭을 아직 모르면 8칸. */
 const TICK_SPACE = 64;
@@ -22,11 +23,11 @@ export function ticksFor(span: number, width: number): number[] {
 /** 눈금 글자: 초 단위로 반올림해 소수점 없이 (30s, 1m, 1m 30s, 2h). */
 export function tickLabel(seconds: number): string {
   const t = Math.round(seconds);
-  if (t < 60) return `${t}s`;
-  if (t < 3600) return t % 60 ? `${Math.floor(t / 60)}m ${t % 60}s` : `${t / 60}m`;
+  if (t < 60) return say("{s}s", { s: t });
+  if (t < 3600) return t % 60 ? say("{m}m {s}s", { m: Math.floor(t / 60), s: t % 60 }) : say("{m}m", { m: t / 60 });
   const minutes = Math.round(t / 60);
   const hours = Math.floor(minutes / 60);
-  return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
+  return minutes % 60 ? say("{h}h {m}m", { h: hours, m: minutes % 60 }) : say("{h}h", { h: hours });
 }
 
 const tones = [

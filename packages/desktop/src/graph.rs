@@ -451,7 +451,7 @@ fn fresh(theme: &Theme) -> Div {
         .text_size(u(10.5))
         .line_height(u(15.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child("new")
+        .child(say!("new"))
 }
 
 /// 의존마다 선 하나. 도는 작업으로 가는 선은 그 색이고, 아직 하지 않은 작업으로 가는 선은 점선이다.

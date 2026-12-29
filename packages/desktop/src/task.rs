@@ -141,7 +141,7 @@ impl Desk {
             .with_width_from_item(widest)
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .size_full();
-        let copy = plain("copy", COPY, theme).tooltip(|_, cx| Hint::view("Copy the log", cx)).on_click(cx.listener(move |_, _, _, cx| {
+        let copy = plain("copy", COPY, theme).tooltip(|_, cx| Hint::view(say!("Copy the log"), cx)).on_click(cx.listener(move |_, _, _, cx| {
             let text = log.iter().map(|line| line.text.as_ref()).collect::<Vec<_>>().join("\n");
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }));
@@ -238,7 +238,7 @@ impl Desk {
             .child(div().flex_none().map(|this| if busy { this.font_weight(FontWeight::MEDIUM) } else { this.text_color(theme.muted) }).child(doing.verb.clone()))
             .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(doing.what.clone()))
             .child(counts(doing.added, doing.removed, theme))
-            .when(doing.state == DoingState::Failed, |this| this.child(div().flex_none().text_size(px(12.)).text_color(theme.fail).child("Failed")))
+            .when(doing.state == DoingState::Failed, |this| this.child(div().flex_none().text_size(px(12.)).text_color(theme.fail).child(say!("Failed"))))
             .when(!doing.lines.is_empty(), |this| {
                 this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(cx.listener(move |this, _, _, cx| {
                     if !this.sight.turned.remove(&id) {
@@ -253,12 +253,12 @@ impl Desk {
     fn mend(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let place = div().flex().items_center().gap(px(8.)).min_h(px(32.));
         if self.sight.asked {
-            return place.text_color(theme.muted).child("You asked the lead about this.");
+            return place.text_color(theme.muted).child(say!("You asked the lead about this."));
         }
         let id = &detail.row.id;
         place
-            .child(primary("fix", true, theme).child("Ask the lead to fix it").on_click(self.ask_lead(id, true, cx)))
-            .child(button("again", theme).child("Run again").on_click(self.ask_lead(id, false, cx)))
+            .child(primary("fix", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_lead(id, true, cx)))
+            .child(button("again", theme).child(say!("Run again")).on_click(self.ask_lead(id, false, cx)))
     }
 
     fn ask_lead(&self, id: &SharedString, fix: bool, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -317,7 +317,7 @@ impl Desk {
             .gap(px(6.))
             .text_size(px(12.))
             .text_color(theme.muted)
-            .child(format!("{} {}", files.len(), if files.len() == 1 { "file" } else { "files" }))
+            .child(if files.len() == 1 { say!("{n} file", n = 1) } else { say!("{n} files", n = files.len()) })
             .child(counts(added, removed, theme));
         let line = |file: &Touched| {
             div()
@@ -327,7 +327,7 @@ impl Desk {
                 .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(file.path.clone()))
                 .child(counts(file.added, file.removed, theme))
         };
-        self.sheet("Changed files".into(), hint.into_any_element(), |_| div().flex().flex_col().gap(px(4.)).children(files.iter().map(line)).into_any_element(), theme, cx)
+        self.sheet(say!("Changed files").into(), hint.into_any_element(), |_| div().flex().flex_col().gap(px(4.)).children(files.iter().map(line)).into_any_element(), theme, cx)
     }
 }
 

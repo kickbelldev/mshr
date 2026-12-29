@@ -16,6 +16,7 @@ import { applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWor
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
 import { treesOf, type Trees } from "./changes.js";
 import { Lines } from "./lines.js";
+import { say } from "./words.js";
 
 interface LeadFile {
   agent: AgentName;
@@ -338,7 +339,7 @@ export class Requests {
     const now = new Date();
     const at = folders.map(physical);
     const gone = skills.filter((name) => !findSkill(at[0]!, name, project));
-    if (gone.length) throw new Error(`These skills are no longer here: ${gone.join(", ")}. Choose again.`);
+    if (gone.length) throw new Error(say("These skills are no longer here: {names}. Choose again.", { names: gone.join(", ") }));
     const id = newWorkId(now);
     const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
     const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
@@ -402,8 +403,8 @@ export class Requests {
   private take<T extends { trees: WorkTree[] }>(id: string, how: (work: Work, env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
     return this.inTurn(id, async () => {
       const [work, record] = [readWork(id), this.record(id)];
-      if (!work?.trees?.some((tree) => !tree.gone) || !record) throw new Error("Everything is already in your folder.");
-      if (this.running(record)) throw new Error("The agents are working on this again. Try once they are done.");
+      if (!work?.trees?.some((tree) => !tree.gone) || !record) throw new Error(say("Everything is already in your folder."));
+      if (this.running(record)) throw new Error(say("The agents are working on this again. Try once they are done."));
       const taken = await how(work, await this.env);
       this.keepTrees(id, taken.trees);
       return taken;
@@ -429,7 +430,7 @@ export class Requests {
       if (!record?.trees) return;
       const trees = record.trees.every(({ path, gone }) => gone || !existsSync(path)) ? await makeTrees(id, record.folders, env) : await freshen(record, env);
       // 사용자의 폴더를 그대로 두기로 한 일이라, 만들지 못하면 거기서 하지 않고 멈춘다.
-      if (!trees.length) throw new Error(`${record.folders[0]} is no longer a Git repository.`);
+      if (!trees.length) throw new Error(say("{folder} is no longer a Git repository.", { folder: record.folders[0]! }));
       this.keepTrees(id, trees);
       const now = this.record(id)!;
       this.save({ ...now, base: baseAfter(record, now.base, trees) });
@@ -536,7 +537,7 @@ export class Requests {
       child.unref();
       this.save({ ...(this.record(record.id) ?? record), process: { pid: child.pid!, started: processStart(child.pid!) } });
     } catch (error) {
-      appendFileSync(path, `Could not start ${record.agent}: ${(error as Error).message}\n`);
+      appendFileSync(path, `${say("Could not start {agent}: {why}", { agent: record.agent, why: (error as Error).message })}\n`);
       throw error;
     } finally {
       closeSync(log);

@@ -16,6 +16,7 @@ import { MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, nextMapQu
 import type { Controls, ReplyResult } from "./format.js";
 import { runsMoving } from "./runs.js";
 import { Screen, type ScreenName, type ScreenProps } from "./screen.js";
+import { locale, say } from "./words.js";
 
 type Json = Record<string, unknown>;
 type MapView = { target?: MapTarget; map: MapData | null; live: boolean; message?: string };
@@ -36,7 +37,7 @@ export const inChat = (host: Host): boolean => host.displayMode === "inline" && 
 /** 화면 상태. 호스트와 떼어 시험할 수 있게 따로 둔다. */
 export class MapState {
   args: MapTarget = {};
-  view: MapView = { map: null, live: false, message: "Waiting for the graph…" };
+  view: MapView = { map: null, live: false, message: say("Waiting for the graph…") };
   screen: "runs" | "map" = "map";
   runs: RunItem[] | null = null;
   runsMessage?: string;
@@ -80,7 +81,7 @@ export class MapState {
     const shown = this.view.target;
     if (shown && (args.cwd === undefined || args.cwd === shown.cwd) && (args.graph === undefined || args.graph === shown.graph) && args.plan === shown.plan) return;
     this.hostText = this.hostError = undefined;
-    this.view = { map: null, live: false, message: "Loading the map…" };
+    this.view = { map: null, live: false, message: say("Loading the map…") };
   }
 
   /** 호스트가 넘긴 mshr_map 결과의 글: 오류면 이유, 아니면 상태 글. 화면이 지도를 못 읽을 때 대신 보인다. */
@@ -105,19 +106,19 @@ export class MapState {
     this.aim(result);
     this.hostError = data.error || undefined;
     this.hostText = data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || undefined;
-    if (!this.view.map || this.hostError) this.view = { map: null, live: false, message: this.hostError ?? "Loading the map…" };
+    if (!this.view.map || this.hostError) this.view = { map: null, live: false, message: this.hostError ?? say("Loading the map…") };
   }
 
   /** 지도 데이터를 부르지 못했을 때 보일 글 */
   unreadable(err: unknown): string {
     const why = err instanceof Error ? err.message : typeof (err as { message?: unknown })?.message === "string" ? (err as { message: string }).message : String(err);
-    return `Could not read the map data from this app (${why}).${this.hostText ? `\n\n${this.hostText}` : ""}`;
+    return `${say("Could not read the map data from this app ({why}).", { why })}${this.hostText ? `\n\n${this.hostText}` : ""}`;
   }
 
   failed(err: unknown): number {
     if (this.view.map) {
-      const at = this.lastSuccess === undefined ? "" : " Last updated " + new Date(this.lastSuccess).toLocaleTimeString() + ".";
-      this.view = { ...this.view, live: false, message: "Could not refresh." + at + " Retrying in 10 seconds." };
+      const at = this.lastSuccess !== undefined && say("Last updated {time}.", { time: new Date(this.lastSuccess).toLocaleTimeString(locale) });
+      this.view = { ...this.view, live: false, message: [say("Could not refresh."), at, say("Retrying in 10 seconds.")].filter(Boolean).join(" ") };
     } else {
       this.view = { map: null, live: false, message: this.unreadable(err) };
     }
@@ -140,7 +141,7 @@ export class MapState {
     const map = data.map ?? null;
     const ok = !!map && Array.isArray(map.nodes);
     if (ok) this.lastSuccess = Date.now();
-    const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || "No graph yet.";
+    const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || say("No graph yet.");
     this.view = { map: ok ? map : null, target: ok ? { ...this.args } : undefined, live: !!data.live, message };
     return { ...this.view, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
   }
@@ -191,12 +192,12 @@ export function follow(show: Show, state: MapState, link: Link) {
       const result = await link.call(MAP_REPLY_TOOL, { ...at, reply } satisfies MapReplyArgs).then((r) => (r as MapResult).structuredContent?.reply, () => undefined);
       if (result === "changed") {
         refresh();
-        return { ok: false, closed: true, note: "Nothing was sent: this was already answered, or it changed while you were writing." };
+        return { ok: false, closed: true, note: say("Nothing was sent: this was already answered, or it changed while you were writing.") };
       }
-      if (result !== "recorded") return { ok: false, note: "Could not send this. Try again." };
+      if (result !== "recorded") return { ok: false, note: say("Could not send this. Try again.") };
       refresh();
       const told = await link.tellLead?.(replyText(reply, question ?? "")).catch(() => false);
-      return { ok: true, note: told ? "Sent." : "Recorded. If the lead agent has stopped, tell it to continue." };
+      return { ok: true, note: told ? say("Sent.") : say("Recorded. If the lead agent has stopped, tell it to continue.") };
     };
   };
 

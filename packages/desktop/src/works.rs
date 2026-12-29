@@ -37,7 +37,7 @@ impl Desk {
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
             .child(icon(PLUS, 14., 2., theme.muted))
-            .child("New project")
+            .child(say!("New project"))
             .on_click(cx.listener(|this, _, window, cx| this.new_project(vec![], Next::Compose, window, cx)));
         div()
             .flex()
@@ -54,7 +54,7 @@ impl Desk {
                     button("new", theme)
                         .when(self.composing() && !self.shelf.open, |this| this.border_color(theme.ink))
                         .child(icon(PLUS, 15., 2.2, theme.ink))
-                        .child("New")
+                        .child(say!("New"))
                         .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
                 ),
             )
@@ -74,11 +74,11 @@ impl Desk {
                         .cursor_pointer()
                         .map(|this| if self.shelf.open { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
                         .child(icon(BOOK, 16., 2., theme.muted))
-                        .child(div().flex_1().child("Skills"))
+                        .child(div().flex_1().child(say!("Skills")))
                         // 읽어 달라는 초안은 사용자가 답할 것이다.
                         .child(match works.shelf.drafts.len() {
                             0 => div().font_weight(FontWeight::NORMAL).text_color(theme.muted).child(works.shelf.count().to_string()),
-                            n => div().text_color(theme.tone_text(Tone::User)).child(format!("{n} to read")),
+                            n => div().text_color(theme.tone_text(Tone::User)).child(say!("{n} to read", n = n)),
                         })
                         .on_click(cx.listener(|this, _, window, cx| this.open_shelf(window, cx))),
                 ),
@@ -93,7 +93,7 @@ impl Desk {
             Some(project) => {
                 let id = project.id.clone();
                 head.child(
-                    div().id(SharedString::from(format!("name/{id}"))).flex().min_w_0().cursor_pointer().hover(|style| style.underline()).child(title).tooltip(|_, cx| Hint::view("Edit project", cx)).on_click(
+                    div().id(SharedString::from(format!("name/{id}"))).flex().min_w_0().cursor_pointer().hover(|style| style.underline()).child(title).tooltip(|_, cx| Hint::view(say!("Edit project"), cx)).on_click(
                         cx.listener(move |this, _, window, cx| this.edit_project(&project, window, cx)),
                     ),
                 )
@@ -101,7 +101,7 @@ impl Desk {
                 .child(
                     plain(SharedString::from(format!("give/{id}")), PLUS, theme)
                         .size(px(24.))
-                        .tooltip(|_, cx| Hint::view("New request in this project", cx))
+                        .tooltip(|_, cx| Hint::view(say!("New request in this project"), cx))
                         .on_click(cx.listener(move |this, _, window, cx| this.compose_in(id.clone(), window, cx))),
                 )
             }
@@ -119,7 +119,7 @@ impl Desk {
                 .text_color(theme.faint)
                 .cursor_pointer()
                 .hover(move |style| style.text_color(hover))
-                .child(if group.wide { "Show less".to_string() } else { format!("{} more", group.more) })
+                .child(if group.wide { say!("Show less").to_string() } else { say!("{n} more", n = group.more) })
                 .on_click(cx.listener(move |this, _, _, _| this.send(Command::More { id: id.clone() })))
         });
         // 답을 기다리는 일은 맨 위에 따로 모인다.
@@ -130,7 +130,7 @@ impl Desk {
             .gap(px(2.))
             .child(head)
             .children(group.works.iter().map(|work| self.work(work, works, theme, cx)))
-            .when(empty, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child("Nothing here yet")))
+            .when(empty, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child(say!("Nothing here yet"))))
             .children(more)
     }
 
@@ -147,7 +147,7 @@ impl Desk {
                 this.menu = None;
                 cx.notify();
             }))
-            .child(div().px(px(10.)).pt(px(5.)).pb(px(3.)).text_size(px(12.)).text_color(theme.faint).child("Move to"))
+            .child(div().px(px(10.)).pt(px(5.)).pb(px(3.)).text_size(px(12.)).text_color(theme.faint).child(say!("Move to")))
             .children(works.projects.iter().map(|project| {
                 let here = menu_of.project.as_ref() == Some(&project.id);
                 let (key, project_id) = (key.clone(), project.id.clone());
@@ -160,7 +160,7 @@ impl Desk {
                 }))
             }))
             .when(!works.projects.is_empty(), |this| this.child(menu_rule(theme)))
-            .child(choice("to/new", false, "New project…", theme).on_click(cx.listener(move |this, _, window, cx| {
+            .child(choice("to/new", false, say!("New project…"), theme).on_click(cx.listener(move |this, _, window, cx| {
                 // 열쇠는 폴더로 시작한다 (bridge/works.ts의 keyOf).
                 let path = key.split('\0').next().unwrap_or_default().to_string();
                 let folder = this.works.folders.iter().find(|folder| *folder.path == *path).cloned();
@@ -187,7 +187,7 @@ impl Desk {
             .child(icon(if home.id.is_some() { PROJECT } else { FOLDER }, 14., 2., theme.muted))
             .child(div().min_w_0().truncate().child(home.name.clone()))
             // 목록이 열려 있으면 설명이 그 위를 덮으므로 띄우지 않는다.
-            .when(self.menu.is_none(), |this| this.tooltip(|_, cx| Hint::view("Move to another project", cx)))
+            .when(self.menu.is_none(), |this| this.tooltip(|_, cx| Hint::view(say!("Move to another project"), cx)))
             // 누른 이름을 가리지 않게 머리말 줄 바로 아래에 연다.
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| this.open_move(this.works.at.clone(), project.clone(), point(event.position.x - px(24.), px(44.)), cx)))
     }
@@ -208,9 +208,9 @@ impl Desk {
             .rounded(px(8.))
             .text_size(px(13.))
             .bg(theme.sunken)
-            .child(div().flex_1().min_w_0().child(format!("Moved to {}. It works in {names}, not in the project yet.", moved.name)))
-            .child(button("join", theme).h(px(28.)).child(format!("Add to {}", moved.name)).on_click(cx.listener(|this, _, _, cx| this.join(cx))))
-            .child(button("leave", theme).h(px(28.)).child("Not now").on_click(cx.listener(|this, _, _, cx| {
+            .child(div().flex_1().min_w_0().child(say!("Moved to {project}. It works in {folders}, not in the project yet.", project = moved.name, folders = names)))
+            .child(button("join", theme).h(px(28.)).child(say!("Add to {project}", project = moved.name)).on_click(cx.listener(|this, _, _, cx| this.join(cx))))
+            .child(button("leave", theme).h(px(28.)).child(say!("Not now")).on_click(cx.listener(|this, _, _, cx| {
                 this.moved = None;
                 cx.notify();
             })))

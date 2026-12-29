@@ -9,6 +9,9 @@ macro_rules! chord {
     };
 }
 
+#[macro_use]
+mod words;
+
 mod app;
 mod apply;
 mod ask;
@@ -32,10 +35,44 @@ mod theme;
 mod works;
 
 use gpui::{App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
+use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, FollowComputer, SpeakEnglish, SpeakKorean]);
+
+/// 말을 바꾸면 다시 만든다. 말의 이름은 그 말로 적어, 읽지 못하는 말로 바꿔도 돌아올 수 있다.
+fn menus() -> Vec<Menu> {
+    let chosen = words::chosen();
+    vec![
+        Menu::new("mshr").items([MenuItem::action(say!("Quit mshr"), Quit)]),
+        Menu::new(say!("File")).items([MenuItem::action(say!("New Request"), NewRequest)]),
+        Menu::new(say!("View")).items([
+            MenuItem::action(say!("Map"), ShowMap),
+            MenuItem::action(say!("Code"), ShowCode),
+            MenuItem::action(say!("Chat"), ShowChat),
+            MenuItem::separator(),
+            MenuItem::action(say!("Next Change"), NextChange),
+            MenuItem::action(say!("Previous Change"), PreviousChange),
+            MenuItem::separator(),
+            MenuItem::action(say!("Refresh"), Refresh),
+            MenuItem::separator(),
+            MenuItem::action(say!("Zoom In"), ZoomIn),
+            MenuItem::action(say!("Zoom Out"), ZoomOut),
+            MenuItem::action(say!("Actual Size"), ResetZoom),
+            MenuItem::action(say!("Fit to Width"), FitGraph),
+            MenuItem::separator(),
+            MenuItem::submenu(Menu::new(say!("Language")).items([
+                MenuItem::action(say!("Same as This Computer"), FollowComputer).checked(chosen.is_none()),
+                MenuItem::separator(),
+                MenuItem::action("English", SpeakEnglish).checked(chosen == Some(Language::English)),
+                MenuItem::action("한국어", SpeakKorean).checked(chosen == Some(Language::Korean)),
+            ])),
+        ]),
+        Menu::new(say!("Window")).items([MenuItem::action(say!("Close"), CloseWindow)]),
+    ]
+}
 
 fn main() {
+    words::speak(words::chosen());
     let project = std::env::args_os().nth(1).map(Into::into);
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_app_identity("dev.mshr.desktop", "mshr");
@@ -57,26 +94,7 @@ fn main() {
             KeyBinding::new("escape", Dismiss, None),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.set_menus([
-            Menu::new("mshr").items([MenuItem::action("Quit mshr", Quit)]),
-            Menu::new("File").items([MenuItem::action("New Request", NewRequest)]),
-            Menu::new("View").items([
-                MenuItem::action("Map", ShowMap),
-                MenuItem::action("Code", ShowCode),
-                MenuItem::action("Chat", ShowChat),
-                MenuItem::separator(),
-                MenuItem::action("Next Change", NextChange),
-                MenuItem::action("Previous Change", PreviousChange),
-                MenuItem::separator(),
-                MenuItem::action("Refresh", Refresh),
-                MenuItem::separator(),
-                MenuItem::action("Zoom In", ZoomIn),
-                MenuItem::action("Zoom Out", ZoomOut),
-                MenuItem::action("Actual Size", ResetZoom),
-                MenuItem::action("Fit to Width", FitGraph),
-            ]),
-            Menu::new("Window").items([MenuItem::action("Close", CloseWindow)]),
-        ]);
+        cx.set_menus(menus());
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
