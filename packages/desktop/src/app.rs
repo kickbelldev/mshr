@@ -51,7 +51,7 @@ pub struct Desk {
     talking: bool,
     pub talk_scroll: ScrollHandle,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
-    listed: bool,
+    pub listed: bool,
     scene: Option<Scene>,
     bridge: Option<Bridge>,
     failure: Option<SharedString>,

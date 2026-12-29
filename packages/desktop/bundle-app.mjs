@@ -20,7 +20,19 @@ for (const dir of [programs, resources]) mkdirSync(dir, { recursive: true });
 copyFileSync(join(target_directory, "release/mshr-desktop"), join(programs, "mshr-desktop"));
 copyFileSync(join(here, "dist/bridge.mjs"), join(resources, "bridge.mjs"));
 copyFileSync(join(here, "../../plugin/lib/msh.mjs"), join(resources, "msh.mjs"));
-run("sips", ["-s", "format", "icns", join(here, "icon.png"), "--out", join(resources, "mshr.icns")]);
+
+// sips는 1024px 그림을 icns로 바로 바꾸지 못하므로 크기별 그림을 만들어 묶는다.
+const icons = join(here, "dist/mshr.iconset");
+rmSync(icons, { recursive: true, force: true });
+mkdirSync(icons);
+for (const size of [16, 32, 128, 256, 512]) {
+  for (const [scale, suffix] of [[1, ""], [2, "@2x"]]) {
+    const pixels = String(size * scale);
+    run("sips", ["-z", pixels, pixels, join(here, "icon.png"), "--out", join(icons, `icon_${size}x${size}${suffix}.png`)]);
+  }
+}
+run("iconutil", ["-c", "icns", icons, "-o", join(resources, "mshr.icns")]);
+rmSync(icons, { recursive: true });
 
 const info = {
   CFBundleIdentifier: "dev.mshr.desktop", CFBundleName: "mshr", CFBundleDisplayName: "mshr", CFBundleExecutable: "mshr-desktop", CFBundleIconFile: "mshr",

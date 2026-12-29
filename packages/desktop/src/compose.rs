@@ -63,13 +63,30 @@ impl Desk {
 
     fn start(&mut self, cx: &mut Context<Self>) {
         let text = self.composer.input.read(cx).text().trim().to_string();
-        let (Some(folder), Some(agent)) = (self.folder(), self.agent()) else { return };
         if text.is_empty() || self.composer.sending {
             return;
         }
+        // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
+        let (folder, agent) = match (self.folder(), self.agent()) {
+            (Some(folder), Some(agent)) => (folder, agent),
+            (None, _) => return self.refuse(if self.listed { "Choose a folder first." } else { "Still opening. Try again in a moment." }, cx),
+            (_, None) => return self.refuse("No agent to give this to. Install Claude Code or Codex, then reopen the app.", cx),
+        };
         self.composer.sending = true;
         self.composer.error = None;
         self.send(Command::Start { cwd: folder.path, agent, text, review: self.composer.review });
+        cx.notify();
+    }
+
+    fn refuse(&mut self, why: &'static str, cx: &mut Context<Self>) {
+        self.composer.error = Some(why.into());
+        cx.notify();
+    }
+
+    fn pick_folder(&mut self, folder: Folder, cx: &mut Context<Self>) {
+        self.composer.folder = Some(folder);
+        self.composer.choosing = false;
+        self.composer.error = None;
         cx.notify();
     }
 
@@ -92,8 +109,7 @@ impl Desk {
             let Some(path) = paths.into_iter().next() else { return };
             this.update(cx, |this, cx| {
                 let label = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
-                this.composer.folder = Some(Folder { path: path.to_string_lossy().into_owned().into(), label });
-                cx.notify();
+                this.pick_folder(Folder { path: path.to_string_lossy().into_owned().into(), label }, cx);
             })
             .ok();
         })
@@ -215,11 +231,7 @@ impl Desk {
                 item(folder.path.clone())
                     .when(chosen.is_some_and(|chosen| chosen.path == folder.path), |this| this.font_weight(FontWeight::SEMIBOLD))
                     .child(folder.label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.composer.folder = Some(pick.clone());
-                        this.composer.choosing = false;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_folder(pick.clone(), cx)))
             }))
             .child(div().h(px(1.)).my(px(4.)).bg(theme.line))
             .child(item("other".into()).child("Choose another folder…").on_click(cx.listener(|this, _, window, cx| this.choose_folder(window, cx))))
