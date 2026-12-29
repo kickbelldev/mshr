@@ -241,6 +241,10 @@ pub struct Look {
     opened: HashMap<SharedString, HashSet<usize>>,
     /// 사용자가 접거나 펼친 파일
     shut: HashMap<SharedString, bool>,
+    /// 이 태스크가 고친 파일만 본다.
+    pub only: Option<SharedString>,
+    /// 볼 태스크를 고르는 목록을 펼쳤는가
+    pub choosing: bool,
     aim: Option<Aim>,
     anchor: RefCell<Anchor>,
     beam: Cell<f32>,
@@ -260,6 +264,8 @@ impl Default for Look {
             sheets: HashMap::new(),
             opened: HashMap::new(),
             shut: HashMap::new(),
+            only: None,
+            choosing: false,
             aim: None,
             anchor: RefCell::default(),
             beam: Cell::default(),
@@ -293,8 +299,32 @@ impl Look {
         self.notes.iter().filter(move |note| note.work == self.work && note.path == *path)
     }
 
+    /// 볼 파일. 태스크를 골랐으면 그 태스크가 고친 것만.
+    pub fn files<'a>(&'a self, changes: &'a Changes) -> impl Iterator<Item = &'a Changed> {
+        changes.files.iter().filter(|file| self.only.as_ref().is_none_or(|only| file.by.contains(only)))
+    }
+
+    /// 고른 태스크 말고 이 파일을 함께 고친 태스크. 이 파일에 보이는 것은 그 태스크가 고친 것까지다.
+    fn others(&self, changes: &Changes, file: &Changed) -> Option<SharedString> {
+        let only = self.only.as_ref()?;
+        let others = changes.tasks.iter().filter(|task| task.id != *only && file.by.contains(&task.id)).map(|task| task.title.as_ref()).collect::<Vec<_>>();
+        (!others.is_empty()).then(|| format!("also changed by {}", others.join(", ")).into())
+    }
+
+    /// 한 태스크가 고친 파일만 본다. None이면 모두 보고, 보던 파일에 그대로 있는다.
+    pub fn choose(&mut self, changes: &Changes, only: Option<SharedString>) {
+        self.only = only.filter(|only| changes.tasks.iter().any(|task| task.id == *only));
+        self.choosing = false;
+        let first = self.only.as_ref().and_then(|_| self.files(changes).next()).map(|file| file.path.clone());
+        self.aim = None;
+        if let Some(first) = first {
+            self.go(&first);
+        }
+    }
+
     /// 이제 바뀌지 않은 파일의 코드를 버린다.
     pub fn keep(&mut self, changes: &Changes) {
+        self.only = self.only.take().filter(|only| changes.tasks.iter().any(|task| task.id == *only));
         let paths = changes.files.iter().map(|file| &file.path).collect::<HashSet<_>>();
         self.sheets.retain(|path, _| paths.contains(path));
     }
@@ -335,9 +365,7 @@ impl Look {
 
     fn leaves(&self, changes: &Changes) -> Vec<Leaf> {
         let mut at = 0.;
-        changes
-            .files
-            .iter()
+        self.files(changes)
             .map(|file| {
                 let shut = self.shut(file);
                 let sheet = self.sheets.get(&file.path).map(|(sheet, _)| sheet.clone()).filter(|_| !shut);
@@ -723,10 +751,10 @@ impl Desk {
         let tall = f32::from(if known > px(0.) { known } else { window.viewport_size().height }) / ROW;
         let [scrolled, beam] = look.settle(&leaves, tall);
 
-        let heads = leaves.iter().zip(&changes.files).filter(|(leaf, _)| leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
+        let heads = leaves.iter().zip(look.files(changes)).filter(|(leaf, _)| leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
             // 보고 있는 파일의 머리는 위에 붙어 있다가, 파일이 끝나면 함께 밀려 올라간다.
             let y = (leaf.at - scrolled).max(0.).min(leaf.end() - HEAD - scrolled);
-            self.head(file, leaf.shut, theme, cx).absolute().top(px(y * ROW)).left_0().right(px(MARKS))
+            self.head(file, leaf.shut, look.others(changes, file), theme, cx).absolute().top(px(y * ROW)).left_0().right(px(MARKS))
         }).collect::<Vec<_>>();
         let notes = leaves.iter().filter(|leaf| leaf.end() > scrolled && leaf.at < scrolled + tall).filter_map(|leaf| {
             let note = leaf.note.clone()?;
@@ -822,8 +850,8 @@ impl Desk {
         div().relative().flex_1().min_h_0().overflow_hidden().child(scroller).child(picture).children(notes).children(boxes).children(heads).into_any_element()
     }
 
-    /// 파일의 머리. 누르면 접고 펼친다.
-    fn head(&self, file: &Changed, shut: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// 파일의 머리. 누르면 접고 펼친다. others: 이 파일을 함께 고친 다른 태스크.
+    fn head(&self, file: &Changed, shut: bool, others: Option<SharedString>, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = |name: &str| SharedString::from(format!("{name}/{}", file.path));
         let dir = (!file.dir.is_empty()).then(|| div().min_w_0().truncate().text_color(theme.faint).child(format!("{}/", file.dir)));
         let place = std::path::PathBuf::from(file.at.as_ref());
@@ -856,6 +884,7 @@ impl Desk {
                     .child(div().flex_none().font_weight(FontWeight::MEDIUM).when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())),
             )
             .children(file.from.clone().map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(format!("was {from}"))))
+            .children(others.map(|others| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(others)))
             .child(div().flex_1())
             .when(file.how != How::Deleted, |this| {
                 this.child(
@@ -962,5 +991,27 @@ mod tests {
         // 보던 파일이 접히면 그 머리로, 없어지면 그 자리에.
         close(anchor.moved(&[leaf("b", 0., vec![])]), -anchor.at);
         assert_eq!(anchor.moved(&[leaf("c", 0., vec![])]), 0.);
+    }
+
+    #[test]
+    fn shows_only_what_one_task_changed() {
+        let file = |path: &str, by: &[&str]| serde_json::json!({ "path": path, "at": path, "name": path, "dir": "", "how": "changed", "added": 1, "removed": 0, "by": by });
+        let changes = |tasks: &[[&str; 2]]| -> Changes {
+            let tasks = tasks.iter().map(|[id, title]| serde_json::json!({ "id": id, "title": title, "added": 1, "removed": 0 })).collect::<Vec<_>>();
+            serde_json::from_value(serde_json::json!({ "added": 3, "removed": 0, "tasks": tasks, "files": [file("a", &["one"]), file("b", &["two", "one"]), file("c", &[""])] })).unwrap()
+        };
+        let all = changes(&[["one", "One"], ["two", "Two"], ["", "No task recorded"]]);
+        let seen = |look: &Look| look.files(&all).map(|file| file.path.to_string()).collect::<String>();
+        let mut look = Look::default();
+        assert_eq!((seen(&look), look.others(&all, &all.files[1])), ("abc".into(), None));
+        look.choose(&all, Some("two".into()));
+        assert_eq!((seen(&look), look.here(), look.others(&all, &all.files[1])), ("b".into(), "b".into(), Some("also changed by One".into())));
+        look.choose(&all, Some("".into()));
+        assert_eq!(seen(&look), "c");
+        // 고른 태스크가 고친 것이 없어지면 다시 모두 보인다.
+        look.keep(&changes(&[]));
+        assert_eq!(seen(&look), "abc");
+        look.choose(&all, Some("gone".into()));
+        assert_eq!(seen(&look), "abc");
     }
 }
