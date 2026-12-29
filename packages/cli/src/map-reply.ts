@@ -1,4 +1,4 @@
-import { projectRoot, Refusal, replyAsUser, Store, type UserReply } from "@mshr/core";
+import { Refusal, replyAsUser, Store, type UserReply } from "@mshr/core";
 import type { MapReplyArgs, MapReplyStatus } from "@mshr/ui";
 import { isAbsolute } from "node:path";
 
@@ -23,10 +23,8 @@ export const createReplier = (startWorker: (store: Store, plan: string) => void)
   const reply = readReply(raw);
   if (!isText(cwd) || !isAbsolute(cwd) || !isText(graph) || !isText(plan) || !reply) return { status: "failed", message: "malformed reply" };
   try {
-    const root = projectRoot(cwd);
-    const name = graph && graph !== "main" ? graph : undefined;
-    if (root === null || !Store.has(root, name)) return { status: "changed", message: "the graph is gone" };
-    const store = new Store(root, name ?? null);
+    const store = Store.open(cwd, graph && graph !== "main" ? graph : undefined);
+    if (!store) return { status: "changed", message: "the graph is gone" };
     const { reasked } = replyAsUser(store, plan, reply);
     startWorker(store, plan);
     return reasked ? { status: "changed", message: "the inputs changed after the question was asked, so it is asked again" } : { status: "recorded", message: "recorded" };

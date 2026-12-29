@@ -1,0 +1,54 @@
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { listProjects, projectsOf, removeProject, saveProject } from "./projects.js";
+
+let dir: string;
+const folder = (path: string) => (mkdirSync(join(dir, path), { recursive: true }), join(dir, path));
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "mshr-projects-")));
+  vi.stubEnv("MSHR_STATE_DIR", join(dir, "state"));
+});
+afterEach(() => vi.unstubAllEnvs());
+
+it("keeps a name and several folders, and leaves the folders alone", () => {
+  expect(listProjects()).toEqual([]);
+  const [api, web] = [folder("api"), folder("web")];
+  symlinkSync(web, join(dir, "link"));
+  const shop = saveProject({ name: " shop ", folders: [api, join(dir, "link"), web] })!;
+  expect(shop).toMatchObject({ name: "shop", folders: [api, web], dir: join(dir, "state/projects", shop.id) });
+  expect(saveProject({ id: shop.id, name: "가게", folders: [web] })).toMatchObject({ id: shop.id, at: shop.at });
+  expect(listProjects()).toEqual([{ ...shop, name: "가게", folders: [web] }]);
+  removeProject(shop.id);
+  expect([listProjects(), existsSync(shop.dir), existsSync(web)]).toEqual([[], false, true]);
+  // 지운 프로젝트를 다시 살리지 않고, 프로젝트의 폴더 밖은 가리킬 수 없다.
+  expect(saveProject({ id: shop.id, name: "x", folders: [] })).toBeUndefined();
+  expect(saveProject({ id: "../x", name: "x", folders: [] })).toBeUndefined();
+});
+
+it("keeps what else is in the project's folder when it is removed", () => {
+  const { id, dir: home } = saveProject({ name: "a", folders: [] })!;
+  mkdirSync(join(home, ".agents/skills/pdf"), { recursive: true });
+  removeProject(id);
+  expect([listProjects(), existsSync(join(home, ".agents/skills/pdf"))]).toEqual([[], true]);
+});
+
+it("skips a project file it cannot read", () => {
+  saveProject({ name: "a", folders: [] });
+  mkdirSync(join(dir, "state/projects/broken"));
+  writeFileSync(join(dir, "state/projects/broken/project.json"), "{");
+  expect(listProjects().map((p) => p.name)).toEqual(["a"]);
+});
+
+it("finds every project a folder belongs to, the closest first", () => {
+  const [mono, app, other] = [folder("mono"), folder("mono/packages/app"), folder("monorail")];
+  const wide = saveProject({ name: "wide", folders: [mono] })!;
+  const narrow = saveProject({ name: "narrow", folders: [app] })!;
+  const names = (path: string) => projectsOf(path).map((p) => p.name);
+  expect([names(app), names(mono), names(other)]).toEqual([["narrow", "wide"], ["wide"], []]);
+  // 그래프는 위쪽 .mshr/에 있으므로, 하위 폴더만 등록한 프로젝트에도 그 폴더의 일로 보인다.
+  mkdirSync(join(mono, ".mshr"));
+  expect(names(mono)).toEqual(["wide", "narrow"]);
+  expect([wide.id, narrow.id].every((id) => /^[a-z0-9-]+$/.test(id))).toBe(true);
+});

@@ -18,6 +18,7 @@ import { holdsDirLock, unlockDirs, withDirLock } from "./dir-lock.js";
 import { appendEvent, EventReader } from "./journal.js";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Event, TimedEvent } from "./events.js";
+import { missingWork, readWork, workDir, workIdOf } from "./works.js";
 
 export interface CacheEntry {
   outputHash: string;
@@ -33,9 +34,12 @@ const EVENTS = "events.jsonl";
 
 export { assertValidGraphName, graphName, InvalidGraphNameError } from "./commands.js";
 
-/** name 그래프의 폴더. name이 없으면 기본 그래프 (환경을 보지 않는다). */
-const graphDir = (root: string, name: string | undefined): string =>
-  name ? join(root, STATE_DIR, "graphs", assertValidGraphName(name)) : join(root, STATE_DIR);
+/** name 그래프의 폴더. name이 없으면 기본 그래프, "@<id>"면 앱에서 맡긴 작업 (환경을 보지 않는다). */
+function graphDir(root: string, name: string | undefined): string {
+  const work = workIdOf(name);
+  if (work) return workDir(work);
+  return name ? join(root, STATE_DIR, "graphs", assertValidGraphName(name)) : join(root, STATE_DIR);
+}
 
 /** 지금 고른 그래프(-g, MSHR_GRAPH)의 폴더. */
 export function stateDir(root: string, name = graphName()): string {
@@ -71,6 +75,12 @@ export function projectRoot(from: string): string | null {
   }
 }
 
+/** from에서 부른 name 그래프가 일하는 폴더. 앱에서 맡긴 작업은 어디서 불러도 그 작업의 첫 폴더다. 없으면 null. */
+export function graphRoot(from: string, name: string | undefined): string | null {
+  const work = workIdOf(name);
+  return work ? readWork(work)?.folders[0] ?? null : projectRoot(from);
+}
+
 /**
  * .mshr/ 전체를 git에서 뺀다 (이 파일 자신도). 로그에 찍힌 비밀 값이 `git add -A`로 올라가지 않게 한다.
  * 프로젝트의 .gitignore는 건드리지 않는다. 이미 있는 파일은 사용자가 고친 것일 수 있어 그대로 둔다.
@@ -83,7 +93,10 @@ function ignoreState(root: string): void {
   }
 }
 
-/** 프로젝트 루트의 .mshr/ 디렉터리. 파일만 쓰고 DB는 없다. */
+/**
+ * 그래프 하나의 기록. 프로젝트 루트의 .mshr/이나 앱에서 맡긴 작업의 폴더(works.ts)에 있다. 파일만 쓰고 DB는 없다.
+ * root는 일하는 폴더, dir은 기록이 있는 폴더다. 작업이면 둘이 떨어져 있으므로 기록의 경로는 늘 dir에서 만든다.
+ */
 export class Store {
   readonly dir: string;
   readonly graph: string | undefined;
@@ -107,17 +120,28 @@ export class Store {
     }
   }
 
+  /** 이미 있는 그래프를 연다. 없으면 null. */
+  static open(from: string, name: string | undefined): Store | null {
+    const root = graphRoot(from, name);
+    return root !== null && Store.has(root, name) ? new Store(root, name ?? null) : null;
+  }
+
   /** 이 프로젝트에 있는 이름 있는 그래프들. */
   static graphs(root: string): string[] {
     const dir = join(root, STATE_DIR, "graphs");
     return existsSync(dir) ? readdirSync(dir).filter((n) => Store.has(root, n)) : [];
   }
 
+  /** root에 지금 고른 그래프를 만든다. 앱에서 맡긴 작업이면 그 작업의 폴더에 만든다. */
   static init(root: string): Store {
-    const store = new Store(physical(root));
+    const name = graphName();
+    const at = workIdOf(name) ? graphRoot(root, name) : physical(root);
+    if (at === null) throw new Error(missingWork(name!));
+    const store = new Store(at);
     mkdirSync(join(store.dir, "runs"), { recursive: true });
     mkdirSync(join(store.dir, "cache"), { recursive: true });
-    ignoreState(store.root);
+    mkdirSync(join(store.treeRoot, STATE_DIR), { recursive: true });
+    ignoreState(store.treeRoot);
     appendFileSync(store.eventsPath, "");
     return store;
   }
@@ -127,8 +151,12 @@ export class Store {
     // worktree에서 일하는 멤버는 프로젝트 밖에 있으므로 MSHR_ROOT로 찾는다.
     const env = process.env.MSHR_ROOT;
     if (env && Store.has(env, graphName())) return new Store(physical(env));
-    const root = projectRoot(from);
-    return root !== null && Store.has(root, graphName()) ? new Store(root) : null;
+    return Store.open(from, graphName());
+  }
+
+  /** 본 트리의 잠금을 두는 프로젝트 루트. 작업의 폴더가 어느 프로젝트의 안쪽이면 그 프로젝트의 그래프들과 같은 잠금을 쓴다. */
+  private get treeRoot(): string {
+    return projectRoot(this.root) ?? this.root;
   }
 
   get eventsPath(): string {
@@ -148,7 +176,7 @@ export class Store {
    * 그래프 잠금과 함께 쥘 때는 늘 그래프 잠금 → 본 트리 잠금 순서다.
    */
   withTreeLock<T>(fn: () => T, opts: { timeoutMs?: number } = {}): T {
-    return withDirLock(join(this.root, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
+    return withDirLock(join(this.treeRoot, STATE_DIR, "tree.lock"), fn, opts.timeoutMs);
   }
 
   /** 이 프로세스가 지금 그래프 잠금을 쥐고 있는가. */
@@ -162,7 +190,7 @@ export class Store {
    */
   unlock(corruptWorker = false): string | undefined {
     if (corruptWorker) return unlockWorker(this, true);
-    const locks = unlockDirs([join(this.dir, "graph.lock"), join(this.root, STATE_DIR, "tree.lock")]);
+    const locks = unlockDirs([join(this.dir, "graph.lock"), join(this.treeRoot, STATE_DIR, "tree.lock")]);
     const worker = unlockWorker(this);
     return [locks, worker].filter(Boolean).join(", ") || undefined;
   }
@@ -173,7 +201,7 @@ export class Store {
    */
   append(event: Event): void {
     if (!this.locked) return this.withLock(() => this.append(event));
-    if (event.type === "plan") ignoreState(this.root); // 예전 버전이 만든 .mshr/에도 다음 계획 때 생긴다.
+    if (event.type === "plan") ignoreState(this.treeRoot); // 예전 버전이 만든 .mshr/에도 다음 계획 때 생긴다.
     appendEvent(this.eventsPath, event.type === "plan" ? { ...event, planId: randomUUID() } : event);
     if (event.type === "plan" || event.type === "patch") refreshSnapshot(this.dir, event.graph);
   }

@@ -1,4 +1,4 @@
-import { mshCommand, Store } from "@mshr/core";
+import { missingWork, mshCommand, Store, workIdOf } from "@mshr/core";
 import { readFileSync } from "node:fs";
 import { isAbsolute, sep } from "node:path";
 
@@ -7,6 +7,7 @@ export const USAGE_EXIT = 2;
 export class UsageError extends Error {}
 
 export function missingGraphMessage(root: string | null, name: string | undefined, source?: "-g" | "MSHR_GRAPH"): string {
+  if (root === null && name && workIdOf(name)) return missingWork(name);
   if (root === null) return `no .mshr/ found. run \`${mshCommand("plan", name ?? "")} <file>\` first`;
   const names = Store.graphs(root);
   if (name && Store.has(root)) {

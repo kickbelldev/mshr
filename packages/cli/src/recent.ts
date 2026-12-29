@@ -1,8 +1,9 @@
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { isProject, physical, projectRoot, replaceFile, Store } from "@mshr/core";
+import { isProject, physical, projectRoot, replaceFile, stateHome, Store } from "@mshr/core";
+
+export { stateHome };
 
 /**
  * 최근에 msh를 쓴 프로젝트 목록 (~/.local/state/mshr/projects.json).
@@ -13,10 +14,6 @@ import { isProject, physical, projectRoot, replaceFile, Store } from "@mshr/core
 export type RecentProject = { path: string; at: number; graph?: string };
 
 const MAX = 20;
-
-/** MSHR_STATE_DIR > $XDG_STATE_HOME/mshr > ~/.local/state/mshr */
-export const stateHome = (): string =>
-  process.env.MSHR_STATE_DIR || join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "mshr");
 
 const file = () => join(stateHome(), "projects.json");
 

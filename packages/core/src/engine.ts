@@ -15,9 +15,10 @@ import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
-import { buildPrompt, DEFAULT_RUNNER_MAX, resolveNodeRunner } from "./runners.js";
+import { buildPrompt, DEFAULT_RUNNER_MAX, launchOf, resolveNodeRunner } from "./runners.js";
 import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
+import { workIdOf } from "./works.js";
 import { briefing } from "./talk.js";
 import type { NodeSpec } from "./types.js";
 import { ensureWorktree, isolationOf, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
@@ -228,10 +229,10 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         }
         job = execCommand(store, id, node, key, {
           worktree,
-          command: runner.command,
+          command: launchOf(runner, workIdOf(store.graph) !== undefined),
           stdinFile: promptFile,
           env: {
-            ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main",
+            ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main", MSHR_DIR: store.dir,
             MSHR_PROMPT_FILE: promptFile, MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
           },
           agent: true,
