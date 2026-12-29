@@ -5,7 +5,7 @@ use std::{collections::{HashMap, HashSet}, path::PathBuf};
 use anyhow::Result;
 use futures::StreamExt as _;
 use gpui::{
-    Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
+    ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
 };
 
 use crate::{
@@ -16,8 +16,9 @@ use crate::{
     diff::Look,
     dock,
     graph::{Pan, Zoom},
-    input::{Input, Submitted},
+    input::{Copy, Input, Submitted},
     parts::{STOP, button, plain},
+    pick,
     project::Editor,
     scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Works},
     skills::Shelf,
@@ -296,7 +297,7 @@ impl Desk {
     pub fn write(&mut self, key: &SharedString, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(draft) = self.drafts.get(key) {
             draft.input.update(cx, |input, cx| {
-                input.set_text(text, window, cx);
+                input.rewrite(text, window, cx);
                 input.focus_handle(cx).focus(window, cx);
             });
         }
@@ -375,6 +376,21 @@ impl Desk {
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.send(Command::Select { id: None });
         cx.notify();
+    }
+
+    /// 고른 글이나 코드를 복사한다.
+    fn copy_picked(&self, cx: &mut Context<Self>) {
+        let code = self.changes.as_ref().and_then(|changes| self.look.picked(changes));
+        match code.or_else(|| pick::picked(cx)) {
+            Some(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            None => cx.propagate(),
+        }
+    }
+
+    /// 보던 화면을 떠나면 고른 것도 푼다.
+    pub fn unpick(&mut self, cx: &mut Context<Self>) {
+        self.look.unpick();
+        pick::clear(cx);
     }
 
     pub fn request(&self) -> Option<&Request> {
@@ -566,6 +582,7 @@ impl Render for Desk {
                     this.close(cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy_picked(cx)))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .size_full()
             .flex()

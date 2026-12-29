@@ -99,6 +99,11 @@ impl Theme {
         }
     }
 
+    /// 고른 글의 바탕.
+    pub fn picked(&self) -> Rgba {
+        Rgba { a: 0.22, ..self.work }
+    }
+
     /// 바뀐 곳의 바탕.
     pub fn change(&self, kind: PartKind) -> Rgba {
         match kind {
