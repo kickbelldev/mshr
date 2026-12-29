@@ -1,18 +1,19 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
 //! 계획이 생기기 전에는 그 위 가운데에 지금까지 나눈 말을 보인다.
 
-use gpui::{AnyElement, Context, Div, Focusable as _, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Focusable as _, SharedString, Window, div, prelude::*, px};
 
 use crate::{
-    app::Desk,
+    app::{Desk, Hint},
     input::{Input, Submitted},
     panel::bubbles,
-    parts::{TALK, UP, button, floating, icon, mark, primary, state},
-    scene::{Command, LeadAction, Map, Request, Tone},
+    parts::{CLOSE, TALK, UP, button, floating, icon, mark, plain, primary, state},
+    scene::{Command, Detail, LeadAction, Map, Request, Tone},
     theme::Theme,
 };
 
 const WIDTH: f32 = 640.;
+const HINT: &str = "Ask for a change, or add something";
 /// 칸의 위아래에 두는 자리.
 pub const GAP: f32 = 40.;
 
@@ -36,7 +37,7 @@ impl Desk {
                 .children(asks.into_iter().enumerate().map(|(i, ask)| rule(ask.px(px(16.)).py(px(12.)), i)))
         });
         let first = usize::from(asks.is_some());
-        let parts = request.into_iter().flat_map(|request| [map.is_some().then(|| self.lead_line(request, theme, cx)), self.say_line(request, theme, cx)]).flatten();
+        let parts = request.into_iter().flat_map(|request| [map.is_some().then(|| self.lead_line(request, theme, cx)), self.say_line(request, map.and_then(|map| map.detail.as_ref()), theme, cx)]).flatten();
         let dock = floating(theme).occlude().w_full().max_w(px(WIDTH)).children(asks).children(parts.enumerate().map(|(i, part)| rule(part.px(px(12.)).py(px(9.)).pl(px(16.)), i + first)));
         let (desk, known) = (cx.weak_entity(), self.dock_height);
         let place = div().absolute().left(px(20.)).right(px(20.)).bottom(px(20.)).flex().justify_center().on_children_prepainted(move |bounds, _, cx| {
@@ -89,8 +90,37 @@ impl Desk {
         Some(primary("lead", true, theme).child(label).on_click(cx.listener(move |this, _, _, _| this.send(command.clone()))).into_any_element())
     }
 
-    fn say_line(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    /// about: 고른 태스크. 떼지 않으면 그 태스크에 대한 말로 보낸다.
+    fn say_line(&self, request: &Request, about: Option<&Detail>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let input = self.chats.get(&request.key)?;
+        let about = about.filter(|_| !self.sight.apart);
+        let hint = match request.action {
+            _ if about.is_some() => "Tell the lead about this task",
+            Some(LeadAction::Begin) => "Say what to change in the plan",
+            _ => HINT,
+        };
+        input.update(cx, |input, _| input.set_hint(hint));
+        let tag = about.map(|detail| {
+            let apart = cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.sight.apart = true;
+                cx.notify();
+            });
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .h(px(26.))
+                .mb(px(2.))
+                .max_w(px(200.))
+                .pl(px(9.))
+                .pr(px(3.))
+                .rounded(px(7.))
+                .bg(theme.sunken)
+                .text_size(px(12.))
+                .child(div().min_w_0().truncate().child(detail.row.title.clone()))
+                .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view("Talk about the whole work instead", cx)).on_click(apart))
+        });
         let empty = input.read(cx).text().trim().is_empty();
         let key = request.key.clone();
         let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
@@ -99,6 +129,7 @@ impl Desk {
                 .flex()
                 .items_end()
                 .gap(px(10.))
+                .children(tag)
                 .child(div().flex_1().min_w_0().py(px(5.)).child(input.clone()))
                 .when(!empty && request.working, |this| this.child(div().flex_none().text_size(px(12.)).line_height(px(30.)).text_color(theme.faint).child("Sent when this turn ends")))
                 .child(send.when(!empty, |this| this.on_click(cx.listener(move |this, _, window, cx| this.say(&key, window, cx))))),
@@ -131,11 +162,10 @@ impl Desk {
 
     /// 일마다 리드에게 쓰던 말을 따로 둔다.
     pub fn open_chat(&mut self, request: &Request, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = if request.action == Some(LeadAction::Begin) { "Say what to change in the plan" } else { "Ask for a change, or add something" };
-        if let Some(input) = self.chats.get(&request.key) {
-            return input.update(cx, |input, _| input.set_hint(hint));
+        if self.chats.contains_key(&request.key) {
+            return;
         }
-        let input = cx.new(|cx| Input::new(hint, cx).line());
+        let input = cx.new(|cx| Input::new(HINT, cx).line());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         let name = request.key.clone();
         cx.subscribe_in(&input, window, move |this, _, _: &Submitted, window, cx| this.say(&name, window, cx)).detach();
@@ -146,7 +176,8 @@ impl Desk {
         let Some(input) = self.chats.get(key).cloned() else { return };
         let text = input.read(cx).text().trim().to_string();
         if !text.is_empty() {
-            self.send(Command::Say { text });
+            let id = self.selected().filter(|_| !self.sight.apart).cloned();
+            self.send(Command::Say { text, id });
             input.update(cx, |input, cx| {
                 input.set_text("", window, cx);
                 input.focus_handle(cx).focus(window, cx);

@@ -14763,6 +14763,10 @@ var ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*
 var MAX_ERROR_LINES = 8;
 var ERROR_LINE = /\b(error|errors|fail|failed|failure|failing|not ok|assert\w*|expected|actual|exception|panic|fatal|cannot|unable|undefined|traceback|denied)\b|not found|no such file|✗|×|✖/i;
 var NOISE_LINE = /^[#ℹ▶✔]?\s*(duration_ms|duration|time|start at|todo|skipped|cancelled)\b/i;
+function visibleLine(raw) {
+  const visible = raw.replace(ANSI, "").replace(/\r+$/, "");
+  return visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+}
 function createSummaryAccumulator(exitCode, report2) {
   let pattern;
   if (report2) {
@@ -14781,8 +14785,7 @@ function createSummaryAccumulator(exitCode, report2) {
   };
   return {
     line(raw) {
-      const visible = raw.slice(-MAX_LINE_LENGTH).replace(ANSI, "").replace(/\r+$/, "");
-      const line = visible.slice(visible.lastIndexOf("\r") + 1).trimEnd();
+      const line = visibleLine(raw.slice(-MAX_LINE_LENGTH));
       const trimmed = line.trimStart();
       if (!trimmed)
         return;

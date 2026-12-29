@@ -153,9 +153,13 @@ impl Desk {
                     cx.stop_propagation();
                 }
             }))
+            // 스크롤할 수 있는 폭은 바로 아래 자식의 폭이다. 늘어난 만큼 자식도 넓어지게 한다.
+            .flex()
+            .items_start()
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .min_w_full()
                     .min_h_full()
                     .pb(px(covered[1]))
@@ -163,7 +167,7 @@ impl Desk {
                         div()
                             .flex()
                             .flex_none()
-                            .min_w_full()
+                            .min_w(px(room))
                             .items_start()
                             // 남는 자리는 여백이 나눠 갖는다. 가운데 맞춤(justify_center)은 넘치는 그래프의 왼쪽을 스크롤할 수 없게 자른다.
                             .child(if map.direction == Direction::Right { board.m_auto() } else { board.mx_auto() }),

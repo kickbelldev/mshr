@@ -19,7 +19,8 @@ use crate::{
     input::{Input, Submitted},
     panel,
     parts::{STOP, button, plain},
-    scene::{Ask, AskKind, Changes, Command, Map, Output, Replied, ReplyKind, Scene, Tone, Works},
+    scene::{Ask, AskKind, Changes, Command, Map, Output, Replied, ReplyKind, Scene, TaskNow, Tone, Works},
+    task::{self, Sight},
     theme::{SANS, Theme, mix},
     works,
 };
@@ -60,6 +61,9 @@ pub struct Desk {
     pub backward: bool,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
     pub listed: bool,
+    /// 고른 태스크가 하고 있는 일
+    pub task: Option<TaskNow>,
+    pub sight: Sight,
     scene: Option<Scene>,
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
@@ -97,6 +101,8 @@ impl Desk {
             look: Look::default(),
             backward: false,
             listed: false,
+            task: None,
+            sight: Sight::default(),
             scene: None,
             bridge: None,
             failure: None,
@@ -123,6 +129,7 @@ impl Desk {
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
+                    Output::Task(task) => this.worked(task, cx),
                 });
                 if done.is_err() {
                     return;
@@ -168,6 +175,11 @@ impl Desk {
         }
         if let Some(request) = &scene.request {
             self.open_chat(request, window, cx);
+        }
+        // 새로 고른 카드가 오른쪽에 뜨는 판에 가리면 비켜서 보인다. 판이 뜨는 지금에야 얼마나 가리는지 안다.
+        let picked = |scene: &Scene| Some(scene.map.as_ref()?.detail.as_ref()?.row.id.clone());
+        if let Some(id) = picked(&scene).filter(|id| self.selected() != Some(id)) {
+            self.reveal = Some(id);
         }
         window.set_window_title(&format!("{} · mshr", scene.title));
         let asks = scene.map.as_ref().map_or(&[][..], |map| &map.asks);
@@ -274,15 +286,13 @@ impl Desk {
         }
     }
 
-    fn selected(&self) -> Option<&SharedString> {
+    pub fn selected(&self) -> Option<&SharedString> {
         Some(&self.scene.as_ref()?.map.as_ref()?.detail.as_ref()?.row.id)
     }
 
     /// 그래프에서 누르면 고르고, 고른 것을 다시 누르면 닫는다.
     pub fn pick_task(&mut self, id: &SharedString, cx: &mut Context<Self>) {
         let id = (self.selected() != Some(id)).then(|| id.clone());
-        // 오른쪽에 뜨는 상세에 가리면 비켜서 보인다.
-        self.reveal = id.clone();
         self.send(Command::Select { id });
         cx.notify();
     }
@@ -377,7 +387,8 @@ impl Desk {
             div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
         }));
         let request = scene.request.as_ref();
-        let covered = if self.talking || scene.map.as_ref().is_some_and(|map| map.detail.is_some()) { panel::WIDTH } else { 0. };
+        let picked = scene.map.as_ref().is_some_and(|map| map.detail.is_some());
+        let covered = if picked { task::WIDTH } else if self.talking { panel::WIDTH } else { 0. };
         self.look.wide = width - covered >= SPLIT_FROM;
         // 그리는 동안 상태를 고쳐야 하므로 잠시 꺼내 둔다.
         let changes = self.changes.take();
@@ -392,7 +403,7 @@ impl Desk {
             }));
         };
         let panel = match &map.detail {
-            Some(detail) => Some(self.panel(detail.row.title.clone(), self.detail(detail, theme, cx), theme, cx).into_any_element()),
+            Some(detail) => Some(self.task_panel(detail, theme, cx).into_any_element()),
             None if self.talking => Some(self.panel("Messages".into(), self.talk(request, &map.messages, theme, cx), theme, cx).into_any_element()),
             None => None,
         };

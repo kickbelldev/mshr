@@ -1,12 +1,12 @@
-//! 지도 오른쪽에 뜨는 판: 고른 작업의 상세, 또는 지금까지 오간 말.
+//! 지도 오른쪽에 뜨는 판: 지금까지 오간 말. 고른 태스크의 판은 task.rs에 있다.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     app::Desk,
-    parts::{CLOSE, blocks, chip, floating, heading, mark, plain, row},
-    scene::{Detail, Party, Request, Said, Section, Talk},
-    theme::{MONO, Theme, mix},
+    parts::{CLOSE, blocks, floating, heading, mark, plain},
+    scene::{Party, Request, Said, Talk},
+    theme::{Theme, mix},
 };
 
 /// 판과 그 오른쪽 여백.
@@ -50,7 +50,7 @@ impl Desk {
         }
     }
 
-    fn said(&self, id: String, said: &Said, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    pub fn said(&self, id: String, said: &Said, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let to = match said.to.as_slice() {
             [one] => self.party(format!("{id}/to"), one, theme, cx),
             many => div().child(format!("{} agents", many.len())).into_any_element(),
@@ -88,33 +88,6 @@ impl Desk {
             .when(!messages.is_empty(), |this| {
                 this.when(request.is_some(), |this| this.child(heading("Between agents", Some(messages.len()), theme).pt(px(14.)).border_t_1().border_color(theme.line)))
                     .children(messages.iter().enumerate().map(|(i, said)| self.said(format!("said/{i}"), said, theme, cx)))
-            })
-    }
-
-    pub fn detail(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let section = |title: AnyElement| div().flex().flex_col().gap(px(5.)).pt(px(12.)).border_t_1().border_color(theme.line).child(title);
-        let name = |text: SharedString| div().text_size(px(12.)).text_color(theme.faint).child(text).into_any_element();
-        div()
-            .id("detail")
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(px(12.))
-                    .gap_y(px(4.))
-                    .children(detail.chips.iter().map(|c| chip(c.text.clone(), c.tone, theme)))
-                    .children(detail.id.clone().map(|id| chip(id, None, theme).font_family(MONO).text_size(px(11.5)))),
-            )
-            .children(detail.sections.iter().enumerate().map(|(i, Section { title, blocks: written, rows, error })| {
-                section(name(title.clone()))
-                    .children(written.as_ref().map(|b| blocks(format!("section/{i}"), b, theme).when(*error, |this| this.p(px(8.)).rounded(px(6.)).bg(mix(theme.fail, 0.09, theme.panel)))))
-                    .children(rows.iter().flatten().map(|n| {
-                        row(SharedString::from(format!("section/{i}/{}", n.id)), n, None, theme).rounded(px(6.)).mx(px(-6.)).px(px(6.)).py(px(4.)).on_click(self.open(&n.id, cx))
-                    }))
-            }))
-            .when(!detail.messages.is_empty(), |this| {
-                this.child(section(name("Messages".into())).gap(px(12.)).children(detail.messages.iter().enumerate().map(|(i, said)| self.said(format!("detail/said/{i}"), said, theme, cx))))
             })
     }
 }

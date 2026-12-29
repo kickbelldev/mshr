@@ -18,7 +18,7 @@ const FILES: f32 = 264.;
 pub const SPLIT_FROM: f32 = FILES + 600.;
 
 /// 더하고 뺀 줄 수. 없는 쪽은 적지 않는다.
-fn counts(added: usize, removed: usize, theme: &Theme) -> Div {
+pub fn counts(added: usize, removed: usize, theme: &Theme) -> Div {
     let count = |sign: &str, n: usize, tone| (n > 0).then(|| div().text_color(theme.tone(tone)).child(format!("{sign}{n}")));
     div().flex().flex_none().gap(px(5.)).text_size(px(12.)).children(count("+", added, Tone::Done)).children(count("−", removed, Tone::Failed))
 }

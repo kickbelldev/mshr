@@ -21,6 +21,7 @@ mod input;
 mod panel;
 mod parts;
 mod scene;
+mod task;
 mod theme;
 mod works;
 
