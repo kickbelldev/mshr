@@ -550,6 +550,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
   works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree
   works/<id>/trees/<저장소>/    이 작업이 고치는 worktree
+  works/<id>/files/            요청이나 말에 붙인 그림과 파일
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
   works/<id>/setup.log         준비 명령이 찍은 것
   works/<id>/graph.yaml        리드가 쓴 그래프

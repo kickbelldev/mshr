@@ -7,7 +7,7 @@
 
 use std::{
     collections::HashMap,
-    env, fs,
+    fs,
     path::PathBuf,
     sync::{
         OnceLock,
@@ -107,11 +107,8 @@ struct Book {
 
 static NOW: AtomicUsize = AtomicUsize::new(0);
 
-/// 상태 폴더의 desktop/. 자리는 core의 state-home.ts와 같다.
 fn settings_path() -> Option<PathBuf> {
-    let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let state = set("MSHR_STATE_DIR").or_else(|| Some(set("XDG_STATE_HOME").or_else(|| Some(env::home_dir()?.join(".local/state")))?.join("mshr")))?;
-    Some(state.join("desktop/settings.json"))
+    crate::keep::place("settings.json")
 }
 
 /// 사용자가 고른 말. 고르지 않았거나 이 앱이 모르는 말이면 컴퓨터를 따른다.

@@ -24,7 +24,7 @@ import { tickLabel } from "../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "./blocks.js";
 import type { Lead, Whereabouts } from "./requests.js";
 import { say } from "./words.js";
-import type { Halt } from "./works.js";
+import { titleOf, type Halt } from "./works.js";
 
 /** 사용자가 고르고 펼친 것. */
 export interface Look {
@@ -227,7 +227,7 @@ function aboutOf(n: Task, now: number): string {
 export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home, named?: string): Scene {
   const tasks = source?.nodes.filter((n) => n.status !== "removed") ?? [];
   const head = {
-    title: oneLine(named ?? source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
+    title: oneLine(named ?? source?.title ?? (titleOf(lead?.text) || null) ?? runName(source ?? {}, controls.cwd)),
     home, message: controls.message, request: lead && requestOf(lead, tasks),
     join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,

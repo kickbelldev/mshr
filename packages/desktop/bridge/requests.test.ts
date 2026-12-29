@@ -461,10 +461,39 @@ console.log(JSON.stringify({ type: "turn.completed" }));
     await settled("done");
   });
 
+  it("keeps attached files with the work, and shows only their names", async () => {
+    const shot = join(home, "shot.png");
+    writeFileSync(shot, "처음");
+    const { id } = await requests.start({ folders: [cwd], agent: "claude", model: "opus", text: "이렇게 겹쳐 보여요\n\n고쳐 줘", files: [shot] });
+    await begun(1);
+    const kept = join(workDir(id), "files", "shot.png");
+    expect(turn(1).prompt).toContain(`Attached files:\n- ${kept}`);
+    expect(lead().talk[0]!.text).toBe("이렇게 겹쳐 보여요\n\n고쳐 줘\n\nAttached files:\n- shot.png");
+    finish(1);
+    await settled("done");
+
+    // 이름이 같아도 앞의 것을 덮지 않고, 모델은 이어 할 때도 같다.
+    writeFileSync(shot, "다음");
+    await requests.say(id, "", [shot]);
+    await begun(2);
+    expect(turn(2).prompt).toContain(join(workDir(id), "files", "shot-2.png"));
+    expect(readFileSync(kept, "utf8")).toBe("처음");
+    for (const n of [1, 2]) expect(turn(n).argv.slice(0, 3)).toEqual(["-p", "--model", "opus"]);
+  });
+
+  it("offers the Codex models that Codex itself last listed", async () => {
+    vi.stubEnv("PATH", "");
+    writeFileSync(join(home, "models_cache.json"), JSON.stringify({ models: [
+      { slug: "b", display_name: "B", visibility: "list", priority: 2 }, { slug: "h", display_name: "H", visibility: "hide", priority: 0 }, { slug: "a", display_name: "A", visibility: "list", priority: 1 },
+    ] }));
+    requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: "", CODEX_HOME: home }));
+    expect((await requests.agents())[1]!.models).toEqual([{ id: "a", label: "A" }, { id: "b", label: "B" }]);
+  });
+
   it("says which agents are installed and why one could not start", async () => {
     vi.stubEnv("PATH", "");
     requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: join(home, "tools") }));
-    expect(await requests.agents()).toEqual([{ name: "claude", ready: true }, { name: "codex", ready: false }]);
+    expect(await requests.agents()).toEqual([{ name: "claude", ready: true, models: expect.arrayContaining([{ id: "opus", label: "Opus" }]) }, { name: "codex", ready: false, models: [] }]);
     await expect(requests.start({ folders: [cwd], agent: "codex", text: "쿠폰" })).rejects.toThrow();
     expect(lead()).toMatchObject({ state: "stopped", said: expect.stringContaining("Could not start codex") });
   });

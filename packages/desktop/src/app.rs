@@ -10,6 +10,7 @@ use gpui::{
 
 use crate::{
     CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
+    attach::{self, Attached},
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
@@ -17,6 +18,7 @@ use crate::{
     dock,
     graph::{Pan, Zoom},
     input::{Copy, Input, Submitted},
+    keep::Kept,
     parts::{STOP, button, plain},
     pick,
     project::Editor,
@@ -64,6 +66,11 @@ pub struct Desk {
     pub erasing: Option<Work>,
     pub moved: Option<Moved>,
     pub chats: HashMap<SharedString, Entity<Input>>,
+    /// 할 말마다 붙인 파일. 열쇠는 일의 key, 요청 창은 keep::REQUEST.
+    pub attached: HashMap<SharedString, Attached>,
+    /// 마지막으로 적어 둔, 껐다 켜도 남는 것
+    pub kept: Kept,
+    pub keeping: Option<Task<()>>,
     /// 다른 곳에서 아직 도는데도 가져오기로 한 일
     pub taking: Option<SharedString>,
     /// 고른 탭. 무엇을 보일지는 tab_of가 정한다.
@@ -96,6 +103,9 @@ impl Focusable for Desk {
 
 impl Desk {
     pub fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let kept = Kept::read();
+        attach::sweep(&kept.drafts.values().flat_map(|unsent| &unsent.files).collect::<Vec<_>>());
+        let attached = kept.drafts.iter().map(|(key, unsent)| (key.clone(), Attached::from(unsent.files.clone()))).collect();
         let mut this = Self {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -108,7 +118,7 @@ impl Desk {
             measured: HashSet::new(),
             drafts: HashMap::new(),
             works: Works::default(),
-            composer: Composer::new(window, cx),
+            composer: Composer::new(&kept, window, cx),
             shelf: Shelf::new(window, cx),
             editor: None,
             menu: None,
@@ -117,6 +127,9 @@ impl Desk {
             erasing: None,
             moved: None,
             chats: HashMap::new(),
+            attached,
+            kept,
+            keeping: None,
             taking: None,
             tab: Tab::Map,
             chat_scroll: ScrollHandle::new(),
@@ -149,6 +162,13 @@ impl Desk {
                 })
                 .ok();
         });
+        cx.observe_self(|this, cx| this.keep_soon(cx)).detach();
+        cx.on_app_quit(|this, cx| {
+            this.keep_now(cx);
+            async {}
+        })
+        .detach();
+        cx.on_release(|this, cx| this.keep_now(cx)).detach();
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         this.focus.focus(window, cx);
         this

@@ -536,6 +536,14 @@ pub struct Agent {
     pub label: SharedString,
     pub logo: SharedString,
     pub ready: bool,
+    /// 고를 수 있는 모델. 없으면 에이전트의 설정을 따를 뿐이다.
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Model {
+    pub id: SharedString,
+    pub label: SharedString,
 }
 
 /// 왼쪽 목록과, 새 요청에서 고를 수 있는 것.
@@ -842,7 +850,7 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, text: String, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
+    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
     /// id가 없으면 새로 만든다.
     Project { id: Option<SharedString>, name: String, folders: Vec<Member> },
     Remove { id: SharedString },
@@ -863,9 +871,9 @@ pub enum Command {
     Discard { key: SharedString },
     Pick { project: SharedString, name: SharedString, on: bool },
     Begin,
-    Say { text: String, notes: Vec<Remark>, id: Option<SharedString> },
+    Say { text: String, files: Vec<SharedString>, notes: Vec<Remark>, id: Option<SharedString> },
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
-    Join { agent: SharedString, text: String, taken: bool },
+    Join { agent: SharedString, text: String, files: Vec<SharedString>, taken: bool },
     Mend { ids: Vec<SharedString>, fix: bool },
     Resume,
     Stop,

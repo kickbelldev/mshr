@@ -105,11 +105,14 @@ export function trackOf(stages: Phase[][]): Phase[][] {
   });
 }
 
+/** 제목이 없으면 맡긴 말의 첫 줄로 부른다. */
+export const titleOf = (text = "") => text.trim().split("\n")[0]!;
+
 /** 계획이 생기기 전의 요청을 목록의 한 줄로. */
 function unplanned(lead: Lead): RunItem {
   const at = new Date(lead.at).toISOString();
   return {
-    ...placeOfWork(lead), planId: "", title: lead.text, startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
+    ...placeOfWork(lead), planId: "", title: titleOf(lead.text), startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
     detail: lead.state === "working" ? (lead.setup ? say("Setting up…") : lead.makes ? say("Writing a skill…") : say("Planning…")) : lead.said,
   };
 }
@@ -179,7 +182,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
     const folders = foldersOf(item);
     const where = folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
     // 옮기기만 한 지도의 작업에는 맡긴 글이 없다.
-    const title = oneLine((!item.past && work?.title) || item.title || work?.text || runName(item, item.cwd));
+    const title = oneLine((!item.past && work?.title) || item.title || titleOf(work?.text) || runName(item, item.cwd));
     const spot = waits ? home?.name ?? where : !home || folders.length !== home.folders.length ? where : "";
     // 끝났어도 사용자가 넣어야 자기 폴더에서 볼 수 있다.
     const apart = item.state === "done" && lead && whereIs(lead)?.at === "copy";

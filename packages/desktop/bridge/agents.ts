@@ -3,7 +3,14 @@
  * 둘 다 화면 없이 도는 방식이라 묻지 않고 할 수 있는 일을 미리 정한다: 맡긴 폴더의 파일 편집과 msh 명령.
  * msh는 그래프에 적은 명령을 돌리므로 사실상 셸을 쓰는 것과 같다. 요청 화면이 이 점을 사용자에게 알린다.
  */
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 export type AgentName = "claude" | "codex";
+
+/** id: 에이전트에게 그대로 넘기는 이름 */
+export interface Model { id: string; label: string }
 
 /** 에이전트가 찍은 한 줄에서 앱이 쓰는 것. */
 export type Entry =
@@ -15,9 +22,11 @@ export type Entry =
 interface Agent {
   /**
    * 처음이면 session은 앱이 정한 번호, 이어 갈 때는 에이전트가 알려 준 번호. 시킬 말은 표준 입력으로 준다.
+   * model: 사용자가 고른 모델. 없으면 에이전트의 설정을 따른다.
    * dirs: 시작하는 폴더 말고도 읽고 고칠 폴더 (지도의 기록이 있는 작업의 폴더, 함께 일할 다른 저장소).
    */
-  args(session: string, resume: boolean, dirs: string[]): string[];
+  args(session: string, resume: boolean, dirs: string[], model?: string): string[];
+  models(env: NodeJS.ProcessEnv): Model[];
   read(event: Record<string, any>): Entry[];
   env?: Record<string, string>;
 }
@@ -27,12 +36,16 @@ const oneLine = (text: unknown, max = 160) => {
   return line.length > max ? `${line.slice(0, max)}…` : line;
 };
 
+export const codexHome = (env: NodeJS.ProcessEnv): string => env.CODEX_HOME || join(homedir(), ".codex");
+
 export const AGENTS: Record<AgentName, Agent> = {
   claude: {
     // 서브에이전트가 한 말도 함께 찍는다 (activity.ts). 같은 일을 하는 옵션은 예전 버전이 모르는 옵션이라며 멈춘다.
     env: { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" },
-    args: (session, resume, dirs) => [
-      "-p", "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
+    // 그때그때의 최신 모델을 가리키는 이름이라 새 모델이 나와도 고치지 않는다.
+    models: () => ["Fable", "Opus", "Sonnet", "Haiku"].map((label) => ({ id: label.toLowerCase(), label })),
+    args: (session, resume, dirs, model) => [
+      "-p", ...(model ? ["--model", model] : []), "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
       resume ? "--resume" : "--session-id", session,
     ],
     read(event) {
@@ -52,7 +65,16 @@ export const AGENTS: Record<AgentName, Agent> = {
   codex: {
     // 로그인 셸은 설정 파일을 다시 읽어 PATH의 순서를 바꾼다: 사용자가 깔아 둔 msh가 앱의 msh보다 먼저 잡혀 지도가 다른 곳에 적힌다.
     // 넘겨주는 환경은 앱이 로그인 셸에서 미리 읽어 둔 것이라(loginEnv) 다시 읽지 않아도 된다. ~/.zshenv는 이래도 읽힌다.
-    args: (session, resume, dirs) => ["exec", "--json", "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
+    // 쓸 수 있는 모델은 계정마다 다르다. Codex가 마지막으로 받아 둔 목록을 읽고, 없으면 고르지 않게 한다. (codex-rs/models-manager)
+    models: (env) => {
+      try {
+        const { models } = JSON.parse(readFileSync(join(codexHome(env), "models_cache.json"), "utf8")) as { models: { slug: string; display_name: string; visibility: string; priority: number }[] };
+        return models.filter((one) => one.visibility === "list").sort((a, b) => a.priority - b.priority).map((one) => ({ id: one.slug, label: one.display_name }));
+      } catch {
+        return [];
+      }
+    },
+    args: (session, resume, dirs, model) => ["exec", "--json", ...(model ? ["-m", model] : []), "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
     read(event) {
       if (event.type === "thread.started") return [{ kind: "session", id: event.thread_id }];
       if (event.type === "turn.completed") return [{ kind: "ended", ok: true }];

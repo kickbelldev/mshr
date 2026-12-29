@@ -4,6 +4,7 @@ use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, SharedS
 
 use crate::{
     app::{Desk, Hint},
+    attach::accept_pastes,
     input::{Input, Submitted},
     parts::{CLOSE, UP, button, floating, icon, logo, mark, plain, primary},
     scene::{Command, Detail, Join, LeadAction, Map, Request},
@@ -40,7 +41,12 @@ impl Desk {
         if let Some(join) = join {
             parts.extend(self.join_lines(join, theme, cx));
         }
+        let key = request.map(|request| request.key.clone()).or_else(|| join.map(|join| join.key.clone()));
         let dock = floating(theme).occlude().w_full().max_w(px(WIDTH)).children(asks).children(parts.into_iter().enumerate().map(|(i, part)| rule(part.px(px(12.)).py(px(9.)).pl(px(16.)), i + first)));
+        let dock = match &key {
+            Some(key) => self.catch(dock, key, theme, cx),
+            None => dock,
+        };
         let (desk, known) = (cx.weak_entity(), self.dock_height);
         let place = div().absolute().left(px(20.)).right(px(20.)).bottom(px(20.)).flex().justify_center().on_children_prepainted(move |bounds, _, cx| {
             let Some(height) = bounds.first().map(|bounds| f32::from(bounds.size.height)).filter(|height| (height - known).abs() > 0.5) else { return };
@@ -59,7 +65,7 @@ impl Desk {
 
     /// 코드를 볼 때는 떠 있지 않고 코드 아래에 한 줄로 붙는다. 물음은 지도로 돌아가 답한다.
     pub fn bar(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        div()
+        self.catch(div(), &request.key, theme, cx)
             .flex()
             .flex_none()
             .items_end()
@@ -203,10 +209,11 @@ impl Desk {
     /// 글 쓰는 칸과 보내기 단추. tag: 무엇에 대한 말인가. notes: 함께 보낼, 코드에 단 말. later: 글을 쓰는 동안 그 옆에 보일 말.
     #[allow(clippy::too_many_arguments)]
     fn write_line(&self, key: &SharedString, input: &Entity<Input>, tag: Option<Div>, notes: Option<Div>, later: Option<&'static str>, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let empty = notes.is_none() && input.read(cx).text().trim().is_empty();
+        let (files, clip) = (self.attached(key, theme, cx), self.clip(key, theme, cx));
+        let empty = notes.is_none() && self.unsent_files(key).is_empty() && input.read(cx).text().trim().is_empty();
         let key = key.clone();
         let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
-        div()
+        let line = div()
             .flex()
             .items_end()
             .gap(px(10.))
@@ -214,7 +221,8 @@ impl Desk {
             .children(notes)
             .child(div().flex_1().min_w_0().py(px(5.)).child(input.clone()))
             .children(later.filter(|_| !empty).map(|later| div().flex_none().text_size(px(12.)).line_height(px(30.)).text_color(theme.faint).child(later)))
-            .child(send.when(!empty, |this| this.on_click(cx.listener(move |this, _, window, cx| this.say(&key, window, cx)))))
+            .child(div().flex().flex_none().items_center().gap(px(4.)).child(clip).child(send.when(!empty, |this| this.on_click(cx.listener(move |this, _, window, cx| this.say(&key, window, cx))))));
+        div().flex().flex_col().gap(px(8.)).children(files.map(|files| files.pt(px(8.)))).child(line)
     }
 
     /// 일마다 리드에게 쓰던 말을 따로 둔다.
@@ -222,8 +230,12 @@ impl Desk {
         if self.chats.contains_key(key) {
             return;
         }
-        let input = cx.new(|cx| Input::new(HINT, cx).line());
+        let input = cx.new(|cx| Input::new(HINT, cx).line().files());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        if let Some(unsent) = self.kept.drafts.get(key) {
+            input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
+        }
+        accept_pastes(key.clone(), &input, cx);
         let name = key.clone();
         cx.subscribe_in(&input, window, move |this, _, _: &Submitted, window, cx| this.say(&name, window, cx)).detach();
         self.chats.insert(key.clone(), input);
@@ -233,21 +245,22 @@ impl Desk {
         let Some(input) = self.chats.get(key).cloned() else { return };
         let text = input.read(cx).text().trim().to_string();
         let notes = self.remarks(key, cx);
-        if text.is_empty() && notes.is_empty() {
+        if text.is_empty() && notes.is_empty() && self.unsent_files(key).is_empty() || self.lost_files(key, cx) {
             return;
         }
         let command = match self.joining(key) {
             Some(join) => {
                 let Some(agent) = self.agent() else { return };
-                Command::Join { agent, text, taken: join.held.is_some() }
+                Command::Join { agent, text, files: self.unsent_files(key).to_vec(), taken: join.held.is_some() }
             }
             None => {
                 let id = self.selected().filter(|_| self.tab == Tab::Map && !self.sight.apart).cloned();
-                Command::Say { text, notes, id }
+                Command::Say { text, files: self.unsent_files(key).to_vec(), notes, id }
             }
         };
         self.taking = None;
         self.drop_notes(key);
+        self.take_files(key);
         self.send(command);
         input.update(cx, |input, cx| {
             input.set_text("", window, cx);

@@ -1,15 +1,17 @@
 //! 새 작업 요청: 어느 프로젝트의 어느 폴더에서, 누구에게, 어떤 스킬로, 무엇을 맡길지.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use gpui::{Context, Entity, Focusable, FontWeight, SharedString, Window, deferred, div, prelude::*, px};
 
 use crate::{
     app::Desk,
+    attach::accept_pastes,
     input::{Input, Submitted},
+    keep::{Kept, REQUEST},
     parts::{BOOK, CHECK, CHEVRON, FOLDER, PROJECT, SHIELD, button, check, choice, dropdown, floating, icon, logo, menu_item, menu_rule, primary},
     project::Next,
-    scene::{Command, Folder, Project, Skill, Started, Works},
+    scene::{Command, Folder, Model, Project, Skill, Started, Works},
     theme::Theme,
 };
 
@@ -20,6 +22,7 @@ const SKILL_HINT: &str = word!("Say what kind of work it is for, and what agents
 #[derive(Clone, Copy, PartialEq)]
 enum Choosing {
     Project,
+    Agent,
     Skills,
 }
 
@@ -31,6 +34,8 @@ pub struct Composer {
     /// 이번 일에서 뺀 폴더. 프로젝트의 폴더를 모두 쓰는 것이 기본이다.
     without: HashSet<SharedString>,
     agent: Option<SharedString>,
+    /// 에이전트마다 고른 모델. 없으면 에이전트의 설정을 따른다.
+    models: BTreeMap<SharedString, SharedString>,
     choosing: Option<Choosing>,
     /// 이 일에 쓸 스킬. 어느 작업에 줄지는 리드가 정한다. 손대지 않았으면 프로젝트에 넣어 둔 것이다.
     skills: Option<BTreeSet<SharedString>>,
@@ -45,11 +50,25 @@ pub struct Composer {
 }
 
 impl Composer {
-    pub fn new(window: &mut Window, cx: &mut Context<Desk>) -> Self {
-        let input = cx.new(|cx| Input::new(WORK_HINT, cx).page());
+    pub fn new(kept: &Kept, window: &mut Window, cx: &mut Context<Desk>) -> Self {
+        let input = cx.new(|cx| Input::new(WORK_HINT, cx).page().files());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |this, _, _: &Submitted, window, cx| this.start(window, cx)).detach();
-        Self { open: false, input, project: None, without: HashSet::new(), agent: None, choosing: None, skills: None, teaching: false, apart: true, review: true, sending: false, error: None }
+        accept_pastes(REQUEST, &input, cx);
+        if let Some(unsent) = kept.drafts.get(&REQUEST) {
+            input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
+        }
+        let Kept { project, agent, models, apart, review, teaching, .. } = kept.clone();
+        Self { open: false, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart, review, sending: false, error: None }
+    }
+
+    pub fn input(&self) -> &Entity<Input> {
+        &self.input
+    }
+
+    /// 껐다 켜도 남길, 고른 것. 폴더와 스킬은 일마다 다르게 고르는 것이라 남기지 않는다.
+    pub fn kept(&self) -> Kept {
+        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), apart: self.apart, review: self.review, teaching: self.teaching, drafts: BTreeMap::new() }
     }
 }
 
@@ -112,9 +131,16 @@ impl Desk {
         cx.notify();
     }
 
+    /// 이 에이전트에게 고른 모델. 그새 쓸 수 없게 된 것은 고르지 않은 것과 같다.
+    fn model(&self) -> Option<&Model> {
+        let name = self.agent()?;
+        let id = self.composer.models.get(&name)?;
+        self.works.agents.iter().find(|agent| agent.name == name)?.models.iter().find(|model| model.id == *id)
+    }
+
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.input.read(cx).text().trim().to_string();
-        if text.is_empty() || self.composer.sending {
+        if text.is_empty() || self.composer.sending || self.lost_files(&REQUEST, cx) {
             return;
         }
         // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
@@ -130,7 +156,7 @@ impl Desk {
         let teaching = self.composer.teaching;
         self.composer.sending = true;
         self.composer.error = None;
-        self.send(Command::Start { project, folders, agent, text, apart: self.composer.apart && !teaching, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, makes: teaching.then_some("skill") });
+        self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.composer.apart && !teaching, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, makes: teaching.then_some("skill") });
         cx.notify();
     }
 
@@ -174,6 +200,7 @@ impl Desk {
         self.composer.sending = false;
         if started.ok {
             self.composer.skills = None;
+            self.take_files(&REQUEST);
             self.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
             self.leave_composer(window, cx);
         } else {
@@ -251,21 +278,19 @@ impl Desk {
                     }),
             )
             .when(open(Choosing::Skills), |this| this.child(deferred(self.skill_menu(&self.usable(works), &chosen, theme, cx))));
-        let agents = div().flex().gap(px(6.)).children(works.agents.iter().map(|one| {
-            let on = agent.as_ref() == Some(&one.name);
-            let name = one.name.clone();
-            button(SharedString::from(format!("agent/{name}")), theme)
-                .when(on, |this| this.border_color(theme.ink))
-                .child(logo(&one.logo, 15.))
-                .child(one.label.clone())
-                .map(|this| {
-                    if one.ready {
-                        this.on_click(cx.listener(move |this, _, _, cx| this.pick_agent(name.clone(), cx)))
-                    } else {
-                        this.opacity(0.5).cursor_default().child(div().text_size(px(11.5)).text_color(theme.muted).child(say!("not installed")))
-                    }
-                })
-        }));
+        let doer = agent.as_ref().and_then(|name| works.agents.iter().find(|one| one.name == *name));
+        let agents = div()
+            .relative()
+            .child(
+                button("agent", theme)
+                    .max_w(px(260.))
+                    .children(doer.map(|one| logo(&one.logo, 15.)))
+                    .child(doer.map_or(say!("No agent").into(), |one| one.label.clone()))
+                    .children(self.model().map(|model| div().min_w_0().truncate().text_color(theme.muted).child(model.label.clone())))
+                    .child(icon(CHEVRON, 14., 2., theme.muted))
+                    .when(!open(Choosing::Agent), |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Agent, cx)))),
+            )
+            .when(open(Choosing::Agent), |this| this.child(deferred(self.agent_menu(works, agent.as_ref(), theme, cx))));
         let start = primary("start", ready, theme)
             .when(ready, |this| this.on_click(cx.listener(|this, _, window, cx| this.start(window, cx))))
             .child(if self.composer.sending { say!("Starting…") } else { say!("Start") });
@@ -306,10 +331,11 @@ impl Desk {
                 .gap(px(14.))
                 .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { say!("What should the new skill teach?") } else { say!("What should get done?") }))
                 .child(
-                    floating(theme)
+                    self.catch(floating(theme), &REQUEST, theme, cx)
                         .rounded(px(16.))
                         .child(div().px(px(20.)).pt(px(16.)).pb(px(6.)).text_size(px(15.)).line_height(px(24.)).child(self.composer.input.clone()))
-                        .child(div().flex().flex_wrap().items_center().gap(px(8.)).p(px(12.)).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).child(start)),
+                        .children(self.attached(&REQUEST, theme, cx).map(|files| files.px(px(20.)).pt(px(8.)).pb(px(4.))))
+                        .child(div().flex().flex_wrap().items_center().gap(px(8.)).p(px(12.)).child(self.clip(&REQUEST, theme, cx).size(px(32.)).rounded(px(8.)).border_1().border_color(theme.line_strong)).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).child(start)),
                 )
                 .children(folders)
                 .children(self.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
@@ -346,6 +372,35 @@ impl Desk {
                 this.composer.choosing = None;
                 this.new_project(vec![], Next::Compose, window, cx);
             })))
+    }
+
+    /// 에이전트와 그 모델을 한 번에 고른다.
+    fn agent_menu(&self, works: &Works, chosen: Option<&SharedString>, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let several = works.agents.iter().filter(|one| one.ready).count() > 1;
+        let model = self.model().map(|model| model.id.clone());
+        let sections = works.agents.iter().enumerate().map(|(i, one)| {
+            let name = one.name.clone();
+            let head = |note: Option<&'static str>| div().flex().items_center().gap(px(8.)).px(px(10.)).py(px(6.)).text_size(px(13.)).text_color(theme.muted).child(logo(&one.logo, 14.)).child(div().flex_1().child(one.label.clone())).children(note);
+            let pick = |id: Option<SharedString>, text: SharedString| {
+                let on = chosen == Some(&name) && model == id;
+                let (name, row) = (name.clone(), format!("model/{name}/{}", id.as_deref().unwrap_or_default()));
+                choice(SharedString::from(row), on, text, theme).on_click(cx.listener(move |this, _, _, cx| {
+                    match &id {
+                        Some(id) => this.composer.models.insert(name.clone(), id.clone()),
+                        None => this.composer.models.remove(&name),
+                    };
+                    this.composer.choosing = None;
+                    this.pick_agent(name.clone(), cx);
+                }))
+            };
+            let models = [(None, say!("As in my settings").into())].into_iter().chain(one.models.iter().map(|model| (Some(model.id.clone()), model.label.clone())));
+            let rows: Vec<_> = models.filter(|_| one.ready).map(|(id, text)| pick(id, text)).collect();
+            div()
+                .when(i > 0, |this| this.child(menu_rule(theme)))
+                .when(several || !one.ready, |this| this.child(head((!one.ready).then(|| say!("not installed")))))
+                .children(rows)
+        }).collect::<Vec<_>>();
+        dropdown("agent-menu", theme).max_h(px(420.)).overflow_y_scroll().on_mouse_down_out(Self::closing(cx)).children(sections)
     }
 
     fn skill_menu(&self, usable: &[&Skill], chosen: &[SharedString], theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {

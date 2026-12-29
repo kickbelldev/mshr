@@ -276,6 +276,7 @@ impl Desk {
             })
             .child(button("erase", theme).border_color(theme.fail).text_color(theme.fail).child(say!("Delete")).on_click(cx.listener(move |this, _, _, cx| {
                 this.send(Command::Erase { key: gone.clone() });
+                this.forget(&gone);
                 close(this, cx);
             })));
         let card = div()

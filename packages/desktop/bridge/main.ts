@@ -14,7 +14,7 @@ import { base, type Controls, oneLine, phaseIn, projectLabels, selectionIn, targ
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, physical, placesOf, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, workGraph, workIdOf, type MapData, type Project, type Taken, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
-import type { AgentName } from "./agents.js";
+import type { AgentName, Model } from "./agents.js";
 import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
 import { eventsOf } from "./lead-file.js";
 import { Notices, type News } from "./notices.js";
@@ -24,7 +24,7 @@ import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { doingNow, taskOf, type TaskNow } from "./task.js";
 import { fromCore, say, speakIn } from "./words.js";
-import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, workOf, type Group, type Place } from "./works.js";
+import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, titleOf, workOf, type Group, type Place } from "./works.js";
 
 type Command =
   | { do: "width"; width: number }
@@ -34,7 +34,7 @@ type Command =
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
   /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. */
-  | { do: "start"; project: string; folders: string[]; agent: AgentName; text: string; apart: boolean; review: boolean; skills: string[]; makes: "skill" | null }
+  | { do: "start"; project: string; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; makes: "skill" | null }
   /** 프로젝트를 만들거나(id가 null) 고친다. */
   | { do: "project"; id: string | null; name: string; folders: { path: string; setup: string }[] }
   | { do: "remove"; id: string }
@@ -62,9 +62,9 @@ type Command =
   | { do: "pick"; project: string; name: string; on: boolean }
   | { do: "begin" }
   /** 리드에게 하는 말. notes: 코드의 줄에 단 말. id: 이 태스크에 대한 말이다. */
-  | { do: "say"; text: string; notes: Remark[]; id: string | null }
+  | { do: "say"; text: string; files: string[]; notes: Remark[]; id: string | null }
   /** 앱 밖에서 하던 일을 이어서 시킨다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
-  | { do: "join"; agent: AgentName; text: string; taken: boolean }
+  | { do: "join"; agent: AgentName; text: string; files: string[]; taken: boolean }
   /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
   | { do: "mend"; ids: string[]; fix: boolean }
   | { do: "resume" }
@@ -80,7 +80,7 @@ interface Folder { path: string; label: string }
 /** apart: worktree를 만들 수 있다. setup: worktree를 만들면 먼저 돌릴 준비 명령. */
 interface Registered extends Folder { apart: boolean; setup: string }
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
-interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Shelf }
+interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[]; shelf: Shelf }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
@@ -383,7 +383,7 @@ const files = (n: number) => n === 1 ? say("{n} file", { n }) : say("{n} files",
 async function take(lead: Lead, how: "apply" | "branch" | "combine") {
   const told = (note: string, ok = true) => send({ replied: { key: "", ok, closed: false, note } });
   try {
-    const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, lead.title ?? map?.title ?? lead.text.split("\n")[0]!) : requests[how](lead.id));
+    const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, lead.title ?? map?.title ?? titleOf(lead.text)) : requests[how](lead.id));
     clash = taken?.clashes.length && how !== "branch" ? { work: lead.id, files: taken.clashes } : undefined;
     if (!taken) told(say("Sent to the lead. You can apply the result when it is done."));
     else if (how === "branch") {
@@ -444,7 +444,7 @@ async function list() {
     projects: await Promise.all(projects.map(async (one) => ({ id: one.id, name: one.name, folders: await registered(one) }))),
     first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
     folders: labeled(folders),
-    agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
+    agents: (await requests.agents()).map(({ name, ready, models }) => ({ name, ready, models, ...providerOf(name)! })),
     shelf,
   };
   post();
@@ -462,8 +462,8 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
   height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list().then(compare); },
-  start: ({ makes, ...ask }) => {
-    requests.start({ ...ask, ...(makes ? { makes } : {}) }).then(
+  start: ({ makes, model, ...ask }) => {
+    requests.start({ ...ask, model: model ?? undefined, ...(makes ? { makes } : {}) }).then(
       (lead) => { open(placeOfWork(lead)); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: failure(e) } }),
     );
@@ -496,16 +496,16 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   },
   find: ({ text }) => { find = text; post(); },
   more: ({ id }) => { if (!wide.delete(id)) wide.add(id); post(); },
-  say: ({ text, notes, id }) => {
+  say: ({ text, files, notes, id }) => {
     const lead = leadHere();
-    if (lead) void requests.say(lead.id, (id ? `${say("About the task {task}:", { task: named(id) })}\n\n` : "") + saidOf(text, notes.map((note) => fromLead(lead, note)))).catch(() => {}).then(list);
+    if (lead) void requests.say(lead.id, (id ? `${say("About the task {task}:", { task: named(id) })}\n\n` : "") + saidOf(text, notes.map((note) => fromLead(lead, note))), files).catch(() => {}).then(list);
   },
   mend: ({ ids, fix }) => ask(ids.map((id) => (fix ? say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) }) : say("Run the task {task} again as it is.", { task: named(id) }))).join("\n")),
-  join: ({ agent, text, taken }) => {
+  join: ({ agent, text, files, taken }) => {
     if (!at.cwd || at.plan) return;
     const work = workAt(at);
     // 목록에 바로 앱의 일로 보이게, 띄우는 동안 한 번 읽고 띄운 뒤에 다시 읽는다.
-    const done = requests.join(work, { agent, text, taken }).catch(() => {});
+    const done = requests.join(work, { agent, text, files, taken }).catch(() => {});
     void list().then(() => done).then(list);
   },
   begin: () => { const lead = leadHere(); if (lead) void requests.begin(lead.id).catch(() => {}).then(list); },

@@ -10,10 +10,10 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { accessSync, appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join, parse, sep } from "node:path";
 import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, removeWork, replaceFile, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
-import { AGENTS, type AgentName, type Entry } from "./agents.js";
+import { AGENTS, type AgentName, type Entry, type Model } from "./agents.js";
 import { treesOf, type Trees } from "./changes.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
@@ -126,6 +126,24 @@ ${text.trim()}
 
 ${review ? `The user has not agreed to the plan yet. Change the plan to match, then stop again:
 ${PLAN_ONLY}` : ""}If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
+
+const filesOf = (id: string) => join(workDir(id), "files");
+/**
+ * 붙인 파일을 작업의 폴더에 두고, 할 말 뒤에 그 자리를 적는다. 원래 것이 바뀌거나 사라져도 다시 읽을 수 있고,
+ * 에이전트에게 이미 열어 준 폴더라 따로 허락할 것이 없다.
+ */
+function attach(id: string, text: string, files: string[] = []): string {
+  if (!files.length) return text;
+  mkdirSync(filesOf(id), { recursive: true, mode: 0o700 });
+  const kept = files.map((file) => {
+    const { name, ext } = parse(file);
+    let to: string;
+    for (let n = 1; existsSync(to = join(filesOf(id), `${name}${n > 1 ? `-${n}` : ""}${ext}`)); n++);
+    copyFileSync(file, to, constants.COPYFILE_FICLONE);
+    return to;
+  });
+  return `${text.trim()}\n\n${say("Attached files:")}\n${kept.map((file) => `- ${file}`).join("\n")}`.trim();
+}
 
 /** 대화를 여는 글. */
 const begin = (record: Record_) => (record.makes ? teaching(record) : record.joined ? joining(record) : planning(record));
@@ -273,20 +291,24 @@ export class Requests {
     const running = this.running(record);
     const log = this.log(record).read();
     const ended = log.last("ended");
+    // 붙인 파일은 이름만 보인다.
+    const named = (text: string) => text.replaceAll(filesOf(record.id) + sep, "");
     const { process: _, session: __, later = [], ...rest } = record;
     return {
       ...rest,
       state: running ? "working" : ended ? (ended.ok ? "done" : "failed") : "stopped",
+      text: named(record.text),
       said: log.said(running),
-      talk: [...log.talk(running), ...later.map((text) => ({ mine: true, text }))],
+      talk: [...log.talk(running), ...later.map((text) => ({ mine: true, text }))].map((one) => ({ ...one, text: named(one.text) })),
       doing: running ? log.last("did")?.text : undefined,
       ...(running && log.setup?.state === "running" ? { setup: log.setup.command } : {}),
     };
   }
 
   /** 지금 쓸 수 있는 에이전트 */
-  async agents(): Promise<{ name: AgentName; ready: boolean }[]> {
-    const dirs = ((await this.env).PATH ?? "").split(delimiter);
+  async agents(): Promise<{ name: AgentName; ready: boolean; models: Model[] }[]> {
+    const env = await this.env;
+    const dirs = (env.PATH ?? "").split(delimiter);
     const ready = (name: string) => dirs.some((dir) => {
       try {
         accessSync(join(dir, name), constants.X_OK);
@@ -295,28 +317,30 @@ export class Requests {
         return false;
       }
     });
-    return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name) }));
+    return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name), models: AGENTS[name].models(env) }));
   }
 
   /** apart: 저장소마다 worktree를 만들어 거기서 고친다. */
-  async start({ project, folders, agent, text, apart, review, skills = [], makes }: { project?: string; folders: string[]; agent: AgentName; text: string; apart?: boolean; review?: boolean; skills?: string[]; makes?: "skill" }): Promise<Lead> {
+  async start({ project, folders, agent, model, text: asked, files, apart, review, skills = [], makes }: { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; makes?: "skill" }): Promise<Lead> {
     const now = new Date();
     const at = folders.map(physical);
     const gone = skills.filter((name) => !findSkill(at[0]!, name, project));
     if (gone.length) throw new Error(say("These skills are no longer here: {names}. Choose again.", { names: gone.join(", ") }));
     const id = newWorkId(now);
     const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
+    const text = attach(id, asked, files);
     const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
     this.needSetup(work);
     const base = await treesOf(placesOf(work), await this.env);
-    const record: Record_ = { ...work, agent, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}), base };
+    const record: Record_ = { ...work, agent, model, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}), base };
     await this.launch(record, begin(record), { said: text });
     return this.lead(record);
   }
 
   /** 앱 밖에서 하던 일에 리드를 붙인다. 고치던 파일이 거기 있으므로 원래 돌던 폴더에서 이어 한다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
-  async join(work: Work, { agent, text, taken }: { agent: AgentName; text: string; taken: boolean }): Promise<void> {
-    if (readLead(work.id)) return this.say(work.id, text);
+  async join(work: Work, { agent, text: asked, files, taken }: { agent: AgentName; text: string; files?: string[]; taken: boolean }): Promise<void> {
+    if (readLead(work.id)) return this.say(work.id, asked, files);
+    const text = attach(work.id, asked, files);
     // 폴더를 읽는 동안에도 앱에서 맡긴 일로 보이고, 그새 더 쓴 말은 later에 쌓인다.
     this.launching.add(work.id);
     try {
@@ -433,10 +457,11 @@ export class Requests {
   }
 
   /** 사용자가 리드에게 더 하는 말. 화면 없이 도는 에이전트는 도는 중에 말을 받지 못하므로, 그때는 적어 두고 차례가 끝나면 보낸다. */
-  async say(id: string, text: string): Promise<void> {
-    const record = readLead(id);
-    if (!record) return;
-    const later = [...record.later ?? [], text];
+  async say(id: string, text: string, files?: string[]): Promise<void> {
+    if (!readLead(id)) return;
+    const said = attach(id, text, files);
+    const record = readLead(id)!;
+    const later = [...record.later ?? [], said];
     if (this.running(record)) saveLead({ ...record, later });
     else await this.tell(record, later);
   }
@@ -502,7 +527,7 @@ export class Requests {
       // 그 사이 worktree가 바뀌었거나 사용자가 말을 더 했을 수 있다.
       record = readLead(record.id) ?? record;
       const { cwd, graph } = placeOfWork(record);
-      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)]);
+      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)], record.model);
       const [program, given] = isPending(this.log(record).read().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {
         cwd,

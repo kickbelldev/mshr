@@ -7,6 +7,8 @@ import type { Trees } from "./changes.js";
 
 export interface LeadFile {
   agent: AgentName;
+  /** 사용자가 고른 모델. 없으면 에이전트의 설정을 따른다. */
+  model?: string;
   session: string;
   /** 마지막으로 띄운 프로세스. PID가 재사용됐는지 시작 시각으로 가린다. */
   process?: { pid: number; started: string };
@@ -39,8 +41,8 @@ export function readLead(id: string, work = readWork(id)): Record_ | undefined {
 }
 
 /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
-export function saveLead({ id, agent, session, process, later, review, joined, base, end, skills, makes }: Record_): void {
-  replaceFile(fileOf(id), JSON.stringify({ agent, session, process, later, review, joined, skills, makes, base, end } satisfies LeadFile, null, 1) + "\n");
+export function saveLead({ id, agent, model, session, process, later, review, joined, base, end, skills, makes }: Record_): void {
+  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, review, joined, skills, makes, base, end } satisfies LeadFile, null, 1) + "\n");
 }
 
 /** 그 사이 작업을 다른 프로젝트로 옮겼을 수 있어 다시 읽고 적는다. */
