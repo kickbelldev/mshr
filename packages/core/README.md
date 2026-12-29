@@ -9,6 +9,6 @@ The task graph engine of [mshr](https://github.com/kickbelldev/mshr): graph mode
 - Waiting and run map data: `pollWait`, `buildMapData`, `paceOf`, `Store`, `deriveState`
 - Extension interfaces and subpaths: `TerminalAdapter`, `ClientConnector`, `@mshr/core/latest` (`Latest`)
 
-The design is described in [docs/design.md](https://github.com/kickbelldev/mshr/blob/main/docs/design.md) (in Korean).
+[How mshr works](https://github.com/kickbelldev/mshr/blob/main/docs/how-it-works.md) explains the design. The full [design document](https://github.com/kickbelldev/mshr/blob/main/docs/design.md) is in Korean.
 
 MIT license.

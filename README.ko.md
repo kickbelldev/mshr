@@ -72,7 +72,7 @@ msh --version
 
 설치 없이 한 번만 써 볼 때는 `npx @mshr/cli --help`.
 
-다른 에이전트에게는 프로젝트에서 `msh skill >> AGENTS.md`처럼 규칙 파일에 사용법을 넣어 준다. 앱별 자세한 내용은 [플러그인 문서](docs/plugins.md), T3 Code는 `msh connect t3code`를 본다.
+다른 에이전트에게는 프로젝트에서 `msh skill >> AGENTS.md`처럼 규칙 파일에 사용법을 넣어 준다. 앱별 자세한 내용은 [플러그인 문서](docs/plugins.ko.md), T3 Code는 `msh connect t3code`를 본다.
 
 설치한 뒤에는 새 대화를 열고 평소처럼 말하면 된다. 에이전트가 그래프를 쓰고 실행한다.
 
@@ -108,7 +108,7 @@ msh wait                 # all nodes finished
 msh run && msh wait      # 바뀐 것이 없으니 넷 다 cached로 끝난다
 ```
 
-다른 모양의 그래프는 [예시 모음](examples/README.md)에 있다.
+다른 모양의 그래프는 [예시 모음](examples/README.ko.md)에 있다.
 
 ## 그래프 파일
 
@@ -131,7 +131,7 @@ nodes:
 - `needs`: 먼저 끝나야 하는 노드. 서로 기대지 않는 노드는 동시에 돈다.
 - `inputs`: 결과에 영향을 주는 파일. `run` 노드는 이것을 적어야 바뀌지 않았을 때 지난 결과를 쓴다.
 
-재시도, 조건, 실행 중에 펼치기, 팀과 예산까지 모든 필드는 [그래프 파일 문서](docs/graph-file.md)에 있다.
+재시도, 조건, 실행 중에 펼치기, 팀과 예산까지 모든 필드는 [그래프 파일 문서](docs/graph-file.ko.md)에 있다.
 
 ## 자주 쓰는 명령
 
@@ -157,9 +157,9 @@ nodes:
 
 ## 더 읽기
 
-- [예시 모음](examples/README.md)
-- [그래프 파일](docs/graph-file.md): 노드와 그래프의 모든 필드, CI에서 쓰기
-- [플러그인](docs/plugins.md): 앱마다 설치되는 것과 화면이 뜨는 곳
+- [예시 모음](examples/README.ko.md)
+- [그래프 파일](docs/graph-file.ko.md): 노드와 그래프의 모든 필드, CI에서 쓰기
+- [플러그인](docs/plugins.ko.md): 앱마다 설치되는 것과 화면이 뜨는 곳
 - 에이전트가 읽는 지침: [그래프 실행](skills/run-task-graph/SKILL.md) (`msh skill`), [기존 그래프 점검](skills/inspect-task-graph/SKILL.md) (`msh skill inspect`), [서브에이전트 연동](skills/run-task-graph/references/clients.md) (`msh skill clients`), [팀 운영](skills/run-task-graph/references/teams.md) (`msh skill teams`)
 - [설계](docs/design.md): 동작 원리와 [패키지 구성](docs/design.md#7-언어와-패키지-구성)
 
@@ -173,7 +173,7 @@ pnpm typecheck
 export PATH="$PWD/bin:$PATH"   # 저장소의 msh를 바로 쓰기
 ```
 
-저장소 작업 규칙은 [AGENTS.md](AGENTS.md), 배포 방법은 [docs/releasing.md](docs/releasing.md), 문서 목록은 [docs/README.md](docs/README.md)에 있다.
+저장소 작업 규칙은 [AGENTS.md](AGENTS.md), 배포 방법은 [docs/releasing.md](docs/releasing.md), 문서 목록은 [docs/README.ko.md](docs/README.ko.md)에 있다.
 
 ## 라이선스
 

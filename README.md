@@ -72,7 +72,7 @@ msh --version
 
 To try it once without installing, run `npx @mshr/cli --help`.
 
-To teach another agent how to use mshr, add the instructions to its rules file from your project, for example `msh skill >> AGENTS.md`. The [plugin docs](docs/plugins.md) (in Korean) cover each app in detail. For T3 Code, see `msh connect t3code`.
+To teach another agent how to use mshr, add the instructions to its rules file from your project, for example `msh skill >> AGENTS.md`. The [plugin docs](docs/plugins.md) cover each app in detail. For T3 Code, see `msh connect t3code`.
 
 Once it is installed, open a new conversation and ask as usual. The agent writes the graph and runs it.
 
@@ -108,7 +108,7 @@ msh wait                 # all nodes finished
 msh run && msh wait      # nothing changed, so all four finish as cached
 ```
 
-There are graphs of other shapes in the [examples](examples/README.md) (in Korean).
+There are graphs of other shapes in the [examples](examples/README.md).
 
 ## The graph file
 
@@ -131,7 +131,7 @@ nodes:
 - `needs`: nodes that must finish first. Nodes that don't depend on each other run at the same time.
 - `inputs`: files that affect the result. A `run` node needs this to reuse its last result when nothing changed.
 
-The [graph file reference](docs/graph-file.md) (in Korean) lists every field, including retries, conditions, expanding nodes during a run, teams and budgets.
+The [graph file reference](docs/graph-file.md) lists every field, including retries, conditions, expanding nodes during a run, teams and budgets.
 
 ## Useful commands
 
@@ -157,13 +157,11 @@ Commands in `run` nodes execute on your computer with your permissions. Read a g
 
 ## Learn more
 
-The agent instructions are in English. The other documents are in Korean for now.
-
 - [Examples](examples/README.md)
 - [Graph file](docs/graph-file.md): every node and graph field, and running in CI
 - [Plugins](docs/plugins.md): what gets installed in each app and where the views appear
 - Instructions the agent reads: [running a graph](skills/run-task-graph/SKILL.md) (`msh skill`), [inspecting an existing graph](skills/inspect-task-graph/SKILL.md) (`msh skill inspect`), [working with subagents](skills/run-task-graph/references/clients.md) (`msh skill clients`), [running teams](skills/run-task-graph/references/teams.md) (`msh skill teams`)
-- [Design](docs/design.md): how it works inside, and the [packages](docs/design.md#7-언어와-패키지-구성)
+- [How it works](docs/how-it-works.md): execution, caching, assignments and the [packages](docs/how-it-works.md#packages)
 
 ## Development
 
@@ -175,7 +173,7 @@ pnpm typecheck
 export PATH="$PWD/bin:$PATH"   # use msh from this repository
 ```
 
-See [AGENTS.md](AGENTS.md) for the repository rules, [docs/releasing.md](docs/releasing.md) for releases, and [docs/README.md](docs/README.md) for a list of all documents.
+[docs/README.md](docs/README.md) lists all documents. The ones for maintainers are in Korean: [AGENTS.md](AGENTS.md) for the repository rules, [docs/design.md](docs/design.md) for the full design, and [docs/releasing.md](docs/releasing.md) for releases.
 
 ## License
 

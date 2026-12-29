@@ -14,7 +14,7 @@
 
 모듈별 책임과 불변식은 [설계 문서](docs/design.md)를 따른다. 책임이나 보장하는 동작이 바뀌면 해당 표와 설명도 갱신한다.
 
-`README.md`(영어)와 `README.ko.md`(한국어)는 같은 내용이다. 한쪽을 고치면 다른 쪽과 `examples/quickstart`, `examples/quickstart-ko`도 함께 맞춘다.
+외부 사용자가 읽는 문서는 영어(`X.md`)와 한국어(`X.ko.md`)가 짝이고 내용이 같다: `README`, `docs/README`, `docs/graph-file`, `docs/plugins`, `examples/README`. 예시는 `examples/X`(영어)와 `examples/X-ko`(한국어)가 짝이다. 한쪽을 고치면 다른 쪽도 함께 맞춘다. `docs/how-it-works.md`는 `docs/design.md`의 짧은 영어판이다. 설계를 바꿔 이 요약과 달라지면 함께 고친다. 나머지 관리자용 문서는 한국어로만 둔다.
 
 ## 빌드와 검증
 

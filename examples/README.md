@@ -1,11 +1,13 @@
-# 예시
+# Examples
 
-프로젝트에 복사해 쓰거나, 있는 자리에서 `msh plan <파일>`로 검사해 본다.
+English · [한국어](README.ko.md)
 
-| 예시 | 보여 주는 것 | 준비물 |
+Copy one into your project, or check it where it is with `msh plan <file>`.
+
+| Example | What it shows | What you need |
 | --- | --- | --- |
-| [quickstart-ko/](quickstart-ko), 영어판 [quickstart/](quickstart) | 처음 해 보는 예시. 에이전트 수정 → 동시에 도는 검사 → 사용자 승인, 실패하면 다시 맡기기 | Node.js |
-| [basic.yaml](basic.yaml) | 설치 → 테스트와 타입 검사 동시에 → 실패 원인 정리. 자기 프로젝트에 맞게 명령을 바꿔 쓴다 | `test`, `typecheck` 스크립트가 있는 pnpm 프로젝트 |
-| [review-files.yaml](review-files.yaml) | 실행 중에 펼치기. `src/`의 파일을 찾아 파일마다 리뷰를 하나씩 만들고 끝에 모은다 | Node.js, `src/` 폴더의 `.js`·`.mjs`·`.ts` 파일 |
+| [quickstart/](quickstart), in Korean [quickstart-ko/](quickstart-ko) | The first example to try. An agent makes a fix → checks run side by side → the user approves. If a check fails, the fix is handed out again | Node.js |
+| [basic.yaml](basic.yaml), in Korean [basic-ko.yaml](basic-ko.yaml) | Install → tests and type check side by side → explain any failures. Change the commands to fit your project | A pnpm project with `test` and `typecheck` scripts |
+| [review-files.yaml](review-files.yaml), in Korean [review-files-ko.yaml](review-files-ko.yaml) | Expanding during a run. Finds the files in `src/`, creates one review per file, and collects them at the end | Node.js, and `.js`, `.mjs` or `.ts` files in `src/` |
 
-quickstart를 따라 하는 방법은 [README의 처음 해 보기](../README.ko.md#처음-해-보기)에 있다.
+To walk through quickstart, see [Try it](../README.md#try-it) in the README.
