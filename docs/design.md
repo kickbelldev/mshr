@@ -258,7 +258,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
 | 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `core/projects.ts` | `saveProject` | `listProjects`, 폴더로 `projectsOf`, 그래프로 `projectOfGraph` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
-| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `core/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `moveWork`(다른 프로젝트로) | | `Store`(기록의 자리), 데스크톱 앱 |
+| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `core/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
 | 작업의 리드 | 작업 id | `packages/desktop/bridge/requests.ts` (`Requests`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
