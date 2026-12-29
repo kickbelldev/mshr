@@ -140,4 +140,10 @@ If a rerun or edit releases a node a subagent was working on, the output says so
 
 To change dependencies or add steps, preview the edit with `msh patch ops.json --dry-run`, then apply it with `msh patch ops.json`. Edits affect the loaded graph. Use `msh export <file>` to save them as YAML. To stop everything msh is running, use `msh stop`; to stop one running node, use `msh stop <id>`. See [graph state and maintenance](references/graph-state.md) for stopping, named graphs, worktree isolation, and cache cleanup.
 
+Keep the dependencies true to the work as you add steps:
+
+- In `needs`, list the steps whose results or files the new step uses, not the step that happened to finish last.
+- If a step in progress turns out to need something first (an install, another repository), do not change its `needs`: that releases its claim and the work starts over. Let it finish the part it can do, and put the rest in a new step that needs both it and the preparation. See [splitting a step in progress](references/dynamic-work.md#splitting-a-step-in-progress).
+- Changing a folder that other steps read, or reverting it, is also a step. Make it need the steps that read the folder as it is now, and make the steps that read the new state need it.
+
 For a handoff, failure investigation, or edit preview, read `msh skill inspect`. When the user needs a visual progress update, call `mshr_map` with the project directory and graph name.

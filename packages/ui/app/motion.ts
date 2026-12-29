@@ -22,17 +22,23 @@ export interface Before extends Shown { leaving: { el: Element; rect?: Rect }[] 
 
 const NUMBER = /-?\d+(?:\.\d+)?(?:e-?\d+)?/g;
 const shapeOf = (d: string) => d.replace(NUMBER, "");
-const POINTS = 24;
+/** 점으로 나눠 옮길 때 점 사이 거리(px). 넓으면 도는 곳이 각져 보인다. */
+const POINT_GAP = 5;
+const MAX_POINTS = 160;
 
 /** 한 선의 모양에서 다른 모양으로. 명령이 같으면 숫자만 옮기고, 다르면 같은 수의 점으로 나눠 옮긴다. */
 function between(path: SVGPathElement, from: string, to: string): (t: number) => string {
-  const points = (d: string) => {
+  const lengthOf = (d: string) => {
     path.setAttribute("d", d);
-    const length = path.getTotalLength();
-    return Array.from({ length: POINTS + 1 }, (_, i) => path.getPointAtLength((length * i) / POINTS)).flatMap((p) => [p.x, p.y]);
+    return path.getTotalLength();
+  };
+  const points = (d: string, count: number) => {
+    const length = lengthOf(d);
+    return Array.from({ length: count + 1 }, (_, i) => path.getPointAtLength((length * i) / count)).flatMap((p) => [p.x, p.y]);
   };
   const same = shapeOf(from) === shapeOf(to);
-  const [a, b] = same ? [from, to].map((d) => d.match(NUMBER)!.map(Number)) as [number[], number[]] : [points(from), points(to)];
+  const count = same ? 0 : Math.min(MAX_POINTS, Math.max(1, Math.ceil(Math.max(lengthOf(from), lengthOf(to)) / POINT_GAP)));
+  const [a, b] = same ? [from, to].map((d) => d.match(NUMBER)!.map(Number)) as [number[], number[]] : [points(from, count), points(to, count)];
   const mix = (t: number) => a.map((v, i) => v + (b[i]! - v) * t);
   if (!same) return (t) => mix(t).reduce((d, v, i) => d + (i === 0 ? "M" : i % 2 ? "," : " L") + v.toFixed(2), "");
   return (t) => {
