@@ -7,6 +7,7 @@ import { forUser, oneLine, partyName, phaseIn, summaryLine, type Controls, type 
 import { plainText } from "../src/markdown.js";
 import { Figures, Markdown } from "./markdown.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
+import { say } from "./words.js";
 
 /**
  * 사용자가 화면에서 답하는 칸: 에이전트의 질문(AnswerBox)과 승인 물음(ApprovalBox).
@@ -38,7 +39,7 @@ export function ReplyNote() {
   const { note, setNote } = useReplies();
   return note ? <p class={`mm-reply-note${note.ok ? "" : " bad"}`} role="status">
     <span>{note.note}</span>
-    <button type="button" class="mm-link" onClick={() => setNote()}>Dismiss</button>
+    <button type="button" class="mm-link" onClick={() => setNote()}>{say("Dismiss")}</button>
   </p> : null;
 }
 
@@ -58,8 +59,8 @@ export function ForYou({ data, onOpen, focus }: { data: MapData; onOpen: (id: st
     ? <button type="button" class="mm-party" onClick={() => onOpen(node.id)}><Kind node={node} /><span>{name}</span></button>
     : <span class="mm-party">{name}</span>;
   return (
-    <section class="mm-for-you p-user" aria-label="For you" ref={list}>
-      <h2>For you <span class="mm-count">{asked.length + waiting.length}</span></h2>
+    <section class="mm-for-you p-user" aria-label={say("For you")} ref={list}>
+      <h2>{say("For you")} <span class="mm-count">{asked.length + waiting.length}</span></h2>
       {asked.map((m) => (
         <article key={m.id} data-for={asker(m)}>
           <div class="mm-message-head">{who(data.nodes.find((n) => n.id === asker(m)), partyName(m.from, data))}</div>
@@ -70,7 +71,7 @@ export function ForYou({ data, onOpen, focus }: { data: MapData; onOpen: (id: st
       ))}
       {waiting.map((n) => (
         <article key={n.ask} data-for={n.id}>
-          <div class="mm-message-head">{who(n, n.title ?? "Approval")}</div>
+          <div class="mm-message-head">{who(n, n.title ?? say("Approval"))}</div>
           <Markdown class="mm-question" text={n.text} />
           <ApprovalBox node={n} data={data} onOpen={onOpen} />
         </article>
@@ -108,12 +109,12 @@ function StepContext({ node, message, data, onOpen }: { node: MapNode; message: 
   const earlier = (data.messages ?? []).filter((m) => m.id !== message.id && involves(m, node.id)).slice(-RECENT);
   return (
     <details class="mm-step-context" open={!message.context}>
-      <summary>What it is working on</summary>
-      <h3>Task</h3>
+      <summary>{say("What it is working on")}</summary>
+      <h3>{say("Task")}</h3>
       <p class="mm-clamp">{plainText(node.text)}</p>
       <Results node={node} data={data} onOpen={onOpen} />
       {earlier.length > 0 && <>
-        <h3>Recent messages</h3>
+        <h3>{say("Recent messages")}</h3>
         {earlier.map((m) => (
           <div key={m.id} class="mm-said">
             <b>{partyName(m.from, data)}</b><Markdown text={m.text} />
@@ -131,7 +132,7 @@ function Results({ node, data, onOpen }: { node: MapNode; data: MapData; onOpen:
   if (!before.length) return null;
   return (
     <>
-      <h3>Results it builds on</h3>
+      <h3>{say("Results it builds on")}</h3>
       {before.map((n) => (
         <button key={n.id} type="button" class="mm-detail-link" onClick={() => onOpen(n.id)}>
           <StatusIcon node={n} />
@@ -156,21 +157,21 @@ export function AnswerBox({ message: m, data, onOpen }: { message: MapMessage; d
   const submit = () => { if (text.trim()) void send({ kind: "answer", message: m.id, text }); };
   return (
     <form class="mm-reply" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      {m.options && <div class="mm-options" role="group" aria-label="Suggested answers">
+      {m.options && <div class="mm-options" role="group" aria-label={say("Suggested answers")}>
         {m.options.map((option, i) => (
           <div key={option} class="mm-option">
             <Figures text={option} />
             <button type="button" aria-pressed={text === picks[i]} onClick={() => { write(picks[i]!); box.current?.focus(); }}>
-              <Markdown text={option} label />{i === m.recommended && <small><Icon name="star" size={12} />Recommended</small>}
+              <Markdown text={option} label />{i === m.recommended && <small><Icon name="star" size={12} />{say("Recommended")}</small>}
             </button>
           </div>
         ))}
       </div>}
       {node && <StepContext node={node} message={m} data={data} onOpen={onOpen} />}
-      <Text box={box} value={text} onInput={write} onSubmit={submit} placeholder="Answer, or ask something back" />
+      <Text box={box} value={text} onInput={write} onSubmit={submit} placeholder={say("Answer, or ask something back")} />
       <div class="mm-reply-actions">
         {error && <p class="mm-reply-error" role="alert">{error}</p>}
-        <button type="submit" class="mm-btn primary" disabled={sending || !text.trim()}>{sending ? "Sending…" : "Send"}</button>
+        <button type="submit" class="mm-btn primary" disabled={sending || !text.trim()}>{sending ? say("Sending…") : say("Send")}</button>
       </div>
     </form>
   );
@@ -191,11 +192,11 @@ export function ApprovalBox({ node: n, data, onOpen }: { node: MapNode; data: Ma
   return (
     <form class="mm-reply" onSubmit={(e) => e.preventDefault()}>
       <Results node={n} data={data} onOpen={onOpen} />
-      <Text box={box} value={text} onInput={(value) => { setMissing(false); write(value); }} placeholder="Comment" />
+      <Text box={box} value={text} onInput={(value) => { setMissing(false); write(value); }} placeholder={say("Comment")} />
       <div class="mm-reply-actions">
-        {(error || missing) && <p class="mm-reply-error" role="alert">{error ?? "Say what should change, then reject."}</p>}
-        <button type="button" class="mm-btn" disabled={sending} onClick={() => answer("reject")}>Reject</button>
-        <button type="button" class="mm-btn primary" disabled={sending} onClick={() => answer("approve")}>{sending ? "Sending…" : "Approve"}</button>
+        {(error || missing) && <p class="mm-reply-error" role="alert">{error ?? say("Say what should change, then reject.")}</p>}
+        <button type="button" class="mm-btn" disabled={sending} onClick={() => answer("reject")}>{say("Reject")}</button>
+        <button type="button" class="mm-btn primary" disabled={sending} onClick={() => answer("approve")}>{sending ? say("Sending…") : say("Approve")}</button>
       </div>
     </form>
   );

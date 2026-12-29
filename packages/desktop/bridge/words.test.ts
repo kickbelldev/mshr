@@ -2,8 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { secs } from "../../ui/app/format.js";
-import { PHASE_SHORT } from "../../ui/app/phase.js";
-import { LOOK as RUNS } from "../../ui/app/runs.js";
+import { BOOKS as MAP } from "../../ui/app/languages.js";
 import { LOOK as STEPS } from "./task.js";
 import { BOOKS, fromCore, say, speakIn } from "./words.js";
 
@@ -12,15 +11,12 @@ const at = (path: string) => new URL(path, import.meta.url);
 const sources = (dir: string, only: RegExp) => readdirSync(at(dir)).filter((name) => only.test(name) && !name.includes(".test."))
   .map((name) => [name, readFileSync(at(`${dir}${name}`), "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "")] as const);
 const rust = sources("../src/", /\.rs$/);
-const script = [...sources("./", /\.ts$/), ...sources("../../ui/app/", /\.tsx?$/)];
+const script = sources("./", /\.ts$/);
 
 const LITERAL = String.raw`"((?:[^"\\]|\\.)*)"`;
 const literals = (text: string, before: string) => [...text.matchAll(new RegExp(before + LITERAL, "g"))].map((m) => JSON.parse(`"${m[1]}"`) as string);
 /** 표에 담아 두고 쓰는 자리에서 say(표[...])로 옮기는 글. */
-const listed = [
-  ...Object.values(PHASE_SHORT), ...Object.values(RUNS).map(([, , label]) => label), ...Object.values(STEPS).flatMap(({ open, done, failed }) => [open, done, failed]),
-  "succeeded", "failed", "running", "waiting", "stopped", "cached", "skipped",
-];
+const listed = Object.values(STEPS).flatMap(({ open, done, failed }) => [open, done, failed]);
 const said = new Set([...rust.flatMap(([, text]) => literals(text, String.raw`\b(?:say|word)!\(\s*`)), ...script.flatMap(([, text]) => literals(text, String.raw`\bsay\(\s*`)), ...listed]);
 const holes = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
 
@@ -29,12 +25,15 @@ afterEach(() => speakIn("en"));
 it("offers in the menu every language there is a file for", () => {
   const files = readdirSync(at("../words/")).map((name) => name.replace(".json", "")).sort();
   const menu = [...rust.find(([name]) => name === "words.rs")![1].match(/= languages!\[([^\]]*)\]/)![1]!.matchAll(/^\s*"([^"]+)" "/gm)].map((m) => m[1]!);
-  expect([Object.keys(BOOKS).sort(), menu.sort()]).toEqual([files, files]);
+  expect([Object.keys(BOOKS).sort(), Object.keys(MAP).sort(), menu.sort()]).toEqual([files, files, files]);
 });
 
-describe.each(Object.entries(BOOKS))("%s.json", (_, { app, core }) => {
-  it("has every text the app says, and nothing it no longer says", () => {
-    expect([...said].filter((text) => !(text in app))).toEqual([]);
+describe.each(Object.entries(BOOKS) as [keyof typeof BOOKS, typeof BOOKS.ko][])("%s.json", (language, { app, core }) => {
+  // 지도 화면의 글은 packages/ui/words에 한 번만 적는다. 그쪽의 빠진 글은 packages/ui/app/words.test.ts가 찾는다.
+  const map: Record<string, string> = MAP[language];
+  it("has every text only the app says, and nothing it no longer says", () => {
+    expect([...said].filter((text) => !(text in map) && !(text in app))).toEqual([]);
+    expect(Object.keys(app).filter((text) => text in map)).toEqual([]);
     expect(Object.keys(app).filter((text) => !said.has(text))).toEqual([]);
   });
 

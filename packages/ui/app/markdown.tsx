@@ -3,6 +3,7 @@ import { type ComponentChildren, createContext } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { childrenOf, imagesOf, isRemote, parseMarkdown } from "../src/markdown.js";
 import type { Controls } from "./format.js";
+import { say } from "./words.js";
 
 /**
  * 에이전트와 사용자가 쓴 글을 서식대로 그린다. 토큰을 화면 요소로 옮기기만 하고 HTML을 넣지 않으므로
@@ -24,7 +25,7 @@ export function MarkdownProvider({ onImage, onLink, children }: Pick<Controls, "
   return (
     <Context.Provider value={{ onImage, onLink, seen, zoom }}>
       {children}
-      {shown && <dialog class="mm-zoom" ref={dialog} aria-label={shown.alt || "Image"} onClose={() => zoom(undefined)} onClick={() => dialog.current?.close()}>
+      {shown && <dialog class="mm-zoom" ref={dialog} aria-label={shown.alt || say("Image")} onClose={() => zoom(undefined)} onClick={() => dialog.current?.close()}>
         <img src={shown.url} alt={shown.alt} />
       </dialog>}
     </Context.Provider>
@@ -118,6 +119,6 @@ function Picture({ src, alt }: { src: string; alt: string }) {
     return () => { gone = true; };
   }, [src, readable]);
   if (isRemote(src)) return <Link link={{ type: "link", raw: src, href: src, text: alt, tokens: [] }}>{alt || src}</Link>;
-  if (url) return <button type="button" class="mm-image" title="Show larger" onClick={() => zoom({ url, alt })}><img src={url} alt={alt || "Image"} /></button>;
-  return <span class="mm-image-none">{readable && !failed ? "Loading image…" : "Image not available"}{alt && ` · ${alt}`} (<code>{src}</code>)</span>;
+  if (url) return <button type="button" class="mm-image" title={say("Show larger")} onClick={() => zoom({ url, alt })}><img src={url} alt={alt || say("Image")} /></button>;
+  return <span class="mm-image-none">{readable && !failed ? say("Loading image…") : say("Image not available")}{alt && ` · ${alt}`} (<code>{src}</code>)</span>;
 }

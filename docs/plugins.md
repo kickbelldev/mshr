@@ -45,6 +45,8 @@ In Claude Code, Codex and Antigravity, `--subagent <type>` uses one kind of suba
 
 In the conversation the view is a short summary: progress, questions and approvals you can answer there, running and failed steps, and the final result. Pressing a step or the expand button moves it to the side panel and opens the map. In the side panel, or full screen, it has two screens: the list of runs in the projects where msh was used recently, with how each one ended, and the map of one run. When you open it yourself, as from a sidebar, it starts with the list. When an agent opens it for a project, it starts with that map. The view tells the two places apart by the `displayMode` the app reports (`inline` or `fullscreen`), which is documented for Claude and ChatGPT. The Antigravity docs don't say what it reports, and this hasn't been checked in that app.
 
+The view appears in English, Korean, Japanese, Chinese (Simplified and Traditional), Spanish, French, German or Brazilian Portuguese. It follows the language the app reports (`locale` in the MCP Apps host context, or `window.openai.locale` in ChatGPT), and otherwise the browser's language. Any other language gets English. What agents wrote stays as they wrote it, and the plugin panel in Claude Code and the output in a terminal are in English.
+
 Every msh command that succeeds, except read-only ones, records its project in `projects.json`. That file is in `$MSHR_STATE_DIR` if set, otherwise `$XDG_STATE_HOME/mshr`, otherwise `~/.local/state/mshr`. The view refreshes by calling `mshr_map_data` every 3 seconds while a node is running (`live`), and every 10 seconds while nodes are waiting or haven't run (`open`; every 5 seconds if there is no first project yet).
 
 ## Updating the plugins after a change

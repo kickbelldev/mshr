@@ -141,9 +141,9 @@ svg { flex-shrink: 0; display: block; }
 .mm-title { display: flex; align-items: center; gap: 0 8px; min-width: 0; }
 .mm-back { display: flex; align-items: center; gap: 2px; margin-left: -6px; padding: 3px 4px 3px 0; border-radius: 6px; color: var(--mm-muted); }
 .mm-back:hover { background: var(--mm-sunken); color: var(--mm-ink); }
-.mm-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.mm-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; margin: 0; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .mm-sub { margin: 0 0 0 4px; color: var(--mm-muted); font-size: .76rem; overflow-wrap: anywhere; }
-.mm-live { font-size: .74rem; font-weight: 600; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }
+.mm-live { flex: none; font-size: .74rem; font-weight: 600; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }
 .mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: mm-pulse 1.6s ease-in-out infinite; }
 .mm-actions:empty { display: none; }
 .mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -209,7 +209,7 @@ html:has(.mm-chat) body { background: transparent; }
 @media (max-width: 899px) {
   .mm.has-selection { padding-bottom: 100px; }
   html:has(.has-selection) { scroll-padding-bottom: 90px; }
-  .mm-head { grid-template: "title stats actions" "progress progress progress" "tabs tabs tabs" / minmax(0, 1fr) auto auto; }
+  .mm-head { grid-template: "title stats actions" "progress progress progress" "tabs tabs tabs" / minmax(12em, 1fr) minmax(0, auto) auto; }
   .mm-tabs { justify-self: stretch; }
   .mm-tabs button { flex: 1; padding: 6px 7px; }
   .mm-todo { flex-basis: 100%; }
@@ -217,7 +217,7 @@ html:has(.mm-chat) body { background: transparent; }
 /* 좁은 화면(사이드 패널·사이드바): 버튼이 여럿이면 제목 아래 줄로 */
 @media (max-width: 520px) {
   .mm-head { column-gap: 12px; }
-  .mm-head:has(.mm-actions button + button) { grid-template: "title stats" "actions actions" "progress progress" "tabs tabs" / minmax(0, 1fr) auto; }
+  .mm-head:has(.mm-actions button + button) { grid-template: "title stats" "actions actions" "progress progress" "tabs tabs" / minmax(12em, 1fr) minmax(0, auto); }
   .mm-progress > * { flex-basis: 100%; }
   .mm-sub { margin-left: 0; width: 100%; }
   .mm-todo-item { width: 100%; }

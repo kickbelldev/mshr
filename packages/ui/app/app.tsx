@@ -9,16 +9,19 @@ import { Graph, type Zoom } from "./graph.js";
 import { Attention, Empty, Header } from "./header.js";
 import { Icon } from "./icons.js";
 import { MarkdownProvider } from "./markdown.js";
+import { speakLike } from "./languages.js";
 import { flash } from "./motion.js";
 import { Overview } from "./overview.js";
 import { ForYou, ReplyNote, RepliesProvider, waitingForUser } from "./reply.js";
 import { Timeline } from "./timeline.js";
+import { say } from "./words.js";
 
 export { selectionIn, targetOf, type Controls } from "./format.js";
 export { pickDirection } from "./graph.js";
 export { tickLabel, ticksFor } from "./timeline.js";
 
-const views = ["Overview", "Graph", "Timeline"] as const;
+/** 화면에 적을 때 say로 옮긴다. */
+export const views = ["Overview", "Graph", "Timeline"] as const;
 type View = typeof views[number];
 
 function App({ data: source, controls }: { data: MapData; controls: Controls }) {
@@ -118,10 +121,10 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     <RepliesProvider onReply={controls.onReply}>
     <div class={`mm${sel ? " has-selection" : ""}`}>
       <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot}>
-        <nav class="mm-tabs" aria-label="Run views">
+        <nav class="mm-tabs" aria-label={say("Run views")}>
           {views.map((v) => (
             <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>
-              <Icon name={v} />{v}
+              <Icon name={v} />{say(v)}
             </button>
           ))}
         </nav>
@@ -131,10 +134,10 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         {data.nodes.some((n) => n.status === "removed") && (
           <label class="mm-toggle">
             <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.currentTarget.checked)} />
-            Show removed
+            {say("Show removed")}
           </label>
         )}
-        {data.past && <p class="mm-past">Earlier run. A later plan replaced it, so it no longer changes.</p>}
+        {data.past && <p class="mm-past">{say("Earlier run. A later plan replaced it, so it no longer changes.")}</p>}
         <ReplyNote />
       </div>
       <div ref={main} class={`mm-main${sel ? " has-detail" : crew ? " has-crew" : ""}`} onKeyDown={(event) => {
@@ -147,12 +150,12 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         }
       }}>
         {/* Keep the map's search and viewport local to this plan, even between tabs. */}
-        <section class="mm-view mm-graph" aria-label="Graph" hidden={!graphActive}>
+        <section class="mm-view mm-graph" aria-label={say("Graph")} hidden={!graphActive}>
           {nodes.length ? <Graph {...shared} active={graphActive} paths={paths} spot={lit && spot} setSpot={setSpot} reveal={reveal} fullWidth={width} zoom={zoom} setZoom={setZoom} />
-            : <p class="mm-empty">No visible tasks</p>}
+            : <p class="mm-empty">{say("No visible tasks")}</p>}
         </section>
-        {!graphActive && <section class="mm-view" aria-label={view}>
-          {!nodes.length ? <p class="mm-empty">No visible tasks</p>
+        {!graphActive && <section class="mm-view" aria-label={say(view)}>
+          {!nodes.length ? <p class="mm-empty">{say("No visible tasks")}</p>
             : view === "Overview" ? <>{!crew && !sel && forYou}{compact && <Messages data={data} recent={2} onOpen={pick} />}<Overview {...shared} paths={paths} /></>
             : <Timeline {...shared} />}
         </section>}
@@ -170,6 +173,7 @@ export const MapScreen = ({ data, controls }: { data: MapData | null; controls: 
   data ? <App key={targetOf(data, controls)} data={data} controls={controls} /> : <Empty controls={controls} />;
 
 export function mount(el: HTMLElement, data: MapData | null, controls: Controls = {}) {
+  speakLike(navigator.languages);
   let cur = { data, controls };
   const draw = () => render(<MapScreen {...cur} />, el);
   draw();

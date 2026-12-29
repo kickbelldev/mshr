@@ -184,6 +184,7 @@ describe("no graph to show", () => {
       expect(auto.structuredContent.nextQuery).not.toHaveProperty("graph");
       expect(res.structuredContent.nextQuery).toEqual({ cwd: "/p", graph: "" });
       expect(res.structuredContent.error).toContain("No msh graph in /p yet. no default graph");
+      expect(res.structuredContent.absent).toBe(true);
     }
   });
 

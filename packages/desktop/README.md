@@ -148,12 +148,12 @@ works/<id>/
 
 화면은 영어, 한국어, 일본어, 중국어(간체와 번체), 스페인어, 프랑스어, 독일어, 브라질 포르투갈어로 나온다. 처음에는 컴퓨터의 언어를 따르고(이 가운데 없으면 영어), macOS 메뉴 막대의 View > Language(보기 > 언어)에서 바꾸면 열려 있는 창이 바로 바뀐다. Linux에는 메뉴가 없어 `LANG`을 따른다. 고른 언어는 `<상태 폴더>/desktop/settings.json`에 남는다.
 
-- 코드에는 영어 문장을 그대로 쓰고 감싼다: Rust는 `say!("Send")`, TypeScript는 `say("Send")`. 값은 `{이름}` 자리에 넣는다. 번역은 그 영어 문장을 열쇠로 해서 `words/`의 모든 파일(`ko.json`, `ja.json` 등)의 `app`에 적는다. 없으면 영어가 나온다.
+- 코드에는 영어 문장을 그대로 쓰고 감싼다: Rust는 `say!("Send")`, TypeScript는 `say("Send")`. 값은 `{이름}` 자리에 넣는다. 번역은 그 영어 문장을 열쇠로 해서 모든 언어 파일(`ko.json`, `ja.json` 등)에 적는다. 없으면 영어가 나온다. `packages/ui/app`에 있는 글은 Claude·Codex 안의 지도와 함께 쓰므로 `packages/ui/words/`에, 앱에만 있는 글은 이 폴더 `words/`의 `app`에 한 번만 적는다.
 - 값에 따라 달라지는 말은 피한다. 한국어는 값 뒤의 을/를이 달라지므로 "옮긴 프로젝트: {project}"처럼 적는다.
-- core가 영어로 던지는 오류는 각 파일의 `core`에 적으면 다리(`bridge/words.ts`)가 화면에 보이기 전에 옮긴다.
-- 언어는 Rust(`src/words.rs`)가 정해 다리에 알린다. 에이전트에게 보내는 지시문은 옮기지 않는다. 터미널에서 여는 지도와 Claude·Codex 안의 지도는 아직 영어뿐이다.
-- 언어를 더하려면 `words/`에 파일을 만들고 `src/words.rs`의 `LANGUAGES`와 `bridge/words.ts`의 `BOOKS`에 적는다. 긴 말은 창을 가장 좁게(980px) 하고 확인한다.
-- `bridge/words.test.ts`가 언어마다 빠진 번역, 쓰이지 않는 번역, 값 자리가 다른 번역과, 감싸지 않은 글을 찾는다.
+- core가 영어로 던지는 오류는 `words/`에 있는 각 파일의 `core`에 적으면 다리(`bridge/words.ts`)가 화면에 보이기 전에 옮긴다.
+- 언어는 Rust(`src/words.rs`)가 정해 다리에 알린다. 에이전트에게 보내는 지시문은 옮기지 않는다. Claude·Codex 안의 지도와 `msh map`의 언어는 `packages/ui/app/languages.ts`가 정한다: 앱이 알려 준 언어, 없으면 브라우저의 언어.
+- 언어를 더하려면 두 `words/`에 파일을 만들고 `src/words.rs`의 `LANGUAGES`와 `packages/ui/app/languages.ts`, `bridge/words.ts`의 `BOOKS`에 적는다. 긴 말은 앱의 창을 가장 좁게(980px) 하고, 지도는 390px에서도 확인한다.
+- `bridge/words.test.ts`와 `packages/ui/app/words.test.ts`가 언어마다 빠진 번역, 쓰이지 않는 번역, 값 자리가 다른 번역과, 감싸지 않은 글을 찾는다.
 
 ## 검사
 
