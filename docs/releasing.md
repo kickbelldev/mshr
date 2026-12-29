@@ -44,6 +44,8 @@ npm이 아니라 GitHub Release에 설치 파일(`mshr-<버전>-arm64.dmg`)로 �
 3. 확인: 만든 dmg를 브라우저로 내려받은 것처럼 다른 Mac이나 다른 계정에서 연다. 앱을 Applications로 옮기고 띄워 일을 하나 맡겨 보고, Help > Third-Party Notices가 열리는지 본다.
 4. 그 태그의 GitHub Release에 dmg를 붙인다.
 
+앱에 든 Node.js는 Node.js Foundation이 서명한 그대로다. 그 서명에는 Apple이 공증에서 보통 거절하는 권한(`get-task-allow`)이 있다. 우리 앱에 넣은 채로 통과하는지는 아직 제출해 보지 않았다. 거절되면 `node`를 우리 인증서로 다시 서명하되, `codesign -d --entitlements -`로 본 권한에서 그것만 뺀다.
+
 두 환경 변수가 없으면 공증하지 않은 dmg가 나온다. 받은 사람이 한 번 열어 막힌 뒤 시스템 설정 > 개인정보 보호 및 보안에서 "그래도 열기"를 눌러야 하므로, 시험해 볼 사람에게만 건넨다. Homebrew의 공식 cask도 Gatekeeper 검사를 통과하지 못하는 앱을 받지 않는다.
 
 앱은 dmg에서 바로 띄우지 말고 Applications로 옮겨 쓰라고 안내한다. 에이전트가 부르는 `msh`가 앱 안에 있어서, dmg를 빼면 돌던 일이 msh를 찾지 못한다.
