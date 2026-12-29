@@ -59,9 +59,9 @@
   "cells": [
    {
     "x": 20,
-    "y": 179.5,
+    "y": 187.5,
     "width": 204,
-    "height": 54,
+    "height": 38,
     "item": {
      "id": "살피기",
      "title": "살피기",
@@ -74,7 +74,7 @@
       "label": "Agent · Claude Code"
      },
      "note": "4.0s",
-     "about": "이름만 찾습니다.",
+     "about": "4.0s",
      "selected": true,
      "dim": false,
      "fresh": false
@@ -146,7 +146,7 @@
           "label": "Task"
          },
          "note": "pending",
-         "about": "pnpm test",
+         "about": "pending",
          "selected": false,
          "dim": true,
          "fresh": false
@@ -186,7 +186,7 @@
           "label": "Task"
          },
          "note": "pending",
-         "about": "pnpm test",
+         "about": "pending",
          "selected": false,
          "dim": true,
          "fresh": false
@@ -226,7 +226,7 @@
           "label": "Task"
          },
          "note": "pending",
-         "about": "pnpm test",
+         "about": "pending",
          "selected": false,
          "dim": true,
          "fresh": false
@@ -266,7 +266,7 @@
           "label": "Task"
          },
          "note": "pending",
-         "about": "pnpm test",
+         "about": "pending",
          "selected": false,
          "dim": true,
          "fresh": false

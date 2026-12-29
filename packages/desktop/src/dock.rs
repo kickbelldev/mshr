@@ -1,23 +1,30 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
 
-use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
     attach::accept_pastes,
     input::{Input, Submitted},
     code::counts,
-    parts::{CHECK, CHEVRON, CLOSE, CODE, FOLD_UP, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
+    parts::{CHECK, CHEVRON, CLOSE, CODE, FILE, FOLD_UP, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
     pick,
     scene::{Command, Detail, Join, LeadAction, Map, Report, Request, Tone},
     tabs::Tab,
-    theme::Theme,
+    theme::{MONO, Theme},
 };
 
-pub const WIDTH: f32 = 640.;
+pub const WIDTH: f32 = 660.;
+/// 보고 옆에 줄마다 보일 파일의 수. 더 있으면 나머지는 코드 탭으로 가는 한 줄이다.
+const FILES_MAX: usize = 4;
 const HINT: &str = word!("Ask for a change, or add something");
 /// 칸의 위아래에 두는 자리.
 pub const GAP: f32 = 40.;
+
+/// 칸 안에서 말과 쓰는 칸을 나누는 선. 둘레에 닿지 않는다.
+fn rule(theme: &Theme) -> Div {
+    div().h(px(1.)).mx(px(16.)).bg(theme.line)
+}
 
 impl Desk {
     /// 지도와 대화 위에 떠 있는 칸. 여기서 할 말도 답할 것도 없으면 없다. map: 대화에서는 말이 다 보이므로 할 말만 적는다.
@@ -26,15 +33,14 @@ impl Desk {
         if request.is_none() && join.is_none() && asks.is_empty() {
             return None;
         }
-        let rule = |part: Div, i: usize| part.when(i > 0, |this| this.border_t_1().border_color(theme.line));
         let asks = (!asks.is_empty()).then(|| {
             div()
                 .id("asks")
                 .max_h(px(380.))
                 .overflow_y_scroll()
-                .children(asks.into_iter().enumerate().map(|(i, ask)| rule(ask.px(px(16.)).py(px(12.)), i)))
+                .children(asks.into_iter().enumerate().map(|(i, ask)| div().when(i > 0, |this| this.child(rule(theme))).child(ask.px(px(16.)).py(px(12.)))))
         });
-        let first = usize::from(asks.is_some());
+        let told = map.is_some() && request.is_some_and(|request| request.report.is_some()) && !self.brief;
         let mut parts: Vec<Div> = vec![];
         if let Some(request) = request {
             parts.extend(map.is_some().then(|| match request.report.as_ref().filter(|_| !self.brief) {
@@ -47,7 +53,10 @@ impl Desk {
             parts.extend(self.join_lines(join, theme, cx));
         }
         let key = request.map(|request| request.key.clone()).or_else(|| join.map(|join| join.key.clone()));
-        let dock = floating(theme).occlude().w_full().max_w(px(WIDTH)).children(asks).children(parts.into_iter().enumerate().map(|(i, part)| rule(part.px(px(12.)).py(px(9.)).pl(px(16.)), i + first)));
+        let dock = floating(theme).occlude().w_full().max_w(px(WIDTH)).pb(px(5.)).children(asks.map(|asks| div().child(asks).child(rule(theme)))).children(parts.into_iter().enumerate().map(|(i, part)| {
+            // 한 줄로 이어지는 말과 쓰는 칸은 나누지 않는다.
+            div().when(i > 0 && told, |this| this.child(rule(theme))).child(part.pl(px(16.)).pr(px(9.)).pt(px(if i > 0 && !told { 1. } else { 8. })).pb(px(3.)))
+        }));
         let dock = match &key {
             Some(key) => self.catch(dock, key, theme, cx),
             None => dock,
@@ -75,13 +84,11 @@ impl Desk {
             .flex_none()
             .items_end()
             .gap(px(10.))
-            .py(px(11.))
+            .py(px(9.))
             .pl(px(16.))
-            .pr(px(12.))
+            .pr(px(9.))
             .border_t_1()
             .border_color(theme.line)
-            .bg(theme.panel)
-            .child(div().flex().items_center().h(px(30.)).child(mark(&request.agent, 16., theme)))
             .children(self.say_line(request, None, theme, cx).map(|line| line.flex_1().min_w_0()))
             .children(self.lead_action(request, theme, cx))
             .into_any_element()
@@ -116,33 +123,64 @@ impl Desk {
 
     /// 끝난 일의 보고와, 바뀐 코드와 통과한 명령으로 가는 길. 지도가 가리면 한 줄로 접는다.
     fn report(&self, request: &Request, report: &Report, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let chip = |id: SharedString| button(id, theme).h(px(30.)).max_w(px(220.)).px(px(10.)).text_size(px(12.5));
-        let changed = self.changes.as_ref().map(|changes| {
-            let n = changes.files.len();
-            chip("changed".into())
-                .child(icon(CODE, 14., 2., theme.ink))
-                .child(if n == 1 { say!("{n} file", n = n) } else { say!("{n} files", n = n) })
-                .child(counts(changes.added, changes.removed, theme))
-                .on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Code, cx)))
-        });
-        let checks = report.checks.iter().map(|check| {
-            let id = check.id.clone();
-            chip(format!("check/{id}").into())
-                .child(state(Tone::Done, "done", CHECK, 14., theme))
-                .child(div().min_w_0().truncate().child(check.title.clone()))
-                .on_click(cx.listener(move |this, _, _, cx| this.go_to(&id, cx)))
-        });
-        let chips: Vec<_> = changed.into_iter().chain(checks).collect();
-        let text = div().id("report").max_h(px(190.)).overflow_y_scroll().track_scroll(&self.report_scroll).text_size(px(13.5)).line_height(px(21.)).child(blocks("report", &report.text, theme));
+        // 첫 문단이 결론이라 조금 굵게 쓴다.
+        let (first, rest) = report.text.split_at(report.text.len().min(1));
+        let text = div()
+            .id("report")
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .track_scroll(&self.report_scroll)
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .text_size(px(14.))
+            .line_height(px(22.))
+            .child(blocks("report", first, theme).font_weight(FontWeight::MEDIUM))
+            .when(!rest.is_empty(), |this| this.child(blocks("report-rest", rest, theme)));
         let text = pick::area("report", self.report_scroll.clone(), &self.focus, text);
+        let results = self.results(report, theme, cx);
         div()
             .flex()
             .items_start()
-            .gap(px(9.))
-            .py(px(4.))
-            .child(div().flex_none().pt(px(3.)).child(mark(&request.agent, 16., theme)))
-            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(12.)).child(text).when(!chips.is_empty(), |this| this.child(div().flex().flex_wrap().gap(px(8.)).children(chips))))
+            .gap(px(12.))
+            .pt(px(9.))
+            .pb(px(11.))
+            .child(div().flex_none().pt(px(2.)).child(mark(&request.agent, 18., theme)))
+            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(10.)).child(text).when(!results.is_empty(), |this| this.child(div().flex().flex_col().ml(px(-8.)).children(results))))
             .child(self.fold_report(theme, cx))
+    }
+
+    /// 바뀐 파일과 통과한 명령을 한 줄씩. 누르면 그 코드나 태스크로 간다.
+    pub fn results(&self, report: &Report, theme: &Theme, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let hover = theme.sunken;
+        let line = |id: SharedString| div().id(id).flex().flex_none().items_center().gap(px(10.)).h(px(30.)).px(px(8.)).rounded(px(8.)).text_size(px(13.)).cursor_pointer().hover(move |style| style.bg(hover));
+        let files = self.changes.as_ref().map_or(&[][..], |changes| &changes.files);
+        // 한 줄만 남으면 줄이지 않고 그대로 보인다.
+        let shown = if files.len() > FILES_MAX + 1 { FILES_MAX } else { files.len() };
+        let mut lines = vec![];
+        for file in &files[..shown] {
+            let path = file.path.clone();
+            lines.push(
+                line(format!("changed/{path}").into())
+                    .child(icon(FILE, 15., 1.8, theme.faint))
+                    .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(path.clone()))
+                    .child(counts(file.added, file.removed, theme))
+                    .on_click(cx.listener(move |this, _, _, cx| this.code_of(None, Some(&path), cx))),
+            );
+        }
+        if shown < files.len() {
+            lines.push(line("changed".into()).child(icon(CODE, 15., 1.8, theme.faint)).child(div().text_color(theme.muted).child(say!("{n} more", n = files.len() - shown))).on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Code, cx))));
+        }
+        for check in &report.checks {
+            let id = check.id.clone();
+            lines.push(
+                line(format!("check/{id}").into())
+                    .child(state(Tone::Done, "done", CHECK, 15., theme))
+                    .child(div().min_w_0().truncate().text_color(theme.muted).child(check.title.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_to(&id, cx))),
+            );
+        }
+        lines
     }
 
     /// 보고를 한 줄로 접거나 다시 펼친다.
@@ -245,7 +283,7 @@ impl Desk {
                 .max_w(px(200.))
                 .pl(px(9.))
                 .pr(px(3.))
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .bg(theme.sunken)
                 .text_size(px(12.))
                 .child(div().min_w_0().truncate().child(detail.row.title.clone()))
@@ -261,7 +299,7 @@ impl Desk {
         let (files, clip) = (self.attached(key, theme, cx), self.clip(key, theme, cx));
         let empty = notes.is_none() && self.unsent_files(key).is_empty() && input.read(cx).text().trim().is_empty();
         let key = key.clone();
-        let send = primary("say", !empty, theme).size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
+        let send = primary("say", !empty, theme).rounded_full().size(px(30.)).min_w(px(30.)).px(px(0.)).child(icon(UP, 16., 2.2, if empty { theme.faint } else { theme.panel }));
         let line = div()
             .flex()
             .items_end()

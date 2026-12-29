@@ -9,7 +9,7 @@ use crate::{
     attach::accept_pastes,
     input::{Input, Submitted},
     keep::{Kept, REQUEST},
-    parts::{BOOK, CHECK, CHEVRON, FOLDER, PROJECT, SHIELD, button, check, choice, dropdown, floating, icon, logo, menu_item, menu_rule, primary},
+    parts::{BOOK, CHEVRON, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
     project::Next,
     scene::{Command, Folder, Model, Project, Skill, Started, Works},
     theme::Theme,
@@ -22,6 +22,7 @@ const SKILL_HINT: &str = word!("Say what kind of work it is for, and what agents
 #[derive(Clone, Copy, PartialEq)]
 enum Choosing {
     Project,
+    Folders,
     Agent,
     Skills,
 }
@@ -220,9 +221,9 @@ impl Desk {
         let picker = div()
             .relative()
             .child(
-                button("project", theme)
+                chip("project", theme)
                     .max_w(px(260.))
-                    .child(icon(PROJECT, 15., 2., theme.muted))
+                    .child(icon(PROJECT, 16., 1.8, theme.muted))
                     .child(div().min_w_0().truncate().child(project.map_or(say!("New project").into(), |project| project.name.clone())))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
                     .when(!open(Choosing::Project), |this| {
@@ -237,31 +238,29 @@ impl Desk {
             .when(open(Choosing::Project), |this| this.child(deferred(self.projects(works, project, theme, cx))));
         // 폴더가 하나뿐이면 고를 것이 없다.
         let folders = project.filter(|project| project.folders.len() > 1).map(|project| {
-            div().flex().flex_wrap().items_center().gap(px(6.)).pl(px(4.)).child(div().text_size(px(13.)).text_color(theme.muted).mr(px(2.)).child(say!("Works in"))).children(project.folders.iter().map(|folder| {
-                let on = !self.composer.without.contains(&folder.path);
-                let path = folder.path.clone();
-                button(SharedString::from(format!("in/{path}")), theme)
-                    .h(px(28.))
-                    .max_w(px(240.))
-                    .when(!on, |this| this.bg(gpui::transparent_black()).text_color(theme.faint).border_color(theme.line))
-                    .child(icon(if on { CHECK } else { FOLDER }, 13., 2.4, if on { theme.ink } else { theme.faint }))
-                    .child(div().min_w_0().truncate().child(folder.label.clone()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.composer.without.remove(&path) {
-                            this.composer.without.insert(path.clone());
-                        }
-                        cx.notify();
-                    }))
-            }))
+            let names = used.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
+            let label = if used.is_empty() { say!("Works in").to_string() } else { names };
+            div()
+                .relative()
+                .child(
+                    chip("folders", theme)
+                        .h(px(28.))
+                        .max_w(px(260.))
+                        .text_color(if used.is_empty() { theme.fail } else { theme.muted })
+                        .child(div().min_w_0().truncate().child(label))
+                        .child(icon(CHEVRON, 14., 2., theme.faint))
+                        .when(!open(Choosing::Folders), |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Folders, cx)))),
+                )
+                .when(open(Choosing::Folders), |this| this.child(deferred(self.folder_menu(project, theme, cx))))
         });
         let chosen = self.chosen_skills();
         let skills = div()
             .relative()
             .child(
-                button("choose-skills", theme)
+                chip("choose-skills", theme)
                     .max_w(px(220.))
-                    .when(!chosen.is_empty(), |this| this.border_color(theme.ink))
-                    .child(icon(BOOK, 15., 2., theme.muted))
+                    .when(!chosen.is_empty(), |this| this.font_weight(FontWeight::MEDIUM))
+                    .child(icon(BOOK, 16., 1.8, theme.muted))
                     .child(div().min_w_0().truncate().child(match &chosen[..] {
                         [] => say!("Skills").into(),
                         [one] => one.clone(),
@@ -282,9 +281,9 @@ impl Desk {
         let agents = div()
             .relative()
             .child(
-                button("agent", theme)
+                chip("agent", theme)
                     .max_w(px(260.))
-                    .children(doer.map(|one| logo(&one.logo, 15.)))
+                    .children(doer.map(|one| logo(&one.logo, 16.)))
                     .child(doer.map_or(say!("No agent").into(), |one| one.label.clone()))
                     .children(self.model().map(|model| div().min_w_0().truncate().text_color(theme.muted).child(model.label.clone())))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
@@ -293,6 +292,9 @@ impl Desk {
             .when(open(Choosing::Agent), |this| this.child(deferred(self.agent_menu(works, agent.as_ref(), theme, cx))));
         let start = primary("start", ready, theme)
             .when(ready, |this| this.on_click(cx.listener(|this, _, window, cx| this.start(window, cx))))
+            .h(px(34.))
+            .px(px(18.))
+            .rounded(px(12.))
             .child(if self.composer.sending { say!("Starting…") } else { say!("Start") });
         let teaching = self.composer.teaching;
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
@@ -306,41 +308,48 @@ impl Desk {
             });
             line().id(id).cursor_pointer().on_click(press).child(check(on, theme).mt(px(2.))).child(text)
         };
-        let options = (!teaching).then(|| {
-            let direct = (apart && !direct.is_empty()).then(|| {
-                let names = direct.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
-                let text = if direct.len() == 1 { say!("{folder} has no Git commits, so files there change right away.", folder = names) } else { say!("{folders} have no Git commits, so files there change right away.", folders = names) };
-                div().pl(px(29.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(text)
-            });
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .when(!copied.is_empty(), |this| this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |composer| composer.apart = !composer.apart)))
-                .children(direct)
-                .child(option("review", self.composer.review, say!("Show me the plan before starting"), |composer| composer.review = !composer.review))
+        let direct = (apart && !direct.is_empty()).then(|| {
+            let names = direct.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
+            let text = if direct.len() == 1 { say!("{folder} has no Git commits, so files there change right away.", folder = names) } else { say!("{folders} have no Git commits, so files there change right away.", folders = names) };
+            line().text_size(px(12.5)).text_color(theme.muted).child(text)
         });
+        let options = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(18.))
+            .gap_y(px(8.))
+            .min_h(px(28.))
+            .text_color(theme.muted)
+            .when(!teaching, |this| {
+                this.when(!copied.is_empty(), |this| {
+                    this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |composer| composer.apart = !composer.apart))
+                })
+                .child(option("review", self.composer.review, say!("Show me the plan before starting"), |composer| composer.review = !composer.review))
+            })
+            .child(div().flex_1())
+            .children(folders);
         div().id("composer").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
             div()
                 .flex()
                 .flex_col()
                 .w_full()
-                .max_w(px(680.))
+                .max_w(px(700.))
                 .my_auto()
                 .py(px(32.))
                 .gap(px(14.))
-                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { say!("What should the new skill teach?") } else { say!("What should get done?") }))
+                .child(div().px(px(4.)).text_size(px(26.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { say!("What should the new skill teach?") } else { say!("What should get done?") }))
                 .child(
                     self.catch(floating(theme), &REQUEST, theme, cx)
-                        .rounded(px(16.))
-                        .child(div().px(px(20.)).pt(px(16.)).pb(px(6.)).text_size(px(15.)).line_height(px(24.)).child(self.composer.input.clone()))
-                        .children(self.attached(&REQUEST, theme, cx).map(|files| files.px(px(20.)).pt(px(8.)).pb(px(4.))))
-                        .child(div().flex().flex_wrap().items_center().gap(px(8.)).p(px(12.)).child(self.clip(&REQUEST, theme, cx).size(px(32.)).rounded(px(8.)).border_1().border_color(theme.line_strong)).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).child(start)),
+                        .rounded(px(20.))
+                        .child(div().px(px(22.)).pt(px(20.)).pb(px(6.)).text_size(px(15.5)).line_height(px(26.)).child(self.composer.input.clone()))
+                        .children(self.attached(&REQUEST, theme, cx).map(|files| files.px(px(22.)).pt(px(8.)).pb(px(4.))))
+                        .child(div().flex().flex_wrap().items_center().gap(px(2.)).p(px(12.)).child(self.clip(&REQUEST, theme, cx).size(px(32.)).rounded(px(9.))).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).child(start)),
                 )
-                .children(folders)
                 .children(self.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
-                .children(options)
-                .child(line().text_color(theme.muted).child(div().flex_none().mt(px(2.)).child(icon(SHIELD, 15., 2., theme.muted))).child(div().flex_1().min_w_0().child(
+                .child(options)
+                .children(direct)
+                .child(line().text_size(px(12.5)).text_color(theme.faint).child(div().flex_1().min_w_0().child(
                     if teaching {
                         say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")
                     } else if apart {
@@ -358,6 +367,28 @@ impl Desk {
             this.composer.choosing = None;
             cx.notify();
         })
+    }
+
+    /// 이번 일에서 쓸 폴더. 여럿을 고르므로 눌러도 접히지 않는다.
+    fn folder_menu(&self, project: &Project, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        menu("folder-menu", theme)
+            .absolute()
+            .top(px(32.))
+            .right(px(0.))
+            .on_mouse_down_out(Self::closing(cx))
+            .child(div().px(px(10.)).pt(px(5.)).pb(px(3.)).text_size(px(12.)).text_color(theme.faint).child(say!("Works in")))
+            .children(project.folders.iter().map(|folder| {
+                let path = folder.path.clone();
+                menu_item(SharedString::from(format!("in/{path}")), theme)
+                    .child(check(!self.composer.without.contains(&path), theme))
+                    .child(div().flex_1().min_w_0().truncate().child(folder.label.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.composer.without.remove(&path) {
+                            this.composer.without.insert(path.clone());
+                        }
+                        cx.notify();
+                    }))
+            }))
     }
 
     fn projects(&self, works: &Works, chosen: Option<&Project>, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {

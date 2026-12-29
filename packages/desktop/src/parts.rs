@@ -61,7 +61,6 @@ pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
 pub const UP: &str = "M12 19V5M6 11l6-6 6 6";
 pub const STOP: &str = "M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z";
 pub const BOOK: &str = "M12 6.5C10.3 5.2 7.8 4.5 4 4.5v13c3.8 0 6.3.7 8 2 1.7-1.3 4.2-2 8-2v-13c-3.8 0-6.3.7-8 2zM12 6.5v13";
-pub const SHIELD: &str = "M12 3l7 2.6v6c0 4.4-2.9 7.7-7 9.4-4.1-1.7-7-5-7-9.4v-6z";
 pub const TALK: &str = "M5.6 4.5h12.8c1.3 0 2.3 1 2.3 2.3v7.4c0 1.3-1 2.3-2.3 2.3H11l-4.5 3.8v-3.8h-.9c-1.3 0-2.3-1-2.3-2.3V6.8c0-1.3 1-2.3 2.3-2.3z";
 
 /// 실행하는 쪽의 로고. 같은 그림을 매번 다시 풀지 않게 한 번 만든 것을 둔다.
@@ -90,18 +89,40 @@ pub fn mark(mark: &Mark, size: f32, theme: &Theme) -> AnyElement {
     }
 }
 
-/// 상태 그림: 동그라미 안에 그 상태의 아이콘. 일하는 중이면 돌고, 아직 하지 않은 작업은 점선이다.
+/// 상태 그림. 끝난 것은 체크만, 아직 차례가 아닌 것은 옅은 동그라미만 그린다. 꽉 찬 동그라미는 사용자가 볼 것(물음과 실패)뿐이다.
 /// 도는 그림은 화면을 다시 그리지 않고 움직인다.
 pub fn state(tone: Tone, look: &str, path: &str, size: f32, theme: &Theme) -> gpui::Svg {
-    let color = if matches!(look, "cached" | "skipped") { theme.faint } else { theme.tone(tone) };
+    let color = match look {
+        "cached" | "skipped" => theme.faint,
+        "pending" | "blocked" => theme.edge,
+        _ => theme.tone(tone),
+    };
+    let inside = |shape: &str| format!(r#"{shape}<path transform="translate(3.6 3.6) scale(.7)" stroke-width="2.6" d="{path}"/>"#);
+    let ring = r#"<circle cx="12" cy="12" r="8.5"/>"#;
     match look {
-        "working" => drawing(r#"<circle cx="12" cy="12" r="9.3" opacity=".28"/><path d="M12 2.7a9.3 9.3 0 0 1 9.3 9.3"/><circle cx="12" cy="12" r="2.4" fill="black" stroke="none"/>"#, size, 2.2, color)
+        "done" => drawing(&format!(r#"<path d="{path}"/>"#), size, 2.4, color),
+        "working" => drawing(r#"<circle cx="12" cy="12" r="8.5" opacity=".22"/><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/>"#, size, 2.4, color)
             .with_timed_transformation(
                 TimedTransformation::rotation(Duration::from_millis(1600), Transformation::default()).to(Transformation::rotate(percentage(1.))).with_max_fps(30.),
             ),
-        "pending" => drawing(r#"<circle cx="12" cy="12" r="9.3" stroke-dasharray="3.3 3.19"/>"#, size, 2.2, color),
-        _ => drawing(&format!(r#"<circle cx="12" cy="12" r="9.3"/><path transform="translate(3.36 3.36) scale(.72)" stroke-width="3" d="{path}"/>"#), size, 2.2, color),
+        "pending" => drawing(r#"<circle cx="12" cy="12" r="7.5"/>"#, size, 1.8, color),
+        // 그림은 한 가지 색이라, 안의 글자는 동그라미에서 파낸다.
+        _ if loud(tone) => drawing(
+            &format!(r#"<mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><circle cx="12" cy="12" r="9.5" fill="white" stroke="none"/><path transform="translate(3 3) scale(.75)" stroke="black" stroke-width="3.2" d="{path}"/></mask><circle cx="12" cy="12" r="9.5" fill="black" stroke="none" mask="url(#cut)"/>"#),
+            size,
+            2.,
+            color,
+        ),
+        _ => drawing(&inside(ring), size, 1.8, color),
     }
+}
+
+/// 여럿 가운데 얼마나 끝났는지(share, 0~1)를 채운 고리.
+pub fn progress(share: f32, size: f32, theme: &Theme) -> gpui::Svg {
+    let around = 2. * std::f32::consts::PI * 8.5;
+    // 하나도 끝나지 않았어도 시작했다는 것은 보인다.
+    let filled = around * share.clamp(0.06, 1.);
+    drawing(&format!(r#"<circle cx="12" cy="12" r="8.5" opacity=".22"/><circle cx="12" cy="12" r="8.5" transform="rotate(-90 12 12)" stroke-dasharray="{filled:.1} {around:.1}"/>"#), size, 2.6, theme.work)
 }
 
 pub fn status(row: &Row, size: f32, theme: &Theme) -> gpui::Svg {
@@ -174,7 +195,7 @@ pub fn button(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
         .h(u(32.))
         .min_w(u(32.))
         .px(u(12.))
-        .rounded(u(8.))
+        .rounded(u(9.))
         .border_1()
         .border_color(theme.line_strong)
         .bg(theme.panel)
@@ -249,18 +270,38 @@ pub fn menu_rule(theme: &Theme) -> Div {
 
 /// 테두리 없이 그림만 있는 단추.
 pub fn plain(id: impl Into<ElementId>, path: &str, theme: &Theme) -> Stateful<Div> {
-    let hover = mix(theme.ink, 0.07, theme.panel);
-    div().id(id).flex().flex_none().items_center().justify_center().size(u(28.)).rounded(u(7.)).cursor_pointer().hover(move |style| style.bg(hover)).child(icon(path, 16., 2., theme.muted))
+    sign(id, path, 16., theme.muted, theme)
+}
+
+/// 그림의 크기와 색을 고른 plain. 어느 바탕에 놓아도 되게, 올려놓으면 비치는 색을 깐다.
+pub fn sign(id: impl Into<ElementId>, path: &str, size: f32, color: Rgba, theme: &Theme) -> Stateful<Div> {
+    let hover = Rgba { a: 0.07, ..theme.ink };
+    div().id(id).flex().flex_none().items_center().justify_center().size(u(28.)).rounded(u(7.)).cursor_pointer().hover(move |style| style.bg(hover)).child(icon(path, size, 2., color))
+}
+
+/// 고른 것을 보이고 누르면 목록을 펼치는, 테두리 없는 단추.
+pub fn chip(id: impl Into<ElementId>, theme: &Theme) -> Stateful<Div> {
+    let hover = Rgba { a: 0.06, ..theme.ink };
+    div().id(id).flex().flex_none().items_center().gap(px(6.)).h(px(32.)).px(px(9.)).rounded(px(9.)).text_size(px(13.)).whitespace_nowrap().cursor_pointer().hover(move |style| style.bg(hover))
 }
 
 /// 그래프 위에 떠 있는 판.
 pub fn floating(theme: &Theme) -> Div {
-    div().bg(theme.panel).border_1().border_color(theme.line_strong).rounded(u(14.)).shadow(lifted())
+    div().bg(theme.panel).border_1().border_color(theme.line).rounded(u(18.)).shadow(lifted())
+}
+
+fn shadow(y: f32, blur: f32, alpha: f32) -> BoxShadow {
+    BoxShadow { color: hsla(0.64, 0.13, 0.09, alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }
 }
 
 pub fn lifted() -> Vec<BoxShadow> {
-    let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow { color: hsla(0.64, 0.13, 0.09, alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false };
-    vec![shadow(1., 2., 0.05), shadow(8., 24., 0.07)]
+    vec![shadow(1., 2., 0.05), shadow(8., 24., 0.08)]
+}
+
+/// 바탕에 놓인 카드의 그림자. 떠 있는 것보다 옅다. high: 지금 볼 것이 있는 카드
+pub fn resting(high: bool) -> Vec<BoxShadow> {
+    // 가까이 놓인 카드끼리 그림자가 겹쳐도 바탕이 지저분해지지 않을 만큼만.
+    if high { vec![shadow(1., 2., 0.05), shadow(4., 10., 0.045)] } else { vec![shadow(1., 2., 0.04)] }
 }
 
 /// 서식 있는 글. id는 고른 곳과 누른 링크를 찾는 이름이라 화면에서 하나뿐이어야 한다.

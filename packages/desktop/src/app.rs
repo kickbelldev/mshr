@@ -471,15 +471,14 @@ impl Desk {
     }
 
     fn header(&self, scene: &Scene, width: f32, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let small = || div().flex_none().text_size(px(12.)).text_color(theme.muted);
         let away = self.tab_of(scene) != Tab::Map;
         // 답할 카드가 화면 밖에 있으면 그리로 가는 길을 둔다.
         let on_card = |map: &Map, ask: &Ask| map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key));
         let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| away || self.out_of_sight(map, ask)).map(|ask| ask.id.clone().filter(|_| on_card(map, ask))));
-        // 좁은 창에서 다른 단추까지 있으면 제목이 보이지 않으므로 급한 것만 남긴다.
-        let crowded = width < 800. && (hidden.is_some() || scene.request.as_ref().is_some_and(|request| request.take.is_some()));
+        // 좁은 창에서는 얼마나 끝났는지가 먼저라, 나머지 수는 급한 것만 남긴다.
+        let crowded = width < 900.;
         let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
-            small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
+            div().flex().flex_none().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
         });
         let working = scene.request.as_ref().is_some_and(|request| request.working);
         div()
@@ -487,30 +486,27 @@ impl Desk {
             .flex_none()
             .items_center()
             .gap(px(10.))
-            .h(px(56.))
+            .h(px(works::TOP))
             .pl(px(24.))
             .pr(px(16.))
+            .child(div().min_w(px(60.)).truncate().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
+            // 제목이 먼저다. 나머지는 남는 자리에만 보인다.
             .child(
                 div()
                     .flex()
                     .flex_1()
-                    .flex_col()
+                    .items_center()
+                    .gap(px(10.))
                     .min_w_0()
-                    .child(div().min_w_0().truncate().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(10.))
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(theme.muted)
-                            .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx)))
-                            .child(div().min_w_0().truncate().child(scene.caption.clone()))
-                            .children(scene.request.iter().flat_map(|request| &request.pulls).map(|pull| self.pull_link(pull, theme))),
-                    ),
+                    .overflow_hidden()
+                    .text_size(px(12.5))
+                    .text_color(theme.faint)
+                    .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx)))
+                    .child(div().min_w_0().truncate().child(scene.caption.clone()))
+                    .children(stats)
+                    .children(scene.request.iter().flat_map(|request| &request.pulls).map(|pull| self.pull_link(pull, theme))),
             )
             .children(self.tabs(scene, theme, cx))
-            .child(div().flex().flex_1().items_center().justify_end().gap(px(10.))
             .children(hidden.map(|id| {
                 button("answer", theme)
                     .border_color(theme.tone(Tone::User))
@@ -522,12 +518,11 @@ impl Desk {
                         cx.notify();
                     }))
             }))
-            .child(div().flex().flex_none().gap(px(12.)).children(stats))
             .children(self.open_button(theme, cx))
             .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
             .when(working, |this| {
                 this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
-            }))
+            })
     }
 
     /// 마지막 답의 결과. 아래쪽 칸 위에 잠깐 뜬다.

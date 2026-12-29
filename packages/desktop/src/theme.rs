@@ -19,6 +19,10 @@ pub struct Theme {
     pub line: Rgba,
     pub line_strong: Rgba,
     pub edge: Rgba,
+    /// 지도에서 태스크를 잇는 선
+    pub wire: Rgba,
+    /// 색이 옅게 깔린 바탕은 어두울 때 더 짙어야 보인다.
+    pub dark: bool,
     ok: Rgba,
     pub fail: Rgba,
     pub work: Rgba,
@@ -53,6 +57,8 @@ impl Theme {
                 line: rgb(0x292a2f),
                 line_strong: rgb(0x3d3e46),
                 edge: rgb(0x5b5d66),
+                wire: rgb(0x44464e),
+                dark: true,
                 ok: rgb(0x5cc48d),
                 fail: rgb(0xff7a80),
                 work: rgb(0x7fb0ff),
@@ -74,6 +80,8 @@ impl Theme {
                 line: rgb(0xe6e6ea),
                 line_strong: rgb(0xcfcfd6),
                 edge: rgb(0xa9abb3),
+                wire: rgb(0xc2c4cc),
+                dark: false,
                 ok: rgb(0x1f7a4d),
                 fail: rgb(0xc8283c),
                 work: rgb(0x2461c4),
@@ -99,6 +107,16 @@ impl Theme {
         }
     }
 
+    /// 바탕(base)에 옅게 깔아 고른 것이나 아직 차례가 아닌 것을 나타낸다. t는 밝을 때의 짙기.
+    pub fn tint(&self, t: f32, base: Rgba) -> Rgba {
+        mix(self.ink, if self.dark { t * 1.4 } else { t }, base)
+    }
+
+    /// 상태의 색을 띤 카드의 테두리. 꽉 찬 색은 상태 그림에만 쓴다.
+    pub fn rim(&self, tone: Tone) -> Rgba {
+        mix(self.tone(tone), if self.dark { 0.42 } else { 0.34 }, self.panel)
+    }
+
     /// 고른 글의 바탕.
     pub fn picked(&self) -> Rgba {
         Rgba { a: 0.22, ..self.work }
@@ -107,8 +125,8 @@ impl Theme {
     /// 바뀐 곳의 바탕.
     pub fn change(&self, kind: PartKind) -> Rgba {
         match kind {
-            PartKind::Changed => mix(self.work, 0.11, self.panel),
-            PartKind::Added => mix(self.ok, 0.12, self.panel),
+            PartKind::Changed => mix(self.work, if self.dark { 0.16 } else { 0.08 }, self.panel),
+            PartKind::Added => mix(self.ok, if self.dark { 0.14 } else { 0.065 }, self.panel),
             PartKind::Removed => mix(self.ink, 0.07, self.panel),
             PartKind::Same => self.panel,
             PartKind::Fold => self.sunken,

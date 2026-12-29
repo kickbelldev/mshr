@@ -1,11 +1,11 @@
 //! 왼쪽 칸: 새 요청 단추와, 프로젝트마다의 작업 목록. 무엇이 어디에 속하고 어떤 상태인지는 다리(bridge/works.ts)가 정한다.
 
-use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point, prelude::*, px};
+use gpui::{Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
-    parts::{ARCHIVE, BOOK, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, TRASH, button, choice, icon, menu, menu_item, menu_rule, over, plain, sheet, state},
+    parts::{ARCHIVE, BOOK, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, TRASH, button, choice, icon, menu, menu_item, menu_rule, over, plain, progress, sheet, sign, state},
     project::Next,
     scene::{Archive, Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
     theme::{Theme, mix},
@@ -35,7 +35,9 @@ pub struct Renaming {
 /// macOS의 창 단추가 놓이는 폭
 const LIGHTS: f32 = if cfg!(target_os = "macos") { 72. } else { 0. };
 
-pub const WIDTH: f32 = 296.;
+pub const WIDTH: f32 = 272.;
+/// 목록과 작업의 맨 윗줄. 창 단추(main.rs의 traffic_light_position)가 그 가운데에 온다.
+pub const TOP: f32 = 52.;
 
 impl Desk {
     pub fn sidebar(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -49,11 +51,11 @@ impl Desk {
             .h(px(32.))
             .px(px(10.))
             .rounded(px(8.))
-            .text_size(px(13.))
-            .text_color(theme.muted)
+            .text_size(px(12.5))
+            .text_color(theme.faint)
             .cursor_pointer()
             .hover(move |style| style.bg(hover))
-            .child(icon(PLUS, 14., 2., theme.muted))
+            .child(icon(PLUS, 14., 2., theme.faint))
             .child(say!("New project"))
             .on_click(cx.listener(|this, _, window, cx| this.new_project(vec![], Next::Compose, window, cx)));
         div()
@@ -62,12 +64,10 @@ impl Desk {
             .flex_none()
             .w(px(WIDTH))
             .h_full()
-            .border_r_1()
-            .border_color(theme.line)
             .bg(theme.side)
             .child(
                 // 투명한 제목 줄 위에 그리므로 macOS의 창 단추 자리인 왼쪽을 비운다.
-                div().flex().flex_none().items_center().justify_end().gap(px(6.)).h(px(56.)).px(px(12.)).map(|this| match &self.finding {
+                div().flex().flex_none().items_center().justify_end().gap(px(4.)).h(px(TOP)).px(px(10.)).map(|this| match &self.finding {
                     Some(finding) => this.child(
                         div()
                             .flex()
@@ -80,7 +80,7 @@ impl Desk {
                             .pr(px(4.))
                             .rounded(px(8.))
                             .border_1()
-                            .border_color(theme.ink)
+                            .border_color(theme.line_strong)
                             .bg(theme.panel)
                             .text_size(px(13.))
                             .child(icon(SEARCH, 15., 2., theme.muted))
@@ -90,17 +90,16 @@ impl Desk {
                     None => this
                         .when(self.listed, |this| this.child(plain("find", SEARCH, theme).tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
                         .child(
-                            button("new", theme)
-                                .when(self.composing() && !self.shelf.open, |this| this.border_color(theme.ink))
-                                .child(icon(PLUS, 15., 2.2, theme.ink))
-                                .child(say!("New"))
+                            sign("new", PLUS, 17., theme.ink, theme)
+                                .when(self.composing() && !self.shelf.open, |this| this.bg(theme.tint(0.09, theme.side)))
+                                .tooltip(|_, cx| Hint::view(say!("New"), cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
                         ),
                 }),
             )
             .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().when(self.finding.is_some() && groups.is_empty(), |this| this.child(div().p(px(10.)).text_size(px(13.)).text_color(theme.muted).child(say!("No matches")))).children(groups).when(self.listed && self.finding.is_none(), |this| this.child(another)))
             .child(
-                div().flex_none().p(px(8.)).border_t_1().border_color(theme.line).child(
+                div().flex_none().p(px(8.)).child(
                     div()
                         .id("skills")
                         .flex()
@@ -110,14 +109,13 @@ impl Desk {
                         .h(px(34.))
                         .rounded(px(9.))
                         .text_size(px(13.))
-                        .font_weight(FontWeight::MEDIUM)
                         .cursor_pointer()
-                        .map(|this| if self.shelf.open { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
+                        .map(|this| if self.shelf.open { this.bg(theme.tint(0.075, theme.side)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
                         .child(icon(BOOK, 16., 2., theme.muted))
                         .child(div().flex_1().child(say!("Skills")))
                         // 읽어 달라는 초안은 사용자가 답할 것이다.
                         .child(match works.shelf.drafts.len() {
-                            0 => div().font_weight(FontWeight::NORMAL).text_color(theme.muted).child(works.shelf.count().to_string()),
+                            0 => div().font_weight(FontWeight::NORMAL).text_size(px(12.)).text_color(theme.faint).child(works.shelf.count().to_string()),
                             n => div().text_color(theme.tone_text(Tone::User)).child(say!("{n} to read", n = n)),
                         })
                         .on_click(cx.listener(|this, _, window, cx| this.open_shelf(window, cx))),
@@ -128,7 +126,7 @@ impl Desk {
     fn group(&self, group: &Group, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let title = div().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(group.title.clone());
         let project = works.projects.iter().find(|project| group.kind == GroupKind::Project && project.id == group.id).cloned();
-        let head = div().flex().items_center().gap(px(6.)).h(px(28.)).pl(px(10.)).pr(px(4.)).text_color(theme.muted);
+        let head = div().flex().items_center().gap(px(6.)).h(px(28.)).pl(px(10.)).pr(px(4.)).text_color(theme.faint);
         let head = match project {
             Some(project) => {
                 let id = project.id.clone();
@@ -139,13 +137,12 @@ impl Desk {
                 )
                 .child(div().flex_1())
                 .child(
-                    plain(SharedString::from(format!("give/{id}")), PLUS, theme)
+                    sign(SharedString::from(format!("give/{id}")), PLUS, 15., theme.faint, theme)
                         .size(px(24.))
                         .tooltip(|_, cx| Hint::view(say!("New request in this project"), cx))
                         .on_click(cx.listener(move |this, _, window, cx| this.compose_in(id.clone(), window, cx))),
                 )
             }
-            None if group.kind == GroupKind::You => head.text_color(theme.tone_text(Tone::User)).child(title).child(div().text_size(px(12.)).child(group.works.len().to_string())),
             None => head.child(title),
         };
         let more = (group.more > 0 || group.wide).then(|| {
@@ -169,7 +166,7 @@ impl Desk {
             .flex_col()
             .gap(px(2.))
             .child(head)
-            .children(group.works.iter().map(|work| self.work(work, works, theme, cx)))
+            .children(group.works.iter().map(|work| self.work(work, works, group.kind != GroupKind::Project, theme, cx)))
             .when(empty, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child(say!("Nothing here yet"))))
             .children(more)
             .children(group.archive.as_ref().map(|archive| self.archive(&group.id, archive, works, theme, cx)))
@@ -199,7 +196,7 @@ impl Desk {
                     .child(icon(if archive.open { CHEVRON } else { NEXT }, 14., 2., theme.faint))
                     .on_click(cx.listener(move |this, _, _, _| this.send(send.clone())))
             });
-        div().flex().flex_col().gap(px(2.)).child(head).children(archive.works.iter().map(|work| self.work(work, works, theme, cx)))
+        div().flex().flex_col().gap(px(2.)).child(head).children(archive.works.iter().map(|work| self.work(work, works, false, theme, cx)))
     }
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -369,15 +366,13 @@ impl Desk {
         div()
             .id("home")
             .flex()
-            .flex_none()
+            .min_w_0()
             .items_center()
             .gap(px(5.))
             .max_w(px(220.))
-            .text_size(px(12.))
-            .text_color(theme.muted)
             .cursor_pointer()
             .hover(move |style| style.text_color(hover))
-            .child(icon(if home.id.is_some() { PROJECT } else { FOLDER }, 14., 2., theme.muted))
+            .child(icon(if home.id.is_some() { PROJECT } else { FOLDER }, 14., 1.8, theme.faint))
             .child(div().min_w_0().truncate().child(home.name.clone()))
             // 목록이 열려 있으면 설명이 그 위를 덮으므로 띄우지 않는다.
             .when(self.menu.is_none(), |this| this.tooltip(|_, cx| Hint::view(say!("Move to another project"), cx)))
@@ -418,7 +413,8 @@ impl Desk {
         cx.notify();
     }
 
-    fn work(&self, work: &Work, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// placed: 묶음의 제목이 프로젝트의 이름이 아니라서, 올려놓으면 어디의 일인지 알린다.
+    fn work(&self, work: &Work, works: &Works, placed: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let here = work.key == works.at && self.on_work();
         let key = work.key.clone();
         let of = work.clone();
@@ -430,35 +426,27 @@ impl Desk {
             }
         };
         let (hover, press) = (mix(theme.ink, 0.04, theme.side), mix(theme.ink, 0.1, theme.side));
-        let small = || div().text_size(px(12.)).line_height(px(17.)).text_color(theme.faint);
-        let place = |on: bool| (on && !work.place.is_empty()).then(|| small().flex_none().max_w(px(110.)).truncate().child(work.place.clone()));
-        // 끝난 일은 다 끝난 막대뿐이라 그리지 않는다.
-        let track = (work.tone != Tone::Done && !(work.track.is_empty() && work.place.is_empty())).then(|| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .min_h(px(18.))
-                .pt(px(5.))
-                .child(track(&work.track, theme))
-                .children(place(true))
-        });
+        let place = Some(work.place.clone()).filter(|place| placed && !place.is_empty() && self.menu.is_none());
+        let picture = match work.share.filter(|_| &*work.look == "working") {
+            Some(share) => progress(share, 16., theme),
+            None => state(work.tone, &work.look, &work.icon, 16., theme),
+        };
         div()
             .id(work.key.clone())
             .group("work")
             .flex()
             .gap(px(10.))
-            .p(px(10.))
+            .px(px(10.))
+            .py(px(8.))
             .rounded(px(9.))
-            .border_1()
-            .border_color(if here { theme.line.into() } else { gpui::transparent_black() })
             .cursor_pointer()
-            .map(|this| if here { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
+            .map(|this| if here { this.bg(theme.tint(0.075, theme.side)) } else { this.hover(move |style| style.bg(hover)) })
+            .when_some(place, |this, place| this.tooltip(move |_, cx| Hint::view(place.clone(), cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(open_menu.clone()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_work(&key, window, cx);
             }))
-            .child(div().flex_none().pt(px(2.)).child(state(work.tone, &work.look, &work.icon, 16., theme)))
+            .child(div().flex_none().pt(px(2.)).child(picture))
             .child(
                 div()
                     .flex()
@@ -473,14 +461,14 @@ impl Desk {
                             .gap(px(8.))
                             .child(match self.renaming.as_ref().filter(|renaming| renaming.key == work.key) {
                                 Some(renaming) => div().flex_1().min_w_0().text_size(px(13.)).border_b_1().border_color(theme.ink).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(renaming.input.clone()),
-                                None => div().flex_1().min_w_0().truncate().text_size(px(13.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).when(work.archived, |this| this.text_color(theme.muted)).child(work.title.clone()),
+                                None => div().flex_1().min_w_0().truncate().text_size(px(13.)).line_height(px(19.)).font_weight(if here { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).when(work.archived, |this| this.text_color(theme.muted)).child(work.title.clone()),
                             })
                             .child(
                                 // 올려놓으면 시각 자리에 할 일을 펴는 단추가 나온다.
                                 div()
                                     .relative()
                                     .flex_none()
-                                    .child(small().group_hover("work", |style| style.opacity(0.)).child(work.when.clone()))
+                                    .child(div().text_size(px(11.5)).line_height(px(17.)).text_color(theme.faint).group_hover("work", |style| style.opacity(0.)).child(work.when.clone()))
                                     .child(
                                         div()
                                             .id("more")
@@ -499,35 +487,7 @@ impl Desk {
                                     ),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .child(small().flex_1().min_w_0().truncate().text_color(if matches!(work.tone, Tone::User | Tone::Failed) { theme.tone_text(work.tone) } else { theme.muted }).child(work.detail.clone()))
-                            .children(place(work.tone == Tone::Done)),
-                    )
-                    .children(track),
+                    .child(div().truncate().text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(work.detail.clone())),
             )
     }
-}
-
-/// 단계마다 세로로 쌓은 막대. 왼쪽부터 어디까지 갔는지 보인다.
-fn track(stages: &[Vec<Tone>], theme: &Theme) -> AnyElement {
-    let color = |tone: Tone| if matches!(tone, Tone::Pending | Tone::Removed) { theme.line_strong } else { theme.tone(tone) };
-    div()
-        .flex()
-        .flex_1()
-        .items_center()
-        .min_w_0()
-        .gap(px(4.))
-        .children(stages.iter().map(|stage| {
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .max_w(px(20.))
-                .gap(px(3.))
-                .children(stage.iter().map(|tone| div().h(px(4.)).rounded(px(2.)).bg(color(*tone))))
-        }))
-        .into_any_element()
 }

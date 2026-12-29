@@ -26,7 +26,7 @@ const lead = (extra: Partial<LeadHere> = {}): LeadHere => ({
   talk: [{ mine: true, text: "검색을 고쳐 줘" }], ...extra,
 } as LeadHere);
 const at = { cwd: "/work/shop", live: true };
-const cards = (scene: Scene) => Object.fromEntries(scene.map!.cells.flatMap((c) => (c.item ? [[c.item.id, { ...c.item, ask: c.ask, width: c.width, height: c.height }]] : [])));
+const cards = (scene: Scene) => Object.fromEntries(scene.map!.cells.flatMap((c) => (c.item ? [[c.item.id, { ...c.item, ask: c.ask, big: c.big, width: c.width, height: c.height }]] : [])));
 
 const working = [
   node("살피기", "done", { summary: "이름만 찾습니다.\n설명은 찾지 않습니다." }), node("색인", "working", { needs: ["살피기"] }), node("화면", "working", { needs: ["살피기"] }),
@@ -37,8 +37,18 @@ describe("sceneOf", () => {
   it("says on each card what matters in that state", () => {
     const scene = sceneOf(map(working), at, look(), lead({ said: "**계속** 하고 있습니다." }), { id: "p1", name: "가게" });
     expect(scene).toMatchObject({ title: "검색 고치기", home: { id: "p1", name: "가게" }, caption: "1 / 4 completed", request: { line: "계속 하고 있습니다.", action: "stop" } });
-    expect(cards(scene)).toMatchObject({ 살피기: { about: "이름만 찾습니다." }, 색인: { about: "8.0s" }, 테스트: { about: "pnpm test", ask: undefined } });
+    expect(cards(scene)).toMatchObject({ 살피기: { big: undefined }, 색인: { big: true, about: "8.0s" }, 테스트: { big: undefined, ask: undefined } });
     expect(scene.map!.edges.map((e) => e.tone).sort()).toEqual(["live", "live", "next", "next"]);
+  });
+
+  it("gives room only to what runs or failed, and more when the title or the reason is long", () => {
+    const long = "아주 긴 이름의 태스크라서 한 줄에 다 들어가지 않는 것";
+    const height = (n: MapNode, extra: Partial<LeadHere> = {}) => Object.values(cards(sceneOf(map([n]), at, look(), lead(extra))))[0]!.height;
+    const [done, todo, runs, failed] = [node("가", "done"), node("가", "pending"), node("가", "working"), node("가", "failed", { summary: "짧다" })].map((n) => height(n));
+    expect([done, done! < runs!, failed]).toEqual([todo, true, runs]);
+    expect(height(node("가", "failed", { summary: long }))).toBeGreaterThan(failed!);
+    expect(height(node(long, "done"))).toBeGreaterThan(done!);
+    expect(height(node("가", "pending"), { halt: "review", state: "done" })).toBe(todo);
   });
 
   it("opens the card that asks the user, at the height the app measured", () => {

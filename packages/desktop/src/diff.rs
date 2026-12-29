@@ -20,7 +20,7 @@ use gpui::{
 
 use crate::{
     app::{Desk, Hint},
-    code::{counts, how},
+    code::{PANEL, counts, how},
     parts::{CHEVRON, FOLDER, NEXT, icon, plain},
     notes::{Note, ROOM, text_of},
     pick::{pull, word_at},
@@ -28,7 +28,7 @@ use crate::{
     theme::{MONO, Theme},
 };
 
-const ROW: f32 = 20.;
+const ROW: f32 = 21.;
 const TEXT: f32 = 12.;
 /// 줄 번호 칸, 두 쪽 사이의 띠, 오른쪽 끝의 눈금
 const NUMBERS: f32 = 46.;
@@ -39,7 +39,7 @@ const PAD: f32 = 12.;
 const HEAD: f32 = 2.;
 const NOTE: f32 = 2.;
 const FOLD: f32 = 1.4;
-const TAIL: f32 = 0.6;
+const TAIL: f32 = 0.8;
 /// 양쪽이 마주 보는 높이. 위에서부터 화면의 이만큼.
 const BEAM: f32 = 1. / 3.;
 
@@ -891,7 +891,11 @@ impl Desk {
         let heads = leaves.iter().zip(look.files(changes)).filter(|(leaf, _)| leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
             // 보고 있는 파일의 머리는 위에 붙어 있다가, 파일이 끝나면 함께 밀려 올라간다.
             let y = (leaf.at - scrolled).max(0.).min(leaf.end() - HEAD - scrolled);
-            self.head(file, leaf.shut, look.others(changes, file), theme, cx).absolute().top(px(y * ROW)).left_0().right(px(MARKS))
+            let line = |this: Stateful<Div>| this.border_color(theme.line);
+            self.head(file, leaf.shut, look.others(changes, file), theme, cx)
+                .map(|this| if y > 0. { line(this).border_t_1() } else { this.rounded_t(px(PANEL)) })
+                .when(scrolled > leaf.at, |this| line(this).border_b_1())
+                .absolute().top(px(y * ROW)).left_0().right(px(MARKS))
         }).collect::<Vec<_>>();
         let notes = leaves.iter().filter(|leaf| leaf.end() > scrolled && leaf.at < scrolled + tall).filter_map(|leaf| {
             let note = leaf.note.clone()?;
@@ -1083,10 +1087,7 @@ impl Desk {
             .h(px(HEAD * ROW))
             .pl(px(12.))
             .pr(px(10.))
-            .bg(theme.bg)
-            .border_t_1()
-            .border_b_1()
-            .border_color(theme.line)
+            .bg(theme.panel)
             .cursor_pointer()
             .child(icon(if shut { NEXT } else { CHEVRON }, 14., 2., theme.faint))
             .children(how(file.how, theme))
@@ -1094,10 +1095,9 @@ impl Desk {
                 div()
                     .flex()
                     .min_w_0()
-                    .font_family(MONO)
-                    .text_size(px(12.))
+                    .text_size(px(13.))
                     .children(dir)
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())),
+                    .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())),
             )
             .children(file.from.clone().map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(say!("was {name}", name = from))))
             .children(others.map(|others| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(others)))

@@ -46,7 +46,7 @@ interface Row {
   tone: Phase; look: string; icon: string;
   mark: Mark; by?: string; note: string;
 }
-/** about: 카드의 둘째 줄. 도는 중이면 걸린 시간, 끝났으면 결과, 아직이면 할 일. */
+/** about: 큰 카드의 둘째 줄. 도는 중이면 걸린 시간, 실패했으면 까닭. */
 interface Item extends Row { about: string; selected: boolean; dim: boolean; fresh: boolean }
 interface Table {
   id: string; name: string; labeled: boolean; count: number; fresh: boolean;
@@ -117,7 +117,8 @@ export interface Scene {
     width: number; height: number; direction: Direction;
     /** live: 도는 작업으로 간다. next: 아직 하지 않은 작업으로 간다. hot, dim: 고른 작업과 이어졌는지. */
     edges: { d: string; tone: "plain" | "live" | "next" | "hot" | "dim" }[];
-    cells: { x: number; y: number; width: number; height: number; item?: Item; table?: Table; ask?: string }[];
+    /** big: 지금 볼 것이 있는 카드. 제목 아래에 무엇을 하는지, 왜 실패했는지까지 보인다. 나머지는 제목 한 줄이다. */
+    cells: { x: number; y: number; width: number; height: number; big?: true; item?: Item; table?: Table; ask?: string }[];
     /** 아직 시작하지 않은 계획 */
     draft: boolean;
     /** 사용자가 답할 것. 카드에 자리가 있으면 그 칸(cells의 ask)에, 없으면 아래쪽에 보인다. */
@@ -211,30 +212,37 @@ function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
 }
 
 const CARD_W = 204;
-/** 카드에서 제목이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.rs의 card). */
-const CARD_TITLE_W = CARD_W - 78;
+/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.rs의 card). */
+const SMALL = { height: 38, line: 17, title: CARD_W - 77 };
+const BIG = { height: 62, line: 18, title: CARD_W - 82, about: CARD_W - 57, aboutLine: 17 };
 const ASK_W = 320;
 /** 재기 전의 어림. 한 번 그리면 잰 높이로 바뀐다. */
 const ASK_H = 280;
 
-/** 칸의 크기. 물음이 있는 카드는 그 자리에서 답할 수 있게 펼친다. 표는 지도 화면과 같다. */
-function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => string | undefined): Cell & { ask?: string } {
+/** 끝났거나 아직 차례가 아니면 볼 것이 제목뿐이다. */
+const BRIEF: Phase[] = ["done", "pending", "blocked", "queued", "removed"];
+
+/**
+ * 칸의 크기. 물음이 있는 카드는 그 자리에서 답할 수 있게 펼치고, 도는 것과 실패한 것은 크게, 나머지는 한 줄로 둔다.
+ * 표는 지도 화면과 같다.
+ */
+function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => string | undefined, draft: boolean, now: number): Cell & { ask?: string; big?: true } {
   const cell = sizeUnit(unit, !!look.unfolded[unit.id], keep);
   if (unit.rows.length > 1) return cell;
-  const n = unit.rows[0]![0]!;
+  const n: Task = unit.rows[0]![0]!;
   const ask = askOf(n);
   if (ask) return { ...cell, ask, width: ASK_W, height: look.heights[ask] ?? ASK_H };
-  return { ...cell, width: CARD_W, height: textWidth(n.title ?? n.id, 13) > CARD_TITLE_W ? 71 : 54 };
+  const title = textWidth(n.title ?? n.id, 13);
+  if (draft || (!n.asking && BRIEF.includes(phaseIn(n)))) return { ...cell, width: CARD_W, height: SMALL.height + (title > SMALL.title ? SMALL.line : 0) };
+  const why = phaseIn(n) === "failed" && textWidth(aboutOf(n, now), 12) > BIG.about;
+  return { ...cell, big: true, width: CARD_W, height: BIG.height + (title > BIG.title ? BIG.line : 0) + (why ? BIG.aboutLine : 0) };
 }
 
 /** 결과에서 한 줄. 명령은 종료 코드 말고 마지막에 찍은 말이다. */
 const resultOf = (n: MapNode) => oneLine(headlineOf(n.kind, n.summary) ?? "") || undefined;
 
 function aboutOf(n: Task, now: number): string {
-  const phase = phaseIn(n);
-  if (n.asking || phase === "working" || phase === "user") return noteOf(n, now);
-  if (phase === "done" || phase === "failed") return resultOf(n) ?? noteOf(n, now);
-  return phase === "blocked" ? shortStatus(n) : oneLine(n.text);
+  return (!n.asking && phaseIn(n) === "failed" && resultOf(n)) || noteOf(n, now);
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
@@ -261,7 +269,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
 
   const asks = asksOf(data, byId, row);
   const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id)?.key;
-  const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf));
+  const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf, draft, now));
   const [right, down] = [layoutFor(cells, "right"), layoutFor(cells, "down")];
   const direction = pickDirection(look.width, right, down, look.shown?.width === look.width ? look.shown.direction : undefined);
   const lay = direction === "right" ? right : down;
@@ -298,7 +306,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
       cells: cells.map((c) => {
         const { x, y, width, height } = lay.boxes.get(c.id)!;
         const box = { x, y, width: Math.min(width, c.width), height };
-        return c.rows.length > 1 ? { ...box, table: tableOf(c, item, fresh, !!look.unfolded[c.id]) } : { ...box, item: item(c.rows[0]![0]!), ask: c.ask };
+        return c.rows.length > 1 ? { ...box, table: tableOf(c, item, fresh, !!look.unfolded[c.id]) } : { ...box, big: c.big, item: item(c.rows[0]![0]!), ask: c.ask };
       }),
       asks,
       messages: [...(data.messages ?? [])].reverse().filter((m) => !forUser(m)).map((m) => saidOf(m, data)),

@@ -5,7 +5,7 @@ use gpui::{Context, Div, SharedString, Stateful, deferred, div, prelude::*, px};
 use crate::{
     app::Desk,
     open::Unfolded,
-    parts::{BRANCH, CHEVRON, FOLDER, PULL, button, icon, menu, menu_item, primary},
+    parts::{BRANCH, CHEVRON, FOLDER, PULL, button, icon, menu, menu_item, plain, primary},
     scene::{Command, Pull, Request, TakeHow},
     theme::Theme,
 };
@@ -23,15 +23,8 @@ impl Desk {
         }
         let take = request.take.as_ref().filter(|take| take.clash.is_none())?;
         let open = self.unfolded == Some(Unfolded::Apply);
-        let apply = push("apply").rounded_r(px(0.)).child(say!("Apply to my folder")).on_click(cx.listener(|this, _, _, cx| this.apply(TakeHow::Apply, cx)));
-        let edge = if first { theme.muted } else { theme.line_strong };
-        let more = push("more-ways")
-            .rounded_l(px(0.))
-            .border_l_0()
-            .px(px(6.))
-            .min_w(px(28.))
-            .child(icon(CHEVRON, 14., 2.2, if first { theme.panel } else { theme.ink }))
-            .when(!open, |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold(Unfolded::Apply, cx))));
+        let apply = push("apply").child(say!("Apply to my folder")).on_click(cx.listener(|this, _, _, cx| this.apply(TakeHow::Apply, cx)));
+        let more = plain("more-ways", CHEVRON, theme).when(!open, |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold(Unfolded::Apply, cx))));
         let ways = open.then(|| {
             let way = |id: &'static str, path: &'static str, text: SharedString| menu_item(id, theme).child(icon(path, 15., 1.8, theme.ink)).child(text);
             let pull = match &take.pull {
@@ -43,7 +36,7 @@ impl Desk {
                 .child(way("to-branch", BRANCH, say!("Make a new branch").into()).on_click(cx.listener(|this, _, _, cx| this.apply(TakeHow::Branch, cx))))
                 .child(pull)
         });
-        Some(div().relative().flex().flex_none().items_center().child(apply).child(div().w(px(1.)).h(px(32.)).bg(edge)).child(more).children(ways.map(deferred)))
+        Some(div().relative().flex().flex_none().items_center().gap(px(2.)).child(apply).child(more).children(ways.map(deferred)))
     }
 
     /// 위쪽 단추 아래에 펼치는 목록. 밖을 누르면 접힌다.
