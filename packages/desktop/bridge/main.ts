@@ -16,7 +16,7 @@ import { canPart, isInside, listProjects, listWorks, moveWork, newWorkId, physic
 import { providerOf } from "../../ui/app/providers.js";
 import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
+import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
@@ -166,6 +166,9 @@ function homeHere() {
 
 /** 보고 있는 일의 폴더의 지금 내용. 아직 읽지 않았으면 없다. */
 let contents: Trees | undefined;
+/** 보고 있는 일이 바꾼 코드와, 그것을 마지막으로 보낸 대로. */
+let shown: Compared | null = null;
+let shared = "null";
 /** 넣으려 했더니 사용자도 고친 파일. 리드가 다시 돌면 지난 말이다. */
 let clash: { work: string; files: string[] } | undefined;
 
@@ -180,6 +183,7 @@ function paint() {
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
   tell();
+  share();
 }
 
 let activity: { work: string; of: Activity } | undefined;
@@ -198,8 +202,11 @@ function sourceOf(id: string): Source {
   if (map!.past) return { past: true };
   const log = new Store(at.cwd, map!.graph ?? null).outputLog(id);
   if (lead?.agent !== "claude") return { log, lead: lead?.agent };
+  return { log, lead: lead.agent, steps: activityOf(lead).of(id), codeOf: (at) => shown?.changes.files.find((file) => file.at === at)?.path };
+}
+function activityOf(lead: Lead): Activity {
   if (activity?.work !== lead.id) activity = { work: lead.id, of: new Activity(requests.events(lead.id), foldersOf(lead)) };
-  return { log, lead: lead.agent, steps: activity.of.of(id) };
+  return activity.of;
 }
 
 /** 에이전트가 쓴 파일의 자리를 짧게 부르는 법. 폴더가 여럿이면 이름을 앞에 붙인다. 작업의 기록은 저장소에 둘 때와 같게 부른다. */
@@ -238,7 +245,6 @@ const { draw, refresh } = follow(({ data, controls: given }) => {
   tellLead: async (text) => { const lead = leadHere(); return !!lead && requests.wake(lead.id, text); },
 });
 
-let shown: Compared | null = null;
 let compared = "";
 let comparing = 0;
 /** 앱이 갖고 있는 파일의 내용(key)과, 사용자가 펼친 큰 파일. */
@@ -251,13 +257,26 @@ function ownPath({ trees = [] }: Lead, path: string): string {
   const tree = trees.find((tree) => isInside(path, tree.path));
   return tree ? join(tree.repo, relative(tree.path, path)) : path;
 }
+/** 바뀐 파일과, 그 파일을 고친 태스크를 보낸다. 태스크의 이름은 지도에 있다. */
+function share() {
+  const lead = leadHere();
+  const changes = lead && shown ? sharedOf(lead, shown.changes) : null;
+  const now = JSON.stringify(changes);
+  if (now !== shared) send({ changes });
+  shared = now;
+}
+function sharedOf(lead: Lead, changes: Changes): Changes {
+  const wrote = lead.agent === "claude" ? activityOf(lead).files() : new Map<string, Set<string>>();
+  const { files, ...rest } = byTask(changes, wrote, (id) => map?.nodes.find((n) => n.id === id)?.title ?? id);
+  const taken = whereIs(lead, contents)?.at === "folder";
+  return { ...rest, files: taken ? files.map((file) => ({ ...file, at: ownPath(lead, file.at) })) : files };
+}
 /** 바뀐 코드를 다시 견준다. 그 사이 다른 일을 골랐으면 나중 것만 보낸다. */
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
   const now = lead?.base && ((over(lead) && lead.end) || await treesOf(placesOf(lead), await env));
-  const taken = lead && whereIs(lead, now || undefined)?.at === "folder";
-  const key = now ? JSON.stringify([lead!.base, now, taken]) : "";
+  const key = now ? JSON.stringify([lead!.base, now]) : "";
   if (turn !== comparing) return;
   const had = JSON.stringify(lead && whereIs(lead, contents));
   contents = now || undefined;
@@ -267,8 +286,9 @@ async function compare() {
     if (turn !== comparing) return;
     [shown, compared] = [found, key];
     for (const path of sheets.keys()) if (!shown?.sources.has(path)) sheets.delete(path);
-    send({ changes: shown && { ...shown.changes, files: shown.changes.files.map((file) => (taken ? { ...file, at: ownPath(lead, file.at) } : file)) } });
   }
+  share();
+  tell();
   if (!shown) return;
   const { changes, sources } = shown;
   const rest = changes.files.filter((file) => sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
@@ -290,6 +310,7 @@ function open(place: Place) {
     sheets.clear();
     opened.clear();
     send({ changes: null });
+    shared = "null";
   }
   at = place;
   state.target(place);

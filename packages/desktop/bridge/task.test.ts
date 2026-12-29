@@ -127,6 +127,26 @@ describe("what a subagent did", () => {
     await expect(JSON.stringify({ task: see() }, null, 1) + "\n").toMatchFileSnapshot("task.fixture.json");
   });
 
+  it("keeps which files each task changed, by path, through a second try", () => {
+    const activity = new Activity(log, [{ path: "/work/shop", label: "shop" }]);
+    writeFileSync(log, written().join("") + [
+      line("assistant", "B", use("b2", "Edit", { file_path: "/work/shop/copy.ts", old_string: "a", new_string: "b" }), use("b3", "Edit", { file_path: "/work/shop/no.ts", old_string: "a", new_string: "b" })),
+      line("user", "B", result("b2", "ok"), result("b3", "String to replace not found", true)),
+      // 서브에이전트가 또 나눠 맡긴 일도 이 태스크의 일이다.
+      line("assistant", "B", use("C", "Agent", { prompt: "help" })),
+      line("assistant", "C", use("c1", "Write", { file_path: "/work/shop/cart/Field.tsx", content: "" })),
+      line("user", "C", result("c1", "ok")),
+      line("assistant", null, hand("A2", "cart")),
+    ].join(""));
+    const files = () => Object.fromEntries([...activity.files()].map(([task, paths]) => [task, [...paths]]));
+    expect(files()).toEqual({ cart: ["/work/shop/cart/Field.tsx"], copy: ["/work/shop/copy.ts", "/work/shop/cart/Field.tsx"] });
+    expect(activity.of("cart")).toEqual([]);
+    const codeOf = (at: string) => (at.endsWith("copy.ts") ? "copy.ts" : undefined);
+    expect(taskOf({ ...node("done"), id: "copy" }, { steps: activity.of("copy"), codeOf }).files).toEqual([
+      { path: "shop/copy.ts", added: 1, removed: 1, code: "copy.ts" }, { path: "shop/cart/Field.tsx", added: 0, removed: 0 },
+    ]);
+  });
+
   it("reads on as the lead writes, and starts over when the task is handed out again", () => {
     const activity = new Activity(log, SHOP);
     expect(activity.of("cart")).toBeUndefined();
@@ -147,6 +167,8 @@ describe("what a subagent did", () => {
     expect(said("cart")).toEqual(["장바구니", "아직 장바구니"]);
     appendFileSync(log, next("d", 'msh -C /work/shop -g main done cart --claim 0123abcd --summary "끝" --next') + line("assistant", "A", text("결제")));
     expect(said("pay")).toEqual(["결제"]);
+    appendFileSync(log, line("assistant", "A", use("w", "Write", { file_path: "/work/shop/pay.ts", content: "a" })) + line("user", "A", result("w", "ok")));
+    expect([...activity.files()].map(([task, files]) => [task, [...files]])).toEqual([["cart", []], ["pay", ["/work/shop/pay.ts"]]]);
     expect(said("cart")).toEqual(["장바구니", "아직 장바구니"]);
   });
 

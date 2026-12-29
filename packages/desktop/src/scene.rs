@@ -315,6 +315,8 @@ pub struct View {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Touched {
     pub path: SharedString,
+    /// 코드 탭에서 이 파일의 경로
+    pub code: Option<SharedString>,
     pub added: usize,
     pub removed: usize,
 }
@@ -683,9 +685,20 @@ pub struct Changed {
     pub how: How,
     pub added: usize,
     pub removed: usize,
+    /// 고친 태스크들. 모르면 빈 이름 하나.
+    pub by: Vec<SharedString>,
     /// 많이 바뀌어 펼칠 때 읽는 파일
     #[serde(default)]
     pub large: bool,
+}
+
+/// 한 태스크가 고친 파일들 (bridge/changes.ts의 `Share`). id가 비었으면 어느 태스크가 고쳤는지 모르는 것들이다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Share {
+    pub id: SharedString,
+    pub title: SharedString,
+    pub added: usize,
+    pub removed: usize,
 }
 
 /// 코드에서 무엇인지. 색을 고르는 데 쓴다.
@@ -741,6 +754,8 @@ pub struct Sheet {
 pub struct Changes {
     pub added: usize,
     pub removed: usize,
+    /// 골라 볼 태스크. 나눌 것이 없으면 비어 있다.
+    pub tasks: Vec<Share>,
     pub files: Vec<Changed>,
 }
 
@@ -898,6 +913,8 @@ mod tests {
         let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap();
         let [Output::Changes(Some(changes)), Output::Sheet(sheet)] = lines.as_slice() else { panic!() };
         assert_eq!(changes.files.iter().map(|file| file.how).collect::<Vec<_>>(), [How::Changed, How::Added, How::Renamed]);
+        assert_eq!(changes.tasks.iter().map(|task| task.id.as_ref()).collect::<Vec<_>>(), ["count", ""]);
+        assert_eq!((&changes.files[0].by, &changes.files[1].by), (&vec!["count".into()], &vec!["".into()]));
         assert_eq!(sheet.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count(), 2);
         assert!(sheet.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
         assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));

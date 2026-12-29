@@ -51,6 +51,12 @@ describe("plugin folder", () => {
     expect(r.status).toBe(0);
   });
 
+  it("ships the licenses of everything bundled into msh, the map screen included", () => {
+    const notices = read("plugin/lib/THIRD-PARTY-NOTICES.txt");
+    const names = [...notices.matchAll(/^=+\n(.+?)(?: [\d.]+)? \((.+)\)$/gm)].map((m) => `${m[1]} ${m[2]}`);
+    expect(names).toEqual(["fdir MIT", "LobeHub Icons MIT", "marked MIT", "picomatch MIT", "preact MIT", "tinyglobby MIT", "yaml ISC"]);
+  });
+
   it("carries the same version and shared metadata in every plugin manifest", async () => {
     const { MANIFESTS, PLUGIN_META, syncManifest } = await import(new URL("scripts/plugin-meta.mjs", root).href);
     expect(MANIFESTS).toEqual([
