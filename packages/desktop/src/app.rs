@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChanges, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, ZoomIn, ZoomOut,
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
@@ -19,7 +19,8 @@ use crate::{
     input::{Input, Submitted},
     panel,
     parts::{STOP, button, plain},
-    scene::{Ask, AskKind, Changes, Command, Map, Output, Replied, ReplyKind, Scene, Tone, Works},
+    scene::{Ask, AskKind, Changes, Command, Map, Output, Replied, ReplyKind, Request, Scene, Tone, Works},
+    tabs::Tab,
     theme::{SANS, Theme, mix},
     works,
 };
@@ -49,12 +50,10 @@ pub struct Desk {
     pub works: Works,
     pub composer: Composer,
     pub chats: HashMap<SharedString, Entity<Input>>,
-    /// 오간 말을 펼쳐 보고 있는가.
-    talking: bool,
-    pub talk_scroll: ScrollHandle,
+    /// 고른 탭. 무엇을 보일지는 tab_of가 정한다.
+    pub tab: Tab,
+    pub chat_scroll: ScrollHandle,
     pub changes: Option<Changes>,
-    /// 지도 대신 바뀐 코드를 보고 있는가.
-    pub reading: bool,
     pub look: Look,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
     pub listed: bool,
@@ -88,10 +87,9 @@ impl Desk {
             works: Works::default(),
             composer: Composer::new(window, cx),
             chats: HashMap::new(),
-            talking: false,
-            talk_scroll: ScrollHandle::new(),
+            tab: Tab::Map,
+            chat_scroll: ScrollHandle::new(),
             changes: None,
-            reading: false,
             look: Look::default(),
             listed: false,
             scene: None,
@@ -160,7 +158,7 @@ impl Desk {
             self.drafts.clear();
             self.measured.clear();
             self.note = None;
-            self.talking = false;
+            self.tab = Tab::Map;
             // 답할 것이 있으면 그 카드부터 보인다.
             self.reveal = scene.map.as_ref().and_then(|map| map.asks.iter().find_map(|ask| ask.id.clone()));
         }
@@ -288,7 +286,7 @@ impl Desk {
 
     /// 다른 곳에서 누르면 고르고 그래프에서 보이게 한다.
     pub fn go_to(&mut self, id: &SharedString, cx: &mut Context<Self>) {
-        self.reading = false;
+        self.tab = Tab::Map;
         self.reveal = Some(id.clone());
         self.send(Command::Select { id: Some(id.clone()) });
         cx.notify();
@@ -296,17 +294,12 @@ impl Desk {
 
     /// 오른쪽 판을 닫는다.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.talking = false;
         self.send(Command::Select { id: None });
         cx.notify();
     }
 
-    /// 오간 말을 오른쪽에 펼친다. 리드의 마지막 말부터 보인다.
-    pub fn open_talk(&mut self, cx: &mut Context<Self>) {
-        let last = self.scene.as_ref().and_then(|scene| scene.request.as_ref()).map_or(0, |request| request.talk.len().saturating_sub(1));
-        self.close(cx);
-        self.talking = true;
-        self.talk_scroll.scroll_to_item(last);
+    pub fn request(&self) -> Option<&Request> {
+        self.scene.as_ref()?.request.as_ref()
     }
 
     fn header(&self, scene: &Scene, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -314,9 +307,10 @@ impl Desk {
         let stats = scene.map.iter().flat_map(|map| &map.stats).map(|stat| {
             small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
         });
+        let away = self.tab_of(scene) != Tab::Map;
         // 답할 카드가 화면 밖에 있으면 그리로 가는 길을 둔다.
         let on_card = |map: &Map, ask: &Ask| map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key));
-        let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| self.reading || self.out_of_sight(map, ask)).map(|ask| ask.id.clone().filter(|_| on_card(map, ask))));
+        let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| away || self.out_of_sight(map, ask)).map(|ask| ask.id.clone().filter(|_| on_card(map, ask))));
         let working = scene.request.as_ref().is_some_and(|request| request.working);
         div()
             .flex()
@@ -326,25 +320,32 @@ impl Desk {
             .h(px(56.))
             .pl(px(24.))
             .pr(px(16.))
-            .child(div().min_w_0().truncate().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
-            .child(small().child(scene.caption.clone()))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .flex_col()
+                    .min_w_0()
+                    .child(div().min_w_0().truncate().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
+                    .child(div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(theme.muted).child(scene.caption.clone())),
+            )
+            .children(self.tabs(scene, theme, cx))
+            .child(div().flex().flex_1().items_center().justify_end().gap(px(10.))
             .children(hidden.map(|id| {
                 button("answer", theme)
                     .border_color(theme.tone(Tone::User))
                     .text_color(theme.tone_text(Tone::User))
                     .child("Go to the question")
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.reading = false;
+                        this.tab = Tab::Map;
                         this.reveal = id.clone();
                         cx.notify();
                     }))
             }))
             .child(div().flex().flex_none().gap(px(12.)).children(stats))
-            .children(self.code_button(theme, cx))
             .when(working, |this| {
                 this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view("Stop the lead agent", cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
-            })
+            }))
     }
 
     /// 마지막 답의 결과. 아래쪽 칸 위에 잠깐 뜬다.
@@ -371,54 +372,43 @@ impl Desk {
     }
 
     fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
-        let blank = |text: SharedString| div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
         let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
             div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
         }));
+        let page = div().relative().flex_1().min_h_0();
         let request = scene.request.as_ref();
-        let covered = if self.talking || scene.map.as_ref().is_some_and(|map| map.detail.is_some()) { panel::WIDTH } else { 0. };
-        self.look.wide = width - covered >= SPLIT_FROM;
-        // 그리는 동안 상태를 고쳐야 하므로 잠시 꺼내 둔다.
-        let changes = self.changes.take();
-        let code = changes.as_ref().filter(|_| self.reading).map(|changes| {
-            let bar = request.map(|request| self.bar(request, theme, cx));
-            self.code(changes, covered, bar, theme, window, cx)
-        });
-        self.changes = changes;
-        let Some(map) = &scene.map else {
-            return main.child(div().relative().flex_1().min_h_0().map(|this| match request {
-                Some(_) if code.is_some() => this.children(code),
-                Some(request) => this.child(self.request_page(request, theme, cx)).children(self.dock(None, Some(request), theme, cx)),
-                None => this.child(blank(scene.message.clone().unwrap_or_else(|| "No graph yet.".into()))),
-            }));
-        };
-        let panel = match &map.detail {
-            Some(detail) => Some(self.panel(detail.row.title.clone(), self.detail(detail, theme, cx), theme, cx).into_any_element()),
-            None if self.talking => Some(self.panel("Messages".into(), self.talk(request, &map.messages, theme, cx), theme, cx).into_any_element()),
-            None => None,
-        };
-        let below = if request.is_some() || map.loose_asks().next().is_some() { self.dock_height + dock::GAP } else { 0. };
-        let reading = code.is_some();
-        let dock = if reading { None } else { self.dock(Some(map), request, theme, cx) };
+        main.child(match (self.tab_of(scene), &scene.map) {
+            (Tab::Code, _) if self.changes.is_some() => {
+                self.look.wide = width >= SPLIT_FROM;
+                // 그리는 동안 상태를 고쳐야 하므로 잠시 꺼내 둔다.
+                let changes = self.changes.take();
+                let bar = request.map(|request| self.bar(request, theme, cx));
+                let code = changes.as_ref().map(|changes| self.code(changes, bar, theme, window, cx));
+                self.changes = changes;
+                page.children(code)
+            }
+            (Tab::Map, Some(map)) => page.child(self.map(map, request, width, theme, cx)),
+            _ if request.is_none() && scene.map.is_none() => {
+                page.child(div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(scene.message.clone().unwrap_or_else(|| "No graph yet.".into())))
+            }
+            (_, map) => {
+                let messages = map.as_ref().map_or(&[][..], |map| &map.messages);
+                page.child(self.chat(request, messages, theme, cx)).children(request.and_then(|request| self.dock(None, Some(request), theme, cx))).children(self.notice(theme, cx))
+            }
+        })
+    }
+
+    /// 지도 탭: 지도와 그 위에 떠 있는 것들.
+    fn map(&mut self, map: &Map, request: Option<&Request>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let panel = map.detail.as_ref().map(|detail| self.panel(detail.row.title.clone(), self.detail(detail, theme, cx), theme, cx).into_any_element());
+        let covered = if panel.is_some() { panel::WIDTH } else { 0. };
+        let dock = self.dock(Some(map), request, theme, cx);
+        let below = if dock.is_some() { self.dock_height + dock::GAP } else { 0. };
         // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
-        let graph = code.unwrap_or_else(|| self.graph(map, width, [covered, below], theme, cx));
+        let graph = self.graph(map, width, [covered, below], theme, cx);
         // 판은 지도를 밀지 않고 위에 뜬다. 보던 카드가 제자리에 남는다.
-        let over = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .when(!reading, |this| this.child(self.zoom_bar(below > 0. && width - covered < 1000., theme, cx)))
-            .children(dock)
-            .children(self.notice(theme, cx));
-        main.child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(graph)
-                .child(div().absolute().inset_0().flex().child(over).children(panel)),
-        )
+        let over = div().relative().flex_1().min_w_0().h_full().child(self.zoom_bar(below > 0. && width - covered < 1000., theme, cx)).children(dock).children(self.notice(theme, cx));
+        div().size_full().child(graph).child(div().absolute().inset_0().flex().child(over).children(panel))
     }
 }
 
@@ -457,7 +447,9 @@ impl Render for Desk {
                 this.zoom = Zoom::Fit;
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &ShowChanges, _, cx| this.read_code(cx)))
+            .on_action(cx.listener(|this, _: &ShowMap, _, cx| this.show_tab(Tab::Map, cx)))
+            .on_action(cx.listener(|this, _: &ShowCode, _, cx| this.show_tab(Tab::Code, cx)))
+            .on_action(cx.listener(|this, _: &ShowChat, _, cx| this.show_tab(Tab::Chat, cx)))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
@@ -469,12 +461,9 @@ impl Render for Desk {
                     return;
                 }
                 this.focus.focus(window, cx);
-                // 떠 있는 것부터 하나씩 닫는다.
-                if this.talking || this.selected().is_some() {
-                    return this.close(cx);
+                if this.tab == Tab::Map && this.selected().is_some() {
+                    this.close(cx);
                 }
-                this.reading = false;
-                cx.notify();
             }))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .size_full()

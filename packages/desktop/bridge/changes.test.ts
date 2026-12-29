@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changedOf, changesOf, sheetOf, treeOf } from "./changes.js";
+import { changedOf, changesOf, saidOf, sheetOf, treeOf } from "./changes.js";
 
 let top: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: top, encoding: "utf8" });
@@ -93,5 +93,15 @@ describe("changes", () => {
     write("src/a.ts", "two\n");
     const next = (await changesOf(top, base, await tree(), process.env))!.files;
     expect(next.map((file, i) => file.key === files[i]!.key)).toEqual([false, true, true]);
+  });
+});
+
+describe("saidOf", () => {
+  it("puts each note after what the user says, with the line it is about", () => {
+    const note = { path: "src/a.ts", old: false, line: 3, quote: "const a = 1;", text: "Name this better" };
+    expect(saidOf("Two things", [note, { ...note, old: true, quote: "", text: "Why did this go?" }])).toBe(
+      "Two things\n\nsrc/a.ts:3\n> const a = 1;\n\nName this better\n\nsrc/a.ts:3 (before the change)\n\nWhy did this go?");
+    expect(saidOf("", [note])).toMatch(/^src\/a\.ts:3\n/);
+    expect(saidOf("Only this", [])).toBe("Only this");
   });
 });

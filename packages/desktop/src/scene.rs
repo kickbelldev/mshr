@@ -304,7 +304,9 @@ pub struct Request {
     pub key: SharedString,
     pub talk: Vec<Talk>,
     pub agent: Mark,
+    /// 아래쪽 칸에 보일 한 줄과, 나눈 말이 다 보일 때 그 끝에 적을 지금 하는 일
     pub line: SharedString,
+    pub doing: Option<SharedString>,
     pub working: bool,
     pub failed: bool,
     pub action: Option<LeadAction>,

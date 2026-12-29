@@ -1,4 +1,4 @@
-//! 맡긴 일이 바꾼 코드: 왼쪽에 폴더별로 바뀐 파일, 오른쪽에 모든 파일의 전과 후(diff.rs). 지도가 있던 자리에 뜬다.
+//! 맡긴 일이 바꾼 코드: 왼쪽에 폴더별로 바뀐 파일, 오른쪽에 모든 파일의 전과 후(diff.rs). 코드 탭에 보인다.
 
 use std::sync::Arc;
 
@@ -6,8 +6,9 @@ use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, Svg, Wi
 
 use crate::{
     app::{Desk, Hint},
-    parts::{CODE, DOWN, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, button, icon, plain},
+    parts::{DOWN, MINUS, PLUS, RENAME, SPLIT, UNIFIED, UP, icon, plain},
     scene::{Changed, Changes, Command, How, Sheet, Tone},
+    tabs::Tab,
     theme::{Theme, mix},
 };
 
@@ -38,7 +39,9 @@ impl Desk {
             Some(changes) => self.look.keep(changes),
             None => self.look.reset(),
         }
-        self.reading &= changes.is_some();
+        if changes.is_none() && self.tab == Tab::Code {
+            self.tab = Tab::Map;
+        }
         self.changes = changes;
         cx.notify();
     }
@@ -50,7 +53,7 @@ impl Desk {
 
     /// 다음(1) 또는 이전(-1) 바뀐 곳으로. 파일이 끝나면 다음 파일로 이어진다.
     pub fn step(&mut self, step: isize, cx: &mut Context<Self>) {
-        let Some(changes) = self.changes.as_ref().filter(|_| self.reading) else { return };
+        let Some(changes) = self.changes.as_ref().filter(|_| self.tab == Tab::Code) else { return };
         self.look.step(changes, step);
         cx.notify();
     }
@@ -65,27 +68,8 @@ impl Desk {
         cx.notify();
     }
 
-    /// 지도와 바뀐 코드 사이를 오간다.
-    pub fn read_code(&mut self, cx: &mut Context<Self>) {
-        self.reading = !self.reading && self.changes.is_some();
-        cx.notify();
-    }
-
-    pub fn code_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let changes = self.changes.as_ref()?;
-        let files = changes.files.len();
-        Some(
-            button("changes", theme)
-                .when(self.reading, |this| this.border_color(theme.ink))
-                .child(icon(CODE, 15., 2., theme.muted))
-                .child(format!("{files} {} changed", if files == 1 { "file" } else { "files" }))
-                .child(counts(changes.added, changes.removed, theme))
-                .on_click(cx.listener(|this, _, _, cx| this.read_code(cx))),
-        )
-    }
-
-    /// right: 오른쪽 판에 가린 폭. dock: 리드에게 말하는 칸. 코드를 가리지 않게 아래에 붙인다.
-    pub fn code(&self, changes: &Changes, right: f32, dock: Option<AnyElement>, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// dock: 리드에게 말하는 칸. 코드를 가리지 않게 아래에 붙인다.
+    pub fn code(&self, changes: &Changes, dock: Option<AnyElement>, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // 어느 파일을 보고 있는지는 그림을 놓은 뒤에 안다.
         let diff = self.diff(changes, theme, window, cx);
         let here = self.look.here();
@@ -99,10 +83,8 @@ impl Desk {
             files = files.child(self.file(file, file.path == here, theme, cx));
         }
         div()
-            .absolute()
-            .inset_0()
+            .size_full()
             .flex()
-            .pr(px(right))
             .border_t_1()
             .border_color(theme.line)
             .bg(theme.panel)
@@ -127,7 +109,10 @@ impl Desk {
             .h(px(44.))
             .pl(px(16.))
             .pr(px(8.))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(label))
+            .gap(px(2.))
+            .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(label))
+            .when(at.is_none(), |this| this.child(counts(changes.added, changes.removed, theme).ml(px(8.))))
+            .child(div().flex_1())
             .child(plain("previous", UP, theme).tooltip(|_, cx| Hint::view("Previous change (Shift F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))))
             .child(plain("next", DOWN, theme).tooltip(|_, cx| Hint::view("Next change (F7)", cx)).on_click(cx.listener(|this, _, _, cx| this.step(1, cx))))
             .when(self.look.wide, |this| {

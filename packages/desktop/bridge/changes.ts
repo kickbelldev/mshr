@@ -159,6 +159,6 @@ export interface Remark {
 /** 줄에 단 말을 리드에게 할 말 뒤에 붙인다. 줄 번호는 그 사이 바뀔 수 있어 그 줄의 글도 적는다. */
 export function saidOf(text: string, notes: readonly Remark[]): string {
   const said = notes.map(({ path, old, line, quote, text }) =>
-    `${path}:${line}${old ? " (before the change)" : ""}${quote ? `\n> ${quote.slice(0, 200)}` : ""}\n${text}`);
+    `${path}:${line}${old ? " (before the change)" : ""}${quote ? `\n> ${quote.slice(0, 200)}` : ""}\n\n${text}`);
   return [text, ...said].filter(Boolean).join("\n\n");
 }
