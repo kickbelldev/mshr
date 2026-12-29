@@ -13,7 +13,7 @@ type Props = { data: MapData; onOpen: (id: string) => void };
 const urgency = (m?: MapMessage) => (!m?.waitingOn ? 0 : forUser(m) ? 2 : 1);
 
 /** 지금 작업을 쥔 에이전트. 답을 기다리는 쪽이 먼저, 그다음은 오래 걸린 순서. */
-const crewOf = (data: MapData) => (data.nodes as Task[])
+export const crewOf = (data: MapData) => (data.nodes as Task[])
   .filter((n) => n.kind === "agent" && (phaseIn(n) === "working" || n.asking))
   .sort((a, b) => urgency(b.asking?.message) - urgency(a.asking?.message) || (a.segments.at(-1)?.start ?? 0) - (b.segments.at(-1)?.start ?? 0));
 

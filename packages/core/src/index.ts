@@ -11,6 +11,7 @@ export { EventReader } from "./journal.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";
 export { runWorker, type WorkerOptions } from "./engine.js";
+export { processStart } from "./worker-owner.js";
 export {
   claimNext,
   completeAgent,

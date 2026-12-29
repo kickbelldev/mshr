@@ -11,14 +11,16 @@ import { Runs } from "./runs.js";
  */
 export type ScreenName = "chat" | "runs" | "map";
 
-export function Screen({ name, data, runs, controls, onOpenRun, onOpenMap }: {
+export interface ScreenProps {
   name: ScreenName;
   data: MapData | null;
   runs: RunItem[] | null;
   controls: Controls;
   onOpenRun: (run: RunItem) => void;
   onOpenMap: (task?: string) => void;
-}) {
+}
+
+export function Screen({ name, data, runs, controls, onOpenRun, onOpenMap }: ScreenProps) {
   if (name === "chat") return <Card data={data} controls={controls} onOpen={onOpenMap} />;
   if (name === "runs") return <Runs runs={runs} controls={controls} onOpen={onOpenRun} />;
   return <MapScreen data={data} controls={controls} />;

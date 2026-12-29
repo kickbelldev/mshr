@@ -91,6 +91,22 @@ importers:
         specifier: ^4.0.3
         version: 4.0.3
 
+  packages/desktop:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+      '@mshr/ui':
+        specifier: workspace:*
+        version: link:../ui
+    devDependencies:
+      marked:
+        specifier: ^18.4.4
+        version: 18.4.4
+      preact:
+        specifier: ^10.29.8
+        version: 10.29.8
+
   packages/t3code:
     dependencies:
       '@mshr/core':

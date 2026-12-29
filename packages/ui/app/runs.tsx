@@ -5,7 +5,7 @@ import { Actions } from "./header.js";
 import { Icon, Mark } from "./icons.js";
 
 /** 상태 아이콘과 색은 지도의 단계(phase.ts)와 같은 것을 쓴다. */
-const LOOK: Record<RunState, [phase: string, icon: Parameters<typeof Icon>[0]["name"], label: string]> = {
+export const LOOK: Record<RunState, [phase: string, icon: Parameters<typeof Icon>[0]["name"], label: string]> = {
   user: ["user", "ask", "Needs you"],
   working: ["working", "working", "Running"],
   waiting: ["lead", "waiting", "Waiting for an agent"],
@@ -21,7 +21,7 @@ const idle = (r: RunItem, now: number) => open(r) && now - Date.parse(r.updatedA
 /** 지금 바뀌고 있는 실행이 있는지: 있으면 목록을 자주 다시 읽는다. */
 export const runsMoving = (runs: readonly RunItem[], now = Date.now()) => runs.some((r) => r.state === "working" && !idle(r, now));
 
-const GROUPS: [string, (r: RunItem, now: number) => boolean][] = [
+export const GROUPS: [string, (r: RunItem, now: number) => boolean][] = [
   ["Needs you", (r, now) => r.state === "user" && !idle(r, now)],
   ["In progress", (r, now) => (r.state === "working" || r.state === "waiting") && !idle(r, now)],
   ["Finished", (r) => !open(r)],
@@ -37,7 +37,7 @@ export function ago(at: string, now: number): string {
   return new Date(at).toLocaleDateString();
 }
 
-function detailOf(r: RunItem): string {
+export function detailOf(r: RunItem): string {
   if (r.detail) return oneLine(r.detail);
   if (r.past && r.state === "stopped") return "Replaced by a later plan";
   return r.state === "waiting" && r.done === 0 ? "Not started" : LOOK[r.state][2];

@@ -5,3 +5,4 @@ dist/
 docs/t3code-probe/repo/
 packages/cli/skill/
 packages/ui/src/app.generated.ts
+packages/desktop/target/

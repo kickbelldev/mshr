@@ -1,0 +1,21 @@
+{
+  "name": "@mshr/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Native desktop app for the mshr run map (prototype, gpui).",
+  "type": "module",
+  "scripts": {
+    "build": "node build-bridge.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "pnpm -w build && cargo run --release --"
+  },
+  "dependencies": {
+    "@mshr/core": "workspace:*",
+    "@mshr/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "marked": "^18.4.4",
+    "preact": "^10.29.8"
+  },
+  "license": "MIT"
+}

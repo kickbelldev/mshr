@@ -1,0 +1,317 @@
+/**
+ * 앱에서 맡긴 일. 요청 하나에 화면 없이 도는 리드 에이전트 하나와, 그 에이전트만 쓰는 이름 있는 그래프 하나를 둔다.
+ * 그래프 이름을 앱이 먼저 정하므로 계획이 생기기 전에도 목록에 보이고, 한 폴더에 여러 일을 맡겨도 서로 덮지 않는다.
+ *
+ * 에이전트는 앱이 닫혀도 계속 돈다. 그래서 상태는 기억해 두지 않고 디스크에서 다시 읽는다:
+ * <이름>.json은 무엇을 맡겼고 어느 프로세스인지, <이름>.jsonl은 에이전트가 찍은 것 그대로다.
+ */
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { accessSync, appendFileSync, chmodSync, closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { physical, processStart, projectRoot, replaceFile } from "@mshr/core";
+import { stateHome } from "../../cli/src/recent.js";
+import { AGENTS, type AgentName, type Entry } from "./agents.js";
+
+interface Record_ {
+  /** 그래프 이름이자 파일 이름 */
+  name: string;
+  cwd: string;
+  agent: AgentName;
+  text: string;
+  at: number;
+  session: string;
+  /** 마지막으로 띄운 프로세스. PID가 재사용됐는지 시작 시각으로 가린다. */
+  process?: { pid: number; started: string };
+  /** 리드가 도는 동안 사용자가 더 쓴 말. 이번 차례가 끝나면 보낸다. */
+  later?: string[];
+}
+
+export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
+  /** working: 돌고 있다. done, failed: 할 말을 마치고 끝났다. stopped: 중간에 멈췄다. */
+  state: "working" | "done" | "failed" | "stopped";
+  /** 가장 최근에 한 말. 끝났으면 마지막 보고나 실패 이유. */
+  said?: string;
+  /** 사용자가 한 말과, 차례마다 리드가 마지막으로 한 말. */
+  talk: { mine: boolean; text: string }[];
+  /** 지금 하는 일 */
+  doing?: string;
+}
+
+/** 앱이 로그에 직접 남기는 줄: 여기서 새 차례가 시작한다. text는 사용자가 한 말. 앱이 대신 전한 것(지도에서 한 답)이면 없다. */
+const TURN = "mshr.turn";
+const MAX = 50;
+
+export const opening = (text: string, name: string) => `The user made this request in the mshr desktop app:
+
+<request>
+${text.trim()}
+</request>
+
+Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
+- Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to .mshr/${name}.yaml.
+- msh already points at this request's own graph (${name}). Do not pass -g or -C.
+- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+- When the graph is finished, end with a short report in the user's language.`;
+
+const followUp = (text: string) => `The user wrote in the mshr desktop app:
+
+${text.trim()}
+
+If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
+
+/** 사용자의 로그인 셸이 갖는 환경. Finder에서 연 앱은 셸 설정의 PATH와 키를 받지 못한다. */
+export function loginEnv(): Promise<NodeJS.ProcessEnv> {
+  const mark = `mshr${randomUUID()}`;
+  return new Promise((done) => {
+    const child = execFile(process.env.SHELL || "/bin/sh", ["-lic", `'${process.execPath}' -p '"${mark}"+JSON.stringify(process.env)'`], { timeout: 8000, maxBuffer: 4 << 20 }, (_, out) => {
+      try {
+        // 셸 설정이 다른 글을 찍을 수 있어 표시 뒤만 읽는다.
+        done(JSON.parse(String(out).split(mark)[1]!.split("\n")[0]!) as NodeJS.ProcessEnv);
+      } catch {
+        done(process.env);
+      }
+    });
+    child.stdin?.end();
+  });
+}
+
+const alive = (process: Record_["process"]) => {
+  try {
+    return !!process && processStart(process.pid) === process.started;
+  } catch {
+    return false;
+  }
+};
+
+/** 로그를 이어서 읽는다. 에이전트가 줄을 다 쓰기 전이면 남겨 뒀다가 다음에 읽는다. */
+class Log {
+  /** 지금 차례에 나온 것 */
+  entries: Entry[] = [];
+  session?: string;
+  private before: Lead["talk"] = [];
+  /** JSON이 아닌 줄. 에이전트가 시작하지 못하거나 죽으면 이유를 글로만 찍는다 (모르는 옵션, 오류 자취). */
+  noise = "";
+  private at = 0;
+  private rest = "";
+  constructor(private path: string, private agent: AgentName) {}
+
+  read(): this {
+    let file: number;
+    try {
+      file = openSync(this.path, "r");
+    } catch {
+      return this;
+    }
+    const chunk = Buffer.alloc(1 << 16);
+    const parts: Buffer[] = [];
+    for (let n; (n = readSync(file, chunk, 0, chunk.length, this.at)) > 0; this.at += n) parts.push(Buffer.from(chunk.subarray(0, n)));
+    closeSync(file);
+    const lines = (this.rest + Buffer.concat(parts).toString("latin1")).split("\n");
+    this.rest = lines.pop()!;
+    // 여러 바이트 글자가 읽은 자리에서 끊길 수 있어 줄이 다 모인 뒤에 푼다.
+    for (const line of lines) this.take(Buffer.from(line, "latin1").toString("utf8"));
+    return this;
+  }
+
+  private take(line: string): void {
+    if (!line.trim()) return;
+    let event: { type?: string; text?: string };
+    try {
+      event = JSON.parse(line) as typeof event;
+    } catch {
+      this.noise = `${this.noise}${line}\n`.slice(-2000);
+      return;
+    }
+    if (event.type === TURN) {
+      this.before = [...this.talk(), ...(event.text ? [{ mine: true, text: event.text }] : [])];
+      this.entries = [];
+      this.noise = "";
+      return;
+    }
+    const read = AGENTS[this.agent].read(event);
+    this.entries.push(...read);
+    for (const entry of read) if (entry.kind === "session") this.session = entry.id;
+  }
+
+  /** 에이전트가 말없이 끝나면 찍은 글이라도 보인다. */
+  said(running: boolean): string | undefined {
+    const ended = this.last("ended");
+    return ended?.text || (!running && !ended && this.noise.trim()) || this.last("said")?.text;
+  }
+
+  talk(running = false): Lead["talk"] {
+    const said = this.said(running);
+    return said ? [...this.before, { mine: false, text: said }] : this.before;
+  }
+
+  last<K extends Entry["kind"]>(kind: K) {
+    return this.entries.findLast((e): e is Extract<Entry, { kind: K }> => e.kind === kind);
+  }
+}
+
+export class Requests {
+  private logs = new Map<string, Log>();
+  /** 띄우는 중인 요청. 프로세스가 생기기 전에 같은 대화를 한 번 더 띄우지 않게 한다. */
+  private launching = new Set<string>();
+  private dir = join(stateHome(), "desktop");
+
+  constructor(msh: string, private env: Promise<NodeJS.ProcessEnv>) {
+    mkdirSync(join(this.dir, "bin"), { recursive: true });
+    // 에이전트가 부르는 msh는 언제나 이 앱의 것이다. 사용자가 msh를 깔지 않았어도 된다.
+    const shim = join(this.dir, "bin", "msh");
+    writeFileSync(shim, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(msh)} "$@"\n`);
+    chmodSync(shim, 0o755);
+  }
+
+  private file = (name: string, kind: "json" | "jsonl") => join(this.dir, `${name}.${kind}`);
+
+  /** 최근 것부터. 이름이 시각으로 시작해 이름 순서가 곧 맡긴 순서다. */
+  private names = () => readdirSync(this.dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().reverse().slice(0, MAX);
+
+  list(): Lead[] {
+    return this.names().flatMap((name) => {
+      const record = this.record(name);
+      return record ? [this.lead(record)] : [];
+    });
+  }
+
+  private record(name: string): Record_ | undefined {
+    try {
+      return JSON.parse(readFileSync(this.file(name, "json"), "utf8")) as Record_;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private save(record: Record_): void {
+    replaceFile(this.file(record.name, "json"), JSON.stringify(record, null, 1) + "\n");
+  }
+
+  private log(record: Record_): Log {
+    let log = this.logs.get(record.name);
+    if (!log) this.logs.set(record.name, (log = new Log(this.file(record.name, "jsonl"), record.agent)));
+    return log;
+  }
+
+  private running = (record: Record_) => this.launching.has(record.name) || alive(record.process);
+
+  private lead(record: Record_): Lead {
+    // 살아 있는지 먼저 본다: 그 뒤에 읽어야 죽기 직전에 찍은 마지막 줄이 빠지지 않는다.
+    const running = this.running(record);
+    const log = this.log(record).read();
+    const ended = log.last("ended");
+    const { process: _, session: __, later = [], ...rest } = record;
+    return {
+      ...rest,
+      state: running ? "working" : ended ? (ended.ok ? "done" : "failed") : "stopped",
+      said: log.said(running),
+      talk: [...log.talk(running), ...later.map((text) => ({ mine: true, text }))],
+      doing: running ? log.last("did")?.text : undefined,
+    };
+  }
+
+  /** 지금 쓸 수 있는 에이전트 */
+  async agents(): Promise<{ name: AgentName; ready: boolean }[]> {
+    const dirs = ((await this.env).PATH ?? "").split(delimiter);
+    const ready = (name: string) => dirs.some((dir) => {
+      try {
+        accessSync(join(dir, name), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name) }));
+  }
+
+  async start({ cwd, agent, text }: { cwd: string; agent: AgentName; text: string }): Promise<{ cwd: string; graph: string }> {
+    const now = new Date();
+    const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/\D/g, "");
+    const name = `ask-${stamp}-${randomUUID().slice(0, 4)}`;
+    // msh와 같은 규칙으로 프로젝트를 정한다: 하위 폴더를 골라도 그 프로젝트의 그래프가 된다.
+    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID() };
+    await this.launch(record, opening(text, name), { said: text });
+    return { cwd: record.cwd, graph: name };
+  }
+
+  /** 멈춘 리드를 이어서 돌린다. 돌고 있으면 msh로 알게 되므로 그대로 둔다. 앱에서 맡긴 일이 아니면 false. */
+  async wake(name: string, prompt: string): Promise<boolean> {
+    const record = this.record(name);
+    if (!record) return false;
+    if (!this.running(record)) await this.resume(record, prompt);
+    return true;
+  }
+
+  /** 사용자가 리드에게 더 하는 말. 화면 없이 도는 에이전트는 도는 중에 말을 받지 못하므로, 그때는 적어 두고 차례가 끝나면 보낸다. */
+  async say(name: string, text: string): Promise<void> {
+    const record = this.record(name);
+    if (!record) return;
+    const later = [...record.later ?? [], text];
+    if (this.running(record)) this.save({ ...record, later });
+    else await this.tell(record, later);
+  }
+
+  /** 차례가 끝난 리드에게 적어 둔 말을 보낸다. 사용자가 멈췄거나 죽은 리드는 사용자가 다시 시킬 때까지 깨우지 않는다. */
+  async deliver(): Promise<void> {
+    for (const name of this.names()) {
+      const record = this.record(name);
+      if (record?.later?.length && !this.running(record) && this.lead(record).state !== "stopped") await this.tell(record, record.later);
+    }
+  }
+
+  private tell(record: Record_, said: string[]): Promise<void> {
+    const text = said.join("\n\n");
+    return this.resume({ ...record, later: undefined }, followUp(text), text);
+  }
+
+  private async resume(record: Record_, prompt: string, said?: string): Promise<void> {
+    const { session } = this.log(record).read();
+    if (session) return this.launch({ ...record, session }, prompt, { said, resume: true });
+    // 대화를 열기도 전에 멈췄으면 처음부터 다시 맡긴다.
+    return this.launch({ ...record, session: randomUUID() }, `${opening(record.text, record.name)}\n\n${prompt}`, { said });
+  }
+
+  stop(name: string): void {
+    const record = this.record(name);
+    if (!record?.process || !alive(record.process)) return;
+    // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
+    process.kill(-record.process.pid, "SIGTERM");
+  }
+
+  private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean }): Promise<void> {
+    this.launching.add(record.name);
+    try {
+      await this.spawn(record, prompt, how);
+    } finally {
+      this.launching.delete(record.name);
+    }
+  }
+
+  private async spawn(record: Record_, prompt: string, { said, resume = false }: { said?: string; resume?: boolean }): Promise<void> {
+    const { MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE_CODE_ENTRYPOINT: ____, ...env } = await this.env;
+    this.save({ ...record, process: undefined });
+    const path = this.file(record.name, "jsonl");
+    appendFileSync(path, JSON.stringify({ type: TURN, at: Date.now(), text: said }) + "\n");
+    const log = openSync(path, "a");
+    try {
+      const child = spawn(record.agent, AGENTS[record.agent].args(record.session, resume), {
+        cwd: record.cwd,
+        detached: true,
+        stdio: ["pipe", log, log],
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: record.name },
+      });
+      await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
+      child.on("error", () => {});
+      child.stdin!.on("error", () => {});
+      child.stdin!.end(prompt);
+      child.unref();
+      this.save({ ...record, process: { pid: child.pid!, started: processStart(child.pid!) } });
+    } catch (error) {
+      appendFileSync(path, `Could not start ${record.agent}: ${(error as Error).message}\n`);
+      throw error;
+    } finally {
+      closeSync(log);
+    }
+  }
+}

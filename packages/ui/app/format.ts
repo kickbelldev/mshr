@@ -199,6 +199,16 @@ export const shortStatus = (n: Task) => {
   return phase === "done" && n.status !== "succeeded" ? n.status : PHASE_SHORT[phase];
 };
 
+export const triesOf = (n: MapNode) => n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
+
+/** 카드와 표의 칸에 적는 한마디. 아이콘이 완료와 실행을 말해 주므로 글자로는 걸린 시간을 적는다. */
+export function noteOf(n: Task, now: number): string {
+  const time = phaseIn(n) === "working" || n.status === "succeeded" ? took(n, now) : undefined;
+  const note = n.asking ? "needs answer" : time ?? shortStatus(n);
+  const tries = triesOf(n);
+  return tries > 1 ? `${note} · ${tries} tries` : note;
+}
+
 export const statusLabel = (n: Task) => {
   const p = phaseIn(n);
   if (n.asking) return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
