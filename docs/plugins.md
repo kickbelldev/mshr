@@ -7,6 +7,7 @@ mshr ships the `plugin/` folder as a plugin for both Claude and Codex/ChatGPT, a
 | Contents | What it does | Used by |
 | --- | --- | --- |
 | `bin/msh`, `lib/msh.mjs` | msh, with packages/cli bundled into one file (needs only Node.js 24+). Claude Code puts `bin/` on PATH so it works right away. Claude and Codex/ChatGPT both start the MCP server with `bin/msh mcp` | All |
+| `lib/THIRD-PARTY-NOTICES.txt` | Licenses of the open source packages and logos bundled into `lib/msh.mjs`. Generated from what is actually bundled | All |
 | `skills/` | Instructions for running and delegating a graph (run-task-graph) and for inspecting an existing one (inspect-task-graph) | All |
 | `agents/mshr-step.md` | Subagent definition generated from `plugin.agents()` in `@mshr/claude-code` (`--subagent mshr:mshr-step`) | Claude Code |
 | `hooks/pane.tsx`, `hooks/{headline,latest,phase}.ts` | **The mshr panel**: shows the state of the graph's nodes beside the conversation. It opens when the agent calls msh, and refreshes every 2 seconds while something is running and every 10 seconds while waiting. `/mshr-pane` opens it again. To choose which graph to show, it doesn't parse shell commands; it follows the actual calls that msh records for each session (`msh last`). `hooks/latest.ts` is a copy of `packages/core/src/latest.ts` | Claude Code (desktop app, VS Code, wide terminals, mobile) |
