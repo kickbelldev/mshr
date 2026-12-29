@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { layout, layersOf, type LayoutInput, type LayoutOptions } from "./layout.js";
+import { layout, type LayoutInput, type LayoutOptions } from "./layout.js";
 
 const opts: LayoutOptions = { nodeWidth: 100, nodeHeight: 40, layerGap: 30, siblingGap: 10, pad: 5 };
 const fan = [
@@ -47,32 +47,6 @@ const branches = [
   { id: "ui", needs: ["links", "projects", "views", "find", "deps", "tests"] },
   { id: "activate", needs: ["review", "screen", "large", "verify"] },
 ];
-
-it("puts each task after its longest dependency path", () => {
-  expect(layersOf([
-    { id: "end", needs: ["root", "mid", "missing"] },
-    { id: "mid", needs: ["root"] },
-    { id: "root", needs: ["root", "missing"] },
-  ])).toEqual(new Map([["root", 0], ["mid", 1], ["end", 2]]));
-});
-
-it("places work near the tasks that use it instead of leaving a long line behind", () => {
-  // 준비(setup)는 맨 끝에서만 쓰고, 실험(try)과 그 검토(review)의 결과는 모두 세 층 아래에서 쓴다.
-  const nodes = [
-    { id: "start", needs: [] }, { id: "setup", needs: [] },
-    { id: "try", needs: ["start"] }, { id: "review", needs: ["try"] },
-    { id: "clone", needs: ["start"] }, { id: "install", needs: ["clone"] },
-    { id: "test", needs: ["install", "try"] }, { id: "build", needs: ["install", "try"] }, { id: "lint", needs: ["install", "try"] },
-    { id: "end", needs: ["test", "build", "lint", "review", "setup"] },
-  ];
-  expect(Object.fromEntries(layersOf(nodes))).toEqual({ start: 0, clone: 1, install: 2, try: 2, test: 3, build: 3, lint: 3, review: 3, setup: 3, end: 4 });
-});
-
-it("keeps dependencies in earlier layers without adding layers", () => {
-  const layers = layersOf(branches);
-  for (const n of branches) for (const dep of n.needs) expect(layers.get(dep), `${dep} → ${n.id}`).toBeLessThan(layers.get(n.id)!);
-  expect(Math.max(...layers.values())).toBe(4);
-});
 
 it("keeps tasks with no links after the linked ones, in plan order", () => {
   const { boxes } = layout([

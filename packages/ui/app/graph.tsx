@@ -2,7 +2,7 @@ import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { agentName, handler, kindLabel, latestAddition, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
+import { agentName, handler, kindLabel, latestAddition, noteOf, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, triesOf, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
 import { unitsOf } from "./groups.js";
 import { layout, type Direction, type Edge, type Layout } from "./layout.js";
 import { Minimap } from "./minimap.js";
@@ -14,7 +14,7 @@ const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
 const MIN_AUTO_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
-const layoutFor = (cells: Cell[], direction: Direction) =>
+export const layoutFor = (cells: Cell[], direction: Direction) =>
   layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction });
 
 /** 화면 폭에 가까운 그래프는 일부를 스크롤하더라도 좌우 방향을 유지한다. */
@@ -106,7 +106,7 @@ function Edits({ data, spot, setSpot }: Pick<GraphProps, "data" | "spot" | "setS
 }
 
 /** 일반 선택은 직접 연결과 차단 원인만, 경로 모드는 선택을 지나는 모든 의존 관계를 표시한다. */
-function highlight(nodes: MapNode[], selected: string, paths: Paths, trace: boolean) {
+export function highlight(nodes: MapNode[], selected: string, paths: Paths, trace: boolean) {
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
   const roots = paths.get(selected);
   const upstream = new Set<string>();
@@ -358,15 +358,11 @@ interface TaskProps {
 
 /** 카드와 표의 칸이 같이 쓰는 버튼 속성: 이름, 선택, 단계. */
 function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, look: string) {
-  const tries = n.segments.filter((s) => s.kind === "run" || s.kind === "work").length;
-  const phase = phaseIn(n);
-  const time = took(n, data.duration);
-  const state = [shortStatus(n), phase === "working" && time, tries > 1 && `${tries} tries`].filter(Boolean).join(" · ");
-  // 아이콘이 완료와 실행을 말해 주므로 글자로는 걸린 시간을 적는다.
-  const note = "asking" in n ? "needs answer" : (phase === "working" || n.status === "succeeded" ? time : undefined) ?? shortStatus(n);
+  const tries = triesOf(n);
+  const state = [shortStatus(n), phaseIn(n) === "working" && took(n, data.duration), tries > 1 && `${tries} tries`].filter(Boolean).join(" · ");
   const label = [kindLabel(n), handler(n), n.title ?? n.id, state].filter(Boolean).join(" · ");
   return {
-    note: tries > 1 ? `${note} · ${tries} tries` : note,
+    note: noteOf(n, data.duration),
     button: {
       "data-node": n.id,
       "aria-label": label,

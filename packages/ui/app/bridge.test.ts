@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { MapState } from "./bridge.js";
+import type { RunItem } from "../src/contract.js";
+import { inChat, MapState } from "./bridge.js";
+
+const run = (cwd: string, extra: Partial<RunItem> = {}): RunItem => ({
+  cwd, graph: "", planId: "p1", startedAt: "2026-12-01T00:00:00Z", updatedAt: new Date().toISOString(), state: "done", done: 1, total: 1, stages: [["done"]], ...extra,
+});
 
 const map = { source: "x", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [] };
 
@@ -17,7 +22,7 @@ describe("MapState", () => {
 
   it("retries the graph the server selected on a map read error", () => {
     const s = new MapState();
-    s.pick("/chosen");
+    s.open(run("/chosen"));
     const nextQuery = { cwd: "/chosen", graph: "build" };
     const r = s.take({ isError: true, structuredContent: { error: "unreadable", nextQuery } });
     expect(s.args).toEqual(nextQuery);
@@ -26,17 +31,15 @@ describe("MapState", () => {
 
   it("follows the shown project and its graph, and polls while live", () => {
     const s = new MapState();
-    const r = s.take({ structuredContent: { cwd: "/a", picked: false, graph: "build", live: true, projects: ["/a", "/b"], map: map as never } });
+    const r = s.take({ structuredContent: { cwd: "/a", picked: false, graph: "build", live: true, map: map as never } });
     expect(r).toMatchObject({ live: true, again: 3000, message: undefined });
     expect(s.args).toEqual({ cwd: "/a", graph: "build" });
-    expect(s.projects).toEqual(["/a", "/b"]);
   });
 
   it("takes only the target from the agent's mshr_map result, which has no map data", () => {
     const s = new MapState();
-    s.aim({ content: [{ type: "text", text: "1 nodes: 1 pending" }], structuredContent: { cwd: "/a", picked: false, graph: "build", projects: ["/a"] } });
+    s.aim({ content: [{ type: "text", text: "1 nodes: 1 pending" }], structuredContent: { cwd: "/a", picked: false, graph: "build" } });
     expect(s.args).toEqual({ cwd: "/a", graph: "build" });
-    expect(s.projects).toEqual(["/a"]);
   });
 
   it("keeps the host's text to show when the screen cannot read the map itself", () => {
@@ -44,7 +47,7 @@ describe("MapState", () => {
     s.heard({ content: [{ type: "text", text: "9 nodes: 3 claimed" }], structuredContent: { cwd: "/a", picked: true, graph: "" } });
     expect(s.args).toEqual({ cwd: "/a", graph: "" });
     expect(s.unreadable({ code: -32601, message: "tools/call is not allowed" })).toBe("Could not read the map data from this app (tools/call is not allowed).\n\n9 nodes: 3 claimed");
-    s.pick("/b");
+    s.open(run("/b"));
     expect(s.unreadable(new Error("no answer to tools/call"))).toBe("Could not read the map data from this app (no answer to tools/call).");
   });
 
@@ -65,7 +68,7 @@ describe("MapState", () => {
     expect(s.args).toEqual({ cwd: "/b", graph: "" });
     expect(s.view.message).toContain("B status");
     s.take({ structuredContent: { cwd: "/b", graph: "", map: map as never } });
-    s.pick("/c");
+    s.open(run("/c"));
     expect(s.view.map).toBeNull();
   });
 
@@ -111,12 +114,11 @@ describe("MapState", () => {
     expect(s.args).toEqual({ cwd: "/new", graph: "build" });
   });
 
-  it("keeps the project list and a message when there is no graph", () => {
+  it("keeps the target and a message when there is no graph", () => {
     const s = new MapState();
-    s.pick("/b");
-    const r = s.take({ content: [{ type: "text", text: "boom" }], structuredContent: { cwd: "/b", picked: true, error: "boom", projects: ["/a", "/b"] } });
+    s.open(run("/b"));
+    const r = s.take({ content: [{ type: "text", text: "boom" }], structuredContent: { cwd: "/b", picked: true, error: "boom" } });
     expect(r).toMatchObject({ map: null, message: "boom", again: 0 });
-    expect(s.projects).toEqual(["/a", "/b"]);
     expect(s.args.cwd).toBe("/b");
   });
 
@@ -151,10 +153,44 @@ describe("MapState", () => {
   it("drops reads sent before a project switch or a result from the host", () => {
     const s = new MapState();
     const a = s.reads.ask();
-    s.pick("/b");
+    s.open(run("/b"));
     expect(s.reads.current(a)).toBe(false);
     const b = s.reads.ask();
     s.reads.supersede();
     expect(s.reads.current(b)).toBe(false);
+  });
+
+  it("holds on to an earlier run, but follows the current one when its plan changes", () => {
+    const s = new MapState();
+    s.open(run("/a", { graph: "build" }));
+    expect(s.args).toEqual({ cwd: "/a", graph: "build" });
+    s.take({ structuredContent: { cwd: "/a", graph: "build", map: map as never } });
+    s.list();
+    s.open(run("/a", { graph: "build", planId: "old", past: true }));
+    expect(s.args).toEqual({ cwd: "/a", graph: "build", plan: "old" });
+    // 같은 그래프라도 다른 계획이면 보던 지도를 지난 실행인 것처럼 남기지 않는다.
+    expect(s.view.map).toBeNull();
+  });
+
+  it("reads the list again soon only while something is really moving", () => {
+    const s = new MapState();
+    const take = (...runs: RunItem[]) => s.takeRuns({ structuredContent: { runs } });
+    expect(take(run("/a", { state: "working" }), run("/b"))).toBe(3000);
+    expect(take(run("/a", { state: "working", updatedAt: "2026-01-01T00:00:00Z" }))).toBe(10000);
+    expect(take()).toBe(5000);
+    take(run("/a"));
+    expect(s.takeRuns({ isError: true })).toBe(10000);
+    expect(s.runs).toHaveLength(1);
+    expect(s.runsMessage).toContain("Could not read");
+  });
+});
+
+describe("inChat", () => {
+  it("is true only where the view grows with its content", () => {
+    expect(inChat({ displayMode: "inline" })).toBe(true);
+    expect(inChat({ displayMode: "inline", containerDimensions: { maxHeight: 800 } })).toBe(true);
+    expect(inChat({ displayMode: "inline", containerDimensions: { height: 900 } })).toBe(false);
+    expect(inChat({ displayMode: "fullscreen" })).toBe(false);
+    expect(inChat({})).toBe(false);
   });
 });

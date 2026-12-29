@@ -16,9 +16,17 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./headline": {
+      "types": "./dist/headline.d.ts",
+      "import": "./dist/headline.js"
+    },
     "./latest": {
       "types": "./dist/latest.d.ts",
       "import": "./dist/latest.js"
+    },
+    "./layers": {
+      "types": "./dist/layers.d.ts",
+      "import": "./dist/layers.js"
     },
     "./phase": {
       "types": "./dist/phase.d.ts",

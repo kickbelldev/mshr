@@ -7,6 +7,7 @@ import { phaseOf } from "@mshr/core/phase";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { RunItem } from "./contract.js";
 import { mapViewHtml, renderMapHtml } from "./page.js";
 
 let browser: Browser;
@@ -334,6 +335,104 @@ describe("map view in a browser", () => {
     expect(await panel.locator(".mm-tl-row[aria-pressed=true]").innerText()).toContain("Step E");
     expect(await panel.locator(".mm-preview").innerText()).toContain("Step E");
     await page.close();
+  });
+
+  describe("in an app", () => {
+    const run = (extra: Partial<RunItem>): RunItem => ({
+      cwd: "/work/shop", graph: "", planId: "p1", startedAt: serial.startedAt, updatedAt: new Date().toISOString(), state: "done", done: 5, total: 5, stages: [], ...extra,
+    });
+    const runs = [
+      run({ title: "Send reminders", state: "user", detail: "Publish **now**?", done: 4 }),
+      run({ cwd: "/work/site", graph: "copy", planId: "p2", state: "failed", detail: "Test: 2 failed", done: 3 }),
+      run({ title: "Old plan", planId: "p0", past: true }),
+      run({ title: "Forgotten", planId: "p3", state: "working", updatedAt: "2026-01-01T00:00:00Z" }),
+    ];
+    /** 도구를 부르면 답하고 받은 호출을 모으는 앱. host: 앱이 알려 주는 자리. moves: 패널로 옮겨 달라는 요청을 들어주는지. */
+    async function app(size: { width: number; height: number }, host: object, opened: object, moves = true) {
+      const page = await browser.newPage({ viewport: size });
+      await page.setContent('<!doctype html><body style="margin:0">');
+      await page.evaluate(({ html, map, runs, host, opened, moves }) => {
+        const calls: unknown[] = ((window as unknown as { calls: unknown }).calls = []) as never;
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "border:0;width:100vw;height:100vh";
+        const send = (msg: object) => frame.contentWindow!.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+        (window as unknown as { send: unknown }).send = send;
+        window.addEventListener("message", ({ data: { id, method, params } }) => {
+          if (method === "ui/notifications/initialized") send({ method: "ui/notifications/tool-result", params: { structuredContent: opened } });
+          if (method === "ui/notifications/size-changed") (window as unknown as { asked: number }).asked = params.height;
+          if (id === undefined) return;
+          if (method === "tools/call") calls.push([params.name, params.arguments]);
+          send({ id, result: method === "ui/initialize" ? { hostContext: host }
+            : method === "ui/request-display-mode" ? { mode: moves ? params.mode : "inline" }
+            : params.name === "mshr_map_runs" ? { structuredContent: { runs } }
+            : { structuredContent: { ...params.arguments, live: false, map: { ...map, ...(params.arguments.plan ? { past: true } : {}) } } } });
+        });
+        frame.srcdoc = html;
+        document.body.append(frame);
+      }, { html: mapViewHtml("test"), map: { ...serial, title: "Send reminders", planId: "p1" }, runs, host, opened, moves });
+      const calls = () => page.evaluate(() => (window as unknown as { calls: [string, object][] }).calls);
+      return { page, view: page.frameLocator("iframe"), calls };
+    }
+    const panel = { displayMode: "fullscreen", availableDisplayModes: ["inline", "fullscreen"] };
+    const chat = { ...panel, displayMode: "inline" };
+
+    it("starts with the runs when the user opens it, and goes to a run and back", async () => {
+      const { page, view, calls } = await app({ width: 500, height: 800 }, panel, { cwd: "/work/shop", picked: false, graph: "" });
+      await view.getByRole("heading", { name: "Runs" }).waitFor();
+      await view.locator(".mm-row").first().waitFor();
+      expect(await view.locator(".mm-group > h2").allInnerTexts()).toEqual(["Needs you 1", "Finished 2", "Left unfinished 1"]);
+      const rows = await view.locator(".mm-row").allInnerTexts();
+      expect(rows[0]).toMatch(/Send reminders\s+Publish now\?\s+shop\s*4 \/ 5\s*just now/);
+      expect(rows[1]).toMatch(/copy\s+Test: 2 failed\s+site/);
+      expect(await calls()).toEqual([["mshr_map_runs", {}]]);
+
+      await view.getByText("Old plan").click();
+      await view.getByText("Earlier run.").waitFor();
+      expect((await calls()).at(-1)).toEqual(["mshr_map_data", { cwd: "/work/shop", graph: "", plan: "p0" }]);
+      await view.getByRole("button", { name: "All runs" }).click();
+      await view.getByText("Test: 2 failed").click();
+      await view.getByRole("button", { name: "Timeline" }).waitFor();
+      expect((await calls()).at(-1)).toEqual(["mshr_map_data", { cwd: "/work/site", graph: "copy" }]);
+      await page.close();
+    });
+
+    it("shows the map right away when an agent names the project", async () => {
+      const { page, view } = await app({ width: 1200, height: 800 }, panel, { cwd: "/work/shop", picked: true, graph: "" });
+      await view.locator('[data-node="e"]').waitFor();
+      expect(await view.getByRole("heading", { name: "Send reminders" }).isVisible()).toBe(true);
+      await page.close();
+    });
+
+    it("keeps to a short summary in the chat and opens the map in the panel", async () => {
+      const { page, view, calls } = await app({ width: 700, height: 600 }, chat, { cwd: "/work/shop", picked: true, graph: "" });
+      const row = view.locator('.mm-chat [data-row="e"]');
+      await row.waitFor();
+      expect(await view.locator("nav, [data-node], .mm-overview").count()).toBe(0);
+      expect(await page.evaluate(() => (window as unknown as { asked: number }).asked)).toBeLessThan(240);
+      await row.click();
+      await view.getByRole("button", { name: "Graph", exact: true }).waitFor();
+      expect(await view.locator(".mm-preview").innerText()).toContain("Step E");
+      // 패널에서 다른 실행을 보다가 채팅으로 돌아오면, 요약은 이 대화가 띄운 실행이다.
+      await view.getByRole("button", { name: "All runs" }).click();
+      await view.getByText("Test: 2 failed").click();
+      await expect.poll(async () => (await calls()).at(-1)).toEqual(["mshr_map_data", { cwd: "/work/site", graph: "copy" }]);
+      await page.evaluate(() => (window as unknown as { send: (m: object) => void }).send({ method: "ui/notifications/host-context-changed", params: { displayMode: "inline" } }));
+      await row.waitFor();
+      expect((await calls()).at(-1)).toEqual(["mshr_map_data", { cwd: "/work/shop", graph: "" }]);
+      await page.close();
+    });
+
+    it.each([
+      ["has no panel", { displayMode: "inline" }, true],
+      ["refuses to move the view", chat, false],
+    ])("unfolds the map in the chat when the app %s", async (_why, host, moves) => {
+      const { page, view } = await app({ width: 700, height: 600 }, host, { cwd: "/work/shop", picked: true, graph: "" }, moves);
+      await view.getByRole("button", { name: "Open the map" }).click();
+      await view.getByRole("button", { name: "Graph", exact: true }).waitFor();
+      await view.getByRole("button", { name: "Show less" }).click();
+      await view.locator(".mm-chat").waitFor();
+      await page.close();
+    });
   });
 
   it("returns focus to the completed group when a focused task finishes during a refresh", async () => {
