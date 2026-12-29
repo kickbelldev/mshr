@@ -80,6 +80,8 @@ export function useWidth<T extends HTMLElement>() {
 
 export const secs = (s: number) => s < 90 ? say("{s}s", { s: s.toLocaleString(locale ?? "en", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : s < 5400 ? say("{m}m {s}s", { m: Math.floor(s / 60), s: Math.round(s % 60) })
   : say("{h}h {m}m", { h: Math.floor(s / 3600), m: Math.round((s % 3600) / 60) });
+/** 1분 30초를 넘으면 초를 뺀다. */
+const minutes = (s: number) => s >= 90 && s < 3570 ? say("{m}m", { m: Math.round(s / 60) }) : secs(s);
 export const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 /** each 등으로 표시 이름이 겹치면 두 줄에서 잘릴 수 있는 제목보다 ID를 먼저 보여 준다. */
@@ -169,13 +171,16 @@ export function agentName(n: MapNode): string | undefined {
   const name = handling(n)?.name?.replace(/ subagent$/, "");
   const shown = providerOf(agentOf(n));
   // 클라이언트 이름(claude-code)과 기록된 이름(claude)이 달라도 같은 로고면 같은 쪽이다.
-  return shown && providerOf(name)?.logo === shown.logo ? undefined : name;
+  return shown && providerOf(name)?.logo === shown.logo ? undefined : name && workerName(name);
 }
 
 /** 맡은 쪽의 이름. 아직 아무도 맡지 않아 정해 둔 길만 알면 그 종류(as)도 있다. */
 type Handling = { as?: "runner" | "route"; name?: string };
-/** 기록에 "claude-code subagent"로 남은 이름을 화면의 언어로 적는다. */
-export const workerName = (name: string) => name.endsWith(" subagent") ? say("{name} subagent", { name: name.slice(0, -" subagent".length) }) : name;
+/** core가 리드를 부르는 이름. 관사가 붙거나 말꼴이 바뀌는 언어가 있어, 문장에는 이름을 끼우지 않고 문장째 옮긴다. */
+export const LEAD = "lead agent";
+/** core가 영어로 적은 이름("claude-code subagent", "lead agent", runners.ts의 ownerLabel)을 화면의 언어로 적는다. */
+export const workerName = (name: string) => name === LEAD ? say("lead agent")
+  : name.endsWith(" subagent") ? say("{name} subagent", { name: name.slice(0, -" subagent".length) }) : name;
 const spelled = (by: Handling | undefined) => {
   const name = by?.name && workerName(by.name);
   return name === undefined ? undefined : by!.as === "runner" ? say("Runner · {name}", { name }) : by!.as === "route" ? say("Route · {name}", { name }) : name;
@@ -214,25 +219,27 @@ export const triesOf = (n: MapNode) => n.segments.filter((s) => s.kind === "run"
 
 /** 카드와 표의 칸에 적는 한마디. 아이콘이 완료와 실행을 말해 주므로 글자로는 걸린 시간을 적는다. */
 export function noteOf(n: Task, now: number): string {
-  const time = phaseIn(n) === "working" || n.status === "succeeded" ? took(n, now) : undefined;
-  const note = n.asking ? say("needs answer") : time ?? shortStatus(n);
   const tries = triesOf(n);
+  // 카드의 폭은 정해져 있다. 시도 횟수까지 적을 때는 시간에서 초를 뺀다.
+  const time = phaseIn(n) === "working" || n.status === "succeeded" ? took(n, now, tries > 1 ? minutes : secs) : undefined;
+  const note = n.asking ? say("needs answer") : time ?? shortStatus(n);
   return tries > 1 ? `${note} · ${say("{n} tries", { n: tries })}` : note;
 }
 
 export const statusLabel = (n: Task) => {
   const p = phaseIn(n);
-  if (n.asking) return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
+  const by = executor(n);
+  if (n.asking) return [shortStatus(n), by && workerName(by)].filter(Boolean).join(" · ");
   if (p === "user") return say("waiting for your approval");
-  if (p === "lead" || p === "member") return n.owner ? say("waiting for {name}", { name: n.owner }) : say("waiting for agent");
-  return [shortStatus(n), executor(n)].filter(Boolean).join(" · ");
+  if (p === "lead" || p === "member") return n.owner === LEAD ? say("waiting for lead agent") : n.owner ? say("waiting for {name}", { name: workerName(n.owner) }) : say("waiting for agent");
+  return [shortStatus(n), by && workerName(by)].filter(Boolean).join(" · ");
 };
 export type Paths = Map<string, Set<string>>;
 
 export function description(n: MapNode, paths: Paths) {
   const roots = paths.get(n.id);
-  if (roots?.size) return `Blocked by ${[...roots].join(", ")}`;
-  if (phaseIn(n) === "failed") return [n.optional && "Optional", summaryLine(n) || "Failed"].filter(Boolean).join(" · ");
+  if (roots?.size) return say("Blocked by {names}", { names: [...roots].join(", ") });
+  if (phaseIn(n) === "failed") return [n.optional && say("Optional"), summaryLine(n) || say("Failed")].filter(Boolean).join(" · ");
   const p = phaseIn(n);
   return p === "user" || p === "lead" || p === "member" ? statusLabel(n) : [shortStatus(n), agentName(n)].filter(Boolean).join(" · ");
 }
@@ -285,7 +292,7 @@ export const latestAddition = (data: MapData) =>
   data.pace === "stop" ? 0 : data.patches.reduce((latest, p, i) => p.added.length ? i + 1 : latest, 0);
 
 /** 지금 도는 시도가 걸린 시간, 끝났으면 마지막 시도가 걸린 시간. 기다린 시간은 넣지 않는다. */
-export function took(n: MapNode, now: number): string | undefined {
+export function took(n: MapNode, now: number, spell = secs): string | undefined {
   const last = n.segments.at(-1);
-  return last && (last.kind === "run" || last.kind === "work") ? secs((last.end ?? now) - last.start) : undefined;
+  return last && (last.kind === "run" || last.kind === "work") ? spell((last.end ?? now) - last.start) : undefined;
 }

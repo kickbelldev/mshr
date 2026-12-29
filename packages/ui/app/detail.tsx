@@ -1,11 +1,12 @@
 import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import { useMemo, useRef } from "preact/hooks";
-import { description, executor, kindLabel, memberRoute, phaseClass, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, skillsLabel, statusLabel, type Paths, useCompact } from "./format.js";
+import { description, executor, kindLabel, memberRoute, phaseClass, phaseIn, runnerLabel, secs, segTone, shortStatus, showTaskId, skillsLabel, statusLabel, type Paths, useCompact, workerName } from "./format.js";
 import { involves, MessageList } from "./crew.js";
 import { Markdown } from "./markdown.js";
 import { ApprovalBox, useReplies } from "./reply.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
+import { say } from "./words.js";
 
 type Props = {
   node: MapNode; visibleNodes: MapNode[]; data: MapData; paths: Paths; onClose: () => void; onSelect: (id: string) => void;
@@ -19,17 +20,17 @@ export function Detail(props: Props) {
   return (
     <>
       <aside class="mm-dock mm-card">
-        <button class="mm-preview" aria-haspopup="dialog" title="Details (Alt + Enter)" aria-keyshortcuts="Alt+Enter" onClick={() => dialog.current?.showModal()}>
+        <button class="mm-preview" aria-haspopup="dialog" title={say("Details (Alt + Enter)")} aria-keyshortcuts="Alt+Enter" onClick={() => dialog.current?.showModal()}>
           <StatusIcon node={node} />
           <span class="mm-row-text" aria-live="polite">
             <strong>{node.title ?? node.id}</strong>
             <span class="mm-row-meta"><Kind node={node} /><span>{description(node, paths)}</span></span>
           </span>
-          <span class="mm-link">Details</span>
+          <span class="mm-link">{say("Details")}</span>
         </button>
         <Close onClose={onClose} />
       </aside>
-      <dialog class="mm-card mm-detail" ref={dialog} aria-label="Task details">
+      <dialog class="mm-card mm-detail" ref={dialog} aria-label={say("Task details")}>
         <Contents {...props} onClose={() => dialog.current?.close()} />
       </dialog>
     </>
@@ -42,7 +43,7 @@ function Written({ node, text, class: name = "" }: { node: MapNode; text: string
 }
 
 function Close({ onClose }: { onClose: () => void }) {
-  return <button class="mm-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>;
+  return <button class="mm-btn" onClick={onClose} aria-label={say("Close")}><Icon name="close" /></button>;
 }
 
 function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Props) {
@@ -70,8 +71,8 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
     heading.current?.closest(".mm-detail")?.scrollTo(0, 0);
     onSelect(id);
   };
-  const links = (label: "Needs" | "Needed by" | "Blocked by" | "Blocks" | "Reevaluated", nodes: MapNode[], detail?: (other: MapNode) => string) => nodes.length > 0 && (
-    <div class={label === "Needs" || label === "Needed by" ? "mm-dependencies" : "mm-links"}>
+  const links = (label: string, nodes: MapNode[], detail?: (other: MapNode) => string, dependencies = false) => nodes.length > 0 && (
+    <div class={dependencies ? "mm-dependencies" : "mm-links"}>
       <h3>{label} · {nodes.length}</h3>
       {nodes.map((other) => (
         <button type="button" class="mm-detail-link" key={other.id} onClick={() => follow(other.id)}>
@@ -94,35 +95,35 @@ function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Pro
       <div class="mm-chips">
         <span class={`mm-chip ${phaseClass(n)}`}>{worker ? shortStatus(n) : statusLabel(n)}</span>
         <span class="mm-chip mm-kind-chip"><Kind node={n} />{kindLabel(n)}</span>
-        {worker && <span class="mm-chip mm-worker">Worker · {worker}</span>}
+        {worker && <span class="mm-chip mm-worker">{say("Worker · {name}", { name: workerName(worker) })}</span>}
         {route && <span class="mm-chip">{route}</span>}
         {runner && <span class="mm-chip" title={command}>{runner}</span>}
         {skillsLabel(n) && <span class="mm-chip">{skillsLabel(n)}</span>}
-        {n.answeredBy && <span class="mm-chip">{n.answeredBy === "user" ? "You answered here" : "Recorded by the lead"}</span>}
-        {n.optional && <span class="mm-chip">optional</span>}
-        {n.origin > 0 && <span class="mm-chip">added by edit {n.origin}</span>}
-        {n.removed && <span class="mm-chip">removed by edit {n.removed}</span>}
+        {n.answeredBy && <span class="mm-chip">{n.answeredBy === "user" ? say("You answered here") : say("Recorded by the lead")}</span>}
+        {n.optional && <span class="mm-chip">{say("optional")}</span>}
+        {n.origin > 0 && <span class="mm-chip">{say("added by edit {n}", { n: n.origin })}</span>}
+        {n.removed && <span class="mm-chip">{say("removed by edit {n}", { n: n.removed })}</span>}
       </div>
       {onReply && n.ask && <div class="mm-detail-approval"><Markdown class="mm-question" text={n.text} /><ApprovalBox key={n.ask} node={n} data={data} onOpen={follow} /></div>}
-      {messages.length > 0 && <div class="mm-detail-messages"><h3>Messages · {messages.length}</h3><MessageList messages={messages} data={data} onOpen={follow} /></div>}
-      {n.summary && <div class="mm-detail-summary"><h3>Summary</h3><Written node={n} text={n.summary} class={phase === "failed" ? "mm-error" : ""} /></div>}
-      {n.result !== undefined && <div class="mm-detail-result"><h3>Result</h3><pre>{JSON.stringify(n.result, null, 2)}</pre></div>}
-      {n.outputs?.length ? <p class="mm-muted">Outputs · {n.outputs.join(", ")}</p> : null}
-      {links("Needs", needs, shortStatus)}
-      {links("Needed by", dependents, shortStatus)}
-      {roots && links("Blocked by", data.nodes.filter((other) => roots.has(other.id)), (other) => directNeeds(other) ? `Direct prerequisite · ${shortStatus(other)}` : shortStatus(other))}
-      {links("Blocks", affected, (other) => directDependent(other) ? `Direct dependent · ${shortStatus(other)}` : shortStatus(other))}
+      {messages.length > 0 && <div class="mm-detail-messages"><h3>{say("Messages")} · {messages.length}</h3><MessageList messages={messages} data={data} onOpen={follow} /></div>}
+      {n.summary && <div class="mm-detail-summary"><h3>{say("Summary")}</h3><Written node={n} text={n.summary} class={phase === "failed" ? "mm-error" : ""} /></div>}
+      {n.result !== undefined && <div class="mm-detail-result"><h3>{say("Result")}</h3><pre>{JSON.stringify(n.result, null, 2)}</pre></div>}
+      {n.outputs?.length ? <p class="mm-muted">{say("Outputs")} · {n.outputs.join(", ")}</p> : null}
+      {links(say("Needs"), needs, shortStatus, true)}
+      {links(say("Needed by"), dependents, shortStatus, true)}
+      {roots && links(say("Blocked by"), data.nodes.filter((other) => roots.has(other.id)), (other) => directNeeds(other) ? `${say("Direct prerequisite")} · ${shortStatus(other)}` : shortStatus(other))}
+      {links(say("Blocks"), affected, (other) => directDependent(other) ? `${say("Direct dependent")} · ${shortStatus(other)}` : shortStatus(other))}
       {phase !== "removed" && (
         <details key={n.id + "-rerun"}>
-          <summary>Rerun impact · {downstream.length} downstream</summary>
-          <p>Rerunning this node forces a fresh attempt.</p>
+          <summary>{say("Rerun impact · {n} downstream", { n: downstream.length })}</summary>
+          <p>{say("Rerunning this node forces a fresh attempt.")}</p>
           {downstream.length > 0 && <>
-            <p>Downstream nodes are reevaluated and may reuse cached results.</p>
-            {links("Reevaluated", downstream)}
+            <p>{say("Downstream nodes are reevaluated and may reuse cached results.")}</p>
+            {links(say("Reevaluated"), downstream)}
           </>}
         </details>
       )}
-      <details key={n.id + "-command"}><summary>{n.kind === "agent" ? "Instruction" : n.kind === "approval" ? "Question" : "Command"}</summary><Written node={n} text={n.text} /></details>
+      <details key={n.id + "-command"}><summary>{n.kind === "agent" ? say("Instruction") : n.kind === "approval" ? say("Question") : say("Command")}</summary><Written node={n} text={n.text} /></details>
       <Attempts key={n.id} node={n} elapsed={data.duration} />
     </>
   );
@@ -140,20 +141,20 @@ function Attempts({ node: n, elapsed }: { node: MapNode; elapsed: number }) {
   return (
     <>
       {shown.length < n.segments.length && (
-        <p>Across all attempts · Waiting {secs(waiting)} · Active {secs(active)}</p>
+        <p>{say("Across all attempts · Waiting {waiting} · Active {active}", { waiting: secs(waiting), active: secs(active) })}</p>
       )}
       <details>
-        <summary>Attempts · {shown.length}</summary>
-        {shown.length === 0 ? <p class="mm-muted">Not run yet.</p> : (
+        <summary>{say("Attempts")} · {shown.length}</summary>
+        {shown.length === 0 ? <p class="mm-muted">{say("Not run yet.")}</p> : (
           <ol class="mm-tries">
             {shown.map((s) => (
               <li>
                 <span class="mm-muted">
                   {secs(s.start)} – {s.end === undefined ? "…" : secs(s.end)}
                   {s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}
-                  {s.by ? ` · ${s.by}` : ""}
+                  {s.by ? ` · ${workerName(s.by)}` : ""}
                 </span>
-                <span class={`mm-st k-${segTone(s)}`}>{s.status}</span>
+                <span class={`mm-st k-${segTone(s)}`}>{say(s.status)}</span>
                 {s.summary && <Written node={n} text={s.summary} />}
               </li>
             ))}

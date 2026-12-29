@@ -1,5 +1,5 @@
 import type { MapData, MapNode } from "@mshr/core";
-import { kindLabel, phaseClass, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth } from "./format.js";
+import { kindLabel, phaseClass, secs, segTone, shortStatus, showTaskId, statusLabel, useWidth, workerName } from "./format.js";
 import { Kind, StatusIcon } from "./icons.js";
 import { say } from "./words.js";
 
@@ -30,7 +30,8 @@ export function tickLabel(seconds: number): string {
   return minutes % 60 ? say("{h}h {m}m", { h: hours, m: minutes % 60 }) : say("{h}h", { h: hours });
 }
 
-const tones = [
+/** 화면에 적을 때 say로 옮긴다. */
+export const tones = [
   ["ok", "Done"], ["fail", "Failed"], ["cache", "Cached / skipped"],
   ["work", "Running"], ["wait", "Waiting"], ["stop", "Stopped"],
 ] as const;
@@ -38,12 +39,12 @@ const tones = [
 function Legend({ nodes, data }: { nodes: MapNode[]; data: MapData }) {
   const present = new Set(nodes.flatMap((n) => n.segments.map(segTone)));
   return (
-    <div class="mm-legend mm-tl-legend" role="group" aria-label="Timeline legend">
-      <strong>Elapsed · {secs(data.duration)}</strong>
-      {tones.map(([tone, label]) => present.has(tone) && <span key={tone}><i class={`k-${tone}`} />{label}</span>)}
-      {data.budget?.reachedAt !== undefined && <span><i class="mm-budget-key" />Budget reached · {secs(data.budget.reachedAt)}</span>}
+    <div class="mm-legend mm-tl-legend" role="group" aria-label={say("Timeline legend")}>
+      <strong>{say("Elapsed")} · {secs(data.duration)}</strong>
+      {tones.map(([tone, label]) => present.has(tone) && <span key={tone}><i class={`k-${tone}`} />{say(label)}</span>)}
+      {data.budget?.reachedAt !== undefined && <span><i class="mm-budget-key" />{say("Budget reached")} · {secs(data.budget.reachedAt)}</span>}
       {data.patches.length > 0 && <details class="mm-tl-edits">
-        <summary><i class="mm-edit-key" />Graph edits · {data.patches.length}</summary>
+        <summary><i class="mm-edit-key" />{say("Graph edits")} · {data.patches.length}</summary>
         <ol>{data.patches.map((p) => <li><b>{secs(p.t)}</b> · {p.ops.join(", ")}</li>)}</ol>
       </details>}
     </div>
@@ -56,7 +57,7 @@ function timing(node: MapNode, duration: number) {
   if (!first || !last) return;
   const attempts = node.segments.filter((s) => s.kind === "work" || s.kind === "run").length;
   const elapsed = secs((last.end ?? duration) - first.start);
-  return attempts > 1 ? `${elapsed} · ${attempts} tries` : elapsed;
+  return attempts > 1 ? `${elapsed} · ${say("{n} tries", { n: attempts })}` : elapsed;
 }
 
 export function Timeline({ nodes, data, selected, lit, onPick }: {
@@ -72,7 +73,7 @@ export function Timeline({ nodes, data, selected, lit, onPick }: {
       <Legend nodes={nodes} data={data} />
       <div class="mm-tl">
         <div class="mm-tl-axis">
-          <span class="mm-tl-origin">Time since start</span>
+          <span class="mm-tl-origin">{say("Time since start")}</span>
           <div class="mm-tl-track" ref={axis}>
             {ticks.map((t) => <span class="mm-tick" style={{ left: pct(t) }}>{tickLabel(t)}</span>)}
           </div>
@@ -83,7 +84,7 @@ export function Timeline({ nodes, data, selected, lit, onPick }: {
           const elapsed = timing(n, data.duration);
           return (
             <button type="button" key={n.id} data-row={n.id} class={`mm-tl-row k-${n.kind} ${phaseClass(n)}${n.status === "removed" ? " gone" : ""}${lit && !lit.has(n.id) ? " dim" : ""}`}
-              aria-pressed={selected === n.id} aria-label={label} aria-description={elapsed && `Elapsed ${elapsed}`} title={label} onClick={() => onPick(n.id)}>
+              aria-pressed={selected === n.id} aria-label={label} aria-description={elapsed && `${say("Elapsed")} ${elapsed}`} title={label} onClick={() => onPick(n.id)}>
               <span class="mm-tl-label">
                 <strong><StatusIcon node={n} /><span>{n.title ?? n.id}</span></strong>
                 <span class="mm-row-meta">
@@ -94,9 +95,9 @@ export function Timeline({ nodes, data, selected, lit, onPick }: {
               </span>
               <span class="mm-tl-track">
                 {ticks.map((t) => <i class="mm-grid" style={{ left: pct(t) }} />)}
-                {data.budget?.reachedAt !== undefined && <i class="mm-budget" style={{ left: pct(data.budget.reachedAt) }} title="budget reached" />}
+                {data.budget?.reachedAt !== undefined && <i class="mm-budget" style={{ left: pct(data.budget.reachedAt) }} title={say("budget reached")} />}
                 {data.patches.map((p, i) => (
-                  <i class="mm-patch" style={{ left: pct(p.t) }} title={`edit ${i + 1}: ${p.ops.join(", ")}`} />
+                  <i class="mm-patch" style={{ left: pct(p.t) }} title={`${say("edit {n}", { n: i + 1 })}: ${p.ops.join(", ")}`} />
                 ))}
                 {n.segments.map((s) => {
                   const end = s.end ?? data.duration;
@@ -104,7 +105,7 @@ export function Timeline({ nodes, data, selected, lit, onPick }: {
                     <i
                       class={`mm-bar k-${segTone(s)}${s.end === undefined && s.kind !== "wait" ? " open" : ""}`}
                       style={{ left: pct(s.start), width: pct(end - s.start) }}
-                      title={`${s.status} · ${secs(end - s.start)} (${secs(s.start)}–${secs(end)})${s.by ? ` · ${s.by}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
+                      title={`${say(s.status)} · ${secs(end - s.start)} (${secs(s.start)}–${secs(end)})${s.by ? ` · ${workerName(s.by)}` : ""}${s.costUsd ? ` · $${s.costUsd.toFixed(2)}` : ""}`}
                     />
                   );
                 })}

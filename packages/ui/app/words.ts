@@ -1,6 +1,6 @@
 /**
- * 화면의 말. 열쇠는 영어 글 그대로라, 번역을 받지 않은 화면(MCP 앱, 지도 HTML)과 아직 옮기지 않은 글은 영어로 보인다.
- * 데스크톱 앱만 번역(packages/desktop/words)을 넣는다. 거기 없는 글을 say로 부르면 packages/desktop/bridge/words.test.ts가 알린다.
+ * 화면의 말. 열쇠는 영어 글 그대로라, 번역이 없는 글은 영어로 보인다.
+ * 번역은 words/에 있고 어느 말로 보일지는 languages.ts가, 데스크톱 앱에서는 packages/desktop/bridge/words.ts가 정한다. 빠진 번역은 words.test.ts가 알린다.
  */
 export type Words = Record<string, string>;
 export type Values = Record<string, string | number>;

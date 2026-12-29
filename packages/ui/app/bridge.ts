@@ -12,8 +12,9 @@ import type { MapData } from "@mshr/core";
 import { Latest } from "@mshr/core/latest";
 import { h, render } from "preact";
 
-import { MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, nextMapQuery, type MapImageArgs, type MapReply, type MapReplyArgs, type MapResult, type MapTarget, type RunItem } from "../src/contract.js";
+import { MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, nextMapQuery, type MapContent, type MapImageArgs, type MapReply, type MapReplyArgs, type MapResult, type MapTarget, type RunItem } from "../src/contract.js";
 import type { Controls, ReplyResult } from "./format.js";
+import { speakLike } from "./languages.js";
 import { runsMoving } from "./runs.js";
 import { Screen, type ScreenName, type ScreenProps } from "./screen.js";
 import { locale, say } from "./words.js";
@@ -23,6 +24,8 @@ type MapView = { target?: MapTarget; map: MapData | null; live: boolean; message
 
 interface Host {
   theme?: string;
+  /** 앱의 언어 (BCP 47) */
+  locale?: string;
   displayMode?: string;
   availableDisplayModes?: string[];
   containerDimensions?: { height?: number; maxHeight?: number };
@@ -34,10 +37,14 @@ interface Host {
  */
 export const inChat = (host: Host): boolean => host.displayMode === "inline" && host.containerDimensions?.height === undefined;
 
+/** 지도를 그리지 못한 이유. 그래프가 없을 때만 화면의 말로 바꾸고, 다른 오류는 원인을 찾을 수 있게 받은 그대로 보인다. */
+const reasonOf = ({ absent, cwd, error }: MapContent): string | undefined =>
+  absent && cwd ? say("There is no task graph in {cwd} yet. Ask your agent to plan work with msh.", { cwd }) : error || undefined;
+
 /** 화면 상태. 호스트와 떼어 시험할 수 있게 따로 둔다. */
 export class MapState {
   args: MapTarget = {};
-  view: MapView = { map: null, live: false, message: say("Waiting for the graph…") };
+  view: MapView = { map: null, live: false };
   screen: "runs" | "map" = "map";
   runs: RunItem[] | null = null;
   runsMessage?: string;
@@ -68,7 +75,7 @@ export class MapState {
   }
 
   runsFailed(): number {
-    this.runsMessage = "Could not read the runs. Retrying in 10 seconds.";
+    this.runsMessage = say("Could not read the runs. Retrying in 10 seconds.");
     return 10000;
   }
 
@@ -104,8 +111,8 @@ export class MapState {
   heard(result: MapResult): void {
     const data = result.structuredContent ?? {};
     this.aim(result);
-    this.hostError = data.error || undefined;
-    this.hostText = data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || undefined;
+    this.hostError = reasonOf(data);
+    this.hostText = this.hostError || (result.content ?? []).map((c) => c.text ?? "").join("\n") || undefined;
     if (!this.view.map || this.hostError) this.view = { map: null, live: false, message: this.hostError ?? say("Loading the map…") };
   }
 
@@ -141,7 +148,7 @@ export class MapState {
     const map = data.map ?? null;
     const ok = !!map && Array.isArray(map.nodes);
     if (ok) this.lastSuccess = Date.now();
-    const message = ok ? undefined : data.error || (result.content ?? []).map((c) => c.text ?? "").join("\n") || say("No graph yet.");
+    const message = ok ? undefined : reasonOf(data) || (result.content ?? []).map((c) => c.text ?? "").join("\n") || say("No graph yet.");
     this.view = { map: ok ? map : null, target: ok ? { ...this.args } : undefined, live: !!data.live, message };
     return { ...this.view, again: data.live ? 3000 : fellBack ? 5000 : data.open ? 10000 : 0 };
   }
@@ -169,14 +176,16 @@ export interface Link {
 
 /** 리드의 대화에 사용자의 말로 남길 글. */
 export function replyText(reply: MapReply, question: string): string {
-  const did = reply.kind === "answer" ? "answered" : reply.kind === "approve" ? "approved" : "rejected";
-  return `On the mshr map I ${did} "${question}"${reply.text.trim() ? `: ${reply.text.trim()}` : "."}\n\nmshr already recorded this. If you lead this graph, continue with msh wait.`;
+  const did = reply.kind === "answer" ? say("On the mshr map I answered \"{question}\"", { question })
+    : reply.kind === "approve" ? say("On the mshr map I approved \"{question}\"", { question }) : say("On the mshr map I rejected \"{question}\"", { question });
+  return `${did}${reply.text.trim() ? `: ${reply.text.trim()}` : "."}\n\n${say("mshr already recorded this. If you lead this graph, continue with msh wait.")}`;
 }
 
 /** 화면을 그리는 쪽. 바뀔 때마다 그릴 것 전부를 받는다. */
 type Show = (screen: ScreenProps) => void;
 
-const onPage = (el: HTMLElement): Show => (screen) => render(h(Screen, screen), el);
+// 말이 바뀌면 처음부터 다시 그린다: 미리 만들어 둔 글이 옛말로 남지 않게.
+const onPage = (el: HTMLElement): Show => (screen) => render(h(Screen, { key: locale ?? "en", ...screen }), el);
 
 /** 지도를 읽고 그리고 답을 보내는 한 벌. 서버를 부르는 길과 그리는 쪽만 다르다 (데스크톱 앱은 packages/desktop/bridge). */
 export function follow(show: Show, state: MapState, link: Link) {
@@ -225,7 +234,7 @@ export function follow(show: Show, state: MapState, link: Link) {
       : {
           live: state.view.live,
           cwd: state.view.target?.cwd ?? state.args.cwd,
-          message: state.view.message,
+          message: state.view.message ?? (state.view.map ? undefined : say("Waiting for the graph…")),
           onRefresh: refresh,
           onRuns: link.runs ? () => go(() => state.list()) : undefined,
           onReply: replyTo(state.view),
@@ -270,6 +279,7 @@ export function follow(show: Show, state: MapState, link: Link) {
 
 /** msh map --serve가 내준 화면. 주소의 # 뒤가 열쇠다. */
 export function serve(el: HTMLElement): void {
+  speakLike(navigator.languages);
   const key = location.hash.slice(1);
   const state = new MapState();
   const { draw, refresh } = follow(onPage(el), state, {
@@ -289,10 +299,17 @@ export function serve(el: HTMLElement): void {
   refresh();
 }
 
+/** 앱의 언어를 따른다. 앱이 알려 주지 않으면 브라우저의 언어를 쓴다 (ChatGPT는 window.openai에도 적어 둔다). */
+function speakLikeHost(host: Host): void {
+  const told = host.locale ?? (window as { openai?: { locale?: string } }).openai?.locale;
+  speakLike(told ? [told] : navigator.languages);
+}
+
 export function connect(el: HTMLElement, version: string): void {
   const state = new MapState();
   let seq = 0;
   let host: Host = {};
+  speakLikeHost(host);
   // 앱이 자리를 알려 주기 전에는 작은 쪽(요약)으로 그린다: 채팅 안에서 큰 화면이 잠깐 떴다 줄어들지 않게.
   let placed = false;
   // 채팅 안에서 지도를 펼쳤다 (패널로 옮길 수 없는 앱).
@@ -381,6 +398,7 @@ export function connect(el: HTMLElement, version: string): void {
   const place = (next: Host) => {
     const moved = next.displayMode !== undefined && next.displayMode !== host.displayMode;
     host = { ...host, ...next };
+    speakLikeHost(host);
     if (moved) spread = false;
     if (moved && inChat(host)) fold();
   };
@@ -433,6 +451,7 @@ export function connect(el: HTMLElement, version: string): void {
     .then((r) => {
       const { hostContext, hostCapabilities } = (r ?? {}) as { hostContext?: Host; hostCapabilities?: { message?: object; openLinks?: object } };
       host = hostContext ?? {};
+      speakLikeHost(host);
       placed = true;
       canTell = !!hostCapabilities?.message;
       canOpen = !!hostCapabilities?.openLinks;

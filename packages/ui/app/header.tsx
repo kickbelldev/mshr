@@ -3,8 +3,8 @@ import { useState } from "preact/hooks";
 import { useReplies } from "./reply.js";
 import { Icon, Mark, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
-import { base, phaseIn, runName, secs, type Controls, forUser, oneLine, partyName, summaryLine, type Paths, type Spot, type Task } from "./format.js";
-import { say } from "./words.js";
+import { LEAD, base, phaseIn, runName, secs, type Controls, forUser, oneLine, partyName, summaryLine, workerName, type Paths, type Spot, type Task } from "./format.js";
+import { locale, say } from "./words.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
 /** 작업이 이보다 많으면 진행 막대를 작업마다 나누지 않고 단계마다 하나로 그린다. */
@@ -17,14 +17,14 @@ export function RunTitle({ controls: { cwd, live, onRuns }, data }: { controls: 
     cwd && (data.title || data.graph) && base(cwd),
     data.title && data.graph,
     data.source !== "-" && data.source,
-    `Planned ${new Date(data.startedAt).toLocaleString()}`,
-    data.patches.length > 0 && `${data.patches.length} graph edits`,
+    say("Planned {time}", { time: new Date(data.startedAt).toLocaleString(locale) }),
+    data.patches.length > 0 && say("{n} graph edits", { n: data.patches.length }),
   ].filter(Boolean).join(" · ") : cwd;
   return (
     <div class="mm-title" title={data && caption}>
-      {onRuns ? <button class="mm-back" onClick={onRuns} aria-label="All runs" title="All runs"><Icon name="back" /><Mark /></button> : <Mark />}
+      {onRuns ? <button class="mm-back" onClick={onRuns} aria-label={say("All runs")} title={say("All runs")}><Icon name="back" /><Mark /></button> : <Mark />}
       <h1>{runName(data ?? {}, cwd)}</h1>
-      {data && live && <span class="mm-live" title="Updating while nodes run">live</span>}
+      {data && live && <span class="mm-live" title={say("Updating while nodes run")}>{say("live")}</span>}
       {!data && caption && <p class="mm-sub">{caption}</p>}
     </div>
   );
@@ -50,7 +50,7 @@ export function Bar({ data, outcome = "" }: { data: MapData; outcome?: string })
   const { done, total } = summaryOf(data);
   return (
     <>
-      <b>{outcome}{done} / {total} completed</b>
+      <b>{outcome}{say("{done} / {total} completed", { done, total })}</b>
       <div class="mm-bar-track" aria-hidden="true">
         {PROGRESS.filter(count).flatMap((p) => total > BAR_TASKS_MAX
           ? <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />
@@ -76,6 +76,9 @@ export function summaryOf(data: MapData) {
   return { stats, outcome, failures, warnings, done: tasks("done").length, total: PROGRESS.reduce((sum, p) => sum + tasks(p).length, 0) };
 }
 
+/** "3 running"처럼 단계와 수를 함께 적는다. */
+const counted = (n: number, phase: string) => say("{n} {phase}", { n, phase: say(phase) });
+
 /** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
 export function Header({ data, controls, spot, setSpot, children }: {
   data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
@@ -85,10 +88,10 @@ export function Header({ data, controls, spot, setSpot, children }: {
   const { stats, outcome, failures, warnings } = summaryOf(data);
 
   const label = (p: Phase) => {
-    if (p === "failed") return [failures && `${failures} failed`, warnings && `${warnings} optional failed`].filter(Boolean).join(" · ");
-    if (p !== "done") return `${count(p)} ${PHASE_LABEL[p]}`;
+    if (p === "failed") return [failures && counted(failures, "failed"), warnings && say("{n} optional failed", { n: warnings })].filter(Boolean).join(" · ");
+    if (p !== "done") return counted(count(p), PHASE_LABEL[p]);
     const reused = (["cached", "skipped"] as const).map((s) => [tasks(p).filter((n) => n.status === s).length, s] as const);
-    return [`${count(p)} done`, ...reused.filter(([n]) => n).map(([n, s]) => `${n} ${s}`)].join(" · ");
+    return [counted(count(p), PHASE_LABEL[p]), ...reused.filter(([n]) => n).map(([n, s]) => counted(n, s))].join(" · ");
   };
   const chosen = spot && "phase" in spot ? spot.phase : undefined;
 
@@ -107,9 +110,9 @@ export function Header({ data, controls, spot, setSpot, children }: {
       {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
       <div class="mm-progress">
         <Bar data={data} outcome={outcome} />
-        <div class="mm-progress-key" role="group" aria-label="Highlight tasks by status">
+        <div class="mm-progress-key" role="group" aria-label={say("Highlight tasks by status")}>
           {PROGRESS.filter(count).map((p) => (
-            <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title="Highlight these tasks"
+            <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title={say("Highlight these tasks")}
               onClick={() => setSpot(chosen === p ? null : { phase: p })}>
               <i />{label(p)}
             </button>
@@ -131,10 +134,10 @@ export function Attention({ data, paths, selected, answersShown, onGoTo }: {
   const asked = answersShown ? [] : (data.messages ?? []).filter(forUser);
   if (!attention.length && !asked.length) return null;
   const why = (n: MapNode) => {
-    if (phaseIn(n) === "user") return "Needs approval";
-    if (phaseIn(n) !== "failed") return `Waiting for ${n.owner ?? "agent"}`;
+    if (phaseIn(n) === "user") return say("Needs approval");
+    if (phaseIn(n) !== "failed") return n.owner === LEAD ? say("Waiting for lead agent") : n.owner ? say("Waiting for {name}", { name: workerName(n.owner) }) : say("Waiting for an agent");
     const blocked = [...paths.values()].filter((roots) => roots.has(n.id)).length;
-    return blocked ? `Failed · blocks ${blocked}` : "Failed";
+    return blocked ? say("Failed · blocks {n}", { n: blocked }) : say("Failed");
   };
   return (
     <div class="mm-todo">
@@ -144,7 +147,7 @@ export function Attention({ data, paths, selected, answersShown, onGoTo }: {
           <button key={m.id} class="mm-todo-item mm-todo-ask p-user" disabled={!node} onClick={() => onGoTo(node!)} title={`${partyName(m.from, data)}: ${oneLine(m.text)}`}>
             <span class="mm-status p-user s-waiting"><Icon name="ask" /></span>
             <span class="mm-todo-name">{oneLine(m.text)}</span>
-            <span class="mm-todo-why">{onReply ? "Answer" : "Reply to the lead"}</span>
+            <span class="mm-todo-why">{onReply ? say("Answer") : say("Reply to the lead")}</span>
           </button>
         );
       })}
@@ -157,7 +160,7 @@ export function Attention({ data, paths, selected, answersShown, onGoTo }: {
       ))}
       {attention.length > ATTENTION_MAX && (
         <button class="mm-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? "Show less" : `+${attention.length - ATTENTION_MAX} more`}
+          {expanded ? say("Show less") : say("+{n} more", { n: attention.length - ATTENTION_MAX })}
         </button>
       )}
     </div>
@@ -169,12 +172,12 @@ export function Actions({ controls }: { controls: Controls }) {
     <div class="mm-actions">
       {controls.onSidePanel && (
         <button class="mm-btn" onClick={controls.onSidePanel}>
-          Side panel
+          {say("Side panel")}
         </button>
       )}
-      {controls.onLess && <button class="mm-btn" onClick={controls.onLess}>Show less</button>}
+      {controls.onLess && <button class="mm-btn" onClick={controls.onLess}>{say("Show less")}</button>}
       {controls.onRefresh && (
-        <button class="mm-btn" onClick={controls.onRefresh} aria-label="Refresh" title="Refresh">
+        <button class="mm-btn" onClick={controls.onRefresh} aria-label={say("Refresh")} title={say("Refresh")}>
           <Icon name="refresh" />
         </button>
       )}
@@ -190,7 +193,7 @@ export function Empty({ controls }: { controls: Controls }) {
         <RunTitle controls={controls} />
         <Actions controls={controls} />
       </header>
-      <p class="mm-empty">{controls.message ?? "No graph yet."}</p>
+      <p class="mm-empty">{controls.message ?? say("No graph yet.")}</p>
     </div>
   );
 }

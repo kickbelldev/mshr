@@ -60,8 +60,10 @@ export interface MapContent {
   live?: boolean;
   /** 아직 끝나지 않았다 (가끔 다시 읽는다) */
   open?: boolean;
-  /** 그리지 못한 이유 */
+  /** 그리지 못한 이유. 에이전트도 읽는 글이라 영어다. */
   error?: string;
+  /** 그 이유가 아직 그래프가 없다는 것이다. 화면은 error 대신 자기 말로 알린다. */
+  absent?: boolean;
   /** mshr_map만: 상태 글 */
   status?: string;
   /** MAP_REPLY_TOOL만: 답을 기록했는지 */

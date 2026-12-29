@@ -29,6 +29,9 @@ export const GROUPS: [string, (r: RunItem, now: number) => boolean][] = [
   ["Left unfinished", idle],
 ];
 
+/** "Left unfinished"에 모은 실행의 상태 */
+export const IDLE = "No activity for a day";
+
 export function ago(at: string, now: number): string {
   const s = Math.max(0, (now - Date.parse(at)) / 1000);
   if (s < 60) return say("just now");
@@ -52,32 +55,32 @@ export function Runs({ runs, controls, onOpen }: { runs: RunItem[] | null; contr
   return (
     <div class="mm">
       <header class="mm-head mm-list-head">
-        <div class="mm-title"><Mark /><h1>Runs</h1></div>
+        <div class="mm-title"><Mark /><h1>{say("Runs")}</h1></div>
         <Actions controls={controls} />
         {runs && controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
       </header>
       <div class="mm-main">
-        <section class="mm-view" aria-label="Runs">
-          {!runs?.length ? <p class="mm-empty">{runs ? "No runs yet. Ask your agent to plan work with msh." : controls.message ?? "Loading the runs…"}</p>
+        <section class="mm-view" aria-label={say("Runs")}>
+          {!runs?.length ? <p class="mm-empty">{runs ? say("No runs yet. Ask your agent to plan work with msh.") : controls.message ?? say("Loading the runs…")}</p>
             : <div class="mm-overview mm-runs">
               {GROUPS.map(([title, belongs]) => {
                 const items = runs.filter((r) => belongs(r, now));
                 return items.length > 0 && (
                   <section key={title} class="mm-group">
-                    <h2>{title} <span class="mm-count">{items.length}</span></h2>
+                    <h2>{say(title)} <span class="mm-count">{items.length}</span></h2>
                     {items.map((r) => {
-                      const [phase, icon, label] = title === "Left unfinished" ? ["pending", "waiting", "No activity for a day"] as const : LOOK[r.state];
+                      const [phase, icon, label] = title === "Left unfinished" ? ["pending", "waiting", IDLE] as const : LOOK[r.state];
                       const project = cwds.length > 1 && runName(r, r.cwd) !== labels.get(r.cwd) && labels.get(r.cwd);
                       return (
                         <button key={r.cwd + r.planId} type="button" class={`mm-row p-${phase}`} onClick={() => onOpen(r)}>
-                          <span class={`mm-status p-${phase} s-${icon}`} role="img" aria-label={label} title={label}><Icon name={icon} /></span>
+                          <span class={`mm-status p-${phase} s-${icon}`} role="img" aria-label={say(label)} title={say(label)}><Icon name={icon} /></span>
                           <span class="mm-row-text">
                             <strong>{runName(r, r.cwd)}</strong>
                             <span class="mm-run-detail">{detailOf(r)}</span>
                             <span class="mm-row-meta">
                               {project && <span title={r.cwd}>{project}</span>}
                               <span>{r.done} / {r.total}</span>
-                              <time dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString()}>{ago(r.updatedAt, now)}</time>
+                              <time dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString(locale)}>{ago(r.updatedAt, now)}</time>
                             </span>
                           </span>
                           <Icon name="next" />

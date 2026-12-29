@@ -1,13 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { RunItem } from "../src/contract.js";
-import { inChat, MapState } from "./bridge.js";
+import { inChat, MapState, replyText } from "./bridge.js";
+import { BOOKS } from "./languages.js";
+import { speak } from "./words.js";
 
 const run = (cwd: string, extra: Partial<RunItem> = {}): RunItem => ({
   cwd, graph: "", planId: "p1", startedAt: "2026-12-01T00:00:00Z", updatedAt: new Date().toISOString(), state: "done", done: 1, total: 1, stages: [["done"]], ...extra,
 });
 
 const map = { source: "x", startedAt: "2026-12-01T00:00:00Z", duration: 1, nodes: [], patches: [] };
+
+afterEach(() => speak({}));
 
 describe("MapState", () => {
   it("keeps the map but suspends live status on a failed refresh, then recovers", () => {
@@ -122,6 +126,16 @@ describe("MapState", () => {
     expect(s.args.cwd).toBe("/b");
   });
 
+  it("says in its own words that there is no graph, and leaves other errors as they came", () => {
+    const absent = { structuredContent: { cwd: "/new", picked: true, graph: null, absent: true, open: true, error: "No msh graph in /new yet. run msh plan" } };
+    const s = new MapState();
+    speak(BOOKS.ko, "ko");
+    s.heard(absent);
+    expect(s.view.message).toContain("이 폴더에는 아직 지도가 없어요: /new");
+    expect(s.take(absent).message).toContain("이 폴더에는 아직 지도가 없어요: /new");
+    expect(s.take({ structuredContent: { cwd: "/new", picked: true, error: "boom" } }).message).toBe("boom");
+  });
+
   it("does not latch onto the fallback folder", () => {
     const s = new MapState();
     const r = s.take({ structuredContent: { cwd: "/plugin/cache", picked: false, error: "No msh graph" } });
@@ -182,6 +196,15 @@ describe("MapState", () => {
     expect(s.takeRuns({ isError: true })).toBe(10000);
     expect(s.runs).toHaveLength(1);
     expect(s.runsMessage).toContain("Could not read");
+  });
+});
+
+describe("replyText", () => {
+  it("puts the answer in the chat in the language of the screen", () => {
+    const reply = { kind: "approve", node: "ship", ask: "a1", text: "" } as const;
+    expect(replyText(reply, "Ship it?")).toBe('On the mshr map I approved "Ship it?".\n\nmshr already recorded this. If you lead this graph, continue with msh wait.');
+    speak(BOOKS.ko, "ko");
+    expect(replyText({ ...reply, text: "좋아요" }, "Ship it?")).toMatch(/^mshr 지도의 "Ship it\?"에 승인으로 답했어요: 좋아요\n\n.*msh wait/);
   });
 });
 

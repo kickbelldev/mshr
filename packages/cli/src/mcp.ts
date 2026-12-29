@@ -263,13 +263,13 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), read
     const past = r.kind === "map" && r.map.past ? { plan } : {};
     const base = { ...selection, nextQuery: { ...nextMapQuery(selection, r.kind === "absent"), ...past } };
     // 실패는 한 모양으로: 이유(error), 오류인지. 그래프가 생기거나 일시적 실패가 풀리면 보이도록 화면은 계속 다시 읽는다.
-    const failed = (message: string, isError: boolean) => ({
+    const failed = (message: string, isError: boolean, absent = false) => ({
       content: [{ type: "text", text: message }],
-      structuredContent: { ...base, live: false, open: true, error: message },
+      structuredContent: { ...base, live: false, open: true, error: message, ...(absent ? { absent } : {}) },
       ...(isError ? { isError: true } : {}),
     });
     // 그래프가 아직 없는 것은 오류가 아니다 (사이드바에서 처음 열었을 때, 계획 전 등).
-    if (r.kind === "absent") return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${r.message}`, false);
+    if (r.kind === "absent") return failed(`No msh graph in ${cwd}${graph ? ` (graph ${graph})` : ""} yet. ${r.message}`, false, true);
     if (r.kind === "error") return failed(r.message, true);
     if (r.kind === "status") return { content: [{ type: "text", text: r.text }], structuredContent: { ...base, status: r.text } };
     const { map } = r;

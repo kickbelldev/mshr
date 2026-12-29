@@ -1,7 +1,9 @@
 /**
- * 앱이 쓰는 말. 번역은 words/에 말마다 한 파일씩 있고 Rust 쪽(src/words.rs)도 같은 것을 읽는다. 어느 말로 보일지는 Rust 쪽이 정해 알려 준다.
+ * 앱이 쓰는 말. 지도 화면(packages/ui/app)의 글은 packages/ui/words에, 앱에만 있는 글은 words/에 말마다 한 파일씩 있고 Rust 쪽(src/words.rs)도 같은 것을 읽는다.
+ * 어느 말로 보일지는 Rust 쪽이 정해 알려 준다.
  * 글은 쓰는 자리에서 say("영어 글")로 감싼다. 에이전트에게만 하는 말(requests.ts의 지시문)은 옮기지 않는다.
  */
+import { BOOKS as MAP } from "../../ui/app/languages.js";
 import { locale, say, speak } from "../../ui/app/words.js";
 import de from "../words/de.json";
 import es from "../words/es.json";
@@ -15,7 +17,7 @@ import zhHant from "../words/zh-Hant.json";
 export { locale, say };
 type Book = Record<"app" | "core", Record<string, string>>;
 /** 열쇠는 언어의 이름이자 words/의 파일 이름이고, 날짜를 적을 때도 쓴다. */
-export const BOOKS = { ko, ja, "zh-Hans": zhHans, "zh-Hant": zhHant, es, fr, de, "pt-BR": ptBR } satisfies Record<string, Book>;
+export const BOOKS = { ko, ja, "zh-Hans": zhHans, "zh-Hant": zhHant, es, fr, de, "pt-BR": ptBR } satisfies Record<keyof typeof MAP, Book>;
 
 let heard: [pattern: RegExp, names: string[], to: string][] = [];
 
@@ -32,10 +34,9 @@ function patternOf([from, to]: [string, string]): (typeof heard)[number] {
 
 /** 번역이 없는 말이면 영어로 말한다. */
 export function speakIn(language = "en"): void {
-  const book = (BOOKS as Record<string, Book>)[language];
-  const { app, core } = book ?? { app: {}, core: {} };
-  speak(app, book ? language : "en");
-  heard = Object.entries(core).map(patternOf);
+  const known = language in BOOKS ? (language as keyof typeof BOOKS) : undefined;
+  speak(known ? { ...MAP[known], ...BOOKS[known].app } : {}, known ?? "en");
+  heard = Object.entries<string>(known ? BOOKS[known].core : {}).map(patternOf);
 }
 
 /** core는 터미널에서도 쓰여 영어로만 말한다. 아는 글이면 지금 고른 말로 바꾸고, 모르는 글은 그대로 둔다. */

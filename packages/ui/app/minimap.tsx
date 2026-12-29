@@ -1,6 +1,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Layout } from "./layout.js";
+import { say } from "./words.js";
 
 interface MinimapProps {
   scroll: RefObject<HTMLDivElement>;
@@ -40,8 +41,8 @@ export function Minimap({ scroll, layout, scale, active, selected }: MinimapProp
 
   if (!viewport) return null;
   return (
-    <button class="mm-minimap" aria-label="Graph minimap"
-      title="Click to center, use arrow keys to pan, or press Enter to return to the selection or center."
+    <button class="mm-minimap" aria-label={say("Graph minimap")}
+      title={say("Click to center, use arrow keys to pan, or press Enter to return to the selection or center.")}
       onClick={(event) => {
         const el = scroll.current;
         if (!el) return;

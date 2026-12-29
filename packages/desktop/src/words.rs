@@ -1,6 +1,6 @@
 //! 앱이 쓰는 말. 컴퓨터의 언어를 따르고, 메뉴(View > Language)에서 고르면 그것을 기억한다.
-//! 번역은 words/에 말마다 한 파일씩 있고 다리(bridge/words.ts)도 같은 것을 읽는다. 열쇠가 영어 글 그대로라 번역이 없으면 영어로 보인다.
-//! 말을 더하려면 words/에 파일을 두고 여기의 LANGUAGES와 bridge/words.ts의 BOOKS에 적는다.
+//! 앱에만 있는 글은 words/에, 지도 화면과 함께 쓰는 글은 packages/ui/words에 말마다 한 파일씩 있고 다리(bridge/words.ts)도 같은 것을 읽는다.
+//! 열쇠가 영어 글 그대로라 번역이 없으면 영어로 보인다. 말을 더하는 법은 packages/desktop/README.md의 "언어"에 있다.
 //!
 //! 화면에 보일 글은 say!로 적는다. 그리는 순간이 아니라 미리 받아 두는 글은 word!로 적어 두고 그릴 때 say를 부른다.
 //! 빠진 번역은 bridge/words.test.ts가 이 폴더의 글을 읽어 알린다.
@@ -21,12 +21,23 @@ struct Spoken {
     code: &'static str,
     /// 그 말로 적은 이름
     name: &'static str,
+    /// 앱에만 있는 글
     book: &'static str,
+    /// 지도 화면과 함께 쓰는 글
+    map: &'static str,
 }
 
 macro_rules! languages {
     ($($code:literal $name:literal),+ $(,)?) => {
-        [Spoken { code: "en", name: "English", book: r#"{"app":{}}"# }, $(Spoken { code: $code, name: $name, book: include_str!(concat!("../words/", $code, ".json")) }),+]
+        [
+            Spoken { code: "en", name: "English", book: r#"{"app":{}}"#, map: "{}" },
+            $(Spoken {
+                code: $code,
+                name: $name,
+                book: include_str!(concat!("../words/", $code, ".json")),
+                map: include_str!(concat!("../../ui/words/", $code, ".json")),
+            }),+
+        ]
     };
 }
 /// 고를 수 있는 말. 메뉴에 이 순서로 나온다.
@@ -83,7 +94,12 @@ impl Language {
     /// 이 말의 번역. 처음 쓸 때 읽는다.
     fn book(self) -> &'static HashMap<String, String> {
         static BOOKS: [OnceLock<HashMap<String, String>>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
-        BOOKS[self.0].get_or_init(|| serde_json::from_str::<Book>(LANGUAGES[self.0].book).expect(self.code()).app)
+        BOOKS[self.0].get_or_init(|| {
+            let spoken = &LANGUAGES[self.0];
+            let mut words: HashMap<String, String> = serde_json::from_str(spoken.map).expect(spoken.code);
+            words.extend(serde_json::from_str::<Book>(spoken.book).expect(spoken.code).app);
+            words
+        })
     }
 }
 
@@ -201,6 +217,7 @@ mod tests {
     fn reads_every_language() {
         for language in Language::all().skip(1) {
             assert!(language.book().contains_key("Skills"), "{}", language.code());
+            assert!(language.book().contains_key("Approve"), "{}", language.code());
         }
         assert_eq!(Language::of_code("ko").map(|korean| korean.book()["Skills"].as_str()), Some("스킬"));
     }
