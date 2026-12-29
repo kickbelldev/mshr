@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
     attach::{self, Attached},
     bridge::Bridge,
     code::SPLIT_FROM,
@@ -19,9 +19,11 @@ use crate::{
     graph::{Pan, Zoom},
     input::{Copy, Input, Submitted},
     keep::Kept,
+    open::Unfolded,
     parts::{STOP, button, plain},
     pick,
     project::Editor,
+    propose::{self, Proposing},
     scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
     skills::Shelf,
     tabs::Tab,
@@ -89,8 +91,12 @@ pub struct Desk {
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
     note: Option<Replied>,
-    /// 따로 고친 것을 넣는 중이다.
-    pub applying: bool,
+    /// 따로 고친 것을 넣는 중이다. 그동안 단추에 적을 말(word!).
+    pub applying: Option<&'static str>,
+    /// 위쪽 단추에서 펼친 목록
+    pub unfolded: Option<Unfolded>,
+    pub opener: Option<SharedString>,
+    pub proposing: Option<Proposing>,
     width: f32,
     _listen: Task<()>,
 }
@@ -105,6 +111,7 @@ impl Desk {
     pub fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let kept = Kept::read();
         attach::sweep(&kept.drafts.values().flat_map(|unsent| &unsent.files).collect::<Vec<_>>());
+        let opener = kept.opener.clone();
         let attached = kept.drafts.iter().map(|(key, unsent)| (key.clone(), Attached::from(unsent.files.clone()))).collect();
         let mut this = Self {
             focus: cx.focus_handle(),
@@ -143,7 +150,10 @@ impl Desk {
             bridge: None,
             failure: None,
             note: None,
-            applying: false,
+            applying: None,
+            unfolded: None,
+            opener,
+            proposing: None,
             width: 0.,
             _listen: Task::ready(()),
         };
@@ -184,6 +194,7 @@ impl Desk {
                     Output::Desk(works) => this.list(works, window, cx),
                     Output::News(news) => this.tell(news, window, cx),
                     Output::Replied(replied) => this.replied(replied, cx),
+                    Output::Proposal(proposal) => this.proposed(proposal, window, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
                     Output::Task(task) => this.worked(task, cx),
@@ -284,6 +295,7 @@ impl Desk {
             self.drafts.clear();
             self.measured.clear();
             self.note = None;
+            self.unfolded = None;
             self.tab = Tab::Map;
             self.taking = None;
             // 답할 것이 있으면 그 카드부터 보인다.
@@ -379,7 +391,12 @@ impl Desk {
             }
         }
         // 물음에 대한 답이 아니면 단추로 시킨 일이 끝난 것이다.
-        self.applying &= !replied.key.is_empty();
+        if replied.key.is_empty() {
+            self.applying = None;
+        }
+        if replied.key == propose::KEY && self.published(&replied) {
+            return cx.notify();
+        }
         // 띄울 말이 따로 있으면(clash_note) 여기는 비어 있다.
         if replied.note.is_empty() {
             return cx.notify();
@@ -480,7 +497,8 @@ impl Desk {
                             .line_height(px(16.))
                             .text_color(theme.muted)
                             .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx)))
-                            .child(div().min_w_0().truncate().child(scene.caption.clone())),
+                            .child(div().min_w_0().truncate().child(scene.caption.clone()))
+                            .children(scene.request.iter().flat_map(|request| &request.pulls).map(|pull| self.pull_link(pull, theme))),
                     ),
             )
             .children(self.tabs(scene, theme, cx))
@@ -497,6 +515,7 @@ impl Desk {
                     }))
             }))
             .child(div().flex().flex_none().gap(px(12.)).children(stats))
+            .children(self.open_button(theme, cx))
             .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
             .when(working, |this| {
                 this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
@@ -609,9 +628,13 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.open_folder(cx)))
             .on_action(cx.listener(|this, _: &FindWork, window, cx| this.find(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 if this.menu.take().is_some() || this.erasing.take().is_some() || std::mem::take(&mut this.look.choosing) {
+                    return cx.notify();
+                }
+                if this.unfolded.take().is_some() || this.leave_proposal(window, cx) {
                     return cx.notify();
                 }
                 if this.renaming.is_some() {
@@ -672,6 +695,6 @@ impl Render for Desk {
             }
         };
         self.scene = scene;
-        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx))).children(self.erasing.as_ref().map(|work| self.erase_sheet(work, &theme, cx)))
+        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx))).children(self.erasing.as_ref().map(|work| self.erase_sheet(work, &theme, cx))).children(self.proposing.as_ref().map(|proposing| self.proposal_sheet(proposing, &theme, cx)))
     }
 }

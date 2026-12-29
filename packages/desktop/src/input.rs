@@ -165,6 +165,11 @@ impl Input {
         Self { min_height: 110., max_height: 360., bare: true, ..self }
     }
 
+    /// 여러 줄을 고치는, 테두리 있는 칸.
+    pub fn tall(self) -> Self {
+        Self { min_height: 150., max_height: 260., ..self }
+    }
+
     /// 이름처럼 한 줄로 쓰는 칸.
     pub fn short(self) -> Self {
         Self { line: true, ..self }

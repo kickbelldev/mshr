@@ -17,6 +17,8 @@ import { AGENTS, type AgentName, type Entry, type Model } from "./agents.js";
 import { treesOf, type Trees } from "./changes.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
+import { openersIn, openIn, type Opener } from "./openers.js";
+import { extend, propose, publish, type Proposal } from "./pull-requests.js";
 import { failureText, isPending, SETUP, setupLine, type Setup } from "./setup.js";
 import { locale, say } from "./words.js";
 
@@ -376,6 +378,27 @@ export class Requests {
     return this.take(id, (work, env) => branchTrees(work, title, env));
   }
 
+  /** 풀 리퀘스트로 올리기 전에 보일 것. 아무것도 만들지 않는다. */
+  propose(id: string, title: string, body: string): Promise<Proposal> {
+    return this.resting(id, (work, env) => propose(work, title, body, env));
+  }
+
+  publish(id: string, ask: { title: string; body: string; draft: boolean }) {
+    return this.resting(id, (work, env) => publish(work, ask, env, (trees) => keepTrees(id, trees)));
+  }
+
+  extend(id: string, message: string) {
+    return this.resting(id, (work, env) => extend(work, message, env, (trees) => keepTrees(id, trees)));
+  }
+
+  async openers(): Promise<Opener[]> {
+    return openersIn(await this.env);
+  }
+
+  async open(app: string, folders: string[]): Promise<void> {
+    await openIn(app, folders, await this.env);
+  }
+
   /** 겹친 곳을 리드에게 풀라고 한다. 그새 겹치지 않게 됐으면 바로 넣고 그 결과를 준다. */
   async combine(id: string): Promise<Taken | undefined> {
     const { clashes } = await this.take(id, async (work, env) => {
@@ -390,13 +413,20 @@ export class Requests {
   }
 
   private take<T extends { trees: WorkTree[] }>(id: string, how: (work: Work, env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+    return this.resting(id, async (work, env) => {
+      const taken = await how(work, env);
+      keepTrees(id, taken.trees);
+      return taken;
+    });
+  }
+
+  /** 에이전트가 쉬는 동안, 따로 고친 것을 다룬다. */
+  private resting<T>(id: string, how: (work: Work, env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
     return this.inTurn(id, async () => {
       const [work, record] = [readWork(id), readLead(id)];
       if (!work?.trees?.some((tree) => !tree.gone) || !record) throw new Error(say("Everything is already in your folder."));
       if (this.running(record)) throw new Error(say("The agents are working on this again. Try once they are done."));
-      const taken = await how(work, await this.env);
-      keepTrees(id, taken.trees);
-      return taken;
+      return how(work, await this.env);
     });
   }
 

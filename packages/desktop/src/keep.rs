@@ -20,12 +20,14 @@ pub struct Kept {
     pub apart: bool,
     pub review: bool,
     pub teaching: bool,
+    /// 고친 폴더를 마지막으로 연 앱
+    pub opener: Option<SharedString>,
     pub drafts: BTreeMap<SharedString, Unsent>,
 }
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { project: None, agent: None, models: BTreeMap::new(), apart: true, review: true, teaching: false, drafts: BTreeMap::new() }
+        Self { project: None, agent: None, models: BTreeMap::new(), apart: true, review: true, teaching: false, opener: None, drafts: BTreeMap::new() }
     }
 }
 
@@ -103,7 +105,7 @@ impl Desk {
             drafts.entry(key.clone()).or_default().files = attached.files.clone();
         }
         drafts.retain(|_, unsent| !unsent.text.trim().is_empty() || !unsent.files.is_empty());
-        Kept { drafts, ..self.composer.kept() }
+        Kept { drafts, opener: self.opener.clone(), ..self.composer.kept() }
     }
 
     /// 지운 일에 쓰던 말은 남기지 않는다.

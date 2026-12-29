@@ -18,6 +18,8 @@ import type { AgentName, Model } from "./agents.js";
 import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
 import { eventsOf } from "./lead-file.js";
 import { Notices, type News } from "./notices.js";
+import type { Opener } from "./openers.js";
+import type { Proposal } from "./pull-requests.js";
 import { Records, type Viewed } from "./records.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
@@ -69,8 +71,13 @@ type Command =
   | { do: "mend"; ids: string[]; fix: boolean }
   | { do: "resume" }
   | { do: "stop" }
-  /** 따로 고친 것을 내 폴더에 넣거나(apply) 새 브랜치에 넣는다(branch). combine: 나도 고친 곳을 리드가 합치게 한다. */
-  | { do: "take"; how: "apply" | "branch" | "combine" }
+  /** 따로 고친 것을 내 폴더에 넣거나(apply) 새 브랜치에 넣는다(branch). combine: 나도 고친 곳을 리드가 합치게 한다. extend: 올린 풀 리퀘스트에 더한다. */
+  | { do: "take"; how: "apply" | "branch" | "combine" | "extend" }
+  /** 풀 리퀘스트로 올릴 내용을 보여 달라고 한다. 올리는 것은 publish다. */
+  | { do: "propose" }
+  | { do: "publish"; key: string; title: string; body: string; draft: boolean }
+  /** 고친 폴더를 이 앱(openers.ts)에서 연다. */
+  | { do: "launch"; app: string }
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
   | { do: "unfold"; path: string }
   | { do: "refresh" }
@@ -80,7 +87,7 @@ interface Folder { path: string; label: string }
 /** apart: worktree를 만들 수 있다. setup: worktree를 만들면 먼저 돌릴 준비 명령. */
 interface Registered extends Folder { apart: boolean; setup: string }
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
-interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[]; shelf: Shelf }
+interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[]; openers: Opener[]; shelf: Shelf }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
@@ -93,7 +100,8 @@ type Output =
   /** 도는 태스크마다 지금 하는 일 한 줄. 아직 모르는 태스크는 없다. */
   | { doing: Record<string, string> }
   | { sheet: Sheet }
-  /** key가 비었으면 단추로 시킨 일이 끝난 것이다. */
+  | { proposal: Proposal & { key: string } }
+  /** key가 비었으면 단추로 시킨 일이, proposal이면 풀 리퀘스트를 올리는 일이 끝난 것이다. */
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
   | { started: { ok: boolean; note: string } }
   /** 저장한 프로젝트. 그새 지워졌으면 null. */
@@ -379,11 +387,25 @@ async function registered({ folders: paths, setup }: Project): Promise<Registere
 }
 
 const files = (n: number) => n === 1 ? say("{n} file", { n }) : say("{n} files", { n });
+const titleHere = (lead: Lead) => lead.title ?? map?.title ?? titleOf(lead.text);
+/** 고친 것이 지금 있는 폴더들. */
+function foldersHere(): string[] {
+  const lead = leadHere();
+  if (!lead) return at.cwd ? [at.cwd] : [];
+  return whereIs(lead, contents)?.at === "folder" || lead.trees?.some(({ gone }) => gone) ? lead.folders : placesOf(lead);
+}
+/** 풀 리퀘스트를 올리거나 거기에 더하고, 어떻게 됐는지 알린다. 하다가 실패해도 올린 것까지는 남는다. */
+function pulled(key: string, done: Promise<{ pulls: { label: string }[] }>, note: (pulls: string) => string) {
+  void done.then(({ pulls }) => send({ replied: { key, ok: true, closed: false, note: note(pulls.map(({ label }) => label).join(", ")) } }), (e: unknown) => send({ replied: { key, ok: false, closed: false, note: failure(e) } }))
+    .then(list).then(compare).then(paint);
+}
+/** 커밋의 제목은 사용자가 마지막으로 시킨 말이다. */
+const extend = (lead: Lead) => pulled("", requests.extend(lead.id, titleOf(lead.talk.filter(({ mine }) => mine).at(-1)?.text) || titleHere(lead)), (pulls) => say("Added to pull request {pulls}.", { pulls }));
 /** 따로 고친 것을 넣고, 어떻게 됐는지 알린다. */
 async function take(lead: Lead, how: "apply" | "branch" | "combine") {
   const told = (note: string, ok = true) => send({ replied: { key: "", ok, closed: false, note } });
   try {
-    const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, lead.title ?? map?.title ?? titleOf(lead.text)) : requests[how](lead.id));
+    const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, titleHere(lead)) : requests[how](lead.id));
     clash = taken?.clashes.length && how !== "branch" ? { work: lead.id, files: taken.clashes } : undefined;
     if (!taken) told(say("Sent to the lead. You can apply the result when it is done."));
     else if (how === "branch") {
@@ -445,6 +467,7 @@ async function list() {
     first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
     folders: labeled(folders),
     agents: (await requests.agents()).map(({ name, ready, models }) => ({ name, ready, models, ...providerOf(name)! })),
+    openers: await requests.openers(),
     shelf,
   };
   post();
@@ -511,7 +534,17 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   begin: () => { const lead = leadHere(); if (lead) void requests.begin(lead.id).catch(() => {}).then(list); },
   resume: () => { const lead = leadHere(); if (lead) void requests.wake(lead.id, "Continue this work from where it stopped. If it has an msh graph, check msh status first.").catch(() => {}).then(list); },
   stop: () => { const lead = leadHere(); if (lead) requests.stop(lead.id); setTimeout(list, 500); },
-  take: ({ how }) => { const lead = leadHere(); if (lead) void take(lead, how); },
+  take: ({ how }) => { const lead = leadHere(); if (lead) void (how === "extend" ? extend(lead) : take(lead, how)); },
+  propose: () => {
+    const lead = leadHere();
+    if (!lead) return;
+    requests.propose(lead.id, titleHere(lead), lead.said ?? "")
+      .then((proposal) => send({ proposal: { key: lead.id, ...proposal } }), (e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } }));
+  },
+  publish: ({ key, title, body, draft }) => pulled("proposal", requests.publish(key, { title, body, draft }), (pulls) => say("Opened pull request {pulls}.", { pulls })),
+  launch: ({ app }) => {
+    requests.open(app, foldersHere()).catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } }));
+  },
   unfold: ({ path }) => { opened.add(path); void compare(); },
   read: ({ key }) => {
     try {

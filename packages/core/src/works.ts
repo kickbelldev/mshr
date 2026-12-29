@@ -22,6 +22,8 @@ export interface WorkTree {
   at?: number;
   /** 원래 폴더 대신 넣은 브랜치와, 그때의 내용 */
   branch?: { name: string; tree: string };
+  /** 올린 풀 리퀘스트의 주소와 브랜치, 거기까지 올린 내용. 원래 폴더에 넣은 뒤에도 남는다. */
+  pull?: { url: string; branch: string; tree: string };
   /** 다 넣고 오래돼 치웠다. 더 시키면 다시 만든다. */
   gone?: true;
 }

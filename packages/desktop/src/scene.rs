@@ -415,12 +415,51 @@ pub struct Request {
     pub broken: Vec<SharedString>,
     /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
     pub take: Option<Take>,
+    /// 만든 브랜치를 아직 올리지 않았다.
+    #[serde(default)]
+    pub waits: bool,
+    /// 올린 풀 리퀘스트
+    #[serde(default)]
+    pub pulls: Vec<Pull>,
 }
 
-/// clash: 사용자도 같은 곳을 고쳐 넣지 못했다는 말.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Pull {
+    pub label: SharedString,
+    pub url: SharedString,
+}
+
+/// 풀 리퀘스트로 올리기 전에 보일 것 (bridge/pull-requests.ts의 `Proposal`).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Proposal {
+    pub key: SharedString,
+    pub about: SharedString,
+    pub title: String,
+    pub body: String,
+    pub notes: Vec<SharedString>,
+}
+
+/// 고친 폴더를 열 수 있는 앱.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Opener {
+    pub id: SharedString,
+    pub label: SharedString,
+    pub kind: OpenerKind,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenerKind {
+    Editor,
+    Terminal,
+    Folder,
+}
+
+/// clash: 사용자도 같은 곳을 고쳐 넣지 못했다는 말. pull: 더할 수 있는 풀 리퀘스트.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Take {
     pub clash: Option<SharedString>,
+    pub pull: Option<SharedString>,
 }
 
 /// 앱 밖에서 하던 일. 여기서 말을 쓰면 앱이 리드를 붙여 이어 한다.
@@ -557,6 +596,7 @@ pub struct Works {
     /// 최근에 쓴 폴더
     pub folders: Vec<Folder>,
     pub agents: Vec<Agent>,
+    pub openers: Vec<Opener>,
     pub shelf: Shelf,
 }
 
@@ -817,6 +857,7 @@ pub enum Output {
     Desk(Works),
     News(News),
     Replied(Replied),
+    Proposal(Proposal),
     Started(Started),
     Changes(Option<Changes>),
     Saved(Option<SharedString>),
@@ -879,6 +920,10 @@ pub enum Command {
     Stop,
     /// 따로 고친 것을 넣는다.
     Take { how: TakeHow },
+    Propose,
+    Publish { key: SharedString, title: String, body: String, draft: bool },
+    /// 고친 폴더를 이 앱에서 연다.
+    Launch { app: SharedString },
     Unfold { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
@@ -893,6 +938,8 @@ pub enum TakeHow {
     Branch,
     /// 나도 고친 곳을 리드가 합치게 한다.
     Combine,
+    /// 올린 풀 리퀘스트에 더한다.
+    Extend,
 }
 
 /// 코드의 한 줄에 단 말 (bridge/changes.ts의 `Remark`). old: 바뀌기 전의 줄인가. line은 1부터 센다.

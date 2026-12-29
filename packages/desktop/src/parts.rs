@@ -3,7 +3,7 @@
 use std::{cell::RefCell, collections::HashMap, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, BoxShadow, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
+    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
 };
 
 use crate::{
@@ -50,6 +50,9 @@ pub const BRANCH: &str = "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1
 pub const SEARCH: &str = "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3 20 20";
 pub const PENCIL: &str = "M4.500 19.500l1-4.500L16 4.500l3.500 3.500L9 18.500z";
 pub const ARCHIVE: &str = "M4 8h16v12H4zM3 4h18v4H3zM10 12h4";
+pub const PULL: &str = "M6 8.500v7M6 8.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM6 20.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM18 20.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM18 15.500V9a3 3 0 0 0-3-3h-3M14.500 3.500 12 6l2.500 2.500";
+pub const OUT: &str = "M10 5H5v14h14v-5M13.500 4.500h6v6M19 5l-8.500 8.500";
+pub const PROMPT: &str = "m6 8 4 4-4 4M12.500 16.500h6";
 pub const CLIP: &str = "m19.5 11.5-7.600 7.600a4.700 4.700 0 0 1-6.650-6.650l7.800-7.800a3.150 3.150 0 0 1 4.450 4.450l-7.700 7.700a1.550 1.550 0 0 1-2.200-2.200l7-7";
 pub const FILE: &str = "M6.500 3.500h7l4 4v13h-11zM13.500 3.500v4h4";
 pub const TRASH: &str = "M5 7h14M9.500 7V4h5v3M7 7l1 13h8l1-13";
@@ -204,6 +207,16 @@ pub fn check(on: bool, theme: &Theme) -> Div {
         .border_color(if on { theme.ink } else { theme.faint })
         .bg(if on { theme.ink } else { theme.panel })
         .when(on, |this| this.child(icon(CHECK, 11., 3.4, theme.panel)))
+}
+
+/// 다른 것을 가리고 묻는 창.
+pub fn sheet(id: impl Into<ElementId>, width: f32, theme: &Theme) -> Stateful<Div> {
+    div().id(id).occlude().flex().flex_col().gap(px(8.)).w(px(width)).p(px(20.)).rounded(px(12.)).border_1().border_color(theme.line).bg(theme.panel).shadow_lg()
+}
+
+/// 그 창을 화면 한가운데에, 나머지를 어둡게 하고 띄운다.
+pub fn over(sheet: impl IntoElement) -> Deferred {
+    deferred(div().absolute().inset_0().occlude().flex().items_center().justify_center().bg(gpui::black().opacity(0.18)).child(sheet)).with_priority(2)
 }
 
 /// 누른 자리에 뜨는 목록.

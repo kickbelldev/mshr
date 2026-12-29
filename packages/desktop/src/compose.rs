@@ -68,7 +68,7 @@ impl Composer {
 
     /// 껐다 켜도 남길, 고른 것. 폴더와 스킬은 일마다 다르게 고르는 것이라 남기지 않는다.
     pub fn kept(&self) -> Kept {
-        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), apart: self.apart, review: self.review, teaching: self.teaching, drafts: BTreeMap::new() }
+        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), apart: self.apart, review: self.review, teaching: self.teaching, ..Kept::default() }
     }
 }
 

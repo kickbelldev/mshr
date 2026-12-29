@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, MouseButton,
 use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
-    parts::{ARCHIVE, BOOK, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, TRASH, button, choice, icon, menu, menu_item, menu_rule, plain, state},
+    parts::{ARCHIVE, BOOK, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, TRASH, button, choice, icon, menu, menu_item, menu_rule, over, plain, sheet, state},
     project::Next,
     scene::{Archive, Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
     theme::{Theme, mix},
@@ -279,24 +279,12 @@ impl Desk {
                 this.forget(&gone);
                 close(this, cx);
             })));
-        let card = div()
-            .id("erasing")
-            .occlude()
+        let card = sheet("erasing", 440., theme)
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| close(this, cx)))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .w(px(440.))
-            .p(px(20.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(theme.line)
-            .bg(theme.panel)
-            .shadow_lg()
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(say!("Delete “{title}”?", title = work.title)))
             .child(div().text_size(px(13.)).text_color(theme.muted).child(warning))
             .child(buttons);
-        deferred(div().absolute().inset_0().occlude().flex().items_center().justify_center().bg(gpui::black().opacity(0.18)).child(card)).with_priority(2)
+        over(card)
     }
 
     pub fn open_move(&mut self, key: SharedString, project: Option<SharedString>, at: Point<Pixels>, cx: &mut Context<Self>) {

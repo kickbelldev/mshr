@@ -24,6 +24,7 @@ import { tickLabel } from "../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "./blocks.js";
 import type { Lead, Whereabouts } from "./requests.js";
 import { say } from "./words.js";
+import { pullsOf, waits } from "./pull-requests.js";
 import { titleOf, type Halt } from "./works.js";
 
 /** 사용자가 고르고 펼친 것. */
@@ -90,7 +91,11 @@ interface Request {
   broken?: string[];
   draft?: string;
   /** 따로 고친 것을 사용자가 넣을 수 있다. clash: 사용자도 고쳐서 넣지 못한 파일을 알리는 말. */
-  take?: { clash?: string };
+  take?: { clash?: string; pull?: string };
+  /** 만든 브랜치를 아직 올리지 않았다. */
+  waits?: true;
+  /** 올린 풀 리퀘스트 */
+  pulls?: { label: string; url: string }[];
 }
 
 export interface Home { id?: string; name: string }
@@ -163,6 +168,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
   const broken = brokenIn(nodes, lead);
   const { logo, label } = providerOf(lead.agent)!;
   const working = lead.state === "working";
+  const pulls = pullsOf(lead.trees);
   const said = lead.said && oneLine(lead.said);
   const doing = lead.setup ? say("Setting up: {command}", { command: lead.setup })
     : lead.halt === "stalled" ? say("Stopped before finishing")
@@ -180,7 +186,9 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     line: (tasks && !lead.setup && lead.halt !== "stalled" && !broken.length && said) || (doing ?? say("Finished")),
     action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
     ...(broken.length ? { broken: broken.map((n) => n.id) } : {}),
-    ...(lead.ready && lead.where?.at === "copy" ? { take: lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {} } : {}),
+    ...(lead.ready && lead.where?.at === "copy" ? { take: { ...(lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {}), ...(pulls.length ? { pull: pulls.map(({ label }) => label).join(", ") } : {}) } } : {}),
+    ...(lead.ready && lead.where?.at === "branch" && lead.trees?.some(waits) ? { waits: true } : {}),
+    ...(pulls.length ? { pulls } : {}),
   };
 }
 
