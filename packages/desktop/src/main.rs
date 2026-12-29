@@ -37,7 +37,7 @@ mod works;
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, ShowNotices]);
 
 /// 이 말로 바꾼다. None이면 컴퓨터의 언어를 따른다.
 #[derive(Clone, PartialEq, Action)]
@@ -47,7 +47,7 @@ struct Speak(Option<Language>);
 /// 말을 바꾸면 다시 만든다. 말의 이름은 그 말로 적어, 읽지 못하는 말로 바꿔도 돌아올 수 있다.
 fn menus() -> Vec<Menu> {
     let chosen = words::chosen();
-    vec![
+    let mut menus = vec![
         Menu::new("mshr").items([MenuItem::action(say!("Quit mshr"), Quit)]),
         Menu::new(say!("File")).items([MenuItem::action(say!("New Request"), NewRequest)]),
         Menu::new(say!("View")).items([
@@ -72,7 +72,11 @@ fn menus() -> Vec<Menu> {
             )),
         ]),
         Menu::new(say!("Window")).items([MenuItem::action(say!("Close"), CloseWindow)]),
-    ]
+    ];
+    if bridge::notices().is_some() {
+        menus.push(Menu::new(say!("Help")).items([MenuItem::action(say!("Third-Party Notices"), ShowNotices)]));
+    }
+    menus
 }
 
 fn main() {
@@ -98,6 +102,9 @@ fn main() {
             KeyBinding::new("escape", Dismiss, None),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
+        if let Some(path) = bridge::notices() {
+            cx.on_action(move |_: &ShowNotices, cx| cx.open_with_system(&path));
+        }
         cx.set_menus(menus());
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

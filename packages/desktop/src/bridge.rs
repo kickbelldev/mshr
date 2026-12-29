@@ -74,14 +74,13 @@ struct Files {
 impl Files {
     /// 묶은 앱에서는 Contents/Resources, 저장소에서는 빌드한 자리.
     fn find() -> Result<Self> {
-        let exe = env::current_exe()?;
-        let packed = exe.parent().and_then(Path::parent).map(|contents| contents.join("Resources"));
-        let source = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut choices = vec![];
-        if let Some(packed) = packed {
+        if let Some(packed) = resources() {
             choices.push(Self { bridge: packed.join("bridge.mjs"), msh: packed.join("msh.mjs") });
         }
-        choices.push(Self { bridge: source.join("dist/bridge.mjs"), msh: source.join("../cli/dist/index.js") });
+        if let Some(source) = source() {
+            choices.push(Self { bridge: source.join("dist/bridge.mjs"), msh: source.join("../cli/dist/index.js") });
+        }
         for files in choices {
             if files.bridge.is_file() && files.msh.is_file() {
                 return Ok(files);
@@ -89,6 +88,25 @@ impl Files {
         }
         bail!("the app is not built: run pnpm build at the repository root")
     }
+}
+
+/// 묶은 앱의 Contents/Resources.
+fn resources() -> Option<PathBuf> {
+    Some(env::current_exe().ok()?.parent()?.parent()?.join("Resources"))
+}
+
+/// 저장소의 packages/desktop. cargo run이 알려 주고, 빌드한 파일을 바로 띄웠으면 target에서 올라가며 찾는다.
+/// 컴파일할 때의 경로를 박아 두지 않는다: 나눠주는 앱에 만든 사람의 홈 폴더 이름이 남는다.
+fn source() -> Option<PathBuf> {
+    env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from).or_else(|| {
+        let exe = env::current_exe().ok()?;
+        exe.ancestors().find(|dir| dir.join("dist/bridge.mjs").is_file()).map(PathBuf::from)
+    })
+}
+
+/// 묶은 앱에 실은 라이선스 고지. 저장소에서 띄웠으면 없다.
+pub fn notices() -> Option<PathBuf> {
+    resources().map(|dir| dir.join("THIRD-PARTY-NOTICES.txt")).filter(|path| path.is_file())
 }
 
 /// Finder에서 연 앱은 셸의 PATH를 받지 못한다. nvm 등으로 깐 Node는 로그인 셸에 물어 찾는다.
