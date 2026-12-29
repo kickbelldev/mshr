@@ -20,9 +20,10 @@ export interface Unit<T extends Shape = MapNode> {
   needs: string[];
 }
 
-/** 이보다 적은 갈래는 따로 그려도 읽힌다. 한 단계짜리 형제는 서로 다른 일인 경우가 많아 더 많을 때만 묶는다. */
-const MIN_CHAINS = 3;
-const MIN_SIBLINGS = 4;
+/** 이보다 적은 갈래는 따로 그려도 읽힌다. 한 단계짜리 에이전트·승인 작업은 서로 다른 일인 경우가 많아 더 많을 때만 묶는다. */
+const MIN_BRANCHES = 3;
+const MIN_SINGLES = 4;
+const enough = (rows: Shape[][]) => rows.length >= (rows[0]!.length > 1 || rows[0]![0]!.kind === "run" ? MIN_BRANCHES : MIN_SINGLES);
 
 export function unitsOf<T extends Shape>(nodes: T[]): Unit<T>[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -66,7 +67,7 @@ export function unitsOf<T extends Shape>(nodes: T[]): Unit<T>[] {
     for (const row of rows) for (const n of row) unitOf.set(n.id, unit);
   };
   for (const rows of alike.values()) {
-    if (rows.length >= (rows[0]!.length > 1 ? MIN_CHAINS : MIN_SIBLINGS)) place(rows);
+    if (enough(rows)) place(rows);
   }
   for (const n of nodes) if (!unitOf.has(n.id)) place([[n]]);
 

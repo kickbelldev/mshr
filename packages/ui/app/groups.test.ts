@@ -34,11 +34,22 @@ describe("grouping repeated branches", () => {
     expect(units.map((u) => [u.id, u.needs])).toEqual([["core", []], ["do-a", ["core"]]]);
   });
 
-  it("groups single-step siblings only when there are at least four of one kind", () => {
-    const siblings = ["a", "b", "c", "d"].map((x) => n(x, ["root"]));
-    expect(shapes([n("root"), ...siblings])).toEqual(["root", "a | b | c | d"]);
-    expect(shapes([n("root"), ...siblings.slice(1)])).toHaveLength(4);
-    expect(shapes([n("root"), ...siblings.slice(1), n("e", ["root"], "agent")])).toHaveLength(5);
+  it("groups single-step commands from three, and single-step agent tasks from four", () => {
+    const siblings = (kind: "run" | "agent", ...xs: string[]) => xs.map((x) => n(x, ["root"], kind));
+    expect(shapes([n("root"), ...siblings("run", "a", "b", "c")])).toEqual(["root", "a | b | c"]);
+    expect(shapes([n("root"), ...siblings("agent", "a", "b", "c")])).toHaveLength(4);
+    expect(shapes([n("root"), ...siblings("agent", "a", "b", "c", "d")])).toEqual(["root", "a | b | c | d"]);
+    expect(shapes([n("root"), ...siblings("run", "a", "b")])).toHaveLength(3);
+    expect(shapes([n("root"), ...siblings("run", "a", "b"), ...siblings("agent", "c")])).toHaveLength(4);
+  });
+
+  it("groups the checks after a change but not the reviews beside them, which wait for less", () => {
+    const checks = ["lint", "types", "test"].map((x) => n(x, ["fix", "deps"]));
+    const reviews = ["scope", "browser"].map((x) => n(x, ["fix"], "agent"));
+    const units = unitsOf([n("fix"), n("deps"), ...reviews, ...checks, n("draft", ["scope", "browser", "lint", "types", "test"])]);
+    expect(units.map((u) => [u.id, u.needs])).toEqual([
+      ["fix", []], ["deps", []], ["scope", ["fix"]], ["browser", ["fix"]], ["lint", ["fix", "deps"]], ["draft", ["scope", "browser", "lint"]],
+    ]);
   });
 
   it("places every task once, even in a cycle", () => {
