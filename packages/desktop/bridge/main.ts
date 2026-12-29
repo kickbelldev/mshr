@@ -17,6 +17,7 @@ import { providerOf } from "../../ui/app/providers.js";
 import { Activity } from "./activity.js";
 import type { AgentName } from "./agents.js";
 import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
+import { eventsOf } from "./lead-file.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
@@ -33,7 +34,7 @@ type Command =
   /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. */
   | { do: "start"; project: string; folders: string[]; agent: AgentName; text: string; apart: boolean; review: boolean; skills: string[]; makes: "skill" | null }
   /** 프로젝트를 만들거나(id가 null) 고친다. */
-  | { do: "project"; id: string | null; name: string; folders: string[] }
+  | { do: "project"; id: string | null; name: string; folders: { path: string; setup: string }[] }
   | { do: "remove"; id: string }
   /** 작업을 프로젝트로 옮긴다. */
   | { do: "move"; key: string; project: string }
@@ -65,8 +66,8 @@ type Command =
   | { do: "refresh" }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 interface Folder { path: string; label: string }
-/** apart: worktree를 만들 수 있다. */
-interface Registered extends Folder { apart: boolean }
+/** apart: worktree를 만들 수 있다. setup: worktree를 만들면 먼저 돌릴 준비 명령. */
+interface Registered extends Folder { apart: boolean; setup: string }
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
 interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Shelf }
 type Output =
@@ -205,7 +206,7 @@ function sourceOf(id: string): Source {
   return { log, lead: lead.agent, steps: activityOf(lead).of(id), codeOf: (at) => shown?.changes.files.find((file) => file.at === at)?.path };
 }
 function activityOf(lead: Lead): Activity {
-  if (activity?.work !== lead.id) activity = { work: lead.id, of: new Activity(requests.events(lead.id), foldersOf(lead)) };
+  if (activity?.work !== lead.id) activity = { work: lead.id, of: new Activity(eventsOf(lead.id), foldersOf(lead)) };
   return activity.of;
 }
 
@@ -275,7 +276,8 @@ function sharedOf(lead: Lead, changes: Changes): Changes {
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
-  const now = lead?.base && ((over(lead) && lead.end) || await treesOf(placesOf(lead), await env));
+  // 준비 명령이 바꾸고 있는 것은 이 작업이 바꾼 것이 아니다.
+  const now = lead?.base && !lead.setup && ((over(lead) && lead.end) || await treesOf(placesOf(lead), await env));
   const key = now ? JSON.stringify([lead!.base, now]) : "";
   if (turn !== comparing) return;
   const had = JSON.stringify(lead && whereIs(lead, contents));
@@ -348,10 +350,10 @@ function fromLead(lead: Lead, note: Remark): Remark {
 
 /** worktree를 만들 수 있는 것으로 확인한 폴더. 아닌 폴더는 사용자가 저장소로 만들 수 있어 다시 본다. */
 const parting = new Set<string>();
-async function registered(paths: string[]): Promise<Registered[]> {
+async function registered({ folders: paths, setup }: Project): Promise<Registered[]> {
   const given = await env;
   await Promise.all(paths.map(async (path) => { if (!parting.has(path) && await canPart(path, given)) parting.add(path); }));
-  return labeled(paths).map((folder) => ({ ...folder, apart: parting.has(folder.path) }));
+  return labeled(paths).map((folder) => ({ ...folder, apart: parting.has(folder.path), setup: setup[folder.path] ?? "" }));
 }
 
 const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
@@ -406,7 +408,7 @@ async function list() {
   const last = works.find((work) => projects.some(({ id }) => id === work.project))?.project;
   const desk: Desk = {
     groups: groupsOf({ runs, leads, works, projects, wide, at: keyOf(at), now: Date.now(), draftOf }), at: keyOf(at),
-    projects: await Promise.all(projects.map(async ({ id, name, folders }) => ({ id, name, folders: await registered(folders) }))),
+    projects: await Promise.all(projects.map(async (one) => ({ id: one.id, name: one.name, folders: await registered(one) }))),
     first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
     folders: labeled(folders),
     agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
@@ -433,7 +435,8 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     );
   },
   project: ({ id, name, folders }) => {
-    const saved = saveProject({ ...(id ? { id } : {}), name, folders });
+    const setup = Object.fromEntries(folders.map((folder) => [physical(folder.path), folder.setup]));
+    const saved = saveProject({ ...(id ? { id } : {}), name, folders: folders.map(({ path }) => path), setup });
     void list().then(() => send({ saved: saved?.id ?? null }));
   },
   remove: ({ id }) => { removeProject(id); void list(); },

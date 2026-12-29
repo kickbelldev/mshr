@@ -10315,14 +10315,18 @@ var home2 = () => join7(stateHome(), "projects");
 function read(id) {
   const dir2 = join7(home2(), id);
   try {
-    const { name, folders, at: at2 } = JSON.parse(readFileSync7(join7(dir2, "project.json"), "utf8"));
+    const { name, folders, setup: setup2, at: at2 } = JSON.parse(readFileSync7(join7(dir2, "project.json"), "utf8"));
     if (typeof name !== "string" || typeof at2 !== "number" || !Array.isArray(folders) || !folders.every((f) => typeof f === "string"))
       return void 0;
-    return { id, name, folders, at: at2, dir: dir2 };
+    return { id, name, folders, setup: commandsOf(setup2, folders), at: at2, dir: dir2 };
   } catch {
     return void 0;
   }
 }
+var commandsOf = (setup2, folders) => Object.fromEntries(Object.entries(setup2 ?? {}).flatMap(([path2, command]) => {
+  const folder2 = physical(path2);
+  return typeof command === "string" && command.trim() && folders.includes(folder2) ? [[folder2, command.trim()]] : [];
+}));
 function listProjects() {
   let ids;
   try {

@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { replaceFile } from "./atomic-file.js";
 import { stateHome } from "./state-home.js";
 import { physical, projectRoot } from "./store.js";
-import { listWorks, readWork, workIdOf } from "./works.js";
+import { listWorks, placesOf, readWork, workIdOf, type Work } from "./works.js";
 
 /**
  * 사용자가 이름을 붙이고 저장소와 폴더를 여러 개 등록해 둔 것. <상태 폴더>/projects/<id>/project.json 하나가 프로젝트 하나다.
@@ -17,6 +17,8 @@ export interface Project {
   name: string;
   /** 등록한 폴더의 물리 경로. 앞에 있는 것부터 쓴다: 여러 폴더에 걸친 일은 첫 폴더에서 시작한다. */
   folders: string[];
+  /** 폴더마다, 그 폴더의 worktree를 만들면 에이전트보다 먼저 돌릴 셸 명령 (의존성 설치 등). */
+  setup: Record<string, string>;
   /** 만든 시각 */
   at: number;
   /** 이 프로젝트의 것을 두는 폴더 */
@@ -29,13 +31,20 @@ const home = () => join(stateHome(), "projects");
 function read(id: string): Project | undefined {
   const dir = join(home(), id);
   try {
-    const { name, folders, at } = JSON.parse(readFileSync(join(dir, "project.json"), "utf8")) as Partial<Project>;
+    const { name, folders, setup, at } = JSON.parse(readFileSync(join(dir, "project.json"), "utf8")) as Partial<Project>;
     if (typeof name !== "string" || typeof at !== "number" || !Array.isArray(folders) || !folders.every((f) => typeof f === "string")) return undefined;
-    return { id, name, folders, at, dir };
+    return { id, name, folders, setup: commandsOf(setup, folders), at, dir };
   } catch {
     return undefined;
   }
 }
+
+/** 등록한 폴더의 것만, 비어 있지 않은 명령만. */
+const commandsOf = (setup: unknown, folders: string[]): Record<string, string> =>
+  Object.fromEntries(Object.entries((setup ?? {}) as Record<string, unknown>).flatMap(([path, command]) => {
+    const folder = physical(path);
+    return typeof command === "string" && command.trim() && folders.includes(folder) ? [[folder, command.trim()]] : [];
+  }));
 
 /** 만든 순서대로. */
 export function listProjects(): Project[] {
@@ -48,13 +57,14 @@ export function listProjects(): Project[] {
   return ids.flatMap((id) => read(id) ?? []).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
 }
 
-/** id가 없으면 새로 만든다. 그새 지워진 프로젝트를 고치면 undefined. */
-export function saveProject({ id, name, folders }: { id?: string; name: string; folders: string[] }): Project | undefined {
+/** id가 없으면 새로 만든다. 그새 지워진 프로젝트를 고치면 undefined. setup을 주지 않으면 있던 대로 둔다. */
+export function saveProject({ id, name, folders: given, setup }: { id?: string; name: string; folders: string[]; setup?: Record<string, string> }): Project | undefined {
   const old = id === undefined ? undefined : ID.test(id) ? read(id) : undefined;
   if (id !== undefined && !old) return undefined;
   const made = old ?? { id: randomUUID().slice(0, 8), at: Date.now() };
   const dir = join(home(), made.id);
-  const project = { id: made.id, name: name.trim(), folders: [...new Set(folders.map(physical))], at: made.at };
+  const folders = [...new Set(given.map(physical))];
+  const project = { id: made.id, name: name.trim(), folders, setup: commandsOf(setup ?? old?.setup, folders), at: made.at };
   mkdirSync(dir, { recursive: true });
   replaceFile(join(dir, "project.json"), JSON.stringify(project, null, 1) + "\n");
   return { ...project, dir };
@@ -69,6 +79,13 @@ export function removeProject(id: string): void {
   } catch {
     // 다른 것이 남아 있다.
   }
+}
+
+/** 작업의 worktree마다 돌릴 준비 명령과, 돌릴 자리. 원래 폴더에서 바로 고치는 곳에서는 돌리지 않는다. */
+export function setupOf(work: Work): { cwd: string; command: string }[] {
+  const setup = work.project && ID.test(work.project) ? read(work.project)?.setup : undefined;
+  const places = placesOf(work);
+  return work.folders.flatMap((folder, i) => (setup?.[folder] && places[i] !== folder ? [{ cwd: places[i]!, command: setup[folder] }] : []));
 }
 
 /** path가 저장소의 연결된 worktree 안이면, 그 저장소의 본 폴더에서 같은 자리. 본 폴더이거나 저장소가 아니면 undefined. */

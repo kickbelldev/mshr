@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { moveWork, readWork, saveWork, workDir, workGraph } from "@mshr/core";
+import { fileURLToPath } from "node:url";
+import { moveWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
 import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
@@ -188,6 +189,84 @@ describe("Requests", () => {
       await vi.waitFor(() => expect(readdirSync(place)).toContain("turn-1.json"), 5000);
       expect(text(place)).toBe("work\n");
       expect(Object.keys(lead().base!)).toEqual([place]);
+    });
+  });
+
+  describe("with a setup command", () => {
+    let api: string, web: string;
+    const git = (at: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: at, encoding: "utf8" }).trim();
+    const repo = (name: string) => {
+      const at = join(home, name);
+      mkdirSync(at);
+      git(at, "init", "-q");
+      writeFileSync(join(at, ".gitignore"), "turn-*\ngo-*\ndeps\n");
+      writeFileSync(join(at, "lock"), "1\n");
+      git(at, "add", "-A");
+      git(at, "commit", "-qm", "first");
+      return at;
+    };
+    const given = (setup: Record<string, string>, more = {}) => {
+      const { id: project } = saveProject({ name: "shop", folders: [api, web], setup })!;
+      return requests.start({ project, folders: [api, web], agent: "claude", text: "쿠폰을 붙여 줘", apart: true, ...more });
+    };
+    const place = (name: string) => join(workDir(lead().id), "trees", name);
+    const prompt = async (n: number, at = place("api")) => {
+      const path = join(at, `turn-${n}.json`);
+      return vi.waitFor(() => (JSON.parse(readFileSync(path, "utf8")) as { prompt: string }).prompt, 5000);
+    };
+    const end = async (n: number) => { writeFileSync(join(place("api"), `go-${n}`), ""); await settled("done"); };
+    beforeEach(() => {
+      [api, web] = [repo("api"), repo("web")];
+      // 준비 명령을 돌리고 리드를 띄우는 프로그램. pnpm build가 만든다.
+      requests = new Requests("/app/msh.mjs", env(), fileURLToPath(new URL("../dist/bridge.mjs", import.meta.url)));
+    });
+
+    it("runs it in each new copy before the lead, and does not count what it changed", async () => {
+      await given({ [api]: "echo 2 > lock; while [ ! -e deps ]; do sleep 0.05; done; echo graph=$MSHR_GRAPH", [web]: "echo web > deps" });
+      await vi.waitFor(() => expect(lead()).toMatchObject({ state: "working", setup: expect.stringContaining("echo 2 > lock") }), 5000);
+      expect(existsSync(join(place("api"), "turn-1.json"))).toBe(false);
+      // 준비하는 동안 한 말은 리드의 차례가 끝나면 전한다.
+      await requests.say(lead().id, "하나 더");
+      writeFileSync(join(place("api"), "deps"), "");
+      expect(await prompt(1)).toMatch(/It worked, so do not run it again unless something turns out to be missing\.$/);
+      expect(lead().setup).toBeUndefined();
+      expect([readFileSync(join(place("api"), "lock"), "utf8"), readFileSync(join(place("web"), "deps"), "utf8"), existsSync(join(api, "deps"))]).toEqual(["2\n", "web\n", false]);
+      expect(readFileSync(join(workDir(lead().id), "setup.log"), "utf8")).toContain("graph=\n");
+      await end(1);
+      await requests.settle(lead().id);
+      expect([lead().end, whereIs(lead())]).toEqual([lead().base, undefined]);
+      expect(lead().talk.map(({ text }) => text)).toEqual(["쿠폰을 붙여 줘", "보고 1", "하나 더"]);
+
+      // 이미 만든 worktree에서는 다시 돌리지 않는다.
+      await requests.deliver();
+      expect(await prompt(2)).not.toContain("setup command");
+      await end(2);
+    });
+
+    it("starts the lead anyway when it fails, and tells both the lead and the user", async () => {
+      await given({ [api]: "echo no such package; echo at all; exit 3", [web]: "echo ok > deps" });
+      const said = await prompt(1);
+      expect(said).toContain(`- \`echo no such package; echo at all; exit 3\` in ${place("api")} (exit 3)`);
+      expect(said).toContain(join(workDir(lead().id), "setup.log"));
+      expect(existsSync(join(place("web"), "deps"))).toBe(true);
+      await end(1);
+      expect(lead().talk).toEqual([{ mine: true, text: "쿠폰을 붙여 줘" }, { mine: false, failed: true, text: expect.stringContaining("api $ echo no such package; echo at all; exit 3\nno such package\nat all\n(exit 3)") }, { mine: false, text: "보고 1" }]);
+    });
+
+    it("starts over if it was stopped halfway, and does not run in the user's own folder", async () => {
+      const { id } = await given({ [api]: "echo run >> deps; [ -e go ] || sleep 60" });
+      await vi.waitFor(() => expect(readFileSync(join(place("api"), "deps"), "utf8")).toBe("run\n"), 5000);
+      requests.stop(id);
+      await settled("stopped");
+      writeFileSync(join(place("api"), "go"), "");
+      await requests.wake(id, "이어서 해");
+      expect(await prompt(1)).toMatch(/쿠폰을 붙여 줘[^]*이어서 해[^]*It worked/);
+      expect(readFileSync(join(place("api"), "deps"), "utf8")).toBe("run\nrun\n");
+      await end(1);
+
+      const own = await given({ [api]: "touch deps" }, { apart: false });
+      await vi.waitFor(() => expect(existsSync(join(api, "turn-1.json"))).toBe(true), 5000);
+      expect([own.trees, existsSync(join(api, "deps"))]).toEqual([undefined, false]);
     });
   });
 

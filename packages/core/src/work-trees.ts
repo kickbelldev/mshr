@@ -24,6 +24,15 @@ async function hold(repo: string, id: string, which: "base" | "synced", tree: st
 const commitOf = async (repo: string, tree: string, env: Env, parent?: string) =>
   (await runGit(repo, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", "mshr"], { ...env, ...IDENT })).trim();
 
+/** worktree의 지금 내용을 원래 폴더와 맞춘 것으로 친다. 이 뒤로 바뀐 것만 작업이 바꾼 것이다. */
+async function settle(id: string, tree: WorkTree, env: Env): Promise<WorkTree> {
+  const synced = await contentOf(tree.path, env);
+  for (const which of ["base", "synced"] as const) await hold(tree.repo, id, which, synced, env);
+  return { ...tree, synced };
+}
+/** 준비 명령이 바꾼 것은 작업이 바꾼 것이 아니다. 에이전트가 일하기 전에 부른다. */
+export const settleTrees = ({ id, trees = [] }: Work, env: Env): Promise<WorkTree[]> => Promise.all(trees.map((tree) => (tree.gone ? tree : settle(id, tree, env))));
+
 async function contentOf(path: string, env: Env): Promise<string> {
   const tree = await treeOf(path, env);
   if (!tree) throw new Error(`Could not read ${path} with Git.`);
@@ -53,8 +62,7 @@ export async function makeTrees(id: string, folders: string[], env: Env): Promis
       // 사용자가 커밋하지 않은 것은 여기서도 커밋하지 않은 수정으로 보인다.
       await runGit(path, ["reset", "--quiet"], env, { slow: true });
       // 서브모듈처럼 worktree에 옮기지 못한 것은 이 작업이 바꾼 것이 아니다.
-      tree.synced = await contentOf(path, env);
-      for (const which of ["base", "synced"] as const) await hold(repo, id, which, tree.synced, env);
+      Object.assign(tree, await settle(id, tree, env));
       await bringAlong(repo, path, env);
     }
   } catch (error) {
@@ -144,9 +152,7 @@ export async function freshen(work: Work, env: Env): Promise<WorkTree[]> {
     }
     // 내용이 같아도 사용자가 그새 커밋했을 수 있다.
     await runGit(tree.path, ["reset", "--quiet", (await runGit(tree.repo, ["rev-parse", "HEAD"], env)).trim()], env, { slow: true });
-    const synced = await contentOf(tree.path, env);
-    for (const which of ["base", "synced"] as const) await hold(tree.repo, work.id, which, synced, env);
-    trees.push({ ...tree, synced });
+    trees.push(await settle(work.id, tree, env));
   }
   return trees;
 }
