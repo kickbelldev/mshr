@@ -50,7 +50,9 @@ export const AGENTS: Record<AgentName, Agent> = {
     },
   },
   codex: {
-    args: (session, resume, dirs) => ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
+    // 로그인 셸은 설정 파일을 다시 읽어 PATH의 순서를 바꾼다: 사용자가 깔아 둔 msh가 앱의 msh보다 먼저 잡혀 지도가 다른 곳에 적힌다.
+    // 넘겨주는 환경은 앱이 로그인 셸에서 미리 읽어 둔 것이라(loginEnv) 다시 읽지 않아도 된다. ~/.zshenv는 이래도 읽힌다.
+    args: (session, resume, dirs) => ["exec", "--json", "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
     read(event) {
       if (event.type === "thread.started") return [{ kind: "session", id: event.thread_id }];
       if (event.type === "turn.completed") return [{ kind: "ended", ok: true }];

@@ -362,6 +362,26 @@ describe("Requests", () => {
     expect(turn(1).prompt).toMatch(/쿠폰을 붙여 줘[\s\S]*이어서/);
   });
 
+  it("keeps Codex off login shells, which would put the user's own msh before the app's", async () => {
+    writeFileSync(join(home, "tools", "codex"), `#!${process.execPath}
+require("node:fs").writeFileSync("codex.json", JSON.stringify({ argv: process.argv.slice(2), path: process.env.PATH }));
+console.log(JSON.stringify({ type: "thread.started", thread_id: "t1" }));
+console.log(JSON.stringify({ type: "turn.completed" }));
+`);
+    chmodSync(join(home, "tools", "codex"), 0o755);
+    const ran = () => JSON.parse(readFileSync(join(cwd, "codex.json"), "utf8")) as { argv: string[]; path: string };
+    const { id } = await requests.start({ folders: [cwd], agent: "codex", text: "쿠폰" });
+    await settled("done");
+    expect(ran().argv.join(" ")).toContain("-c allow_login_shell=false");
+    expect(readFileSync(join(ran().path.split(delimiter)[0]!, "msh"), "utf8")).toContain("/app/msh.mjs");
+
+    rmSync(join(cwd, "codex.json"));
+    await requests.say(id, "더");
+    await vi.waitFor(() => expect(ran().argv.slice(-3)).toEqual(["resume", "t1", "-"]), 5000);
+    expect(ran().argv.join(" ")).toContain("-c allow_login_shell=false");
+    await settled("done");
+  });
+
   it("says which agents are installed and why one could not start", async () => {
     vi.stubEnv("PATH", "");
     requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: join(home, "tools") }));

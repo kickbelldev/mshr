@@ -73,5 +73,8 @@ it("opens the work's folder to the built-in runners, and leaves custom ones alon
   expect(launchOf(runner("claude"), false)).toBe(PRESET_RUNNERS.claude!.command);
   expect(launchOf(runner("claude"), true)).toMatch(/^claude --add-dir "\$MSHR_DIR" -p /);
   expect(launchOf(runner("codex"), true)).toContain('--add-dir "$MSHR_DIR"');
+  // 로그인 셸이면 사용자가 전에 깐 msh가 먼저 잡힌다. 캐시 키가 되는 명령에는 넣지 않는다.
+  for (const away of [false, true]) expect(launchOf(runner("codex"), away)).toMatch(/^codex exec -c allow_login_shell=false /);
+  expect(PRESET_RUNNERS.codex!.command).not.toContain("allow_login_shell");
   expect(launchOf({ name: "claude", command: "my-claude" }, true)).toBe("my-claude");
 });

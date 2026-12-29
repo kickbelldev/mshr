@@ -323,6 +323,22 @@ nodes:
     expect(existsSync(wt)).toBe(false);
     expect(run("git", "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
+  it("starts codex members without login shells, which would put the user's own msh first", () => {
+    const bin = join(dir, "fakebin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "codex"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(dir, "argv.txt")}"\n`, { mode: 0o755 });
+    // 받은 명령을 그대로 셸에서 돌리는 터미널
+    writeFileSync(join(dir, "fake-term.mjs"), `import { execFileSync } from "node:child_process";
+export default { name: "fake", spawn(o) { execFileSync("sh", ["-c", o.command], { env: { ...process.env, ...o.env } }); return o.name; }, send() {}, read: () => "", alive: () => true, close() {}, attachHint: () => "" };\n`);
+    writeFileSync(join(dir, "mshr.yaml"), `version: 1\nteams: { t: {} }\nnodes:\n  edit: { agent: "edit", team: t, role: dev }\n`);
+    const env = { ...process.env, MSHR_ROOT: dir, PATH: `${bin}:${process.env.PATH}` };
+    const m = (...args: string[]) => execFileSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: "utf8", env });
+    m("plan");
+    m("members", "up", "--team", "t", "--role", "dev", "--agent", "codex", "--term", "./fake-term.mjs");
+    const argv = readFileSync(join(dir, "argv.txt"), "utf8");
+    expect(argv).toMatch(/^-c\nallow_login_shell=false\n./);
+    expect(argv).toContain("t-dev-1");
+  });
   it("runs headless agent nodes in their own worktrees and applies the result", () => {
     const run = (cmd: string, ...args: string[]) => execFileSync(cmd, args, { cwd: dir, encoding: "utf8" });
     run("git", "init", "-q");
