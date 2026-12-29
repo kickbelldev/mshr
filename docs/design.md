@@ -239,6 +239,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 헤드리스 실행 결과 해석 | 실행 로그와 종료 코드 | `core/agent-output.ts` (`readAgentResult`) | `readAgentResult` | | | | `exec.ts` |
 | 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`. `claimForClient`가 노드마다 디스패치와 알림을 만들고 실패 시 이번 호출의 배정을 모두 돌려놓는다. 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 프로젝트·그래프·토큰을 고정한 `releaseCommand`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저). `leadClientOf`는 T3 안쪽 클라이언트를 찾고, 워커와 로컬 멤버 셸은 리드의 클라이언트 표시를 지운다 | | | `msh next --all`, `msh connect` |
 | 앱 플러그인 설치 | 커넥터 이름 | 계약은 `core/plugin-setup.ts`(`PluginSetup`). 앱의 명령 이름·목록 모양·설치 순서는 커넥터 패키지의 `plugin-setup.ts`, 명령을 부르고 결과를 확인하는 것은 CLI `setup.ts` | `PluginSetup.install` | `PluginSetup.installed` (앱의 목록 명령. msh가 따로 기록하지 않는다) | | | `msh setup` |
+| 가져온 스킬 | 스킬 이름 + 내용 해시(digest) | `core/skills.ts`. 저장소·플러그인·폴더를 열어 읽는 것은 CLI `skill-source.ts`, 두 걸음 확인은 CLI `skills.ts` | `saveSkill`(사용자가 본 digest와 같을 때만) | `findSkill`, `listSkills`, 노드가 쓰는 것은 `skillRefs` | 같은 이름을 다시 `saveSkill` | `removeSkill` | `msh skills`. 작업에게 건네는 것은 `handOutSkills`(`engine.ts`, `claimNext`) |
 | T3 프로바이더·모델 선택 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (`selectModel`: 인스턴스 id·기본 모델·추론 강도 옵션·T3 등급표 `TIERS`, 리드 프로바이더 감지). Core `CLIENT_TIERS`에는 넣지 않는다 (러너 이름으로도 찾는 표라 같은 이름의 사용자 러너에 번진다) | `selectModel` | | | | T3 커넥터(`delegate_task` target), `@mshr/term-t3code` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
@@ -274,6 +275,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
 | `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
 | `msh setup [client...] [--dry-run]` | 이 컴퓨터에 깔린 앱을 찾아 mshr 플러그인을 설치하거나 최신으로 맞춤. 앱의 명령만 부르고 프로젝트는 건드리지 않는다. 이미 등록된 출처와 사용자가 꺼 둔 상태는 그대로 둔다 |
+| `msh skills [list]`, `add <source> [--only a,b] [--accept <code>]`, `remove <name>...` | 스킬 보관함. `add`는 먼저 내용만 보여 주고, 사용자가 본 내용의 표시를 `--accept`로 줄 때만 저장한다. 4절 스킬 참고 |
 | `msh connect [client] [--replace]` | 프로젝트에 클라이언트의 서브에이전트 정의를 쓰고 사용법을 출력. Claude Code·Antigravity 플러그인에는 정의가 이미 들어 있다 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
@@ -335,6 +337,18 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 노드의 `model`(`fast`·`default`·`deep` 또는 모델 이름)은 러너에 환경 변수로 간다: `MSHR_MODEL_TIER`, `MSHR_MODEL`, `MSHR_REASONING_EFFORT`. 등급은 러너 이름의 등급표(`core/model.ts`)대로 바뀐다: `claude`는 fast→haiku, deep→opus, `codex`는 fast→추론 강도 low, deep→high. 해당 없는 값은 빈 값이라 워커가 물려받은 값이 새지 않는다. Core의 `resolveNodeRunner`는 적용할 러너 이름·명령과 모델 환경 변수를 확정하고, 설정한 동시 실행 상한을 워커에 전달한다. 워커의 실행과 캐시 판정, `msh why`가 이 값을 사용한다. 같은 명령을 쓰더라도 모델 환경이 달라지면 다시 실행한다. 동시 실행 상한만 바뀌면 캐시를 재사용한다.
 
 리드 몫 agent 노드는 리드 클라이언트의 서브에이전트에게 넘길 수도 있다 (`msh next --all --client t3code|claude-code|codex|antigravity [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]`). 리드가 클라이언트 이름을 붙여 쥐고(`claimClient`), 서브에이전트는 `-C <프로젝트> -g <그래프> done <id> --claim <token>`으로 스스로 끝낸다. `msh connect [claude-code|codex|antigravity|t3code]`는 프로젝트에 서브에이전트 정의 파일을 설치해 두고(플러그인을 쓰는 Claude Code 세션에서는 `--subagent mshr:mshr-step` 선택 가능), 그동안 `msh wait`는 idle로 알리지 않는다. 단일 `--subagent <type>`은 모든 노드에 적용한다. 등급별 매핑은 해당 등급, default 항목, 커넥터 기본 선택 순서로 적용한다. T3는 `--provider <id>`로 인스턴스를 고르고 워크플로에서만 `--workflow`로 완전한 `dispatch.selection`을 요청한다. 기한(lease)은 두지 않는다. 서브에이전트가 살아 있는지는 클라이언트만 알기 때문이다. 대신 배정을 쥔 지 10분이 되면, 그 뒤로는 쥔 시간이 두 배가 될 때마다(20분, 40분…) `msh wait`가 `long-claim` 이유로 한 번씩 알리고 배정은 그대로 둔다. 멈춘 서브에이전트의 노드는 리드가 같은 token으로 끝내거나 `release <id> --claim <token>`으로 해당 배정만 돌려놓는다. T3 Code는 스스로 스레드·프로바이더를 관리하는 메타 하네스라서, `t3code` 커넥터는 노드를 T3의 위임 스레드(`delegate_task`)로 넘기고 그래프 상태는 mshr에만 둔다. 자식이 끝나면 T3가 리드 스레드를 깨우므로 리드는 `msh wait` 대신 턴을 끝낸다. 실험 기능으로 리드 없이 T3 워크플로가 같은 일을 하는 드라이버(`msh connect t3code --workflow`, `@mshr/t3code` `workflow.ts`)도 있다: 워크플로 일지에는 회차마다 쥔 노드와 결과만 남고, 그래프 상태와 판단은 여전히 msh가 한다. 드라이버는 같은 대기 응답의 `failedRequired`만 복구 대상으로 안내하고, 돌려줄 때는 회차에서 받은 배정 토큰을 확인한다.
+
+### 스킬 나눠주기
+
+사용자가 가져온 스킬을 필요한 작업에만 준다. 노드의 `skills: [이름]`에 적으면 그 작업의 프롬프트에 이름, 설명, `SKILL.md`의 자리가 들어간다. 헤드리스 러너, 리드의 서브에이전트, 팀 멤버가 모두 같은 글을 받는다.
+
+- **클라이언트의 스킬 기능에 등록하지 않는다.** Claude Code는 `--plugin-dir`로 실행마다 다른 스킬을 등록할 수 있지만 Codex에는 그런 옵션이 없다(0.180에서 `skills.config`는 이미 찾은 스킬을 켜고 끌 뿐이다). 서브에이전트에게 따로 줄 방법도 앱마다 다르다. 등록하면 스킬이 머리말로 허용 도구를 늘리거나(`allowed-tools`), 훅을 달거나, 열릴 때 명령을 돌릴 수 있다. 파일로 읽으면 이런 것이 작동하지 않고, 작업은 자기 러너의 권한 안에서만 따른다.
+- **플러그인에서도 스킬만 꺼낸다.** 훅, MCP 서버, 에이전트 정의는 옮기지 않고 있다는 것만 알린다.
+- **믿는 것은 사용자가 본 그 내용이다.** `msh skills add`는 파일 목록, 실행할 수 있는 파일, 보이지 않는 글자, 지난번과 달라진 파일을 보여 주고 아무것도 저장하지 않는다. 화면에 나온 `--accept <표시>`를 줘야 저장하고, 그 사이 내용이 바뀌었으면 거절한다. 저장소는 한 커밋만 받고 저장소의 훅과 서브모듈은 쓰지 않는다. 링크가 든 스킬은 받지 않는다. 헤드리스 작업 안에서는 `--accept`를 받지 않는다.
+- **이 확인은 사용자가 모르고 들이는 것을 막는다.** 셸을 마음대로 쓰는 에이전트까지 막는 경계는 아니다. 그런 에이전트는 스킬 없이도 무엇이든 할 수 있다.
+- 보관함은 `<상태 폴더>/skills/<이름>/`에 있고 모든 프로젝트가 함께 쓴다. 건넬 때는 프로젝트의 `.mshr/skills/<해시>/<이름>/`에 사본을 둔다. 에이전트는 대개 프로젝트 안만 묻지 않고 읽기 때문이다. 사본은 에이전트가 고칠 수 있으므로 건넬 때마다 해시를 확인하고, 다르면 보관함에서 다시 놓는다. 보관함의 파일도 다르면 작업을 실패로 알린다.
+- 내용의 해시가 캐시 키에 들어가 스킬이 바뀌면 그 스킬을 쓰는 노드만 다시 돈다. 이미 내놓은(ready) 노드는 내놓을 때의 내용을 받는다.
+- 없는 스킬을 쓰는 계획과 편집은 시작 전에 거절한다. 시작한 뒤에 지워졌으면 스킬 없이 돌리지 않고 실패로 알린다.
 
 ### 일하는 도중의 소통
 

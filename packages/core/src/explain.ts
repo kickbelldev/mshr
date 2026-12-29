@@ -8,7 +8,9 @@ import { nodeKind } from "./graph.js";
 import { resolveNodeRunner } from "./runners.js";
 import { skipReason, whenSkipReason } from "./reshape.js";
 import { isDepSatisfied, type GraphState } from "./state.js";
+import { skillRefs, type SkillRef } from "./skills.js";
 import type { Store } from "./store.js";
+import type { NodeSpec } from "./types.js";
 
 /**
  * 노드가 왜 돌았는지(또는 왜 캐시로 넘어갔는지)를 남겨 두고 msh why로 보여 준다.
@@ -36,6 +38,13 @@ export function readKeyRecord(store: Store, id: string): KeyRecord | null {
   } catch {
     return null;
   }
+}
+
+/** key로 내놓은 노드가 쓰는 스킬: 내놓을 때 적은 내용 그대로다. 그 기록이 아직 없으면 지금 보관함의 것. */
+export function skillsAt(store: Store, id: string, node: NodeSpec, key: string | undefined): SkillRef[] {
+  if (!node.skills?.length) return [];
+  const record = readKeyRecord(store, id);
+  return (record && record.key === key && record.material.skills) || skillRefs(node);
 }
 
 export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "at">): void {
@@ -73,6 +82,10 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
   if (JSON.stringify(before.outputs ?? null) !== JSON.stringify(after.outputs ?? null)) out.push("declared outputs changed");
   if ((before.model ?? null) !== (after.model ?? null)) out.push(`model changed (${before.model ?? "default"} -> ${after.model ?? "default"})`);
   if (JSON.stringify(before.modelEnv) !== JSON.stringify(after.modelEnv)) out.push("runner model settings changed");
+  const bs = new Map(before.skills);
+  const as = new Map(after.skills);
+  const skills = [...new Set([...bs.keys(), ...as.keys()])].filter((name) => bs.get(name) !== as.get(name));
+  if (skills.length > 0) out.push(`skills changed: ${skills.join(", ")}`);
   const b = new Map(before.deps);
   const a = new Map(after.deps);
   for (const [dep, h] of a) {

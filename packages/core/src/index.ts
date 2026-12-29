@@ -92,6 +92,8 @@ export {
   type TerminalAdapter,
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
+export { stateHome } from "./state-home.js";
+export { findSkill, listSkills, missingSkills, removeSkill, saveSkill, SKILL_FILE, SKILL_NAME, skillDigest, skillDir, skillFiles, skillLines, type SkillRecord, type TaskSkill } from "./skills.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts).

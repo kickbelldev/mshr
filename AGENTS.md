@@ -7,6 +7,7 @@
 - 계획과 워커 소유권은 `lifecycle.ts`, 편집 후 재실행과 배정 해제 알림 대상은 `graph-edits.ts`, 대기 종료 사유는 `wait.ts`가 결정한다. CLI에서 그래프 잠금을 잡거나 `events.jsonl`에 직접 쓰지 않는다.
 - 사용자 승인의 물음과 답은 `approval.ts`가 맡고, 유효한 물음은 `deriveState`의 `asks`로만 판단한다. 승인을 노드 캐시에 저장하지 않는다.
 - 사용자가 화면에서 직접 한 답은 `user-reply.ts`의 `replyAsUser`로만 기록한다. `via`를 남기는 CLI 명령을 만들지 않는다: 에이전트가 사용자인 것처럼 기록하게 된다.
+- 가져온 스킬은 `core/skills.ts`의 `handOutSkills`로만 작업에 건넨다. 사용자가 확인한 내용의 해시와 다르면 건네지 않는다. 가져온 스킬이나 플러그인을 클라이언트에 등록하거나 그 안의 훅·명령·MCP 서버를 실행하지 않는다.
 - 배정 전이는 `assign.ts`, 멤버 세션은 `session.ts`가 관리한다. 완료·실패는 현재 배정 토큰 또는 검토한 작업의 `--takeover --plan <id>`로만 처리한다. 토큰을 상태·지도 출력에 노출하지 않는다.
 - 그래프 변경은 `events.jsonl`을 기준으로 확정한다. `graph.json` 갱신 실패 때문에 이미 기록한 연산을 다시 실행하지 않는다.
 - 계획 식별에는 `plan.ts`의 `currentPlan`이 반환한 ID를 쓴다. 질문은 `questionId`로 구분한다. 워커 파일과 OS 조회는 `worker-file.ts`와 `worker-owner.ts`가 맡는다.
