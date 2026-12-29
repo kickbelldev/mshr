@@ -97,6 +97,22 @@ describe("a subagent that a Codex lead started", () => {
     expect(see("cart")).toBeUndefined();
   });
 
+  it("goes on with the next task when the subagent takes one itself", () => {
+    const again = THREAD.slice(0, -1) + 1;
+    const at = (minute: number, ...events: object[]) => lines(...events.map((event) => ({ timestamp: `2026-12-29T13:0${minute}:00.000Z`, ...event })));
+    const wrote = (path: string) => item({ type: "FileChange", id: path, status: "completed", changes: { [path]: { type: "add", content: "" } } });
+    writeFileSync(events, lines(spawned(THREAD), spawned(again)));
+    writeFileSync(rollout(), at(1, meta(taskName({ id: "cart-page", claim: "1" })), said("장바구니"), wrote("a.txt")));
+    writeFileSync(rollout(again), at(2, meta(taskName({ id: "pay", claim: "1" }), again), said("결제 처음")));
+    expect(brief(see("pay"))).toEqual(["결제 처음"]);
+    // 먼저 뜬 서브에이전트가 나중에 이어받았으면 그쪽이 지금 하는 일이다.
+    appendFileSync(rollout(), at(3, ran("msh done cart-page --claim 0123abcd --next", 0, `cart-page done.\n\n${buildPrompt({ id: "pay", instruction: "만들기", upstream: [] })}`), said("결제 다시"), wrote("b.txt")));
+    expect(brief(see("pay"))).toEqual(["결제 다시", "write b.txt done"]);
+    expect(brief(see())!.slice(0, 2)).toEqual(["장바구니", "write a.txt done"]);
+    const all = records.wrote([node("work", 0, "pay"), node("work")], viewed({ lead: { agent: "codex", events } }));
+    expect([...all].map(([id, paths]) => [id, [...paths]])).toEqual([["cart-page", ["/work/shop/a.txt"]], ["pay", ["/work/shop/b.txt"]]]);
+  });
+
   it("tells which files each task changed, through a second try", () => {
     const again = THREAD.slice(0, -1) + 1;
     const wrote = (path: string, status = "completed") => item({ type: "FileChange", id: path, status, changes: { [path]: { type: "add", content: "" } } });

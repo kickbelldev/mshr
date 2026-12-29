@@ -1,3 +1,4 @@
+import { NEXT_WAIT_MS } from "@mshr/core";
 import { parseArgs } from "node:util";
 
 /** 서브에이전트가 답을 한 번에 기다리는 시간. 클라이언트 셸 도구의 기본 제한(보통 2분)보다 짧게 둔다. */
@@ -68,6 +69,8 @@ export const CLI_OPTIONS = {
   path: { type: "boolean" },
   all: { type: "boolean" },
   limit: { type: "string" },
+  more: { type: "string" },
+  next: { type: "boolean" },
   client: { type: "string" },
   provider: { type: "string" },
   subagent: { type: "string" },
@@ -103,7 +106,7 @@ export function commandOf(argv: string[]): string | undefined {
  * run --foreground는 그래프가 끝날 때까지 돈다.
  */
 export function waitBudgetMs(argv: string[]): number {
-  let values: { timeout?: string; foreground?: boolean; wait?: boolean };
+  let values: { timeout?: string; foreground?: boolean; wait?: boolean; next?: boolean };
   let command: string | undefined;
   try {
     const p = parseCli(argv);
@@ -122,6 +125,7 @@ export function waitBudgetMs(argv: string[]): number {
   if (command === "wait") return own(60);
   if (command === "work") return own(120);
   if (command === "ask" && values.wait) return own(600);
+  if (command === "done" && values.next) return NEXT_WAIT_MS + 60_000;
   if (command === "inbox" && values.wait) return own(TALK_WAIT_SECONDS);
   return 60_000;
 }

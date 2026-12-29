@@ -9140,135 +9140,6 @@ var require_picomatch2 = __commonJS({
   }
 });
 
-// packages/cli/dist/argv.js
-import { parseArgs } from "node:util";
-var TALK_WAIT_SECONDS = 90;
-var CLI_OPTIONS = {
-  help: { type: "boolean", short: "h" },
-  version: { type: "boolean", short: "v" },
-  json: { type: "boolean" },
-  foreground: { type: "boolean" },
-  strict: { type: "boolean" },
-  timeout: { type: "string" },
-  summary: { type: "string" },
-  output: { type: "string" },
-  reason: { type: "string" },
-  log: { type: "boolean" },
-  run: { type: "string" },
-  rerun: { type: "string" },
-  agent: { type: "string" },
-  approve: { type: "string" },
-  ask: { type: "string" },
-  answer: { type: "string" },
-  context: { type: "string" },
-  option: { type: "string", multiple: true },
-  recommend: { type: "string" },
-  needs: { type: "string" },
-  inputs: { type: "string", multiple: true },
-  outputs: { type: "string", multiple: true },
-  "env-inputs": { type: "string", multiple: true },
-  usd: { type: "string" },
-  runs: { type: "string" },
-  clear: { type: "boolean" },
-  out: { type: "string" },
-  open: { type: "boolean" },
-  serve: { type: "boolean" },
-  cwd: { type: "string" },
-  fingerprint: { type: "string" },
-  replace: { type: "boolean" },
-  workflow: { type: "boolean" },
-  runner: { type: "string" },
-  note: { type: "string" },
-  as: { type: "string" },
-  team: { type: "string" },
-  into: { type: "string" },
-  role: { type: "string" },
-  owns: { type: "string", multiple: true },
-  lead: { type: "boolean" },
-  wait: { type: "boolean" },
-  review: { type: "string" },
-  count: { type: "string", short: "n" },
-  term: { type: "string" },
-  group: { type: "string" },
-  retries: { type: "string" },
-  fixes: { type: "string", multiple: true },
-  result: { type: "string" },
-  "result-file": { type: "string" },
-  file: { type: "string" },
-  session: { type: "string" },
-  plan: { type: "string" },
-  claim: { type: "string" },
-  later: { type: "boolean" },
-  "hand-back": { type: "boolean" },
-  "corrupt-worker": { type: "boolean" },
-  takeover: { type: "boolean" },
-  graph: { type: "string", short: "g" },
-  dir: { type: "string", short: "C" },
-  path: { type: "boolean" },
-  all: { type: "boolean" },
-  limit: { type: "string" },
-  client: { type: "string" },
-  provider: { type: "string" },
-  subagent: { type: "string" },
-  model: { type: "string" },
-  skills: { type: "string", multiple: true },
-  keep: { type: "string" },
-  to: { type: "string" },
-  accept: { type: "string" },
-  "dry-run": { type: "boolean" },
-  kept: { type: "boolean" },
-  days: { type: "string" }
-};
-var parseCli = (argv) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
-function commandOf(argv) {
-  try {
-    return parseCli(argv).positionals[0];
-  } catch {
-    for (let i = 0; i < argv.length; i++) {
-      const a4 = argv[i];
-      if (a4 === "-g" || a4 === "--graph" || a4 === "-C" || a4 === "--dir")
-        i++;
-      else if (!a4.startsWith("-"))
-        return a4;
-    }
-    return void 0;
-  }
-}
-function waitBudgetMs(argv) {
-  let values;
-  let command;
-  try {
-    const p = parseCli(argv);
-    values = p.values;
-    command = p.positionals[0];
-  } catch {
-    return 6e4;
-  }
-  const own = (fallback) => {
-    const t = Number(values.timeout ?? fallback);
-    return (Number.isFinite(t) && t > 0 ? t : fallback) * 1e3 + 6e4;
-  };
-  if (command === "run" && values.foreground)
-    return 0;
-  if (command === "setup")
-    return 6e5;
-  if (command === "wait")
-    return own(60);
-  if (command === "work")
-    return own(120);
-  if (command === "ask" && values.wait)
-    return own(600);
-  if (command === "inbox" && values.wait)
-    return own(TALK_WAIT_SECONDS);
-  return 6e4;
-}
-var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "help", "projects", "last"]);
-
-// packages/cli/dist/index.js
-import { readFileSync as readFileSync29 } from "node:fs";
-import { resolve as resolve16 } from "node:path";
-import { fileURLToPath as fileURLToPath5 } from "node:url";
-
 // packages/core/dist/file-chunks.js
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
@@ -9524,7 +9395,7 @@ function finishCommands(task, target = {}) {
   const cmd = (args) => target.root ? mshCommand(args, target.graph ?? "main", target.root) : mshCommand(args);
   const result = task.result ? ` --result-file ${shellQuote(target.resultPath ?? "result.json")}` : "";
   return {
-    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}`),
+    done: cmd(`done ${task.id} --claim ${task.claim} --summary "..."${result}${target.next ? " --next" : ""}`),
     fail: cmd(`fail ${task.id} --claim ${task.claim} --reason "..."`)
   };
 }
@@ -10826,7 +10697,11 @@ function buildPrompt(input) {
     }
   }
   if (input.finish) {
-    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know, the main result in the first line. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", "Then end your reply with the same short summary.");
+    lines.push("", "## When you finish", "Record the result yourself with exactly one of these commands, replacing ... with a short summary (at most 5 lines)", "of what you did and what later steps need to know, the main result in the first line. Later steps wait until you do, so call it even if the work was trivial.", `- done: ${input.finish.done}`, `- could not complete it: ${input.finish.fail}   (not being able to run tests is not a failure)`, "If msh done shows new messages instead of finishing, act on them and run it again.", ...input.finish.more > 0 ? [
+      `The lead lets you go on after this step, with up to ${input.finish.more} more. --next records this result and then hands you another step that is ready, printed the same way as this one. It can wait up to a minute for one.`,
+      "Each step is a task of its own: do it from its own text, and record it with its own commands. Leave --next out when you have little room left to work carefully.",
+      "When msh gives you no other step, end your reply with a short summary of each step you did."
+    ] : ["Then end your reply with the same short summary, one for each step if you did several."]);
     return lines.join("\n") + "\n";
   }
   lines.push("", "## When you finish", "End your reply with a short summary (at most 5 lines) of what you did and what later steps need to know. Put the main result in its first line.", "Then write one final line, exactly one of:", "DONE", "FAILED: <reason>   (only if you could not complete the step; not being able to run tests is not a failure)");
@@ -12519,6 +12394,36 @@ function awaitsAnswer(state, id) {
   return state.messages.some((m) => m.open && m.handedBack && m.from === id);
 }
 
+// packages/core/dist/worker-log.js
+var NEXT_WAIT_MS = 6e4;
+var LOOKING_MAX_MS = NEXT_WAIT_MS + 15e3;
+var isLooking = (w2, now = Date.now()) => w2.lookingSince !== void 0 && now - Date.parse(w2.lookingSince) < LOOKING_MAX_MS;
+var isActive = (w2, now = Date.now()) => w2 !== void 0 && (w2.lookingSince === void 0 || isLooking(w2, now));
+var modelOf = (graph, id) => graph.nodes[id]?.model ?? "default";
+var WorkerLog = class {
+  workers = /* @__PURE__ */ new Map();
+  /** 노드 상태에 이벤트를 적용한 뒤에 부른다. */
+  observe(e, graph, nodes) {
+    if (e.type === "plan")
+      this.workers.clear();
+    const holds2 = (id, token) => nodes.get(id)?.status === "claimed" && nodes.get(id)?.claimToken === token;
+    if (e.type === "claim" && e.client && graph && holds2(e.id, e.token)) {
+      const before = e.worker && this.workers.get(e.worker.id);
+      this.workers.set(before ? before.id : e.token, before ? { ...before, more: before.more - 1, steps: [...before.steps, e.id], token: e.token, lookingSince: void 0 } : { id: e.token, client: e.client, startedAs: e.id, model: modelOf(graph, e.id), more: e.more ?? 0, steps: [e.id], token: e.token });
+    }
+    if (e.type === "leave")
+      this.workers.delete(e.worker);
+    for (const w2 of this.workers.values()) {
+      if (w2.lookingSince !== void 0 || holds2(w2.steps.at(-1), w2.token))
+        continue;
+      if (e.type === "finish" && e.next && e.claim === w2.token)
+        w2.lookingSince = e.ts;
+      else
+        this.workers.delete(w2.id);
+    }
+  }
+};
+
 // packages/core/dist/state.js
 function activeToken(ns) {
   if (ns?.status === "claimed")
@@ -12570,6 +12475,7 @@ function reach(e) {
     case "defer":
     case "hand-back":
     case "seen":
+    case "leave":
       return [];
     default:
       return [e.id];
@@ -12712,7 +12618,7 @@ function deriveState(events, observe, observeFrom = 0) {
     }
     if (e.type === "touched" || e.type === "budget")
       return;
-    if (e.type === "message" || e.type === "answer" || e.type === "defer" || e.type === "hand-back" || e.type === "seen")
+    if (e.type === "message" || e.type === "answer" || e.type === "defer" || e.type === "hand-back" || e.type === "seen" || e.type === "leave")
       return;
     if (e.type === "reshape-failed") {
       if (e.rev === rev && !failedReshapes.has(e.key)) {
@@ -12800,6 +12706,7 @@ function deriveState(events, observe, observeFrom = 0) {
           ...e.by ? { claimedBy: e.by } : {},
           ...e.session ? { claimSession: e.session } : {},
           ...e.client ? { claimClient: e.client } : {},
+          ...e.worker ? { claimStartedAs: e.worker.startedAs } : {},
           ...e.workspace !== void 0 ? { claimWorkspace: e.workspace } : {},
           ...e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}
         });
@@ -12877,19 +12784,21 @@ function deriveState(events, observe, observeFrom = 0) {
     const earlier = strayWorkers.get(e.id);
     assigned.set(e.id, {
       token: e.token,
-      ...e.client ? { worker: { client: e.client, claimedAt: e.ts } } : {},
+      ...e.client ? { worker: { client: e.client, claimedAt: e.ts, ...e.worker ? { startedAs: e.worker.startedAs } : {} } } : {},
       ...earlier ? { earlier } : {}
     });
     if (!e.takeover)
       strayWorkers.delete(e.id);
   };
   const log2 = new MessageLog();
+  const workerLog = new WorkerLog();
   const step2 = (e, index) => {
     const restarted = apply(e, index);
     if (graph && unconfirmed.size > 0)
       confirmClaims(graph);
     trackAssignments(e);
     log2.observe(e, index, nodes);
+    workerLog.observe(e, graph, nodes);
     return restarted;
   };
   for (let i = 0; i < events.length; i++) {
@@ -12923,7 +12832,7 @@ function deriveState(events, observe, observeFrom = 0) {
   }
   if (graph)
     markBlocked(graph, nodes);
-  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, messages: log2.messages, messageCount: log2.count, claimedAt: log2.claimedAt, planId: currentPlan(events)?.id };
+  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, workers: workerLog.workers, messages: log2.messages, messageCount: log2.count, claimedAt: log2.claimedAt, planId: currentPlan(events)?.id };
 }
 function markBlocked(graph, nodes) {
   const memo = /* @__PURE__ */ new Map();
@@ -13046,7 +12955,9 @@ function decide(state, cmd) {
           ...cmd.client ? { client: cmd.client } : {},
           // 작업 공간은 늘 기록한다 (없으면 null): 이 필드가 없는 배정은 예전 형식이다.
           workspace: cmd.workspace ?? null,
-          ...cmd.workspace ? { base: cmd.base } : {}
+          ...cmd.workspace ? { base: cmd.base } : {},
+          ...cmd.more ? { more: cmd.more } : {},
+          ...cmd.worker ? { worker: cmd.worker } : {}
         }
       ];
     }
@@ -13105,7 +13016,8 @@ function decide(state, cmd) {
           outputHash: cmd.outputHash,
           summary: cmd.summary,
           ...cmd.result !== void 0 ? { result: cmd.result } : {},
-          claim: cmd.token
+          claim: cmd.token,
+          ...cmd.next && [...state.workers.values()].some((w2) => w2.token === cmd.token && w2.more > 0) ? { next: true } : {}
         }
       ];
     }
@@ -13359,13 +13271,41 @@ function leadMessages(state, since = Infinity, graph) {
   }));
 }
 
-// packages/core/dist/explain.js
-import { existsSync as existsSync6, readFileSync as readFileSync11, writeFileSync as writeFileSync5 } from "node:fs";
-import { join as join14 } from "node:path";
+// packages/core/dist/client.js
+import { rmSync as rmSync10 } from "node:fs";
+import { join as join22, resolve as resolve9 } from "node:path";
 
-// packages/core/dist/approval.js
-import { randomUUID as randomUUID8 } from "node:crypto";
-import { writeFileSync as writeFileSync4 } from "node:fs";
+// packages/core/dist/budget.js
+function budgetUse(events) {
+  let graph = null;
+  let usd = 0;
+  let runs = 0;
+  for (const e of eventsSincePlan(events)) {
+    if (e.type === "plan" || e.type === "patch")
+      graph = e.graph;
+    else if (e.type === "start" && e.key !== "" && graph?.nodes[e.id]?.agent !== void 0)
+      runs++;
+    else if (e.type === "finish" && e.costUsd)
+      usd += e.costUsd;
+  }
+  return { usd: Math.round(usd * 1e4) / 1e4, runs };
+}
+function overBudget(budget, use) {
+  if (!budget)
+    return null;
+  if (budget.usd !== void 0 && use.usd >= budget.usd)
+    return `agent cost $${use.usd.toFixed(2)} reached the budget of $${budget.usd}`;
+  if (budget.agentRuns !== void 0 && use.runs >= budget.agentRuns)
+    return `${use.runs} agent runs reached the budget of ${budget.agentRuns}`;
+  return null;
+}
+function describeBudget(budget, use) {
+  const parts = [
+    `$${use.usd.toFixed(2)}${budget?.usd !== void 0 ? ` of $${budget.usd}` : ""}`,
+    `${use.runs}${budget?.agentRuns !== void 0 ? ` of ${budget.agentRuns}` : ""} agent runs`
+  ];
+  return `${parts.join(", ")}${budget ? "" : " (no budget set)"}`;
+}
 
 // packages/core/dist/patch.js
 import { randomUUID as randomUUID7 } from "node:crypto";
@@ -13601,101 +13541,6 @@ function preparePatch(state, ops) {
   return { result, events };
 }
 
-// packages/core/dist/approval.js
-function approvalBasis(root, state, id) {
-  const graph = state.graph;
-  const material = keyMaterial(root, graph.nodes[id], depOutputs(state, id), null, id);
-  const upstream = [...ancestors(graph, id)].sort().map((dep) => {
-    const ns = state.nodes.get(dep);
-    return [dep, ns?.status === "skipped" ? "skipped" : ns?.key, ns?.outputHash];
-  });
-  return { key: sha256(JSON.stringify([material, upstream])), material };
-}
-function askOrReuse(root, state, id) {
-  const { key, material } = approvalBasis(root, state, id);
-  const ask = state.asks.get(id);
-  const valid = ask?.key === key ? ask : void 0;
-  if (valid?.answer) {
-    return { event: { type: "finish", id, status: "cached", key, ...valid.answer, rev: state.rev }, material, key, reused: true };
-  }
-  return { event: { type: "ready", id, key, ask: valid?.id ?? randomUUID8(), rev: state.rev }, material, key, reused: false };
-}
-function pendingApprovals(state, graph) {
-  return [...state.nodes].flatMap(([id, ns]) => {
-    const ask = state.asks.get(id);
-    const question2 = state.graph?.nodes[id]?.approve;
-    if (ns.status !== "ready" || !ask || question2 === void 0)
-      return [];
-    return [{
-      id,
-      question: question2,
-      ask: ask.id,
-      approve: mshCommand(`approve ${id} --ask ${ask.id} --answer "..."`, graph),
-      reject: mshCommand(`reject ${id} --ask ${ask.id} --reason "..."`, graph)
-    }];
-  });
-}
-function answerApproval(store, id, opts) {
-  return store.withLock(() => {
-    const state = deriveState(store.events());
-    const node = state.graph?.nodes[id];
-    if (!node || nodeKind(node) !== "approval")
-      throw new Refusal("not-approval", `not an approval node: ${id}`);
-    const ns = state.nodes.get(id);
-    if (ns.status !== "ready" || state.asks.get(id)?.id !== opts.ask) {
-      const now = ns.status === "ready" ? "it was asked again because something before it ran again" : `it is now ${ns.status}`;
-      throw new Refusal("old-ask", `that question for ${id} is no longer open (${now}). Nothing was recorded; check ${mshCommand("status")} and ask the user again if it is open.`);
-    }
-    const { key } = approvalBasis(store.root, state, id);
-    if (key !== ns.key) {
-      store.append({ type: "requeue", ids: [id] });
-      return { reasked: true, sentBack: [] };
-    }
-    writeFileSync4(store.logPath(id), opts.text);
-    const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text]));
-    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask, ...opts.via ? { via: opts.via } : {} });
-    const targets = opts.approved || node.fixes === void 0 ? [] : [node.fixes].flat();
-    if (targets.length) {
-      const note = `The user did not approve this (${id}: ${node.approve}). Their answer:
-${opts.text}`;
-      patchGraph(store, targets.map((t) => ({ op: "rerun", id: t, note })));
-    }
-    return { reasked: false, sentBack: targets };
-  });
-}
-
-// packages/core/dist/budget.js
-function budgetUse(events) {
-  let graph = null;
-  let usd = 0;
-  let runs = 0;
-  for (const e of eventsSincePlan(events)) {
-    if (e.type === "plan" || e.type === "patch")
-      graph = e.graph;
-    else if (e.type === "start" && e.key !== "" && graph?.nodes[e.id]?.agent !== void 0)
-      runs++;
-    else if (e.type === "finish" && e.costUsd)
-      usd += e.costUsd;
-  }
-  return { usd: Math.round(usd * 1e4) / 1e4, runs };
-}
-function overBudget(budget, use) {
-  if (!budget)
-    return null;
-  if (budget.usd !== void 0 && use.usd >= budget.usd)
-    return `agent cost $${use.usd.toFixed(2)} reached the budget of $${budget.usd}`;
-  if (budget.agentRuns !== void 0 && use.runs >= budget.agentRuns)
-    return `${use.runs} agent runs reached the budget of ${budget.agentRuns}`;
-  return null;
-}
-function describeBudget(budget, use) {
-  const parts = [
-    `$${use.usd.toFixed(2)}${budget?.usd !== void 0 ? ` of $${budget.usd}` : ""}`,
-    `${use.runs}${budget?.agentRuns !== void 0 ? ` of ${budget.agentRuns}` : ""} agent runs`
-  ];
-  return `${parts.join(", ")}${budget ? "" : " (no budget set)"}`;
-}
-
 // packages/core/dist/reshape.js
 function valueAt(result, path2) {
   if (!path2)
@@ -13900,7 +13745,7 @@ function fromList(state, id, from, path2) {
 
 // packages/core/dist/worktree.js
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 import { existsSync as existsSync5, lstatSync as lstatSync4, mkdirSync as mkdirSync7, readFileSync as readFileSync10, rmSync as rmSync7, symlinkSync } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { basename as basename4, dirname as dirname8, join as join13 } from "node:path";
@@ -14040,7 +13885,7 @@ function gitRaw(cwd, args, env, input) {
 }
 var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
 function withTempIndex(store, fn2) {
-  const index = join13(store.dir, "tmp", `index-${process.pid}-${randomUUID9()}`);
+  const index = join13(store.dir, "tmp", `index-${process.pid}-${randomUUID8()}`);
   mkdirSync7(dirname8(index), { recursive: true });
   try {
     return fn2({ GIT_INDEX_FILE: index });
@@ -14131,7 +13976,7 @@ function installPlan(store, plan) {
 function applyWorktree(store, path2, base, message, share) {
   const commit = commitWorkspace(path2, message, share);
   return store.withTreeLock(() => {
-    const p = planApply(store, path2, base, commit, `run/${randomUUID9()}`);
+    const p = planApply(store, path2, base, commit, `run/${randomUUID8()}`);
     if (!p.ok)
       return { ok: false, files: p.files, commit, error: p.error };
     const r = installPlan(store, p.plan);
@@ -14329,6 +14174,79 @@ function reviewKeyMatches(store, state, id, key, isolated = false) {
     return false;
   const current = currentKey(store, state, id, resolveNodeRunner(graph, node));
   return current.material.reviewTarget != null && current.key === key;
+}
+
+// packages/core/dist/agent.js
+import { randomUUID as randomUUID11 } from "node:crypto";
+import { writeFileSync as writeFileSync7 } from "node:fs";
+
+// packages/core/dist/explain.js
+import { existsSync as existsSync6, readFileSync as readFileSync11, writeFileSync as writeFileSync5 } from "node:fs";
+import { join as join14 } from "node:path";
+
+// packages/core/dist/approval.js
+import { randomUUID as randomUUID9 } from "node:crypto";
+import { writeFileSync as writeFileSync4 } from "node:fs";
+function approvalBasis(root, state, id) {
+  const graph = state.graph;
+  const material = keyMaterial(root, graph.nodes[id], depOutputs(state, id), null, id);
+  const upstream = [...ancestors(graph, id)].sort().map((dep) => {
+    const ns = state.nodes.get(dep);
+    return [dep, ns?.status === "skipped" ? "skipped" : ns?.key, ns?.outputHash];
+  });
+  return { key: sha256(JSON.stringify([material, upstream])), material };
+}
+function askOrReuse(root, state, id) {
+  const { key, material } = approvalBasis(root, state, id);
+  const ask = state.asks.get(id);
+  const valid = ask?.key === key ? ask : void 0;
+  if (valid?.answer) {
+    return { event: { type: "finish", id, status: "cached", key, ...valid.answer, rev: state.rev }, material, key, reused: true };
+  }
+  return { event: { type: "ready", id, key, ask: valid?.id ?? randomUUID9(), rev: state.rev }, material, key, reused: false };
+}
+function pendingApprovals(state, graph) {
+  return [...state.nodes].flatMap(([id, ns]) => {
+    const ask = state.asks.get(id);
+    const question2 = state.graph?.nodes[id]?.approve;
+    if (ns.status !== "ready" || !ask || question2 === void 0)
+      return [];
+    return [{
+      id,
+      question: question2,
+      ask: ask.id,
+      approve: mshCommand(`approve ${id} --ask ${ask.id} --answer "..."`, graph),
+      reject: mshCommand(`reject ${id} --ask ${ask.id} --reason "..."`, graph)
+    }];
+  });
+}
+function answerApproval(store, id, opts) {
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const node = state.graph?.nodes[id];
+    if (!node || nodeKind(node) !== "approval")
+      throw new Refusal("not-approval", `not an approval node: ${id}`);
+    const ns = state.nodes.get(id);
+    if (ns.status !== "ready" || state.asks.get(id)?.id !== opts.ask) {
+      const now = ns.status === "ready" ? "it was asked again because something before it ran again" : `it is now ${ns.status}`;
+      throw new Refusal("old-ask", `that question for ${id} is no longer open (${now}). Nothing was recorded; check ${mshCommand("status")} and ask the user again if it is open.`);
+    }
+    const { key } = approvalBasis(store.root, state, id);
+    if (key !== ns.key) {
+      store.append({ type: "requeue", ids: [id] });
+      return { reasked: true, sentBack: [] };
+    }
+    writeFileSync4(store.logPath(id), opts.text);
+    const outputHash = sha256(JSON.stringify([opts.ask, opts.approved, opts.text]));
+    store.append({ type: "finish", id, status: opts.approved ? "succeeded" : "failed", key, outputHash, summary: limitSummary(opts.text), ask: opts.ask, ...opts.via ? { via: opts.via } : {} });
+    const targets = opts.approved || node.fixes === void 0 ? [] : [node.fixes].flat();
+    if (targets.length) {
+      const note = `The user did not approve this (${id}: ${node.approve}). Their answer:
+${opts.text}`;
+      patchGraph(store, targets.map((t) => ({ op: "rerun", id: t, note })));
+    }
+    return { reasked: false, sentBack: targets };
+  });
 }
 
 // packages/core/dist/explain.js
@@ -14534,60 +14452,13 @@ function renderExplanation(e) {
   return lines.join("\n");
 }
 
-// packages/core/dist/engine.js
-import { randomUUID as randomUUID12 } from "node:crypto";
-import { writeFileSync as writeFileSync8 } from "node:fs";
-import { availableParallelism } from "node:os";
-import { join as join21, resolve as resolve8 } from "node:path";
-
-// packages/core/dist/input-watch.js
-import { statSync as statSync6 } from "node:fs";
-import { join as join15 } from "node:path";
-function stamps(root, patterns) {
-  const out = /* @__PURE__ */ new Map();
-  for (const file5 of inputPaths(root, patterns)) {
-    const s = statSync6(join15(root, file5), { bigint: true, throwIfNoEntry: false });
-    if (s)
-      out.set(file5, `${s.ino}:${s.size}:${s.mtimeNs}`);
-  }
-  return out;
-}
-function differing(before, after) {
-  return [.../* @__PURE__ */ new Set([...before.keys(), ...after.keys()])].filter((f) => before.get(f) !== after.get(f));
-}
-function watchInputs(root, node, keyed) {
-  const patterns = node.inputs ?? [];
-  if (patterns.length === 0)
-    return () => [];
-  const before = stamps(root, patterns);
-  return () => {
-    let changed = differing(before, stamps(root, patterns));
-    try {
-      changed.push(...differing(new Map(keyed), new Map(hashInputs(root, patterns))));
-    } catch (e) {
-      changed.push(e.path ?? "unreadable input");
-    }
-    if (changed.length > 0 && node.outputs) {
-      const own = new Set(inputPaths(root, node.outputs));
-      changed = changed.filter((f) => !own.has(f));
-    }
-    return [...new Set(changed)].sort();
-  };
-}
-
-// packages/core/dist/exec.js
-import { spawn } from "node:child_process";
-import { setTimeout as sleep2 } from "node:timers/promises";
-import { closeSync as closeSync4, createWriteStream as createWriteStream2, existsSync as existsSync8, openSync as openSync4, readFileSync as readFileSync15, rmSync as rmSync9, writeFileSync as writeFileSync7 } from "node:fs";
-import { basename as basename5, join as join19, resolve as resolve7 } from "node:path";
-
 // packages/core/dist/session.js
 import { randomUUID as randomUUID10 } from "node:crypto";
 import { existsSync as existsSync7, readFileSync as readFileSync12 } from "node:fs";
-import { join as join16 } from "node:path";
+import { join as join15 } from "node:path";
 var DEFAULT_MAX_MEMBERS = 8;
 var DEFAULT_MAX_PER_TEAM = 4;
-var file = (store) => join16(store.dir, "members.json");
+var file = (store) => join15(store.dir, "members.json");
 function validateMembers(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(".mshr/members.json is corrupted: expected a JSON object");
@@ -14897,8 +14768,8 @@ function heldBy(state, m) {
 // packages/core/dist/members.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { readFileSync as readFileSync13, statSync as statSync7, writeFileSync as writeFileSync6 } from "node:fs";
-import { join as join17 } from "node:path";
+import { readFileSync as readFileSync13, statSync as statSync6, writeFileSync as writeFileSync6 } from "node:fs";
+import { join as join16 } from "node:path";
 function memberWork(state, m) {
   const graph = state.graph;
   const ready = [];
@@ -15166,7 +15037,7 @@ function longClaims(state, now) {
     if (!(age >= LONG_CLAIM_MS))
       return [];
     const level = Math.floor(Math.log2(age / LONG_CLAIM_MS));
-    return [{ kind: "long-claim", node, client: ns.claimClient, claimedAt: ns.claimedAt, heldSec: Math.floor(age / 1e3), level }];
+    return [{ kind: "long-claim", node, client: ns.claimClient, ...ns.claimStartedAs ? { startedAs: ns.claimStartedAs } : {}, claimedAt: ns.claimedAt, heldSec: Math.floor(age / 1e3), level }];
   });
 }
 function describeSignal(s) {
@@ -15187,7 +15058,7 @@ function describeSignal(s) {
     case "stuck-ask":
       return s.deadlock ? `question ${s.node} from ${s.asker} (role ${s.role}) cannot be answered: everyone with that role (${s.answerers.join(", ")}) is waiting for an answer too (answer it yourself: ${command} next ${s.node}, then the ${command} done command it prints)` : `question ${s.node} from ${s.asker} (role ${s.role}) has waited ${s.waitingSec}s; ${s.answerers.join(", ")} could answer but are busy (answer it yourself with ${command} next ${s.node}, or ${command} members up --role ${s.role})`;
     case "long-claim":
-      return `node ${s.node} has been held by a ${s.client} subagent for ${Math.floor(s.heldSec / 60)}m without a result. Check that subagent: if it is still working, keep waiting; if it ended, finish the node with the done or fail command from its task (with that claim token), or put it back with ${command} release ${s.node}`;
+      return `node ${s.node} has been held by a ${s.client} subagent${startedFor(s.startedAs)} for ${Math.floor(s.heldSec / 60)}m without a result. Check that subagent: if it is still working, keep waiting; if it ended, finish the node with the done or fail command from its task (with that claim token${s.startedAs ? `; ${command} task ${s.node} shows them` : ""}), or put it back with ${command} release ${s.node}`;
   }
 }
 function dirtyFiles(root) {
@@ -15200,12 +15071,12 @@ function dirtyFiles(root) {
 }
 var mtime = (root, f) => {
   try {
-    return statSync7(join17(root, f)).mtimeMs;
+    return statSync6(join16(root, f)).mtimeMs;
   } catch {
     return void 0;
   }
 };
-var snapshotPath = (store, id) => join17(store.runDir(id), "claim-files.json");
+var snapshotPath = (store, id) => join16(store.runDir(id), "claim-files.json");
 function snapshotClaim(store, id) {
   const files = dirtyFiles(store.root);
   if (!files)
@@ -15265,6 +15136,312 @@ function membersActive(state, members) {
   }
   return false;
 }
+
+// packages/core/dist/notes.js
+import { appendFileSync as appendFileSync3, existsSync as existsSync8, mkdirSync as mkdirSync8, readFileSync as readFileSync14 } from "node:fs";
+import { join as join17 } from "node:path";
+var dir = (store) => join17(store.dir, "notes");
+var file2 = (store, role) => join17(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
+function addNote(store, role, text3, by = "lead") {
+  mkdirSync8(dir(store), { recursive: true });
+  appendFileSync3(file2(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
+`);
+}
+function readNotes(store, role, maxChars = 2e3) {
+  const path2 = file2(store, role);
+  if (!existsSync8(path2))
+    return "";
+  const text3 = readFileSync14(path2, "utf8");
+  if (text3.length <= maxChars)
+    return text3.trimEnd();
+  const cut = text3.slice(-maxChars);
+  return `...
+${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
+}
+
+// packages/core/dist/agent.js
+function claimNext(store, opts = {}) {
+  const { only, member, client, more, worker } = opts;
+  if (member && client)
+    throw new Error("a claim is either a member's or the lead's client's, not both");
+  const token = randomUUID11();
+  return store.withLock(() => {
+    const state = deriveState(store.events());
+    const graph = state.graph;
+    if (!graph)
+      return null;
+    let reg;
+    if (member) {
+      reg = currentSession(loadMembers(store), member);
+      if (!reg)
+        throw new Refusal("not-yours", `member ${member.name} (this session) is no longer registered: it was stopped or replaced. Stop here.`);
+      const mine = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === member.session);
+      if (mine) {
+        const task2 = describeTask(state, mine[0], store);
+        return task2 ? { ...task2, claim: mine[1].claimToken, holding: true, ...mine[1].claimWorkspace ? { workspace: mine[1].claimWorkspace } : {} } : null;
+      }
+    }
+    const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : void 0;
+    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && !awaitsAnswer(state, nid) && (only === void 0 || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 && client === void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
+    if (!id)
+      return null;
+    const task = describeTask(state, id, store);
+    if (!task)
+      return null;
+    handOutSkills(store, skillsAt(store, id, graph.nodes[id], state.nodes.get(id)?.key));
+    const workspace = member && reg ? memberWorkspace(store, graph, member, reg) : void 0;
+    const sync2 = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : void 0;
+    const team = graph.nodes[id].team;
+    if (!sync2 && team && graph.teams && isolationOf(graph, team) === "shared")
+      snapshotClaim(store, id);
+    for (const e of decide(state, { type: "claim", id, token, ...member ? { by: member } : {}, ...client ? { client, more, worker } : {}, ...sync2 ? { base: sync2.base, workspace } : {} }))
+      store.append(e);
+    return { ...task, claim: token, ...workspace ? { workspace } : {}, ...sync2?.leftover ? { leftover: sync2.leftover } : {} };
+  });
+}
+function viewTask(store, id, viewer) {
+  const state = deriveState(store.events());
+  const task = describeTask(state, id, store);
+  const ns = state.nodes.get(id);
+  if (!task || !ns)
+    throw new Error(`not an agent node: ${id}`);
+  const mine = ns.status === "claimed" && ns.claimToken !== void 0 && (viewer === void 0 ? ns.claimedBy === void 0 && ns.claimSession === void 0 : viewer.session !== void 0 && ns.claimSession === viewer.session && currentSession(loadMembers(store), viewer) !== void 0);
+  const full = mine ? { ...task, claim: ns.claimToken, ...ns.claimWorkspace ? { workspace: ns.claimWorkspace } : {} } : task;
+  return { task: full, status: { status: ns.status, ...ns.claimedBy ? { claimedBy: ns.claimedBy } : {} } };
+}
+function describeTask(state, id, store) {
+  const node = state.graph?.nodes[id];
+  if (!node || node.agent === void 0)
+    return null;
+  const messages = briefing(state, id);
+  const earlierWorker = state.strayWorkers.get(id);
+  const skills = store ? taskSkills(store, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
+  {
+    return {
+      id,
+      ...node.title ? { title: node.title } : {},
+      planId: state.planId,
+      instruction: node.agent ?? "",
+      note: state.nodes.get(id)?.note,
+      ...messages.length ? { messages } : {},
+      ...node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {},
+      ...node.role ? { role: node.role } : {},
+      ...resultSpec(node) ? { result: resultSpec(node) } : {},
+      ...node.model ? { model: node.model } : {},
+      ...node.cwd ? { cwd: node.cwd } : {},
+      ...skills.length ? { skills } : {},
+      ...earlierWorker ? { earlierWorker } : {},
+      upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep)))
+    };
+  }
+}
+function claimOf(opts) {
+  const hasToken = typeof opts.claim === "string" && opts.claim !== "";
+  const take = opts.takeover === true;
+  if (hasToken === take)
+    throw new Error("give exactly one of a claim token (claim) or takeover: true");
+  return hasToken ? { token: opts.claim } : { takeover: true };
+}
+function assignmentState(store, planId) {
+  const events = store.events();
+  const state = deriveState(events);
+  if (planId !== void 0)
+    assertPlan(state.planId, planId);
+  return state;
+}
+function applyWorkspace(store, id, token, wsPath, commit, share) {
+  const now = () => deriveState(store.events()).nodes.get(id);
+  const blocked = (error) => new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same ${mshCommand("done")} again once the files are restored.`);
+  return store.withTreeLock(() => {
+    let ns = now();
+    if (ns.staged !== void 0 && ns.staged !== ns.checkpoint) {
+      const plan = ns.stagedPlan;
+      const r = installPlan(store, plan);
+      if (!r.ok)
+        throw blocked(r.error);
+      transition(store, { type: "applied", id, token, to: ns.staged });
+      markClean(store, wsPath, ns.staged);
+      dropPlan(store, plan);
+      ns = now();
+    }
+    const from = ns.checkpoint ?? ns.claimBase;
+    if (commit !== from) {
+      const p = planApply(store, wsPath, from, commit, `${token}/${commit}`);
+      if (!p.ok) {
+        const kept = preserveWork(store, wsPath, share) ?? commit;
+        return {
+          failed: `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. They are kept as commit ${kept.slice(0, 10)} (${keptRef(store.root, wsPath, kept)}); rerun the node to redo it on the current tree.`,
+          files: []
+        };
+      }
+      transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
+      const r = installPlan(store, p.plan);
+      if (!r.ok)
+        throw blocked(r.error);
+      transition(store, { type: "applied", id, token, to: commit });
+      markClean(store, wsPath, commit);
+      dropPlan(store, p.plan);
+    }
+    return { files: changedBetween(wsPath, ns.claimBase, commit) };
+  });
+}
+function checkAssignment(state, id, opts, verb) {
+  const node = state.graph?.nodes[id];
+  if (node?.agent === void 0 || !state.nodes.has(id))
+    throw new Refusal("not-agent", `not an agent node: ${id}`);
+  const c = claimOf(opts);
+  if ("token" in c) {
+    if (verb === "done")
+      finishable(state, id, c.token);
+    else
+      held(state, id, c.token);
+  } else
+    decide(state, { type: "takeover", id, token: "check", planId: opts.planId });
+  return node;
+}
+var MissingResult = class extends Error {
+};
+function checkCompletable(state, id, opts) {
+  const node = checkAssignment(state, id, opts, "done");
+  if (resultSpec(node) && opts.result === void 0) {
+    throw new MissingResult(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
+  }
+  if (node.planner) {
+    const p = planOps(state.graph, id, opts.result);
+    if (p.error)
+      throw new Error(`${id}: ${p.error}`);
+  }
+  return node;
+}
+function completeAgent(store, id, opts) {
+  checkCompletable(assignmentState(store, opts.planId), id, opts);
+  const original = opts.summary ?? "done";
+  const summary = limitSummary(original);
+  const output = opts.output ?? "";
+  let after;
+  const outcome = store.withLock(() => {
+    const state = assignmentState(store, opts.planId);
+    const node2 = checkCompletable(state, id, opts);
+    const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
+    const c = claimOf(opts);
+    const takingOver = "takeover" in c;
+    const token = "token" in c ? c.token : randomUUID11();
+    const ns0 = state.nodes.get(id);
+    if (!takingOver) {
+      const inbox = closeInbox(store, token);
+      if (inbox)
+        return { unread: inbox };
+    }
+    let files;
+    if (!takingOver && ns0.claimWorkspace) {
+      const share = sharePaths(state.graph);
+      const commit = commitWorkspace(ns0.claimWorkspace, `${id}: ${summary.split("\n")[0]}`, share);
+      if (node2.outputs && hashOutputs(ns0.claimWorkspace, node2.outputs) === null)
+        throw missing();
+      const r = applyWorkspace(store, id, token, ns0.claimWorkspace, commit, share);
+      if (r.failed) {
+        transition(store, { type: "fail", id, token, reason: r.failed });
+        return { failed: r.failed };
+      }
+      files = r.files;
+    }
+    const ns = deriveState(store.events()).nodes.get(id);
+    const outputs = node2.outputs ? hashOutputs(store.root, node2.outputs) : void 0;
+    if (outputs === null)
+      throw missing();
+    const work3 = workFingerprint(store.root, node2, id);
+    const outputHash = sha256(`${original}
+${output}${opts.result !== void 0 ? `
+${JSON.stringify(opts.result)}` : ""}${outputs ? `
+outputs ${outputs}` : ""}${work3 ? `
+work ${work3}` : ""}`);
+    const logPath = store.logPath(id);
+    writeFileSync7(logPath, output || original);
+    const withResult = opts.result !== void 0 ? { result: opts.result } : {};
+    if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
+      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
+    }
+    if (takingOver)
+      transition(store, { type: "takeover", id, token, planId: opts.planId });
+    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult, ...opts.next ? { next: true } : {} });
+    if (!takingOver && ns0.claimedAt && node2.team) {
+      const t = detectTouched(store, state, id, ns0.claimedAt, files);
+      if (t && t.outside.length > 0)
+        store.append({ type: "touched", ...t });
+    }
+    after = { node: node2, by: takingOver ? void 0 : ns0.claimedBy };
+    return {};
+  });
+  if (outcome.failed || outcome.unread || !after)
+    return outcome;
+  const { node, by } = after;
+  if (node.askedBy && node.role)
+    addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}
+A from ${by ?? "lead"}: ${summary}`, by ?? "lead");
+  return {};
+}
+function failAgent(store, id, opts) {
+  const reason = opts.reason ?? "failed";
+  const c = claimOf(opts);
+  if ("token" in c) {
+    transition(store, { type: "fail", id, token: c.token, reason });
+    return;
+  }
+  store.withLock(() => {
+    if (opts.planId !== void 0)
+      assignmentState(store, opts.planId);
+    const token = randomUUID11();
+    transition(store, { type: "takeover", id, token, planId: opts.planId });
+    transition(store, { type: "fail", id, token, reason });
+  });
+}
+
+// packages/core/dist/engine.js
+import { randomUUID as randomUUID13 } from "node:crypto";
+import { writeFileSync as writeFileSync9 } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join as join21, resolve as resolve8 } from "node:path";
+
+// packages/core/dist/input-watch.js
+import { statSync as statSync7 } from "node:fs";
+import { join as join18 } from "node:path";
+function stamps(root, patterns) {
+  const out = /* @__PURE__ */ new Map();
+  for (const file5 of inputPaths(root, patterns)) {
+    const s = statSync7(join18(root, file5), { bigint: true, throwIfNoEntry: false });
+    if (s)
+      out.set(file5, `${s.ino}:${s.size}:${s.mtimeNs}`);
+  }
+  return out;
+}
+function differing(before, after) {
+  return [.../* @__PURE__ */ new Set([...before.keys(), ...after.keys()])].filter((f) => before.get(f) !== after.get(f));
+}
+function watchInputs(root, node, keyed) {
+  const patterns = node.inputs ?? [];
+  if (patterns.length === 0)
+    return () => [];
+  const before = stamps(root, patterns);
+  return () => {
+    let changed = differing(before, stamps(root, patterns));
+    try {
+      changed.push(...differing(new Map(keyed), new Map(hashInputs(root, patterns))));
+    } catch (e) {
+      changed.push(e.path ?? "unreadable input");
+    }
+    if (changed.length > 0 && node.outputs) {
+      const own = new Set(inputPaths(root, node.outputs));
+      changed = changed.filter((f) => !own.has(f));
+    }
+    return [...new Set(changed)].sort();
+  };
+}
+
+// packages/core/dist/exec.js
+import { spawn } from "node:child_process";
+import { setTimeout as sleep2 } from "node:timers/promises";
+import { closeSync as closeSync4, createWriteStream as createWriteStream2, existsSync as existsSync9, openSync as openSync4, readFileSync as readFileSync16, rmSync as rmSync9, writeFileSync as writeFileSync8 } from "node:fs";
+import { basename as basename5, join as join20, resolve as resolve7 } from "node:path";
 
 // packages/core/dist/agent-output.js
 import { createWriteStream } from "node:fs";
@@ -15486,17 +15663,17 @@ function agentSummary(log2, exitCode = 0, found = findResult(log2)) {
 }
 
 // packages/core/dist/run-process.js
-import { randomUUID as randomUUID11 } from "node:crypto";
-import { mkdirSync as mkdirSync8, readdirSync as readdirSync7, readFileSync as readFileSync14, rmSync as rmSync8 } from "node:fs";
+import { randomUUID as randomUUID12 } from "node:crypto";
+import { mkdirSync as mkdirSync9, readdirSync as readdirSync7, readFileSync as readFileSync15, rmSync as rmSync8 } from "node:fs";
 import { hostname as hostname4, uptime } from "node:os";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var TERM_GRACE_MS = 500;
 var KILL_GRACE_MS = 1e3;
 var POLL_MS = 25;
 var POSIX = process.platform !== "win32";
-var folder = (store) => join18(store.dir, "processes");
-var file2 = (store, id) => join18(folder(store), `${id}.json`);
+var folder = (store) => join19(store.dir, "processes");
+var file3 = (store, id) => join19(folder(store), `${id}.json`);
 function recordProcess(store, node, key, pid) {
   if (!POSIX)
     return () => {
@@ -15508,10 +15685,10 @@ function recordProcess(store, node, key, pid) {
     return () => {
     };
   }
-  const record = { id: randomUUID11(), node, key, pid, host: hostname4(), ...started === void 0 ? {} : { started }, at: (/* @__PURE__ */ new Date()).toISOString() };
-  mkdirSync8(folder(store), { recursive: true });
-  replaceFile(file2(store, record.id), JSON.stringify(record));
-  return () => rmSync8(file2(store, record.id), { force: true });
+  const record = { id: randomUUID12(), node, key, pid, host: hostname4(), ...started === void 0 ? {} : { started }, at: (/* @__PURE__ */ new Date()).toISOString() };
+  mkdirSync9(folder(store), { recursive: true });
+  replaceFile(file3(store, record.id), JSON.stringify(record));
+  return () => rmSync8(file3(store, record.id), { force: true });
 }
 function readProcesses(store) {
   let names2;
@@ -15524,7 +15701,7 @@ function readProcesses(store) {
   }
   return names2.filter((n) => n.endsWith(".json")).flatMap((n) => {
     try {
-      return [JSON.parse(readFileSync14(join18(folder(store), n), "utf8"))];
+      return [JSON.parse(readFileSync15(join19(folder(store), n), "utf8"))];
     } catch {
       return [];
     }
@@ -15539,7 +15716,7 @@ function groupAlive(pgid) {
     if (!/^\d+$/.test(name))
       return false;
     try {
-      const stat2 = readFileSync14(`/proc/${name}/stat`, "utf8");
+      const stat2 = readFileSync15(`/proc/${name}/stat`, "utf8");
       const [state, , group] = stat2.slice(stat2.lastIndexOf(")") + 2).split(" ");
       return Number(group) === pgid && state !== "Z" && state !== "X";
     } catch {
@@ -15615,7 +15792,7 @@ async function endStrayProcesses(store) {
       return p.host === hostname4() ? [p] : [];
     if (found === "live" && !await endGroup(p.pid))
       return [p];
-    rmSync8(file2(store, p.id), { force: true });
+    rmSync8(file3(store, p.id), { force: true });
     return [];
   }));
   return left.flat();
@@ -15632,22 +15809,22 @@ ${e.message}`;
   }
 }
 function resultFile(store, id, claim) {
-  return join19(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
+  return join20(store.runDir(id), claim ? `result-${claim.slice(0, 12)}.json` : "result.json");
 }
 function dataEnv(store, state, id) {
   const result = resultFile(store, id);
   rmSync9(result, { force: true });
-  const upstream = join19(store.runDir(id), "upstream.json");
+  const upstream = join20(store.runDir(id), "upstream.json");
   writeUpstream(upstream, upstreamOf(state, id));
   return { MSHR_RESULT: result, MSHR_UPSTREAM: upstream };
 }
 function writeUpstream(path2, upstream) {
-  writeFileSync7(path2, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
+  writeFileSync8(path2, JSON.stringify(Object.fromEntries(upstream.map(({ id, ...result }) => [id, result])), null, 2));
 }
 function readResult(path2) {
-  if (!existsSync8(path2))
+  if (!existsSync9(path2))
     return {};
-  const text3 = readFileSync15(path2, "utf8");
+  const text3 = readFileSync16(path2, "utf8");
   try {
     return { result: JSON.parse(text3) };
   } catch (e) {
@@ -15897,28 +16074,6 @@ ${summary}`;
   });
 }
 
-// packages/core/dist/notes.js
-import { appendFileSync as appendFileSync3, existsSync as existsSync9, mkdirSync as mkdirSync9, readFileSync as readFileSync16 } from "node:fs";
-import { join as join20 } from "node:path";
-var dir = (store) => join20(store.dir, "notes");
-var file3 = (store, role) => join20(dir(store), `${role.replace(/[^a-zA-Z0-9_-]/g, "_")}.md`);
-function addNote(store, role, text3, by = "lead") {
-  mkdirSync9(dir(store), { recursive: true });
-  appendFileSync3(file3(store, role), `- (${by}, ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 16)}) ${text3.trim().replace(/\n/g, "\n  ")}
-`);
-}
-function readNotes(store, role, maxChars = 2e3) {
-  const path2 = file3(store, role);
-  if (!existsSync9(path2))
-    return "";
-  const text3 = readFileSync16(path2, "utf8");
-  if (text3.length <= maxChars)
-    return text3.trimEnd();
-  const cut = text3.slice(-maxChars);
-  return `...
-${cut.slice(cut.indexOf("\n- ") + 1)}`.trimEnd();
-}
-
 // packages/core/dist/engine.js
 var sleep3 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runWorker(store, opts = {}) {
@@ -16074,9 +16229,9 @@ ${summary}`;
         }
         const upstream = upstreamOf(state, id, (dep) => store.outputLog(dep));
         const isolated = (node.team ? isolationOf(graph, node.team) : graph.org?.isolation ?? "shared") === "worktree";
-        const owner = { run: id, attempt: randomUUID12() };
+        const owner = { run: id, attempt: randomUUID13() };
         const wtPath = isolated ? worktreePath(store.root, store.graph, owner) : void 0;
-        const token = randomUUID12();
+        const token = randomUUID13();
         if (!recordIfCurrent(store, state.rev, id, { type: "start", id, key, rev: state.rev, token })) {
           progressed = true;
           break;
@@ -16084,7 +16239,7 @@ ${summary}`;
         const messages = briefing(deriveState(store.events()), id);
         const elsewhere = node.env?.MSHR_ROOT !== void 0 || node.env?.MSHR_GRAPH !== void 0;
         const promptFile = join21(store.runDir(id), "prompt.md");
-        writeFileSync8(promptFile, buildPrompt({
+        writeFileSync9(promptFile, buildPrompt({
           id,
           instruction: node.agent,
           upstream,
@@ -16225,242 +16380,237 @@ ${summary}`;
   }
 }
 
-// packages/core/dist/agent.js
-import { randomUUID as randomUUID13 } from "node:crypto";
-import { writeFileSync as writeFileSync9 } from "node:fs";
-function claimNext(store, opts = {}) {
-  const { only, member, client } = opts;
-  if (member && client)
-    throw new Error("a claim is either a member's or the lead's client's, not both");
-  const token = randomUUID13();
+// packages/core/dist/client.js
+var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
+var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
+var startedFor = (step2) => step2 === void 0 ? "" : ` you started for ${step2}`;
+function stopEarlierWorker(worker) {
+  return `A ${worker.client} subagent${startedFor(worker.startedAs)} was given this node at ${worker.claimedAt} and its assignment was taken back before it reported. If it is still running, stop it before you start this one, or wait for it to end if your client cannot stop it. Otherwise both change the same files.`;
+}
+function stopReleasedWork(released) {
+  return `Work on ${released.map(({ id, startedAs }) => `${id}${startedAs ? ` (by the subagent${startedFor(startedAs)})` : ""}`).join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
+}
+var clientMoreHint = "These subagents may take more ready steps on their own, so each keeps its slot until it ends. msh status shows which subagent has a step it took (started for ...). If one ends while it holds such a step, msh task <id> prints that step's done and fail commands.";
+function clientGuide(name, intro, dispatch5, setup2, wait = clientWaitHint) {
+  return [
+    intro,
+    "",
+    "1. msh run, then msh wait.",
+    `2. When an agent node is ready: msh next --all --client ${name} --limit <free slots> --json`,
+    `3. ${dispatch5}`,
+    `4. ${wait}`,
+    `5. ${clientFinishHint}`,
+    "",
+    setup2
+  ].join("\n");
+}
+var STEP_AGENT_INSTRUCTIONS = `You run one step of a task graph managed by msh (mshr). The task you receive is the whole job:
+the instruction, the results of the steps it depends on, and how to finish.
+
+- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
+- Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.
+- When a decision is missing, ask the lead with msh ask instead of guessing. Do not ask the user yourself.
+- Finish with msh done or msh fail even if the work turned out to be trivial. Until you do, later steps wait.
+- If msh done hands you another step, do it the same way. Never look for more work yourself.
+- Keep your final reply short: the same summary you passed to msh done, for each step you did.
+`;
+function parseSubagent(raw) {
+  if (!raw.trim())
+    throw new Error("--subagent needs a subagent type");
+  if (!raw.includes("="))
+    return raw.trim();
+  const map = {};
+  for (const entry of raw.split(",")) {
+    const separator = entry.indexOf("=");
+    if (separator < 0)
+      throw new Error(`--subagent expected tier=name, got "${entry.trim()}"`);
+    const key = entry.slice(0, separator).trim();
+    const tier = MODEL_TIERS.find((t) => t === key);
+    if (!tier)
+      throw new Error(`--subagent unknown tier "${key}" (expected ${MODEL_TIERS.join(", ")})`);
+    const name = entry.slice(separator + 1).trim();
+    if (!name)
+      throw new Error(`--subagent needs a name for ${tier}`);
+    if (map[tier] !== void 0)
+      throw new Error(`--subagent repeats tier ${tier}`);
+    map[tier] = name;
+  }
+  return map;
+}
+function pickSubagent(choice, tier) {
+  if (!choice)
+    return void 0;
+  return typeof choice === "string" ? choice : choice[tier] ?? choice.default;
+}
+function claimForClient(store, client, opts = {}) {
+  if (typeof client === "string") {
+    return collectClientTasks(store, client, { limit: opts.limit, more: opts.more }, false, (_raw, task) => task);
+  }
+  return collectClientTasks(store, client.name, { limit: opts.limit, more: opts.more }, client.leadSleeps === true, (_raw, task) => dispatchTask(client, task, opts.ctx));
+}
+function claimContinuing(store, worker, id) {
+  const claim = { limit: 1, only: id, more: worker.more - 1, worker: { id: worker.id, startedAs: worker.startedAs } };
+  return collectClientTasks(store, worker.client, claim, false, (_raw, task) => task)[0];
+}
+function claimOneForClient(store, connector5, opts) {
+  const [task] = collectClientTasks(store, connector5.name, { limit: 1, only: opts.only }, connector5.leadSleeps === true, (raw, claimed) => ({
+    ...raw,
+    ...dispatchTask(connector5, claimed, opts.ctx)
+  }));
+  return task ?? null;
+}
+function collectClientTasks(store, client, claim, leadSleeps, prepare) {
+  const { limit = Infinity, only, more = 0, worker } = claim;
+  const claimed = [];
+  const tasks = [];
+  try {
+    while (tasks.length < limit) {
+      const raw = claimNext(store, { client, only, ...worker ? { worker } : { more } });
+      if (!raw)
+        break;
+      claimed.push(raw);
+      tasks.push(prepare(raw, clientTask(store, raw, leadSleeps, more)));
+    }
+  } catch (e) {
+    release2(store, claimed);
+    throw e;
+  }
+  return tasks;
+}
+function dispatchTask(connector5, task, ctx) {
+  const notices = [];
+  const dispatch5 = connector5.dispatch(task, {
+    ...ctx,
+    onNotice(message) {
+      notices.push(message);
+      ctx.onNotice?.(message);
+    }
+  });
+  const { prompt: _prompt, ...claim } = task;
+  return { ...claim, dispatch: dispatch5, ...notices.length ? { notices } : {} };
+}
+function release2(store, tasks) {
+  const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
+  if (claims.length)
+    transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
+}
+function clientTask(store, task, leadSleeps, more) {
+  if (!task.claim)
+    throw new Error(`${task.id}: no claim to hand over`);
+  const resultPath = resultFile(store, task.id, task.claim);
+  if (task.result)
+    rmSync10(resultPath, { force: true });
+  const target = { root: store.root, graph: store.graph ?? "main", resultPath };
+  const finish = { ...finishCommands(task, { ...target, next: more > 0 }), more };
+  const talk = { ...talkCommands(task, target, leadSleeps), leadSleeps };
+  const upstreamPath = join22(store.runDir(task.id), `upstream-${task.claim}.json`);
+  if (task.upstream.some((dep) => dep.result !== void 0))
+    writeUpstream(upstreamPath, task.upstream);
+  const prompt = buildPrompt({
+    id: task.id,
+    ...task.title ? { title: titleOf(task) } : {},
+    instruction: task.instruction,
+    upstream: task.upstream,
+    upstreamPath,
+    note: task.note,
+    messages: task.messages,
+    skills: task.skills,
+    roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : void 0,
+    cwd: resolve9(store.root, task.cwd ?? "."),
+    ...task.result ? { result: { describe: task.result, path: resultPath } } : {},
+    finish,
+    talk
+  });
+  return {
+    id: task.id,
+    title: titleOf(task),
+    claim: task.claim,
+    releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
+    ...task.model ? { model: task.model } : {},
+    prompt,
+    ...task.earlierWorker ? { stopFirst: stopEarlierWorker(task.earlierWorker) } : {},
+    ...task.team ? { team: task.team } : {},
+    ...task.role ? { role: task.role } : {}
+  };
+}
+function subagentTitle(task) {
+  return task.title && task.title !== task.id ? `msh ${task.id}: ${task.title}` : `msh ${task.id}`;
+}
+function titleOf(task) {
+  const named2 = task.title?.replace(/\s+/g, " ").trim();
+  const first = named2 || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
+  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+}
+function readyLeadNodes(state) {
+  const { graph, nodes } = state;
+  if (!graph)
+    return [];
+  return [...nodes].filter(([id, ns]) => ns.status === "ready" && !awaitsAnswer(state, id) && routeOf(graph, graph.nodes[id]).kind === "lead").map(([id]) => id);
+}
+function clientSlotsFull(state, events) {
+  if (!clientWorking(state))
+    return false;
+  const current = eventsSincePlan(events);
+  const lastClaim = current.map((e) => e.type === "claim" && e.client !== void 0 && !e.worker).lastIndexOf(true);
+  if (lastClaim < 0)
+    return false;
+  const then = deriveState(events.slice(0, events.length - current.length + lastClaim + 1));
+  return readyLeadNodes(then).length > 0 && [...then.workers.keys()].every((id) => isActive(state.workers.get(id)));
+}
+function clientWorking(state) {
+  return [...state.workers.values()].some((w2) => isActive(w2));
+}
+
+// packages/core/dist/next-step.js
+function suits(state, w2) {
+  const graph = state.graph;
+  const mine = new Set(w2.steps);
+  const after = new Set(w2.steps.filter((id) => graph.nodes[id]).flatMap((id) => [...descendants(graph, [id])].filter((x) => x !== id)));
+  return (id) => (!after.has(id) || mine.has(id)) && modelOf(graph, id) === w2.model && !state.strayWorkers.has(id);
+}
+function pick(state, w2, ready) {
+  const open = ready.filter(suits(state, w2));
+  return open.find((id) => w2.steps.includes(id)) ?? open[0];
+}
+function comingUp(state, w2) {
+  const graph = state.graph;
+  const suitable = suits(state, w2);
+  const soon = (id) => (graph.nodes[id].needs ?? []).every((dep) => isDepSatisfied(graph, state.nodes, dep) || routeOf(graph, graph.nodes[dep]).kind === "run" && ["pending", "running"].includes(state.nodes.get(dep)?.status ?? "") && soon(dep));
+  return [...state.nodes].some(([id, ns]) => ns.status === "pending" && routeOf(graph, graph.nodes[id]).kind === "lead" && !awaitsAnswer(state, id) && suitable(id) && soon(id));
+}
+function readyForLead(state, now = Date.now()) {
+  let ready = readyLeadNodes(state);
+  if (state.stopped)
+    return ready;
+  for (const w2 of state.workers.values()) {
+    const taken = isLooking(w2, now) ? pick(state, w2, ready) : void 0;
+    if (taken !== void 0)
+      ready = ready.filter((id) => id !== taken);
+  }
+  return ready;
+}
+function takeNextStep(store, token, last2 = false) {
   return store.withLock(() => {
     const state = deriveState(store.events());
-    const graph = state.graph;
-    if (!graph)
-      return null;
-    let reg;
-    if (member) {
-      reg = currentSession(loadMembers(store), member);
-      if (!reg)
-        throw new Refusal("not-yours", `member ${member.name} (this session) is no longer registered: it was stopped or replaced. Stop here.`);
-      const mine = [...state.nodes].find(([, ns]) => ns.status === "claimed" && ns.claimSession === member.session);
-      if (mine) {
-        const task2 = describeTask(state, mine[0], store);
-        return task2 ? { ...task2, claim: mine[1].claimToken, holding: true, ...mine[1].claimWorkspace ? { workspace: mine[1].claimWorkspace } : {} } : null;
+    const w2 = [...state.workers.values()].find((x) => x.token === token && x.lookingSince !== void 0);
+    if (!w2)
+      return { kind: "none" };
+    const leave = () => store.append({ type: "leave", worker: w2.id });
+    if (!state.stopped) {
+      const id = pick(state, w2, readyLeadNodes(state));
+      try {
+        const task = id === void 0 ? void 0 : claimContinuing(store, w2, id);
+        if (task)
+          return { kind: "task", task };
+      } catch (e) {
+        leave();
+        throw e;
       }
+      if (!last2 && comingUp(state, w2))
+        return { kind: "wait" };
     }
-    const who = member && reg ? { name: member.name, team: reg.team, roles: reg.roles } : void 0;
-    const id = [...state.nodes].find(([nid, ns]) => ns.status === "ready" && !awaitsAnswer(state, nid) && (only === void 0 || nid === only) && (who ? canTake(graph, graph.nodes[nid], who) : only !== void 0 && client === void 0 || routeOf(graph, graph.nodes[nid]).kind === "lead"))?.[0];
-    if (!id)
-      return null;
-    const task = describeTask(state, id, store);
-    if (!task)
-      return null;
-    handOutSkills(store, skillsAt(store, id, graph.nodes[id], state.nodes.get(id)?.key));
-    const workspace = member && reg ? memberWorkspace(store, graph, member, reg) : void 0;
-    const sync2 = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : void 0;
-    const team = graph.nodes[id].team;
-    if (!sync2 && team && graph.teams && isolationOf(graph, team) === "shared")
-      snapshotClaim(store, id);
-    for (const e of decide(state, { type: "claim", id, token, ...member ? { by: member } : {}, ...client ? { client } : {}, ...sync2 ? { base: sync2.base, workspace } : {} }))
-      store.append(e);
-    return { ...task, claim: token, ...workspace ? { workspace } : {}, ...sync2?.leftover ? { leftover: sync2.leftover } : {} };
-  });
-}
-function viewTask(store, id, viewer) {
-  const state = deriveState(store.events());
-  const task = describeTask(state, id, store);
-  const ns = state.nodes.get(id);
-  if (!task || !ns)
-    throw new Error(`not an agent node: ${id}`);
-  const mine = ns.status === "claimed" && ns.claimToken !== void 0 && (viewer === void 0 ? ns.claimedBy === void 0 && ns.claimSession === void 0 : viewer.session !== void 0 && ns.claimSession === viewer.session && currentSession(loadMembers(store), viewer) !== void 0);
-  const full = mine ? { ...task, claim: ns.claimToken, ...ns.claimWorkspace ? { workspace: ns.claimWorkspace } : {} } : task;
-  return { task: full, status: { status: ns.status, ...ns.claimedBy ? { claimedBy: ns.claimedBy } : {} } };
-}
-function describeTask(state, id, store) {
-  const node = state.graph?.nodes[id];
-  if (!node || node.agent === void 0)
-    return null;
-  const messages = briefing(state, id);
-  const earlierWorker = state.strayWorkers.get(id);
-  const skills = store ? taskSkills(store, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
-  {
-    return {
-      id,
-      ...node.title ? { title: node.title } : {},
-      planId: state.planId,
-      instruction: node.agent ?? "",
-      note: state.nodes.get(id)?.note,
-      ...messages.length ? { messages } : {},
-      ...node.team ? { team: node.team, owns: state.graph?.teams?.[node.team]?.owns ?? [] } : {},
-      ...node.role ? { role: node.role } : {},
-      ...resultSpec(node) ? { result: resultSpec(node) } : {},
-      ...node.model ? { model: node.model } : {},
-      ...node.cwd ? { cwd: node.cwd } : {},
-      ...skills.length ? { skills } : {},
-      ...earlierWorker ? { earlierWorker } : {},
-      upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep)))
-    };
-  }
-}
-function claimOf(opts) {
-  const hasToken = typeof opts.claim === "string" && opts.claim !== "";
-  const take = opts.takeover === true;
-  if (hasToken === take)
-    throw new Error("give exactly one of a claim token (claim) or takeover: true");
-  return hasToken ? { token: opts.claim } : { takeover: true };
-}
-function assignmentState(store, planId) {
-  const events = store.events();
-  const state = deriveState(events);
-  if (planId !== void 0)
-    assertPlan(state.planId, planId);
-  return state;
-}
-function applyWorkspace(store, id, token, wsPath, commit, share) {
-  const now = () => deriveState(store.events()).nodes.get(id);
-  const blocked = (error) => new Error(`could not finish applying ${id} to the main tree: ${error}. Nothing else was recorded and the assignment is kept; run the same ${mshCommand("done")} again once the files are restored.`);
-  return store.withTreeLock(() => {
-    let ns = now();
-    if (ns.staged !== void 0 && ns.staged !== ns.checkpoint) {
-      const plan = ns.stagedPlan;
-      const r = installPlan(store, plan);
-      if (!r.ok)
-        throw blocked(r.error);
-      transition(store, { type: "applied", id, token, to: ns.staged });
-      markClean(store, wsPath, ns.staged);
-      dropPlan(store, plan);
-      ns = now();
-    }
-    const from = ns.checkpoint ?? ns.claimBase;
-    if (commit !== from) {
-      const p = planApply(store, wsPath, from, commit, `${token}/${commit}`);
-      if (!p.ok) {
-        const kept = preserveWork(store, wsPath, share) ?? commit;
-        return {
-          failed: `could not apply ${ns.claimedBy}'s changes to the main tree (${p.files.join(", ")}): ${p.error}. They are kept as commit ${kept.slice(0, 10)} (${keptRef(store.root, wsPath, kept)}); rerun the node to redo it on the current tree.`,
-          files: []
-        };
-      }
-      transition(store, { type: "stage", id, token, to: commit, plan: p.plan });
-      const r = installPlan(store, p.plan);
-      if (!r.ok)
-        throw blocked(r.error);
-      transition(store, { type: "applied", id, token, to: commit });
-      markClean(store, wsPath, commit);
-      dropPlan(store, p.plan);
-    }
-    return { files: changedBetween(wsPath, ns.claimBase, commit) };
-  });
-}
-function checkAssignment(state, id, opts, verb) {
-  const node = state.graph?.nodes[id];
-  if (node?.agent === void 0 || !state.nodes.has(id))
-    throw new Refusal("not-agent", `not an agent node: ${id}`);
-  const c = claimOf(opts);
-  if ("token" in c) {
-    if (verb === "done")
-      finishable(state, id, c.token);
-    else
-      held(state, id, c.token);
-  } else
-    decide(state, { type: "takeover", id, token: "check", planId: opts.planId });
-  return node;
-}
-var MissingResult = class extends Error {
-};
-function checkCompletable(state, id, opts) {
-  const node = checkAssignment(state, id, opts, "done");
-  if (resultSpec(node) && opts.result === void 0) {
-    throw new MissingResult(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
-  }
-  if (node.planner) {
-    const p = planOps(state.graph, id, opts.result);
-    if (p.error)
-      throw new Error(`${id}: ${p.error}`);
-  }
-  return node;
-}
-function completeAgent(store, id, opts) {
-  checkCompletable(assignmentState(store, opts.planId), id, opts);
-  const original = opts.summary ?? "done";
-  const summary = limitSummary(original);
-  const output = opts.output ?? "";
-  let after;
-  const outcome = store.withLock(() => {
-    const state = assignmentState(store, opts.planId);
-    const node2 = checkCompletable(state, id, opts);
-    const missing = () => new Error(`node ${id} declares outputs ${node2.outputs.join(", ")}, but no file matches. Write them, then ${mshCommand("done")} again (or ${mshCommand("fail")} ${id})`);
-    const c = claimOf(opts);
-    const takingOver = "takeover" in c;
-    const token = "token" in c ? c.token : randomUUID13();
-    const ns0 = state.nodes.get(id);
-    if (!takingOver) {
-      const inbox = closeInbox(store, token);
-      if (inbox)
-        return { unread: inbox };
-    }
-    let files;
-    if (!takingOver && ns0.claimWorkspace) {
-      const share = sharePaths(state.graph);
-      const commit = commitWorkspace(ns0.claimWorkspace, `${id}: ${summary.split("\n")[0]}`, share);
-      if (node2.outputs && hashOutputs(ns0.claimWorkspace, node2.outputs) === null)
-        throw missing();
-      const r = applyWorkspace(store, id, token, ns0.claimWorkspace, commit, share);
-      if (r.failed) {
-        transition(store, { type: "fail", id, token, reason: r.failed });
-        return { failed: r.failed };
-      }
-      files = r.files;
-    }
-    const ns = deriveState(store.events()).nodes.get(id);
-    const outputs = node2.outputs ? hashOutputs(store.root, node2.outputs) : void 0;
-    if (outputs === null)
-      throw missing();
-    const work3 = workFingerprint(store.root, node2, id);
-    const outputHash = sha256(`${original}
-${output}${opts.result !== void 0 ? `
-${JSON.stringify(opts.result)}` : ""}${outputs ? `
-outputs ${outputs}` : ""}${work3 ? `
-work ${work3}` : ""}`);
-    const logPath = store.logPath(id);
-    writeFileSync9(logPath, output || original);
-    const withResult = opts.result !== void 0 ? { result: opts.result } : {};
-    if (ns.key && reviewKeyMatches(store, state, id, ns.key, !!ns0.claimWorkspace)) {
-      store.cachePut(ns.key, { outputHash, summary, ...withResult, ...outputs ? { outputs } : {} }, logPath);
-    }
-    if (takingOver)
-      transition(store, { type: "takeover", id, token, planId: opts.planId });
-    transition(store, { type: "finish", id, token, outputHash, summary, ...withResult });
-    if (!takingOver && ns0.claimedAt && node2.team) {
-      const t = detectTouched(store, state, id, ns0.claimedAt, files);
-      if (t && t.outside.length > 0)
-        store.append({ type: "touched", ...t });
-    }
-    after = { node: node2, by: takingOver ? void 0 : ns0.claimedBy };
-    return {};
-  });
-  if (outcome.failed || outcome.unread || !after)
-    return outcome;
-  const { node, by } = after;
-  if (node.askedBy && node.role)
-    addNote(store, node.role, `Q from ${node.askedBy}: ${node.agent}
-A from ${by ?? "lead"}: ${summary}`, by ?? "lead");
-  return {};
-}
-function failAgent(store, id, opts) {
-  const reason = opts.reason ?? "failed";
-  const c = claimOf(opts);
-  if ("token" in c) {
-    transition(store, { type: "fail", id, token: c.token, reason });
-    return;
-  }
-  store.withLock(() => {
-    if (opts.planId !== void 0)
-      assignmentState(store, opts.planId);
-    const token = randomUUID13();
-    transition(store, { type: "takeover", id, token, planId: opts.planId });
-    transition(store, { type: "fail", id, token, reason });
+    leave();
+    return { kind: "none" };
   });
 }
 
@@ -16659,9 +16809,9 @@ async function work(store, opts, planId) {
 }
 
 // packages/core/dist/skill-moves.js
-import { cpSync, existsSync as existsSync10, lstatSync as lstatSync5, mkdirSync as mkdirSync10, readdirSync as readdirSync8, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync10, symlinkSync as symlinkSync2, writeFileSync as writeFileSync10 } from "node:fs";
-import { basename as basename6, dirname as dirname9, join as join22, relative as relative6 } from "node:path";
-var backupDir = () => join22(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
+import { cpSync, existsSync as existsSync10, lstatSync as lstatSync5, mkdirSync as mkdirSync10, readdirSync as readdirSync8, readFileSync as readFileSync17, renameSync as renameSync4, rmSync as rmSync11, symlinkSync as symlinkSync2, writeFileSync as writeFileSync10 } from "node:fs";
+import { basename as basename6, dirname as dirname9, join as join23, relative as relative6 } from "node:path";
+var backupDir = () => join23(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
 var Moves = class _Moves {
   undo = [];
   kept = backupDir();
@@ -16675,19 +16825,19 @@ var Moves = class _Moves {
       if (e.code !== "EXDEV")
         throw e;
       cpSync(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, errorOnExist: true, force: false });
-      rmSync10(from, { recursive: true });
+      rmSync11(from, { recursive: true });
     }
     this.undo.push(() => new _Moves().move(to, from));
   }
   /** 백업으로 치운다. as: 어디에 있던 것인가. */
   stash(dir2, as) {
     this.backup = this.kept;
-    this.move(dir2, join22(this.kept, basename6(dir2), as));
+    this.move(dir2, join23(this.kept, basename6(dir2), as));
   }
   link(at2, target) {
     mkdirSync10(dirname9(at2), { recursive: true });
     symlinkSync2(relative6(physical(dirname9(at2)), physical(target)), at2, "dir");
-    this.undo.push(() => rmSync10(at2));
+    this.undo.push(() => rmSync11(at2));
   }
   /** 다 되거나, 아무것도 바뀌지 않거나. */
   static all(work3) {
@@ -16706,11 +16856,11 @@ function showToClaude(moves, home3, name) {
   const claude = home3.apps.find(({ app }) => app === "claude-code");
   if (!claude || !usesClaude())
     return;
-  const at2 = join22(claude.dir, name);
+  const at2 = join23(claude.dir, name);
   if (!isThere(at2))
-    moves.link(at2, join22(home3.dir, name));
+    moves.link(at2, join23(home3.dir, name));
 }
-var changedAt = (dir2) => Math.max(...skillFiles(dir2).map((file5) => lstatSync5(join22(dir2, file5)).mtimeMs));
+var changedAt = (dir2) => Math.max(...skillFiles(dir2).map((file5) => lstatSync5(join23(dir2, file5)).mtimeMs));
 function gatherPlan(home3, name, keep) {
   const places = placesOf2(home3, name);
   const state = stateOf(places, home3);
@@ -16729,14 +16879,14 @@ function gatherPlan(home3, name, keep) {
     dirs: same.map((p) => p.dir),
     files: skillFiles(same[0].dir).length,
     changedAt: changedAt(same[0].dir),
-    description: aboutOf(readFileSync17(join22(same[0].dir, SKILL_FILE), "utf8"))
+    description: aboutOf(readFileSync17(join23(same[0].dir, SKILL_FILE), "utf8"))
   }));
   if (keep && !mine.some((p) => p.place === keep))
     throw new Error(`there is no ${name} in ${keep}; choose one of ${mine.map((p) => p.place).join(", ")}`);
   const chosen = keep ? mine.find((p) => p.place === keep) : versions.length === 1 ? mine[0] : void 0;
   const steps = [];
   if (chosen) {
-    const target = join22(home3.dir, name);
+    const target = join23(home3.dir, name);
     const sameAsShared = versions.some((v) => v.places.includes("shared") && v.places.includes(chosen.place));
     const stays = sameAsShared ? "shared" : chosen.place;
     if (stays !== "shared")
@@ -16746,9 +16896,9 @@ function gatherPlan(home3, name, keep) {
         steps.push(`move ${p.dir} to the backup folder`);
     const claude = home3.apps.find(({ app }) => app === "claude-code");
     if (claude && usesClaude() && !places.some((p) => p.place === "claude-code" && p.kind !== "own"))
-      steps.push(`link ${join22(claude.dir, name)} to it, for Claude Code`);
+      steps.push(`link ${join23(claude.dir, name)} to it, for Claude Code`);
   }
-  const text3 = versions.map((_2, i) => readFileSync17(join22([...byContent.values()][i][0].dir, SKILL_FILE), "utf8")).join("\n");
+  const text3 = versions.map((_2, i) => readFileSync17(join23([...byContent.values()][i][0].dir, SKILL_FILE), "utf8")).join("\n");
   return {
     name,
     versions,
@@ -16774,16 +16924,16 @@ function gather(home3, name, code, keep) {
       if (place.place !== stays)
         moves.stash(place.dir, place.place);
     if (stays !== "shared")
-      moves.move(mine.find((p) => p.place === stays).dir, join22(home3.dir, name));
+      moves.move(mine.find((p) => p.place === stays).dir, join23(home3.dir, name));
     showToClaude(moves, home3, name);
   });
   return backup ? { backup } : {};
 }
-var draftsDir = (root) => join22(root, STATE_DIR, "skill-drafts");
+var draftsDir = (root) => join23(root, STATE_DIR, "skill-drafts");
 function draftDir(root, name) {
   if (!NEW_SKILL_NAME.test(name) || name.length > 64)
     throw new Error(`not a skill name: ${name}. Use lower-case letters, digits and single hyphens`);
-  return join22(draftsDir(root), name);
+  return join23(draftsDir(root), name);
 }
 var fromFile = (root, name) => `${draftDir(root, name)}.from`;
 function noteDraft(root, name, from) {
@@ -16816,13 +16966,13 @@ function checkDraft(root, name) {
 }
 function listDrafts(root) {
   try {
-    return readdirSync8(draftsDir(root)).filter((name) => NEW_SKILL_NAME.test(name) && isSkill(join22(draftsDir(root), name))).sort().map((name) => checkDraft(root, name));
+    return readdirSync8(draftsDir(root)).filter((name) => NEW_SKILL_NAME.test(name) && isSkill(join23(draftsDir(root), name))).sort().map((name) => checkDraft(root, name));
   } catch {
     return [];
   }
 }
 function refuseTaken(home3, name) {
-  const taken = [home3.dir, ...home3.apps.map(({ dir: dir2 }) => dir2)].map((dir2) => join22(dir2, name)).find(isThere);
+  const taken = [home3.dir, ...home3.apps.map(({ dir: dir2 }) => dir2)].map((dir2) => join23(dir2, name)).find(isThere);
   if (taken)
     throw new Error(`there already is a skill named ${name}: ${taken}`);
 }
@@ -16833,12 +16983,12 @@ function saveDraft(root, name, digest2, home3) {
   if (draft.digest !== digest2)
     throw new Error(`${name} changed since it was shown. Nothing was saved; read it again`);
   refuseTaken(home3, name);
-  const target = join22(home3.dir, name);
+  const target = join23(home3.dir, name);
   mkdirSync10(home3.dir, { recursive: true });
   copySkill(draft.dir, target, digest2);
   Moves.all((moves) => showToClaude(moves, home3, name));
-  rmSync10(draft.dir, { recursive: true, force: true });
-  rmSync10(fromFile(root, name), { force: true });
+  rmSync11(draft.dir, { recursive: true, force: true });
+  rmSync11(fromFile(root, name), { force: true });
   return target;
 }
 
@@ -16849,8 +16999,8 @@ var LARGE = 4 << 20;
 var KEEP = 7 * 24 * 36e5;
 
 // packages/core/dist/gc.js
-import { lstatSync as lstatSync6, readdirSync as readdirSync9, readFileSync as readFileSync18, realpathSync as realpathSync5, rmSync as rmSync11, statSync as statSync8 } from "node:fs";
-import { basename as basename7, dirname as dirname10, join as join23, resolve as resolve9 } from "node:path";
+import { lstatSync as lstatSync6, readdirSync as readdirSync9, readFileSync as readFileSync18, realpathSync as realpathSync5, rmSync as rmSync12, statSync as statSync8 } from "node:fs";
+import { basename as basename7, dirname as dirname10, join as join24, resolve as resolve10 } from "node:path";
 var DAY_MS = 864e5;
 var TMP_GRACE_MS = 36e5;
 var CLAIM_FILE = /^(?:upstream|result)-.+\.json$/;
@@ -16873,16 +17023,16 @@ var mtime2 = (path2) => {
   }
 };
 function canonicalPath(p) {
-  const abs = resolve9(p);
+  const abs = resolve10(p);
   try {
     return realpathSync5.native(abs);
   } catch {
     const parent = dirname10(abs);
-    return parent === abs ? abs : join23(canonicalPath(parent), basename7(abs));
+    return parent === abs ? abs : join24(canonicalPath(parent), basename7(abs));
   }
 }
 function readKeyStrict(runsDir, id) {
-  const path2 = join23(runsDir, id, "key.json");
+  const path2 = join24(runsDir, id, "key.json");
   let text3;
   try {
     text3 = readFileSync18(path2, "utf8");
@@ -16911,7 +17061,7 @@ function planLocal(store, days, now) {
   const state = deriveState(store.events());
   const live = new Set(Object.keys(state.graph?.nodes ?? {}));
   const members = new Set(Object.keys(readMembersStrict(store)));
-  const runsDir = join23(store.dir, "runs");
+  const runsDir = join24(store.dir, "runs");
   const referenced = /* @__PURE__ */ new Set();
   for (const ns of state.nodes.values())
     if (typeof ns.key === "string" && ns.key !== "")
@@ -16922,11 +17072,11 @@ function planLocal(store, days, now) {
       referenced.add(key);
   }
   const cutoff = days * DAY_MS;
-  const cacheDir = join23(store.dir, "cache");
+  const cacheDir = join24(store.dir, "cache");
   const byKey = /* @__PURE__ */ new Map();
   const cacheTmp = [];
   for (const f of entries2(cacheDir)) {
-    const filePath = join23(cacheDir, f);
+    const filePath = join24(cacheDir, f);
     let isFile2;
     try {
       isFile2 = lstatSync6(filePath).isFile();
@@ -16952,14 +17102,14 @@ function planLocal(store, days, now) {
   for (const [key, files] of [...byKey].sort(([a4], [b]) => a4.localeCompare(b))) {
     if (referenced.has(key))
       continue;
-    const t = mtime2(join23(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
+    const t = mtime2(join24(cacheDir, files.includes(`${key}.json`) ? `${key}.json` : `${key}.log`));
     if (t !== void 0 && now - t >= cutoff)
       cache.push({ key, files });
   }
   const runDirs = [];
   const claimFiles = [];
   for (const entry of entries2(runsDir)) {
-    const entryDir = join23(runsDir, entry);
+    const entryDir = join24(runsDir, entry);
     let isDir;
     try {
       isDir = lstatSync6(entryDir).isDirectory();
@@ -16979,7 +17129,7 @@ function planLocal(store, days, now) {
     const active = ns?.status === "claimed" ? ns.claimToken : void 0;
     const keep = active ? /* @__PURE__ */ new Set([`upstream-${active}.json`, `result-${active.slice(0, 12)}.json`]) : /* @__PURE__ */ new Set();
     for (const f of entries2(entryDir)) {
-      const claimPath = join23(entryDir, f);
+      const claimPath = join24(entryDir, f);
       let isFile2;
       try {
         isFile2 = lstatSync6(claimPath).isFile();
@@ -16999,7 +17149,7 @@ function hasAnyStrict(dir2, files) {
   let found = false;
   for (const f of files) {
     try {
-      if (statSync8(join23(dir2, f)).isFile())
+      if (statSync8(join24(dir2, f)).isFile())
         found = true;
     } catch (error) {
       if (error.code !== "ENOENT")
@@ -17010,14 +17160,14 @@ function hasAnyStrict(dir2, files) {
 }
 function projectStores(store) {
   const all = [store];
-  if (hasAnyStrict(join23(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
+  if (hasAnyStrict(join24(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
     all.push(new Store(store.root, null));
   }
   for (const work3 of listWorks()) {
     if (placesOf(work3)[0] === store.root && hasAnyStrict(workDir(work3.id), GRAPH_STATE_FILES))
       all.push(new Store(store.root, workGraph(work3.id)));
   }
-  const graphsRoot = join23(store.root, STATE_DIR, "graphs");
+  const graphsRoot = join24(store.root, STATE_DIR, "graphs");
   let dirents;
   try {
     dirents = readdirSync9(graphsRoot, { withFileTypes: true });
@@ -17028,7 +17178,7 @@ function projectStores(store) {
     throw error;
   }
   for (const d of dirents) {
-    const dir2 = join23(graphsRoot, d.name);
+    const dir2 = join24(graphsRoot, d.name);
     let isDir;
     try {
       isDir = d.isDirectory() || d.isSymbolicLink() && statSync8(dir2).isDirectory();
@@ -17054,7 +17204,7 @@ function planRepo(store) {
   const plans = git2 ? listMshrRefs(store.root, planPrefix) : [];
   const kept = git2 ? listMshrRefs(store.root, keptPrefix) : [];
   const stores = projectStores(store);
-  const tmpDir = join23(store.dir, "tmp");
+  const tmpDir = join24(store.dir, "tmp");
   const tmpFiles = entries2(tmpDir).filter((f) => TEMP_INDEX.test(f)).map((f) => `tmp/${f}`);
   const liveClean = /* @__PURE__ */ new Set();
   const livePlans = /* @__PURE__ */ new Set();
@@ -17109,23 +17259,23 @@ function gcStore(store, opts = {}) {
       const plan = planRepo(store);
       const local = planLocal(store, days, now);
       for (const f of plan.tmpFiles)
-        rmSync11(join23(store.dir, f), { recursive: true, force: true });
+        rmSync12(join24(store.dir, f), { recursive: true, force: true });
       for (const ref of [...plan.cleanRefs, ...plan.planRefs, ...dropKept ? plan.keptRefs : []])
         deleteRef(store.root, ref);
       const pruned = plan.git ? pruneWorktrees(store.root) : false;
       return { ...plan, pruned, local };
     });
-    const cacheDir = join23(store.dir, "cache");
-    const runsDir = join23(store.dir, "runs");
+    const cacheDir = join24(store.dir, "cache");
+    const runsDir = join24(store.dir, "runs");
     for (const { files } of repo.local.cache)
       for (const f of files)
-        rmSync11(join23(cacheDir, f), { force: true });
+        rmSync12(join24(cacheDir, f), { force: true });
     for (const f of repo.local.cacheTmp)
-      rmSync11(join23(cacheDir, f), { force: true });
+      rmSync12(join24(cacheDir, f), { force: true });
     for (const d of repo.local.runDirs)
-      rmSync11(join23(runsDir, d), { recursive: true, force: true });
+      rmSync12(join24(runsDir, d), { recursive: true, force: true });
     for (const f of repo.local.claimFiles)
-      rmSync11(join23(runsDir, f), { force: true });
+      rmSync12(join24(runsDir, f), { force: true });
     return buildResult(false, dropKept, repo.local, repo);
   });
 }
@@ -17133,188 +17283,6 @@ function gcStore(store, opts = {}) {
 // packages/core/dist/wait.js
 import { existsSync as existsSync11, readFileSync as readFileSync20 } from "node:fs";
 import { join as join26 } from "node:path";
-
-// packages/core/dist/client.js
-import { rmSync as rmSync12 } from "node:fs";
-import { join as join24, resolve as resolve10 } from "node:path";
-var clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
-var clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
-function stopEarlierWorker(worker) {
-  return `A ${worker.client} subagent was given this node at ${worker.claimedAt} and its assignment was taken back before it reported. If it is still running, stop it before you start this one, or wait for it to end if your client cannot stop it. Otherwise both change the same files.`;
-}
-function stopReleasedWork(ids) {
-  return `Work on ${ids.join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
-}
-function clientGuide(name, intro, dispatch5, setup2, wait = clientWaitHint) {
-  return [
-    intro,
-    "",
-    "1. msh run, then msh wait.",
-    `2. When an agent node is ready: msh next --all --client ${name} --limit <free slots> --json`,
-    `3. ${dispatch5}`,
-    `4. ${wait}`,
-    `5. ${clientFinishHint}`,
-    "",
-    setup2
-  ].join("\n");
-}
-var STEP_AGENT_INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The task you receive is the whole job:
-the instruction, the results of the steps it depends on, and how to finish.
-
-- Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
-- Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.
-- When a decision is missing, ask the lead with msh ask instead of guessing. Do not ask the user yourself.
-- Finish with msh done or msh fail even if the work turned out to be trivial. Until you do, later steps wait.
-- Keep your final reply short: the same summary you passed to msh done.
-`;
-function parseSubagent(raw) {
-  if (!raw.trim())
-    throw new Error("--subagent needs a subagent type");
-  if (!raw.includes("="))
-    return raw.trim();
-  const map = {};
-  for (const entry of raw.split(",")) {
-    const separator = entry.indexOf("=");
-    if (separator < 0)
-      throw new Error(`--subagent expected tier=name, got "${entry.trim()}"`);
-    const key = entry.slice(0, separator).trim();
-    const tier = MODEL_TIERS.find((t) => t === key);
-    if (!tier)
-      throw new Error(`--subagent unknown tier "${key}" (expected ${MODEL_TIERS.join(", ")})`);
-    const name = entry.slice(separator + 1).trim();
-    if (!name)
-      throw new Error(`--subagent needs a name for ${tier}`);
-    if (map[tier] !== void 0)
-      throw new Error(`--subagent repeats tier ${tier}`);
-    map[tier] = name;
-  }
-  return map;
-}
-function pickSubagent(choice, tier) {
-  if (!choice)
-    return void 0;
-  return typeof choice === "string" ? choice : choice[tier] ?? choice.default;
-}
-function claimForClient(store, client, opts = {}) {
-  if (typeof client === "string") {
-    return collectClientTasks(store, client, opts.limit ?? Infinity, void 0, false, (_raw, task) => task);
-  }
-  return collectClientTasks(store, client.name, opts.limit ?? Infinity, void 0, client.leadSleeps === true, (_raw, task) => dispatchTask(client, task, opts.ctx));
-}
-function claimOneForClient(store, connector5, opts) {
-  const [task] = collectClientTasks(store, connector5.name, 1, opts.only, connector5.leadSleeps === true, (raw, claimed) => ({
-    ...raw,
-    ...dispatchTask(connector5, claimed, opts.ctx)
-  }));
-  return task ?? null;
-}
-function collectClientTasks(store, client, limit, only, leadSleeps, prepare) {
-  const claimed = [];
-  const tasks = [];
-  try {
-    while (tasks.length < limit) {
-      const raw = claimNext(store, { client, only });
-      if (!raw)
-        break;
-      claimed.push(raw);
-      tasks.push(prepare(raw, clientTask(store, raw, leadSleeps)));
-    }
-  } catch (e) {
-    release2(store, claimed);
-    throw e;
-  }
-  return tasks;
-}
-function dispatchTask(connector5, task, ctx) {
-  const notices = [];
-  const dispatch5 = connector5.dispatch(task, {
-    ...ctx,
-    onNotice(message) {
-      notices.push(message);
-      ctx.onNotice?.(message);
-    }
-  });
-  const { prompt: _prompt, ...claim } = task;
-  return { ...claim, dispatch: dispatch5, ...notices.length ? { notices } : {} };
-}
-function release2(store, tasks) {
-  const claims = tasks.flatMap(({ id, claim }) => claim ? [{ id, claim }] : []);
-  if (claims.length)
-    transition(store, { type: "revoke", claims, reason: "could not hand over to the client" });
-}
-function clientTask(store, task, leadSleeps) {
-  if (!task.claim)
-    throw new Error(`${task.id}: no claim to hand over`);
-  const resultPath = resultFile(store, task.id, task.claim);
-  if (task.result)
-    rmSync12(resultPath, { force: true });
-  const target = { root: store.root, graph: store.graph ?? "main", resultPath };
-  const finish = finishCommands(task, target);
-  const talk = { ...talkCommands(task, target, leadSleeps), leadSleeps };
-  const upstreamPath = join24(store.runDir(task.id), `upstream-${task.claim}.json`);
-  if (task.upstream.some((dep) => dep.result !== void 0))
-    writeUpstream(upstreamPath, task.upstream);
-  const prompt = buildPrompt({
-    id: task.id,
-    ...task.title ? { title: titleOf(task) } : {},
-    instruction: task.instruction,
-    upstream: task.upstream,
-    upstreamPath,
-    note: task.note,
-    messages: task.messages,
-    skills: task.skills,
-    roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : void 0,
-    cwd: resolve10(store.root, task.cwd ?? "."),
-    ...task.result ? { result: { describe: task.result, path: resultPath } } : {},
-    finish,
-    talk
-  });
-  return {
-    id: task.id,
-    title: titleOf(task),
-    claim: task.claim,
-    releaseCommand: mshCommand(`release ${task.id} --claim ${task.claim}`, store.graph ?? "main", store.root),
-    ...task.model ? { model: task.model } : {},
-    prompt,
-    ...task.earlierWorker ? { stopFirst: stopEarlierWorker(task.earlierWorker) } : {},
-    ...task.team ? { team: task.team } : {},
-    ...task.role ? { role: task.role } : {}
-  };
-}
-function subagentTitle(task) {
-  return task.title && task.title !== task.id ? `msh ${task.id}: ${task.title}` : `msh ${task.id}`;
-}
-function titleOf(task) {
-  const named2 = task.title?.replace(/\s+/g, " ").trim();
-  const first = named2 || (task.instruction.split("\n").find((l) => l.trim() !== "")?.trim() ?? "");
-  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
-}
-function readyLeadNodes(state) {
-  const { graph, nodes } = state;
-  if (!graph)
-    return [];
-  return [...nodes].filter(([id, ns]) => ns.status === "ready" && !awaitsAnswer(state, id) && routeOf(graph, graph.nodes[id]).kind === "lead").map(([id]) => id);
-}
-function clientSlotsFull(state, events) {
-  if (!clientWorking(state))
-    return false;
-  const current = eventsSincePlan(events);
-  const lastClaim = current.map((e) => e.type === "claim" && e.client !== void 0).lastIndexOf(true);
-  if (lastClaim < 0)
-    return false;
-  const then = deriveState(events.slice(0, events.length - current.length + lastClaim + 1));
-  if (readyLeadNodes(then).length === 0)
-    return false;
-  return [...then.nodes].every(([id, ns]) => {
-    if (ns.status !== "claimed" || ns.claimClient === void 0)
-      return true;
-    const now = state.nodes.get(id);
-    return now?.status === "claimed" && now.claimToken === ns.claimToken;
-  });
-}
-function clientWorking(state) {
-  return [...state.nodes.values()].some((ns) => ns.status === "claimed" && ns.claimClient !== void 0);
-}
 
 // packages/core/dist/cursor.js
 import { readFileSync as readFileSync19 } from "node:fs";
@@ -17375,7 +17343,7 @@ function unreadNews(state, events, start) {
   return news;
 }
 function waitReason(state, events, start, idle) {
-  if (readyLeadNodes(state).length > 0 && !clientSlotsFull(state, events))
+  if (readyForLead(state).length > 0 && !clientSlotsFull(state, events))
     return "agent";
   const news = unreadNews(state, events, start);
   const first = NEWS.find((reason) => news.some((n) => n.reason === reason));
@@ -17441,7 +17409,7 @@ function pollWait(store, start, deadline, warn) {
   const cursor = Math.min(events.length, ...unread2);
   writeCursor(store, cursor);
   const failedRequired = [...state.nodes.keys()].filter((id) => isRequiredFailure(state.graph, state.nodes, id));
-  const waitingForSlot = reason === "agent" ? [] : readyLeadNodes(state);
+  const waitingForSlot = reason === "agent" ? [] : readyForLead(state);
   return { reason, failedRequired, waitingForSlot, messages: leadMessages(state, start), replies: userReplies(state, events, start), signals, state, events };
 }
 
@@ -17558,7 +17526,7 @@ function paceOf(nodes, pendingReshape = false) {
     return "slow";
   return "stop";
 }
-function modelOf(command) {
+function modelOf2(command) {
   return /(?:^|\s)(?:--model[=\s]+|-m\s+)["']?([\w.:/@-]+)/.exec(command)?.[1];
 }
 var SUMMARY_LINES2 = 6;
@@ -17660,7 +17628,7 @@ function mapSnapshot(events, graphName2, now = Date.now(), past = false) {
     const command = resolved?.command;
     if (runner && command)
       runners[runner] = command;
-    const model = n.model ?? (command ? modelOf(command) : void 0);
+    const model = n.model ?? (command ? modelOf2(command) : void 0);
     const ns = state.nodes.get(id);
     const status = ns?.status ?? "removed";
     const done = ns && isTerminal(ns.status) ? ns : void 0;
@@ -17848,7 +17816,8 @@ function releasedClaims(before, after) {
     id,
     ...ns.claimedBy ? { by: ns.claimedBy } : {},
     ...ns.claimSession ? { session: ns.claimSession } : {},
-    ...ns.claimClient ? { client: ns.claimClient } : {}
+    ...ns.claimClient ? { client: ns.claimClient } : {},
+    ...ns.claimStartedAs ? { startedAs: ns.claimStartedAs } : {}
   }));
 }
 function requireSkills(user, ops) {
@@ -18105,6 +18074,139 @@ function rowsOf(value) {
     throw new Error("unexpected list format");
   return value;
 }
+
+// packages/cli/dist/argv.js
+import { parseArgs } from "node:util";
+var TALK_WAIT_SECONDS = 90;
+var CLI_OPTIONS = {
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean", short: "v" },
+  json: { type: "boolean" },
+  foreground: { type: "boolean" },
+  strict: { type: "boolean" },
+  timeout: { type: "string" },
+  summary: { type: "string" },
+  output: { type: "string" },
+  reason: { type: "string" },
+  log: { type: "boolean" },
+  run: { type: "string" },
+  rerun: { type: "string" },
+  agent: { type: "string" },
+  approve: { type: "string" },
+  ask: { type: "string" },
+  answer: { type: "string" },
+  context: { type: "string" },
+  option: { type: "string", multiple: true },
+  recommend: { type: "string" },
+  needs: { type: "string" },
+  inputs: { type: "string", multiple: true },
+  outputs: { type: "string", multiple: true },
+  "env-inputs": { type: "string", multiple: true },
+  usd: { type: "string" },
+  runs: { type: "string" },
+  clear: { type: "boolean" },
+  out: { type: "string" },
+  open: { type: "boolean" },
+  serve: { type: "boolean" },
+  cwd: { type: "string" },
+  fingerprint: { type: "string" },
+  replace: { type: "boolean" },
+  workflow: { type: "boolean" },
+  runner: { type: "string" },
+  note: { type: "string" },
+  as: { type: "string" },
+  team: { type: "string" },
+  into: { type: "string" },
+  role: { type: "string" },
+  owns: { type: "string", multiple: true },
+  lead: { type: "boolean" },
+  wait: { type: "boolean" },
+  review: { type: "string" },
+  count: { type: "string", short: "n" },
+  term: { type: "string" },
+  group: { type: "string" },
+  retries: { type: "string" },
+  fixes: { type: "string", multiple: true },
+  result: { type: "string" },
+  "result-file": { type: "string" },
+  file: { type: "string" },
+  session: { type: "string" },
+  plan: { type: "string" },
+  claim: { type: "string" },
+  later: { type: "boolean" },
+  "hand-back": { type: "boolean" },
+  "corrupt-worker": { type: "boolean" },
+  takeover: { type: "boolean" },
+  graph: { type: "string", short: "g" },
+  dir: { type: "string", short: "C" },
+  path: { type: "boolean" },
+  all: { type: "boolean" },
+  limit: { type: "string" },
+  more: { type: "string" },
+  next: { type: "boolean" },
+  client: { type: "string" },
+  provider: { type: "string" },
+  subagent: { type: "string" },
+  model: { type: "string" },
+  skills: { type: "string", multiple: true },
+  keep: { type: "string" },
+  to: { type: "string" },
+  accept: { type: "string" },
+  "dry-run": { type: "boolean" },
+  kept: { type: "boolean" },
+  days: { type: "string" }
+};
+var parseCli = (argv) => parseArgs({ args: argv, allowPositionals: true, options: CLI_OPTIONS });
+function commandOf(argv) {
+  try {
+    return parseCli(argv).positionals[0];
+  } catch {
+    for (let i = 0; i < argv.length; i++) {
+      const a4 = argv[i];
+      if (a4 === "-g" || a4 === "--graph" || a4 === "-C" || a4 === "--dir")
+        i++;
+      else if (!a4.startsWith("-"))
+        return a4;
+    }
+    return void 0;
+  }
+}
+function waitBudgetMs(argv) {
+  let values;
+  let command;
+  try {
+    const p = parseCli(argv);
+    values = p.values;
+    command = p.positionals[0];
+  } catch {
+    return 6e4;
+  }
+  const own = (fallback) => {
+    const t = Number(values.timeout ?? fallback);
+    return (Number.isFinite(t) && t > 0 ? t : fallback) * 1e3 + 6e4;
+  };
+  if (command === "run" && values.foreground)
+    return 0;
+  if (command === "setup")
+    return 6e5;
+  if (command === "wait")
+    return own(60);
+  if (command === "work")
+    return own(120);
+  if (command === "ask" && values.wait)
+    return own(600);
+  if (command === "done" && values.next)
+    return NEXT_WAIT_MS + 6e4;
+  if (command === "inbox" && values.wait)
+    return own(TALK_WAIT_SECONDS);
+  return 6e4;
+}
+var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "help", "projects", "last"]);
+
+// packages/cli/dist/index.js
+import { readFileSync as readFileSync29 } from "node:fs";
+import { resolve as resolve16 } from "node:path";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // packages/cli/dist/input.js
 import { readFileSync as readFileSync21 } from "node:fs";
@@ -20279,6 +20381,7 @@ function statusJson(state) {
           ...route ? { route, owner: ownerLabel(route) } : {},
           ...ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {},
           ...ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {},
+          ...ns.status === "claimed" && ns.claimStartedAs ? { startedAs: ns.claimStartedAs } : {},
           ...ns.status === "claimed" && ns.claimedAt ? { claimedAt: ns.claimedAt } : {}
         }
       ];
@@ -20312,7 +20415,7 @@ function renderStatus(state, events, graph) {
     if (ns.status === "blocked")
       detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      let who = holderOf(ns) ? `${holderOf(ns)}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph, node)) : "";
+      let who = holderOf(ns) ? `${holderOf(ns)}${ns.claimStartedAs ? ` started for ${ns.claimStartedAs}` : ""}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph, node)) : "";
       if (asking(id))
         who += `${who ? ", " : ""}${asking(id)}`;
       detail = [who, title ? "" : oneLine(node.approve ?? node.agent ?? "")].filter(Boolean).join(": ");
@@ -21132,8 +21235,8 @@ function delegateTarget(sel) {
 function dispatch4(task, ctx) {
   const env = ctx.env ?? process.env;
   const lead = providerForClient(ctx.leadClient) ?? (ctx.leadClient === void 0 ? providerFromEnv(env) : void 0);
-  const pick = { provider: ctx.provider, lead, env };
-  const selected = selectModel(task.model, pick);
+  const pick2 = { provider: ctx.provider, lead, env };
+  const selected = selectModel(task.model, pick2);
   const target = delegateTarget(selected);
   if ((task.model === "fast" || task.model === "deep") && !selected.options) {
     ctx.onNotice?.(`The ${task.model} effort option could not be applied without a known T3 provider.`);
@@ -21141,7 +21244,7 @@ function dispatch4(task, ctx) {
   let selection;
   if (ctx.includeSelection === true) {
     try {
-      selection = selectModel(task.model, { ...pick, complete: true });
+      selection = selectModel(task.model, { ...pick2, complete: true });
     } catch {
       selection = null;
     }
@@ -21693,6 +21796,12 @@ function nextForClient(store, opts, out) {
   if (limitArg !== void 0 && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
+  const more = opts.more === void 0 ? void 0 : Number(opts.more);
+  if (opts.more !== void 0 && (!/^\d+$/.test(opts.more) || !Number.isSafeInteger(more))) {
+    throw new UsageError("--more must be a non-negative integer: how many more steps each worker may take on its own");
+  }
+  if (more && connector5.leadSleeps)
+    throw new UsageError(`--more does not work with ${connector5.name}: you wake only when a child ends, so let each child end after its step`);
   const ctx = dispatchContext(store.root, connector5.name, opts);
   if (!opts.all) {
     const task = claimOneForClient(store, connector5, { only: opts.only, ctx });
@@ -21703,21 +21812,21 @@ function nextForClient(store, opts, out) {
     }
     return 0;
   }
-  const tasks = claimForClient(store, connector5, { limit, ctx });
+  const tasks = claimForClient(store, connector5, { limit, more, ctx });
   const questions = leadMessages(deriveState(store.events()));
   const asked = questions.length ? { questions } : {};
   const notes = questions.flatMap(renderLeadMessage).join("\n");
   if (tasks.length) {
-    outputDispatch(connector5, tasks, { tasks, ...asked }, out, notes);
+    outputDispatch(connector5, tasks, { tasks, ...asked }, out, notes, more);
   } else {
     out([limit === 0 ? "no subagent slots available" : "no agent node is ready", notes].filter(Boolean).join("\n"), { client: connector5.name, tasks: [], ...asked });
   }
   return 0;
 }
-function outputDispatch(connector5, tasks, data, out, notes = "") {
+function outputDispatch(connector5, tasks, data, out, notes = "", more = 0) {
   const stop = tasks.filter((t) => t.stopFirst).map((t) => t.id);
   const first = stop.length ? `First follow stopFirst for ${stop.join(", ")}. ` : "";
-  const hint = `${first}${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}`;
+  const hint = `${first}${connector5.hint(tasks.length)} ${connector5.waitHint ?? clientWaitHint} ${clientFinishHint}${more ? ` ${clientMoreHint}` : ""}`;
   const text3 = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector5.name} subagents:`,
     ...tasks.flatMap((t) => [
@@ -22923,6 +23032,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
         all: true,
         client: values.client,
         limit: values.limit,
+        more: values.more,
         subagent: values.subagent,
         provider: values.provider,
         workflow: values.workflow === true
@@ -22933,6 +23043,8 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
       throw new UsageError("--workflow requires next --all --client t3code");
     if (values.limit !== void 0)
       throw new UsageError("--limit requires next --all");
+    if (values.more !== void 0)
+      throw new UsageError("--more requires next --all");
     if (values.subagent !== void 0)
       throw new UsageError("--subagent requires next --all");
     if (values.client !== void 0) {
@@ -22966,7 +23078,7 @@ ${ns.summary ?? ""}`, { id, status: ns.status, answer: ns.summary });
         throw new UsageError(`--result is not valid JSON: ${e.message}`);
       }
     }
-    const r = completeAgent(store, id, { ...claim, summary, output, ...result !== void 0 ? { result } : {} });
+    const r = completeAgent(store, id, { ...claim, summary, output, ...result !== void 0 ? { result } : {}, next: values.next });
     if (r.unread) {
       const { items, unanswered } = r.unread;
       const why = items.length ? "messages arrived while you worked" : "someone still waits for your answer";
@@ -22982,6 +23094,11 @@ Act on this if it changes your work.${owes} Then run the same msh done command a
       return 1;
     }
     await deliverAnswer(store, before.graph?.nodes[id], id, summary ?? "done");
+    if (values.next && values.claim !== void 0) {
+      const { text: text3, task } = await nextStep(store, values.claim);
+      out(`${id} done. ${text3}`, { ok: true, task });
+      return 0;
+    }
     out(`${id} done. next: ${mshCommand("wait")}`, { ok: true });
     return 0;
   },
@@ -23020,6 +23137,26 @@ function recordAnswer(approved) {
     out(`${id} ${approved ? "approved" : "rejected"}.${sent} next: ${mshCommand("wait")}`, { ok: true, sentBack: r.sentBack });
     return 0;
   };
+}
+async function nextStep(store, claim) {
+  const deadline = Date.now() + NEXT_WAIT_MS;
+  const none = "There is no other step for you. End your reply now.";
+  try {
+    for (; ; ) {
+      const next = takeNextStep(store, claim, Date.now() >= deadline);
+      if (next.kind === "none")
+        return { text: none, task: null };
+      if (next.kind === "task") {
+        const { id, prompt, releaseCommand } = next.task;
+        return { text: `Your next step is ${id}. If it does not suit you, put it back and end your reply: ${releaseCommand}
+
+${prompt}`, task: { id, prompt, releaseCommand } };
+      }
+      await sleep7(300);
+    }
+  } catch (e) {
+    return { text: `The next step could not be handed over (${e.message}). ${none}`, task: null };
+  }
 }
 function callerOf(as, session) {
   const name = as ?? process.env.MSHR_MEMBER;
@@ -23324,12 +23461,14 @@ Run
   msh wait [--timeout 60]      block until the agent is needed (a node to hand out, a failure, a worker's question, ...)
   msh next [id]                claim one ready node for the lead to perform
   msh next [id] --client <client> --json   get one worker assignment in task.dispatch
-  msh next --all [--client ${CLIENT_NAMES}] [--limit N]   claim ready nodes up to your free slots
+  msh next --all [--client ${CLIENT_NAMES}] [--limit N] [--more N]   claim ready nodes up to your free slots
                                start one worker per returned dispatch; each worker records its own result
+                               --more lets each worker take up to N more ready nodes on its own as it finishes
                                --subagent TYPE or --subagent fast=TYPE,deep=TYPE,default=TYPE (each tier optional)
                                T3 Code: --provider <id> selects the child provider; --workflow includes the full model selection
-  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f]
+  msh done <id> --claim <token> [--summary s | --file f] [--output file] [--result json | --result-file f] [--next]
                                finish a node you claimed (msh next and msh work print the exact command)
+                               --next (a worker the lead started with --more): then get the next ready node; waits up to 60s for one
   msh fail <id> --claim <token> [--reason s | --file f]
   msh approve <id> --ask <ask id> --answer "..." | --file f   record that the user approved (msh status prints the exact command)
   msh reject <id> --ask <ask id> --reason "..." | --file f    record that the user did not; with fixes, that node runs again with the reason
@@ -23573,7 +23712,7 @@ var editCommand = async ({ command, rest, values, json, out, openForEdit: openFo
   for (const { id, by, session } of released)
     await tellReleased(store, id, by, session);
   const releasedText = released.length > 0 ? ` claims released: ${released.map(({ id, by, client }) => `${id}${by ? ` [${by}]` : client ? ` [${client} subagent]` : ""}`).join(", ")}.` : "";
-  const mine = released.filter(({ by }) => !by).map(({ id }) => id);
+  const mine = released.filter(({ by }) => !by);
   const stopFirst = mine.length > 0 ? stopReleasedWork(mine) : void 0;
   const started = resume !== void 0;
   if (started)

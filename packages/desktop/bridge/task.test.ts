@@ -165,6 +165,19 @@ describe("what a subagent did", () => {
     expect(new ClaudeLead(log, SHOP).of("cart")).toMatchObject([{ state: "failed", output: "File has not been read yet." }]);
   });
 
+  it("goes on with the next task when the subagent takes one itself", () => {
+    const next = (id: string, command: string) => line("assistant", "A", use(id, "Bash", { command })) + line("user", "A", result(id, 'cart done. Your next step is pay.\n\nYou are running one step ("pay": 결제) of a task graph managed by msh (mshr).'));
+    writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", text("장바구니")) + next("c", "cat .mshr/notes.txt") + line("assistant", "A", text("아직 장바구니")));
+    const activity = new ClaudeLead(log, SHOP);
+    const said = (task: string) => activity.of(task)?.flatMap((step) => (step.kind === "said" ? [step.text] : []));
+    expect(said("cart")).toEqual(["장바구니", "아직 장바구니"]);
+    appendFileSync(log, next("d", 'msh -C /work/shop -g main done cart --claim 0123abcd --summary "끝" --next') + line("assistant", "A", text("결제")));
+    expect(said("pay")).toEqual(["결제"]);
+    appendFileSync(log, line("assistant", "A", use("w", "Write", { file_path: "/work/shop/pay.ts", content: "a" })) + line("user", "A", result("w", "ok")));
+    expect([...activity.wrote()].map(([task, files]) => [task, [...files]])).toEqual([["cart", []], ["pay", ["/work/shop/pay.ts"]]]);
+    expect(said("cart")).toEqual(["장바구니", "아직 장바구니"]);
+  });
+
   it("counts what a subagent's own subagent does as this task's work", () => {
     writeFileSync(log, line("assistant", null, hand("A", "cart")) + line("assistant", "A", use("N", "Agent", { description: "찾아보기", prompt: "찾아 줘" })) + line("assistant", "N", use("g", "Grep", { pattern: "coupon" })));
     expect(brief(see())).toEqual(["Using Agent 찾아보기 open 0 0", "Searching coupon open 0 0"]);

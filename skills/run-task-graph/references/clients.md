@@ -34,6 +34,27 @@ msh cannot see whether a subagent is still alive, so `msh wait` reports a node i
 
 If a subagent ends without calling `msh done` (the node still shows `claimed` in `msh status`), finish it yourself with the task's `claim` from the original assignment: `msh done <id> --claim <claim> --summary "<its reply>"` or `msh fail <id> --claim <claim> --reason "..."`. Always pass `--claim`: if the node was meanwhile taken over, the call is refused instead of ending someone else's work. If the node declares a result, the subagent wrote it to the path in its prompt; pass that file with `--result-file`. To hand a node back instead, run the task’s `releaseCommand` to return that assignment to the queue.
 
+### Workers that go on to the next step
+
+```sh
+msh next --all --client claude-code --limit 3 --more 3 --json
+```
+
+With `--more <n>`, each of these workers may take up to n more ready steps on its own. Its `msh done` command carries `--next`: msh records the result, then prints the next step as a new task with its own claim. Use it when many independent steps wait for few slots. Keep n small (about 3), because a worker's context fills up with each step.
+
+msh gives a worker only steps you would dispatch yourself (no team, role or runner), and leaves these for you:
+- a step that uses the worker's own earlier results, directly or through other steps, such as the review of what it wrote
+- a step with a different `model`, because a worker's model is fixed when it starts
+- a step whose earlier subagent has to be stopped first (`stopFirst`)
+
+What changes for you:
+- A worker keeps its slot until it ends. `msh wait` knows this: it wakes you for the steps no worker takes, and when a slot is really free.
+- Your client still shows the worker under its first step. `msh status` lists the step it took as `<client> subagent started for <first step>`, and `stopFirst` and long-claim notices name it the same way. Stop that subagent when you have to stop the step.
+- If a worker ends while it holds a step it took, `msh task <id>` prints that step's done and fail commands. Its `dispatch` belongs to the first step only.
+- To keep a step for yourself, claim it (`msh next <id>`) or put a team, role or runner on it.
+
+T3 Code does not take `--more`: your thread wakes only when a child ends.
+
 ### Talking while they work
 
 Each prompt also carries the commands to talk, with the same `-C`, `-g` and `--claim`:

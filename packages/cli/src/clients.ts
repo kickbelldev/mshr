@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { claimForClient, claimOneForClient, deriveState, finishCommands, leadMessages, clientFinishHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type ClientConnector, type DispatchContext, type DispatchedClientTask, type Store } from "@mshr/core";
+import { claimForClient, claimOneForClient, deriveState, finishCommands, leadMessages, clientFinishHint, clientMoreHint, clientWaitHint, mshCommand, parseSubagent, projectRoot, type ClientConnector, type DispatchContext, type DispatchedClientTask, type Store } from "@mshr/core";
 import t3code, { startCommand, WORKFLOW_FILE, workflowSource, workflowsDir } from "@mshr/t3code";
 import { CLIENT_NAMES, CONNECTORS, connectorFor, detectClient, leadClientOf } from "./connectors.js";
 import { UsageError } from "./input.js";
@@ -13,6 +13,7 @@ interface NextOptions {
   only?: string;
   client?: string;
   limit?: string;
+  more?: string;
   subagent?: string;
   provider?: string;
   workflow?: boolean;
@@ -60,6 +61,12 @@ export function nextForClient(store: Store, opts: NextOptions, out: Out): number
   if (limitArg !== undefined && (!/^\d+$/.test(limitArg) || !Number.isSafeInteger(limit))) {
     throw new UsageError("--limit must be a non-negative integer");
   }
+  const more = opts.more === undefined ? undefined : Number(opts.more);
+  if (opts.more !== undefined && (!/^\d+$/.test(opts.more) || !Number.isSafeInteger(more))) {
+    throw new UsageError("--more must be a non-negative integer: how many more steps each worker may take on its own");
+  }
+  // 리드는 자식이 끝나야 깨어난다. 자식이 이어서 일하면 그동안 준비된 다른 작업을 아무도 넘기지 못한다.
+  if (more && connector.leadSleeps) throw new UsageError(`--more does not work with ${connector.name}: you wake only when a child ends, so let each child end after its step`);
   const ctx = dispatchContext(store.root, connector.name, opts);
   if (!opts.all) {
     const task = claimOneForClient(store, connector, { only: opts.only, ctx });
@@ -70,24 +77,24 @@ export function nextForClient(store: Store, opts: NextOptions, out: Out): number
     }
     return 0;
   }
-  const tasks = claimForClient(store, connector, { limit, ctx });
+  const tasks = claimForClient(store, connector, { limit, more, ctx });
   // 답을 기다리며 돌려놓은 노드는 여기 나오지 않는다. msh wait를 거치지 않는 리드(T3 Code)도 그 까닭을 보게 질문을 싣는다.
   const questions = leadMessages(deriveState(store.events()));
   const asked = questions.length ? { questions } : {};
   const notes = questions.flatMap(renderLeadMessage).join("\n");
   if (tasks.length) {
-    outputDispatch(connector, tasks, { tasks, ...asked }, out, notes);
+    outputDispatch(connector, tasks, { tasks, ...asked }, out, notes, more);
   } else {
     out([limit === 0 ? "no subagent slots available" : "no agent node is ready", notes].filter(Boolean).join("\n"), { client: connector.name, tasks: [], ...asked });
   }
   return 0;
 }
 
-function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[], data: object, out: Out, notes = ""): void {
+function outputDispatch(connector: ClientConnector, tasks: DispatchedClientTask[], data: object, out: Out, notes = "", more = 0): void {
   // 넘긴 뒤 기다리는 법은 클라이언트마다 다를 수 있다 (T3 Code는 턴을 끝내면 깨운다): 커넥터가 정하지 않으면 공통 안내.
   const stop = tasks.filter((t) => t.stopFirst).map((t) => t.id);
   const first = stop.length ? `First follow stopFirst for ${stop.join(", ")}. ` : "";
-  const hint = `${first}${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}`;
+  const hint = `${first}${connector.hint(tasks.length)} ${connector.waitHint ?? clientWaitHint} ${clientFinishHint}${more ? ` ${clientMoreHint}` : ""}`;
   const text = [
     `${tasks.length} node${tasks.length > 1 ? "s" : ""} for ${connector.name} subagents:`,
     ...tasks.flatMap((t) => [

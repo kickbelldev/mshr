@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { namesTask } from "@mshr/codex";
 import { physical } from "@mshr/core";
 import { Lines } from "./lines.js";
-import { hidden, kept, parsed, short, taskIn, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
+import { hidden, kept, parsed, short, takenBy, taskIn, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";
 
 type Json = Record<string, any>;
 
@@ -64,40 +64,48 @@ function starting(call: Json): Pick<Did, "how" | "what">[] {
   return found.length ? found : [{ how: "other", what: call.name === "exec" ? "tools" : call.name }];
 }
 
-/** 서브에이전트 하나의 대화. */
+/** 한 대화에서 태스크 하나를 한 동안. since: 시작한 시각. task: 이름으로만 알면 아직 없다. */
+interface Turn { task?: string; since: string; list: Step[]; wrote: Set<string> }
+
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** 서브에이전트 하나의 대화. 하나를 끝내고 스스로 다음 태스크를 가져가기도 한다(takenBy). */
 class Thread {
   private lines?: Lines;
   private name = "";
   private cwd = "";
-  private list: Step[] = [];
+  private turns: [Turn, ...Turn[]];
   /** 아직 끝나지 않은 호출 */
   private open = new Map<string, Did[]>();
-  readonly wrote = new Set<string>();
 
-  constructor(private home: string, private id: string, private task: string | undefined, private folders: Folders) {}
+  constructor(private home: string, private id: string, task: string | undefined, private folders: Folders) {
+    this.turns = [{ task, since: "", list: [], wrote: new Set() }];
+  }
 
   read(): void {
     const path = this.lines ? undefined : rolloutOf(this.home, this.id);
     if (path) this.lines = new Lines(path);
     for (const line of this.lines?.read() ?? []) {
-      const { type, payload } = parsed(line) ?? {};
-      if (type === "session_meta" && payload.id === this.id) this.begin(payload);
-      if (type === "event_msg" && payload.type === "item_completed") this.finished(payload.item);
+      const { type, payload, timestamp = "" } = parsed(line) ?? {};
+      if (type === "session_meta" && payload.id === this.id) this.begin(payload, timestamp);
+      if (type === "event_msg" && payload.type === "item_completed") this.finished(payload.item, timestamp);
       if (type === "event_msg" && /^(task_complete|turn_aborted)$/.test(payload.type)) this.open.clear();
       if (type === "response_item") this.called(payload);
     }
   }
 
-  has(task: string): boolean {
-    return this.task === undefined ? namesTask(this.name, task) : this.task === task;
+  /** 그 태스크를 한 동안들. 기록을 찾지 못했으면 없다. */
+  of(task: string): { since: string; steps: Step[]; wrote: ReadonlySet<string> }[] {
+    return this.turns.filter((turn) => this.lines && (turn.task === undefined ? namesTask(this.name, task) : turn.task === task))
+      .map((turn) => ({ ...turn, steps: turn === this.now ? [...turn.list, ...[...this.open.values()].flat()] : turn.list }));
   }
 
-  /** 기록을 찾지 못했으면 undefined. */
-  steps(): Step[] | undefined {
-    return this.lines && [...this.list, ...[...this.open.values()].flat()];
+  private get now(): Turn {
+    return this.turns.at(-1)!;
   }
 
-  private begin(meta: Json): void {
+  private begin(meta: Json, since: string): void {
+    this.turns[0].since = since;
     this.name = basename(meta.agent_path ?? meta.source?.subagent?.thread_spawn?.agent_path ?? "");
     this.cwd = meta.cwd ?? "";
     // 자기 worktree에서 도는 태스크는 저장소 밖에 있다.
@@ -106,7 +114,7 @@ class Thread {
 
   private called(item: Json): void {
     // 맡긴 말이 암호가 아니면 이름보다 확실하다. 리드의 대화를 물려받았으면 남에게 간 말도 있다.
-    if (item.type === "agent_message" && basename(item.recipient ?? "") === this.name) this.task ??= taskIn(textOf(item.content));
+    if (item.type === "agent_message" && basename(item.recipient ?? "") === this.name) this.turns[0].task ??= taskIn(textOf(item.content));
     if (item.type === "custom_tool_call" || item.type === "function_call") {
       const doing = starting(item);
       if (doing.length) this.open.clear();
@@ -119,16 +127,18 @@ class Thread {
     }
   }
 
-  private finished(item: Json): void {
+  private finished(item: Json, at: string): void {
     if (item.type === "AgentMessage") {
       const text = textOf(item.content).trim();
-      if (text) this.list.push({ kind: "said", text });
+      if (text) this.now.list.push({ kind: "said", text });
       return;
     }
     const failed = item.status === "failed" || item.status === "declined";
     const add = (how: How, what: string, more: Partial<Did> = {}) => {
-      this.list.push({ kind: "did", call: `${item.id}/${what}`, how, what, state: failed ? "failed" : "done", ...(item.status === "declined" ? { refused: true } : {}), ...more });
+      const did: Did = { kind: "did", call: `${item.id}/${what}`, how, what, state: failed ? "failed" : "done", ...(item.status === "declined" ? { refused: true } : {}), ...more };
+      this.now.list.push(did);
       for (const [call, doing] of this.open) this.open.set(call, doing.filter((did) => did.what !== what));
+      return did;
     };
     switch (item.type) {
       case "CommandExecution": {
@@ -136,21 +146,24 @@ class Thread {
         const output = kept(item.aggregated_output ?? "");
         const parts: Json[] = item.parsed_cmd ?? [];
         // 이름을 알려 주지 않은 서브에이전트도 결과를 적을 때는 어느 태스크인지 안다.
-        this.task ??= /\bmsh\S*\s(?:.*\s)?(?:done|fail)\s+(\S+)\s+--claim/.exec(command)?.[1];
+        this.now.task ??= /\bmsh\S*\s(?:.*\s)?(?:done|fail)\s+(\S+)\s+--claim/.exec(command)?.[1];
         const only = (type: string) => parts.length > 0 && parts.every((part) => part.type === type);
         if (!failed && only("read")) for (const part of parts) add("read", this.inside(part.path));
         else if (!failed && only("search") && parts[0]!.query) add("search", parts[0]!.query);
-        else add("run", command, { output });
+        else {
+          const next = takenBy(add("run", command, { output }));
+          if (next !== undefined) this.turns.push({ task: next, since: at, list: [], wrote: new Set() });
+        }
         for (const [call, doing] of this.open) this.open.set(call, doing.filter((did) => did.what !== command));
         break;
       }
       case "FileChange":
         for (const [path, change] of Object.entries((item.changes ?? {}) as Record<string, Json>)) {
           const text = String(change.content ?? "");
-          const at = this.full(change.move_path ?? path);
-          if (!failed) this.wrote.add(at);
+          const file = this.full(change.move_path ?? path);
+          if (!failed) this.now.wrote.add(file);
           add(change.type === "add" ? "write" : "edit", this.inside(change.move_path ?? path), {
-            at,
+            at: file,
             change: change.type === "add" ? [["", text]] : change.type === "delete" ? [[text, ""]] : hunksOf(String(change.unified_diff ?? "")),
             ...(failed ? { output: kept(String(item.stderr ?? "")) } : {}),
           });
@@ -187,18 +200,20 @@ export class CodexLead {
   /** 그 태스크를 마지막으로 맡은 서브에이전트가 한 일. 누가 맡았는지, 그 기록이 어디 있는지 모르면 undefined. */
   of(task: string): Step[] | undefined {
     this.read();
-    return [...this.threads.values()].findLast((thread) => thread.has(task))?.steps();
+    return this.turns(task).at(-1)?.steps;
   }
 
   /** ids: 지도의 태스크. 이름만 남은 대화가 어느 태스크인지는 여기서 찾는다. 맡긴 순서다. */
   wrote(ids: string[]): Wrote {
     this.read();
-    const all = new Map<string, Set<string>>();
-    for (const thread of this.threads.values()) {
-      const task = ids.find((id) => thread.has(id));
-      if (task !== undefined) all.set(task, new Set([...all.get(task) ?? [], ...thread.wrote]));
-    }
-    return all;
+    const tasks = ids.map((id) => ({ id, turns: this.turns(id) })).filter(({ turns }) => turns.length);
+    tasks.sort((a, b) => order(a.turns[0]!.since, b.turns[0]!.since));
+    return new Map(tasks.map(({ id, turns }) => [id, new Set(turns.flatMap(({ wrote }) => [...wrote]))]));
+  }
+
+  /** 그 태스크를 한 동안들을 시작한 순서로. */
+  private turns(task: string) {
+    return [...this.threads.values()].flatMap((thread) => thread.of(task)).sort((a, b) => order(a.since, b.since));
   }
 
   private read(): void {

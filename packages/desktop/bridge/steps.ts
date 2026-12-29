@@ -40,6 +40,11 @@ export const hidden = (command: string) => command.replace(/(--claim[= ]+)\S+/g,
 /** 맡긴 말(core의 buildPrompt)의 첫 줄이 어느 태스크인지 말해 준다. */
 export const taskIn = (prompt: unknown) => /^You are running one step \("([^"]+)"/m.exec(String(prompt ?? ""))?.[1];
 
+/** 태스크를 끝내면서 다음 것을 받는 명령. 다른 명령이 우연히 같은 글을 찍은 것과 구별한다. */
+const GOES_ON = /(^|[\s/])msh(\.mjs)?\s[^]*\bdone\s[^]*--next\b/;
+/** 서브에이전트가 이 일로 다음 태스크를 스스로 가져갔으면(msh done --next) 그 태스크. 명령의 출력에 맡긴 말과 같은 첫 줄이 있다. */
+export const takenBy = (did: Did) => (did.how === "run" && did.state === "done" && GOES_ON.test(did.what) ? taskIn(did.output) : undefined);
+
 export function parsed(line: string): Record<string, any> | undefined {
   try {
     return JSON.parse(line) as Record<string, any>;

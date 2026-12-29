@@ -1,5 +1,7 @@
 export { answerMessage, deferAnswer, handBack, inboxReady, leadMessages, readInbox, sendMessage, answeredBy, waitsOn, LEAD, USER, type Inbox, type InboxItem, type Told, type LeadMessage, type Sent } from "./talk.js";
 export { awaitsAnswer, type Message } from "./message-log.js";
+export { takeNextStep, type NextStep } from "./next-step.js";
+export { NEXT_WAIT_MS, type ClientWorker } from "./worker-log.js";
 export { finishCommands, mshCommand, talkCommands, type TalkCommands, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
@@ -138,7 +140,7 @@ export { pollWait, runOutcome, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, previewEdits, editTeam, updateBudget, type ReleasedClaim } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
 export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";
-export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientWaitHint, clientWorking, parseSubagent, pickSubagent, stopEarlierWorker, stopReleasedWork, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
+export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientMoreHint, clientWaitHint, clientWorking, parseSubagent, pickSubagent, startedFor, stopEarlierWorker, stopReleasedWork, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
 export { resumeGraph, type ResumeReport } from "./resume.js";
 export { diagnoseGraph, type DoctorReport } from "./doctor.js";
 export { MARKETPLACE_NAME, PLUGIN_ID, PLUGIN_NAME, PLUGIN_REPO, rowsOf, type AppCli, type InstalledPlugin, type PluginSetup } from "./plugin-setup.js";
