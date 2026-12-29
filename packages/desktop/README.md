@@ -65,7 +65,7 @@ works/<id>/
 
 일이 다 끝나면 지도 아래 칸에 리드의 보고 전체와, 바뀐 파일의 수, 통과한 명령(테스트 등)이 함께 보인다. 누르면 코드나 그 태스크로 간다. 지도가 가리면 한 줄로 접는다.
 
-에이전트의 모델은 요청할 때 고른다. 고르지 않으면 Claude Code나 Codex에 정해 둔 것을 따른다. Claude는 그때그때의 최신을 가리키는 이름(`opus` 등)으로 넘기고, Codex는 Codex가 마지막으로 받아 둔 목록(`$CODEX_HOME/models_cache.json`)에서 고른다. 고른 모델은 `lead.json`에 남아 이어서 할 때도 쓴다.
+에이전트의 모델은 요청할 때 고른다. 고르지 않으면 Claude Code나 Codex에 정해 둔 것을 따른다. 목록은 앱에 적어 두지 않는다. Claude는 Claude Code에 묻고(`bridge/claude-models.ts`, 모델을 부르지 않는다), Codex는 Codex가 마지막으로 받아 둔 목록(`$CODEX_HOME/models_cache.json`)을 읽는다. 알 수 없으면 고르는 줄이 없다. 고른 모델은 `lead.json`에 남아 이어서 할 때도 쓴다.
 
 그림과 파일은 클립 단추로 고르거나, 끌어다 놓거나, 붙여 넣는다. 보내면 작업의 `files/`로 복사하고 그 경로를 말 뒤에 적는다. 보내지 않은 말과 붙인 파일, 고른 프로젝트·에이전트·모델은 `<상태 폴더>/desktop/drafts.json`에 있어 앱을 껐다 켜도 남는다(`src/keep.rs`).
 

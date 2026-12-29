@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { claudeModels } from "./claude-models.js";
 
 export type AgentName = "claude" | "codex";
 
@@ -26,7 +27,8 @@ interface Agent {
    * dirs: 시작하는 폴더 말고도 읽고 고칠 폴더 (지도의 기록이 있는 작업의 폴더, 함께 일할 다른 저장소).
    */
   args(session: string, resume: boolean, dirs: string[], model?: string): string[];
-  models(env: NodeJS.ProcessEnv): Model[];
+  /** 지금 고를 수 있는 모델. 알 수 없으면 비어 있고, 그때는 고르지 않고 맡긴다. */
+  models(env: NodeJS.ProcessEnv): Promise<Model[]>;
   read(event: Record<string, any>): Entry[];
   env?: Record<string, string>;
 }
@@ -42,8 +44,7 @@ export const AGENTS: Record<AgentName, Agent> = {
   claude: {
     // 서브에이전트가 한 말도 함께 찍는다 (activity.ts). 같은 일을 하는 옵션은 예전 버전이 모르는 옵션이라며 멈춘다.
     env: { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" },
-    // 그때그때의 최신 모델을 가리키는 이름이라 새 모델이 나와도 고치지 않는다.
-    models: () => ["Fable", "Opus", "Sonnet", "Haiku"].map((label) => ({ id: label.toLowerCase(), label })),
+    models: claudeModels,
     args: (session, resume, dirs, model) => [
       "-p", ...(model ? ["--model", model] : []), "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
       resume ? "--resume" : "--session-id", session,
@@ -66,7 +67,7 @@ export const AGENTS: Record<AgentName, Agent> = {
     // 로그인 셸은 설정 파일을 다시 읽어 PATH의 순서를 바꾼다: 사용자가 깔아 둔 msh가 앱의 msh보다 먼저 잡혀 지도가 다른 곳에 적힌다.
     // 넘겨주는 환경은 앱이 로그인 셸에서 미리 읽어 둔 것이라(loginEnv) 다시 읽지 않아도 된다. ~/.zshenv는 이래도 읽힌다.
     // 쓸 수 있는 모델은 계정마다 다르다. Codex가 마지막으로 받아 둔 목록을 읽고, 없으면 고르지 않게 한다. (codex-rs/models-manager)
-    models: (env) => {
+    models: async (env) => {
       try {
         const { models } = JSON.parse(readFileSync(join(codexHome(env), "models_cache.json"), "utf8")) as { models: { slug: string; display_name: string; visibility: string; priority: number }[] };
         return models.filter((one) => one.visibility === "list").sort((a, b) => a.priority - b.priority).map((one) => ({ id: one.slug, label: one.display_name }));

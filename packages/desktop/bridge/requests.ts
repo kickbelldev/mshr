@@ -234,6 +234,9 @@ class Log {
   }
 }
 
+/** 모델 목록을 다시 묻지 않는 동안. */
+const MODELS_FOR = 10 * 60_000;
+
 export class Requests {
   private logs = new Map<string, Log>();
   /** 띄우는 중인 요청. 프로세스가 생기기 전에 같은 대화를 한 번 더 띄우지 않게 한다. */
@@ -241,6 +244,8 @@ export class Requests {
   private dir = join(stateHome(), "desktop");
   /** 작업마다 worktree를 만지는 마지막 일. 넣는 중에 다시 시작하거나 두 번 넣지 않게 차례로 한다. */
   private turns = new Map<string, Promise<unknown>>();
+  /** 에이전트마다 물어 둔 모델. 묻는 데 시간이 들어 잠시 그대로 쓴다. */
+  private models = new Map<AgentName, { at: number; list: Promise<Model[]> }>();
 
   /** starter: 준비 명령을 돌리고 리드를 띄우는 프로그램 (lead.ts). */
   constructor(msh: string, private env: Promise<NodeJS.ProcessEnv>, private starter = process.argv[1]!) {
@@ -319,7 +324,22 @@ export class Requests {
         return false;
       }
     });
-    return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name), models: AGENTS[name].models(env) }));
+    return Promise.all((Object.keys(AGENTS) as AgentName[]).map(async (name) => ({ name, ready: ready(name), models: ready(name) ? await this.modelsOf(name) : [] })));
+  }
+
+  private async modelsOf(name: AgentName): Promise<Model[]> {
+    const env = await this.agentEnv();
+    const known = this.models.get(name);
+    if (known && Date.now() - known.at < MODELS_FOR) return known.list;
+    const list = AGENTS[name].models(env);
+    this.models.set(name, { at: Date.now(), list });
+    return list;
+  }
+
+  /** 에이전트에게 주는 환경. 앱을 다른 에이전트 안에서 열었어도 그 대화에 딸리지 않게 한다. */
+  private async agentEnv(): Promise<NodeJS.ProcessEnv> {
+    const { MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE_CODE_ENTRYPOINT: ____, ...env } = await this.env;
+    return env;
   }
 
   /** apart: 저장소마다 worktree를 만들어 거기서 고친다. */
@@ -547,7 +567,7 @@ export class Requests {
   /** resume: 하던 대화를 잇는다. again: 처음 맡기는 것이 아니다. */
   private async spawn(record: Record_, prompt: string, { said, resume = false, again }: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {
     // 상태 폴더는 앱이 읽는 것과 같게 한다: Finder에서 연 앱은 셸 설정의 XDG_STATE_HOME을 모른다. 다르면 고른 스킬을 찾지 못한다.
-    const { MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE_CODE_ENTRYPOINT: ____, ...env } = await this.env;
+    const env = await this.agentEnv();
     saveLead({ ...record, process: undefined });
     const path = eventsOf(record.id);
     appendFileSync(path, JSON.stringify({ type: TURN, at: Date.now(), text: said }) + "\n");

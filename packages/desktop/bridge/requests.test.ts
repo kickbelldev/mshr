@@ -13,6 +13,13 @@ const { existsSync, readFileSync, readdirSync, writeFileSync } = require("node:f
 const argv = process.argv.slice(2), at = (n) => argv[argv.indexOf(n) + 1];
 const session = argv.includes("--resume") ? at("--resume") : at("--session-id");
 const out = (o) => console.log(JSON.stringify({ session_id: session, parent_tool_use_id: null, ...o }));
+if (argv.includes("--input-format")) {
+  const { type, request } = JSON.parse(readFileSync(0, "utf8"));
+  const models = [["default", "Default (recommended)"], ["opus", "Opus"], ["next", "Next"]].map(([value, displayName]) => ({ value, displayName }));
+  console.log("a line from a plugin");
+  if (type === "control_request" && request.subtype === "initialize" && at("--settings").includes("disableAllHooks")) out({ type: "control_response", response: { response: { models } } });
+  process.exit(0);
+}
 const turn = readdirSync(".").filter((f) => f.startsWith("turn-")).length + 1;
 if (existsSync("broken")) { console.error("error: unknown option"); process.exit(1); }
 out({ type: "system", subtype: "init" });
@@ -481,12 +488,24 @@ console.log(JSON.stringify({ type: "turn.completed" }));
     for (const n of [1, 2]) expect(turn(n).argv.slice(0, 3)).toEqual(["-p", "--model", "opus"]);
   });
 
+  it("offers the models that Claude Code itself lists, and none when it does not answer", async () => {
+    const claude = async () => (await requests.agents())[0]!;
+    expect(await claude()).toEqual({ name: "claude", ready: true, models: [{ id: "opus", label: "Opus" }, { id: "next", label: "Next" }] });
+
+    writeFileSync(join(home, "tools", "claude"), "#!/bin/sh\necho 'error: unknown option' >&2\nexit 1\n");
+    expect((await claude()).models).toHaveLength(2);
+    requests = new Requests("/app/msh.mjs", env());
+    expect(await claude()).toEqual({ name: "claude", ready: true, models: [] });
+  });
+
   it("offers the Codex models that Codex itself last listed", async () => {
     vi.stubEnv("PATH", "");
     writeFileSync(join(home, "models_cache.json"), JSON.stringify({ models: [
       { slug: "b", display_name: "B", visibility: "list", priority: 2 }, { slug: "h", display_name: "H", visibility: "hide", priority: 0 }, { slug: "a", display_name: "A", visibility: "list", priority: 1 },
     ] }));
-    requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: "", CODEX_HOME: home }));
+    writeFileSync(join(home, "tools", "codex"), "");
+    chmodSync(join(home, "tools", "codex"), 0o755);
+    requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: join(home, "tools"), CODEX_HOME: home }));
     expect((await requests.agents())[1]!.models).toEqual([{ id: "a", label: "A" }, { id: "b", label: "B" }]);
   });
 
