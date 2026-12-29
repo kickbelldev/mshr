@@ -68,7 +68,7 @@ The lead can finish a node without its token by using `--takeover` with the ID o
 
 ## Who does the agent nodes
 
-- **The lead or its subagents** (the default). For Claude Code, Codex, Antigravity and T3 Code, `msh next --all` prints what the lead needs to start one subagent per node.
+- **The lead or its subagents** (the default). For Claude Code, Codex, Antigravity and T3 Code, `msh next --all` prints what the lead needs to start one subagent per node. With `--more <n>`, each subagent may take up to n more ready nodes when it finishes one. msh never gives it a node that uses its own earlier results, so it can't review its own work.
 - **Headless runners.** With `runner: claude` or `runner: codex`, msh starts that agent's command-line tool, up to three at a time by default. You can define your own runner with any command. A `budget` limits how many of these runs msh starts and what they cost.
 - **Members.** For larger work, the lead can set up teams that own parts of the code, and start interactive agent sessions that take nodes for their team and role. They run in tmux by default; adapters for cmux, herdr, Orca and T3 Code are included. mshr doesn't decide how to organize the work. It reports problems, such as a node nobody can take, and enforces limits.
 

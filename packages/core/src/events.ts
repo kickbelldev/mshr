@@ -40,8 +40,11 @@ export type Event =
    * 배정. token은 이 배정의 신원이고, 이 배정을 끝내거나 푸는 모든 기록에 같은 token이 있어야 한다.
    * by: 쥔 쪽 (멤버 이름, 리드면 없음). workspace, base: 이 배정의 작업 공간(멤버 worktree)과 맞춘 커밋 (반영의 시작점).
    * workspace는 늘 기록한다 (작업 공간이 없으면 null). 이 필드가 없는 멤버 배정은 예전 형식이라 완료를 받지 않는다.
+   * more: 이 서브에이전트가 끝낸 뒤 스스로 더 가져가도 되는 작업 수. worker: 스스로 가져간 배정이면 그 서브에이전트의 첫 배정과 작업 (worker-log.ts).
    */
-  | { type: "claim"; id: string; token: string; by?: string; session?: string; client?: string; workspace?: string | null; base?: string; takeover?: boolean; reset?: string[] }
+  | { type: "claim"; id: string; token: string; by?: string; session?: string; client?: string; workspace?: string | null; base?: string; takeover?: boolean; reset?: string[]; more?: number; worker?: { id: string; startedAs: string } }
+  /** 이어서 할 작업을 찾던 서브에이전트(worker: 첫 배정의 token)가 가져갈 것이 없어 그만두었다. */
+  | { type: "leave"; worker: string }
   /** budget에 닿아 새 헤드리스 agent 실행을 멈췄다 (리드를 깨운다). */
   | { type: "budget"; reason: string; limit: Budget; spent: { usd: number; runs: number } }
   /**
@@ -87,6 +90,8 @@ export type Event =
       result?: unknown;
       /** agent 노드: 이 결과를 낸 배정의 token. */
       claim?: string;
+      /** 이 배정을 끝낸 서브에이전트가 이어서 할 작업을 찾는다 (next-step.ts). */
+      next?: true;
       /** 승인 노드: 이 답이 답한 물음의 id. */
       ask?: string;
       /** 승인 노드: 사용자가 그 화면에서 직접 답했다 (user-reply.ts). 없으면 리드가 사용자의 답을 옮겨 적은 것. */

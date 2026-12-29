@@ -89,6 +89,8 @@ Start a separate worker for each returned task in the same turn. In Codex pass `
 
 Each worker receives its instruction, upstream results, and exact `msh done` and `msh fail` commands. It records its summary or reason using the supplied project, graph, and claim. For structured results, write the requested file and include `--result-file` as instructed. Downstream nodes consume the recorded result. If the worker returns without recording it, check `msh status` and complete the still-claimed assignment with its original command and result. If no slots are free, run `msh wait`: it leaves out the ready nodes you did not claim until one of your workers ends. While slots are free, claim again before waiting.
 
+When more independent steps are ready, or will be, than you have slots, add `--more 3`: a worker that finishes its step then takes up to three more ready ones itself, instead of ending and waiting for you to start another. It is your call for each claim. msh never gives a worker a step that uses its own earlier results, so reviews still go to someone else, and you dispatch those. Leave it out for steps you want to assign yourself. See [workers that go on](references/clients.md#workers-that-go-on-to-the-next-step).
+
 For work the lead performs directly, use `msh next [id]` without `--client`. Perform that assignment and use the printed completion command. A claim protects the assignment from stale completions. Use `msh task <id>` to retrieve it (members add `--as <name>`). To finish another holder's work, the lead uses `--takeover --plan <id>` with the plan ID actually reviewed. Takeover ends that assignment without applying its worktree.
 
 ### Ask the user for approval

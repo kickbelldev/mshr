@@ -13,6 +13,7 @@ import type { TimedEvent } from "./events.js";
 import { eventsSincePlan } from "./plan.js";
 import { deriveState, type GraphState, type StrayWorker } from "./state.js";
 import type { Store } from "./store.js";
+import { isActive, type ClientWorker } from "./worker-log.js";
 
 /**
  * 클라이언트 커넥터: 리드가 일하는 클라이언트(Claude Code, Codex 등)의 기능으로 리드 몫 agent 노드를 처리한다.
@@ -67,15 +68,21 @@ export interface ClientConnector {
 export const clientWaitHint = "If a spawn is refused, keep its dispatch until a slot opens. If all slots are busy, wait for a subagent to finish. Otherwise run msh wait.";
 export const clientFinishHint = "Each subagent finishes its node with msh done. If it stops while it still holds the node, use the done or fail command in its task prompt with that task's claim token. Supply the required JSON when the prompt requests it.";
 
+/** 스스로 가져간 작업이면 어느 서브에이전트인지 리드가 알아볼 이름. 클라이언트 화면에는 처음 맡은 작업의 이름으로 있다. */
+export const startedFor = (step: string | undefined): string => (step === undefined ? "" : ` you started for ${step}`);
+
 /** 새 작업자를 띄우기 전에 이전 서브에이전트를 멈추라는 안내. msh는 서브에이전트가 살아 있는지 보거나 멈출 수 없다. */
 export function stopEarlierWorker(worker: StrayWorker): string {
-  return `A ${worker.client} subagent was given this node at ${worker.claimedAt} and its assignment was taken back before it reported. If it is still running, stop it before you start this one, or wait for it to end if your client cannot stop it. Otherwise both change the same files.`;
+  return `A ${worker.client} subagent${startedFor(worker.startedAs)} was given this node at ${worker.claimedAt} and its assignment was taken back before it reported. If it is still running, stop it before you start this one, or wait for it to end if your client cannot stop it. Otherwise both change the same files.`;
 }
 
 /** 편집으로 배정을 거둔 직후의 안내 (리드 몫만: 멤버에게는 그 터미널에 직접 알린다). */
-export function stopReleasedWork(ids: readonly string[]): string {
-  return `Work on ${ids.join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
+export function stopReleasedWork(released: readonly { id: string; startedAs?: string }[]): string {
+  return `Work on ${released.map(({ id, startedAs }) => `${id}${startedAs ? ` (by the subagent${startedFor(startedAs)})` : ""}`).join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
 }
+
+/** 넘긴 서브에이전트가 스스로 다음 작업을 가져갈 때 리드가 알아야 할 것 (msh next --all --more). */
+export const clientMoreHint = "These subagents may take more ready steps on their own, so each keeps its slot until it ends. msh status shows which subagent has a step it took (started for ...). If one ends while it holds such a step, msh task <id> prints that step's done and fail commands.";
 
 export function clientGuide(name: string, intro: string, dispatch: string, setup: string, wait: string = clientWaitHint): string {
   return [
@@ -95,14 +102,15 @@ export function clientGuide(name: string, intro: string, dispatch: string, setup
  * 노드 하나를 맡는 서브에이전트 정의의 본문 (커넥터마다 정의 파일 형식은 달라도 지시는 같다).
  * 서브에이전트가 받는 작업(프롬프트) 자체에 할 일과 끝내는 명령이 다 들어 있으니, 여기서는 지켜야 할 규칙만 말한다.
  */
-export const STEP_AGENT_INSTRUCTIONS = `You run exactly one step of a task graph managed by msh (mshr). The task you receive is the whole job:
+export const STEP_AGENT_INSTRUCTIONS = `You run one step of a task graph managed by msh (mshr). The task you receive is the whole job:
 the instruction, the results of the steps it depends on, and how to finish.
 
 - Do only this step. Other steps run at the same time in the same directory, so change only the files this step needs.
 - Run only the msh commands the task lists: msh ask, tell, answer and inbox to talk to the lead and to other steps, and msh done or msh fail at the end.
 - When a decision is missing, ask the lead with msh ask instead of guessing. Do not ask the user yourself.
 - Finish with msh done or msh fail even if the work turned out to be trivial. Until you do, later steps wait.
-- Keep your final reply short: the same summary you passed to msh done.
+- If msh done hands you another step, do it the same way. Never look for more work yourself.
+- Keep your final reply short: the same summary you passed to msh done, for each step you did.
 `;
 
 export interface PluginFolder {
@@ -180,6 +188,8 @@ export type DispatchedClientTask = Omit<ClaimedClientTask, "prompt"> & { dispatc
 export interface ClaimForClientOptions {
   /** 한 번에 가져갈 최대 개수. 없으면 준비된 리드 몫 전부. */
   limit?: number;
+  /** 서브에이전트마다 끝낸 뒤 스스로 더 가져가도 되는 작업 수 (next-step.ts). 없으면 하나만 하고 끝난다. */
+  more?: number;
 }
 
 /**
@@ -191,28 +201,43 @@ export function claimForClient(store: Store, client: string, opts?: ClaimForClie
 export function claimForClient(store: Store, connector: ClientConnector, opts: ClaimForClientOptions & { ctx: DispatchContext }): DispatchedClientTask[];
 export function claimForClient(store: Store, client: string | ClientConnector, opts: ClaimForClientOptions & { ctx?: DispatchContext } = {}): ClaimedClientTask[] | DispatchedClientTask[] {
   if (typeof client === "string") {
-    return collectClientTasks(store, client, opts.limit ?? Infinity, undefined, false, (_raw, task) => task);
+    return collectClientTasks(store, client, { limit: opts.limit, more: opts.more }, false, (_raw, task) => task);
   }
-  return collectClientTasks(store, client.name, opts.limit ?? Infinity, undefined, client.leadSleeps === true, (_raw, task) => dispatchTask(client, task, opts.ctx!));
+  return collectClientTasks(store, client.name, { limit: opts.limit, more: opts.more }, client.leadSleeps === true, (_raw, task) => dispatchTask(client, task, opts.ctx!));
+}
+
+/** 작업을 끝낸 서브에이전트가 스스로 가져가는 배정 (고르는 규칙은 next-step.ts). 이미 떠 있으므로 띄울 값은 없고 새 작업의 프롬프트만 준다. */
+export function claimContinuing(store: Store, worker: ClientWorker, id: string): ClaimedClientTask | undefined {
+  const claim = { limit: 1, only: id, more: worker.more - 1, worker: { id: worker.id, startedAs: worker.startedAs } };
+  return collectClientTasks(store, worker.client, claim, false, (_raw, task) => task)[0];
 }
 
 /** Single dispatch also preserves the lead's task description from the same claim. */
 export function claimOneForClient(store: Store, connector: ClientConnector, opts: { only?: string; ctx: DispatchContext }): (AgentTask & DispatchedClientTask) | null {
-  const [task] = collectClientTasks(store, connector.name, 1, opts.only, connector.leadSleeps === true, (raw, claimed) => ({
+  const [task] = collectClientTasks(store, connector.name, { limit: 1, only: opts.only }, connector.leadSleeps === true, (raw, claimed) => ({
     ...raw, ...dispatchTask(connector, claimed, opts.ctx),
   }));
   return task ?? null;
 }
 
-function collectClientTasks<T>(store: Store, client: string, limit: number, only: string | undefined, leadSleeps: boolean, prepare: (raw: AgentTask, task: ClaimedClientTask) => T): T[] {
+interface ClientClaim {
+  limit?: number;
+  only?: string;
+  /** 이 배정을 끝낸 뒤 더 가져가도 되는 작업 수. */
+  more?: number;
+  worker?: { id: string; startedAs: string };
+}
+
+function collectClientTasks<T>(store: Store, client: string, claim: ClientClaim, leadSleeps: boolean, prepare: (raw: AgentTask, task: ClaimedClientTask) => T): T[] {
+  const { limit = Infinity, only, more = 0, worker } = claim;
   const claimed: AgentTask[] = [];
   const tasks: T[] = [];
   try {
     while (tasks.length < limit) {
-      const raw = claimNext(store, { client, only });
+      const raw = claimNext(store, { client, only, ...(worker ? { worker } : { more }) });
       if (!raw) break;
       claimed.push(raw);
-      tasks.push(prepare(raw, clientTask(store, raw, leadSleeps)));
+      tasks.push(prepare(raw, clientTask(store, raw, leadSleeps, more)));
     }
   } catch (e) {
     // Undo every claim from this call, including a task whose prompt or dispatch failed.
@@ -242,7 +267,7 @@ function release(store: Store, tasks: { id: string; claim?: string }[]): void {
 }
 
 /** claim한 노드를 서브에이전트용 작업으로 (스스로 msh done/fail로 끝내는 프롬프트). */
-function clientTask(store: Store, task: AgentTask, leadSleeps: boolean): ClaimedClientTask {
+function clientTask(store: Store, task: AgentTask, leadSleeps: boolean, more: number): ClaimedClientTask {
   if (!task.claim) throw new Error(`${task.id}: no claim to hand over`);
   // cwd와 model은 claim 때 지시문과 함께 확정한 값(task)을 쓴다. 지금 그래프를 다시 읽지 않는다.
   const resultPath = resultFile(store, task.id, task.claim);
@@ -250,7 +275,7 @@ function clientTask(store: Store, task: AgentTask, leadSleeps: boolean): Claimed
   if (task.result) rmSync(resultPath, { force: true });
   // 서브에이전트는 노드의 cwd(프로젝트 밖일 수도 있다)에서, 다른 MSHR_GRAPH를 물려받은 채로 부를 수 있다: -C와 -g를 박는다.
   const target = { root: store.root, graph: store.graph ?? "main", resultPath };
-  const finish = finishCommands(task, target)!;
+  const finish = { ...finishCommands(task, { ...target, next: more > 0 })!, more };
   const talk = { ...talkCommands(task, target, leadSleeps)!, leadSleeps };
   const upstreamPath = join(store.runDir(task.id), `upstream-${task.claim}.json`);
   if (task.upstream.some((dep) => dep.result !== undefined)) writeUpstream(upstreamPath, task.upstream);
@@ -303,24 +328,20 @@ export function readyLeadNodes(state: GraphState): string[] {
 }
 
 /**
- * 리드가 준비된 노드를 남겨 두고 넘겼고, 그때 쥔 배정이 하나도 끝나지 않았는가.
+ * 리드가 준비된 노드를 남겨 두고 넘겼고, 그때 일하던 서브에이전트가 하나도 끝나지 않았는가.
  * msh는 클라이언트의 서브에이전트 자리 수를 모르므로, 남겨 둔 노드를 자리가 다 찼다는 표시로 읽는다.
+ * 이어서 다음 작업을 가져간 서브에이전트는 자리를 비운 것이 아니다. 스스로 가져간 배정은 리드가 자리를 보고 넘긴 것이 아니므로 표시로 읽지 않는다.
  */
 export function clientSlotsFull(state: GraphState, events: TimedEvent[]): boolean {
   if (!clientWorking(state)) return false;
   const current = eventsSincePlan(events);
-  const lastClaim = current.map((e) => e.type === "claim" && e.client !== undefined).lastIndexOf(true);
+  const lastClaim = current.map((e) => e.type === "claim" && e.client !== undefined && !e.worker).lastIndexOf(true);
   if (lastClaim < 0) return false;
   const then = deriveState(events.slice(0, events.length - current.length + lastClaim + 1));
-  if (readyLeadNodes(then).length === 0) return false;
-  return [...then.nodes].every(([id, ns]) => {
-    if (ns.status !== "claimed" || ns.claimClient === undefined) return true;
-    const now = state.nodes.get(id);
-    return now?.status === "claimed" && now.claimToken === ns.claimToken;
-  });
+  return readyLeadNodes(then).length > 0 && [...then.workers.keys()].every((id) => isActive(state.workers.get(id)));
 }
 
-/** 클라이언트 서브에이전트가 쥐고 있는 노드가 있는가 (msh wait가 idle로 보지 않는다). */
+/** 클라이언트 서브에이전트가 일하고 있거나 다음 작업을 찾고 있는가 (msh wait가 idle로 보지 않는다). */
 export function clientWorking(state: GraphState): boolean {
-  return [...state.nodes.values()].some((ns) => ns.status === "claimed" && ns.claimClient !== undefined);
+  return [...state.workers.values()].some((w) => isActive(w));
 }

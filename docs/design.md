@@ -252,6 +252,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
+| 이어서 일하는 서브에이전트 | 첫 배정의 token | `core/next-step.ts`, 상태는 `core/worker-log.ts` (`WorkerLog`) | 리드의 claim (`claimForClient`) | `GraphState.workers`, `readyForLead` | `takeNextStep` | 이어지지 않은 배정의 끝, `leave`, 새 계획 | `client.ts`, `wait.ts`, CLI `msh done --next` |
 | 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
@@ -281,11 +282,11 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh wait [--timeout 60]` | 에이전트가 나설 일이 생길 때만 반환 (agent 노드 준비, 사용자 승인 필요, 작업자가 보낸 말, 사용자가 지도에서 한 답, 지난 wait 이후 새 실패, 전체 완료, 더 진행할 수 없음, 멈춤, 예산 상한, 조직 신호, 오래 쥔 서브에이전트 배정, 타임아웃) |
 | `msh next [id]` | 리드가 직접 수행할 agent 노드 하나를 claim하고 지시문과 상위 결과 요약을 출력 |
 | `msh next [id] --client c --json` | 리드 몫으로 준비된 지정 노드 하나(생략하면 다음 노드)를 claim하고 `task.dispatch`에 워커 호출 인자를 반환. 일치하는 노드가 없으면 `task: null` |
-| `msh next --all [--client c] [--limit N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다 |
+| `msh next --all [--client c] [--limit N] [--more N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다. `--more`는 서브에이전트마다 스스로 더 가져가도 되는 작업 수 |
 | `msh setup [client...] [--dry-run]` | 이 컴퓨터에 깔린 앱을 찾아 mshr 플러그인을 설치하거나 최신으로 맞춤. 앱의 명령만 부르고 프로젝트는 건드리지 않는다. 이미 등록된 출처와 사용자가 꺼 둔 상태는 그대로 둔다 |
 | `msh skills [list]`, `gather [name...] [--keep shared\|claude-code\|codex] [--accept <code>]`, `draft <name>`, `save <name> [--to personal\|project\|repo] [--accept <code>]` | 이 컴퓨터의 스킬을 보고, 흩어진 것을 `.agents/skills`로 모으고, 새 스킬의 초안을 쓰고 저장한다. `gather`와 `save`는 먼저 무엇을 할지만 보여 주고, 화면에 나온 표시를 `--accept`로 줄 때만 한다. 4절 스킬 참고 |
 | `msh connect [client] [--replace]` | 프로젝트에 클라이언트의 서브에이전트 정의를 쓰고 사용법을 출력. Claude Code·Antigravity 플러그인에는 정의가 이미 들어 있다 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
-| `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f]` | agent 노드 완료 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
+| `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f] [--next]` | agent 노드 완료. `--next`는 리드가 허락한 서브에이전트에게 다음 작업을 이어서 준다 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |
 | `msh approve <id> --ask <ask id> --answer "..."` / `msh reject <id> --ask <ask id> --reason "..."` | 승인 노드에 사용자의 답을 기록 (`--file f` 가능. 정확한 명령은 `msh status`가 출력) |
 | `msh ask lead\|user\|<작업> "..." --claim <token> [--wait \| --hand-back]` | 작업자가 일하는 도중 묻기 |
@@ -404,6 +405,21 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
   - 기다리는 동안에도 러너의 자리(`max`)와 노드의 `timeout`을 쓴다. 오래 걸리면 `hand-back`으로 돌려놓는다. 그 실행은 스스로 끝날 때까지 돌고, 결과는 성공도 실패도 아니며 캐시하지 않는다. 노드는 답이 올 때까지 `pending`에 머물고(`launchable`이 뺀다), 답이 오면 워커가 지난 실행의 마지막 말과 질문, 답을 넣어 새로 시작한다. 실행 횟수와 비용은 예산에 센다. worktree에서 돌았으면 바뀐 파일은 본 트리에 반영하지 않고 커밋으로 남겨 알린다.
   - `msh done`이 없어 읽지 않은 말로 막아 세울 수 없다. 프롬프트가 끝내기 전에 `inbox`를 보게 하고, 그래도 읽지 않고 성공하면 그 말은 리드에게 간다(`missedBy`). 실패했거나 다시 돌면 다음 시도의 프롬프트에 들어간다.
   - 셸을 막은 사용자 러너에서는 명령이 거절된다. 이때는 에이전트가 정할 수 있는 만큼 정하거나 필요한 결정을 적어 실패로 끝내게 안내한다.
+
+### 남은 작업을 스스로 가져가기
+
+준비된 작업이 서브에이전트 자리보다 많으면, 하나가 끝날 때마다 리드가 깨어나 새 서브에이전트를 띄워야 한다. 리드가 허락하면 일을 끝낸 서브에이전트가 남은 작업을 이어서 한다. 허락은 넘길 때 `msh next --all --more <N>`으로 한다. N은 서브에이전트마다 더 해도 되는 작업 수다. 적지 않으면 예전처럼 하나만 하고 끝난다.
+
+- **배정은 리드의 권한으로 남는다.** mshr가 스스로 허락하지 않고, 리드 몫으로 준비된 작업만 준다. 팀, 역할, 러너가 정해진 작업은 그쪽 몫이다. 멤버는 원래 `msh work`로 자기 팀의 작업을 이어서 받고 헤드리스 작업은 워커가 띄우므로, 이 기능은 클라이언트 서브에이전트에게만 있다.
+- **에이전트는 이어서 할지만 정한다.** `msh done <id> --claim <token> --next`가 결과를 기록한 뒤 다음 작업의 프롬프트를 출력한다. 새 작업은 token이 다른 별개의 배정이다. 고르는 것은 msh가 한다. 검사에서 되돌아온 자기 작업이 먼저고, 그다음은 그래프 순서다. 맞지 않으면 함께 출력된 `release` 명령으로 돌려놓는다. `msh fail` 뒤에는 이어서 하지 않는다.
+- **주지 않는 작업** (`core/next-step.ts`의 `suits`)
+  - 자기가 한 작업의 결과를 직접이든 거쳐서든 쓰는 작업. 자기가 만든 것을 스스로 검토하지 않게 한다. 그래프만 보고 판단하므로 노드에 따로 표시할 것이 없다.
+  - `model`이 다른 작업. 서브에이전트의 모델은 띄울 때 정해진다.
+  - 이전 서브에이전트가 아직 고치고 있을 수 있는 작업(`strayWorkers`). 리드가 먼저 멈춰야 한다.
+- 지금 줄 작업이 없으면, 남은 앞 작업이 모두 명령일 때만 60초까지 기다린다. 다른 에이전트나 사용자를 기다려야 하면 바로 끝나게 한다.
+- **`msh wait`는 이어서 일하는 서브에이전트를 빈자리로 보지 않는다.** 첫 배정의 token이 그 서브에이전트의 신원이고(`GraphState.workers`), 스스로 가져간 claim에는 `worker`가 붙는다. 다음 작업을 찾는 동안에는 그것이 가져갈 작업 하나로 리드를 깨우지 않는다. 그만두면 `leave`를 기록해 바로 빈자리가 되고, 찾다가 끊기면 75초 뒤에 그렇게 본다.
+- 클라이언트 화면에서 서브에이전트의 이름은 처음 맡은 작업이다. 그래서 상태 표, 먼저 멈추라는 안내, 오래 쥔 배정 알림이 `started for <작업>`을 함께 적는다. 리드는 `msh task <id>`로 그 작업을 끝내는 명령을 볼 수 있다.
+- 자식이 끝나야 리드가 깨어나는 클라이언트(`leadSleeps`, T3 Code)에서는 `--more`를 거절한다. 자식이 이어서 일하는 동안 준비된 다른 작업을 아무도 넘기지 못하기 때문이다.
 
 ### 화면에서 하는 답
 
@@ -595,6 +611,6 @@ pnpm 모노레포:
 
 처음(v0) 범위: 그래프 파일 검증, 수정 연산, run 노드 병렬 실행, wait/next/done 루프, 캐시, 이벤트 로그 기반 재개, 스킬.
 
-그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), 작업자와 리드, 작업자끼리의 소통(`msh ask`·`tell`·`answer`·`inbox`·`hand-back`), MCP 서버(`msh mcp`), Claude·Codex·Antigravity 데스크톱 앱의 플러그인(`plugin/`, `plugin-antigravity/`), mshr 데스크톱 앱(시험판, `packages/desktop`).
+그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), 작업자와 리드, 작업자끼리의 소통(`msh ask`·`tell`·`answer`·`inbox`·`hand-back`), 서브에이전트가 남은 작업을 이어서 하기(`--more`, `done --next`), MCP 서버(`msh mcp`), Claude·Codex·Antigravity 데스크톱 앱의 플러그인(`plugin/`, `plugin-antigravity/`), mshr 데스크톱 앱(시험판, `packages/desktop`).
 
 나중: 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.

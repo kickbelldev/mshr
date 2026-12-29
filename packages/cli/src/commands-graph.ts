@@ -118,7 +118,7 @@ const editCommand: CommandHandler = async ({ command, rest, values, json, out, o
   for (const { id, by, session } of released) await tellReleased(store, id, by, session);
   const releasedText =
     released.length > 0 ? ` claims released: ${released.map(({ id, by, client }) => `${id}${by ? ` [${by}]` : client ? ` [${client} subagent]` : ""}`).join(", ")}.` : "";
-  const mine = released.filter(({ by }) => !by).map(({ id }) => id);
+  const mine = released.filter(({ by }) => !by);
   const stopFirst = mine.length > 0 ? stopReleasedWork(mine) : undefined;
   const started = resume !== undefined;
   if (started) startWorker(store, resume);

@@ -7,6 +7,7 @@ import { currentPlan } from "./plan.js";
 import type { FinishStatus, ReplyVia, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
 import type { ApplyPlan } from "./worktree.js";
+import { WorkerLog, type ClientWorker } from "./worker-log.js";
 
 export interface NodeState {
   status: NodeStatus;
@@ -28,6 +29,8 @@ export interface NodeState {
   claimSession?: string;
   /** 리드가 클라이언트 서브에이전트에게 넘긴 배정이면 그 클라이언트 이름 (서브에이전트가 직접 msh done을 부른다). */
   claimClient?: string;
+  /** 서브에이전트가 스스로 가져간 배정이면, 리드가 그 서브에이전트를 띄울 때 넘긴 작업. */
+  claimStartedAs?: string;
   claimedAt?: string;
   /** 이 배정의 작업 공간(멤버 worktree 경로)과 맞춘 커밋 (claim 때 확정). 반영의 시작점. null: 작업 공간 없음, undefined: 예전 형식의 배정. */
   claimWorkspace?: string | null;
@@ -70,6 +73,8 @@ export interface NodeState {
  */
 export interface StrayWorker {
   client: string;
+  /** 다른 작업을 하러 띄운 서브에이전트면 그 작업 (클라이언트 화면에는 그 이름으로 있다). */
+  startedAs?: string;
   claimedAt: string;
 }
 
@@ -96,6 +101,8 @@ export interface GraphState {
   failedReshapeIndex: ReadonlyMap<string, number>;
   /** 노드 id → 배정이 거둬졌지만 아직 일하고 있을 수 있는 서브에이전트. 다음 claim이 가져가면 지워진다. */
   strayWorkers: ReadonlyMap<string, StrayWorker>;
+  /** 첫 배정의 token → 일하고 있거나 다음 작업을 찾는 클라이언트 서브에이전트 (worker-log.ts). */
+  workers: ReadonlyMap<string, ClientWorker>;
   /** 이 계획에서 에이전트끼리 주고받은 말 (message-log.ts). */
   messages: readonly Message[];
   /** 지금까지 쓴 말의 번호 (계획을 바꿔도 이어진다). */
@@ -186,6 +193,7 @@ function reach(e: TimedEvent): string[] | undefined {
     case "defer":
     case "hand-back":
     case "seen":
+    case "leave":
       return [];
     default:
       return [e.id];
@@ -331,7 +339,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     }
     if (e.type === "touched" || e.type === "budget") return;
     // 말은 노드 상태를 바꾸지 않는다 (MessageLog가 따로 재생한다).
-    if (e.type === "message" || e.type === "answer" || e.type === "defer" || e.type === "hand-back" || e.type === "seen") return;
+    if (e.type === "message" || e.type === "answer" || e.type === "defer" || e.type === "hand-back" || e.type === "seen" || e.type === "leave") return;
     if (e.type === "reshape-failed") {
       if (e.rev === rev && !failedReshapes.has(e.key)) {
         failedReshapes.set(e.key, e.reason);
@@ -410,6 +418,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           ...(e.by ? { claimedBy: e.by } : {}),
           ...(e.session ? { claimSession: e.session } : {}),
           ...(e.client ? { claimClient: e.client } : {}),
+          ...(e.worker ? { claimStartedAs: e.worker.startedAs } : {}),
           ...(e.workspace !== undefined ? { claimWorkspace: e.workspace } : {}),
           ...(e.workspace && e.base ? { claimBase: e.base, checkpoint: e.base } : {}),
         });
@@ -486,7 +495,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     const earlier = strayWorkers.get(e.id);
     assigned.set(e.id, {
       token: e.token,
-      ...(e.client ? { worker: { client: e.client, claimedAt: e.ts } } : {}),
+      ...(e.client ? { worker: { client: e.client, claimedAt: e.ts, ...(e.worker ? { startedAs: e.worker.startedAs } : {}) } } : {}),
       ...(earlier ? { earlier } : {}),
     });
     // takeover는 작업 설명을 받지 않으므로 알림을 본 것이 아니다.
@@ -494,11 +503,13 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
   };
 
   const log = new MessageLog();
+  const workerLog = new WorkerLog();
   const step = (e: TimedEvent, index: number): string | undefined => {
     const restarted = apply(e, index);
     if (graph && unconfirmed.size > 0) confirmClaims(graph);
     trackAssignments(e);
     log.observe(e, index, nodes);
+    workerLog.observe(e, graph, nodes);
     return restarted;
   };
 
@@ -529,7 +540,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (ns) Object.assign(ns, { attempts: t.attempts, ...(t.cost > 0 ? { totalCostUsd: Math.round(t.cost * 10000) / 10000 } : {}) });
   }
   if (graph) markBlocked(graph, nodes);
-  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, messages: log.messages, messageCount: log.count, claimedAt: log.claimedAt, planId: currentPlan(events)?.id };
+  return { graph, nodes, asks, rev, stopped, failedReshapes, failedReshapeIndex, strayWorkers, workers: workerLog.workers, messages: log.messages, messageCount: log.count, claimedAt: log.claimedAt, planId: currentPlan(events)?.id };
 }
 
 function markBlocked(graph: GraphSpec, nodes: Map<string, NodeState>): void {

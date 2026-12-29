@@ -1,7 +1,7 @@
 /**
  * 태스크를 맡은 서브에이전트가 한 일. 리드(claude -p)가 찍은 기록에 서브에이전트의 줄도 함께 있고, 그 줄에는
  * 서브에이전트를 띄운 Agent 호출의 번호(parent_tool_use_id)가 붙어 있다. 그 호출이 어느 태스크였는지는 맡긴 말의 첫 줄
- * (core의 buildPrompt)이 말해 준다.
+ * (core의 buildPrompt)이 말해 준다. 서브에이전트가 끝내면서 다음 태스크를 스스로 가져가면(msh done --next) 그 명령의 출력에 같은 첫 줄이 있다.
  */
 import { Lines } from "./lines.js";
 
@@ -27,7 +27,9 @@ type Json = Record<string, any>;
 const OUTPUT = 24_000;
 const kept = (text: string) => (text.length > OUTPUT ? `${text.slice(0, OUTPUT / 3)}\n…\n${text.slice(-OUTPUT * 2 / 3)}` : text);
 
-const TASK = /^You are running one step \("([^"]+)"/;
+const TASK = /^You are running one step \("([^"]+)"/m;
+/** 태스크를 끝내면서 다음 것을 받는 명령. 다른 명령이 우연히 같은 글을 찍은 것과 구별한다. */
+const GOES_ON = /(^|[\s/])msh(\.mjs)?\s[^]*\bdone\s[^]*--next\b/;
 /** 배정 번호는 이 태스크를 끝낼 수 있는 값이라 화면에 두지 않는다. */
 const hidden = (command: string) => command.replace(/(--claim[= ]+)\S+/g, "$1…");
 
@@ -92,7 +94,10 @@ export class Activity {
       if (part.type === "tool_result") {
         const did = this.open.get(part.tool_use_id);
         this.open.delete(part.tool_use_id);
-        if (did) Object.assign(did, { state: part.is_error ? "failed" : "done", output: kept(textOf(part.content)) });
+        if (!did) continue;
+        Object.assign(did, { state: part.is_error ? "failed" : "done", output: kept(textOf(part.content)) });
+        const next = did.how === "run" && did.state === "done" && GOES_ON.test(did.what) ? TASK.exec(did.output!)?.[1] : undefined;
+        if (next !== undefined && task !== undefined) this.goOn(event.parent_tool_use_id, next);
       }
     }
   }
@@ -100,6 +105,12 @@ export class Activity {
   private short(path: string): string {
     const folder = this.folders.find((folder) => path.startsWith(`${folder.path}/`));
     return folder ? (folder.label && `${folder.label}/`) + path.slice(folder.path.length + 1) : path;
+  }
+
+  /** 이 서브에이전트가 이제부터 하는 일은 다음 태스크의 것이다. */
+  private goOn(agent: string, task: string): void {
+    this.owner.set(agent, task);
+    this.steps.set(task, []);
   }
 
   private hand(part: Json, within?: string): void {
