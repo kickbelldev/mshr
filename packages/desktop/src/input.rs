@@ -137,6 +137,11 @@ impl Input {
         Self { min_height: 110., max_height: 360., bare: true, ..self }
     }
 
+    /// 이름처럼 한 줄로 쓰는 칸.
+    pub fn short(self) -> Self {
+        Self { line: true, ..self }
+    }
+
     /// 한마디씩 주고받는 칸.
     pub fn line(self) -> Self {
         Self { min_height: 20., max_height: 140., bare: true, line: true, ..self }

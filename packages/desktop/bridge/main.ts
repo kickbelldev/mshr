@@ -6,19 +6,19 @@
  *   표준 입력: Command 한 줄에 하나. 표준 출력: Output 한 줄에 하나.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { follow, MapState } from "../../ui/app/bridge.js";
-import { type Controls, selectionIn, targetOf } from "../../ui/app/format.js";
+import { base, type Controls, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
-import { projectRoot, type MapData } from "@mshr/core";
+import { listProjects, listWorks, moveWork, newWorkId, physical, projectRoot, projectsOf, removeProject, saveProject, saveWork, type MapData, type Project, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
-import { changesOf, treeOf, type Changes } from "./changes.js";
-import { loginEnv, Requests, type Lead } from "./requests.js";
+import { changesOf, treesOf, type Changes } from "./changes.js";
+import { loginEnv, placeOfWork, Requests, WORKS_MAX, type Lead } from "./requests.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
-import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
+import { groupsOf, haltOf, homeOf, keyOf, leadOf, placeOf, runOf, workOf, type Group, type Place } from "./works.js";
 
 type Command =
   | { do: "width"; width: number }
@@ -27,7 +27,14 @@ type Command =
   /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
-  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean }
+  | { do: "start"; project: string; folders: string[]; agent: AgentName; text: string; review: boolean }
+  /** 프로젝트를 만들거나(id가 null) 고친다. */
+  | { do: "project"; id: string | null; name: string; folders: string[] }
+  | { do: "remove"; id: string }
+  /** 작업을 프로젝트로 옮긴다. */
+  | { do: "move"; key: string; project: string }
+  /** 목록에서 한 묶음의 끝난 일을 모두 펼치거나 접는다. */
+  | { do: "more"; id: string }
   | { do: "begin" }
   | { do: "say"; text: string }
   | { do: "resume" }
@@ -36,15 +43,20 @@ type Command =
   | { do: "read"; path: string }
   | { do: "refresh" }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
-/** 왼쪽 목록과, 새 요청 화면에서 고를 것. */
-interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[] }
+interface Folder { path: string; label: string }
+/** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
+interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Folder[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[] }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
   /** 보고 있는 일이 바꾼 코드. 바뀐 것이 없거나 알 수 없으면 null. */
   | { changes: Changes | null }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
-  | { started: { ok: boolean; note: string } };
+  | { started: { ok: boolean; note: string } }
+  /** 저장한 프로젝트. 그새 지워졌으면 null. */
+  | { saved: string | null }
+  /** 작업을 옮겼는데, 그 작업이 쓰는 폴더 가운데 옮긴 프로젝트에 없는 것이 있다. */
+  | { moved: { project: string; name: string; missing: Folder[] } };
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
@@ -90,6 +102,9 @@ const requests = new Requests(resolve(msh), env);
 const call = server();
 let runs: RunItem[] = [];
 let leads: Lead[] = [];
+let works: Work[] = [];
+let projects: Project[] = [];
+const wide = new Set<string>();
 let at: Place = { cwd: "", graph: "" };
 
 let map: MapData | null = null;
@@ -100,11 +115,17 @@ let look: Look = { width: 0, picked: null, unfolded: {}, heights: {} };
 const leadHere = () => leadOf(leads, at);
 const runHere = () => runOf(runs, at);
 /** 리드도 작업도 멈춰 폴더를 더 고치지 않는다. 사용자가 답하면 이어서 도는 일은 아직 끝나지 않았다. */
-const over = (lead: Lead) => lead.state !== "working" && !["working", "user"].includes(runOf(runs, { cwd: lead.cwd, graph: lead.name })?.state ?? "");
+const over = (lead: Lead) => lead.state !== "working" && !["working", "user"].includes(runOf(runs, placeOfWork(lead))?.state ?? "");
+/** 지금 보는 일이 속한 곳: 프로젝트, 없으면 폴더 */
+function homeHere() {
+  if (!at.cwd) return undefined;
+  const project = homeOf(at, works, projects);
+  return project ? { id: project.id, name: project.name } : { name: base(at.cwd) };
+}
 
 function paint() {
   const lead = leadHere();
-  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere()), run: runHere()?.state });
+  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere()), run: runHere()?.state }, homeHere());
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
 }
@@ -122,7 +143,7 @@ const { draw, refresh } = follow(({ data, controls: given }) => {
   rest: 10_000,
   call,
   // 이 앱에서 맡긴 일이면 멈춘 리드를 답과 함께 다시 돌린다.
-  tellLead: (text) => requests.wake(at.graph, text),
+  tellLead: async (text) => { const lead = leadHere(); return !!lead && requests.wake(lead.id, text); },
 });
 
 let reading: string | undefined;
@@ -132,10 +153,10 @@ let comparing = 0;
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
-  const now = lead?.base && ((over(lead) && lead.end) || await treeOf(lead.cwd, await env));
-  const key = now ? [lead!.base, now, reading].join() : "";
+  const now = lead?.base && ((over(lead) && lead.end) || await treesOf(lead.folders, await env));
+  const key = now ? JSON.stringify([lead!.base, now, reading]) : "";
   if (turn !== comparing || key === compared) return;
-  const changes = now ? await changesOf(lead!.cwd, lead!.base!, now, reading, await env) : null;
+  const changes = now ? await changesOf(lead!.base!, now, reading, await env) : null;
   if (turn !== comparing) return;
   compared = key;
   send({ changes });
@@ -155,28 +176,37 @@ function open(place: Place) {
   refresh();
 }
 
+const labeled = (paths: string[]): Folder[] => projectLabels(paths).map((label, i) => ({ path: paths[i]!, label }));
+
 let listed = "";
 /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
 async function list() {
   const had = runHere()?.updatedAt;
-  const before = JSON.stringify(leadHere());
+  const here = () => JSON.stringify([leadHere(), homeHere()]);
+  const before = here();
   await requests.deliver().catch(() => {});
   const read = ((await call(MAP_RUNS_TOOL, {})) as MapResult).structuredContent?.runs;
   // 읽지 못했으면 지난 목록을 그대로 둔다.
-  [runs, leads] = [read ?? runs, requests.list()];
-  for (const lead of leads) if (over(lead)) await requests.settle(lead.name);
+  runs = read ?? runs;
+  [works, projects] = [listWorks(WORKS_MAX), listProjects()];
+  leads = requests.list(works);
+  for (const lead of leads) if (over(lead)) await requests.settle(lead.id);
   if (!at.cwd) {
     const root = project && projectRoot(project);
     const first = runs.find((run) => !run.past && (!root || run.cwd === root));
     if (first) open({ cwd: first.cwd, graph: first.graph });
   } else {
     if (runHere()?.updatedAt !== had) refresh();
-    if (JSON.stringify(leadHere()) !== before) paint();
+    if (here() !== before) paint();
   }
-  const folders = [...new Set([...(project ? [resolve(project)] : []), ...runs.map((run) => run.cwd), ...leads.map((lead) => lead.cwd)])];
+  const opened = project && physical(project);
+  const folders = [...new Set([...(opened ? [opened] : []), ...runs.map((run) => run.cwd), ...works.flatMap((work) => work.folders)])];
+  const last = works.find((work) => projects.some(({ id }) => id === work.project))?.project;
   const desk: Desk = {
-    groups: worksOf(runs, leads, Date.now()), at: keyOf(at),
-    folders: folders.map((path) => ({ path, label: basename(path) })),
+    groups: groupsOf({ runs, leads, works, projects, wide, at: keyOf(at), now: Date.now() }), at: keyOf(at),
+    projects: projects.map(({ id, name, folders }) => ({ id, name, folders: labeled(folders) })),
+    first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
+    folders: labeled(folders),
     agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
   };
   const now = JSON.stringify(desk);
@@ -193,16 +223,35 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
   height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list().then(compare); },
-  start: ({ cwd, agent, text, review }) => {
-    requests.start({ cwd, agent, text, review }).then(
-      (place) => { open(place); send({ started: { ok: true, note: "" } }); return list(); },
+  start: ({ project, folders, agent, text, review }) => {
+    requests.start({ project, folders, agent, text, review }).then(
+      (lead) => { open(placeOfWork(lead)); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: e.message } }),
     );
   },
-  say: ({ text }) => void requests.say(at.graph, text).catch(() => {}).then(list),
-  begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
-  resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),
-  stop: () => { requests.stop(at.graph); setTimeout(list, 500); },
+  project: ({ id, name, folders }) => {
+    const saved = saveProject({ ...(id ? { id } : {}), name, folders });
+    void list().then(() => send({ saved: saved?.id ?? null }));
+  },
+  remove: ({ id }) => { removeProject(id); void list(); },
+  move: ({ key, project }) => {
+    const [place, to] = [placeOf(key), projects.find(({ id }) => id === project)];
+    if (!to) return;
+    let work = workOf(works, place);
+    if (work) moveWork(work.id, to.id);
+    // 터미널에서 만든 지도는 저장소에 그대로 두고, 그 자리를 가리키는 작업을 만든다.
+    else {
+      const run = runs.find((run) => run.cwd === place.cwd && run.graph === place.graph);
+      work = saveWork({ id: newWorkId(), project: to.id, folders: [place.cwd], text: run?.title ?? "", at: run ? Date.parse(run.startedAt) : Date.now(), graph: { root: place.cwd, name: place.graph } });
+    }
+    const missing = labeled(work.folders).filter(({ path }) => !to.folders.includes(path));
+    void list().then(() => missing.length && send({ moved: { project: to.id, name: to.name, missing } }));
+  },
+  more: ({ id }) => { if (!wide.delete(id)) wide.add(id); void list(); },
+  say: ({ text }) => { const lead = leadHere(); if (lead) void requests.say(lead.id, text).catch(() => {}).then(list); },
+  begin: () => { const lead = leadHere(); if (lead) void requests.begin(lead.id).catch(() => {}).then(list); },
+  resume: () => { const lead = leadHere(); if (lead) void requests.wake(lead.id, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list); },
+  stop: () => { const lead = leadHere(); if (lead) requests.stop(lead.id); setTimeout(list, 500); },
   read: ({ path }) => { reading = path; void compare(); },
   refresh: () => { refresh(); void list().then(compare); },
   reply: ({ key, kind, text }) => {

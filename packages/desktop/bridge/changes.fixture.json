@@ -1,6 +1,5 @@
 {
  "changes": {
-  "root": "/work/shop",
   "added": 1,
   "removed": 2,
   "files": [
@@ -10,6 +9,7 @@
     "added": 1,
     "removed": 2,
     "binary": false,
+    "at": "/work/shop/a.ts",
     "name": "a.ts",
     "dir": ""
    },
@@ -19,6 +19,7 @@
     "added": 0,
     "removed": 0,
     "binary": true,
+    "at": "/work/shop/logo.png",
     "name": "logo.png",
     "dir": ""
    },
@@ -29,11 +30,13 @@
     "added": 0,
     "removed": 0,
     "binary": false,
+    "at": "/work/shop/new name.ts",
     "name": "new name.ts",
     "dir": ""
    }
   ],
   "shown": {
+   "at": "/work/shop/a.ts",
    "path": "a.ts",
    "old": [
     [

@@ -1,26 +1,21 @@
 /**
- * 앱에서 맡긴 일. 요청 하나에 화면 없이 도는 리드 에이전트 하나와, 그 에이전트만 쓰는 이름 있는 그래프 하나를 둔다.
- * 그래프 이름을 앱이 먼저 정하므로 계획이 생기기 전에도 목록에 보이고, 한 폴더에 여러 일을 맡겨도 서로 덮지 않는다.
+ * 앱에서 맡긴 일. 요청 하나가 작업(core의 works.ts) 하나이고, 화면 없이 도는 리드 에이전트가 하나 붙는다.
+ * 작업의 폴더를 앱이 먼저 만들므로 계획이 생기기 전에도 목록에 보이고, 한 폴더에 여러 일을 맡겨도 서로 덮지 않는다.
  *
- * 에이전트는 앱이 닫혀도 계속 돈다. 그래서 상태는 기억해 두지 않고 디스크에서 다시 읽는다:
- * <이름>.json은 무엇을 맡겼고 어느 프로세스인지, <이름>.jsonl은 에이전트가 찍은 것 그대로다.
+ * 에이전트는 앱이 닫혀도 계속 돈다. 그래서 상태는 기억해 두지 않고 작업의 폴더에서 다시 읽는다:
+ * lead.json은 리드가 누구이고 어느 프로세스인지, lead.jsonl은 에이전트가 찍은 것 그대로다.
+ * 무엇을 맡겼고 어느 프로젝트의 일인지는 work.json에 있다. 자주 바뀌는 lead.json과 나눠, 도는 중에 작업을 옮겨도 서로 덮지 않는다.
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, appendFileSync, chmodSync, closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { physical, processStart, projectRoot, replaceFile } from "@mshr/core";
-import { stateHome } from "../../cli/src/recent.js";
+import { listWorks, newWorkId, physical, processStart, readWork, replaceFile, saveWork, stateHome, workDir, workGraph, type Work } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry } from "./agents.js";
-import { treeOf } from "./changes.js";
+import { treesOf, type Trees } from "./changes.js";
 
-interface Record_ {
-  /** 그래프 이름이자 파일 이름 */
-  name: string;
-  cwd: string;
+interface LeadFile {
   agent: AgentName;
-  text: string;
-  at: number;
   session: string;
   /** 마지막으로 띄운 프로세스. PID가 재사용됐는지 시작 시각으로 가린다. */
   process?: { pid: number; started: string };
@@ -28,10 +23,14 @@ interface Record_ {
   later?: string[];
   /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
   review?: boolean;
-  /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더 내용(changes.ts의 treeOf). 도는 동안에는 end가 없다. */
-  base?: string;
-  end?: string;
+  /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더마다의 내용(changes.ts의 treesOf). 도는 동안에는 end가 없다. */
+  base?: Trees;
+  end?: Trees;
 }
+type Record_ = Work & LeadFile;
+
+/** 작업의 지도가 있는 자리. */
+export const placeOfWork = ({ id, folders, graph }: Work): { cwd: string; graph: string } => (graph ? { cwd: graph.root, graph: graph.name } : { cwd: folders[0]!, graph: workGraph(id) });
 
 export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
   /** working: 돌고 있다. done, failed: 할 말을 마치고 끝났다. stopped: 중간에 멈췄다. */
@@ -46,19 +45,26 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
 
 /** 앱이 로그에 직접 남기는 줄: 여기서 새 차례가 시작한다. text는 사용자가 한 말. 앱이 대신 전한 것(지도에서 한 답)이면 없다. */
 const TURN = "mshr.turn";
-const MAX = 50;
+/** 목록에 두는 작업 수. 오래된 것부터 뺀다. */
+export const WORKS_MAX = 200;
 
-const opening = ({ text, name, review }: Record_) => `The user made this request in the mshr desktop app:
+const opening = ({ id, text, folders, review }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
 </request>
 
 Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
-- Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to .mshr/${name}.yaml.
-- msh already points at this request's own graph (${name}). Do not pass -g or -C.
-- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+- Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
+- msh already points at this request's own graph. Do not pass -g or -C.
+${folders.length > 1 ? spanning(folders) : ""}- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
 ${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
+
+/** 여러 저장소나 폴더에 걸친 일. */
+const spanning = ([first, ...rest]: string[]) => `- This work may span these folders:
+${[`${first} (you start here)`, ...rest].map((folder) => `  - ${folder}`).join("\n")}
+  Make one graph for all of them. Set each node's cwd to the folder it works in. Paths and globs in the graph file are relative to the first folder, so write ../ paths to reach the others. Before planning, read the AGENTS.md or CLAUDE.md of every folder you will change.
+`;
 
 /** 계획을 먼저 보기로 했을 때. */
 const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
@@ -173,39 +179,59 @@ export class Requests {
     const shim = join(this.dir, "bin", "msh");
     writeFileSync(shim, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(msh)} "$@"\n`);
     chmodSync(shim, 0o755);
+    this.adopt();
   }
 
-  private file = (name: string, kind: "json" | "jsonl") => join(this.dir, `${name}.${kind}`);
+  /** 앱의 첫 버전이 desktop/에 따로 두던 요청을 작업으로 옮긴다. 지도는 저장소의 .mshr/graphs/에 그대로 두고 가리킨다. */
+  private adopt(): void {
+    for (const file of readdirSync(this.dir)) {
+      const [, name, id] = /^(ask-(\d{14}-[0-9a-f]{4}))\.json$/.exec(file) ?? [];
+      if (!name || !id) continue;
+      try {
+        const { cwd, text, at, base, end, ...lead } = JSON.parse(readFileSync(join(this.dir, file), "utf8")) as Omit<LeadFile, "base" | "end"> & { cwd: string; text: string; at: number; base?: string; end?: string };
+        const trees = (tree?: string) => (tree ? { [cwd]: tree } : undefined);
+        const work = saveWork({ id, folders: [cwd], text, at, graph: { root: cwd, name } });
+        // 아직 도는 에이전트가 쓰고 있어도 이름만 바뀌므로 이어서 찍힌다.
+        const log = join(this.dir, `${name}.jsonl`);
+        if (existsSync(log)) renameSync(log, this.file(id, "jsonl"));
+        this.save({ ...work, ...lead, base: trees(base), end: trees(end) });
+      } catch {
+        continue; // 읽지 못한 것은 그대로 둔다.
+      }
+      rmSync(join(this.dir, file));
+    }
+  }
 
-  /** 최근 것부터. 이름이 시각으로 시작해 이름 순서가 곧 맡긴 순서다. */
-  private names = () => readdirSync(this.dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().reverse().slice(0, MAX);
+  private file = (id: string, kind: "json" | "jsonl") => join(workDir(id), `lead.${kind}`);
 
-  list(): Lead[] {
-    return this.names().flatMap((name) => {
-      const record = this.record(name);
+  /** 최근 것부터. 터미널에서 만든 지도를 옮겨 온 작업에는 리드가 없다. */
+  list(works = listWorks(WORKS_MAX)): Lead[] {
+    return works.flatMap((work) => {
+      const record = this.record(work.id, work);
       return record ? [this.lead(record)] : [];
     });
   }
 
-  private record(name: string): Record_ | undefined {
+  private record(id: string, work = readWork(id)): Record_ | undefined {
     try {
-      return JSON.parse(readFileSync(this.file(name, "json"), "utf8")) as Record_;
+      return work && { ...(JSON.parse(readFileSync(this.file(id, "json"), "utf8")) as LeadFile), ...work };
     } catch {
       return undefined;
     }
   }
 
-  private save(record: Record_): void {
-    replaceFile(this.file(record.name, "json"), JSON.stringify(record, null, 1) + "\n");
+  /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
+  private save({ id, agent, session, process, later, review, base, end }: Record_): void {
+    replaceFile(this.file(id, "json"), JSON.stringify({ agent, session, process, later, review, base, end } satisfies LeadFile, null, 1) + "\n");
   }
 
   private log(record: Record_): Log {
-    let log = this.logs.get(record.name);
-    if (!log) this.logs.set(record.name, (log = new Log(this.file(record.name, "jsonl"), record.agent)));
+    let log = this.logs.get(record.id);
+    if (!log) this.logs.set(record.id, (log = new Log(this.file(record.id, "jsonl"), record.agent)));
     return log;
   }
 
-  private running = (record: Record_) => this.launching.has(record.name) || alive(record.process);
+  private running = (record: Record_) => this.launching.has(record.id) || alive(record.process);
 
   private lead(record: Record_): Lead {
     // 살아 있는지 먼저 본다: 그 뒤에 읽어야 죽기 직전에 찍은 마지막 줄이 빠지지 않는다.
@@ -236,47 +262,46 @@ export class Requests {
     return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name) }));
   }
 
-  async start({ cwd, agent, text, review }: { cwd: string; agent: AgentName; text: string; review?: boolean }): Promise<{ cwd: string; graph: string }> {
+  async start({ project, folders, agent, text, review }: { project?: string; folders: string[]; agent: AgentName; text: string; review?: boolean }): Promise<Lead> {
     const now = new Date();
-    const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/\D/g, "");
-    const name = `ask-${stamp}-${randomUUID().slice(0, 4)}`;
-    // msh와 같은 규칙으로 프로젝트를 정한다: 하위 폴더를 골라도 그 프로젝트의 그래프가 된다.
-    const root = projectRoot(cwd) ?? physical(cwd);
-    const record: Record_ = { name, cwd: root, agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}), base: await treeOf(root, await this.env) };
+    const at = folders.map(physical);
+    const base = await treesOf(at, await this.env);
+    const work = saveWork({ id: newWorkId(now), ...(project ? { project } : {}), folders: at, text, at: now.getTime() });
+    const record: Record_ = { ...work, agent, session: randomUUID(), ...(review ? { review } : {}), base };
     await this.launch(record, opening(record), { said: text });
-    return { cwd: record.cwd, graph: name };
+    return this.lead(record);
   }
 
   /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
-  async settle(name: string): Promise<void> {
+  async settle(id: string): Promise<void> {
     const resting = () => {
-      const record = this.record(name);
+      const record = this.record(id);
       return record?.base && !record.end && !this.running(record) ? record : undefined;
     };
-    const cwd = resting()?.cwd;
-    const end = cwd && await treeOf(cwd, await this.env);
+    const folders = resting()?.folders;
+    const end = folders && await treesOf(folders, await this.env);
     // 읽는 동안 다시 시작했을 수 있다.
     const record = end && resting();
     if (record) this.save({ ...record, end });
   }
 
   /** 멈춘 리드를 이어서 돌린다. 돌고 있으면 msh로 알게 되므로 그대로 둔다. 앱에서 맡긴 일이 아니면 false. */
-  async wake(name: string, prompt: string): Promise<boolean> {
-    const record = this.record(name);
+  async wake(id: string, prompt: string): Promise<boolean> {
+    const record = this.record(id);
     if (!record) return false;
     if (!this.running(record)) await this.resume(record, prompt);
     return true;
   }
 
   /** 사용자가 계획대로 시작하라고 했다. */
-  async begin(name: string): Promise<void> {
-    const record = this.record(name);
+  async begin(id: string): Promise<void> {
+    const record = this.record(id);
     if (record?.review && !this.running(record)) await this.resume({ ...record, review: undefined }, "The user looked over the plan and agreed to it. Start the work now, and lead it to the end.");
   }
 
   /** 사용자가 리드에게 더 하는 말. 화면 없이 도는 에이전트는 도는 중에 말을 받지 못하므로, 그때는 적어 두고 차례가 끝나면 보낸다. */
-  async say(name: string, text: string): Promise<void> {
-    const record = this.record(name);
+  async say(id: string, text: string): Promise<void> {
+    const record = this.record(id);
     if (!record) return;
     const later = [...record.later ?? [], text];
     if (this.running(record)) this.save({ ...record, later });
@@ -285,8 +310,8 @@ export class Requests {
 
   /** 차례가 끝난 리드에게 적어 둔 말을 보낸다. 사용자가 멈췄거나 죽은 리드는 사용자가 다시 시킬 때까지 깨우지 않는다. */
   async deliver(): Promise<void> {
-    for (const name of this.names()) {
-      const record = this.record(name);
+    for (const work of listWorks(WORKS_MAX)) {
+      const record = this.record(work.id, work);
       if (record?.later?.length && !this.running(record) && this.lead(record).state !== "stopped") await this.tell(record, record.later);
     }
   }
@@ -303,34 +328,35 @@ export class Requests {
     return this.launch({ ...record, session: randomUUID() }, `${opening(record)}\n\n${prompt}`, { said });
   }
 
-  stop(name: string): void {
-    const record = this.record(name);
+  stop(id: string): void {
+    const record = this.record(id);
     if (!record?.process || !alive(record.process)) return;
     // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
     process.kill(-record.process.pid, "SIGTERM");
   }
 
   private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean }): Promise<void> {
-    this.launching.add(record.name);
+    this.launching.add(record.id);
     try {
       await this.spawn({ ...record, end: undefined }, prompt, how);
     } finally {
-      this.launching.delete(record.name);
+      this.launching.delete(record.id);
     }
   }
 
   private async spawn(record: Record_, prompt: string, { said, resume = false }: { said?: string; resume?: boolean }): Promise<void> {
     const { MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE_CODE_ENTRYPOINT: ____, ...env } = await this.env;
     this.save({ ...record, process: undefined });
-    const path = this.file(record.name, "jsonl");
+    const path = this.file(record.id, "jsonl");
     appendFileSync(path, JSON.stringify({ type: TURN, at: Date.now(), text: said }) + "\n");
     const log = openSync(path, "a");
     try {
-      const child = spawn(record.agent, AGENTS[record.agent].args(record.session, resume), {
-        cwd: record.cwd,
+      const { cwd, graph } = placeOfWork(record);
+      const child = spawn(record.agent, AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...record.folders.slice(1)]), {
+        cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: record.name },
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});

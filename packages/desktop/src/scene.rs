@@ -310,9 +310,17 @@ pub struct Request {
     pub action: Option<LeadAction>,
 }
 
+/// 보고 있는 일이 속한 곳. 프로젝트가 없으면 폴더 이름이다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Home {
+    pub id: Option<SharedString>,
+    pub name: SharedString,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Scene {
     pub title: SharedString,
+    pub home: Option<Home>,
     pub message: Option<SharedString>,
     pub caption: SharedString,
     pub request: Option<Request>,
@@ -325,7 +333,10 @@ pub struct Work {
     pub key: SharedString,
     pub title: SharedString,
     pub detail: SharedString,
+    /// 속한 프로젝트. 없으면 빈 글이다.
     pub project: SharedString,
+    /// 묶음의 제목만으로 알 수 없을 때, 어느 프로젝트나 폴더의 일인지
+    pub place: SharedString,
     /// 단계마다 나란한 작업들의 상태
     pub track: Vec<Vec<Tone>>,
     pub when: SharedString,
@@ -334,13 +345,36 @@ pub struct Work {
     pub icon: SharedString,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct Group {
-    pub title: SharedString,
-    pub works: Vec<Work>,
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupKind {
+    /// 프로젝트와 상관없이 사용자를 기다리는 일
+    You,
+    Project,
+    /// 어느 프로젝트에도 속하지 않은 일
+    Loose,
 }
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct Group {
+    pub id: SharedString,
+    pub kind: GroupKind,
+    pub title: SharedString,
+    pub works: Vec<Work>,
+    /// 접혀서 보이지 않는 끝난 일의 수
+    pub more: usize,
+    /// 모두 펼쳤다.
+    pub wide: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Project {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub folders: Vec<Folder>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Folder {
     pub path: SharedString,
     pub label: SharedString,
@@ -359,8 +393,20 @@ pub struct Agent {
 pub struct Works {
     pub groups: Vec<Group>,
     pub at: SharedString,
+    pub projects: Vec<Project>,
+    /// 고르지 않았을 때의 프로젝트
+    pub first: Option<SharedString>,
+    /// 최근에 쓴 폴더
     pub folders: Vec<Folder>,
     pub agents: Vec<Agent>,
+}
+
+/// 옮긴 작업이 쓰는 폴더 가운데 새 프로젝트에 없는 것.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Moved {
+    pub project: SharedString,
+    pub name: SharedString,
+    pub missing: Vec<Folder>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -389,7 +435,10 @@ pub enum How {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Changed {
-    pub path: SharedString,
+    /// 파일의 절대 경로. 저장소가 여럿이어도 겹치지 않는다.
+    pub at: SharedString,
+    /// 바뀐 저장소가 여럿이면 그 이름
+    pub repo: Option<SharedString>,
     pub name: SharedString,
     pub dir: SharedString,
     pub from: Option<SharedString>,
@@ -439,6 +488,7 @@ pub struct Part {
 /// 고른 파일의 전과 후 (bridge/diff.ts의 `Diff`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Shown {
+    pub at: SharedString,
     pub path: SharedString,
     pub old: Vec<Vec<Piece>>,
     pub now: Vec<Vec<Piece>>,
@@ -456,7 +506,6 @@ impl Shown {
 /// 보고 있는 일이 바꾼 코드 (bridge/changes.ts의 `Changes`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Changes {
-    pub root: SharedString,
     pub added: usize,
     pub removed: usize,
     pub files: Vec<Changed>,
@@ -472,6 +521,8 @@ pub enum Output {
     Replied(Replied),
     Started(Started),
     Changes(Option<Changes>),
+    Saved(Option<SharedString>),
+    Moved(Moved),
 }
 
 /// 앱이 다리에 보내는 한 줄.
@@ -483,7 +534,13 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { cwd: SharedString, agent: SharedString, text: String, review: bool },
+    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, text: String, review: bool },
+    /// id가 없으면 새로 만든다.
+    Project { id: Option<SharedString>, name: String, folders: Vec<SharedString> },
+    Remove { id: SharedString },
+    Move { key: SharedString, project: SharedString },
+    /// 끝난 일까지 모두 펼치거나 다시 접는다.
+    More { id: SharedString },
     Begin,
     Say { text: String },
     Resume,
@@ -514,6 +571,17 @@ mod tests {
         assert_eq!(map.cells.iter().filter(|cell| cell.ask.is_some()).count(), 1);
         assert_eq!(map.loose_asks().count(), 1);
         assert!(map.detail.is_some());
+        assert_eq!(scene.home.unwrap().name, "가게");
+    }
+
+    #[test]
+    fn reads_what_the_bridge_says_about_projects() {
+        assert!(matches!(serde_json::from_str(r#"{"saved":null}"#).unwrap(), Output::Saved(None)));
+        let Output::Moved(moved) = serde_json::from_str(r#"{"moved":{"project":"p","name":"shop","missing":[{"path":"/dev/web","label":"web"}]}}"#).unwrap() else { panic!() };
+        assert_eq!(moved.missing[0].label, "web");
+        let sent = |command| serde_json::to_string(&command).unwrap();
+        assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec!["/dev/api".into()] }), r#"{"do":"project","id":null,"name":"shop","folders":["/dev/api"]}"#);
+        assert_eq!(sent(Command::Move { key: "k".into(), project: "p".into() }), r#"{"do":"move","key":"k","project":"p"}"#);
     }
 
     #[test]

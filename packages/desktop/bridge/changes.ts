@@ -9,6 +9,7 @@ import { execFile, type ExecFileOptions } from "node:child_process";
 import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { projectLabels } from "../../ui/app/format.js";
 import { diffOf, type Diff } from "./diff.js";
 
 export interface Changed {
@@ -65,6 +66,14 @@ export async function treeOf(cwd: string, env: Env): Promise<string | undefined>
   }
 }
 
+/** 폴더마다의 내용. 일이 여러 저장소에 걸칠 수 있다. Git 저장소가 아닌 폴더는 빠진다. */
+export type Trees = Record<string, string>;
+export async function treesOf(folders: string[], env: Env): Promise<Trees | undefined> {
+  const trees = await Promise.all(folders.map(async (folder) => [folder, await treeOf(folder, env)] as const));
+  const read = trees.filter((one): one is [string, string] => one[1] !== undefined);
+  return read.length ? Object.fromEntries(read) : undefined;
+}
+
 const HOW: Record<string, Changed["how"]> = { A: "added", D: "deleted", R: "renamed" };
 
 export async function changedOf(top: string, base: string, now: string, env: Env): Promise<Changed[]> {
@@ -94,24 +103,37 @@ const patchOf = (top: string, base: string, now: string, file: Changed, env: Env
 
 /** 앱에 보이는 것. 파일을 고르지 않았으면 읽을 줄이 있는 첫 파일을 보인다. */
 export interface Changes {
-  root: string; added: number; removed: number;
-  files: (Changed & { name: string; dir: string })[];
-  shown: Omit<Diff, "cut"> & { path: string; note?: string };
+  added: number; removed: number;
+  /** at: 파일의 절대 경로. 저장소가 달라도 겹치지 않아 이것으로 고른다. repo: 바뀐 저장소가 여럿일 때만 그 이름. */
+  files: (Changed & { at: string; repo?: string; name: string; dir: string })[];
+  shown: Omit<Diff, "cut"> & { at: string; path: string; note?: string };
 }
 
-/** 바뀐 것이 없거나 남겨 둔 트리가 이미 치워졌으면 null. */
-export async function changesOf(cwd: string, base: string, now: string, path: string | undefined, env: Env): Promise<Changes | null> {
+/** 바뀐 것이 없거나 남겨 둔 트리가 모두 치워졌으면 null. at: 보려는 파일의 절대 경로. */
+export async function changesOf(base: Trees, now: Trees, at: string | undefined, env: Env): Promise<Changes | null> {
+  const repos = new Map<string, { base: string; now: string; files: Changed[] }>();
+  await Promise.all(Object.keys(base).filter((folder) => now[folder]).map(async (folder) => {
+    try {
+      // 한 저장소의 폴더를 여럿 맡겼어도 트리는 저장소 전체의 것이라 한 번만 센다.
+      const top = await topOf(folder, env);
+      const files = await changedOf(top, base[folder]!, now[folder]!, env);
+      if (files.length) repos.set(top, { base: base[folder]!, now: now[folder]!, files });
+    } catch {
+      // 이 저장소만 뺀다.
+    }
+  }));
+  const tops = [...repos.keys()].sort();
+  const labels = projectLabels(tops);
+  const files = tops.flatMap((top, i) => repos.get(top)!.files.map((file) => ({ ...file, top, at: join(top, file.path), ...(tops.length > 1 ? { repo: labels[i]! } : {}) })));
+  const file = files.find((f) => f.at === at) ?? files.find((f) => f.how !== "deleted" && f.added + f.removed > 0) ?? files[0];
+  if (!file) return null;
   try {
-    const top = await topOf(cwd, env);
-    const files = await changedOf(top, base, now, env);
-    const file = files.find((f) => f.path === path) ?? files.find((f) => f.how !== "deleted" && f.added + f.removed > 0) ?? files[0];
-    if (!file) return null;
-    const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(top, base, now, file, env), file.path);
+    const { cut, ...diff } = diffOf(file.binary ? "" : await patchOf(file.top, repos.get(file.top)!.base, repos.get(file.top)!.now, file, env), file.path);
     const sum = (key: "added" | "removed") => files.reduce((all, f) => all + f[key], 0);
     return {
-      root: top, added: sum("added"), removed: sum("removed"),
-      files: files.map((f) => ({ ...f, name: basename(f.path), dir: f.path.includes("/") ? dirname(f.path) : "" })),
-      shown: { path: file.path, ...diff, note: noteOf(file, diff.parts.length > 0, cut) },
+      added: sum("added"), removed: sum("removed"),
+      files: files.map(({ top: _, ...f }) => ({ ...f, name: basename(f.path), dir: f.path.includes("/") ? dirname(f.path) : "" })),
+      shown: { at: file.at, path: file.path, ...diff, note: noteOf(file, diff.parts.length > 0, cut) },
     };
   } catch {
     return null;

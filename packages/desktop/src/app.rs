@@ -19,9 +19,10 @@ use crate::{
     input::{Input, Submitted},
     panel,
     parts::{STOP, button, plain},
-    scene::{Ask, AskKind, Changes, Command, Map, Output, Replied, ReplyKind, Scene, Tone, Works},
+    project::Editor,
+    scene::{Ask, AskKind, Changes, Command, Map, Moved, Output, Replied, ReplyKind, Scene, Tone, Works},
     theme::{SANS, Theme, mix},
-    works,
+    works::{self, Moving},
 };
 
 /// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
@@ -48,6 +49,10 @@ pub struct Desk {
     pub drafts: HashMap<SharedString, Draft>,
     pub works: Works,
     pub composer: Composer,
+    /// 만들거나 고치는 프로젝트. 요청 화면과 지도 위에 뜬다.
+    pub editor: Option<Editor>,
+    pub menu: Option<Moving>,
+    pub moved: Option<Moved>,
     pub chats: HashMap<SharedString, Entity<Input>>,
     /// 오간 말을 펼쳐 보고 있는가.
     talking: bool,
@@ -89,6 +94,9 @@ impl Desk {
             drafts: HashMap::new(),
             works: Works::default(),
             composer: Composer::new(window, cx),
+            editor: None,
+            menu: None,
+            moved: None,
             chats: HashMap::new(),
             talking: false,
             talk_scroll: ScrollHandle::new(),
@@ -123,6 +131,11 @@ impl Desk {
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
                     Output::Changes(changes) => this.changed(changes, cx),
+                    Output::Saved(id) => this.saved(id, window, cx),
+                    Output::Moved(moved) => {
+                        this.moved = Some(moved);
+                        cx.notify();
+                    }
                 });
                 if done.is_err() {
                     return;
@@ -135,6 +148,17 @@ impl Desk {
             .ok();
         });
         Ok(())
+    }
+
+    /// 요청이나 프로젝트 화면이 아니라 고른 일을 보고 있는가.
+    pub fn on_map(&self) -> bool {
+        !self.composing() && self.editor.is_none()
+    }
+
+    pub fn show_map(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.moved = None;
+        self.leave_composer(window, cx);
     }
 
     pub fn send(&mut self, command: Command) {
@@ -328,6 +352,7 @@ impl Desk {
             .pl(px(24.))
             .pr(px(16.))
             .child(div().min_w_0().truncate().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
+            .children(scene.home.as_ref().map(|home| self.home(home, theme, cx)))
             .child(small().child(scene.caption.clone()))
             .child(div().flex_1())
             .children(hidden.map(|id| {
@@ -373,7 +398,7 @@ impl Desk {
 
     fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let blank = |text: SharedString| div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
-        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
+        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(self.moved.as_ref().map(|moved| self.moved_note(moved, theme, cx))).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
             div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
         }));
         let request = scene.request.as_ref();
@@ -463,6 +488,12 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if this.menu.take().is_some() {
+                    return cx.notify();
+                }
+                if this.editor.is_some() {
+                    return this.leave_project(window, cx);
+                }
                 if this.composing() {
                     return this.leave_composer(window, cx);
                 }
@@ -491,8 +522,13 @@ impl Render for Desk {
         let scene = self.scene.take();
         let frame = frame.child(self.sidebar(&works, &theme, cx));
         self.works = works.clone();
-        let frame = if self.composing() {
-            frame.child(div().flex().flex_col().flex_1().min_w_0().h_full().child(self.composer(&works, &theme, cx)))
+        let page = || div().flex().flex_col().flex_1().min_w_0().h_full();
+        let frame = if let Some(editor) = self.editor.take() {
+            let frame = frame.child(page().child(self.project_page(&editor, &works, &theme, cx)));
+            self.editor = Some(editor);
+            frame
+        } else if self.composing() {
+            frame.child(page().child(self.composer(&works, &theme, cx)))
         } else {
             match &scene {
                 Some(scene) => frame.child(self.view(scene, width, &theme, window, cx)),
@@ -500,6 +536,6 @@ impl Render for Desk {
             }
         };
         self.scene = scene;
-        frame
+        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx)))
     }
 }

@@ -7,7 +7,7 @@ import { headlineOf } from "@mshr/core/headline";
 import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../ui/app/crew.js";
 import {
-  agentName, agentOf, base, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs,
+  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs,
   selectionIn, shortStatus, showTaskId, statusLabel, type Controls, type Selection, type Task, withQuestions, withTaskLabels,
 } from "../../ui/app/format.js";
 import { highlight, layoutFor, pickDirection } from "../../ui/app/graph.js";
@@ -80,8 +80,12 @@ interface Request {
   action?: "stop" | "resume" | "begin";
 }
 
+export interface Home { id?: string; name: string }
+
 export interface Scene {
   title: string; caption: string; message?: string;
+  /** 속한 프로젝트. 아무 데도 속하지 않으면 id가 없고 폴더 이름이다. 아직 연 일이 없으면 없다. */
+  home?: Home;
   /** 앱에서 맡긴 일이면 그 요청과 리드. 계획이 생기기 전에는 이것만 보인다. */
   request?: Request;
   /** 보고 있는 계획. 바뀌면 앱은 스크롤을 처음으로 되돌린다. */
@@ -124,7 +128,7 @@ function requestOf(lead: LeadHere, tasks: number): Request {
   const working = lead.state === "working";
   const said = lead.said && oneLine(lead.said);
   return {
-    key: lead.name, agent: { logo, label }, working, failed: lead.state === "failed",
+    key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
     talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
     // 계획이 없으면 나눈 말이 모두 보이므로 하는 일만 적는다.
     line: lead.halt === "stalled" ? "Stopped before finishing"
@@ -162,15 +166,14 @@ function aboutOf(n: Task, now: number): string {
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
-export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere): Scene {
-  const project = controls.cwd ? base(controls.cwd) : "";
+export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home): Scene {
   const tasks = source?.nodes.filter((n) => n.status !== "removed").length ?? 0;
   const head = {
     title: oneLine(source?.title ?? lead?.text ?? runName(source ?? {}, controls.cwd)),
-    message: controls.message, request: lead && requestOf(lead, tasks),
+    home, message: controls.message, request: lead && requestOf(lead, tasks),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
   };
-  if (!source) return { ...head, caption: project };
+  if (!source) return { ...head, caption: "" };
 
   const data = withQuestions(withTaskLabels(source));
   const now = data.duration;
@@ -211,7 +214,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   return {
     ...head,
     caption: [
-      project !== head.title && project, data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
+      data.past && `Planned ${new Date(data.startedAt).toLocaleString()}`,
       draft ? `${summary.total} tasks, not started` : `${summary.outcome}${summary.done} / ${summary.total} completed`,
     ].filter(Boolean).join(" · "),
     map: {

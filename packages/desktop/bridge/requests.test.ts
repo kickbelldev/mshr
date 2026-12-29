@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Requests, type Lead } from "./requests.js";
+import { moveWork, readWork, saveWork, workDir, workGraph } from "@mshr/core";
+import { placeOfWork, Requests, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
 const AGENT = `#!${process.execPath}
@@ -36,7 +37,7 @@ beforeEach(() => {
   requests = new Requests("/app/msh.mjs", env());
 });
 afterEach(() => {
-  for (const { name } of requests.list()) requests.stop(name);
+  for (const { id } of requests.list()) requests.stop(id);
   vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -48,20 +49,23 @@ const finish = (n: number) => writeFileSync(join(cwd, `go-${n}`), "");
 const lead = () => requests.list()[0]!;
 const settled = (state: Lead["state"]) => vi.waitFor(() => expect(lead().state).toBe(state), 5000);
 const start = async () => {
-  const place = await requests.start({ cwd, agent: "claude", text: "쿠폰을 붙여 줘" });
+  const { id } = await requests.start({ project: "shop", folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘" });
   await begun(1);
-  return place.graph;
+  return id;
 };
 
 describe("Requests", () => {
   it("runs the request as its own lead on its own graph, and reports how it ended", async () => {
-    const graph = await start();
-    expect(lead()).toMatchObject({ name: graph, cwd, agent: "claude", state: "working", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }] });
+    const id = await start();
+    expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }] });
     await vi.waitFor(() => expect(lead().doing).toBe("msh status"));
     const { argv, prompt, path, nested, ...given } = turn(1);
-    expect(given.graph).toBe(graph);
+    expect(given.graph).toBe(workGraph(id));
     expect(prompt).toContain("쿠폰을 붙여 줘");
+    expect(prompt).toContain(join(workDir(id), "graph.yaml"));
+    expect(prompt).not.toContain("may span");
     expect(argv).toContain("--session-id");
+    expect(argv.slice(argv.indexOf("--add-dir"), argv.indexOf("--output-format"))).toEqual(["--add-dir", workDir(id)]);
     // 앱의 msh가 먼저 잡히고, 앱을 띄운 Claude Code의 흔적은 넘기지 않는다.
     expect(readFileSync(join(path.split(delimiter)[0]!, "msh"), "utf8")).toContain("/app/msh.mjs");
     expect(nested).toBeUndefined();
@@ -74,24 +78,70 @@ describe("Requests", () => {
   it("keeps the folder as it was given and as the work left it, until the work goes on", async () => {
     execFileSync("git", ["init", "-q"], { cwd });
     writeFileSync(join(cwd, "mine.txt"), "이미 고치던 것");
-    const graph = await start();
+    const id = await start();
     const { base } = lead();
-    await requests.settle(graph);
+    await requests.settle(id);
     expect(lead().end).toBeUndefined();
 
     finish(1);
     await settled("done");
-    await requests.settle(graph);
+    await requests.settle(id);
     const { end } = lead();
-    const files = (tree: string) => execFileSync("git", ["ls-tree", "--name-only", tree], { cwd, encoding: "utf8" }).trim().split("\n");
-    expect([files(base!), files(end!)]).toEqual([["mine.txt"], ["go-1", "mine.txt", "turn-1.json"]]);
+    const files = (trees: Lead["base"]) => execFileSync("git", ["ls-tree", "--name-only", trees![cwd]!], { cwd, encoding: "utf8" }).trim().split("\n");
+    expect([files(base), files(end)]).toEqual([["mine.txt"], ["go-1", "mine.txt", "turn-1.json"]]);
 
     writeFileSync(join(cwd, "later.txt"), "끝난 뒤에 고친 것");
-    await requests.settle(graph);
-    expect(lead().end).toBe(end);
-    await requests.say(graph, "하나 더");
+    await requests.settle(id);
+    expect(lead().end).toEqual(end);
+    await requests.say(id, "하나 더");
     expect(lead()).toMatchObject({ base, state: "working" });
     expect(lead().end).toBeUndefined();
+  });
+
+  it("opens the other folders of the work to the lead, and tells it about them", async () => {
+    const web = join(home, "web");
+    mkdirSync(web);
+    const { id } = await requests.start({ folders: [cwd, web], agent: "claude", text: "쿠폰을 붙여 줘" });
+    await begun(1);
+    const { argv, prompt } = turn(1);
+    expect(argv.slice(argv.indexOf("--add-dir") + 1, argv.indexOf("--output-format"))).toEqual([workDir(id), web]);
+    expect(prompt).toContain(`  - ${cwd} (you start here)\n  - ${web}\n`);
+  });
+
+  it("goes on in its new project when the work is moved while it runs", async () => {
+    const id = await start();
+    moveWork(id, "tools");
+    await requests.say(id, "하나 더");
+    expect(lead()).toMatchObject({ project: "tools", state: "working" });
+    finish(1);
+    await settled("done");
+    await requests.deliver();
+    await begun(2);
+    expect(turn(2).graph).toBe(workGraph(id));
+    expect(readWork(id)!.project).toBe("tools");
+  });
+
+  it("takes over the requests of the app's first version, with their graphs where they were", async () => {
+    const id = await start();
+    finish(1);
+    await settled("done");
+    const { agent, session, process } = JSON.parse(readFileSync(join(workDir(id), "lead.json"), "utf8"));
+    const old = "ask-20260101000000-ab12";
+    writeFileSync(join(home, "state/desktop", `${old}.json`), JSON.stringify({ name: old, cwd, agent, text: "예전 요청", at: 1, session, process, base: "abc" }));
+    writeFileSync(join(home, "state/desktop", `${old}.jsonl`), readFileSync(join(workDir(id), "lead.jsonl")));
+    requests = new Requests("/app/msh.mjs", env());
+    const taken = requests.list().find((one) => one.text === "예전 요청")!;
+    expect(taken).toMatchObject({ id: "20260101000000-ab12", folders: [cwd], state: "done", said: "보고 1", base: { [cwd]: "abc" } });
+    expect(placeOfWork(taken)).toEqual({ cwd, graph: old });
+    expect(readdirSync(join(home, "state/desktop"))).toEqual(["bin"]);
+    // 옮긴 뒤에 다시 열어도 새로 받아들이지 않는다.
+    moveWork(taken.id, "shop");
+    expect(new Requests("/app/msh.mjs", env()).list().find((one) => one.id === taken.id)!.project).toBe("shop");
+  });
+
+  it("leaves out a work that has no lead", () => {
+    saveWork({ id: "20260101000000-ab12", folders: [cwd], text: "", at: 1, graph: { root: cwd, name: "" } });
+    expect(requests.list()).toEqual([]);
   });
 
   it("keeps the state for the next launch of the app", async () => {
@@ -103,9 +153,9 @@ describe("Requests", () => {
   });
 
   it("holds what the user says during a turn and sends it once the turn ends", async () => {
-    const graph = await start();
-    await requests.say(graph, "두 장까지만");
-    await requests.say(graph, "문구도 고쳐 줘");
+    const id = await start();
+    await requests.say(id, "두 장까지만");
+    await requests.say(id, "문구도 고쳐 줘");
     await requests.deliver();
     expect(lead().talk.map((t) => t.text)).toEqual(["쿠폰을 붙여 줘", "두 장까지만", "문구도 고쳐 줘"]);
     expect(turns()).toBe(1);
@@ -113,7 +163,7 @@ describe("Requests", () => {
     finish(1);
     await settled("done");
     // 화면은 여러 곳에서 동시에 다시 읽는다: 그래도 한 번만 보낸다.
-    await Promise.all([requests.deliver(), requests.deliver(), requests.wake(graph, "계속")]);
+    await Promise.all([requests.deliver(), requests.deliver(), requests.wake(id, "계속")]);
     await begun(2);
     expect(turn(2).argv).toEqual(expect.arrayContaining(["--resume", turn(1).argv[turn(1).argv.indexOf("--session-id") + 1]]));
     expect(turn(2).prompt).toContain("두 장까지만\n\n문구도 고쳐 줘");
@@ -125,35 +175,35 @@ describe("Requests", () => {
   });
 
   it("does not wake a lead the user stopped until the user speaks again", async () => {
-    const graph = await start();
-    await requests.say(graph, "잠깐");
-    requests.stop(graph);
+    const id = await start();
+    await requests.say(id, "잠깐");
+    requests.stop(id);
     await settled("stopped");
     await requests.deliver();
     expect(turns()).toBe(1);
 
-    await requests.say(graph, "다시 해 줘");
+    await requests.say(id, "다시 해 줘");
     await begun(2);
     expect(turn(2).prompt).toContain("잠깐\n\n다시 해 줘");
   });
 
   it("waits for the user to agree when the user asked to see the plan first", async () => {
-    const { graph } = await requests.start({ cwd, agent: "claude", text: "쿠폰을 붙여 줘", review: true });
+    const { id } = await requests.start({ folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘", review: true });
     await begun(1);
     expect(turn(1).prompt).toContain("look over the plan before any work starts");
-    await requests.begin(graph); // 아직 계획을 세우는 중이다
+    await requests.begin(id); // 아직 계획을 세우는 중이다
     finish(1);
     await settled("done");
     expect(turns()).toBe(1);
 
-    await requests.say(graph, "문구는 빼 줘");
+    await requests.say(id, "문구는 빼 줘");
     await begun(2);
     expect(turn(2).prompt).toMatch(/문구는 빼 줘[\s\S]*has not agreed to the plan yet/);
     finish(2);
     await settled("done");
     expect(lead().review).toBe(true);
 
-    await requests.begin(graph);
+    await requests.begin(id);
     await begun(3);
     expect(turn(3).prompt).toContain("agreed to it");
     expect(lead().review).toBeUndefined();
@@ -161,12 +211,12 @@ describe("Requests", () => {
 
   it("shows what the agent printed when it dies, and starts over if it never opened a conversation", async () => {
     writeFileSync(join(cwd, "broken"), "");
-    const { graph } = await requests.start({ cwd, agent: "claude", text: "쿠폰을 붙여 줘" });
+    const { id } = await requests.start({ folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘" });
     await settled("stopped");
     expect(lead().said).toContain("unknown option");
 
     rmSync(join(cwd, "broken"));
-    await requests.wake(graph, "이어서");
+    await requests.wake(id, "이어서");
     await begun(1);
     expect(turn(1).argv).toContain("--session-id");
     expect(turn(1).prompt).toMatch(/쿠폰을 붙여 줘[\s\S]*이어서/);
@@ -176,7 +226,7 @@ describe("Requests", () => {
     vi.stubEnv("PATH", "");
     requests = new Requests("/app/msh.mjs", Promise.resolve({ PATH: join(home, "tools") }));
     expect(await requests.agents()).toEqual([{ name: "claude", ready: true }, { name: "codex", ready: false }]);
-    await expect(requests.start({ cwd, agent: "codex", text: "쿠폰" })).rejects.toThrow();
+    await expect(requests.start({ folders: [cwd], agent: "codex", text: "쿠폰" })).rejects.toThrow();
     expect(lead()).toMatchObject({ state: "stopped", said: expect.stringContaining("Could not start codex") });
   });
 });

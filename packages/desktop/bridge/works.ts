@@ -1,14 +1,15 @@
 /**
- * 왼쪽 목록. msh의 작업 목록(mshr_map_runs)에 앱에서 맡긴 요청(requests.ts)을 합친다. 요청의 그래프는 이름으로 짝을 찾는다.
- * 상태, 묶음, 문구는 지도 화면의 작업 목록(packages/ui/app/runs.tsx)과 같다.
- * 여기서 더하는 것은 두 가지다: 아직 계획이 없는 요청, 그리고 리드가 사용자를 기다리거나 멈춘 일.
+ * 왼쪽 목록: 프로젝트마다 그 일들. msh의 작업 목록(mshr_map_runs)에 앱에서 맡긴 요청(requests.ts)을 합친다.
+ * 상태와 문구는 지도 화면의 작업 목록(packages/ui/app/runs.tsx)과 같다.
+ * 여기서 더하는 것은 세 가지다: 어느 프로젝트의 일인지, 아직 계획이 없는 요청, 그리고 리드가 사용자를 기다리거나 멈춘 일.
  */
+import { projectsOf, type Project, type Work } from "@mshr/core";
 import { paths as icons } from "../../ui/app/icons.js";
 import { base, oneLine, projectLabels, runName } from "../../ui/app/format.js";
 import type { Phase } from "../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../ui/app/runs.js";
 import type { MapTarget, RunItem } from "../../ui/src/contract.js";
-import type { Lead } from "./requests.js";
+import { placeOfWork, type Lead } from "./requests.js";
 
 /** 보고 있는 일: 어느 프로젝트의 어느 그래프, 지난 실행이면 그 계획까지. */
 export type Place = Required<Pick<MapTarget, "cwd" | "graph">> & Pick<MapTarget, "plan">;
@@ -18,17 +19,24 @@ export function placeOf(key: string): Place {
   return { cwd, graph, ...(plan ? { plan } : {}) };
 }
 
-export interface Work {
+/** 목록의 한 줄. */
+export interface Entry {
   key: string;
   title: string;
   /** 상태에 관한 한 줄: 물은 말, 도는 작업, 실패 이유, 마지막 결과 */
   detail: string;
+  /** 속한 프로젝트의 id. 없으면 "" */
   project: string;
+  /** 묶음의 제목만으로 알 수 없을 때, 어느 프로젝트나 폴더의 일인지 */
+  place: string;
   /** 단계마다 작업들의 상태: 어디까지 갔는지 보이는 작은 지도 */
   track: Phase[][];
   when: string;
   tone: Phase; look: string; icon: string;
 }
+
+/** kind: 프로젝트와 상관없이 사용자를 기다리는 일(you), 프로젝트 하나, 어느 프로젝트에도 속하지 않은 일(loose). */
+export interface Group { id: string; kind: "you" | "project" | "loose"; title: string; works: Entry[]; more: number; wide: boolean }
 
 /**
  * 리드가 쉬고 있어 사용자가 손을 써야 하는가.
@@ -66,35 +74,88 @@ export function trackOf(stages: Phase[][]): Phase[][] {
 function unplanned(lead: Lead): RunItem {
   const at = new Date(lead.at).toISOString();
   return {
-    cwd: lead.cwd, graph: lead.name, planId: "", title: lead.text, startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
+    ...placeOfWork(lead), planId: "", title: lead.text, startedAt: at, updatedAt: at, state: lead.state, done: 0, total: 0, stages: [],
     detail: lead.state === "working" ? "Planning…" : lead.said,
   };
 }
 
-export const leadOf = (leads: Lead[], at: Place) => at.plan ? undefined : leads.find((lead) => lead.cwd === at.cwd && lead.name === at.graph);
-export const runOf = (runs: RunItem[], at: Place) => runs.find((run) => run.cwd === at.cwd && run.graph === at.graph && !run.past);
+/** 작업의 지도가 보고 있는 그 지도인가. 다시 계획한 그래프의 지난 실행도 같은 작업이다. */
+const isAt = (work: Work, { cwd, graph }: Pick<Place, "cwd" | "graph">) => {
+  const place = placeOfWork(work);
+  return place.cwd === cwd && place.graph === graph;
+};
+export const workOf = <W extends Work>(works: W[], at: Place): W | undefined => works.find((work) => isAt(work, at));
+export const leadOf = (leads: Lead[], at: Place) => at.plan ? undefined : workOf(leads, at);
+export const runOf = (runs: RunItem[], at: Pick<Place, "cwd" | "graph">) => runs.find((run) => run.cwd === at.cwd && run.graph === at.graph && !run.past);
 
-export function worksOf(runs: RunItem[], leads: Lead[], now: number): { title: string; works: Work[] }[] {
-  const items = [...runs, ...leads.filter((lead) => !runOf(runs, { cwd: lead.cwd, graph: lead.name })).map(unplanned)]
+/**
+ * 어느 프로젝트의 일인가. 작업에 적힌 프로젝트가 먼저다. 터미널에서 만든 지도처럼 적힌 것이 없거나 그 프로젝트가 지워졌으면
+ * 일하는 폴더를 등록한 프로젝트로 보고, 그런 프로젝트도 없으면 어디에도 속하지 않는다.
+ */
+export function homeOf(at: Place, works: Work[], projects: Project[]): Project | undefined {
+  const given = workOf(works, at)?.project;
+  return projects.find((project) => project.id === given) ?? projectsOf(at.cwd, projects)[0];
+}
+
+/** 프로젝트마다 늘 보이는 끝난 일의 수. 나머지는 펼쳐야 보인다. */
+const ENDED_SHOWN = 5;
+
+export interface Board {
+  runs: RunItem[]; leads: Lead[]; works: Work[]; projects: Project[];
+  /** 끝난 일까지 모두 펼친 묶음 */
+  wide: Set<string>;
+  /** 보고 있는 일. 접혀 있어도 보인다. */
+  at: string;
+  now: number;
+}
+
+export function groupsOf({ runs, leads, works, projects, wide, at, now }: Board): Group[] {
+  const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  const cwds = [...new Set(items.map((item) => item.cwd))];
-  const labels = new Map(projectLabels(cwds).map((label, i) => [cwds[i]!, label]));
-  const groups = new Map(GROUPS.map(([title]) => [title, [] as Work[]]));
+  const paths = [...new Set([...items.map((item) => item.cwd), ...works.flatMap((work) => work.folders)])];
+  const labels = new Map(projectLabels(paths).map((label, i) => [paths[i]!, label]));
+  // 같은 폴더의 지도가 여럿이어도 폴더는 한 번만 찾는다.
+  const byFolder = new Map([...new Set(items.map((item) => item.cwd))].map((cwd) => [cwd, projectsOf(cwd, projects)[0]]));
+
+  const you: Entry[] = [];
+  const homes = new Map<string, { entry: Entry; ended: boolean }[]>([...projects.map((project) => [project.id, []] as [string, []]), ["", []]]);
   for (const item of items) {
     const place: Place = { cwd: item.cwd, graph: item.graph, ...(item.past ? { plan: item.planId } : {}) };
     const lead = leadOf(leads, place);
+    const work = workOf(works, place);
     const halt = lead && haltOf(lead, runOf(runs, place));
-    const [group] = halt ? GROUPS[0]! : GROUPS.find(([, belongs]) => belongs(item, now))!;
+    const state = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
-    groups.get(group)!.push({
-      key: keyOf(place),
-      title: oneLine(item.title ?? leadOf(leads, { ...place, plan: undefined })?.text ?? runName(item, item.cwd)),
+    const home = projects.find((project) => project.id === work?.project) ?? byFolder.get(item.cwd);
+    const waits = state === "Needs you";
+    const folders = work?.folders ?? [item.cwd];
+    const where = folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
+    // 옮기기만 한 지도의 작업에는 맡긴 글이 없다.
+    const title = oneLine(item.title || work?.text || runName(item, item.cwd));
+    const spot = waits ? home?.name ?? where : !home || folders.length !== home.folders.length ? where : "";
+    const entry: Entry = {
+      key: keyOf(place), project: home?.id ?? "", title,
       // 끝났으면 리드의 보고가 마지막 작업의 결과보다 낫다.
       detail: halt ? HALTED[halt].detail : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
-      project: labels.get(item.cwd) ?? base(item.cwd), track: trackOf(item.stages),
-      when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
-    });
+      // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
+      place: spot === title ? "" : spot,
+      track: trackOf(item.stages), when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
+    };
+    if (waits) you.push(entry);
+    else homes.get(entry.project)!.push({ entry, ended: state !== "In progress" });
   }
-  return [...groups].filter(([, works]) => works.length > 0).map(([title, works]) => ({ title, works }));
+
+  const group = (id: string, kind: Group["kind"], title: string): Group => {
+    let ended = 0;
+    const all = homes.get(id)!;
+    const shown = all.filter((one) => !one.ended || ++ended <= ENDED_SHOWN || wide.has(id) || one.entry.key === at).map((one) => one.entry);
+    return { id, kind, title, works: shown, more: all.length - shown.length, wide: wide.has(id) && ended > ENDED_SHOWN };
+  };
+  const loose = group("", "loose", projects.length ? "No project" : "Recent");
+  return [
+    ...(you.length ? [{ id: "you", kind: "you" as const, title: "Needs you", works: you, more: 0, wide: false }] : []),
+    ...projects.map((project) => group(project.id, "project", project.name)),
+    ...(loose.works.length ? [loose] : []),
+  ];
 }

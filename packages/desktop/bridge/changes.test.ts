@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { changedOf, changesOf, treeOf } from "./changes.js";
+import { changedOf, changesOf, treeOf, treesOf } from "./changes.js";
 
 let top: string;
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: top, encoding: "utf8" });
@@ -72,11 +72,30 @@ describe("changes", () => {
     renameSync(join(top, "old name.ts"), join(top, "new name.ts"));
     write("logo.png", Buffer.from([0, 1]));
     const now = await tree();
-    const changes = (await changesOf(top, base, now, undefined, process.env))!;
+    const between = (from: string, to: string, at?: string) => changesOf({ [top]: from }, { [top]: to }, at, process.env);
+    const changes = (await between(base, now))!;
     expect(changes.shown.path).toBe("a.ts");
-    await expect(JSON.stringify({ changes: { ...changes, root: "/work/shop" } }, null, 1) + "\n").toMatchFileSnapshot("changes.fixture.json");
-    expect((await changesOf(top, base, now, "logo.png", process.env))!.shown).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
-    expect(await changesOf(top, base, base, undefined, process.env)).toBeNull();
-    expect(await changesOf(top, "0".repeat(40), now, undefined, process.env)).toBeNull();
+    await expect(JSON.stringify({ changes }, null, 1).replaceAll(top, "/work/shop") + "\n").toMatchFileSnapshot("changes.fixture.json");
+    expect((await between(base, now, join(top, "logo.png")))!.shown).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
+    expect(await between(base, base)).toBeNull();
+    expect(await between("0".repeat(40), now)).toBeNull();
+  });
+
+  it("puts what changed in several repositories in one list, and counts a repository once", async () => {
+    const web = realpathSync(mkdtempSync(join(tmpdir(), "mshr-changes-web-")));
+    const notes = realpathSync(mkdtempSync(join(tmpdir(), "mshr-changes-notes-")));
+    execFileSync("git", ["init", "-q"], { cwd: web });
+    mkdirSync(join(top, "docs"));
+    const folders = [top, join(top, "docs"), web, notes];
+    const base = (await treesOf(folders, process.env))!;
+    expect(Object.keys(base)).toEqual([top, join(top, "docs"), web]);
+    write("a.ts", "one\n");
+    expect((await changesOf(base, (await treesOf(folders, process.env))!, undefined, process.env))!.files).toMatchObject([{ path: "a.ts", at: join(top, "a.ts") }]);
+
+    writeFileSync(join(web, "a.ts"), "two\n");
+    const both = (await changesOf(base, (await treesOf(folders, process.env))!, join(web, "a.ts"), process.env))!;
+    expect(both.files.map(({ path, repo }) => [path, repo])).toEqual(expect.arrayContaining([["a.ts", top.split("/").at(-1)], ["a.ts", web.split("/").at(-1)]]));
+    expect(both).toMatchObject({ added: 2, removed: 30, shown: { at: join(web, "a.ts"), old: [] } });
+    for (const dir of [web, notes]) rmSync(dir, { recursive: true, force: true });
   });
 });

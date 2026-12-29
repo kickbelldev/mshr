@@ -20,6 +20,7 @@ mod graph;
 mod input;
 mod panel;
 mod parts;
+mod project;
 mod scene;
 mod theme;
 mod works;

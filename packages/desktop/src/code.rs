@@ -23,9 +23,38 @@ fn counts(added: usize, removed: usize, theme: &Theme) -> Div {
     div().flex().flex_none().gap(px(5.)).text_size(px(12.)).children(count("+", added, Tone::Done)).children(count("−", removed, Tone::Failed))
 }
 
+/// 왼쪽 목록의 한 줄. 바뀐 저장소가 여럿이면 저장소가 바뀌는 자리에 이름이 들어간다.
+enum Line<'a> {
+    Repo(&'a SharedString),
+    File(&'a Changed),
+}
+
+fn lines(files: &[Changed]) -> Vec<Line<'_>> {
+    let mut last = None;
+    files.iter().flat_map(|file| {
+        let repo = file.repo.as_ref().filter(|repo| last.replace(*repo) != Some(*repo));
+        repo.map(Line::Repo).into_iter().chain([Line::File(file)])
+    }).collect()
+}
+
+fn repo(name: &SharedString, theme: &Theme) -> AnyElement {
+    div()
+        .flex()
+        .items_end()
+        .h(px(30.))
+        .px(px(8.))
+        .pb(px(5.))
+        .text_size(px(12.))
+        .line_height(px(17.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.muted)
+        .child(div().min_w_0().truncate().child(name.clone()))
+        .into_any_element()
+}
+
 impl Desk {
     pub fn changed(&mut self, changes: Option<Changes>, cx: &mut Context<Self>) {
-        let path = |changes: &Option<Changes>| changes.as_ref().map(|changes| changes.shown.path.clone());
+        let path = |changes: &Option<Changes>| changes.as_ref().map(|changes| changes.shown.at.clone());
         let count = changes.as_ref().map_or(0, |changes| changes.shown.changes());
         if path(&changes) != path(&self.changes) {
             // 새로 연 파일은 처음 바뀐 곳부터 보인다. 이전 것을 찾아 거슬러 왔으면 마지막 것부터.
@@ -48,9 +77,9 @@ impl Desk {
         let Some(changes) = self.changes.as_ref().filter(|_| self.reading) else { return };
         if let Some(change) = self.look.neighbor(&changes.shown, step) {
             self.look.go(Some(change));
-        } else if let Some(file) = changes.files.iter().position(|file| file.path == changes.shown.path).and_then(|i| changes.files.get(i.checked_add_signed(step)?)) {
+        } else if let Some(file) = changes.files.iter().position(|file| file.at == changes.shown.at).and_then(|i| changes.files.get(i.checked_add_signed(step)?)) {
             self.backward = step < 0;
-            self.send(Command::Read { path: file.path.clone() });
+            self.send(Command::Read { path: file.at.clone() });
         }
         cx.notify();
     }
@@ -78,12 +107,16 @@ impl Desk {
     pub fn code(&self, changes: &Changes, [right, below]: [f32; 2], theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *theme;
         let shown = &changes.shown;
-        let files = uniform_list("files", changes.files.len(), cx.processor(move |this, range: Range<usize>, _, cx| {
+        let files = uniform_list("files", lines(&changes.files).len(), cx.processor(move |this, range: Range<usize>, _, cx| {
             let Some(changes) = &this.changes else { return vec![] };
-            range.filter_map(|i| changes.files.get(i)).map(|file| this.file(file, file.path == changes.shown.path, &theme, cx)).collect::<Vec<_>>()
+            lines(&changes.files).into_iter().skip(range.start).take(range.len()).map(|line| match line {
+                Line::Repo(name) => repo(name, &theme),
+                Line::File(file) => this.file(file, file.at == changes.shown.at, &theme, cx).into_any_element(),
+            }).collect::<Vec<_>>()
         }));
-        let from = changes.files.iter().find(|file| file.path == shown.path).and_then(|file| file.from.clone());
-        let place = std::path::Path::new(changes.root.as_ref()).join(shown.path.as_ref());
+        let file = changes.files.iter().find(|file| file.at == shown.at);
+        let from = file.and_then(|file| file.from.clone());
+        let place = std::path::PathBuf::from(shown.at.as_ref());
         let name = div()
             .flex()
             .flex_none()
@@ -94,6 +127,7 @@ impl Desk {
             .pr(px(8.))
             .border_b_1()
             .border_color(theme.line)
+            .children(file.and_then(|file| file.repo.clone()).map(|repo| div().flex_none().text_size(px(12.)).text_color(theme.muted).child(repo)))
             .child(div().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(shown.path.clone()))
             .children(from.map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(format!("was {from}"))))
             .child(div().flex_1())
@@ -159,9 +193,9 @@ impl Desk {
             How::Changed => (CODE, theme.muted),
         };
         let hover = theme.sunken;
-        let chosen = file.path.clone();
+        let chosen = file.at.clone();
         div()
-            .id(SharedString::from(format!("file/{}", file.path)))
+            .id(SharedString::from(format!("file/{}", file.at)))
             .flex()
             .items_center()
             .gap(px(8.))
