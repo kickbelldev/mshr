@@ -14,6 +14,6 @@ export function writePluginAgents(dir, files) {
 
 /**
  * 기본 플러그인 폴더(plugin/)에서 다른 클라이언트용 플러그인 폴더로 그대로 복사하는 생성물 (폴더 기준 경로).
- * 설치하면 폴더만 복사되므로 각 폴더가 msh와 아이콘을 따로 담아야 한다. 각 플러그인의 skills/는 저장소의 skills/에서 생성한다.
+ * 설치하면 폴더만 복사되므로 각 폴더가 msh와 그 고지, 아이콘을 따로 담아야 한다. 각 플러그인의 skills/는 저장소의 skills/에서 생성한다.
  */
-export const MIRRORED = ["lib/msh.mjs", "bin/msh", "assets/icon.png"];
+export const MIRRORED = ["lib/msh.mjs", "lib/THIRD-PARTY-NOTICES.txt", "bin/msh", "assets/icon.png"];

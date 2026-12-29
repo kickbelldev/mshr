@@ -1,16 +1,19 @@
 // 플러그인 폴더(plugin/)를 채운다. 플러그인은 그 폴더만 복사되어 설치되므로 필요한 것을 모두 넣는다.
 //  - plugin/lib/msh.mjs: packages/cli를 의존성까지 한 파일로 묶은 msh (Node 24+만 있으면 실행)
+//  - plugin/lib/THIRD-PARTY-NOTICES.txt: msh.mjs에 묶인 패키지들의 라이선스 고지
 //  - <폴더>/skills/: 저장소의 skills/ 사본
 //  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
 //  - plugin/hooks/headline.ts: packages/core/src/headline.ts 사본 (패널과 msh status가 요약에서 같은 줄을 고른다)
 //  - plugin/hooks/latest.ts: packages/core/src/latest.ts 사본 (패널과 지도 화면이 같은 규칙을 쓴다)
 //  - plugin/hooks/phase.ts: packages/core/src/phase.ts 사본 (msh map --json에 phase가 없을 때 패널도 core와 같은 단계를 쓴다)
-//  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 아이콘) 사본
+//  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 고지, 아이콘) 사본
 //  - 플러그인 매니페스트(MANIFESTS)의 version과 공통 메타데이터(PLUGIN_META)를 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
 import { build } from "esbuild";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { bundleApp } from "../packages/ui/build-app.mjs";
 import { MIRRORED, writePluginAgents } from "./plugin-agents.mjs";
+import { noticesOf, noticesText } from "./notices.mjs";
 import { MANIFESTS, PLUGIN_META, syncManifest } from "./plugin-meta.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +24,8 @@ const { version } = JSON.parse(readFileSync(new URL("packages/cli/package.json",
 const check = process.argv.includes("--check");
 const out = await build({
   write: !check,
+  absWorkingDir: fileURLToPath(root),
+  metafile: true,
   entryPoints: [fileURLToPath(new URL("packages/cli/dist/index.js", root))],
   outfile: fileURLToPath(new URL("plugin/lib/msh.mjs", root)),
   bundle: true,
@@ -35,16 +40,20 @@ const out = await build({
   legalComments: "none",
   logLevel: "warning",
 });
+// 지도 화면은 msh에 문자열로 실려 있어, 화면에 묶인 것(preact, 로고)은 화면의 metafile에만 나온다.
+const { metafile: appMetafile } = await bundleApp();
+const notices = noticesText(noticesOf(out.metafile, appMetafile));
+const noticesFile = new URL("plugin/lib/THIRD-PARTY-NOTICES.txt", root);
 if (check) {
-  const fresh = out.outputFiles[0].text;
-  const now = readFileSync(new URL("plugin/lib/msh.mjs", root), "utf8");
-  if (fresh !== now) {
-    console.error("plugin/lib/msh.mjs is stale: run pnpm build && pnpm bundle");
+  for (const [file, fresh] of [[new URL("plugin/lib/msh.mjs", root), out.outputFiles[0].text], [noticesFile, notices]]) {
+    if (existsSync(file) && readFileSync(file, "utf8") === fresh) continue;
+    console.error(`${fileURLToPath(file).slice(fileURLToPath(root).length)} is stale: run pnpm build && pnpm bundle`);
     process.exit(1);
   }
-  console.log("plugin/lib/msh.mjs is current");
+  console.log("plugin/lib is current");
   process.exit(0);
 }
+writeFileSync(noticesFile, notices);
 // 패널(plugin/hooks)은 플러그인 폴더 밖을 import하지 못한다: core와 같은 규칙("마지막 조회만", 노드 단계, 요약의 핵심 줄)을 복사해 둔다.
 for (const name of ["headline.ts", "latest.ts", "phase.ts"]) {
   writeFileSync(
