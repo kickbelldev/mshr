@@ -48,12 +48,40 @@ const branches = [
   { id: "activate", needs: ["review", "screen", "large", "verify"] },
 ];
 
-it("assigns visible nodes to their longest dependency path", () => {
+it("puts each task after its longest dependency path", () => {
   expect(layersOf([
     { id: "end", needs: ["root", "mid", "missing"] },
     { id: "mid", needs: ["root"] },
     { id: "root", needs: ["root", "missing"] },
   ])).toEqual(new Map([["root", 0], ["mid", 1], ["end", 2]]));
+});
+
+it("places work near the tasks that use it instead of leaving a long line behind", () => {
+  // 준비(setup)는 맨 끝에서만 쓰고, 실험(try)과 그 검토(review)의 결과는 모두 세 층 아래에서 쓴다.
+  const nodes = [
+    { id: "start", needs: [] }, { id: "setup", needs: [] },
+    { id: "try", needs: ["start"] }, { id: "review", needs: ["try"] },
+    { id: "clone", needs: ["start"] }, { id: "install", needs: ["clone"] },
+    { id: "test", needs: ["install", "try"] }, { id: "build", needs: ["install", "try"] }, { id: "lint", needs: ["install", "try"] },
+    { id: "end", needs: ["test", "build", "lint", "review", "setup"] },
+  ];
+  expect(Object.fromEntries(layersOf(nodes))).toEqual({ start: 0, clone: 1, install: 2, try: 2, test: 3, build: 3, lint: 3, review: 3, setup: 3, end: 4 });
+});
+
+it("keeps dependencies in earlier layers without adding layers", () => {
+  const layers = layersOf(branches);
+  for (const n of branches) for (const dep of n.needs) expect(layers.get(dep), `${dep} → ${n.id}`).toBeLessThan(layers.get(n.id)!);
+  expect(Math.max(...layers.values())).toBe(4);
+});
+
+it("keeps tasks with no links after the linked ones, in plan order", () => {
+  const { boxes } = layout([
+    { id: "one", needs: [] }, ...fan.map((n) => ({ ...n })), { id: "two", needs: [] },
+    // 처음 순서로는 엇갈려서 다른 순서를 고르게 되는 가지
+    { id: "p", needs: [] }, { id: "q", needs: ["p"] }, { id: "r", needs: ["q"] }, { id: "s", needs: ["q"] }, { id: "t", needs: ["s"] }, { id: "u", needs: ["p", "r"] },
+  ], opts);
+  const first = [...boxes.values()].filter((b) => b.layer === 0).sort((a, b) => a.y - b.y).map((b) => b.id);
+  expect(first.slice(-2)).toEqual(["one", "two"]);
 });
 
 it("draws repeated dependencies once even when the edge crosses multiple layers", () => {
@@ -182,15 +210,26 @@ describe.each(["right", "down"] as const)("routing %s", (direction) => {
     { id: "ship", needs: ["copy", "e2e", "review"] },
   ];
 
-  it("leaves only the crossing the graph cannot avoid", () => {
-    const { edges } = checkRoutes(reminders, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+  const crossings = (nodes: LayoutInput[]) => {
+    const { edges } = checkRoutes(nodes, { direction, nodeWidth: 188, nodeHeight: 50, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
     const lines = edges.map((e) => points(e.d));
     const turn = (a: Point, b: Point, c: Point) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
     const crosses = (p: Point[], q: Point[]) => p.slice(1).some((b, i) => q.slice(1).some((d, j) => {
       const [a, c] = [p[i]!, q[j]!];
       return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
     }));
-    expect(lines.flatMap((p, i) => lines.slice(i + 1).filter((q) => crosses(p, q)))).toHaveLength(1);
+    return lines.flatMap((p, i) => lines.slice(i + 1).filter((q) => crosses(p, q))).length;
+  };
+
+  it("leaves only the crossing the graph cannot avoid", () => {
+    expect(crossings(reminders)).toBe(1);
+  });
+
+  it("does not settle for a crossing that another starting order avoids", () => {
+    expect(crossings([
+      { id: "a", needs: [] }, { id: "b", needs: ["a"] }, { id: "c", needs: ["b"] }, { id: "d", needs: ["b"] },
+      { id: "e", needs: ["d"] }, { id: "f", needs: ["a", "c"] },
+    ])).toBe(0);
   });
 
   it("draws a line straight instead of stepping it by a few pixels", () => {

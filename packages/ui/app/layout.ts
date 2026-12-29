@@ -2,9 +2,10 @@
  * 의존 그래프 배치. 층은 왼쪽 → 오른쪽(right) 또는 위 → 아래(down)로 쌓는다.
  * 계산은 방향과 상관없이 "깊이 축(층)"과 "옆 축(층 안 자리)"으로 하고, 마지막에 화면 좌표로 옮긴다.
  *
- * 1. 층: 뿌리에서의 가장 긴 경로.
+ * 1. 층: 뿌리에서의 가장 긴 경로에서 시작해, 선의 길이 합이 줄어드는 만큼 뒤로 옮긴다.
  * 2. 여러 층을 건너뛰는 간선에는 빈 점(dummy)을 넣어 자리를 잡는다 (간선이 노드를 가로지르지 않게).
- * 3. 층 안 순서: 뿌리부터 깊이 우선으로 처음 순서를 잡고(같은 가지가 붙어 있게), 이웃 평균 위치와 자리바꿈으로 엇갈림을 줄인다.
+ * 3. 층 안 순서: 깊이 우선으로 처음 순서를 잡고(같은 가지가 붙어 있게), 이웃 평균 위치와 자리바꿈으로 엇갈림을 줄인다.
+ *    뿌리에서 시작한 것부터 네 가지 순서로 해 보고 가장 적게 엇갈린 것을 쓴다.
  * 4. 세로 위치: 이웃의 선이 닿는 자리로 끌어당기되 겹치지 않게. 그래서 갈라지는 가지가 부모를 중심으로 펼쳐진다.
  *    여러 층을 지나는 선은 자리가 있으면 한 줄로 편다.
  * 5. 간선: 하나마다 칸에서 나가고 들어가는 자리를 따로 두고 층 사이를 곡선으로 잇는다. 선을 합치지 않아 끝까지 따라갈 수 있다.
@@ -78,10 +79,49 @@ function dependencies(nodes: LayoutInput[]) {
     return v;
   };
   nodes.forEach((n) => depth(n.id));
+  shorten(layerOf, needs);
   return { layerOf, needs };
 }
 
-/** 뿌리에서의 최장 경로로 층을 정한다. */
+/**
+ * 일찍 끝나도 결과는 한참 뒤에 쓰이는 작업을 쓰는 쪽 가까이로 내린다. 가장 긴 경로만 따르면 이런 작업이 위에 남아,
+ * 긴 선이 사이의 층을 모두 지나간다. 한 작업과 그 바로 뒤에 붙은 작업들을 함께 한 층 내렸을 때
+ * 짧아지는 선이 길어지는 선보다 많으면 내린다. 전체 층 수는 늘지 않고, 같으면 이른 자리에 둔다.
+ */
+function shorten(layerOf: Map<string, number>, needs: Map<string, string[]>): void {
+  const users = new Map<string, string[]>([...needs.keys()].map((id) => [id, []]));
+  for (const [id, deps] of needs) for (const dep of deps) users.get(dep)!.push(id);
+  const last = Math.max(...layerOf.values());
+  /** 함께 내려야 하는 작업들. 마지막 층에 걸리면 없다. */
+  const pushed = (id: string): Set<string> | undefined => {
+    const group = new Set([id]);
+    for (const it of group) {
+      const layer = layerOf.get(it)!;
+      if (layer === last) return;
+      for (const user of users.get(it)!) if (layerOf.get(user) === layer + 1) group.add(user);
+    }
+    return group;
+  };
+  // 뒤쪽부터 본다: 쓰는 쪽이 먼저 자리를 잡아야 앞 작업이 따라 내려간다. 옮길 때마다 선의 길이 합이 줄어 반드시 끝난다.
+  const order = [...needs.keys()].sort((a, b) => layerOf.get(b)! - layerOf.get(a)!);
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const id of order) {
+      for (let group = pushed(id); group; group = pushed(id)) {
+        let gain = 0;
+        for (const it of group) {
+          for (const user of users.get(it)!) if (!group.has(user)) gain++;
+          for (const dep of needs.get(it)!) if (!group.has(dep)) gain--;
+        }
+        if (gain <= 0) break;
+        for (const it of group) layerOf.set(it, layerOf.get(it)! + 1);
+        moved = true;
+      }
+    }
+  }
+}
+
+/** 작업마다 놓이는 층. 의존은 언제나 앞쪽 층에 있다. */
 export function layersOf(nodes: LayoutInput[]): Map<string, number> {
   return dependencies(nodes).layerOf;
 }
@@ -145,22 +185,27 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
     }
   }
 
-  // 3. 층 안 순서: 깊이 우선 발견 순서
-  const layers: Item[][] = [];
-  const seen = new Set<string>();
-  const visit = (it: Item) => {
-    if (seen.has(it.id)) return;
-    seen.add(it.id);
-    (layers[it.layer] ??= []).push(it);
-    for (const c of it.down) visit(items.get(c)!);
-  };
-  for (const n of nodes) if (items.get(n.id)!.up.length === 0) visit(items.get(n.id)!);
-  for (const it of items.values()) visit(it);
-  for (let i = 0; i < layers.length; i++) layers[i] ??= [];
-
+  // 3. 층 안 순서. 어디서 시작하느냐에 따라 엇갈림이 덜 풀린 채 멈추기도 하므로, 몇 가지 순서에서 시작해 가장 적게 엇갈린 것을 쓴다.
   const index = new Map<string, number>();
   const place = (layer: Item[]) => layer.forEach((it, i) => index.set(it.id, i));
-  layers.forEach(place);
+  /** 깊이 우선으로 발견한 순서. back이면 끝에서부터 의존을 거슬러 올라간다. */
+  const discovered = (back: boolean, flip: boolean): Item[][] => {
+    const found = Array.from(layerDeep, (): Item[] => []);
+    const seen = new Set<string>();
+    const visit = (it: Item) => {
+      if (seen.has(it.id)) return;
+      seen.add(it.id);
+      found[it.layer]!.push(it);
+      const next = back ? it.up : it.down;
+      for (const id of flip ? [...next].reverse() : next) visit(items.get(id)!);
+    };
+    for (const n of nodes) {
+      const it = items.get(n.id)!;
+      if ((back ? it.down : it.up).length === 0) visit(it);
+    }
+    for (const it of items.values()) visit(it);
+    return found;
+  };
   /** 두 칸이 이 순서로 놓일 때 한쪽 이웃으로 가는 선이 서로 엇갈리는 수 */
   const crossed = (a: string[], b: string[]) => {
     let n = 0;
@@ -169,36 +214,50 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   };
   const bary = (list: string[], fallback: number) =>
     list.length === 0 ? fallback : list.reduce((s, x) => s + index.get(x)!, 0) / list.length;
-  const total = () => layers.reduce((sum, layer) => sum + inversions(
+  const total = (layers: Item[][]) => layers.reduce((sum, layer) => sum + inversions(
     layer.flatMap((it) => it.down.map((id) => index.get(id)!).sort((a, b) => a - b))), 0);
   // 평균 위치로만 정하면 엇갈림이 도로 늘기도 한다. 이웃한 둘을 바꿔 줄여 보고, 가장 적게 엇갈린 순서를 쓴다 (같으면 먼저 나온 것).
-  let best = { crossings: total(), layers: layers.map((l) => [...l]) };
-  for (let pass = 0; pass < 8 && best.crossings > 0; pass++) {
-    const down = pass % 2 === 0;
-    const order = down ? layers.map((_, i) => i).slice(1) : layers.map((_, i) => i).reverse().slice(1);
-    for (const li of order) {
-      const keyed = layers[li]!.map((it, i) => ({ it, k: bary(down ? it.up : it.down, i), i }));
-      keyed.sort((a, b) => a.k - b.k || a.i - b.i);
-      layers[li] = keyed.map((x) => x.it);
-      place(layers[li]!);
-    }
-    for (let round = 0, moved = true; moved && round < 8; round++) {
-      moved = false;
-      for (const layer of layers) {
-        for (let i = 1; i < layer.length; i++) {
-          const [a, b] = [layer[i - 1]!, layer[i]!];
-          if (crossed(a.up, b.up) + crossed(a.down, b.down) <= crossed(b.up, a.up) + crossed(b.down, a.down)) continue;
-          [layer[i - 1], layer[i]] = [b, a];
-          index.set(b.id, i - 1);
-          index.set(a.id, i);
-          moved = true;
+  const untangle = (layers: Item[][]) => {
+    layers.forEach(place);
+    let best = { crossings: total(layers), layers: layers.map((l) => [...l]) };
+    for (let pass = 0; pass < 8 && best.crossings > 0; pass++) {
+      const down = pass % 2 === 0;
+      const order = down ? layers.map((_, i) => i).slice(1) : layers.map((_, i) => i).reverse().slice(1);
+      for (const li of order) {
+        const keyed = layers[li]!.map((it, i) => ({ it, k: bary(down ? it.up : it.down, i), i }));
+        keyed.sort((a, b) => a.k - b.k || a.i - b.i);
+        layers[li] = keyed.map((x) => x.it);
+        place(layers[li]!);
+      }
+      for (let round = 0, moved = true; moved && round < 8; round++) {
+        moved = false;
+        for (const layer of layers) {
+          for (let i = 1; i < layer.length; i++) {
+            const [a, b] = [layer[i - 1]!, layer[i]!];
+            if (crossed(a.up, b.up) + crossed(a.down, b.down) <= crossed(b.up, a.up) + crossed(b.down, a.down)) continue;
+            [layer[i - 1], layer[i]] = [b, a];
+            index.set(b.id, i - 1);
+            index.set(a.id, i);
+            moved = true;
+          }
         }
       }
+      const crossings = total(layers);
+      if (crossings < best.crossings) best = { crossings, layers: layers.map((l) => [...l]) };
     }
-    const crossings = total();
-    if (crossings < best.crossings) best = { crossings, layers: layers.map((l) => [...l]) };
+    return best;
+  };
+  let best = untangle(discovered(false, false));
+  for (const [back, flip] of [[true, false], [false, true], [true, true]] as const) {
+    if (best.crossings === 0) break;
+    const other = untangle(discovered(back, flip));
+    if (other.crossings < best.crossings) best = other;
   }
-  best.layers.forEach((layer, i) => place((layers[i] = layer)));
+  // 이어진 것이 없는 칸은 어디 있어도 엇갈리지 않는다. 가지 사이에 끼지 않게 계획에 적힌 순서로 층의 끝에 모은다.
+  const alone = (it: Item) => it.up.length + it.down.length === 0;
+  const loose = [...items.values()].filter(alone);
+  const layers = best.layers.map((layer, i) => [...layer.filter((it) => !alone(it)), ...loose.filter((it) => it.layer === i)]);
+  layers.forEach(place);
 
   // 간선이 드나드는 자리 (칸 가운데에서 떨어진 거리): 맞은편 칸이 놓인 순서대로 늘어놓아, 같은 칸의 간선끼리는 꼬이지 않는다.
   const ports = (it: Item, links: string[]) => {
