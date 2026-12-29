@@ -15,8 +15,13 @@ msh --version
 
 ## Teach your agent to use it
 
+`msh setup` finds Claude Code, Codex (with ChatGPT desktop) and Antigravity on your computer and installs the mshr plugin in each. Run it again to update the plugins. `msh setup --dry-run` shows the commands without running them.
+
+To do it by hand, or for another agent:
+
 - **Claude Code**: `/plugin marketplace add kickbelldev/mshr`, then `/plugin install mshr@mshr`. Or copy the skills into your project: `mkdir -p .claude/skills && cp -R "$(dirname "$(msh skill --path)")" "$(dirname "$(msh skill inspect --path)")" .claude/skills/`.
 - **Codex and ChatGPT desktop**: `codex plugin marketplace add kickbelldev/mshr`, then `codex plugin add mshr@mshr` ([plugin docs](https://github.com/kickbelldev/mshr/blob/main/docs/plugins.md)).
+- **Antigravity**: `agy plugin install https://github.com/kickbelldev/mshr/tree/main/plugin-antigravity`.
 - **Cursor and other agents**: add the instructions to the agent's rules file, for example `msh skill >> AGENTS.md`, or point the agent to the file that `msh skill --path` prints.
 
 `msh skill` covers planning and handing out a new graph. `msh skill inspect` covers taking over a graph, diagnosing it, and checking what a rerun would affect.

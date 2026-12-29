@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { clientGuide, modelChoice, pickSubagent, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { pluginSetup } from "./plugin-setup.js";
 
 /**
  * Google Antigravity 커넥터: agent 노드를 Antigravity 서브에이전트(invoke_subagent)로 처리한다.
@@ -96,6 +97,7 @@ const connector: ClientConnector = {
   setupFiles: () => definitions(agentFile),
   // Claude Code도 plugin/agents/*.md를 읽는데 형식(tools 이름 등)이 달라, Antigravity 플러그인은 폴더를 따로 쓴다.
   plugin: { dir: "plugin-antigravity", agents: () => definitions((name) => `${name}.md`) },
+  pluginSetup,
   guide,
   hint: () => invokeHint,
 };

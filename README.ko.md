@@ -40,7 +40,16 @@ Claude Code, Codex 같은 AI 에이전트에게 여러 단계짜리 일을 맡�
 
 Node.js 24 이상이 필요하다 (`node --version`으로 확인). 자동 테스트는 macOS와 Linux에서 돌리며, Windows는 아직 확인하지 않았다. msh에는 따로 만들 계정이나 API 키가 없다. 에이전트 작업은 이미 쓰고 있는 에이전트가 하고, 사용량도 그쪽에서 나간다.
 
-쓰는 앱에 맞는 것 하나만 고르면 된다. 플러그인에는 msh와 사용법이 함께 들어 있다.
+플러그인에는 msh와 사용법이 함께 들어 있다.
+
+**깔려 있는 앱에 한 번에**: npm으로 msh를 설치하고 `msh setup`을 실행한다. 이 컴퓨터에서 Claude Code, Codex(ChatGPT 데스크톱 포함), Antigravity를 찾아 각각 플러그인을 설치한다. 다시 실행하면 최신으로 맞추고, `--dry-run`을 붙이면 부를 명령만 먼저 보여 준다.
+
+```sh
+npm install -g @mshr/cli     # 또는 pnpm add -g @mshr/cli
+msh setup
+```
+
+쓰는 앱 하나에만 설치해도 된다. 이때는 npm 설치가 필요 없다.
 
 **Claude Code**: 대화창에 입력한다. 대화 옆에 그래프 상태 패널도 뜬다.
 
@@ -56,17 +65,16 @@ codex plugin marketplace add kickbelldev/mshr
 codex plugin add mshr@mshr
 ```
 
-**Antigravity**: 저장소를 받아 폴더를 설치한다.
+**Antigravity**: 터미널에서 실행한다.
 
 ```sh
-git clone https://github.com/kickbelldev/mshr
-agy plugin install ./mshr/plugin-antigravity
+agy plugin install https://github.com/kickbelldev/mshr/tree/main/plugin-antigravity
 ```
 
 **터미널에서 직접, 또는 Cursor 같은 다른 에이전트**: npm으로 설치한다.
 
 ```sh
-npm install -g @mshr/cli     # 또는 pnpm add -g @mshr/cli
+npm install -g @mshr/cli
 msh --version
 ```
 

@@ -40,7 +40,16 @@ mshr fits work where steps depend on each other, several agents share the job, o
 
 You need Node.js 24 or later (check with `node --version`). Automated tests run on macOS and Linux; Windows is untested. msh has no account or API key of its own. The agent you already use does the agent steps, and they count toward your usage there.
 
-Pick the one that matches your app. The plugins include both msh and the instructions that teach the agent to use it.
+The plugins include both msh and the instructions that teach the agent to use it.
+
+**Every app at once**: install msh from npm and run `msh setup`. It finds Claude Code, Codex (with ChatGPT desktop) and Antigravity on your computer and installs the plugin in each. Run it again to update the plugins, or add `--dry-run` to see the commands first.
+
+```sh
+npm install -g @mshr/cli     # or pnpm add -g @mshr/cli
+msh setup
+```
+
+Or pick the one that matches your app. These don't need the npm install.
 
 **Claude Code**: type these in the chat. You also get a panel beside the conversation that shows the state of the graph.
 
@@ -56,17 +65,16 @@ codex plugin marketplace add kickbelldev/mshr
 codex plugin add mshr@mshr
 ```
 
-**Antigravity**: clone the repository and install the folder.
+**Antigravity**: run this in a terminal.
 
 ```sh
-git clone https://github.com/kickbelldev/mshr
-agy plugin install ./mshr/plugin-antigravity
+agy plugin install https://github.com/kickbelldev/mshr/tree/main/plugin-antigravity
 ```
 
 **In a terminal, or with another agent such as Cursor**: install from npm.
 
 ```sh
-npm install -g @mshr/cli     # or pnpm add -g @mshr/cli
+npm install -g @mshr/cli
 msh --version
 ```
 

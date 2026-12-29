@@ -9,6 +9,7 @@ import { serveMcp } from "./mcp.js";
 import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { connect } from "./clients.js";
+import { setup } from "./setup.js";
 import { spawnWorker } from "./spawn-worker.js";
 import { agentCommands } from "./commands-agent.js";
 import { inspectionCommands } from "./commands-inspect.js";
@@ -97,8 +98,8 @@ async function main(argv: string[]): Promise<number> {
     throw new UsageError("--strict requires plan or run --foreground");
   if (values.timeout !== undefined && (!Number.isFinite(Number(values.timeout)) || Number(values.timeout) < 0))
     throw new UsageError("--timeout must be a non-negative number of seconds");
-  if (values["dry-run"] && command !== "patch" && command !== "gc")
-    throw new UsageError("--dry-run requires patch or gc");
+  if (values["dry-run"] && command !== "patch" && command !== "gc" && command !== "setup")
+    throw new UsageError("--dry-run requires patch, gc or setup");
   if (values.rerun !== undefined && command !== "impact")
     throw new UsageError("--rerun requires impact");
   graphName();
@@ -131,6 +132,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "connect":
       return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
+
+    case "setup":
+      return setup(rest, { dryRun: values["dry-run"] === true, ...(values.json ? {} : { progress: (line: string) => console.error(line) }) }, out);
 
     case "skill": {
       const path = skillPath(rest[0]);

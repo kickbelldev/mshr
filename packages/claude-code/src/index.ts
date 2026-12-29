@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT_TIERS, clientGuide, modelChoice, pickSubagent, type ModelTier, STEP_AGENT_INSTRUCTIONS, subagentTitle, type ClientConnector, type ClientTask, type DispatchContext } from "@mshr/core";
+import { pluginSetup } from "./plugin-setup.js";
 
 /**
  * Claude Code 커넥터: agent 노드를 Claude Code 서브에이전트(Agent 도구)로 처리한다.
@@ -81,6 +82,7 @@ const connector: ClientConnector = {
   dispatch,
   setupFiles: () => ({ [AGENT_FILE]: AGENT_MD }),
   plugin: { dir: "plugin", agents: () => ({ [`${AGENT_NAME}.md`]: AGENT_MD }) },
+  pluginSetup,
   guide,
   hint: (n) =>
     n > 1
