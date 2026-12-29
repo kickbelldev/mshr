@@ -11,7 +11,7 @@ let repo: string;
 
 const run = (args: string[], extra: object = {}) => spawnSync(process.execPath, [CLI, ...args], {
   cwd: repo, encoding: "utf8",
-  env: { ...process.env, HOME: home, MSHR_STATE_DIR: join(base, "state"), CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", MSHR_ROOT: "", MSHR_GRAPH: "", MSHR_PROJECT: "", MSHR_PROMPT_FILE: "", MSHR_DESKTOP: "", ...extra },
+  env: { ...process.env, HOME: home, MSHR_STATE_DIR: join(base, "state"), CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", MSHR_ROOT: "", MSHR_GRAPH: "", MSHR_PROMPT_FILE: "", MSHR_DESKTOP: "", ...extra },
 });
 const json = (...args: string[]) => {
   const r = run([...args, "--json"]);

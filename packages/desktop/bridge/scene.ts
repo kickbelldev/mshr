@@ -76,8 +76,9 @@ interface Request {
   /** 접어 두었을 때 보일 한 줄: 하는 일이나 마지막으로 한 말 */
   line: string;
   working: boolean; failed: boolean;
-  /** 사용자가 누를 것. begin: 계획대로 시작 */
-  action?: "stop" | "resume" | "begin";
+  /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기 */
+  action?: "stop" | "resume" | "begin" | "read";
+  draft?: string;
 }
 
 export interface Scene {
@@ -117,7 +118,7 @@ function rowOf(n: Task, now: number): Row {
 const written = (n: MapNode, text: string) => (n.kind === "run" ? plain(text) : blocksOf(text));
 
 /** 보고 있는 일의 리드. */
-export interface LeadHere extends Lead { halt?: Halt; run?: RunState }
+export interface LeadHere extends Lead { halt?: Halt; run?: RunState; draft?: string }
 
 function requestOf(lead: LeadHere, tasks: number): Request {
   const { logo, label } = providerOf(lead.agent)!;
@@ -128,9 +129,10 @@ function requestOf(lead: LeadHere, tasks: number): Request {
     talk: lead.talk.map(({ mine, text }) => ({ mine, text: blocksOf(text) })),
     // 계획이 없으면 나눈 말이 모두 보이므로 하는 일만 적는다.
     line: lead.halt === "stalled" ? "Stopped before finishing"
+      : lead.makes && !tasks ? (working ? "Writing the skill" : lead.halt === "draft" ? "The skill is ready to read. No agent uses it until you save it." : lead.state === "failed" ? "Stopped with an error" : "Finished")
       : !tasks ? (working ? "Planning the work" : lead.state === "failed" ? "Stopped with an error" : "Finished without a plan")
       : said ?? (working ? "Working on it" : lead.halt === "review" ? `Split into ${tasks} tasks. Nothing has changed yet.` : "Finished"),
-    action: working ? "stop" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined,
+    action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : undefined, draft: lead.draft,
   };
 }
 

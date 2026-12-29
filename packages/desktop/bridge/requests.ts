@@ -28,6 +28,8 @@ interface Record_ {
   review?: boolean;
   /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */
   skills?: string[];
+  /** 새 스킬을 써 달라는 요청. 그래프를 만들지 않고 초안 하나를 쓴다. */
+  makes?: "skill";
 }
 
 export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
@@ -44,6 +46,22 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
 /** 앱이 로그에 직접 남기는 줄: 여기서 새 차례가 시작한다. text는 사용자가 한 말. 앱이 대신 전한 것(지도에서 한 답)이면 없다. */
 const TURN = "mshr.turn";
 const MAX = 50;
+
+/** 새 스킬을 쓰는 일. 쓴 것은 초안으로 남고, 사용자가 앱에서 읽고 저장해야 스킬이 된다. */
+const SKILL_RULES = `- Pick a short name (lower-case letters, digits, hyphens) that \`msh skills\` does not list. Run \`msh skills draft <name>\`: it says where to write it. Run it again when you are done, until it says the draft is ready.
+- Read what you need in this folder to learn how the work is really done here, but change nothing outside the draft. No msh graph is needed.
+- The description says when an agent should use it. Keep the instructions to what an agent would otherwise get wrong. Write in the language the user wrote in.
+- The user reads the draft in the app and decides whether to save it. Do not put it anywhere else.
+- If you cannot write it without an answer, end your turn with the question. Otherwise end with one or two sentences, in the user's language, on what the skill does.`;
+
+const teaching = ({ text }: Record_) => `The user asked for a new skill in the mshr desktop app:
+
+<request>
+${text.trim()}
+</request>
+
+A skill is a folder with a SKILL.md that tells an agent how to do one kind of work. Write one that does what the user asked.
+${SKILL_RULES}`;
 
 const opening = ({ text, name, review, skills }: Record_) => `The user made this request in the mshr desktop app:
 
@@ -64,12 +82,19 @@ const withSkills = (skills: string[]) => `- The user chose these skills for this
 const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
 `;
 
-const followUp = (text: string, review?: boolean) => `The user wrote in the mshr desktop app:
+const followUp = (text: string, { review, makes }: Record_) => makes ? `The user wrote in the mshr desktop app about the new skill:
+
+${text.trim()}
+
+Change the draft to match. If they already saved it, write the changed one as a new draft under another name.
+${SKILL_RULES}` : `The user wrote in the mshr desktop app:
 
 ${text.trim()}
 
 ${review ? `The user has not agreed to the plan yet. Change the plan to match, then stop again:
 ${PLAN_ONLY}` : ""}If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
+
+const begin = (record: Record_) => (record.makes ? teaching(record) : opening(record));
 
 /** 사용자의 로그인 셸이 갖는 환경. Finder에서 연 앱은 셸 설정의 PATH와 키를 받지 못한다. */
 export function loginEnv(): Promise<NodeJS.ProcessEnv> {
@@ -236,15 +261,15 @@ export class Requests {
     return (Object.keys(AGENTS) as AgentName[]).map((name) => ({ name, ready: ready(name) }));
   }
 
-  async start({ cwd, agent, text, review, skills = [] }: { cwd: string; agent: AgentName; text: string; review?: boolean; skills?: string[] }): Promise<{ cwd: string; graph: string }> {
-    const gone = skills.filter((name) => !findSkill(name));
+  async start({ cwd, agent, text, review, skills = [], makes }: { cwd: string; agent: AgentName; text: string; review?: boolean; skills?: string[]; makes?: "skill" }): Promise<{ cwd: string; graph: string }> {
+    const gone = skills.filter((name) => !findSkill(cwd, name));
     if (gone.length) throw new Error(`These skills are no longer here: ${gone.join(", ")}. Choose again.`);
     const now = new Date();
     const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/\D/g, "");
     const name = `ask-${stamp}-${randomUUID().slice(0, 4)}`;
     // msh와 같은 규칙으로 프로젝트를 정한다: 하위 폴더를 골라도 그 프로젝트의 그래프가 된다.
-    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}) };
-    await this.launch(record, opening(record), { said: text });
+    const record: Record_ = { name, cwd: projectRoot(cwd) ?? physical(cwd), agent, text, at: now.getTime(), session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}) };
+    await this.launch(record, begin(record), { said: text });
     return { cwd: record.cwd, graph: name };
   }
 
@@ -281,14 +306,14 @@ export class Requests {
 
   private tell(record: Record_, said: string[]): Promise<void> {
     const text = said.join("\n\n");
-    return this.resume({ ...record, later: undefined }, followUp(text, record.review), text);
+    return this.resume({ ...record, later: undefined }, followUp(text, record), text);
   }
 
   private async resume(record: Record_, prompt: string, said?: string): Promise<void> {
     const { session } = this.log(record).read();
     if (session) return this.launch({ ...record, session }, prompt, { said, resume: true });
     // 대화를 열기도 전에 멈췄으면 처음부터 다시 맡긴다.
-    return this.launch({ ...record, session: randomUUID() }, `${opening(record)}\n\n${prompt}`, { said });
+    return this.launch({ ...record, session: randomUUID() }, `${begin(record)}\n\n${prompt}`, { said });
   }
 
   stop(name: string): void {

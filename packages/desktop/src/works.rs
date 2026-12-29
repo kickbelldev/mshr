@@ -58,7 +58,11 @@ impl Desk {
                         .map(|this| if self.shelf.open { this.bg(theme.panel).shadow_xs() } else { this.hover(move |style| style.bg(hover)) })
                         .child(icon(BOOK, 16., 2., theme.muted))
                         .child(div().flex_1().child("Skills"))
-                        .when(!works.shelf.is_empty(), |this| this.child(div().font_weight(FontWeight::NORMAL).text_color(theme.muted).child(works.shelf.len().to_string())))
+                        // 읽어 달라는 초안은 사용자가 답할 것이다.
+                        .child(match works.shelf.drafts.len() {
+                            0 => div().font_weight(FontWeight::NORMAL).text_color(theme.muted).child(works.shelf.count().to_string()),
+                            n => div().text_color(theme.tone_text(Tone::User)).child(format!("{n} to read")),
+                        })
                         .on_click(cx.listener(|this, _, window, cx| this.open_shelf(window, cx))),
                 ),
             )

@@ -108,7 +108,7 @@ export function claimNext(store: Store, opts: ClaimOptions = {}): AgentTask | nu
     const task = describeTask(state, id, store);
     if (!task) return null;
     // 내놓은 뒤에 사본이 바뀌었을 수 있다. 여기서 막히면 아무것도 기록하지 않는다.
-    handOutSkills(store.root, skillsAt(store, id, graph.nodes[id]!, state.nodes.get(id)?.key));
+    handOutSkills(store, skillsAt(store, id, graph.nodes[id]!, state.nodes.get(id)?.key));
     // 멤버 worktree(세션 id에서 나온 경로)를 만들어 두고 본 트리의 지금 내용으로 맞춘다. 이 커밋이 done 때 반영의 시작점이다.
     const workspace = member && reg ? memberWorkspace(store, graph, member, reg) : undefined;
     const sync = workspace ? syncWorktree(store, workspace, sharePaths(graph)) : undefined;
@@ -146,7 +146,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   if (!node || node.agent === undefined) return null;
   const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
-  const skills = store ? taskSkills(store.root, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
+  const skills = store ? taskSkills(store, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
   {
     return {
       id,

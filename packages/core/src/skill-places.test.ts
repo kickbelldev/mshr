@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveProject } from "./projects.js";
 import { checkDraft, discardDraft, gather, gatherPlan, listDrafts, saveDraft, writeSkill } from "./skill-moves.js";
-import { findSkill, listSkills, personalHome, projectHome, repoHome } from "./skill-places.js";
+import { findSkill, listSkills, personalHome, pickSkill, projectHome, repoHome } from "./skill-places.js";
 
 let base: string;
 let home: string;
@@ -31,7 +31,7 @@ beforeEach(() => {
   mkdirSync(claude(), { recursive: true });
   vi.stubEnv("HOME", home);
   vi.stubEnv("MSHR_STATE_DIR", join(base, "state"));
-  for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "MSHR_PROJECT"]) vi.stubEnv(name, "");
+  for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]) vi.stubEnv(name, "");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -54,8 +54,11 @@ describe("where skills are", () => {
     expect(read(findSkill(base, "paint")!)).toContain("mine");
     expect(findSkill(base, "weave")).toBeUndefined();
     expect(seen()).toEqual(["paint repo unlinked", "paint project shared hidden", "weave repo unlinked", "paint personal unlinked hidden", "sing personal unlinked"]);
-    vi.stubEnv("MSHR_PROJECT", project.id);
-    expect(read(findSkill(base, "paint")!)).toContain("project");
+    // 원본은 개인 것인데 프로젝트에 넣어 둔 스킬.
+    pickSkill(project, "sing", true);
+    expect(listSkills(web).filter((s) => s.picked).map((s) => s.name)).toEqual(["paint", "sing"]);
+    pickSkill(project, "sing", false);
+    expect(listSkills(web).find((s) => s.name === "sing")!.picked).toBeUndefined();
   });
 
   it("tells apart what is shared, scattered, different and linked elsewhere", () => {

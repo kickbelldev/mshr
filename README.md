@@ -30,7 +30,7 @@ What you get:
 - **No repeated work.** Only steps affected by a changed file run again. The rest reuse their last result.
 - **Failures go back to whoever can fix them.** When a test fails, its output goes back to the agent that changed the code.
 - **An agent for each step.** Have Claude Code implement and Codex review, or use a lighter model just for the easy steps.
-- **Skills where they help.** Bring in skills from a repository, a plugin or a folder with `msh skills add`, and give each step only the ones it needs.
+- **One set of skills for every agent.** Keep each skill once in `.agents/skills`, where Codex reads it and Claude Code follows a link to it. `msh skills gather` brings scattered copies together after showing you what it would do, and each step gets only the skills it needs, including ones from your plugins.
 - **Plans that change along the way.** Add steps based on what an investigation finds, or edit the graph while it runs.
 
 mshr fits work where steps depend on each other, several agents share the job, or you go back and forth between fixing and checking. For a quick task or a single command, just run it directly.

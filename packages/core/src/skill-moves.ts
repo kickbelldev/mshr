@@ -143,6 +143,8 @@ export interface SkillDraft extends Partial<SkillContents> {
   name: string;
   description: string;
   dir: string;
+  /** 이 초안을 쓴 일 (그래프 이름). */
+  from?: string;
   /** 저장하기 전에 고쳐야 할 것. */
   problems: string[];
 }
@@ -152,6 +154,19 @@ const draftsDir = (root: string) => join(root, STATE_DIR, "skill-drafts");
 export function draftDir(root: string, name: string): string {
   if (!NEW_SKILL_NAME.test(name) || name.length > 64) throw new Error(`not a skill name: ${name}. Use lower-case letters, digits and single hyphens`);
   return join(draftsDir(root), name);
+}
+
+const fromFile = (root: string, name: string) => `${draftDir(root, name)}.from`;
+/** 앱에서 맡긴 일이 쓴 초안이라고 적어 둔다. 그 일의 화면에서 바로 읽을 수 있게 한다. */
+export function noteDraft(root: string, name: string, from: string): void {
+  writeFileSync(fromFile(root, name), from);
+}
+function fromOf(root: string, name: string): { from?: string } {
+  try {
+    return { from: readFileSync(fromFile(root, name), "utf8") };
+  } catch {
+    return {};
+  }
 }
 
 export function checkDraft(root: string, name: string): SkillDraft {
@@ -166,7 +181,7 @@ export function checkDraft(root: string, name: string): SkillDraft {
       ...(description ? [] : [`${SKILL_FILE} needs a description at the top that says when to use it`]),
       ...(contents.text.replace(/^\uFEFF?---[\s\S]*?\n---/, "").trim() ? [] : [`${SKILL_FILE} has no instructions`]),
     ];
-    return { name, description, dir, ...contents, problems };
+    return { name, description, dir, ...contents, ...fromOf(root, name), problems };
   } catch (e) {
     return { name, description: "", dir, problems: [(e as Error).message] };
   }
@@ -184,6 +199,7 @@ export function listDrafts(root: string): SkillDraft[] {
 export function discardDraft(root: string, name: string): void {
   const dir = draftDir(root, name);
   if (existsSync(dir)) Moves.all((moves) => moves.stash(dir, "draft"));
+  rmSync(fromFile(root, name), { force: true });
 }
 
 function refuseTaken(home: SkillHome, name: string): void {
@@ -203,6 +219,7 @@ export function saveDraft(root: string, name: string, digest: string, home: Skil
   copySkill(draft.dir, target, digest);
   Moves.all((moves) => showToClaude(moves, home, name));
   rmSync(draft.dir, { recursive: true, force: true });
+  rmSync(fromFile(root, name), { force: true });
   return target;
 }
 

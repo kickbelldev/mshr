@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  checkDraft, draftDir, findSkill, gather, gatherPlan, listDrafts, listSkills, mshCommand, personalHome, projectRoot, repoHome, saveDraft, sha256, shellQuote, skillHomes, SKILL_FILE,
+  checkDraft, draftDir, findSkill, gather, gatherPlan, listDrafts, listSkills, mshCommand, noteDraft, personalHome, projectRoot, repoHome, saveDraft, sha256, shellQuote, skillHomes, SKILL_FILE,
   type GatherPlan, type PlaceName, type Skill, type SkillDraft, type SkillHome,
 } from "@mshr/core";
 import { list, UsageError } from "./input.js";
@@ -39,7 +39,7 @@ function show(root: string, out: Out): number {
   const drafts = listDrafts(root);
   const loose = skills.filter((s) => s.state === "scattered" || s.state === "differs" || s.state === "unlinked");
   const lines = [
-    ...skills.map((s) => `${s.name}: ${oneLine(s.description, 200)}\n  ${[whereOf(s), NOTE[s.state], s.hidden && "hidden by a nearer one with the same name"].filter(Boolean).join("; ")}`),
+    ...skills.map((s) => `${s.name}: ${oneLine(s.description, 200)}\n  ${[whereOf(s), NOTE[s.state], s.picked && "chosen for this project", s.hidden && "hidden by a nearer one with the same name"].filter(Boolean).join("; ")}`),
     ...drafts.map((d) => `draft ${d.name}: ${oneLine(d.description, 200)}\n  an agent wrote it. Read and save it: ${mshCommand(`skills save ${d.name}`)}`),
     ...(loose.length ? ["", `${loose.length} not shared by every agent yet. See what gathering them would do: ${mshCommand("skills gather")}`] : []),
   ];
@@ -102,6 +102,7 @@ const EXAMPLE = (name: string) => `---\nname: ${name}\ndescription: <what it hel
 function draftCommand(root: string, name: string, out: Out): number {
   const dir = draftDir(root, name);
   mkdirSync(dir, { recursive: true });
+  if (process.env.MSHR_DESKTOP && process.env.MSHR_GRAPH) noteDraft(root, name, process.env.MSHR_GRAPH);
   const draft = checkDraft(root, name);
   if (!existsSync(join(dir, SKILL_FILE))) {
     out(`Write the skill in ${dir}/${SKILL_FILE} (scripts and longer notes can go next to it):\n\n${EXAMPLE(name)}\n\nThen check it: ${mshCommand(`skills draft ${name}`)}`, { ok: true, draft });

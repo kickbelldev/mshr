@@ -156,7 +156,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       // 스킬을 건넬 수 없으면(가져온 적이 없거나 내용이 바뀌었으면) 없이 시작하지 않고 실패로 알린다.
       const equip = (): TaskSkill[] | null => {
         try {
-          return handOutSkills(store.root, material.skills ?? []);
+          return handOutSkills(store, material.skills ?? []);
         } catch (e) {
           failNow(store, state.rev, id, (e as Error).message);
           return null;
@@ -252,7 +252,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main",
-            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store.root), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
+            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
           },
           agent: true,
           onFail: onFail(id, node),

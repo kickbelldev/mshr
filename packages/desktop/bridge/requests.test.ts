@@ -2,7 +2,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveSkill, skillDigest } from "@mshr/core";
 import { Requests, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
@@ -136,17 +135,28 @@ describe("Requests", () => {
     expect(lead().review).toBeUndefined();
   });
 
-  it("tells the lead which skills the user chose, and keeps the lead from adding more", async () => {
+  it("tells the lead which skills the user chose, and keeps the lead from changing skills", async () => {
     await expect(requests.start({ cwd, agent: "claude", text: "쿠폰", skills: ["pdf"] })).rejects.toThrow("no longer here: pdf");
-    expect(requests.list()).toEqual([]);
-    const source = join(home, "pdf");
-    mkdirSync(source);
-    writeFileSync(join(source, "SKILL.md"), "양식을 채운다");
-    saveSkill(source, { name: "pdf", description: "PDF 다루기", source, path: "", digest: skillDigest(source) });
+    mkdirSync(join(cwd, ".agents/skills/pdf"), { recursive: true });
+    writeFileSync(join(cwd, ".agents/skills/pdf/SKILL.md"), "---\nname: pdf\ndescription: PDF 다루기\n---\n본문\n");
     await requests.start({ cwd, agent: "claude", text: "쿠폰", skills: ["pdf"] });
     await begun(1);
     expect(turn(1).prompt).toContain("The user chose these skills for this work: pdf.");
     expect(turn(1)).toMatchObject({ desktop: "1", state: join(home, "state") });
+    expect(lead().skills).toEqual(["pdf"]);
+  });
+
+  it("asks for a skill draft instead of a graph, and keeps to that in later turns", async () => {
+    await requests.start({ cwd, agent: "claude", text: "배포하는 법", makes: "skill" });
+    await begun(1);
+    expect(turn(1).prompt).toContain("msh skills draft <name>");
+    expect(turn(1).prompt).not.toContain("Always plan a graph");
+    finish(1);
+    await settled("done");
+    await requests.say(lead().name, "더 짧게");
+    await begun(2);
+    expect(turn(2).prompt).toMatch(/about the new skill:\n\n더 짧게\n\nChange the draft/);
+    expect(turn(2).prompt).not.toContain("msh graph (msh patch");
   });
 
   it("shows what the agent printed when it dies, and starts over if it never opened a conversation", async () => {

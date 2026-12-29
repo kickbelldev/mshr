@@ -113,8 +113,9 @@ impl Desk {
                     Output::Desk(works) => this.list(works, window, cx),
                     Output::Replied(replied) => this.replied(replied, cx),
                     Output::Started(started) => this.started(started, window, cx),
-                    Output::Found(looked) => this.looked(looked, cx),
-                    Output::Added(added) => this.added(added, window, cx),
+                    Output::Reading(reading) => this.opened(reading, cx),
+                    Output::Gathering(gathering) => this.looked(gathering, cx),
+                    Output::Shelved(shelved) => this.shelved(shelved, cx),
                 });
                 if done.is_err() {
                     return;

@@ -287,6 +287,8 @@ pub enum LeadAction {
     Stop,
     Resume,
     Begin,
+    /// 새로 쓴 스킬을 읽는다.
+    Read,
 }
 
 /// 사용자와 리드가 나눈 말 하나.
@@ -306,6 +308,8 @@ pub struct Request {
     pub working: bool,
     pub failed: bool,
     pub action: Option<LeadAction>,
+    /// 이 일이 쓴 스킬의 초안
+    pub draft: Option<SharedString>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -359,56 +363,139 @@ pub struct Works {
     pub at: SharedString,
     pub folders: Vec<Folder>,
     pub agents: Vec<Agent>,
-    pub shelf: Vec<Kept>,
-    pub nearby: Vec<Nearby>,
+    pub shelf: Shelf,
 }
 
-/// 가져온 스킬.
+/// 이 컴퓨터의 스킬. 모양은 bridge/skills.ts의 `Shelf`와 짝이다.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Shelf {
+    pub drafts: Vec<SkillDraft>,
+    /// 공통 자리에 모이지 않은 것
+    pub loose: Vec<Skill>,
+    pub groups: Vec<SkillGroup>,
+    pub projects: Vec<SkillProject>,
+    pub homes: Vec<SkillHome>,
+}
+
+impl Shelf {
+    pub fn skills(&self) -> impl Iterator<Item = &Skill> {
+        self.groups.iter().flat_map(|group| &group.rows).chain(&self.loose)
+    }
+
+    /// 프로젝트에도 보이는 개인 스킬은 한 번만 센다.
+    pub fn count(&self) -> usize {
+        self.skills().map(|skill| &skill.key).collect::<std::collections::HashSet<_>>().len()
+    }
+
+    /// 이 폴더의 일에 쓸 수 있는 스킬. 이름이 같으면 가까운 자리의 것 하나만.
+    pub fn usable(&self, folder: Option<&SharedString>) -> Vec<&Skill> {
+        let mut seen = std::collections::HashSet::new();
+        self.skills().filter(|skill| skill.only.as_ref().is_none_or(|only| folder.is_some_and(|folder| only.contains(folder)))).filter(|skill| seen.insert(&skill.name)).collect()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
-pub struct Kept {
+pub struct Skill {
+    pub key: SharedString,
     pub name: SharedString,
     pub about: SharedString,
-    pub from: SharedString,
+    pub note: SharedString,
+    pub only: Option<Vec<SharedString>>,
+    pub projects: Vec<SharedString>,
+    pub chosen: Vec<SharedString>,
+    pub own: bool,
+    #[serde(default)]
+    pub choose: bool,
 }
 
-/// 이 컴퓨터에서 바로 볼 수 있는 스킬 폴더.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Nearby {
-    pub source: SharedString,
+pub struct SkillGroup {
+    pub title: SharedString,
+    #[serde(rename = "where")]
+    pub place: SharedString,
+    pub rows: Vec<Skill>,
+    /// 비어 있어도 보이는 묶음에 적을 말
+    pub hint: Option<SharedString>,
+}
+
+/// 에이전트가 쓰고 사용자가 아직 저장하지 않은 스킬.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SkillDraft {
+    pub key: SharedString,
+    pub name: SharedString,
+    pub about: SharedString,
+    pub note: SharedString,
+    pub ready: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SkillProject {
+    pub id: SharedString,
+    pub name: SharedString,
+}
+
+/// 새 스킬을 둘 수 있는 곳.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SkillHome {
+    pub key: SharedString,
     pub label: SharedString,
+    pub about: SharedString,
 }
 
-/// 가져올 곳에 있는 스킬 하나.
+/// 펼쳐 읽는 스킬.
 #[derive(Clone, Debug, Deserialize)]
-pub struct SkillItem {
-    pub name: SharedString,
-    pub about: SharedString,
+pub struct Reading {
+    pub key: SharedString,
     pub facts: SharedString,
     pub notes: Vec<SharedString>,
-    pub same: bool,
+    pub path: SharedString,
     pub text: SharedString,
-    pub link: Option<SharedString>,
+    pub home: Option<SharedString>,
 }
 
-/// 가져올 곳을 본 결과. 아직 아무것도 가져오지 않았다.
+/// 모으면 무엇이 바뀌는지. 아직 아무것도 옮기지 않았다.
 #[derive(Clone, Debug, Deserialize)]
-pub struct Found {
-    pub from: SharedString,
-    pub items: Vec<SkillItem>,
+pub struct Gathering {
+    pub items: Vec<GatherItem>,
     pub left: Vec<SharedString>,
+    pub ready: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(untagged)]
-pub enum Looked {
-    Found(Found),
-    Failed { error: SharedString },
+pub struct GatherItem {
+    pub key: SharedString,
+    pub name: SharedString,
+    pub steps: Vec<SharedString>,
+    pub notes: Vec<SharedString>,
+    /// 내용이 서로 다르면 남길 것을 고른다.
+    pub versions: Vec<SkillVersion>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct Added {
-    pub skills: Vec<SharedString>,
-    pub error: Option<SharedString>,
+pub struct SkillVersion {
+    pub place: SharedString,
+    pub label: SharedString,
+    pub facts: SharedString,
+    pub keep: bool,
+    pub text: SharedString,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShelfWork {
+    Gather,
+    Write,
+    Save,
+    Read,
+    Discard,
+}
+
+/// 스킬 폴더를 바꾸는 일이 끝났다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Shelved {
+    pub what: ShelfWork,
+    pub ok: bool,
+    pub note: SharedString,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -434,8 +521,9 @@ pub enum Output {
     Desk(Works),
     Replied(Replied),
     Started(Started),
-    Found(Looked),
-    Added(Added),
+    Reading(Reading),
+    Gathering(Gathering),
+    Shelved(Shelved),
 }
 
 /// 앱이 다리에 보내는 한 줄.
@@ -447,16 +535,27 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { cwd: SharedString, agent: SharedString, text: String, review: bool, skills: Vec<SharedString> },
-    Look { source: Option<String> },
-    Add { skills: Vec<SharedString> },
-    Remove { skill: SharedString },
+    Start { cwd: SharedString, agent: SharedString, text: String, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
+    Read { key: SharedString },
+    Look { items: Vec<LookAt> },
+    Gather,
+    Write { home: SharedString, name: String, about: String, text: String },
+    Save { key: SharedString, home: SharedString },
+    Discard { key: SharedString },
+    Pick { project: SharedString, name: SharedString, on: bool },
     Begin,
     Say { text: String },
     Resume,
     Stop,
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
+}
+
+/// 모아 볼 스킬. keep: 내용이 서로 다를 때 남길 자리.
+#[derive(Clone, Debug, Serialize)]
+pub struct LookAt {
+    pub key: SharedString,
+    pub keep: Option<SharedString>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -485,10 +584,20 @@ mod tests {
     /// 스킬 화면도 같다 (skills.test.ts가 고쳐 쓴다).
     #[test]
     fn reads_the_skills_the_bridge_found() {
-        let Looked::Found(found) = serde_json::from_str(include_str!("../bridge/skills.fixture.json")).unwrap() else { panic!("not found") };
-        assert_eq!(found.items.len(), 2);
-        assert!(found.items.iter().any(|item| item.same) && found.items.iter().any(|item| item.link.is_some()));
-        assert!(matches!(serde_json::from_str(r#"{"error":"no such folder"}"#).unwrap(), Looked::Failed { .. }));
+        #[derive(Deserialize)]
+        struct Page {
+            shelf: Shelf,
+            gathering: Gathering,
+            reading: Reading,
+        }
+        let Page { shelf, gathering, reading } = serde_json::from_str(include_str!("../bridge/skills.fixture.json")).unwrap();
+        assert_eq!((shelf.groups.len(), shelf.loose.len(), shelf.homes.len()), (2, 2, 4));
+        assert_eq!((gathering.ready, gathering.items[0].versions.len()), (1, 2));
+        assert_eq!(reading.key, shelf.drafts[0].key);
+        // 프로젝트에 넣은 개인 스킬은 한 번만 나온다. 저장소의 스킬은 그 저장소에서만 고를 수 있다.
+        let names = |folder: Option<SharedString>| shelf.usable(folder.as_ref()).iter().map(|skill| skill.name.to_string()).collect::<Vec<_>>();
+        assert_eq!(names(None), ["pdf", "cut"]);
+        assert_eq!(names(Some("/tmp/home/dev/web".into())), ["brand", "pdf", "weave", "cut"]);
     }
 
     #[test]

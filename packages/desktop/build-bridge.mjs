@@ -13,6 +13,8 @@ await build({
   target: "node24",
   jsx: "automatic",
   jsxImportSource: "preact",
+  // SKILL.md의 머리를 읽는 yaml이 CommonJS라 번들 안에서 require를 쓴다.
+  banner: { js: 'import { createRequire as __mshCreateRequire } from "node:module";\nconst require = __mshCreateRequire(import.meta.url);' },
   legalComments: "none",
   logLevel: "warning",
 });
