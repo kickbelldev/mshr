@@ -23,6 +23,7 @@ mod notes;
 mod panel;
 mod parts;
 mod scene;
+mod skills;
 mod tabs;
 mod theme;
 mod works;

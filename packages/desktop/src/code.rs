@@ -63,7 +63,7 @@ impl Desk {
         self.look.toggle(changes, file);
         // 많이 바뀐 파일은 펼칠 때 읽는다.
         if file.large && !self.look.shut(file) {
-            self.send(Command::Read { path: file.path.clone() });
+            self.send(Command::Unfold { path: file.path.clone() });
         }
         cx.notify();
     }

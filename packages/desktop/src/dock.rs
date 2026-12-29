@@ -97,6 +97,10 @@ impl Desk {
 
     pub fn lead_action(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (label, command) = match request.action? {
+            LeadAction::Read => {
+                let draft = request.draft.clone()?;
+                return Some(primary("lead", true, theme).child("Read the skill").on_click(cx.listener(move |this, _, window, cx| this.read_draft(&draft, window, cx))).into_any_element());
+            }
             LeadAction::Begin => ("Start as planned", Command::Begin),
             LeadAction::Resume => ("Continue", Command::Resume),
             // 멈추기는 화면 위쪽에 있다.

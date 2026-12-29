@@ -70,7 +70,7 @@ const previewCommand: CommandHandler = ({ command, rest, values, json, out, requ
     ? editOps("rerun", [values.rerun!], values)
     : editOps("patch", rest, values);
   try {
-    const impact = previewEdits(store?.events() ?? [], ops);
+    const impact = previewEdits(store?.events() ?? [], ops, store?.root ?? process.cwd());
     const sections = [
       ["affected", impact.affected], ["re-evaluate", impact.reset], ["force rerun", impact.force],
       ["removed", impact.removed], ["release claims", impact.released], ["unchanged", impact.unchanged],

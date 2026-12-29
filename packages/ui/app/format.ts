@@ -235,6 +235,8 @@ export const runnerLabel = (n: MapNode) => {
   return [runner && `Runner · ${runner}`, n.model, ...settings].filter(Boolean).join(" · ");
 };
 
+export const skillsLabel = (n: MapNode) => n.skills?.length ? `Skills · ${n.skills.join(", ")}` : undefined;
+
 /**
  * 같은 이름으로 계획을 교체하면 planId이 바뀐다. 같은 계획을 다시 읽을 때만 화면 상태를 유지한다.
  */

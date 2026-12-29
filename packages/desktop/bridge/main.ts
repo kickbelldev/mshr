@@ -17,6 +17,7 @@ import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName } from "./agents.js";
 import { changesOf, saidOf, sheetOf, treeOf, type Changes, type Remark, type Sheet } from "./changes.js";
 import { loginEnv, Requests, type Lead } from "./requests.js";
+import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { haltOf, keyOf, leadOf, placeOf, runOf, worksOf, type Place } from "./works.js";
 
@@ -27,17 +28,27 @@ type Command =
   /** 물음을 펼친 카드를 그려 보니 높이가 이만큼이다. */
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
-  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean }
+  | { do: "start"; cwd: string; agent: AgentName; text: string; review: boolean; skills: string[]; makes: "skill" | null }
+  /** 스킬이나 초안의 글을 읽는다. */
+  | { do: "read"; key: string }
+  /** 모으면 무엇이 바뀌는지 본다. gather는 마지막으로 본 대로 한다. */
+  | { do: "look"; items: Parameters<Skills["look"]>[0] }
+  | { do: "gather" }
+  | { do: "write"; home: string; name: string; about: string; text: string }
+  | { do: "save"; key: string; home: string }
+  | { do: "discard"; key: string }
+  /** 다른 자리의 스킬을 프로젝트에 넣거나 뺀다. */
+  | { do: "pick"; project: string; name: string; on: boolean }
   | { do: "begin" }
   | { do: "say"; text: string; notes: Remark[] }
   | { do: "resume" }
   | { do: "stop" }
-  /** 바뀐 파일 하나를 골라 본다. */
-  | { do: "read"; path: string }
+  /** 많이 바뀌어 접어 둔 파일을 펼친다. */
+  | { do: "unfold"; path: string }
   | { do: "refresh" }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 /** 왼쪽 목록과, 새 요청 화면에서 고를 것. */
-interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[] }
+interface Desk { groups: ReturnType<typeof worksOf>; at: string; folders: { path: string; label: string }[]; agents: { name: AgentName; label: string; logo: string; ready: boolean }[]; shelf: Shelf }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
@@ -45,7 +56,11 @@ type Output =
   | { changes: Changes | null }
   | { sheet: Sheet }
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
-  | { started: { ok: boolean; note: string } };
+  | { started: { ok: boolean; note: string } }
+  | { reading: Reading }
+  | { gathering: Gathering }
+  /** 스킬 폴더를 바꾸는 일이 끝났다. what: 무엇을 하던 것인가. */
+  | { shelved: { what: "gather" | "write" | "save" | "read" | "discard"; ok: boolean; note: string } };
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
@@ -88,6 +103,10 @@ function server() {
 
 const env = loginEnv();
 const requests = new Requests(resolve(msh), env);
+/** 화면에 보일 이유. msh의 오류는 소문자로 시작한다. */
+const failure = (e: unknown) => (e as Error).message.replace(/^[a-z]/, (first) => first.toUpperCase());
+
+const skills = new Skills();
 const call = server();
 let runs: RunItem[] = [];
 let leads: Lead[] = [];
@@ -98,6 +117,8 @@ let controls: Controls = {};
 let target = "";
 let look: Look = { width: 0, picked: null, unfolded: {}, heights: {} };
 
+/** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬. */
+const draftOf = (lead: Lead) => drafts.find((draft) => draft.from === lead.name && draft.ready)?.key;
 const leadHere = () => leadOf(leads, at);
 const runHere = () => runOf(runs, at);
 /** 리드도 작업도 멈춰 폴더를 더 고치지 않는다. 사용자가 답하면 이어서 도는 일은 아직 끝나지 않았다. */
@@ -105,7 +126,7 @@ const over = (lead: Lead) => lead.state !== "working" && !["working", "user"].in
 
 function paint() {
   const lead = leadHere();
-  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere()), run: runHere()?.state });
+  const scene = sceneOf(map, controls, look, lead && { ...lead, halt: haltOf(lead, runHere(), draftOf(lead)), run: runHere()?.state, draft: draftOf(lead) });
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
 }
@@ -176,29 +197,46 @@ function open(place: Place) {
   refresh();
 }
 
+let drafts: Shelf["drafts"] = [];
+/** 스킬을 바꾸고, 바뀐 목록을 먼저 보낸 뒤 끝났다고 알린다. */
+function shelve(what: Extract<Output, { shelved: unknown }>["shelved"]["what"], work: () => string | void) {
+  let done: { ok: boolean; note: string };
+  try {
+    done = { ok: true, note: work() ?? "" };
+  } catch (e) {
+    done = { ok: false, note: failure(e) };
+  }
+  void list().catch(() => {}).then(() => send({ shelved: { what, ...done } }));
+}
+
 let listed = "";
 /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
 async function list() {
   const had = runHere()?.updatedAt;
-  const before = JSON.stringify(leadHere());
+  const lead = () => JSON.stringify([leadHere(), leadHere() && draftOf(leadHere()!)]);
+  const before = lead();
   await requests.deliver().catch(() => {});
   const read = ((await call(MAP_RUNS_TOOL, {})) as MapResult).structuredContent?.runs;
   // 읽지 못했으면 지난 목록을 그대로 둔다.
   [runs, leads] = [read ?? runs, requests.list()];
   for (const lead of leads) if (over(lead)) await requests.settle(lead.name);
+  const folders = [...new Set([...(project ? [resolve(project)] : []), ...runs.map((run) => run.cwd), ...leads.map((lead) => lead.cwd)])];
+  const shelf = skills.shelf(folders);
+  // 아직 쓰는 중인 초안은 다 쓴 뒤에 보인다.
+  drafts = shelf.drafts = shelf.drafts.filter((draft) => !leads.some((lead) => lead.name === draft.from && lead.state === "working"));
   if (!at.cwd) {
     const root = project && projectRoot(project);
     const first = runs.find((run) => !run.past && (!root || run.cwd === root));
     if (first) open({ cwd: first.cwd, graph: first.graph });
   } else {
     if (runHere()?.updatedAt !== had) refresh();
-    if (JSON.stringify(leadHere()) !== before) paint();
+    if (lead() !== before) paint();
   }
-  const folders = [...new Set([...(project ? [resolve(project)] : []), ...runs.map((run) => run.cwd), ...leads.map((lead) => lead.cwd)])];
   const desk: Desk = {
-    groups: worksOf(runs, leads, Date.now()), at: keyOf(at),
+    groups: worksOf(runs, leads, Date.now(), draftOf), at: keyOf(at),
     folders: folders.map((path) => ({ path, label: basename(path) })),
     agents: (await requests.agents()).map(({ name, ready }) => ({ name, ready, ...providerOf(name)! })),
+    shelf,
   };
   const now = JSON.stringify(desk);
   if (now !== listed) send({ desk });
@@ -214,17 +252,30 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
   height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list().then(compare); },
-  start: ({ cwd, agent, text, review }) => {
-    requests.start({ cwd, agent, text, review }).then(
+  start: ({ cwd, agent, text, review, skills, makes }) => {
+    requests.start({ cwd, agent, text, review, skills, ...(makes ? { makes } : {}) }).then(
       (place) => { open(place); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: e.message } }),
     );
   },
+  read: ({ key }) => {
+    try {
+      send({ reading: skills.open(key) });
+    } catch (e) {
+      send({ shelved: { what: "read", ok: false, note: failure(e) } });
+    }
+  },
+  look: ({ items }) => send({ gathering: skills.look(items) }),
+  gather: () => shelve("gather", () => skills.gather()),
+  write: ({ home, name, about, text }) => shelve("write", () => skills.write(home, { name, about, text })),
+  save: ({ key, home }) => shelve("save", () => skills.save(key, home)),
+  discard: ({ key }) => shelve("discard", () => skills.discard(key)),
+  pick: ({ project, name, on }) => { skills.pick(project, name, on); void list(); },
   say: ({ text, notes }) => void requests.say(at.graph, saidOf(text, notes)).catch(() => {}).then(list),
   begin: () => void requests.begin(at.graph).catch(() => {}).then(list),
-  resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. Check msh status first.").catch(() => {}).then(list),
+  resume: () => void requests.wake(at.graph, "Continue this work from where it stopped. If it has an msh graph, check msh status first.").catch(() => {}).then(list),
   stop: () => { requests.stop(at.graph); setTimeout(list, 500); },
-  read: ({ path }) => { opened.add(path); void compare(); },
+  unfold: ({ path }) => { opened.add(path); void compare(); },
   refresh: () => { refresh(); void list().then(compare); },
   reply: ({ key, kind, text }) => {
     const answer = (ok: boolean, closed: boolean, note: string) => send({ replied: { key, ok, closed, note } });
