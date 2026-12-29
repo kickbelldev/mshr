@@ -1,14 +1,17 @@
 import type { MapNode } from "@mshr/core";
 import { agentOf, kindLabel, phaseIn, type Task } from "./format.js";
+import type { Phase } from "./phase.js";
 import { providerOf, type Provider } from "./providers.js";
 
-const paths = {
+export const paths = {
   Overview: "M4 5h2m4 0h10M4 12h2m4 0h10M4 19h2m4 0h10",
   Graph: "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3",
   Timeline: "M3 3v18M7 6h6m-2 6h9M7 18h9",
   refresh: "M20 10a8 8 0 1 0-2 8M20 4v6h-6",
   close: "M6 6l12 12M18 6 6 18",
   next: "m9 6 6 6-6 6",
+  back: "m15 6-6 6 6 6",
+  expand: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
   done: "m5 12 4 4L19 6",
   failed: "M12 6v7m0 4v.2",
   working: "M12 3a9 9 0 1 1-9 9",
@@ -59,14 +62,23 @@ export const Kind = ({ node }: { node: MapNode }) => <KindMark node={node} provi
 
 /** 묶음의 한 열 (작업 종류는 같다). 실행하는 쪽이 정해진 작업들이 모두 같을 때만 그 아이콘을 쓴다. */
 export function ColumnKind({ nodes }: { nodes: MapNode[] }) {
+  return <KindMark node={nodes[0]!} provider={columnProvider(nodes)} />;
+}
+export function columnProvider(nodes: MapNode[]): Provider | undefined {
   const names = nodes.map(agentOf).filter((name) => name !== undefined);
-  return <KindMark node={nodes[0]!} provider={new Set(names).size === 1 ? providerOf(names[0]) : undefined} />;
+  return new Set(names).size === 1 ? providerOf(names[0]) : undefined;
 }
 
-export function StatusIcon({ node }: { node: Task }) {
-  if (node.asking) return <span class="mm-status p-user s-waiting"><Icon name="ask" /></span>;
+/** 상태를 말하는 그림. look은 타일의 모양(채움, 테두리)을 고르는 이름이다. */
+export function statusIcon(node: Task): { phase: Phase; look: string; icon: keyof typeof paths } {
+  if (node.asking) return { phase: "user", look: "waiting", icon: "ask" };
   const phase = phaseIn(node);
   const name = phase === "member" || phase === "lead" || phase === "user" ? "waiting"
     : phase === "done" && (node.status === "cached" || node.status === "skipped") ? node.status : phase;
-  return <span class={`mm-status p-${phase} s-${name}`}><Icon name={name} /></span>;
+  return { phase, look: name, icon: name };
+}
+
+export function StatusIcon({ node }: { node: Task }) {
+  const { phase, look, icon } = statusIcon(node);
+  return <span class={`mm-status p-${phase} s-${look}`}><Icon name={icon} /></span>;
 }

@@ -103,6 +103,8 @@ nodes:
 - `exec.ts`는 제한 시간이 지나면 SIGTERM을 보내고 500ms 후에도 종료되지 않으면 SIGKILL을 보낸다. POSIX에서는 프로세스 그룹, Windows에서는 직접 실행한 프로세스가 대상이다.
 - `summary-limit.ts`는 UTF-16 기준으로 요약은 4,096, 지도 요약은 1,024, 에이전트에 전달하는 상위 요약은 합계 16,384 코드 단위까지 앞뒤를 남긴다. JSON 결과와 원문 로그는 별도로 보존한다. 건너뛴 노드는 같은 ID의 과거 로그를 전달하지 않는다.
 - MCP 지도는 갱신 실패 시 마지막 화면을 유지하고 실시간 표시를 끈다. 마지막 성공 시각과 재시도 안내를 표시하며 성공하면 원래 상태로 돌아간다. 타임라인 항목은 키보드로 선택할 수 있다.
+- MCP Apps 화면은 앱이 알려 주는 자리에 따라 다르게 뜬다(`ui/app/bridge.ts`의 `inChat`, `screen.tsx`). 채팅 안(`displayMode: inline`)에서는 진행 막대, 답할 것, 도는 작업과 실패한 작업, 마지막 결과만 짧게 보인다(`card.tsx`). 작업이나 펼치기 버튼을 누르면 패널로 옮겨 지도를 열고, 옮길 수 없는 앱에서는 채팅 안에서 펼친다. 옆 패널과 전체 화면(`fullscreen`)에서는 작업 목록과 지도를 오간다. 사용자가 사이드바나 메뉴에서 직접 열면 목록부터, 에이전트가 프로젝트를 정해 열면 그 지도부터 보인다. 채팅으로 돌아온 화면은 패널에서 무엇을 보았든 그 대화가 띄운 실행을 보이고, 답을 그 대화의 리드에게 알리는 것도 그 실행뿐이다.
+- 작업 목록(`ui/app/runs.tsx`)은 최근에 msh를 쓴 프로젝트의 모든 그래프에서 계획 하나를 실행 하나로 보고 최근에 바뀐 것부터 60개까지 보인다. 실행의 상태와 설명 한 줄은 `core/run-state.ts`가 지도와 같은 재생 결과에서 정하고, `core/runs.ts`의 `runsOf`가 목록으로 만든다. 아무 작업도 하지 않고 바뀐 계획은 뺀다. 이름은 그래프의 `title`, 그래프 이름, 프로젝트 폴더 순이다. 끝나지 않았는데 하루 넘게 기록이 없는 실행은 도는 것처럼 보이지 않게 따로 모은다. 지난 계획은 `pastMap`으로 그때 모습 그대로 열고, 답할 수 없다. `msh map --serve`와 파일로 연 지도는 그래프 하나만 보므로 목록이 없다.
 - MCP와 HTML 지도는 같은 화면을 쓴다. 처음 열 때 900px 미만은 실행 개요, 그 이상은 그래프를 표시한다. 개요·그래프·타임라인은 선택과 강조를 공유한다. 강조는 머리말의 단계별 개수(실행 중, 실패 등)나 그래프 수정 목록에서 고르고, 해당하지 않는 작업을 흐리게 한다. 같은 계획의 갱신은 현재 보기와 선택을 유지한다. 그래프는 탭을 옮겨도 검색어와 탐색 위치를 보존하며 다른 노드를 선택하면 해당 위치로 이동한다. 좁은 창은 선택 요약과 상세 대화상자를, 넓은 창은 옆 패널을 쓴다. 화면은 선으로만 나눈 한 장의 판이고 그 안에 상자를 겹치지 않는다(`mm-card`는 하단 요약과 대화상자처럼 떠 있는 것만 쓴다). 상태는 카드 왼쪽과 목록의 색 타일로 보이고, 사람이 손써야 하는 상태(답, 승인, 실패)만 꽉 찬 색을 쓴다. 답장 칸이 보이는 동안에는 할 일 줄에 같은 물음을 다시 적지 않는다. 색은 작업 상태에 쓰고, 작업 종류는 회색 아이콘으로 구분한다(에이전트는 로봇, 태스크는 터미널, 승인은 사람). 실행하는 쪽을 알면 로봇 대신 브랜드 색 로고를 쓴다. 근거는 claim에 기록된 클라이언트(`MapSegment.client`)와 헤드리스 러너 이름뿐이고, 로고는 `ui/app/providers.ts`에 둔다. 로고가 말해 주는 이름은 적지 않고, 모르는 이름과 멤버 이름은 글자로 남긴다. 종류와 이름은 상세와 툴팁에 있다.
 - 그래프는 노드가 많거나 실행 중에 늘어나도 읽히게 그린다. `ui/app/groups.ts`가 같은 곳에서 갈라져 같은 곳으로 모이는 같은 모양의 갈래(3개부터, 한 단계짜리 에이전트·승인 작업은 4개부터)를 표 한 칸으로 묶는다. 근거는 그래프 모양뿐이다. 바깥 의존이나 단계가 하나라도 다른 갈래는 묶지 않으므로 묶음이 의존 관계를 숨기지 않는다. 갈래가 10개를 넘으면 다 끝난 갈래를 접고, 접힌 작업을 선택하면 그 줄을 보여 준다. 칸 크기는 `size.ts`, 배치는 `layout.ts`가 정한다. 처음에는 제목이 읽히는 배율(90%)까지만 줄여 열고, Fit을 누르면 전체 폭이 보일 때까지 줄인다. 실행 중에 배치가 바뀌면 칸과 선이 보이던 자리에서 새 자리로 움직이고, 추가된 작업은 서서히 나타나며 삭제된 작업은 흐려지며 사라진다. 상태가 바뀐 작업은 그 상태의 색으로 한 번 반짝인다. 움직임 줄이기 설정을 켰거나 아주 큰 그래프면 바로 바꾼다(`motion.ts`). 의존 하나는 선 하나로 그리고, 칸에 드나드는 자리를 따로 두어 합치지 않는다. 칸 순서는 계획에 적힌 순서를 출발점으로 삼고, 작업이 추가돼 배치가 바뀌면 보고 있던 칸이 화면의 같은 자리에 오게 스크롤을 맞춘다. 도는 그래프에서는 마지막 수정으로 추가된 작업에 `new`를 붙인다. 경로 강조(Focus path)는 선택한 노드의 선행 및 후속 경로를 따른다. 좁은 화면에서는 읽을 수 있는 배율을 유지하며 미니맵이나 끌기로 이동한다.
 - 에이전트끼리 오간 질문과 답은 `core/messages.ts`가 `MapData.messages`로 모은다. 묻고 답한 쪽(리드, 사용자, 에이전트가 쥔 작업), 지금 누가 답할 차례인지(`talk.ts`의 `waitsOn`), 어느 작업이 그 답을 기다리는지를 싣고 배정 토큰은 싣지 않는다. 화면은 이것만 읽는다. 넓은 창은 상세를 열지 않은 동안 보기 옆에 일하는 에이전트와 대화를 두고, 좁은 창은 개요 위에 대화를 둔다. 답을 기다리는 작업은 모든 보기에서 기다리는 색으로 보인다. 사용자에게 온 질문은 할 일 줄 맨 앞에 보인다. 답할 수 있는 화면(MCP 앱, `msh map --serve`)은 `For you`에 질문과 승인 물음을 답장 칸과 함께 모으고, 파일로 연 지도는 리드에게 답하라고 알린다. 질문 옆에는 에이전트가 적은 상황과 선택지를 바로 보이고, 맡은 작업·앞 작업의 결과·최근 대화는 접어 둔다(에이전트가 상황을 적지 않았으면 펼친다). 바꾼 파일은 보이지 않는다. 서브에이전트는 본 트리를 함께 쓰므로 누가 바꿨는지 구분할 수 없다.
@@ -251,6 +253,9 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
 | 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
+| 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
+| 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
+| 앱에서 맡긴 요청 | 그래프 이름 (`ask-…`) | `packages/desktop/bridge/requests.ts` (`Requests`) | `start` | `list` | `say`, `wake`, `begin`, `stop` | | 데스크톱 앱 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
 
@@ -526,6 +531,7 @@ pnpm 모노레포:
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
 | `@mshr/cli` | `msh` 명령, MCP 서버 |
 | `@mshr/ui` | 실행 지도 화면 (`msh map` HTML `renderMapHtml`, MCP Apps 화면 `mapViewHtml`, 주소 `MAP_VIEW_URI`·`isMapViewUri`), 화면과 MCP 서버의 약속(`MAP_DATA_TOOL`, `MAP_IMAGE_TOOL`, `MapContent`, `MapResult`) |
+| `@mshr/desktop` | 데스크톱 앱 (시험판, npm에 올리지 않음). 창은 Rust와 gpui로 그리고, 보일 내용은 Node 프로그램이 `@mshr/ui`의 함수로 정한다. 구조는 `packages/desktop/README.md` |
 | `@mshr/term-*` | 터미널별 멤버 세션 연결 |
 | `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code` | 클라이언트 커넥터: 리드 몫 agent 노드를 그 클라이언트의 서브에이전트(T3 Code는 위임 스레드)로 넘기는 모양(`dispatch`)과 서브에이전트 정의 파일. `@mshr/t3code`는 T3 프로바이더 표도 갖는다 |
 
@@ -535,6 +541,6 @@ pnpm 모노레포:
 
 처음(v0) 범위: 그래프 파일 검증, 수정 연산, run 노드 병렬 실행, wait/next/done 루프, 캐시, 이벤트 로그 기반 재개, 스킬.
 
-그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), 작업자와 리드, 작업자끼리의 소통(`msh ask`·`tell`·`answer`·`inbox`·`hand-back`), MCP 서버(`msh mcp`), 데스크톱 앱 플러그인(`plugin/`, `plugin-antigravity/`).
+그 뒤 구현됨: 헤드리스 러너, 조직(팀·역할·멤버)과 터미널 어댑터, worktree 격리, 이름 있는 그래프, `fixes`·`retries`, `each`/`vars`, 실행 중 펼치기(`each.from`)·`when`·`planner`, 산출물 선언(`outputs`)과 `msh why`, 비용 상한(`budget`), 실행 지도(`msh map`·`@mshr/ui`), `model`·`title`, 클라이언트 커넥터(`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `msh next --all`, `msh connect`), 작업자와 리드, 작업자끼리의 소통(`msh ask`·`tell`·`answer`·`inbox`·`hand-back`), MCP 서버(`msh mcp`), Claude·Codex·Antigravity 데스크톱 앱의 플러그인(`plugin/`, `plugin-antigravity/`), mshr 데스크톱 앱(시험판, `packages/desktop`).
 
 나중: 실패할 때만 부르는 수리 노드(보류), 산출물을 저장하고 되살리는 캐시, 원격 실행.

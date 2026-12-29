@@ -1,0 +1,623 @@
+{
+ "title": "검색 고치기",
+ "request": {
+  "key": "ask-1",
+  "agent": {
+   "logo": "data:image/svg+xml,%3csvg%20height='1em'%20style='flex:none;line-height:1'%20viewBox='0%200%2024%2024'%20width='1em'%20xmlns='http://www.w3.org/2000/svg'%3e%3ctitle%3eClaude%3c/title%3e%3cpath%20d='M4.709%2015.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0%2011.784l.055-.352.48-.321.686.06%201.52.103%202.278.158%201.652.097%202.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686%201.908%201.476%202.491%201.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97%202.97%200%2001-.104-.729L6.283.134%206.696%200l.996.134.42.364.62%201.414%201.002%202.229%201.555%203.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286%201.851-.559%202.903-.364%201.942h.212l.243-.242.985-1.306%201.652-2.064.73-.82.85-.904.547-.431h1.033l.76%201.129-.34%201.166-1.064%201.347-.881%201.142-1.264%201.7-.79%201.36.073.11.188-.02%202.856-.606%201.543-.28%201.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061%201.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093%201.068%202.006%201.81%202.509%202.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649%202.345%203.521.122%201.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674%207.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434%201.967-2.18%202.945-1.726%201.845-.414.164-.717-.37.067-.662.401-.589%202.388-3.036%201.44-1.882.93-1.086-.006-.158h-.055L4.132%2018.56l-1.13.146-.487-.456.061-.746.231-.243%201.908-1.312-.006.006z'%20fill='%23D97757'%20fill-rule='nonzero'%3e%3c/path%3e%3c/svg%3e",
+   "label": "Claude"
+  },
+  "working": true,
+  "failed": false,
+  "talk": [
+   {
+    "mine": true,
+    "text": [
+     {
+      "kind": "text",
+      "runs": [
+       {
+        "text": "검색을 고쳐 줘"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "line": "Working on it",
+  "action": "stop"
+ },
+ "plan": "/work/shop\u0000\u0000p1",
+ "caption": "shop · 4 / 10 completed",
+ "map": {
+  "stats": [
+   {
+    "value": "9.0s",
+    "name": "elapsed",
+    "failed": false
+   }
+  ],
+  "width": 600,
+  "height": 480,
+  "direction": "right",
+  "draft": false,
+  "edges": [
+   {
+    "d": "M224,201.5 L224,201.5 C238,201.5 238,93 252,93 L260,93",
+    "tone": "hot"
+   },
+   {
+    "d": "M224,211.5 L224,211.5 C238,211.5 238,320 252,320 L260,320",
+    "tone": "hot"
+   }
+  ],
+  "cells": [
+   {
+    "x": 20,
+    "y": 179.5,
+    "width": 204,
+    "height": 54,
+    "item": {
+     "id": "살피기",
+     "title": "살피기",
+     "mono": false,
+     "tone": "done",
+     "look": "done",
+     "icon": "m5 12 4 4L19 6",
+     "mark": {
+      "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+      "label": "Agent"
+     },
+     "by": "claude-code",
+     "note": "4.0s",
+     "about": "이름만 찾습니다.",
+     "selected": true,
+     "dim": false,
+     "fresh": false
+    }
+   },
+   {
+    "x": 260,
+    "y": 20,
+    "width": 234,
+    "height": 146,
+    "table": {
+     "id": "이메일 보내기",
+     "name": "4 parallel branches",
+     "labeled": true,
+     "count": 4,
+     "fresh": false,
+     "labelWidth": 60,
+     "columnWidths": [
+      86,
+      86
+     ],
+     "columns": [
+      {
+       "label": "보내기",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       }
+      },
+      {
+       "label": "시험",
+       "mark": {
+        "icon": "M5 7l5 5-5 5M12.5 18H20",
+        "label": "Task"
+       }
+      }
+     ],
+     "rows": [
+      {
+       "label": "이메일",
+       "fresh": false,
+       "items": [
+        {
+         "id": "이메일 보내기",
+         "title": "이메일 보내기",
+         "mono": false,
+         "tone": "done",
+         "look": "done",
+         "icon": "m5 12 4 4L19 6",
+         "mark": {
+          "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+          "label": "Agent"
+         },
+         "by": "claude-code",
+         "note": "4.0s",
+         "about": "4.0s",
+         "selected": false,
+         "dim": false,
+         "fresh": false
+        },
+        {
+         "id": "이메일 시험",
+         "title": "이메일 시험",
+         "mono": false,
+         "tone": "pending",
+         "look": "pending",
+         "icon": "M8 12h.1m3.9 0h.1m3.9 0h.1",
+         "mark": {
+          "icon": "M5 7l5 5-5 5M12.5 18H20",
+          "label": "Task"
+         },
+         "note": "pending",
+         "about": "pnpm test",
+         "selected": false,
+         "dim": true,
+         "fresh": false
+        }
+       ]
+      },
+      {
+       "label": "푸시",
+       "fresh": false,
+       "items": [
+        {
+         "id": "푸시 보내기",
+         "title": "푸시 보내기",
+         "mono": false,
+         "tone": "done",
+         "look": "done",
+         "icon": "m5 12 4 4L19 6",
+         "mark": {
+          "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+          "label": "Agent"
+         },
+         "by": "claude-code",
+         "note": "4.0s",
+         "about": "4.0s",
+         "selected": false,
+         "dim": false,
+         "fresh": false
+        },
+        {
+         "id": "푸시 시험",
+         "title": "푸시 시험",
+         "mono": false,
+         "tone": "pending",
+         "look": "pending",
+         "icon": "M8 12h.1m3.9 0h.1m3.9 0h.1",
+         "mark": {
+          "icon": "M5 7l5 5-5 5M12.5 18H20",
+          "label": "Task"
+         },
+         "note": "pending",
+         "about": "pnpm test",
+         "selected": false,
+         "dim": true,
+         "fresh": false
+        }
+       ]
+      },
+      {
+       "label": "문자",
+       "fresh": false,
+       "items": [
+        {
+         "id": "문자 보내기",
+         "title": "문자 보내기",
+         "mono": false,
+         "tone": "user",
+         "look": "waiting",
+         "icon": "M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",
+         "mark": {
+          "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+          "label": "Agent"
+         },
+         "note": "needs you",
+         "about": "needs answer",
+         "selected": false,
+         "dim": false,
+         "fresh": false
+        },
+        {
+         "id": "문자 시험",
+         "title": "문자 시험",
+         "mono": false,
+         "tone": "pending",
+         "look": "pending",
+         "icon": "M8 12h.1m3.9 0h.1m3.9 0h.1",
+         "mark": {
+          "icon": "M5 7l5 5-5 5M12.5 18H20",
+          "label": "Task"
+         },
+         "note": "pending",
+         "about": "pnpm test",
+         "selected": false,
+         "dim": true,
+         "fresh": false
+        }
+       ]
+      },
+      {
+       "label": "앱",
+       "fresh": false,
+       "items": [
+        {
+         "id": "앱 보내기",
+         "title": "앱 보내기",
+         "mono": false,
+         "tone": "done",
+         "look": "done",
+         "icon": "m5 12 4 4L19 6",
+         "mark": {
+          "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+          "label": "Agent"
+         },
+         "by": "claude-code",
+         "note": "4.0s",
+         "about": "4.0s",
+         "selected": false,
+         "dim": false,
+         "fresh": false
+        },
+        {
+         "id": "앱 시험",
+         "title": "앱 시험",
+         "mono": false,
+         "tone": "pending",
+         "look": "pending",
+         "icon": "M8 12h.1m3.9 0h.1m3.9 0h.1",
+         "mark": {
+          "icon": "M5 7l5 5-5 5M12.5 18H20",
+          "label": "Task"
+         },
+         "note": "pending",
+         "about": "pnpm test",
+         "selected": false,
+         "dim": true,
+         "fresh": false
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "x": 260,
+    "y": 180,
+    "width": 320,
+    "height": 280,
+    "item": {
+     "id": "승인",
+     "title": "승인",
+     "mono": false,
+     "tone": "user",
+     "look": "waiting",
+     "icon": "M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",
+     "mark": {
+      "icon": "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",
+      "label": "Approval"
+     },
+     "note": "needs you",
+     "about": "needs approval",
+     "selected": false,
+     "dim": false,
+     "fresh": false
+    },
+    "ask": "a1"
+   }
+  ],
+  "asks": [
+   {
+    "key": "q-문자 보내기",
+    "kind": "answer",
+    "id": "문자 보내기",
+    "who": {
+     "name": "문자 보내기",
+     "id": "문자 보내기",
+     "mark": {
+      "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+      "label": "Agent"
+     }
+    },
+    "line": "몇 개씩 보여 줄까요?",
+    "question": [
+     {
+      "kind": "text",
+      "runs": [
+       {
+        "text": "몇 개씩 보여 줄까요?"
+       }
+      ]
+     }
+    ],
+    "context": [],
+    "options": [
+     {
+      "text": "20개",
+      "pick": "20개",
+      "recommended": false
+     },
+     {
+      "text": "50개",
+      "pick": "50개",
+      "recommended": false
+     }
+    ],
+    "basis": [
+     {
+      "row": {
+       "id": "살피기",
+       "title": "살피기",
+       "mono": false,
+       "tone": "done",
+       "look": "done",
+       "icon": "m5 12 4 4L19 6",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       },
+       "by": "claude-code",
+       "note": "4.0s"
+      },
+      "summary": "이름만 찾습니다."
+     }
+    ]
+   },
+   {
+    "key": "a1",
+    "kind": "approval",
+    "id": "승인",
+    "who": {
+     "name": "승인",
+     "id": "승인",
+     "mark": {
+      "icon": "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",
+      "label": "Approval"
+     }
+    },
+    "line": "이대로 보낼까요?",
+    "question": [
+     {
+      "kind": "text",
+      "runs": [
+       {
+        "text": "이대로 보낼까요?"
+       }
+      ]
+     }
+    ],
+    "context": [],
+    "options": [],
+    "basis": [
+     {
+      "row": {
+       "id": "살피기",
+       "title": "살피기",
+       "mono": false,
+       "tone": "done",
+       "look": "done",
+       "icon": "m5 12 4 4L19 6",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       },
+       "by": "claude-code",
+       "note": "4.0s"
+      },
+      "summary": "이름만 찾습니다."
+     }
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "from": {
+     "name": "살피기",
+     "id": "살피기",
+     "mark": {
+      "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+      "label": "Agent"
+     }
+    },
+    "to": [
+     {
+      "name": "Lead"
+     }
+    ],
+    "when": "6s ago",
+    "text": [
+     {
+      "kind": "text",
+      "runs": [
+       {
+        "code": true,
+        "text": "search.ts"
+       },
+       {
+        "text": "만 봅니다."
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "detail": {
+   "row": {
+    "id": "살피기",
+    "title": "살피기",
+    "mono": false,
+    "tone": "done",
+    "look": "done",
+    "icon": "m5 12 4 4L19 6",
+    "mark": {
+     "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+     "label": "Agent"
+    },
+    "by": "claude-code",
+    "note": "4.0s"
+   },
+   "chips": [
+    {
+     "text": "done",
+     "tone": "done"
+    },
+    {
+     "text": "Agent"
+    },
+    {
+     "text": "Worker · claude-code"
+    }
+   ],
+   "sections": [
+    {
+     "title": "Summary",
+     "blocks": [
+      {
+       "kind": "text",
+       "runs": [
+        {
+         "text": "이름만 찾습니다."
+        },
+        {
+         "text": "\n"
+        },
+        {
+         "text": "설명은 찾지 않습니다."
+        }
+       ]
+      }
+     ],
+     "error": false
+    },
+    {
+     "title": "Needed by · 5",
+     "rows": [
+      {
+       "id": "이메일 보내기",
+       "title": "이메일 보내기",
+       "mono": false,
+       "tone": "done",
+       "look": "done",
+       "icon": "m5 12 4 4L19 6",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       },
+       "by": "claude-code",
+       "note": "4.0s"
+      },
+      {
+       "id": "푸시 보내기",
+       "title": "푸시 보내기",
+       "mono": false,
+       "tone": "done",
+       "look": "done",
+       "icon": "m5 12 4 4L19 6",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       },
+       "by": "claude-code",
+       "note": "4.0s"
+      },
+      {
+       "id": "문자 보내기",
+       "title": "문자 보내기",
+       "mono": false,
+       "tone": "user",
+       "look": "waiting",
+       "icon": "M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       },
+       "note": "needs you"
+      },
+      {
+       "id": "앱 보내기",
+       "title": "앱 보내기",
+       "mono": false,
+       "tone": "done",
+       "look": "done",
+       "icon": "m5 12 4 4L19 6",
+       "mark": {
+        "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+        "label": "Agent"
+       },
+       "by": "claude-code",
+       "note": "4.0s"
+      },
+      {
+       "id": "승인",
+       "title": "승인",
+       "mono": false,
+       "tone": "user",
+       "look": "waiting",
+       "icon": "M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 1.8M12 17.5v.1",
+       "mark": {
+        "icon": "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 20a7 7 0 0 1 14 0",
+        "label": "Approval"
+       },
+       "note": "needs you"
+      }
+     ]
+    },
+    {
+     "title": "Instruction",
+     "blocks": [
+      {
+       "kind": "text",
+       "runs": [
+        {
+         "text": "살피기 하기"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Attempts · 1",
+     "blocks": [
+      {
+       "kind": "text",
+       "runs": [
+        {
+         "text": "1.0s – 5.0s  "
+        },
+        {
+         "text": "succeeded",
+         "bold": true
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "messages": [
+    {
+     "from": {
+      "name": "살피기",
+      "id": "살피기",
+      "mark": {
+       "icon": "M12 8V4M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9 13v2M15 13v2M1.5 13v3M22.5 13v3",
+       "label": "Agent"
+      }
+     },
+     "to": [
+      {
+       "name": "Lead"
+      }
+     ],
+     "when": "6s ago",
+     "text": [
+      {
+       "kind": "text",
+       "runs": [
+        {
+         "code": true,
+         "text": "search.ts"
+        },
+        {
+         "text": "만 봅니다."
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -3,8 +3,8 @@ import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import { buildMapData, deriveState, mshCommand, projectRoot, Store, type MapData } from "@mshr/core";
-import { isMapViewUri, MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery } from "@mshr/ui";
+import { buildMapData, deriveState, mshCommand, pastMap, projectRoot, Store, type MapData } from "@mshr/core";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery, type RunItem } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { renderStatus } from "./render.js";
@@ -14,6 +14,7 @@ import { readMapImage } from "./map-image.js";
 import { createReplier, type Replier } from "./map-reply.js";
 import { spawnWorker } from "./spawn-worker.js";
 import { recentFor, recentProjects } from "./recent.js";
+import { createRunsReader } from "./runs.js";
 
 /**
  * msh mcp: msh CLI를 감싼 얇은 로컬 MCP 서버 (stdio, 한 줄에 JSON-RPC 메시지 하나).
@@ -83,9 +84,17 @@ export const TOOLS = [
     name: MAP_DATA_TOOL,
     title: "Read the msh run map data",
     description: "Map data for the mshr map screen. The screen calls it itself; agents should call mshr_map instead.",
-    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP } },
+    inputSchema: { type: "object", properties: { cwd: CWD_PROP, graph: GRAPH_PROP, plan: { type: "string", description: "Plan ID of an earlier run. Leave out for the current plan." } } },
     annotations: { title: "mshr map data", readOnlyHint: true },
     // 화면만 부르는 도구: MCP Apps의 visibility와 OpenAI의 private 표시로 모델에게서 숨긴다.
+    _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true },
+  },
+  {
+    name: MAP_RUNS_TOOL,
+    title: "List recent msh runs",
+    description: "Lists the runs of recently used projects and how each one ended, for the mshr map screen. The screen calls it itself; agents should use msh projects and msh status instead.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { title: "mshr runs", readOnlyHint: true },
     _meta: { ui: { visibility: ["app"] }, "openai/visibility": "private", "openai/widgetAccessible": true },
   },
   {
@@ -127,7 +136,7 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
     });
 
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
-  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader(), reply: createReplier((store, plan) => spawnWorker(cli, store, plan)) });
+  const handler = mcpHandler({ version, run, readMap: createInProcessMapReader(), readRuns: createRunsReader(), reply: createReplier((store, plan) => spawnWorker(cli, store, plan)) });
   const rl = createInterface({ input: process.stdin });
   for await (const line of rl) {
     if (line.trim() === "") continue;
@@ -148,11 +157,12 @@ export type MapReadResult =
   | { kind: "map"; map: MapData }
   | { kind: "absent"; message: string }
   | { kind: "error"; message: string };
-export type MapReader = (cwd: string, graph: string | undefined, withMap: boolean) => Promise<MapReadResult> | MapReadResult;
+/** plan: 지난 실행을 볼 때만. */
+export type MapReader = (cwd: string, graph: string | undefined, withMap: boolean, plan?: string) => Promise<MapReadResult> | MapReadResult;
 
 export function createInProcessMapReader(): MapReader {
   const stores = new Map<string, Store>();
-  return (cwd, graph, withMap) => {
+  return (cwd, graph, withMap, plan) => {
     try {
       const dir = resolve(cwd);
       if (!statSync(dir).isDirectory()) return { kind: "error", message: `not a directory: ${dir}` };
@@ -172,7 +182,7 @@ export function createInProcessMapReader(): MapReader {
       }
       const events = store.events();
       if (!withMap) return { kind: "status", text: renderStatus(deriveState(events), events, name ?? "") };
-      const map = buildMapData(events, store.graph);
+      const map = (plan && pastMap(events, store.graph, plan)) || buildMapData(events, store.graph);
       return map ? { kind: "map", map } : { kind: "absent", message: `no graph: ${mshCommand("plan", name ?? "")} first` };
     } catch (error) {
       return { kind: "error", message: clip(error instanceof Error ? error.message : String(error), 4000) };
@@ -184,6 +194,8 @@ type Deps = {
   /** 화면에서 온 사용자의 답을 기록한다. */
   reply?: Replier;
   readMap?: MapReader;
+  /** 최근 프로젝트들의 작업 목록. */
+  readRuns?: () => RunItem[];
   version: string;
   /** peek: 화면이 스스로 읽는 조회 (에이전트의 호출로 적지 않는다) */
   run: (args: string[], cwd: string, timeoutMs: number, input?: string, peek?: boolean) => Promise<RunResult>;
@@ -216,7 +228,7 @@ function commandMapReader(run: Deps["run"]): MapReader {
 }
 
 /** 메시지 하나에 대한 응답 (알림이면 undefined). */
-export function mcpHandler({ version, run, readMap = commandMapReader(run), reply }: Deps) {
+export function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, reply }: Deps) {
   // 프로젝트를 안 주면(사이드바에서 인자 없이 열 때) 최근에 msh를 쓴 프로젝트를 본다.
   const given = (cwd: unknown): cwd is string => typeof cwd === "string" && cwd !== "";
   // 지도가 볼 프로젝트와 그래프: 받은 것, 아니면 최근에 msh를 쓴 프로젝트.
@@ -229,7 +241,6 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), repl
     // 받은 폴더의 가장 가까운 프로젝트 루트를 먼저 정하고, 그 루트에서 마지막으로 쓴 그래프만 쓴다 (recentFor).
     return { cwd: dir, graph: chosen ? g : recentFor(dir)?.graph };
   };
-  const projects = () => recentProjects().slice(0, 10).map((p) => p.path);
   /**
    * 지도 조회. 무엇을 볼지(target) → 읽기(물려받은 환경 없이) → 결과 한 가지 모양으로.
    * mshr_map은 에이전트가 부르는 도구다: 상태 글과 볼 대상만 돌려주고 화면을 띄운다.
@@ -239,7 +250,8 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), repl
     const picked = target(args.cwd, args.graph);
     const { cwd } = picked;
     let graph = picked.graph;
-    let r = await readMap(cwd, graph, withMap);
+    const plan = typeof args.plan === "string" && args.plan ? args.plan : undefined;
+    let r = await readMap(cwd, graph, withMap, plan);
     // 최근 기록에서 고른 그래프가 그새 지워졌으면 기본 그래프로 다시 본다 (없는 그래프에 묶여 오류만 보이지 않게).
     // 그래프가 없을 때만이다: 큰 그래프를 읽다 시간이 넘친 것 같은 일시적 실패로는 보던 그래프를 바꾸지 않는다.
     if (r.kind === "absent" && graph !== undefined && typeof args.graph !== "string") {
@@ -247,7 +259,9 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), repl
       r = await readMap(cwd, undefined, withMap);
     }
     const selection = { cwd, picked: given(args.cwd), graph: r.kind === "absent" && typeof args.graph !== "string" ? null : graph ?? "" };
-    const base = { ...selection, projects: projects(), nextQuery: nextMapQuery(selection, r.kind === "absent") };
+    // 지난 실행을 보고 있으면 다음에도 그 실행을 본다. 그 계획이 지금 계획이거나 없어졌으면 지금 계획을 따라간다.
+    const past = r.kind === "map" && r.map.past ? { plan } : {};
+    const base = { ...selection, nextQuery: { ...nextMapQuery(selection, r.kind === "absent"), ...past } };
     // 실패는 한 모양으로: 이유(error), 오류인지. 그래프가 생기거나 일시적 실패가 풀리면 보이도록 화면은 계속 다시 읽는다.
     const failed = (message: string, isError: boolean) => ({
       content: [{ type: "text", text: message }],
@@ -281,9 +295,13 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), repl
     }
     if (name === "mshr_map") return mapTool(args, false);
     if (name === MAP_DATA_TOOL) return mapTool(args, true);
+    if (name === MAP_RUNS_TOOL && readRuns) {
+      const runs = readRuns();
+      return { content: [{ type: "text", text: `${runs.length} run${runs.length === 1 ? "" : "s"}` }], structuredContent: { runs } };
+    }
     if (name === MAP_IMAGE_TOOL) {
-      const { cwd, graph, src } = args;
-      const r = given(cwd) && typeof graph === "string" && typeof src === "string" ? await readMap(cwd, graph || undefined, true) : undefined;
+      const { cwd, graph, src, plan } = args;
+      const r = given(cwd) && typeof graph === "string" && typeof src === "string" ? await readMap(cwd, graph || undefined, true, typeof plan === "string" ? plan : undefined) : undefined;
       const image = r?.kind === "map" ? readMapImage(projectRoot(resolve(cwd as string))!, r.map, src as string) : undefined;
       return { content: [{ type: "text", text: image ? "image" : "no such image on this map" }], structuredContent: image ? { image } : {} };
     }

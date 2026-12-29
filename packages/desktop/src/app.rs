@@ -1,0 +1,464 @@
+//! 창 하나의 상태. 다리가 보낸 화면(Scene)과 창에만 있는 것(배율, 스크롤, 쓰던 답)을 쥔다.
+
+use std::{collections::{HashMap, HashSet}, path::PathBuf};
+
+use anyhow::Result;
+use futures::StreamExt as _;
+use gpui::{
+    Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
+};
+
+use crate::{
+    CloseWindow, Dismiss, FitGraph, NewRequest, Refresh, ResetZoom, ZoomIn, ZoomOut,
+    bridge::Bridge,
+    compose::Composer,
+    dock,
+    graph::{Pan, Zoom},
+    input::{Input, Submitted},
+    panel,
+    parts::{STOP, button, plain},
+    scene::{Ask, AskKind, Command, Output, Replied, ReplyKind, Scene, Tone, Works},
+    theme::{SANS, Theme, mix},
+    works,
+};
+
+/// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
+pub struct Draft {
+    pub input: Entity<Input>,
+    pub error: Option<SharedString>,
+    pub sending: bool,
+}
+
+pub struct Desk {
+    pub focus: FocusHandle,
+    pub scroll: ScrollHandle,
+    pub zoom: Zoom,
+    pub scale: f32,
+    /// 지도의 오른쪽과 아래에서 떠 있는 것에 가린 폭과 높이
+    pub covered: [f32; 2],
+    /// 아래쪽 칸의 높이. 처음 그리기 전에는 0이다.
+    pub dock_height: f32,
+    pub pan: Option<Pan>,
+    /// 화면에 보이게 옮겨 갈 작업
+    pub reveal: Option<SharedString>,
+    /// 높이를 잰 물음 카드
+    pub measured: HashSet<SharedString>,
+    pub drafts: HashMap<SharedString, Draft>,
+    pub works: Works,
+    pub composer: Composer,
+    pub chats: HashMap<SharedString, Entity<Input>>,
+    /// 오간 말을 펼쳐 보고 있는가.
+    talking: bool,
+    pub talk_scroll: ScrollHandle,
+    /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
+    pub listed: bool,
+    scene: Option<Scene>,
+    bridge: Option<Bridge>,
+    failure: Option<SharedString>,
+    note: Option<Replied>,
+    width: f32,
+    _listen: Task<()>,
+}
+
+impl Focusable for Desk {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Desk {
+    pub fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            zoom: Zoom::Auto,
+            scale: 1.,
+            covered: [0.; 2],
+            dock_height: 0.,
+            pan: None,
+            reveal: None,
+            measured: HashSet::new(),
+            drafts: HashMap::new(),
+            works: Works::default(),
+            composer: Composer::new(window, cx),
+            chats: HashMap::new(),
+            talking: false,
+            talk_scroll: ScrollHandle::new(),
+            listed: false,
+            scene: None,
+            bridge: None,
+            failure: None,
+            note: None,
+            width: 0.,
+            _listen: Task::ready(()),
+        };
+        if let Err(error) = this.connect(project, window, cx) {
+            this.failure = Some(format!("{error:#}").into());
+        }
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
+        this.focus.focus(window, cx);
+        this
+    }
+
+    fn connect(&mut self, project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let (bridge, mut output) = Bridge::start(project)?;
+        self.bridge = Some(bridge);
+        self._listen = cx.spawn_in(window, async move |this, cx| {
+            while let Some(message) = output.next().await {
+                let done = this.update_in(cx, |this, window, cx| match message {
+                    Output::Scene(scene) => this.take(*scene, window, cx),
+                    Output::Desk(works) => this.list(works, window, cx),
+                    Output::Replied(replied) => this.replied(replied, cx),
+                    Output::Started(started) => this.started(started, window, cx),
+                });
+                if done.is_err() {
+                    return;
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.failure = Some("The part of the app that reads mshr stopped. Reopen the window.".into());
+                cx.notify();
+            })
+            .ok();
+        });
+        Ok(())
+    }
+
+    pub fn send(&mut self, command: Command) {
+        if let Some(bridge) = &mut self.bridge {
+            bridge.send(&command);
+        }
+    }
+
+    fn list(&mut self, works: Works, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.listed && works.at.trim_matches('\0').is_empty() {
+            self.compose(window, cx);
+        }
+        self.listed = true;
+        self.works = works;
+        cx.notify();
+    }
+
+    fn take(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.scene.as_ref();
+        if before.is_none_or(|before| before.plan != scene.plan) {
+            self.scroll.set_offset(Point::default());
+            self.zoom = Zoom::Auto;
+            self.drafts.clear();
+            self.measured.clear();
+            self.note = None;
+            self.talking = false;
+            // 답할 것이 있으면 그 카드부터 보인다.
+            self.reveal = scene.map.as_ref().and_then(|map| map.asks.iter().find_map(|ask| ask.id.clone()));
+        }
+        if let Some(request) = &scene.request {
+            self.open_chat(request, window, cx);
+        }
+        window.set_window_title(&format!("{} · mshr", scene.title));
+        let asks = scene.map.as_ref().map_or(&[][..], |map| &map.asks);
+        let away = !window.is_window_active();
+        for ask in asks {
+            if self.drafts.contains_key(&ask.key) {
+                continue;
+            }
+            self.drafts.insert(ask.key.clone(), self.draft(ask, window, cx));
+            // 창을 보고 있지 않을 때 새 물음이 오면 알린다.
+            if away {
+                cx.show_system_notification(SystemNotification {
+                    tag: ask.key.clone(),
+                    title: format!("{} · {}", scene.title, ask.who.name).into(),
+                    body: ask.line.clone(),
+                    actions: vec![],
+                });
+            }
+        }
+        self.drafts.retain(|key, _| {
+            let open = asks.iter().any(|ask| ask.key == *key);
+            if !open {
+                cx.dismiss_system_notification(key).detach();
+            }
+            open
+        });
+        self.scene = Some(scene);
+        cx.notify();
+    }
+
+    fn draft(&self, ask: &Ask, window: &mut Window, cx: &mut Context<Self>) -> Draft {
+        let hint = match ask.kind {
+            AskKind::Answer if ask.options.is_empty() => "Answer, or ask something back",
+            AskKind::Answer => "Or write your own answer",
+            AskKind::Approval => "Say what to change, if anything",
+        };
+        let input = cx.new(|cx| Input::new(hint, cx));
+        // 쓴 글에 따라 보내기 단추가 켜진다.
+        cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        let (key, kind) = (ask.key.clone(), ask.kind);
+        cx.subscribe_in(&input, window, move |this, _, _: &Submitted, window, cx| {
+            if kind == AskKind::Answer {
+                this.reply(&key, ReplyKind::Answer, window, cx);
+            }
+        })
+        .detach();
+        Draft { input, error: None, sending: false }
+    }
+
+    pub fn write(&mut self, key: &SharedString, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(draft) = self.drafts.get(key) {
+            draft.input.update(cx, |input, cx| {
+                input.set_text(text, window, cx);
+                input.focus_handle(cx).focus(window, cx);
+            });
+        }
+    }
+
+    pub fn reply(&mut self, key: &SharedString, kind: ReplyKind, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.drafts.get_mut(key) else { return };
+        let text = draft.input.read(cx).text().to_string();
+        let missing = text.trim().is_empty();
+        if draft.sending || (missing && kind == ReplyKind::Answer) {
+            return;
+        }
+        if missing && kind == ReplyKind::Reject {
+            // 거절한 이유는 다시 할 작업에 그대로 전해진다.
+            draft.error = Some("Say what to change.".into());
+            draft.input.focus_handle(cx).focus(window, cx);
+            return cx.notify();
+        }
+        draft.sending = true;
+        draft.error = None;
+        self.send(Command::Reply { key: key.clone(), kind, text });
+        cx.notify();
+    }
+
+    fn replied(&mut self, replied: Replied, cx: &mut Context<Self>) {
+        if let Some(draft) = self.drafts.get_mut(&replied.key) {
+            draft.sending = false;
+            if !replied.ok && !replied.closed {
+                draft.error = Some(replied.note.clone());
+                return cx.notify();
+            }
+        }
+        let passing = replied.ok;
+        self.note = Some(replied);
+        cx.notify();
+        // 잘 보냈다는 말은 잠깐만 보인다. 실패는 누를 때까지 남는다.
+        if passing {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
+                this.update(cx, |this, cx| {
+                    this.note.take_if(|note| note.ok);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
+    fn selected(&self) -> Option<&SharedString> {
+        Some(&self.scene.as_ref()?.map.as_ref()?.detail.as_ref()?.row.id)
+    }
+
+    /// 그래프에서 누르면 고르고, 고른 것을 다시 누르면 닫는다.
+    pub fn pick_task(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        let id = (self.selected() != Some(id)).then(|| id.clone());
+        // 오른쪽에 뜨는 상세에 가리면 비켜서 보인다.
+        self.reveal = id.clone();
+        self.send(Command::Select { id });
+        cx.notify();
+    }
+
+    /// 다른 곳에서 누르면 고르고 그래프에서 보이게 한다.
+    pub fn go_to(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        self.reveal = Some(id.clone());
+        self.send(Command::Select { id: Some(id.clone()) });
+        cx.notify();
+    }
+
+    /// 오른쪽 판을 닫는다.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.talking = false;
+        self.send(Command::Select { id: None });
+        cx.notify();
+    }
+
+    /// 오간 말을 오른쪽에 펼친다. 리드의 마지막 말부터 보인다.
+    pub fn open_talk(&mut self, cx: &mut Context<Self>) {
+        let last = self.scene.as_ref().and_then(|scene| scene.request.as_ref()).map_or(0, |request| request.talk.len().saturating_sub(1));
+        self.close(cx);
+        self.talking = true;
+        self.talk_scroll.scroll_to_item(last);
+    }
+
+    fn header(&self, scene: &Scene, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let small = || div().flex_none().text_size(px(12.)).text_color(theme.muted);
+        let stats = scene.map.iter().flat_map(|map| &map.stats).map(|stat| {
+            small().flex().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
+        });
+        // 답할 카드가 화면 밖에 있으면 그리로 가는 길을 둔다.
+        let hidden = scene.map.as_ref().and_then(|map| map.asks.iter().find(|ask| self.out_of_sight(map, ask))).and_then(|ask| ask.id.clone());
+        let working = scene.request.as_ref().is_some_and(|request| request.working);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .h(px(56.))
+            .pl(px(24.))
+            .pr(px(16.))
+            .child(div().min_w_0().truncate().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
+            .child(small().child(scene.caption.clone()))
+            .child(div().flex_1())
+            .children(hidden.map(|id| {
+                button("answer", theme)
+                    .border_color(theme.tone(Tone::User))
+                    .text_color(theme.tone_text(Tone::User))
+                    .child("Go to the question")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.reveal = Some(id.clone());
+                        cx.notify();
+                    }))
+            }))
+            .child(div().flex().flex_none().gap(px(12.)).children(stats))
+            .when(working, |this| {
+                this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view("Stop the lead agent", cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
+            })
+    }
+
+    /// 마지막 답의 결과. 아래쪽 칸 위에 잠깐 뜬다.
+    fn notice(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let note = self.note.as_ref()?;
+        Some(
+            div().absolute().top(px(8.)).left(px(0.)).right(px(0.)).flex().justify_center().child(
+                div()
+                    .id("note")
+                    .occlude()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(8.))
+                    .text_size(px(13.))
+                    .map(|this| if note.ok { this.bg(theme.ink).text_color(theme.panel) } else { this.bg(mix(theme.fail, 0.12, theme.panel)) })
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.note = None;
+                        cx.notify();
+                    }))
+                    .child(note.note.clone()),
+            ),
+        )
+    }
+
+    fn view(&mut self, scene: &Scene, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let blank = |text: SharedString| div().size_full().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
+        let main = div().flex().flex_col().flex_1().min_w_0().h_full().child(self.header(scene, theme, cx)).children(scene.message.clone().filter(|_| scene.map.is_some()).map(|text| {
+            div().flex_none().mx(px(20.)).mb(px(10.)).px(px(12.)).py(px(7.)).rounded(px(8.)).text_size(px(13.)).bg(mix(theme.fail, 0.1, theme.panel)).child(text)
+        }));
+        let request = scene.request.as_ref();
+        let Some(map) = &scene.map else {
+            return main.child(div().relative().flex_1().min_h_0().map(|this| match request {
+                Some(request) => this.child(self.request_page(request, theme, cx)).children(self.dock(None, Some(request), theme, cx)),
+                None => this.child(blank(scene.message.clone().unwrap_or_else(|| "No graph yet.".into()))),
+            }));
+        };
+        let panel = match &map.detail {
+            Some(detail) => Some(self.panel(detail.row.title.clone(), self.detail(detail, theme, cx), theme, cx).into_any_element()),
+            None if self.talking => Some(self.panel("Messages".into(), self.talk(request, &map.messages, theme, cx), theme, cx).into_any_element()),
+            None => None,
+        };
+        let covered = if panel.is_some() { panel::WIDTH } else { 0. };
+        let dock = self.dock(Some(map), request, theme, cx);
+        let below = if request.is_some() || map.loose_asks().next().is_some() { self.dock_height + dock::GAP } else { 0. };
+        // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
+        let graph = self.graph(map, width, [covered, below], theme, cx);
+        // 판은 지도를 밀지 않고 위에 뜬다. 보던 카드가 제자리에 남는다.
+        let over = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(self.zoom_bar(below > 0. && width - covered < 1000., theme, cx))
+            .children(dock)
+            .children(self.notice(theme, cx));
+        main.child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(graph)
+                .child(div().absolute().inset_0().flex().child(over).children(panel)),
+        )
+    }
+}
+
+/// 단추 위에 잠시 뜨는 설명.
+struct Hint(&'static str);
+
+impl Hint {
+    fn view(text: &'static str, cx: &mut gpui::App) -> gpui::AnyView {
+        cx.new(|_| Self(text)).into()
+    }
+}
+
+impl Render for Hint {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window.appearance());
+        div().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(theme.ink).text_color(theme.panel).font_family(SANS).text_size(px(12.)).child(self.0)
+    }
+}
+
+impl Render for Desk {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window.appearance());
+        let width = f32::from(window.viewport_size().width) - works::WIDTH;
+        if self.width != width {
+            self.width = width;
+            self.send(Command::Width { width });
+        }
+        let frame = div()
+            .key_context("Desk")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &Refresh, _, _| this.send(Command::Refresh)))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_to(this.scale + 0.1, None, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_to(this.scale - 0.1, None, cx)))
+            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| this.zoom_to(1., None, cx)))
+            .on_action(cx.listener(|this, _: &FitGraph, _, cx| {
+                this.zoom = Zoom::Fit;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if this.composing() {
+                    return this.leave_composer(window, cx);
+                }
+                this.focus.focus(window, cx);
+                this.close(cx);
+            }))
+            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .size_full()
+            .flex()
+            .font_family(SANS)
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .bg(theme.bg)
+            .text_color(theme.ink);
+        let blank = |text: SharedString| div().flex_1().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
+        if let Some(failure) = self.failure.clone() {
+            return frame.child(blank(failure));
+        }
+        // 그리는 동안 상태를 고쳐야 하므로 목록과 화면을 잠시 꺼내 둔다.
+        let works = std::mem::take(&mut self.works);
+        let scene = self.scene.take();
+        let frame = frame.child(self.sidebar(&works, &theme, cx));
+        self.works = works.clone();
+        let frame = if self.composing() {
+            frame.child(div().flex().flex_col().flex_1().min_w_0().h_full().child(self.composer(&works, &theme, cx)))
+        } else {
+            match &scene {
+                Some(scene) => frame.child(self.view(scene, width, &theme, cx)),
+                None => frame.child(blank("Loading the map…".into())),
+            }
+        };
+        self.scene = scene;
+        frame
+    }
+}

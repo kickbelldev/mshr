@@ -136,8 +136,11 @@ svg { flex-shrink: 0; display: block; }
 @media (min-width: 1200px) {
   .mm-head { grid-template: "title tabs progress stats actions" / auto auto minmax(0, 1fr) auto auto; }
 }
+.mm-head.mm-list-head { grid-template: "title actions" / minmax(0, 1fr) auto; }
 .mm-title:has(.mm-sub) { flex-wrap: wrap; }
 .mm-title { display: flex; align-items: center; gap: 0 8px; min-width: 0; }
+.mm-back { display: flex; align-items: center; gap: 2px; margin-left: -6px; padding: 3px 4px 3px 0; border-radius: 6px; color: var(--mm-muted); }
+.mm-back:hover { background: var(--mm-sunken); color: var(--mm-ink); }
 .mm-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .mm-sub { margin: 0 0 0 4px; color: var(--mm-muted); font-size: .76rem; overflow-wrap: anywhere; }
 .mm-live { font-size: .74rem; font-weight: 600; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }
@@ -159,12 +162,28 @@ svg { flex-shrink: 0; display: block; }
 .mm-progress-key button[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }
 .mm-progress-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--mm-phase); }
 
-.mm-btn, .mm-select { font: inherit; font-size: .8rem; padding: 4px 10px; min-height: 30px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }
+.mm-btn { font: inherit; font-size: .8rem; padding: 4px 10px; min-height: 30px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }
 .mm-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; }
 .mm-btn:has(svg) { padding: 5px; }
 .mm-btn.primary:disabled { opacity: 1; background: color-mix(in srgb, var(--mm-ink) 8%, transparent); border-color: transparent; color: var(--mm-muted); }
-.mm-btn:hover, .mm-select:hover { border-color: var(--mm-muted); }
-.mm-select { max-width: 180px; padding-inline: 6px; }
+.mm-btn:hover { border-color: var(--mm-muted); }
+
+.mm-past { margin: 0; font-size: .8rem; color: var(--mm-muted); }
+
+/* 채팅 안의 요약. 말풍선 사이에 뜨는 상자 하나이고, 안은 지도처럼 선으로만 나눈다. */
+.mm.mm-chat { display: block; height: auto; border: 1px solid var(--mm-line); border-radius: var(--mm-radius); background: var(--mm-panel); overflow: hidden; }
+.mm-chat-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 12px 16px; }
+.mm-chat-head > .mm-title { grid-area: auto; }
+.mm-chat-head > .mm-progress { grid-area: auto; grid-column: 1 / -1; }
+.mm-chat > :is(.mm-for-you, .mm-chat-rows, .mm-chat-result) { border-top: 1px solid var(--mm-line); }
+.mm-chat > .mm-for-you { border-bottom: 0; }
+.mm-chat .mm-chat-result { margin: 0; padding: 10px 16px 12px; font-size: .84rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.mm-chat > :is(.mm-stale, .mm-reply-note) { margin: 0 16px 12px; }
+.mm-chat-rows { padding-block: 4px; }
+.mm-chat-rows .mm-row { padding: 7px 16px; }
+.mm-chat-rows .mm-more { margin: 2px 8px 6px; }
+html:has(.mm-chat) { scrollbar-gutter: auto; background: transparent; }
+html:has(.mm-chat) body { background: transparent; }
 
 /* Views and tasks that need a person */
 .mm-notices { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 var(--mm-gutter) 12px; }
@@ -198,7 +217,7 @@ svg { flex-shrink: 0; display: block; }
 /* 좁은 화면(사이드 패널·사이드바): 버튼이 여럿이면 제목 아래 줄로 */
 @media (max-width: 520px) {
   .mm-head { column-gap: 12px; }
-  .mm-head:has(.mm-select, .mm-actions button + button) { grid-template: "title stats" "actions actions" "progress progress" "tabs tabs" / minmax(0, 1fr) auto; }
+  .mm-head:has(.mm-actions button + button) { grid-template: "title stats" "actions actions" "progress progress" "tabs tabs" / minmax(0, 1fr) auto; }
   .mm-progress > * { flex-basis: 100%; }
   .mm-sub { margin-left: 0; width: 100%; }
   .mm-todo-item { width: 100%; }

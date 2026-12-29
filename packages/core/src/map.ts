@@ -5,6 +5,7 @@ import { budgetUse } from "./budget.js";
 import { type FinishStatus, type TimedEvent } from "./events.js";
 import { deriveState, holderOf, isTerminal, type NodeState, type Transition } from "./state.js";
 import { phaseOf, type NodePhase } from "./phase.js";
+import { judgeRun, type RunState } from "./run-state.js";
 import { hasPendingReshape } from "./reshape.js";
 import { ownerLabel, resolveNodeRunner, type Route, routeOf } from "./runners.js";
 import { nodeKind } from "./graph.js";
@@ -88,6 +89,14 @@ export interface MapPatch {
 export interface MapData {
   source?: string;
   graph?: string;
+  /** 사용자가 요청한 일 (GraphSpec.title). */
+  title?: string;
+  /** 다음 계획으로 바뀐 지난 실행 (runs.ts의 pastMap). 더 바뀌지 않고 답할 수도 없다. */
+  past?: true;
+  /** 실행이 어떻게 됐나 (run-state.ts). 예전 데이터에는 없다. */
+  state?: RunState;
+  /** state를 설명하는 글 한 줄. */
+  detail?: string;
   planId?: string;
   startedAt: string;
   /**
@@ -144,8 +153,8 @@ export function buildMapData(events: TimedEvent[], graphName?: string, now = Dat
   return mapSnapshot(events, graphName, now)?.map ?? null;
 }
 
-/** 지도와 인수인계가 같은 이벤트를 한 번만 재생하고, 같은 상태와 시간 구간을 사용한다. */
-export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date.now()) {
+/** 지도와 인수인계가 같은 이벤트를 한 번만 재생하고, 같은 상태와 시간 구간을 사용한다. past: 다음 계획으로 바뀐 실행 (runs.ts). */
+export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date.now(), past = false) {
   const current = currentPlan(events);
   if (!current) return null;
   const { index: first, event: plan } = current;
@@ -278,14 +287,17 @@ export function mapSnapshot(events: TimedEvent[], graphName?: string, now = Date
   });
   const budget = graph.budget;
   const messages = messagesOf(state, nodes, patches, (ts) => Math.max(0, (Date.parse(ts) - t0) / 1000));
+  const pace = paceOf(nodes, !state.stopped && hasPendingReshape(state));
   const map: MapData = {
+    ...judgeRun({ nodes, messages, pace }, state, past),
     ...(plan.source ? { source: plan.source } : {}),
     ...(graphName ? { graph: graphName } : {}),
+    ...(graph.title ? { title: graph.title } : {}),
     planId: current.id,
     startedAt: plan.ts,
     duration,
     nodes,
-    pace: paceOf(nodes, !state.stopped && hasPendingReshape(state)),
+    pace,
     patches,
     ...(messages.length ? { messages } : {}),
     ...(Object.keys(runners).length ? { runners } : {}),

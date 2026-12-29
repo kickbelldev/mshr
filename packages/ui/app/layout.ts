@@ -13,6 +13,8 @@
  * 칸마다 크기가 다를 수 있다. 같은 층의 칸은 층이 시작하는 쪽에 맞춘다.
  */
 
+import { dependencies } from "@mshr/core/layers";
+
 export interface LayoutInput {
   id: string;
   needs: string[];
@@ -59,32 +61,6 @@ export interface LayoutOptions {
 }
 
 type Item = { id: string; dummy: boolean; layer: number; deep: number; h: number; up: string[]; down: string[] };
-
-function dependencies(nodes: LayoutInput[]) {
-  const ids = new Set(nodes.map((n) => n.id));
-  const needs = new Map(nodes.map((n) => [n.id, [...new Set(n.needs)].filter((d) => ids.has(d) && d !== n.id)]));
-
-  // 1. 층
-  const layerOf = new Map<string, number>();
-  const visiting = new Set<string>();
-  const depth = (id: string): number => {
-    const known = layerOf.get(id);
-    if (known !== undefined) return known;
-    if (visiting.has(id)) return 0; // 사이클 방어 (그래프 검증이 막지만)
-    visiting.add(id);
-    const v = Math.max(-1, ...(needs.get(id) ?? []).map(depth)) + 1;
-    visiting.delete(id);
-    layerOf.set(id, v);
-    return v;
-  };
-  nodes.forEach((n) => depth(n.id));
-  return { layerOf, needs };
-}
-
-/** 뿌리에서의 최장 경로로 층을 정한다. */
-export function layersOf(nodes: LayoutInput[]): Map<string, number> {
-  return dependencies(nodes).layerOf;
-}
 
 const arrowLength = 8; // graph.tsx의 SVG 마커 길이
 const portGap = 10; // 한 칸에 드나드는 간선 사이 거리. 간선이 많으면 칸 안에 들어가게 좁힌다.

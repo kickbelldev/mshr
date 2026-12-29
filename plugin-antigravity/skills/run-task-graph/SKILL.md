@@ -13,12 +13,15 @@ Check installation with `msh --version`. To install, run `npm install -g @mshr/c
 
 Start with the user's request and completion criteria. For each step, name the evidence, decision, or file the next step will use. Connect those producers and consumers with `needs`. Independent steps can start together. Give judgment calls to host `agent` nodes, put project commands in `run` nodes, and put decisions that belong to the user (merge, publish, deploy) in `approve` nodes. The lead plans, dispatches, and collects the results in this graph.
 
+Give the graph a top-level `title`: one line in the user's language that says what they asked for. It names the run in the list of runs and on the map, so write it for someone who reads it days later. Update it when you plan the next request.
+
 Give each node a short, distinct `title` in the user's language, including nodes added by a patch. Name the action and its subject so readers can follow the map without opening instructions. Keep IDs stable for commands and dependencies. For `each` templates, use a shared title and distinguish items in the ID. The title is copied literally.
 
 Create `mshr.yaml` at the project root, or pipe YAML or JSON into `msh plan -`. This example fixes a parser using an existing regression test. The contract and caller investigations run together. Implementation uses both findings. Two test suites then exercise the changed parser independently.
 
 ```yaml
 version: 1
+title: Fix how the parser reads empty fields
 nodes:
   contract:
     title: Check empty-field requirements
