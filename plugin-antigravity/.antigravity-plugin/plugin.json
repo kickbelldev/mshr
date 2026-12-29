@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "mshr",
   "displayName": "mshr",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Run multi-step work as a task graph with the msh CLI: parallel shell steps, content-hash caching, agent steps handed to subagents, and a live run map.",
   "logo": "assets/icon.png",
   "author": {

@@ -1,6 +1,6 @@
 {
   "name": "@mshr/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "msh: run multi-step agent work as a task graph. Parallel shell steps, content-hash caching, and short summaries back to the agent.",
   "keywords": [
     "ai-agent",
