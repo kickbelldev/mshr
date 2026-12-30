@@ -97,7 +97,7 @@ fn menus() -> Vec<Menu> {
 }
 
 fn main() {
-    words::speak(words::chosen());
+    words::speak(words::written());
     let project = std::env::args_os().nth(1).map(Into::into);
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_app_identity("dev.mshr.desktop", "mshr");

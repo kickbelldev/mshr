@@ -641,6 +641,34 @@ pub struct Works {
     pub agents: Vec<Agent>,
     pub openers: Vec<Opener>,
     pub shelf: Shelf,
+    pub settings: AllSettings,
+}
+
+/// 설정. 어느 값이 이기는지는 @mshr/settings가 정하고 여기서는 합친 값을 받는다. 모양은 bridge/settings.ts의 `SettingsDesk`와 짝이다.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct AllSettings {
+    /// 모든 프로젝트의 기본값
+    all: SettingsLayer,
+    projects: HashMap<SharedString, SettingsLayer>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct SettingsLayer {
+    now: Settings,
+}
+
+/// 실제로 쓸 값. 설정을 더하면 여기에도 한 줄을 더한다. 언어는 words.rs가 안다.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Settings {
+    pub apart: bool,
+    pub review: bool,
+}
+
+impl AllSettings {
+    /// 이 프로젝트에서 쓸 값. 프로젝트가 없으면 모든 프로젝트의 기본값이다.
+    pub fn of(&self, project: Option<&SharedString>) -> &Settings {
+        &project.and_then(|id| self.projects.get(id)).unwrap_or(&self.all).now
+    }
 }
 
 /// 이 컴퓨터의 스킬. 모양은 bridge/skills.ts의 `Shelf`와 짝이다.
@@ -1057,6 +1085,7 @@ pub enum Command {
         #[serde(rename = "as")]
         language: Language,
     },
+    Set { project: Option<SharedString>, name: &'static str, value: serde_json::Value },
     Width { width: f32 },
     Select { id: Option<SharedString> },
     Fold { id: SharedString },
@@ -1231,6 +1260,17 @@ mod tests {
         assert_eq!(sheet.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count(), 2);
         assert!(sheet.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
         assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));
+    }
+
+    /// 전역과 프로젝트의 설정 (settings.test.ts가 고쳐 쓴다).
+    #[test]
+    fn reads_the_settings_the_bridge_merged() {
+        let settings: AllSettings = serde_json::from_str(include_str!("../bridge/settings.fixture.json")).unwrap();
+        assert_eq!(settings.of(None), &Settings { apart: false, review: true });
+        assert_eq!(settings.of(Some(&"shop".into())), &Settings { apart: true, review: true });
+        assert_eq!(settings.of(Some(&"gone".into())), settings.of(None));
+        let set = Command::Set { project: None, name: "apart", value: false.into() };
+        assert_eq!(serde_json::to_string(&set).unwrap(), r#"{"do":"set","project":null,"name":"apart","value":false}"#);
     }
 
     /// 프로젝트 화면과 넘겨받은 파일 (context.test.ts가 고쳐 쓴다).

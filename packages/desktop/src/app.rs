@@ -7,6 +7,7 @@ use futures::StreamExt as _;
 use gpui::{
     ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
 };
+use serde::Serialize;
 
 use crate::{
     CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
@@ -285,12 +286,19 @@ impl Desk {
 
     /// 다른 말로 바꾼다. 다리가 정한 글은 다리가 새로 보낸다.
     fn speak(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
-        words::choose(language);
+        words::speak(language);
+        self.set(None, "language", language);
         cx.set_menus(crate::menus());
         self.send(Command::Language { language: words::language() });
         self.measured.clear();
         self.forget_shelf_words();
         cx.notify();
+    }
+
+    /// 설정을 고른다. project가 없으면 모든 프로젝트의 기본값이다. value가 None이면 고른 것을 없앤다.
+    pub fn set(&mut self, project: Option<SharedString>, name: &'static str, value: impl Serialize) {
+        let value = serde_json::to_value(value).expect("a plain value");
+        self.send(Command::Set { project, name, value });
     }
 
     pub fn send(&mut self, command: Command) {
