@@ -61,6 +61,8 @@
     "{folders} have no Git commits, so files there change right away.": "{folders} には Git のコミットがないため、ファイルが直接変更されます。",
     "Keep my folders as they are until I apply the result": "結果を反映するまで自分のフォルダを変えない",
     "Keep my folder as it is until I apply the result": "結果を反映するまで自分のフォルダを変えない",
+    "Keep my folders as they are until the work is done, then apply the result": "作業が終わるまで自分のフォルダを変えず、終わったら結果を反映",
+    "Keep my folder as it is until the work is done, then apply the result": "作業が終わるまで自分のフォルダを変えず、終わったら結果を反映",
     "Show me the plan before starting": "開始前に計画を見る",
     "What should the new skill teach?": "新しいスキルで何を教えますか?",
     "What should get done?": "何をしますか?",
@@ -328,6 +330,7 @@
     "Setting up: {command}": "準備中: {command}",
     "The setup command failed. The lead was told to look into it.": "準備コマンドが失敗しました。リードに調べるよう伝えました。",
     "Done, not in your folder yet": "完了、まだ自分のフォルダにありません",
+    "Not applied: you changed the same files": "同じファイルを変更したため未反映",
     "No project": "プロジェクトなし",
     "Recent": "最近",
     "Results": "結果",
@@ -443,6 +446,9 @@
     "On": "オン",
     "Off": "オフ",
     "New work defaults": "新しい作業の既定",
+    "Work in a worktree and leave my folder as it is": "自分のフォルダを変えず、ワークツリーで作業する",
+    "Let me check the result before it goes into my folder": "結果を確認してから自分のフォルダに反映する",
+    "When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.": "オフにすると、問題なく終わった作業はすぐに反映されます。同じファイルを変更していた場合は反映せずに知らせます。",
     "Each project and each request can choose otherwise": "プロジェクトごと、依頼ごとに変えられます"
   },
   "core": {

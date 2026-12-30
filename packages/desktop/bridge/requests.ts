@@ -383,14 +383,14 @@ export class Requests {
     }
   }
 
-  /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
-  async settle(id: string): Promise<void> {
+  /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 이번 차례가 끝난 뒤 처음이고 더 보낼 말이 없으면 true. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
+  async settle(id: string): Promise<boolean> {
     const resting = () => {
       const record = readLead(id);
       return record && ((record.base && !record.end) || (record.context && !record.context.end)) && !this.running(record) ? record : undefined;
     };
     const work = resting();
-    if (!work) return;
+    if (!work) return false;
     const env = await this.env;
     const others = listWorks(WORKS_MAX).flatMap((other) => (other.id === id ? [] : readLead(other.id, other)?.context ?? []));
     const [end, context] = await Promise.all([
@@ -400,6 +400,7 @@ export class Requests {
     // 읽는 동안 다시 시작했을 수 있다.
     const record = (end || context) && resting();
     if (record) saveLead({ ...record, ...(end ? { end } : {}), ...(context ? { context } : {}) });
+    return !!record && !!end && !record.end && !record.later?.length;
   }
 
   /** 따로 고친 것을 사용자의 폴더에 넣는다. 겹치는 곳이 있으면 아무것도 쓰지 않고 그 파일들을 알린다. */
@@ -564,7 +565,12 @@ export class Requests {
     const record = readLead(id);
     if (!record?.process || !alive(record.process)) return;
     // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
-    process.kill(-record.process.pid, "SIGTERM");
+    try {
+      process.kill(-record.process.pid, "SIGTERM");
+    } catch (error) {
+      // 그사이 끝났다. macOS는 끝났지만 아직 거두지 않은 그룹에 EPERM을 낸다.
+      if (!["ESRCH", "EPERM"].includes((error as NodeJS.ErrnoException).code!)) throw error;
+    }
   }
 
   private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {

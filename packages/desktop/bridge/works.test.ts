@@ -137,6 +137,9 @@ describe("groupsOf", () => {
     const board = { runs: [run("@a", { cwd: tree.path, state: "done" })], projects: [project("가게", ["/dev/shop"])] };
     expect(groups({ ...board, leads: [own] })).toMatchObject([{ title: "가게", works: [{ detail: "Done, not in your folder yet", place: "" }] }]);
     expect(groups({ ...board, leads: [{ ...own, trees: [{ ...tree, synced: "t2", at: 1 }] }] })).toMatchObject([{ works: [{ detail: "붙였습니다." }] }]);
+    // 반영하려다 겹쳤으면 목록도 알림도 그렇게 말한다.
+    const why = "Not applied: you changed the same files";
+    expect(groups({ ...board, leads: [own], clashed: () => true })).toMatchObject([{ works: [{ detail: why, call: { says: why } }] }]);
   });
 
   it("keeps a past run apart from the graph's current one", () => {

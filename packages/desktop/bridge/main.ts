@@ -13,10 +13,11 @@ import { follow, MapState } from "../../ui/app/bridge.js";
 import { base, type Controls, oneLine, phaseIn, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { physical, projectRoot, Store, type MapData } from "@mshr/core";
-import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, openContext, placeIn, placesOf, projectsOf, removeFile, saveProject, saveWork, workDir, workGraph, workIdOf, type Project, type Taken, type Work } from "@mshr/project";
+import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, openContext, placeIn, placesOf, projectsOf, readWork, removeFile, saveProject, saveWork, workDir, workGraph, workIdOf, type Project, type Taken, type Work } from "@mshr/project";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName, Model } from "./agents.js";
 import { handedOf, leftBy, swapFile, type Handed } from "./context.js";
+import { applyDone, Clashes } from "./auto-apply.js";
 import { byTask, changesOf, saidOf, sheetOf, type Changes, type Compared, type Remark, type Shown, type Sheet } from "./changes.js";
 import { treesOf, type Trees } from "./folders.js";
 import { kindOf } from "./kinds.js";
@@ -29,7 +30,7 @@ import { Records, type Viewed } from "./records.js";
 import { loginEnv, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { pageOf, sortOut, type Page } from "./results.js";
 import { keepResults } from "./save.js";
-import { adoptOldSettings, forgetProject, setSetting, settingsDesk, type SettingsDesk } from "./settings.js";
+import { adoptOldSettings, forgetProject, setSetting, settingsDesk, settingsHere, type SettingsDesk } from "./settings.js";
 import { Skills, tilde, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { doingNow, taskOf, type TaskNow } from "./task.js";
@@ -245,16 +246,14 @@ let shared = "null";
 /** 사용자가 보고 있는 결과와, 그것을 마지막으로 보낸 대로. */
 let seen: string | null = null;
 let paged = "";
-/** 넣으려 했더니 사용자도 고친 파일. 리드가 다시 돌면 지난 말이다. */
-let clash: { work: string; files: string[] } | undefined;
+const clashes = new Clashes();
 
 function paint() {
   const [lead, run] = [leadHere(), runHere()];
   const halt = lead && haltOf(lead, run, draftOf(lead));
-  if (lead?.state === "working") clash = undefined;
   const scene = sceneOf(map, controls, look, lead && {
     ...lead, halt, run: run?.state, draft: draftOf(lead),
-    where: whereIs(lead, contents), ready: over(lead) || halt === "stalled", clashes: clash?.work === lead.id ? clash.files : undefined,
+    where: whereIs(lead, contents), ready: over(lead) || halt === "stalled", clashes: clashes.of(lead),
   }, homeHere(), at.plan ? undefined : workOf(works, at)?.title);
   if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
   send({ scene });
@@ -517,12 +516,12 @@ async function take(lead: Lead, how: "apply" | "branch" | "combine") {
   const told = (note: string, ok = true) => send({ replied: { key: "", ok, closed: false, note } });
   try {
     const taken: (Taken & { branch?: string }) | undefined = await (how === "branch" ? requests.branch(lead.id, titleHere(lead)) : requests[how](lead.id));
-    clash = taken?.clashes.length && how !== "branch" ? { work: lead.id, files: taken.clashes } : undefined;
+    const clashed = clashes.note(lead.id, how === "branch" ? undefined : taken);
     if (!taken) told(say("Sent to the lead. You can apply the result when it is done."));
     else if (how === "branch") {
       if (taken.clashes.length) told(say("{file} builds on changes you have not committed. Commit them first, or apply this to your folder instead.", { file: taken.clashes[0]! }), false);
       else told(taken.files.length ? say("Made the branch {branch} with {files}.", { branch: taken.branch!, files: files(taken.files.length) }) : say("There is nothing new to put on a branch."));
-    } else if (clash) told("");
+    } else if (clashed) told("");
     else told(taken.files.length ? say("Applied {files} to your folder.", { files: files(taken.files.length) }) : say("Your folder already has all of this."));
   } catch (e) {
     told(failure(e), false);
@@ -531,9 +530,24 @@ async function take(lead: Lead, how: "apply" | "branch" | "combine") {
   paint();
 }
 
+/** 방금 끝난 일을, 설정에 따라 바로 반영한다. 반영하지 못했으면 사용자가 누를 때처럼 남는다. */
+async function finished(id: string): Promise<void> {
+  const work = readWork(id);
+  const [lead] = work ? requests.list([work]) : [];
+  if (!lead) return;
+  const told = (note: string, ok = true) => { if (leadHere()?.id === id) send({ replied: { key: "", ok, closed: false, note } }); };
+  try {
+    const { confirm } = settingsHere(homeOf(placeOfWork(lead), works, projects));
+    const taken = await applyDone(requests, lead, runOf(runs, placeOfWork(lead)), { confirm, draft: draftOf(lead) });
+    if (taken && !clashes.note(id, taken) && taken.files.length) told(say("Applied {files} to your folder.", { files: files(taken.files.length) }));
+  } catch (e) {
+    told(failure(e), false);
+  }
+}
+
 let listed = "";
 let desk: Desk | undefined;
-const board = () => ({ runs, leads, works, projects, wide, at: keyOf(at), now: Date.now(), draftOf });
+const board = () => ({ runs, leads, works, projects, wide, at: keyOf(at), now: Date.now(), draftOf, clashed: (lead: Lead) => !!clashes.of(lead) });
 /** 목록이 바뀌었으면 보낸다. */
 function post() {
   if (!desk) return;
@@ -554,7 +568,15 @@ async function list() {
   runs = read ?? runs;
   [works, projects] = [listWorks(WORKS_MAX), listProjects()];
   leads = requests.list(works);
-  for (const lead of leads) if (over(lead)) await requests.settle(lead.id);
+  let ended = false;
+  for (const lead of leads) if (over(lead) && await requests.settle(lead.id)) {
+    ended = true;
+    await finished(lead.id);
+  }
+  if (ended) {
+    works = listWorks(WORKS_MAX);
+    leads = requests.list(works);
+  }
   // 치운 worktree를 다시 만들면 일하는 자리가 바뀐다.
   const moved = works.find((work) => !work.graph && workGraph(work.id) === at.graph);
   if (moved && placeOfWork(moved).cwd !== at.cwd) open({ ...at, cwd: placeOfWork(moved).cwd });

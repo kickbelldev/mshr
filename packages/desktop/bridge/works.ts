@@ -138,13 +138,15 @@ export interface Board {
   now: number;
   /** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬 */
   draftOf?: (lead: Lead) => string | undefined;
+  /** 반영하려 했더니 사용자도 같은 파일을 고쳐서 하지 못한 일 */
+  clashed?: (lead: Lead) => boolean;
   /** 찾는 말. 있으면 치워 둔 것까지 맞는 일만 보인다. */
   find?: string;
 }
 
 const plainly = (text: string) => text.normalize("NFC").toLowerCase();
 
-export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf, find = "" }: Board): Group[] {
+export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf, clashed, find = "" }: Board): Group[] {
   const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -182,7 +184,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
     const entry: Entry = {
       key: keyOf(place), project: home?.id ?? "", title,
       // 끝났으면 리드의 보고가 마지막 작업의 결과보다 낫다.
-      detail: halt ? HALTED[halt].detail() : apart ? say("Done, not in your folder yet") : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
+      detail: halt ? HALTED[halt].detail() : apart ? (clashed?.(lead) ? say("Not applied: you changed the same files") : say("Done, not in your folder yet")) : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot,
       share: item.total ? item.done / item.total : undefined, when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
@@ -191,7 +193,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
       archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy", loose,
     };
     if (words.length && !words.every((word) => plainly([title, work?.text, entry.detail, ...(loose ? [] : folders)].join("\n")).includes(word))) continue;
-    if (!entry.archived) entry.call = callOf(item, halt, entry, lead);
+    if (!entry.archived) entry.call = callOf(item, halt, entry, apart && clashed?.(lead) ? { ...lead, said: entry.detail } : lead);
     if (waits && !entry.archived) you.push(entry);
     else homes.get(entry.project)!.push({ entry, ended: section !== "In progress" });
   }

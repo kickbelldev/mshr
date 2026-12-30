@@ -90,6 +90,15 @@ describe("Requests", () => {
     finish(2);
   });
 
+  it("stops a lead that has just ended without failing", async () => {
+    const id = await start();
+    finish(1);
+    // 이벤트 루프를 막아, 리드가 끝났지만 앱이 아직 거두지 않은 때를 만든다.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    expect(() => requests.stop(id)).not.toThrow();
+    await settled("done");
+  });
+
   it("runs the request as its own lead on its own graph, and reports how it ended", async () => {
     const id = await start();
     expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }] });
@@ -144,7 +153,7 @@ describe("Requests", () => {
   });
 
   describe("in a separate copy", () => {
-    let place: string, id: string;
+    let place: string, id: string, ended: boolean;
     const git = (at: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: at, encoding: "utf8" }).trim();
     const text = (at: string) => readFileSync(join(at, "a.txt"), "utf8");
     const prompt = (n: number) => (JSON.parse(readFileSync(join(place, `turn-${n}.json`), "utf8")) as { prompt: string }).prompt;
@@ -152,7 +161,7 @@ describe("Requests", () => {
       await vi.waitFor(() => prompt(n), 5000);
       writeFileSync(join(place, `go-${n}`), "");
       await settled("done");
-      await requests.settle(id);
+      ended = await requests.settle(id);
     };
     beforeEach(async () => {
       git(cwd, "init", "-q");
@@ -174,6 +183,8 @@ describe("Requests", () => {
       writeFileSync(join(place, "a.txt"), "1\n2\n3\n4\nwork\n");
       await ran(2);
       expect([whereIs(lead()), text(cwd)]).toEqual([{ at: "copy" }, "1\n2\n3\n4\n5\n"]);
+      // 끝난 것은 한 번만 알린다: 설정을 나중에 바꿔도 지난 일이 저절로 들어가지 않는다.
+      expect([ended, await requests.settle(id)]).toEqual([true, false]);
       expect(await requests.apply(id)).toMatchObject({ files: ["a.txt"], clashes: [] });
       expect([whereIs(lead()), text(cwd)]).toEqual([{ at: "folder" }, "1\n2\n3\n4\nwork\n"]);
 

@@ -61,6 +61,8 @@
     "{folders} have no Git commits, so files there change right away.": "{folders} haben keine Git-Commits, daher ändern sich Dateien dort sofort.",
     "Keep my folders as they are until I apply the result": "Meine Ordner unverändert lassen, bis ich das Ergebnis übernehme",
     "Keep my folder as it is until I apply the result": "Meinen Ordner unverändert lassen, bis ich das Ergebnis übernehme",
+    "Keep my folders as they are until the work is done, then apply the result": "Meine Ordner unverändert lassen, bis die Arbeit fertig ist, dann das Ergebnis übernehmen",
+    "Keep my folder as it is until the work is done, then apply the result": "Meinen Ordner unverändert lassen, bis die Arbeit fertig ist, dann das Ergebnis übernehmen",
     "Show me the plan before starting": "Mir den Plan vor dem Start zeigen",
     "What should the new skill teach?": "Was soll der neue Skill vermitteln?",
     "What should get done?": "Was soll erledigt werden?",
@@ -328,6 +330,7 @@
     "Setting up: {command}": "Vorbereitung: {command}",
     "The setup command failed. The lead was told to look into it.": "Der Vorbereitungsbefehl ist fehlgeschlagen. Der leitende Agent wurde gebeten, sich das anzusehen.",
     "Done, not in your folder yet": "Fertig, noch nicht in deinem Ordner",
+    "Not applied: you changed the same files": "Nicht übernommen: Du hast dieselben Dateien geändert",
     "No project": "Kein Projekt",
     "Recent": "Zuletzt",
     "Results": "Ergebnisse",
@@ -443,6 +446,9 @@
     "On": "An",
     "Off": "Aus",
     "New work defaults": "Neue Arbeit",
+    "Work in a worktree and leave my folder as it is": "In einem Worktree arbeiten und meinen Ordner unverändert lassen",
+    "Let me check the result before it goes into my folder": "Mich das Ergebnis prüfen lassen, bevor es in meinen Ordner kommt",
+    "When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.": "Wenn das aus ist, wird gut abgeschlossene Arbeit sofort übernommen. Hast du dieselben Dateien geändert, wird nichts übernommen und du wirst informiert.",
     "Each project and each request can choose otherwise": "Jedes Projekt und jede Anfrage kann davon abweichen"
   },
   "core": {

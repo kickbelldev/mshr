@@ -61,6 +61,8 @@
     "{folders} have no Git commits, so files there change right away.": "{folders} 没有 Git 提交，所以其中的文件会直接更改。",
     "Keep my folders as they are until I apply the result": "在我应用结果之前，保持我的文件夹不变",
     "Keep my folder as it is until I apply the result": "在我应用结果之前，保持我的文件夹不变",
+    "Keep my folders as they are until the work is done, then apply the result": "工作完成前保持我的文件夹不变，完成后直接应用结果",
+    "Keep my folder as it is until the work is done, then apply the result": "工作完成前保持我的文件夹不变，完成后直接应用结果",
     "Show me the plan before starting": "开始前先给我看计划",
     "What should the new skill teach?": "新技能要教什么？",
     "What should get done?": "要完成什么？",
@@ -328,6 +330,7 @@
     "Setting up: {command}": "正在准备：{command}",
     "The setup command failed. The lead was told to look into it.": "准备命令失败了。已告诉主导智能体去查看。",
     "Done, not in your folder yet": "已完成，还不在你的文件夹中",
+    "Not applied: you changed the same files": "未应用：你更改了相同的文件",
     "No project": "没有项目",
     "Recent": "最近",
     "Results": "结果",
@@ -443,6 +446,9 @@
     "On": "开",
     "Off": "关",
     "New work defaults": "新工作默认设置",
+    "Work in a worktree and leave my folder as it is": "在工作树中工作，保持我的文件夹不变",
+    "Let me check the result before it goes into my folder": "由我确认结果后再应用到我的文件夹",
+    "When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.": "关闭后，顺利完成的工作会直接应用。如果你更改了相同的文件，则不会应用，并会通知你。",
     "Each project and each request can choose otherwise": "每个项目和每次请求都可以另选"
   },
   "core": {

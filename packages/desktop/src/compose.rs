@@ -409,7 +409,12 @@ impl Desk {
             .text_color(theme.muted)
             .when(!teaching, |this| {
                 this.when(!copied.is_empty(), |this| {
-                    this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |this| {
+                    this.child(option("apart", apart, match (self.settings().confirm, copied.len() > 1) {
+                        (true, true) => say!("Keep my folders as they are until I apply the result"),
+                        (true, false) => say!("Keep my folder as it is until I apply the result"),
+                        (false, true) => say!("Keep my folders as they are until the work is done, then apply the result"),
+                        (false, false) => say!("Keep my folder as it is until the work is done, then apply the result"),
+                    }, |this| {
                         let on = !this.apart();
                         this.composer.apart = Some(on);
                     }))
