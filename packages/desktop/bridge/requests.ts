@@ -564,7 +564,12 @@ export class Requests {
     const record = readLead(id);
     if (!record?.process || !alive(record.process)) return;
     // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
-    process.kill(-record.process.pid, "SIGTERM");
+    try {
+      process.kill(-record.process.pid, "SIGTERM");
+    } catch (error) {
+      // 그사이 끝났다. macOS는 끝났지만 아직 거두지 않은 그룹에 EPERM을 낸다.
+      if (!["ESRCH", "EPERM"].includes((error as NodeJS.ErrnoException).code!)) throw error;
+    }
   }
 
   private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {

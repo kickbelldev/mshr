@@ -90,6 +90,15 @@ describe("Requests", () => {
     finish(2);
   });
 
+  it("stops a lead that has just ended without failing", async () => {
+    const id = await start();
+    finish(1);
+    // 이벤트 루프를 막아, 리드가 끝났지만 앱이 아직 거두지 않은 때를 만든다.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    expect(() => requests.stop(id)).not.toThrow();
+    await settled("done");
+  });
+
   it("runs the request as its own lead on its own graph, and reports how it ended", async () => {
     const id = await start();
     expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }] });
