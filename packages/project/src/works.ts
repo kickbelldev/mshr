@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 
-import { replaceFile } from "@mshr/core";
+import { physical, replaceFile } from "@mshr/core";
 import { stateHome } from "./state-home.js";
 
 /**
@@ -81,6 +81,15 @@ export function workDir(id: string): string {
   if (!ID.test(id)) throw new Error(`invalid work id "${id}"`);
   return join(home(), id);
 }
+
+/** 폴더 없이 맡긴 일의 결과를 두는 곳. 작업의 폴더 안에 있어, 작업을 지우면 함께 사라진다. */
+const RESULTS = "results";
+export const resultsOf = (id: string): string => join(workDir(id), RESULTS);
+/** 폴더 없이 맡긴 일인가. */
+export const isLoose = ({ id, folders }: Pick<Work, "id" | "folders">): boolean => folders.length === 1 && basename(folders[0]!) === RESULTS && dirname(folders[0]!) === physical(workDir(id));
+
+/** 작업의 지도가 있는 자리. */
+export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work.graph ? { cwd: work.graph.root, graph: work.graph.name } : { cwd: placesOf(work)[0]!, graph: workGraph(work.id) });
 
 export function readWork(id: string): Work | undefined {
   if (!ID.test(id)) return undefined;

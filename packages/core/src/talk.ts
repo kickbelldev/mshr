@@ -2,7 +2,8 @@ import { Refusal, transition } from "./assign.js";
 import { mshCommand } from "./commands.js";
 import type { QuestionDetail, ReplyVia } from "./events.js";
 import { detailOf, isWorker, type Message } from "./message-log.js";
-import { activeToken, deriveState, isTerminal, type GraphState } from "./state.js";
+import { deriveState, type GraphState } from "./state.js";
+import { activeToken, isTerminal } from "./node-state.js";
 import type { Store } from "./store.js";
 
 /**

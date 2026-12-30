@@ -2,7 +2,8 @@ import { descendants } from "./graph.js";
 import { assertPlan } from "./plan.js";
 import { mshCommand } from "./commands.js";
 import type { Event } from "./events.js";
-import { activeToken, deriveState, type GraphState, type NodeState } from "./state.js";
+import { deriveState, type GraphState } from "./state.js";
+import { activeToken, type NodeState } from "./node-state.js";
 import type { Store } from "./store.js";
 import type { ApplyPlan } from "./worktree.js";
 

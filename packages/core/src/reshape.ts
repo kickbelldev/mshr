@@ -1,13 +1,14 @@
 import { budgetUse, overBudget } from "./budget.js";
 import { cacheLookup } from "./cache-reuse.js";
 import type { TimedEvent } from "./events.js";
-import { ancestors, isDynamicEach } from "./graph.js";
+import { isDynamicEach } from "./graph.js";
 import { sha256 } from "./hash.js";
-import { applyPatch, PatchError } from "./patch.js";
+import { planOps, unappliedPlanHash } from "./planner.js";
 import { resolveNodeRunner } from "./runners.js";
-import { isDepSatisfied, isOk, launchable, type GraphState } from "./state.js";
+import { launchable, type GraphState } from "./state.js";
+import { isDepSatisfied, isOk } from "./node-state.js";
 import type { Store } from "./store.js";
-import type { Condition, GraphSpec, PatchOp } from "./types.js";
+import type { Condition, PatchOp } from "./types.js";
 
 // 실행 중에 그래프 모양을 다시 짜는 일: 앞 노드의 결과로 템플릿을 펼치고(each.from), 계획 노드의 수정안을 적용하고,
 // 조건(when)으로 노드를 건너뛴다. 엔진의 워커 루프가 부른다.
@@ -69,40 +70,6 @@ export function skipReason(state: GraphState, id: string): string | null {
     return "everything it waits for was skipped";
   }
   return whenSkipReason(state, id);
-}
-
-/** 계획 노드가 쓸 수 있는 연산. */
-const PLAN_OPS = new Set(["add", "replace", "remove", "rewire"]);
-
-/**
- * 계획 노드의 결과를 적용할 수정 연산으로 바꾼다. 결과는 { ops: [...] } 또는 연산 목록.
- * 자기와 자기 위쪽 노드는 못 바꾼다. 이미 있는 노드의 add는 replace로 바꾼다 (계획 노드를 다시 돌려도 되게).
- */
-export function planOps(graph: GraphSpec, id: string, result: unknown): { ops?: PatchOp[]; error?: string } {
-  const list = Array.isArray(result) ? result : (result as { ops?: unknown } | null)?.ops;
-  if (!Array.isArray(list)) return { error: 'a planner result must be { "ops": [ ... ] } (msh patch operations)' };
-  const locked = new Set([id, ...ancestors(graph, id)]);
-  const ops: PatchOp[] = [];
-  for (const raw of list as PatchOp[]) {
-    if (!raw || typeof raw !== "object" || !PLAN_OPS.has(raw.op)) return { error: `a planner may only add, replace, remove or rewire nodes: ${JSON.stringify(raw)}` };
-    const target = (raw as { id?: string }).id;
-    if (!target) return { error: `operation without an id: ${JSON.stringify(raw)}` };
-    if (locked.has(target)) return { error: `a planner cannot change itself or the nodes before it (${target})` };
-    ops.push(raw.op === "add" && target in graph.nodes ? { op: "replace", id: target, node: raw.node } : raw);
-  }
-  try {
-    applyPatch(graph, ops);
-  } catch (e) {
-    if (e instanceof PatchError) return { error: `the planned graph is not valid: ${e.message}` };
-    throw e;
-  }
-  return { ops };
-}
-
-/** 이미 반영한 수정안은 현재 그래프에 두 번 적용하지 않는다 (예: 노드 삭제). */
-export function unappliedPlanHash(graph: GraphSpec, id: string, result: unknown): string | null {
-  const hash = sha256(JSON.stringify(result));
-  return graph.planned?.[id] === hash ? null : hash;
 }
 
 export interface Reshape {

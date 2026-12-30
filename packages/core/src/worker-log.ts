@@ -1,5 +1,5 @@
 import type { TimedEvent } from "./events.js";
-import type { NodeState } from "./state.js";
+import type { NodeState } from "./node-state.js";
 import type { GraphSpec } from "./types.js";
 
 /**

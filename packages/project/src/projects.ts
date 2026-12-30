@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { physical, projectRoot, replaceFile } from "@mshr/core";
 import { dropEmptyContext, openContext } from "./context.js";
 import { stateHome } from "./state-home.js";
-import { listWorks, placesOf, readWork, workIdOf, type Work } from "./works.js";
+import { isLoose, listWorks, placesOf, readWork, workIdOf, type Work } from "./works.js";
 
 /**
  * 사용자가 이름을 붙이고 저장소와 폴더를 여러 개 등록해 둔 것. <상태 폴더>/projects/<id>/project.json 하나가 프로젝트 하나다.
@@ -117,18 +117,33 @@ export function projectsOf(path: string, projects: Project[] = listProjects()): 
 }
 
 /**
- * 그래프가 어느 작업의 지도이고, 그 작업이 속한 프로젝트가 정해져 있으면 그 id. 저장소의 .mshr/에 있는 지도도 가리키는 작업이 있을 수 있다.
- * 정해 둔 것이 없으면 undefined: 일하는 폴더로 프로젝트를 찾는다(projectsOf).
+ * 일이 어느 프로젝트의 것인지 정하는 하나뿐인 규칙. 화면의 목록, 에이전트에게 여는 컨텍스트, msh가 모두 이것으로 묻는다.
+ * 작업에 적힌 프로젝트가 먼저다. 적힌 것이 없거나 그 프로젝트가 지워졌으면, 사용자가 맡긴 폴더를 등록한 첫 프로젝트다.
+ * worktree에서 고치는 일도 맡긴 폴더로 찾는다. 폴더 없이 맡긴 일의 폴더는 앱이 만든 것이라 찾는 데 쓰지 않는다.
+ * at: 작업, 또는 가리키는 작업이 없는 그래프가 사는 폴더. 여러 일에 물을 때 같은 폴더는 한 번만 찾는다.
  */
-export function projectOfGraph(root: string, graph: string | undefined): string | undefined {
-  const id = workIdOf(graph);
-  if (id) return readWork(id)?.project;
-  const at = physical(root);
-  return listWorks().find((work) => work.graph && work.graph.name === (graph ?? "") && physical(work.graph.root) === at)?.project;
+export function projectFinder(projects: Project[] = listProjects()): (at: Work | string) => Project | undefined {
+  const known = new Map<string, Project | undefined>();
+  const near = (path: string) => {
+    if (!known.has(path)) known.set(path, projectsOf(path, projects)[0]);
+    return known.get(path);
+  };
+  return (at) => {
+    if (typeof at === "string") return near(at);
+    return projects.find(({ id }) => id === at.project) ?? (isLoose(at) ? undefined : near(at.folders[0]!));
+  };
 }
 
-/** 그래프의 일이 속한 프로젝트. 작업에 정해 둔 것이 먼저이고, 없으면 일하는 폴더를 등록한 첫 프로젝트다. */
-export function projectHere(root: string, graph: string | undefined): Project | undefined {
-  const id = projectOfGraph(root, graph);
-  return (id && ID.test(id) ? read(id) : undefined) ?? projectsOf(root)[0];
+/** 이 그래프를 지도로 쓰는 작업. 저장소의 .mshr/에 있는 지도도 가리키는 작업이 있을 수 있다. */
+function workOfGraph(root: string, graph: string | undefined): Work | undefined {
+  const id = workIdOf(graph);
+  if (id) return readWork(id);
+  const at = physical(root);
+  return listWorks().find((work) => work.graph && work.graph.name === (graph ?? "") && physical(work.graph.root) === at);
 }
+
+/** 그래프의 작업에 적어 둔 프로젝트의 id. 적어 둔 것이 없으면 undefined: 일하는 폴더로 프로젝트를 찾는다(projectsOf). */
+export const projectOfGraph = (root: string, graph: string | undefined): string | undefined => workOfGraph(root, graph)?.project;
+
+/** 그래프의 일이 속한 프로젝트. */
+export const projectHere = (root: string, graph: string | undefined): Project | undefined => projectFinder()(workOfGraph(root, graph) ?? root);

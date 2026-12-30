@@ -1,5 +1,5 @@
 import type { QuestionDetail, ReplyVia, TimedEvent } from "./events.js";
-import { activeToken, type NodeState } from "./state.js";
+import { activeToken, type NodeState } from "./node-state.js";
 
 /**
  * 에이전트끼리 주고받은 말의 상태. 이벤트(message, answer, defer, hand-back, seen)를 재생해 만든다. 보내고 읽는 규칙은 talk.ts.
