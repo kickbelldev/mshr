@@ -18,13 +18,13 @@ import { resultSpec } from "./result-spec.js";
 import { buildPrompt, DEFAULT_RUNNER_MAX, launchOf, resolveNodeRunner } from "./runners.js";
 import { upper } from "./upper.js";
 import { handedSkillsDir, handOutSkills, type TaskSkill } from "./skills.js";
-import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
+import { deriveState, launchable, upstreamOf, type GraphState } from "./state.js";
+import { isCurrentRun } from "./node-state.js";
 import type { Store } from "./store.js";
 import { briefing } from "./talk.js";
 import type { NodeSpec } from "./types.js";
 import { ensureWorktree, isolationOf, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
 
-export { readResult, resultFile, writeUpstream } from "./exec.js";
 export { readTailForAgent, summarize, summarizeFile } from "./summarize.js";
 
 export interface WorkerOptions {

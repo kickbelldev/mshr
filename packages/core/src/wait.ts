@@ -8,10 +8,12 @@ import { writeCursor } from "./cursor.js";
 import { leadMessages } from "./talk.js";
 import { type TimedEvent } from "./events.js";
 import { workerStatus } from "./worker-file.js";
-import { membersActive, orgSignals, signalKey, type Signal, type TouchedRecord } from "./members.js";
+import { membersActive, orgSignals, signalKey, type Signal } from "./members.js";
+import type { TouchedRecord } from "./boundary.js";
 import { loadMembers } from "./session.js";
 import { hasPendingReshape, hasPendingWork } from "./reshape.js";
-import { deriveState, isOk, isRequiredFailure, type GraphState } from "./state.js";
+import { deriveState, type GraphState } from "./state.js";
+import { isOk, isRequiredFailure } from "./node-state.js";
 import type { Store } from "./store.js";
 import { userReplies } from "./user-reply.js";
 

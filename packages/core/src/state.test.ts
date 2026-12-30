@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Event, TimedEvent } from "./events.js";
-import { deriveState, isDepSatisfied, isRequiredFailure, launchable } from "./state.js";
+import { deriveState, launchable } from "./state.js";
+import { isDepSatisfied, isRequiredFailure } from "./node-state.js";
 import type { GraphSpec } from "./types.js";
 
 const graph: GraphSpec = { nodes: { a: { run: "true" }, b: { agent: "do b", needs: ["a"] } } };

@@ -7,7 +7,8 @@ export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from 
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
 export type { Event, FinishStatus, QuestionDetail, TimedEvent } from "./events.js";
 export { assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
-export { activeToken, deriveState, depOutputs, hasCurrentLog, hasStarted, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, launchable, publicNodeState, type GraphState, type NodeState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
+export { deriveState, depOutputs, hasCurrentLog, hasStarted, launchable, type GraphState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
+export { activeToken, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, publicNodeState, type NodeState } from "./node-state.js";
 export { replaceFile } from "./atomic-file.js";
 export { EventReader } from "./journal.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
@@ -46,7 +47,6 @@ export {
   attentionLine,
   bootPrompt,
   describeSignal,
-  detectTouched,
   membersActive,
   memberWork,
   memberStatus,
@@ -56,8 +56,8 @@ export {
   signalKey,
   type ReconcileResult,
   type Signal,
-  type TouchedRecord,
 } from "./members.js";
+export { detectTouched, type TouchedRecord } from "./boundary.js";
 export {
   checkHire,
   canMove,
@@ -100,7 +100,8 @@ export { missingSkills, skillLines, type SkillUser, type TaskSkill } from "./ski
 export { setUpperLayer, type GraphPlace, type SharedFolder, type UpperLayer } from "./upper.js";
 export { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, skillFiles, skillText, type SkillContents } from "./skill-files.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
-export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
+export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, valueAt } from "./reshape.js";
+export { planOps } from "./planner.js";
 export { listed, outside, readFileIn, runGit, topOf, treeOf } from "./git-tree.js";
 // 멤버와 헤드리스 실행의 worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (session.ts, engine.ts). 작업의 worktree는 @mshr/project가 맡는다.
 export {

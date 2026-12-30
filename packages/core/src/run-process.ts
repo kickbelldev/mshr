@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { replaceFile } from "./atomic-file.js";
 import { pidAlive } from "./dir-lock.js";
-import { deriveState, isCurrentRun } from "./state.js";
+import { deriveState } from "./state.js";
+import { isCurrentRun } from "./node-state.js";
 import type { Store } from "./store.js";
 import { matchProcess, readableStart, type ProcessMark } from "./worker-owner.js";
 

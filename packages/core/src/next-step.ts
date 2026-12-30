@@ -2,7 +2,8 @@ import { claimContinuing, readyLeadNodes, type ClaimedClientTask } from "./clien
 import { descendants } from "./graph.js";
 import { awaitsAnswer } from "./message-log.js";
 import { routeOf } from "./runners.js";
-import { deriveState, isDepSatisfied, type GraphState } from "./state.js";
+import { deriveState, type GraphState } from "./state.js";
+import { isDepSatisfied } from "./node-state.js";
 import type { Store } from "./store.js";
 import { isLooking, modelOf, type ClientWorker } from "./worker-log.js";
 

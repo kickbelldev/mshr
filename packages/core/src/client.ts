@@ -4,7 +4,7 @@ import { claimNext, type AgentTask } from "./agent.js";
 import { transition } from "./assign.js";
 import { finishCommands, mshCommand, talkCommands } from "./commands.js";
 import { awaitsAnswer } from "./message-log.js";
-import { resultFile, writeUpstream } from "./engine.js";
+import { resultFile, writeUpstream } from "./exec.js";
 import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
 import type { PluginSetup } from "./plugin-setup.js";

@@ -1,5 +1,5 @@
 import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
-import { planOps, unappliedPlanHash } from "./reshape.js";
+import { planOps, unappliedPlanHash } from "./planner.js";
 import { resultSpec } from "./result-spec.js";
 import { resolveNodeRunner, type ResolvedRunner } from "./runners.js";
 import { depOutputs, type GraphState } from "./state.js";

@@ -11,7 +11,8 @@ import { runWorker } from "./engine.js";
 import { applyEdits } from "./graph-edits.js";
 import { describeSignal } from "./members.js";
 import { runnerModelEnv } from "./model.js";
-import { deriveState, holderOf } from "./state.js";
+import { deriveState } from "./state.js";
+import { holderOf } from "./node-state.js";
 import { Store } from "./store.js";
 import { pollWait } from "./wait.js";
 
