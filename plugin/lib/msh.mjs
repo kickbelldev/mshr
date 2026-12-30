@@ -9412,7 +9412,7 @@ function launchOf({ command }, away) {
   }
   if (command === PRESET_RUNNERS.codex.command) {
     const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
-    return { command: away ? safe.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
+    return { command: away ? safe.replace("--sandbox", "--skip-git-repo-check --sandbox").replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
   }
   return { command, steps: false };
 }
