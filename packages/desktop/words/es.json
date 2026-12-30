@@ -6,16 +6,12 @@
     "Say what to change.": "Di qué hay que cambiar.",
     "Go to the question": "Ir a la pregunta",
     "Stop the lead agent": "Detener al agente líder",
-
     "Applying…": "Aplicando…",
     "Apply to my folder": "Aplicar a mi carpeta",
     "Let the lead combine them": "Que el líder los combine",
-
     "could not start Node.js": "no se pudo iniciar Node.js",
     "Node.js 24 or newer was not found. Install it, or set MSHR_NODE to its path.": "No se encontró Node.js 24 o posterior. Instálalo o indica su ruta en MSHR_NODE.",
-
     "Between agents": "Entre agentes",
-
     "{at} of {n} changes": "Cambio {at} de {n}",
     "{n} change": "{n} cambio",
     "{n} changes": "{n} cambios",
@@ -27,7 +23,6 @@
     "also changed by {names}": "también lo cambió: {names}",
     "Previous change (Shift F7)": "Cambio anterior (Shift F7)",
     "Next change (F7)": "Cambio siguiente (F7)",
-
     "Describe the work. Say what it should do and how you will know it is done.": "Describe el trabajo. Di qué debe hacer y cómo sabrás que está terminado.",
     "Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.": "Di para qué tipo de trabajo es y en qué suelen fallar los agentes. Por ejemplo: cómo escribimos las notas de versión.",
     "This project has no folder to work in. Add one to it first.": "Este proyecto no tiene ninguna carpeta donde trabajar. Añade una primero.",
@@ -75,12 +70,10 @@
     "New project…": "Nuevo proyecto…",
     "The lead agent gives each one only to the steps it helps.": "El agente líder da cada una solo a las tareas en las que ayuda.",
     "See all skills…": "Ver todas las habilidades…",
-
     "Reading the file…": "Leyendo el archivo…",
     "{n} unchanged lines": "{n} líneas sin cambios",
     "was {name}": "antes {name}",
     "Show in the folder": "Mostrar en la carpeta",
-
     "Ask for a change, or add something": "Pide un cambio o añade algo",
     "Read the whole chat": "Leer todo el chat",
     "Take over": "Tomar el control",
@@ -97,7 +90,6 @@
     "Say what to change in the plan": "Di qué cambiar en el plan",
     "Talk about the whole work instead": "Hablar de todo el trabajo",
     "Sent when this turn ends": "Se envía cuando termine este turno",
-
     "Quit mshr": "Salir de mshr",
     "File": "Archivo",
     "New Request": "Nuevo trabajo",
@@ -123,15 +115,12 @@
     "Window": "Ventana",
     "Help": "Ayuda",
     "Third-Party Notices": "Avisos de terceros",
-
     "What should change here?": "¿Qué hay que cambiar aquí?",
     "{n} note": "{n} nota",
     "{n} notes": "{n} notas",
     "Remove the notes": "Quitar las notas",
     "Remove this note": "Quitar esta nota",
-
     "Name": "Nombre",
-    "Add a repository or folder first.": "Añade primero un repositorio o una carpeta.",
     "Add": "Añadir",
     "Work starts here": "El trabajo empieza aquí",
     "Take this folder out": "Quitar esta carpeta",
@@ -147,12 +136,9 @@
     "Only the project goes away. Its folders and work stay.": "Solo desaparece el proyecto. Sus carpetas y trabajos se conservan.",
     "The project goes away, and agents can no longer use its skill. Its folders and work stay.": "El proyecto desaparece y los agentes ya no pueden usar su habilidad. Sus carpetas y trabajos se conservan.",
     "The project goes away, and agents can no longer use its {n} skills. Its folders and work stay.": "El proyecto desaparece y los agentes ya no pueden usar sus {n} habilidades. Sus carpetas y trabajos se conservan.",
-    "Edit project": "Editar proyecto",
     "Leave it empty to call it {name}.": "Déjalo vacío para llamarlo {name}.",
     "Repositories and folders": "Repositorios y carpetas",
-    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "Un mismo trabajo puede cambiar todas. El comando de preparación se ejecuta en cada copia nueva de su carpeta, antes de que empiece el agente.",
     "Setup command, such as pnpm install": "Comando de preparación, como pnpm install",
-
     "Find a skill": "Buscar una habilidad",
     "Use when writing release notes for this app": "Usar al escribir las notas de versión de esta app",
     "What an agent should do, and what it would otherwise get wrong": "Qué debe hacer un agente y en qué fallaría si no se lo dices",
@@ -178,9 +164,7 @@
     "Gather {n} skill": "Reunir {n} habilidad",
     "Gather {n} skills": "Reunir {n} habilidades",
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "Aún no se ha movido nada. No se borra nada: las copias sustituidas van a una carpeta de copias de seguridad.",
-
     "No plan yet": "Aún no hay plan",
-
     "Copy the log": "Copiar el registro",
     "You asked the lead about this.": "Ya se lo pediste al líder.",
     "Ask the lead to fix it": "Pedir al líder que lo arregle",
@@ -188,7 +172,6 @@
     "{n} file": "{n} archivo",
     "{n} files": "{n} archivos",
     "Changed files": "Archivos cambiados",
-
     "New": "Nuevo",
     "{n} to read": "{n} por leer",
     "New request in this project": "Nuevo trabajo en este proyecto",
@@ -211,7 +194,6 @@
     "Moved to {project}. It works in {folders}, not in the project yet.": "Movido a {project}. Trabaja en {folders}, que aún no está en el proyecto.",
     "Add to {project}": "Añadir a {project}",
     "Not now": "Ahora no",
-
     "This file could not be read.": "No se pudo leer este archivo.",
     "This is not a text file, so its changes cannot be shown.": "No es un archivo de texto, así que no se pueden mostrar sus cambios.",
     "This file is very long. Only the beginning is shown.": "Este archivo es muy largo. Solo se muestra el principio.",
@@ -219,7 +201,6 @@
     "Only the file's permissions changed.": "Solo cambiaron los permisos del archivo.",
     "The file is empty.": "El archivo está vacío.",
     "(before the change)": "(antes del cambio)",
-
     "msh mcp stopped (exit {code})": "msh mcp se detuvo (código de salida {code})",
     "msh did not answer": "msh no respondió",
     "The lead will get this when its turn ends.": "El líder lo recibirá cuando termine su turno.",
@@ -235,13 +216,11 @@
     "The task {task} failed. Find out why, fix it, then run it again.": "La tarea {task} falló. Averigua por qué, arréglala y vuelve a ejecutarla.",
     "Run the task {task} again as it is.": "Vuelve a ejecutar la tarea {task} tal como está.",
     "Nothing was sent: this was already answered.": "No se envió nada: ya estaba respondido.",
-
     "These skills are no longer here: {names}. Choose again.": "Estas habilidades ya no están: {names}. Elige de nuevo.",
     "Everything is already in your folder.": "Todo está ya en tu carpeta.",
     "The agents are working on this again. Try once they are done.": "Los agentes están trabajando en esto otra vez. Inténtalo cuando terminen.",
     "{folder} is no longer a Git repository.": "{folder} ya no es un repositorio de Git.",
     "Could not start {agent}: {why}": "No se pudo iniciar {agent}: {why}",
-
     "needs you": "te necesita",
     "Running outside this app: {tasks}": "En curso fuera de esta app: {tasks}",
     "Terminal": "Terminal",
@@ -289,7 +268,6 @@
     "Before this": "Antes de esta",
     "After this": "Después de esta",
     "Added by edit {n}": "Añadida en la edición {n}",
-
     "{names} and {n} more": "{names} y {n} más",
     " and ": " y",
     "({n} more characters are not shown here)": "({n} caracteres más no se muestran aquí)",
@@ -324,7 +302,6 @@
     "What was replaced is in {folder}": "Lo sustituido está en {folder}",
     "That place is no longer there. Choose again.": "Ese lugar ya no existe. Elige de nuevo.",
     "Read it first.": "Léela primero.",
-
     "Output": "Salida",
     "This agent only reports when it finishes.": "Este agente solo informa cuando termina.",
     "Nothing printed yet.": "Aún no hay salida.",
@@ -360,7 +337,6 @@
     "Used": "Usó",
     "Could not use": "No pudo usar",
     "{verb} {what}": "{verb}: {what}",
-
     "Look over the plan, then start it": "Revisa el plan y empieza",
     "Read the new skill, then save it": "Lee la nueva habilidad y guárdala",
     "The lead agent stopped before finishing": "El agente líder se detuvo antes de terminar",
@@ -372,7 +348,6 @@
     "Done, not in your folder yet": "Listo, aún no está en tu carpeta",
     "No project": "Sin proyecto",
     "Recent": "Recientes",
-
     "Results": "Resultados",
     "Newly made": "Nuevo",
     "Changed": "Modificado",
@@ -392,7 +367,6 @@
     "See this in the results": "Ver esto en los resultados",
     "This file is no longer there.": "Este archivo ya no está.",
     "This picture could not be shown here.": "Esta imagen no se puede mostrar aquí.",
-
     "No folder": "Sin carpeta",
     "Choose where": "Elegir dónde",
     "For research, writing and making documents": "Para investigar, escribir y preparar documentos",
@@ -407,7 +381,46 @@
     "Saved to {place}.": "Guardado en {place}.",
     "There is nothing to save yet.": "Todavía no hay nada que guardar.",
     "This folder is no longer there.": "Esta carpeta ya no está.",
-    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "Se borrarán el mapa, el chat y los archivos creados. Guarda antes los que quieras conservar. No se puede deshacer."
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "Se borrarán el mapa, el chat y los archivos creados. Guarda antes los que quieras conservar. No se puede deshacer.",
+    "Look through this project and write AGENTS.md in its shared folder: what the project is, what every agent must keep to, and where to look things up. Keep it short, and leave out what you are not sure of.": "Revisa este proyecto y escribe AGENTS.md en su carpeta compartida: qué es el proyecto, qué debe respetar cada agente y dónde consultar las cosas. Que sea breve, y deja fuera lo que no tengas claro.",
+    "Save or cancel what you wrote here first.": "Guarda o cancela primero lo que escribiste aquí.",
+    "What should agents know next time? Type [[ to link to another file.": "¿Qué deben saber los agentes la próxima vez? Escribe [[ para enlazar otro archivo.",
+    "No folders": "Sin carpetas",
+    "1 folder": "1 carpeta",
+    "{n} folders": "{n} carpetas",
+    "1 piece of work": "1 trabajo",
+    "{n} pieces of work": "{n} trabajos",
+    "Project settings": "Ajustes del proyecto",
+    "New work": "Nuevo trabajo",
+    "Context": "Contexto",
+    "Search in the files": "Buscar en los archivos",
+    "New note": "Nueva nota",
+    "No matching files": "Ningún archivo coincide",
+    "Delete the file “{name}”?": "¿Eliminar el archivo «{name}»?",
+    "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "Los agentes ya no lo encontrarán y los enlaces a él no llevarán a ninguna parte. No se puede deshacer.",
+    "Every agent reads this when it starts": "Todos los agentes lo leen al empezar",
+    "Changed in {work}, {when}": "Cambiado en {work}, {when}",
+    "Changed {when}": "Cambiado {when}",
+    "The link in 1 file changes to the new name too": "El enlace de 1 archivo también cambiará al nuevo nombre",
+    "The links in {n} files change to the new name too": "Los enlaces de {n} archivos también cambiarán al nuevo nombre",
+    "New note “{name}”": "Nueva nota «{name}»",
+    "1 file links here": "1 archivo enlaza aquí",
+    "{n} files link here": "{n} archivos enlazan aquí",
+    "Ask for a draft": "Pedir un borrador",
+    "Write down what this project is and what every agent must keep to.": "Anota qué es este proyecto y qué debe respetar cada agente.",
+    "Drop files here for the agents to read": "Suelta aquí los archivos que deban leer los agentes",
+    "Put this change back": "Volver a aplicar este cambio",
+    "Undo this change": "Deshacer este cambio",
+    "Changed in the context": "Cambios en el contexto",
+    "Give it a name, or add a folder.": "Ponle un nombre o añade una carpeta.",
+    "One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new copy of its folder, before the agent starts.": "Un mismo trabajo puede cambiar todas, y puedes dejarlo vacío para investigar o escribir. El comando de preparación se ejecuta en cada copia nueva de su carpeta, antes de que empiece el agente.",
+    "{name} changed again after this work, so it was left as it is.": "{name} volvió a cambiar después de este trabajo, así que se dejó como está.",
+    "Added to {project}.": "Añadido a {project}.",
+    "A name cannot start with a dot or have any of these: {signs}": "El nombre no puede empezar por un punto ni contener: {signs}",
+    "Give the note a name first.": "Ponle primero un nombre a la nota.",
+    "There is already a file named {name}.": "Ya hay un archivo llamado {name}.",
+    "This file is no longer there. Copy what you need, then cancel.": "Este archivo ya no existe. Copia lo que necesites y luego cancela.",
+    "An agent changed this while you were editing. Save again to replace what it wrote, or cancel to read it first.": "Un agente cambió esto mientras lo editabas. Guarda otra vez para reemplazar lo que escribió, o cancela para leerlo primero."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contiene enlaces o es demasiado grande, así que mshr no la mueve. Muévela tú a {home}",

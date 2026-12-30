@@ -14,6 +14,7 @@ use crate::{
     bridge::Bridge,
     code::SPLIT_FROM,
     compose::Composer,
+    context::Binder,
     diff::Look,
     dock,
     graph::{Pan, Zoom},
@@ -24,7 +25,7 @@ use crate::{
     pick,
     project::Editor,
     propose::{self, Proposing},
-    scene::{Ask, AskKind, Changes, Command, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
+    scene::{Ask, AskKind, Changes, Command, Handed, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
     skills::Shelf,
     tabs::Tab,
     task::{self, Sight},
@@ -58,6 +59,8 @@ pub struct Desk {
     pub works: Works,
     pub composer: Composer,
     pub shelf: Shelf,
+    /// 프로젝트 화면. 요청, 스킬 화면은 이 위에 열린다.
+    pub binder: Binder,
     /// 만들거나 고치는 프로젝트. 다른 화면 위에 뜬다.
     pub editor: Option<Editor>,
     pub menu: Option<Moving>,
@@ -88,6 +91,8 @@ pub struct Desk {
     /// 도는 태스크마다 지금 하는 일 한 줄. 카드에 보인다.
     pub doing: HashMap<SharedString, SharedString>,
     pub sight: Sight,
+    /// 보고 있는 일이 컨텍스트에서 바꾼 파일
+    pub handed: Vec<Handed>,
     scene: Option<Scene>,
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
@@ -130,6 +135,7 @@ impl Desk {
             works: Works::default(),
             composer: Composer::new(&kept, window, cx),
             shelf: Shelf::new(window, cx),
+            binder: Binder::default(),
             editor: None,
             menu: None,
             finding: None,
@@ -150,6 +156,7 @@ impl Desk {
             task: None,
             doing: HashMap::new(),
             sight: Sight::default(),
+            handed: vec![],
             scene: None,
             bridge: None,
             failure: None,
@@ -212,6 +219,14 @@ impl Desk {
                         this.look.seen.put(page);
                         cx.notify();
                     }
+                    Output::Handed(handed) => {
+                        this.handed = handed;
+                        cx.notify();
+                    }
+                    Output::Folder(papers) => this.papers(papers, cx),
+                    Output::Note(leaf) => this.leaf(leaf, cx),
+                    Output::Found(found) => this.found(found, cx),
+                    Output::Jotted(jotted) => this.jotted(jotted, window, cx),
                     Output::Reading(reading) => this.opened(reading, cx),
                     Output::Gathering(gathering) => this.looked(gathering, cx),
                     Output::Shelved(shelved) => this.shelved(shelved, cx),
@@ -236,12 +251,13 @@ impl Desk {
 
     /// 요청, 스킬, 프로젝트 화면이 아니라 고른 일을 보고 있는가.
     pub fn on_work(&self) -> bool {
-        !self.composing() && !self.shelf.open && self.editor.is_none()
+        !self.composing() && !self.shelf.open && self.editor.is_none() && !self.binder.open
     }
 
     pub fn show_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor = None;
         self.moved = None;
+        self.leave_binder();
         self.leave_shelf(window, cx);
         self.leave_composer(window, cx);
     }
@@ -288,6 +304,11 @@ impl Desk {
         let nothing = |works: &Works| works.at.trim_matches('\0').is_empty();
         if nothing(&works) && (!self.listed || !nothing(&self.works)) {
             self.compose(window, cx);
+        }
+        // 보던 프로젝트를 지웠다.
+        let known = |works: &Works| self.binder.shows(works);
+        if known(&self.works) && !known(&works) {
+            self.leave_binder();
         }
         self.listed = true;
         self.works = works;
@@ -458,7 +479,7 @@ impl Desk {
     /// 고른 글이나 코드를 복사한다.
     fn copy_picked(&self, cx: &mut Context<Self>) {
         let code = self.changes.as_ref().and_then(|changes| self.look.picked(changes));
-        match code.or_else(|| pick::picked(cx)).or_else(|| self.look.seen.copied()) {
+        match code.or_else(|| pick::picked(cx)).or_else(|| self.on_page().copied()) {
             Some(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             None => cx.propagate(),
         }
@@ -468,6 +489,11 @@ impl Desk {
     pub fn unpick(&mut self, cx: &mut Context<Self>) {
         self.look.unpick();
         pick::clear(cx);
+    }
+
+    /// 보고 있는 일이 속한 프로젝트.
+    pub fn belongs_to(&self) -> Option<SharedString> {
+        self.scene.as_ref()?.home.as_ref()?.id.clone()
     }
 
     pub fn request(&self) -> Option<&Request> {
@@ -523,14 +549,14 @@ impl Desk {
                     }))
             }))
             .children(self.open_button(theme, cx))
-            .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
+            .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, scene.home.as_ref().and_then(|home| home.id.as_ref()), theme, cx)))
             .when(working, |this| {
                 this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
             })
     }
 
     /// 마지막 답의 결과. 아래쪽 칸 위에 잠깐 뜬다.
-    fn notice(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub fn notice(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let note = self.note.as_ref()?;
         Some(
             div().absolute().top(px(8.)).left(px(0.)).right(px(0.)).flex().justify_center().child(
@@ -634,6 +660,7 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
+            .on_action(cx.listener(|this, note: &pick::OpenNote, window, cx| this.open_note(note, window, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.open_folder(cx)))
             .on_action(cx.listener(|this, _: &FindWork, window, cx| this.find(window, cx)))
@@ -659,7 +686,7 @@ impl Render for Desk {
                 if this.composing() {
                     return this.leave_composer(window, cx);
                 }
-                if this.leave_note(window, cx) {
+                if this.dismiss_binder(window, cx) || this.leave_note(window, cx) {
                     return;
                 }
                 this.focus.focus(window, cx);
@@ -695,6 +722,8 @@ impl Render for Desk {
             frame.child(self.shelf_page(&works, &theme, cx))
         } else if self.composing() {
             frame.child(page().child(self.composer(&works, &theme, cx)))
+        } else if self.binder.open {
+            frame.child(self.binder_page(&works, width, &theme, window, cx))
         } else {
             match &scene {
                 Some(scene) => frame.child(self.view(scene, width, &theme, window, cx)),

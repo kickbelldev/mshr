@@ -7,9 +7,9 @@ use crate::{
     attach::accept_pastes,
     input::{Input, Submitted},
     code::{counts, sign_of, title_of},
-    parts::{CHECK, CHEVRON, CLOSE, FOLD_UP, MORE, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
+    parts::{CHECK, CHEVRON, CLOSE, FOLD_UP, MINUS, MORE, PENCIL, PLUS, REDO, UNDO, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
     pick,
-    scene::{Kind, Command, Detail, Join, LeadAction, Map, Report, Request, Tone},
+    scene::{Kind, Command, Detail, Handed, HandedState, How, Join, LeadAction, Map, Report, Request, Tone},
     tabs::Tab,
     theme::{MONO, Theme},
 };
@@ -47,6 +47,7 @@ impl Desk {
                 Some(report) => self.report(request, report, theme, cx),
                 None => self.lead_line(request, theme, cx),
             }));
+            parts.extend((told && !self.handed.is_empty()).then(|| self.handed_files(theme, cx)));
             parts.extend(self.say_line(request, map.and_then(|map| map.detail.as_ref()), theme, cx));
         }
         if let Some(join) = join {
@@ -183,6 +184,59 @@ impl Desk {
             );
         }
         lines
+    }
+
+    /// 이 일이 컨텍스트에서 바꾼 파일. 하나씩 되돌릴 수 있고, 되돌린 것은 다시 넣을 수 있다.
+    fn handed_files(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let hover = theme.sunken;
+        let row = |file: &Handed| {
+            let gone = file.state == HandedState::Back;
+            let sign = match file.how {
+                How::Added => icon(PLUS, 15., 2.2, theme.tone(Tone::Done)),
+                How::Deleted => icon(MINUS, 15., 2.2, theme.fail),
+                _ => icon(PENCIL, 15., 2., theme.work),
+            };
+            let swap = (file.state != HandedState::Moved).then(|| {
+                let path = file.path.clone();
+                plain(SharedString::from(format!("swap/{path}")), if gone { REDO } else { UNDO }, theme)
+                    .tooltip(move |_, cx| Hint::view(if gone { say!("Put this change back") } else { say!("Undo this change") }, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.send(Command::Swap { path: path.clone() });
+                    }))
+            });
+            let path = file.path.clone();
+            // 지웠거나 되돌려 없어진 파일은 열 것이 없다.
+            let there = if gone { file.how != How::Added } else { file.how != How::Deleted };
+            div()
+                .id(SharedString::from(format!("handed/{}", file.path)))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(10.))
+                .h(px(34.))
+                .pl(px(8.))
+                .pr(px(2.))
+                .rounded(px(8.))
+                .text_size(px(13.))
+                .child(sign.when(gone, |this| this.opacity(0.45)))
+                .child(div().flex_none().max_w(px(260.)).truncate().font_weight(FontWeight::SEMIBOLD).when(gone, |this| this.text_color(theme.faint).line_through()).child(file.name.clone()))
+                .child(div().flex_1().min_w_0().truncate().text_color(if gone { theme.faint } else { theme.muted }).child(file.text.clone()))
+                .children(swap)
+                .when(there, |this| {
+                    this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(project) = this.belongs_to() {
+                            this.open_binder(project, Some(path.clone()), window, cx);
+                        }
+                    }))
+                })
+        };
+        div()
+            .flex()
+            .flex_col()
+            .pb(px(4.))
+            .child(div().flex().items_center().h(px(30.)).text_size(px(12.5)).text_color(theme.muted).child(say!("Changed in the context")))
+            .child(div().id("handed").flex().flex_col().ml(px(-8.)).max_h(px(174.)).overflow_y_scroll().children(self.handed.iter().map(row)))
     }
 
     /// 보고를 한 줄로 접거나 다시 펼친다.

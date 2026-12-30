@@ -20,6 +20,7 @@ mod bridge;
 mod chat;
 mod code;
 mod compose;
+mod context;
 mod diff;
 mod dock;
 mod graph;

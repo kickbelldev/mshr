@@ -6,16 +6,12 @@
     "Say what to change.": "请写明要改什么。",
     "Go to the question": "前往问题",
     "Stop the lead agent": "停止主导智能体",
-
     "Applying…": "正在应用…",
     "Apply to my folder": "应用到我的文件夹",
     "Let the lead combine them": "让主导智能体合并",
-
     "could not start Node.js": "无法启动 Node.js",
     "Node.js 24 or newer was not found. Install it, or set MSHR_NODE to its path.": "未找到 Node.js 24 或更高版本。请安装，或将 MSHR_NODE 设为它的路径。",
-
     "Between agents": "智能体之间的对话",
-
     "{at} of {n} changes": "第 {at} 处更改，共 {n} 处",
     "{n} change": "{n} 处更改",
     "{n} changes": "{n} 处更改",
@@ -27,7 +23,6 @@
     "also changed by {names}": "也更改过它的任务：{names}",
     "Previous change (Shift F7)": "上一处更改 (Shift F7)",
     "Next change (F7)": "下一处更改 (F7)",
-
     "Describe the work. Say what it should do and how you will know it is done.": "描述要做的工作。写明要达到什么效果，以及怎样判断已经完成。",
     "Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.": "写明这个技能用于哪类工作，以及智能体容易做错什么。例如：我们如何写发行说明。",
     "This project has no folder to work in. Add one to it first.": "这个项目还没有可以工作的文件夹。请先添加一个。",
@@ -75,12 +70,10 @@
     "New project…": "新建项目…",
     "The lead agent gives each one only to the steps it helps.": "主导智能体只会把技能交给用得上的任务。",
     "See all skills…": "查看所有技能…",
-
     "Reading the file…": "正在读取文件…",
     "{n} unchanged lines": "{n} 行未更改",
     "was {name}": "原名：{name}",
     "Show in the folder": "在文件夹中显示",
-
     "Ask for a change, or add something": "写下要更改或补充的内容",
     "Read the whole chat": "阅读完整对话",
     "Take over": "接手",
@@ -97,7 +90,6 @@
     "Say what to change in the plan": "写下计划中要改的内容",
     "Talk about the whole work instead": "改为谈整个工作",
     "Sent when this turn ends": "这一轮结束后发送",
-
     "Quit mshr": "退出 mshr",
     "File": "文件",
     "New Request": "新建工作",
@@ -123,15 +115,12 @@
     "Window": "窗口",
     "Help": "帮助",
     "Third-Party Notices": "第三方许可声明",
-
     "What should change here?": "这里要怎么改？",
     "{n} note": "{n} 条备注",
     "{n} notes": "{n} 条备注",
     "Remove the notes": "删除所有备注",
     "Remove this note": "删除这条备注",
-
     "Name": "名称",
-    "Add a repository or folder first.": "请先添加仓库或文件夹。",
     "Add": "添加",
     "Work starts here": "工作从这里开始",
     "Take this folder out": "移除这个文件夹",
@@ -147,12 +136,9 @@
     "Only the project goes away. Its folders and work stay.": "只会移除项目。它的文件夹和工作都会保留。",
     "The project goes away, and agents can no longer use its skill. Its folders and work stay.": "项目会被移除，智能体也不能再使用它的技能。它的文件夹和工作都会保留。",
     "The project goes away, and agents can no longer use its {n} skills. Its folders and work stay.": "项目会被移除，智能体也不能再使用它的 {n} 个技能。它的文件夹和工作都会保留。",
-    "Edit project": "编辑项目",
     "Leave it empty to call it {name}.": "留空则命名为 {name}。",
     "Repositories and folders": "仓库和文件夹",
-    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "一项工作可以更改所有这些文件夹。每次新建某个文件夹的副本时，都会在智能体开始之前运行它的准备命令。",
     "Setup command, such as pnpm install": "准备命令，例如 pnpm install",
-
     "Find a skill": "查找技能",
     "Use when writing release notes for this app": "为这个应用写发行说明时使用",
     "What an agent should do, and what it would otherwise get wrong": "智能体应该做什么，以及不说明就会做错什么",
@@ -178,9 +164,7 @@
     "Gather {n} skill": "集中 {n} 个技能",
     "Gather {n} skills": "集中 {n} 个技能",
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "还没有移动任何东西。不会删除任何内容：被替换的副本会移到备份文件夹。",
-
     "No plan yet": "还没有计划",
-
     "Copy the log": "复制日志",
     "You asked the lead about this.": "你已经把这件事告诉主导智能体。",
     "Ask the lead to fix it": "让主导智能体修复",
@@ -188,7 +172,6 @@
     "{n} file": "{n} 个文件",
     "{n} files": "{n} 个文件",
     "Changed files": "更改的文件",
-
     "New": "新建工作",
     "{n} to read": "{n} 个待阅读",
     "New request in this project": "在这个项目中新建工作",
@@ -211,7 +194,6 @@
     "Moved to {project}. It works in {folders}, not in the project yet.": "已移动到 {project}。它工作的文件夹 {folders} 还不在这个项目中。",
     "Add to {project}": "添加到 {project}",
     "Not now": "以后再说",
-
     "This file could not be read.": "无法读取这个文件。",
     "This is not a text file, so its changes cannot be shown.": "这不是文本文件，无法显示更改。",
     "This file is very long. Only the beginning is shown.": "这个文件很长，只显示开头部分。",
@@ -219,7 +201,6 @@
     "Only the file's permissions changed.": "只更改了文件权限。",
     "The file is empty.": "文件是空的。",
     "(before the change)": "（更改前）",
-
     "msh mcp stopped (exit {code})": "msh mcp 已停止（退出码 {code}）",
     "msh did not answer": "msh 没有响应",
     "The lead will get this when its turn ends.": "主导智能体这一轮结束后会收到。",
@@ -235,13 +216,11 @@
     "The task {task} failed. Find out why, fix it, then run it again.": "任务 {task} 失败了。请找出原因，修复后重新运行。",
     "Run the task {task} again as it is.": "请原样重新运行任务 {task}。",
     "Nothing was sent: this was already answered.": "没有发送：已经有人回答。",
-
     "These skills are no longer here: {names}. Choose again.": "这些技能已不存在：{names}。请重新选择。",
     "Everything is already in your folder.": "全部内容都已在你的文件夹中。",
     "The agents are working on this again. Try once they are done.": "智能体又在处理这项工作。请等它们完成后再试。",
     "{folder} is no longer a Git repository.": "{folder} 已不是 Git 仓库。",
     "Could not start {agent}: {why}": "无法启动 {agent}：{why}",
-
     "needs you": "需要你处理",
     "Running outside this app: {tasks}": "正在此应用之外运行：{tasks}",
     "Terminal": "终端",
@@ -289,7 +268,6 @@
     "Before this": "前面的任务",
     "After this": "后面的任务",
     "Added by edit {n}": "第 {n} 次编辑时添加",
-
     "{names} and {n} more": "{names} 和另外 {n} 个",
     " and ": "、",
     "({n} more characters are not shown here)": "（还有 {n} 个字符未在此显示）",
@@ -324,7 +302,6 @@
     "What was replaced is in {folder}": "被替换的内容在 {folder}",
     "That place is no longer there. Choose again.": "那个位置已不存在。请重新选择。",
     "Read it first.": "请先阅读。",
-
     "Output": "输出",
     "This agent only reports when it finishes.": "这个智能体只在结束时报告。",
     "Nothing printed yet.": "还没有输出。",
@@ -360,7 +337,6 @@
     "Used": "已使用",
     "Could not use": "未能使用",
     "{verb} {what}": "{verb}：{what}",
-
     "Look over the plan, then start it": "查看计划，然后开始",
     "Read the new skill, then save it": "阅读新技能，然后保存",
     "The lead agent stopped before finishing": "主导智能体未完成就停止了",
@@ -372,7 +348,6 @@
     "Done, not in your folder yet": "已完成，还不在你的文件夹中",
     "No project": "没有项目",
     "Recent": "最近",
-
     "Results": "结果",
     "Newly made": "新建",
     "Changed": "已修改",
@@ -392,7 +367,6 @@
     "See this in the results": "在结果中查看",
     "This file is no longer there.": "这个文件已经不在了。",
     "This picture could not be shown here.": "这张图片无法在这里显示。",
-
     "No folder": "不用文件夹",
     "Choose where": "选择位置",
     "For research, writing and making documents": "适合调研、写作和制作资料",
@@ -407,7 +381,46 @@
     "Saved to {place}.": "已保存到 {place}。",
     "There is nothing to save yet.": "还没有可保存的内容。",
     "This folder is no longer there.": "这个文件夹已经不在了。",
-    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "地图、对话和做出的文件都会消失。请先保存想留下的。此操作无法撤销。"
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "地图、对话和做出的文件都会消失。请先保存想留下的。此操作无法撤销。",
+    "Look through this project and write AGENTS.md in its shared folder: what the project is, what every agent must keep to, and where to look things up. Keep it short, and leave out what you are not sure of.": "请查看这个项目，并在它的共享文件夹中写一份 AGENTS.md：这个项目是做什么的、每个智能体都必须遵守什么、资料去哪里找。写得简短一些，不确定的内容不要写。",
+    "Save or cancel what you wrote here first.": "请先保存或取消这里写的内容。",
+    "What should agents know next time? Type [[ to link to another file.": "下次智能体应该知道什么？输入 [[ 可以链接到其他文件。",
+    "No folders": "没有文件夹",
+    "1 folder": "1 个文件夹",
+    "{n} folders": "{n} 个文件夹",
+    "1 piece of work": "1 项工作",
+    "{n} pieces of work": "{n} 项工作",
+    "Project settings": "项目设置",
+    "New work": "新建工作",
+    "Context": "上下文",
+    "Search in the files": "在文件中查找",
+    "New note": "新建笔记",
+    "No matching files": "没有匹配的文件",
+    "Delete the file “{name}”?": "删除文件“{name}”？",
+    "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "智能体将再也找不到它，指向它的链接也会失效。此操作无法撤销。",
+    "Every agent reads this when it starts": "每个智能体开始时都会读它",
+    "Changed in {work}, {when}": "在“{work}”中更改，{when}",
+    "Changed {when}": "{when}更改",
+    "The link in 1 file changes to the new name too": "1 个文件中的链接也会改成新名称",
+    "The links in {n} files change to the new name too": "{n} 个文件中的链接也会改成新名称",
+    "New note “{name}”": "新建笔记“{name}”",
+    "1 file links here": "1 个文件链接到这里",
+    "{n} files link here": "{n} 个文件链接到这里",
+    "Ask for a draft": "请智能体写草稿",
+    "Write down what this project is and what every agent must keep to.": "写下这个项目是做什么的，以及每个智能体都必须遵守什么。",
+    "Drop files here for the agents to read": "把要给智能体看的文件拖到这里",
+    "Put this change back": "重新应用此更改",
+    "Undo this change": "撤销此更改",
+    "Changed in the context": "上下文中的更改",
+    "Give it a name, or add a folder.": "请填写名称或添加文件夹。",
+    "One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new copy of its folder, before the agent starts.": "一项工作可以更改所有这些文件夹。如果只是调研或写作，可以留空。每次新建某个文件夹的副本时，都会在智能体开始之前运行它的准备命令。",
+    "{name} changed again after this work, so it was left as it is.": "{name} 在这项工作之后又被更改过，因此保持原样。",
+    "Added to {project}.": "已添加到 {project}。",
+    "A name cannot start with a dot or have any of these: {signs}": "名称不能以点开头，也不能包含这些字符：{signs}",
+    "Give the note a name first.": "请先给笔记起个名称。",
+    "There is already a file named {name}.": "已有名为 {name} 的文件。",
+    "This file is no longer there. Copy what you need, then cancel.": "这个文件已不存在。请复制需要的内容，然后取消。",
+    "An agent changed this while you were editing. Save again to replace what it wrote, or cancel to read it first.": "你编辑时，智能体更改了这个文件。再次保存会替换它写的内容；想先看看就取消。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} 含有链接或过大，所以 mshr 不会移动它。请自行移动到 {home}",

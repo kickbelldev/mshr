@@ -46,7 +46,7 @@ pub struct Seen {
 }
 
 impl Seen {
-    fn turn_to(&mut self, path: Option<SharedString>) {
+    pub fn turn_to(&mut self, path: Option<SharedString>) {
         let Self { chosen, steps, single, .. } = *self;
         *self = Self { path, chosen, steps, single, ..Self::default() };
     }
@@ -115,6 +115,15 @@ fn size_of(bytes: u64) -> String {
 }
 
 impl Desk {
+    /// 지금 화면에 있는 것: 프로젝트 화면이면 거기서 연 파일, 아니면 결과 탭의 것.
+    pub fn on_page(&self) -> &Seen {
+        if self.on_binder() { &self.binder.seen } else { &self.look.seen }
+    }
+
+    fn on_page_mut(&mut self) -> &mut Seen {
+        if self.on_binder() { &mut self.binder.seen } else { &mut self.look.seen }
+    }
+
     /// 고르기 전이거나 보던 것이 없어졌으면 가장 볼 만한 결과를 보인다.
     pub fn turn_to_first(&mut self) {
         let Some(changes) = &self.changes else { return };
@@ -169,8 +178,8 @@ impl Desk {
                 let shown = match file.kind {
                     Kind::Table if !page.rows.is_empty() => Some(self.grid(page, width, theme, cx)),
                     Kind::Image if !page.pictures.is_empty() => Some(self.shots(page, [width, f32::from(window.viewport_size().height) - 220.], theme, cx)),
-                    Kind::Doc if !page.blocks.is_empty() => Some(self.prose(page, width, theme, cx)),
-                    Kind::File => Some(self.closed(file, page, theme, cx)),
+                    Kind::Doc if !page.blocks.is_empty() => Some(self.prose(page, width, None, None, theme, cx)),
+                    Kind::File => Some(self.closed(file.kind, &file.name, page.bytes, (file.how != How::Deleted).then(|| Command::View { path: file.path.clone() }), theme, cx)),
                     _ => None,
                 };
                 match (shown, note) {
@@ -288,21 +297,23 @@ impl Desk {
     }
 
     /// 글. 고른 대목은 아래쪽 칸에서 리드에게 할 말에 붙는다.
-    fn prose(&self, page: &Page, width: f32, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    /// before, after: 글의 위와 아래에 함께 스크롤되는 것.
+    pub fn prose(&self, page: &Page, width: f32, before: Option<Div>, after: Option<Div>, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let room = (width - 72.).min(PROSE);
-        let column = page.blocks.iter().enumerate().fold(div().flex().flex_col().w(px(room)), |column, (at, block)| column.child(passage(at, block, room, theme)));
-        self.readable(column, cx)
+        let first = before.is_none();
+        let column = page.blocks.iter().enumerate().fold(div().flex().flex_col().w(px(room)).children(before), |column, (at, block)| column.child(passage(at + !first as usize, block, room, theme)));
+        self.readable(column.children(after), cx)
     }
 
     /// 읽고 고를 수 있는 글을 가운데에 놓는다.
     fn readable(&self, column: Div, cx: &mut Context<Self>) -> Div {
-        let path = self.look.seen.path.clone().unwrap_or_default();
-        let sheet = div().id("prose").size_full().overflow_y_scroll().track_scroll(&self.look.seen.scroll).child(div().flex().justify_center().pt(px(28.)).pb(px(48.)).text_size(px(14.5)).line_height(px(25.)).child(column));
+        let path = self.on_page().path.clone().unwrap_or_default();
+        let sheet = div().id("prose").size_full().overflow_y_scroll().track_scroll(&self.on_page().scroll).child(div().flex().justify_center().pt(px(28.)).pb(px(48.)).text_size(px(14.5)).line_height(px(25.)).child(column));
         // 고르다가 판 밖에서 떼어도 고른 것이다.
         let done = |this: &mut Self, cx: &mut Context<Self>| {
             let quote = pick::picked(cx).filter(|text| !text.trim().is_empty());
-            if quote != this.look.seen.quote {
-                this.look.seen.quote = quote;
+            if quote != this.on_page().quote {
+                this.on_page_mut().quote = quote;
                 cx.notify();
             }
         };
@@ -311,11 +322,11 @@ impl Desk {
             .min_h_0()
             .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, _, cx| done(this, cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _, _, cx| if pick::picking(cx) { done(this, cx) }))
-            .child(pick::area(format!("page/{path}"), self.look.seen.scroll.clone(), &self.focus, sheet))
+            .child(pick::area(format!("page/{path}"), self.on_page().scroll.clone(), &self.focus, sheet))
     }
 
-    fn grid(&self, page: &Arc<Page>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let seen = &self.look.seen;
+    pub fn grid(&self, page: &Arc<Page>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let seen = self.on_page();
         let widths = Arc::new(widths(&page.rows, width - 2.));
         let right = Arc::new((0..widths.len()).map(|column| numeric(&page.rows, column)).collect::<Vec<_>>());
         let (cell, colors, desk) = (seen.cell, *theme, cx.weak_entity());
@@ -347,7 +358,7 @@ impl Desk {
                         .when(cut, |this| this.tooltip(move |_, cx| Hint::view(text.clone(), cx)))
                         .on_click(move |_, _, cx| {
                             desk.update(cx, |this, cx| {
-                                this.look.seen.cell = if on { None } else { Some((row, column)) };
+                                this.on_page_mut().cell = if on { None } else { Some((row, column)) };
                                 cx.notify();
                             })
                             .ok();
@@ -364,12 +375,12 @@ impl Desk {
     }
 
     /// room: 그림이 놓일 폭과 높이.
-    fn shots(&self, page: &Page, room: [f32; 2], theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let alone = self.look.seen.single || page.pictures.len() == 1;
+    pub fn shots(&self, page: &Page, room: [f32; 2], theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let alone = self.on_page().single || page.pictures.len() == 1;
         let one = |shot: &Shot, room: [f32; 2]| {
             photo(&shot.picture, room[0], room[1]).rounded(px(8.)).border_1().border_color(theme.line)
         };
-        let sheet = div().id("shots").size_full().overflow_y_scroll().track_scroll(&self.look.seen.scroll);
+        let sheet = div().id("shots").size_full().overflow_y_scroll().track_scroll(&self.on_page().scroll);
         let frame = |sheet: Stateful<Div>| div().flex_1().min_h_0().child(sheet);
         if let Some(shot) = page.pictures.iter().find(|shot| alone && shot.path == page.path) {
             return frame(sheet.child(div().flex().justify_center().p(px(28.)).child(one(shot, [room[0] - 60., room[1].max(200.)]))));
@@ -398,8 +409,7 @@ impl Desk {
     }
 
     /// 앱이 그리지 못하는 파일.
-    fn closed(&self, file: &Changed, page: &Page, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let path = file.path.clone();
+    pub fn closed(&self, kind: Kind, name: &SharedString, bytes: Option<u64>, open: Option<Command>, theme: &Theme, cx: &mut Context<Self>) -> Div {
         div()
             .flex_1()
             .flex()
@@ -407,10 +417,10 @@ impl Desk {
             .items_center()
             .justify_center()
             .gap(px(6.))
-            .child(icon(sign_of(file.kind), 34., 1.3, theme.faint))
-            .child(div().mt(px(8.)).font_weight(FontWeight::MEDIUM).child(file.name.clone()))
-            .children(page.bytes.map(|bytes| div().text_size(px(12.5)).text_color(theme.muted).child(size_of(bytes))))
-            .when(file.how != How::Deleted, |this| this.child(parts::button("open-file", theme).mt(px(10.)).child(say!("Open in another app")).on_click(cx.listener(move |this, _, _, _| this.send(Command::View { path: path.clone() })))))
+            .child(icon(sign_of(kind), 34., 1.3, theme.faint))
+            .child(div().mt(px(8.)).font_weight(FontWeight::MEDIUM).child(name.clone()))
+            .children(bytes.map(|bytes| div().text_size(px(12.5)).text_color(theme.muted).child(size_of(bytes))))
+            .children(open.map(|open| parts::button("open-file", theme).mt(px(10.)).child(say!("Open in another app")).on_click(cx.listener(move |this, _, _, _| this.send(open.clone())))))
     }
 
     /// 고른 대목이나 칸을 두고 하는 말. 말을 쓰지 않았으면 보내지 않는다.

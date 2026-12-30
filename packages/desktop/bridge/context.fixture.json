@@ -1,0 +1,135 @@
+[
+  {
+    "folder": {
+      "project": "p",
+      "files": [
+        {
+          "path": "AGENTS.md",
+          "name": "AGENTS.md",
+          "kind": "doc"
+        },
+        {
+          "path": "memory/쿠폰 사용.md",
+          "name": "쿠폰 사용",
+          "kind": "doc"
+        },
+        {
+          "path": "memory/할인 계산.md",
+          "name": "할인 계산",
+          "kind": "doc"
+        }
+      ],
+      "folders": [
+        "memory"
+      ]
+    }
+  },
+  {
+    "note": {
+      "project": "p",
+      "page": {
+        "path": "memory/할인 계산.md",
+        "kind": "doc",
+        "blocks": [
+          {
+            "kind": "heading",
+            "depth": 1,
+            "runs": [
+              {
+                "text": "할인 계산"
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "depth": 0,
+            "mark": "•",
+            "runs": [
+              {
+                "text": "순서는 상품 할인, "
+              },
+              {
+                "note": "memory/쿠폰 사용.md",
+                "text": "쿠폰 사용"
+              },
+              {
+                "text": ", 배송비."
+              }
+            ]
+          },
+          {
+            "kind": "item",
+            "depth": 0,
+            "mark": "•",
+            "runs": [
+              {
+                "text": "아직 안 정했다. "
+              },
+              {
+                "note": "적립금",
+                "missing": true,
+                "text": "적립금"
+              }
+            ]
+          }
+        ]
+      },
+      "kind": "doc",
+      "text": "# 할인 계산\n\n- 순서는 상품 할인, [[쿠폰 사용]], 배송비.\n- 아직 안 정했다. [[적립금]]\n",
+      "name": "할인 계산",
+      "rules": false,
+      "when": "just now",
+      "work": "쿠폰 기능",
+      "back": [
+        {
+          "path": "memory/쿠폰 사용.md",
+          "name": "쿠폰 사용",
+          "kind": "doc",
+          "line": [
+            {
+              "text": "한 주문에 하나만 쓴다. 차례는 "
+            },
+            {
+              "note": "memory/할인 계산.md",
+              "text": "할인 계산"
+            },
+            {
+              "text": "을 따른다."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "found": {
+      "text": "순서",
+      "hits": [
+        {
+          "path": "memory/할인 계산.md",
+          "name": "할인 계산",
+          "kind": "doc",
+          "line": "순서는 상품 할인, 쿠폰 사용, 배송비."
+        }
+      ]
+    }
+  },
+  {
+    "jotted": {
+      "ok": false,
+      "now": "# 할인 계산\n\n- 순서는 상품 할인, [[쿠폰 사용]], 배송비.\n- 아직 안 정했다. [[적립금]]\n",
+      "note": "An agent changed this while you were editing. Save again to replace what it wrote, or cancel to read it first."
+    }
+  },
+  {
+    "handed": [
+      {
+        "path": "memory/할인 계산.md",
+        "name": "할인 계산",
+        "how": "changed",
+        "text": "순서는 상품 할인, 쿠폰 사용, 배송비.",
+        "state": "given"
+      }
+    ]
+  }
+]

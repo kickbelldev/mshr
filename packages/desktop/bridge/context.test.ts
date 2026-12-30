@@ -101,7 +101,7 @@ it("draws a note with its links and the notes that lead to it", async () => {
   put("브랜드/로고.svg", "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='20'/>");
   put("memory/할인 계산.md", "순서는 [[쿠폰 *사용*]]. `[[코드]]` [[AGENTS.md|규칙 (꼭)]]\n");
   const folder = folderOf("p", dir);
-  expect(folder.files.map(({ path, name, kind }) => [path, name, kind])).toEqual([["AGENTS.md", "AGENTS", "doc"], ["memory/할인 계산.md", "할인 계산", "doc"], ["브랜드/로고.svg", "로고.svg", "image"]]);
+  expect(folder.files.map(({ path, name, kind }) => [path, name, kind])).toEqual([["AGENTS.md", "AGENTS.md", "doc"], ["memory/할인 계산.md", "할인 계산", "doc"], ["브랜드/로고.svg", "로고.svg", "image"]]);
   expect(folder.folders).toEqual(["memory", "브랜드"]);
   const note = (await noteOf("p", dir, "memory/할인 계산.md", async () => "쿠폰 기능"))!;
   expect(note.page.blocks![0]!.runs.filter(({ note, link, code }) => note || link || code)).toEqual([
@@ -111,7 +111,8 @@ it("draws a note with its links and the notes that lead to it", async () => {
   expect((await noteOf("p", dir, "AGENTS.md", async () => null))!.page.blocks![1]!.runs[1]).toEqual({ text: "브랜드", note: "브랜드" });
   expect((await noteOf("p", dir, "브랜드/로고.svg", async () => null))!).toMatchObject({ text: null, page: { pictures: [{ width: 10, height: 20 }] } });
   expect(await noteOf("p", dir, "없는.md", async () => null)).toBeUndefined();
-  expect(foundIn(dir, "서버").hits).toEqual([{ path: "AGENTS.md", name: "AGENTS", kind: "doc", line: "- 가격은 서버에서 계산한다. [[할인 계산]]" }]);
+  expect(foundIn(dir, "서버").hits).toEqual([{ path: "AGENTS.md", name: "AGENTS.md", kind: "doc", line: "가격은 서버에서 계산한다. 할인 계산" }]);
+  expect(foundIn(dir, "할인").hits.at(-1)!.line).toBe("…계산한다. 할인 계산");
 });
 
 it("writes and renames a note, and does not write over what an agent wrote meanwhile", () => {
@@ -122,9 +123,9 @@ it("writes and renames a note, and does not write over what an agent wrote meanw
   const was = get("memory/할인 계산.md");
   put("memory/할인 계산.md", "에이전트가 고침");
   expect(jot(dir, { path: "memory/할인 계산.md", name: "할인과 적립", text: "내 글", was })).toMatchObject({ ok: false, now: "에이전트가 고침" });
-  expect(jot(dir, { path: "memory/할인 계산.md", name: "할인과 적립", text: "내 글", was: "에이전트가 고침" })).toEqual({ ok: true, path: "memory/할인과 적립.md" });
-  expect([get("memory/할인과 적립.md"), get("AGENTS.md")]).toEqual(["내 글", "[[할인과 적립]]"]);
-  expect(jot(dir, { path: "AGENTS.md", name: "AGENTS", text: "규칙", was: "[[할인과 적립]]" })).toEqual({ ok: true, path: "AGENTS.md" });
+  expect(jot(dir, { path: "memory/할인 계산.md", name: "할인과 적립", text: "# 할인 계산\n내 글", was: "에이전트가 고침" })).toEqual({ ok: true, path: "memory/할인과 적립.md" });
+  expect([get("memory/할인과 적립.md"), get("AGENTS.md")]).toEqual(["# 할인과 적립\n내 글\n", "[[할인과 적립]]"]);
+  expect(jot(dir, { path: "AGENTS.md", name: "AGENTS.md", text: "규칙", was: "[[할인과 적립]]" })).toEqual({ ok: true, path: "AGENTS.md" });
 });
 
 it("copies in what the user drops", () => {
@@ -132,4 +133,16 @@ it("copies in what the user drops", () => {
   writeFileSync(join(home, "브랜드/색.md"), "파랑");
   expect(drop(dir, [join(home, "브랜드")], "")).toBe("브랜드/색.md");
   expect(plainly("1. [ ] `코드` [[a|b]]")).toBe("코드 b");
+});
+
+/** 앱(src/scene.rs)도 이 파일을 읽어, 두 쪽이 같은 모양을 쓰는지 본다. */
+it("writes what the app reads", async () => {
+  const span = await begin();
+  put("memory/쿠폰 사용.md", "한 주문에 하나만 쓴다. 차례는 [[할인 계산]]을 따른다.\n");
+  put("memory/할인 계산.md", "# 할인 계산\n\n- 순서는 상품 할인, [[쿠폰 사용]], 배송비.\n- 아직 안 정했다. [[적립금]]\n");
+  const handed = (await handedOf(await end(span), none, env)).filter(({ how }) => how === "changed");
+  const note = await noteOf("p", dir, "memory/할인 계산.md", async () => "쿠폰 기능");
+  const jotted = jot(dir, { path: "memory/할인 계산.md", name: "할인 계산", text: "내 글", was: "옛 글" });
+  const text = JSON.stringify([{ folder: folderOf("p", dir) }, { note }, { found: foundIn(dir, "순서") }, { jotted }, { handed }], null, 2);
+  await expect(text + "\n").toMatchFileSnapshot("context.fixture.json");
 });

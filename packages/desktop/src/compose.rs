@@ -98,6 +98,16 @@ impl Desk {
         self.compose(window, cx);
     }
 
+    /// 할 말을 대신 적어 둔다. 쓰던 글이 있으면 그 뒤에 붙인다.
+    pub fn suggest(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.input.update(cx, |input, cx| {
+            let was = input.text().trim_end().to_string();
+            if !was.contains(text) {
+                input.rewrite(&if was.is_empty() { text.to_string() } else { format!("{was}\n\n{text}") }, window, cx);
+            }
+        });
+    }
+
     pub fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_for(false, window, cx);
     }
@@ -141,8 +151,18 @@ impl Desk {
         }
     }
 
+    /// 폴더 없이 하는 일인가. 프로젝트에 폴더가 없거나 이번에는 모두 뺐어도 그렇다.
+    fn loose(&self, works: &Works) -> bool {
+        !self.composer.teaching
+            && match self.place(works) {
+                Where::Loose => true,
+                Where::Project(project) => self.used(project).is_empty(),
+                Where::Unset => false,
+            }
+    }
+
     fn web(&self) -> bool {
-        !self.composer.teaching && self.composer.web.unwrap_or(matches!(self.place(&self.works), Where::Loose))
+        !self.composer.teaching && self.composer.web.unwrap_or(self.loose(&self.works))
     }
 
     /// 이번 일에 쓸 폴더.
@@ -183,7 +203,7 @@ impl Desk {
             Where::Unset if teaching => return self.new_project(vec![], Next::Compose, window, cx),
             Where::Unset => return self.unfold_menu(Choosing::Project, cx),
         };
-        if project.is_some() && folders.is_empty() {
+        if teaching && folders.is_empty() {
             return self.refuse(say!("This project has no folder to work in. Add one to it first."), cx);
         }
         let Some(agent) = self.agent() else {
@@ -239,6 +259,7 @@ impl Desk {
             self.composer.web = None;
             self.take_files(&REQUEST);
             self.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
+            self.leave_binder();
             self.leave_composer(window, cx);
         } else {
             self.composer.error = Some(started.note);
@@ -251,7 +272,7 @@ impl Desk {
         let used = project.map_or(vec![], |project| self.used(project));
         // 어디에서 할지 아직 고르지 않았으면 누를 때 고르게 한다.
         let written = !self.composer.sending && !self.composer.input.read(cx).text().trim().is_empty();
-        let ready = written && agent.is_some() && (project.is_none() || !used.is_empty());
+        let ready = written && agent.is_some() && (!self.composer.teaching || project.is_none() || !used.is_empty());
         // 펼친 목록의 단추를 누르면 목록 밖을 누른 것이라 접힌다. 단추까지 받으면 다시 펼쳐진다.
         let open = |which| self.composer.choosing == Some(which);
         let (sign, called): (_, SharedString) = match place {
@@ -278,17 +299,17 @@ impl Desk {
                     }),
             )
             .when(open(Choosing::Project), |this| this.child(deferred(self.places(works, place, theme, cx))));
-        // 폴더가 하나뿐이면 고를 것이 없다.
-        let folders = project.filter(|project| project.folders.len() > 1).map(|project| {
+        // 새 스킬은 폴더를 읽고 써야 해서, 폴더가 하나뿐이면 고를 것이 없다.
+        let folders = project.filter(|project| project.folders.len() > self.composer.teaching as usize).map(|project| {
             let names = used.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
-            let label = if used.is_empty() { say!("Works in").to_string() } else { names };
+            let label = if used.is_empty() { say!("No folder").to_string() } else { names };
             div()
                 .relative()
                 .child(
                     chip("folders", theme)
                         .h(px(28.))
                         .max_w(px(260.))
-                        .text_color(if used.is_empty() { theme.fail } else { theme.muted })
+                        .text_color(if used.is_empty() && self.composer.teaching { theme.fail } else { theme.muted })
                         .child(div().min_w_0().truncate().child(label))
                         .child(icon(CHEVRON, 14., 2., theme.faint))
                         .when(!open(Choosing::Folders), |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Folders, cx)))),
@@ -395,7 +416,7 @@ impl Desk {
                 .child(line().text_size(px(12.5)).text_color(theme.faint).child(div().flex_1().min_w_0().child(
                     if teaching {
                         say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")
-                    } else if matches!(place, Where::Loose) {
+                    } else if self.loose(works) {
                         say!("The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.")
                     } else if apart {
                         say!("The agent edits a separate copy and runs commands through msh without asking first. It keeps working when you close the app.")
