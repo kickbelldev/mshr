@@ -92,7 +92,7 @@ impl Desk {
     /// 보낼 말. 쓰지 않은 칸은 뺀다.
     pub fn remarks(&self, work: &SharedString, cx: &gpui::App) -> Vec<Remark> {
         let of = |note: &&Note| note.work == *work && note.written(cx);
-        let remark = |note: &Note| Remark { path: note.path.clone(), old: note.side == 0, line: note.line + 1, quote: note.quote.trim().to_string(), text: note.input.read(cx).text().trim().to_string() };
+        let remark = |note: &Note| Remark { path: note.path.clone(), old: note.side == 0, line: Some(note.line + 1), cell: None, quote: note.quote.trim().to_string(), text: note.input.read(cx).text().trim().to_string() };
         self.look.notes.iter().filter(of).map(remark).collect()
     }
 

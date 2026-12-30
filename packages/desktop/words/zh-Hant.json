@@ -25,7 +25,6 @@
     "No task recorded": "沒有任務記錄",
     "A command, the lead or you changed these.": "這些是指令、主導代理或你自己變更的。",
     "also changed by {names}": "也變更過它的任務：{names}",
-    "See this in the code": "在程式碼中檢視",
     "Previous change (Shift F7)": "上一處變更 (Shift F7)",
     "Next change (F7)": "下一處變更 (F7)",
 
@@ -112,7 +111,6 @@
     "Select All": "全選",
     "View": "顯示方式",
     "Map": "地圖",
-    "Code": "程式碼",
     "Chat": "對話",
     "Next Change": "下一處變更",
     "Previous Change": "上一處變更",
@@ -182,7 +180,6 @@
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "還沒有移動任何東西。不會刪除任何內容：被取代的副本會移到備份資料夾。",
 
     "No plan yet": "還沒有計畫",
-    "No files changed yet": "還沒有變更過的檔案",
 
     "Copy the log": "複製記錄",
     "You asked the lead about this.": "你已經把這件事告訴主導代理。",
@@ -374,7 +371,27 @@
     "The setup command failed. The lead was told to look into it.": "準備指令失敗了。已告訴主導代理去查看。",
     "Done, not in your folder yet": "已完成，還不在你的資料夾中",
     "No project": "沒有專案",
-    "Recent": "最近"
+    "Recent": "最近",
+
+    "Results": "結果",
+    "Newly made": "新建",
+    "Changed": "已修改",
+    "Deleted": "已刪除",
+    "Renamed": "已重新命名",
+    "Working files": "中間材料",
+    "Files the results were made from": "用來做出結果的檔案",
+    "Say what to change, or select the part you mean": "寫下要改什麼，或先選取要說的部分",
+    "Deleted. This is how it was.": "已刪除。這是刪除前的內容。",
+    "{rows} rows, {columns} columns": "{rows} 列 {columns} 欄",
+    "Contents": "內容",
+    "What changed": "改動",
+    "Side by side": "並排",
+    "One at a time": "逐張",
+    "Open in another app": "用其他應用程式開啟",
+    "Nothing made yet": "還沒有結果",
+    "See this in the results": "在結果中查看",
+    "This file is no longer there.": "這個檔案已經不在了。",
+    "This picture could not be shown here.": "這張圖片無法在這裡顯示。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} 含有連結或過大，所以 mshr 不會移動它。請自行移動到 {home}",

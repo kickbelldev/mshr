@@ -4,9 +4,13 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { treeOf } from "@mshr/core";
-import { byTask, changedOf, changesOf, saidOf, sheetOf, treesOf } from "./changes.js";
+import { byTask, changedOf, changesOf as changesIn, saidOf, sheetOf } from "./changes.js";
+import { treesOf as treesIn } from "./folders.js";
 
 let top: string;
+const ID = "20261230120000-abcd";
+const treesOf = (folders: string[], env: NodeJS.ProcessEnv, first?: boolean) => treesIn(ID, folders, env, first);
+const changesOf = (base: Record<string, string>, now: Record<string, string>, env: NodeJS.ProcessEnv) => changesIn(ID, base, now, env);
 const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: top, encoding: "utf8" });
 const write = (path: string, text: string | Buffer) => writeFileSync(join(top, path), text);
 const tree = async () => (await treeOf(top, process.env))!;
@@ -86,14 +90,14 @@ describe("changes", () => {
     const now = await tree();
     const between = (from: string, to: string) => changesOf({ [top]: from }, { [top]: to }, process.env);
     const { changes, sources } = (await between(base, now))!;
-    const sheets = await Promise.all(changes.files.map(({ path }) => sheetOf(path, sources.get(path)!, process.env)));
+    const sheets = await Promise.all(changes.files.map(({ path }) => sheetOf(path, sources.get(path)!)));
     expect(changes.files.map((file) => file.path)).toEqual(["a.ts", "logo.png", "new name.ts"]);
     expect(sheets[1]).toMatchObject({ parts: [], note: expect.stringContaining("not a text file") });
     const given = byTask(changes, new Map([["count", new Set([join(top, "a.ts")])]]), () => "Count again");
     await expect(JSON.stringify([{ changes: given }, { sheet: sheets[0] }], null, 1).replaceAll(top, "/work/shop") + "\n").toMatchFileSnapshot("changes.fixture.json");
     expect(await between(base, base)).toBeNull();
     expect(await between("0".repeat(40), now)).toBeNull();
-    expect((await sheetOf("a.ts", { ...sources.get("a.ts")!, now: "0".repeat(40) }, process.env)).note).toBe("This file could not be read.");
+    expect((await sheetOf("a.ts", { ...sources.get("a.ts")!, now: "0".repeat(40) })).note).toBe("This file could not be read.");
   });
 
   it("sorts the files by the tasks that changed them, and says which it does not know", async () => {
@@ -130,7 +134,7 @@ describe("changes", () => {
     expect(changes.files.map(({ path }) => path).sort()).toEqual([here, there].sort());
     expect(changes).toMatchObject({ added: 2, removed: 30 });
     expect(sources.get(there)).toMatchObject({ top: web, file: { path: "a.ts" } });
-    expect(await sheetOf(there, sources.get(there)!, process.env)).toMatchObject({ path: there, old: [], now: [[{ text: "two" }]] });
+    expect(await sheetOf(there, sources.get(there)!)).toMatchObject({ path: there, old: [], now: [[{ text: "two" }]] });
     for (const dir of [web, notes]) rmSync(dir, { recursive: true, force: true });
   });
 
@@ -150,10 +154,13 @@ describe("changes", () => {
 
 describe("saidOf", () => {
   it("puts each note after what the user says, with the line it is about", () => {
-    const note = { path: "src/a.ts", old: false, line: 3, quote: "const a = 1;", text: "Name this better" };
+    const note = { path: "src/a.ts", old: false, line: 3, cell: null, quote: "const a = 1;", text: "Name this better" };
     expect(saidOf("Two things", [note, { ...note, old: true, quote: "", text: "Why did this go?" }])).toBe(
       "Two things\n\nsrc/a.ts:3\n> const a = 1;\n\nName this better\n\nsrc/a.ts:3 (before the change)\n\nWhy did this go?");
     expect(saidOf("", [note])).toMatch(/^src\/a\.ts:3\n/);
     expect(saidOf("Only this", [])).toBe("Only this");
+    // 글은 고른 글로, 표는 칸의 이름으로 가리킨다.
+    expect(saidOf("", [{ ...note, path: "report.md", line: null, quote: "one\ntwo" }])).toBe("report.md\n> one\n> two\n\nName this better");
+    expect(saidOf("", [{ ...note, path: "prices.csv", line: null, cell: "row 3, Price", quote: "$20" }])).toMatch(/^prices\.csv \(row 3, Price\)\n> \$20\n/);
   });
 });

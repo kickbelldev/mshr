@@ -1,6 +1,6 @@
 /** 고친 폴더를 여는, 이 컴퓨터에 깔린 앱들. */
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { say } from "./words.js";
@@ -37,15 +37,25 @@ export function openersIn(env: NodeJS.ProcessEnv): Opener[] {
   return [...found.map(({ id, label, kind }) => ({ id, label: id === "terminal" ? say("Terminal") : label, kind })), { id: "folder", label: mac ? "Finder" : say("File manager"), kind: "folder" }];
 }
 
+/** 띄우고 놓아둔다. */
+const started = (command: string, args: string[], env: NodeJS.ProcessEnv) => new Promise<void>((done, fail) => {
+  const child = spawn(command, args, { detached: true, stdio: "ignore", env });
+  child.once("error", fail);
+  child.once("spawn", () => { child.unref(); done(); });
+});
+const opened = (args: string[]) => new Promise<void>((done, fail) => execFile("/usr/bin/open", args, (error, _, err) => (error ? fail(new Error(err.trim() || error.message)) : done())));
+
+/** 문서나 그림을 늘 여는 앱에서 연다. 에이전트가 다른 것을 가리키게 만든 링크는 열지 않는다. 여는 것이 곧 실행인 파일(.command 같은 것)은 결과의 종류(kinds.ts)에 없어 여기에 오지 않는다. */
+export async function openFile(path: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const file = lstatSync(path, { throwIfNoEntry: false });
+  if (!file?.isFile()) throw new Error(say("This file is no longer there."));
+  await (mac ? opened([path]) : started("xdg-open", [path], env));
+}
+
 export function openIn(id: string, folders: string[], env: NodeJS.ProcessEnv): Promise<void> {
   const one = [...EDITORS, ...TERMINALS].find((known) => known.id === id);
-  if (mac) return new Promise((done, fail) => execFile("/usr/bin/open", [...(one ? ["-a", nameOf(one)] : []), ...folders], (error, _, err) => (error ? fail(new Error(err.trim() || error.message)) : done())));
-  const started = (command: string, args: string[]) => new Promise<void>((done, fail) => {
-    const child = spawn(command, args, { detached: true, stdio: "ignore", env });
-    child.once("error", fail);
-    child.once("spawn", () => { child.unref(); done(); });
-  });
-  if (!one) return Promise.all(folders.map((folder) => started("xdg-open", [folder]))).then(() => {});
+  if (mac) return opened([...(one ? ["-a", nameOf(one)] : []), ...folders]);
+  if (!one) return Promise.all(folders.map((folder) => started("xdg-open", [folder], env))).then(() => {});
   const place = placeOf(one, env);
-  return place ? started(place, folders) : Promise.reject(new Error(say("{app} is no longer installed.", { app: one.label })));
+  return place ? started(place, folders, env) : Promise.reject(new Error(say("{app} is no longer installed.", { app: one.label })));
 }

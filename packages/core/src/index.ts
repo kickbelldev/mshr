@@ -105,7 +105,7 @@ export { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, s
 export { amendWork, isInside, listWorks, missingWork, newWorkId, placesOf, readWork, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
-export { runGit, topOf, treeOf } from "./git-tree.js";
+export { listed, outside, readFileIn, runGit, topOf, treeOf } from "./git-tree.js";
 export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";
 // worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts, 앱의 작업은 work-trees.ts).
 export {

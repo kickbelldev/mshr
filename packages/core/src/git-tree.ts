@@ -3,9 +3,9 @@
  * 저장소에 쓰는 일은 worktree.ts와 work-trees.ts에 있다.
  */
 import { execFile, type ExecFileOptions } from "node:child_process";
-import { copyFile, lstat, mkdtemp, rm, stat, utimes } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, rename, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 /** Git에 넣지 않은 파일 가운데 이보다 큰 것은 견주지 않는다: 데이터나 빌드 결과를 맡길 때마다 저장소에 복사하지 않게. */
 const LARGE = 4 << 20;
@@ -25,6 +25,12 @@ export function runGit(cwd: string, args: string[], env: Env, { input, slow }: {
     child.stdin!.end(input);
   });
 }
+/** 트리에 담긴 파일 하나(<트리>:<경로>)의 내용. 저장소가 쓰는 필터(git-lfs 등)를 거쳐 작업 폴더에 있는 그대로다. */
+export function readFileIn(cwd: string, spec: string, env: Env, max = 64 << 20): Promise<Buffer> {
+  return new Promise((done, fail) => {
+    execFile("git", ["cat-file", "--filters", spec], { cwd, env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, maxBuffer: max, timeout: 20_000, encoding: "buffer" }, (error, out) => (error ? fail(error) : done(out)));
+  });
+}
 /** -z로 찍은 목록. */
 export const listed = (text: string) => text.split("\0").filter(Boolean);
 /** mshr이 쓰는 폴더의 밖인가. */
@@ -40,24 +46,37 @@ async function copyIndex(from: string, to: string): Promise<void> {
   await utimes(to, atime, mtime);
 }
 
+export interface Reading {
+  /** 새 파일 가운데 이보다 큰 것은 담지 않는다. */
+  large?: number;
+  /** 담지 않을 파일 (저장소의 맨 위에서 잰 경로) */
+  skip?: ReadonlySet<string>;
+  /** 이 저장소의 인덱스는 mshr의 것이다. 읽은 것을 적어 두어 다음에는 바뀐 파일만 읽는다. */
+  own?: boolean;
+}
+
 /** 작업 폴더의 지금 내용을 담은 트리. .gitignore에 적힌 것과 .mshr은 뺀다. Git 저장소가 아니거나 읽지 못하면 undefined. */
-export async function treeOf(cwd: string, env: Env): Promise<string | undefined> {
+export async function treeOf(cwd: string, env: Env, { large = LARGE, skip, own }: Reading = {}): Promise<string | undefined> {
   let dir: string | undefined;
   try {
     const top = await topOf(cwd, env);
-    dir = await mkdtemp(join(tmpdir(), "mshr-index-"));
+    const kept = resolve(top, (await runGit(top, ["rev-parse", "--git-path", "index"], env)).trim());
+    // 되돌려 놓을 것은 같은 디스크에 두어야 한 번에 바꿔 놓을 수 있다.
+    dir = await mkdtemp(own ? join(dirname(kept), "index-") : join(tmpdir(), "mshr-index-"));
     const index = { ...env, GIT_INDEX_FILE: join(dir, "index") };
     // 사용자의 인덱스를 베끼면 바뀌지 않은 파일을 다시 읽지 않는다. 아직 아무것도 넣지 않은 저장소에는 없다.
-    await copyIndex(resolve(top, (await runGit(top, ["rev-parse", "--git-path", "index"], env)).trim()), index.GIT_INDEX_FILE).catch(() => {});
+    await copyIndex(kept, index.GIT_INDEX_FILE).catch(() => {});
     const fresh = listed(await runGit(top, ["diff-files", "--name-only", "-z"], index)).filter(outside);
     // 폴더(/로 끝난다)는 안에 있는 다른 저장소다.
     for (const path of listed(await runGit(top, ["ls-files", "-o", "--exclude-standard", "-z"], index))) {
-      if (path.endsWith("/") || !outside(path)) continue;
+      if (path.endsWith("/") || !outside(path) || skip?.has(path)) continue;
       const file = await lstat(join(top, path)).catch(() => undefined);
-      if (file && file.size <= LARGE) fresh.push(path);
+      if (file && file.size <= large) fresh.push(path);
     }
-    if (fresh.length) await runGit(top, ["update-index", "--add", "--remove", "-z", "--stdin"], index, { input: fresh.join("\0") + "\0" });
-    return (await runGit(top, ["write-tree"], index)).trim();
+    if (fresh.length) await runGit(top, ["update-index", "--add", "--remove", "-z", "--stdin"], index, { input: fresh.join("\0") + "\0", slow: own });
+    const tree = (await runGit(top, ["write-tree"], index)).trim();
+    if (own && fresh.length) await rename(index.GIT_INDEX_FILE, kept);
+    return tree;
   } catch {
     return undefined;
   } finally {

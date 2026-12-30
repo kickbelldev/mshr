@@ -6,10 +6,10 @@ use crate::{
     app::{Desk, Hint},
     attach::accept_pastes,
     input::{Input, Submitted},
-    code::counts,
-    parts::{CHECK, CHEVRON, CLOSE, CODE, FILE, FOLD_UP, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
+    code::{counts, sign_of, title_of},
+    parts::{CHECK, CHEVRON, CLOSE, FOLD_UP, MORE, UP, blocks, button, floating, icon, logo, mark, plain, primary, state},
     pick,
-    scene::{Command, Detail, Join, LeadAction, Map, Report, Request, Tone},
+    scene::{Kind, Command, Detail, Join, LeadAction, Map, Report, Request, Tone},
     tabs::Tab,
     theme::{MONO, Theme},
 };
@@ -154,22 +154,24 @@ impl Desk {
     pub fn results(&self, report: &Report, theme: &Theme, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let hover = theme.sunken;
         let line = |id: SharedString| div().id(id).flex().flex_none().items_center().gap(px(10.)).h(px(30.)).px(px(8.)).rounded(px(8.)).text_size(px(13.)).cursor_pointer().hover(move |style| style.bg(hover));
-        let files = self.changes.as_ref().map_or(&[][..], |changes| &changes.files);
+        // 중간 자료는 결과 탭에서 펼쳐 본다.
+        let files = self.changes.iter().flat_map(|changes| &changes.files).filter(|file| !file.step).collect::<Vec<_>>();
         // 한 줄만 남으면 줄이지 않고 그대로 보인다.
         let shown = if files.len() > FILES_MAX + 1 { FILES_MAX } else { files.len() };
         let mut lines = vec![];
         for file in &files[..shown] {
             let path = file.path.clone();
+            let code = file.kind == Kind::Code;
             lines.push(
                 line(format!("changed/{path}").into())
-                    .child(icon(FILE, 15., 1.8, theme.faint))
-                    .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).child(path.clone()))
-                    .child(counts(file.added, file.removed, theme))
+                    .child(icon(sign_of(file.kind), 15., 1.8, theme.faint))
+                    .child(if code { div().font_family(MONO).text_size(px(12.)).child(path.clone()) } else { div().child(title_of(file)) }.flex_1().min_w_0().truncate())
+                    .when(code, |this| this.child(counts(file.added, file.removed, theme)))
                     .on_click(cx.listener(move |this, _, _, cx| this.code_of(None, Some(&path), cx))),
             );
         }
         if shown < files.len() {
-            lines.push(line("changed".into()).child(icon(CODE, 15., 1.8, theme.faint)).child(div().text_color(theme.muted).child(say!("{n} more", n = files.len() - shown))).on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Code, cx))));
+            lines.push(line("changed".into()).child(icon(MORE, 15., 1.8, theme.faint)).child(div().text_color(theme.muted).child(say!("{n} more", n = files.len() - shown))).on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Results, cx))));
         }
         for check in &report.checks {
             let id = check.id.clone();
@@ -258,37 +260,28 @@ impl Desk {
         let input = self.chats.get(&request.key)?;
         let about = about.filter(|_| !self.sight.apart);
         let notes = self.note_count(&request.key, theme, cx);
-        let hint = match request.action {
-            // 앞에 둘이 붙으면 자리가 좁다.
-            _ if notes.is_some() && about.is_some() => word!("Add more"),
-            _ if notes.is_some() => word!("Add anything else, or just send"),
-            _ if about.is_some() => word!("Tell the lead about this task"),
-            _ if self.tab == Tab::Code => word!("Say what to change, or click a line number"),
-            Some(LeadAction::Begin) => word!("Say what to change in the plan"),
-            _ => HINT,
-        };
-        input.update(cx, |input, _| input.set_hint(hint));
         let tag = about.map(|detail| {
             let apart = cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.sight.apart = true;
                 cx.notify();
             });
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(4.))
-                .h(px(26.))
-                .mb(px(2.))
-                .max_w(px(200.))
-                .pl(px(9.))
-                .pr(px(3.))
-                .rounded(px(8.))
-                .bg(theme.sunken)
-                .text_size(px(12.))
-                .child(div().min_w_0().truncate().child(detail.row.title.clone()))
+            tag(detail.row.title.clone(), theme)
                 .child(plain("apart", CLOSE, theme).size(px(20.)).tooltip(|_, cx| Hint::view(say!("Talk about the whole work instead"), cx)).on_click(apart))
         });
+        let spot = self.spot_tag(theme, cx);
+        let hint = match request.action {
+            // 앞에 둘이 붙으면 자리가 좁다.
+            _ if notes.is_some() && about.is_some() => word!("Add more"),
+            _ if notes.is_some() => word!("Add anything else, or just send"),
+            _ if about.is_some() => word!("Tell the lead about this task"),
+            _ if spot.is_some() => word!("What should change here?"),
+            _ if self.tab == Tab::Results && self.look.seen.path.is_some() => word!("Say what to change, or select the part you mean"),
+            _ if self.tab == Tab::Results => word!("Say what to change, or click a line number"),
+            Some(LeadAction::Begin) => word!("Say what to change in the plan"),
+            _ => HINT,
+        };
+        input.update(cx, |input, _| input.set_hint(hint));
+        let tag = tag.or(spot);
         let later = request.working.then_some(say!("Sent when this turn ends"));
         Some(self.write_line(&request.key, input, tag, notes, later, theme, cx))
     }
@@ -330,8 +323,13 @@ impl Desk {
 
     fn say(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let Some(input) = self.chats.get(key).cloned() else { return };
-        let text = input.read(cx).text().trim().to_string();
-        let notes = self.remarks(key, cx);
+        let mut text = input.read(cx).text().trim().to_string();
+        let mut notes = self.remarks(key, cx);
+        // 고른 곳이 있으면 쓴 말은 그곳을 두고 한 말이다.
+        if let Some(remark) = self.spot_remark(&text) {
+            notes.push(remark);
+            text.clear();
+        }
         if text.is_empty() && notes.is_empty() && self.unsent_files(key).is_empty() || self.lost_files(key, cx) {
             return;
         }
@@ -347,6 +345,7 @@ impl Desk {
         };
         self.taking = None;
         self.drop_notes(key);
+        self.look.seen.let_go();
         self.take_files(key);
         self.send(command);
         input.update(cx, |input, cx| {
@@ -354,4 +353,9 @@ impl Desk {
             input.focus_handle(cx).focus(window, cx);
         });
     }
+}
+
+/// 말하는 칸 앞에 붙는, 무엇에 대한 말인지.
+pub fn tag(name: SharedString, theme: &Theme) -> Div {
+    div().flex().flex_none().items_center().gap(px(4.)).h(px(26.)).mb(px(2.)).max_w(px(240.)).pl(px(9.)).pr(px(3.)).rounded(px(8.)).bg(theme.sunken).text_size(px(12.)).child(div().min_w_0().truncate().child(name))
 }

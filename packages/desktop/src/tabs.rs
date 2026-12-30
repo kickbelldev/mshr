@@ -1,10 +1,10 @@
-//! 작업 위쪽의 탭: 지도, 바뀐 코드, 리드와 나눈 말. 셋은 같은 작업을 보는 세 가지 방법이다.
+//! 작업 위쪽의 탭: 지도, 결과(만든 글과 표와 그림, 바뀐 코드), 리드와 나눈 말. 셋은 같은 작업을 보는 세 가지 방법이다.
 
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::{
     app::{Desk, Hint},
-    parts::{CODE, GRAPH, TALK, icon},
+    parts::{BOX, GRAPH, TALK, icon},
     scene::Scene,
     theme::Theme,
 };
@@ -19,7 +19,7 @@ macro_rules! key {
 pub enum Tab {
     #[default]
     Map,
-    Code,
+    Results,
     Chat,
 }
 
@@ -33,7 +33,7 @@ impl Desk {
     }
 
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if tab == Tab::Code && self.changes.is_none() {
+        if tab == Tab::Results && self.changes.is_none() {
             return;
         }
         if tab == Tab::Chat && self.tab != tab {
@@ -52,8 +52,8 @@ impl Desk {
         if !request && scene.map.as_ref().is_none_or(|map| map.messages.is_empty()) {
             return None;
         }
-        let files = self.changes.as_ref().map(|changes| changes.files.len());
-        let code = files.map(|files| format!("{files}").into());
+        let files = self.changes.as_ref().map(|changes| changes.files.iter().filter(|file| !file.step).count());
+        let made = files.map(|files| format!("{files}").into());
         let on = self.tab_of(scene);
         let tab = |tab: Tab, path: &str, name: &'static str, count: Option<SharedString>, ready: bool, hint: &'static str| {
             let color = if !ready { theme.faint } else if on == tab { theme.ink } else { theme.muted };
@@ -76,8 +76,8 @@ impl Desk {
                 .when(ready, |this| this.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx))))
         };
         let map = tab(Tab::Map, GRAPH, say!("Map"), None, scene.map.is_some(), if scene.map.is_some() { key!("1") } else { say!("No plan yet") });
-        let code = request.then(|| tab(Tab::Code, CODE, say!("Code"), code, files.is_some(), if files.is_some() { key!("2") } else { say!("No files changed yet") }));
+        let results = request.then(|| tab(Tab::Results, BOX, say!("Results"), made, files.is_some(), if files.is_some() { key!("2") } else { say!("Nothing made yet") }));
         let chat = tab(Tab::Chat, TALK, say!("Chat"), None, true, key!("3"));
-        Some(div().flex().flex_none().gap(px(2.)).p(px(3.)).rounded(px(10.)).bg(theme.tint(0.055, theme.bg)).child(map).children(code).child(chat))
+        Some(div().flex().flex_none().gap(px(2.)).p(px(3.)).rounded(px(10.)).bg(theme.tint(0.055, theme.bg)).child(map).children(results).child(chat))
     }
 }

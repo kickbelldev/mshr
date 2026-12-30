@@ -20,11 +20,12 @@ use gpui::{
 
 use crate::{
     app::{Desk, Hint},
-    code::{PANEL, counts, how},
-    parts::{CHEVRON, FOLDER, NEXT, icon, plain},
+    code::{PANEL, color_of, counts},
+    page::Seen,
+    parts::{self, CHEVRON, FOLDER, NEXT, icon, plain},
     notes::{Note, ROOM, text_of},
     pick::{pull, word_at},
-    scene::{Changed, Changes, How, Part, PartKind, Piece, Sheet},
+    scene::{Changed, Changes, How, Kind, Part, PartKind, Piece, Sheet},
     theme::{MONO, Theme},
 };
 
@@ -131,9 +132,9 @@ fn beam(scrolled: f32, span: f32, tall: f32) -> f32 {
     }
 }
 
-/// 한글처럼 넓은 글자는 두 칸으로 센다. 옆으로 밀 수 있는 폭을 정하는 데 쓴다.
+/// 한 줄의 폭. 옆으로 밀 수 있는 폭을 정하는 데 쓴다.
 fn cells(line: &Vec<Piece>) -> usize {
-    line.iter().flat_map(|piece| piece.text.chars()).map(|c| if c as u32 >= 0x1100 { 2 } else { 1 }).sum()
+    line.iter().map(|piece| parts::cells(&piece.text)).sum()
 }
 
 /// 파일 하나가 스크롤에서 차지하는 칸.
@@ -141,6 +142,8 @@ struct Leaf {
     path: SharedString,
     at: f32,
     tall: f32,
+    /// 머리의 높이. 파일 하나만 보면 머리가 그림 밖에 있다.
+    head: f32,
     shut: bool,
     split: bool,
     /// 줄 대신, 또는 줄 위에 적는 말
@@ -152,7 +155,7 @@ struct Leaf {
 impl Leaf {
     /// 줄이 시작하는 자리
     fn body(&self) -> f32 {
-        self.at + HEAD + if self.note.is_some() { NOTE } else { 0. }
+        self.at + self.head + if self.note.is_some() { NOTE } else { 0. }
     }
 
     fn end(&self) -> f32 {
@@ -314,6 +317,8 @@ pub struct Look {
     pub only: Option<SharedString>,
     /// 볼 태스크를 고르는 목록을 펼쳤는가
     pub choosing: bool,
+    /// 코드 대신 보고 있는 결과
+    pub seen: Seen,
     aim: Option<Aim>,
     anchor: RefCell<Anchor>,
     beam: Cell<f32>,
@@ -336,6 +341,7 @@ impl Default for Look {
             shut: HashMap::new(),
             only: None,
             choosing: false,
+            seen: Seen::default(),
             aim: None,
             anchor: RefCell::default(),
             beam: Cell::default(),
@@ -404,9 +410,15 @@ impl Look {
         self.notes.iter().filter(move |note| note.work == self.work && note.path == *path)
     }
 
-    /// 볼 파일. 태스크를 골랐으면 그 태스크가 고친 것만.
-    pub fn files<'a>(&'a self, changes: &'a Changes) -> impl Iterator<Item = &'a Changed> {
-        changes.files.iter().filter(|file| self.only.as_ref().is_none_or(|only| file.by.contains(only)))
+    /// 볼 코드. 태스크를 골랐으면 그 태스크가 고친 것만.
+    pub fn code<'a>(&'a self, changes: &'a Changes) -> impl Iterator<Item = &'a Changed> {
+        changes.files.iter().filter(|file| file.kind == Kind::Code && self.only.as_ref().is_none_or(|only| file.by.contains(only)))
+    }
+
+    /// 전과 후를 늘어놓을 파일. 글이나 표를 보고 있으면 그것 하나다.
+    fn files<'a>(&'a self, changes: &'a Changes) -> impl Iterator<Item = &'a Changed> {
+        let seen = self.seen.path.as_ref();
+        self.code(changes).filter(move |_| seen.is_none()).chain(changes.files.iter().filter(move |file| Some(&file.path) == seen))
     }
 
     /// 고른 태스크 말고 이 파일을 함께 고친 태스크. 이 파일에 보이는 것은 그 태스크가 고친 것까지다.
@@ -420,7 +432,7 @@ impl Look {
     pub fn choose(&mut self, changes: &Changes, only: Option<SharedString>) {
         self.only = only.filter(|only| changes.tasks.iter().any(|task| task.id == *only));
         self.choosing = false;
-        let first = self.only.as_ref().and_then(|_| self.files(changes).next()).map(|file| file.path.clone());
+        let first = self.only.as_ref().and_then(|_| self.code(changes).next()).map(|file| file.path.clone());
         self.aim = None;
         if let Some(first) = first {
             self.go(&first);
@@ -446,6 +458,14 @@ impl Look {
         self.shut.insert(file.path.clone(), !self.shut(file));
     }
 
+    /// 다른 것을 처음부터 본다.
+    pub fn top(&mut self) {
+        self.aim = None;
+        self.anchor.take();
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        self.unpick();
+    }
+
     pub fn go(&mut self, path: &SharedString) {
         self.aim = Some(Aim { path: path.clone(), what: What::Head(0.) });
     }
@@ -457,6 +477,15 @@ impl Look {
         let Some(place) = leaf.places.iter().find(|place| place.first[0] == line) else { return };
         self.aim = Some(Aim { path: path.clone(), what: What::Line(line, leaf.body() + place.at - self.scrolled()) });
         self.opened.entry(path.clone()).or_default().insert(line);
+    }
+
+    /// 글을 이어서 볼 때(page.rs) 접어 둔 줄을 펼친다.
+    pub fn open(&mut self, path: &SharedString, line: usize) {
+        self.opened.entry(path.clone()).or_default().insert(line);
+    }
+
+    pub fn opened(&self, path: &SharedString, line: usize) -> bool {
+        self.opened.get(path).is_some_and(|lines| lines.contains(&line))
     }
 
     /// 지금 보고 있는 파일
@@ -472,7 +501,9 @@ impl Look {
         let mut at = 0.;
         self.files(changes)
             .map(|file| {
-                let shut = self.shut(file);
+                let alone = self.seen.path.is_some();
+                let shut = !alone && self.shut(file);
+                let head = if alone { 0. } else { HEAD };
                 let sheet = self.sheets.get(&file.path).map(|(sheet, _)| sheet.clone()).filter(|_| !shut);
                 // 한쪽에만 글이 있으면(새 파일, 지운 파일) 나눌 것이 없다.
                 let split = self.split && self.wide && sheet.as_ref().is_some_and(|sheet| !sheet.old.is_empty() && !sheet.now.is_empty());
@@ -480,8 +511,8 @@ impl Look {
                 let places = sheet.as_ref().map(|sheet| places(&sheet.parts, self.opened.get(&file.path), split, &notes)).unwrap_or_default();
                 let note = if shut { None } else { sheet.as_ref().map_or(Some(say!("Reading the file…").into()), |sheet| sheet.note.clone()) };
                 let rows = length(&places);
-                let tall = HEAD + if note.is_some() { NOTE } else { 0. } + if rows > 0. { rows + TAIL } else { 0. };
-                let leaf = Leaf { path: file.path.clone(), at, tall, shut, split, note, sheet, places };
+                let tall = head + if note.is_some() { NOTE } else { 0. } + if rows > 0. { rows + TAIL } else { 0. };
+                let leaf = Leaf { path: file.path.clone(), at, tall, head, shut, split, note, sheet, places };
                 at += tall;
                 leaf
             })
@@ -888,9 +919,9 @@ impl Desk {
         let tall = f32::from(if known > px(0.) { known } else { window.viewport_size().height }) / ROW;
         let [scrolled, beam] = look.settle(&leaves, tall);
 
-        let heads = leaves.iter().zip(look.files(changes)).filter(|(leaf, _)| leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
+        let heads = leaves.iter().zip(look.files(changes)).filter(|(leaf, _)| leaf.head > 0. && leaf.end() > scrolled && leaf.at < scrolled + tall).map(|(leaf, file)| {
             // 보고 있는 파일의 머리는 위에 붙어 있다가, 파일이 끝나면 함께 밀려 올라간다.
-            let y = (leaf.at - scrolled).max(0.).min(leaf.end() - HEAD - scrolled);
+            let y = (leaf.at - scrolled).max(0.).min(leaf.end() - leaf.head - scrolled);
             let line = |this: Stateful<Div>| this.border_color(theme.line);
             self.head(file, leaf.shut, look.others(changes, file), theme, cx)
                 .map(|this| if y > 0. { line(this).border_t_1() } else { this.rounded_t(px(PANEL)) })
@@ -899,7 +930,7 @@ impl Desk {
         }).collect::<Vec<_>>();
         let notes = leaves.iter().filter(|leaf| leaf.end() > scrolled && leaf.at < scrolled + tall).filter_map(|leaf| {
             let note = leaf.note.clone()?;
-            Some(div().absolute().top(px((leaf.at + HEAD - scrolled) * ROW)).left_0().right_0().h(px(NOTE * ROW)).flex().items_center().px(px(16.)).text_size(px(13.)).text_color(theme.muted).child(note))
+            Some(div().absolute().top(px((leaf.at + leaf.head - scrolled) * ROW)).left_0().right_0().h(px(NOTE * ROW)).flex().items_center().px(px(16.)).text_size(px(13.)).text_color(theme.muted).child(note))
         }).collect::<Vec<_>>();
 
         let text = window.text_system();
@@ -1090,14 +1121,13 @@ impl Desk {
             .bg(theme.panel)
             .cursor_pointer()
             .child(icon(if shut { NEXT } else { CHEVRON }, 14., 2., theme.faint))
-            .children(how(file.how, theme))
             .child(
                 div()
                     .flex()
                     .min_w_0()
                     .text_size(px(13.))
                     .children(dir)
-                    .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())),
+                    .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).text_color(color_of(file.how, theme)).when(file.how == How::Deleted, |this| this.line_through()).child(file.name.clone())),
             )
             .children(file.from.clone().map(|from| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(say!("was {name}", name = from))))
             .children(others.map(|others| div().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted).child(others)))
@@ -1137,7 +1167,7 @@ mod tests {
     }
 
     fn leaf(path: &'static str, at: f32, places: Vec<Place>) -> Leaf {
-        Leaf { path: path.into(), at, tall: HEAD + length(&places) + TAIL, shut: false, split: true, note: None, sheet: None, places }
+        Leaf { path: path.into(), at, tall: HEAD + length(&places) + TAIL, head: HEAD, shut: false, split: true, note: None, sheet: None, places }
     }
 
     #[test]

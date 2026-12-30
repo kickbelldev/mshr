@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use crate::{
-    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowCode, ShowMap, Speak, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
     attach::{self, Attached},
     bridge::Bridge,
     code::SPLIT_FROM,
@@ -208,6 +208,10 @@ impl Desk {
                         cx.notify();
                     }
                     Output::Sheet(sheet) => this.put_sheet(sheet, cx),
+                    Output::Page(page) => {
+                        this.look.seen.put(page);
+                        cx.notify();
+                    }
                     Output::Reading(reading) => this.opened(reading, cx),
                     Output::Gathering(gathering) => this.looked(gathering, cx),
                     Output::Shelved(shelved) => this.shelved(shelved, cx),
@@ -454,7 +458,7 @@ impl Desk {
     /// 고른 글이나 코드를 복사한다.
     fn copy_picked(&self, cx: &mut Context<Self>) {
         let code = self.changes.as_ref().and_then(|changes| self.look.picked(changes));
-        match code.or_else(|| pick::picked(cx)) {
+        match code.or_else(|| pick::picked(cx)).or_else(|| self.look.seen.copied()) {
             Some(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             None => cx.propagate(),
         }
@@ -555,14 +559,14 @@ impl Desk {
         let page = div().relative().flex_1().min_h_0();
         let request = scene.request.as_ref();
         main.child(match (self.tab_of(scene), &scene.map) {
-            (Tab::Code, _) if self.changes.is_some() => {
+            (Tab::Results, _) if self.changes.is_some() => {
                 self.look.wide = width >= SPLIT_FROM;
                 // 그리는 동안 상태를 고쳐야 하므로 잠시 꺼내 둔다.
                 let changes = self.changes.take();
                 let bar = request.map(|request| self.bar(request, theme, cx));
-                let code = changes.as_ref().map(|changes| self.code(changes, bar, theme, window, cx));
+                let results = changes.as_ref().map(|changes| self.results_page(changes, width, bar, theme, window, cx));
                 self.changes = changes;
-                page.children(code).children(self.notice(theme, cx))
+                page.children(results).children(self.notice(theme, cx))
             }
             (Tab::Map, Some(map)) => page.child(self.map(map, request, scene.join.as_ref(), width, theme, cx)),
             _ if request.is_none() && scene.map.is_none() => {
@@ -625,7 +629,7 @@ impl Render for Desk {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ShowMap, _, cx| this.show_tab(Tab::Map, cx)))
-            .on_action(cx.listener(|this, _: &ShowCode, _, cx| this.show_tab(Tab::Code, cx)))
+            .on_action(cx.listener(|this, _: &ShowResults, _, cx| this.show_tab(Tab::Results, cx)))
             .on_action(cx.listener(|this, _: &ShowChat, _, cx| this.show_tab(Tab::Chat, cx)))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))

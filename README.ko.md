@@ -141,7 +141,7 @@ msh run && msh wait      # 바뀐 것이 없으니 넷 다 cached로 끝난다
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-code-dark.ko.png">
-    <img src="docs/images/app-code-light.ko.png" alt="코드 탭: 에이전트가 고친 파일을 바뀌기 전과 후로 나란히 본 화면" width="920">
+    <img src="docs/images/app-code-light.ko.png" alt="결과 탭: 에이전트가 고친 파일을 바뀌기 전과 후로 나란히 본 화면" width="920">
   </picture>
 </p>
 

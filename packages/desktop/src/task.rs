@@ -344,7 +344,7 @@ impl Desk {
                 .when_some(code, |this, code| {
                     this.cursor_pointer()
                         .hover(move |style| style.bg(hover))
-                        .tooltip(|_, cx| Hint::view(say!("See this in the code"), cx))
+                        .tooltip(|_, cx| Hint::view(say!("See this in the results"), cx))
                         .on_click(cx.listener(move |this, _, _, cx| this.code_of(task.clone(), Some(&code), cx)))
                 })
         };

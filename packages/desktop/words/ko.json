@@ -25,7 +25,6 @@
     "No task recorded": "어느 태스크인지 모름",
     "A command, the lead or you changed these.": "명령이나 리드가, 또는 내가 직접 고친 파일이에요.",
     "also changed by {names}": "함께 고친 태스크: {names}",
-    "See this in the code": "코드에서 보기",
     "Previous change (Shift F7)": "이전 바뀐 곳 (Shift F7)",
     "Next change (F7)": "다음 바뀐 곳 (F7)",
 
@@ -112,7 +111,6 @@
     "Select All": "전체 선택",
     "View": "보기",
     "Map": "지도",
-    "Code": "코드",
     "Chat": "대화",
     "Next Change": "다음 바뀐 곳",
     "Previous Change": "이전 바뀐 곳",
@@ -182,7 +180,6 @@
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "아직 아무것도 옮기지 않았어요. 지우는 것은 없고, 밀려난 사본은 백업 폴더로 가요.",
 
     "No plan yet": "아직 계획이 없어요",
-    "No files changed yet": "아직 바뀐 파일이 없어요",
 
     "Copy the log": "로그 복사",
     "You asked the lead about this.": "리드에게 말했어요.",
@@ -374,7 +371,27 @@
     "The setup command failed. The lead was told to look into it.": "준비 명령이 실패했어요. 리드에게 살펴보라고 전했어요.",
     "Done, not in your folder yet": "완료, 아직 내 폴더에 없음",
     "No project": "프로젝트 없음",
-    "Recent": "최근 작업"
+    "Recent": "최근 작업",
+
+    "Results": "결과",
+    "Newly made": "새로 만듦",
+    "Changed": "고침",
+    "Deleted": "지움",
+    "Renamed": "이름 바꿈",
+    "Working files": "중간 자료",
+    "Files the results were made from": "결과를 만드는 데 쓴 파일이에요",
+    "Say what to change, or select the part you mean": "바꿀 것을 쓰거나, 말할 곳을 골라 쓰세요",
+    "Deleted. This is how it was.": "지웠어요. 지우기 전의 모습이에요.",
+    "{rows} rows, {columns} columns": "{rows}행 {columns}열",
+    "Contents": "내용",
+    "What changed": "바뀐 곳",
+    "Side by side": "나란히",
+    "One at a time": "하나씩",
+    "Open in another app": "다른 앱에서 열기",
+    "Nothing made yet": "아직 만든 것이 없어요",
+    "See this in the results": "결과에서 보기",
+    "This file is no longer there.": "이 파일은 이제 없어요.",
+    "This picture could not be shown here.": "여기에 보일 수 없는 그림이에요."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "링크가 들었거나 너무 커서 mshr가 옮기지 않는 폴더예요: {dir}. 직접 옮기세요: {home}",
