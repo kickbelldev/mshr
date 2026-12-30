@@ -1,0 +1,154 @@
+[
+ {
+  "page": {
+   "path": "report.md",
+   "kind": "doc",
+   "blocks": [
+    {
+     "kind": "heading",
+     "depth": 1,
+     "runs": [
+      {
+       "text": "Tools"
+      }
+     ]
+    },
+    {
+     "kind": "text",
+     "runs": [
+      {
+       "text": "Pick "
+      },
+      {
+       "bold": true,
+       "text": "one"
+      },
+      {
+       "text": ". "
+      }
+     ]
+    },
+    {
+     "kind": "image",
+     "runs": [
+      {
+       "text": "[chart]"
+      }
+     ],
+     "picture": {
+      "file": "/tmp/results/0",
+      "width": 3,
+      "height": 2
+     }
+    },
+    {
+     "kind": "text",
+     "runs": [
+      {
+       "text": " "
+      },
+      {
+       "text": "[web]"
+      },
+      {
+       "text": " "
+      },
+      {
+       "text": "[up]"
+      }
+     ]
+    },
+    {
+     "kind": "table",
+     "runs": [],
+     "rows": [
+      [
+       [
+        {
+         "text": "Tool"
+        }
+       ],
+       [
+        {
+         "text": "Price"
+        }
+       ]
+      ],
+      [
+       [
+        {
+         "text": "A"
+        }
+       ],
+       [
+        {
+         "code": true,
+         "text": "$20"
+        }
+       ]
+      ]
+     ]
+    },
+    {
+     "kind": "rule",
+     "runs": []
+    },
+    {
+     "kind": "item",
+     "depth": 0,
+     "mark": "•",
+     "runs": [
+      {
+       "text": "done"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "page": {
+   "path": "prices.csv",
+   "kind": "table",
+   "rows": [
+    [
+     "Tool",
+     "Price"
+    ],
+    [
+     "A, B",
+     "says \"hi\""
+    ]
+   ]
+  }
+ },
+ {
+  "page": {
+   "path": "img/chart 1.png",
+   "kind": "image",
+   "pictures": [
+    {
+     "file": "/tmp/results/0",
+     "width": 3,
+     "height": 2,
+     "path": "img/chart 1.png",
+     "name": "chart 1.png"
+    },
+    {
+     "file": "/tmp/results/1",
+     "width": 40,
+     "height": 20,
+     "path": "img/other.svg",
+     "name": "other.svg"
+    }
+   ]
+  }
+ },
+ {
+  "page": {
+   "path": "deck.pptx",
+   "kind": "file",
+   "bytes": 5
+  }
+ }
+]

@@ -27,6 +27,7 @@ mod input;
 mod keep;
 mod notes;
 mod open;
+mod page;
 mod parts;
 mod pick;
 mod project;
@@ -43,7 +44,7 @@ mod works;
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, FindWork, OpenFolder, ShowMap, ShowCode, ShowChat, NextChange, PreviousChange, ShowNotices]);
+actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, FindWork, OpenFolder, ShowMap, ShowResults, ShowChat, NextChange, PreviousChange, ShowNotices]);
 
 /// 이 말로 바꾼다. None이면 컴퓨터의 언어를 따른다.
 #[derive(Clone, PartialEq, Action)]
@@ -67,7 +68,7 @@ fn menus() -> Vec<Menu> {
         ]),
         Menu::new(say!("View")).items([
             MenuItem::action(say!("Map"), ShowMap),
-            MenuItem::action(say!("Code"), ShowCode),
+            MenuItem::action(say!("Results"), ShowResults),
             MenuItem::action(say!("Chat"), ShowChat),
             MenuItem::separator(),
             MenuItem::action(say!("Next Change"), NextChange),
@@ -109,7 +110,7 @@ fn main() {
             KeyBinding::new(chord!("o"), OpenFolder, None),
             KeyBinding::new(chord!("r"), Refresh, None),
             KeyBinding::new(chord!("1"), ShowMap, None),
-            KeyBinding::new(chord!("2"), ShowCode, None),
+            KeyBinding::new(chord!("2"), ShowResults, None),
             KeyBinding::new(chord!("3"), ShowChat, None),
             KeyBinding::new("f7", NextChange, None),
             KeyBinding::new("shift-f7", PreviousChange, None),

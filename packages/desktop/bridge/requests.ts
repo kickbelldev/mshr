@@ -14,7 +14,7 @@ import { accessSync, appendFileSync, chmodSync, closeSync, constants, copyFileSy
 import { delimiter, join, parse, sep } from "node:path";
 import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, removeWork, replaceFile, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
 import { AGENTS, type AgentName, type Entry, type Model } from "./agents.js";
-import { treesOf, type Trees } from "./changes.js";
+import { treesOf, type Trees } from "./folders.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
 import { openersIn, openIn, type Opener } from "./openers.js";
@@ -353,7 +353,7 @@ export class Requests {
     const text = attach(id, asked, files);
     const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
     this.needSetup(work);
-    const base = await treesOf(placesOf(work), await this.env);
+    const base = await treesOf(id, placesOf(work), await this.env, true);
     const record: Record_ = { ...work, agent, model, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}), base };
     await this.launch(record, begin(record), { said: text });
     return this.lead(record);
@@ -367,7 +367,7 @@ export class Requests {
     this.launching.add(work.id);
     try {
       saveLead({ ...work, agent, session: randomUUID(), joined: taken ? "taken" : "left" });
-      const base = await treesOf(work.folders, await this.env);
+      const base = await treesOf(work.id, work.folders, await this.env, true);
       const record = readLead(work.id);
       if (record) await this.tell({ ...record, base }, [text, ...record.later ?? []]);
     } finally {
@@ -382,7 +382,7 @@ export class Requests {
       return record?.base && !record.end && !this.running(record) ? record : undefined;
     };
     const work = resting();
-    const end = work && await treesOf(placesOf(work), await this.env);
+    const end = work && await treesOf(id, placesOf(work), await this.env);
     // 읽는 동안 다시 시작했을 수 있다.
     const record = end && resting();
     if (record) saveLead({ ...record, end });

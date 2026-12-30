@@ -25,7 +25,6 @@
     "No task recorded": "タスクの記録なし",
     "A command, the lead or you changed these.": "コマンド、リード、またはあなたが変更したファイルです。",
     "also changed by {names}": "ほかに変更したタスク: {names}",
-    "See this in the code": "コードで見る",
     "Previous change (Shift F7)": "前の変更 (Shift F7)",
     "Next change (F7)": "次の変更 (F7)",
 
@@ -112,7 +111,6 @@
     "Select All": "すべてを選択",
     "View": "表示",
     "Map": "マップ",
-    "Code": "コード",
     "Chat": "チャット",
     "Next Change": "次の変更",
     "Previous Change": "前の変更",
@@ -182,7 +180,6 @@
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "まだ何も移動していません。削除はしません。置き換えられるコピーはバックアップフォルダに移します。",
 
     "No plan yet": "まだ計画がありません",
-    "No files changed yet": "まだ変更されたファイルはありません",
 
     "Copy the log": "ログをコピー",
     "You asked the lead about this.": "リードに伝えました。",
@@ -374,7 +371,27 @@
     "The setup command failed. The lead was told to look into it.": "準備コマンドが失敗しました。リードに調べるよう伝えました。",
     "Done, not in your folder yet": "完了、まだ自分のフォルダにありません",
     "No project": "プロジェクトなし",
-    "Recent": "最近"
+    "Recent": "最近",
+
+    "Results": "結果",
+    "Newly made": "新規作成",
+    "Changed": "変更",
+    "Deleted": "削除",
+    "Renamed": "名前を変更",
+    "Working files": "途中の資料",
+    "Files the results were made from": "結果を作るのに使ったファイル",
+    "Say what to change, or select the part you mean": "変えたいことを書くか、その箇所を選んでください",
+    "Deleted. This is how it was.": "削除されました。削除前の内容です。",
+    "{rows} rows, {columns} columns": "{rows}行 {columns}列",
+    "Contents": "内容",
+    "What changed": "変更箇所",
+    "Side by side": "並べる",
+    "One at a time": "1枚ずつ",
+    "Open in another app": "別のアプリで開く",
+    "Nothing made yet": "まだ何も作られていません",
+    "See this in the results": "結果で見る",
+    "This file is no longer there.": "このファイルはもうありません。",
+    "This picture could not be shown here.": "この画像はここに表示できません。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} はリンクを含むか大きすぎるため、mshr は移動しません。自分で {home} に移動してください",

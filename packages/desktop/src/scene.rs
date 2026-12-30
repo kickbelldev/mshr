@@ -164,6 +164,17 @@ pub enum BlockKind {
     Item,
     Quote,
     Code,
+    Table,
+    Image,
+    Rule,
+}
+
+/// 그림 파일과 그 크기.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Picture {
+    pub file: SharedString,
+    pub width: f32,
+    pub height: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -180,9 +191,14 @@ pub struct Run {
 pub struct Block {
     pub kind: BlockKind,
     pub runs: Vec<Run>,
+    /// 목록에서 들어간 만큼, 제목이면 그 단계
     #[serde(default)]
     pub depth: usize,
     pub mark: Option<SharedString>,
+    /// 표의 줄마다의 칸. 첫 줄은 제목이다.
+    #[serde(default)]
+    pub rows: Vec<Vec<Vec<Run>>>,
+    pub picture: Option<Picture>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -781,6 +797,18 @@ pub enum How {
     Renamed,
 }
 
+/// 무엇으로 보일까 (bridge/kinds.ts). File은 앱이 그리지 못해 다른 앱에서 연다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Doc,
+    Table,
+    Image,
+    File,
+    #[default]
+    Code,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Changed {
     /// 화면에 적는 경로. 여러 저장소가 바뀌었으면 저장소의 이름으로 시작해 서로 겹치지 않는다.
@@ -793,6 +821,11 @@ pub struct Changed {
     pub how: How,
     pub added: usize,
     pub removed: usize,
+    #[serde(default)]
+    pub kind: Kind,
+    /// 다른 결과를 만드는 데 쓴 중간 자료
+    #[serde(default)]
+    pub step: bool,
     /// 고친 태스크들. 모르면 빈 이름 하나.
     pub by: Vec<SharedString>,
     /// 많이 바뀌어 펼칠 때 읽는 파일
@@ -865,6 +898,31 @@ pub struct Changes {
     /// 골라 볼 태스크. 나눌 것이 없으면 비어 있다.
     pub tasks: Vec<Share>,
     pub files: Vec<Changed>,
+    /// 먼저 보일 결과. 없으면 코드다.
+    pub first: Option<SharedString>,
+}
+
+/// 나란히 보일 그림 하나. path는 Changed의 것이다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Shot {
+    pub path: SharedString,
+    pub name: SharedString,
+    #[serde(flatten)]
+    pub picture: Picture,
+}
+
+/// 고른 결과를 그릴 것 (bridge/results.ts의 `Page`). 종류에 맞는 것 하나만 있다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Page {
+    pub path: SharedString,
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    #[serde(default)]
+    pub rows: Vec<Vec<SharedString>>,
+    #[serde(default)]
+    pub pictures: Vec<Shot>,
+    pub bytes: Option<u64>,
+    pub note: Option<SharedString>,
 }
 
 /// 다리가 앱에 보내는 한 줄.
@@ -884,6 +942,7 @@ pub enum Output {
     /// 도는 태스크마다 지금 하는 일 한 줄
     Doing(HashMap<SharedString, SharedString>),
     Sheet(Arc<Sheet>),
+    Page(Arc<Page>),
     Reading(Reading),
     Gathering(Gathering),
     Shelved(Shelved),
@@ -943,6 +1002,10 @@ pub enum Command {
     /// 고친 폴더를 이 앱에서 연다.
     Launch { app: SharedString },
     Unfold { path: SharedString },
+    /// 이 결과를 본다. 없으면 코드를 본다.
+    See { path: Option<SharedString> },
+    /// 결과 파일을 늘 여는 앱에서 연다.
+    View { path: SharedString },
     Refresh,
     Reply { key: SharedString, kind: ReplyKind, text: String },
 }
@@ -960,12 +1023,13 @@ pub enum TakeHow {
     Extend,
 }
 
-/// 코드의 한 줄에 단 말 (bridge/changes.ts의 `Remark`). old: 바뀌기 전의 줄인가. line은 1부터 센다.
+/// 결과의 한 곳에 단 말 (bridge/changes.ts의 `Remark`). 코드면 줄(1부터 센다)이고 old는 바뀌기 전의 줄인가, 표면 칸, 글이면 고른 글이다.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Remark {
     pub path: SharedString,
     pub old: bool,
-    pub line: usize,
+    pub line: Option<usize>,
+    pub cell: Option<String>,
     pub quote: String,
     pub text: String,
 }
@@ -1055,6 +1119,18 @@ mod tests {
         assert_eq!(sheet.parts.iter().filter(|part| !matches!(part.kind, PartKind::Same | PartKind::Fold)).count(), 2);
         assert!(sheet.now.iter().flatten().any(|piece| piece.mark && piece.look.is_none()));
         assert!(matches!(serde_json::from_str(r#"{"changes":null}"#).unwrap(), Output::Changes(None)));
+    }
+
+    #[test]
+    fn reads_the_results_the_bridge_writes() {
+        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/results.fixture.json")).unwrap();
+        let [Output::Page(doc), Output::Page(table), Output::Page(images), Output::Page(file)] = lines.as_slice() else { panic!() };
+        let grid = doc.blocks.iter().find(|block| block.kind == BlockKind::Table).unwrap();
+        assert_eq!((grid.rows.len(), grid.rows[1][1][0].text.as_ref(), grid.rows[1][1][0].code), (2, "$20", true));
+        assert!(doc.blocks.iter().any(|block| block.picture.as_ref().is_some_and(|picture| picture.width == 3.)));
+        assert_eq!(table.rows[1], ["A, B", r#"says "hi""#]);
+        assert_eq!(images.pictures.iter().map(|shot| shot.picture.height).collect::<Vec<_>>(), [2., 20.]);
+        assert_eq!(file.bytes, Some(5));
     }
 
     #[test]

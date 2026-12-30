@@ -141,7 +141,7 @@ mshr also has a macOS app where you hand over work, watch it run and answer ques
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-code-dark.png">
-    <img src="docs/images/app-code-light.png" alt="The Code tab: the files the agents changed, before and after side by side" width="920">
+    <img src="docs/images/app-code-light.png" alt="The Results tab: the files the agents changed, before and after side by side" width="920">
   </picture>
 </p>
 

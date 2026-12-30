@@ -1,14 +1,14 @@
 //! 여러 화면이 같이 쓰는 조각: 아이콘, 상태 타일, 작업 한 줄, 서식 있는 글.
 
-use std::{cell::RefCell, collections::HashMap, sync::Arc, time::Duration};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
+    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, relative, rems, svg,
 };
 
 use crate::{
     pick::{self, Text},
-    scene::{Block, BlockKind, Mark, Row, Tone},
+    scene::{Block, BlockKind, Mark, Picture, Row, Run, Tone},
     theme::{MONO, Theme, loud, mix},
 };
 
@@ -42,6 +42,10 @@ pub const FOLD_UP: &str = "m7 14 5-5 5 5";
 pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
 pub const NEXT: &str = "m10 7 5 5-5 5";
 pub const COPY: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
+pub const BOX: &str = "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8";
+pub const DOC: &str = "M13.500 3.500H6.500v17h11v-13zM13.500 3.500v4h4M9 12h6M9 15.500h6";
+pub const TABLE: &str = "M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14";
+pub const PICTURE: &str = "M4 5h16v14H4zM4 16l4.500-4.500 4 4L15 13l5 4.500M15.500 9.500h.01";
 pub const CODE: &str = "m8.5 7.5-5 4.5 5 4.5M15.5 7.5l5 4.5-5 4.5";
 pub const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
 pub const SPLIT: &str = "M4.5 5h15v14h-15zM12 5v14";
@@ -309,8 +313,12 @@ pub fn blocks(id: impl Into<SharedString>, blocks: &[Block], theme: &Theme) -> D
     let id = id.into();
     let mut column = div().flex().flex_col().min_w_0().gap(u(6.));
     for (index, block) in blocks.iter().enumerate() {
-        let text = runs(format!("{id}/{index}").into(), block, theme);
+        let id = format!("{id}/{index}");
+        let text = runs(id.clone().into(), block, theme);
         column = column.child(match block.kind {
+            BlockKind::Table => table(&id, &block.rows, 1., theme),
+            BlockKind::Rule => div().h(px(1.)).my(u(4.)).bg(theme.line),
+            BlockKind::Image => div().children(block.picture.as_ref().map(|picture| photo(picture, 320., 240.))),
             BlockKind::Text => div().child(text),
             BlockKind::Heading => div().font_weight(FontWeight::BOLD).child(text),
             BlockKind::Quote => div().pl(u(10.)).border_l_2().border_color(theme.line_strong).text_color(theme.muted).child(text),
@@ -326,11 +334,46 @@ pub fn blocks(id: impl Into<SharedString>, blocks: &[Block], theme: &Theme) -> D
     column
 }
 
-fn runs(id: SharedString, block: &Block, theme: &Theme) -> Text {
+/// 표. 칸의 폭은 글의 길이를 따라 나누고, 긴 글은 다음 줄로 넘긴다. size: 글자 크기의 배수.
+pub fn table(id: &str, rows: &[Vec<Vec<Run>>], size: f32, theme: &Theme) -> Div {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let long = |column: usize| rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.iter().map(|run| cells(&run.text)).sum::<usize>()).max().unwrap_or(0).clamp(5, 32) as f32;
+    let widths = (0..columns).map(long).collect::<Vec<_>>();
+    let all = widths.iter().sum::<f32>().max(1.);
+    let line = |(at, row): (usize, &Vec<Vec<Run>>)| {
+        let cell = |(column, width): (usize, &f32)| {
+            let text = row.get(column).map(|cell| rich(format!("{id}/{at}/{column}").into(), cell, theme).line(0));
+            div().flex_none().w(relative(width / all)).px(u(12. * size)).py(u(6. * size)).when(column == 0, |this| this.font_weight(FontWeight::MEDIUM)).children(text)
+        };
+        div().flex().when(at > 0, |this| this.border_t_1().border_color(theme.line)).when(at == 0, |this| this.bg(theme.tint(0.03, theme.panel)).text_color(theme.muted).font_weight(FontWeight::MEDIUM)).children(widths.iter().enumerate().map(cell))
+    };
+    div().flex().flex_col().rounded(u(8.)).border_1().border_color(theme.line).overflow_hidden().text_size(u(12.8 * size)).line_height(u(19. * size)).children(rows.iter().enumerate().map(line))
+}
+
+/// 한글처럼 넓은 글자는 두 칸으로 센다.
+pub fn cells(text: &str) -> usize {
+    text.chars().map(|c| if c as u32 >= 0x1100 { 2 } else { 1 }).sum()
+}
+
+/// 이 폭과 높이 안에 들게 줄인 그림. 키우지는 않는다.
+pub fn photo(picture: &Picture, width: f32, height: f32) -> gpui::Img {
+    let scale = (width / picture.width).min(height / picture.height).min(1.);
+    img(PathBuf::from(picture.file.as_ref())).flex_none().w(px(picture.width * scale)).h(px(picture.height * scale))
+}
+
+pub fn runs(id: SharedString, block: &Block, theme: &Theme) -> Text {
+    let text = rich(id, &block.runs, theme);
+    match block.kind {
+        BlockKind::Item => text.item(format!("{}{} ", "  ".repeat(block.depth), block.mark.as_deref().unwrap_or("-"))),
+        _ => text,
+    }
+}
+
+fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
     let mut text = String::new();
     let mut highlights = vec![];
     let mut links = vec![];
-    for run in &block.runs {
+    for run in runs {
         let range = text.len()..text.len() + run.text.len();
         text.push_str(&run.text);
         let mut style = HighlightStyle::default();
@@ -349,9 +392,5 @@ fn runs(id: SharedString, block: &Block, theme: &Theme) -> Text {
             highlights.push((range, style));
         }
     }
-    let text = pick::text(id, text).highlights(highlights).links(links);
-    match block.kind {
-        BlockKind::Item => text.item(format!("{}{} ", "  ".repeat(block.depth), block.mark.as_deref().unwrap_or("-"))),
-        _ => text,
-    }
+    pick::text(id, text).highlights(highlights).links(links)
 }

@@ -28,6 +28,7 @@
      "at": "/work/shop/a.ts",
      "name": "a.ts",
      "dir": "",
+     "kind": "code",
      "by": [
       "count"
      ]
@@ -42,6 +43,7 @@
      "at": "/work/shop/logo.png",
      "name": "logo.png",
      "dir": "",
+     "kind": "image",
      "by": [
       ""
      ]
@@ -57,6 +59,7 @@
      "at": "/work/shop/new name.ts",
      "name": "new name.ts",
      "dir": "",
+     "kind": "code",
      "by": [
       ""
      ]

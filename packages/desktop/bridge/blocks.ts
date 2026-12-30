@@ -3,7 +3,10 @@ import type { Token, Tokens } from "marked";
 import { childrenOf, parseMarkdown } from "../../ui/src/markdown.js";
 
 export interface Run { text: string; bold?: boolean; code?: boolean; link?: string }
-export interface Block { kind: "text" | "heading" | "item" | "quote" | "code"; runs: Run[]; depth?: number; mark?: string }
+/** 그림 파일과 그 크기. file: 앱이 읽을 절대 경로. */
+export interface Picture { file: string; width: number; height: number }
+/** depth: 목록에서 들어간 만큼, 제목이면 그 단계(1부터). rows: 표의 줄마다의 칸. 첫 줄은 제목이다. */
+export interface Block { kind: "text" | "heading" | "item" | "quote" | "code" | "table" | "image" | "rule"; runs: Run[]; depth?: number; mark?: string; rows?: Run[][][]; picture?: Picture }
 
 export const plain = (text: string): Block[] => [{ kind: "code", runs: [{ text }] }];
 
@@ -22,24 +25,28 @@ function runsOf(tokens: Token[], style: Omit<Run, "text"> = {}): Run[] {
   });
 }
 
-export function blocksOf(text: string, depth = 0): Block[] {
-  return read(parseMarkdown(text), depth);
+/** pictures: 글에 적힌 주소마다의 그림. 없는 그림은 이름만 적는다. */
+export function blocksOf(text: string, pictures: ReadonlyMap<string, Picture> = new Map()): Block[] {
+  return read(parseMarkdown(text), 0, pictures);
 }
 
-function read(tokens: Token[], depth: number): Block[] {
+/** 글에 넣은 그림의 주소들. */
+export function picturesIn(text: string): string[] {
+  const find = (tokens: Token[]): string[] => tokens.flatMap((t) => (t.type === "image" ? [(t as Tokens.Image).href] : find(childrenOf(t))));
+  return [...new Set(find(parseMarkdown(text)))];
+}
+
+function read(tokens: Token[], depth: number, pictures: ReadonlyMap<string, Picture>): Block[] {
   return tokens.flatMap((t): Block[] => {
     switch (t.type) {
-      case "space":
-      case "hr":
-        return [];
-      case "heading": return [{ kind: "heading", runs: runsOf(childrenOf(t)) }];
+      case "space": return [];
+      case "hr": return [{ kind: "rule", runs: [] }];
+      case "heading": return [{ kind: "heading", depth: (t as Tokens.Heading).depth, runs: runsOf(childrenOf(t)) }];
       case "code": return [{ kind: "code", runs: [{ text: (t as Tokens.Code).text }] }];
-      case "blockquote": return read(childrenOf(t), depth).map((b) => (b.kind === "text" ? { ...b, kind: "quote" } : b));
+      case "blockquote": return read(childrenOf(t), depth, pictures).map((b) => (b.kind === "text" ? { ...b, kind: "quote" } : b));
       case "table": {
         const { header, rows } = t as Tokens.Table;
-        return [header, ...rows].map((row, i) => ({
-          kind: "text", runs: row.flatMap((cell, c) => [...(c ? [{ text: "  ·  " }] : []), ...runsOf(cell.tokens, i === 0 ? { bold: true } : {})]),
-        }));
+        return [{ kind: "table", runs: [], rows: [header, ...rows].map((row) => row.map((cell) => runsOf(cell.tokens))) }];
       }
       case "list": {
         const list = t as Tokens.List;
@@ -47,10 +54,27 @@ function read(tokens: Token[], depth: number): Block[] {
           const nested = item.tokens.filter((x) => x.type === "list");
           const own = item.tokens.filter((x) => x.type !== "list");
           const mark = item.task ? (item.checked ? "☑" : "☐") : list.ordered ? `${Number(list.start || 1) + i}.` : "•";
-          return [{ kind: "item", depth, mark, runs: runsOf(own) }, ...read(nested, depth + 1)];
+          return [{ kind: "item", depth, mark, runs: runsOf(own) }, ...read(nested, depth + 1, pictures)];
         });
       }
     }
-    return [{ kind: "text", runs: runsOf([t]) }];
+    // 그림은 글 사이에 따로 놓는다.
+    const parts: Block[] = [];
+    let words: Token[] = [];
+    const end = () => {
+      if (words.some((word) => word.type !== "br" && word.raw.trim())) parts.push({ kind: "text", runs: runsOf(words) });
+      words = [];
+    };
+    for (const inner of t.type === "paragraph" ? childrenOf(t) : [t]) {
+      const picture = inner.type === "image" && pictures.get((inner as Tokens.Image).href);
+      if (!picture) {
+        words.push(inner);
+        continue;
+      }
+      end();
+      parts.push({ kind: "image", runs: runsOf([inner]), picture });
+    }
+    end();
+    return parts;
   });
 }

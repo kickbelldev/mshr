@@ -25,7 +25,6 @@
     "No task recorded": "Nenhuma tarefa registrada",
     "A command, the lead or you changed these.": "Alterados por um comando, pelo líder ou por você.",
     "also changed by {names}": "também alterado por: {names}",
-    "See this in the code": "Ver no código",
     "Previous change (Shift F7)": "Alteração anterior (Shift F7)",
     "Next change (F7)": "Próxima alteração (F7)",
 
@@ -112,7 +111,6 @@
     "Select All": "Selecionar Tudo",
     "View": "Visualizar",
     "Map": "Mapa",
-    "Code": "Código",
     "Chat": "Conversa",
     "Next Change": "Próxima alteração",
     "Previous Change": "Alteração anterior",
@@ -182,7 +180,6 @@
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "Nada foi movido ainda. Nada é apagado: as cópias substituídas vão para uma pasta de backup.",
 
     "No plan yet": "Ainda não há plano",
-    "No files changed yet": "Nenhum arquivo alterado ainda",
 
     "Copy the log": "Copiar o registro",
     "You asked the lead about this.": "Você já falou com o líder sobre isto.",
@@ -374,7 +371,27 @@
     "The setup command failed. The lead was told to look into it.": "O comando de preparação falhou. O líder foi avisado para verificar.",
     "Done, not in your folder yet": "Concluído, ainda não está na sua pasta",
     "No project": "Sem projeto",
-    "Recent": "Recentes"
+    "Recent": "Recentes",
+
+    "Results": "Resultados",
+    "Newly made": "Novo",
+    "Changed": "Alterado",
+    "Deleted": "Excluído",
+    "Renamed": "Renomeado",
+    "Working files": "Arquivos de trabalho",
+    "Files the results were made from": "Arquivos usados para fazer os resultados",
+    "Say what to change, or select the part you mean": "Diga o que mudar ou selecione o trecho",
+    "Deleted. This is how it was.": "Excluído. Era assim antes.",
+    "{rows} rows, {columns} columns": "{rows} linhas, {columns} colunas",
+    "Contents": "Conteúdo",
+    "What changed": "O que mudou",
+    "Side by side": "Lado a lado",
+    "One at a time": "Uma por vez",
+    "Open in another app": "Abrir em outro aplicativo",
+    "Nothing made yet": "Nada feito ainda",
+    "See this in the results": "Ver nos resultados",
+    "This file is no longer there.": "Este arquivo não existe mais.",
+    "This picture could not be shown here.": "Não foi possível mostrar esta imagem aqui."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contém links ou é grande demais, então o mshr não a move. Mova você mesmo para {home}",

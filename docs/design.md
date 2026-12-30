@@ -554,6 +554,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
   works/<id>/setup.log         준비 명령이 찍은 것
   works/<id>/graph.yaml        리드가 쓴 그래프
+  works/<id>/kept/             Git 저장소가 아닌 폴더의 내용 (맡길 때와 지금을 견준다)
   works/<id>/events.jsonl …    `.mshr/` 안과 같은 모양의 기록
 ```
 

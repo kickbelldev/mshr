@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isInside, placesOf, readWork, replaceFile, saveWork, workDir, type Work, type WorkTree } from "@mshr/core";
 import type { AgentName } from "./agents.js";
-import type { Trees } from "./changes.js";
+import type { Trees } from "./folders.js";
 
 export interface LeadFile {
   agent: AgentName;
@@ -18,7 +18,7 @@ export interface LeadFile {
   review?: boolean;
   /** 앱 밖에서 하던 일을 이어받았다. taken: 사용자가 먼저 하던 에이전트의 몫까지 가져오라고 했다. */
   joined?: "left" | "taken";
-  /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더(placesOf)마다의 내용(changes.ts의 treesOf). 도는 동안에는 end가 없다. */
+  /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더(placesOf)마다의 내용(folders.ts의 treesOf). 도는 동안에는 end가 없다. */
   base?: Trees;
   end?: Trees;
   /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */

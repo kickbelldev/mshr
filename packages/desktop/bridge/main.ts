@@ -15,13 +15,15 @@ import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../.
 import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, physical, placesOf, projectRoot, projectsOf, removeProject, saveProject, saveWork, Store, workDir, workGraph, workIdOf, type MapData, type Project, type Taken, type Work } from "@mshr/core";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName, Model } from "./agents.js";
-import { byTask, changesOf, saidOf, sheetOf, treesOf, type Changes, type Compared, type Remark, type Sheet, type Trees } from "./changes.js";
+import { byTask, changesOf, saidOf, sheetOf, type Changes, type Compared, type Remark, type Shown, type Sheet } from "./changes.js";
+import { treesOf, type Trees } from "./folders.js";
 import { eventsOf } from "./lead-file.js";
 import { Notices, type News } from "./notices.js";
-import type { Opener } from "./openers.js";
+import { openFile, type Opener } from "./openers.js";
 import type { Proposal } from "./pull-requests.js";
 import { Records, type Viewed } from "./records.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
+import { pageOf, sortOut, type Page } from "./results.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { doingNow, taskOf, type TaskNow } from "./task.js";
@@ -80,6 +82,10 @@ type Command =
   | { do: "launch"; app: string }
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
   | { do: "unfold"; path: string }
+  /** 결과에서 이 파일을 본다. 고친 내용이 바뀌면 새로 보낸다. null이면 코드를 본다. */
+  | { do: "see"; path: string | null }
+  /** 결과 파일을 늘 여는 앱에서 연다. */
+  | { do: "view"; path: string }
   | { do: "refresh" }
   | { do: "language"; as: string }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
@@ -100,6 +106,7 @@ type Output =
   /** 도는 태스크마다 지금 하는 일 한 줄. 아직 모르는 태스크는 없다. */
   | { doing: Record<string, string> }
   | { sheet: Sheet }
+  | { page: Page }
   | { proposal: Proposal & { key: string } }
   /** key가 비었으면 단추로 시킨 일이, proposal이면 풀 리퀘스트를 올리는 일이 끝난 것이다. */
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
@@ -194,7 +201,11 @@ function homeHere() {
 let contents: Trees | undefined;
 /** 보고 있는 일이 바꾼 코드와, 그것을 마지막으로 보낸 대로. */
 let shown: Compared | null = null;
+let given: Changes | null = null;
 let shared = "null";
+/** 사용자가 보고 있는 결과와, 그것을 마지막으로 보낸 대로. */
+let seen: string | null = null;
+let paged = "";
 /** 넣으려 했더니 사용자도 고친 파일. 리드가 다시 돌면 지난 말이다. */
 let clash: { work: string; files: string[] } | undefined;
 
@@ -291,30 +302,46 @@ function ownPath({ trees = [] }: Lead, path: string): string {
 /** 바뀐 파일과, 그 파일을 고친 태스크를 보낸다. 태스크의 이름은 지도에 있다. */
 function share() {
   const lead = leadHere();
-  const changes = lead && shown ? sharedOf(lead, shown.changes) : null;
-  const now = JSON.stringify(changes);
-  if (now !== shared) send({ changes });
+  given = lead && shown ? sharedOf(lead, shown) : null;
+  const now = JSON.stringify(given);
+  if (now !== shared) send({ changes: given });
   shared = now;
 }
-function sharedOf(lead: Lead, changes: Changes): Changes {
+function sharedOf(lead: Lead, { changes, sources }: Compared): Changes {
   const wrote = map ? records.wrote(map.nodes, viewedOf(map)) : new Map<string, Set<string>>();
-  const { files, ...rest } = byTask(changes, wrote, (id) => map?.nodes.find((n) => n.id === id)?.title ?? id);
+  const needs = new Map(map?.nodes.map((n) => [n.id, n.needs]));
+  const plain = [...sources.values()].some(({ own }) => own);
+  // 이어서 시킨 일의 보고가 앞서 말한 결과를 다시 부르지 않아도 그것은 여전히 결과다.
+  const said = lead.talk.filter(({ mine }) => !mine).map(({ text }) => text).join("\n");
+  const { files, ...rest } = sortOut(byTask(changes, wrote, (id) => map?.nodes.find((n) => n.id === id)?.title ?? id), { wrote, needs, said, plain });
   const taken = whereIs(lead, contents)?.at === "folder";
   return { ...rest, files: taken ? files.map((file) => ({ ...file, at: ownPath(lead, file.at) })) : files };
 }
+/** 보고 있는 결과를, 바뀌었으면 보낸다. 글에 넣은 그림만 바뀌어도 다시 그려야 한다. */
+async function turnPage() {
+  const file = given?.files.find(({ path }) => path === seen);
+  if (!file || !shown || !given) return;
+  const key = JSON.stringify([file.path, file.key, given.files.filter(({ kind }) => kind === "image").map(({ path, key, step }) => [path, key, step])]);
+  if (key === paged) return;
+  paged = key;
+  const page = await pageOf(file.path, { changes: given, sources: shown.sources });
+  if (page && paged === key) send({ page });
+}
+/** 전과 후로 볼 것이 있는 파일. 새로 만든 글은 내용이 곧 바뀐 것이다. */
+const compares = ({ kind, how }: Shown) => kind === "code" || (how !== "added" && (kind === "doc" || kind === "table"));
 /** 바뀐 코드를 다시 견준다. 그 사이 다른 일을 골랐으면 나중 것만 보낸다. */
 async function compare() {
   const turn = ++comparing;
   const lead = leadHere();
   // 준비 명령이 바꾸고 있는 것은 이 작업이 바꾼 것이 아니다.
-  const now = lead?.base && !lead.setup && ((over(lead) && lead.end) || await treesOf(placesOf(lead), await env));
+  const now = lead?.base && !lead.setup && ((over(lead) && lead.end) || await treesOf(lead.id, placesOf(lead), await env));
   const key = now ? JSON.stringify([lead!.base, now]) : "";
   if (turn !== comparing) return;
   const had = JSON.stringify(lead && whereIs(lead, contents));
   contents = now || undefined;
   if (had !== JSON.stringify(lead && whereIs(lead, contents))) paint();
   if (key !== compared) {
-    const found = now ? await changesOf(lead!.base!, now, await env) : null;
+    const found = now ? await changesOf(lead!.id, lead!.base!, now, await env) : null;
     if (turn !== comparing) return;
     [shown, compared] = [found, key];
     for (const path of sheets.keys()) if (!shown?.sources.has(path)) sheets.delete(path);
@@ -322,10 +349,11 @@ async function compare() {
   share();
   tell();
   if (!shown) return;
+  void turnPage();
   const { changes, sources } = shown;
-  const rest = changes.files.filter((file) => sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
+  const rest = changes.files.filter((file) => compares(file) && sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
   for (let i = 0; i < rest.length; i += ABREAST) {
-    const read = await Promise.all(rest.slice(i, i + ABREAST).map(async (file) => sheetOf(file.path, sources.get(file.path)!, await env)));
+    const read = await Promise.all(rest.slice(i, i + ABREAST).map(async (file) => sheetOf(file.path, sources.get(file.path)!)));
     if (turn !== comparing) return;
     for (const sheet of read) {
       sheets.set(sheet.path, sheet.key);
@@ -342,7 +370,7 @@ function open(place: Place) {
     sheets.clear();
     opened.clear();
     send({ changes: null });
-    shared = "null";
+    [given, shared, seen, paged] = [null, "null", null, ""];
   }
   at = place;
   state.target(place);
@@ -546,6 +574,11 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     requests.open(app, foldersHere()).catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } }));
   },
   unfold: ({ path }) => { opened.add(path); void compare(); },
+  see: ({ path }) => { [seen, paged] = [path, ""]; void turnPage(); },
+  view: ({ path }) => {
+    const file = given?.files.find((file) => file.path === path);
+    if (file && file.kind !== "code") openFile(file.at, agentEnv).catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } }));
+  },
   read: ({ key }) => {
     try {
       send({ reading: skills.open(key) });
@@ -563,7 +596,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   // 이미 보낸 것도 새 말로 다시 보낸다.
   language: ({ as }) => {
     speakIn(as);
-    [told.task, told.doing, listed, compared] = ["", "", "", ""];
+    [told.task, told.doing, listed, compared, paged] = ["", "", "", "", ""];
     sheets.clear();
     paint();
     refresh();
