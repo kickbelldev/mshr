@@ -133,7 +133,7 @@ impl Desk {
             .child(when)
             .child(list(theme).child(request).child(facts))
             .child(past)
-            .child(small(theme).px(px(2.)).text_color(theme.faint).child(say!("Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.")));
+            .child(small(theme).px(px(2.)).text_color(theme.faint).child(say!("Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.")));
         Some(div().flex().flex_col().flex_1().min_h_0().child(head).child(scrolled("schedule", column)).into_any_element())
     }
 

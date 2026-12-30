@@ -1,6 +1,7 @@
-/** 기능들이 함께 쓰는 것. 기능은 서로를 부르지 않고 여기의 것만 부른다. 두 기능이 만나는 곳은 main.ts가 잇는다. */
+/** 기능들이 함께 쓰는 것. 기능은 서로를 부르지 않고 여기의 것만 부른다. 두 기능이 만나는 곳은 desk.ts가 잇는다. */
 import type { Place } from "./entities/work/place.js";
 import type { Leads } from "./entities/lead/leads.js";
+import type { Backbone } from "./backbone.js";
 import type { Here } from "./here.js";
 import type { Env } from "./lib/env.js";
 import { fromCore } from "./lib/words.js";
@@ -10,6 +11,7 @@ export interface Replied { replied: { key: string; ok: boolean; closed: boolean;
 
 /** Output: 그 기능이 앱에 보내는 것. */
 export interface App<Output extends object = never> {
+  backbone: Backbone;
   here: Here;
   leads: Leads;
   /** 사용자의 로그인 셸이 갖는 환경. envNow는 아직 읽지 못했으면 앱의 것이다. */

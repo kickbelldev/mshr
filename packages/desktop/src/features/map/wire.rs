@@ -1,4 +1,4 @@
-//! 다리의 같은 기능(bridge/features/map/)과 주고받는 모양. Command는 앱이 시키는 것이다.
+//! 백본의 같은 기능(bridge/features/map/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
@@ -194,7 +194,7 @@ pub enum ReplyKind {
     Reject,
 }
 
-/// 앱이 다리에 보내는 한 줄.
+/// 앱이 백본에 보내는 한 줄.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Command {
@@ -212,7 +212,7 @@ mod tests {
     use super::*;
     use crate::{features::talk::wire::LeadAction, wire::Scene};
 
-    /// 다리가 실제로 만든 화면(scene.test.ts가 고쳐 쓴다)을 앱이 읽을 수 있는가.
+    /// 백본이 실제로 만든 화면(scene.test.ts가 고쳐 쓴다)을 앱이 읽을 수 있는가.
     #[test]
     fn reads_the_scene_the_bridge_writes() {
         let scene: Scene = serde_json::from_str(include_str!("../../../bridge/features/map/scene.fixture.json")).unwrap();

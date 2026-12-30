@@ -1,0 +1,122 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createConnection, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+/** 빌드한 백본을 진짜로 띄우고, 창(src/bridge.rs) 대신 소켓에 붙어 본다. */
+const BACKBONE = fileURLToPath(new URL("../dist/bridge.mjs", import.meta.url));
+const MSH = fileURLToPath(new URL("../../cli/dist/index.js", import.meta.url));
+
+let home: string, env: NodeJS.ProcessEnv;
+const children: ChildProcess[] = [];
+const sockets: Socket[] = [];
+beforeEach(() => {
+  home = realpathSync(mkdtempSync(join(tmpdir(), "mshr-bb-")));
+  mkdirSync(join(home, "bin"));
+  mkdirSync(join(home, "shop"));
+  // go 파일이 생기면 끝나는 가짜 claude
+  writeFileSync(join(home, "bin", "claude"), `#!${process.execPath}
+if (process.argv.includes("--input-format")) process.exit(0);
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+readFileSync(0);
+appendFileSync("began", "x");
+setInterval(() => {
+  if (!existsSync("go")) return;
+  console.log(JSON.stringify({ type: "result", is_error: false, result: "done", session_id: "s" }));
+  process.exit(0);
+}, 20);
+`);
+  chmodSync(join(home, "bin", "claude"), 0o755);
+  // 로그인 셸이 PATH를 바꾸지 않게 한다.
+  writeFileSync(join(home, "bin", "shell"), `#!/bin/sh\nshift\nexec /bin/sh -c "$1"\n`);
+  chmodSync(join(home, "bin", "shell"), 0o755);
+  env = { ...process.env, HOME: home, MSHR_STATE_DIR: join(home, "state"), SHELL: join(home, "bin", "shell"), PATH: [join(home, "bin"), process.env.PATH].join(delimiter) };
+});
+afterEach(async () => {
+  writeFileSync(join(home, "shop", "go"), "");
+  for (const socket of sockets.splice(0)) socket.destroy();
+  await Promise.all(children.splice(0).map((child) => child.exitCode === null && new Promise((done) => (child.once("exit", done), child.kill()))));
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+});
+
+function run(build = "one") {
+  const child = spawn(process.execPath, [BACKBONE, MSH, build], { env, stdio: ["ignore", "ignore", "inherit"] });
+  children.push(child);
+  return { child, ended: new Promise<number | null>((done) => child.once("exit", done)) };
+}
+const place = (name: string) => join(home, "state", "desktop", name);
+/** 창 하나. heard: 받은 줄. */
+async function open(build = "one") {
+  await vi.waitFor(() => { if (!existsSync(place("backbone.sock"))) throw new Error("not open yet"); }, 5000);
+  const socket = createConnection(place("backbone.sock"));
+  sockets.push(socket);
+  socket.on("error", () => {});
+  const heard: Record<string, any>[] = [];
+  createInterface({ input: socket }).on("line", (line) => heard.push(JSON.parse(line))).on("error", () => {});
+  const gone = new Promise((done) => socket.once("close", done));
+  const say = (message: object) => socket.write(JSON.stringify(message) + "\n");
+  say({ hello: { build, language: "en", project: null } });
+  return { socket, heard, gone, say, hears: (kind: string) => vi.waitFor(() => { const found = heard.findLast((one) => kind in one); if (!found) throw new Error(`no ${kind}`); return found[kind]; }, 8000) };
+}
+const schedule = (id: string, when: object) => {
+  mkdirSync(join(home, "state", "schedules", id), { recursive: true });
+  writeFileSync(join(home, "state", "schedules", id, "schedule.json"), JSON.stringify({ id, folders: [join(home, "shop")], text: "check the orders", files: [], how: { agent: "claude", apart: false, review: false, web: false, skills: [] }, when, on: true, from: Date.parse("2020-01-01"), at: 0 }));
+};
+
+it("runs once for every window, each looking at its own work, and keeps others out", async () => {
+  const { child } = run();
+  const first = await open();
+  expect((await first.hears("welcome"))).toBe(true);
+  const second = await open();
+  for (const window of [first, second]) expect((await window.hears("desk")).groups).toEqual([]);
+  expect(statSync(place("backbone.sock")).mode & 0o077).toBe(0);
+  // 또 띄운 것은 먼저 도는 것에 자리를 두고 끝난다.
+  expect(await run().ended).toBe(0);
+  // 한 창이 맡긴 일은 그 창에만 열리고, 목록에는 둘 다 보인다.
+  first.say({ do: "start", project: null, folders: [join(home, "shop")], agent: "claude", model: null, text: "check the orders", files: [], apart: false, review: false, skills: [], web: false, makes: null });
+  expect(await first.hears("started")).toEqual({ ok: true, note: "" });
+  await vi.waitFor(() => expect(second.heard.findLast((one) => one.desk)!.desk.groups.flatMap((group: any) => group.works)).toHaveLength(1), 8000);
+  expect(second.heard.some((one) => one.started)).toBe(false);
+  expect(child.exitCode).toBeNull();
+});
+
+it("starts scheduled work with no window open, and ends when nothing is left to do", async () => {
+  schedule("0a1b2c3d", { every: "once", day: "2020-01-02", time: "09:00" });
+  const { child, ended } = run();
+  await vi.waitFor(() => expect(readFileSync(join(home, "shop", "began"), "utf8")).toBe("x"), 10_000);
+  // 맡긴 일이 도는 동안에는 남아서 끝나기를 기다린다.
+  expect(child.exitCode).toBeNull();
+  writeFileSync(join(home, "shop", "go"), "");
+  expect(await ended).toBe(0);
+  expect([existsSync(place("backbone.sock")), existsSync(place("backbone.json"))]).toEqual([false, false]);
+  expect(readFileSync(join(home, "shop", "began"), "utf8")).toBe("x");
+}, 30_000);
+
+it("stays for the next time after the window closes", async () => {
+  const { child } = run();
+  const window = await open();
+  await window.hears("desk");
+  schedule("0a1b2c3e", { every: "hour" });
+  window.socket.destroy();
+  await vi.waitFor(() => expect(existsSync(join(home, "shop", "began"))).toBe(true), 10_000);
+  writeFileSync(join(home, "shop", "go"), "");
+  await new Promise((done) => setTimeout(done, 6000));
+  expect(child.exitCode).toBeNull();
+}, 30_000);
+
+it("makes way for the backbone of another version of the app", async () => {
+  const old = run("one");
+  const before = await open("one");
+  await before.hears("desk");
+  const after = await open("two");
+  await Promise.all([after.gone, before.gone]);
+  expect(after.heard).toEqual([]);
+  expect(before.heard.at(-1)).toEqual({ replaced: null });
+  expect(await old.ended).toBe(0);
+  run("two");
+  expect(await (await open("two")).hears("welcome")).toBe(true);
+});

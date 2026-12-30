@@ -1,4 +1,4 @@
-//! 작업 그래프. 자리와 문구는 다리가 정해서 오고, 여기서는 배율과 스크롤만 다룬다.
+//! 작업 그래프. 자리와 문구는 백본이 정해서 오고, 여기서는 배율과 스크롤만 다룬다.
 
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
@@ -248,7 +248,7 @@ impl Desk {
     }
 
     /// 크기가 상태를 말한다. 끝났거나 아직 차례가 아니면 제목 한 줄이고, 도는 것과 실패한 것(big)만 크다.
-    /// 높이는 다리(bridge/features/map/scene.ts의 cellOf)가 정한다.
+    /// 높이는 백본(bridge/features/map/scene.ts의 cellOf)이 정한다.
     fn card(&self, item: &Item, big: bool, draft: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = &item.row;
         let todo = !big && (draft || matches!(row.tone, Tone::Pending | Tone::Blocked | Tone::Queued | Tone::Removed));
@@ -320,7 +320,7 @@ impl Desk {
         }
     }
 
-    /// 물음이 있는 카드: 그 자리에서 답한다. 글이 차지하는 높이를 재서 다리에 알리면 다리가 자리를 다시 잡는다.
+    /// 물음이 있는 카드: 그 자리에서 답한다. 글이 차지하는 높이를 재서 백본에 알리면 백본이 자리를 다시 잡는다.
     fn asking(&self, place: Div, item: &Item, ask: &Ask, height: f32, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let row = &item.row;
         let (key, scale, desk) = (ask.key.clone(), self.map.scale, cx.weak_entity());

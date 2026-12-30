@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { endTurn, listSchedules, placeOfWork, saveProject, saveSchedule, takeTurn, type Work } from "@mshr/project";
 import type { App } from "../../app.js";
-import type { Lead } from "../../entities/lead/leads.js";
+import { Backbone } from "../../backbone.js";
+import type { Lead, Leads } from "../../entities/lead/leads.js";
 import { Here } from "../../here.js";
+import { Login } from "../../lib/env.js";
 import { BOOKS, speakIn } from "../../lib/words.js";
+import { startDue } from "./due.js";
 import { schedulesFeature, type SchedulesOutput } from "./index.js";
 import { calendar, draftOf, labelOf, nextLabel, timeIn, timingOf, whenIn, type Draft } from "./times.js";
 
@@ -65,21 +68,22 @@ it("says why a time cannot be used", () => {
 
 /** 리드를 띄우지 않고, 맡긴 것만 적는 앱. */
 function app(start: (ask: Record<string, unknown>) => Promise<unknown>) {
-  const here = new Here(() => ({}));
+  const backbone = new Backbone({ start } as unknown as Leads, new Login(async () => ({})), async () => ({}));
+  const here = new Here(backbone);
   const sent: SchedulesOutput[] = [];
   const opened: string[] = [];
   const feature = schedulesFeature({
-    here, leads: { start } as unknown as App["leads"], send: (output: SchedulesOutput) => void sent.push(output), sendNew: () => {}, list: async () => {},
+    backbone, here, send: (output: SchedulesOutput) => void sent.push(output), sendNew: () => {}, list: async () => {},
     open: ({ graph }: { graph: string }) => void opened.push(graph), fail: (e: unknown) => { throw e; },
   } as unknown as App<SchedulesOutput>);
-  return { here, sent, opened, ...feature };
+  return { backbone, sent, opened, check: () => startDue(backbone), ...feature };
 }
 const lead = (id: string, schedule: string, state: Lead["state"]) => ({ id, schedule, state, folders: [dir], text: "", at: 0 }) as unknown as Lead;
 const book = (when = draft({})) => ({ id: null, when, project: null, folders: [dir], agent: "claude" as const, model: null, text: "sum up the news\nin three lines", files: [], apart: false, review: false, web: true, skills: [] });
 
 it("starts what is due, and holds it while the last run is still going", async () => {
   const asked: Record<string, unknown>[] = [];
-  const { here, sent, actions, check, booked } = app(async (ask) => (asked.push(ask), { id: `2026123100000${asked.length}-aaaa` }));
+  const { backbone, sent, actions, check, booked } = app(async (ask) => (asked.push(ask), { id: `2026123100000${asked.length}-aaaa` }));
   actions.book(book());
   const { id } = listSchedules()[0]!;
   await vi.waitFor(() => expect(sent).toContainEqual({ booked: { ok: true, note: "", id } }));
@@ -89,11 +93,11 @@ it("starts what is due, and holds it while the last run is still going", async (
   await check();
   await check();
   expect(asked).toEqual([{ agent: "claude", apart: false, review: false, web: true, skills: [], project: undefined, folders: [dir], text: "sum up the news\nin three lines", files: [], schedule: id }]);
-  here.leads = [lead("20261231000001-aaaa", id, "working")];
+  backbone.leads = [lead("20261231000001-aaaa", id, "working")];
   vi.setSystemTime(at("2027-01-01T09:00+09:00"));
   await check();
   expect([asked.length, booked().cards[0]!.waits]).toEqual([1, true]);
-  here.leads = [lead("20261231000001-aaaa", id, "done")];
+  backbone.leads = [lead("20261231000001-aaaa", id, "done")];
   vi.setSystemTime(at("2027-01-01T10:20+09:00"));
   await check();
   expect([asked.length, booked().cards[0]!.waits]).toEqual([2, false]);
@@ -107,10 +111,10 @@ it("tells the user when it could not start, and lets them run it by hand", async
   });
   actions.book(book(draft({ every: "once" })));
   vi.setSystemTime(at("2026-12-31T09:00+09:00"));
-  await check();
+  const { missed } = await check();
   const [card] = booked().cards;
   expect(card).toMatchObject({ title: "sum up the news", on: false, next: "", why: "The folder is gone" });
-  expect(sent.at(-1)).toMatchObject({ news: { show: [{ key: `schedule/${card!.id}`, title: "sum up the news · Could not start", body: "The folder is gone" }] } });
+  expect(missed).toEqual([{ key: `schedule/${card!.id}`, title: "sum up the news · Could not start", body: "The folder is gone" }]);
   broken = false;
   actions.run({ id: card!.id });
   await vi.waitFor(() => expect(opened).toEqual([placeOfWork({ id: "20261231090100-aaaa", folders: [dir], text: "", at: 0 }).graph]));
@@ -124,8 +128,8 @@ it("sends each schedule with what the page and the editor need", async () => {
   mkdirSync(join(dir, "shop"));
   writeFileSync(join(dir, "tone.md"), "short");
   const project = saveProject({ name: "shop", folders: [join(dir, "shop")] })!;
-  const { here, booked } = app(async () => ({}));
-  here.projects = [project];
+  const { backbone, booked } = app(async () => ({}));
+  backbone.projects = [project];
   const how = { agent: "claude", model: "opus", apart: true, review: false, web: false, skills: ["notes"] };
   saveSchedule({ project: project.id, folders: project.folders, text: "check the orders", files: [], how, when: { every: "week", days: [1, 2, 3, 4, 5], time: "09:00" } });
   vi.setSystemTime(NOON + 1000);

@@ -1,4 +1,4 @@
-//! 요청 창에서 맡길 때를 고르는 목록. 고른 것을 읽고 다음 때를 셈하는 것은 다리(bridge/features/schedules/times.ts)가 한다.
+//! 요청 창에서 맡길 때를 고르는 목록. 고른 것을 읽고 다음 때를 셈하는 것은 백본(bridge/features/schedules/times.ts)이 한다.
 
 use gpui::{Context, Div, Entity, FontWeight, SharedString, Subscription, Window, deferred, div, prelude::*, px};
 
@@ -16,7 +16,7 @@ use crate::{
 pub(super) struct Picker {
     draft: Draft,
     time: Entity<Input>,
-    /// 다리가 읽은 것. 답이 오기 전에는 없다.
+    /// 백본이 읽은 것. 답이 오기 전에는 없다.
     pub timing: Option<Timing>,
     _watch: Subscription,
 }

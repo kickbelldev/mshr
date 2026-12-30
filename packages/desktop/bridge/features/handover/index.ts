@@ -1,12 +1,11 @@
 /** 따로 고친 것을 사용자에게 넘긴다: 작업 폴더에 반영하거나, 브랜치나 풀 리퀘스트로 꺼내거나, 그 폴더를 다른 앱에서 연다. */
-import { placeOfWork, readWork, type Project, type Taken } from "@mshr/project";
+import type { Taken } from "@mshr/project";
 import type { Actions, App, Replied } from "../../app.js";
 import type { Lead } from "../../entities/lead/leads.js";
-import { homeOf } from "../../entities/work/place.js";
 import { titleOf } from "../../entities/work/title.js";
 import { openIn } from "../../lib/openers.js";
 import { say } from "../../lib/words.js";
-import { applyDone } from "./auto-apply.js";
+import { filesOf } from "./auto-apply.js";
 import { Handover } from "./handover.js";
 import type { Proposal } from "./pull-requests.js";
 
@@ -21,10 +20,7 @@ export interface HandoverCommands {
   launch: { app: string };
 }
 
-const files = (n: number) => n === 1 ? say("{n} file", { n }) : say("{n} files", { n });
-
-/** confirms: 이 프로젝트의 일은 사용자가 확인한 뒤 반영하는가. */
-export function handoverFeature({ here, leads, env, send, reply, fail, list, compare, paint }: App<HandoverOutput>, { confirms }: { confirms: (project: Project | undefined) => boolean }) {
+export function handoverFeature({ here, leads, env, send, reply, fail, list, compare, paint }: App<HandoverOutput>) {
   const handover = new Handover(leads);
 
   /** 풀 리퀘스트를 올리거나 거기에 더하고, 어떻게 됐는지 알린다. 하다가 실패해도 올린 것까지는 남는다. */
@@ -43,9 +39,9 @@ export function handoverFeature({ here, leads, env, send, reply, fail, list, com
       if (!taken) reply(true, say("Sent to the lead. You can apply the result when it is done."));
       else if (how === "branch") {
         if (taken.clashes.length) reply(false, say("{file} builds on changes you have not committed. Commit them first, or apply this to your folder instead.", { file: taken.clashes[0]! }));
-        else reply(true, taken.files.length ? say("Made the branch {branch} with {files}.", { branch: taken.branch!, files: files(taken.files.length) }) : say("There is nothing new to put on a branch."));
+        else reply(true, taken.files.length ? say("Made the branch {branch} with {files}.", { branch: taken.branch!, files: filesOf(taken.files.length) }) : say("There is nothing new to put on a branch."));
       } else if (clashed) reply(true, "");
-      else reply(true, taken.files.length ? say("Applied {files} to your folder.", { files: files(taken.files.length) }) : say("Your folder already has all of this."));
+      else reply(true, taken.files.length ? say("Applied {files} to your folder.", { files: filesOf(taken.files.length) }) : say("Your folder already has all of this."));
     } catch (e) {
       fail(e);
     }
@@ -63,21 +59,5 @@ export function handoverFeature({ here, leads, env, send, reply, fail, list, com
     launch: ({ app }) => { env.then((given) => openIn(app, here.folders, given)).catch(fail); },
   };
 
-  return {
-    actions,
-    /** 방금 끝난 일을, 설정에 따라 바로 반영한다. 반영하지 못했으면 사용자가 누를 때처럼 남는다. */
-    async finished(id: string): Promise<void> {
-      const work = readWork(id);
-      const [lead] = work ? leads.list([work]) : [];
-      if (!lead) return;
-      const seen = () => here.lead?.id === id;
-      try {
-        const confirm = confirms(homeOf(placeOfWork(lead), here.works, here.projects));
-        const taken = await applyDone(handover, lead, here.runOf(lead), { confirm, draft: here.draftOf(lead) });
-        if (taken && !here.clashes.note(id, taken) && taken.files.length && seen()) reply(true, say("Applied {files} to your folder.", { files: files(taken.files.length) }));
-      } catch (e) {
-        if (seen()) fail(e);
-      }
-    },
-  };
+  return { actions };
 }

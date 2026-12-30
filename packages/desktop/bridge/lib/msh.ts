@@ -5,8 +5,8 @@ import { say } from "./words.js";
 
 const TIMEOUT = 45_000;
 
-/** msh: 앱이 싣는 msh.mjs의 자리. 돌려주는 것은 도구 하나를 부르는 함수다. */
-export function connect(msh: string): (name: string, args: object) => Promise<unknown> {
+/** msh: 앱이 싣는 msh.mjs의 자리. call: 도구 하나를 부른다. rest: 한동안 부를 일이 없으면 서버를 끝낸다. 다음에 부르면 다시 뜬다. */
+export function connect(msh: string): { call: (name: string, args: object) => Promise<unknown>; rest: () => void } {
   let child: ChildProcess | undefined;
   let seq = 0;
   const pending = new Map<number, { done: (v: unknown) => void; fail: (e: Error) => void }>();
@@ -30,11 +30,17 @@ export function connect(msh: string): (name: string, args: object) => Promise<un
     });
     return now;
   };
-  return (name, args) => new Promise<unknown>((done, fail) => {
+  const call = (name: string, args: object) => new Promise<unknown>((done, fail) => {
     child ??= start();
     const id = ++seq;
     const timer = setTimeout(() => pending.delete(id) && fail(new Error(say("msh did not answer"))), TIMEOUT);
     pending.set(id, { done: (v) => (clearTimeout(timer), done(v)), fail: (e) => (clearTimeout(timer), fail(e)) });
     child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }) + "\n");
   });
+  const rest = () => {
+    if (pending.size) return;
+    child?.stdin!.end();
+    child = undefined;
+  };
+  return { call, rest };
 }

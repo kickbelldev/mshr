@@ -1,4 +1,4 @@
-//! 창 하나. 다리가 보낸 것을 맡은 기능에 나눠 주고, 지금 뜬 화면을 그린다. 상태는 기능마다 자기 것을 갖는다 (features/의 State).
+//! 창 하나. 백본이 보낸 것을 맡은 기능에 나눠 주고, 지금 뜬 화면을 그린다. 상태는 기능마다 자기 것을 갖는다 (features/의 State).
 
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
@@ -36,7 +36,7 @@ use crate::{
 
 pub struct Desk {
     pub focus: FocusHandle,
-    /// 다리가 마지막으로 보낸 목록. 그리면서 다른 상태를 고칠 수 있게 나눠 쥔다.
+    /// 백본이 마지막으로 보낸 목록. 그리면서 다른 상태를 고칠 수 있게 나눠 쥔다.
     pub works: Rc<Works>,
     /// 보고 있는 일
     scene: Option<Rc<Scene>>,
@@ -129,8 +129,21 @@ impl Desk {
         let (bridge, mut output) = Bridge::start(project)?;
         self.bridge = Some(bridge);
         self._listen = cx.spawn_in(window, async move |this, cx| {
+            let mut why = None;
             while let Some(message) = output.next().await {
+                let message = match message {
+                    Ok(Output::Replaced(_)) => {
+                        why = Some(say!("Another version of mshr took over in the background. Quit this one and open it again to go on here.").into());
+                        break;
+                    }
+                    Ok(message) => message,
+                    Err(error) => {
+                        why = Some(format!("{error:#}").into());
+                        break;
+                    }
+                };
                 let done = this.update_in(cx, |this, window, cx| match message {
+                    Output::Replaced(_) => {}
                     Output::Scene(scene) => this.take(*scene, window, cx),
                     Output::Desk(works) => this.list(works, window, cx),
                     Output::News(news) => this.tell(news, window, cx),
@@ -160,7 +173,7 @@ impl Desk {
                 }
             }
             this.update(cx, |this, cx| {
-                this.failure = Some(say!("The part of the app that reads mshr stopped. Reopen the window.").into());
+                this.failure = Some(why.unwrap_or_else(|| say!("The part of the app that reads mshr stopped. Reopen the window.").into()));
                 cx.notify();
             })
             .ok();
@@ -239,7 +252,7 @@ impl Desk {
         }
     }
 
-    /// 다리에 닿기 전에 앱에서 실패한 일을 알린다.
+    /// 백본에 닿기 전에 앱에서 실패한 일을 알린다.
     pub fn failed(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
         self.replied(Replied { key: "".into(), ok: false, closed: false, note: format!("{error:#}").into() }, cx);
     }

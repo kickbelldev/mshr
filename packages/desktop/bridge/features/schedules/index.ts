@@ -1,16 +1,13 @@
-/** 예약: 때가 되면 요청을 새 작업으로 맡긴다. 때를 셈하고 적는 것은 @mshr/project의 schedules.ts이고, 여기서는 지켜보다가 맡기고 화면에 보인다. */
-import { dueAt, endTurn, listSchedules, placeOfWork, projectFinder, readSchedule, removeSchedule, saveSchedule, switchSchedule, takeTurn, type Schedule } from "@mshr/project";
+/** 예약: 때가 되면 요청을 새 작업으로 맡긴다. 때를 셈하고 적는 것은 @mshr/project의 schedules.ts이고, 때를 지켜보다가 맡기는 것은 due.ts다. 여기서는 창에 보이고, 사용자가 시키는 것을 한다. */
+import { dueAt, listSchedules, placeOfWork, projectFinder, readSchedule, removeSchedule, saveSchedule, switchSchedule, type Schedule } from "@mshr/project";
 import { basename } from "node:path";
 import { failure, type Actions, type App } from "../../app.js";
 import type { AgentName } from "../../entities/agent/agents.js";
-import { isBusy } from "../../entities/work/state.js";
 import { titleOf } from "../../entities/work/title.js";
 import { labeled, type Labeled } from "../../here.js";
 import { say } from "../../lib/words.js";
+import { isRunning, start, type How } from "./due.js";
 import { calendar, draftOf, labelOf, nextLabel, timingOf, whenIn, type Calendar, type Draft, type Timing } from "./times.js";
-
-/** 맡길 때 함께 정하는 것 (Schedule의 how). */
-interface How { agent: AgentName; model?: string; apart: boolean; review: boolean; web: boolean; skills: string[] }
 
 /** 예약 하나를 보이는 데 쓰는 것. */
 export interface Card extends How {
@@ -34,9 +31,7 @@ export interface Booked { cards: Card[]; calendar: Calendar }
 
 export type SchedulesOutput =
   | { timing: Timing }
-  | { booked: { ok: boolean; note: string; id: string } }
-  /** 맡기지 못한 예약을 알린다. 누르면 그 예약이 열린다. */
-  | { news: { show: { key: string; title: string; body: string }[]; gone: string[] } };
+  | { booked: { ok: boolean; note: string; id: string } };
 export interface SchedulesCommands {
   /** 고르는 중인 때를 글로 읽어 달라고 한다. */
   timing: { when: Draft };
@@ -48,17 +43,7 @@ export interface SchedulesCommands {
   unbook: { id: string };
 }
 
-/** 알림의 이름 앞에 붙여 작업의 열쇠와 가린다 (src/features/schedules/mod.rs의 NOTICE). */
-const NOTICE = "schedule/";
-
-export function schedulesFeature({ here, leads, send, fail, open, list }: App<SchedulesOutput>) {
-  /** 지난번에 맡긴 일이 아직 돌고 있다. 사용자의 답을 기다리는 일은 다음 차례를 막지 않는다. */
-  const running = (id: string) => here.leads.some((lead) => lead.schedule === id && isBusy(lead, here.runOf(lead)));
-
-  function start({ id, project, folders, text, files, how }: Schedule) {
-    return leads.start({ ...(how as unknown as How), project, folders, text, files, schedule: id });
-  }
-
+export function schedulesFeature({ backbone, here, send, fail, open, list }: App<SchedulesOutput>) {
   function cardOf(schedule: Schedule, now: number, homeFor: ReturnType<typeof projectFinder>): Card {
     const { id, project, folders, text, files, how, when, on, last } = schedule;
     const due = dueAt(schedule);
@@ -68,27 +53,8 @@ export function schedulesFeature({ here, leads, send, fail, open, list }: App<Sc
       id, project: home?.id ?? "", title: titleOf(text), text, files: files.map((path) => ({ path, name: basename(path) })), folders: labeled(folders),
       when: labelOf(when, now), draft: draftOf(when),
       ...(due === undefined ? { next: "", short: "" } : nextLabel(Math.max(due, now), now)),
-      on, waits: due !== undefined && due <= now && running(id), ...(last?.why ? { why: last.why } : {}),
+      on, waits: due !== undefined && due <= now && isRunning(backbone, id), ...(last?.why ? { why: last.why } : {}),
     };
-  }
-
-  /** 때가 된 예약을 맡긴다. 지난번 일이 아직 돌고 있으면 끝날 때까지 미룬다. */
-  async function check(): Promise<void> {
-    let began = false;
-    for (const { id } of listSchedules().filter((one) => (dueAt(one) ?? Infinity) <= Date.now() && !running(one.id))) {
-      const turn = takeTurn(id);
-      if (!turn) continue;
-      began = true;
-      const at = Date.now();
-      try {
-        endTurn(id, { at, work: (await start(turn)).id });
-      } catch (e) {
-        const why = failure(e);
-        endTurn(id, { at, why });
-        send({ news: { show: [{ key: NOTICE + id, title: `${titleOf(turn.text)} · ${say("Could not start")}`, body: why }], gone: [] } });
-      }
-    }
-    if (began) await list();
   }
 
   const booked = (): Booked => {
@@ -111,9 +77,9 @@ export function schedulesFeature({ here, leads, send, fail, open, list }: App<Sc
     pause: ({ id, on }) => { switchSchedule(id, !on); void list(); },
     run: ({ id }) => {
       const schedule = readSchedule(id);
-      if (schedule) void start(schedule).then((lead) => { open(placeOfWork(lead)); return list(); }, fail);
+      if (schedule) void start(backbone, schedule).then((lead) => { open(placeOfWork(lead)); return list(); }, fail);
     },
     unbook: ({ id }) => { removeSchedule(id); void list(); },
   };
-  return { actions, booked, check };
+  return { actions, booked };
 }

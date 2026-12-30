@@ -13,8 +13,13 @@ import { setupLine } from "./setup.js";
 export class Copies {
   /** 작업마다 worktree를 만지는 마지막 일. 넣는 중에 다시 시작하거나 두 번 넣지 않게 차례로 한다. */
   private turns = new Map<string, Promise<unknown>>();
+  private working = 0;
   /** running: 리드가 돌고 있는가. */
   constructor(private env: Promise<Env>, private running: (record: Record_) => boolean) {}
+
+  get busy(): boolean {
+    return this.working > 0;
+  }
 
   /** 에이전트가 쉬는 동안, 따로 고친 것을 다룬다. */
   resting<T>(id: string, how: (work: Work, env: Env) => Promise<T>): Promise<T> {
@@ -29,6 +34,9 @@ export class Copies {
   inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
     const turn = (this.turns.get(id) ?? Promise.resolve()).catch(() => {}).then(work);
     this.turns.set(id, turn);
+    this.working++;
+    const over = () => void this.working--;
+    turn.then(over, over);
     return turn;
   }
 

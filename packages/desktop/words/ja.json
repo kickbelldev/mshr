@@ -1,5 +1,7 @@
 {
   "app": {
+    "The background part of mshr did not start. What went wrong is written in {file}.": "mshr のバックグラウンドプログラムを起動できませんでした。原因は {file} に記録されています。",
+    "Another version of mshr took over in the background. Quit this one and open it again to go on here.": "別のバージョンの mshr がバックグラウンドで引き継ぎました。ここで続けるには、アプリを終了して開き直してください。",
     "The part of the app that reads mshr stopped. Reopen the window.": "mshr を読み取る部分が停止しました。ウインドウを開き直してください。",
     "Or write your own answer": "または自分で回答を書く",
     "Say what to change, if anything": "変えたいことがあれば書いてください",
@@ -463,7 +465,7 @@
     "Looks things up on the web": "ウェブで調べる",
     "Skills: {names}": "スキル: {names}",
     "Nothing has run yet.": "まだ一度も実行していません。",
-    "Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.": "このアプリを開いている間だけ始まります。アプリを閉じている間やコンピューターのスリープ中に時刻を過ぎたときは、始められるようになりしだい 1 回だけ実行します。",
+    "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "このアプリを閉じていても開始します。その時刻にコンピューターがスリープ中なら、復帰したときに 1 回実行します。再起動したあとは、このアプリを開くまで待ちます。",
     "It will not run again. The work it already started stays in the list.": "今後は実行されません。すでに始めた作業は一覧に残ります。",
     "Now": "今すぐ",
     "Choose a time": "時刻を選ぶ",

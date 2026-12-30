@@ -1,5 +1,5 @@
 //! 스킬 하나를 읽고, 쓰고, 고치고, 모으는 판. 전역 스킬은 설정 화면에서, 프로젝트의 스킬은 프로젝트 화면에서 이 판을 쓴다.
-//! 원본은 공통 자리(.agents/skills)에 한 벌만 두고 모든 에이전트가 함께 쓴다. 찾고 옮기는 것은 다리(bridge/features/skills/skills.ts)가 한다.
+//! 원본은 공통 자리(.agents/skills)에 한 벌만 두고 모든 에이전트가 함께 쓴다. 찾고 옮기는 것은 백본(bridge/features/skills/skills.ts)이 한다.
 
 use std::{collections::HashMap, path::Path, sync::Arc};
 
@@ -134,7 +134,7 @@ impl Desk {
         (self.in_settings() || self.on_binder()) && self.bench().is_some_and(Bench::shows)
     }
 
-    /// 다리가 이미 보낸 글은 앞서 쓰던 말이라 접는다. 쓰던 스킬은 남는다.
+    /// 백본이 이미 보낸 글은 앞서 쓰던 말이라 접는다. 쓰던 스킬은 남는다.
     pub fn forget_shelf_words(&mut self) {
         self.skills.benches.values_mut().for_each(Bench::close);
     }

@@ -1,5 +1,5 @@
 //! 앱이 쓰는 말. 컴퓨터의 언어를 따르고, 설정 화면이나 메뉴(View > Language)에서 고르면 그것을 쓴다.
-//! 앱에만 있는 글은 words/에, 지도 화면과 함께 쓰는 글은 packages/ui/words에 말마다 한 파일씩 있고 다리(bridge/lib/words.ts)도 같은 것을 읽는다.
+//! 앱에만 있는 글은 words/에, 지도 화면과 함께 쓰는 글은 packages/ui/words에 말마다 한 파일씩 있고 백본(bridge/lib/words.ts)도 같은 것을 읽는다.
 //! 열쇠가 영어 글 그대로라 번역이 없으면 영어로 보인다. 말을 더하는 법은 packages/desktop/README.md의 "언어"에 있다.
 //!
 //! 화면에 보일 글은 say!로 적는다. 그리는 순간이 아니라 미리 받아 두는 글은 word!로 적어 두고 그릴 때 say를 부른다.
@@ -117,8 +117,8 @@ static NOW: AtomicUsize = AtomicUsize::new(0);
 /// 고른 말의 자리에 1을 더한 것. 0이면 고르지 않아 컴퓨터를 따른다.
 static CHOSEN: AtomicUsize = AtomicUsize::new(0);
 
-/// 설정에 적힌 말. 창을 띄우기 전에 알아야 해서 이것만 다리를 거치지 않고 읽는다. 쓰는 것은 다리(bridge/features/settings/settings.ts)뿐이다.
-/// 고르지 않았거나 이 앱이 모르는 말이면 None이다. desktop/settings.json은 다리가 아직 옮기지 않은 0.1.2까지의 자리다.
+/// 설정에 적힌 말. 창을 띄우기 전에 알아야 해서 이것만 백본을 거치지 않고 읽는다. 쓰는 것은 다리(bridge/features/settings/settings.ts)뿐이다.
+/// 고르지 않았거나 이 앱이 모르는 말이면 None이다. desktop/settings.json은 백본이 아직 옮기지 않은 0.1.2까지의 자리다.
 pub fn written() -> Option<Language> {
     #[derive(Deserialize)]
     struct Settings {

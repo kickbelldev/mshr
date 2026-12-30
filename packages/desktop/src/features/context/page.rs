@@ -1,5 +1,5 @@
 //! 프로젝트 화면: 그 프로젝트의 에이전트가 모두 함께 쓰는 폴더의 파일을 보고 고친다.
-//! 폴더를 읽고 쓰는 것과 링크를 푸는 것은 다리(bridge/features/context/project-page.ts)가 한다.
+//! 폴더를 읽고 쓰는 것과 링크를 푸는 것은 백본(bridge/features/context/project-page.ts)이 한다.
 
 use std::{collections::{HashMap, HashSet}, ops::Range, sync::Arc};
 
@@ -86,7 +86,7 @@ pub struct Binder {
     leaf: Option<Arc<Leaf>>,
     /// 고른 파일
     pub(super) seen: Seen,
-    /// 다리가 고를 파일을 정한다. 끌어다 놓은 파일의 이름은 겹치면 달라진다.
+    /// 백본이 고를 파일을 정한다. 끌어다 놓은 파일의 이름은 겹치면 달라진다.
     follow: bool,
     unfolded: HashSet<SharedString>,
     search: Option<Search>,

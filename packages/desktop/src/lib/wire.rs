@@ -1,4 +1,4 @@
-//! 여러 기능이 다리와 함께 쓰는 모양.
+//! 여러 기능이 백본과 함께 쓰는 모양.
 
 use gpui::SharedString;
 use serde::Deserialize;

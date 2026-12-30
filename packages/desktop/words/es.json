@@ -1,5 +1,7 @@
 {
   "app": {
+    "The background part of mshr did not start. What went wrong is written in {file}.": "La parte de mshr que funciona en segundo plano no se inició. El motivo está escrito en {file}.",
+    "Another version of mshr took over in the background. Quit this one and open it again to go on here.": "Otra versión de mshr ha tomado el control en segundo plano. Para seguir aquí, cierra esta app y vuelve a abrirla.",
     "The part of the app that reads mshr stopped. Reopen the window.": "La parte de la app que lee mshr se detuvo. Vuelve a abrir la ventana.",
     "Or write your own answer": "O escribe tu propia respuesta",
     "Say what to change, if anything": "Di qué cambiar, si hace falta",
@@ -463,7 +465,7 @@
     "Looks things up on the web": "Busca en la web",
     "Skills: {names}": "Habilidades: {names}",
     "Nothing has run yet.": "Todavía no se ha ejecutado nada.",
-    "Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.": "Solo empieza mientras esta app está abierta. Si llega la hora con la app cerrada o el ordenador en reposo, se ejecuta una vez en cuanto pueda.",
+    "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "Empieza aunque esta app esté cerrada. Si el ordenador está en reposo a esa hora, se ejecuta una vez al reactivarse. Tras un reinicio, espera a que abras esta app.",
     "It will not run again. The work it already started stays in the list.": "No se volverá a ejecutar. El trabajo que ya empezó sigue en la lista.",
     "Now": "Ahora",
     "Choose a time": "Elegir hora",
