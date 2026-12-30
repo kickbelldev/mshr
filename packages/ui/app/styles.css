@@ -1,24 +1,39 @@
 /*
  * mshr 실행 지도. 바탕은 무채색이고 색은 작업 상태에 쓴다. 예외는 심볼의 주황과 에이전트 로고의 브랜드 색뿐이다.
+ * 색과 모양은 데스크톱 앱과 같다 (packages/desktop/src/lib의 theme.rs와 parts.rs).
  * 선택과 강조는 글자색(ink)으로 한다. MCP 호스트가 주는 변수(--color-*, --font-*)가 있으면 그것을 따른다.
  */
 :root {
-  --mm-bg: var(--color-background-primary, #fafafa);
+  --mm-bg: var(--color-background-primary, #f7f7f8);
   --mm-panel: var(--color-background-secondary, #ffffff);
-  --mm-sunken: var(--color-background-tertiary, #f1f1f2);
+  --mm-sunken: var(--color-background-tertiary, #f0f0f2);
+  /* 여럿 가운데 고른 것. 어두울 때도 둘레보다 밝다. */
+  --mm-raised: var(--mm-panel);
   --mm-ink: var(--color-text-primary, #17181c);
-  --mm-muted: var(--color-text-secondary, #62656d);
-  --mm-faint: var(--color-text-tertiary, #989ba1);
-  --mm-line: var(--color-border-primary, #e9e9ec);
-  --mm-line-strong: var(--color-border-secondary, #cfcfd4);
+  --mm-muted: var(--color-text-secondary, #565962);
+  --mm-faint: var(--color-text-tertiary, #6a6d75);
+  --mm-line: var(--color-border-primary, #e6e6ea);
+  --mm-line-strong: var(--color-border-secondary, #cfcfd6);
+  --mm-edge: #a9abb3;
+  /* 지도에서 태스크를 잇는 선 */
+  --mm-wire: #c2c4cc;
   --mm-ok: #1f7a4d;
   --mm-fail: #c8283c;
   --mm-work: #2461c4;
   --mm-wait: #b97800;
+  --mm-you: #e4520f;
+  --mm-you-text: #b83c0b;
   --mm-cache: #9a9da3;
+  /* 바탕에 옅게 깔 글자색의 짙기와, 상태의 색을 띤 카드 테두리의 짙기 */
+  --mm-tint: 3.5%;
+  --mm-rim: 34%;
   --mm-sans: var(--font-sans, Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif);
   --mm-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  --mm-radius: 10px;
+  /* 떠 있는 것, 단추와 입력 칸, 목록의 줄 */
+  --mm-radius: 14px;
+  --mm-radius-small: 9px;
+  --mm-lifted: 0 1px 2px #0000000d, 0 8px 24px #00000014;
+  --mm-hover: color-mix(in srgb, var(--mm-ink) 5%, transparent);
   /* 머리말, 도구 줄, 목록, 상세의 왼쪽 끝을 한 줄로 맞춘다. 그래프의 첫 카드(graph.tsx의 pad)도 넓은 창에서 이 값이다. */
   --mm-gutter: 20px;
   color-scheme: light;
@@ -26,35 +41,49 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --mm-bg: var(--color-background-primary, #101113);
-    --mm-panel: var(--color-background-secondary, #191a1d);
-    --mm-sunken: var(--color-background-tertiary, #25262a);
-    --mm-ink: var(--color-text-primary, #f2f2f3);
-    --mm-muted: var(--color-text-secondary, #a5a8b0);
-    --mm-faint: var(--color-text-tertiary, #737883);
+    --mm-panel: var(--color-background-secondary, #17181b);
+    --mm-sunken: var(--color-background-tertiary, #212227);
+    --mm-raised: #303138;
+    --mm-ink: var(--color-text-primary, #f0f0f2);
+    --mm-muted: var(--color-text-secondary, #adb0b8);
+    --mm-faint: var(--color-text-tertiary, #92959e);
     --mm-line: var(--color-border-primary, #292a2f);
-    --mm-line-strong: var(--color-border-secondary, #45474f);
+    --mm-line-strong: var(--color-border-secondary, #3d3e46);
+    --mm-edge: #5b5d66;
+    --mm-wire: #44464e;
     --mm-ok: #5cc48d;
     --mm-fail: #ff7a80;
     --mm-work: #7fb0ff;
     --mm-wait: #e6b450;
+    --mm-you: #ff7a3d;
+    --mm-you-text: #ff9565;
     --mm-cache: #737883;
+    --mm-tint: 5%;
+    --mm-rim: 42%;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --mm-bg: var(--color-background-primary, #101113);
-  --mm-panel: var(--color-background-secondary, #191a1d);
-  --mm-sunken: var(--color-background-tertiary, #25262a);
-  --mm-ink: var(--color-text-primary, #f2f2f3);
-  --mm-muted: var(--color-text-secondary, #a5a8b0);
-  --mm-faint: var(--color-text-tertiary, #737883);
+  --mm-panel: var(--color-background-secondary, #17181b);
+  --mm-sunken: var(--color-background-tertiary, #212227);
+  --mm-raised: #303138;
+  --mm-ink: var(--color-text-primary, #f0f0f2);
+  --mm-muted: var(--color-text-secondary, #adb0b8);
+  --mm-faint: var(--color-text-tertiary, #92959e);
   --mm-line: var(--color-border-primary, #292a2f);
-  --mm-line-strong: var(--color-border-secondary, #45474f);
+  --mm-line-strong: var(--color-border-secondary, #3d3e46);
+  --mm-edge: #5b5d66;
+  --mm-wire: #44464e;
   --mm-ok: #5cc48d;
   --mm-fail: #ff7a80;
   --mm-work: #7fb0ff;
   --mm-wait: #e6b450;
+  --mm-you: #ff7a3d;
+  --mm-you-text: #ff9565;
   --mm-cache: #737883;
+  --mm-tint: 5%;
+  --mm-rim: 42%;
   color-scheme: dark;
 }
 @media (max-width: 899px) { :root { --mm-gutter: 16px; } }
@@ -79,19 +108,17 @@ svg { flex-shrink: 0; display: block; }
 .mm h3 { margin-top: 6px; color: var(--mm-muted); }
 .mm-mono { font-family: var(--mm-mono); font-size: .78rem; }
 .mm-muted { color: var(--mm-muted); margin: 0; }
-/* 화면은 선으로만 나눈 한 장의 판이다. 판 안에 다시 상자를 두지 않는다: 상자(mm-card)는 화면 위에 뜨는 것만 쓴다. */
-.mm-main { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--mm-line); }
-.mm-view, .mm-crew, aside.mm-detail { min-width: 0; background: var(--mm-panel); }
+/* 화면은 바탕 한 장이고 여백으로 나눈다. 상자(mm-card)는 화면 위에 뜨는 것만 쓴다. */
+.mm-main { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.mm-view, .mm-crew, aside.mm-detail { min-width: 0; }
 .mm-view { overflow: hidden; }
-.mm-graph { background: var(--mm-bg); }
-.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); min-width: 0; }
+.mm-card { background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: var(--mm-radius); box-shadow: var(--mm-lifted); min-width: 0; }
 .mm-empty { margin: 0; padding: 28px 16px; color: var(--mm-muted); text-align: center; font-size: .86rem; white-space: pre-wrap; }
 
 /* 넓은 창은 화면 높이에 맞춘다: 머리말은 그대로 두고 보기와 상세가 각자 스크롤한다. */
 @media (min-width: 900px) {
-  .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 360px; }
+  .mm-main.has-detail { grid-template-columns: minmax(0, 1fr) 374px; }
   .mm-main.has-crew { grid-template-columns: minmax(0, 1fr) 340px; }
-  .mm-crew, aside.mm-detail { border-left: 1px solid var(--mm-line); }
 }
 @media (min-width: 900px) and (min-height: 600px) {
   html { scrollbar-gutter: auto; }
@@ -101,105 +128,95 @@ svg { flex-shrink: 0; display: block; }
   .mm-view > :is(.mm-overview, .mm-tl) { flex: 1; min-height: 0; overflow: auto; }
 }
 
-/* 단계(phase.ts)의 색: 진행 막대, 할 일, 카드, 표, 상세 칩이 같이 쓴다 */
+/* 단계(phase.ts)의 색: 단계별 개수, 할 일, 카드, 표, 상세 칩이 같이 쓴다. 주황은 사용자가 답할 것에만 쓴다. */
 .p-done { --mm-phase: var(--mm-ok); }
 .p-failed { --mm-phase: var(--mm-fail); }
-.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-cache)); }
+.p-blocked { --mm-phase: color-mix(in srgb, var(--mm-fail) 45%, var(--mm-edge)); }
 .p-working { --mm-phase: var(--mm-work); }
-.p-user, .p-lead, .p-member { --mm-phase: var(--mm-wait); }
-.p-queued { --mm-phase: color-mix(in srgb, var(--mm-work) 40%, var(--mm-cache)); }
-.p-pending, .p-removed { --mm-phase: var(--mm-line-strong); }
+.p-user { --mm-phase: var(--mm-you); }
+.p-queued, .p-lead, .p-member { --mm-phase: color-mix(in srgb, var(--mm-work) 40%, var(--mm-edge)); }
+.p-pending, .p-removed { --mm-phase: var(--mm-edge); }
 /* 점·막대용 단계 색은 작은 글자로는 대비가 모자라서 글자색 쪽으로 섞는다 */
-.p-done, .p-failed, .p-blocked, .p-working, .p-user, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 72%, var(--mm-ink)); }
+.p-done, .p-blocked, .p-lead, .p-member, .p-queued, .p-pending, .p-removed { --mm-phase-text: color-mix(in srgb, var(--mm-phase) 72%, var(--mm-ink)); }
+.p-failed, .p-working { --mm-phase-text: var(--mm-phase); }
+.p-user { --mm-phase-text: var(--mm-you-text); }
 
-.mm-status { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--mm-phase); color: var(--mm-panel); }
-.mm-status svg { width: 12px; height: 12px; stroke-width: 2.6; }
-.mm-status:is(.s-done, .s-cached, .s-skipped) { background: none; color: var(--mm-ok); }
-.mm-status:is(.s-done, .s-cached, .s-skipped) svg { width: 16px; height: 16px; }
-.mm-status:is(.s-cached, .s-skipped) { color: var(--mm-muted); }
-.mm-status:is(.s-pending, .s-removed, .s-queued, .s-blocked) { color: var(--mm-muted); background: none; box-shadow: inset 0 0 0 1.5px var(--mm-phase); }
-.mm-status.s-pending svg { display: none; }
-.mm-status.s-blocked { color: var(--mm-phase-text); }
-.mm-status.s-working { color: var(--mm-work); background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, currentColor 22%, transparent); }
-.s-working svg { animation: mm-spin 1.6s linear infinite; width: 18px; height: 18px; margin: -1px; }
+/* 상태 그림 (icons.tsx의 StatusMark) */
+.mm-status { flex: none; width: 16px; height: 16px; color: var(--mm-phase); }
+.mm-status:is(.s-cached, .s-skipped) { color: var(--mm-faint); }
+.mm-status.s-blocked { color: var(--mm-edge); }
+.mm-status.s-working { animation: mm-spin 1.6s linear infinite; }
+/* 꽉 찬 동그라미 안의 글자는 바탕색으로 파낸 것처럼 보인다. */
+.mm-status-sign { stroke: var(--mm-panel); }
 @keyframes mm-spin { to { transform: rotate(360deg); } }
 @keyframes mm-pulse { 50% { opacity: .42; } }
 
 /* Header */
-.mm-head { display: grid; grid-template: "title tabs stats actions" "progress progress progress progress" / auto minmax(0, 1fr) auto auto; gap: 10px 24px; align-items: center; padding: 12px var(--mm-gutter); }
+.mm-head { display: grid; grid-template: "title stats tabs actions" / auto minmax(0, 1fr) auto auto; gap: 8px 12px; align-items: center; padding: 12px var(--mm-gutter) 8px; }
 .mm-title { grid-area: title; }
-.mm-tabs { grid-area: tabs; justify-self: start; }
 .mm-stats { grid-area: stats; }
+.mm-tabs { grid-area: tabs; }
 .mm-actions { grid-area: actions; }
-.mm-head:has(.mm-actions:empty) .mm-stats { grid-column-end: actions-end; justify-self: end; }
-.mm-progress { grid-area: progress; }
-@media (min-width: 1200px) {
-  .mm-head { grid-template: "title tabs progress stats actions" / auto auto minmax(0, 1fr) auto auto; }
-}
 .mm-head.mm-list-head { grid-template: "title actions" / minmax(0, 1fr) auto; }
 .mm-title:has(.mm-sub) { flex-wrap: wrap; }
 .mm-title { display: flex; align-items: center; gap: 0 8px; min-width: 0; }
 .mm-back { display: flex; align-items: center; gap: 2px; margin-left: -6px; padding: 3px 4px 3px 0; border-radius: 6px; color: var(--mm-muted); }
 .mm-back:hover { background: var(--mm-sunken); color: var(--mm-ink); }
-.mm-title h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: -.01em; margin: 0; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.mm-title h1 { font-size: .9375rem; font-weight: 650; margin: 0; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .mm-sub { margin: 0 0 0 4px; color: var(--mm-muted); font-size: .76rem; overflow-wrap: anywhere; }
-.mm-live { flex: none; font-size: .74rem; font-weight: 600; color: var(--mm-ok); display: inline-flex; align-items: center; gap: 5px; }
+.mm-live { flex: none; font-size: .75rem; font-weight: 500; color: var(--mm-work); display: inline-flex; align-items: center; gap: 5px; }
 .mm-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: mm-pulse 1.6s ease-in-out infinite; }
 .mm-actions:empty { display: none; }
 .mm-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.mm-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--mm-muted); }
-.mm-stats b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--mm-ink); }
-.mm-stats .t-fail b { color: var(--mm-fail); }
+.mm-stats { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
+.mm-stats .t-fail { color: var(--mm-fail); }
 .mm-stale { grid-column: 1 / -1; margin: 0; font-size: .83rem; padding: 6px 10px; border-radius: 6px; background: color-mix(in srgb, var(--mm-fail) 10%, var(--mm-panel)); }
-/* 막대가 160px보다 짧아질 만큼 단계가 많으면 단계별 개수가 다음 줄로 내려간다. */
-.mm-progress { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: .82rem; }
-.mm-progress > b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.mm-bar-track { flex: 1 1 160px; display: flex; gap: 3px; height: 7px; }
-.mm-bar-track i { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--mm-phase); }
-.mm-progress-key { display: flex; flex-wrap: wrap; gap: 2px; margin-inline: -7px; }
-.mm-progress-key button { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px; font-size: .76rem; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
-.mm-progress-key button:hover { background: var(--mm-sunken); color: var(--mm-ink); }
-.mm-progress-key button[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }
-.mm-progress-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--mm-phase); }
+/* 단계별 개수. 누르면 그 단계만 강조한다. */
+.mm-keys { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -7px; }
+.mm-keys button { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 7px; font-size: .75rem; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
+.mm-keys button:hover { background: var(--mm-hover); color: var(--mm-ink); }
+.mm-keys button[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-bg); }
+.mm-keys i { width: 7px; height: 7px; border-radius: 50%; background: var(--mm-phase); }
 
-.mm-btn { font: inherit; font-size: .8rem; padding: 4px 10px; min-height: 30px; border-radius: 6px; border: 1px solid var(--mm-line-strong); background: var(--mm-panel); color: var(--mm-ink); cursor: pointer; }
-.mm-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; }
+.mm-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--mm-line-strong); border-radius: var(--mm-radius-small); background: var(--mm-panel); color: var(--mm-ink); font: inherit; font-size: .8rem; font-weight: 500; }
 .mm-btn:has(svg) { padding: 5px; }
 .mm-btn.primary:disabled { opacity: 1; background: color-mix(in srgb, var(--mm-ink) 8%, transparent); border-color: transparent; color: var(--mm-muted); }
 .mm-btn:hover { border-color: var(--mm-muted); }
+/* 그림만 있는 단추는 테두리 없이 둔다. */
+.mm-btn.bare { border-color: transparent; background: none; color: var(--mm-muted); }
+.mm-btn.bare:hover { background: var(--mm-hover); color: var(--mm-ink); }
 
 .mm-past { margin: 0; font-size: .8rem; color: var(--mm-muted); }
 
-/* 채팅 안의 요약. 말풍선 사이에 뜨는 상자 하나이고, 안은 지도처럼 선으로만 나눈다. */
-.mm.mm-chat { display: block; height: auto; border: 1px solid var(--mm-line); border-radius: var(--mm-radius); background: var(--mm-panel); overflow: hidden; }
-.mm-chat-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 12px 16px; }
+/* 채팅 안의 요약. 말풍선 사이에 뜨는 상자 하나이고, 안은 지도처럼 여백으로만 나눈다. */
+.mm.mm-chat { --mm-gutter: 16px; display: block; height: auto; border: 1px solid var(--mm-line); border-radius: var(--mm-radius); background: var(--mm-panel); overflow: hidden; }
+.mm-chat-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 12px 10px 8px var(--mm-gutter); }
 .mm-chat-head > .mm-title { grid-area: auto; }
-.mm-chat-head > .mm-progress { grid-area: auto; grid-column: 1 / -1; }
-.mm-chat > :is(.mm-for-you, .mm-chat-rows, .mm-chat-result) { border-top: 1px solid var(--mm-line); }
-.mm-chat > .mm-for-you { border-bottom: 0; }
-.mm-chat .mm-chat-result { margin: 0; padding: 10px 16px 12px; font-size: .84rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.mm-chat > :is(.mm-stale, .mm-reply-note) { margin: 0 16px 12px; }
-.mm-chat-rows { padding-block: 4px; }
-.mm-chat-rows .mm-row { padding: 7px 16px; }
-.mm-chat-rows .mm-more { margin: 2px 8px 6px; }
+.mm-chat-head > .mm-stats { grid-area: auto; grid-column: 1 / -1; }
+.mm-chat .mm-chat-result { margin: 0; padding: 2px var(--mm-gutter) 12px; font-size: .84rem; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.mm-chat > :is(.mm-stale, .mm-reply-note) { margin: 0 var(--mm-gutter) 12px; }
+.mm-chat .mm-for-you article { box-shadow: none; }
+.mm-chat-rows { padding-bottom: 8px; }
+.mm-chat-rows .mm-more { margin: 0 8px 2px 35px; }
 html:has(.mm-chat) { scrollbar-gutter: auto; background: transparent; }
 html:has(.mm-chat) body { background: transparent; }
 
 /* Views and tasks that need a person */
-.mm-notices { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 var(--mm-gutter) 12px; }
+.mm-notices { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 0 var(--mm-gutter) 6px; }
 .mm-notices:empty { display: none; }
-.mm-tabs { display: flex; background: var(--mm-sunken); border-radius: 8px; padding: 3px; }
-.mm-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 12px; border-radius: 6px; font-size: .82rem; font-weight: 600; color: var(--mm-muted); }
+.mm-tabs { display: flex; background: var(--mm-sunken); border-radius: 10px; padding: 3px; }
+.mm-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; border-radius: 8px; font-size: .82rem; font-weight: 500; color: var(--mm-muted); }
 .mm-tabs button:hover { color: var(--mm-ink); }
-.mm-tabs [aria-pressed=true] { background: var(--mm-panel); color: var(--mm-ink); box-shadow: 0 1px 2px #0002; }
+.mm-tabs [aria-pressed=true] { background: var(--mm-raised); color: var(--mm-ink); font-weight: 600; box-shadow: 0 1px 2px #0000000d; }
 .mm-toggle { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; font-size: .8rem; color: var(--mm-muted); cursor: pointer; }
 .mm-toggle input { accent-color: var(--mm-ink); }
-.mm-todo { display: flex; gap: 6px; flex-wrap: wrap; flex: 1 1 0; min-width: min(100%, 320px); }
-.mm-todo-item { display: flex; align-items: center; gap: 7px; text-align: left; font-size: .8rem; padding: 6px 12px; border-radius: 7px; max-width: 100%;
+.mm-todo { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mm-todo-item { display: flex; align-items: center; gap: 6px; text-align: left; font-size: .78rem; padding: 4px 10px; border-radius: var(--mm-radius-small); max-width: 100%;
   background: color-mix(in srgb, var(--mm-phase) 9%, var(--mm-panel)); }
 .mm-todo-item:is(:hover, .sel) { box-shadow: inset 0 0 0 1.5px var(--mm-phase); }
-.mm-todo-name { font-weight: 600; overflow-wrap: anywhere; }
-.mm-todo-why { color: var(--mm-phase-text); margin-left: auto; overflow-wrap: anywhere; }
+.mm-todo-item .mm-status { width: 14px; height: 14px; }
+.mm-todo-name { font-weight: 500; overflow-wrap: anywhere; }
+.mm-todo-why { color: var(--mm-phase-text); overflow-wrap: anywhere; }
 .mm-more, .mm-link { font-weight: 600; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--mm-line-strong); }
 .mm-more { padding: 4px 8px; }
 
@@ -209,18 +226,15 @@ html:has(.mm-chat) body { background: transparent; }
 @media (max-width: 899px) {
   .mm.has-selection { padding-bottom: 100px; }
   html:has(.has-selection) { scroll-padding-bottom: 90px; }
-  .mm-head { grid-template: "title stats actions" "progress progress progress" "tabs tabs tabs" / minmax(12em, 1fr) minmax(0, auto) auto; }
-  .mm-tabs { justify-self: stretch; }
+  .mm-head { grid-template: "title actions" "stats stats" "tabs tabs" / minmax(0, 1fr) auto; row-gap: 2px; }
+  .mm-tabs { margin-top: 8px; }
   .mm-tabs button { flex: 1; padding: 6px 7px; }
-  .mm-todo { flex-basis: 100%; }
+  .mm-notices { padding-top: 6px; }
 }
 /* 좁은 화면(사이드 패널·사이드바): 버튼이 여럿이면 제목 아래 줄로 */
 @media (max-width: 520px) {
-  .mm-head { column-gap: 12px; }
-  .mm-head:has(.mm-actions button + button) { grid-template: "title stats" "actions actions" "progress progress" "tabs tabs" / minmax(12em, 1fr) minmax(0, auto); }
-  .mm-progress > * { flex-basis: 100%; }
+  .mm-head:has(.mm-actions button + button) { grid-template: "title" "stats" "actions" "tabs" / minmax(0, 1fr); }
   .mm-sub { margin-left: 0; width: 100%; }
-  .mm-todo-item { width: 100%; }
 }
 @media (max-width: 360px) {
   .mm-tabs svg { display: none; }
