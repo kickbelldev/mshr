@@ -436,6 +436,9 @@ pub struct Request {
     pub report: Option<Report>,
     /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
     pub take: Option<Take>,
+    /// 폴더 없이 맡긴 일이라, 결과를 사용자가 고른 곳에 저장한다.
+    #[serde(default)]
+    pub keep: bool,
     /// 만든 브랜치를 아직 올리지 않았다.
     #[serde(default)]
     pub waits: bool,
@@ -551,6 +554,8 @@ pub struct Work {
     pub own: bool,
     /// 아직 사용자의 폴더에 넣지 않은 것이 있다.
     pub unsaved: bool,
+    /// 폴더 없이 맡긴 일이라, 지우면 만든 것도 사라진다.
+    pub loose: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -968,7 +973,8 @@ pub enum Command {
     Fold { id: SharedString },
     Height { key: SharedString, height: f32 },
     Open { key: SharedString },
-    Start { project: SharedString, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, makes: Option<&'static str> },
+    /// project와 folders가 비었으면 폴더 없이 맡긴다.
+    Start { project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, makes: Option<&'static str> },
     /// id가 없으면 새로 만든다.
     Project { id: Option<SharedString>, name: String, folders: Vec<Member> },
     Remove { id: SharedString },
@@ -1004,6 +1010,8 @@ pub enum Command {
     Unfold { path: SharedString },
     /// 이 결과를 본다. 없으면 코드를 본다.
     See { path: Option<SharedString> },
+    /// 폴더 없이 맡긴 일의 결과를 이 폴더에 저장한다. all: 중간 자료까지.
+    Keep { to: String, all: bool },
     /// 결과 파일을 늘 여는 앱에서 연다.
     View { path: SharedString },
     Refresh,
@@ -1075,6 +1083,7 @@ mod tests {
         let sent = |command| serde_json::to_string(&command).unwrap();
         assert_eq!(sent(Command::Project { id: None, name: "shop".into(), folders: vec![Member { path: "/dev/api".into(), setup: "npm ci".into() }] }), r#"{"do":"project","id":null,"name":"shop","folders":[{"path":"/dev/api","setup":"npm ci"}]}"#);
         assert_eq!(sent(Command::Take { how: TakeHow::Combine }), r#"{"do":"take","how":"combine"}"#);
+        assert_eq!(sent(Command::Keep { to: "/docs".into(), all: false }), r#"{"do":"keep","to":"/docs","all":false}"#);
         assert_eq!(sent(Command::Move { key: "k".into(), project: "p".into() }), r#"{"do":"move","key":"k","project":"p"}"#);
     }
 

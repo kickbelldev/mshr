@@ -1,4 +1,4 @@
-//! 새 작업 요청: 어느 프로젝트의 어느 폴더에서, 누구에게, 어떤 스킬로, 무엇을 맡길지.
+//! 새 작업 요청: 어느 프로젝트의 어느 폴더에서(또는 폴더 없이), 누구에게, 어떤 스킬로, 무엇을 맡길지.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -9,7 +9,7 @@ use crate::{
     attach::accept_pastes,
     input::{Input, Submitted},
     keep::{Kept, REQUEST},
-    parts::{BOOK, CHEVRON, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
+    parts::{BOOK, BOX, CHECK, CHEVRON, PLUS, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
     project::Next,
     scene::{Command, Folder, Model, Project, Skill, Started, Works},
     theme::Theme,
@@ -17,6 +17,18 @@ use crate::{
 
 const WORK_HINT: &str = word!("Describe the work. Say what it should do and how you will know it is done.");
 const SKILL_HINT: &str = word!("Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.");
+
+/// 폴더 없이 맡기겠다고 고른 것. 프로젝트의 id 자리에 둔다.
+const LOOSE: SharedString = SharedString::new_static("");
+
+/// 어디에서 일할까.
+#[derive(Clone, Copy)]
+enum Where<'a> {
+    Project(&'a Project),
+    Loose,
+    /// 프로젝트가 하나도 없고 아직 고르지 않았다.
+    Unset,
+}
 
 /// 펼쳐 놓은 목록.
 #[derive(Clone, Copy, PartialEq)]
@@ -31,6 +43,7 @@ pub struct Composer {
     /// 요청 화면을 보고 있는가. 쓰던 글은 닫아도 남는다.
     pub open: bool,
     input: Entity<Input>,
+    /// 고른 프로젝트의 id나 LOOSE
     project: Option<SharedString>,
     /// 이번 일에서 뺀 폴더. 프로젝트의 폴더를 모두 쓰는 것이 기본이다.
     without: HashSet<SharedString>,
@@ -46,6 +59,8 @@ pub struct Composer {
     apart: bool,
     /// 계획을 먼저 보고 시작한다.
     review: bool,
+    /// 웹에서 찾아보아도 된다. 손대지 않았으면 폴더 없이 하는 일에만 허락한다.
+    web: Option<bool>,
     sending: bool,
     error: Option<SharedString>,
 }
@@ -60,7 +75,7 @@ impl Composer {
             input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
         }
         let Kept { project, agent, models, apart, review, teaching, .. } = kept.clone();
-        Self { open: false, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart, review, sending: false, error: None }
+        Self { open: false, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart, review, web: None, sending: false, error: None }
     }
 
     pub fn input(&self) -> &Entity<Input> {
@@ -110,10 +125,24 @@ impl Desk {
         cx.notify();
     }
 
-    /// 고르지 않았거나 고른 것이 지워졌으면, 마지막으로 일을 맡긴 프로젝트.
-    fn project<'a>(&self, works: &'a Works) -> Option<&'a Project> {
+    /// 고르지 않았거나 고른 것이 지워졌으면, 마지막으로 일을 맡긴 프로젝트. 스킬은 폴더를 읽고 쓰므로 폴더 없이는 맡기지 않는다.
+    fn place<'a>(&self, works: &'a Works) -> Where<'a> {
+        if self.composer.project == Some(LOOSE) && !self.composer.teaching {
+            return Where::Loose;
+        }
         let find = |id: &Option<SharedString>| works.projects.iter().find(|project| Some(&project.id) == id.as_ref());
-        find(&self.composer.project).or_else(|| find(&works.first))
+        find(&self.composer.project).or_else(|| find(&works.first)).map_or(Where::Unset, Where::Project)
+    }
+
+    fn project<'a>(&self, works: &'a Works) -> Option<&'a Project> {
+        match self.place(works) {
+            Where::Project(project) => Some(project),
+            _ => None,
+        }
+    }
+
+    fn web(&self) -> bool {
+        !self.composer.teaching && self.composer.web.unwrap_or(matches!(self.place(&self.works), Where::Loose))
     }
 
     /// 이번 일에 쓸 폴더.
@@ -145,19 +174,24 @@ impl Desk {
             return;
         }
         // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
-        let project = self.project(&self.works).map(|project| (project.id.clone(), self.used(project).into_iter().map(|folder| folder.path.clone()).collect::<Vec<_>>()));
-        let (project, folders, agent) = match (project, self.agent()) {
-            (Some((_, folders)), _) if folders.is_empty() => return self.refuse(say!("This project has no folder to work in. Add one to it first."), cx),
-            (Some((project, folders)), Some(agent)) => (project, folders, agent),
-            // 처음이면 프로젝트부터 만든다. 쓰던 글은 그대로 남는다.
-            (None, _) if self.listed => return self.new_project(vec![], Next::Compose, window, cx),
-            (None, _) => return self.refuse(say!("Still opening. Try again in a moment."), cx),
-            (_, None) => return self.refuse(say!("No agent to give this to. Install Claude Code or Codex, then reopen the app."), cx),
-        };
         let teaching = self.composer.teaching;
+        let (project, folders) = match self.place(&self.works) {
+            Where::Loose => (None, vec![]),
+            Where::Project(project) => (Some(project.id.clone()), self.used(project).into_iter().map(|folder| folder.path.clone()).collect::<Vec<_>>()),
+            Where::Unset if !self.listed => return self.refuse(say!("Still opening. Try again in a moment."), cx),
+            // 처음이면 어디에서 할지부터 고른다. 쓰던 글은 그대로 남는다.
+            Where::Unset if teaching => return self.new_project(vec![], Next::Compose, window, cx),
+            Where::Unset => return self.unfold_menu(Choosing::Project, cx),
+        };
+        if project.is_some() && folders.is_empty() {
+            return self.refuse(say!("This project has no folder to work in. Add one to it first."), cx);
+        }
+        let Some(agent) = self.agent() else {
+            return self.refuse(say!("No agent to give this to. Install Claude Code or Codex, then reopen the app."), cx);
+        };
         self.composer.sending = true;
         self.composer.error = None;
-        self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.composer.apart && !teaching, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, makes: teaching.then_some("skill") });
+        self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.composer.apart && !teaching, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, web: self.web(), makes: teaching.then_some("skill") });
         cx.notify();
     }
 
@@ -190,6 +224,7 @@ impl Desk {
     pub fn pick_project(&mut self, project: SharedString, cx: &mut Context<Self>) {
         if self.composer.project.as_ref() != Some(&project) {
             self.composer.without.clear();
+            self.composer.web = None;
         }
         self.composer.project = Some(project);
         self.composer.choosing = None;
@@ -201,6 +236,7 @@ impl Desk {
         self.composer.sending = false;
         if started.ok {
             self.composer.skills = None;
+            self.composer.web = None;
             self.take_files(&REQUEST);
             self.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
             self.leave_composer(window, cx);
@@ -211,31 +247,37 @@ impl Desk {
     }
 
     pub fn composer(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let (project, agent) = (self.project(works), self.agent());
+        let (place, project, agent) = (self.place(works), self.project(works), self.agent());
         let used = project.map_or(vec![], |project| self.used(project));
-        // 프로젝트가 아직 없으면 누를 때 만들게 한다.
+        // 어디에서 할지 아직 고르지 않았으면 누를 때 고르게 한다.
         let written = !self.composer.sending && !self.composer.input.read(cx).text().trim().is_empty();
         let ready = written && agent.is_some() && (project.is_none() || !used.is_empty());
         // 펼친 목록의 단추를 누르면 목록 밖을 누른 것이라 접힌다. 단추까지 받으면 다시 펼쳐진다.
         let open = |which| self.composer.choosing == Some(which);
+        let (sign, called): (_, SharedString) = match place {
+            Where::Project(project) => (PROJECT, project.name.clone()),
+            Where::Loose => (BOX, say!("No folder").into()),
+            Where::Unset if self.composer.teaching => (PROJECT, say!("New project").into()),
+            Where::Unset => (PROJECT, say!("Choose where").into()),
+        };
         let picker = div()
             .relative()
             .child(
                 chip("project", theme)
                     .max_w(px(260.))
-                    .child(icon(PROJECT, 16., 1.8, theme.muted))
-                    .child(div().min_w_0().truncate().child(project.map_or(say!("New project").into(), |project| project.name.clone())))
+                    .child(icon(sign, 16., 1.8, theme.muted))
+                    .child(div().min_w_0().truncate().child(called))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
                     .when(!open(Choosing::Project), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| {
-                            if this.works.projects.is_empty() {
+                            if this.works.projects.is_empty() && this.composer.teaching {
                                 return this.new_project(vec![], Next::Compose, window, cx);
                             }
                             this.unfold_menu(Choosing::Project, cx);
                         }))
                     }),
             )
-            .when(open(Choosing::Project), |this| this.child(deferred(self.projects(works, project, theme, cx))));
+            .when(open(Choosing::Project), |this| this.child(deferred(self.places(works, place, theme, cx))));
         // 폴더가 하나뿐이면 고를 것이 없다.
         let folders = project.filter(|project| project.folders.len() > 1).map(|project| {
             let names = used.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
@@ -301,9 +343,9 @@ impl Desk {
         // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
         let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart);
         let apart = self.composer.apart && !copied.is_empty() && !teaching;
-        let option = |id: &'static str, on: bool, text: &'static str, flip: fn(&mut Composer)| {
+        let option = |id: &'static str, on: bool, text: &'static str, flip: fn(&mut Self)| {
             let press = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-                flip(&mut this.composer);
+                flip(this);
                 cx.notify();
             });
             line().id(id).cursor_pointer().on_click(press).child(check(on, theme).mt(px(2.))).child(text)
@@ -323,9 +365,10 @@ impl Desk {
             .text_color(theme.muted)
             .when(!teaching, |this| {
                 this.when(!copied.is_empty(), |this| {
-                    this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |composer| composer.apart = !composer.apart))
+                    this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |this| this.composer.apart = !this.composer.apart))
                 })
-                .child(option("review", self.composer.review, say!("Show me the plan before starting"), |composer| composer.review = !composer.review))
+                .child(option("review", self.composer.review, say!("Show me the plan before starting"), |this| this.composer.review = !this.composer.review))
+                .child(option("web", self.web(), say!("Let it look things up on the web"), |this| this.composer.web = Some(!this.web())))
             })
             .child(div().flex_1())
             .children(folders);
@@ -352,6 +395,8 @@ impl Desk {
                 .child(line().text_size(px(12.5)).text_color(theme.faint).child(div().flex_1().min_w_0().child(
                     if teaching {
                         say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")
+                    } else if matches!(place, Where::Loose) {
+                        say!("The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.")
                     } else if apart {
                         say!("The agent edits a separate copy and runs commands through msh without asking first. It keeps working when you close the app.")
                     } else {
@@ -391,15 +436,39 @@ impl Desk {
             }))
     }
 
-    fn projects(&self, works: &Works, chosen: Option<&Project>, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// 어디에서 할까: 폴더 없이, 프로젝트 가운데 하나, 새 프로젝트.
+    fn places(&self, works: &Works, chosen: Where, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |id: SharedString, sign: &'static str, name: SharedString, about: SharedString, on: bool| {
+            menu_item(id, theme)
+                .items_start()
+                .gap(px(10.))
+                .child(icon(sign, 15., 1.8, theme.muted).mt(px(2.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .line_height(px(18.))
+                        .child(div().truncate().when(on, |this| this.font_weight(FontWeight::SEMIBOLD)).child(name))
+                        .when(!about.is_empty(), |this| this.child(div().truncate().text_size(px(12.)).text_color(theme.muted).child(about))),
+                )
+                .when(on, |this| this.child(icon(CHECK, 14., 2.4, theme.ink).mt(px(2.))))
+        };
+        let loose = (!self.composer.teaching).then(|| {
+            row("no-folder".into(), BOX, say!("No folder").into(), say!("For research, writing and making documents").into(), matches!(chosen, Where::Loose))
+                .on_click(cx.listener(|this, _, _, cx| this.pick_project(LOOSE, cx)))
+        });
+        let projects = works.projects.iter().map(|project| {
+            let id = project.id.clone();
+            let folders = project.folders.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
+            let on = matches!(chosen, Where::Project(chosen) if chosen.id == project.id);
+            row(format!("at/{id}").into(), PROJECT, project.name.clone(), folders.into(), on).on_click(cx.listener(move |this, _, _, cx| this.pick_project(id.clone(), cx)))
+        }).collect::<Vec<_>>();
         dropdown("projects", theme)
+            .w(px(300.))
             .on_mouse_down_out(Self::closing(cx))
-            .children(works.projects.iter().map(|project| {
-                let id = project.id.clone();
-                choice(project.id.clone(), chosen.is_some_and(|chosen| chosen.id == project.id), project.name.clone(), theme).on_click(cx.listener(move |this, _, _, cx| this.pick_project(id.clone(), cx)))
-            }))
-            .child(menu_rule(theme))
-            .child(choice("new-project", false, say!("New project…"), theme).on_click(cx.listener(|this, _, window, cx| {
+            .when(loose.is_some(), |this| this.children(loose).child(menu_rule(theme)))
+            .when(!works.projects.is_empty(), |this| this.child(div().id("project-list").max_h(px(300.)).overflow_y_scroll().children(projects)).child(menu_rule(theme)))
+            .child(row("new-project".into(), PLUS, say!("New project…").into(), say!("Choose the folders to work in").into(), false).on_click(cx.listener(|this, _, window, cx| {
                 this.composer.choosing = None;
                 this.new_project(vec![], Next::Compose, window, cx);
             })))

@@ -391,7 +391,23 @@
     "Nothing made yet": "还没有结果",
     "See this in the results": "在结果中查看",
     "This file is no longer there.": "这个文件已经不在了。",
-    "This picture could not be shown here.": "这张图片无法在这里显示。"
+    "This picture could not be shown here.": "这张图片无法在这里显示。",
+
+    "No folder": "不用文件夹",
+    "Choose where": "选择位置",
+    "For research, writing and making documents": "适合调研、写作和制作资料",
+    "Choose the folders to work in": "选择要使用的文件夹",
+    "Let it look things up on the web": "允许在网上查找",
+    "The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.": "做出的文件由应用保管。完成后先查看，再保存到你想要的位置。代理会通过 msh 直接运行命令而不先询问，关闭应用后也会继续工作。",
+    "Save…": "保存…",
+    "Save the results…": "只保存结果…",
+    "Save with the working files…": "连同中间材料一起保存…",
+    "Save here": "保存到这里",
+    "Saving…": "正在保存…",
+    "Saved to {place}.": "已保存到 {place}。",
+    "There is nothing to save yet.": "还没有可保存的内容。",
+    "This folder is no longer there.": "这个文件夹已经不在了。",
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "地图、对话和做出的文件都会消失。请先保存想留下的。此操作无法撤销。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} 含有链接或过大，所以 mshr 不会移动它。请自行移动到 {home}",

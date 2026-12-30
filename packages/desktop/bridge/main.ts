@@ -17,14 +17,15 @@ import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName, Model } from "./agents.js";
 import { byTask, changesOf, saidOf, sheetOf, type Changes, type Compared, type Remark, type Shown, type Sheet } from "./changes.js";
 import { treesOf, type Trees } from "./folders.js";
-import { eventsOf } from "./lead-file.js";
+import { eventsOf, isLoose } from "./lead-file.js";
 import { Notices, type News } from "./notices.js";
 import { openFile, type Opener } from "./openers.js";
 import type { Proposal } from "./pull-requests.js";
 import { Records, type Viewed } from "./records.js";
 import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { pageOf, sortOut, type Page } from "./results.js";
-import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
+import { keepResults } from "./save.js";
+import { Skills, tilde, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { doingNow, taskOf, type TaskNow } from "./task.js";
 import { fromCore, say, speakIn } from "./words.js";
@@ -38,7 +39,7 @@ type Command =
   | { do: "height"; key: string; height: number }
   | { do: "open"; key: string }
   /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. */
-  | { do: "start"; project: string; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; makes: "skill" | null }
+  | { do: "start"; project: string | null; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; web: boolean; makes: "skill" | null }
   /** 프로젝트를 만들거나(id가 null) 고친다. */
   | { do: "project"; id: string | null; name: string; folders: { path: string; setup: string }[] }
   | { do: "remove"; id: string }
@@ -84,6 +85,8 @@ type Command =
   | { do: "unfold"; path: string }
   /** 결과에서 이 파일을 본다. 고친 내용이 바뀌면 새로 보낸다. null이면 코드를 본다. */
   | { do: "see"; path: string | null }
+  /** 폴더 없이 맡긴 일의 결과를 이 폴더에 저장한다. all: 중간 자료까지. */
+  | { do: "keep"; to: string; all: boolean }
   /** 결과 파일을 늘 여는 앱에서 연다. */
   | { do: "view"; path: string }
   | { do: "refresh" }
@@ -194,7 +197,9 @@ const over = (lead: Lead) => lead.state !== "working" && !["working", "user"].in
 function homeHere() {
   if (!at.cwd) return undefined;
   const project = homeOf(at, works, projects);
-  return project ? { id: project.id, name: project.name } : { name: base(at.cwd) };
+  if (project) return { id: project.id, name: project.name };
+  const work = workOf(works, at);
+  return work && isLoose(work) ? undefined : { name: base(at.cwd) };
 }
 
 /** 보고 있는 일의 폴더의 지금 내용. 아직 읽지 않았으면 없다. */
@@ -476,7 +481,7 @@ async function list() {
   const moved = works.find((work) => !work.graph && workGraph(work.id) === at.graph);
   if (moved && placeOfWork(moved).cwd !== at.cwd) open({ ...at, cwd: placeOfWork(moved).cwd });
   const opened = project && physical(project);
-  const folders = [...new Set([...(opened ? [opened] : []), ...runs.filter((run) => !workIdOf(run.graph)).map((run) => run.cwd), ...works.flatMap((work) => work.folders)])];
+  const folders = [...new Set([...(opened ? [opened] : []), ...runs.filter((run) => !workIdOf(run.graph)).map((run) => run.cwd), ...works.filter((work) => !isLoose(work)).flatMap((work) => work.folders)])];
   const shelf = skills.shelf(folders);
   // 아직 쓰는 중인 초안은 다 쓴 뒤에 보인다.
   drafts = shelf.drafts = shelf.drafts.filter((draft) => !leads.some((lead) => isDraftOf(lead, draft) && lead.state === "working"));
@@ -513,8 +518,8 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   fold: ({ id }) => { look.unfolded = { ...look.unfolded, [id]: !look.unfolded[id] }; paint(); },
   height: ({ key, height }) => { look.heights[key] = height; paint(); },
   open: ({ key }) => { open(placeOf(key)); void list().then(compare); },
-  start: ({ makes, model, ...ask }) => {
-    requests.start({ ...ask, model: model ?? undefined, ...(makes ? { makes } : {}) }).then(
+  start: ({ project, makes, model, ...ask }) => {
+    requests.start({ ...ask, project: project ?? undefined, model: model ?? undefined, ...(makes ? { makes } : {}) }).then(
       (lead) => { open(placeOfWork(lead)); send({ started: { ok: true, note: "" } }); return list(); },
       (e: Error) => send({ started: { ok: false, note: failure(e) } }),
     );
@@ -529,7 +534,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     const to = projects.find(({ id }) => id === project);
     if (!to) return;
     const work = workAt(placeOf(key), to.id);
-    const missing = labeled(work.folders).filter(({ path }) => !to.folders.includes(path));
+    const missing = labeled(isLoose(work) ? [] : work.folders).filter(({ path }) => !to.folders.includes(path));
     void list().then(() => missing.length && send({ moved: { project: to.id, name: to.name, missing } }));
   },
   rename: ({ key, title }) => { amendWork(workAt(placeOf(key)).id, { title: oneLine(title) || undefined }); void list(); },
@@ -575,6 +580,12 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   },
   unfold: ({ path }) => { opened.add(path); void compare(); },
   see: ({ path }) => { [seen, paged] = [path, ""]; void turnPage(); },
+  keep: ({ to, all }) => {
+    const lead = leadHere();
+    if (!lead || !given) return;
+    const answer = (ok: boolean, note: string) => send({ replied: { key: "", ok, closed: false, note } });
+    keepResults(titleHere(lead), given.files, to, all).then((place) => answer(true, say("Saved to {place}.", { place: tilde(place) })), (e: unknown) => answer(false, failure(e)));
+  },
   view: ({ path }) => {
     const file = given?.files.find((file) => file.path === path);
     if (file && file.kind !== "code") openFile(file.at, agentEnv).catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } }));

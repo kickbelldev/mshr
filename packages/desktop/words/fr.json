@@ -391,7 +391,23 @@
     "Nothing made yet": "Rien n'a encore été produit",
     "See this in the results": "Voir dans les résultats",
     "This file is no longer there.": "Ce fichier n'existe plus.",
-    "This picture could not be shown here.": "Cette image ne peut pas être affichée ici."
+    "This picture could not be shown here.": "Cette image ne peut pas être affichée ici.",
+
+    "No folder": "Sans dossier",
+    "Choose where": "Choisir où",
+    "For research, writing and making documents": "Pour rechercher, rédiger et préparer des documents",
+    "Choose the folders to work in": "Choisissez les dossiers de travail",
+    "Let it look things up on the web": "Autoriser la recherche sur le Web",
+    "The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.": "L’application conserve les fichiers produits. Regardez-les une fois le travail terminé, puis enregistrez-les où vous voulez. L’agent exécute des commandes via msh sans demander et continue quand vous fermez l’application.",
+    "Save…": "Enregistrer…",
+    "Save the results…": "Enregistrer les résultats…",
+    "Save with the working files…": "Enregistrer aussi les fichiers de travail…",
+    "Save here": "Enregistrer ici",
+    "Saving…": "Enregistrement…",
+    "Saved to {place}.": "Enregistré dans {place}.",
+    "There is nothing to save yet.": "Il n’y a encore rien à enregistrer.",
+    "This folder is no longer there.": "Ce dossier n’existe plus.",
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "La carte, la discussion et les fichiers produits disparaîtront. Enregistrez d’abord ceux à garder. Cette action est irréversible."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contient des liens ou est trop volumineux, donc mshr ne le déplace pas. Déplacez-le vous-même vers {home}",

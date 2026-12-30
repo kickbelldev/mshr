@@ -391,7 +391,23 @@
     "Nothing made yet": "아직 만든 것이 없어요",
     "See this in the results": "결과에서 보기",
     "This file is no longer there.": "이 파일은 이제 없어요.",
-    "This picture could not be shown here.": "여기에 보일 수 없는 그림이에요."
+    "This picture could not be shown here.": "여기에 보일 수 없는 그림이에요.",
+
+    "No folder": "폴더 없이",
+    "Choose where": "어디서 할까요",
+    "For research, writing and making documents": "조사, 글쓰기, 자료 만들기에 좋아요",
+    "Choose the folders to work in": "함께 볼 폴더를 고르세요",
+    "Let it look things up on the web": "웹에서 찾아보기 허용",
+    "The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.": "결과는 앱이 따로 보관해요. 끝나면 보고 나서 원하는 곳에 저장하세요. 에이전트는 묻지 않고 msh로 명령을 실행하고, 앱을 닫아도 계속 일해요.",
+    "Save…": "저장하기",
+    "Save the results…": "결과만 저장",
+    "Save with the working files…": "중간 자료까지 저장",
+    "Save here": "여기에 저장",
+    "Saving…": "저장하는 중…",
+    "Saved to {place}.": "‘{place}’에 저장했어요.",
+    "There is nothing to save yet.": "아직 저장할 것이 없어요.",
+    "This folder is no longer there.": "이 폴더는 이제 없어요.",
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "지도와 대화, 만든 파일이 모두 사라져요. 남길 것은 먼저 저장하세요. 되돌릴 수 없어요."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "링크가 들었거나 너무 커서 mshr가 옮기지 않는 폴더예요: {dir}. 직접 옮기세요: {home}",

@@ -31,6 +31,9 @@ export const PRESET_RUNNERS: Record<string, RunnerSpec> = {
  */
 const CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude!.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
 
+/** 웹에서 찾아보게 하는 자리. MSHR_WEB은 데스크톱 앱에서 사용자가 허락한 일에만 있다. */
+const withWeb = (command: string) => command.replace(/--allowedTools "([^"]*)"/, '--allowedTools "$1${MSHR_WEB:+,WebSearch,WebFetch}"');
+
 /** 실제로 부를 명령. steps: 결과만이 아니라 한 일을 하나씩 찍는다 (agent-output.ts의 splitSteps가 나눠 적는다). */
 export interface Launch { command: string; steps: boolean }
 
@@ -42,10 +45,10 @@ export interface Launch { command: string; steps: boolean }
  */
 export function launchOf({ command }: Pick<ResolvedRunner, "command">, away: boolean): Launch {
   if (command === PRESET_RUNNERS.claude!.command || command === CLAUDE_WITH_SKILLS) {
-    return { command: command.replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
+    return { command: withWeb(command).replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
   }
   if (command === PRESET_RUNNERS.codex!.command) {
-    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ");
+    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
     return { command: away ? safe.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
   }
   return { command, steps: false };
