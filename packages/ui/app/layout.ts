@@ -8,7 +8,7 @@
  *    뿌리에서 시작한 것부터 네 가지 순서로 해 보고 가장 적게 엇갈린 것을 쓴다.
  * 4. 세로 위치: 이웃의 선이 닿는 자리로 끌어당기되 겹치지 않게. 그래서 갈라지는 가지가 부모를 중심으로 펼쳐진다.
  *    여러 층을 지나는 선은 자리가 있으면 한 줄로 편다.
- * 5. 간선: 하나마다 칸에서 나가고 들어가는 자리를 따로 두고 층 사이를 둥글게 돌아 잇는다. 선을 합치지 않아 끝까지 따라갈 수 있다.
+ * 5. 간선: 하나마다 칸에서 나가고 들어가는 자리를 따로 두고 층 사이를 S자로 흐르며 잇는다. 선을 합치지 않아 끝까지 따라갈 수 있다.
  *
  * 입력 순서가 같은 층 안 순서의 출발점이다: 계획에 적힌 순서로 주면 나중에 추가한 노드가 뒤에 온다.
  * 칸마다 크기가 다를 수 있다. 같은 층의 칸은 층이 시작하는 쪽에 맞춘다.
@@ -59,37 +59,13 @@ export interface LayoutOptions {
   pad: number;
   /** 층을 쌓는 방향. 기본 right */
   direction?: Direction;
-  /** 선의 모양. round: 둥글게 돌아 곧게 간다. flow: 한 번에 흐르는 S자로, 끝에 화살표 자리를 두지 않는다. 기본 round */
-  line?: "round" | "flow";
 }
 
 type Item = { id: string; dummy: boolean; layer: number; deep: number; h: number; up: string[]; down: string[] };
 
-const arrowLength = 8; // graph.tsx의 SVG 마커 길이
 const portGap = 10; // 한 칸에 드나드는 간선 사이 거리. 간선이 많으면 칸 안에 들어가게 좁힌다.
 const portMargin = 8; // 칸 모서리에서 떨어지는 거리
-const minBend = 6; // 선이 도는 곳의 가장 작은 반지름. 이보다 작으면 꺾인 것처럼 보인다.
-const flowBend = 5; // S자 선의 끝이 도는 반지름. 층 사이에 자리가 있는 만큼만 지킨다.
-
-/**
- * 층 사이를 건너는 선: 둥글게 돌아 나가 비스듬히 곧게 가다가 둥글게 돌아 들어간다. 좌표는 (깊이, 옆).
- * 두 끝을 곡선 하나로 이으면 옆으로 멀리 갈수록 끝이 뾰족하게 꺾인다. leave, enter: 도는 반지름 (층 사이 거리에 대한 비율, 합이 1 이하).
- */
-function crossing([px, py]: [number, number], [qx, qy]: [number, number], leave: number, enter: number, at: (d: number, c: number) => string): string {
-  const deep = qx - px;
-  const side = Math.sign(qy - py);
-  const [r, s] = [leave * deep, enter * deep];
-  // 두 원에 함께 닿는 직선이 깊이 축과 이루는 각
-  const across = Math.abs(qy - py) - r - s;
-  const turn = Math.atan2(across, deep) + Math.asin(Math.min(1, (r + s) / Math.hypot(deep, across)));
-  const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
-  const k = (4 / 3) * Math.tan(turn / 4); // 원호를 3차 곡선으로 그릴 때 조절점까지의 거리 (반지름의 배수)
-  const p = (d: number, c: number) => at(px + d, py + side * c);
-  const q = (d: number, c: number) => at(qx - d, qy - side * c);
-  return `C${p(r * k, 0)} ${p(r * (sin - k * cos), r * (1 - cos - k * sin))} ${p(r * sin, r * (1 - cos))}`
-    + ` L${q(s * sin, s * (1 - cos))}`
-    + ` C${q(s * (sin - k * cos), s * (1 - cos - k * sin))} ${q(s * k, 0)} ${at(qx, qy)}`;
-}
+const minBend = 5; // 선의 끝이 도는 반지름. 이보다 작으면 꺾인 것처럼 보인다. 층 사이에 자리가 있는 만큼만 지킨다.
 
 /**
  * 층 사이를 한 번에 흐르는 S자로 건너는 선. 조절점은 층 사이의 가운데에 두고, 옆으로 멀리 가면 끝이 뾰족해지지 않게 더 뻗는다.
@@ -98,7 +74,7 @@ function crossing([px, py]: [number, number], [qx, qy]: [number, number], leave:
 function flowing([px, py]: [number, number], [qx, qy]: [number, number], at: (d: number, c: number) => string): string {
   const deep = qx - px;
   // 끝의 반지름은 1.5 × 뻗은 길이² ÷ 옆으로 간 거리
-  const reach = Math.min(deep, Math.max(deep / 2, Math.sqrt((flowBend * Math.abs(qy - py)) / 1.5)));
+  const reach = Math.min(deep, Math.max(deep / 2, Math.sqrt((minBend * Math.abs(qy - py)) / 1.5)));
   return `C${at(px + reach, py)} ${at(qx - reach, qy)} ${at(qx, qy)}`;
 }
 
@@ -352,23 +328,6 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
     });
   }
 
-  // 같은 칸에서 같은 쪽으로 도는 선들은 도는 반지름을 달리해 겹치지 않게 한다: 가는 쪽으로 앞선 자리의 선이 층 사이의 앞쪽을 지난다.
-  const turns = (it: Item, side: Map<string, number>, leaving: boolean) => {
-    const away = (id: string) => {
-      const [a, b] = leaving ? [it, items.get(id)!] : [items.get(id)!, it];
-      return Math.sign(entryAt(a, b) - exitAt(a, b));
-    };
-    const least = minBend / (o.layerGap - arrowLength);
-    const size = new Map<string, number>();
-    for (const way of [-1, 1]) {
-      const ids = [...side.keys()].filter((id) => away(id) === way).sort((a, b) => way * (side.get(b)! - side.get(a)!));
-      if (ids.length > 1) ids.forEach((id, i) => size.set(id, least + (0.5 - least) * (leaving ? i : ids.length - 1 - i) / (ids.length - 1)));
-    }
-    return size;
-  };
-  const leaves = new Map([...items.values()].map((it) => [it.id, turns(it, exits.get(it.id)!, true)]));
-  const enters = new Map([...items.values()].map((it) => [it.id, turns(it, entries.get(it.id)!, false)]));
-
   // 간선: 출발 노드 끝(오른쪽·아래) → 빈 점들(그 층을 곧게 지난다) → 도착 노드 앞(왼쪽·위). 좌표는 (깊이, 옆)
   const edges: Edge[] = chains.map((path) => {
     let d = "";
@@ -381,17 +340,7 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
       const qx = layerStart[b.layer]!;
       if (i === 1) d = `M${at(layerStart[a.layer]! + a.deep, py)}`;
       // 낮은 칸에서 나온 선과 빈 점을 지나는 선은 층이 끝나는 곳까지 곧게 간다.
-      d += ` L${at(px, py)}`;
-      if (o.line === "flow") {
-        d += ` ${flowing([px, py], [qx, qy], at)}`;
-        continue;
-      }
-      // 곧은 선도 같은 명령으로 적는다: 배치가 바뀔 때 숫자만 옮겨 매끄럽게 움직인다 (motion.ts).
-      const end = b.dummy ? qx : qx - arrowLength; // 화살표는 직선에 둔다
-      // 혼자 도는 쪽은 맞은편에 맞춘다: 나란히 가는 선들이 끝까지 떨어져 있게 층과 거의 나란히 지난다.
-      const [leave, enter] = [leaves.get(a.id)!.get(b.id), enters.get(b.id)!.get(a.id)];
-      d += ` ${crossing([px, py], [end, qy], leave ?? 0.9 - (enter ?? 0.45), enter ?? 0.9 - (leave ?? 0.45), at)}`;
-      d += ` L${at(qx, qy)}`;
+      d += ` L${at(px, py)} ${flowing([px, py], [qx, qy], at)}`;
     }
     return { from: path[0]!.id, to: path.at(-1)!.id, d };
   });

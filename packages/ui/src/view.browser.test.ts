@@ -101,7 +101,7 @@ describe("map view in a browser", () => {
     }
   });
 
-  it("keeps the progress bar readable when many phases share the header", async () => {
+  it("keeps the header inside the window when many phases share it", async () => {
     const busy: MapData = {
       ...serial, graph: "booking-reminders", duration: 1126,
       nodes: [
@@ -114,8 +114,9 @@ describe("map view in a browser", () => {
     };
     for (const width of [360, 600, 1000, 1200, 1360, 1440, 1720]) {
       const page = await open(width, 800, busy);
-      const bar = (await page.locator(".mm-bar-track").boundingBox())!;
-      expect(bar.width, `${width}px`).toBeGreaterThanOrEqual(160);
+      await page.getByRole("button", { name: "Graph", exact: true }).click();
+      expect(await page.locator(".mm-stats").innerText()).toContain("10 / 18 completed");
+      expect(await page.locator(".mm-keys button").count()).toBe(5);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px`).toBe(true);
       await page.close();
     }
@@ -144,10 +145,12 @@ describe("map view in a browser", () => {
       expect(await card.getAttribute("aria-label")).toContain("done");
     }
     const review = page.locator('[data-node="review"]');
-    expect(await review.innerText()).toContain("2 tries");
-    expect(await review.innerText()).toContain("reviewer");
-    expect(await review.innerText()).not.toContain("first-worker");
-    expect(await review.innerText()).not.toMatch(/\blead\b/i);
+    // 끝난 카드는 제목만 보인다. 나머지는 읽어 주는 이름과 상세에 있다.
+    const label = await review.getAttribute("aria-label");
+    expect(label).toContain("2 tries");
+    expect(label).toContain("reviewer");
+    expect(label).not.toContain("first-worker");
+    expect(label).not.toMatch(/\blead\b/i);
     await review.press("Enter");
     await page.locator(".mm-preview").click();
     const chips = page.locator("dialog[open] .mm-chips");
@@ -268,7 +271,7 @@ describe("map view in a browser", () => {
   });
 
   it("keeps the last focused node visible with a classic graph scrollbar", async () => {
-    const page = await openWithScrollbar(1280, 440, [1, 6, 1, 1, 1, 1, 1]);
+    const page = await openWithScrollbar(1400, 390, [1, 6, 1, 1, 1, 1, 1]);
     await waitForDirection(page, "right");
     await page.focus('[data-node="6_0"]');
     await page.keyboard.press("Enter");
@@ -281,7 +284,7 @@ describe("map view in a browser", () => {
     // 스크롤바가 본문 폭을 줄이는지는 운영체제마다 다르다 (macOS의 겹침식은 줄이지 않는다).
     // 그래서 폭마다 방향을 정해 두지 않고, 경계 양쪽을 훑으며 어느 폭에서도 방향이 오가지 않는지 본다.
     const shown = await Promise.all(Array.from({ length: 11 }, async (_, i) => {
-      const width = 1030 + i * 5;
+      const width = 1090 + i * 5;
       const page = await openWithScrollbar(width, 390, [1, 6, 1, 1, 1, 1]);
       const directions = await page.locator(".mm-scroll").evaluate(async (el) => {
         const frames = async (n: number, each = () => {}) => {
@@ -341,7 +344,7 @@ describe("map view in a browser", () => {
     await expect.poll(async () => (await panel.locator(".mm-preview").boundingBox())?.y).toBeLessThan(570);
     await panel.getByRole("button", { name: "Timeline", exact: true }).click();
     await panel.getByRole("button", { name: "Refresh" }).click();
-    await panel.getByText("32.0s", { exact: true }).waitFor();
+    await panel.getByText("32.0s elapsed", { exact: true }).waitFor();
     expect(await panel.locator(".mm-tl-row[aria-pressed=true]").innerText()).toContain("Step E");
     expect(await panel.locator(".mm-preview").innerText()).toContain("Step E");
     await page.close();
@@ -512,8 +515,8 @@ describe("map view in a browser", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Graph", exact: true }).click();
     expect(await page.locator(".mm-todo-item").count()).toBe(1);
-    expect(await page.locator('[data-node="sample"]').innerText()).toContain("skipped");
-    expect(await page.locator(".mm-progress-key").innerText()).toContain("1 optional failed");
+    expect(await page.locator('[data-node="sample"]').getAttribute("aria-label")).toContain("skipped");
+    expect(await page.locator(".mm-keys").innerText()).toContain("1 optional failed");
     await page.close();
   });
 
@@ -576,7 +579,7 @@ describe("map view in a browser", () => {
   it("opens at a readable size and fits the whole width when asked", async () => {
     // 옆으로 놓이지만 한 화면보다 긴 그래프
     const long: MapData = { ...serial, nodes: Array.from({ length: 8 }, (_, i) => node(`s${i}`, i ? [`s${i - 1}`] : [])) };
-    const page = await open(1480, 800, long);
+    const page = await open(1600, 800, long);
     await waitForDirection(page, "right");
     const scroll = page.locator(".mm-scroll");
     const overflow = () => scroll.evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -731,7 +734,7 @@ describe("map view in a browser", () => {
     const page = await open(1060, 550, data);
     expect(await page.locator('[data-node="a"].p-member').count()).toBe(1);
     expect(await page.locator('[data-node="a"].p-lead').count()).toBe(0);
-    expect(await page.locator(".mm-progress-key").textContent()).toContain("1 waiting for members");
+    expect(await page.locator(".mm-keys").textContent()).toContain("1 waiting for members");
     await page.close();
   });
 });
@@ -925,9 +928,9 @@ describe("graph exploration", () => {
     ] });
     const tab = (name: string) => page.getByRole("button", { name, exact: true }).click();
     await page.locator('[data-node="selected"]').click();
-    expect(await page.locator(".mm-edges .hot").count()).toBe(2);
+    expect(await page.locator(".mm-edges path.hot").count()).toBe(2);
     await tab("Focus path");
-    expect(await page.locator(".mm-edges .hot").count()).toBe(3);
+    expect(await page.locator(".mm-edges path.hot").count()).toBe(3);
     expect(await page.locator(".mm-node.dim").getAttribute("data-node")).toBe("peer");
     await page.close();
   });
@@ -955,7 +958,7 @@ describe("who runs an agent", () => {
     for (const [n, icon, text] of cases) {
       const card = page.locator(`[data-node="${n.id}"]`);
       expect(await card.locator(".mm-node-kind").getAttribute("aria-label")).toBe(icon);
-      expect((await card.locator(".mm-by").allTextContents()).join()).toBe(text);
+      if (text) expect(await card.getAttribute("aria-label")).toContain(text);
       const logos = card.locator(".mm-node-kind img");
       expect(await logos.count()).toBe(icon === "Agent" ? 0 : 1);
       if (icon !== "Agent") expect(await logos.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth > 0))).toBe(true);
@@ -992,7 +995,7 @@ describe("large graphs that grow while they run", () => {
     await page.locator(".mm-detail").getByText("HTTP 409").waitFor();
     expect(await table.locator("[data-node]:not(.dim)").evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.node)))
       .toEqual(["move-orders", "test-orders"]);
-    expect(await page.locator(".mm-edges .hot").count()).toBe(1);
+    expect(await page.locator(".mm-edges path.hot").count()).toBe(1);
     await page.close();
   });
 

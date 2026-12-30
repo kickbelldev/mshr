@@ -1,22 +1,31 @@
 /* Graph. 칸의 폭과 높이, 표의 줄 높이는 size.ts가 정한다. */
-.mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 12px var(--mm-gutter) 8px; color: var(--mm-muted); font-size: .8rem; }
-.mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 6px; font-weight: 550; font-variant-numeric: tabular-nums; }
-.mm-toolbar button:is(:hover:enabled, [aria-pressed=true]) { background: var(--mm-sunken); color: var(--mm-ink); }
-.mm-toolbar .mm-path-focus[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-panel); }
-.mm-zoom { display: flex; align-items: center; margin-left: auto; }
+.mm-graph { position: relative; }
+.mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 6px var(--mm-gutter); color: var(--mm-muted); font-size: .78rem; }
+.mm-toolbar button { min-width: 28px; padding: 4px 7px; border-radius: 7px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.mm-toolbar button:is(:hover:enabled, [aria-pressed=true]) { background: var(--mm-hover); color: var(--mm-ink); }
+.mm-toolbar .mm-path-focus[aria-pressed=true] { background: var(--mm-ink); color: var(--mm-bg); }
 .mm-find { flex: 0 1 auto; display: flex; align-items: center; gap: 2px; min-width: 0; }
-.mm-find input { width: 15em; min-width: 0; min-height: 30px; padding: 4px 10px; border: 1px solid var(--mm-line-strong); border-radius: 6px; background: var(--mm-panel); color: var(--mm-ink); font: inherit; }
+.mm-toolbar :is(input, select) { min-height: 30px; padding: 4px 11px; border: 0; border-radius: var(--mm-radius-small); background: var(--mm-hover); color: var(--mm-ink); font: inherit; }
+.mm-toolbar select { appearance: none; color: var(--mm-muted); }
+.mm-find input { width: 15em; min-width: 0; }
+.mm-find input::placeholder { color: var(--mm-muted); }
 .mm-find [role="status"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mm-find [role="status"]:not(:empty) { margin-inline: 4px; }
-.mm-toolbar .mm-minimap { width: 132px; height: 34px; padding: 0; margin-left: auto; background: var(--mm-bg); border: 1px solid var(--mm-line-strong); cursor: crosshair; overflow: hidden; }
-.mm-toolbar .mm-minimap + .mm-zoom { margin-left: 0; }
+/* 작은 지도와 배율은 데스크톱 앱처럼 그래프의 오른쪽 아래에 떠 있다. 좁은 창은 페이지가 통째로 스크롤되므로 창 아래에 붙인다. */
+.mm-corner { position: absolute; z-index: 2; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 6px; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--mm-bg) 88%, transparent); }
+.mm-zoom { display: flex; align-items: center; }
+.mm-toolbar .mm-minimap { width: 110px; height: 30px; padding: 0; background: none; cursor: crosshair; overflow: hidden; }
+@media (max-width: 899px) {
+  .mm-corner { position: fixed; bottom: 12px; border: 1px solid var(--mm-line); background: var(--mm-panel); box-shadow: var(--mm-lifted); }
+  .has-selection .mm-corner { bottom: 96px; }
+}
 .mm-minimap svg { width: 100%; height: 100%; }
-.mm-minimap path { fill: none; stroke: var(--mm-line-strong); stroke-width: .8; vector-effect: non-scaling-stroke; }
+.mm-minimap path { fill: none; stroke: var(--mm-wire); stroke-width: .8; vector-effect: non-scaling-stroke; }
 .mm-minimap rect { fill: var(--mm-faint); }
 .mm-minimap rect.sel { fill: var(--mm-ink); }
 .mm-minimap rect.mm-minimap-viewport { fill: color-mix(in srgb, var(--mm-ink) 8%, transparent); stroke: var(--mm-ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 @media (max-width: 520px) {
-  .mm-find { flex: 1 1 100%; }
+  .mm-find { flex: 1 1 auto; }
   .mm-find input { flex: 1; }
   .mm-toolbar .mm-minimap { width: 84px; }
 }
@@ -29,30 +38,39 @@
 .mm-canvas { position: relative; transform-origin: 0 0; }
 .mm-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .mm-leaving { position: absolute; inset: 0; pointer-events: none; }
-.mm-edges path { fill: none; stroke: var(--mm-line-strong); stroke-width: 1.5; }
-.mm-edges path.hot { stroke: var(--mm-ink); stroke-width: 2; }
-.mm-edges path.dim { opacity: .45; }
-.mm-arrow-normal { fill: var(--mm-line-strong); }
-.mm-arrow-hot { fill: var(--mm-ink); }
+.mm-edges path { fill: none; stroke: var(--mm-line-color); stroke-width: 1.4; }
+.mm-end { fill: var(--mm-line-color); }
+.mm-edges .plain { --mm-line-color: var(--mm-wire); }
+.mm-edges .next { --mm-line-color: color-mix(in srgb, var(--mm-wire) 75%, var(--mm-bg)); }
+.mm-edges .live { --mm-line-color: color-mix(in srgb, var(--mm-work) 60%, var(--mm-bg)); }
+.mm-edges .dim { --mm-line-color: color-mix(in srgb, var(--mm-wire) 35%, var(--mm-bg)); }
+.mm-edges .hot { --mm-line-color: var(--mm-ink); stroke-width: 1.8; }
 
-/* 상태는 왼쪽 타일(views.css의 상태 타일)이 색으로 말한다. 카드의 테두리와 바탕은 모든 단계가 같고, 아직 차례가 아닌 일만 물러난다. */
-.mm-node, .mm-group-box { position: absolute; inset: 0 auto auto 0; background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: 10px; box-shadow: 0 1px 2px #0000000a; }
-.mm-node { display: flex; align-items: center; gap: 10px; padding: 0 10px 0 0; text-align: left; scroll-margin: 12px; transition: opacity .15s; }
-.mm-node.p-pending { background: color-mix(in srgb, var(--mm-panel) 45%, var(--mm-bg)); box-shadow: none; }
-.mm-node > .mm-status { align-self: stretch; height: auto; width: 34px; border-radius: 9px 0 0 9px; }
-.mm-node.s-removed { opacity: .55; border-style: dashed; }
-.mm-node:hover { border-color: var(--mm-muted); }
+/* 크기가 상태를 말한다: 지금 볼 것이 있는 카드(big)만 크고, 끝난 것은 한 줄, 아직 차례가 아닌 것은 바탕으로 물러난다. */
+.mm-node, .mm-group-box { position: absolute; inset: 0 auto auto 0; background: var(--mm-panel); border: 1px solid var(--mm-line); border-radius: 11px; box-shadow: 0 1px 2px #0000000a; }
+.mm-node { display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 0 11px; text-align: left; scroll-margin: 12px; transition: opacity .15s; }
+.mm-node:is(.p-pending, .p-blocked, .p-queued, .p-removed) { border-color: transparent; background: color-mix(in srgb, var(--mm-ink) var(--mm-tint), var(--mm-bg)); box-shadow: none; }
+.mm-node.big { padding: 0 12px; border-radius: 13px; box-shadow: 0 1px 2px #0000000d, 0 4px 10px #0000000b; }
+.mm-node:is(.p-working, .p-failed, .p-user) { border-color: color-mix(in srgb, var(--mm-phase) var(--mm-rim), var(--mm-panel)); }
+.mm-node.s-removed { opacity: .55; border: 1px dashed var(--mm-line-strong); }
+.mm-node:hover { border-color: var(--mm-line-strong); }
 .mm-node:focus-visible { outline-offset: 2px; }
 .mm-node.sel { border-color: var(--mm-ink); box-shadow: 0 0 0 1.5px var(--mm-ink); }
 .mm-node.dim:not(:hover, :focus-visible), .mm-group-box.dim, .mm-group-box:not(.dim) .mm-cell.dim:not(:hover, :focus-visible) { opacity: .35; }
-.mm-node-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.mm-node-title { font-size: 13px; font-weight: 600; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mm-node:is(.p-pending, .p-blocked) .mm-node-title { font-weight: 500; }
-.mm-node-meta { display: flex; gap: 3px; min-width: 0; overflow: hidden; color: var(--mm-muted); font-size: 11.5px; line-height: 16px; white-space: nowrap; }
+.mm-node-head { display: flex; align-items: center; gap: 9px; }
+.mm-node:not(.big) .mm-status { width: 15px; height: 15px; }
+.mm-node-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mm-node.big .mm-node-title { font-weight: 600; line-height: 18px; }
+.mm-node:is(.p-pending, .p-blocked, .p-queued) .mm-node-title { font-weight: 400; color: var(--mm-muted); }
+.mm-node:is(.p-pending, .p-blocked, .p-queued) .mm-node-kind { opacity: .6; }
+/* 둘째 줄은 제목과 같은 자리에서 시작한다. */
+.mm-node-about, .mm-node-why { padding-left: 27px; font-size: 12px; line-height: 17px; }
+.mm-node-about { display: flex; gap: 8px; color: var(--mm-muted); white-space: nowrap; overflow: hidden; }
+.mm-node.p-user .mm-node-about { color: var(--mm-you-text); }
+.mm-node-why { color: var(--mm-fail); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .mm-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mm-state { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mm-node-meta .mm-state { margin-left: auto; }
-:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) > .mm-state, :is(.p-working, .p-failed, .p-user, .p-lead, .p-member) .mm-node-meta .mm-state { color: var(--mm-phase-text); font-weight: 600; }
+.mm-cell:is(.p-working, .p-failed, .p-user) > .mm-state { color: var(--mm-phase-text); }
 .mm-new { position: absolute; top: -8px; right: 8px; padding: 0 6px; border-radius: 4px; background: var(--mm-ink); color: var(--mm-panel); font-size: 10.5px; font-weight: 600; line-height: 15px; }
 
 /* 같은 모양의 갈래를 묶은 표 */
@@ -67,8 +85,8 @@
 .mm-group-row:not(:has(.mm-cell:not(.dim))) .mm-group-label { opacity: .35; }
 .mm-group-label.is-new::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--mm-ink); vertical-align: 1px; }
 .mm-cell { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 8px; text-align: left; color: var(--mm-muted); font-size: 11.5px; scroll-margin: 40px 12px 40px 180px; }
-.mm-cell:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { background: color-mix(in srgb, var(--mm-phase) 10%, var(--mm-panel)); }
-.mm-cell:hover { background: var(--mm-sunken); }
+.mm-cell .mm-status { width: 14px; height: 14px; }
+.mm-cell:hover { background: var(--mm-hover); }
 .mm-cell.sel { box-shadow: inset 0 0 0 2px var(--mm-ink); border-radius: 5px; }
 .mm-cell .mm-by + .mm-state { margin-left: auto; }
 .mm-cell-title { flex: 1; min-width: 0; color: var(--mm-ink); font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

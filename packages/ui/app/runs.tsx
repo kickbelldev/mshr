@@ -2,11 +2,12 @@ import type { RunState } from "@mshr/core";
 import type { RunItem } from "../src/contract.js";
 import { oneLine, projectLabels, runName, type Controls } from "./format.js";
 import { Actions } from "./header.js";
-import { Icon, Mark } from "./icons.js";
+import { Icon, Mark, StatusMark } from "./icons.js";
+import type { Phase } from "./phase.js";
 import { locale, say } from "./words.js";
 
 /** 상태 아이콘과 색은 지도의 단계(phase.ts)와 같은 것을 쓴다. */
-export const LOOK: Record<RunState, [phase: string, icon: Parameters<typeof Icon>[0]["name"], label: string]> = {
+export const LOOK: Record<RunState, [phase: Phase, icon: Parameters<typeof Icon>[0]["name"], label: string]> = {
   user: ["user", "ask", "Needs you"],
   working: ["working", "working", "Running"],
   waiting: ["lead", "waiting", "Waiting for an agent"],
@@ -73,17 +74,16 @@ export function Runs({ runs, controls, onOpen }: { runs: RunItem[] | null; contr
                       const project = cwds.length > 1 && runName(r, r.cwd) !== labels.get(r.cwd) && labels.get(r.cwd);
                       return (
                         <button key={r.cwd + r.planId} type="button" class={`mm-row p-${phase}`} onClick={() => onOpen(r)}>
-                          <span class={`mm-status p-${phase} s-${icon}`} role="img" aria-label={say(label)} title={say(label)}><Icon name={icon} /></span>
+                          <StatusMark phase={phase} look={icon} icon={icon} label={say(label)} />
                           <span class="mm-row-text">
                             <strong>{runName(r, r.cwd)}</strong>
                             <span class="mm-run-detail">{detailOf(r)}</span>
                             <span class="mm-row-meta">
                               {project && <span title={r.cwd}>{project}</span>}
                               <span>{r.done} / {r.total}</span>
-                              <time dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString(locale)}>{ago(r.updatedAt, now)}</time>
                             </span>
                           </span>
-                          <Icon name="next" />
+                          <time class="mm-time" dateTime={r.updatedAt} title={new Date(r.updatedAt).toLocaleString(locale)}>{ago(r.updatedAt, now)}</time>
                         </button>
                       );
                     })}

@@ -2,7 +2,7 @@ import type { MapData } from "@mshr/core";
 import { useMemo } from "preact/hooks";
 import { blockingPaths } from "@mshr/core/phase";
 import { description, oneLine, phaseClass, phaseIn, summaryLine, targetOf, took, withQuestions, withTaskLabels, type Controls, type Task } from "./format.js";
-import { Bar, RunTitle } from "./header.js";
+import { Progress, RunTitle } from "./header.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 import { MarkdownProvider } from "./markdown.js";
 import { ForYou, RepliesProvider, ReplyNote } from "./reply.js";
@@ -34,7 +34,7 @@ function Summary({ data: source, controls, onOpen }: { data: MapData; controls: 
           <header class="mm-chat-head">
             <RunTitle controls={{ cwd: controls.cwd, live: controls.live }} data={data} />
             <OpenMap onOpen={onOpen} />
-            <div class="mm-progress"><Bar data={data} /></div>
+            <Progress data={data} />
           </header>
           {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
           <ReplyNote />
@@ -60,7 +60,7 @@ function Summary({ data: source, controls, onOpen }: { data: MapData; controls: 
 }
 
 const OpenMap = ({ onOpen }: { onOpen: () => void }) =>
-  <button type="button" class="mm-btn mm-open" onClick={() => onOpen()} aria-label={say("Open the map")} title={say("Open the map")}><Icon name="expand" /></button>;
+  <button type="button" class="mm-btn bare" onClick={() => onOpen()} aria-label={say("Open the map")} title={say("Open the map")}><Icon name="expand" /></button>;
 
 export function Card({ data, controls, onOpen }: { data: MapData | null; controls: Controls; onOpen: (task?: string) => void }) {
   if (data) return <Summary key={targetOf(data, controls)} data={data} controls={controls} onOpen={onOpen} />;

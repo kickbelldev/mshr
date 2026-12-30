@@ -46,19 +46,19 @@ export function Mark() {
   );
 }
 
-function KindMark({ node, provider }: { node: MapNode; provider?: Provider }) {
+function KindMark({ node, provider, size = 14 }: { node: MapNode; provider?: Provider; size?: number }) {
   const label = [kindLabel(node), provider?.label].filter(Boolean).join(" · ");
   return (
     <span class={`mm-node-kind k-${node.kind}`} role="img" aria-label={label} title={label}>
       {provider
-        ? <img src={provider.logo} alt="" width="14" height="14" />
-        : <Icon name={node.kind} size={14} />}
+        ? <img src={provider.logo} alt="" width={size} height={size} />
+        : <Icon name={node.kind} size={size} />}
     </span>
   );
 }
 
 /** 작업 종류. 에이전트는 누가 실행하는지 알면 그 아이콘을 쓴다. 이름은 툴팁과 화면 낭독기로 알린다. */
-export const Kind = ({ node }: { node: MapNode }) => <KindMark node={node} provider={providerOf(agentOf(node))} />;
+export const Kind = ({ node, size }: { node: MapNode; size?: number }) => <KindMark node={node} size={size} provider={providerOf(agentOf(node))} />;
 
 /** 묶음의 한 열 (작업 종류는 같다). 실행하는 쪽이 정해진 작업들이 모두 같을 때만 그 아이콘을 쓴다. */
 export function ColumnKind({ nodes }: { nodes: MapNode[] }) {
@@ -69,16 +69,34 @@ export function columnProvider(nodes: MapNode[]): Provider | undefined {
   return new Set(names).size === 1 ? providerOf(names[0]) : undefined;
 }
 
-/** 상태를 말하는 그림. look은 타일의 모양(채움, 테두리)을 고르는 이름이다. */
-export function statusIcon(node: Task): { phase: Phase; look: string; icon: keyof typeof paths } {
+interface Status { phase: Phase; look: string; icon: keyof typeof paths }
+
+/** 상태를 말하는 그림. look은 모양(체크, 도는 고리, 빈 동그라미 등)을 고르는 이름이다. */
+export function statusIcon(node: Task): Status {
   if (node.asking) return { phase: "user", look: "waiting", icon: "ask" };
   const phase = phaseIn(node);
   const name = phase === "member" || phase === "lead" || phase === "user" ? "waiting"
     : phase === "done" && (node.status === "cached" || node.status === "skipped") ? node.status : phase;
-  return { phase, look: name, icon: name };
+  return { phase, look: name, icon: phase === "user" ? "ask" : name };
 }
 
-export function StatusIcon({ node }: { node: Task }) {
-  const { phase, look, icon } = statusIcon(node);
-  return <span class={`mm-status p-${phase} s-${look}`}><Icon name={icon} /></span>;
+/**
+ * 상태 그림. 끝난 것은 체크만, 아직 차례가 아닌 것은 옅은 동그라미만 그린다. 꽉 찬 동그라미는 사용자가 볼 것(물음과 실패)뿐이다.
+ * 데스크톱 앱의 parts.rs(state)와 같은 그림이다.
+ */
+export function StatusMark({ phase, look, icon, label }: Status & { label?: string }) {
+  const loud = phase === "user" || phase === "failed";
+  return (
+    <svg class={`mm-status p-${phase} s-${look}`} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true" })}
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={look === "done" || look === "working" ? 2.4 : 1.8} stroke-linecap="round" stroke-linejoin="round">
+      {label && <title>{label}</title>}
+      {look === "done" ? <path d={paths.done} />
+        : look === "working" ? <><circle cx="12" cy="12" r="8.5" opacity=".22" /><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" /></>
+        : look === "pending" ? <circle cx="12" cy="12" r="7.5" />
+        : loud ? <><circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none" /><path class="mm-status-sign" transform="translate(3 3) scale(.75)" stroke-width="3.2" d={paths[icon]} /></>
+        : <><circle cx="12" cy="12" r="8.5" /><path transform="translate(3.6 3.6) scale(.7)" stroke-width="2.6" d={paths[icon]} /></>}
+    </svg>
+  );
 }
+
+export const StatusIcon = ({ node }: { node: Task }) => <StatusMark {...statusIcon(node)} />;
