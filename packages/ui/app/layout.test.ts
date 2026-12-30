@@ -135,9 +135,11 @@ function checkRoutes(nodes: LayoutInput[], options: LayoutOptions) {
     expect(first[side] > from.low[side] && first[side] < from.high[side]).toBe(true);
     expect(last[deep]).toBeCloseTo(to.low[deep]);
     expect(last[side] > to.low[side] && last[side] < to.high[side]).toBe(true);
-    // 화살표가 놓이는 마지막 구간은 곧다
-    expect(line.at(-2)![side]).toBeCloseTo(last[side]);
-    expect(last[deep] - line.at(-2)![deep]).toBeGreaterThanOrEqual(8 - 0.001);
+    if (options.line !== "flow") {
+      // 화살표가 놓이는 마지막 구간은 곧다
+      expect(line.at(-2)![side]).toBeCloseTo(last[side]);
+      expect(last[deep] - line.at(-2)![deep]).toBeGreaterThanOrEqual(8 - 0.001);
+    }
     // 선마다 드나드는 자리가 다르다
     for (const p of [first, last]) ends.add(p.map((v) => v.toFixed(2)).join());
     // 어떤 칸도 가로지르지 않는다. 두 점 사이가 칸보다 길 수 있어 그 사이도 본다.
@@ -161,6 +163,18 @@ const gaps = (d: string, direction: "right" | "down") =>
 describe.each(["right", "down"] as const)("routing %s", (direction) => {
   it("draws every dependency as its own line around the cards", () => {
     checkRoutes(branches, { direction, nodeWidth: 176, nodeHeight: 88, layerGap: direction === "right" ? 36 : 28, siblingGap: 12, pad: 12 });
+  });
+
+  it("flows between the layers in one curve that never turns back", () => {
+    const deep = direction === "right" ? 0 : 1;
+    const far = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, needs: ["a"] }));
+    for (const nodes of [branches, reminders, [{ id: "a", needs: [] }, ...far]]) {
+      const { edges } = checkRoutes(nodes, { direction, line: "flow", nodeWidth: 188, nodeHeight: 38, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+      for (const e of edges) {
+        const line = points(e.d);
+        line.slice(1).forEach((p, i) => expect(p[deep], `${e.from} → ${e.to}`).toBeGreaterThanOrEqual(line[i]![deep] - 0.001));
+      }
+    }
   });
 
   it("keeps lines apart when every root feeds every sink", () => {

@@ -4,7 +4,7 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { agentName, handler, kindLabel, latestAddition, noteOf, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, triesOf, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
 import { unitsOf } from "./groups.js";
-import { layout, type Direction, type Edge, type Layout } from "./layout.js";
+import { layout, type Direction, type Edge, type Layout, type LayoutOptions } from "./layout.js";
 import { Minimap } from "./minimap.js";
 import { GraphMotion } from "./motion.js";
 import { ColumnKind, Kind, StatusIcon } from "./icons.js";
@@ -15,8 +15,8 @@ const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
 const MIN_AUTO_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
-export const layoutFor = (cells: Cell[], direction: Direction) =>
-  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction });
+export const layoutFor = (cells: Cell[], direction: Direction, line?: LayoutOptions["line"]) =>
+  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction, line });
 
 /** 화면 폭에 가까운 그래프는 일부를 스크롤하더라도 좌우 방향을 유지한다. */
 const KEEP_RIGHT_SCALE = 0.8;

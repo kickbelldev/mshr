@@ -270,7 +270,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   const asks = asksOf(data, byId, row);
   const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id)?.key;
   const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf, draft, now));
-  const [right, down] = [layoutFor(cells, "right"), layoutFor(cells, "down")];
+  const [right, down] = [layoutFor(cells, "right", "flow"), layoutFor(cells, "down", "flow")];
   const direction = pickDirection(look.width, right, down, look.shown?.width === look.width ? look.shown.direction : undefined);
   const lay = direction === "right" ? right : down;
   const cellOfTask = new Map(cells.flatMap((c) => c.rows.flat().map((n) => [n.id, c] as const)));

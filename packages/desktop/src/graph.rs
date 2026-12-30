@@ -492,6 +492,8 @@ fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
                 };
                 let mut line = PathBuilder::stroke(px(width * scale));
                 let mut end = [0.; 2];
+                // 선은 카드에 반듯이 들어간다. 그 방향은 마지막 조절점이 안다.
+                let mut before = end;
                 for step in &edge.d {
                     match *step {
                         Step::Move(to) => {
@@ -500,10 +502,12 @@ fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
                         }
                         Step::Line(to) => {
                             line.line_to(at(to));
+                            before = end;
                             end = to;
                         }
                         Step::Curve([ax, ay, bx, by, x, y]) => {
                             line.cubic_bezier_to(at([x, y]), at([ax, ay]), at([bx, by]));
+                            before = [bx, by];
                             end = [x, y];
                         }
                     }
@@ -511,6 +515,10 @@ fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
                 if let Ok(path) = line.build() {
                     window.paint_path(path, color);
                 }
+                // 점이 카드에 반쯤 가리지 않게 조금 앞에 찍는다.
+                let (dx, dy) = (end[0] - before[0], end[1] - before[1]);
+                let length = dx.hypot(dy).max(0.001);
+                let end = [0, 1].map(|axis| end[axis] - [dx, dy][axis] / length * 1.4);
                 let round = px((width + 1.2) * scale);
                 window.paint_quad(fill(Bounds { origin: at(end) - point(round, round), size: size(round * 2., round * 2.) }, color).corner_radii(round));
             }
