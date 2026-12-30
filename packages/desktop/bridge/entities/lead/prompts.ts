@@ -1,0 +1,94 @@
+/** 리드에게 하는 말. 에이전트만 읽으므로 영어로 쓰고 옮기지 않는다. */
+import { join } from "node:path";
+import { isLoose, placesOf, workDir } from "@mshr/project";
+import type { Record_ } from "./lead-file.js";
+
+/** 대화를 여는 글. */
+export const opening = (record: Record_) => (record.makes ? teaching(record) : record.joined ? joining(record) : planning(record));
+
+/** 새 스킬을 쓰는 일. 쓴 것은 초안으로 남고, 사용자가 앱에서 읽고 저장해야 스킬이 된다. */
+const SKILL_RULES = `- Pick a short name (lower-case letters, digits, hyphens) that \`msh skills\` does not list. Run \`msh skills draft <name>\`: it says where to write it. Run it again when you are done, until it says the draft is ready.
+- Read what you need in this folder to learn how the work is really done here, but change nothing outside the draft. No msh graph is needed.
+- The description says when an agent should use it. Keep the instructions to what an agent would otherwise get wrong. Write in the language the user wrote in.
+- The user reads the draft in the app and decides whether to save it. Do not put it anywhere else.
+- If you cannot write it without an answer, end your turn with the question. Otherwise end with one or two sentences, in the user's language, on what the skill does.`;
+
+const teaching = ({ text }: Record_) => `The user asked for a new skill in the mshr desktop app:
+
+<request>
+${text.trim()}
+</request>
+
+A skill is a folder with a SKILL.md that tells an agent how to do one kind of work. Write one that does what the user asked.
+${SKILL_RULES}`;
+
+const APP_ONLY = `- The user sees only the app, not this conversation. Ask through msh (msh ask, approve nodes). If nothing can continue until the user answers, end your turn: the app starts you again with the answer.
+`;
+
+/** 앱 밖에서 하던 일을 이어받을 때. 무엇을 할지는 사용자의 말(followUp)이 뒤에 붙는다. */
+const joining = ({ joined }: Record_) => `The user opened work that is already under way in the mshr desktop app, and wants you to lead it from here.
+
+It is an msh (mshr) task graph that another agent, or the user in a terminal, started in this folder. You cannot see that conversation. The graph holds what was planned, done and decided.
+- Run \`msh skill\` first and follow it. Then run \`msh resume\` and \`msh status\` to see what is done and what is left.
+- msh already points at this graph. Do not pass -g or -C.
+- This folder may hold unfinished changes from that work or from the user. Look at them before you edit, and do not undo them.
+${joined === "taken" ? `- The user says the earlier agent no longer works on this. If steps are still held by it, put them back with \`msh release <id>\` and do them again.
+` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
+`}${APP_ONLY}`;
+
+const planning = ({ id, text, folders, trees, review, skills }: Record_) => `The user made this request in the mshr desktop app:
+
+<request>
+${text.trim()}
+</request>
+
+Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
+- Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
+- msh already points at this request's own graph. Do not pass -g or -C.
+${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+
+/** 폴더 없이 맡긴 일. */
+const LOOSE = `- The user gave no folder. You start in an empty folder that the app keeps for this request, and the user takes what they want from it. Put every file the user should get there, with names they will understand at a glance. Prefer Markdown for text, CSV for tables, PNG or SVG for pictures. Keep notes and other working files in a subfolder.
+`;
+
+/** 여러 저장소나 폴더에 걸친 일. */
+const spanning = ([first, ...rest]: string[]) => `- This work may span these folders:
+${[`${first} (you start here)`, ...rest].map((folder) => `  - ${folder}`).join("\n")}
+  Make one graph for all of them. Set each node's cwd to the folder it works in. Paths and globs in the graph file are relative to the first folder, so write ../ paths to reach the others. Before planning, read the AGENTS.md or CLAUDE.md of every folder you will change.
+`;
+
+/** worktree에서 일할 때. */
+const parted = (repos: string[]) => `- You work in a separate copy (a Git worktree) made for this request, with the user's uncommitted changes in it. The user puts the result into their own folder from the app, so leave your changes in the files: do not commit, switch branches or push unless the user asks.
+- Do not edit the user's own folder: ${repos.join(", ")}. If something Git ignores is missing in the copy (build output, data), make it again, or copy it from there.
+`;
+
+/** 원래 폴더도 그새 같은 곳이 바뀌어 넣지 못했을 때. */
+export const clashing = (files: string[]) => `The user wants to put this work into their own folder, but they changed the same places there in the meantime. Those files in your copy now hold both versions between conflict markers:
+
+${files.map((file) => `- ${file}`).join("\n")}
+
+Work out what each side meant and keep both. If a file has no markers (it is binary, or one side deleted it), decide which side it should follow. Leave no conflict marker behind, then check the result the way this work was checked before. No new msh graph is needed. End with one or two sentences, in the user's language, on what you kept.`;
+
+const withSkills = (skills: string[]) => `- The user chose these skills for this work: ${skills.join(", ")}. msh skills list says what each is for. Give each one, with \`skills: [name]\` on the node, to the steps it helps and to no others. The other skills on that list may be used too, where a step needs one.
+`;
+
+/** 계획을 먼저 보기로 했을 때. */
+const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
+`;
+
+export const followUp = (text: string, { review, makes }: Record_) => makes ? `The user wrote in the mshr desktop app about the new skill:
+
+${text.trim()}
+
+Change the draft to match. If they already saved it, write the changed one as a new draft under another name.
+${SKILL_RULES}` : `The user wrote in the mshr desktop app:
+
+${text.trim()}
+
+${review ? `The user has not agreed to the plan yet. Change the plan to match, then stop again:
+${PLAN_ONLY}` : ""}If this needs work, add it to this request's msh graph (msh patch, or a new msh plan once the graph is finished) so the user can follow it. End with a short report in the user's language.`;
+
+/** 사용자가 계획대로 시작하라고 했다. */
+export const AGREED = "The user looked over the plan and agreed to it. Start the work now, and lead it to the end.";
+/** 멈춘 일을 이어서 하라고 했다. */
+export const GO_ON = "Continue this work from where it stopped. If it has an msh graph, check msh status first.";

@@ -1,4 +1,4 @@
-//! 왼쪽 칸: 새 요청 단추와, 프로젝트마다의 작업 목록. 무엇이 어디에 속하고 어떤 상태인지는 다리(bridge/works.ts)가 정한다.
+//! 왼쪽 칸: 새 요청 단추와, 프로젝트마다의 작업 목록. 무엇이 어디에 속하고 어떤 상태인지는 다리(bridge/features/board/groups.ts)가 정한다.
 
 use gpui::{Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point, prelude::*, px};
 
@@ -367,7 +367,7 @@ impl Desk {
             }))
             .when(!works.projects.is_empty(), |this| this.child(menu_rule(theme)))
             .child(choice("to/new", false, say!("New project…"), theme).on_click(cx.listener(move |this, _, window, cx| {
-                // 열쇠는 폴더로 시작한다 (bridge/works.ts의 keyOf).
+                // 열쇠는 폴더로 시작한다 (bridge/entities/work/place.ts의 keyOf).
                 let path = key.split('\0').next().unwrap_or_default().to_string();
                 let folder = this.works.folders.iter().find(|folder| *folder.path == *path).cloned();
                 this.new_project(folder.into_iter().collect::<Vec<Folder>>(), Next::Move(key.clone()), window, cx);

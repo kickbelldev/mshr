@@ -12,14 +12,14 @@ const packages = fileURLToPath(new URL("../../", import.meta.url));
 /** 문장 하나가 실행할 때도 남는가. */
 const isValue = (type: string | undefined, names = "") => !type && (!names.startsWith("{") || names.replace(/[{}]/g, "").split(",").some((name) => name.trim() && !name.trim().startsWith("type ")));
 
-/** 폴더 안의 파일마다 실행할 때 불러오는 것: 같은 폴더의 파일이나 패키지의 이름. */
-function importsIn(folder: string): Map<string, string[]> {
+/** 폴더 안의 파일마다 실행할 때 불러오는 것: 같은 폴더의 파일이나 패키지의 이름. all이면 타입만 가져오는 것까지. */
+function importsIn(folder: string, all = false): Map<string, string[]> {
   const root = join(packages, folder);
   const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !/\.test\.|\.d\.ts$/.test(file));
   return new Map(files.map((file) => {
     const found = readFileSync(join(root, file), "utf8").matchAll(/^(?:import|export)\s+(?:(type)\s+)?(?:((?:\w+\s*,\s*)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+))\s+from\s+)?"([^"]+)"/gm);
     return [file.replace(/\.tsx?$/, ""), [...found].flatMap(([, type, names, target]) =>
-      isValue(type, names) ? [target!.startsWith(".") ? normalize(join(dirname(file), target!)).replace(/\.js$/, "") : target!] : [])];
+      all || isValue(type, names) ? [target!.startsWith(".") ? normalize(join(dirname(file), target!)).replace(/\.js$/, "") : target!] : [])];
   }));
 }
 
@@ -52,6 +52,18 @@ it("keeps the graph core unaware of projects, and the project and settings layer
   expect(packagesOf("core/src")).toEqual([]);
   expect(packagesOf("project/src")).toEqual(["core"]);
   expect(packagesOf("settings/src")).toEqual(["core"]);
+});
+
+it("keeps the app's bridge in layers, and its features apart from each other", () => {
+  // lib(공통 도구) → entities → here와 app(기능이 함께 쓰는 것) → features → main. 뒤의 것이 앞의 것만 안다.
+  const layers = ["lib", "entities", "here", "app", "features", "main", "index"];
+  const layerOf = (file: string) => layers.indexOf(file.split("/")[0]!);
+  const featureOf = (file: string) => /^features\/([^/]+)/.exec(file)?.[1];
+  const wrong = [...importsIn("desktop/bridge", true)].flatMap(([file, targets]) => targets
+    .filter((target) => layerOf(target) >= 0 && (layerOf(target) > layerOf(file) || (featureOf(file) && featureOf(target) && featureOf(file) !== featureOf(target))))
+    .map((target) => `${file} -> ${target}`));
+  expect(wrong).toEqual([]);
+  expect([...importsIn("desktop/bridge").keys()].filter((file) => layerOf(file) < 0)).toEqual([]);
 });
 
 it("finds a cycle through several modules, and none in a diamond", () => {

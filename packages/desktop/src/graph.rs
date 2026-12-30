@@ -234,7 +234,7 @@ impl Desk {
     }
 
     /// 크기가 상태를 말한다. 끝났거나 아직 차례가 아니면 제목 한 줄이고, 도는 것과 실패한 것(big)만 크다.
-    /// 높이는 다리(bridge/scene.ts의 cellOf)가 정한다.
+    /// 높이는 다리(bridge/features/map/scene.ts의 cellOf)가 정한다.
     fn card(&self, item: &Item, big: bool, draft: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = &item.row;
         let todo = !big && (draft || matches!(row.tone, Tone::Pending | Tone::Blocked | Tone::Queued | Tone::Removed));

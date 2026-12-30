@@ -1,5 +1,5 @@
 //! 프로젝트 화면: 그 프로젝트의 에이전트가 모두 함께 쓰는 폴더의 파일을 보고 고친다.
-//! 폴더를 읽고 쓰는 것과 링크를 푸는 것은 다리(bridge/project-page.ts)가 한다.
+//! 폴더를 읽고 쓰는 것과 링크를 푸는 것은 다리(bridge/features/context/project-page.ts)가 한다.
 
 use std::{collections::{HashMap, HashSet}, ops::Range, sync::Arc};
 

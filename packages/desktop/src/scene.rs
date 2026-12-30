@@ -1,4 +1,4 @@
-//! 다리(bridge/scene.ts)가 보내는 화면 한 장. 모양은 그쪽의 `Scene`과 짝이다.
+//! 다리(bridge/features/map/scene.ts)가 보내는 화면 한 장. 모양은 그쪽의 `Scene`과 짝이다.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -345,7 +345,7 @@ pub struct Touched {
     pub removed: usize,
 }
 
-/// 고른 태스크가 하고 있는 일 (bridge/task.ts의 `TaskNow`).
+/// 고른 태스크가 하고 있는 일 (bridge/features/task/task.ts의 `TaskNow`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct TaskNow {
     pub id: SharedString,
@@ -383,7 +383,7 @@ impl Map {
     }
 }
 
-/// 사용자를 불러야 할 일 (bridge/notices.ts). gone: 더는 부를 일이 아니라 띄워 둔 알림을 거둘 것.
+/// 사용자를 불러야 할 일 (bridge/features/board/notices.ts). gone: 더는 부를 일이 아니라 띄워 둔 알림을 거둘 것.
 #[derive(Clone, Debug, Deserialize)]
 pub struct News {
     pub show: Vec<Notice>,
@@ -470,7 +470,7 @@ pub struct Pull {
     pub url: SharedString,
 }
 
-/// 풀 리퀘스트로 올리기 전에 보일 것 (bridge/pull-requests.ts의 `Proposal`).
+/// 풀 리퀘스트로 올리기 전에 보일 것 (bridge/features/handover/pull-requests.ts의 `Proposal`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Proposal {
     pub key: SharedString,
@@ -644,7 +644,7 @@ pub struct Works {
     pub settings: AllSettings,
 }
 
-/// 설정. 어느 값이 이기는지는 @mshr/settings가 정하고 여기서는 합친 값을 받는다. 모양은 bridge/settings.ts의 `SettingsDesk`와 짝이다.
+/// 설정. 어느 값이 이기는지는 @mshr/settings가 정하고 여기서는 합친 값을 받는다. 모양은 bridge/features/settings/settings.ts의 `SettingsDesk`와 짝이다.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct AllSettings {
     /// 모든 프로젝트의 기본값
@@ -679,7 +679,7 @@ impl AllSettings {
     }
 }
 
-/// 이 컴퓨터의 스킬. 모양은 bridge/skills.ts의 `Shelf`와 짝이다.
+/// 이 컴퓨터의 스킬. 모양은 bridge/features/skills/skills.ts의 `Shelf`와 짝이다.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Shelf {
     pub drafts: Vec<SkillDraft>,
@@ -851,7 +851,7 @@ pub enum How {
     Renamed,
 }
 
-/// 무엇으로 보일까 (bridge/kinds.ts). File은 앱이 그리지 못해 다른 앱에서 연다.
+/// 무엇으로 보일까 (bridge/lib/kinds.ts). File은 앱이 그리지 못해 다른 앱에서 연다.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -887,7 +887,7 @@ pub struct Changed {
     pub large: bool,
 }
 
-/// 한 태스크가 고친 파일들 (bridge/changes.ts의 `Share`). id가 비었으면 어느 태스크가 고쳤는지 모르는 것들이다.
+/// 한 태스크가 고친 파일들 (bridge/features/results/changes.ts의 `Share`). id가 비었으면 어느 태스크가 고쳤는지 모르는 것들이다.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Share {
     pub id: SharedString,
@@ -934,7 +934,7 @@ pub struct Part {
     pub now: (usize, usize),
 }
 
-/// 한 파일의 전과 후 (bridge/changes.ts의 `Sheet`). note: 줄로 보일 수 없거나 다 보이지 않는 까닭.
+/// 한 파일의 전과 후 (bridge/features/results/changes.ts의 `Sheet`). note: 줄로 보일 수 없거나 다 보이지 않는 까닭.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Sheet {
     pub path: SharedString,
@@ -944,7 +944,7 @@ pub struct Sheet {
     pub note: Option<SharedString>,
 }
 
-/// 보고 있는 일이 바꾼 파일 (bridge/changes.ts의 `Changes`). 코드는 파일마다 따로 온다.
+/// 보고 있는 일이 바꾼 파일 (bridge/features/results/changes.ts의 `Changes`). 코드는 파일마다 따로 온다.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Changes {
     pub added: usize,
@@ -965,7 +965,7 @@ pub struct Shot {
     pub picture: Picture,
 }
 
-/// 고른 결과를 그릴 것 (bridge/results.ts의 `Page`). 종류에 맞는 것 하나만 있다.
+/// 고른 결과를 그릴 것 (bridge/features/results/results.ts의 `Page`). 종류에 맞는 것 하나만 있다.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Page {
     pub path: SharedString,
@@ -989,7 +989,7 @@ pub struct Filed {
     pub line: Option<SharedString>,
 }
 
-/// 보고 있는 프로젝트의 컨텍스트 폴더 (bridge/project-page.ts의 `Folder`).
+/// 보고 있는 프로젝트의 컨텍스트 폴더 (bridge/features/context/project-page.ts의 `Folder`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Papers {
     pub project: SharedString,
@@ -998,7 +998,7 @@ pub struct Papers {
     pub folders: Vec<SharedString>,
 }
 
-/// 고른 파일 (bridge/project-page.ts의 `Note`).
+/// 고른 파일 (bridge/features/context/project-page.ts의 `Note`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Leaf {
     pub project: SharedString,
@@ -1049,7 +1049,7 @@ pub enum HandedState {
     Moved,
 }
 
-/// 보고 있는 일이 컨텍스트에서 바꾼 파일 (bridge/context.ts의 `Handed`).
+/// 보고 있는 일이 컨텍스트에서 바꾼 파일 (bridge/entities/context/span.ts의 `Handed`).
 #[derive(Clone, Debug, Deserialize)]
 pub struct Handed {
     pub path: SharedString,
@@ -1183,7 +1183,7 @@ pub enum TakeHow {
     Extend,
 }
 
-/// 결과의 한 곳에 단 말 (bridge/changes.ts의 `Remark`). 코드면 줄(1부터 센다)이고 old는 바뀌기 전의 줄인가, 표면 칸, 글이면 고른 글이다.
+/// 결과의 한 곳에 단 말 (bridge/features/results/changes.ts의 `Remark`). 코드면 줄(1부터 센다)이고 old는 바뀌기 전의 줄인가, 표면 칸, 글이면 고른 글이다.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Remark {
     pub path: SharedString,
@@ -1216,7 +1216,7 @@ mod tests {
     /// 다리가 실제로 만든 화면(scene.test.ts가 고쳐 쓴다)을 앱이 읽을 수 있는가.
     #[test]
     fn reads_the_scene_the_bridge_writes() {
-        let scene: Scene = serde_json::from_str(include_str!("../bridge/scene.fixture.json")).unwrap();
+        let scene: Scene = serde_json::from_str(include_str!("../bridge/features/map/scene.fixture.json")).unwrap();
         let map = scene.map.unwrap();
         let request = scene.request.unwrap();
         assert_eq!((request.action, request.take.is_some()), (Some(LeadAction::Stop), false));
@@ -1241,7 +1241,7 @@ mod tests {
 
     #[test]
     fn reads_the_task_the_bridge_writes() {
-        let Output::Task(Some(task)) = serde_json::from_str(include_str!("../bridge/task.fixture.json")).unwrap() else { panic!() };
+        let Output::Task(Some(task)) = serde_json::from_str(include_str!("../bridge/features/task/task.fixture.json")).unwrap() else { panic!() };
         let steps = task.views[0].steps.as_ref().unwrap();
         assert!(matches!(steps[0], StepShown::Said(_)));
         assert!(steps.iter().any(|step| matches!(step, StepShown::Did(doing) if doing.state == DoingState::Failed && doing.lines.iter().any(|line| line.look == Some(LogLook::Error)))));
@@ -1260,7 +1260,7 @@ mod tests {
             gathering: Gathering,
             reading: Reading,
         }
-        let Page { shelf, gathering, reading } = serde_json::from_str(include_str!("../bridge/skills.fixture.json")).unwrap();
+        let Page { shelf, gathering, reading } = serde_json::from_str(include_str!("../bridge/features/skills/skills.fixture.json")).unwrap();
         assert_eq!((shelf.skills.len(), shelf.global().count(), shelf.homes.len()), (5, 3, 4));
         assert_eq!((gathering.ready, gathering.items[0].versions.len()), (1, 2));
         assert_eq!(reading.key, shelf.drafts[0].key);
@@ -1277,7 +1277,7 @@ mod tests {
 
     #[test]
     fn reads_the_changes_the_bridge_writes() {
-        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/changes.fixture.json")).unwrap();
+        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/features/results/changes.fixture.json")).unwrap();
         let [Output::Changes(Some(changes)), Output::Sheet(sheet)] = lines.as_slice() else { panic!() };
         assert_eq!(changes.files.iter().map(|file| file.how).collect::<Vec<_>>(), [How::Changed, How::Added, How::Renamed]);
         assert_eq!(changes.tasks.iter().map(|task| task.id.as_ref()).collect::<Vec<_>>(), ["count", ""]);
@@ -1290,7 +1290,7 @@ mod tests {
     /// 전역과 프로젝트의 설정 (settings.test.ts가 고쳐 쓴다).
     #[test]
     fn reads_the_settings_the_bridge_merged() {
-        let settings: AllSettings = serde_json::from_str(include_str!("../bridge/settings.fixture.json")).unwrap();
+        let settings: AllSettings = serde_json::from_str(include_str!("../bridge/features/settings/settings.fixture.json")).unwrap();
         assert_eq!(settings.of(None), &Settings { apart: false, review: true, confirm: true });
         assert_eq!(settings.of(Some(&"shop".into())), &Settings { apart: true, review: true, confirm: false });
         assert_eq!(settings.of(Some(&"gone".into())), settings.of(None));
@@ -1302,7 +1302,7 @@ mod tests {
     /// 프로젝트 화면과 넘겨받은 파일 (context.test.ts가 고쳐 쓴다).
     #[test]
     fn reads_the_context_the_bridge_writes() {
-        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/context.fixture.json")).unwrap();
+        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/features/context/context.fixture.json")).unwrap();
         let [Output::Folder(papers), Output::Note(leaf), Output::Found(found), Output::Jotted(jotted), Output::Handed(handed)] = lines.as_slice() else { panic!() };
         assert_eq!((papers.files[0].path.as_ref(), papers.folders.contains(&"memory".into())), ("AGENTS.md", true));
         let links = leaf.page.blocks.iter().flat_map(|block| &block.runs).filter_map(|run| Some((run.note.clone()?.to_string(), run.missing))).collect::<Vec<_>>();
@@ -1319,7 +1319,7 @@ mod tests {
 
     #[test]
     fn reads_the_results_the_bridge_writes() {
-        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/results.fixture.json")).unwrap();
+        let lines: Vec<Output> = serde_json::from_str(include_str!("../bridge/features/results/results.fixture.json")).unwrap();
         let [Output::Page(doc), Output::Page(table), Output::Page(images), Output::Page(file)] = lines.as_slice() else { panic!() };
         let grid = doc.blocks.iter().find(|block| block.kind == BlockKind::Table).unwrap();
         assert_eq!((grid.rows.len(), grid.rows[1][1][0].text.as_ref(), grid.rows[1][1][0].code), (2, "$20", true));
