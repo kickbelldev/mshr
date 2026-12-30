@@ -3,19 +3,29 @@
  * CSS(graph.css)는 여기서 정한 폭과 높이를 그대로 쓴다.
  */
 import type { MapNode } from "@mshr/core";
-import { agentName, noteOf, phaseIn, summaryLine, type Task } from "./format.js";
-import type { Phase } from "./phase.js";
+import { agentName, phaseIn, resultOf, type Task } from "./format.js";
 import { labelsOf, type Labels, type Unit } from "./groups.js";
+import type { Phase } from "./phase.js";
 
 export const CARD_W = 204;
-/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.css). */
+/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.css, 데스크톱 앱의 graph.rs). */
 const SMALL = { height: 38, line: 17, title: CARD_W - 77 };
 const BIG = { height: 62, line: 18, title: CARD_W - 82, about: CARD_W - 57, aboutLine: 17 };
+
 /** 끝났거나 아직 차례가 아니면 볼 것이 제목뿐이다. */
 const BRIEF: Phase[] = ["done", "pending", "blocked", "queued", "removed"];
-export const isBrief = (n: Task) => !n.asking && BRIEF.includes(phaseIn(n));
-/** 큰 카드의 둘째 줄: 실패했으면 까닭, 아니면 지금 어떤지. */
-export const aboutOf = (n: Task, now: number) => (!n.asking && phaseIn(n) === "failed" && summaryLine(n)) || noteOf(n, now);
+const isBrief = (n: Task) => !n.asking && BRIEF.includes(phaseIn(n));
+
+/** 큰 카드의 둘째 줄에 적을 실패한 까닭. 실패하지 않았거나 남긴 말이 없으면 없다. */
+export const reasonOf = (n: Task) => (!n.asking && phaseIn(n) === "failed" ? resultOf(n) : undefined);
+
+/** 카드 하나의 크기. big: 지금 볼 것이 있어 제목 아래에 한 줄 더 적는다. 데스크톱 앱도 이것을 쓴다. */
+export function cardSize(n: Task, brief = isBrief(n)): { width: number; height: number; big?: true } {
+  const title = textWidth(n.title ?? n.id, 13);
+  if (brief) return { width: CARD_W, height: SMALL.height + (title > SMALL.title ? SMALL.line : 0) };
+  const long = textWidth(reasonOf(n) ?? "", 12) > BIG.about;
+  return { big: true, width: CARD_W, height: BIG.height + (title > BIG.title ? BIG.line : 0) + (long ? BIG.aboutLine : 0) };
+}
 
 export const ROW_H = 28;
 export const HEAD_H = 32;
@@ -39,6 +49,8 @@ export interface Cell extends Unit {
   finished: number;
   width: number;
   height: number;
+  /** 카드 하나일 때: 큰 카드 */
+  big?: true;
   labelWidth: number;
   columnWidths: number[];
 }
@@ -47,14 +59,7 @@ export interface Cell extends Unit {
 export function sizeUnit(unit: Unit, open: boolean, keep: string | null): Cell {
   const { rows } = unit;
   const all = rows.map((_, i) => i);
-  if (rows.length === 1) {
-    const n = rows[0]![0]!;
-    const title = textWidth(n.title ?? n.id, 13);
-    const why = phaseIn(n) === "failed" && textWidth(aboutOf(n, 0), 12) > BIG.about;
-    const height = isBrief(n) ? SMALL.height + (title > SMALL.title ? SMALL.line : 0)
-      : BIG.height + (title > BIG.title ? BIG.line : 0) + (why ? BIG.aboutLine : 0);
-    return { ...unit, shown: all, finished: 0, width: CARD_W, height, labelWidth: 0, columnWidths: [] };
-  }
+  if (rows.length === 1) return { ...unit, shown: all, finished: 0, labelWidth: 0, columnWidths: [], ...cardSize(rows[0]![0]!) };
   const labels = labelsOf(rows);
   const labelWidth = labels ? clamp(56, Math.max(...labels.rows.map((s) => textWidth(s, 12.5))) + 22, 170) : 0;
   // 한 단계짜리 묶음은 폭이 남으므로 칸마다 맡은 쪽도 적는다.

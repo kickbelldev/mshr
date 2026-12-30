@@ -2,7 +2,7 @@ import type { RunState } from "@mshr/core";
 import type { RunItem } from "../src/contract.js";
 import { oneLine, projectLabels, runName, type Controls } from "./format.js";
 import { Actions } from "./header.js";
-import { Icon, Mark, State } from "./icons.js";
+import { Icon, Mark, StatusMark } from "./icons.js";
 import type { Phase } from "./phase.js";
 import { locale, say } from "./words.js";
 
@@ -74,7 +74,7 @@ export function Runs({ runs, controls, onOpen }: { runs: RunItem[] | null; contr
                       const project = cwds.length > 1 && runName(r, r.cwd) !== labels.get(r.cwd) && labels.get(r.cwd);
                       return (
                         <button key={r.cwd + r.planId} type="button" class={`mm-row p-${phase}`} onClick={() => onOpen(r)}>
-                          <State phase={phase} look={title === "Left unfinished" ? "waiting" : icon} icon={icon} label={say(label)} />
+                          <StatusMark phase={phase} look={icon} icon={icon} label={say(label)} />
                           <span class="mm-row-text">
                             <strong>{runName(r, r.cwd)}</strong>
                             <span class="mm-run-detail">{detailOf(r)}</span>

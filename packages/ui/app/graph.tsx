@@ -4,19 +4,25 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { agentName, handler, kindLabel, latestAddition, noteOf, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, triesOf, useWidth, type Paths, type Reveal, type Spot, type Task } from "./format.js";
 import { unitsOf } from "./groups.js";
-import { layout, type Direction, type Edge, type Layout, type LayoutOptions } from "./layout.js";
+import { layout, type Direction, type Edge, type Layout } from "./layout.js";
 import { Minimap } from "./minimap.js";
 import { GraphMotion } from "./motion.js";
 import { ColumnKind, Kind, StatusIcon } from "./icons.js";
-import { aboutOf, CARD_W, isBrief, sizeUnit, type Cell } from "./size.js";
+import { CARD_W, reasonOf, sizeUnit, type Cell } from "./size.js";
 import { say } from "./words.js";
 
 const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
 const MIN_AUTO_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
-export const layoutFor = (cells: Cell[], direction: Direction, line?: LayoutOptions["line"]) =>
-  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction, line });
+export const layoutFor = (cells: Cell[], direction: Direction) =>
+  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction });
+
+/** 칸으로 들어가는 선의 상태. live: 도는 작업으로 간다. next: 아직 하지 않은 작업으로 간다. */
+export function toneTo(tasks: Task[]): "plain" | "live" | "next" {
+  if (tasks.some((n) => !n.asking && phaseIn(n) === "working")) return "live";
+  return tasks.every((n) => !n.asking && phaseIn(n) === "pending") ? "next" : "plain";
+}
 
 /** 화면 폭에 가까운 그래프는 일부를 스크롤하더라도 좌우 방향을 유지한다. */
 const KEEP_RIGHT_SCALE = 0.8;
@@ -176,8 +182,8 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
 
   // 상세 패널을 열어도 방향이 바뀌지 않게 본문 전체 폭으로 판단한다.
   const [box, avail, settled, measure] = useWidth<HTMLDivElement>();
-  const right = useMemo(() => layoutFor(cells, "right", "flow"), [shape, sizes]);
-  const down = useMemo(() => layoutFor(cells, "down", "flow"), [shape, sizes]);
+  const right = useMemo(() => layoutFor(cells, "right"), [shape, sizes]);
+  const down = useMemo(() => layoutFor(cells, "down"), [shape, sizes]);
   const shownIn = useRef<{ width: number; direction?: Direction }>({ width: 0 });
   const direction = pickDirection(fullWidth, right, down, shownIn.current.width === fullWidth ? shownIn.current.direction : undefined);
   // 폭을 아직 모르거나 숨긴 동안의 방향은 사용자가 본 것이 아니다.
@@ -199,10 +205,11 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
     return found;
   }, [path, nodes, cellOf]);
   const isHot = (e: Edge) => hot.has(`${e.from}>${e.to}`);
-  const running = new Set(cells.filter((c) => c.rows.flat().some((n) => phaseIn(n) === "working" && !(n as Task).asking)).map((c) => c.id));
-  const isLive = (e: Edge) => !visible && running.has(e.to);
-  // 공유하는 선 위에 흐린 경로가 덧칠되지 않게 강조한 간선을 마지막에 그린다.
-  const edges = visible ? [...lay.edges.filter((e) => !isHot(e)), ...lay.edges.filter(isHot)] : [...lay.edges.filter((e) => !isLive(e)), ...lay.edges.filter(isLive)];
+  const tones = useMemo(() => new Map(cells.map((c) => [c.id, toneTo(c.rows.flat())])), [cells]);
+  const toneOf = (e: Edge) => (!visible ? tones.get(e.to)! : isHot(e) ? "hot" : "dim");
+  const front = (e: Edge) => Number(toneOf(e) === "hot" || toneOf(e) === "live");
+  // 다른 선에 가리지 않게 강조한 선과 도는 작업으로 가는 선을 마지막에 그린다.
+  const edges = [...lay.edges].sort((a, b) => front(a) - front(b));
 
   // 숨긴 탭의 폭은 0이다. 다시 표시한 뒤 실제 폭이 확정될 때까지 마지막 위치를 보존한다.
   const revealed = useRef(0);
@@ -298,26 +305,28 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
         <Edits data={data} spot={spot} setSpot={setSpot} />
         {selected && <button class="mm-path-focus" aria-pressed={focusPath} title={say("Trace all dependencies and dependents")}
           onClick={() => { setSpot(null); setFocusPath(!focusPath); }}>{say("Focus path")}</button>}
-        <Minimap scroll={box} active={active} layout={lay} scale={scale} selected={selected && cellOf.get(selected)!} />
-        <div class="mm-zoom" role="group" aria-label={say("Graph zoom")}>
-          <button aria-label={say("Zoom out")} disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
-          <button title={say("Reset zoom")} onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
-          <button aria-label={say("Zoom in")} disabled={scale >= MAX_SCALE} onClick={() => changeZoom(0.1)}>+</button>
-          <button disabled={!avail} title={say("Fit graph to width")} aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>{say("Fit")}</button>
+        <div class="mm-corner">
+          <Minimap scroll={box} active={active} layout={lay} scale={scale} selected={selected && cellOf.get(selected)!} />
+          <div class="mm-zoom" role="group" aria-label={say("Graph zoom")}>
+            <button aria-label={say("Zoom out")} disabled={scale <= minScale} onClick={() => changeZoom(-0.1)}>−</button>
+            <button title={say("Reset zoom")} onClick={() => setZoom(1)}>{scale < 0.01 ? "<1" : Math.round(scale * 100)}%</button>
+            <button aria-label={say("Zoom in")} disabled={scale >= MAX_SCALE} onClick={() => changeZoom(0.1)}>+</button>
+            <button disabled={!avail} title={say("Fit graph to width")} aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")}>{say("Fit")}</button>
+          </div>
         </div>
       </div>
       <div class={`mm-scroll d-${direction}`} ref={box} onPointerDown={startPan} onScroll={remember}>
         <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
           <div class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale !== 1 ? `scale(${scale})` : undefined }}>
             <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
-              <defs>{["normal", "live", "hot"].map((tone) => (
-                <marker key={tone} id={`mm-arrow-${tone}`} class={`mm-arrow-${tone}`} viewBox="0 0 6 6"
+              <defs>{["plain", "next", "live", "hot", "dim"].map((tone) => (
+                <marker key={tone} id={`mm-end-${tone}`} class={`mm-end ${tone}`} viewBox="0 0 6 6"
                   refX={3} refY={3} markerWidth={6} markerHeight={6} markerUnits="userSpaceOnUse">
                   <circle cx="3" cy="3" r="2.5" />
                 </marker>
               ))}</defs>
               {edges.map((e) => (
-                <path key={`${e.from}>${e.to}`} data-edge={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${isHot(e) ? "hot" : isLive(e) ? "live" : "normal"})`} class={isHot(e) ? "hot" : visible ? "dim" : isLive(e) ? "live" : ""} />
+                <path key={`${e.from}>${e.to}`} data-edge={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-end-${toneOf(e)})`} class={toneOf(e)} />
               ))}
             </svg>
             <div class="mm-leaving" aria-hidden="true" inert><svg class="mm-edges" width={lay.width} height={lay.height} /></div>
@@ -325,7 +334,7 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
               const b = lay.boxes.get(c.id)!;
               const style = { transform: `translate(${b.x}px, ${b.y}px)`, width: b.width, height: b.height };
               return c.rows.length === 1
-                ? <Card key={c.id} {...task} node={c.rows[0]![0]!} added={added} style={style} />
+                ? <Card key={c.id} {...task} node={c.rows[0]![0]!} big={c.big} added={added} style={style} />
                 : <Table key={c.id} {...task} cell={c} added={added} style={style} open={!!unfolded[c.id]}
                     onToggle={() => setUnfolded({ ...unfolded, [c.id]: !unfolded[c.id] })} />;
             })}
@@ -379,19 +388,22 @@ function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, 
 
 type Placed = TaskProps & { added: number; style: JSX.CSSProperties };
 
-function Card({ node: n, added, style, ...task }: Placed & { node: MapNode }) {
-  const small = isBrief(n);
-  const { button } = taskButton(task, n, `mm-node ${small ? "small" : "big"}`);
-  const failed = phaseIn(n) === "failed" && !(n as Task).asking;
-  const by = !failed && agentName(n);
+/** 크기가 상태를 말한다: 끝났거나 아직 차례가 아니면 제목 한 줄이고, 도는 것, 답할 것, 실패한 것(big)만 크다. */
+function Card({ node: n, big, added, style, ...task }: Placed & { node: Task; big?: true }) {
+  const { note, button } = taskButton(task, n, big ? "mm-node big" : "mm-node");
+  const why = reasonOf(n);
+  const by = agentName(n);
   return (
     <button {...button} data-cell={n.id} style={style}>
       <span class="mm-node-head">
-        <Kind node={n} size={small ? 16 : 18} />
+        <Kind node={n} size={big ? 18 : 16} />
         <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
         <StatusIcon node={n} />
       </span>
-      {!small && <span class={`mm-node-about${failed ? " why" : ""}`}>{by && <span class="mm-by">{by}</span>}<span>{aboutOf(n, task.data.duration)}</span></span>}
+      {big && (why ? <span class="mm-node-why">{why}</span> : <span class="mm-node-about">
+        {by && <span class="mm-by">{by}</span>}
+        <span class="mm-state">{note}</span>
+      </span>)}
       {added > 0 && n.origin === added && <span class="mm-new">{say("new")}</span>}
     </button>
   );

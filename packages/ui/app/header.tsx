@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { useReplies } from "./reply.js";
-import { Icon, Mark, State, StatusIcon } from "./icons.js";
+import { Icon, Mark, StatusIcon, StatusMark } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
 import { LEAD, base, phaseIn, runName, secs, type Controls, forUser, oneLine, partyName, summaryLine, workerName, type Paths, type Spot, type Task } from "./format.js";
 import { locale, say } from "./words.js";
@@ -97,7 +97,7 @@ export function Keys({ data, spot, setSpot }: { data: MapData; spot: Spot | null
   };
   const chosen = spot && "phase" in spot ? spot.phase : undefined;
   return (
-    <div class="mm-progress-key" role="group" aria-label={say("Highlight tasks by status")}>
+    <div class="mm-keys" role="group" aria-label={say("Highlight tasks by status")}>
       {PROGRESS.filter(count).map((p) => (
         <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title={say("Highlight these tasks")}
           onClick={() => setSpot(chosen === p ? null : { phase: p })}>
@@ -130,7 +130,7 @@ export function Attention({ data, paths, selected, answersShown, onGoTo }: {
         const node = m.from.kind === "agent" ? m.from.node : undefined;
         return (
           <button key={m.id} class="mm-todo-item mm-todo-ask p-user" disabled={!node} onClick={() => onGoTo(node!)} title={`${partyName(m.from, data)}: ${oneLine(m.text)}`}>
-            <State phase="user" look="waiting" icon="ask" />
+            <StatusMark phase="user" look="waiting" icon="ask" />
             <span class="mm-todo-name">{oneLine(m.text)}</span>
             <span class="mm-todo-why">{onReply ? say("Answer") : say("Reply to the lead")}</span>
           </button>
@@ -162,7 +162,7 @@ export function Actions({ controls }: { controls: Controls }) {
       )}
       {controls.onLess && <button class="mm-btn" onClick={controls.onLess}>{say("Show less")}</button>}
       {controls.onRefresh && (
-        <button class="mm-btn" onClick={controls.onRefresh} aria-label={say("Refresh")} title={say("Refresh")}>
+        <button class="mm-btn bare" onClick={controls.onRefresh} aria-label={say("Refresh")} title={say("Refresh")}>
           <Icon name="refresh" />
         </button>
       )}

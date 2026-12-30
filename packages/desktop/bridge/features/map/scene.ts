@@ -7,10 +7,10 @@ import { headlineOf } from "@mshr/core/headline";
 import { blockingPaths } from "@mshr/core/phase";
 import { involves } from "../../../../ui/app/crew.js";
 import {
-  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, runName, runnerLabel, secs, skillsLabel,
+  agentName, agentOf, executor, forUser, kindLabel, latestAddition, memberRoute, noteOf, oneLine, partyName, phaseIn, resultOf, runName, runnerLabel, secs, skillsLabel,
   selectionIn, shortStatus, showTaskId, statusLabel, took, triesOf, type Controls, type Selection, type Task, withQuestions, withTaskLabels, workerName,
 } from "../../../../ui/app/format.js";
-import { highlight, layoutFor, pickDirection } from "../../../../ui/app/graph.js";
+import { highlight, layoutFor, pickDirection, toneTo } from "../../../../ui/app/graph.js";
 import { unitsOf, type Unit } from "../../../../ui/app/groups.js";
 import { summaryOf } from "../../../../ui/app/header.js";
 import { columnProvider, paths as icons, statusIcon } from "../../../../ui/app/icons.js";
@@ -19,7 +19,7 @@ import type { Phase } from "../../../../ui/app/phase.js";
 import { providerOf, type Provider } from "../../../../ui/app/providers.js";
 import { locale } from "../../../../ui/app/words.js";
 import { picksOf } from "../../../../ui/app/reply.js";
-import { sizeUnit, textWidth, type Cell } from "../../../../ui/app/size.js";
+import { cardSize, reasonOf, sizeUnit, type Cell } from "../../../../ui/app/size.js";
 import { tickLabel } from "../../../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "../../lib/blocks.js";
 import { isLoose } from "@mshr/project";
@@ -138,7 +138,7 @@ function rowOf(n: Task, now: number): Row {
   const status = statusIcon(n);
   return {
     id: n.id, title: n.title ?? n.id, mono: !n.title,
-    tone: status.phase, look: status.look, icon: icons[status.phase === "user" ? "ask" : status.icon],
+    tone: status.phase, look: status.look, icon: icons[status.icon],
     mark: markOf(n, providerOf(agentOf(n))), by: agentName(n),
     // 표의 좁은 칸에도 들어가게 짧게. 무엇을 답할지는 물음에 있다.
     note: status.phase === "user" ? say("needs you") : noteOf(n, now),
@@ -213,38 +213,18 @@ function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
   return where.at === "branch" ? say("On branch {name}", { name: where.name }) : where.at === "copy" ? say("Not in your folder yet") : say("In your folder");
 }
 
-const CARD_W = 204;
-/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.rs의 card). */
-const SMALL = { height: 38, line: 17, title: CARD_W - 77 };
-const BIG = { height: 62, line: 18, title: CARD_W - 82, about: CARD_W - 57, aboutLine: 17 };
 const ASK_W = 320;
 /** 재기 전의 어림. 한 번 그리면 잰 높이로 바뀐다. */
 const ASK_H = 280;
 
-/** 끝났거나 아직 차례가 아니면 볼 것이 제목뿐이다. */
-const BRIEF: Phase[] = ["done", "pending", "blocked", "queued", "removed"];
-
-/**
- * 칸의 크기. 물음이 있는 카드는 그 자리에서 답할 수 있게 펼치고, 도는 것과 실패한 것은 크게, 나머지는 한 줄로 둔다.
- * 표는 지도 화면과 같다.
- */
-function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => string | undefined, draft: boolean, now: number): Cell & { ask?: string; big?: true } {
+/** 칸의 크기는 지도 화면과 같다. 물음이 있는 카드만 그 자리에서 답할 수 있게 펼치고, 시작하지 않은 계획은 모두 한 줄로 둔다. */
+function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode) => string | undefined, draft: boolean): Cell & { ask?: string } {
   const cell = sizeUnit(unit, !!look.unfolded[unit.id], keep);
   if (unit.rows.length > 1) return cell;
-  const n: Task = unit.rows[0]![0]!;
+  const n = unit.rows[0]![0]!;
   const ask = askOf(n);
-  if (ask) return { ...cell, ask, width: ASK_W, height: look.heights[ask] ?? ASK_H };
-  const title = textWidth(n.title ?? n.id, 13);
-  if (draft || (!n.asking && BRIEF.includes(phaseIn(n)))) return { ...cell, width: CARD_W, height: SMALL.height + (title > SMALL.title ? SMALL.line : 0) };
-  const why = phaseIn(n) === "failed" && textWidth(aboutOf(n, now), 12) > BIG.about;
-  return { ...cell, big: true, width: CARD_W, height: BIG.height + (title > BIG.title ? BIG.line : 0) + (why ? BIG.aboutLine : 0) };
-}
-
-/** 결과에서 한 줄. 명령은 종료 코드 말고 마지막에 찍은 말이다. */
-const resultOf = (n: MapNode) => oneLine(headlineOf(n.kind, n.summary) ?? "") || undefined;
-
-function aboutOf(n: Task, now: number): string {
-  return (!n.asking && phaseIn(n) === "failed" && resultOf(n)) || noteOf(n, now);
+  if (ask) return { ...cell, big: undefined, ask, width: ASK_W, height: look.heights[ask] ?? ASK_H };
+  return draft ? { ...cell, big: undefined, ...cardSize(n, true) } : cell;
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
@@ -271,18 +251,15 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
 
   const asks = asksOf(data, byId, row);
   const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id)?.key;
-  const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf, draft, now));
-  const [right, down] = [layoutFor(cells, "right", "flow"), layoutFor(cells, "down", "flow")];
+  const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf, draft));
+  const [right, down] = [layoutFor(cells, "right"), layoutFor(cells, "down")];
   const direction = pickDirection(look.width, right, down, look.shown?.width === look.width ? look.shown.direction : undefined);
   const lay = direction === "right" ? right : down;
   const cellOfTask = new Map(cells.flatMap((c) => c.rows.flat().map((n) => [n.id, c] as const)));
   const hot = new Set<string>();
   if (path) for (const n of nodes) for (const dep of n.needs) if (path.hot(dep, n.id)) hot.add(`${cellOfTask.get(dep)?.id}>${cellOfTask.get(n.id)?.id}`);
   const byCell = new Map(cells.map((c) => [c.id, c.rows.flat() as Task[]]));
-  const toneOf = (to: string) => {
-    const phases = byCell.get(to)!.map((n) => (n.asking ? "user" : phaseIn(n)));
-    return phases.includes("working") ? "live" as const : phases.every((p) => p === "pending" || draft) ? "next" as const : "plain" as const;
-  };
+  const toneOf = (to: string) => (draft ? "next" as const : toneTo(byCell.get(to)!));
   const edges = lay.edges.map(({ from, to, d }) => ({ d, tone: !path ? toneOf(to) : hot.has(`${from}>${to}`) ? "hot" as const : "dim" as const }));
   // 강조한 선을 마지막에 그려 다른 선에 가리지 않게 한다.
   const front = (tone: string) => Number(tone === "hot" || tone === "live");
@@ -291,7 +268,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   const fresh = (n: MapNode) => added > 0 && n.origin === added;
   const item = (n: Task): Item => ({
     ...row(n), ...(draft ? { tone: "pending", look: "pending", icon: icons.pending } : {}),
-    about: aboutOf(n, now), selected: n.id === selected?.id, dim: !!path && !path.visible.has(n.id), fresh: fresh(n),
+    about: reasonOf(n) ?? noteOf(n, now), selected: n.id === selected?.id, dim: !!path && !path.visible.has(n.id), fresh: fresh(n),
   });
 
   return {

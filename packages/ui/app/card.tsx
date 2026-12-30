@@ -60,7 +60,7 @@ function Summary({ data: source, controls, onOpen }: { data: MapData; controls: 
 }
 
 const OpenMap = ({ onOpen }: { onOpen: () => void }) =>
-  <button type="button" class="mm-btn mm-open" onClick={() => onOpen()} aria-label={say("Open the map")} title={say("Open the map")}><Icon name="expand" /></button>;
+  <button type="button" class="mm-btn bare" onClick={() => onOpen()} aria-label={say("Open the map")} title={say("Open the map")}><Icon name="expand" /></button>;
 
 export function Card({ data, controls, onOpen }: { data: MapData | null; controls: Controls; onOpen: (task?: string) => void }) {
   if (data) return <Summary key={targetOf(data, controls)} data={data} controls={controls} onOpen={onOpen} />;
