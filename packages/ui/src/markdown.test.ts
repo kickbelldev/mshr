@@ -1,4 +1,5 @@
 import type { MapData } from "@mshr/core";
+import type { Tokens } from "marked";
 import { describe, expect, it } from "vitest";
 
 import { mapImages, parseMarkdown, plainText } from "./markdown.js";
@@ -26,6 +27,16 @@ describe("text written by agents and the user", () => {
   it("does not drop reference definitions or turn a line above --- into a title", () => {
     expect(plainText("[note]: keep\nthis")).toBe("[note]: keep\nthis");
     expect(parseMarkdown("text\n---").map((t) => t.type)).toEqual(["paragraph", "hr"]);
+  });
+
+  it("breaks a line at <br> inside a table cell only", () => {
+    const [table] = parseMarkdown("| a<br>b | `<br>` |\n| --- | --- |\n| **x**<br/>https://x.com/a<br>y | <b>z</b> |") as [Tokens.Table];
+    const types = (cell: Tokens.TableCell) => cell.tokens.map((t) => [t.type, t.raw]);
+    expect(types(table.header[0]!)).toEqual([["text", "a"], ["br", "<br>"], ["text", "b"]]);
+    expect(types(table.header[1]!)).toEqual([["codespan", "`<br>`"]]);
+    expect(types(table.rows[0]![0]!)).toEqual([["strong", "**x**"], ["br", "<br/>"], ["link", "https://x.com/a"], ["br", "<br>"], ["text", "y"]]);
+    expect(types(table.rows[0]![1]!)).toEqual([["text", "<b>z</b>"]]);
+    expect(inline("a<br>b")).toEqual([["text", "a<br>b"]]);
   });
 
   it("reads as plain text in previews", () => {
