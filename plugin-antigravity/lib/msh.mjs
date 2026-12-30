@@ -17813,7 +17813,7 @@ function readWork(id) {
   if (!ID.test(id))
     return void 0;
   try {
-    const { project, title, archived, folders, trees, text: text3, at: at2, graph } = JSON.parse(readFileSync17(join24(home(), id, "work.json"), "utf8"));
+    const { project, title, archived, folders, trees, text: text3, at: at2, schedule, graph } = JSON.parse(readFileSync17(join24(home(), id, "work.json"), "utf8"));
     if (typeof text3 !== "string" || typeof at2 !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string"))
       return void 0;
     return {
@@ -17825,6 +17825,7 @@ function readWork(id) {
       ...typeof title === "string" && title ? { title } : {},
       ...archived === true ? { archived } : {},
       ...Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {},
+      ...typeof schedule === "string" ? { schedule } : {},
       ...typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}
     };
   } catch {

@@ -107,7 +107,7 @@ mshr is written in TypeScript for Node.js 24 or later, as a pnpm monorepo.
 | Package | Role |
 | --- | --- |
 | `@mshr/core` | The graph model, validation, edits, scheduler, cache and stored state. All rules about what may run are here |
-| `@mshr/project` | What outlives a single graph: projects and their folders, works started from the app and their worktrees, and where skills live. It builds on the core, and the core does not know about it |
+| `@mshr/project` | What outlives a single graph: projects and their folders, works started from the app and their worktrees, scheduled work, and where skills live. It builds on the core, and the core does not know about it |
 | `@mshr/settings` | The settings a person chooses: the list of items, their initial values, and whether the global or the project's value wins. It knows folders, not projects. Used by the desktop app, not on npm |
 | `@mshr/cli` | The `msh` command and the MCP server |
 | `@mshr/ui` | The run map, for both `msh map` and MCP Apps |

@@ -10,6 +10,7 @@ export { assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, isPr
 export { deriveState, depOutputs, hasCurrentLog, hasStarted, launchable, type GraphState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
 export { activeToken, holderOf, isDepSatisfied, isOk, isRequiredFailure, isTerminal, publicNodeState, type NodeState } from "./node-state.js";
 export { replaceFile } from "./atomic-file.js";
+export { withDirLock } from "./dir-lock.js";
 export { EventReader } from "./journal.js";
 export { cacheKey, hashInputs, hashOutputs, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
 export { diffMaterial, explainNode, readKeyRecord, renderExplanation, type Explanation, type KeyRecord } from "./explain.js";

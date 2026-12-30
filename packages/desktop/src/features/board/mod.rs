@@ -46,6 +46,7 @@ impl Desk {
         if self.binder_in(&self.works) && !self.binder_in(&works) {
             self.leave_binder();
         }
+        self.check_schedule(&works);
         self.board.listed = true;
         self.works = works.into();
         cx.notify();

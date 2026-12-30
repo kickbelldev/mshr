@@ -8,12 +8,13 @@ use serde::{Deserialize, Serialize};
 use crate::{
     bridge::Sent,
     features::{
-        board::wire::{Group, Moved, News},
+        board::wire::{Group, Moved, News, Work},
         context::wire::{Found, Handed, Jotted, Leaf, Papers},
         handover::wire::{Opener, Proposal},
         map::wire::Map,
         projects::wire::{Folder, Project},
         results::wire::{Changes, Sheet},
+        schedules::wire::{AllSchedules, Booked, Timing},
         settings::wire::AllSettings,
         skills::wire::{Gathering, Reading, Shelf, Shelved},
         talk::wire::{Agent, Join, Request, Started},
@@ -58,6 +59,11 @@ pub struct Works {
     pub openers: Vec<Opener>,
     pub shelf: Shelf,
     pub settings: AllSettings,
+    #[serde(default)]
+    pub booked: AllSchedules,
+    /// 예약이 맡긴 일. 목록에서 접힌 것도 있다.
+    #[serde(default)]
+    pub runs: Vec<Work>,
 }
 
 /// 보낸 답이 기록됐는지.
@@ -95,6 +101,8 @@ pub enum Output {
     Reading(Reading),
     Gathering(Gathering),
     Shelved(Shelved),
+    Timing(Timing),
+    Booked(Booked),
 }
 
 /// 앱이 다리에 보내는 한 줄.

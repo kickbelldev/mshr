@@ -6,6 +6,8 @@ pub enum Screen {
     Work,
     /// 프로젝트와 그 컨텍스트
     Project,
+    /// 예약 하나
+    Schedule,
     /// 새 요청
     Compose,
     Settings,
@@ -14,11 +16,11 @@ pub enum Screen {
 }
 
 impl Screen {
-    /// 설정과 프로젝트 고치기는 같은 자리에 떠서, 하나를 열면 다른 하나가 닫힌다.
+    /// 설정과 프로젝트 고치기, 프로젝트와 예약은 같은 자리에 떠서, 하나를 열면 다른 하나가 닫힌다.
     fn layer(self) -> usize {
         match self {
             Self::Work => 0,
-            Self::Project => 1,
+            Self::Project | Self::Schedule => 1,
             Self::Compose => 2,
             Self::Settings | Self::Editor => 3,
         }

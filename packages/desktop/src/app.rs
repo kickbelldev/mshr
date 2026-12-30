@@ -16,6 +16,7 @@ use crate::{
         map,
         projects,
         results,
+        schedules,
         settings,
         skills,
         talk::{self, wire::Request},
@@ -47,6 +48,7 @@ pub struct Desk {
     pub task: task::State,
     pub talk: talk::State,
     pub results: results::State,
+    pub schedules: schedules::State,
     pub handover: handover::State,
     pub projects: projects::State,
     pub context: context::State,
@@ -82,6 +84,7 @@ impl Desk {
             task: task::State::default(),
             talk: talk::State::new(&kept, window, cx),
             results: results::State::default(),
+            schedules: schedules::State::default(),
             handover: handover::State::new(kept.opener.clone()),
             projects: projects::State::default(),
             context: context::State::default(),
@@ -106,7 +109,7 @@ impl Desk {
             handle
                 .update(cx, |_, window, cx| {
                     window.activate_window();
-                    desk.update(cx, |this, cx| this.open_work(&response.tag, window, cx)).ok();
+                    desk.update(cx, |this, cx| this.open_notice(&response.tag, window, cx)).ok();
                 })
                 .ok();
         });
@@ -148,6 +151,8 @@ impl Desk {
                     Output::Gathering(gathering) => this.looked(gathering, cx),
                     Output::Shelved(shelved) => this.shelved(shelved, cx),
                     Output::Saved(id) => this.saved(id, window, cx),
+                    Output::Timing(timing) => this.timing(timing, cx),
+                    Output::Booked(booked) => this.booked(booked, window, cx),
                     Output::Moved(moved) => this.moved(Some(moved), cx),
                 });
                 if done.is_err() {
@@ -172,6 +177,7 @@ impl Desk {
         self.close_editor();
         self.moved(None, cx);
         self.leave_binder();
+        self.leave_schedule();
         self.leave_settings(window, cx);
         self.leave_composer(window, cx);
     }
@@ -281,6 +287,7 @@ impl Desk {
                 self.dismiss_binder(window, cx);
                 return;
             }
+            Screen::Schedule => return self.dismiss_schedule(cx),
             Screen::Work => {}
         }
         if self.leave_note(window, cx) {
@@ -368,13 +375,14 @@ impl Render for Desk {
             Screen::Settings => self.settings_page(&works, width, &theme, cx),
             Screen::Compose => page().child(self.composer(&works, &theme, cx)).into_any_element(),
             Screen::Project => self.binder_page(&works, width, &theme, window, cx),
+            Screen::Schedule => page().children(self.schedule_page(&works, &theme, cx)).into_any_element(),
             Screen::Work => match &scene {
                 Some(scene) => self.work_page(scene, width, &theme, window, cx).into_any_element(),
                 None => blank(say!("Loading the map…").into()).into_any_element(),
             },
         };
         // 머리말이 있는 화면은 그 줄로 창을 옮긴다.
-        let headed = matches!(screen, Screen::Settings | Screen::Project) || screen == Screen::Work && scene.is_some();
+        let headed = matches!(screen, Screen::Settings | Screen::Project | Screen::Schedule) || screen == Screen::Work && scene.is_some();
         frame
             .when(!headed, |this| this.child(titlebar::bare(board::WIDTH, cx)))
             .child(self.sidebar(&works, &theme, cx))
@@ -382,6 +390,7 @@ impl Render for Desk {
             .children(self.board_over(&theme, cx))
             .children(self.toss_sheet(&theme, cx))
             .children(self.toss_skill(&works, &theme, cx))
+            .children(self.unbook_sheet(&works, &theme, cx))
             .children(self.handover_over(&theme, cx))
     }
 }

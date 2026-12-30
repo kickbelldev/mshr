@@ -479,6 +479,21 @@ describe("Leads", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
+  it("tells the lead that a schedule started it and what ran before, and starts nothing when a folder is gone", async () => {
+    const ask = { folders: [cwd], agent: "claude" as const, text: "주문을 확인해 줘", schedule: "daily" };
+    await expect(leads.start({ ...ask, folders: [cwd, join(home, "gone")] })).rejects.toThrow(join(home, "gone"));
+    expect(leads.list()).toEqual([]);
+    const { id } = await leads.start(ask);
+    await begun(1);
+    expect(turn(1).prompt).toContain("at a time the user set in advance");
+    expect(turn(1).prompt).not.toContain("The run before this one");
+    finish(1);
+    await settled("done");
+    await leads.start(ask);
+    await begun(2);
+    expect(turn(2).prompt).toContain(`msh -g @${id} status`);
+  });
+
   it("opens the web only when the user allows it", async () => {
     await start();
     expect(isLoose(lead())).toBe(false);

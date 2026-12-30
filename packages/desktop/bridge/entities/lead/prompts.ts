@@ -1,6 +1,6 @@
 /** 리드에게 하는 말. 에이전트만 읽으므로 영어로 쓰고 옮기지 않는다. */
 import { join } from "node:path";
-import { isLoose, placesOf, workDir } from "@mshr/project";
+import { isLoose, listWorks, placesOf, workDir, workGraph } from "@mshr/project";
 import type { Record_ } from "./lead-file.js";
 
 /** 대화를 여는 글. */
@@ -36,7 +36,7 @@ ${joined === "taken" ? `- The user says the earlier agent no longer works on thi
 ` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
 `}${APP_ONLY}`;
 
-const planning = ({ id, text, folders, trees, review, skills }: Record_) => `The user made this request in the mshr desktop app:
+const planning = ({ id, text, folders, trees, review, skills, schedule, at }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
@@ -45,7 +45,16 @@ ${text.trim()}
 Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
 - msh already points at this request's own graph. Do not pass -g or -C.
-${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+
+/** 예약한 때가 되어 앱이 맡긴 일. 되풀이하는 일이면 지난번 것을 찾아볼 수 있게 한다. */
+function scheduled(schedule: string, at: number): string {
+  // id는 초까지만 차례를 말해 주므로 맡긴 때로 견준다.
+  const last = listWorks().filter((work) => work.schedule === schedule && work.at < at).sort((a, b) => b.at - a.at)[0];
+  return `- The app started this at a time the user set in advance, so they may be away. Decide what you can on your own, and ask only when going on without an answer could do harm.
+${last ? `- This request runs again and again. The run before this one is the graph ${workGraph(last.id)}: \`msh -g ${workGraph(last.id)} status\` shows what it did. Look back, without changing it, if the user should hear only what is new.
+` : ""}`;
+}
 
 /** 폴더 없이 맡긴 일. */
 const LOOSE = `- The user gave no folder. You start in an empty folder that the app keeps for this request, and the user takes what they want from it. Put every file the user should get there, with names they will understand at a glance. Prefer Markdown for text, CSV for tables, PNG or SVG for pictures. Keep notes and other working files in a subfolder.

@@ -177,12 +177,13 @@ impl Desk {
                 .on_click(cx.listener(move |this, _, _, _| this.send(Command::More { id: id.clone() })))
         });
         // 답을 기다리는 일은 맨 위에 따로 모인다.
-        let empty = group.works.is_empty() && group.more == 0 && group.archive.is_none() && !works.groups.iter().any(|other| other.works.iter().any(|work| work.project == group.id));
+        let empty = group.works.is_empty() && group.schedules.is_empty() && group.more == 0 && group.archive.is_none() && !works.groups.iter().any(|other| other.works.iter().any(|work| work.project == group.id));
         div()
             .flex()
             .flex_col()
             .gap(px(2.))
             .child(head)
+            .children(group.schedules.iter().filter_map(|id| works.booked.cards.iter().find(|schedule| schedule.id == *id)).map(|schedule| self.schedule_row(schedule, theme, cx)))
             .children(group.works.iter().map(|work| self.work(work, works, group.kind != GroupKind::Project, theme, cx)))
             .when(empty, |this| this.child(div().px(px(10.)).pb(px(4.)).text_size(px(12.)).text_color(theme.faint).child(say!("Nothing here yet"))))
             .children(more)
@@ -434,7 +435,7 @@ impl Desk {
     }
 
     /// placed: 묶음의 제목이 프로젝트의 이름이 아니라서, 올려놓으면 어디의 일인지 알린다.
-    fn work(&self, work: &Work, works: &Works, placed: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn work(&self, work: &Work, works: &Works, placed: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let here = work.key == works.at && self.on_work();
         let key = work.key.clone();
         let of = work.clone();
