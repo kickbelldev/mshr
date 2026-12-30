@@ -391,7 +391,23 @@
     "Nothing made yet": "Nada feito ainda",
     "See this in the results": "Ver nos resultados",
     "This file is no longer there.": "Este arquivo não existe mais.",
-    "This picture could not be shown here.": "Não foi possível mostrar esta imagem aqui."
+    "This picture could not be shown here.": "Não foi possível mostrar esta imagem aqui.",
+
+    "No folder": "Sem pasta",
+    "Choose where": "Escolher onde",
+    "For research, writing and making documents": "Para pesquisar, escrever e preparar documentos",
+    "Choose the folders to work in": "Escolha as pastas de trabalho",
+    "Let it look things up on the web": "Permitir que pesquise na web",
+    "The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.": "O aplicativo guarda os arquivos criados. Veja-os ao terminar e salve onde quiser. O agente executa comandos pelo msh sem perguntar antes e continua trabalhando quando você fecha o aplicativo.",
+    "Save…": "Salvar…",
+    "Save the results…": "Salvar os resultados…",
+    "Save with the working files…": "Salvar também os arquivos de trabalho…",
+    "Save here": "Salvar aqui",
+    "Saving…": "Salvando…",
+    "Saved to {place}.": "Salvo em {place}.",
+    "There is nothing to save yet.": "Ainda não há nada para salvar.",
+    "This folder is no longer there.": "Esta pasta não existe mais.",
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "O mapa, a conversa e os arquivos criados serão apagados. Salve antes os que quiser manter. Isso não pode ser desfeito."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} contém links ou é grande demais, então o mshr não a move. Mova você mesmo para {home}",

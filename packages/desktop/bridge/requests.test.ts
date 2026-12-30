@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
 import { amendWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
+import { isLoose } from "./lead-file.js";
 import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
@@ -24,7 +25,7 @@ const turn = readdirSync(".").filter((f) => f.startsWith("turn-")).length + 1;
 if (existsSync("broken")) { console.error("error: unknown option"); process.exit(1); }
 out({ type: "system", subtype: "init" });
 out({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "msh status" } }] } });
-writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: readFileSync(0, "utf8"), graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE, desktop: process.env.MSHR_DESKTOP, state: process.env.MSHR_STATE_DIR }));
+writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: readFileSync(0, "utf8"), graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE, desktop: process.env.MSHR_DESKTOP, web: process.env.MSHR_WEB, state: process.env.MSHR_STATE_DIR }));
 setInterval(() => {
   if (!existsSync("go-" + turn)) return;
   out({ type: "result", is_error: false, result: "보고 " + turn });
@@ -420,6 +421,27 @@ describe("Requests", () => {
     expect(turn(1).prompt).toContain("The user chose these skills for this work: pdf.");
     expect(turn(1)).toMatchObject({ desktop: "1", state: join(home, "state") });
     expect(lead().skills).toEqual(["pdf"]);
+  });
+
+  it("works in a folder of its own when the user gave none, and deletes it with the work", async () => {
+    await expect(requests.start({ folders: [], agent: "claude", text: "조사", skills: ["pdf"] })).rejects.toThrow("no longer here: pdf");
+    expect(requests.list()).toEqual([]);
+    const { id } = await requests.start({ folders: [], agent: "claude", text: "회의록 도구를 비교해 줘", web: true });
+    cwd = join(workDir(id), "results");
+    await begun(1);
+    expect(lead()).toMatchObject({ folders: [cwd], web: true });
+    expect(isLoose(lead())).toBe(true);
+    expect(turn(1)).toMatchObject({ web: "1", argv: expect.arrayContaining(["WebSearch", "WebFetch"]), prompt: expect.stringContaining("The user gave no folder.") });
+    finish(1);
+    await settled("done");
+    await requests.remove(id);
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  it("opens the web only when the user allows it", async () => {
+    await start();
+    expect(isLoose(lead())).toBe(false);
+    expect(turn(1)).toMatchObject({ web: "", argv: expect.not.arrayContaining(["WebSearch"]), prompt: expect.not.stringContaining("gave no folder") });
   });
 
   it("asks for a skill draft instead of a graph, and keeps to that in later turns", async () => {

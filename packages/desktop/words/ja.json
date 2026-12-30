@@ -391,7 +391,23 @@
     "Nothing made yet": "まだ何も作られていません",
     "See this in the results": "結果で見る",
     "This file is no longer there.": "このファイルはもうありません。",
-    "This picture could not be shown here.": "この画像はここに表示できません。"
+    "This picture could not be shown here.": "この画像はここに表示できません。",
+
+    "No folder": "フォルダなし",
+    "Choose where": "場所を選ぶ",
+    "For research, writing and making documents": "調査、文章作成、資料作りに",
+    "Choose the folders to work in": "作業するフォルダを選びます",
+    "Let it look things up on the web": "ウェブで調べることを許可",
+    "The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.": "作ったファイルはアプリが保管します。終わったら確認して、好きな場所に保存してください。エージェントは確認なしで msh を通してコマンドを実行し、アプリを閉じても作業を続けます。",
+    "Save…": "保存…",
+    "Save the results…": "結果だけ保存…",
+    "Save with the working files…": "途中の資料も保存…",
+    "Save here": "ここに保存",
+    "Saving…": "保存中…",
+    "Saved to {place}.": "{place} に保存しました。",
+    "There is nothing to save yet.": "まだ保存するものがありません。",
+    "This folder is no longer there.": "このフォルダはもうありません。",
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "マップ、会話、作ったファイルがなくなります。残したいものは先に保存してください。元に戻せません。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} はリンクを含むか大きすぎるため、mshr は移動しません。自分で {home} に移動してください",
