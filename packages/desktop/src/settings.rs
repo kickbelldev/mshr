@@ -11,6 +11,7 @@ use crate::{
     skills::{Then, list, scrolled, small},
     theme::Theme,
     words::{self, Language},
+    titlebar,
     works::TOP,
 };
 
@@ -119,7 +120,7 @@ impl Desk {
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(div().flex().flex_none().items_center().h(px(TOP)).pl(px(24.)).text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(say!("Settings")))
+            .child(titlebar::grip(div().flex().flex_none().items_center().h(px(TOP)).pl(px(24.)).text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(say!("Settings")), cx))
             .child(div().flex().flex_1().min_h_0().child(sections).child(
                 div().flex().flex_col().flex_1().min_w_0().mr(px(12.)).mb(px(12.)).rounded(px(14.)).border_1().border_color(theme.line).bg(theme.panel).overflow_hidden().children(pane),
             ))

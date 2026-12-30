@@ -16,6 +16,7 @@ use crate::{
     pick::OpenNote,
     scene::{BlockKind, Command, Filed, Found, Jotted, Kind, Leaf, Papers, Project, Works},
     theme::Theme,
+    titlebar,
     works::TOP,
 };
 
@@ -432,7 +433,7 @@ impl Desk {
         let count = listed + works.groups.iter().filter(|group| own(group)).map(|group| group.more + group.archive.as_ref().map_or(0, |archive| archive.count)).sum::<usize>();
         let about = if count == 0 { folders } else { format!("{folders} · {}", counted(count, say!("1 piece of work"), |n| say!("{n} pieces of work", n = n))) };
         let (edit, id) = (project.clone(), project.id.clone());
-        div()
+        let bar = div()
             .flex()
             .flex_none()
             .items_center()
@@ -442,8 +443,9 @@ impl Desk {
             .pr(px(16.))
             .child(div().min_w_0().truncate().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(project.name.clone()))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.faint).child(about))
-            .child(chip("project-settings", theme).text_color(theme.muted).child(icon(SLIDERS, 16., 1.8, theme.muted)).child(say!("Project settings")).on_click(cx.listener(move |this, _, window, cx| this.edit_project(&edit, window, cx))))
-            .child(primary("project-work", true, theme).child(say!("New work")).on_click(cx.listener(move |this, _, window, cx| this.compose_in(id.clone(), window, cx))))
+            .child(chip("project-settings", theme).block_mouse_except_scroll().text_color(theme.muted).child(icon(SLIDERS, 16., 1.8, theme.muted)).child(say!("Project settings")).on_click(cx.listener(move |this, _, window, cx| this.edit_project(&edit, window, cx))))
+            .child(primary("project-work", true, theme).block_mouse_except_scroll().child(say!("New work")).on_click(cx.listener(move |this, _, window, cx| this.compose_in(id.clone(), window, cx))));
+        titlebar::grip(bar, cx)
     }
 
     fn paper_list(&self, project: &Project, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
