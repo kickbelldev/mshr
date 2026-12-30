@@ -5,7 +5,7 @@ import { isApplicable } from "./auto-apply.js";
 import type { Lead } from "../../entities/lead/leads.js";
 
 const tree = { repo: "/dev/shop", path: "/state/trees/shop", synced: "a" } as NonNullable<Lead["trees"]>[number];
-const lead = (extra: Partial<Lead> = {}): Lead => ({ id: "a", folders: ["/dev/shop"], text: "", at: 0, agent: "claude", state: "done", talk: [], trees: [tree], end: { [tree.path]: "b" }, ...extra });
+const lead = (extra: Partial<Lead> = {}): Lead => ({ id: "a", folders: ["/dev/shop"], text: "", at: 0, agent: "claude", state: "done", talk: () => [], trees: [tree], end: { [tree.path]: "b" }, ...extra });
 const run = (state: RunItem["state"], stages: RunItem["stages"] = [["done"]]) => ({ state, stages }) as RunItem;
 
 describe("isApplicable", () => {

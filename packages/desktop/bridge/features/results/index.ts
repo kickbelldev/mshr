@@ -64,7 +64,7 @@ export function resultsFeature({ here, env, envNow, send, sendNew, reply, fail, 
     const needs = new Map(map?.nodes.map((n) => [n.id, n.needs]));
     const plain = [...sources.values()].some(({ own }) => own);
     // 이어서 시킨 일의 보고가 앞서 말한 결과를 다시 부르지 않아도 그것은 여전히 결과다.
-    const said = lead.talk.filter(({ mine }) => !mine).map(({ text }) => text).join("\n");
+    const said = lead.talk().filter(({ mine }) => !mine).map(({ text }) => text).join("\n");
     const { files, ...rest } = sortOut(byTask(changes, wrote, (id) => map?.nodes.find((n) => n.id === id)?.title ?? id), { wrote, needs, said, plain });
     const taken = here.where(lead)?.at === "folder";
     return { ...rest, files: taken ? files.map((file) => ({ ...file, at: ownPath(lead, file.at) })) : files };

@@ -33,7 +33,7 @@ export function handoverFeature({ here, leads, env, send, reply, fail, list, com
       .then(list).then(compare).then(paint);
   }
   /** 커밋의 제목은 사용자가 마지막으로 시킨 말이다. */
-  const extend = (lead: Lead) => pulled("", handover.extend(lead.id, titleOf(lead.talk.filter(({ mine }) => mine).at(-1)?.text) || here.title(lead)), (pulls) => say("Added to pull request {pulls}.", { pulls }));
+  const extend = (lead: Lead) => pulled("", handover.extend(lead.id, titleOf(lead.talk().filter(({ mine }) => mine).at(-1)?.text) || here.title(lead)), (pulls) => say("Added to pull request {pulls}.", { pulls }));
 
   /** 따로 고친 것을 넣고, 어떻게 됐는지 알린다. */
   async function take(lead: Lead, how: "apply" | "branch" | "combine") {
