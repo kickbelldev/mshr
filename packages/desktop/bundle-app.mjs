@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NODE_MACOS, nodeRuntime } from "./node-runtime.mjs";
 import { TARGET, writeNotices } from "./notices.mjs";
@@ -25,12 +25,15 @@ const { target_directory } = JSON.parse(execFileSync("cargo", ["metadata", "--fo
 
 const app = join(here, "dist/mshr.app");
 const [programs, helpers, resources] = ["MacOS", "Helpers", "Resources"].map((dir) => join(app, "Contents", dir));
+// msh는 제 옆의 ../skills/에서 안내 문서를 찾으므로 플러그인과 같은 모양으로 둔다.
+const msh = join(resources, "lib/msh.mjs");
 rmSync(app, { recursive: true, force: true });
-for (const dir of [programs, helpers, resources]) mkdirSync(dir, { recursive: true });
+for (const dir of [programs, helpers, resources, dirname(msh)]) mkdirSync(dir, { recursive: true });
 copyFileSync(join(target_directory, TARGET, "release/mshr-desktop"), join(programs, "mshr-desktop"));
 copyFileSync(join(here, "dist/bridge.mjs"), join(resources, "bridge.mjs"));
-copyFileSync(join(here, "../../plugin/lib/msh.mjs"), join(resources, "msh.mjs"));
-for (const file of [join(programs, "mshr-desktop"), join(resources, "bridge.mjs"), join(resources, "msh.mjs")]) {
+copyFileSync(join(here, "../../plugin/lib/msh.mjs"), msh);
+cpSync(join(here, "../../skills"), join(resources, "skills"), { recursive: true });
+for (const file of [join(programs, "mshr-desktop"), join(resources, "bridge.mjs"), msh]) {
   if (readFileSync(file).includes(homedir())) throw new Error(`${file} contains the path of your home folder`);
 }
 const node = await nodeRuntime();
@@ -70,6 +73,8 @@ run("codesign", ["--verify", "--strict", join(helpers, "node")]);
 const sign = (path, ...options) => run("codesign", ["--force", "--sign", identity ?? "-", ...(identity ? ["--timestamp", ...options] : []), path]);
 sign(app, "--options", "runtime");
 run("codesign", ["--verify", "--strict", app]);
+// 앱의 에이전트는 이 안내부터 읽는다. 빠졌으면 앱을 내놓지 않는다.
+for (const part of [[], ["inspect"], ["clients"]]) execFileSync(join(helpers, "node"), [msh, "skill", ...part], { stdio: ["ignore", "ignore", "inherit"] });
 console.log(app);
 
 if (dmg) {
