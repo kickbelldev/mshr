@@ -4,7 +4,7 @@
 //   MSHR_SIGN_IDENTITY   "Developer ID Application: 이름 (팀)". 없으면 이 컴퓨터에서만 쓰는 서명(ad hoc)을 한다.
 //   MSHR_NOTARY_PROFILE  xcrun notarytool store-credentials로 저장한 이름. 있으면 Apple의 공증을 받아 dmg에 붙인다.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +55,8 @@ for (const size of [16, 32, 128, 256, 512]) {
 run("iconutil", ["-c", "icns", icons, "-o", join(resources, "mshr.icns")]);
 rmSync(icons, { recursive: true });
 
+// 앱이 할 줄 아는 말을 적어 두어야 macOS가 넣는 메뉴 항목과 파일 고르는 창도 컴퓨터의 언어로 나온다.
+const languages = ["en", ...readdirSync(join(here, "words")).map((name) => name.replace(".json", ""))];
 const info = {
   CFBundleIdentifier: "dev.mshr.desktop", CFBundleName: "mshr", CFBundleDisplayName: "mshr", CFBundleExecutable: "mshr-desktop", CFBundleIconFile: "mshr",
   CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: NODE_MACOS,
@@ -65,6 +67,8 @@ writeFileSync(join(app, "Contents/Info.plist"), `<?xml version="1.0" encoding="U
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 ${Object.entries(info).map(([key, value]) => `  <key>${key}</key><string>${value}</string>`).join("\n")}
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array>${languages.map((language) => `<string>${language}</string>`).join("")}</array>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `);
