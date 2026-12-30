@@ -264,6 +264,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
 | 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `project/projects.ts` | `saveProject` | `listProjects`, 폴더로 `projectsOf`, 그래프로 `projectOfGraph` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
+| 컨텍스트 (프로젝트의 모든 작업이 함께 쓰는 폴더. 기억할 것도 그 안의 노트다) | 프로젝트 + 폴더 안의 경로. 노트는 `[[이름]]`으로 부른다 | 파일은 `project/context.ts`, 링크는 `project/links.ts` | `openContext`(프로젝트를 저장할 때), 파일은 누구나 그대로 쓴다 | `filesIn`, `searchContext`, 이어진 곳은 그때마다 읽어서 `backlinksOf`, 그래프로 `projectHere` | `writeText`(그새 바뀌었으면 쓰지 않는다), `renameFile`(링크까지) | `removeFile`. 프로젝트를 지워도 쓴 것이 있으면 남는다 | 에이전트에게 알리는 것은 코어가 `upper.shared`로 묻는다(`engine.ts`, `client.ts`), `msh context`, 데스크톱 앱 |
 | 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
 | 작업의 리드 | 작업 id | `packages/desktop/bridge/requests.ts` (`Requests`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
 
@@ -291,6 +292,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh next --all [--client c] [--limit N] [--more N] [--subagent TYPE 또는 fast=F,deep=D,default=A] [--provider ID] [--workflow]` | 리드 몫으로 준비된 agent 노드를 빈 슬롯 수(N)까지 claim하고(생략하면 전부), 노드마다 클라이언트 서브에이전트를 띄울 값(프롬프트 포함)을 출력. 서브에이전트가 스스로 `msh done`을 부른다. `--more`는 서브에이전트마다 스스로 더 가져가도 되는 작업 수 |
 | `msh setup [client...] [--dry-run]` | 이 컴퓨터에 깔린 앱을 찾아 mshr 플러그인을 설치하거나 최신으로 맞춤. 앱의 명령만 부르고 프로젝트는 건드리지 않는다. 이미 등록된 출처와 사용자가 꺼 둔 상태는 그대로 둔다 |
 | `msh skills [list]`, `gather [name...] [--keep shared\|claude-code\|codex] [--accept <code>]`, `draft <name>`, `save <name> [--to personal\|project\|repo] [--accept <code>]` | 이 컴퓨터의 스킬을 보고, 흩어진 것을 `.agents/skills`로 모으고, 새 스킬의 초안을 쓰고 저장한다. `gather`와 `save`는 먼저 무엇을 할지만 보여 주고, 화면에 나온 표시를 `--accept`로 줄 때만 한다. 4절 스킬 참고 |
+| `msh context`, `links <name>`, `rename <name> <new name>` | 프로젝트의 에이전트들이 함께 쓰는 폴더의 자리와 쓰는 법, 노트가 이어진 곳, 링크까지 고치는 이름 바꾸기. 읽고 쓰는 것은 파일을 그대로 다룬다 |
 | `msh connect [client] [--replace]` | 프로젝트에 클라이언트의 서브에이전트 정의를 쓰고 사용법을 출력. Claude Code·Antigravity 플러그인에는 정의가 이미 들어 있다 (다른 내용의 파일은 `--replace` 없이 덮지 않음) |
 | `msh done <id> --claim <token> [--summary "..." \| --file f] [--output file] [--result json \| --result-file f] [--next]` | agent 노드 완료. `--next`는 리드가 허락한 서브에이전트에게 다음 작업을 이어서 준다 (리드가 토큰 없이 맡아 끝낼 때는 `--takeover --plan <id>`) |
 | `msh fail <id> --claim <token> [--reason "..." \| --file f]` | agent 노드 실패 (리드 인계는 `--takeover --plan <id>`) |

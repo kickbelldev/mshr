@@ -11,6 +11,7 @@ import { recentFor, recentProjects, recordProject } from "./recent.js";
 import { lastCall, recordCall, recordPath, sessionOf } from "./trace.js";
 import { connect } from "./clients.js";
 import { setup } from "./setup.js";
+import { contextCommand } from "./context.js";
 import { skillsCommand } from "./skills.js";
 import { spawnWorker } from "./spawn-worker.js";
 import { agentCommands } from "./commands-agent.js";
@@ -141,6 +142,9 @@ async function main(argv: string[]): Promise<number> {
     case "skills":
       return skillsCommand(rest, values, out);
 
+    case "context":
+      return contextCommand(rest, out);
+
     case "skill": {
       const path = skillPath(rest[0]);
       if (values.path) console.log(path);
@@ -155,7 +159,7 @@ async function main(argv: string[]): Promise<number> {
 }
 
 /** 그래프를 다루지 않거나 화면이 스스로 읽는 명령: 세션의 마지막 호출로 적지 않는다. */
-const NOT_A_CALL = new Set(["skill", "skills", "help", "projects", "mcp", "__worker", "last"]);
+const NOT_A_CALL = new Set(["skill", "skills", "context", "help", "projects", "mcp", "__worker", "last"]);
 
 /**
  * 에이전트 세션에서 돈 호출이면 그 세션의 마지막 호출로 실제 대상(프로젝트 루트, 그래프)을 적는다 (trace.ts).

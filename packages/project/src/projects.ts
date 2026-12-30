@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { physical, projectRoot, replaceFile } from "@mshr/core";
+import { dropEmptyContext, openContext } from "./context.js";
 import { stateHome } from "./state-home.js";
 import { listWorks, placesOf, readWork, workIdOf, type Work } from "./works.js";
 
@@ -66,13 +67,15 @@ export function saveProject({ id, name, folders: given, setup }: { id?: string; 
   const project = { id: made.id, name: name.trim(), folders, setup: commandsOf(setup ?? old?.setup, folders), at: made.at };
   mkdirSync(dir, { recursive: true });
   replaceFile(join(dir, "project.json"), JSON.stringify(project, null, 1) + "\n");
+  openContext({ dir });
   return { ...project, dir };
 }
 
-/** 목록에서 지운다. 등록한 폴더는 건드리지 않고, 프로젝트의 폴더에 다른 것이 있으면 그것도 남긴다. */
+/** 목록에서 지운다. 등록한 폴더는 건드리지 않고, 프로젝트의 폴더에 다른 것(스킬, 컨텍스트에 쓴 것)이 있으면 그것도 남긴다. */
 export function removeProject(id: string): void {
   if (!ID.test(id)) return;
   rmSync(join(home(), id, "project.json"), { force: true });
+  dropEmptyContext({ dir: join(home(), id) });
   try {
     rmdirSync(join(home(), id));
   } catch {
@@ -122,4 +125,10 @@ export function projectOfGraph(root: string, graph: string | undefined): string 
   if (id) return readWork(id)?.project;
   const at = physical(root);
   return listWorks().find((work) => work.graph && work.graph.name === (graph ?? "") && physical(work.graph.root) === at)?.project;
+}
+
+/** 그래프의 일이 속한 프로젝트. 작업에 정해 둔 것이 먼저이고, 없으면 일하는 폴더를 등록한 첫 프로젝트다. */
+export function projectHere(root: string, graph: string | undefined): Project | undefined {
+  const id = projectOfGraph(root, graph);
+  return (id && ID.test(id) ? read(id) : undefined) ?? projectsOf(root)[0];
 }
