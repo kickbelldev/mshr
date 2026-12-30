@@ -2,13 +2,13 @@
 
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Element, ElementId, FontWeight, GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, ScrollEvent, SharedString, Size, Stateful, Window, canvas, div, point, prelude::*, px, size,
+    MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, Rgba, ScrollEvent, SharedString, Size, Stateful, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 
 use crate::{
     app::Desk,
     dock,
-    parts::{FIT, MINUS, PLUS, lifted, mark, note, plain, status, u},
+    parts::{FIT, MINUS, PLUS, lifted, mark, note, plain, resting, status, u},
     scene::{Ask, Cell, Command, Direction, Edge, EdgeTone, Item, Map, Step, Table, Tone},
     theme::{MONO, Theme, loud, mix},
 };
@@ -210,7 +210,7 @@ impl Desk {
             let asked = cell.ask.as_ref().and_then(|key| map.asks.iter().find(|ask| ask.key == *key));
             return match asked {
                 Some(ask) => self.asking(place, item, ask, cell.height, theme, cx),
-                None => place.child(self.card(item, map.draft, theme, cx)),
+                None => place.child(self.card(item, cell.big, map.draft, theme, cx)),
             }
             .into_any_element();
         }
@@ -219,9 +219,9 @@ impl Desk {
         place
             .rounded(u(11.))
             .border_1()
-            .border_color(if map.draft { theme.edge } else { theme.line_strong })
+            .border_color(theme.line)
             .bg(theme.panel)
-            .when(map.draft, |this| this.border_dashed())
+            .when(!map.draft, |this| this.shadow(resting(false)))
             .when(dim, |this| this.opacity(DIM))
             .child(self.table(table, theme, cx))
             .children(table.fresh.then(|| fresh(theme)))
@@ -233,68 +233,77 @@ impl Desk {
         cx.listener(move |this, _, _, cx| this.pick_task(&id, cx))
     }
 
-    fn card(&self, item: &Item, draft: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// 크기가 상태를 말한다. 끝났거나 아직 차례가 아니면 제목 한 줄이고, 도는 것과 실패한 것(big)만 크다.
+    /// 높이는 다리(bridge/scene.ts의 cellOf)가 정한다.
+    fn card(&self, item: &Item, big: bool, draft: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = &item.row;
-        let todo = matches!(row.tone, Tone::Pending | Tone::Blocked);
+        let todo = !big && (draft || matches!(row.tone, Tone::Pending | Tone::Blocked | Tone::Queued | Tone::Removed));
+        let bg = if todo { theme.tint(0.035, theme.bg) } else { theme.panel };
         let edge = match row.tone {
             _ if item.selected => theme.ink,
-            tone if loud(tone) => theme.tone(tone),
-            _ if draft => theme.edge,
-            _ => theme.line_strong,
+            _ if todo => bg,
+            tone if loud(tone) => theme.rim(tone),
+            _ => theme.line,
         };
-        let hover = theme.muted;
-        // 도는 카드는 둘째 줄을 넓게 쓴다: 상태 그림은 제목 옆에 있고, 하는 일을 알면 걸린 시간은 오른쪽 끝으로 간다.
-        let working = row.tone == Tone::Working;
-        let doing = self.doing.get(&row.id).filter(|_| working).cloned();
+        let hover = if big { edge } else { theme.line_strong };
         let title = div()
             .flex_1()
             .min_w_0()
             .text_size(u(if row.mono { 12.5 } else { 13. }))
-            .line_height(u(17.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .line_height(u(if big { 18. } else { 17. }))
+            .font_weight(if big { FontWeight::SEMIBOLD } else if todo { FontWeight::NORMAL } else { FontWeight::MEDIUM })
             .when(todo && !draft, |this| this.text_color(theme.muted))
             .when(row.mono, |this| this.font_family(MONO))
             .line_clamp(2)
+            .text_ellipsis()
             .child(row.title.clone());
-        let line = div().text_size(u(12.)).line_height(u(17.));
-        let about = line.text_color(if loud(row.tone) { theme.tone_text(row.tone) } else { theme.faint });
-        div()
-            .id(row.id.clone())
-            .size_full()
+        let head = div()
             .flex()
             .items_center()
             .gap(u(9.))
-            .px(u(11.))
-            .rounded(u(11.))
+            .child(div().flex_none().when(todo, |this| this.opacity(0.6)).child(mark(&row.mark, if big { 18. } else { 16. }, theme)))
+            .child(title)
+            .child(status(row, if big { 16. } else { 15. }, theme));
+        let card = div()
+            .id(row.id.clone())
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(u(3.))
+            .px(u(if big { 12. } else { 11. }))
+            .rounded(u(if big { 13. } else { 11. }))
             .border_1()
             .border_color(edge)
-            .bg(theme.panel)
-            .when(draft, |this| this.border_dashed())
+            .bg(bg)
+            .when(!todo, |this| this.shadow(resting(big)))
             .when(item.selected, |this| this.shadow(ring(theme.ink.into())))
             .when(item.dim, |this| this.opacity(DIM))
-            .hover(|style| if item.selected || loud(row.tone) { style.opacity(1.) } else { style.opacity(1.).border_color(hover) })
+            .hover(|style| if item.selected { style.opacity(1.) } else { style.opacity(1.).border_color(hover) })
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(self.pick(&row.id, cx))
-            .child(mark(&row.mark, 18., theme))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().flex().items_start().gap(u(9.)).child(title).children(working.then(|| status(row, 16., theme))))
-                    .child(match doing {
-                        Some(doing) => about
-                            .flex()
-                            .gap(u(8.))
-                            .child(div().flex_1().min_w_0().truncate().text_color(theme.muted).child(doing))
-                            .child(div().flex_none().child(item.about.clone())),
-                        None => about.truncate().child(item.about.clone()),
-                    }),
-            )
-            .when(!draft && !working, |this| this.child(status(row, 16., theme)))
-            .children(item.fresh.then(|| fresh(theme)))
+            .child(head)
+            .when(big, |this| this.child(self.about(item, theme)));
+        card.children(item.fresh.then(|| fresh(theme)))
+    }
+
+    /// 큰 카드의 둘째 줄. 도는 중이면 하는 일과 걸린 시간, 실패했으면 까닭을 두 줄까지 보인다.
+    fn about(&self, item: &Item, theme: &Theme) -> Div {
+        let row = &item.row;
+        let line = div().pl(u(27.)).text_size(u(12.)).line_height(u(17.));
+        let doing = self.doing.get(&row.id).filter(|_| row.tone == Tone::Working).cloned();
+        match (row.tone, doing) {
+            (_, Some(doing)) => line
+                .flex()
+                .gap(u(8.))
+                .text_color(theme.muted)
+                .child(div().flex_1().min_w_0().truncate().child(doing))
+                .child(div().flex_none().text_size(u(11.5)).text_color(theme.faint).child(item.about.clone())),
+            (Tone::Failed, _) => line.text_color(theme.fail).line_clamp(2).text_ellipsis().child(item.about.clone()),
+            (Tone::User, _) => line.truncate().text_color(theme.tone_text(Tone::User)).child(item.about.clone()),
+            _ => line.truncate().text_color(theme.muted).child(item.about.clone()),
+        }
     }
 
     /// 물음이 있는 카드: 그 자리에서 답한다. 글이 차지하는 높이를 재서 다리에 알리면 다리가 자리를 다시 잡는다.
@@ -330,9 +339,9 @@ impl Desk {
                     .flex_col()
                     .gap(u(8.))
                     .p(u(14.))
-                    .rounded(u(12.))
+                    .rounded(u(14.))
                     .border_1()
-                    .border_color(if item.selected { theme.ink } else { theme.tone(Tone::User) })
+                    .border_color(if item.selected { theme.ink } else { mix(theme.tone(Tone::User), 0.6, theme.panel) })
                     .bg(theme.panel)
                     .shadow(lifted())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -467,7 +476,7 @@ fn fresh(theme: &Theme) -> Div {
         .child(say!("new"))
 }
 
-/// 의존마다 선 하나. 도는 작업으로 가는 선은 그 색이고, 아직 하지 않은 작업으로 가는 선은 점선이다.
+/// 의존마다 선 하나. 도는 작업으로 가는 선은 그 색을 띠고, 아직 하지 않은 작업으로 가는 선은 옅다. 끝의 점이 방향을 알린다.
 fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -475,16 +484,15 @@ fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
             let at = |[x, y]: [f32; 2]| bounds.origin + point(px(x * scale), px(y * scale));
             for edge in &edges {
                 let (color, width): (Hsla, f32) = match edge.tone {
-                    EdgeTone::Plain | EdgeTone::Next => (theme.edge.into(), 1.5),
-                    EdgeTone::Live => (theme.work.into(), 1.5),
-                    EdgeTone::Hot => (theme.ink.into(), 2.),
-                    EdgeTone::Dim => (Hsla::from(theme.edge).opacity(DIM), 1.5),
+                    EdgeTone::Plain => (theme.wire.into(), 1.4),
+                    EdgeTone::Next => (mix(theme.wire, 0.75, theme.bg).into(), 1.4),
+                    EdgeTone::Live => (mix(theme.work, 0.6, theme.bg).into(), 1.5),
+                    EdgeTone::Hot => (theme.ink.into(), 1.8),
+                    EdgeTone::Dim => (mix(theme.wire, DIM, theme.bg).into(), 1.4),
                 };
                 let mut line = PathBuilder::stroke(px(width * scale));
-                if edge.tone == EdgeTone::Next {
-                    line = line.dash_array(&[px(4. * scale), px(4. * scale)]);
-                }
                 let mut end = [0.; 2];
+                // 선은 카드에 반듯이 들어간다. 그 방향은 마지막 조절점이 안다.
                 let mut before = end;
                 for step in &edge.d {
                     match *step {
@@ -504,18 +512,15 @@ fn edges(edges: Vec<Edge>, theme: Theme, scale: f32) -> impl IntoElement {
                         }
                     }
                 }
-                // 화살표: 마지막 직선 방향으로, 끝에서 5.5만큼.
-                let (dx, dy) = (end[0] - before[0], end[1] - before[1]);
-                let length = dx.hypot(dy).max(0.001);
-                let (dx, dy) = (dx / length, dy / length);
-                let tail = [end[0] - dx * 5.5, end[1] - dy * 5.5];
-                let mut head = PathBuilder::stroke(px(width * scale));
-                head.move_to(at([tail[0] - dy * 3.5, tail[1] + dx * 3.5]));
-                head.line_to(at([end[0] - dx, end[1] - dy]));
-                head.line_to(at([tail[0] + dy * 3.5, tail[1] - dx * 3.5]));
-                for path in [line, head].into_iter().filter_map(|path| path.build().ok()) {
+                if let Ok(path) = line.build() {
                     window.paint_path(path, color);
                 }
+                // 점이 카드에 반쯤 가리지 않게 조금 앞에 찍는다.
+                let (dx, dy) = (end[0] - before[0], end[1] - before[1]);
+                let length = dx.hypot(dy).max(0.001);
+                let end = [0, 1].map(|axis| end[axis] - [dx, dy][axis] / length * 1.4);
+                let round = px((width + 1.2) * scale);
+                window.paint_quad(fill(Bounds { origin: at(end) - point(round, round), size: size(round * 2., round * 2.) }, color).corner_radii(round));
             }
         },
     )
@@ -536,9 +541,8 @@ impl Desk {
             .gap(px(2.))
             .p(px(4.))
             .rounded(px(10.))
-            .border_1()
-            .border_color(theme.line_strong)
-            .bg(theme.panel)
+            // 지도가 밑으로 지나가도 읽힌다.
+            .bg(Rgba { a: 0.85, ..theme.bg })
             .child(plain("out", MINUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale - 0.1, None, cx))))
             .child(
                 div()

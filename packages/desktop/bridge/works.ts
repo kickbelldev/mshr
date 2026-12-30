@@ -30,8 +30,8 @@ export interface Entry {
   project: string;
   /** 묶음의 제목만으로 알 수 없을 때, 어느 프로젝트나 폴더의 일인지 */
   place: string;
-  /** 단계마다 작업들의 상태: 어디까지 갔는지 보이는 작은 지도 */
-  track: Phase[][];
+  /** 태스크 가운데 끝난 것의 비율. 계획이 아직 없으면 없다. */
+  share?: number;
   when: string;
   tone: Phase; look: string; icon: string;
   /** 에이전트나 명령이 돌고 있어 치우거나 지울 수 없다. */
@@ -90,19 +90,6 @@ function callOf(run: RunItem, halt: Halt | undefined, entry: Pick<Entry, "detail
   if (run.state === "user") return { id: `user:${run.detail ?? ""}`, what: say(LOOK.user[2]), says: entry.detail };
   if (!lead || (run.state !== "done" && run.state !== "failed")) return undefined;
   return { id: run.state, what: say(LOOK[run.state][2]), says: run.state === "done" && lead.said ? oneLine(lead.said) : entry.detail };
-}
-
-/** 한 단계에 나란히 그리는 막대 수. 더 많으면 급한 상태부터 하나씩, 남는 자리는 가장 많은 상태로 채운다. */
-const TRACK_MAX = 3;
-const URGENT: Phase[] = ["user", "failed", "working", "blocked", "queued", "lead", "member", "pending", "done"];
-export function trackOf(stages: Phase[][]): Phase[][] {
-  return stages.map((stage) => {
-    if (stage.length <= TRACK_MAX) return stage;
-    const count = (phase: Phase) => stage.filter((p) => p === phase).length;
-    const present = URGENT.filter(count).slice(0, TRACK_MAX);
-    const most = [...present].sort((a, b) => count(b) - count(a))[0]!;
-    return URGENT.flatMap((phase) => (!present.includes(phase) ? [] : Array<Phase>(phase === most ? TRACK_MAX - present.length + 1 : 1).fill(phase)));
-  });
 }
 
 /** 제목이 없으면 맡긴 말의 첫 줄로 부른다. */
@@ -192,7 +179,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
       detail: halt ? HALTED[halt].detail() : apart ? say("Done, not in your folder yet") : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot,
-      track: trackOf(item.stages), when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
+      share: item.total ? item.done / item.total : undefined, when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
       // 리드가 죽었으면 맡아 둔 태스크도 함께 멈췄다.
       busy: !halt && (lead?.state === "working" || (lead?.state !== "stopped" && item.stages.flat().includes("working"))),
       archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy",

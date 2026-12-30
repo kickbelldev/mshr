@@ -7,7 +7,7 @@ use crate::{
     dock::{GAP, WIDTH},
     parts::{blocks, heading, mark, state},
     pick,
-    scene::{Request, Said, Talk, Tone},
+    scene::{Request, Said, Tone},
     theme::{Theme, mix},
 };
 
@@ -19,18 +19,20 @@ impl Desk {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(9.))
+                    .gap(px(14.))
+                    .text_size(px(13.5))
                     .text_color(theme.muted)
-                    .when(request.working, |this| this.child(state(Tone::Working, "working", "", 16., theme)))
-                    .child(mark(&request.agent, 16., theme))
+                    .child(if request.working { state(Tone::Working, "working", "", 18., theme).into_any_element() } else { mark(&request.agent, 18., theme) })
                     .child(div().flex_1().min_w_0().truncate().child(doing))
                     .children(self.lead_action(request, theme, cx)),
             )
         });
         let agents = messages.iter().enumerate().map(|(i, said)| self.said(format!("said/{i}"), said, theme, cx)).collect::<Vec<_>>();
         let title = (request.is_some() && !agents.is_empty()).then(|| heading(say!("Between agents"), Some(agents.len()), theme).mt(px(14.)).pt(px(18.)).border_t_1().border_color(theme.line));
+        // 결과는 마지막 말 아래에 이어서 보인다.
+        let results = request.and_then(|request| request.report.as_ref()).map(|report| self.results(report, theme, cx)).filter(|results| !results.is_empty()).map(|results| div().flex().flex_col().pl(px(24.)).children(results));
         // 마지막 말로 스크롤할 수 있게 한 줄씩 바로 넣는다.
-        let lines = request.into_iter().flat_map(|request| bubbles(request, theme)).chain(doing).chain(title).chain(agents);
+        let lines = request.into_iter().flat_map(|request| bubbles(request, theme)).chain(results).chain(doing).chain(title).chain(agents);
         let page = div()
             .id("chat")
             .size_full()
@@ -39,11 +41,12 @@ impl Desk {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(14.))
+            .gap(px(20.))
             .px(px(32.))
             .pt(px(24.))
             .pb(px(if request.is_some() { self.dock_height + GAP } else { 24. }))
-            .line_height(px(21.))
+            .text_size(px(14.5))
+            .line_height(px(24.))
             .children(lines.map(|line| line.flex_none().w_full().max_w(px(WIDTH))));
         pick::area("chat", self.chat_scroll.clone(), &self.focus, page)
     }
@@ -55,13 +58,21 @@ impl Desk {
     }
 }
 
-/// 사용자가 한 말과, 실패했다는 말은 바탕을 깔아 구분한다.
+/// 사용자가 한 말은 오른쪽에 바탕을 깔고, 리드가 한 말은 로고 옆에 그대로 쓴다. 실패했다는 말에도 바탕을 깐다.
 fn bubbles(request: &Request, theme: &Theme) -> Vec<Div> {
-    let bubble = |(i, talk): (usize, &Talk)| {
-        blocks(format!("talk/{i}"), &talk.text, theme)
-            .flex_none()
-            .when(talk.mine, |this| this.px(px(12.)).py(px(9.)).rounded(px(10.)).bg(theme.sunken))
-            .when(talk.failed, |this| this.p(px(10.)).rounded(px(8.)).bg(mix(theme.fail, 0.09, theme.panel)))
-    };
-    request.talk.iter().enumerate().map(bubble).collect()
+    let mut before = true;
+    let mut lines = vec![];
+    for (i, talk) in request.talk.iter().enumerate() {
+        let text = blocks(format!("talk/{i}"), &talk.text, theme).gap(px(10.));
+        lines.push(if talk.mine {
+            div().flex().justify_end().child(text.max_w(px(500.)).px(px(16.)).py(px(9.)).rounded(px(18.)).bg(theme.tint(0.065, theme.bg)))
+        } else {
+            // 이어서 한 말에는 로고를 되풀이하지 않는다.
+            let logo = div().flex_none().w(px(18.)).pt(px(3.)).when(before, |this| this.child(mark(&request.agent, 18., theme)));
+            let text = text.flex_1().when(talk.failed, |this| this.px(px(12.)).py(px(10.)).rounded(px(10.)).bg(mix(theme.fail, 0.09, theme.panel)));
+            div().flex().items_start().gap(px(14.)).child(logo).child(text)
+        });
+        before = talk.mine;
+    }
+    lines
 }

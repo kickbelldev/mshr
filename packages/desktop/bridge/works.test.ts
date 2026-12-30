@@ -2,7 +2,7 @@ import type { Project, Work } from "@mshr/core";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";
-import { archiveOf, groupsOf, haltOf, homeOf, keyOf, placeOf, trackOf, type Board } from "./works.js";
+import { archiveOf, groupsOf, haltOf, homeOf, keyOf, placeOf, type Board } from "./works.js";
 
 const NOW = Date.parse("2026-12-29T10:00:00Z");
 const run = (graph: string, extra: Partial<RunItem> = {}): RunItem => ({
@@ -17,8 +17,8 @@ const shown = (board: Partial<Board>) => groups(board).map(({ title, works }) =>
 describe("groupsOf", () => {
   it("lists a request before it has a plan, then as the run it became", () => {
     const [group] = groups({ leads: [lead("a")] });
-    expect(group).toMatchObject({ kind: "loose", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", place: "shop", track: [], key: keyOf({ cwd: "/dev/shop", graph: "@a" }) }] });
-    expect(groups({ runs: [run("@a")], leads: [lead("a")] })).toMatchObject([{ works: [{ title: "쿠폰", track: [["done"], ["working", "pending"], ["pending"]] }] }]);
+    expect(group).toMatchObject({ kind: "loose", works: [{ title: "쿠폰을 붙여 줘", detail: "Planning…", place: "shop", share: undefined, key: keyOf({ cwd: "/dev/shop", graph: "@a" }) }] });
+    expect(groups({ runs: [run("@a")], leads: [lead("a")] })).toMatchObject([{ works: [{ title: "쿠폰", share: 0.25 }] }]);
   });
 
   it("puts what needs the user above every project, and says where it belongs", () => {
@@ -156,10 +156,4 @@ describe("haltOf", () => {
     expect(haltOf(lead("a", { state: "done", review: true }), run("a", { state: "waiting" }))).toBe("stalled");
     expect(groups({ runs: [{ ...planned, graph: "@a" }], leads: [lead("a", { state: "done", review: true })] })).toMatchObject([{ title: "Needs you", works: [{ tone: "user", detail: "Look over the plan, then start it" }] }]);
   });
-});
-
-it("trackOf keeps three bars a stage and never hides what needs attention", () => {
-  expect(trackOf([["done"], ["done", "working", "pending"]])).toEqual([["done"], ["done", "working", "pending"]]);
-  expect(trackOf([[...Array(9).fill("done"), "user"]])).toEqual([["user", "done", "done"]]);
-  expect(trackOf([["done", "done", "pending", "working", "failed", "user"]])).toEqual([["user", "failed", "working"]]);
 });

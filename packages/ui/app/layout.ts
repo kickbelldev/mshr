@@ -59,6 +59,8 @@ export interface LayoutOptions {
   pad: number;
   /** 층을 쌓는 방향. 기본 right */
   direction?: Direction;
+  /** 선의 모양. round: 둥글게 돌아 곧게 간다. flow: 한 번에 흐르는 S자로, 끝에 화살표 자리를 두지 않는다. 기본 round */
+  line?: "round" | "flow";
 }
 
 type Item = { id: string; dummy: boolean; layer: number; deep: number; h: number; up: string[]; down: string[] };
@@ -67,6 +69,7 @@ const arrowLength = 8; // graph.tsx의 SVG 마커 길이
 const portGap = 10; // 한 칸에 드나드는 간선 사이 거리. 간선이 많으면 칸 안에 들어가게 좁힌다.
 const portMargin = 8; // 칸 모서리에서 떨어지는 거리
 const minBend = 6; // 선이 도는 곳의 가장 작은 반지름. 이보다 작으면 꺾인 것처럼 보인다.
+const flowBend = 5; // S자 선의 끝이 도는 반지름. 층 사이에 자리가 있는 만큼만 지킨다.
 
 /**
  * 층 사이를 건너는 선: 둥글게 돌아 나가 비스듬히 곧게 가다가 둥글게 돌아 들어간다. 좌표는 (깊이, 옆).
@@ -86,6 +89,17 @@ function crossing([px, py]: [number, number], [qx, qy]: [number, number], leave:
   return `C${p(r * k, 0)} ${p(r * (sin - k * cos), r * (1 - cos - k * sin))} ${p(r * sin, r * (1 - cos))}`
     + ` L${q(s * sin, s * (1 - cos))}`
     + ` C${q(s * (sin - k * cos), s * (1 - cos - k * sin))} ${q(s * k, 0)} ${at(qx, qy)}`;
+}
+
+/**
+ * 층 사이를 한 번에 흐르는 S자로 건너는 선. 조절점은 층 사이의 가운데에 두고, 옆으로 멀리 가면 끝이 뾰족해지지 않게 더 뻗는다.
+ * 층 사이를 넘지 않는 만큼만 뻗으므로 선이 되돌아가지 않는다.
+ */
+function flowing([px, py]: [number, number], [qx, qy]: [number, number], at: (d: number, c: number) => string): string {
+  const deep = qx - px;
+  // 끝의 반지름은 1.5 × 뻗은 길이² ÷ 옆으로 간 거리
+  const reach = Math.min(deep, Math.max(deep / 2, Math.sqrt((flowBend * Math.abs(qy - py)) / 1.5)));
+  return `C${at(px + reach, py)} ${at(qx - reach, qy)} ${at(qx, qy)}`;
 }
 
 /** 순서대로 놓인 수에서 앞이 뒤보다 큰 짝의 수 (병합 정렬) */
@@ -368,6 +382,10 @@ export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
       if (i === 1) d = `M${at(layerStart[a.layer]! + a.deep, py)}`;
       // 낮은 칸에서 나온 선과 빈 점을 지나는 선은 층이 끝나는 곳까지 곧게 간다.
       d += ` L${at(px, py)}`;
+      if (o.line === "flow") {
+        d += ` ${flowing([px, py], [qx, qy], at)}`;
+        continue;
+      }
       // 곧은 선도 같은 명령으로 적는다: 배치가 바뀔 때 숫자만 옮겨 매끄럽게 움직인다 (motion.ts).
       const end = b.dummy ? qx : qx - arrowLength; // 화살표는 직선에 둔다
       // 혼자 도는 쪽은 맞은편에 맞춘다: 나란히 가는 선들이 끝까지 떨어져 있게 층과 거의 나란히 지난다.

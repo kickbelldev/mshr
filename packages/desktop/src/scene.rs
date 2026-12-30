@@ -91,6 +91,9 @@ pub struct Cell {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    /// 제목 아래에 무엇을 하는지, 왜 실패했는지까지 보인다.
+    #[serde(default)]
+    pub big: bool,
     pub item: Option<Item>,
     pub table: Option<Table>,
     /// 이 칸에서 답할 물음
@@ -519,8 +522,8 @@ pub struct Work {
     pub project: SharedString,
     /// 묶음의 제목만으로 알 수 없을 때, 어느 프로젝트나 폴더의 일인지
     pub place: SharedString,
-    /// 단계마다 나란한 작업들의 상태
-    pub track: Vec<Vec<Tone>>,
+    /// 태스크 가운데 끝난 것의 비율
+    pub share: Option<f32>,
     pub when: SharedString,
     pub tone: Tone,
     pub look: SharedString,
