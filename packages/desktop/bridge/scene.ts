@@ -210,7 +210,7 @@ const clashOf = ([first, ...rest]: string[]) => rest.length
 /** 따로 고치는 일이면, 고친 것이 어디에 있는지. */
 function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
   if (!trees?.length) return undefined;
-  if (!ready) return say("In a separate copy");
+  if (!ready) return say("In a worktree");
   if (!where) return undefined;
   return where.at === "branch" ? say("On branch {name}", { name: where.name }) : where.at === "copy" ? say("Not in your folder yet") : say("In your folder");
 }
