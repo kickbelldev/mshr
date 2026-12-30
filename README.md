@@ -135,7 +135,7 @@ mshr also has a macOS app where you hand over work, watch it run and answer ques
 - **Hand over work from the app.** Describe it and choose Claude Code or Codex to lead. By default you see the plan before anything starts.
 - **All your work in one list.** Work is grouped by project, and a project can hold several repositories. Anything that needs your answer moves to the top.
 - **See what each agent is doing.** Every running step shows its latest action on the map. Click a step for its full activity or log.
-- **Your folder stays as it is.** In a Git repository, the work happens in a separate copy (a worktree) by default, and goes into your folder when you apply it.
+- **Your folder stays as it is.** In a Git repository, the work happens in a separate worktree by default, and goes into your folder only when you apply it.
 - **Not only code.** Research or writing needs no folder: read the report, tables and pictures in the app, then save them where you want.
 - **What one agent learns, the next one knows.** The agents in a project share a folder of notes and files. You can read, edit and link the notes, and undo what a task changed in them.
 - **Review the code before you apply it.** Compare before and after side by side, for all steps or just one, and click a line number to tell the agent what to change.
