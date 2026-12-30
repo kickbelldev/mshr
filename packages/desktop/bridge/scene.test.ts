@@ -65,7 +65,7 @@ describe("sceneOf", () => {
       const { caption, request } = sceneOf(map([node("색인", "done")]), at, look(), lead({ ...own, state: "done", ready: true, ...extra }));
       return [caption.split(" · ")[1], request!.take];
     };
-    expect(seen({ state: "working", ready: false, where: { at: "copy" } })).toEqual(["In a separate copy", undefined]);
+    expect(seen({ state: "working", ready: false, where: { at: "copy" } })).toEqual(["In a worktree", undefined]);
     expect(seen({})).toEqual([undefined, undefined]);
     expect(seen({ where: { at: "copy" } })).toEqual(["Not in your folder yet", {}]);
     expect(seen({ where: { at: "copy" }, clashes: ["a.ts", "b.ts"] })[1]).toEqual({ clash: "You also changed a.ts and 1 more in your folder, so nothing was applied." });
