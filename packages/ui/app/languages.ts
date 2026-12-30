@@ -1,6 +1,6 @@
 /**
  * 화면이 할 수 있는 말. 번역은 words/에 말마다 한 파일씩 있다. 데스크톱 앱도 같은 것에 자기 글을 더해 쓴다 (packages/desktop/bridge/lib/words.ts).
- * 말을 더하려면 words/에 파일을 두고 BOOKS에 적는다. 데스크톱 앱의 words/와 src/words.rs에도 같은 말이 있어야 한다.
+ * 말을 더하려면 words/에 파일을 두고 BOOKS에 적는다. 데스크톱 앱의 words/와 src/lib/words.rs에도 같은 말이 있어야 한다.
  */
 import de from "../words/de.json";
 import es from "../words/es.json";

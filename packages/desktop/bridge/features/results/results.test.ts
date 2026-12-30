@@ -119,7 +119,7 @@ describe("pageOf", () => {
     const pages = await Promise.all(["report.md", "prices.csv", "img/chart 1.png", "deck.pptx"].map((path) => pageOf(path, { changes, sources })));
     const files = pages[2]!.pictures!.map(({ file }) => file);
     expect(readFileSync(files[0]!).equals(PNG)).toBe(true);
-    // src/scene.rs의 테스트가 이 파일을 읽는다.
+    // src/features/results/wire.rs의 테스트가 이 파일을 읽는다.
     const text = files.reduce((text, file, i) => text.replaceAll(file, `/tmp/results/${i}`), JSON.stringify(pages.map((page) => ({ page })), null, 1));
     await expect(text + "\n").toMatchFileSnapshot("results.fixture.json");
     expect(await pageOf("none.md", { changes, sources })).toBeUndefined();

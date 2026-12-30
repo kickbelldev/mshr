@@ -225,7 +225,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 엔티티와 주인 모듈
 
-엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`, `bridge/`는 `packages/desktop/bridge/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다. 실행할 때 두 모듈이 서로 부르지 않는다. 서로 물리면 함께 쓰는 것을 맡을 모듈로 옮긴다(`core/modules.test.ts`가 core, project, settings, 앱의 `bridge/`에서 확인한다). 앱의 `bridge/`는 층의 순서와, 기능끼리 부르지 않는지도 확인한다.
+엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`, `bridge/`는 `packages/desktop/bridge/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다. 실행할 때 두 모듈이 서로 부르지 않는다. 서로 물리면 함께 쓰는 것을 맡을 모듈로 옮긴다(`core/modules.test.ts`가 core, project, settings, 앱의 `bridge/`에서 확인한다). 앱의 `bridge/`는 층의 순서와, 기능끼리 부르지 않는지도 확인한다. 앱의 창(`packages/desktop/src/`)은 `bridge/`와 같은 이름의 기능으로 나뉘어 있고, 기능의 상태를 다른 기능이 만지지 못하는 것은 Rust의 비공개 칸이 막는다.
 
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |

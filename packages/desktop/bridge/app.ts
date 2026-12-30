@@ -33,7 +33,7 @@ export interface App<Output extends object = never> {
   paint: () => void;
 }
 
-/** 명령의 이름마다 함께 오는 것. 기능마다 하나씩 적고, 앱의 Command(src/scene.rs)와 짝이다. */
+/** 명령의 이름마다 함께 오는 것. 기능마다 하나씩 적고, 앱의 같은 기능에 있는 Command(src/features/<기능>/wire.rs)와 짝이다. */
 export type Actions<Commands> = { [K in keyof Commands]: (command: Commands[K]) => void };
 
 /** 화면에 보일 이유. msh의 오류는 소문자로 시작한다. */

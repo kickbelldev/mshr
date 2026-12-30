@@ -2,6 +2,9 @@
 //!
 //!     mshr-desktop [프로젝트 폴더]
 
+// lib/은 다리(bridge/lib)와 맞춘 이름이고, 크레이트의 lib.rs가 아니다.
+#![allow(special_module_name)]
+
 /// macOS에서는 ⌘, 다른 곳에서는 Ctrl과 함께 누르는 키.
 macro_rules! chord {
     ($key:literal) => {
@@ -10,42 +13,20 @@ macro_rules! chord {
 }
 
 #[macro_use]
-mod words;
+mod lib;
 
 mod app;
-mod apply;
-mod ask;
-mod attach;
 mod bridge;
-mod chat;
-mod code;
-mod compose;
-mod context;
-mod diff;
-mod dock;
-mod graph;
-mod input;
+mod features;
 mod keep;
-mod notes;
-mod open;
-mod page;
-mod parts;
-mod pick;
-mod project;
-mod propose;
-mod said;
-mod scene;
-mod settings;
-mod skills;
-mod tabs;
-mod task;
-mod theme;
+mod reader;
+mod screen;
 mod titlebar;
-mod undo;
-mod works;
+mod wire;
+mod work;
 
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
-use words::Language;
+use lib::{input, pick, words::{self, Language}};
 
 actions!(mshr, [Quit, CloseWindow, Minimize, Zoom, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, OpenSettings, NewRequest, FindWork, OpenFolder, ShowMap, ShowResults, ShowChat, NextChange, PreviousChange, ShowNotices]);
 

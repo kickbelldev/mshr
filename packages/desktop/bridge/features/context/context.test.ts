@@ -135,7 +135,7 @@ it("copies in what the user drops", () => {
   expect(plainly("1. [ ] `코드` [[a|b]]")).toBe("코드 b");
 });
 
-/** 앱(src/scene.rs)도 이 파일을 읽어, 두 쪽이 같은 모양을 쓰는지 본다. */
+/** 앱(src/features/context/wire.rs)도 이 파일을 읽어, 두 쪽이 같은 모양을 쓰는지 본다. */
 it("writes what the app reads", async () => {
   const span = await begin();
   put("memory/쿠폰 사용.md", "한 주문에 하나만 쓴다. 차례는 [[할인 계산]]을 따른다.\n");

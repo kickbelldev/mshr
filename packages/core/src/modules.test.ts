@@ -66,6 +66,19 @@ it("keeps the app's bridge in layers, and its features apart from each other", (
   expect([...importsIn("desktop/bridge").keys()].filter((file) => layerOf(file) < 0)).toEqual([]);
 });
 
+it("keeps the app's window split by the same features, each hiding its own state", () => {
+  const src = join(packages, "desktop/src");
+  const read = (file: string) => readFileSync(join(src, file), "utf8");
+  // lib은 앱을 모른다. 한 줄로 부르는 것과 묶어 부르는 것을 함께 본다.
+  const known = (text: string) => [...text.matchAll(/\bcrate::(?:(\w+)|\{\n([\s\S]*?)^\};)/gm)].flatMap(([, one, many]) => one ? [one] : [...many!.matchAll(/^ {4}(\w+)/gm)].map((found) => found[1]!));
+  expect(readdirSync(join(src, "lib")).flatMap((file) => known(read(`lib/${file}`)).filter((name) => name !== "lib").map((name) => `lib/${file} -> ${name}`))).toEqual([]);
+  // 상태의 칸을 숨겨 두면, 다른 기능이 만지지 못하는 것은 컴파일러가 확인한다.
+  const features = readdirSync(join(src, "features"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const open = features.filter((name) => /^ {4}pub/m.test(/^pub struct State \{\n([\s\S]*?)^\}/m.exec(read(`features/${name}/mod.rs`))![1]!));
+  expect(open).toEqual([]);
+  expect(features.sort()).toEqual(readdirSync(join(packages, "desktop/bridge/features")).sort());
+});
+
 it("finds a cycle through several modules, and none in a diamond", () => {
   expect(cycleIn(new Map([["a", ["b"]], ["b", ["c"]], ["c", ["b"]]]))).toEqual(["b", "c", "b"]);
   expect(cycleIn(new Map([["a", ["b", "c"]], ["b", ["d"]], ["c", ["d"]], ["d", []]]))).toBeUndefined();

@@ -82,7 +82,7 @@ describe("changes", () => {
   });
 
   it("writes what the app reads", async () => {
-    // src/scene.rs의 테스트가 이 파일을 읽는다.
+    // src/features/results/wire.rs의 테스트가 이 파일을 읽는다.
     const base = await tree();
     write("a.ts", numbered(30).replace("line 20\n", "line twenty\n").replace("line 25\n", ""));
     renameSync(join(top, "old name.ts"), join(top, "new name.ts"));
