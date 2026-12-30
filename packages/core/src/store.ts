@@ -19,7 +19,7 @@ import { holdsDirLock, unlockDirs, withDirLock } from "./dir-lock.js";
 import { appendEvent, EventReader } from "./journal.js";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Event, TimedEvent } from "./events.js";
-import { missingWork, placesOf, readWork, workDir, workIdOf } from "./works.js";
+import { upper } from "./upper.js";
 
 export interface CacheEntry {
   outputHash: string;
@@ -35,11 +35,10 @@ const EVENTS = "events.jsonl";
 
 export { assertValidGraphName, graphName, InvalidGraphNameError } from "./commands.js";
 
-/** name 그래프의 폴더. name이 없으면 기본 그래프, "@<id>"면 앱에서 맡긴 작업 (환경을 보지 않는다). */
+/** name 그래프의 폴더. name이 없으면 기본 그래프 (환경을 보지 않는다). */
 function graphDir(root: string, name: string | undefined): string {
-  const work = workIdOf(name);
-  if (work) return workDir(work);
-  return name ? join(root, STATE_DIR, "graphs", assertValidGraphName(name)) : join(root, STATE_DIR);
+  if (!name) return join(root, STATE_DIR);
+  return upper.placeOf(name)?.dir ?? join(root, STATE_DIR, "graphs", assertValidGraphName(name));
 }
 
 /** 지금 고른 그래프(-g, MSHR_GRAPH)의 폴더. */
@@ -76,12 +75,10 @@ export function projectRoot(from: string): string | null {
   }
 }
 
-/** from에서 부른 name 그래프가 일하는 폴더. 앱에서 맡긴 작업은 어디서 불러도 그 작업의 첫 폴더다. 없으면 null. */
+/** from에서 부른 name 그래프가 일하는 폴더. .mshr/ 밖의 그래프는 어디서 불러도 자기 폴더에서 일한다. 없으면 null. */
 export function graphRoot(from: string, name: string | undefined): string | null {
-  const id = workIdOf(name);
-  if (!id) return projectRoot(from);
-  const work = readWork(id);
-  return work ? placesOf(work)[0]! : null;
+  const place = name && upper.placeOf(name);
+  return place ? place.root() : projectRoot(from);
 }
 
 /**
@@ -97,8 +94,8 @@ function ignoreState(root: string): void {
 }
 
 /**
- * 그래프 하나의 기록. 프로젝트 루트의 .mshr/이나 앱에서 맡긴 작업의 폴더(works.ts)에 있다. 파일만 쓰고 DB는 없다.
- * root는 일하는 폴더, dir은 기록이 있는 폴더다. 작업이면 둘이 떨어져 있으므로 기록의 경로는 늘 dir에서 만든다.
+ * 그래프 하나의 기록. 프로젝트 루트의 .mshr/이나 위층이 정한 자리(upper.ts)에 있다. 파일만 쓰고 DB는 없다.
+ * root는 일하는 폴더, dir은 기록이 있는 폴더다. 둘이 떨어져 있을 수 있으므로 기록의 경로는 늘 dir에서 만든다.
  */
 export class Store {
   readonly dir: string;
@@ -135,12 +132,13 @@ export class Store {
     return existsSync(dir) ? readdirSync(dir).filter((n) => Store.has(root, n)) : [];
   }
 
-  /** root에 지금 고른 그래프를 만든다. 앱에서 맡긴 작업이면 그 작업의 폴더에 만든다. */
+  /** root에 지금 고른 그래프를 만든다. .mshr/ 밖의 그래프면 그 자리에 만든다. */
   static init(root: string): Store {
     const name = graphName();
-    const at = workIdOf(name) ? graphRoot(root, name) : physical(root);
-    if (at === null) throw new Error(missingWork(name!));
-    const store = new Store(at);
+    const place = name && upper.placeOf(name);
+    const at = place ? place.root() : physical(root);
+    if (place && at === null) throw new Error(place.missing);
+    const store = new Store(at!);
     mkdirSync(join(store.dir, "runs"), { recursive: true });
     mkdirSync(join(store.dir, "cache"), { recursive: true });
     mkdirSync(join(store.treeRoot, STATE_DIR), { recursive: true });
@@ -155,6 +153,11 @@ export class Store {
     const env = process.env.MSHR_ROOT;
     if (env && Store.has(env, graphName())) return new Store(physical(env));
     return Store.open(from, graphName());
+  }
+
+  /** 기록이 일하는 폴더의 .mshr/이 아닌 곳에 있는가. 에이전트에게 그 폴더를 따로 열어 줘야 한다. */
+  get isAway(): boolean {
+    return upper.placeOf(this.graph ?? "") !== undefined;
   }
 
   /** 본 트리의 잠금을 두는 프로젝트 루트. 작업의 폴더가 어느 프로젝트의 안쪽이면 그 프로젝트의 그래프들과 같은 잠금을 쓴다. */

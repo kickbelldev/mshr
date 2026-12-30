@@ -1,0 +1,28 @@
+import { setUpperLayer } from "@mshr/core";
+import { projectOfGraph } from "./projects.js";
+import { findSkill } from "./skill-places.js";
+import { listWorks, missingWork, placesOf, readWork, workDir, workGraph, workIdOf } from "./works.js";
+
+// 이 패키지를 불러오면 그래프 코어가 "@<작업 id>"와 스킬의 이름을 알아본다. 진입점마다 따로 켜게 하면 빠뜨린 곳에서만 작업이 없다고 나온다.
+setUpperLayer({
+  placeOf(graph) {
+    const id = workIdOf(graph);
+    return id === undefined ? undefined : {
+      dir: workDir(id),
+      root: () => {
+        const work = readWork(id);
+        return work ? placesOf(work)[0]! : null;
+      },
+      missing: missingWork(graph),
+    };
+  },
+  graphsAt: (root) => listWorks().filter((work) => placesOf(work)[0] === root).map((work) => workGraph(work.id)),
+  skillDir: ({ root, graph }, name) => findSkill(root, name, projectOfGraph(root, graph)),
+});
+
+export { stateHome } from "./state-home.js";
+export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
+export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, noteDraft, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
+export { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, setupOf, type Project } from "./projects.js";
+export { amendWork, isInside, listWorks, missingWork, newWorkId, placesOf, readWork, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
+export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";

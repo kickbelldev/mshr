@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isInside, listed, outside, physical, runGit, topOf, treeOf, workDir } from "@mshr/core";
+import { listed, outside, physical, runGit, topOf, treeOf } from "@mshr/core";
+import { isInside, workDir } from "@mshr/project";
 
 type Env = NodeJS.ProcessEnv;
 /** 폴더마다의 내용(Git 트리). 일이 여러 폴더에 걸칠 수 있다. 읽지 못한 폴더는 빠진다. */

@@ -1,10 +1,8 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { replaceFile } from "./atomic-file.js";
+import { aboutOf, digestOf, isSkill, physical, replaceFile, SKILL_NAME, SKILL_REF, skillText } from "@mshr/core";
 import { listProjects, projectsOf, type Project } from "./projects.js";
-import { aboutOf, digestOf, isSkill, SKILL_NAME, SKILL_REF, skillText } from "./skill-files.js";
-import { physical } from "./store.js";
 
 /**
  * 이 컴퓨터에 있는 스킬이 어디에 있고 누구에게 보이는가.

@@ -1,9 +1,10 @@
 /**
  * 따로 고친 것을 GitHub의 풀 리퀘스트로 올린다. 사용자가 깔고 로그인해 둔 GitHub CLI(gh)를 부르므로 앱은 토큰을 갖지 않는다.
- * 브랜치를 만드는 일은 core의 work-trees.ts가 하고, 여기서는 올리는 일만 한다. 사용자의 폴더와 체크아웃은 건드리지 않는다.
+ * 브랜치를 만드는 일은 @mshr/project의 work-trees.ts가 하고, 여기서는 올리는 일만 한다. 사용자의 폴더와 체크아웃은 건드리지 않는다.
  */
 import { execFile } from "node:child_process";
-import { branchTrees, commitOnto, runGit, toBranch, treeOf, type Work, type WorkTree } from "@mshr/core";
+import { runGit, treeOf } from "@mshr/core";
+import { branchTrees, commitOnto, toBranch, type Work, type WorkTree } from "@mshr/project";
 import { say } from "./words.js";
 
 type Env = NodeJS.ProcessEnv;

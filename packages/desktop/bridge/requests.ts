@@ -1,18 +1,19 @@
 /**
- * 앱에서 맡긴 일. 요청 하나가 작업(core의 works.ts) 하나이고, 화면 없이 도는 리드 에이전트가 하나 붙는다.
+ * 앱에서 맡긴 일. 요청 하나가 작업(@mshr/project의 works.ts) 하나이고, 화면 없이 도는 리드 에이전트가 하나 붙는다.
  * 작업의 폴더를 앱이 먼저 만들므로 계획이 생기기 전에도 목록에 보이고, 한 폴더에 여러 일을 맡겨도 서로 덮지 않는다.
  *
  * 에이전트는 앱이 닫혀도 계속 돈다. 그래서 상태는 기억해 두지 않고 작업의 폴더에서 다시 읽는다:
  * lead.json은 리드가 누구이고 어느 프로세스인지, lead.jsonl은 에이전트가 찍은 것 그대로다.
  * 무엇을 맡겼고 어느 프로젝트의 일인지는 work.json에 있다. 자주 바뀌는 lead.json과 나눠, 도는 중에 작업을 옮겨도 서로 덮지 않는다.
  *
- * 따로 고치기로 한 일은 저장소마다 worktree를 두고 거기서 한다 (core의 work-trees.ts). 원래 폴더에는 사용자가 누를 때 넣는다.
+ * 따로 고치기로 한 일은 저장소마다 worktree를 두고 거기서 한다 (@mshr/project의 work-trees.ts). 원래 폴더에는 사용자가 누를 때 넣는다.
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join, parse, sep } from "node:path";
-import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, physical, placesOf, processStart, readWork, removeWork, replaceFile, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/core";
+import { physical, processStart, replaceFile } from "@mshr/core";
+import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, placesOf, readWork, removeWork, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/project";
 import { AGENTS, type AgentName, type Entry, type Model } from "./agents.js";
 import { treesOf, type Trees } from "./folders.js";
 import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";

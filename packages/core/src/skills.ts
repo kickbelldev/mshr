@@ -1,15 +1,14 @@
 import { join } from "node:path";
 import type { ValidationError } from "./graph.js";
-import { projectOfGraph } from "./projects.js";
+import { upper } from "./upper.js";
 import { aboutOf, copySkill, digestOf, skillDigest, SKILL_FILE, skillText } from "./skill-files.js";
-import { findSkill } from "./skill-places.js";
 import type { Store } from "./store.js";
 import type { NodeSpec } from "./types.js";
 
 /**
  * 노드에 적힌 스킬을 그 작업에게 건네는 일.
  *
- * 스킬은 이름으로 적고, 이 컴퓨터의 어느 자리에 있든(skill-places.ts) 찾아서 내용 그대로의 사본을 그래프 폴더에 놓는다.
+ * 스킬은 이름으로 적고, 어디에 있는지는 위층에 물어(upper.ts) 내용 그대로의 사본을 그래프 폴더에 놓는다.
  * 클라이언트의 스킬 기능에 새로 등록하지 않는다. 등록하면 스킬이 스스로 허용 도구를 늘리거나 열릴 때 명령을 돌릴 수 있다.
  * 프롬프트에 이름, 설명, SKILL.md의 자리만 적으면 어느 클라이언트에서나 같고, 작업은 자기 권한 안에서만 따른다.
  */
@@ -27,7 +26,7 @@ export type SkillRef = [name: string, digest: string | null];
 
 /** 어느 그래프가 쓰는가. 폴더가 같아도 그래프가 속한 프로젝트에 따라 찾는 자리가 다르다. */
 export type SkillUser = Pick<Store, "root" | "graph">;
-const dirOf = ({ root, graph }: SkillUser, name: string) => findSkill(root, name, projectOfGraph(root, graph));
+const dirOf = (user: SkillUser, name: string) => upper.skillDir(user, name);
 
 /** 노드의 스킬과 지금 내용의 해시. */
 export const skillRefs = (user: SkillUser, node: NodeSpec): SkillRef[] =>

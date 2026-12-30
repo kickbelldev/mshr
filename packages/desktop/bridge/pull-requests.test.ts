@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { makeTrees, type Work } from "@mshr/core";
+import { makeTrees, type Work } from "@mshr/project";
 import { extend, propose, publish, pullsOf } from "./pull-requests.js";
 
 /** gh 대신: 부른 것을 gh.log에 남기고, PR의 번호와 상태는 파일로 정한다. */

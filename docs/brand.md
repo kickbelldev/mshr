@@ -4,7 +4,7 @@
 
 - **mshr**: musher(썰매꾼)에서 모음을 뺀 이름. 읽을 때는 "머셔".
 - **msh**: CLI 명령. 썰매꾼이 개 팀에게 외치는 "mush!"이기도 하다.
-- **@mshr**: npm 스코프. 패키지는 `@mshr/cli`, `@mshr/core`, `@mshr/ui`, `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `@mshr/term-<name>`.
+- **@mshr**: npm 스코프. 패키지는 `@mshr/cli`, `@mshr/core`, `@mshr/project`, `@mshr/ui`, `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `@mshr/term-<name>`.
 - 문장 안에서도 항상 소문자로 쓴다 (`mshr`, `msh`). 문장 첫머리여도 대문자로 바꾸지 않는다.
 
 ## 이야기
@@ -21,6 +21,7 @@
 | 한 줄 소개 | A task graph runtime for Claude Code, Codex, Cursor and other agents. | Claude Code, Codex, Cursor 같은 AI 에이전트가 쓰는 작업 그래프 런타임. |
 | `@mshr/cli` 설명 | msh: run multi-step agent work as a task graph. Parallel shell steps, content-hash caching, and short summaries back to the agent. | |
 | `@mshr/core` 설명 | Task graph engine behind msh: graph model, validation, patch operations, scheduler, content-hash cache, event log. | |
+| `@mshr/project` 설명 | The project layer of mshr: projects, works, worktrees and skills that outlive a single task graph. | |
 
 ## 로고
 

@@ -1,4 +1,4 @@
-import type { Project, Work } from "@mshr/core";
+import type { Project, Work } from "@mshr/project";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";

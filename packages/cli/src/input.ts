@@ -1,4 +1,5 @@
-import { missingWork, mshCommand, Store, workIdOf } from "@mshr/core";
+import { mshCommand, Store } from "@mshr/core";
+import { missingWork, workIdOf } from "@mshr/project";
 import { readFileSync } from "node:fs";
 import { isAbsolute, sep } from "node:path";
 

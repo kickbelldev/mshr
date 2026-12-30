@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { readMembersStrict } from "./session.js";
 import { deriveState } from "./state.js";
 import { STATE_DIR, Store } from "./store.js";
-import { listWorks, placesOf, workDir, workGraph } from "./works.js";
+import { upper } from "./upper.js";
 import {
   cleanRefPrefix,
   deleteRef,
@@ -233,7 +233,7 @@ function hasAnyStrict(dir: string, files: string[]): boolean {
 }
 
 /**
- * 이 프로젝트의 모든 그래프(기본, `.mshr/graphs/<이름>`, 같은 폴더에서 일하는 앱의 작업, store 포함)를 찾는다.
+ * 이 프로젝트의 모든 그래프(기본, `.mshr/graphs/<이름>`, 같은 폴더에서 일하는 .mshr/ 밖의 그래프, store 포함)를 찾는다.
  * 디렉터리나 상태 파일을 읽을 수 없으면 ENOENT만 없는 것으로 보고, 권한·I/O 오류는 그대로 던져 삭제를 막는다.
  */
 function projectStores(store: Store): Store[] {
@@ -241,8 +241,9 @@ function projectStores(store: Store): Store[] {
   if (hasAnyStrict(join(store.root, STATE_DIR), GRAPH_STATE_FILES)) {
     all.push(new Store(store.root, null));
   }
-  for (const work of listWorks()) {
-    if (placesOf(work)[0] === store.root && hasAnyStrict(workDir(work.id), GRAPH_STATE_FILES)) all.push(new Store(store.root, workGraph(work.id)));
+  for (const name of upper.graphsAt(store.root)) {
+    const other = new Store(store.root, name);
+    if (hasAnyStrict(other.dir, GRAPH_STATE_FILES)) all.push(other);
   }
   const graphsRoot = join(store.root, STATE_DIR, "graphs");
   let dirents;

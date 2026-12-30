@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runWorker } from "./engine.js";
 import { validateGraph } from "./graph.js";
 import { patchGraph } from "./patch.js";
+import { launchOf, PRESET_RUNNERS, resolveNodeRunner } from "./runners.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
@@ -576,3 +577,15 @@ describe("retries and overrides", () => {
   });
 });
 
+it("opens a graph folder outside the repository to the built-in runners, and leaves custom ones alone", () => {
+  const launch = (runner: string, away: boolean, skills?: string[]) => launchOf(resolveNodeRunner({ version: 1, nodes: {} }, { agent: "x", runner, ...(skills ? { skills } : {}) })!, away);
+  expect(launch("claude", false).command).toMatch(/^claude -p /);
+  expect(launch("claude", true).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p /);
+  // 스킬을 받는 작업도 앞 작업의 결과를 읽고 제 결과를 써야 한다.
+  expect(launch("claude", true, ["review"]).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p .*Read\(\/\$MSHR_SKILLS_DIR/);
+  // 로그인 셸이면 사용자가 전에 깐 msh가 먼저 잡힌다. 캐시 키가 되는 명령에는 넣지 않는다.
+  for (const away of [false, true]) expect(launch("codex", away).command).toMatch(/^codex exec -c allow_login_shell=false /);
+  expect(PRESET_RUNNERS.codex!.command).not.toContain("allow_login_shell");
+  expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
+  expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
+});

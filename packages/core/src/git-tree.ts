@@ -1,6 +1,6 @@
 /**
  * 사용자의 저장소를 건드리지 않고 지금 내용을 읽는다. 앱은 여러 저장소를 몇 초마다 읽으므로 기다리는 동안 다른 일을 할 수 있게 비동기다.
- * 저장소에 쓰는 일은 worktree.ts와 work-trees.ts에 있다.
+ * 저장소에 쓰는 일은 worktree.ts와 @mshr/project의 work-trees.ts에 있다.
  */
 import { execFile, type ExecFileOptions } from "node:child_process";
 import { copyFile, lstat, mkdtemp, rename, rm, stat, utimes } from "node:fs/promises";

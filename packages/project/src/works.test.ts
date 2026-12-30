@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PRESET_RUNNERS, launchOf, resolveNodeRunner } from "./runners.js";
-import { Store } from "./store.js";
+import { gcStore, Store } from "@mshr/core";
+import "./index.js";
 import { amendWork, listWorks, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf } from "./works.js";
 
 let dir: string;
@@ -77,15 +78,14 @@ it("shares the tree lock with the graphs of the project around its folder", () =
   expect(cli.root).toBe(repo);
 });
 
-it("opens the work's folder to the built-in runners, and leaves custom ones alone", () => {
-  const launch = (runner: string, away: boolean, skills?: string[]) => launchOf(resolveNodeRunner({ version: 1, nodes: {} }, { agent: "x", runner, ...(skills ? { skills } : {}) })!, away);
-  expect(launch("claude", false).command).toMatch(/^claude -p /);
-  expect(launch("claude", true).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p /);
-  // 스킬을 받는 작업도 앞 작업의 결과를 읽고 제 결과를 써야 한다.
-  expect(launch("claude", true, ["review"]).command).toMatch(/^claude --add-dir "\$MSHR_DIR" -p .*Read\(\/\$MSHR_SKILLS_DIR/);
-  // 로그인 셸이면 사용자가 전에 깐 msh가 먼저 잡힌다. 캐시 키가 되는 명령에는 넣지 않는다.
-  for (const away of [false, true]) expect(launch("codex", away).command).toMatch(/^codex exec -c allow_login_shell=false /);
-  expect(PRESET_RUNNERS.codex!.command).not.toContain("allow_login_shell");
-  expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
-  expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
+it("keeps gc from cleaning a shared folder while another work there cannot be read", () => {
+  const api = folder("api");
+  execFileSync("git", ["init", "-q"], { cwd: api });
+  const [a, b] = [work([api]), work([api])].map(({ id }) => {
+    vi.stubEnv("MSHR_GRAPH", workGraph(id));
+    return Store.init(api);
+  });
+  expect(() => gcStore(a!)).not.toThrow();
+  writeFileSync(join(b!.dir, "members.json"), "{");
+  expect(() => gcStore(a!)).toThrow();
 });

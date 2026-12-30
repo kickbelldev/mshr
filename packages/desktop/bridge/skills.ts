@@ -1,14 +1,12 @@
 /**
  * 스킬 화면. 원본은 공통 자리(.agents/skills)에 한 벌만 두고, 이 화면에서 어디에 무엇이 있는지 보고, 흩어진 것을 모으고, 새로 만든다.
- * 찾고 옮기는 규칙은 msh skills와 같은 core의 것이다(skill-places.ts, skill-moves.ts). 여기서는 화면에 보일 글로 바꾸고,
+ * 찾고 옮기는 규칙은 msh skills와 같은 @mshr/project의 것이다(skill-places.ts, skill-moves.ts). 여기서는 화면에 보일 글로 바꾸고,
  * 사용자가 본 그대로만 바뀌게 마지막으로 보인 것을 기억한다.
  */
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import {
-  checkDraft, discardDraft, gather, gatherPlan, listDrafts, listProjects, managedSkills, personalHome, physical, pickSkill, projectHome, projectPicks, projectRoot, repoHome, saveDraft, skillContents,
-  skillsIn, writeSkill, type PlaceName, type Project, type Skill, type SkillContents, type SkillHome,
-} from "@mshr/core";
+import { physical, projectRoot, skillContents, type SkillContents } from "@mshr/core";
+import { checkDraft, discardDraft, gather, gatherPlan, listDrafts, listProjects, managedSkills, personalHome, pickSkill, projectHome, projectPicks, repoHome, saveDraft, skillsIn, writeSkill, type PlaceName, type Project, type Skill, type SkillHome } from "@mshr/project";
 import { locale } from "../../ui/app/words.js";
 import { fromCore, say } from "./words.js";
 

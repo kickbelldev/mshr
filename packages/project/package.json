@@ -1,0 +1,47 @@
+{
+  "name": "@mshr/project",
+  "version": "0.1.2",
+  "description": "The project layer of mshr: projects, works, worktrees and skills that outlive a single task graph.",
+  "keywords": [
+    "mshr",
+    "ai-agent",
+    "task-graph",
+    "project"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kickbelldev/mshr.git",
+    "directory": "packages/project"
+  },
+  "dependencies": {
+    "@mshr/core": "workspace:*"
+  },
+  "homepage": "https://github.com/kickbelldev/mshr/tree/main/packages/project#readme",
+  "bugs": {
+    "url": "https://github.com/kickbelldev/mshr/issues"
+  },
+  "author": "kickbelldev",
+  "publishConfig": {
+    "access": "public"
+  }
+}

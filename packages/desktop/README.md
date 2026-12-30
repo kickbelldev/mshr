@@ -21,15 +21,15 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 - `src/` (Rust): 그리기, 스크롤과 배율, 글 입력만 한다. 무엇을 보일지는 정하지 않는다.
 - `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`lead.ts`)도 같은 파일이다.
   - `scene.ts`: 지도 한 장. `src/scene.rs`의 모양과 짝이고, `scene.fixture.json`을 양쪽 테스트가 함께 읽는다.
-  - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 작업을 합쳐 프로젝트마다 나눈다. 프로젝트와 작업을 읽고 쓰는 일은 `packages/core`의 `projects.ts`와 `works.ts`가 한다.
+  - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 작업을 합쳐 프로젝트마다 나눈다. 프로젝트와 작업을 읽고 쓰는 일은 `packages/project`의 `projects.ts`와 `works.ts`가 한다.
   - `notices.ts`: 알림. 목록이 정한 까닭(물음, 볼 계획, 끝남, 실패)이 새로 생긴 일만 고른다. 지금 보고 있는 일이면 앱이 띄우지 않는다.
-  - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/core`의 `work-trees.ts`가 한다. 리드의 기록은 `lead-file.ts`, 준비 명령은 `setup.ts`에 있다.
+  - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/project`의 `work-trees.ts`가 한다. 리드의 기록은 `lead-file.ts`, 준비 명령은 `setup.ts`에 있다.
   - `pull-requests.ts`: 고친 것을 GitHub의 풀 리퀘스트로 올리고 더한다. `openers.ts`: 고친 폴더를 열 앱을 찾고 연다.
   - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 도는 카드의 한 줄(`doingNow`)도 여기서 나온다.
   - `records.ts`: 태스크가 한 일을 어디서 읽을지 고른다. 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
   - `changes.ts`: 맡긴 일이 바꾼 파일. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `results.ts`: 결과 탭에 보이는 것. 바뀐 파일을 볼 차례로 놓고, 고른 글과 표와 그림을 화면에 그릴 모양(`src/scene.rs`의 `Page`)으로 읽는다. `results.fixture.json`을 양쪽 테스트가 함께 읽는다. 무엇이 글이고 코드인지는 `kinds.ts`가 정한다. Git 저장소가 아닌 폴더의 내용을 담아 두는 일은 `folders.ts`가 한다.
-  - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/core`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
+  - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/project`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
 - `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
 - `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
