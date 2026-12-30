@@ -43,7 +43,7 @@ function Written({ node, text, class: name = "" }: { node: MapNode; text: string
 }
 
 function Close({ onClose }: { onClose: () => void }) {
-  return <button class="mm-btn" onClick={onClose} aria-label={say("Close")}><Icon name="close" /></button>;
+  return <button class="mm-btn bare" onClick={onClose} aria-label={say("Close")}><Icon name="close" /></button>;
 }
 
 function Contents({ node: n, visibleNodes, data, paths, onClose, onSelect }: Props) {

@@ -1,5 +1,6 @@
 import type { MapData, MapMessage, MapNode, MapParty, MapSegment } from "@mshr/core";
 import type { MapReply } from "../src/contract.js";
+import { headlineOf } from "@mshr/core/headline";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { plainText } from "../src/markdown.js";
 import { providerOf } from "./providers.js";
@@ -146,6 +147,9 @@ export const oneLine = (text: string) => plainText(text).replace(/\s+/g, " ");
 
 /** 미리보기에 쓸 요약. 명령의 출력은 서식이 아니므로 그대로 둔다. */
 export const summaryLine = (n: MapNode) => n.summary && n.kind !== "run" ? oneLine(n.summary) : n.summary;
+
+/** 결과에서 한 줄. 명령은 종료 코드 말고 마지막에 찍은 말이다. */
+export const resultOf = (n: MapNode) => oneLine(headlineOf(n.kind, n.summary) ?? "") || undefined;
 
 export const kindLabel = (n: MapNode) => n.kind === "agent" ? say("Agent") : n.kind === "approval" ? say("Approval") : say("Task");
 

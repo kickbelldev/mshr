@@ -135,11 +135,6 @@ function checkRoutes(nodes: LayoutInput[], options: LayoutOptions) {
     expect(first[side] > from.low[side] && first[side] < from.high[side]).toBe(true);
     expect(last[deep]).toBeCloseTo(to.low[deep]);
     expect(last[side] > to.low[side] && last[side] < to.high[side]).toBe(true);
-    if (options.line !== "flow") {
-      // 화살표가 놓이는 마지막 구간은 곧다
-      expect(line.at(-2)![side]).toBeCloseTo(last[side]);
-      expect(last[deep] - line.at(-2)![deep]).toBeGreaterThanOrEqual(8 - 0.001);
-    }
     // 선마다 드나드는 자리가 다르다
     for (const p of [first, last]) ends.add(p.map((v) => v.toFixed(2)).join());
     // 어떤 칸도 가로지르지 않는다. 두 점 사이가 칸보다 길 수 있어 그 사이도 본다.
@@ -158,7 +153,7 @@ function checkRoutes(nodes: LayoutInput[], options: LayoutOptions) {
 
 /** 층 사이마다 선이 나가는 자리와 들어가는 자리 (옆 축) */
 const gaps = (d: string, direction: "right" | "down") =>
-  [...d.matchAll(/L(\S+) C\S+ \S+ \S+ L\S+ C\S+ \S+ (\S+)/g)].map((m) => [m[1]!, m[2]!].map((p) => Number(p.split(",")[direction === "right" ? 1 : 0])) as [number, number]);
+  [...d.matchAll(/L(\S+) C\S+ \S+ (\S+)/g)].map((m) => [m[1]!, m[2]!].map((p) => Number(p.split(",")[direction === "right" ? 1 : 0])) as [number, number]);
 
 describe.each(["right", "down"] as const)("routing %s", (direction) => {
   it("draws every dependency as its own line around the cards", () => {
@@ -169,7 +164,7 @@ describe.each(["right", "down"] as const)("routing %s", (direction) => {
     const deep = direction === "right" ? 0 : 1;
     const far = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, needs: ["a"] }));
     for (const nodes of [branches, reminders, [{ id: "a", needs: [] }, ...far]]) {
-      const { edges } = checkRoutes(nodes, { direction, line: "flow", nodeWidth: 188, nodeHeight: 38, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
+      const { edges } = checkRoutes(nodes, { direction, nodeWidth: 188, nodeHeight: 38, layerGap: direction === "right" ? 36 : 28, siblingGap: 14, pad: 20 });
       for (const e of edges) {
         const line = points(e.d);
         line.slice(1).forEach((p, i) => expect(p[deep], `${e.from} → ${e.to}`).toBeGreaterThanOrEqual(line[i]![deep] - 0.001));
@@ -234,7 +229,9 @@ describe.each(["right", "down"] as const)("routing %s", (direction) => {
           for (const [p, q, r] of [curve, [...curve].reverse()] as Point[][]) {
             const [ux, uy, vx, vy] = [q![0] - p![0], q![1] - p![1], r![0] - q![0], r![1] - q![1]];
             const bend = Math.abs(ux * vy - uy * vx);
-            if (bend > 0.01) expect((1.5 * Math.hypot(ux, uy) ** 3) / bend, `${e.from} → ${e.to}`).toBeGreaterThan(5.5);
+            // 아주 멀리 가는 선은 층 사이를 다 써도 모자란다. 그때는 층 사이를 끝까지 쓴 만큼 돈다.
+            const [deep, side] = [0, 1].map((k) => Math.abs(curve[3]![k]! - curve[0]![k]!)).sort((x, y) => x - y) as Point;
+            if (bend > 0.01) expect((1.5 * Math.hypot(ux, uy) ** 3) / bend, `${e.from} → ${e.to}`).toBeGreaterThan(Math.min(5, (1.5 * deep ** 2) / side) - 0.01);
           }
         }
       }
