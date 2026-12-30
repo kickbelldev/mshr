@@ -41,6 +41,9 @@ const FILES = 5000;
 /** 숨긴 것(.obsidian, .DS_Store)과, 앱이나 msh가 만들다 만 파일은 보이지 않는다. */
 const seen = (name: string) => !name.startsWith(".") && name !== "node_modules" && !/\.[0-9a-f-]{36}\.tmp$/.test(name);
 
+/** 목록에 나올 수 있는 자리인가. */
+export const isShown = (path: string): boolean => path.split("/").every(seen);
+
 /** 이름 순서대로. 링크는 따라가지 않는다: 에이전트가 만든 링크가 폴더 밖을 가리킬 수 있다. */
 export function filesIn(dir: string): ContextFile[] {
   const files: ContextFile[] = [];

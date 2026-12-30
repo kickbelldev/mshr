@@ -13,18 +13,16 @@ import { randomUUID } from "node:crypto";
 import { accessSync, appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join, parse, sep } from "node:path";
 import { physical, processStart, replaceFile } from "@mshr/core";
-import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, placesOf, readWork, removeWork, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/project";
+import { amendWork, applyTrees, branchTrees, briefOf, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, placesOf, readWork, removeWork, saveWork, setupOf, stateHome, workDir, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/project";
 import { AGENTS, type AgentName, type Entry, type Model } from "./agents.js";
+import { closeSpan, openSpan, projectOf } from "./context.js";
 import { treesOf, type Trees } from "./folders.js";
-import { baseAfter, eventsOf, isLoose, keepTrees, readLead, resultsOf, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
+import { baseAfter, eventsOf, isLoose, keepTrees, placeOfWork, readLead, resultsOf, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
 import { openersIn, openIn, type Opener } from "./openers.js";
 import { extend, propose, publish, type Proposal } from "./pull-requests.js";
 import { failureText, isPending, SETUP, setupLine, type Setup } from "./setup.js";
 import { locale, say } from "./words.js";
-
-/** 작업의 지도가 있는 자리. */
-export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work.graph ? { cwd: work.graph.root, graph: work.graph.name } : { cwd: placesOf(work)[0]!, graph: workGraph(work.id) });
 
 /** 따로 고친 것이 지금 어디에 있는가. copy: 아직 어디에도 넣지 않은 것이 있다. 따로 고치지 않거나 바뀐 것이 없으면 undefined. */
 export type Whereabouts = { at: "copy" | "folder" } | { at: "branch"; name: string };
@@ -389,13 +387,19 @@ export class Requests {
   async settle(id: string): Promise<void> {
     const resting = () => {
       const record = readLead(id);
-      return record?.base && !record.end && !this.running(record) ? record : undefined;
+      return record && ((record.base && !record.end) || (record.context && !record.context.end)) && !this.running(record) ? record : undefined;
     };
     const work = resting();
-    const end = work && await treesOf(id, placesOf(work), await this.env);
+    if (!work) return;
+    const env = await this.env;
+    const others = listWorks(WORKS_MAX).flatMap((other) => (other.id === id ? [] : readLead(other.id, other)?.context ?? []));
+    const [end, context] = await Promise.all([
+      work.base && !work.end ? treesOf(id, placesOf(work), env) : work.end,
+      work.context && !work.context.end ? closeSpan(id, work.context, others, env) : work.context,
+    ]);
     // 읽는 동안 다시 시작했을 수 있다.
-    const record = end && resting();
-    if (record) saveLead({ ...record, end });
+    const record = (end || context) && resting();
+    if (record) saveLead({ ...record, ...(end ? { end } : {}), ...(context ? { context } : {}) });
   }
 
   /** 따로 고친 것을 사용자의 폴더에 넣는다. 겹치는 곳이 있으면 아무것도 쓰지 않고 그 파일들을 알린다. */
@@ -587,7 +591,13 @@ export class Requests {
       // 그 사이 worktree가 바뀌었거나 사용자가 말을 더 했을 수 있다.
       record = readLead(record.id) ?? record;
       const { cwd, graph } = placeOfWork(record);
-      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)], record.model, record.web);
+      const project = projectOf(record);
+      const context = project && await openSpan(project, record.context, env);
+      // 처음 여는 대화이거나, 그새 다른 프로젝트로 옮긴 일이다.
+      if (project && context && (!resume || record.context?.project !== project.id)) prompt = `${prompt}\n\n## What this project shares\n\n${briefOf(project.name, context.dir).join("\n")}`;
+      record = { ...readLead(record.id) ?? record, context };
+      saveLead(record);
+      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1), ...(context ? [context.dir] : [])], record.model, record.web);
       const [program, given] = isPending(this.log(record).read().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {
         cwd,

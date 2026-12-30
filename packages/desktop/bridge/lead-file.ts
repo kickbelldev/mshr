@@ -2,8 +2,9 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { physical, replaceFile } from "@mshr/core";
-import { isInside, placesOf, readWork, saveWork, workDir, type Work, type WorkTree } from "@mshr/project";
+import { isInside, placesOf, readWork, saveWork, workDir, workGraph, type Work, type WorkTree } from "@mshr/project";
 import type { AgentName } from "./agents.js";
+import type { Span } from "./context.js";
 import type { Trees } from "./folders.js";
 
 export interface LeadFile {
@@ -22,6 +23,8 @@ export interface LeadFile {
   /** 맡길 때와, 일이 끝나 쉬고 있을 때의 폴더(placesOf)마다의 내용(folders.ts의 treesOf). 도는 동안에는 end가 없다. */
   base?: Trees;
   end?: Trees;
+  /** 프로젝트의 컨텍스트 폴더를 언제부터 언제까지 썼는가. */
+  context?: Span;
   /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */
   skills?: string[];
   /** 웹에서 찾아보아도 된다고 했다. */
@@ -37,6 +40,8 @@ const RESULTS = "results";
 export const resultsOf = (id: string): string => join(workDir(id), RESULTS);
 /** 폴더 없이 맡긴 일인가. */
 export const isLoose = ({ id, folders }: Pick<Work, "id" | "folders">): boolean => folders.length === 1 && basename(folders[0]!) === RESULTS && dirname(folders[0]!) === physical(workDir(id));
+/** 작업의 지도가 있는 자리. */
+export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work.graph ? { cwd: work.graph.root, graph: work.graph.name } : { cwd: placesOf(work)[0]!, graph: workGraph(work.id) });
 /** 그 작업의 리드가 찍은 것 그대로인 파일. */
 export const eventsOf = (id: string): string => join(workDir(id), "lead.jsonl");
 
@@ -49,8 +54,8 @@ export function readLead(id: string, work = readWork(id)): Record_ | undefined {
 }
 
 /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
-export function saveLead({ id, agent, model, session, process, later, review, joined, base, end, skills, web, makes }: Record_): void {
-  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, review, joined, skills, web, makes, base, end } satisfies LeadFile, null, 1) + "\n");
+export function saveLead({ id, agent, model, session, process, later, review, joined, base, end, context, skills, web, makes }: Record_): void {
+  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, review, joined, skills, web, makes, context, base, end } satisfies LeadFile, null, 1) + "\n");
 }
 
 /** 그 사이 작업을 다른 프로젝트로 옮겼을 수 있어 다시 읽고 적는다. */

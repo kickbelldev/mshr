@@ -27,7 +27,7 @@ setUpperLayer({
   },
 });
 
-export { addFiles, badName, briefOf, contextDir, filesIn, foldersIn, isNote, MEMORY, nameOf, openContext, placeIn, removeFile, RULES, searchContext, textIn, writeText, type ContextFile } from "./context.js";
+export { addFiles, badName, briefOf, contextDir, filesIn, foldersIn, isNote, isShown, MEMORY, nameOf, openContext, placeIn, removeFile, RULES, searchContext, textIn, writeText, type ContextFile } from "./context.js";
 export { backlinksOf, finder, linksIn, renameFile, targetsOf, type Backlink, type Link } from "./links.js";
 export { stateHome } from "./state-home.js";
 export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";

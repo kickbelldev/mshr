@@ -34,6 +34,9 @@ const pathOf = (place: string) => (place.startsWith("file:") ? fileURLToPath(pla
 const textOf = (content: unknown) => (Array.isArray(content) ? content.map((part: Json) => part.text ?? "").join("") : "");
 const commandOf = (command: string[]) => (command.length === 3 && command[1]!.startsWith("-") ? command[2]! : command.join(" "));
 
+/** 리드의 기록에는 셸까지 한 줄로 적혀 있다: bash -c '…' */
+const unwrapped = (command: string) => /^\S*sh -l?c (["'])([^]*)\1$/.exec(command)?.[2] ?? command;
+
 /** 고친 곳마다 전과 후. */
 function hunksOf(diff: string): [string, string][] {
   const hunks: [string[], string[]][] = [];
@@ -189,9 +192,15 @@ class Thread {
 export class CodexLead {
   private lines: Lines;
   private threads = new Map<string, Thread>();
+  private mine = new Set<string>();
 
   constructor(path: string, private home: string, private folders: Folders) {
     this.lines = new Lines(path);
+  }
+
+  /** 리드가 시작한 폴더 */
+  private get cwd(): string {
+    return this.folders[0]?.path ?? "/";
   }
 
   /** 그 태스크를 마지막으로 맡은 서브에이전트가 한 일. 누가 맡았는지, 그 기록이 어디 있는지 모르면 undefined. */
@@ -208,6 +217,12 @@ export class CodexLead {
     return new Map(tasks.map(({ id, turns }) => [id, new Set(turns.flatMap(({ wrote }) => [...wrote]))]));
   }
 
+  /** 리드가 직접 고친 파일. */
+  own(): ReadonlySet<string> {
+    this.read();
+    return this.mine;
+  }
+
   /** 그 태스크를 한 동안들을 시작한 순서로. */
   private turns(task: string) {
     return [...this.threads.values()].flatMap((thread) => thread.of(task)).sort((a, b) => order(a.since, b.since));
@@ -215,7 +230,9 @@ export class CodexLead {
 
   private read(): void {
     for (const line of this.lines.read()) {
-      const item = parsed(line)?.item;
+      const { type, item } = parsed(line) ?? {};
+      if (type === "item.completed" && item?.type === "file_change" && item.status !== "failed") for (const { path } of item.changes ?? []) this.mine.add(physical(resolve(this.cwd, path)));
+      if (type === "item.completed" && item?.type === "command_execution") for (const { at } of ranIn(unwrapped(item.command ?? ""), this.cwd, this.folders).writes ?? []) this.mine.add(at);
       if (item?.type !== "collab_tool_call" || item.tool !== "spawn_agent") continue;
       for (const id of (item.receiver_thread_ids ?? []) as string[]) {
         if (!this.threads.has(id)) this.threads.set(id, new Thread(this.home, id, taskIn(item.prompt), this.folders));

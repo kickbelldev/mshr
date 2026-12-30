@@ -6,24 +6,27 @@
  *   표준 입력: Command 한 줄에 하나. 표준 출력: Output 한 줄에 하나.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { follow, MapState } from "../../ui/app/bridge.js";
 import { base, type Controls, oneLine, phaseIn, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { physical, projectRoot, Store, type MapData } from "@mshr/core";
-import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, placesOf, projectsOf, removeProject, saveProject, saveWork, workDir, workGraph, workIdOf, type Project, type Taken, type Work } from "@mshr/project";
+import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, openContext, placeIn, placesOf, projectsOf, removeFile, removeProject, saveProject, saveWork, workDir, workGraph, workIdOf, type Project, type Taken, type Work } from "@mshr/project";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName, Model } from "./agents.js";
+import { handedOf, leftBy, swapFile, type Handed } from "./context.js";
 import { byTask, changesOf, saidOf, sheetOf, type Changes, type Compared, type Remark, type Shown, type Sheet } from "./changes.js";
 import { treesOf, type Trees } from "./folders.js";
-import { eventsOf, isLoose } from "./lead-file.js";
+import { kindOf } from "./kinds.js";
+import { eventsOf, isLoose, placeOfWork } from "./lead-file.js";
 import { Notices, type News } from "./notices.js";
 import { openFile, type Opener } from "./openers.js";
+import { drop, folderOf, foundIn, jot, noteOf, type Folder as ContextFolder, type Found, type Jot, type Jotted, type Note } from "./project-page.js";
 import type { Proposal } from "./pull-requests.js";
 import { Records, type Viewed } from "./records.js";
-import { loginEnv, placeOfWork, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
+import { loginEnv, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { pageOf, sortOut, type Page } from "./results.js";
 import { keepResults } from "./save.js";
 import { Skills, tilde, type Gathering, type Reading, type Shelf } from "./skills.js";
@@ -90,6 +93,23 @@ type Command =
   | { do: "keep"; to: string; all: boolean }
   /** 결과 파일을 늘 여는 앱에서 연다. */
   | { do: "view"; path: string }
+  /** 프로젝트의 컨텍스트 폴더를 보거나(id), 그만 본다(null). path: 처음부터 볼 파일. */
+  | { do: "context"; id: string | null; path: string | null }
+  /** 그 폴더의 파일 하나를 본다. 바뀌면 새로 보낸다. */
+  | { do: "note"; path: string }
+  /** 그 폴더에서 찾는다. */
+  | { do: "hunt"; text: string }
+  /** 노트를 쓰거나 고친다. 이름을 바꾸면 그리로 이어진 링크도 함께 바뀐다. */
+  | ({ do: "jot" } & Jot)
+  /** 파일이나 폴더를 베껴 넣는다. under: 넣을 폴더. 비었으면 맨 위. */
+  | { do: "drop"; files: string[]; under: string }
+  | { do: "toss"; path: string }
+  /** 그 폴더나 파일을 늘 여는 앱에서 연다. */
+  | { do: "outside"; path: string | null }
+  /** 보고 있는 일이 컨텍스트에서 바꾼 파일을 되돌리거나, 되돌린 것을 다시 넣는다. */
+  | { do: "swap"; path: string }
+  /** 보고 있는 일의 결과를 이 프로젝트의 컨텍스트에 넣는다. */
+  | { do: "share"; project: string; all: boolean }
   | { do: "refresh" }
   | { do: "language"; as: string }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
@@ -111,6 +131,13 @@ type Output =
   | { doing: Record<string, string> }
   | { sheet: Sheet }
   | { page: Page }
+  /** 보고 있는 일이 컨텍스트에서 바꾼 파일. 쉬고 있을 때만 있다. */
+  | { handed: Handed[] }
+  /** 보고 있는 프로젝트의 컨텍스트 폴더. */
+  | { folder: ContextFolder }
+  | { note: Note }
+  | { found: Found }
+  | { jotted: Jotted }
   | { proposal: Proposal & { key: string } }
   /** key가 비었으면 단추로 시킨 일이, proposal이면 풀 리퀘스트를 올리는 일이 끝난 것이다. */
   | { replied: { key: string; ok: boolean; closed: boolean; note: string } }
@@ -247,6 +274,46 @@ function tell() {
   if (now.doing !== told.doing) send({ doing });
   Object.assign(told, now);
 }
+/** 보고 있는 일이 컨텍스트에서 바꾼 파일을, 마지막으로 보낸 대로. */
+let handed = "[]";
+/** 쉬고 있는 일만 본다. 도는 동안의 것은 아직 넘겨받은 것이 아니다. */
+async function hand() {
+  const lead = leadHere();
+  const wrote = () => (map ? records.all(map.nodes, viewedOf(map)) : new Set<string>());
+  const files = lead?.context && over(lead) ? await handedOf(lead.context, wrote, await env).catch(() => []) : [];
+  if (lead?.id !== leadHere()?.id) return;
+  const now = JSON.stringify(files);
+  if (now !== handed) send({ handed: files });
+  handed = now;
+}
+
+/** 보고 있는 프로젝트 화면과, 마지막으로 보낸 대로. */
+let leafing: { id: string; dir: string; path: string | null; folder: string; note: string } | undefined;
+/** 앱 밖에서 고친 것도 보이게, 목록을 읽을 때마다 다시 읽는다. */
+async function leaf() {
+  const page = leafing;
+  if (!page) return;
+  const folder = folderOf(page.id, page.dir);
+  if (JSON.stringify(folder) !== page.folder) send({ folder });
+  page.folder = JSON.stringify(folder);
+  if (page.path === null) return;
+  const path = page.path;
+  const note = await noteOf(page.id, page.dir, path, async () => {
+    const given = await env;
+    for (const lead of leads.filter(({ context }) => context?.project === page.id && context.end).slice(0, 30)) if (await leftBy(lead.context!, path, given)) return titleOf(lead.title ?? runOf(runs, placeOfWork(lead))?.title ?? lead.text);
+    return null;
+  });
+  if (!note || leafing !== page || page.path !== path || JSON.stringify(note) === page.note) return;
+  page.note = JSON.stringify(note);
+  send({ note });
+}
+/** 컨텍스트 폴더를 고치고, 안 되면 까닭을 알린다. */
+function onContext(work: (dir: string) => unknown) {
+  const page = leafing;
+  if (!page) return;
+  void (async () => work(page.dir))().catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } })).then(leaf);
+}
+
 /** 이 절대 경로가 코드 탭에서는 무엇인가 */
 const codeOf = (at: string) => shown?.changes.files.find((file) => file.at === at)?.path;
 function viewedOf(map: MapData): Viewed {
@@ -261,6 +328,7 @@ function viewedOf(map: MapData): Viewed {
 const foldersOf = (lead: Lead): Folder[] => [
   ...labeled(lead.folders).map(({ label }, i, { length }) => ({ path: placesOf(lead)[i]!, label: length > 1 ? label : "" })),
   { path: workDir(lead.id), label: ".mshr" },
+  ...(lead.context ? [{ path: lead.context.dir, label: say("Context") }] : []),
 ];
 
 /** 태스크를 가리키는 말. 리드는 id로 찾고 사용자는 제목으로 안다. */
@@ -354,7 +422,8 @@ async function compare() {
   }
   share();
   tell();
-  if (!shown) return;
+  await hand();
+  if (turn !== comparing || !shown) return;
   void turnPage();
   const { changes, sources } = shown;
   const rest = changes.files.filter((file) => compares(file) && sheets.get(file.path) !== file.key && (!file.large || opened.has(file.path)));
@@ -376,6 +445,8 @@ function open(place: Place) {
     sheets.clear();
     opened.clear();
     send({ changes: null });
+    if (handed !== "[]") send({ handed: [] });
+    handed = "[]";
     [given, shared, seen, paged] = [null, "null", null, ""];
   }
   at = place;
@@ -505,6 +576,7 @@ async function list() {
     shelf,
   };
   post();
+  await leaf();
   // 오래전에 시작한 일은 끝나면서 접힌다. 접힌 일도 알린다.
   const news = notices.read(groupsOf({ ...board(), wide: new Set(["", ...projects.map(({ id }) => id)]) }));
   if (news.show.length || news.gone.length) send({ news });
@@ -591,6 +663,43 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     const file = given?.files.find((file) => file.path === path);
     if (file && file.kind !== "code") openFile(file.at, agentEnv).catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } }));
   },
+  context: ({ id, path }) => {
+    const project = projects.find((project) => project.id === id) ?? listProjects().find((project) => project.id === id);
+    leafing = project && { id: project.id, dir: openContext(project), path, folder: "", note: "" };
+    void leaf();
+  },
+  note: ({ path }) => { if (leafing) Object.assign(leafing, { path, note: "" }); void leaf(); },
+  hunt: ({ text }) => { if (leafing) send({ found: foundIn(leafing.dir, text) }); },
+  jot: ({ do: _, ...note }) => onContext((dir) => {
+    let jotted: Jotted;
+    try {
+      jotted = jot(dir, note);
+    } catch (e) {
+      jotted = { ok: false, note: failure(e) };
+    }
+    if (jotted.ok && leafing) Object.assign(leafing, { path: jotted.path, note: "" });
+    send({ jotted });
+  }),
+  drop: ({ files, under }) => onContext((dir) => {
+    const path = drop(dir, files, under);
+    if (path && leafing) Object.assign(leafing, { path, note: "" });
+  }),
+  toss: ({ path }) => onContext((dir) => {
+    removeFile(dir, path);
+    if (leafing?.path === path) leafing.path = null;
+  }),
+  // 스크립트는 여는 것이 곧 실행일 수 있어, 들어 있는 폴더를 연다.
+  outside: ({ path }) => onContext(async (dir) => (path === null || kindOf(path, true) === "code" ? requests.open("folder", [path === null ? dir : dirname(placeIn(dir, path))]) : openFile(placeIn(dir, path), agentEnv))),
+  swap: ({ path }) => {
+    const span = leadHere()?.context;
+    if (span) void env.then((given) => swapFile(span, path, given)).catch((e: unknown) => send({ replied: { key: "", ok: false, closed: false, note: failure(e) } })).then(hand).then(leaf);
+  },
+  share: ({ project: id, all }) => {
+    const [lead, to] = [leadHere(), projects.find((project) => project.id === id)];
+    if (!lead || !given || !to) return;
+    const answer = (ok: boolean, note: string) => send({ replied: { key: "", ok, closed: false, note } });
+    keepResults(titleHere(lead), given.files, openContext(to), all).then(() => answer(true, say("Added to {project}.", { project: to.name })), (e: unknown) => answer(false, failure(e))).then(leaf);
+  },
   read: ({ key }) => {
     try {
       send({ reading: skills.open(key) });
@@ -608,7 +717,8 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   // 이미 보낸 것도 새 말로 다시 보낸다.
   language: ({ as }) => {
     speakIn(as);
-    [told.task, told.doing, listed, compared, paged] = ["", "", "", "", ""];
+    [told.task, told.doing, listed, compared, paged, handed] = ["", "", "", "", "", ""];
+    if (leafing) Object.assign(leafing, { note: "" });
     sheets.clear();
     paint();
     refresh();
