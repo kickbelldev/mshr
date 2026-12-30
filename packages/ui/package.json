@@ -1,6 +1,6 @@
 {
   "name": "@mshr/ui",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Run map screen for mshr: the task graph, timeline and node details as a self-contained HTML page and an MCP Apps view.",
   "keywords": [
     "mshr",
