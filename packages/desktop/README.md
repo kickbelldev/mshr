@@ -31,7 +31,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `results.ts`: 결과 탭에 보이는 것. 바뀐 파일을 볼 차례로 놓고, 고른 글과 표와 그림을 화면에 그릴 모양(`src/scene.rs`의 `Page`)으로 읽는다. `results.fixture.json`을 양쪽 테스트가 함께 읽는다. 무엇이 글이고 코드인지는 `kinds.ts`가 정한다. Git 저장소가 아닌 폴더의 내용을 담아 두는 일은 `folders.ts`가 한다. 폴더 없이 맡긴 일의 결과를 사용자가 고른 곳에 저장하는 일은 `save.ts`가 한다.
   - `context.ts`: 일이 도는 동안 컨텍스트에서 바뀐 파일. 어느 일이 바꿨는지 가리고, 하나씩 되돌린다. `project-page.ts`: 프로젝트 화면. 컨텍스트의 파일과 노트의 링크를 읽고 고친다. `context.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `settings.ts`: 앱의 설정. 전역과 프로젝트의 폴더를 `packages/settings`에 넘겨 읽고 쓴다. `settings.fixture.json`을 양쪽 테스트가 함께 읽는다.
-  - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/project`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
+  - `skills.ts`: 스킬. 설정 화면에 보일 것과 프로젝트마다 보일 것을 가린다. `skills.fixture.json`을 양쪽 테스트가 함께 읽는다. 스킬을 찾고 모으고 고치고 저장하는 일은 `packages/project`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
 - `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
 - `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
@@ -195,24 +195,30 @@ works/<id>/
 
 ## 스킬
 
-왼쪽 아래 Skills에서 이 컴퓨터의 스킬을 프로젝트, 저장소, 개인, 플러그인으로 나눠 본다. 에이전트 하나의 폴더에만 있는 것은 맨 위에 모아 두고, 무엇을 옮길지 보인 뒤 사용자가 누르면 `.agents/skills`로 모은다. 다른 자리의 스킬을 프로젝트에 넣을 수도 있다.
+스킬은 쓰이는 곳에서 본다.
 
-새 스킬은 직접 쓰거나 에이전트에게 시킨다. 에이전트가 쓴 것은 사용자가 읽고 Save를 눌러야 쓰인다.
+- **전역 스킬**은 왼쪽 아래의 **Settings**에 있다. 개인 폴더와 플러그인의 것이고, 어느 프로젝트에서 일하든 에이전트가 필요하면 스스로 쓴다. 에이전트 하나만 쓰는 것은 그렇게 묶어 보이고, 무엇을 옮길지 보인 뒤 사용자가 누르면 `.agents/skills`로 모아 모두 쓰게 한다.
+- **프로젝트의 스킬**은 프로젝트 화면의 컨텍스트 아래에 있다. 그 프로젝트만의 것과, 프로젝트의 폴더(`.agents/skills`)에 있는 것과, 전역에서 골라 온 것이다. 골라 온 것에는 지구본이 붙는다. 고르는 것은 그 프로젝트의 새 일마다 챙겨 달라는 뜻이고, 고르지 않은 전역 스킬도 그대로 쓸 수 있다.
 
-요청 창에는 고른 프로젝트의 스킬이 미리 골라져 있다. 고른 스킬은 기록에 남고 리드의 첫 말에 들어간다. 어느 작업에 줄지는 리드가 정해 그래프의 `skills`에 적는다. 받은 스킬은 작업의 상세에 보인다. 리드에게는 `MSHR_DESKTOP`을 주어, 사용자가 보지 않는 사이에 `msh skills`로 스킬을 저장하거나 옮기지 못하게 한다.
+새 스킬은 직접 쓰거나 에이전트에게 시킨다. 에이전트가 쓴 초안은 그 프로젝트의 화면에 "읽을 것"으로 보이고, 사용자가 읽고 Save를 눌러야 쓰인다. 초안은 숨은 글이 없게 파일 그대로 보인다.
+
+앱에서 고치고 지울 수 있는 것은 원본이 한 벌인 폴더뿐이다. 고칠 때는 언제 쓰는지와 안내만 바꾸고 머리의 다른 줄은 그대로 둔다. 지운 것은 `<상태 폴더>/skill-backups/`로 옮긴다. 읽은 뒤에 파일이 바뀌었으면 고치지도 지우지도 않는다.
+
+요청 창에는 프로젝트의 것과 골라 온 것이 미리 골라져 있다. 고른 스킬은 기록에 남고 리드의 첫 말에 들어간다. 어느 작업에 줄지는 리드가 정해 그래프의 `skills`에 적는다. 받은 스킬은 작업의 상세에 보인다. 리드에게는 `MSHR_DESKTOP`을 주어, 사용자가 보지 않는 사이에 `msh skills`로 스킬을 저장하거나 옮기지 못하게 한다.
 
 ## 설정
 
 설정이 무엇이고, 고르지 않으면 어떤 값이고, 어느 값이 이기는지는 `packages/settings` 한 곳이 정한다. 값은 두 곳에 있다: 모든 프로젝트의 기본값은 `<상태 폴더>/settings.json`, 한 프로젝트에서만 다르게 쓸 값은 `projects/<id>/settings.json`. 프로젝트에서 고르지 않은 것은 기본값을 따른다. 지금은 언어(`language`, 모든 프로젝트에 하나), 사본에서 고치기(`apart`), 계획 먼저 보기(`review`)가 있다.
 
+- 새 작업의 기본값은 왼쪽 아래 Settings에서 고르고, 프로젝트마다 다르게 할 것은 프로젝트 설정에서 기본값 따르기, 켬, 끔 가운데 고른다. 요청 창은 그 값으로 시작하고, 거기서 바꾼 것은 그 일에만 쓴다.
 - 앱은 합친 값(`now`)과 그 자리에서 고른 것(`chosen`)을 함께 받고(`bridge/settings.ts`), 스스로 합치지 않는다. 파일에는 다리만 쓴다. Rust에서는 `Desk::set`으로 부탁한다.
-- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/scene.rs`의 `Settings`에 한 줄을 적고 `npx vitest run packages/desktop/bridge/settings.test.ts -u`로 `settings.fixture.json`을 고쳐 쓴다.
+- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/scene.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/settings.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/settings.test.ts -u`로 `settings.fixture.json`을 고쳐 쓴다.
 - 설정이 아닌 것: 쓰던 글과 마지막에 고른 것(`desktop/drafts.json`), 프로젝트의 폴더와 준비 명령(`project.json`), 고른 스킬(`skills.json`).
 - 0.1.2까지 두 파일(`desktop/settings.json`, `desktop/drafts.json`)에 나뉘어 있던 값은 앱을 처음 켤 때 한 번 옮긴다.
 
 ## 언어
 
-화면은 영어, 한국어, 일본어, 중국어(간체와 번체), 스페인어, 프랑스어, 독일어, 브라질 포르투갈어로 나온다. 처음에는 컴퓨터의 언어를 따르고(이 가운데 없으면 영어), macOS 메뉴 막대의 View > Language(보기 > 언어)에서 바꾸면 열려 있는 창이 바로 바뀐다. Linux에는 메뉴가 없어 `LANG`을 따른다. 고른 언어는 [설정](#설정)에 남는다.
+화면은 영어, 한국어, 일본어, 중국어(간체와 번체), 스페인어, 프랑스어, 독일어, 브라질 포르투갈어로 나온다. 처음에는 컴퓨터의 언어를 따르고(이 가운데 없으면 영어), Settings(설정)의 Language나 macOS 메뉴 막대의 View > Language(보기 > 언어)에서 바꾸면 열려 있는 창이 바로 바뀐다. 고른 언어는 [설정](#설정)에 남는다.
 
 - 코드에는 영어 문장을 그대로 쓰고 감싼다: Rust는 `say!("Send")`, TypeScript는 `say("Send")`. 값은 `{이름}` 자리에 넣는다. 번역은 그 영어 문장을 열쇠로 해서 모든 언어 파일(`ko.json`, `ja.json` 등)에 적는다. 없으면 영어가 나온다. `packages/ui/app`에 있는 글은 Claude·Codex 안의 지도와 함께 쓰므로 `packages/ui/words/`에, 앱에만 있는 글은 이 폴더 `words/`의 `app`에 한 번만 적는다.
 - 값에 따라 달라지는 말은 피한다. 한국어는 값 뒤의 을/를이 달라지므로 "옮긴 프로젝트: {project}"처럼 적는다.

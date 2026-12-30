@@ -9305,8 +9305,9 @@ function copySkill(from, to, digest2) {
     rmSync(temp, { recursive: true, force: true });
   }
 }
+var HEAD = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 function frontmatter(text3) {
-  const head2 = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text3)?.[1];
+  const head2 = HEAD.exec(text3)?.[1];
   if (head2 === void 0)
     return {};
   try {
@@ -18237,7 +18238,7 @@ function renameFile(dir2, from, to) {
 }
 
 // packages/project/dist/skill-moves.js
-import { cpSync as cpSync2, existsSync as existsSync13, lstatSync as lstatSync7, mkdirSync as mkdirSync11, readdirSync as readdirSync10, readFileSync as readFileSync21, renameSync as renameSync5, rmSync as rmSync13, symlinkSync as symlinkSync2, writeFileSync as writeFileSync11 } from "node:fs";
+import { cpSync as cpSync2, existsSync as existsSync13, lstatSync as lstatSync7, mkdirSync as mkdirSync11, readdirSync as readdirSync10, readFileSync as readFileSync21, readlinkSync as readlinkSync3, renameSync as renameSync5, rmSync as rmSync13, symlinkSync as symlinkSync2, writeFileSync as writeFileSync11 } from "node:fs";
 import { basename as basename8, dirname as dirname11, join as join28, relative as relative6 } from "node:path";
 var backupDir = () => join28(stateHome(), "skill-backups", (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
 var Moves = class _Moves {
@@ -18266,6 +18267,11 @@ var Moves = class _Moves {
     mkdirSync11(dirname11(at2), { recursive: true });
     symlinkSync2(relative6(physical(dirname11(at2)), physical(target)), at2, "dir");
     this.undo.push(() => rmSync13(at2));
+  }
+  unlink(at2) {
+    const target = readlinkSync3(at2);
+    rmSync13(at2);
+    this.undo.push(() => symlinkSync2(target, at2, "dir"));
   }
   /** 다 되거나, 아무것도 바뀌지 않거나. */
   static all(work3) {

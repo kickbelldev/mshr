@@ -40,6 +40,7 @@ pub const MORE: &str = "M6 12h.01M12 12h.01M18 12h.01";
 pub const CHEVRON: &str = "m7 10 5 5 5-5";
 pub const FOLD_UP: &str = "m7 14 5-5 5 5";
 pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
+pub const BACK: &str = "m14 7-5 5 5 5";
 pub const NEXT: &str = "m10 7 5 5-5 5";
 pub const COPY: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
 pub const BOX: &str = "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8";
@@ -67,9 +68,11 @@ pub const REDO: &str = "m15 14 4.500-4.500L15 5M19 9.500h-9a5 5 0 0 0 0 10h3";
 pub const FILE: &str = "M6.500 3.500h7l4 4v13h-11zM13.500 3.500v4h4";
 pub const TRASH: &str = "M5 7h14M9.500 7V4h5v3M7 7l1 13h8l1-13";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
+pub const CHECKED: &str = "M4.5 4.5h15v15h-15zM8.500 12l2.500 2.500 4.500-5";
 pub const UP: &str = "M12 19V5M6 11l6-6 6 6";
 pub const STOP: &str = "M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z";
 pub const BOOK: &str = "M12 6.5C10.3 5.2 7.8 4.5 4 4.5v13c3.8 0 6.3.7 8 2 1.7-1.3 4.2-2 8-2v-13c-3.8 0-6.3.7-8 2zM12 6.5v13";
+pub const GLOBE: &str = "M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM3.500 12h17M12 3.500c2.300 2.400 3.400 5.200 3.400 8.500s-1.100 6.100-3.400 8.500c-2.300-2.400-3.400-5.200-3.400-8.500s1.100-6.100 3.400-8.500z";
 pub const TALK: &str = "M5.6 4.5h12.8c1.3 0 2.3 1 2.3 2.3v7.4c0 1.3-1 2.3-2.3 2.3H11l-4.5 3.8v-3.8h-.9c-1.3 0-2.3-1-2.3-2.3V6.8c0-1.3 1-2.3 2.3-2.3z";
 
 /// 실행하는 쪽의 로고. 같은 그림을 매번 다시 풀지 않게 한 번 만든 것을 둔다.
@@ -223,6 +226,33 @@ pub fn primary(id: impl Into<ElementId>, ready: bool, theme: &Theme) -> Stateful
     } else {
         button.cursor_default().border_color(gpui::transparent_black()).bg(mix(theme.ink, 0.08, theme.panel)).text_color(theme.faint)
     }
+}
+
+/// 넓은 판의 윗줄: 무엇을 보는지와 그 옆의 한마디. 단추는 뒤에 붙인다. mark: 한마디 앞의 그림.
+pub fn pane_head(name: impl Into<SharedString>, mark: Option<&str>, about: impl Into<SharedString>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .h(px(46.))
+        .pl(px(20.))
+        .pr(px(10.))
+        .border_b_1()
+        .border_color(theme.line)
+        .child(div().min_w_0().max_w(px(280.)).flex_none().truncate().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child(name.into()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.5))
+                .text_color(theme.faint)
+                .children(mark.map(|path| icon(path, 14., 1.8, theme.faint)))
+                .child(div().min_w_0().truncate().child(about.into())),
+        )
 }
 
 /// 켜고 끄는 네모.

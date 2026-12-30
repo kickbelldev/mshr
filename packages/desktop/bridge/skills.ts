@@ -8,6 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { bodyOf, physical, projectRoot, skillContents, type SkillContents } from "@mshr/core";
 import { amendSkill, checkDraft, discardDraft, editable, gather, gatherPlan, listDrafts, listProjects, managedSkills, personalHome, pickSkill, projectHome, projectPicks, removeSkill, repoHome, saveDraft, skillsIn, writeSkill, type PlaceName, type Project, type Skill, type SkillHome } from "@mshr/project";
 import { locale } from "../../ui/app/words.js";
+import type { AgentName } from "./agents.js";
 import { blocksOf, type Block } from "./blocks.js";
 import { fromCore, say } from "./words.js";
 
@@ -21,6 +22,8 @@ interface Row {
   note: string;
   /** 설정 화면에서 함께 묶일 것의 제목. */
   group: string;
+  /** 이 앱만 쓰는 것이면 그 앱. */
+  app: AgentName | null;
   /** 이 프로젝트들의 화면에 보인다: 그 프로젝트의 것이거나, 그 프로젝트의 폴더에 있는 것. 비어 있으면 설정 화면에 보인다. */
   at: string[];
   /** 이 스킬을 골라 둔 프로젝트. 그 프로젝트의 새 일마다 챙겨 준다. */
@@ -77,6 +80,12 @@ function groupOf({ state, places }: Skill): string {
   return apps.length > 1 ? say("{apps} each have a copy", { apps: both(apps) }) : say("Only {app}", { app: apps[0]! });
 }
 
+/** 한 앱의 자리에만 있으면 그 앱. */
+const appOnly = ({ state, places }: Skill): AgentName | null => {
+  const own = places.filter((p) => p.kind === "own");
+  return state === "scattered" && own.length === 1 && own[0]!.place !== "shared" ? (own[0]!.place === "codex" ? "codex" : "claude") : null;
+};
+
 const SEP = "\0";
 const keyOf = (home: string, name: string) => `${home}${SEP}${name}`;
 const DRAFT = "draft:";
@@ -104,7 +113,7 @@ export class Skills {
       this.found.set(key, skill);
       const around = at.root ? having.get(at.root)! : at.project ? [at.project] : [];
       return {
-        key, name: skill.name, about: skill.description, group, own: !!at.project,
+        key, name: skill.name, about: skill.description, group, app: appOnly(skill), own: !!at.project,
         note: skill.state === "linked" ? say("A link to another folder") : at.root ? say("From the {folder} folder", { folder: basename(at.root) }) : "",
         at: around.map((p) => p.id), picked: at.project ? [] : picks.filter(({ names }) => names.has(skill.name)).map(({ id }) => id),
         only: at.root ? [at.root, ...around.flatMap((p) => p.folders)] : at.project ? at.project.folders : null,

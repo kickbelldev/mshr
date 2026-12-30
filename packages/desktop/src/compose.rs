@@ -122,7 +122,7 @@ impl Desk {
         self.composer.teaching = teaching;
         self.composer.input.update(cx, |input, _| input.set_hint(if teaching { SKILL_HINT } else { WORK_HINT }));
         self.editor = None;
-        self.shelf.open = false;
+        self.settings.open = false;
         self.composer.open = true;
         self.composer.input.focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -230,8 +230,9 @@ impl Desk {
 
     /// 이 일에 쓸 수 있는 스킬. 어느 폴더에서 시작하는지에 달렸다.
     fn usable<'a>(&self, works: &'a Works) -> Vec<&'a Skill> {
-        let folder = self.project(works).and_then(|project| self.used(project).first().map(|folder| folder.path.clone()));
-        works.shelf.usable(folder.as_ref())
+        let project = self.project(works);
+        let folder = project.and_then(|project| self.used(project).first().map(|folder| &folder.path));
+        works.shelf.usable(project.map(|project| &project.id), folder)
     }
 
     /// 쓸 수 있는 것만. 고른 뒤에 지우거나 프로젝트를 바꿨을 수 있다.
@@ -239,9 +240,17 @@ impl Desk {
         let project = self.project(&self.works).map(|project| &project.id);
         let on = |skill: &&Skill| match &self.composer.skills {
             Some(skills) => skills.contains(&skill.name),
-            None => project.is_some_and(|project| skill.projects.contains(project)),
+            None => skill.own || project.is_some_and(|project| skill.picked.contains(project)),
         };
         self.usable(&self.works).into_iter().filter(on).map(|skill| skill.name.clone()).collect()
+    }
+
+    /// 이 일의 프로젝트의 스킬을 본다. 폴더 없이 하는 일이면 전역 스킬을 본다.
+    fn see_skills(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.project(&self.works).map(|project| project.id.clone()) {
+            Some(project) => self.open_binder(project, None, window, cx),
+            None => self.open_settings(window, cx),
+        }
     }
 
     fn unfold_menu(&mut self, which: Choosing, cx: &mut Context<Self>) {
@@ -270,6 +279,7 @@ impl Desk {
         if started.ok {
             self.composer.skills = None;
             self.composer.web = None;
+            (self.composer.apart, self.composer.review) = (None, None);
             self.take_files(&REQUEST);
             self.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
             self.leave_binder();
@@ -346,7 +356,7 @@ impl Desk {
                     .when(!open(Choosing::Skills), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| {
                             if this.usable(&this.works).is_empty() {
-                                return this.open_shelf(window, cx);
+                                return this.see_skills(window, cx);
                             }
                             this.unfold_menu(Choosing::Skills, cx);
                         }))
@@ -402,13 +412,11 @@ impl Desk {
                     this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |this| {
                         let on = !this.apart();
                         this.composer.apart = Some(on);
-                        this.set(None, "apart", on);
                     }))
                 })
                 .child(option("review", self.review(), say!("Show me the plan before starting"), |this| {
                     let on = !this.review();
                     this.composer.review = Some(on);
-                    this.set(None, "review", on);
                 }))
                 .child(option("web", self.web(), say!("Let it look things up on the web"), |this| this.composer.web = Some(!this.web())))
             })
@@ -549,7 +557,7 @@ impl Desk {
         dropdown("skill-menu", theme)
             .w(px(360.))
             .on_mouse_down_out(Self::closing(cx))
-            .child(div().px(px(10.)).pt(px(5.)).pb(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(say!("The lead agent gives each one only to the steps it helps.")))
+            .child(div().px(px(10.)).pt(px(5.)).pb(px(6.)).text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(say!("The ones you check are always used. Agents may use the others too, where one helps.")))
             .child(div().id("skill-list").max_h(px(230.)).overflow_y_scroll().children(usable.iter().map(|skill| {
                 let name = skill.name.clone();
                 menu_item(SharedString::from(format!("skill/{name}")), theme)
@@ -566,9 +574,9 @@ impl Desk {
                     }))
             })))
             .child(menu_rule(theme))
-            .child(menu_item("more-skills", theme).child(say!("See all skills…")).on_click(cx.listener(|this, _, window, cx| {
+            .child(menu_item("more-skills", theme).child(say!("Manage skills…")).on_click(cx.listener(|this, _, window, cx| {
                 this.composer.choosing = None;
-                this.open_shelf(window, cx);
+                this.see_skills(window, cx);
             })))
     }
 }
