@@ -43,14 +43,15 @@ function cycleIn(graph: Map<string, string[]>): string[] | undefined {
   return undefined;
 }
 
-it.each(["core/src", "project/src", "desktop/bridge"])("has no modules that import each other in %s", (folder) => {
+it.each(["core/src", "project/src", "settings/src", "desktop/bridge"])("has no modules that import each other in %s", (folder) => {
   expect(cycleIn(importsIn(folder))?.join(" -> ")).toBeUndefined();
 });
 
-it("keeps the graph core unaware of projects, and the project layer unaware of the app", () => {
+it("keeps the graph core unaware of projects, and the project and settings layers unaware of each other and the app", () => {
   const packagesOf = (folder: string) => [...new Set([...importsIn(folder).values()].flat().filter((name) => name.startsWith("@mshr/") || name.startsWith("../..")))].map((name) => basename(name));
   expect(packagesOf("core/src")).toEqual([]);
   expect(packagesOf("project/src")).toEqual(["core"]);
+  expect(packagesOf("settings/src")).toEqual(["core"]);
 });
 
 it("finds a cycle through several modules, and none in a diamond", () => {

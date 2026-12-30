@@ -1,4 +1,4 @@
-//! 앱이 쓰는 말. 컴퓨터의 언어를 따르고, 메뉴(View > Language)에서 고르면 그것을 기억한다.
+//! 앱이 쓰는 말. 컴퓨터의 언어를 따르고, 메뉴(View > Language)에서 고르면 그것을 쓴다.
 //! 앱에만 있는 글은 words/에, 지도 화면과 함께 쓰는 글은 packages/ui/words에 말마다 한 파일씩 있고 다리(bridge/words.ts)도 같은 것을 읽는다.
 //! 열쇠가 영어 글 그대로라 번역이 없으면 영어로 보인다. 말을 더하는 법은 packages/desktop/README.md의 "언어"에 있다.
 //!
@@ -8,7 +8,6 @@
 use std::{
     collections::HashMap,
     fs,
-    path::PathBuf,
     sync::{
         OnceLock,
         atomic::{AtomicUsize, Ordering},
@@ -109,44 +108,35 @@ impl Serialize for Language {
     }
 }
 
-/// 앱의 설정. 고르지 않았으면 컴퓨터의 언어를 따른다.
-#[derive(Default, Deserialize, Serialize)]
-struct Settings {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    language: Option<String>,
-}
-
 #[derive(Deserialize)]
 struct Book {
     app: HashMap<String, String>,
 }
 
 static NOW: AtomicUsize = AtomicUsize::new(0);
+/// 고른 말의 자리에 1을 더한 것. 0이면 고르지 않아 컴퓨터를 따른다.
+static CHOSEN: AtomicUsize = AtomicUsize::new(0);
 
-fn settings_path() -> Option<PathBuf> {
-    crate::keep::place("settings.json")
-}
-
-/// 사용자가 고른 말. 고르지 않았거나 이 앱이 모르는 말이면 컴퓨터를 따른다.
-pub fn chosen() -> Option<Language> {
-    let text = fs::read_to_string(settings_path()?).ok()?;
+/// 설정에 적힌 말. 창을 띄우기 전에 알아야 해서 이것만 다리를 거치지 않고 읽는다. 쓰는 것은 다리(bridge/settings.ts)뿐이다.
+/// 고르지 않았거나 이 앱이 모르는 말이면 None이다. desktop/settings.json은 다리가 아직 옮기지 않은 0.1.2까지의 자리다.
+pub fn written() -> Option<Language> {
+    #[derive(Deserialize)]
+    struct Settings {
+        language: Option<String>,
+    }
+    let state = crate::keep::state()?;
+    let text = fs::read_to_string(state.join("settings.json")).or_else(|_| fs::read_to_string(state.join("desktop/settings.json"))).ok()?;
     Language::of_code(&serde_json::from_str::<Settings>(&text).ok()?.language?)
 }
 
-/// 고른 말을 기억하고 바로 쓴다.
-pub fn choose(language: Option<Language>) {
-    let write = || -> anyhow::Result<()> {
-        let path = settings_path().ok_or_else(|| anyhow::anyhow!("no home folder"))?;
-        fs::create_dir_all(path.parent().expect("desktop/"))?;
-        Ok(fs::write(path, serde_json::to_string(&Settings { language: language.map(|language| language.code().into()) })? + "\n")?)
-    };
-    if let Err(error) = write() {
-        eprintln!("mshr: could not save the language: {error}");
-    }
-    speak(language);
+/// 사용자가 고른 말.
+pub fn chosen() -> Option<Language> {
+    CHOSEN.load(Ordering::Relaxed).checked_sub(1).map(Language)
 }
 
+/// None이면 컴퓨터의 언어를 따른다.
 pub fn speak(language: Option<Language>) {
+    CHOSEN.store(language.map_or(0, |language| language.0 + 1), Ordering::Relaxed);
     let language = language.unwrap_or_else(|| Language::of_locale(&sys_locale::get_locale().unwrap_or_default()));
     NOW.store(language.0, Ordering::Relaxed);
 }

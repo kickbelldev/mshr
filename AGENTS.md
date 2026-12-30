@@ -4,6 +4,7 @@
 
 - 그래프의 실행·배정·편집·대기 규칙은 `packages/core/src`에서 바꾼다. `packages/cli/src`는 인자와 파일을 읽고 Core의 결과에 따라 워커를 띄우거나 터미널에 알린다. MCP, 지도 UI, 플러그인에서 같은 규칙을 다시 구현하지 않는다.
 - 여러 일에 걸쳐 남는 것(프로젝트, 앱에서 맡긴 작업과 그 worktree, 스킬의 자리)은 `packages/project/src`에서 바꾼다. 의존은 `@mshr/project` → `@mshr/core` 한 방향이다. 그래프 코어가 위층에 물어야 하는 것은 `core/upper.ts`에만 더한다. 일이 어느 프로젝트의 것인지는 `projects.ts`의 `projectFinder`로만 묻는다.
+- 사용자가 고르는 설정은 `packages/settings/src/settings.ts`의 표에만 더한다. 기본값, 파일, 전역과 프로젝트 가운데 이기는 값도 여기서만 정하고, 다른 곳에서 설정을 파일에 쓰거나 두 값을 합치지 않는다. 이 패키지는 프로젝트를 모르고 폴더만 받는다. 쓰던 글이나 마지막에 고른 것은 설정이 아니다.
 - 지도 화면은 `packages/ui`가 맡는다. 브라우저 코드는 `app/`, HTML에 싣는 함수와 화면 주소는 `src/page.ts`, MCP 서버와 주고받는 도구 이름과 결과 모양은 `src/contract.ts` 한 곳에 둔다. `packages/cli/src/mcp.ts`는 이것을 가져다 쓰고 따로 정의하지 않는다.
 - 데스크톱 앱은 `packages/desktop`이 맡는다. Rust(`src/`)는 그리기와 입력만 하고, 무엇을 보일지는 Node 쪽 `bridge/`가 `packages/ui/app`의 함수로 정한다. 배치·문구·상태 규칙을 Rust에 다시 쓰지 않는다. `bridge/scene.ts`의 모양을 바꾸면 `src/scene.rs`도 함께 바꾼다. 화면에 새 글을 넣을 때는 영어 문장을 `say`(Rust는 `say!`)로 감싸고 언어 파일마다 번역을 넣는다. `packages/ui/app`의 글은 `packages/ui/words/`, 앱에만 있는 글은 `packages/desktop/words/`에 둔다.
 - 두 모듈이 서로 부르게 만들지 않는다(`core/src/modules.test.ts`가 확인한다). 필요해지면 양쪽이 함께 쓰는 것을 맡을 모듈로 옮기고, 검사에 예외를 더하지 않는다.
