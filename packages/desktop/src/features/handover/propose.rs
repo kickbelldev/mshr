@@ -30,14 +30,14 @@ pub struct Proposing {
 impl Desk {
     /// 올릴 저장소와 브랜치를 알아보는 데 잠깐 걸린다.
     pub fn propose(&mut self, cx: &mut Context<Self>) {
-        self.unfolded = None;
-        self.applying = Some(word!("Checking GitHub…"));
+        self.handover.unfolded = None;
+        self.handover.applying = Some(word!("Checking GitHub…"));
         self.send(Command::Propose);
         cx.notify();
     }
 
     pub fn proposed(&mut self, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) {
-        self.applying = None;
+        self.handover.applying = None;
         let Proposal { key, about, title, body, notes } = proposal;
         // 그새 다른 일로 옮겨 갔다.
         if self.request().is_none_or(|request| request.key != key) {
@@ -50,22 +50,22 @@ impl Desk {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
         title_input.focus_handle(cx).focus(window, cx);
-        self.proposing = Some(Proposing { key, about, notes, title: title_input, body: body_input, draft: false, sending: false, error: None });
+        self.handover.proposing = Some(Proposing { key, about, notes, title: title_input, body: body_input, draft: false, sending: false, error: None });
         cx.notify();
     }
 
     /// 올리는 중에는 닫지 않는다. 닫았으면 참.
     pub fn leave_proposal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let left = self.proposing.take_if(|proposing| !proposing.sending).is_some();
+        let left = self.handover.proposing.take_if(|proposing| !proposing.sending).is_some();
         if left {
             self.focus.focus(window, cx);
             cx.notify();
         }
-        left || self.proposing.is_some()
+        left || self.handover.proposing.is_some()
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
-        let Some(proposing) = self.proposing.as_mut().filter(|proposing| !proposing.sending) else { return };
+        let Some(proposing) = self.handover.proposing.as_mut().filter(|proposing| !proposing.sending) else { return };
         let title = proposing.title.read(cx).text().trim().to_string();
         if title.is_empty() {
             return;
@@ -79,14 +79,14 @@ impl Desk {
 
     /// 올렸으면 창을 닫고, 못 올렸으면 까닭을 창에 적는다. 창에 적었으면 참.
     pub fn published(&mut self, replied: &Replied) -> bool {
-        match &mut self.proposing {
+        match &mut self.handover.proposing {
             Some(proposing) if !replied.ok => {
                 proposing.sending = false;
                 proposing.error = Some(replied.note.clone());
                 true
             }
             _ => {
-                self.proposing = None;
+                self.handover.proposing = None;
                 false
             }
         }
@@ -106,7 +106,7 @@ impl Desk {
             .child(check(proposing.draft, theme))
             .child(say!("As a draft"))
             .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(proposing) = &mut this.proposing {
+                if let Some(proposing) = &mut this.handover.proposing {
                     proposing.draft = !proposing.draft;
                 }
                 cx.notify();

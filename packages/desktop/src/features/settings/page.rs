@@ -1,21 +1,22 @@
-//! 설정 화면: 어느 프로젝트에서나 쓰는 것. 전역 스킬, 새 작업의 기본값, 이 앱의 언어. 스킬 하나를 읽고 고치는 판은 skills.rs에 있다.
-//! 값과 어느 값이 이기는지는 @mshr/settings가 맡는다. 새 작업의 설정은 FLAGS에 한 줄을 더하면 여기와 프로젝트 설정(project.rs)에 함께 보인다.
+//! 설정 화면: 어느 프로젝트에서나 쓰는 것. 전역 스킬, 새 작업의 기본값, 이 앱의 언어. 스킬 하나를 읽고 고치는 판은 skills 기능에 있다.
+//! 값과 어느 값이 이기는지는 @mshr/settings가 맡는다. 새 작업의 설정은 FLAGS에 한 줄을 더하면 여기와 프로젝트 설정(projects 기능)에 함께 보인다.
 
-use gpui::{AnyElement, Context, Div, Entity, Focusable, FontWeight, SharedString, Stateful, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     app::Desk,
     features::{
-        settings::wire::Settings,
-        skills::{bench::{list, scrolled, small, Then}, wire::{Loose, Skill}},
+        settings::{State, wire::Settings},
+        skills::{Then, wire::{Loose, Skill}},
     },
     lib::{
         input::Input,
-        parts::{check, chip, icon, logo, pane_head, plain, primary, BOOK, CHECK, CHECKED, CLOSE, GLOBE, Hint, SEARCH, TOP},
+        parts::{BOOK, CHECK, CHECKED, CLOSE, GLOBE, SEARCH, TOP, Hint, check, chip, icon, list, logo, pane_head, plain, primary, scrolled, small},
         theme::Theme,
         wire::Tone,
         words::{self, Language},
     },
+    screen::Screen,
     titlebar,
     wire::Works,
 };
@@ -44,25 +45,23 @@ pub const FLAGS: [Flag; 3] = [
 ];
 
 #[derive(Clone, Copy, Default, PartialEq)]
-enum Section {
+pub(super) enum Section {
     #[default]
     Skills,
     Work,
     Language,
 }
 
-#[derive(Default)]
-pub struct SettingsPage {
-    pub open: bool,
-    section: Section,
-    find: Option<(Entity<Input>, Subscription)>,
-}
-
 impl Desk {
+    pub fn in_settings(&self) -> bool {
+        self.screens.now() == Screen::Settings
+    }
+
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor = None;
-        self.menu = None;
-        self.settings = SettingsPage { open: true, ..SettingsPage::default() };
+        self.board.close_menu();
+        self.close_editor();
+        self.screens.show(Screen::Settings);
+        self.settings = State::default();
         self.bench_mut().close();
         self.unpick(cx);
         self.focus.focus(window, cx);
@@ -71,11 +70,12 @@ impl Desk {
 
     /// 요청을 쓰다가 왔으면 그리로 돌아간다. 쓰던 스킬은 남는다.
     pub fn leave_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.settings.open {
+        if !self.in_settings() {
             return;
         }
         self.bench_mut().close();
-        self.settings = SettingsPage::default();
+        self.screens.leave(Screen::Settings);
+        self.settings = State::default();
         if self.composing() { self.compose_again(window, cx) } else { self.focus.focus(window, cx) }
         cx.notify();
     }
@@ -95,7 +95,7 @@ impl Desk {
     pub fn settings_page(&self, works: &Works, width: f32, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let count = works.shelf.global().count().to_string();
         let language = words::chosen().map_or(say!("Same as This Computer"), Language::name);
-        let waiting = waiting(works);
+        let waiting = works.shelf.waiting();
         let aside: AnyElement = match waiting {
             0 => div().text_color(theme.faint).child(count).into_any_element(),
             n => div().text_color(theme.tone_text(Tone::User)).child(say!("{n} to read", n = n)).into_any_element(),
@@ -337,9 +337,4 @@ fn choices<T: Copy + PartialEq + 'static>(id: &'static str, all: impl IntoIterat
             .when(on, |this| this.child(icon(CHECK, 15., 2.4, theme.ink)))
             .on_click(cx.listener(move |this, _, _, cx| choose(this, value, cx)))
     }))
-}
-
-/// 설정 화면에서 읽을 초안의 수.
-pub fn waiting(works: &Works) -> usize {
-    works.shelf.drafts.iter().filter(|draft| draft.at.is_empty()).count()
 }

@@ -10,7 +10,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::{parts::u, pick::{word_at, Laid}, theme::Theme, undo::{Change, Edit, History}};
+use super::{parts::u, pick::{Laid, word_at}, theme::Theme, undo::{Change, Edit, History}};
 
 actions!(reply, [SelectAll, Paste, Cut, Copy, Undo, Redo, Newline, Submit]);
 

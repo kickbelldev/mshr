@@ -133,7 +133,7 @@ describe("sceneOf", () => {
   });
 
   it("writes what the app reads", async () => {
-    // 표로 묶인 작업의 물음은 카드가 없어 아래쪽 칸으로 간다. src/scene.rs의 테스트가 이 파일을 읽는다.
+    // 표로 묶인 작업의 물음은 카드가 없어 아래쪽 칸으로 간다. src/features/map/wire.rs의 테스트가 이 파일을 읽는다.
     const channels = ["이메일", "푸시", "문자", "앱"].flatMap((name) => [
       node(`${name} 보내기`, name === "문자" ? "working" : "done", { needs: ["살피기"] }), node(`${name} 시험`, "pending", { kind: "run", text: "pnpm test", needs: [`${name} 보내기`] }),
     ]);

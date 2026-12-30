@@ -14,7 +14,7 @@ use crate::{
     lib::{
         home,
         input::{Input, Pasted},
-        parts::{icon, plain, CLIP, CLOSE, FILE, Hint},
+        parts::{CLIP, CLOSE, FILE, Hint, icon, plain},
         theme::Theme,
     },
 };
@@ -22,7 +22,7 @@ use crate::{
 /// 아직 보내지 않은 것.
 #[derive(Default)]
 pub struct Attached {
-    pub files: Vec<SharedString>,
+    files: Vec<SharedString>,
     /// 붙이지 못한 까닭
     refused: Option<SharedString>,
 }
@@ -33,20 +33,26 @@ impl From<Vec<SharedString>> for Attached {
     }
 }
 
+impl Attached {
+    pub fn files(&self) -> &[SharedString] {
+        &self.files
+    }
+}
+
 const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
 
 impl Desk {
     pub fn unsent_files(&self, key: &str) -> &[SharedString] {
-        self.attached.get(key).map_or(&[], |attached| &attached.files)
+        self.talk.attached.get(key).map_or(&[], |attached| &attached.files)
     }
 
     pub fn take_files(&mut self, key: &str) -> Vec<SharedString> {
-        self.attached.remove(key).unwrap_or_default().files
+        self.talk.attached.remove(key).unwrap_or_default().files
     }
 
     /// 붙인 뒤에 사라진 파일은 떼고 알린다. 그런 것이 있었으면 참.
     pub fn lost_files(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let Some(attached) = self.attached.get_mut(key) else { return false };
+        let Some(attached) = self.talk.attached.get_mut(key) else { return false };
         let before = attached.files.len();
         attached.files.retain(|file| Path::new(file.as_ref()).is_file());
         let lost = attached.files.len() < before;
@@ -58,7 +64,7 @@ impl Desk {
     }
 
     fn attach(&mut self, key: &SharedString, files: Result<Vec<PathBuf>>, cx: &mut Context<Self>) {
-        let attached = self.attached.entry(key.clone()).or_default();
+        let attached = self.talk.attached.entry(key.clone()).or_default();
         attached.refused = None;
         match files {
             Ok(files) => {
@@ -108,7 +114,7 @@ impl Desk {
 
     /// 붙인 것들. 그림은 작게 보이고, 나머지는 이름으로 보인다.
     pub fn attached(&self, key: &SharedString, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
-        let attached = self.attached.get(key).filter(|attached| !attached.files.is_empty() || attached.refused.is_some())?;
+        let attached = self.talk.attached.get(key).filter(|attached| !attached.files.is_empty() || attached.refused.is_some())?;
         let files = attached.files.iter().enumerate().map(|(i, file)| {
             let path = Path::new(file.as_ref());
             let picture = path.extension().is_some_and(|kind| PICTURES.contains(&kind.to_string_lossy().to_lowercase().as_str()));
@@ -134,7 +140,7 @@ impl Desk {
                 .cursor_pointer()
                 .child(icon(CLOSE, 11., 3., theme.panel))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(attached) = this.attached.get_mut(&key) {
+                    if let Some(attached) = this.talk.attached.get_mut(&key) {
                         attached.files.retain(|file| *file != gone);
                         attached.refused = None;
                     }

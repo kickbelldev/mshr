@@ -7,17 +7,18 @@ use gpui::{Context, Entity, Focusable, FontWeight, SharedString, Window, deferre
 use crate::{
     app::Desk,
     features::{
-        projects::{editor::Next, wire::{Folder, Project}},
+        projects::{Next, wire::{Folder, Project}},
         settings::wire::Settings,
         skills::wire::Skill,
         talk::{attach::accept_pastes, wire::{Command, Model, Started}},
     },
-    keep::{Kept, REQUEST},
+    keep::{REQUEST, Kept},
     lib::{
         input::{Input, Submitted},
-        parts::{check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary, BOOK, BOX, CHECK, CHEVRON, PLUS, PROJECT},
+        parts::{BOOK, BOX, CHECK, CHEVRON, PLUS, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
         theme::Theme,
     },
+    screen::Screen,
     wire::Works,
 };
 
@@ -46,8 +47,6 @@ enum Choosing {
 }
 
 pub struct Composer {
-    /// 요청 화면을 보고 있는가. 쓰던 글은 닫아도 남는다.
-    pub open: bool,
     input: Entity<Input>,
     /// 고른 프로젝트의 id나 LOOSE
     project: Option<SharedString>,
@@ -81,7 +80,7 @@ impl Composer {
             input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
         }
         let Kept { project, agent, models, teaching, .. } = kept.clone();
-        Self { open: false, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, sending: false, error: None }
+        Self { input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, sending: false, error: None }
     }
 
     pub fn input(&self) -> &Entity<Input> {
@@ -96,7 +95,7 @@ impl Composer {
 
 impl Desk {
     pub fn composing(&self) -> bool {
-        self.composer.open
+        self.screens.holds(Screen::Compose)
     }
 
     pub fn compose_in(&mut self, project: SharedString, window: &mut Window, cx: &mut Context<Self>) {
@@ -106,7 +105,7 @@ impl Desk {
 
     /// 할 말을 대신 적어 둔다. 쓰던 글이 있으면 그 뒤에 붙인다.
     pub fn suggest(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.input.update(cx, |input, cx| {
+        self.talk.composer.input.update(cx, |input, cx| {
             let was = input.text().trim_end().to_string();
             if !was.contains(text) {
                 input.rewrite(&if was.is_empty() { text.to_string() } else { format!("{was}\n\n{text}") }, window, cx);
@@ -120,34 +119,33 @@ impl Desk {
 
     /// 쓰던 요청으로 돌아간다.
     pub fn compose_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ask_for(self.composer.teaching, window, cx);
+        self.ask_for(self.talk.composer.teaching, window, cx);
     }
 
     /// teaching: 새 스킬을 써 달라고 한다.
     pub fn ask_for(&mut self, teaching: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.teaching = teaching;
-        self.composer.input.update(cx, |input, _| input.set_hint(if teaching { SKILL_HINT } else { WORK_HINT }));
-        self.editor = None;
-        self.settings.open = false;
-        self.composer.open = true;
-        self.composer.input.focus_handle(cx).focus(window, cx);
+        self.talk.composer.teaching = teaching;
+        self.talk.composer.input.update(cx, |input, _| input.set_hint(if teaching { SKILL_HINT } else { WORK_HINT }));
+        self.close_editor();
+        self.screens.show(Screen::Compose);
+        self.talk.composer.input.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
     pub fn leave_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.open = false;
-        self.composer.choosing = None;
+        self.screens.leave(Screen::Compose);
+        self.talk.composer.choosing = None;
         self.focus.focus(window, cx);
         cx.notify();
     }
 
     /// 고르지 않았거나 고른 것이 지워졌으면, 마지막으로 일을 맡긴 프로젝트. 스킬은 폴더를 읽고 쓰므로 폴더 없이는 맡기지 않는다.
     fn place<'a>(&self, works: &'a Works) -> Where<'a> {
-        if self.composer.project == Some(LOOSE) && !self.composer.teaching {
+        if self.talk.composer.project == Some(LOOSE) && !self.talk.composer.teaching {
             return Where::Loose;
         }
         let find = |id: &Option<SharedString>| works.projects.iter().find(|project| Some(&project.id) == id.as_ref());
-        find(&self.composer.project).or_else(|| find(&works.first)).map_or(Where::Unset, Where::Project)
+        find(&self.talk.composer.project).or_else(|| find(&works.first)).map_or(Where::Unset, Where::Project)
     }
 
     fn project<'a>(&self, works: &'a Works) -> Option<&'a Project> {
@@ -159,7 +157,7 @@ impl Desk {
 
     /// 폴더 없이 하는 일인가. 프로젝트에 폴더가 없거나 이번에는 모두 뺐어도 그렇다.
     fn loose(&self, works: &Works) -> bool {
-        !self.composer.teaching
+        !self.talk.composer.teaching
             && match self.place(works) {
                 Where::Loose => true,
                 Where::Project(project) => self.used(project).is_empty(),
@@ -168,7 +166,7 @@ impl Desk {
     }
 
     fn web(&self) -> bool {
-        !self.composer.teaching && self.composer.web.unwrap_or(self.loose(&self.works))
+        !self.talk.composer.teaching && self.talk.composer.web.unwrap_or(self.loose(&self.works))
     }
 
     /// 이 프로젝트에 일을 맡길 때의 설정.
@@ -177,47 +175,47 @@ impl Desk {
     }
 
     fn apart(&self) -> bool {
-        self.composer.apart.unwrap_or(self.settings().apart)
+        self.talk.composer.apart.unwrap_or(self.settings().apart)
     }
 
     fn review(&self) -> bool {
-        self.composer.review.unwrap_or(self.settings().review)
+        self.talk.composer.review.unwrap_or(self.settings().review)
     }
 
     /// 이번 일에 쓸 폴더.
     fn used<'a>(&self, project: &'a Project) -> Vec<&'a Folder> {
-        project.folders.iter().filter(|folder| !self.composer.without.contains(&folder.path)).collect()
+        project.folders.iter().filter(|folder| !self.talk.composer.without.contains(&folder.path)).collect()
     }
 
     /// 고르지 않았으면 쓸 수 있는 첫 에이전트.
     pub fn agent(&self) -> Option<SharedString> {
         let ready = |name: &SharedString| self.works.agents.iter().any(|agent| agent.ready && agent.name == *name);
-        self.composer.agent.clone().filter(ready).or_else(|| self.works.agents.iter().find(|agent| agent.ready).map(|agent| agent.name.clone()))
+        self.talk.composer.agent.clone().filter(ready).or_else(|| self.works.agents.iter().find(|agent| agent.ready).map(|agent| agent.name.clone()))
     }
 
     pub fn pick_agent(&mut self, name: SharedString, cx: &mut Context<Self>) {
-        self.composer.agent = Some(name);
+        self.talk.composer.agent = Some(name);
         cx.notify();
     }
 
     /// 이 에이전트에게 고른 모델. 그새 쓸 수 없게 된 것은 고르지 않은 것과 같다.
     fn model(&self) -> Option<&Model> {
         let name = self.agent()?;
-        let id = self.composer.models.get(&name)?;
+        let id = self.talk.composer.models.get(&name)?;
         self.works.agents.iter().find(|agent| agent.name == name)?.models.iter().find(|model| model.id == *id)
     }
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.composer.input.read(cx).text().trim().to_string();
-        if text.is_empty() || self.composer.sending || self.lost_files(&REQUEST, cx) {
+        let text = self.talk.composer.input.read(cx).text().trim().to_string();
+        if text.is_empty() || self.talk.composer.sending || self.lost_files(&REQUEST, cx) {
             return;
         }
         // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
-        let teaching = self.composer.teaching;
+        let teaching = self.talk.composer.teaching;
         let (project, folders) = match self.place(&self.works) {
             Where::Loose => (None, vec![]),
             Where::Project(project) => (Some(project.id.clone()), self.used(project).into_iter().map(|folder| folder.path.clone()).collect::<Vec<_>>()),
-            Where::Unset if !self.listed => return self.refuse(say!("Still opening. Try again in a moment."), cx),
+            Where::Unset if !self.board.listed() => return self.refuse(say!("Still opening. Try again in a moment."), cx),
             // 처음이면 어디에서 할지부터 고른다. 쓰던 글은 그대로 남는다.
             Where::Unset if teaching => return self.new_project(vec![], Next::Compose, window, cx),
             Where::Unset => return self.unfold_menu(Choosing::Project, cx),
@@ -228,8 +226,8 @@ impl Desk {
         let Some(agent) = self.agent() else {
             return self.refuse(say!("No agent to give this to. Install Claude Code or Codex, then reopen the app."), cx);
         };
-        self.composer.sending = true;
-        self.composer.error = None;
+        self.talk.composer.sending = true;
+        self.talk.composer.error = None;
         self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.apart() && !teaching, review: self.review() && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, web: self.web(), makes: teaching.then_some("skill") });
         cx.notify();
     }
@@ -244,7 +242,7 @@ impl Desk {
     /// 쓸 수 있는 것만. 고른 뒤에 지우거나 프로젝트를 바꿨을 수 있다.
     fn chosen_skills(&self) -> Vec<SharedString> {
         let project = self.project(&self.works).map(|project| &project.id);
-        let on = |skill: &&Skill| match &self.composer.skills {
+        let on = |skill: &&Skill| match &self.talk.composer.skills {
             Some(skills) => skills.contains(&skill.name),
             None => skill.own || project.is_some_and(|project| skill.picked.contains(project)),
         };
@@ -260,38 +258,38 @@ impl Desk {
     }
 
     fn unfold_menu(&mut self, which: Choosing, cx: &mut Context<Self>) {
-        self.composer.choosing = Some(which);
+        self.talk.composer.choosing = Some(which);
         cx.notify();
     }
 
     fn refuse(&mut self, why: &'static str, cx: &mut Context<Self>) {
-        self.composer.error = Some(why.into());
+        self.talk.composer.error = Some(why.into());
         cx.notify();
     }
 
     pub fn pick_project(&mut self, project: SharedString, cx: &mut Context<Self>) {
-        if self.composer.project.as_ref() != Some(&project) {
-            self.composer.without.clear();
-            self.composer.web = None;
+        if self.talk.composer.project.as_ref() != Some(&project) {
+            self.talk.composer.without.clear();
+            self.talk.composer.web = None;
         }
-        self.composer.project = Some(project);
-        self.composer.choosing = None;
-        self.composer.error = None;
+        self.talk.composer.project = Some(project);
+        self.talk.composer.choosing = None;
+        self.talk.composer.error = None;
         cx.notify();
     }
 
     pub fn started(&mut self, started: Started, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.sending = false;
+        self.talk.composer.sending = false;
         if started.ok {
-            self.composer.skills = None;
-            self.composer.web = None;
-            (self.composer.apart, self.composer.review) = (None, None);
+            self.talk.composer.skills = None;
+            self.talk.composer.web = None;
+            (self.talk.composer.apart, self.talk.composer.review) = (None, None);
             self.take_files(&REQUEST);
-            self.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
+            self.talk.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
             self.leave_binder();
             self.leave_composer(window, cx);
         } else {
-            self.composer.error = Some(started.note);
+            self.talk.composer.error = Some(started.note);
         }
         cx.notify();
     }
@@ -300,14 +298,14 @@ impl Desk {
         let (place, project, agent) = (self.place(works), self.project(works), self.agent());
         let used = project.map_or(vec![], |project| self.used(project));
         // 어디에서 할지 아직 고르지 않았으면 누를 때 고르게 한다.
-        let written = !self.composer.sending && !self.composer.input.read(cx).text().trim().is_empty();
-        let ready = written && agent.is_some() && (!self.composer.teaching || project.is_none() || !used.is_empty());
+        let written = !self.talk.composer.sending && !self.talk.composer.input.read(cx).text().trim().is_empty();
+        let ready = written && agent.is_some() && (!self.talk.composer.teaching || project.is_none() || !used.is_empty());
         // 펼친 목록의 단추를 누르면 목록 밖을 누른 것이라 접힌다. 단추까지 받으면 다시 펼쳐진다.
-        let open = |which| self.composer.choosing == Some(which);
+        let open = |which| self.talk.composer.choosing == Some(which);
         let (sign, called): (_, SharedString) = match place {
             Where::Project(project) => (PROJECT, project.name.clone()),
             Where::Loose => (BOX, say!("No folder").into()),
-            Where::Unset if self.composer.teaching => (PROJECT, say!("New project").into()),
+            Where::Unset if self.talk.composer.teaching => (PROJECT, say!("New project").into()),
             Where::Unset => (PROJECT, say!("Choose where").into()),
         };
         let picker = div()
@@ -320,7 +318,7 @@ impl Desk {
                     .child(icon(CHEVRON, 14., 2., theme.muted))
                     .when(!open(Choosing::Project), |this| {
                         this.on_click(cx.listener(|this, _, window, cx| {
-                            if this.works.projects.is_empty() && this.composer.teaching {
+                            if this.works.projects.is_empty() && this.talk.composer.teaching {
                                 return this.new_project(vec![], Next::Compose, window, cx);
                             }
                             this.unfold_menu(Choosing::Project, cx);
@@ -329,7 +327,7 @@ impl Desk {
             )
             .when(open(Choosing::Project), |this| this.child(deferred(self.places(works, place, theme, cx))));
         // 새 스킬은 폴더를 읽고 써야 해서, 폴더가 하나뿐이면 고를 것이 없다.
-        let folders = project.filter(|project| project.folders.len() > self.composer.teaching as usize).map(|project| {
+        let folders = project.filter(|project| project.folders.len() > self.talk.composer.teaching as usize).map(|project| {
             let names = used.iter().map(|folder| folder.label.as_ref()).collect::<Vec<_>>().join(", ");
             let label = if used.is_empty() { say!("No folder").to_string() } else { names };
             div()
@@ -338,7 +336,7 @@ impl Desk {
                     chip("folders", theme)
                         .h(px(28.))
                         .max_w(px(260.))
-                        .text_color(if used.is_empty() && self.composer.teaching { theme.fail } else { theme.muted })
+                        .text_color(if used.is_empty() && self.talk.composer.teaching { theme.fail } else { theme.muted })
                         .child(div().min_w_0().truncate().child(label))
                         .child(icon(CHEVRON, 14., 2., theme.faint))
                         .when(!open(Choosing::Folders), |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Folders, cx)))),
@@ -387,8 +385,8 @@ impl Desk {
             .h(px(34.))
             .px(px(18.))
             .rounded(px(12.))
-            .child(if self.composer.sending { say!("Starting…") } else { say!("Start") });
-        let teaching = self.composer.teaching;
+            .child(if self.talk.composer.sending { say!("Starting…") } else { say!("Start") });
+        let teaching = self.talk.composer.teaching;
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
         // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
         let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart);
@@ -422,14 +420,14 @@ impl Desk {
                         (false, false) => say!("Keep my folder as it is until the work is done, then apply the result"),
                     }, |this| {
                         let on = !this.apart();
-                        this.composer.apart = Some(on);
+                        this.talk.composer.apart = Some(on);
                     }))
                 })
                 .child(option("review", self.review(), say!("Show me the plan before starting"), |this| {
                     let on = !this.review();
-                    this.composer.review = Some(on);
+                    this.talk.composer.review = Some(on);
                 }))
-                .child(option("web", self.web(), say!("Let it look things up on the web"), |this| this.composer.web = Some(!this.web())))
+                .child(option("web", self.web(), say!("Let it look things up on the web"), |this| this.talk.composer.web = Some(!this.web())))
             })
             .child(div().flex_1())
             .children(folders);
@@ -446,11 +444,11 @@ impl Desk {
                 .child(
                     self.catch(floating(theme), &REQUEST, theme, cx)
                         .rounded(px(20.))
-                        .child(div().px(px(22.)).pt(px(20.)).pb(px(6.)).text_size(px(15.5)).line_height(px(26.)).child(self.composer.input.clone()))
+                        .child(div().px(px(22.)).pt(px(20.)).pb(px(6.)).text_size(px(15.5)).line_height(px(26.)).child(self.talk.composer.input.clone()))
                         .children(self.attached(&REQUEST, theme, cx).map(|files| files.px(px(22.)).pt(px(8.)).pb(px(4.))))
                         .child(div().flex().flex_wrap().items_center().gap(px(2.)).p(px(12.)).child(self.clip(&REQUEST, theme, cx).size(px(32.)).rounded(px(9.))).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).child(start)),
                 )
-                .children(self.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
+                .children(self.talk.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
                 .child(options)
                 .children(direct)
                 .child(line().text_size(px(12.5)).text_color(theme.faint).child(div().flex_1().min_w_0().child(
@@ -470,7 +468,7 @@ impl Desk {
     /// 목록 밖을 누르면 접는다.
     fn closing(cx: &mut Context<Self>) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
         cx.listener(|this, _, _, cx| {
-            this.composer.choosing = None;
+            this.talk.composer.choosing = None;
             cx.notify();
         })
     }
@@ -486,11 +484,11 @@ impl Desk {
             .children(project.folders.iter().map(|folder| {
                 let path = folder.path.clone();
                 menu_item(SharedString::from(format!("in/{path}")), theme)
-                    .child(check(!self.composer.without.contains(&path), theme))
+                    .child(check(!self.talk.composer.without.contains(&path), theme))
                     .child(div().flex_1().min_w_0().truncate().child(folder.label.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.composer.without.remove(&path) {
-                            this.composer.without.insert(path.clone());
+                        if !this.talk.composer.without.remove(&path) {
+                            this.talk.composer.without.insert(path.clone());
                         }
                         cx.notify();
                     }))
@@ -514,7 +512,7 @@ impl Desk {
                 )
                 .when(on, |this| this.child(icon(CHECK, 14., 2.4, theme.ink).mt(px(2.))))
         };
-        let loose = (!self.composer.teaching).then(|| {
+        let loose = (!self.talk.composer.teaching).then(|| {
             row("no-folder".into(), BOX, say!("No folder").into(), say!("For research, writing and making documents").into(), matches!(chosen, Where::Loose))
                 .on_click(cx.listener(|this, _, _, cx| this.pick_project(LOOSE, cx)))
         });
@@ -530,7 +528,7 @@ impl Desk {
             .when(loose.is_some(), |this| this.children(loose).child(menu_rule(theme)))
             .when(!works.projects.is_empty(), |this| this.child(div().id("project-list").max_h(px(300.)).overflow_y_scroll().children(projects)).child(menu_rule(theme)))
             .child(row("new-project".into(), PLUS, say!("New project…").into(), say!("Choose the folders to work in").into(), false).on_click(cx.listener(|this, _, window, cx| {
-                this.composer.choosing = None;
+                this.talk.composer.choosing = None;
                 this.new_project(vec![], Next::Compose, window, cx);
             })))
     }
@@ -547,10 +545,10 @@ impl Desk {
                 let (name, row) = (name.clone(), format!("model/{name}/{}", id.as_deref().unwrap_or_default()));
                 choice(SharedString::from(row), on, text, theme).on_click(cx.listener(move |this, _, _, cx| {
                     match &id {
-                        Some(id) => this.composer.models.insert(name.clone(), id.clone()),
-                        None => this.composer.models.remove(&name),
+                        Some(id) => this.talk.composer.models.insert(name.clone(), id.clone()),
+                        None => this.talk.composer.models.remove(&name),
                     };
-                    this.composer.choosing = None;
+                    this.talk.composer.choosing = None;
                     this.pick_agent(name.clone(), cx);
                 }))
             };
@@ -580,13 +578,13 @@ impl Desk {
                         if !skills.remove(&name) {
                             skills.insert(name.clone());
                         }
-                        this.composer.skills = Some(skills);
+                        this.talk.composer.skills = Some(skills);
                         cx.notify();
                     }))
             })))
             .child(menu_rule(theme))
             .child(menu_item("more-skills", theme).child(say!("Manage skills…")).on_click(cx.listener(|this, _, window, cx| {
-                this.composer.choosing = None;
+                this.talk.composer.choosing = None;
                 this.see_skills(window, cx);
             })))
     }

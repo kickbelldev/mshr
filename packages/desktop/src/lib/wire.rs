@@ -119,6 +119,18 @@ pub struct LogLine {
     pub look: Option<LogLook>,
 }
 
+impl LogLine {
+    /// 화면에 보이는 한 줄과, 거기서 앞에 붙인 글자의 수.
+    pub fn shown(&self) -> (SharedString, usize) {
+        let sign = match self.look {
+            Some(LogLook::Added) => "+ ",
+            Some(LogLook::Removed) => "- ",
+            _ => return (self.text.clone(), 0),
+        };
+        (format!("{sign}{}", self.text).into(), sign.len())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum How {

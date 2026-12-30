@@ -214,7 +214,7 @@ function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
 }
 
 const CARD_W = 204;
-/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.rs의 card). */
+/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (src/features/map/graph.rs의 card). */
 const SMALL = { height: 38, line: 17, title: CARD_W - 77 };
 const BIG = { height: 62, line: 18, title: CARD_W - 82, about: CARD_W - 57, aboutLine: 17 };
 const ASK_W = 320;

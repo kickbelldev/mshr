@@ -1,4 +1,4 @@
-//! 다리의 skills 기능(bridge/features/skills/index.ts)과 주고받는 모양.
+//! 다리의 같은 기능(bridge/features/skills/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,11 @@ pub struct Shelf {
 }
 
 impl Shelf {
+    /// 설정 화면에서 읽어 달라는 초안의 수.
+    pub fn waiting(&self) -> usize {
+        self.drafts.iter().filter(|draft| draft.at.is_empty()).count()
+    }
+
     pub fn find(&self, key: &str) -> Option<&Skill> {
         self.skills.iter().find(|skill| *skill.key == *key)
     }

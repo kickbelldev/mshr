@@ -1,5 +1,5 @@
 /**
- * 앱이 쓰는 말. 지도 화면(packages/ui/app)의 글은 packages/ui/words에, 앱에만 있는 글은 words/에 말마다 한 파일씩 있고 Rust 쪽(src/words.rs)도 같은 것을 읽는다.
+ * 앱이 쓰는 말. 지도 화면(packages/ui/app)의 글은 packages/ui/words에, 앱에만 있는 글은 words/에 말마다 한 파일씩 있고 Rust 쪽(src/lib/words.rs)도 같은 것을 읽는다.
  * 어느 말로 보일지는 Rust 쪽이 정해 알려 준다.
  * 글은 쓰는 자리에서 say("영어 글")로 감싼다. 에이전트에게만 하는 말(entities/lead/prompts.ts의 지시문)은 옮기지 않는다.
  */

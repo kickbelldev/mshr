@@ -5,14 +5,13 @@ use gpui::{Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEv
 use crate::{
     app::Desk,
     features::{
-        board::wire::{Archive, Command, Group, GroupKind, Moved, Work},
-        projects::{self, editor::Next, wire::{Folder, Member}},
-        settings::page::waiting,
+        board::wire::{Archive, Command, Group, GroupKind, Work},
+        projects::{self, Next, wire::{Folder, Member}},
     },
     lib::{
         input::{Input, Submitted},
-        parts::{button, choice, icon, menu, menu_item, menu_rule, over, plain, progress, sheet, sign, state, ARCHIVE, CHEVRON, CLOSE, FOLDER, Hint, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, SLIDERS, TOP, TRASH},
-        theme::{mix, Theme},
+        parts::{ARCHIVE, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, SLIDERS, TOP, TRASH, Hint, button, choice, icon, menu, menu_item, menu_rule, over, plain, progress, sheet, sign, state},
+        theme::{Theme, mix},
         wire::Tone,
     },
     titlebar,
@@ -79,7 +78,7 @@ impl Desk {
             .bg(theme.side)
             .child(
                 // 투명한 제목 줄 위에 그리므로 macOS의 창 단추 자리인 왼쪽을 비운다.
-                top.map(|this| match &self.finding {
+                top.map(|this| match &self.board.finding {
                     Some(finding) => this.child(
                         div()
                             .block_mouse_except_scroll()
@@ -101,17 +100,17 @@ impl Desk {
                             .child(plain("found", CLOSE, theme).size(px(24.)).on_click(cx.listener(|this, _, window, cx| this.leave_find(window, cx)))),
                     ),
                     None => this
-                        .when(self.listed, |this| this.child(plain("find", SEARCH, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
+                        .when(self.board.listed, |this| this.child(plain("find", SEARCH, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
                         .child(
                             sign("new", PLUS, 17., theme.ink, theme)
                                 .block_mouse_except_scroll()
-                                .when(self.composing() && !self.settings.open, |this| this.bg(theme.tint(0.09, theme.side)))
+                                .when(self.composing() && !self.in_settings(), |this| this.bg(theme.tint(0.09, theme.side)))
                                 .tooltip(|_, cx| Hint::view(say!("New"), cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
                         ),
                 }),
             )
-            .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().when(self.finding.is_some() && groups.is_empty(), |this| this.child(div().p(px(10.)).text_size(px(13.)).text_color(theme.muted).child(say!("No matches")))).children(groups).when(self.listed && self.finding.is_none(), |this| this.child(another)))
+            .child(div().id("works").flex().flex_col().flex_1().min_h_0().gap(px(18.)).px(px(8.)).pt(px(6.)).pb(px(16.)).overflow_y_scroll().when(self.board.finding.is_some() && groups.is_empty(), |this| this.child(div().p(px(10.)).text_size(px(13.)).text_color(theme.muted).child(say!("No matches")))).children(groups).when(self.board.listed && self.board.finding.is_none(), |this| this.child(another)))
             .child(
                 div().flex_none().p(px(8.)).child(
                     div()
@@ -124,11 +123,11 @@ impl Desk {
                         .rounded(px(9.))
                         .text_size(px(13.))
                         .cursor_pointer()
-                        .map(|this| if self.settings.open { this.bg(theme.tint(0.075, theme.side)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
+                        .map(|this| if self.in_settings() { this.bg(theme.tint(0.075, theme.side)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
                         .child(icon(SLIDERS, 16., 1.8, theme.muted))
                         .child(div().flex_1().child(say!("Settings")))
                         // 읽어 달라는 초안은 사용자가 답할 것이다.
-                        .children(to_read(waiting(works), theme))
+                        .children(to_read(works.shelf.waiting(), theme))
                         .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
                 ),
             )
@@ -141,7 +140,7 @@ impl Desk {
         let head = match project {
             Some(project) => {
                 let id = project.id.clone();
-                let here = self.binder.at(&id) && self.on_binder();
+                let here = self.on_binder_of(&id);
                 let (hover, open) = (mix(theme.ink, 0.04, theme.side), id.clone());
                 head.id(SharedString::from(format!("name/{id}")))
                 .rounded(px(9.))
@@ -194,7 +193,7 @@ impl Desk {
     fn archive(&self, id: &SharedString, archive: &Archive, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let (hover, key) = (theme.ink, format!("archive/{id}"));
         let send = Command::More { id: key.clone().into() };
-        let finding = self.finding.is_some();
+        let finding = self.board.finding.is_some();
         let head = div()
             .id(SharedString::from(key))
             .flex()
@@ -218,22 +217,22 @@ impl Desk {
     }
 
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.finding.is_none() {
+        if self.board.finding.is_none() {
             let input = cx.new(|cx| Input::new(say!("Find work"), cx).line());
             let _watch = cx.observe(&input, |this, input, cx| {
                 let text = input.read(cx).text().to_string();
                 this.send(Command::Find { text });
             });
-            self.finding = Some(Finding { input, _watch });
+            self.board.finding = Some(Finding { input, _watch });
         }
-        if let Some(finding) = &self.finding {
+        if let Some(finding) = &self.board.finding {
             finding.input.focus_handle(cx).focus(window, cx);
         }
         cx.notify();
     }
 
-    pub fn leave_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finding = None;
+    pub(super) fn leave_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.board.finding = None;
         self.send(Command::Find { text: String::new() });
         self.focus.focus(window, cx);
         cx.notify();
@@ -249,12 +248,12 @@ impl Desk {
             // 다른 곳을 누르면 쓴 대로 둔다.
             cx.on_blur(&focus, window, |this, window, cx| this.leave_name(true, window, cx)),
         ];
-        self.renaming = Some(Renaming { key: work.key.clone(), input, _watch });
+        self.board.renaming = Some(Renaming { key: work.key.clone(), input, _watch });
         cx.notify();
     }
 
-    pub fn leave_name(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Renaming { key, input, .. }) = self.renaming.take() else { return };
+    pub(super) fn leave_name(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Renaming { key, input, .. }) = self.board.renaming.take() else { return };
         if keep {
             let title = input.read(cx).text().trim().to_string();
             self.send(Command::Rename { key, title });
@@ -266,9 +265,9 @@ impl Desk {
     }
 
     /// 되돌릴 수 없으므로 무엇이 사라지는지 말하고 묻는다.
-    pub fn erase_sheet(&self, work: &Work, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn erase_sheet(&self, work: &Work, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let close = |this: &mut Self, cx: &mut Context<Self>| {
-            this.erasing = None;
+            this.board.erasing = None;
             cx.notify();
         };
         let (gone, put) = (work.key.clone(), work.key.clone());
@@ -304,8 +303,8 @@ impl Desk {
         over(card)
     }
 
-    pub fn open_move(&mut self, key: SharedString, project: Option<SharedString>, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.menu = Some(Moving { key, work: None, project: project.filter(|id| !id.is_empty()), at });
+    fn open_move(&mut self, key: SharedString, project: Option<SharedString>, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.board.menu = Some(Moving { key, work: None, project: project.filter(|id| !id.is_empty()), at });
         cx.notify();
     }
 
@@ -320,7 +319,7 @@ impl Desk {
                 return item.opacity(0.4).cursor_default().tooltip(|_, cx| Hint::view(say!("Stop it first"), cx));
             }
             item.on_click(cx.listener(move |this, _, _, cx| {
-                this.menu = None;
+                this.board.menu = None;
                 on_click(this, cx);
                 cx.notify();
             }))
@@ -328,28 +327,28 @@ impl Desk {
         let archive = item("archive", ARCHIVE, if work.archived { say!("Unarchive") } else { say!("Archive") });
         let archive = still(archive, Box::new(move |this, _| this.send(Command::Archive { key: put.key.clone(), on: !put.archived })), cx);
         list.child(item("rename", PENCIL, say!("Rename")).on_click(cx.listener(move |this, _, window, cx| {
-            this.menu = None;
+            this.board.menu = None;
             this.rename(&named, window, cx);
         })))
         .child(archive)
         .child(item("moving", FOLDER, say!("Move to another project")).child(icon(NEXT, 14., 2., theme.faint)).on_click(cx.listener(|this, _, _, cx| {
-            if let Some(menu) = &mut this.menu {
+            if let Some(menu) = &mut this.board.menu {
                 menu.work = None;
             }
             cx.notify();
         })))
         .when(work.own, |this| {
             let red = menu_item("delete", theme).text_color(theme.fail).child(icon(TRASH, 15., 2., theme.fail)).child(div().flex_1().child(say!("Delete…")));
-            this.child(menu_rule(theme)).child(still(red, Box::new(move |this, _| this.erasing = Some(erased.clone())), cx))
+            this.child(menu_rule(theme)).child(still(red, Box::new(move |this, _| this.board.erasing = Some(erased.clone())), cx))
         })
     }
 
     /// 옮길 프로젝트를 고르는 목록. 새 프로젝트로 옮기면 그 일의 폴더를 처음부터 넣어 둔다.
-    pub fn moving(&self, menu_of: &Moving, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn moving(&self, menu_of: &Moving, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let key = menu_of.key.clone();
         let list = menu("move", theme)
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.menu = None;
+                this.board.menu = None;
                 cx.notify();
             }));
         let place = |list: Stateful<Div>| deferred(anchored().position(menu_of.at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1);
@@ -362,7 +361,7 @@ impl Desk {
                 let here = menu_of.project.as_ref() == Some(&project.id);
                 let (key, project_id) = (key.clone(), project.id.clone());
                 choice(SharedString::from(format!("to/{project_id}")), here, project.name.clone(), theme).on_click(cx.listener(move |this, _, _, cx| {
-                    this.menu = None;
+                    this.board.menu = None;
                     if !here {
                         this.send(Command::Move { key: key.clone(), project: project_id.clone() });
                     }
@@ -395,15 +394,16 @@ impl Desk {
             .child(icon(if home.id.is_some() { PROJECT } else { FOLDER }, 14., 1.8, theme.faint))
             .child(div().min_w_0().truncate().child(home.name.clone()))
             // 목록이 열려 있으면 설명이 그 위를 덮으므로 띄우지 않는다.
-            .when(self.menu.is_none(), |this| this.tooltip(|_, cx| Hint::view(say!("Move to another project"), cx)))
+            .when(self.board.menu.is_none(), |this| this.tooltip(|_, cx| Hint::view(say!("Move to another project"), cx)))
             // 누른 이름을 가리지 않게 머리말 줄 바로 아래에 연다.
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| this.open_move(this.works.at.clone(), project.clone(), point(event.position.x - px(24.), px(44.)), cx)))
     }
 
     /// 옮긴 작업이 쓰는 폴더가 새 프로젝트에 없으면, 그 폴더도 넣을지 묻는다.
-    pub fn moved_note(&self, moved: &Moved, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn moved_note(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let moved = self.board.moved.as_ref()?;
         let names = moved.missing.iter().map(|folder| folder.label.to_string()).collect::<Vec<_>>().join(", ");
-        div()
+        let note = div()
             .flex()
             .flex_none()
             .items_center()
@@ -419,13 +419,13 @@ impl Desk {
             .child(div().flex_1().min_w_0().child(say!("Moved to {project}. It works in {folders}, not in the project yet.", project = moved.name, folders = names)))
             .child(button("join", theme).h(px(28.)).child(say!("Add to {project}", project = moved.name)).on_click(cx.listener(|this, _, _, cx| this.join(cx))))
             .child(button("leave", theme).h(px(28.)).child(say!("Not now")).on_click(cx.listener(|this, _, _, cx| {
-                this.moved = None;
-                cx.notify();
-            })))
+                this.moved(None, cx);
+            })));
+        Some(note)
     }
 
     fn join(&mut self, cx: &mut Context<Self>) {
-        let Some(moved) = self.moved.take() else { return };
+        let Some(moved) = self.board.moved.take() else { return };
         if let Some(project) = self.works.projects.iter().find(|project| project.id == moved.project) {
             let folders = project.folders.iter().chain(&moved.missing).map(|folder| Member { path: folder.path.clone(), setup: folder.setup.clone() }).collect();
             self.send(projects::wire::Command::Project { id: Some(project.id.clone()), name: project.name.to_string(), folders });
@@ -441,12 +441,12 @@ impl Desk {
         let open_menu = move |this: &mut Self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
             cx.stop_propagation();
             this.open_move(of.key.clone(), Some(of.project.clone()), event.position, cx);
-            if let Some(menu) = &mut this.menu {
+            if let Some(menu) = &mut this.board.menu {
                 menu.work = Some(of.clone());
             }
         };
         let (hover, press) = (mix(theme.ink, 0.04, theme.side), mix(theme.ink, 0.1, theme.side));
-        let place = Some(work.place.clone()).filter(|place| placed && !place.is_empty() && self.menu.is_none());
+        let place = Some(work.place.clone()).filter(|place| placed && !place.is_empty() && self.board.menu.is_none());
         let picture = match work.share.filter(|_| &*work.look == "working") {
             Some(share) => progress(share, 16., theme),
             None => state(work.tone, &work.look, &work.icon, 16., theme),
@@ -479,7 +479,7 @@ impl Desk {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(match self.renaming.as_ref().filter(|renaming| renaming.key == work.key) {
+                            .child(match self.board.renaming.as_ref().filter(|renaming| renaming.key == work.key) {
                                 Some(renaming) => div().flex_1().min_w_0().text_size(px(13.)).border_b_1().border_color(theme.ink).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(renaming.input.clone()),
                                 None => div().flex_1().min_w_0().truncate().text_size(px(13.)).line_height(px(19.)).font_weight(if here { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).when(work.archived, |this| this.text_color(theme.muted)).child(work.title.clone()),
                             })

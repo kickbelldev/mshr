@@ -1,4 +1,4 @@
-//! 다리의 settings 기능(bridge/features/settings/index.ts)과 주고받는 모양.
+//! 다리의 같은 기능(bridge/features/settings/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use std::collections::HashMap;
 
@@ -22,7 +22,7 @@ struct SettingsLayer {
     now: Settings,
 }
 
-/// 실제로 쓸 값. 설정을 더하면 여기에도 한 줄을 더한다. 언어는 words.rs가 안다.
+/// 실제로 쓸 값. 설정을 더하면 여기에도 한 줄을 더한다. 언어는 lib/words.rs가 안다.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Settings {
     pub apart: bool,

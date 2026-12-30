@@ -1,4 +1,4 @@
-//! 스킬 하나를 읽고, 쓰고, 고치고, 모으는 판. 전역 스킬은 설정 화면(settings.rs)에서, 프로젝트의 스킬은 프로젝트 화면(context.rs)에서 이 판을 쓴다.
+//! 스킬 하나를 읽고, 쓰고, 고치고, 모으는 판. 전역 스킬은 설정 화면에서, 프로젝트의 스킬은 프로젝트 화면에서 이 판을 쓴다.
 //! 원본은 공통 자리(.agents/skills)에 한 벌만 두고 모든 에이전트가 함께 쓴다. 찾고 옮기는 것은 다리(bridge/features/skills/skills.ts)가 한다.
 
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -9,15 +9,15 @@ use crate::{
     app::Desk,
     features::{
         projects::wire::Project,
-        results::page::Seen,
         skills::wire::{Command, GatherItem, Gathering, LookAt, Loose, Reading, ShelfWork, Shelved, Skill, SkillDraft, SkillHome},
     },
     lib::{
         input::{Input, Submitted},
-        parts::{button, check, chip, dropdown, icon, menu, menu_item, menu_rule, over, pane_head, plain, primary, sheet, BACK, BOOK, CHEVRON, GLOBE, Hint, OUT, PENCIL, PLUS, SLIDERS, TRASH},
-        theme::{mix, MONO, Theme},
+        parts::{BACK, BOOK, CHEVRON, GLOBE, OUT, PENCIL, PLUS, SLIDERS, TRASH, Hint, button, check, chip, dropdown, icon, list, menu, menu_item, menu_rule, over, pane_head, plain, primary, scrolled, sheet, small},
+        theme::{MONO, Theme, mix},
         wire::{BlockKind, Page, Tone},
     },
+    reader::Seen,
     wire::Works,
 };
 
@@ -63,7 +63,7 @@ pub struct Bench {
     /// 보고 있는 스킬이나 초안
     key: Option<SharedString>,
     reading: Option<Reading>,
-    pub seen: Seen,
+    seen: Seen,
     then: Option<Then>,
     /// 지울지 묻는 중이다.
     tossing: bool,
@@ -77,13 +77,21 @@ pub struct Bench {
     /// 접힌 스킬까지 모두 보인다.
     wide: bool,
     /// 스킬을 더하는 목록이 뜬 자리
-    pub adding: Option<Point<Pixels>>,
+    adding: Option<Point<Pixels>>,
     busy: bool,
     /// 마지막으로 한 일의 결과나 실패한 까닭
     note: Option<(bool, SharedString)>,
 }
 
 impl Bench {
+    pub fn seen(&self) -> &Seen {
+        &self.seen
+    }
+
+    pub fn seen_mut(&mut self) -> &mut Seen {
+        &mut self.seen
+    }
+
     /// 판에 보일 것이 있는가.
     pub fn shows(&self) -> bool {
         self.key.is_some() || self.form.is_some() || self.gathering.is_some()
@@ -110,25 +118,25 @@ fn belongs(at: &[SharedString], spot: &SharedString) -> bool {
 impl Desk {
     /// 지금 화면의 판이 있는 자리: 프로젝트의 id, 설정 화면이면 빈 글.
     fn spot(&self) -> SharedString {
-        if self.settings.open { "".into() } else { self.binder.project.clone() }
+        if self.in_settings() { "".into() } else { self.context.project().clone() }
     }
 
     pub fn bench(&self) -> Option<&Bench> {
-        self.benches.get(&self.spot())
+        self.skills.benches.get(&self.spot())
     }
 
     pub fn bench_mut(&mut self) -> &mut Bench {
-        self.benches.entry(self.spot()).or_default()
+        self.skills.benches.entry(self.spot()).or_default()
     }
 
     /// 판에 스킬이 보이고 있는가.
     pub fn on_bench(&self) -> bool {
-        (self.settings.open || self.on_binder()) && self.bench().is_some_and(Bench::shows)
+        (self.in_settings() || self.on_binder()) && self.bench().is_some_and(Bench::shows)
     }
 
     /// 다리가 이미 보낸 글은 앞서 쓰던 말이라 접는다. 쓰던 스킬은 남는다.
     pub fn forget_shelf_words(&mut self) {
-        self.benches.values_mut().for_each(Bench::close);
+        self.skills.benches.values_mut().for_each(Bench::close);
     }
 
     /// 에이전트가 쓴 초안을 그 프로젝트의 화면에서 읽는다. 프로젝트의 폴더에서 쓴 것이 아니면 설정 화면에서 읽는다.
@@ -157,8 +165,8 @@ impl Desk {
         let here = self.spot();
         // 두 화면에서 같은 스킬을 보고 있을 수 있다. 지금 화면의 것이 먼저다.
         let of = |bench: &Bench| bench.key.as_ref() == Some(&reading.key);
-        let Some(spot) = Some(&here).filter(|spot| self.benches.get(*spot).is_some_and(of)).or_else(|| self.benches.iter().find(|(_, bench)| of(bench)).map(|(spot, _)| spot)).cloned() else { return };
-        let bench = self.benches.entry(spot.clone()).or_default();
+        let Some(spot) = Some(&here).filter(|spot| self.skills.benches.get(*spot).is_some_and(of)).or_else(|| self.skills.benches.iter().find(|(_, bench)| of(bench)).map(|(spot, _)| spot)).cloned() else { return };
+        let bench = self.skills.benches.entry(spot.clone()).or_default();
         let page = Page { path: reading.key.clone(), blocks: reading.page.clone(), rows: vec![], pictures: vec![], bytes: None, note: None };
         bench.seen.put(Arc::new(page));
         let then = bench.then.take();
@@ -204,8 +212,8 @@ impl Desk {
 
     pub fn shelved(&mut self, shelved: Shelved, cx: &mut Context<Self>) {
         let spot = self.spot();
-        let at = self.benches.iter().find(|(_, bench)| bench.busy).map_or(spot, |(at, _)| at.clone());
-        let bench = self.benches.entry(at).or_default();
+        let at = self.skills.benches.iter().find(|(_, bench)| bench.busy).map_or(spot, |(at, _)| at.clone());
+        let bench = self.skills.benches.entry(at).or_default();
         bench.busy = false;
         // 저장한 것은 그 자리에서 이어서 읽는다. 열쇠는 둔 곳과 이름이다 (bridge/features/skills/skills.ts의 keyOf).
         let mut next = None;
@@ -257,7 +265,7 @@ impl Desk {
 
     /// 판에서 쓰던 것을 모두 내려놓아도 되는가. 프로젝트 화면에서는 노트도 이 판에서 쓴다.
     pub fn set_down(&mut self, cx: &mut Context<Self>) -> bool {
-        self.put_form_down(cx) && (self.settings.open || self.put_pen_down(cx))
+        self.put_form_down(cx) && (self.in_settings() || self.put_pen_down(cx))
     }
 
     /// 새 스킬을 쓰거나, 읽은 스킬(열쇠, 이름, 언제 쓰나, 안내)을 고친다.
@@ -352,7 +360,7 @@ impl Desk {
 
     /// Esc: 펼친 것부터 하나씩 접는다. 고친 글은 버리지 않는다.
     pub fn dismiss_bench(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(bench) = self.benches.get_mut(&self.spot()) else { return false };
+        let Some(bench) = self.skills.benches.get_mut(&self.spot()) else { return false };
         cx.notify();
         if bench.adding.take().is_some() || std::mem::take(&mut bench.choosing_home) || std::mem::take(&mut bench.tossing) {
             return true;
@@ -412,7 +420,7 @@ impl Desk {
     /// 판의 윗줄. 설정 화면에서는 목록으로 돌아가는 단추가 앞에 온다.
     fn pane_top(&self, name: SharedString, mark: Option<&str>, about: SharedString, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let head = pane_head(name, mark, about, theme);
-        if !self.settings.open {
+        if !self.in_settings() {
             return head;
         }
         let back = plain("back", BACK, theme).tooltip(|_, cx| Hint::view(say!("Global skills"), cx)).on_click(cx.listener(|this, _, window, cx| {
@@ -624,7 +632,7 @@ impl Desk {
                 close(this, cx);
                 this.shelve(Command::Scrap { key: key.clone() }, cx);
             })));
-        let warning = if self.settings.open { say!("Agents no longer use it, in any project. Its files move to a backup folder.") } else { say!("Agents no longer use it. Its files move to a backup folder.") };
+        let warning = if self.in_settings() { say!("Agents no longer use it, in any project. Its files move to a backup folder.") } else { say!("Agents no longer use it. Its files move to a backup folder.") };
         let card = sheet("tossing-skill", 440., theme)
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| close(this, cx)))
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(say!("Delete the skill “{name}”?", name = skill.name)))
@@ -812,19 +820,6 @@ impl Desk {
             })))
             .child(primary("gather", ready, theme).child(SharedString::from(label)).when(ready, |this| this.on_click(cx.listener(|this, _, _, cx| this.shelve(Command::Gather, cx)))))
     }
-}
-
-pub fn small(theme: &Theme) -> Div {
-    div().text_size(px(12.5)).line_height(px(18.)).text_color(theme.muted)
-}
-
-pub fn list(theme: &Theme) -> Div {
-    div().flex().flex_col().flex_none().rounded(px(12.)).border_1().border_color(theme.line).bg(theme.panel).overflow_hidden()
-}
-
-/// 판의 남은 자리를 다 쓰고, 넘치면 그 안에서 스크롤되는 것.
-pub fn scrolled(id: &'static str, child: Div) -> Stateful<Div> {
-    div().id(id).flex_1().min_h_0().overflow_y_scroll().child(div().flex().flex_col().items_center().px(px(36.)).pt(px(24.)).pb(px(48.)).child(child))
 }
 
 fn warning(text: SharedString, theme: &Theme) -> Div {

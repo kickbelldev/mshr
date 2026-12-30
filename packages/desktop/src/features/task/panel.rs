@@ -15,9 +15,9 @@ use crate::{
     },
     lib::{
         files::counts,
-        parts::{blocks, button, floating, icon, mark, plain, primary, row, state, CHEVRON, CLOSE, COPY, Hint, NEXT},
+        parts::{CHEVRON, CLOSE, COPY, NEXT, Hint, blocks, button, floating, icon, mark, plain, primary, row, state},
         pick::{self, Key},
-        theme::{mix, MONO, Theme},
+        theme::{MONO, Theme, mix},
         wire::{LogLine, LogLook, Tone},
     },
 };
@@ -40,7 +40,7 @@ pub struct Sight {
     /// 리드에게 이미 시켰는가.
     asked: bool,
     /// 리드에게 하는 말에서 이 태스크를 뗐는가.
-    pub apart: bool,
+    pub(super) apart: bool,
 }
 
 impl Sight {
@@ -64,27 +64,27 @@ impl Desk {
     pub fn worked(&mut self, task: Option<TaskNow>, cx: &mut Context<Self>) {
         let id = |task: &Option<TaskNow>| task.as_ref().map(|task| task.id.clone());
         let live = task.as_ref().is_some_and(|task| task.live);
-        if id(&task) != id(&self.task) {
-            self.sight = Sight::default();
-            self.sight.follow([live; 2]);
+        if id(&task) != id(&self.task.now) {
+            self.task.sight = Sight::default();
+            self.task.sight.follow([live; 2]);
         } else if live {
             // 글을 고르는 동안에는 마우스 밑에서 움직이지 않게 한다.
             if !pick::picking(cx) {
-                self.sight.follow(self.sight.at_end());
+                self.task.sight.follow(self.task.sight.at_end());
             }
-            self.sight.asked = false;
+            self.task.sight.asked = false;
         }
-        self.task = task;
+        self.task.now = task;
         cx.notify();
     }
 
     /// 원본 로그는 실패한 곳부터, 아니면 끝부터 보인다.
     fn look_at(&mut self, view: usize, cx: &mut Context<Self>) {
-        self.sight.view = view;
-        if let Some(log) = self.task.as_ref().and_then(|task| task.views.get(view)?.log.clone()) {
+        self.task.sight.view = view;
+        if let Some(log) = self.task.now.as_ref().and_then(|task| task.views.get(view)?.log.clone()) {
             match log.iter().position(|line| line.look == Some(LogLook::Error)) {
-                Some(line) => self.sight.log.scroll_to_item(line, ScrollStrategy::Center),
-                None => self.sight.log.scroll_to_bottom(),
+                Some(line) => self.task.sight.log.scroll_to_item(line, ScrollStrategy::Center),
+                None => self.task.sight.log.scroll_to_bottom(),
             }
         }
         cx.notify();
@@ -92,9 +92,9 @@ impl Desk {
 
     pub fn task_panel(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         // 다른 태스크를 막 골랐으면 그 태스크의 것이 올 때까지 비워 둔다.
-        let task = self.task.as_ref().filter(|task| task.id == detail.row.id);
+        let task = self.task.now.as_ref().filter(|task| task.id == detail.row.id);
         let views = task.map_or(&[][..], |task| &task.views);
-        let view = views.get(self.sight.view).or(views.first());
+        let view = views.get(self.task.sight.view).or(views.first());
         let head = div()
             .flex()
             .flex_none()
@@ -127,7 +127,7 @@ impl Desk {
 
     fn views(&self, views: &[View], theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let tab = |(i, view): (usize, &View)| {
-            let on = i == self.sight.view;
+            let on = i == self.task.sight.view;
             div()
                 .id(SharedString::from(format!("view/{i}")))
                 .px(px(9.))
@@ -147,11 +147,11 @@ impl Desk {
         let widest = log.iter().enumerate().max_by_key(|(_, line)| line.text.len()).map(|(i, _)| i);
         let (lines_of, colors) = (log.clone(), *theme);
         let lines = uniform_list("log", log.len(), move |range: Range<usize>, _, _| range.filter_map(|i| Some((i, lines_of.get(i)?))).map(|(i, line)| log_line(Key::Line(i), line, &colors).whitespace_nowrap().px(px(PAD))).collect::<Vec<_>>())
-            .track_scroll(&self.sight.log)
+            .track_scroll(&self.task.sight.log)
             .with_width_from_item(widest)
             .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
             .size_full();
-        let lines = pick::area("log", self.sight.log.0.borrow().base_handle.clone(), &self.focus, lines).log(log.clone());
+        let lines = pick::area("log", self.task.sight.log.0.borrow().base_handle.clone(), &self.focus, lines).log(log.clone());
         let copy = plain("copy", COPY, theme).tooltip(|_, cx| Hint::view(say!("Copy the log"), cx)).on_click(cx.listener(move |_, _, _, cx| {
             let text = log.iter().map(|line| line.text.as_ref()).collect::<Vec<_>>().join("\n");
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -174,7 +174,7 @@ impl Desk {
         let files = task.map_or(&[][..], |task| &task.files);
         let page = div()
             .id("task")
-            .track_scroll(&self.sight.scroll)
+            .track_scroll(&self.task.sight.scroll)
             .flex()
             .flex_col()
             .flex_1()
@@ -206,7 +206,7 @@ impl Desk {
                     .when(!files.is_empty(), |this| this.child(self.files(files, theme, cx)))
                     .children(detail.folds.iter().map(|fold| self.fold(fold, theme, cx))),
             );
-        pick::area("task", self.sight.scroll.clone(), &self.focus, page)
+        pick::area("task", self.task.sight.scroll.clone(), &self.focus, page)
     }
 
     fn seen(&self, view: &View, theme: &Theme, cx: &mut Context<Self>) -> Div {
@@ -234,7 +234,7 @@ impl Desk {
 
     /// 한 일 한 줄. 자세한 것이 있으면 눌러서 펼치고 접는다.
     fn doing(&self, doing: &Doing, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let open = !doing.lines.is_empty() && doing.open != self.sight.turned.contains(&doing.id);
+        let open = !doing.lines.is_empty() && doing.open != self.task.sight.turned.contains(&doing.id);
         let busy = doing.state == DoingState::Open;
         let (id, name, hover) = (doing.id.clone(), format!("lines/{}", doing.id), theme.sunken);
         let line = div()
@@ -253,8 +253,8 @@ impl Desk {
             .when(doing.state == DoingState::Failed, |this| this.child(div().flex_none().text_size(px(12.)).text_color(theme.fail).child(say!("Failed"))))
             .when(!doing.lines.is_empty(), |this| {
                 this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.sight.turned.remove(&id) {
-                        this.sight.turned.insert(id.clone());
+                    if !this.task.sight.turned.remove(&id) {
+                        this.task.sight.turned.insert(id.clone());
                     }
                     cx.notify();
                 }))
@@ -264,7 +264,7 @@ impl Desk {
 
     fn mend(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let place = div().flex().items_center().gap(px(8.)).min_h(px(32.));
-        if self.sight.asked {
+        if self.task.sight.asked {
             return place.text_color(theme.muted).child(say!("You asked the lead about this."));
         }
         let id = &detail.row.id;
@@ -277,7 +277,7 @@ impl Desk {
     pub fn ask_lead(&self, ids: &[SharedString], fix: bool, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let ids = ids.to_vec();
         cx.listener(move |this, _, _, cx| {
-            this.sight.asked = true;
+            this.task.sight.asked = true;
             this.send(talk::wire::Command::Mend { ids: ids.clone(), fix });
             cx.notify();
         })
@@ -285,7 +285,7 @@ impl Desk {
 
     /// 접어 둔 한 줄. 오른쪽에 무엇이 들었는지 조금 보인다.
     fn sheet(&self, title: SharedString, hint: AnyElement, inside: impl FnOnce(&mut Context<Self>) -> AnyElement, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let open = self.sight.opened.contains(&title);
+        let open = self.task.sight.opened.contains(&title);
         let line = div()
             .id(SharedString::from(format!("fold/{title}")))
             .flex()
@@ -298,8 +298,8 @@ impl Desk {
             .child(div().flex_1().min_w(px(12.)))
             .when(!open, |this| this.child(hint))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.sight.opened.remove(&title) {
-                    this.sight.opened.insert(title.clone());
+                if !this.task.sight.opened.remove(&title) {
+                    this.task.sight.opened.insert(title.clone());
                 }
                 cx.notify();
             }));
@@ -333,7 +333,7 @@ impl Desk {
             .text_color(theme.muted)
             .child(if files.len() == 1 { say!("{n} file", n = 1) } else { say!("{n} files", n = files.len()) })
             .child(counts(added, removed, theme));
-        let task = self.task.as_ref().map(|task| task.id.clone());
+        let task = self.task.now.as_ref().map(|task| task.id.clone());
         let line = |file: &Touched, cx: &mut Context<Self>| {
             let (task, code, hover) = (task.clone(), file.code.clone(), theme.sunken);
             div()
@@ -375,18 +375,8 @@ fn printed(id: &str, lines: &[LogLine], theme: &Theme) -> Div {
         .children(lines.iter().enumerate().map(|(i, line)| log_line(format!("{id}/{i}").into(), line, theme).px(px(12.))))
 }
 
-/// 화면에 보이는 한 줄과, 거기서 앞에 붙인 글자의 수.
-pub fn shown(line: &LogLine) -> (SharedString, usize) {
-    let sign = match line.look {
-        Some(LogLook::Added) => "+ ",
-        Some(LogLook::Removed) => "- ",
-        _ => return (line.text.clone(), 0),
-    };
-    (format!("{sign}{}", line.text).into(), sign.len())
-}
-
 fn log_line(key: Key, line: &LogLine, theme: &Theme) -> Div {
-    let (text, sign) = shown(line);
+    let (text, sign) = line.shown();
     let text = div().line_height(px(LINE)).min_h(px(LINE)).child(pick::text(key, text).line(sign));
     match line.look {
         Some(LogLook::Error) => text.bg(mix(theme.fail, 0.09, theme.panel)).text_color(theme.fail),

@@ -5,26 +5,21 @@ use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, FontWei
 use crate::{
     app::Desk,
     features::{
-        context::{self, wire::{Handed, HandedState}},
         map::wire::Map,
-        results::code::title_of,
         talk::{attach::accept_pastes, wire::{Command, Join, LeadAction, Report, Request}},
         task::wire::Detail,
     },
     lib::{
-        files::{counts, sign_of},
         input::{Input, Submitted},
-        parts::{blocks, button, floating, icon, logo, mark, plain, primary, state, CHECK, CHEVRON, CLOSE, FOLD_UP, Hint, MINUS, MORE, PENCIL, PLUS, REDO, UNDO, UP},
+        parts::{CHECK, CHEVRON, CLOSE, FOLD_UP, UP, Hint, blocks, button, floating, icon, line, logo, mark, plain, primary, state},
         pick,
-        theme::{MONO, Theme},
-        wire::{How, Kind, Tone},
+        theme::Theme,
+        wire::Tone,
     },
     work::Tab,
 };
 
 pub const WIDTH: f32 = 660.;
-/// 보고 옆에 줄마다 보일 파일의 수. 더 있으면 나머지는 코드 탭으로 가는 한 줄이다.
-const FILES_MAX: usize = 4;
 const HINT: &str = word!("Ask for a change, or add something");
 /// 칸의 위아래에 두는 자리.
 pub const GAP: f32 = 40.;
@@ -48,14 +43,14 @@ impl Desk {
                 .overflow_y_scroll()
                 .children(asks.into_iter().enumerate().map(|(i, ask)| div().when(i > 0, |this| this.child(rule(theme))).child(ask.px(px(16.)).py(px(12.)))))
         });
-        let told = map.is_some() && request.is_some_and(|request| request.report.is_some()) && !self.brief;
+        let told = map.is_some() && request.is_some_and(|request| request.report.is_some()) && !self.talk.brief;
         let mut parts: Vec<Div> = vec![];
         if let Some(request) = request {
-            parts.extend(map.is_some().then(|| match request.report.as_ref().filter(|_| !self.brief) {
+            parts.extend(map.is_some().then(|| match request.report.as_ref().filter(|_| !self.talk.brief) {
                 Some(report) => self.report(request, report, theme, cx),
                 None => self.lead_line(request, theme, cx),
             }));
-            parts.extend((told && !self.handed.is_empty()).then(|| self.handed_files(theme, cx)));
+            parts.extend(told.then(|| self.handed_files(theme, cx)).flatten());
             parts.extend(self.say_line(request, map.and_then(|map| map.detail.as_ref()), theme, cx));
         }
         if let Some(join) = join {
@@ -70,14 +65,14 @@ impl Desk {
             Some(key) => self.catch(dock, key, theme, cx),
             None => dock,
         };
-        let (desk, known) = (cx.weak_entity(), self.dock_height);
+        let (desk, known) = (cx.weak_entity(), self.talk.dock_height);
         let place = div().absolute().left(px(20.)).right(px(20.)).bottom(px(20.)).flex().justify_center().on_children_prepainted(move |bounds, _, cx| {
             let Some(height) = bounds.first().map(|bounds| f32::from(bounds.size.height)).filter(|height| (height - known).abs() > 0.5) else { return };
             let desk = desk.clone();
             // 그리는 도중에는 다시 그려 달라고 할 수 없다.
             cx.defer(move |cx| {
                 desk.update(cx, |this, cx| {
-                    this.dock_height = height;
+                    this.talk.dock_height = height;
                     cx.notify();
                 })
                 .ok();
@@ -138,7 +133,7 @@ impl Desk {
             .id("report")
             .max_h(px(200.))
             .overflow_y_scroll()
-            .track_scroll(&self.report_scroll)
+            .track_scroll(&self.talk.report_scroll)
             .flex()
             .flex_col()
             .gap(px(10.))
@@ -146,7 +141,7 @@ impl Desk {
             .line_height(px(22.))
             .child(blocks("report", first, theme).font_weight(FontWeight::MEDIUM))
             .when(!rest.is_empty(), |this| this.child(blocks("report-rest", rest, theme)));
-        let text = pick::area("report", self.report_scroll.clone(), &self.focus, text);
+        let text = pick::area("report", self.talk.report_scroll.clone(), &self.focus, text);
         let results = self.results(report, theme, cx);
         div()
             .flex()
@@ -161,31 +156,11 @@ impl Desk {
 
     /// 바뀐 파일과 통과한 명령을 한 줄씩. 누르면 그 코드나 태스크로 간다.
     pub fn results(&self, report: &Report, theme: &Theme, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let hover = theme.sunken;
-        let line = |id: SharedString| div().id(id).flex().flex_none().items_center().gap(px(10.)).h(px(30.)).px(px(8.)).rounded(px(8.)).text_size(px(13.)).cursor_pointer().hover(move |style| style.bg(hover));
-        // 중간 자료는 결과 탭에서 펼쳐 본다.
-        let files = self.changes.iter().flat_map(|changes| &changes.files).filter(|file| !file.step).collect::<Vec<_>>();
-        // 한 줄만 남으면 줄이지 않고 그대로 보인다.
-        let shown = if files.len() > FILES_MAX + 1 { FILES_MAX } else { files.len() };
-        let mut lines = vec![];
-        for file in &files[..shown] {
-            let path = file.path.clone();
-            let code = file.kind == Kind::Code;
-            lines.push(
-                line(format!("changed/{path}").into())
-                    .child(icon(sign_of(file.kind), 15., 1.8, theme.faint))
-                    .child(if code { div().font_family(MONO).text_size(px(12.)).child(path.clone()) } else { div().child(title_of(file)) }.flex_1().min_w_0().truncate())
-                    .when(code, |this| this.child(counts(file.added, file.removed, theme)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.code_of(None, Some(&path), cx))),
-            );
-        }
-        if shown < files.len() {
-            lines.push(line("changed".into()).child(icon(MORE, 15., 1.8, theme.faint)).child(div().text_color(theme.muted).child(say!("{n} more", n = files.len() - shown))).on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Results, cx))));
-        }
+        let mut lines = self.made(theme, cx);
         for check in &report.checks {
             let id = check.id.clone();
             lines.push(
-                line(format!("check/{id}").into())
+                line(format!("check/{id}"), theme)
                     .child(state(Tone::Done, "done", CHECK, 15., theme))
                     .child(div().min_w_0().truncate().text_color(theme.muted).child(check.title.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to(&id, cx))),
@@ -194,66 +169,13 @@ impl Desk {
         lines
     }
 
-    /// 이 일이 컨텍스트에서 바꾼 파일. 하나씩 되돌릴 수 있고, 되돌린 것은 다시 넣을 수 있다.
-    fn handed_files(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let hover = theme.sunken;
-        let row = |file: &Handed| {
-            let gone = file.state == HandedState::Back;
-            let sign = match file.how {
-                How::Added => icon(PLUS, 15., 2.2, theme.tone(Tone::Done)),
-                How::Deleted => icon(MINUS, 15., 2.2, theme.fail),
-                _ => icon(PENCIL, 15., 2., theme.work),
-            };
-            let swap = (file.state != HandedState::Moved).then(|| {
-                let path = file.path.clone();
-                plain(SharedString::from(format!("swap/{path}")), if gone { REDO } else { UNDO }, theme)
-                    .tooltip(move |_, cx| Hint::view(if gone { say!("Put this change back") } else { say!("Undo this change") }, cx))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.send(context::wire::Command::Swap { path: path.clone() });
-                    }))
-            });
-            let path = file.path.clone();
-            // 지웠거나 되돌려 없어진 파일은 열 것이 없다.
-            let there = if gone { file.how != How::Added } else { file.how != How::Deleted };
-            div()
-                .id(SharedString::from(format!("handed/{}", file.path)))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(10.))
-                .h(px(34.))
-                .pl(px(8.))
-                .pr(px(2.))
-                .rounded(px(8.))
-                .text_size(px(13.))
-                .child(sign.when(gone, |this| this.opacity(0.45)))
-                .child(div().flex_none().max_w(px(260.)).truncate().font_weight(FontWeight::SEMIBOLD).when(gone, |this| this.text_color(theme.faint).line_through()).child(file.name.clone()))
-                .child(div().flex_1().min_w_0().truncate().text_color(if gone { theme.faint } else { theme.muted }).child(file.text.clone()))
-                .children(swap)
-                .when(there, |this| {
-                    this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(project) = this.belongs_to() {
-                            this.open_binder(project, Some(path.clone()), window, cx);
-                        }
-                    }))
-                })
-        };
-        div()
-            .flex()
-            .flex_col()
-            .pb(px(4.))
-            .child(div().flex().items_center().h(px(30.)).text_size(px(12.5)).text_color(theme.muted).child(say!("Changed in the context")))
-            .child(div().id("handed").flex().flex_col().ml(px(-8.)).max_h(px(174.)).overflow_y_scroll().children(self.handed.iter().map(row)))
-    }
-
     /// 보고를 한 줄로 접거나 다시 펼친다.
     fn fold_report(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let brief = self.brief;
+        let brief = self.talk.brief;
         plain("fold-report", if brief { FOLD_UP } else { CHEVRON }, theme)
             .tooltip(move |_, cx| Hint::view(if brief { say!("Show the whole report") } else { say!("Fold the report") }, cx))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.brief = !this.brief;
+                this.talk.brief = !this.talk.brief;
                 this.unpick(cx);
                 cx.notify();
             }))
@@ -262,20 +184,18 @@ impl Desk {
     /// 앱 밖에서 하던 일을 이어서 시키는 줄. 다른 곳에서 아직 돌고 있으면 가져오겠다고 한 뒤에 쓸 수 있다.
     fn join_lines(&self, join: &Join, theme: &Theme, cx: &mut Context<Self>) -> Vec<Div> {
         let row = || div().flex().items_center().gap(px(10.)).min_h(px(32.)).text_size(px(13.)).text_color(theme.muted);
-        let taking = self.taking.as_ref() == Some(&join.key);
+        let taking = self.talk.taking.as_ref() == Some(&join.key);
         if let Some(held) = join.held.as_ref().filter(|_| !taking) {
             let key = join.key.clone();
             let take = button("take", theme).child(say!("Take over")).on_click(cx.listener(move |this, _, window, cx| {
-                this.taking = Some(key.clone());
-                if let Some(input) = this.chats.get(&key) {
-                    input.focus_handle(cx).focus(window, cx);
-                }
+                this.talk.taking = Some(key.clone());
+                this.focus_chat(&key, window, cx);
                 cx.notify();
             }));
             return vec![row().child(mark(&held.mark, 16., theme)).child(div().flex_1().min_w_0().truncate().child(held.line.clone())).child(take)];
         }
         let ready: Vec<_> = self.works.agents.iter().filter(|agent| agent.ready).collect();
-        let (Some(agent), Some(input)) = (self.agent(), self.chats.get(&join.key)) else {
+        let (Some(agent), Some(input)) = (self.agent(), self.talk.chats.get(&join.key)) else {
             return vec![row().child(div().flex_1().child(say!("Install Claude Code or Codex to continue this work here.")))];
         };
         let agents = div().flex().flex_none().gap(px(4.)).children(ready.iter().map(|one| {
@@ -319,12 +239,12 @@ impl Desk {
 
     /// about: 고른 태스크. 떼지 않으면 그 태스크에 대한 말로 보낸다.
     fn say_line(&self, request: &Request, about: Option<&Detail>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
-        let input = self.chats.get(&request.key)?;
-        let about = about.filter(|_| !self.sight.apart);
+        let input = self.talk.chats.get(&request.key)?;
+        let about = about.filter(|_| !self.task.apart());
         let notes = self.note_count(&request.key, theme, cx);
         let tag = about.map(|detail| {
             let apart = cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.sight.apart = true;
+                this.task.set_apart();
                 cx.notify();
             });
             tag(detail.row.title.clone(), theme)
@@ -337,7 +257,7 @@ impl Desk {
             _ if notes.is_some() => word!("Add anything else, or just send"),
             _ if about.is_some() => word!("Tell the lead about this task"),
             _ if spot.is_some() => word!("What should change here?"),
-            _ if self.tab == Tab::Results && self.look.seen.path.is_some() => word!("Say what to change, or select the part you mean"),
+            _ if self.tab == Tab::Results && self.results.seen().path.is_some() => word!("Say what to change, or select the part you mean"),
             _ if self.tab == Tab::Results => word!("Say what to change, or click a line number"),
             Some(LeadAction::Begin) => word!("Say what to change in the plan"),
             _ => HINT,
@@ -369,22 +289,27 @@ impl Desk {
 
     /// 일마다 리드에게 쓰던 말을 따로 둔다.
     pub fn open_chat(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chats.contains_key(key) {
+        if self.talk.chats.contains_key(key) {
             return;
         }
         let input = cx.new(|cx| Input::new(HINT, cx).line().files());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
-        if let Some(unsent) = self.kept.drafts.get(key) {
-            input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
+        if let Some(text) = self.keeper.text(key) {
+            input.update(cx, |input, cx| input.set_text(text, window, cx));
         }
         accept_pastes(key.clone(), &input, cx);
         let name = key.clone();
         cx.subscribe_in(&input, window, move |this, _, _: &Submitted, window, cx| this.say(&name, window, cx)).detach();
-        self.chats.insert(key.clone(), input);
+        self.talk.chats.insert(key.clone(), input);
+    }
+
+    /// 이 열쇠의 일을 앱 밖에서 하다가 여기서 이어 하려는 참인가.
+    fn joining(&self, key: &SharedString) -> Option<&Join> {
+        self.scene()?.join.as_ref().filter(|join| join.key == *key)
     }
 
     fn say(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = self.chats.get(key).cloned() else { return };
+        let Some(input) = self.talk.chats.get(key).cloned() else { return };
         let mut text = input.read(cx).text().trim().to_string();
         let mut notes = self.remarks(key, cx);
         // 고른 곳이 있으면 쓴 말은 그곳을 두고 한 말이다.
@@ -401,13 +326,13 @@ impl Desk {
                 Command::Join { agent, text, files: self.unsent_files(key).to_vec(), taken: join.held.is_some() }
             }
             None => {
-                let id = self.selected().filter(|_| self.tab == Tab::Map && !self.sight.apart).cloned();
+                let id = self.selected().filter(|_| self.tab == Tab::Map && !self.task.apart()).cloned();
                 Command::Say { text, files: self.unsent_files(key).to_vec(), notes, id }
             }
         };
-        self.taking = None;
+        self.talk.taking = None;
         self.drop_notes(key);
-        self.look.seen.let_go();
+        self.results.seen_mut().let_go();
         self.take_files(key);
         self.send(command);
         input.update(cx, |input, cx| {

@@ -6,7 +6,7 @@ use crate::{
     app::Desk,
     features::handover::wire::{Command, OpenerKind},
     lib::{
-        parts::{icon, menu_item, plain, CODE, FOLDER, Hint, OUT, PROMPT},
+        parts::{CODE, FOLDER, OUT, PROMPT, Hint, icon, menu_item, plain},
         theme::Theme,
     },
 };
@@ -22,7 +22,7 @@ impl Desk {
     /// 마지막으로 쓴 앱. 아직 없거나 지웠으면 목록의 첫 앱이다.
     fn usual(&self) -> Option<&SharedString> {
         let ids = || self.works.openers.iter().map(|opener| &opener.id);
-        ids().find(|id| Some(*id) == self.opener.as_ref()).or_else(|| ids().next())
+        ids().find(|id| Some(*id) == self.handover.opener.as_ref()).or_else(|| ids().next())
     }
 
     pub fn open_folder(&mut self, cx: &mut Context<Self>) {
@@ -32,15 +32,15 @@ impl Desk {
     }
 
     fn launch(&mut self, app: SharedString, cx: &mut Context<Self>) {
-        self.unfolded = None;
-        self.opener = Some(app.clone());
+        self.handover.unfolded = None;
+        self.handover.opener = Some(app.clone());
         self.send(Command::Launch { app });
         cx.notify();
     }
 
     pub fn open_button(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let usual = self.usual()?;
-        let open = self.unfolded == Some(Unfolded::Open);
+        let open = self.handover.unfolded == Some(Unfolded::Open);
         let list = open.then(|| {
             self.folding("openers", theme, cx).children(self.works.openers.iter().map(|opener| {
                 let id = opener.id.clone();

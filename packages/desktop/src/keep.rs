@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, fs, time::Duration};
 
-use gpui::{App, Context, SharedString};
+use gpui::{App, Context, SharedString, Task};
 use serde::{Deserialize, Serialize};
 
 use crate::{app::Desk, lib::home::place};
@@ -60,16 +60,33 @@ impl Kept {
     }
 }
 
+/// 마지막으로 적어 둔 것과, 적으려고 기다리는 중인가.
+pub struct Keeper {
+    kept: Kept,
+    waiting: Option<Task<()>>,
+}
+
+impl Keeper {
+    pub fn new(kept: Kept) -> Self {
+        Self { kept, waiting: None }
+    }
+
+    /// 이 일에 쓰다 만 말.
+    pub fn text(&self, key: &SharedString) -> Option<&str> {
+        self.kept.drafts.get(key).map(|unsent| unsent.text.as_str())
+    }
+}
+
 impl Desk {
     /// 바뀌면 잠시 뒤에 적는다. 글자마다 적지 않는다.
     pub fn keep_soon(&mut self, cx: &mut Context<Self>) {
-        if self.keeping.is_some() {
+        if self.keeper.waiting.is_some() {
             return;
         }
-        self.keeping = Some(cx.spawn(async move |this, cx| {
+        self.keeper.waiting = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(500)).await;
             this.update(cx, |this, cx| {
-                this.keeping = None;
+                this.keeper.waiting = None;
                 this.keep_now(cx);
             })
             .ok();
@@ -77,32 +94,21 @@ impl Desk {
     }
 
     pub fn keep_now(&mut self, cx: &App) {
-        let now = self.unsent(cx);
-        if now != self.kept {
-            now.write();
-            self.kept = now;
-        }
-    }
-
-    fn unsent(&self, cx: &App) -> Kept {
+        let was = &self.keeper.kept;
         // 아직 열지 않은 일에 쓰던 말은 칸이 없으므로 그대로 옮긴다.
-        let mut drafts: BTreeMap<_, _> = self.kept.drafts.iter().map(|(key, unsent)| (key.clone(), Unsent { files: vec![], ..unsent.clone() })).collect();
-        for (key, input) in self.chats.iter().chain([(&REQUEST, self.composer.input())]) {
-            drafts.insert(key.clone(), Unsent { text: input.read(cx).text().to_string(), files: vec![] });
+        let drafts = was.drafts.iter().map(|(key, unsent)| (key.clone(), Unsent { files: vec![], ..unsent.clone() })).collect();
+        let now = Kept { opener: self.handover.opener().cloned(), old: was.old.clone(), ..self.talk.kept(drafts, cx) };
+        if now != *was {
+            now.write();
+            self.keeper.kept = now;
         }
-        for (key, attached) in &self.attached {
-            drafts.entry(key.clone()).or_default().files = attached.files.clone();
-        }
-        drafts.retain(|_, unsent| !unsent.text.trim().is_empty() || !unsent.files.is_empty());
-        Kept { drafts, opener: self.opener.clone(), old: self.kept.old.clone(), ..self.composer.kept() }
     }
 
     /// 지운 일에 쓰던 말은 남기지 않는다.
     pub fn forget(&mut self, key: &SharedString) {
-        self.chats.remove(key);
-        self.attached.remove(key);
-        if self.kept.drafts.remove(key).is_some() {
-            self.kept.write();
+        self.talk.forget(key);
+        if self.keeper.kept.drafts.remove(key).is_some() {
+            self.keeper.kept.write();
         }
     }
 }

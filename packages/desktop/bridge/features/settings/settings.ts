@@ -1,6 +1,6 @@
 /**
  * 앱의 설정. 설정이 무엇이고 어느 값이 이기는지는 @mshr/settings가 정하고, 여기서는 층(모든 프로젝트의 것은 상태 폴더, 프로젝트의 것은
- * 그 프로젝트의 폴더)을 넘겨 앱에 보내고 앱이 고른 것을 적는다. 앱은 창을 띄우기 전에 언어만 스스로 읽는다(src/words.rs).
+ * 그 프로젝트의 폴더)을 넘겨 앱에 보내고 앱이 고른 것을 적는다. 앱은 창을 띄우기 전에 언어만 스스로 읽는다(src/lib/words.rs).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

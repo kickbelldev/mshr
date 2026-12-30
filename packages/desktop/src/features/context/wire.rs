@@ -1,4 +1,4 @@
-//! 다리의 context 기능(bridge/features/context/index.ts)과 주고받는 모양.
+//! 다리의 같은 기능(bridge/features/context/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use std::sync::Arc;
 

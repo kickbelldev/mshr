@@ -100,7 +100,7 @@ const actions = {
     void app.list().then(app.compare);
   },
 };
-/** 앱이 하는 말 (src/scene.rs의 Command와 짝이다). */
+/** 앱이 하는 말 (src/wire.rs의 Command와 기능마다의 Command가 짝이다). */
 type Command = { [K in keyof typeof actions]: { do: K } & Parameters<(typeof actions)[K]>[0] }[keyof typeof actions];
 
 createInterface({ input: process.stdin })

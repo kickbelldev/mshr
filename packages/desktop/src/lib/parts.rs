@@ -6,9 +6,9 @@ use gpui::{
     AnyElement, BoxShadow, Context, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, Window, deferred, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
 };
 
-use super::{pick::{self, Text}, theme::{loud, mix, MONO, SANS, Theme}, wire::{Block, BlockKind, Mark, Picture, Row, Run, Tone}};
+use super::{pick::{self, Text}, theme::{MONO, SANS, Theme, loud, mix}, wire::{Block, BlockKind, Mark, Picture, Row, Run, Tone}};
 
-/// 화면의 길이. 보통은 px와 같고, 배율을 바꾸는 그래프 안(graph.rs의 Scaled)에서는 그 배율만큼 커진다.
+/// 화면의 길이. 보통은 px와 같고, 배율을 바꾸는 지도 안에서는 그 배율만큼 커진다.
 pub fn u(value: f32) -> Rems {
     rems(value / 16.)
 }
@@ -450,6 +450,27 @@ pub fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
         }
     }
     pick::text(id, text).highlights(highlights).links(links)
+}
+
+/// 작고 흐린 글.
+pub fn small(theme: &Theme) -> Div {
+    div().text_size(px(12.5)).line_height(px(18.)).text_color(theme.muted)
+}
+
+/// 테두리로 묶은 줄들.
+pub fn list(theme: &Theme) -> Div {
+    div().flex().flex_col().flex_none().rounded(px(12.)).border_1().border_color(theme.line).bg(theme.panel).overflow_hidden()
+}
+
+/// 판의 남은 자리를 다 쓰고, 넘치면 그 안에서 스크롤되는 것.
+pub fn scrolled(id: &'static str, child: Div) -> Stateful<Div> {
+    div().id(id).flex_1().min_h_0().overflow_y_scroll().child(div().flex().flex_col().items_center().px(px(36.)).pt(px(24.)).pb(px(48.)).child(child))
+}
+
+/// 누르면 그리로 가는 한 줄.
+pub fn line(id: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
+    let hover = theme.sunken;
+    div().id(id.into()).flex().flex_none().items_center().gap(px(10.)).h(px(30.)).px(px(8.)).rounded(px(8.)).text_size(px(13.)).cursor_pointer().hover(move |style| style.bg(hover))
 }
 
 /// 단추 위에 잠시 뜨는 설명.

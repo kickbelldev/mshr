@@ -7,7 +7,7 @@ use crate::{
     features::results::wire::{Remark, Sheet},
     lib::{
         input::{Input, Submitted},
-        parts::{icon, plain, CLOSE, Hint, TALK},
+        parts::{CLOSE, TALK, Hint, icon, plain},
         theme::Theme,
     },
 };
@@ -56,35 +56,33 @@ impl Note {
 impl Desk {
     /// 이 줄에 말을 단다. 이미 달았으면 그 칸으로 간다.
     pub fn add_note(&mut self, path: &SharedString, side: usize, line: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let work = self.look.work.clone();
+        let work = self.results.look.work.clone();
         // 쓰지 않고 떠난 칸은 닫는다.
-        self.look.notes.retain(|note| note.written(cx));
+        self.results.look.notes.retain(|note| note.written(cx));
         let at = |note: &&Note| (&note.work, &note.path, note.side, note.line) == (&work, path, side, line);
-        if let Some(note) = self.look.notes.iter().find(at) {
+        if let Some(note) = self.results.look.notes.iter().find(at) {
             note.input.focus_handle(cx).focus(window, cx);
             return cx.notify();
         }
-        let Some(quote) = self.look.sheet(path).and_then(|sheet| text_of(sheet, side, line)) else { return };
+        let Some(quote) = self.results.look.sheet(path).and_then(|sheet| text_of(sheet, side, line)) else { return };
         let input = cx.new(|cx| Input::new(word!("What should change here?"), cx).line());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         // Enter는 아래쪽 칸으로 넘긴다. 거기서 한 번 더 누르면 모두 보낸다.
         let key = work.clone();
         cx.subscribe_in(&input, window, move |this, _, _: &Submitted, window, cx| {
-            if let Some(chat) = this.chats.get(&key) {
-                chat.focus_handle(cx).focus(window, cx);
-            }
+            this.focus_chat(&key, window, cx);
         })
         .detach();
         input.focus_handle(cx).focus(window, cx);
-        self.look.notes.push(Note { work, path: path.clone(), side, line, quote, input, tall: TALL });
+        self.results.look.notes.push(Note { work, path: path.clone(), side, line, quote, input, tall: TALL });
         cx.notify();
     }
 
     /// 쓰던 칸에서 나온다. 쓴 것이 없으면 칸도 닫는다.
     pub fn leave_note(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(at) = self.look.notes.iter().position(|note| note.input.focus_handle(cx).is_focused(window)) else { return false };
-        if !self.look.notes[at].written(cx) {
-            self.look.notes.remove(at);
+        let Some(at) = self.results.look.notes.iter().position(|note| note.input.focus_handle(cx).is_focused(window)) else { return false };
+        if !self.results.look.notes[at].written(cx) {
+            self.results.look.notes.remove(at);
         }
         self.focus.focus(window, cx);
         cx.notify();
@@ -95,11 +93,11 @@ impl Desk {
     pub fn remarks(&self, work: &SharedString, cx: &gpui::App) -> Vec<Remark> {
         let of = |note: &&Note| note.work == *work && note.written(cx);
         let remark = |note: &Note| Remark { path: note.path.clone(), old: note.side == 0, line: Some(note.line + 1), cell: None, quote: note.quote.trim().to_string(), text: note.input.read(cx).text().trim().to_string() };
-        self.look.notes.iter().filter(of).map(remark).collect()
+        self.results.look.notes.iter().filter(of).map(remark).collect()
     }
 
     pub fn drop_notes(&mut self, work: &SharedString) {
-        self.look.notes.retain(|note| note.work != *work);
+        self.results.look.notes.retain(|note| note.work != *work);
     }
 
     /// 말하는 칸 앞에 붙는, 달아 둔 말의 수.
@@ -146,7 +144,7 @@ impl Desk {
             .text_size(px(13.))
             .child(div().flex_1().min_w_0().py(px(5.)).child(note.input.clone()))
             .child(plain(SharedString::from(format!("note/{id}")), CLOSE, theme).tooltip(|_, cx| Hint::view(say!("Remove this note"), cx)).on_click(cx.listener(move |this, _, window, cx| {
-                this.look.notes.retain(|note| note.input.entity_id() != id);
+                this.results.look.notes.retain(|note| note.input.entity_id() != id);
                 this.focus.focus(window, cx);
                 cx.notify();
             })));
@@ -156,7 +154,7 @@ impl Desk {
             // 그리는 도중에는 다시 그려 달라고 할 수 없다.
             cx.defer(move |cx| {
                 desk.update(cx, |this, cx| {
-                    if let Some(note) = this.look.notes.iter_mut().find(|note| note.input.entity_id() == id) {
+                    if let Some(note) = this.results.look.notes.iter_mut().find(|note| note.input.entity_id() == id) {
                         note.tall = tall;
                         cx.notify();
                     }

@@ -35,7 +35,7 @@ afterEach(() => {
 const steady = (value: unknown) => JSON.stringify(value, null, 1).replaceAll(base, "/tmp").replace(/changed [^"]*/g, "changed Dec 29, 2026, 9:00 AM") + "\n";
 
 describe("skills in the app", () => {
-  // src/scene.rs의 테스트가 같은 파일을 읽는다. 화면의 모양을 바꾸면 -u로 고쳐 쓴다.
+  // src/features/skills/wire.rs의 테스트가 같은 파일을 읽는다. 화면의 모양을 바꾸면 -u로 고쳐 쓴다.
   it("sorts skills by where they belong, and sets apart what is not shared", async () => {
     const project = saveProject({ name: "가게", folders: [shop, web] })!;
     write(join(project.dir, ".agents/skills"), "brand");

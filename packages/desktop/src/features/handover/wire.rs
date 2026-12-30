@@ -1,4 +1,4 @@
-//! 다리의 handover 기능(bridge/features/handover/index.ts)과 주고받는 모양.
+//! 다리의 같은 기능(bridge/features/handover/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};

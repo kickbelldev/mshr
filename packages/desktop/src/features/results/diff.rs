@@ -20,14 +20,15 @@ use gpui::{
 
 use crate::{
     app::Desk,
-    features::results::{code::PANEL, notes::{text_of, Note, ROOM}, page::Seen, wire::{Changed, Changes, Part, Piece, Sheet}},
+    features::results::{code::PANEL, notes::{ROOM, Note, text_of}, wire::{Changed, Changes, Part, Piece, Sheet}},
     lib::{
         files::{color_of, counts},
-        parts::{self, icon, plain, CHEVRON, FOLDER, Hint, NEXT},
+        parts::{self, CHEVRON, FOLDER, NEXT, Hint, icon, plain},
         pick::{pull, word_at},
         theme::{MONO, Theme},
         wire::{How, Kind, PartKind},
     },
+    reader::Seen,
 };
 
 const ROW: f32 = 21.;
@@ -320,6 +321,14 @@ pub struct Look {
     pub choosing: bool,
     /// 코드 대신 보고 있는 결과
     pub seen: Seen,
+    /// 사용자가 골랐는가. 고르기 전에는 가장 볼 만한 것을 따라간다.
+    pub chosen: bool,
+    /// 중간 자료를 펼쳤는가
+    pub steps: bool,
+    /// 다 된 모습 대신 바뀐 곳을 본다.
+    pub parts: bool,
+    /// 그림을 나란히 두지 않고 하나만 크게 본다.
+    pub single: bool,
     aim: Option<Aim>,
     anchor: RefCell<Anchor>,
     beam: Cell<f32>,
@@ -343,6 +352,10 @@ impl Default for Look {
             only: None,
             choosing: false,
             seen: Seen::default(),
+            chosen: false,
+            steps: false,
+            parts: false,
+            single: false,
             aim: None,
             anchor: RefCell::default(),
             beam: Cell::default(),
@@ -913,7 +926,7 @@ fn number_in(number: String, cell: Bounds<Pixels>, color: Rgba, window: &mut Win
 
 impl Desk {
     pub fn diff(&self, changes: &Changes, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let look = &self.look;
+        let look = &self.results.look;
         let leaves = look.leaves(changes);
         // 높이는 지난번에 놓인 것으로 안다. 달라졌으면 아래의 그림이 다시 그리게 한다.
         let known = look.scroll.bounds().size.height;
@@ -947,7 +960,7 @@ impl Desk {
             .overflow_scroll()
             .track_scroll(&look.scroll)
             .on_scroll(cx.listener(|this, _, _, cx| {
-                this.look.aim = None;
+                this.results.look.aim = None;
                 cx.notify();
             }))
             .flex()
@@ -1000,7 +1013,7 @@ impl Desk {
                     let desk = desk.clone();
                     window.on_next_frame(move |_, cx| {
                         desk.update(cx, |this, cx| {
-                            this.look.aim = None;
+                            this.results.look.aim = None;
                             scroll.set_offset(to);
                             cx.notify();
                         })
@@ -1019,7 +1032,7 @@ impl Desk {
                     let desk = desk.clone();
                     move |at: gpui::Point<Pixels>, done: bool, window: &Window, cx: &mut App| {
                         desk.update(cx, |this, cx| {
-                            let mut pick = this.look.pick.borrow_mut();
+                            let mut pick = this.results.look.pick.borrow_mut();
                             let Some(on) = pick.as_mut().filter(|pick| pick.dragging) else { return };
                             on.head = place(on, at, window).unwrap_or(on.head);
                             on.dragging = !done;
@@ -1065,7 +1078,7 @@ impl Desk {
                     if !phase.bubble() {
                         // 어디든 새로 누르면 고른 것을 푼다.
                         if !event.modifiers.shift {
-                            desk.update(cx, |this, cx| this.look.pick.take().map(|_| cx.notify())).ok();
+                            desk.update(cx, |this, cx| this.results.look.pick.take().map(|_| cx.notify())).ok();
                         }
                         return;
                     }
@@ -1075,7 +1088,7 @@ impl Desk {
                         let dot = page.dot(path, *side, [at.x, at.y].map(f32::from), [bounds.size.width, bounds.size.height].map(f32::from), window);
                         desk.update(cx, |this, cx| {
                             if let Some(dot) = dot {
-                                this.look.grab(path, dot, event);
+                                this.results.look.grab(path, dot, event);
                             }
                             cx.notify();
                         })
@@ -1086,8 +1099,8 @@ impl Desk {
                     window.prevent_default();
                     desk.update(cx, |this, cx| match under {
                         Under::Fold { path, line } => {
-                            if let Some(changes) = &this.changes {
-                                this.look.unfold(changes, &path, line);
+                            if let Some(changes) = &this.results.changes {
+                                this.results.look.unfold(changes, &path, line);
                             }
                             cx.notify();
                         }

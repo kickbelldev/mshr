@@ -12,16 +12,17 @@ use crate::{
     features::{
         context::wire::{Command, Filed, Found, Jotted, Leaf, Papers},
         projects::wire::Project,
-        results::page::Seen,
     },
     lib::{
         files::sign_of,
         input::{Chosen, Input, Submitted},
-        parts::{button, chip, icon, lifted, logo, menu, menu_item, menu_rule, over, pane_head, plain, primary, rich, sheet, CHEVRON, CLOSE, FOLDER, Hint, LINK, NEW_FILE, NEXT, OUT, PENCIL, PLUS, SEARCH, SLIDERS, TOP, TRASH},
+        parts::{CHEVRON, CLOSE, FOLDER, LINK, NEW_FILE, NEXT, OUT, PENCIL, PLUS, SEARCH, SLIDERS, TOP, TRASH, Hint, button, chip, icon, lifted, logo, menu, menu_item, menu_rule, over, pane_head, plain, primary, rich, sheet},
         pick::OpenNote,
         theme::Theme,
         wire::{BlockKind, Kind},
     },
+    reader::Seen,
+    screen::Screen,
     titlebar,
     wire::Works,
 };
@@ -80,12 +81,11 @@ struct Search {
 
 #[derive(Default)]
 pub struct Binder {
-    pub open: bool,
-    pub project: SharedString,
+    pub(super) project: SharedString,
     papers: Option<Papers>,
     leaf: Option<Arc<Leaf>>,
     /// 고른 파일
-    pub seen: Seen,
+    pub(super) seen: Seen,
     /// 다리가 고를 파일을 정한다. 끌어다 놓은 파일의 이름은 겹치면 달라진다.
     follow: bool,
     unfolded: HashSet<SharedString>,
@@ -98,15 +98,6 @@ pub struct Binder {
 }
 
 impl Binder {
-    /// 이 프로젝트를 보고 있는가.
-    pub fn at(&self, project: &SharedString) -> bool {
-        self.open && self.project == *project
-    }
-
-    pub fn shows(&self, works: &Works) -> bool {
-        works.projects.iter().any(|project| self.at(&project.id))
-    }
-
     fn pen(&self) -> Option<&Pen> {
         self.pens.get(&self.project)
     }
@@ -163,25 +154,36 @@ fn counted(n: usize, one: &'static str, many: impl FnOnce(usize) -> String) -> S
 impl Desk {
     /// 다른 화면에 가리지 않은 프로젝트 화면을 보고 있는가.
     pub fn on_binder(&self) -> bool {
-        self.binder.open && self.editor.is_none() && !self.settings.open && !self.composing()
+        self.screens.now() == Screen::Project
+    }
+
+    /// 이 프로젝트의 화면을 보고 있는가.
+    pub fn on_binder_of(&self, project: &SharedString) -> bool {
+        self.on_binder() && self.context.binder.project == *project
+    }
+
+    /// 열어 둔 프로젝트가 이 목록에 있는가. 다른 화면에 가렸어도 연 것이다.
+    pub fn binder_in(&self, works: &Works) -> bool {
+        self.screens.holds(Screen::Project) && works.projects.iter().any(|project| project.id == self.context.binder.project)
     }
 
     /// 이 프로젝트의 컨텍스트를 본다. path: 처음 볼 파일.
     pub fn open_binder(&mut self, project: SharedString, path: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
-        self.editor = None;
+        self.board.close_menu();
+        self.close_editor();
         self.leave_settings(window, cx);
         self.leave_composer(window, cx);
-        let same = self.binder.open && self.binder.project == project;
+        let same = self.screens.holds(Screen::Project) && self.context.binder.project == project;
+        self.screens.show(Screen::Project);
         if !same {
-            let pens = std::mem::take(&mut self.binder.pens);
-            self.binder = Binder { open: true, project: project.clone(), unfolded: [MEMORY.into()].into(), pens, ..Binder::default() };
+            let pens = std::mem::take(&mut self.context.binder.pens);
+            self.context.binder = Binder { project: project.clone(), unfolded: [MEMORY.into()].into(), pens, ..Binder::default() };
             self.bench_mut().close();
         }
         // 쓰던 글이 있으면 그 파일로 돌아온다.
-        let path = self.binder.pen().and_then(|pen| pen.path.clone()).or(path);
+        let path = self.context.binder.pen().and_then(|pen| pen.path.clone()).or(path);
         if let Some(path) = &path {
-            self.binder.turn_to(path.clone());
+            self.context.binder.turn_to(path.clone());
         }
         if !same || path.is_some() {
             self.send(Command::Context { id: Some(project), path });
@@ -192,60 +194,59 @@ impl Desk {
     }
 
     pub fn leave_binder(&mut self) {
-        if self.binder.open {
-            self.binder.open = false;
+        if self.screens.leave(Screen::Project) {
             self.send(Command::Context { id: None, path: None });
         }
     }
 
     pub fn papers(&mut self, papers: Papers, cx: &mut Context<Self>) {
-        if papers.project != self.binder.project {
+        if papers.project != self.context.binder.project {
             return;
         }
-        let here = self.binder.seen.path.as_ref().is_some_and(|path| papers.files.iter().any(|file| file.path == *path));
+        let here = self.context.binder.seen.path.as_ref().is_some_and(|path| papers.files.iter().any(|file| file.path == *path));
         let first = papers.files.first().map(|file| file.path.clone());
-        self.binder.papers = Some(papers);
-        if !here && !self.binder.follow && self.binder.pen().is_none() {
+        self.context.binder.papers = Some(papers);
+        if !here && !self.context.binder.follow && self.context.binder.pen().is_none() {
             match first {
                 Some(path) => self.show_note(path),
-                None => (self.binder.leaf, self.binder.seen) = (None, Seen::default()),
+                None => (self.context.binder.leaf, self.context.binder.seen) = (None, Seen::default()),
             }
         }
         cx.notify();
     }
 
     pub fn leaf(&mut self, leaf: Arc<Leaf>, cx: &mut Context<Self>) {
-        if leaf.project != self.binder.project {
+        if leaf.project != self.context.binder.project {
             return;
         }
-        if self.binder.follow {
-            self.binder.turn_to(leaf.page.path.clone());
+        if self.context.binder.follow {
+            self.context.binder.turn_to(leaf.page.path.clone());
         }
-        if self.binder.seen.path.as_ref() == Some(&leaf.page.path) {
-            self.binder.seen.put(leaf.page.clone());
-            self.binder.leaf = Some(leaf);
+        if self.context.binder.seen.path.as_ref() == Some(&leaf.page.path) {
+            self.context.binder.seen.put(leaf.page.clone());
+            self.context.binder.leaf = Some(leaf);
             cx.notify();
         }
     }
 
     pub fn found(&mut self, found: Found, cx: &mut Context<Self>) {
-        if let Some(search) = self.binder.search.as_mut().filter(|search| *search.input.read(cx).text() == *found.text) {
+        if let Some(search) = self.context.binder.search.as_mut().filter(|search| *search.input.read(cx).text() == *found.text) {
             search.found = Some(found);
             cx.notify();
         }
     }
 
     fn show_note(&mut self, path: SharedString) {
-        self.binder.turn_to(path.clone());
+        self.context.binder.turn_to(path.clone());
         self.send(Command::Note { path });
     }
 
     /// 고치던 글이 있으면 먼저 저장하거나 그만두게 한다. 고친 것이 없으면 그냥 그만둔다.
     pub fn put_pen_down(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(pen) = self.binder.pens.get_mut(&self.binder.project) else { return true };
+        let Some(pen) = self.context.binder.pens.get_mut(&self.context.binder.project) else { return true };
         let same = pen.text.read(cx).text() == pen.was.as_deref().unwrap_or_default() && (pen.name.read(cx).text() == &*pen.named || pen.path.is_none());
         if same {
-            self.binder.pens.remove(&self.binder.project);
+            self.context.binder.pens.remove(&self.context.binder.project);
         } else {
             pen.warn(say!("Save or cancel what you wrote here first.").into(), cx);
         }
@@ -254,7 +255,7 @@ impl Desk {
     }
 
     fn choose_note(&mut self, path: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.binder.pen().is_some_and(|pen| pen.path.as_ref() == Some(&path)) || !self.set_down(cx) {
+        if self.context.binder.pen().is_some_and(|pen| pen.path.as_ref() == Some(&path)) || !self.set_down(cx) {
             return;
         }
         self.unpick(cx);
@@ -272,9 +273,9 @@ impl Desk {
         if *missing {
             return self.write_note(None, note, None, window, cx);
         }
-        if self.binder.papers.as_ref().is_some_and(|papers| papers.folders.contains(note)) {
-            self.binder.unfold(note);
-            self.binder.unfolded.insert(note.clone());
+        if self.context.binder.papers.as_ref().is_some_and(|papers| papers.folders.contains(note)) {
+            self.context.binder.unfold(note);
+            self.context.binder.unfolded.insert(note.clone());
             return cx.notify();
         }
         self.choose_note(note.clone(), window, cx);
@@ -297,7 +298,7 @@ impl Desk {
             cx.observe(&title, |_, _, cx| cx.notify()),
             cx.observe(&text, |this, _, cx| this.offer(cx)),
             cx.subscribe_in(&title, window, |this, _, _: &Submitted, window, cx| {
-                if let Some(pen) = this.binder.pen() {
+                if let Some(pen) = this.context.binder.pen() {
                     pen.text.focus_handle(cx).focus(window, cx);
                 }
             }),
@@ -305,15 +306,15 @@ impl Desk {
             cx.subscribe_in(&text, window, |this, _, Chosen(at): &Chosen, window, cx| this.complete(*at, window, cx)),
         ];
         let pen = Pen { path, named: name.to_string().into(), was, name: title, text, offers: vec![], hushed: None, error: None, sending: false, _watch };
-        self.binder.pens.insert(self.binder.project.clone(), pen);
+        self.context.binder.pens.insert(self.context.binder.project.clone(), pen);
         cx.notify();
     }
 
     /// 쓰고 있는 링크에 맞는 파일을 찾아 둔다.
     fn offer(&mut self, cx: &mut Context<Self>) {
         cx.notify();
-        let files = self.binder.papers.as_ref().map_or(&[][..], |papers| &papers.files);
-        let Some(pen) = self.binder.pens.get_mut(&self.binder.project) else { return };
+        let files = self.context.binder.papers.as_ref().map_or(&[][..], |papers| &papers.files);
+        let Some(pen) = self.context.binder.pens.get_mut(&self.context.binder.project) else { return };
         let input = pen.text.read(cx);
         let range = input.linking();
         if range.as_ref().map(|range| range.start) != pen.hushed {
@@ -327,7 +328,7 @@ impl Desk {
     }
 
     fn complete(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pen) = self.binder.pen() else { return };
+        let Some(pen) = self.context.binder.pen() else { return };
         let (Some(offer), Some(range)) = (pen.offers.get(at), pen.text.read(cx).linking()) else { return };
         // 새 노트의 이름은 쓴 그대로 둔다. offers의 이름은 견주려고 소문자로 바꾼 것이다.
         let name = if offer.kind.is_some() { offer.name.to_string() } else { pen.text.read(cx).text()[range.clone()].trim().to_string() };
@@ -346,7 +347,7 @@ impl Desk {
         if self.dismiss_bench(window, cx) {
             return true;
         }
-        let binder = &mut self.binder;
+        let binder = &mut self.context.binder;
         if binder.menu.take().is_some() || binder.tossing.take().is_some() {
             return true;
         }
@@ -355,14 +356,14 @@ impl Desk {
             self.offer(cx);
             return true;
         }
-        if self.binder.search.take().is_some() || self.binder.pen().is_some() && self.put_pen_down(cx) {
+        if self.context.binder.search.take().is_some() || self.context.binder.pen().is_some() && self.put_pen_down(cx) {
             self.focus.focus(window, cx);
         }
         true
     }
 
     fn save_note(&mut self, cx: &mut Context<Self>) {
-        let Some(pen) = self.binder.pens.get_mut(&self.binder.project).filter(|pen| !pen.sending) else { return };
+        let Some(pen) = self.context.binder.pens.get_mut(&self.context.binder.project).filter(|pen| !pen.sending) else { return };
         (pen.sending, pen.error) = (true, None);
         let jot = Command::Jot { path: pen.path.clone(), name: pen.name.read(cx).text().to_string(), text: pen.text.read(cx).text().to_string(), was: pen.was.clone() };
         self.send(jot);
@@ -372,11 +373,11 @@ impl Desk {
     pub fn jotted(&mut self, jotted: Jotted, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         if jotted.ok {
-            self.binder.pens.remove(&self.binder.project);
-            self.binder.turn_to(jotted.path);
+            self.context.binder.pens.remove(&self.context.binder.project);
+            self.context.binder.turn_to(jotted.path);
             return self.focus.focus(window, cx);
         }
-        let Some(pen) = self.binder.pens.get_mut(&self.binder.project) else { return };
+        let Some(pen) = self.context.binder.pens.get_mut(&self.context.binder.project) else { return };
         pen.sending = false;
         pen.warn(jotted.note, cx);
         // 그새 고친 글이 있는 것을 알렸으니, 다시 저장하면 그 위에 쓴다.
@@ -391,11 +392,11 @@ impl Desk {
         place.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(over)).on_drop(cx.listener(move |this, dropped: &ExternalPaths, _, cx| {
             let files = dropped.paths().iter().map(|path| path.to_string_lossy().into_owned()).collect();
             // 쓰던 글이 있으면 넣기만 하고 보던 것을 그대로 둔다.
-            this.binder.follow = this.set_down(cx);
-            if this.binder.follow {
+            this.context.binder.follow = this.set_down(cx);
+            if this.context.binder.follow {
                 this.bench_mut().close();
             }
-            if let Some(pen) = this.binder.pens.get_mut(&this.binder.project) {
+            if let Some(pen) = this.context.binder.pens.get_mut(&this.context.binder.project) {
                 pen.error = None;
             }
             this.send(Command::Drop { files, under: under.clone() });
@@ -403,7 +404,7 @@ impl Desk {
     }
 
     pub fn binder_page(&self, works: &Works, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let binder = &self.binder;
+        let binder = &self.context.binder;
         let Some(project) = works.projects.iter().find(|project| project.id == binder.project) else { return div().flex_1().into_any_element() };
         let page = div().id("binder").relative().flex().flex_col().flex_1().min_w_0().h_full().child(self.binder_head(project, works, theme, cx)).child(
             div().flex().flex_1().min_h_0().child(self.paper_list(project, works, theme, cx)).child(
@@ -455,7 +456,7 @@ impl Desk {
     }
 
     fn paper_list(&self, project: &Project, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let binder = &self.binder;
+        let binder = &self.context.binder;
         let small = |id: &'static str, path: &str| plain(id, path, theme).size(px(26.));
         let head = div().flex().flex_none().items_center().gap(px(2.)).h(px(32.)).mb(px(4.)).pl(px(10.));
         let head = match &binder.search {
@@ -470,7 +471,7 @@ impl Desk {
                 .child(icon(SEARCH, 14., 2., theme.muted))
                 .child(div().flex_1().min_w_0().child(search.input.clone()))
                 .child(small("papers-found", CLOSE).size(px(24.)).on_click(cx.listener(|this, _, window, cx| {
-                    this.binder.search = None;
+                    this.context.binder.search = None;
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))),
@@ -510,7 +511,7 @@ impl Desk {
         folders.sort_by_key(|path| &***path != MEMORY);
         let mut rows = rules.into_iter().map(|file| self.paper_row(file, depth, theme, cx).into_any_element()).collect::<Vec<_>>();
         for path in folders {
-            let open = self.binder.unfolded.contains(path);
+            let open = self.context.binder.unfolded.contains(path);
             let count = papers.files.iter().filter(|file| file.path.starts_with(&format!("{path}/"))).count();
             rows.push(self.folder_row_of(path, open, count, depth, theme, cx).into_any_element());
             if open {
@@ -542,8 +543,8 @@ impl Desk {
             .when(!open && count > 0, |this| this.child(div().text_size(px(11.5)).text_color(theme.faint).child(count.to_string())))
             .when(count > 0, |this| this.child(icon(if open { CHEVRON } else { NEXT }, 14., 2., theme.faint)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.binder.unfolded.remove(&key) {
-                    this.binder.unfolded.insert(key.clone());
+                if !this.context.binder.unfolded.remove(&key) {
+                    this.context.binder.unfolded.insert(key.clone());
                 }
                 cx.notify();
             }));
@@ -551,7 +552,7 @@ impl Desk {
     }
 
     fn paper_row(&self, file: &Filed, depth: usize, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let here = !self.on_bench() && self.binder.seen.path.as_ref() == Some(&file.path) && self.binder.pen().is_none_or(|pen| pen.path.is_some());
+        let here = !self.on_bench() && self.context.binder.seen.path.as_ref() == Some(&file.path) && self.context.binder.pen().is_none_or(|pen| pen.path.is_some());
         let (hover, path, of) = (theme.tint(0.04, theme.bg), file.path.clone(), file.clone());
         let line = file.line.clone().map(|line| div().truncate().text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(line));
         div()
@@ -573,7 +574,7 @@ impl Desk {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.binder.menu = Some((of.clone(), event.position));
+                    this.context.binder.menu = Some((of.clone(), event.position));
                     cx.notify();
                 }),
             )
@@ -583,13 +584,13 @@ impl Desk {
         let input = cx.new(|cx| Input::new(word!("Search in the files"), cx).line());
         let _watch = cx.observe(&input, |this, input, cx| {
             let text = input.read(cx).text().to_string();
-            let asked = this.binder.search.as_ref().and_then(|search| search.found.as_ref()).is_some_and(|found| *found.text == *text);
+            let asked = this.context.binder.search.as_ref().and_then(|search| search.found.as_ref()).is_some_and(|found| *found.text == *text);
             if !asked {
                 this.send(Command::Hunt { text });
             }
         });
         input.focus_handle(cx).focus(window, cx);
-        self.binder.search = Some(Search { input, found: None, _watch });
+        self.context.binder.search = Some(Search { input, found: None, _watch });
         cx.notify();
     }
 
@@ -598,18 +599,18 @@ impl Desk {
         let list = menu("paper-menu", theme)
             .min_w(px(200.))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.binder.menu = None;
+                this.context.binder.menu = None;
                 cx.notify();
             }))
             .child(menu_item("outside", theme).child(icon(OUT, 15., 2., theme.muted)).child(say!("Open in another app")).on_click(cx.listener(move |this, _, _, cx| {
-                this.binder.menu = None;
+                this.context.binder.menu = None;
                 this.send(Command::Outside { path: Some(path.clone()) });
                 cx.notify();
             })))
             .child(menu_rule(theme))
             .child(menu_item("toss", theme).text_color(theme.fail).child(icon(TRASH, 15., 2., theme.fail)).child(say!("Delete…")).on_click(cx.listener(move |this, _, _, cx| {
-                this.binder.menu = None;
-                this.binder.tossing = Some(gone.clone());
+                this.context.binder.menu = None;
+                this.context.binder.tossing = Some(gone.clone());
                 cx.notify();
             })));
         deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1)
@@ -617,9 +618,9 @@ impl Desk {
 
     /// 파일을 지울지 묻는 창.
     pub fn toss_sheet(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let file = self.binder.tossing.as_ref().filter(|_| self.on_binder())?;
+        let file = self.context.binder.tossing.as_ref().filter(|_| self.on_binder())?;
         let close = |this: &mut Self, cx: &mut Context<Self>| {
-            this.binder.tossing = None;
+            this.context.binder.tossing = None;
             cx.notify();
         };
         let path = file.path.clone();
@@ -630,8 +631,8 @@ impl Desk {
             .pt(px(8.))
             .child(button("cancel", theme).child(say!("Cancel")).on_click(cx.listener(move |this, _, _, cx| close(this, cx))))
             .child(button("toss-it", theme).border_color(theme.fail).text_color(theme.fail).child(say!("Delete")).on_click(cx.listener(move |this, _, _, cx| {
-                if this.binder.pen().is_some_and(|pen| pen.path.as_ref() == Some(&path)) {
-                    this.binder.pens.remove(&this.binder.project);
+                if this.context.binder.pen().is_some_and(|pen| pen.path.as_ref() == Some(&path)) {
+                    this.context.binder.pens.remove(&this.context.binder.project);
                 }
                 this.send(Command::Toss { path: path.clone() });
                 close(this, cx);
@@ -646,18 +647,18 @@ impl Desk {
 
     /// 오른쪽 판: 고른 파일, 또는 고치는 글. width: 판의 폭.
     fn paper(&self, project: &Project, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if let Some(pen) = self.binder.pen() {
+        if let Some(pen) = self.context.binder.pen() {
             let name = if pen.path.is_none() { say!("New note").into() } else { pen.named.clone() };
             let head = pane_head(name, None, if pen.path.is_none() { "" } else { say!("Editing") }, theme)
                 .child(chip("cancel-note", theme).h(px(30.)).px(px(12.)).text_color(theme.muted).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| {
-                    this.binder.pens.remove(&this.binder.project);
+                    this.context.binder.pens.remove(&this.context.binder.project);
                     this.focus.focus(window, cx);
                     cx.notify();
                 })))
                 .child(primary("save-note", !pen.sending, theme).h(px(30.)).child(say!("Save")).on_click(cx.listener(|this, _, _, cx| this.save_note(cx))));
             return vec![head.into_any_element(), self.pen_page(pen, theme, window, cx).into_any_element()];
         }
-        let Some(leaf) = &self.binder.leaf else { return vec![] };
+        let Some(leaf) = &self.context.binder.leaf else { return vec![] };
         let (page, kind) = (&leaf.page, leaf.kind);
         let about: SharedString = match &leaf.work {
             _ if leaf.rules => say!("Every agent reads this when it starts").into(),
@@ -683,7 +684,7 @@ impl Desk {
         parts.extend(note.map(|note| note.into_any_element()));
         let body = match kind {
             Kind::Table if !page.rows.is_empty() => self.grid(page, width, theme, cx),
-            Kind::Image if !page.pictures.is_empty() => self.shots(page, [width, f32::from(window.viewport_size().height) - 180.], theme, cx),
+            Kind::Image if !page.pictures.is_empty() => self.shot(&page.pictures[0], [width, f32::from(window.viewport_size().height) - 180.], theme),
             Kind::Doc | Kind::Code => {
                 // 글에 제목이 없으면 파일의 이름이 제목이다.
                 let titled = page.blocks.first().is_some_and(|block| block.kind == BlockKind::Heading) || leaf.rules || kind == Kind::Code;
@@ -702,7 +703,7 @@ impl Desk {
 
     fn pen_page(&self, pen: &Pen, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let own = pen.path.as_deref() != Some(RULES);
-        let links = self.binder.leaf.as_ref().filter(|leaf| Some(&leaf.page.path) == pen.path.as_ref()).map_or(0, |leaf| leaf.back.len());
+        let links = self.context.binder.leaf.as_ref().filter(|leaf| Some(&leaf.page.path) == pen.path.as_ref()).map_or(0, |leaf| leaf.back.len());
         let renamed = own && pen.path.is_some() && links > 0 && pen.name.read(cx).text().trim() != &*pen.named;
         let title = own.then(|| {
             div().mx(px(-12.)).px(px(12.)).py(px(4.)).rounded(px(9.)).bg(theme.sunken).text_size(px(25.)).line_height(px(34.)).font_weight(FontWeight::BOLD).child(pen.name.clone())
@@ -807,7 +808,7 @@ impl Desk {
                 this.suggest(crate::lib::words::say(DRAFT), window, cx);
             }))
         });
-        let bare = self.binder.papers.as_ref().is_some_and(|papers| papers.files.len() < 3);
+        let bare = self.context.binder.papers.as_ref().is_some_and(|papers| papers.files.len() < 3);
         div()
             .flex_1()
             .min_h_0()

@@ -1,4 +1,4 @@
-//! 다리의 board 기능(bridge/features/board/index.ts)과 주고받는 모양.
+//! 다리의 같은 기능(bridge/features/board/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};

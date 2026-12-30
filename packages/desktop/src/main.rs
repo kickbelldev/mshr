@@ -19,6 +19,8 @@ mod app;
 mod bridge;
 mod features;
 mod keep;
+mod reader;
+mod screen;
 mod titlebar;
 mod wire;
 mod work;

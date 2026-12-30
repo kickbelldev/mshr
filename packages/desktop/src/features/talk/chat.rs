@@ -8,7 +8,7 @@ use crate::{
     lib::{
         parts::{blocks, heading, mark, state},
         pick,
-        theme::{mix, Theme},
+        theme::{Theme, mix},
         wire::{Said, Tone},
     },
 };
@@ -39,24 +39,24 @@ impl Desk {
             .id("chat")
             .size_full()
             .overflow_y_scroll()
-            .track_scroll(&self.chat_scroll)
+            .track_scroll(&self.talk.chat_scroll)
             .flex()
             .flex_col()
             .items_center()
             .gap(px(20.))
             .px(px(32.))
             .pt(px(24.))
-            .pb(px(if request.is_some() { self.dock_height + GAP } else { 24. }))
+            .pb(px(if request.is_some() { self.talk.dock_height + GAP } else { 24. }))
             .text_size(px(14.5))
             .line_height(px(24.))
             .children(lines.map(|line| line.flex_none().w_full().max_w(px(WIDTH))));
-        pick::area("chat", self.chat_scroll.clone(), &self.focus, page)
+        pick::area("chat", self.talk.chat_scroll.clone(), &self.focus, page)
     }
 
     /// 리드의 마지막 말부터 보인다.
     pub fn chat_to_end(&self) {
         let last = self.request().map_or(0, |request| request.talk.len().saturating_sub(1));
-        self.chat_scroll.scroll_to_item(last);
+        self.talk.chat_scroll.scroll_to_item(last);
     }
 }
 

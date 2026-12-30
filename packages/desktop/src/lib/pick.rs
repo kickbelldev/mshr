@@ -1,5 +1,5 @@
 //! 읽는 글을 끌어서 고르고 복사한다. 고를 수 있는 글(Text)을 판(Area)에 놓으면 그 판 안에서는 여러 덩어리에 걸쳐 고를 수 있다.
-//! 고른 곳은 창에 하나뿐이고, 어디든 새로 누르면 풀린다. 바뀐 코드는 따로 그리므로 diff.rs가 맡는다.
+//! 고른 곳은 창에 하나뿐이고, 어디든 새로 누르면 풀린다. 바뀐 코드는 따로 그리므로 결과 탭이 맡는다.
 
 use std::{
     cell::{RefCell, RefMut},
@@ -15,7 +15,6 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
-    features::task::panel::shown,
     lib::{
         theme::Theme,
         wire::LogLine,
@@ -209,7 +208,7 @@ impl State {
     fn text(&self) -> Option<String> {
         let [from, to] = self.ends()?;
         let source = |i: usize| match &self.log {
-            Some(log) => log.get(i).map(shown).map(|(text, skip)| Source { text, lead: SharedString::default(), skip, tight: true }),
+            Some(log) => log.get(i).map(LogLine::shown).map(|(text, skip)| Source { text, lead: SharedString::default(), skip, tight: true }),
             None => self.rows.get(i).map(|row| row.source.clone()),
         };
         let mut text = String::new();

@@ -9,11 +9,11 @@ use crate::{
     app::Desk,
     features::{
         map::wire::{Ask, Cell, Command, Direction, Edge, EdgeTone, Item, Map, Step, Table},
-        talk::dock,
+        talk,
     },
     lib::{
-        parts::{lifted, mark, note, plain, resting, status, u, FIT, MINUS, PLUS},
-        theme::{loud, mix, MONO, Theme},
+        parts::{FIT, MINUS, PLUS, lifted, mark, note, plain, resting, status, u},
+        theme::{MONO, Theme, loud, mix},
         wire::Tone,
     },
 };
@@ -93,28 +93,37 @@ impl Element for Scaled {
 }
 
 impl Desk {
+    pub fn zoom_by(&mut self, by: f32, cx: &mut Context<Self>) {
+        self.zoom_to(self.map.scale + by, None, cx);
+    }
+
+    pub fn zoom_to_fit(&mut self, cx: &mut Context<Self>) {
+        self.map.zoom = Zoom::Fit;
+        cx.notify();
+    }
+
     /// 보고 있던 곳(at)이 화면의 같은 자리에 남게 배율을 바꾼다.
     pub fn zoom_to(&mut self, scale: f32, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
-        let before = self.scale;
+        let before = self.map.scale;
         let scale = scale.clamp(MIN_SCALE, MAX_SCALE);
-        self.zoom = Zoom::By(scale);
-        let view = self.scroll.bounds();
+        self.map.zoom = Zoom::By(scale);
+        let view = self.map.scroll.bounds();
         let at = at.unwrap_or(view.center()) - view.origin;
-        let offset = self.scroll.offset();
-        self.scroll.set_offset(at - (at - offset) * (scale / before));
-        self.scale = scale;
+        let offset = self.map.scroll.offset();
+        self.map.scroll.set_offset(at - (at - offset) * (scale / before));
+        self.map.scale = scale;
         cx.notify();
     }
 
     /// covered: 오른쪽과 아래에 떠 있는 것이 가리는 폭과 높이. 그만큼 더 스크롤할 수 있다.
     pub fn graph(&mut self, map: &Map, room: f32, covered: [f32; 2], theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let scale = self.zoom.scale(map, room);
-        self.scale = scale;
-        self.covered = covered;
-        if let Some(id) = self.reveal.take_if(|id| {
+        let scale = self.map.zoom.scale(map, room);
+        self.map.scale = scale;
+        self.map.covered = covered;
+        if let Some(id) = self.map.reveal.take_if(|id| {
             // 처음 그릴 때는 아직 창의 크기를, 물음이 있는 카드는 재기 전의 높이를 모른다. 알 때까지 미룬다.
             let ask = map.asks.iter().find(|ask| ask.id.as_ref() == Some(id) && map.cells.iter().any(|cell| cell.ask.as_ref() == Some(&ask.key)));
-            !self.scroll.bounds().is_empty() && covered[1] != dock::GAP && ask.is_none_or(|ask| self.measured.contains(&ask.key))
+            !self.map.scroll.bounds().is_empty() && covered[1] != talk::GAP && ask.is_none_or(|ask| self.map.measured.contains(&ask.key))
         }) {
             self.show(map, &id, scale);
         }
@@ -132,29 +141,29 @@ impl Desk {
             .id("graph")
             .size_full()
             .overflow_scroll()
-            .track_scroll(&self.scroll)
+            .track_scroll(&self.map.scroll)
             .bg(theme.bg)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     window.focus(&this.focus, cx);
-                    this.pan = Some(Pan { from: event.position, offset: this.scroll.offset() });
+                    this.map.pan = Some(Pan { from: event.position, offset: this.map.scroll.offset() });
                 }),
             )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                let Some(pan) = &this.pan else { return };
+                let Some(pan) = &this.map.pan else { return };
                 if event.dragging() {
-                    this.scroll.set_offset(pan.offset + (event.position - pan.from));
+                    this.map.scroll.set_offset(pan.offset + (event.position - pan.from));
                     cx.notify();
                 } else {
-                    this.pan = None;
+                    this.map.pan = None;
                 }
             }))
-            .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| this.zoom_to(this.scale * (1. + event.delta), Some(event.position), cx)))
+            .on_pinch(cx.listener(|this, event: &PinchEvent, _, cx| this.zoom_to(this.map.scale * (1. + event.delta), Some(event.position), cx)))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                 if event.modifiers.secondary(cx) || event.modifiers.control {
                     let by = f32::from(event.delta.pixel_delta(window.line_height()).y) / 200.;
-                    this.zoom_to(this.scale * (1. + by.clamp(-0.1, 0.1)), Some(event.position), cx);
+                    this.zoom_to(this.map.scale * (1. + by.clamp(-0.1, 0.1)), Some(event.position), cx);
                     cx.stop_propagation();
                 }
             }))
@@ -196,15 +205,15 @@ impl Desk {
             // 다 들어가지 않으면 앞쪽부터 보인다.
             if start + shift < px(0.) { -start } else { shift }.min(px(0.))
         };
-        let offset = self.scroll.offset();
-        self.scroll.set_offset(point(nearest(offset.x, x, cell.x, cell.width, room.width), nearest(offset.y, y, cell.y, cell.height, room.height)));
+        let offset = self.map.scroll.offset();
+        self.map.scroll.set_offset(point(nearest(offset.x, x, cell.x, cell.width, room.width), nearest(offset.y, y, cell.y, cell.height, room.height)));
     }
 
     /// 그래프가 놓이는 자리의 여백과, 떠 있는 것에 가리지 않는 크기.
     fn frame(&self, map: &Map) -> ([Pixels; 2], Size<Pixels>) {
-        let view = self.scroll.bounds().size;
-        let [right, below] = self.covered.map(px);
-        let spare = |room: Pixels, length: f32| ((room - px(length * self.scale)) / 2.).max(px(0.));
+        let view = self.map.scroll.bounds().size;
+        let [right, below] = self.map.covered.map(px);
+        let spare = |room: Pixels, length: f32| ((room - px(length * self.map.scale)) / 2.).max(px(0.));
         let y = if map.direction == Direction::Right { spare(view.height - below, map.height) } else { px(0.) };
         ([spare(view.width, map.width), y], size(view.width - right, view.height - below))
     }
@@ -297,7 +306,7 @@ impl Desk {
     fn about(&self, item: &Item, theme: &Theme) -> Div {
         let row = &item.row;
         let line = div().pl(u(27.)).text_size(u(12.)).line_height(u(17.));
-        let doing = self.doing.get(&row.id).filter(|_| row.tone == Tone::Working).cloned();
+        let doing = self.map.doing.get(&row.id).filter(|_| row.tone == Tone::Working).cloned();
         match (row.tone, doing) {
             (_, Some(doing)) => line
                 .flex()
@@ -314,12 +323,12 @@ impl Desk {
     /// 물음이 있는 카드: 그 자리에서 답한다. 글이 차지하는 높이를 재서 다리에 알리면 다리가 자리를 다시 잡는다.
     fn asking(&self, place: Div, item: &Item, ask: &Ask, height: f32, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let row = &item.row;
-        let (key, scale, desk) = (ask.key.clone(), self.scale, cx.weak_entity());
+        let (key, scale, desk) = (ask.key.clone(), self.map.scale, cx.weak_entity());
         place
             .on_children_prepainted(move |bounds, _, cx| {
                 let Some(measured) = bounds.first().map(|bounds| f32::from(bounds.size.height) / scale) else { return };
                 let settled = (measured - height).abs() <= 1.5;
-                if settled && desk.read_with(cx, |this, _| this.measured.contains(&key)).unwrap_or(true) {
+                if settled && desk.read_with(cx, |this, _| this.map.measured.contains(&key)).unwrap_or(true) {
                     return;
                 }
                 let (desk, key) = (desk.clone(), key.clone());
@@ -327,7 +336,7 @@ impl Desk {
                 cx.defer(move |cx| {
                     desk.update(cx, |this, cx| {
                         if settled {
-                            this.measured.insert(key);
+                            this.map.measured.insert(key);
                             cx.notify();
                         } else {
                             this.send(Command::Height { key, height: measured.ceil() });
@@ -548,7 +557,7 @@ impl Desk {
             .rounded(px(10.))
             // 지도가 밑으로 지나가도 읽힌다.
             .bg(Rgba { a: 0.85, ..theme.bg })
-            .child(plain("out", MINUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale - 0.1, None, cx))))
+            .child(plain("out", MINUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_by(-0.1, cx))))
             .child(
                 div()
                     .id("whole")
@@ -557,25 +566,22 @@ impl Desk {
                     .text_size(px(12.))
                     .text_color(theme.muted)
                     .cursor_pointer()
-                    .child(format!("{:.0}%", self.scale * 100.))
+                    .child(format!("{:.0}%", self.map.scale * 100.))
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_to(1., None, cx))),
             )
-            .child(plain("in", PLUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_to(this.scale + 0.1, None, cx))))
-            .child(plain("fit", FIT, theme).when(self.zoom == Zoom::Fit, |this| this.bg(theme.sunken)).on_click(cx.listener(|this, _, _, cx| {
-                this.zoom = Zoom::Fit;
-                cx.notify();
-            })))
+            .child(plain("in", PLUS, theme).on_click(cx.listener(|this, _, _, cx| this.zoom_by(0.1, cx))))
+            .child(plain("fit", FIT, theme).when(self.map.zoom == Zoom::Fit, |this| this.bg(theme.sunken)).on_click(cx.listener(|this, _, _, cx| this.zoom_to_fit(cx))))
     }
 
     /// 물음이 있는 카드가 화면 밖에 있는가.
     pub fn out_of_sight(&self, map: &Map, ask: &Ask) -> bool {
         let ([x, y], room) = self.frame(map);
-        let offset = self.scroll.offset();
+        let offset = self.map.scroll.offset();
         // 물음의 첫 줄까지 보이면 보이는 것으로 친다.
-        let hidden = |start: Pixels, room: Pixels| start < px(0.) || start + px(60. * self.scale) > room;
+        let hidden = |start: Pixels, room: Pixels| start < px(0.) || start + px(60. * self.map.scale) > room;
         map.cells
             .iter()
             .find(|cell| cell.ask.as_ref() == Some(&ask.key))
-            .is_some_and(|cell| hidden(x + px(cell.x * self.scale) + offset.x, room.width) || hidden(y + px(cell.y * self.scale) + offset.y, room.height))
+            .is_some_and(|cell| hidden(x + px(cell.x * self.map.scale) + offset.x, room.width) || hidden(y + px(cell.y * self.map.scale) + offset.y, room.height))
     }
 }
