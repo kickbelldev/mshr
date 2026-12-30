@@ -1,8 +1,9 @@
 /**
  * 앱의 백본. 창과 따로 돌면서 에이전트를 부리고, 때가 된 예약을 맡기고, 끝난 일을 거둔다. 창은 여기에 붙어 화면을 받아 그리고 사용자의 조작을 보낸다.
  * 창이 처음 붙으려 할 때 창이 띄운다(src/bridge.rs). 창을 닫아도 할 일이 남아 있으면 계속 돌고, 없으면 끝난다.
+ * 기다리는 예약이 있으면 컴퓨터를 다시 켠 뒤에도 로그인할 때 뜬다(lib/at-login.ts).
  *
- *   node bridge.mjs <msh.mjs> <판>
+ *   node bridge.mjs <msh.mjs> <판> [앱의 실행 파일] [언어]
  *   창과는 <상태 폴더>/desktop/backbone.sock으로 말한다. 규격은 README의 "창과 백본의 규격"에 있다.
  */
 import { existsSync } from "node:fs";
@@ -14,6 +15,7 @@ import { Leads } from "./entities/lead/leads.js";
 import { applyFinished } from "./features/handover/auto-apply.js";
 import { isDue, isWaiting, startDue } from "./features/schedules/due.js";
 import { adoptOldSettings, settingsHere } from "./features/settings/settings.js";
+import { atLogin } from "./lib/at-login.js";
 import { Login } from "./lib/env.js";
 import { claim, openGate, type Line, type Listener } from "./lib/gate.js";
 import { connect } from "./lib/msh.js";
@@ -29,8 +31,8 @@ const WAITING = 15_000;
 /** 물러날 때 하던 일을 기다려 주는 동안 */
 const PATIENCE = 20_000;
 
-const [msh, build = ""] = process.argv.slice(2);
-if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> <build>");
+const [msh, build = "", app, language] = process.argv.slice(2);
+if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> <build> [app] [language]");
 const dir = join(stateHome(), "desktop");
 const release = claim(dir);
 // 먼저 도는 백본이 있다. 창은 거기에 붙는다.
@@ -41,6 +43,8 @@ const complain = (what: string) => (e: unknown) => void process.stderr.write(`${
 process.on("uncaughtException", complain("something went wrong"));
 process.on("unhandledRejection", complain("something went wrong"));
 
+// 창이 붙으면 창의 말을 따른다. 그 전에 맡기지 못한 예약의 까닭도 사용자의 말로 적는다.
+speakIn(language);
 const login = new Login();
 const server = connect(msh);
 const backbone = new Backbone(new Leads(resolve(msh), login.ready), login, server.call);
@@ -52,12 +56,25 @@ backbone.finished = async (id) => {
   if (told) for (const desk of desks) desk.told(id, told);
 };
 
+const wakeAtLogin = atLogin(app, join(dir, "backbone.log"));
+/** 기다릴 예약이 있는가. 있는 동안에는 로그인할 때도 뜨게 해 둔다. 앱을 지웠으면 에이전트에게 줄 msh가 없어 기다릴 것도 없다. */
+function expects(): boolean {
+  const expected = isWaiting() && existsSync(msh!);
+  try {
+    wakeAtLogin(expected);
+  } catch (e) {
+    complain("could not set the app to start at login")(e);
+  }
+  return expected;
+}
+
 /** 창이 있든 없든 할 일을 한 바퀴 돈다. */
 async function tend(): Promise<void> {
   const read = backbone.read();
   await read.catch(() => {});
   // 지난번 일이 끝났는지 알아야 하므로 목록을 읽은 뒤에 본다.
   const { began, missed } = await startDue(backbone);
+  expects();
   if (missed.length) for (const desk of desks) desk.news({ show: missed, gone: [] });
   await (began ? backbone.read() : read);
 }
@@ -84,10 +101,10 @@ async function round(): Promise<void> {
   if (resting) return rest();
   next(desks.size ? WATCHED : WORKING);
 }
-/** 다음 예약까지는 읽어서 할 일이 없다. 기다릴 예약이 없거나, 앱을 지워 에이전트에게 줄 msh가 없으면 끝난다. */
+/** 다음 예약까지는 읽어서 할 일이 없다. 기다릴 예약이 없으면 끝난다. */
 function rest(): void {
   server.rest();
-  if (isWaiting() && existsSync(msh!)) next(WAITING);
+  if (expects()) next(WAITING);
   else void leave();
 }
 

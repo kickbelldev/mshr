@@ -466,6 +466,7 @@
     "Skills: {names}": "Skills: {names}",
     "Nothing has run yet.": "Noch nichts ausgeführt.",
     "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "Startet auch, wenn diese App geschlossen ist. Ist der Computer dann im Ruhezustand, läuft es einmal, sobald er aufwacht. Nach einem Neustart wartet es, bis du diese App öffnest.",
+    "Starts even when this app is closed. If the computer is asleep or off at that time, it runs once when it wakes or you log in.": "Startet auch, wenn diese App geschlossen ist. Ist der Computer dann im Ruhezustand oder ausgeschaltet, läuft es einmal, sobald er aufwacht oder du dich anmeldest.",
     "It will not run again. The work it already started stays in the list.": "Er läuft nicht mehr. Schon begonnene Arbeit bleibt in der Liste.",
     "Now": "Jetzt",
     "Choose a time": "Zeit wählen",

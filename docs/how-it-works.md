@@ -111,7 +111,7 @@ mshr is written in TypeScript for Node.js 24 or later, as a pnpm monorepo.
 | `@mshr/settings` | The settings a person chooses: the list of items, their initial values, and whether the global or the project's value wins. It knows folders, not projects. Used by the desktop app, not on npm |
 | `@mshr/cli` | The `msh` command and the MCP server |
 | `@mshr/ui` | The run map, for both `msh map` and MCP Apps |
-| `@mshr/desktop` | The desktop app (preview, not on npm). Rust and gpui draw the window. A separate Node.js program decides what it shows, and keeps running after the window closes while there is work to look after or a schedule to wait for |
+| `@mshr/desktop` | The desktop app (preview, not on npm). Rust and gpui draw the window. A separate Node.js program decides what it shows, and keeps running after the window closes while there is work to look after or a schedule to wait for. On macOS it also starts at login while a schedule is waiting |
 | `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code` | Client connectors: how to hand a node to that client's subagents, and their definition files |
 | `@mshr/term-cmux`, `@mshr/term-herdr`, `@mshr/term-orca`, `@mshr/term-t3code` | Terminal adapters for member sessions |
 

@@ -117,7 +117,7 @@ static NOW: AtomicUsize = AtomicUsize::new(0);
 /// 고른 말의 자리에 1을 더한 것. 0이면 고르지 않아 컴퓨터를 따른다.
 static CHOSEN: AtomicUsize = AtomicUsize::new(0);
 
-/// 설정에 적힌 말. 창을 띄우기 전에 알아야 해서 이것만 백본을 거치지 않고 읽는다. 쓰는 것은 다리(bridge/features/settings/settings.ts)뿐이다.
+/// 설정에 적힌 말. 창을 띄우기 전에 알아야 해서 이것만 백본을 거치지 않고 읽는다. 쓰는 것은 백본(bridge/features/settings/settings.ts)뿐이다.
 /// 고르지 않았거나 이 앱이 모르는 말이면 None이다. desktop/settings.json은 백본이 아직 옮기지 않은 0.1.2까지의 자리다.
 pub fn written() -> Option<Language> {
     #[derive(Deserialize)]
