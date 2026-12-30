@@ -5,9 +5,10 @@ use gpui::{Context, Div, Entity, Focusable, FontWeight, MouseButton, MouseDownEv
 use crate::{
     app::{Desk, Hint},
     input::{Input, Submitted},
-    parts::{ARCHIVE, BOOK, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, TRASH, button, choice, icon, menu, menu_item, menu_rule, over, plain, progress, sheet, sign, state},
+    parts::{ARCHIVE, CHEVRON, CLOSE, FOLDER, MORE, NEXT, PENCIL, PLUS, PROJECT, SEARCH, SLIDERS, TRASH, button, choice, icon, menu, menu_item, menu_rule, over, plain, progress, sheet, sign, state},
     project::Next,
     scene::{Archive, Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
+    settings::waiting,
     theme::{Theme, mix},
 };
 
@@ -38,6 +39,11 @@ const LIGHTS: f32 = if cfg!(target_os = "macos") { 72. } else { 0. };
 pub const WIDTH: f32 = 272.;
 /// 목록과 작업의 맨 윗줄. 창 단추(main.rs의 traffic_light_position)가 그 가운데에 온다.
 pub const TOP: f32 = 52.;
+
+/// 읽어 달라는 스킬의 초안.
+fn to_read(count: usize, theme: &Theme) -> Option<Div> {
+    (count > 0).then(|| div().flex_none().text_size(px(12.)).text_color(theme.tone_text(Tone::User)).child(say!("{n} to read", n = count)))
+}
 
 impl Desk {
     pub fn sidebar(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -91,7 +97,7 @@ impl Desk {
                         .when(self.listed, |this| this.child(plain("find", SEARCH, theme).tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
                         .child(
                             sign("new", PLUS, 17., theme.ink, theme)
-                                .when(self.composing() && !self.shelf.open, |this| this.bg(theme.tint(0.09, theme.side)))
+                                .when(self.composing() && !self.settings.open, |this| this.bg(theme.tint(0.09, theme.side)))
                                 .tooltip(|_, cx| Hint::view(say!("New"), cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),
                         ),
@@ -101,7 +107,7 @@ impl Desk {
             .child(
                 div().flex_none().p(px(8.)).child(
                     div()
-                        .id("skills")
+                        .id("settings")
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -110,15 +116,12 @@ impl Desk {
                         .rounded(px(9.))
                         .text_size(px(13.))
                         .cursor_pointer()
-                        .map(|this| if self.shelf.open { this.bg(theme.tint(0.075, theme.side)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
-                        .child(icon(BOOK, 16., 2., theme.muted))
-                        .child(div().flex_1().child(say!("Skills")))
+                        .map(|this| if self.settings.open { this.bg(theme.tint(0.075, theme.side)).font_weight(FontWeight::MEDIUM) } else { this.hover(move |style| style.bg(hover)) })
+                        .child(icon(SLIDERS, 16., 1.8, theme.muted))
+                        .child(div().flex_1().child(say!("Settings")))
                         // 읽어 달라는 초안은 사용자가 답할 것이다.
-                        .child(match works.shelf.drafts.len() {
-                            0 => div().font_weight(FontWeight::NORMAL).text_size(px(12.)).text_color(theme.faint).child(works.shelf.count().to_string()),
-                            n => div().text_color(theme.tone_text(Tone::User)).child(say!("{n} to read", n = n)),
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.open_shelf(window, cx))),
+                        .children(to_read(waiting(works), theme))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
                 ),
             )
     }
@@ -138,6 +141,7 @@ impl Desk {
                 .map(|this| if here { this.bg(theme.tint(0.075, theme.side)).text_color(theme.ink) } else { this.hover(move |style| style.bg(hover)) })
                 .on_click(cx.listener(move |this, _, window, cx| this.open_binder(open.clone(), None, window, cx)))
                 .child(title.flex_1())
+                .children(to_read(works.shelf.drafts.iter().filter(|draft| draft.at.contains(&id)).count(), theme))
                 .child(
                     sign(SharedString::from(format!("give/{id}")), PLUS, 15., theme.faint, theme)
                         .size(px(24.))

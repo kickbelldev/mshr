@@ -115,13 +115,17 @@ fn size_of(bytes: u64) -> String {
 }
 
 impl Desk {
-    /// 지금 화면에 있는 것: 프로젝트 화면이면 거기서 연 파일, 아니면 결과 탭의 것.
+    /// 지금 화면에 있는 것: 보고 있는 스킬, 프로젝트 화면이면 거기서 연 파일, 아니면 결과 탭의 것.
     pub fn on_page(&self) -> &Seen {
-        if self.on_binder() { &self.binder.seen } else { &self.look.seen }
+        match self.bench() {
+            Some(bench) if self.on_bench() => &bench.seen,
+            _ if self.on_binder() => &self.binder.seen,
+            _ => &self.look.seen,
+        }
     }
 
     fn on_page_mut(&mut self) -> &mut Seen {
-        if self.on_binder() { &mut self.binder.seen } else { &mut self.look.seen }
+        if self.on_bench() { &mut self.bench_mut().seen } else if self.on_binder() { &mut self.binder.seen } else { &mut self.look.seen }
     }
 
     /// 고르기 전이거나 보던 것이 없어졌으면 가장 볼 만한 결과를 보인다.

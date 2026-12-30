@@ -10,7 +10,7 @@ use gpui::{
 use serde::Serialize;
 
 use crate::{
-    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, OpenSettings, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
     attach::{self, Attached},
     bridge::Bridge,
     code::SPLIT_FROM,
@@ -27,7 +27,8 @@ use crate::{
     project::Editor,
     propose::{self, Proposing},
     scene::{Ask, AskKind, Changes, Command, Handed, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
-    skills::Shelf,
+    settings::SettingsPage,
+    skills::Bench,
     tabs::Tab,
     task::{self, Sight},
     theme::{SANS, Theme, mix},
@@ -59,8 +60,10 @@ pub struct Desk {
     pub drafts: HashMap<SharedString, Draft>,
     pub works: Works,
     pub composer: Composer,
-    pub shelf: Shelf,
-    /// 프로젝트 화면. 요청, 스킬 화면은 이 위에 열린다.
+    pub settings: SettingsPage,
+    /// 스킬을 읽고 고치는 판. 열쇠는 프로젝트의 id이고, 설정 화면이면 비어 있다.
+    pub benches: HashMap<SharedString, Bench>,
+    /// 프로젝트 화면. 요청, 설정 화면은 이 위에 열린다.
     pub binder: Binder,
     /// 만들거나 고치는 프로젝트. 다른 화면 위에 뜬다.
     pub editor: Option<Editor>,
@@ -135,7 +138,8 @@ impl Desk {
             drafts: HashMap::new(),
             works: Works::default(),
             composer: Composer::new(&kept, window, cx),
-            shelf: Shelf::new(window, cx),
+            settings: SettingsPage::default(),
+            benches: HashMap::new(),
             binder: Binder::default(),
             editor: None,
             menu: None,
@@ -228,7 +232,7 @@ impl Desk {
                     Output::Note(leaf) => this.leaf(leaf, cx),
                     Output::Found(found) => this.found(found, cx),
                     Output::Jotted(jotted) => this.jotted(jotted, window, cx),
-                    Output::Reading(reading) => this.opened(reading, cx),
+                    Output::Reading(reading) => this.opened(reading, window, cx),
                     Output::Gathering(gathering) => this.looked(gathering, cx),
                     Output::Shelved(shelved) => this.shelved(shelved, cx),
                     Output::Saved(id) => this.saved(id, window, cx),
@@ -250,16 +254,16 @@ impl Desk {
         Ok(())
     }
 
-    /// 요청, 스킬, 프로젝트 화면이 아니라 고른 일을 보고 있는가.
+    /// 요청, 설정, 프로젝트 화면이 아니라 고른 일을 보고 있는가.
     pub fn on_work(&self) -> bool {
-        !self.composing() && !self.shelf.open && self.editor.is_none() && !self.binder.open
+        !self.composing() && !self.settings.open && self.editor.is_none() && !self.binder.open
     }
 
     pub fn show_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor = None;
         self.moved = None;
         self.leave_binder();
-        self.leave_shelf(window, cx);
+        self.leave_settings(window, cx);
         self.leave_composer(window, cx);
     }
 
@@ -285,7 +289,7 @@ impl Desk {
     }
 
     /// 다른 말로 바꾼다. 다리가 정한 글은 다리가 새로 보낸다.
-    fn speak(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
+    pub fn speak(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
         words::speak(language);
         self.set(None, "language", language);
         cx.set_menus(crate::menus());
@@ -669,6 +673,7 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, note: &pick::OpenNote, window, cx| this.open_note(note, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.open_folder(cx)))
             .on_action(cx.listener(|this, _: &FindWork, window, cx| this.find(window, cx)))
@@ -688,8 +693,8 @@ impl Render for Desk {
                 if this.editor.is_some() {
                     return this.leave_project(window, cx);
                 }
-                if this.shelf.open {
-                    return this.leave_shelf(window, cx);
+                if this.settings.open {
+                    return this.dismiss_settings(window, cx);
                 }
                 if this.composing() {
                     return this.leave_composer(window, cx);
@@ -726,8 +731,8 @@ impl Render for Desk {
             let frame = frame.child(page().child(self.project_page(&editor, &works, &theme, cx)));
             self.editor = Some(editor);
             frame
-        } else if self.shelf.open {
-            frame.child(self.shelf_page(&works, &theme, cx))
+        } else if self.settings.open {
+            frame.child(self.settings_page(&works, width, &theme, cx))
         } else if self.composing() {
             frame.child(page().child(self.composer(&works, &theme, cx)))
         } else if self.binder.open {
@@ -739,6 +744,6 @@ impl Render for Desk {
             }
         };
         self.scene = scene;
-        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx))).children(self.erasing.as_ref().map(|work| self.erase_sheet(work, &theme, cx))).children(self.proposing.as_ref().map(|proposing| self.proposal_sheet(proposing, &theme, cx)))
+        frame.children(self.menu.as_ref().map(|menu| self.moving(menu, &works, &theme, cx))).children(self.erasing.as_ref().map(|work| self.erase_sheet(work, &theme, cx))).children(self.toss_sheet(&theme, cx)).children(self.toss_skill(&works, &theme, cx)).children(self.proposing.as_ref().map(|proposing| self.proposal_sheet(proposing, &theme, cx)))
     }
 }

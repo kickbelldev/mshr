@@ -7,7 +7,9 @@ use crate::{
     input::{Input, Submitted},
     parts::{CLOSE, FOLDER, PLUS, button, icon, plain, primary},
     scene::{Command, Folder, Member, Project, Works},
+    settings::{FLAGS, Flag},
     theme::{MONO, Theme},
+    words,
 };
 
 /// 만든 뒤에 할 일.
@@ -32,6 +34,8 @@ pub struct Editor {
     id: Option<SharedString>,
     name: Entity<Input>,
     folders: Vec<Row>,
+    /// FLAGS의 차례로, 이 프로젝트에서 따로 고른 것. None이면 기본값을 따른다.
+    flags: [Option<bool>; FLAGS.len()],
     next: Next,
     /// 지울지 한 번 더 묻는다.
     removing: bool,
@@ -54,9 +58,10 @@ impl Desk {
         input.update(cx, |input, cx| input.set_text(name, window, cx));
         input.focus_handle(cx).focus(window, cx);
         self.menu = None;
-        self.shelf.open = false;
+        self.settings.open = false;
         let folders = folders.into_iter().map(|folder| Self::folder_row(folder, window, cx)).collect();
-        self.editor = Some(Editor { id, name: input, folders, next, removing: false, error: None });
+        let flags = FLAGS.each_ref().map(|flag| self.works.settings.chosen(id.as_ref()?, flag.name));
+        self.editor = Some(Editor { id, name: input, folders, flags, next, removing: false, error: None });
         cx.notify();
     }
 
@@ -87,6 +92,7 @@ impl Desk {
         let name = self.project_name(editor, cx);
         let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
         let command = Command::Project { id: editor.id.clone(), name, folders };
+        let flags = editor.id.iter().flat_map(|id| FLAGS.iter().zip(editor.flags).map(|(flag, on)| (id.clone(), flag.name, on))).filter(|(id, name, on)| self.works.settings.chosen(id, name) != *on).collect::<Vec<_>>();
         // 폴더가 없으면 부를 이름이라도 있어야 한다.
         let empty = editor.folders.is_empty() && editor.name.read(cx).text().trim().is_empty();
         if let Some(editor) = &mut self.editor {
@@ -94,6 +100,9 @@ impl Desk {
         }
         if !empty {
             self.send(command);
+            for (id, name, on) in flags {
+                self.set(Some(id), name, on);
+            }
         }
         cx.notify();
     }
@@ -194,6 +203,44 @@ impl Desk {
                     .on_click(cx.listener(move |this, _, window, cx| this.add_folder(pick.clone(), window, cx)))
             })))
         });
+        // 새 프로젝트는 기본값을 따르며 시작한다.
+        let flags = editor.id.is_some().then(|| {
+            let rows = FLAGS.iter().enumerate().map(|(i, Flag { name, text, now })| {
+                let follow = if now(works.settings.of(None)) { say!("Default (on)") } else { say!("Default (off)") };
+                let choices = [(None, follow), (Some(true), say!("On")), (Some(false), say!("Off"))].into_iter().enumerate().map(|(n, (value, label))| {
+                    let here = editor.flags[i] == value;
+                    div()
+                        .id((*name, n))
+                        .flex()
+                        .items_center()
+                        .h(px(26.))
+                        .px(px(9.))
+                        .rounded(px(7.))
+                        .text_size(px(12.5))
+                        .whitespace_nowrap()
+                        .cursor_pointer()
+                        .map(|this| if here { this.bg(theme.panel).shadow_sm().font_weight(FontWeight::MEDIUM) } else { this.text_color(theme.muted) })
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(editor) = &mut this.editor {
+                                editor.flags[i] = value;
+                            }
+                            cx.notify();
+                        }))
+                }).collect::<Vec<_>>();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .pl(px(12.))
+                    .pr(px(8.))
+                    .py(px(8.))
+                    .when(i > 0, |this| this.border_t_1().border_color(theme.line))
+                    .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.5)).child(words::say(text)))
+                    .child(div().flex().flex_none().p(px(2.)).rounded(px(9.)).bg(theme.tint(0.05, theme.panel)).children(choices))
+            }).collect::<Vec<_>>();
+            div().flex().flex_col().gap(px(8.)).child(label(say!("New work"))).child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(rows))
+        });
         let back = button("back", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
         let save = primary("save", !editor.folders.is_empty() || !editor.name.read(cx).text().trim().is_empty(), theme)
             .child(match (&editor.id, &editor.next) {
@@ -226,7 +273,7 @@ impl Desk {
                 .into_any_element()
         });
         // 프로젝트의 폴더에 둔 스킬은 지우지 않지만 더는 찾을 길이 없다.
-        let skills = works.shelf.skills().filter(|skill| skill.own && editor.id.as_ref().is_some_and(|id| skill.projects.contains(id))).count();
+        let skills = works.shelf.skills.iter().filter(|skill| skill.own && editor.id.as_ref().is_some_and(|id| skill.at.contains(id))).count();
         let leaving = match skills {
             0 => say!("Only the project goes away. Its folders and work stay.").to_string(),
             1 => say!("The project goes away, and agents can no longer use its skill. Its folders and work stay.").to_string(),
@@ -257,6 +304,7 @@ impl Desk {
                         .child(div().flex().child(add)),
                 )
                 .children(suggested)
+                .children(flags)
                 .children(editor.error.map(|error| div().text_size(px(13.)).text_color(theme.fail).child(error)))
                 .when(editor.removing, |this| this.child(muted(leaving.into())))
                 .child(div().flex().items_center().gap(px(8.)).children(remove).child(div().flex_1()).child(back).child(save)),
