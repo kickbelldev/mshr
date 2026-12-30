@@ -6,7 +6,7 @@ import { Crew, hasCrew, Messages } from "./crew.js";
 import { Detail } from "./detail.js";
 import { focusTask, forUser, phaseClass, phaseIn, selectionIn, spotted, targetOf, useWidth, withTaskLabels, type Controls, type Reveal, type Selection, type Spot, useCompact, withQuestions } from "./format.js";
 import { Graph, type Zoom } from "./graph.js";
-import { Attention, Empty, Header } from "./header.js";
+import { Attention, Empty, Header, Keys } from "./header.js";
 import { Icon } from "./icons.js";
 import { MarkdownProvider } from "./markdown.js";
 import { speakLike } from "./languages.js";
@@ -120,7 +120,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
     <MarkdownProvider onImage={controls.onImage} onLink={controls.onLink}>
     <RepliesProvider onReply={controls.onReply}>
     <div class={`mm${sel ? " has-selection" : ""}`}>
-      <Header data={data} controls={controls} spot={lit && spot} setSpot={setSpot}>
+      <Header data={data} controls={controls}>
         <nav class="mm-tabs" aria-label={say("Run views")}>
           {views.map((v) => (
             <button key={v} aria-pressed={v === view} onClick={() => setView(v)}>
@@ -130,6 +130,7 @@ function App({ data: source, controls }: { data: MapData; controls: Controls }) 
         </nav>
       </Header>
       <div class="mm-notices">
+        {view !== "Overview" && <Keys data={data} spot={lit && spot} setSpot={setSpot} />}
         {!(compact && answersShown) && (view !== "Overview" || !compact || (data.messages ?? []).some(forUser)) && <Attention data={data} paths={paths} selected={selected} answersShown={answersShown} onGoTo={answer} />}
         {data.nodes.some((n) => n.status === "removed") && (
           <label class="mm-toggle">

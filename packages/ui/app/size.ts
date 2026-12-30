@@ -3,14 +3,19 @@
  * CSS(graph.css)는 여기서 정한 폭과 높이를 그대로 쓴다.
  */
 import type { MapNode } from "@mshr/core";
-import { agentName, phaseIn } from "./format.js";
+import { agentName, noteOf, phaseIn, summaryLine, type Task } from "./format.js";
+import type { Phase } from "./phase.js";
 import { labelsOf, type Labels, type Unit } from "./groups.js";
 
-export const CARD_W = 188;
-const CARD_H = 50;
-const TITLE_LINE = 17;
-/** 카드 안에서 제목이 쓰는 폭: 왼쪽의 상태 타일과 안쪽 여백을 뺀다 (graph.css). */
-const TITLE_W = CARD_W - 56;
+export const CARD_W = 204;
+/** 제목 한 줄, 글이 넘쳐 늘어나는 높이, 그리고 글이 쓰는 폭: 양쪽의 그림과 여백을 뺀다 (graph.css). */
+const SMALL = { height: 38, line: 17, title: CARD_W - 77 };
+const BIG = { height: 62, line: 18, title: CARD_W - 82, about: CARD_W - 57, aboutLine: 17 };
+/** 끝났거나 아직 차례가 아니면 볼 것이 제목뿐이다. */
+const BRIEF: Phase[] = ["done", "pending", "blocked", "queued", "removed"];
+export const isBrief = (n: Task) => !n.asking && BRIEF.includes(phaseIn(n));
+/** 큰 카드의 둘째 줄: 실패했으면 까닭, 아니면 지금 어떤지. */
+export const aboutOf = (n: Task, now: number) => (!n.asking && phaseIn(n) === "failed" && summaryLine(n)) || noteOf(n, now);
 
 export const ROW_H = 28;
 export const HEAD_H = 32;
@@ -44,8 +49,11 @@ export function sizeUnit(unit: Unit, open: boolean, keep: string | null): Cell {
   const all = rows.map((_, i) => i);
   if (rows.length === 1) {
     const n = rows[0]![0]!;
-    const lines = textWidth(n.title ?? n.id, 13) > TITLE_W ? 2 : 1;
-    return { ...unit, shown: all, finished: 0, width: CARD_W, height: CARD_H + (lines - 1) * TITLE_LINE, labelWidth: 0, columnWidths: [] };
+    const title = textWidth(n.title ?? n.id, 13);
+    const why = phaseIn(n) === "failed" && textWidth(aboutOf(n, 0), 12) > BIG.about;
+    const height = isBrief(n) ? SMALL.height + (title > SMALL.title ? SMALL.line : 0)
+      : BIG.height + (title > BIG.title ? BIG.line : 0) + (why ? BIG.aboutLine : 0);
+    return { ...unit, shown: all, finished: 0, width: CARD_W, height, labelWidth: 0, columnWidths: [] };
   }
   const labels = labelsOf(rows);
   const labelWidth = labels ? clamp(56, Math.max(...labels.rows.map((s) => textWidth(s, 12.5))) + 22, 170) : 0;

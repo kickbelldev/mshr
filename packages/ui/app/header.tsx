@@ -1,14 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { useReplies } from "./reply.js";
-import { Icon, Mark, StatusIcon } from "./icons.js";
+import { Icon, Mark, State, StatusIcon } from "./icons.js";
 import type { MapData, MapNode } from "@mshr/core";
 import { LEAD, base, phaseIn, runName, secs, type Controls, forUser, oneLine, partyName, summaryLine, workerName, type Paths, type Spot, type Task } from "./format.js";
 import { locale, say } from "./words.js";
 import { ATTENTION, PHASE_LABEL, PROGRESS, type Phase } from "./phase.js";
 
-/** 작업이 이보다 많으면 진행 막대를 작업마다 나누지 않고 단계마다 하나로 그린다. */
-const BAR_TASKS_MAX = 40;
 /** 할 일 줄에 한 번에 보이는 노드 수. 나머지는 "+N"으로 줄인다. */
 const ATTENTION_MAX = 2;
 
@@ -43,20 +41,14 @@ function byPhase(data: MapData) {
   return (p: Phase) => phases.get(p) ?? [];
 }
 
-/** 끝난 수와 단계별 색 막대. outcome: 끝난 실행의 결과를 앞에 붙인다. */
-export function Bar({ data, outcome = "" }: { data: MapData; outcome?: string }) {
-  const tasks = byPhase(data);
-  const count = (p: Phase) => tasks(p).length;
-  const { done, total } = summaryOf(data);
+/** 제목 옆 한 줄: 몇 개가 끝났고 얼마나 걸렸나, 무엇을 썼나. */
+export function Progress({ data }: { data: MapData }) {
+  const { done, total, outcome, stats } = summaryOf(data);
   return (
-    <>
-      <b>{outcome}{say("{done} / {total} completed", { done, total })}</b>
-      <div class="mm-bar-track" aria-hidden="true">
-        {PROGRESS.filter(count).flatMap((p) => total > BAR_TASKS_MAX
-          ? <i key={p} class={`p-${p}`} style={{ flexGrow: count(p) }} />
-          : tasks(p).map((n) => <i key={n.id} class={`p-${p}`} />))}
-      </div>
-    </>
+    <ul class="mm-stats">
+      <li>{outcome}{say("{done} / {total} completed", { done, total })}</li>
+      {stats.map(([value, name, tone]) => <li key={name} class={tone ? `t-${tone}` : ""}>{value} {name}</li>)}
+    </ul>
   );
 }
 
@@ -80,13 +72,23 @@ export function summaryOf(data: MapData) {
 const counted = (n: number, phase: string) => say("{n} {phase}", { n, phase: say(phase) });
 
 /** children: 보기 전환. 넓은 창에서는 제목과 한 줄에 선다. */
-export function Header({ data, controls, spot, setSpot, children }: {
-  data: MapData; controls: Controls; spot: Spot | null; setSpot: (spot: Spot | null) => void; children: ComponentChildren;
-}) {
+export function Header({ data, controls, children }: { data: MapData; controls: Controls; children: ComponentChildren }) {
+  return (
+    <header class="mm-head">
+      <RunTitle controls={controls} data={data} />
+      <Progress data={data} />
+      {children}
+      <Actions controls={controls} />
+      {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
+    </header>
+  );
+}
+
+/** 단계별 개수. 누르면 그 단계의 작업만 강조한다. */
+export function Keys({ data, spot, setSpot }: { data: MapData; spot: Spot | null; setSpot: (spot: Spot | null) => void }) {
   const tasks = byPhase(data);
   const count = (p: Phase) => tasks(p).length;
-  const { stats, outcome, failures, warnings } = summaryOf(data);
-
+  const { failures, warnings } = summaryOf(data);
   const label = (p: Phase) => {
     if (p === "failed") return [failures && counted(failures, "failed"), warnings && say("{n} optional failed", { n: warnings })].filter(Boolean).join(" · ");
     if (p !== "done") return counted(count(p), PHASE_LABEL[p]);
@@ -94,32 +96,15 @@ export function Header({ data, controls, spot, setSpot, children }: {
     return [counted(count(p), PHASE_LABEL[p]), ...reused.filter(([n]) => n).map(([n, s]) => counted(n, s))].join(" · ");
   };
   const chosen = spot && "phase" in spot ? spot.phase : undefined;
-
   return (
-    <header class="mm-head">
-      <RunTitle controls={controls} data={data} />
-      {children}
-      <ul class="mm-stats">
-        {stats.map(([value, name, tone]) => (
-          <li key={name} class={tone ? `t-${tone}` : ""}>
-            <b>{value}</b> <span>{name}</span>
-          </li>
-        ))}
-      </ul>
-      <Actions controls={controls} />
-      {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
-      <div class="mm-progress">
-        <Bar data={data} outcome={outcome} />
-        <div class="mm-progress-key" role="group" aria-label={say("Highlight tasks by status")}>
-          {PROGRESS.filter(count).map((p) => (
-            <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title={say("Highlight these tasks")}
-              onClick={() => setSpot(chosen === p ? null : { phase: p })}>
-              <i />{label(p)}
-            </button>
-          ))}
-        </div>
-      </div>
-    </header>
+    <div class="mm-progress-key" role="group" aria-label={say("Highlight tasks by status")}>
+      {PROGRESS.filter(count).map((p) => (
+        <button key={p} class={`p-${p}`} aria-pressed={chosen === p} title={say("Highlight these tasks")}
+          onClick={() => setSpot(chosen === p ? null : { phase: p })}>
+          <i />{label(p)}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -145,7 +130,7 @@ export function Attention({ data, paths, selected, answersShown, onGoTo }: {
         const node = m.from.kind === "agent" ? m.from.node : undefined;
         return (
           <button key={m.id} class="mm-todo-item mm-todo-ask p-user" disabled={!node} onClick={() => onGoTo(node!)} title={`${partyName(m.from, data)}: ${oneLine(m.text)}`}>
-            <span class="mm-status p-user s-waiting"><Icon name="ask" /></span>
+            <State phase="user" look="waiting" icon="ask" />
             <span class="mm-todo-name">{oneLine(m.text)}</span>
             <span class="mm-todo-why">{onReply ? say("Answer") : say("Reply to the lead")}</span>
           </button>

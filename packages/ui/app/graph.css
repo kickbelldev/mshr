@@ -74,3 +74,48 @@
 .mm-cell-title { flex: 1; min-width: 0; color: var(--mm-ink); font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mm-group-fold { display: block; width: 100%; height: 28px; border-top: 1px solid var(--mm-line); color: var(--mm-muted); font-size: 11.5px; font-weight: 600; }
 .mm-group-fold:hover { background: var(--mm-sunken); color: var(--mm-ink); }
+
+/* ===== 시안: 앱 디자인 ===== */
+.mm-node { flex-direction: column; justify-content: center; align-items: stretch; gap: 3px; padding: 0 11px; border-radius: 11px; box-shadow: 0 1px 2px #0000000a; }
+.mm-node.big { padding: 0 12px; border-radius: 13px; box-shadow: 0 1px 2px #0000000d, 0 4px 10px #0000000b; }
+.mm-node.big:is(.p-working, .p-failed, .p-user) { border-color: color-mix(in srgb, var(--mm-phase) var(--mm-rim), var(--mm-panel)); }
+.mm-node.small:is(.p-pending, .p-blocked, .p-queued, .p-removed) { background: color-mix(in srgb, var(--mm-ink) var(--mm-todo), var(--mm-bg)); border-color: transparent; box-shadow: none; }
+.mm-node.small:is(.p-pending, .p-blocked, .p-queued) .mm-node-kind { opacity: .6; }
+.mm-node.small:is(.p-pending, .p-blocked, .p-queued) .mm-node-title { font-weight: 400; color: var(--mm-muted); }
+.mm-node:is(.small, .big):hover { border-color: var(--mm-line-strong); }
+.mm-node:is(.small, .big).sel { border-color: var(--mm-ink); box-shadow: 0 0 0 1.5px var(--mm-ink); }
+.mm-node-head { display: flex; align-items: center; gap: 9px; }
+.mm-node-title { flex: 1; min-width: 0; font-weight: 500; }
+.mm-node.big .mm-node-title { font-weight: 600; line-height: 18px; }
+.mm-node.small svg.mm-status { width: 15px; height: 15px; }
+.mm-node > .mm-status { align-self: auto; }
+.mm-node-about { display: flex; justify-content: space-between; gap: 8px; padding-left: 27px; font-size: 12px; line-height: 17px; color: var(--mm-muted); white-space: nowrap; overflow: hidden; }
+.mm-node-about > :last-child { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.mm-node-about.why { display: block; color: var(--mm-fail); }
+.mm-node-about.why > span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.mm-node.p-user .mm-node-about { color: color-mix(in srgb, var(--mm-you) 85%, var(--mm-ink)); }
+.mm-edges path { stroke: var(--mm-wire); }
+.mm-edges path.live { stroke: color-mix(in srgb, var(--mm-work) 65%, var(--mm-bg)); }
+.mm-arrow-normal { fill: var(--mm-wire); } .mm-arrow-live { fill: color-mix(in srgb, var(--mm-work) 65%, var(--mm-bg)); }
+.mm-edges path.hot { stroke: var(--mm-ink); stroke-width: 1.5; }
+.mm-group-box { border-radius: 11px; }
+.mm-cell:is(.p-working, .p-failed, .p-user, .p-lead, .p-member) { background: none; }
+.mm-cell svg.mm-status, .mm-tl-label svg.mm-status { width: 14px; height: 14px; }
+/* 도구는 지도 위에 떠 있고, 배율은 앱처럼 오른쪽 아래에 */
+.mm-graph { position: relative; }
+.mm-toolbar { padding-block: 6px; }
+.mm-find input { border-color: transparent; background: color-mix(in srgb, var(--mm-ink) 5%, transparent); border-radius: 9px; }
+.mm-zoom { position: absolute; z-index: 2; right: 14px; bottom: 12px; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--mm-bg) 88%, transparent); }
+.mm-toolbar .mm-minimap { background: none; border-color: transparent; }
+
+.mm-select { appearance: none; font: inherit; font-size: 12.5px; padding: 5px 11px; border: 0; border-radius: 9px; color: var(--mm-muted); background: color-mix(in srgb, var(--mm-ink) 5%, transparent); }
+.mm-find input { font-size: 12.5px; }
+.mm-toolbar .mm-minimap { position: absolute; z-index: 2; right: 176px; bottom: 11px; width: 96px; height: 30px; margin: 0; border-radius: 8px; background: color-mix(in srgb, var(--mm-bg) 88%, transparent); }
+@media (max-width: 520px) { .mm-find { flex: 1 1 auto; } }
+/* 좁은 패널은 페이지가 통째로 스크롤된다. 배율은 화면 아래에 붙는다. */
+@media (max-width: 899px) {
+  .mm-zoom, .mm-toolbar .mm-minimap { position: fixed; }
+  .mm-zoom { box-shadow: 0 1px 2px #0000000d, 0 4px 14px #00000014; background: var(--mm-panel); }
+  .mm-toolbar .mm-minimap { display: none; }
+  .has-selection .mm-zoom { bottom: 100px; }
+}

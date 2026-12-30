@@ -2,7 +2,7 @@ import type { MapData } from "@mshr/core";
 import { useMemo } from "preact/hooks";
 import { blockingPaths } from "@mshr/core/phase";
 import { description, oneLine, phaseClass, phaseIn, summaryLine, targetOf, took, withQuestions, withTaskLabels, type Controls, type Task } from "./format.js";
-import { Bar, RunTitle } from "./header.js";
+import { Progress, RunTitle } from "./header.js";
 import { Icon, Kind, StatusIcon } from "./icons.js";
 import { MarkdownProvider } from "./markdown.js";
 import { ForYou, RepliesProvider, ReplyNote } from "./reply.js";
@@ -34,7 +34,7 @@ function Summary({ data: source, controls, onOpen }: { data: MapData; controls: 
           <header class="mm-chat-head">
             <RunTitle controls={{ cwd: controls.cwd, live: controls.live }} data={data} />
             <OpenMap onOpen={onOpen} />
-            <div class="mm-progress"><Bar data={data} /></div>
+            <Progress data={data} />
           </header>
           {controls.message && <p class="mm-stale" role="status">{controls.message}</p>}
           <ReplyNote />

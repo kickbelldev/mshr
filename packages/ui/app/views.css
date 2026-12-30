@@ -1,12 +1,3 @@
-/* 상태 타일: 카드 왼쪽과 목록의 상태 아이콘. 바탕은 옅게 두고, 사람이 손써야 하는 것(답, 승인, 실패)만 꽉 채운다. */
-:is(.mm-node, .mm-row) > .mm-status { background: color-mix(in srgb, var(--mm-phase) 13%, var(--mm-panel)); box-shadow: none; color: var(--mm-phase-text); }
-:is(.mm-node, .mm-row) > .mm-status svg { display: block; width: 16px; height: 16px; margin: 0; stroke-width: 2.2; }
-:is(.mm-node, .mm-row) > .mm-status:is(.p-user, .p-failed) { background: var(--mm-phase); color: var(--mm-panel); }
-:is(.mm-node, .mm-row) > .mm-status:is(.s-cached, .s-skipped) { --mm-phase: var(--mm-cache); color: var(--mm-muted); }
-:is(.mm-node, .mm-row) > .mm-status.s-done { background: color-mix(in srgb, var(--mm-phase) 8%, var(--mm-panel)); color: var(--mm-ok); }
-:is(.mm-node, .mm-row) > .mm-status:is(.s-pending, .s-removed) { background: none; color: var(--mm-faint); }
-.mm-row > .mm-status { width: 28px; height: 28px; border-radius: 8px; }
-
 /* Overview and task previews */
 .mm-group + .mm-group { border-top: 1px solid var(--mm-line); }
 .mm-group > :is(h2, summary) { padding: 14px var(--mm-gutter) 8px; font-size: .8rem; font-weight: 650; }
@@ -218,3 +209,112 @@ body:has(dialog[open]) { overflow: hidden; }
 dialog.mm-zoom { max-width: none; max-height: none; width: 100%; height: 100%; padding: 16px; border: 0; background: none; overflow: auto; cursor: zoom-out; }
 dialog.mm-zoom[open] { display: grid; place-items: center; }
 dialog.mm-zoom img { max-width: 100%; max-height: calc(100dvh - 32px); object-fit: contain; border-radius: 6px; background: var(--mm-panel); }
+
+/* ===== 시안: 앱 디자인 ===== */
+/* 상태 그림 */
+svg.mm-status, :is(.mm-node, .mm-row) > svg.mm-status, .mm-row > svg.mm-status { width: 16px; height: 16px; margin: 0; background: none; box-shadow: none; border-radius: 0; color: var(--mm-phase); }
+svg.mm-status.s-pending, svg.mm-status.s-blocked, svg.mm-status.s-queued, svg.mm-status.s-removed { color: var(--mm-edge); }
+svg.mm-status:is(.s-cached, .s-skipped) { color: var(--mm-faint); }
+svg.mm-status.loud { stroke: var(--mm-panel); }
+svg.mm-status.loud .disc { fill: var(--mm-phase); }
+svg.mm-status.s-pending path, svg.mm-status.s-pending circle { display: initial; }
+svg.mm-status.s-working { animation: mm-spin 1.6s linear infinite; }
+
+/* 머리말 */
+.mm-main { border-top: 0; }
+.mm-view, .mm-crew, aside.mm-detail { background: var(--mm-bg); }
+.mm-head { grid-template: "title tabs actions" "progress progress progress" / minmax(0, 1fr) auto auto; gap: 8px 12px; padding: 12px var(--mm-gutter) 8px; }
+.mm-head:not(:has(.mm-tabs)) { grid-template: "title actions" / minmax(0, 1fr) auto; }
+@media (min-width: 900px) {
+  .mm-head:has(.mm-tabs) { grid-template: "title stats tabs actions" "progress progress progress progress" / auto minmax(0, 1fr) auto auto; }
+}
+.mm-head:has(.mm-actions:empty) .mm-stats { grid-column-end: auto; justify-self: start; }
+.mm-title h1 { font-size: 15px; font-weight: 650; }
+.mm-mark { width: 20px; height: 20px; }
+.mm-stats { gap: 0 10px; font-size: 13px; }
+.mm-stats .t-fail { color: var(--mm-fail); }
+.mm-tabs { border-radius: 10px; }
+.mm-tabs button { border-radius: 8px; font-weight: 500; padding: 5px 12px; }
+.mm-tabs [aria-pressed=true] { font-weight: 600; box-shadow: 0 1px 2px #0000000d; }
+:root[data-theme=dark] .mm-tabs [aria-pressed=true] { background: #303138; }
+@media (prefers-color-scheme: dark) { .mm-tabs [aria-pressed=true] { background: #303138; } }
+.mm-btn { border-radius: 9px; font-weight: 500; }
+.mm-head .mm-btn, .mm-open { border-color: transparent; background: none; color: var(--mm-muted); }
+.mm-head .mm-btn:hover, .mm-open:hover { background: var(--mm-sunken); color: var(--mm-ink); }
+.mm-progress-key i { width: 7px; height: 7px; border-radius: 50%; }
+.mm-progress-key button { font-size: 12px; border-radius: 7px; }
+.mm-live { color: var(--mm-work); font-weight: 500; }
+@media (max-width: 899px) {
+  .mm-head:has(.mm-tabs) { grid-template: "title actions" "stats stats" "tabs tabs" "progress progress" / minmax(0, 1fr) auto; row-gap: 2px; }
+  .mm-tabs { margin-top: 8px; }
+  .mm-progress { margin-top: 8px; }
+  .mm-tabs button { padding: 6px 7px; }
+}
+.mm-todo-item { border-radius: 9px; background: color-mix(in srgb, var(--mm-phase) 8%, var(--mm-panel)); }
+
+/* 목록: 상자와 선 대신 여백으로 나눈다 */
+.mm-group + .mm-group { border-top: 0; }
+.mm-group { padding-bottom: 8px; }
+.mm-group > :is(h2, summary), :is(.mm-crew, .mm-messages, .mm-for-you) h2 { padding: 14px var(--mm-gutter) 6px; font-size: 12px; font-weight: 600; color: var(--mm-muted); }
+.mm-count { font-weight: 400; color: var(--mm-faint); }
+.mm-overview .mm-row, .mm-crew .mm-row, .mm-chat-rows .mm-row { width: calc(100% - 2 * (var(--mm-gutter) - 10px)); margin-inline: calc(var(--mm-gutter) - 10px); padding: 8px 10px; border-radius: 10px; align-items: flex-start; gap: 11px; }
+.mm-row > svg.mm-status { margin-top: 2px; }
+.mm-row:hover { background: color-mix(in srgb, var(--mm-ink) 5%, transparent); }
+.mm-row[aria-pressed=true] { background: color-mix(in srgb, var(--mm-ink) 8%, transparent); box-shadow: none; border-radius: 10px; }
+.mm-row-text { gap: 1px; }
+.mm-row-text strong { font-size: 13.5px; line-height: 20px; }
+.mm-row-summary, .mm-row-text .mm-muted, .mm-run-detail, .mm-row-meta { font-size: 12.5px; }
+*:not(.mm-runs) > .mm-group > .mm-row.p-failed .mm-row-meta, .mm-chat-rows .mm-row.p-failed .mm-row-meta, .mm-row.p-failed .mm-run-detail { color: var(--mm-fail); }
+.mm-time { font-size: 12px; line-height: 20px; color: var(--mm-faint); flex: none; }
+.mm-runs .mm-row-meta { color: var(--mm-faint); font-size: 12px; }
+:is(.mm-row.p-pending, .mm-row.p-blocked) strong { font-weight: 500; color: var(--mm-muted); }
+@media (min-width: 900px) { .mm-overview .mm-row-text { align-items: baseline; } }
+
+/* 내가 답할 것: 떠 있는 카드 하나 */
+.mm-for-you { background: none; border: 0; padding-bottom: 6px; }
+.mm-view > .mm-messages, .mm-crew .mm-messages { border: 0; }
+.mm-for-you article { margin: 0 calc(var(--mm-gutter) - 4px) 10px; padding: 14px; background: var(--mm-panel); border: 1px solid color-mix(in srgb, var(--mm-you) 60%, var(--mm-panel)); border-radius: 14px; box-shadow: 0 1px 2px #0000000d, 0 8px 24px #00000014; }
+.mm-for-you article + article { border-top: 1px solid color-mix(in srgb, var(--mm-you) 60%, var(--mm-panel)); padding-top: 14px; }
+.mm-options { border: 0; gap: 6px; }
+.mm-option + .mm-option { border-top: 0; }
+.mm-option > [aria-pressed] { padding: 8px 11px; border-radius: 9px; background: var(--mm-sunken); }
+.mm-option > [aria-pressed]::before { display: none; }
+.mm-option > [aria-pressed=true] { box-shadow: inset 0 0 0 1.5px var(--mm-ink); }
+.mm-reply textarea { border-radius: 10px; border-color: var(--mm-line); background: var(--mm-bg); }
+.mm-crew, aside.mm-detail { border-left: 0 !important; }
+aside.mm-detail { margin: 0 14px 14px 0; background: var(--mm-panel); border: 1px solid var(--mm-line) !important; border-radius: 14px; box-shadow: 0 1px 2px #0000000d, 0 8px 24px #00000014; }
+.mm-detail :is(.mm-dependencies, .mm-links) { border-top: 0; }
+.mm-detail h2 { font-size: 15px; }
+.mm-detail > * + * { margin-top: 0; }
+.mm pre { border-radius: 9px; }
+.mm-dock { border-radius: 14px; }
+
+/* 채팅 안 */
+.mm.mm-chat { border-radius: 14px; }
+.mm-chat-head { gap: 0 12px; padding: 12px 10px 8px 16px; }
+.mm-chat-head > .mm-stats { grid-area: auto; grid-column: 1 / -1; justify-self: start; }
+.mm-chat > :is(.mm-for-you, .mm-chat-rows, .mm-chat-result) { border-top: 0; }
+.mm-chat .mm-chat-result { padding-top: 4px; }
+.mm-chat .mm-chat-rows { --mm-gutter: 16px; padding-block: 0 8px; }
+.mm-chat .mm-for-you { --mm-gutter: 16px; }
+.mm-chat .mm-for-you article { background: none; box-shadow: none; }
+.mm-chat-rows .mm-more { margin: 2px 8px 2px 37px; text-decoration: none; color: var(--mm-muted); font-weight: 500; }
+
+/* 타임라인 */
+.mm-legend, .mm-tl-row { border-color: transparent; }
+.mm-tl-axis { background: var(--mm-bg); }
+.mm-bar { border-radius: 5px; }
+.mm-tl-row:hover { background: color-mix(in srgb, var(--mm-ink) 5%, transparent); }
+.mm-tl-label > strong { font-weight: 500; }
+
+.mm-notices { gap: 6px 10px; padding-bottom: 6px; }
+.mm-progress-key { margin-inline: -7px 0; }
+.mm-todo { flex: 0 1 auto; min-width: 0; }
+.mm-todo-item { width: auto; padding: 4px 10px; font-size: 12.5px; gap: 6px; }
+.mm-todo-item svg.mm-status { width: 14px; height: 14px; }
+.mm-todo-why { margin-left: 2px; }
+.mm-todo-name { font-weight: 500; }
+@media (max-width: 899px) { .mm-notices { padding-top: 6px; } .mm-todo { flex-basis: auto; } }
+
+.mm-todo-item > svg { width: 14px; height: 14px; }
+.mm-card-head .mm-btn, .mm-dock .mm-btn { border-color: transparent; background: none; color: var(--mm-muted); }

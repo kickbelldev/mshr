@@ -46,19 +46,19 @@ export function Mark() {
   );
 }
 
-function KindMark({ node, provider }: { node: MapNode; provider?: Provider }) {
+function KindMark({ node, provider, size = 14 }: { node: MapNode; provider?: Provider; size?: number }) {
   const label = [kindLabel(node), provider?.label].filter(Boolean).join(" · ");
   return (
     <span class={`mm-node-kind k-${node.kind}`} role="img" aria-label={label} title={label}>
       {provider
-        ? <img src={provider.logo} alt="" width="14" height="14" />
-        : <Icon name={node.kind} size={14} />}
+        ? <img src={provider.logo} alt="" width={size} height={size} />
+        : <Icon name={node.kind} size={size} />}
     </span>
   );
 }
 
 /** 작업 종류. 에이전트는 누가 실행하는지 알면 그 아이콘을 쓴다. 이름은 툴팁과 화면 낭독기로 알린다. */
-export const Kind = ({ node }: { node: MapNode }) => <KindMark node={node} provider={providerOf(agentOf(node))} />;
+export const Kind = ({ node, size }: { node: MapNode; size?: number }) => <KindMark node={node} size={size} provider={providerOf(agentOf(node))} />;
 
 /** 묶음의 한 열 (작업 종류는 같다). 실행하는 쪽이 정해진 작업들이 모두 같을 때만 그 아이콘을 쓴다. */
 export function ColumnKind({ nodes }: { nodes: MapNode[] }) {
@@ -78,7 +78,21 @@ export function statusIcon(node: Task): { phase: Phase; look: string; icon: keyo
   return { phase, look: name, icon: name };
 }
 
-export function StatusIcon({ node }: { node: Task }) {
-  const { phase, look, icon } = statusIcon(node);
-  return <span class={`mm-status p-${phase} s-${look}`}><Icon name={icon} /></span>;
+/** 상태 그림. 끝난 것은 체크만, 차례가 아닌 것은 옅은 동그라미만 그린다. 꽉 찬 동그라미는 사용자가 볼 것(물음과 실패)뿐이다. */
+export function State({ phase, look, icon, label }: { phase: Phase; look: string; icon: keyof typeof paths; label?: string }) {
+  const loud = phase === "user" || phase === "failed";
+  const inside = <path transform={loud ? "translate(3 3) scale(.75)" : "translate(3.6 3.6) scale(.7)"} stroke-width={loud ? 3.2 : 2.6} d={paths[icon]} />;
+  return (
+    <svg class={`mm-status p-${phase} s-${look}${loud ? " loud" : ""}`} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": "true" })}
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      {label && <title>{label}</title>}
+      {look === "done" ? <path d={paths.done} />
+        : look === "working" ? <><circle cx="12" cy="12" r="8.5" opacity=".22" /><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5" /></>
+        : look === "pending" ? <circle cx="12" cy="12" r="7.5" stroke-width="1.8" />
+        : loud ? <><circle class="disc" cx="12" cy="12" r="9.5" stroke="none" />{inside}</>
+        : <><circle cx="12" cy="12" r="8.5" stroke-width="1.8" />{inside}</>}
+    </svg>
+  );
 }
+
+export const StatusIcon = ({ node }: { node: Task }) => <State {...statusIcon(node)} icon={statusIcon(node).phase === "user" ? "ask" : statusIcon(node).icon} />;

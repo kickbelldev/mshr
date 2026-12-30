@@ -2,13 +2,13 @@ import type { MapData, MapNode } from "@mshr/core";
 import { descendants } from "@mshr/core/phase";
 import type { JSX } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { agentName, handler, kindLabel, latestAddition, noteOf, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, triesOf, useWidth, type Paths, type Reveal, type Spot } from "./format.js";
+import { agentName, handler, kindLabel, latestAddition, noteOf, phaseClass, phaseIn, secs, shortStatus, showTaskId, took, triesOf, useWidth, type Paths, type Reveal, type Spot, type Task } from "./format.js";
 import { unitsOf } from "./groups.js";
 import { layout, type Direction, type Edge, type Layout, type LayoutOptions } from "./layout.js";
 import { Minimap } from "./minimap.js";
 import { GraphMotion } from "./motion.js";
 import { ColumnKind, Kind, StatusIcon } from "./icons.js";
-import { CARD_W, sizeUnit, type Cell } from "./size.js";
+import { aboutOf, CARD_W, isBrief, sizeUnit, type Cell } from "./size.js";
 import { say } from "./words.js";
 
 const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
@@ -176,8 +176,8 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
 
   // 상세 패널을 열어도 방향이 바뀌지 않게 본문 전체 폭으로 판단한다.
   const [box, avail, settled, measure] = useWidth<HTMLDivElement>();
-  const right = useMemo(() => layoutFor(cells, "right"), [shape, sizes]);
-  const down = useMemo(() => layoutFor(cells, "down"), [shape, sizes]);
+  const right = useMemo(() => layoutFor(cells, "right", "flow"), [shape, sizes]);
+  const down = useMemo(() => layoutFor(cells, "down", "flow"), [shape, sizes]);
   const shownIn = useRef<{ width: number; direction?: Direction }>({ width: 0 });
   const direction = pickDirection(fullWidth, right, down, shownIn.current.width === fullWidth ? shownIn.current.direction : undefined);
   // 폭을 아직 모르거나 숨긴 동안의 방향은 사용자가 본 것이 아니다.
@@ -199,8 +199,10 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
     return found;
   }, [path, nodes, cellOf]);
   const isHot = (e: Edge) => hot.has(`${e.from}>${e.to}`);
+  const running = new Set(cells.filter((c) => c.rows.flat().some((n) => phaseIn(n) === "working" && !(n as Task).asking)).map((c) => c.id));
+  const isLive = (e: Edge) => !visible && running.has(e.to);
   // 공유하는 선 위에 흐린 경로가 덧칠되지 않게 강조한 간선을 마지막에 그린다.
-  const edges = visible ? [...lay.edges.filter((e) => !isHot(e)), ...lay.edges.filter(isHot)] : lay.edges;
+  const edges = visible ? [...lay.edges.filter((e) => !isHot(e)), ...lay.edges.filter(isHot)] : [...lay.edges.filter((e) => !isLive(e)), ...lay.edges.filter(isLive)];
 
   // 숨긴 탭의 폭은 0이다. 다시 표시한 뒤 실제 폭이 확정될 때까지 마지막 위치를 보존한다.
   const revealed = useRef(0);
@@ -308,14 +310,14 @@ export function Graph({ active, data, nodes, selected, spot, setSpot, lit, revea
         <div class="mm-sizer" style={{ width: lay.width * scale, height: lay.height * scale }}>
           <div class="mm-canvas" style={{ width: lay.width, height: lay.height, transform: scale !== 1 ? `scale(${scale})` : undefined }}>
             <svg class="mm-edges" width={lay.width} height={lay.height} aria-hidden="true">
-              <defs>{["normal", "hot"].map((tone) => (
-                <marker key={tone} id={`mm-arrow-${tone}`} class={`mm-arrow-${tone}`} viewBox="0 0 8 8"
-                  refX={8} refY={4} markerWidth={8} markerHeight={8} markerUnits="userSpaceOnUse" orient="auto">
-                  <polygon points="0,0.5 7,4 0,7.5" />
+              <defs>{["normal", "live", "hot"].map((tone) => (
+                <marker key={tone} id={`mm-arrow-${tone}`} class={`mm-arrow-${tone}`} viewBox="0 0 6 6"
+                  refX={3} refY={3} markerWidth={6} markerHeight={6} markerUnits="userSpaceOnUse">
+                  <circle cx="3" cy="3" r="2.5" />
                 </marker>
               ))}</defs>
               {edges.map((e) => (
-                <path key={`${e.from}>${e.to}`} data-edge={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${isHot(e) ? "hot" : "normal"})`} class={isHot(e) ? "hot" : visible ? "dim" : ""} />
+                <path key={`${e.from}>${e.to}`} data-edge={`${e.from}>${e.to}`} d={e.d} marker-end={`url(#mm-arrow-${isHot(e) ? "hot" : isLive(e) ? "live" : "normal"})`} class={isHot(e) ? "hot" : visible ? "dim" : isLive(e) ? "live" : ""} />
               ))}
             </svg>
             <div class="mm-leaving" aria-hidden="true" inert><svg class="mm-edges" width={lay.width} height={lay.height} /></div>
@@ -378,19 +380,18 @@ function taskButton({ data, selected, visible, onPick }: TaskProps, n: MapNode, 
 type Placed = TaskProps & { added: number; style: JSX.CSSProperties };
 
 function Card({ node: n, added, style, ...task }: Placed & { node: MapNode }) {
-  const { note, button } = taskButton(task, n, "mm-node");
-  const by = agentName(n);
+  const small = isBrief(n);
+  const { button } = taskButton(task, n, `mm-node ${small ? "small" : "big"}`);
+  const failed = phaseIn(n) === "failed" && !(n as Task).asking;
+  const by = !failed && agentName(n);
   return (
     <button {...button} data-cell={n.id} style={style}>
-      <StatusIcon node={n} />
-      <span class="mm-node-text">
+      <span class="mm-node-head">
+        <Kind node={n} size={small ? 16 : 18} />
         <span class={`mm-node-title${n.title ? "" : " mm-mono"}`}>{n.title ?? n.id}</span>
-        <span class="mm-node-meta">
-          <Kind node={n} />
-          {by && <span class="mm-by">{by}</span>}
-          <span class="mm-state">{note}</span>
-        </span>
+        <StatusIcon node={n} />
       </span>
+      {!small && <span class={`mm-node-about${failed ? " why" : ""}`}>{by && <span class="mm-by">{by}</span>}<span>{aboutOf(n, task.data.duration)}</span></span>}
       {added > 0 && n.origin === added && <span class="mm-new">{say("new")}</span>}
     </button>
   );
