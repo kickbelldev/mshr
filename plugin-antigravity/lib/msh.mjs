@@ -21810,6 +21810,7 @@ async function serveMcp(cli, version) {
   const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
   const handler = mcpHandler({ version, run, readMap: createInProcessMapReader(), readRuns: createRunsReader(), reply: createReplier((store, plan) => spawnWorker(cli, store, plan)) });
   const rl = createInterface({ input: process.stdin });
+  process.stdout.on("error", () => rl.close());
   for await (const line of rl) {
     if (line.trim() === "")
       continue;

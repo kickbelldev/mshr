@@ -1,6 +1,6 @@
 import { claimNext, cleanRefPrefix, keptRefPrefix, planRefPrefix, Store, transition } from "@mshr/core";
 import { parse as parseYaml } from "yaml";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -995,4 +995,20 @@ describe("msh stop", () => {
     expect(gone(lines()[0]!)).toBe(true);
     expect(json("status").stopped).toBe(true);
   });
+});
+
+it("ends msh mcp quietly when the app that reads its answers is gone", async () => {
+  const child = spawn(process.execPath, [CLI, "mcp"], { cwd: dir });
+  let errors = "";
+  child.stderr.on("data", (d) => (errors += d));
+  child.stdin.on("error", () => {});
+  const exited = new Promise<number | null>((r) => child.on("close", r));
+  const ask = (id: number) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" }) + "\n");
+  ask(1);
+  await new Promise((r) => child.stdout.once("data", r));
+  child.stdout.destroy();
+  ask(2);
+  ask(3);
+  expect(await exited).toBe(0);
+  expect(errors).toBe("");
 });
