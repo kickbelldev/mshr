@@ -11,14 +11,27 @@ export function placeOf(key: string): Place {
   return { cwd, graph, ...(plan ? { plan } : {}) };
 }
 
-/** 작업의 지도가 보고 있는 그 지도인가. 다시 계획한 그래프의 지난 실행도 같은 작업이다. */
-const isAt = (work: Work, { cwd, graph }: Pick<Place, "cwd" | "graph">) => {
-  const place = placeOfWork(work);
-  return place.cwd === cwd && place.graph === graph;
-};
-export const workOf = <W extends Work>(works: W[], at: Place): W | undefined => works.find((work) => isAt(work, at));
-export const leadOf = (leads: Lead[], at: Place) => at.plan ? undefined : workOf(leads, at);
-export const runOf = (runs: RunItem[], at: Pick<Place, "cwd" | "graph">) => runs.find((run) => run.cwd === at.cwd && run.graph === at.graph && !run.past);
+type Spot = Pick<Place, "cwd" | "graph">;
+const spotKey = ({ cwd, graph }: Spot) => `${cwd}\0${graph}`;
+/** 같은 자리에 여럿이면 앞의 것이다. */
+const firstAt = <T>(all: T[], spotOf: (one: T) => Spot, at: Spot): T | undefined => all.find((one) => spotKey(spotOf(one)) === spotKey(at));
+
+// 작업의 지도가 보고 있는 그 지도인가. 다시 계획한 그래프의 지난 실행도 같은 작업이다.
+export const workOf = <W extends Work>(works: W[], at: Place): W | undefined => firstAt(works, placeOfWork, at);
+export const leadOf = (leads: Lead[], at: Place): Lead | undefined => (at.plan ? undefined : workOf(leads, at));
+const isNow = (run: RunItem) => !run.past;
+export const runOf = (runs: RunItem[], at: Spot): RunItem | undefined => firstAt(runs.filter(isNow), (run) => run, at);
+
+/** 위의 셋과 같은 것을 찾는다. 목록을 만들 때처럼 하나하나 다 찾을 때, 매번 처음부터 뒤지지 않게 한 번 정리해 두고 쓴다. */
+export function findersIn({ works, leads, runs }: { works: Work[]; leads: Lead[]; runs: RunItem[] }) {
+  const finder = <T>(all: T[], spotOf: (one: T) => Spot) => {
+    // 같은 자리면 앞의 것이 남게 뒤에서부터 넣는다.
+    const found = new Map(all.map((one) => [spotKey(spotOf(one)), one] as const).reverse());
+    return (at: Spot) => found.get(spotKey(at));
+  };
+  const [workAt, leadAt, runAt] = [finder(works, placeOfWork), finder(leads, placeOfWork), finder(runs.filter(isNow), (run) => run)];
+  return { workOf: workAt, leadOf: (at: Place) => (at.plan ? undefined : leadAt(at)), runOf: runAt };
+}
 
 /** 어느 프로젝트의 일인가 (@mshr/project의 projectFinder). */
 export const homeOf = (at: Place, works: Work[], projects: Project[]): Project | undefined => projectFinder(projects)(workOf(works, at) ?? at.cwd);

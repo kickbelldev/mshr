@@ -15,8 +15,8 @@ const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
 const MIN_AUTO_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
-export const layoutFor = (cells: Cell[], direction: Direction) =>
-  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction });
+export const layoutFor = (cells: Cell[], direction: Direction, lay = layout) =>
+  lay(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction });
 
 /** 칸으로 들어가는 선의 상태. live: 도는 작업으로 간다. next: 아직 하지 않은 작업으로 간다. */
 export function toneTo(tasks: Task[]): "plain" | "live" | "next" {

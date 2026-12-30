@@ -138,6 +138,8 @@ export async function serveMcp(cli: string, version: string): Promise<void> {
   const send = (msg: Json) => process.stdout.write(JSON.stringify(msg) + "\n");
   const handler = mcpHandler({ version, run, readMap: createInProcessMapReader(), readRuns: createRunsReader(), reply: createReplier((store, plan) => spawnWorker(cli, store, plan)) });
   const rl = createInterface({ input: process.stdin });
+  // 읽는 앱이 꺼져 답을 못 쓰면(EPIPE) 입력이 닫힌 것과 같다. 더 받지 않고, 하던 명령은 끝까지 둔다.
+  process.stdout.on("error", () => rl.close());
   for await (const line of rl) {
     if (line.trim() === "") continue;
     let msg: Json;

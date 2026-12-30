@@ -103,7 +103,8 @@ describe("Leads", () => {
 
   it("runs the request as its own lead on its own graph, and reports how it ended", async () => {
     const id = await start();
-    expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }] });
+    expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working" });
+    expect(lead().talk()).toEqual([{ mine: true, text: "쿠폰을 붙여 줘" }]);
     await vi.waitFor(() => expect(lead().doing).toBe("msh status"));
     const { argv, prompt, path, nested, ...given } = turn(1);
     expect(given.graph).toBe(workGraph(id));
@@ -118,7 +119,8 @@ describe("Leads", () => {
 
     finish(1);
     await settled("done");
-    expect(lead()).toMatchObject({ said: "보고 1", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }, { mine: false, text: "보고 1" }], doing: undefined });
+    expect(lead()).toMatchObject({ said: "보고 1", doing: undefined });
+    expect(lead().talk()).toEqual([{ mine: true, text: "쿠폰을 붙여 줘" }, { mine: false, text: "보고 1" }]);
   });
 
   it("keeps the folder as it was given and as the work left it, until the work goes on", async () => {
@@ -282,7 +284,7 @@ describe("Leads", () => {
       await end(1);
       await leads.settle(lead().id);
       expect([lead().end, whereIs(lead())]).toEqual([lead().base, undefined]);
-      expect(lead().talk.map(({ text }) => text)).toEqual(["쿠폰을 붙여 줘", "보고 1", "하나 더"]);
+      expect(lead().talk().map(({ text }) => text)).toEqual(["쿠폰을 붙여 줘", "보고 1", "하나 더"]);
 
       // 이미 만든 worktree에서는 다시 돌리지 않는다.
       await leads.deliver();
@@ -297,7 +299,7 @@ describe("Leads", () => {
       expect(said).toContain(join(workDir(lead().id), "setup.log"));
       expect(existsSync(join(place("web"), "deps"))).toBe(true);
       await end(1);
-      expect(lead().talk).toEqual([{ mine: true, text: "쿠폰을 붙여 줘" }, { mine: false, failed: true, text: expect.stringContaining("api $ echo no such package; echo at all; exit 3\nno such package\nat all\n(exit 3)") }, { mine: false, text: "보고 1" }]);
+      expect(lead().talk()).toEqual([{ mine: true, text: "쿠폰을 붙여 줘" }, { mine: false, failed: true, text: expect.stringContaining("api $ echo no such package; echo at all; exit 3\nno such package\nat all\n(exit 3)") }, { mine: false, text: "보고 1" }]);
     });
 
     it("starts over if it was stopped halfway, and does not run in the user's own folder", async () => {
@@ -370,7 +372,7 @@ describe("Leads", () => {
     expect(lead().base).toHaveProperty([cwd]);
     finish(1);
     await settled("done");
-    expect(lead().talk).toEqual([{ mine: true, text: "마저 해 줘\n\n테스트도" }, { mine: false, text: "보고 1" }]);
+    expect(lead().talk()).toEqual([{ mine: true, text: "마저 해 줘\n\n테스트도" }, { mine: false, text: "보고 1" }]);
     // 다음 말은 같은 대화로 간다.
     await leads.join(work, { agent: "claude", text: "하나 더", taken: false });
     await begun(2);
@@ -399,7 +401,7 @@ describe("Leads", () => {
     await leads.say(id, "두 장까지만");
     await leads.say(id, "문구도 고쳐 줘");
     await leads.deliver();
-    expect(lead().talk.map((t) => t.text)).toEqual(["쿠폰을 붙여 줘", "두 장까지만", "문구도 고쳐 줘"]);
+    expect(lead().talk().map((t) => t.text)).toEqual(["쿠폰을 붙여 줘", "두 장까지만", "문구도 고쳐 줘"]);
     expect(turns()).toBe(1);
 
     finish(1);
@@ -413,7 +415,7 @@ describe("Leads", () => {
     await settled("done");
     await leads.deliver();
     expect(turns()).toBe(2);
-    expect(lead().talk.map((t) => t.text)).toEqual(["쿠폰을 붙여 줘", "보고 1", "두 장까지만\n\n문구도 고쳐 줘", "보고 2"]);
+    expect(lead().talk().map((t) => t.text)).toEqual(["쿠폰을 붙여 줘", "보고 1", "두 장까지만\n\n문구도 고쳐 줘", "보고 2"]);
   });
 
   it("does not wake a lead the user stopped until the user speaks again", async () => {
@@ -551,7 +553,7 @@ console.log(JSON.stringify({ type: "turn.completed" }));
     await begun(1);
     const kept = join(workDir(id), "files", "shot.png");
     expect(turn(1).prompt).toContain(`Attached files:\n- ${kept}`);
-    expect(lead().talk[0]!.text).toBe("이렇게 겹쳐 보여요\n\n고쳐 줘\n\nAttached files:\n- shot.png");
+    expect(lead().talk()[0]!.text).toBe("이렇게 겹쳐 보여요\n\n고쳐 줘\n\nAttached files:\n- shot.png");
     finish(1);
     await settled("done");
 

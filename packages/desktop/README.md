@@ -263,4 +263,4 @@ pnpm exec vitest run packages/desktop
 cd packages/desktop && cargo test
 ```
 
-CI는 아직 Rust 쪽을 빌드하지 않는다.
+CI도 PR마다 Ubuntu에서 둘 다 돌린다. macOS는 배포 태그에서만 돌므로, macOS에만 있는 코드(`cfg(target_os = "macos")`)를 고치면 Mac에서 돌려 본다. Linux에서 빌드하려면 `libfontconfig-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`가 필요하다.

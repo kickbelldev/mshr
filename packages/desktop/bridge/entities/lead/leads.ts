@@ -24,7 +24,7 @@ import { adoptFirst } from "./adopt.js";
 import { attach, namesOnly } from "./attach.js";
 import { Copies } from "./copies.js";
 import { eventsOf, readLead, saveLead, type Record_ } from "./lead-file.js";
-import { Log, turnLine, type Talk } from "./log.js";
+import { LeadLog, turnLine, type Talk } from "./log.js";
 import { AGREED, followUp, opening } from "./prompts.js";
 import { isPending } from "./setup.js";
 
@@ -33,7 +33,8 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
   state: "working" | "done" | "failed" | "stopped";
   /** 가장 최근에 한 말. 끝났으면 마지막 보고나 실패 이유. */
   said?: string;
-  talk: Talk;
+  /** 나눈 말 전부. 부르면 그때 기록을 처음부터 읽는다. 목록에는 필요 없다. */
+  talk: () => Talk;
   /** 리드를 시작하기 전에 돌리고 있는 준비 명령 */
   setup?: string;
   /** 지금 하는 일 */
@@ -52,7 +53,7 @@ const alive = (process: Record_["process"]) => {
 };
 
 export class Leads {
-  private logs = new Map<string, Log>();
+  private logs = new Map<string, LeadLog>();
   /** 띄우는 중인 요청. 프로세스가 생기기 전에 같은 대화를 한 번 더 띄우지 않게 한다. */
   private launching = new Set<string>();
   private dir = join(stateHome(), "desktop");
@@ -78,9 +79,9 @@ export class Leads {
     });
   }
 
-  private log(record: Record_): Log {
+  private log(record: Record_): LeadLog {
     let log = this.logs.get(record.id);
-    if (!log) this.logs.set(record.id, (log = new Log(eventsOf(record.id), record.agent)));
+    if (!log) this.logs.set(record.id, (log = new LeadLog(eventsOf(record.id), record.agent)));
     return log;
   }
 
@@ -89,7 +90,7 @@ export class Leads {
   private lead(record: Record_): Lead {
     // 살아 있는지 먼저 본다: 그 뒤에 읽어야 죽기 직전에 찍은 마지막 줄이 빠지지 않는다.
     const running = this.running(record);
-    const log = this.log(record).read();
+    const log = this.log(record).latest(running);
     const ended = log.last("ended");
     const named = (text: string) => namesOnly(record.id, text);
     const { process: _, session: __, later = [], ...rest } = record;
@@ -98,7 +99,7 @@ export class Leads {
       state: running ? "working" : ended ? (ended.ok ? "done" : "failed") : "stopped",
       text: named(record.text),
       said: log.said(running),
-      talk: [...log.talk(running), ...later.map((text) => ({ mine: true, text }))].map((one) => ({ ...one, text: named(one.text) })),
+      talk: () => [...this.log(record).whole().talk(running), ...later.map((text) => ({ mine: true, text }))].map((one) => ({ ...one, text: named(one.text) })),
       doing: running ? log.last("did")?.text : undefined,
       ...(running && log.setup?.state === "running" ? { setup: log.setup.command } : {}),
     };
@@ -203,7 +204,7 @@ export class Leads {
   }
 
   private async resume(record: Record_, prompt: string, said?: string): Promise<void> {
-    const { session } = this.log(record).read();
+    const { session } = this.log(record).whole();
     if (session) return this.launch({ ...record, session }, prompt, { said, resume: true, again: true });
     // 대화를 열기도 전에 멈췄으면 처음부터 다시 맡긴다.
     return this.launch({ ...record, session: randomUUID() }, `${opening(record)}\n\n${prompt}`, { said, again: true });
@@ -262,7 +263,7 @@ export class Leads {
       record = { ...readLead(record.id) ?? record, context };
       saveLead(record);
       const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1), ...(context ? [context.dir] : [])], record.model, record.web);
-      const [program, given] = isPending(this.log(record).read().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
+      const [program, given] = isPending(this.log(record).whole().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {
         cwd,
         detached: true,
