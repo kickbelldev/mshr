@@ -90,6 +90,8 @@ For each task, spawn one subagent of the type in `dispatch.agent` and give it `d
 
 `msh connect codex` installs one agent type per model tier in `.codex/agents/` (`mshr_step`, `mshr_step_fast`, `mshr_step_deep`); without them, `dispatch` uses the built-in `worker`. Subagents inherit your sandbox, so msh must be allowed to write `.mshr/` in the project.
 
+Inside a `workspace-write` sandbox, use subagents with `runner: host`. `runner: codex` does not work there, nor does `runner: claude` while network access is off ([why](runners.md)).
+
 ## Antigravity
 
 Call **invoke_subagent** once with a `Subagents` array. For each task, add one entry using `TypeName` from `dispatch.agent`, `Role` from `dispatch.title`, `Workspace` from `dispatch.workspace`, and `Prompt` from `dispatch.prompt` verbatim. The selected agent definition controls the model. For a plain name, a fallback through the default entry, or the built-in fallback, `dispatch.model` records the requested tier for the lead.
