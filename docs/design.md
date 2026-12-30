@@ -129,7 +129,7 @@ pending → ready → running → succeeded
 when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성공과 같이 취급)
 ```
 
-상태를 읽는 규칙은 `core/state.ts`에 하나씩만 있다. `isDepSatisfied`는 아래 노드가 그 상위를 다 기다린 것으로 보는지(`succeeded`·`cached`·`skipped`, 또는 `optional` 노드의 실패)를 정하고, 실행 판단(`launchable`)과 `msh why`의 기다리는 노드(`explainNode`)가 같이 쓴다. `isRequiredFailure`는 아래를 막는 실패(`optional`이 아닌 노드의 실패)를 정하고, 막힘 표시(`markBlocked`)와 `msh wait`의 실패·완료 판정이 같이 쓴다. 끝났는지는 `isTerminal`, 성공처럼 보는지는 `isOk`로 보며, `msh org`의 완료 수와 남은 일(건너뛴 노드는 끝난 것)도 이것을 쓴다.
+상태를 읽는 규칙은 `core/node-state.ts`에 하나씩만 있다. 이벤트를 재생해 상태를 만드는 일은 `core/state.ts`가 한다. `isDepSatisfied`는 아래 노드가 그 상위를 다 기다린 것으로 보는지(`succeeded`·`cached`·`skipped`, 또는 `optional` 노드의 실패)를 정하고, 실행 판단(`launchable`)과 `msh why`의 기다리는 노드(`explainNode`)가 같이 쓴다. `isRequiredFailure`는 아래를 막는 실패(`optional`이 아닌 노드의 실패)를 정하고, 막힘 표시(`markBlocked`)와 `msh wait`의 실패·완료 판정이 같이 쓴다. 끝났는지는 `isTerminal`, 성공처럼 보는지는 `isOk`로 보며, `msh org`의 완료 수와 남은 일(건너뛴 노드는 끝난 것)도 이것을 쓴다.
 
 화면에 보일 단계(`NodePhase`: done, failed, blocked, working, queued, user, lead, member, pending, removed)는 `core/phase.ts`의 `phaseOf`가 상태와 담당(`routeOf`)만 보고 정한다. `buildMapData`가 노드마다 `MapNode.phase`로 싣고, 다시 읽을 속도(`paceOf`), 지도 화면(`packages/ui/app/phase.ts`는 표시 순서와 이름만 둔다), Claude 패널(`plugin/hooks/pane.tsx`의 상태 글과 머리말)이 모두 이 값을 읽는다. `phase.ts`는 아무것도 import하지 않아 지도 화면은 브라우저용 하위 경로 `@mshr/core/phase`로, 패널은 `scripts/bundle.mjs`가 복사한 `plugin/hooks/phase.ts`로 같은 코드를 쓴다 (phase가 없는 예전 응답만 직접 계산한다).
 
@@ -225,7 +225,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 엔티티와 주인 모듈
 
-엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다.
+엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다. 실행할 때 두 모듈이 서로 부르지 않는다. 서로 물리면 함께 쓰는 것을 맡을 모듈로 옮긴다(`core/modules.test.ts`가 core, project, 앱의 `bridge/`에서 확인한다).
 
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -237,7 +237,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
-| 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
+| 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/node-state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
 | 멈춤 | 그래프의 `stop` 이벤트 | `core/stop.ts` | `stopRun`, `pauseRun`(워커가 받은 종료 신호) | `GraphState.stopped` | | reset, plan | CLI (`msh stop`), 워커, `wait.ts` |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `exec.ts` |
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/graph-edits.ts` (`editTeam`), `core/patch.ts` (그래프) | `msh team add` (`applyEdits` / `patchGraph`) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
@@ -259,13 +259,15 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
 | 이어서 일하는 서브에이전트 | 첫 배정의 token | `core/next-step.ts`, 상태는 `core/worker-log.ts` (`WorkerLog`) | 리드의 claim (`claimForClient`) | `GraphState.workers`, `readyForLead` | `takeNextStep` | 이어지지 않은 배정의 끝, `leave`, 새 계획 | `client.ts`, `wait.ts`, CLI `msh done --next` |
-| 노드 상태 해석 | 노드 id | `core/state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
+| 팀의 경계 (다른 팀의 영역을 고쳤는가) | 노드 id (`runs/<노드>/claim-files.json`) | `core/boundary.ts` | 배정할 때 `snapshotClaim` | `detectTouched` | | | `agent.ts`, `exec.ts`, 알리는 말은 `members.ts`의 `orgSignals` |
+| 계획 노드의 결과 | 노드 id + 수정안 해시 | `core/planner.ts` | | `planOps`, `unappliedPlanHash` | | | `reshape.ts`(적용), `cache-reuse.ts`, `agent.ts`, `exec.ts` |
+| 노드 상태 해석 | 노드 id | `core/node-state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
-| 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `project/projects.ts` | `saveProject` | `listProjects`, 폴더로 `projectsOf`, 그래프로 `projectOfGraph` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
+| 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `project/projects.ts` | `saveProject` | `listProjects`, 일이 속한 프로젝트는 `projectFinder`(그래프로 물을 때는 `projectHere`), 폴더를 등록한 것 모두는 `projectsOf` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
 | 컨텍스트 (프로젝트의 모든 작업이 함께 쓰는 폴더. 기억할 것도 그 안의 노트다) | 프로젝트 + 폴더 안의 경로. 노트는 `[[이름]]`으로 부른다 | 파일은 `project/context.ts`, 링크는 `project/links.ts` | `openContext`(프로젝트를 저장할 때), 파일은 누구나 그대로 쓴다 | `filesIn`, `searchContext`, 이어진 곳은 그때마다 읽어서 `backlinksOf`, 그래프로 `projectHere` | `writeText`(그새 바뀌었으면 쓰지 않는다), `renameFile`(링크까지) | `removeFile`. 프로젝트를 지워도 쓴 것이 있으면 남는다 | 에이전트에게 알리는 것은 코어가 `upper.shared`로 묻는다(`engine.ts`, `client.ts`), `msh context`, 데스크톱 앱 |
-| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
+| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf`, 지도의 자리 `placeOfWork`, 폴더 없이 맡긴 일인지 `isLoose` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
 | 작업의 리드 | 작업 id | `packages/desktop/bridge/requests.ts` (`Requests`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
@@ -408,7 +410,7 @@ agent 노드에 `runner`(또는 그래프 기본 `runner`)를 지정하면 msh�
 - `msh wait`는 리드에게 온 말마다 한 번 `message`로 깨운다. 다른 이유로 먼저 돌아가면 읽지 않은 채로 남긴다. 돌려놓은 질문만 남아 더 진행할 것이 없으면 `idle` 대신 다시 `message`를 돌려준다. 기다리는 질문은 상태 표에 늘 나온다.
 - 말은 캐시 키에 들어가지 않는다 (`rerun --note`와 같다). 번호는 계획을 바꿔도 이어져, 지난 계획의 질문에 늦게 온 답이 새 질문에 붙지 않는다.
 - `ask --role`은 별개다. 역할을 가진 멤버 누구나 답할 수 있게 질문을 노드로 만든다.
-- 헤드리스 러너의 에이전트는 배정 대신 실행의 token으로 말한다. 워커가 `start`에 token을 적고, 지금 그 작업을 하는 쪽인지는 `state.ts`의 `activeToken`이 배정과 실행을 함께 판정한다. 결과는 여전히 워커가 기록하므로 이 token으로 `msh done`을 부르면 거절한다.
+- 헤드리스 러너의 에이전트는 배정 대신 실행의 token으로 말한다. 워커가 `start`에 token을 적고, 지금 그 작업을 하는 쪽인지는 `node-state.ts`의 `activeToken`이 배정과 실행을 함께 판정한다. 결과는 여전히 워커가 기록하므로 이 token으로 `msh done`을 부르면 거절한다.
   - 명령에는 `-C`와 `-g`를 붙이지 않는다. 대상은 워커가 준 `MSHR_ROOT`와 `MSHR_GRAPH`로 정해지고, 그래서 `claude` 프리셋이 `msh ask`처럼 앞부분만으로 다섯 명령(`ask`, `tell`, `answer`, `inbox`, `hand-back`)을 허용할 수 있다. 그래프를 바꾸는 명령은 임의의 셸 명령을 돌리는 길이라 허용하지 않는다. `msh`는 워커와 같은 것을 부르도록 PATH 맨 앞에 둔다.
   - 기다리는 동안에도 러너의 자리(`max`)와 노드의 `timeout`을 쓴다. 오래 걸리면 `hand-back`으로 돌려놓는다. 그 실행은 스스로 끝날 때까지 돌고, 결과는 성공도 실패도 아니며 캐시하지 않는다. 노드는 답이 올 때까지 `pending`에 머물고(`launchable`이 뺀다), 답이 오면 워커가 지난 실행의 마지막 말과 질문, 답을 넣어 새로 시작한다. 실행 횟수와 비용은 예산에 센다. worktree에서 돌았으면 바뀐 파일은 본 트리에 반영하지 않고 커밋으로 남겨 알린다.
   - `msh done`이 없어 읽지 않은 말로 막아 세울 수 없다. 프롬프트가 끝내기 전에 `inbox`를 보게 하고, 그래도 읽지 않고 성공하면 그 말은 리드에게 간다(`missedBy`). 실패했거나 다시 돌면 다음 시도의 프롬프트에 들어간다.
