@@ -24,7 +24,7 @@ afterEach(() => speakIn("en"));
 
 it("offers in the menu every language there is a file for", () => {
   const files = readdirSync(at("../../words/")).map((name) => name.replace(".json", "")).sort();
-  const menu = [...rust.find(([name]) => name === "words.rs")![1].match(/= languages!\[([^\]]*)\]/)![1]!.matchAll(/^\s*"([^"]+)" "/gm)].map((m) => m[1]!);
+  const menu = [...rust.find(([name]) => name === "lib/words.rs")![1].match(/= languages!\[([^\]]*)\]/)![1]!.matchAll(/^\s*"([^"]+)" "/gm)].map((m) => m[1]!);
   expect([Object.keys(BOOKS).sort(), Object.keys(MAP).sort(), menu.sort()]).toEqual([files, files, files]);
 });
 

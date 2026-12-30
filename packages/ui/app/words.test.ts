@@ -93,7 +93,7 @@ it("wraps the text it draws", () => {
 });
 
 it("knows the nearest language to the one the app or the browser names", () => {
-  // 데스크톱 앱의 src/words.rs도 같은 이름을 같은 말로 안다.
+  // 데스크톱 앱의 src/lib/words.rs도 같은 이름을 같은 말로 안다.
   for (const [tag, language] of [
     ["ko", "ko"], ["ko-KR", "ko"], ["ja-JP", "ja"], ["es-419", "es"], ["fr-CA", "fr"], ["de-AT", "de"], ["pt-BR", "pt-BR"], ["pt-PT", "pt-BR"],
     ["zh", "zh-Hans"], ["zh-CN", "zh-Hans"], ["zh-Hans-HK", "zh-Hans"], ["zh-TW", "zh-Hant"], ["zh-Hant-TW", "zh-Hant"], ["zh-HK", "zh-Hant"], ["en-US", "en"],

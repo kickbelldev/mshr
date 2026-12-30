@@ -1,0 +1,132 @@
+//! 다리의 같은 기능(bridge/features/talk/)과 주고받는 모양. Command는 앱이 시키는 것이다.
+
+use gpui::SharedString;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    bridge::Sent,
+    features::{
+        handover::wire::{Pull, Take},
+        results::wire::Remark,
+    },
+    lib::wire::{Block, Mark},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LeadAction {
+    Stop,
+    Resume,
+    Begin,
+    /// 새로 쓴 스킬을 읽는다.
+    Read,
+    /// 실패한 태스크를 고치거나 다시 돌린다.
+    Mend,
+}
+
+/// 사용자와 리드가 나눈 말 하나.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Talk {
+    pub mine: bool,
+    pub text: Vec<Block>,
+    /// 무엇이 실패했다는 말
+    pub failed: bool,
+}
+
+/// 앱에서 맡긴 요청과 그 일을 이끄는 에이전트.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Request {
+    pub key: SharedString,
+    pub talk: Vec<Talk>,
+    pub agent: Mark,
+    /// 아래쪽 칸에 보일 한 줄과, 나눈 말이 다 보일 때 그 끝에 적을 지금 하는 일
+    pub line: SharedString,
+    pub doing: Option<SharedString>,
+    pub working: bool,
+    pub failed: bool,
+    pub action: Option<LeadAction>,
+    /// 이 일이 쓴 스킬의 초안
+    pub draft: Option<SharedString>,
+    /// 실패한 태스크들. action이 Mend일 때만 있다.
+    #[serde(default)]
+    pub broken: Vec<SharedString>,
+    /// 일이 다 끝났을 때의 보고
+    pub report: Option<Report>,
+    /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
+    pub take: Option<Take>,
+    /// 폴더 없이 맡긴 일이라, 결과를 사용자가 고른 곳에 저장한다.
+    #[serde(default)]
+    pub keep: bool,
+    /// 만든 브랜치를 아직 올리지 않았다.
+    #[serde(default)]
+    pub waits: bool,
+    /// 올린 풀 리퀘스트
+    #[serde(default)]
+    pub pulls: Vec<Pull>,
+}
+
+/// checks: 통과한 명령들.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Report {
+    pub text: Vec<Block>,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Check {
+    pub id: SharedString,
+    pub title: SharedString,
+}
+
+/// 앱 밖에서 하던 일. 여기서 말을 쓰면 앱이 리드를 붙여 이어 한다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Join {
+    pub key: SharedString,
+    /// 다른 곳에서 아직 돌고 있다. 가져오겠다고 한 뒤에만 말을 쓸 수 있다.
+    pub held: Option<Held>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Held {
+    pub mark: Mark,
+    pub line: SharedString,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Agent {
+    pub name: SharedString,
+    pub label: SharedString,
+    pub logo: SharedString,
+    pub ready: bool,
+    /// 고를 수 있는 모델. 없으면 에이전트의 설정을 따를 뿐이다.
+    pub models: Vec<Model>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Model {
+    pub id: SharedString,
+    pub label: SharedString,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Started {
+    pub ok: bool,
+    pub note: SharedString,
+}
+
+/// 앱이 다리에 보내는 한 줄.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Command {
+    /// project와 folders가 비었으면 폴더 없이 맡긴다.
+    Start { project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, makes: Option<&'static str> },
+    Begin,
+    Say { text: String, files: Vec<SharedString>, notes: Vec<Remark>, id: Option<SharedString> },
+    /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
+    Join { agent: SharedString, text: String, files: Vec<SharedString>, taken: bool },
+    Mend { ids: Vec<SharedString>, fix: bool },
+    Resume,
+    Stop,
+}
+
+impl Sent for Command {}

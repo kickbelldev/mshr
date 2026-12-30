@@ -19,7 +19,7 @@ interface Item<T> {
 }
 const flag = (initial: boolean): Item<boolean> => ({ initial, fits: (value) => typeof value === "boolean" });
 
-/** 설정을 더할 때는 여기에 한 줄을 더한다. 화면이 받는 모양은 앱의 src/scene.rs에 있는 Settings다. */
+/** 설정을 더할 때는 여기에 한 줄을 더한다. 화면이 받는 모양은 앱의 src/features/settings/wire.rs에 있는 Settings다. */
 const ITEMS = {
   /** 화면의 언어. null이면 컴퓨터의 언어를 따른다. */
   language: { initial: null, fits: (value) => typeof value === "string", everywhere: true } as Item<string | null>,

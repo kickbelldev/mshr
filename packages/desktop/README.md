@@ -19,6 +19,10 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 ## 구조
 
 - `src/` (Rust): 그리기, 스크롤과 배율, 글 입력만 한다. 무엇을 보일지는 정하지 않는다.
+  - `lib/`: 앱을 모르는 도구. 글 입력(`input.rs`), 고르기(`pick.rs`), 단추와 표시(`parts.rs`), 색(`theme.rs`), 글의 언어(`words.rs`), 여러 기능이 함께 받는 모양(`wire.rs`).
+  - `features/<기능>/`: `bridge/`와 이름이 같은 기능 하나. `mod.rs`의 `State`가 그 기능이 기억하는 것이고, 칸이 비공개라 다른 기능은 메서드로만 묻거나 시킨다. `wire.rs`는 다리의 같은 기능과 주고받는 모양과 명령(`Command`)이다. 나머지 파일이 그 화면을 그린다.
+  - `app.rs`: 창 하나(`Desk`). 기능의 `State`를 하나씩 쥐고, 다리가 보낸 것을 맡은 기능에 넘기고, 단축키를 잇는다.
+  - `screen.rs`: 지금 뜬 화면(고른 일, 프로젝트, 새 요청, 설정, 프로젝트 고치기). `work.rs`: 고른 일의 머리말과 탭. `reader.rs`: 결과, 컨텍스트, 스킬이 함께 쓰는 글·표·그림 판. `keep.rs`: 앱을 껐다 켜도 남는 것.
 - `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`entities/lead/launch.ts`)도 같은 파일이다. 코드는 아래 층으로 나누고, 뒤의 층만 앞의 층을 부른다(`packages/core/src/modules.test.ts`가 확인한다).
   - `lib/`: 무엇을 하는 앱인지 모르는 도구. 글의 언어(`words.ts`), 파일의 종류(`kinds.ts`), 전후 비교(`diff.ts`), 폴더를 열 앱(`openers.ts`), 같은 것을 다시 보내지 않기(`sent.ts`), `msh mcp`와 잇기(`msh.ts`) 등.
   - `entities/`: 앱이 다루는 것과 그 규칙. 여러 기능이 같은 것을 물으면 답은 여기에 하나만 둔다.
@@ -35,7 +39,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
     - `projects/`, `context/`, `skills/`, `settings/`: 프로젝트 등록, 프로젝트 화면(`project-page.ts`), 스킬, 설정. 읽고 쓰는 일은 `packages/project`와 `packages/settings`를 부른다.
   - `main.ts`: 창과 주고받는 통로. 온 명령을 맡은 기능에 넘기고, 두 기능이 만나는 곳만 잇는다.
 
-  창과 주고받는 모양은 `src/scene.rs`와 짝이다. 기능마다 있는 `*.fixture.json`을 양쪽 테스트가 함께 읽는다.
+  창과 주고받는 모양은 `src/features/<기능>/wire.rs`와 짝이다. 기능마다 있는 `*.fixture.json`을 양쪽 테스트가 함께 읽는다.
 
 - `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
 - `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
@@ -166,7 +170,7 @@ works/<id>/
 
 한 작업을 위쪽 탭 셋으로 본다(⌘1, ⌘2, ⌘3). 지도는 태스크가 어떻게 이어지고 어디까지 됐는지, 결과는 그 일이 만들고 고친 파일, 대화는 리드와 나눈 말과 에이전트끼리 나눈 말이다. 계획이 생기기 전에는 대화부터 보인다. 터미널에서 시작한 일에는 결과 탭이 없고, 오간 말도 없으면 지도만 있다.
 
-결과 탭의 왼쪽에는 글, 표, 그림과 앱이 그리지 못하는 파일이 먼저 있고, 그 아래에 바뀐 코드가 폴더별로 있다. 글(`.md`, `.txt`)은 서식대로, 표(`.csv`, `.tsv`)는 칸으로, 그림은 같은 폴더의 것끼리 나란히 보인다. 나머지는 이름과 크기만 보이고 오른쪽 위 단추로 늘 여는 앱에서 연다. 저장소에서는 코드가 함께 바뀌었으면 코드부터, 그 밖에는 결과부터 보인다(`src/page.rs`).
+결과 탭의 왼쪽에는 글, 표, 그림과 앱이 그리지 못하는 파일이 먼저 있고, 그 아래에 바뀐 코드가 폴더별로 있다. 글(`.md`, `.txt`)은 서식대로, 표(`.csv`, `.tsv`)는 칸으로, 그림은 같은 폴더의 것끼리 나란히 보인다. 나머지는 이름과 크기만 보이고 오른쪽 위 단추로 늘 여는 앱에서 연다. 저장소에서는 코드가 함께 바뀌었으면 코드부터, 그 밖에는 결과부터 보인다(`src/features/results/page.rs`).
 
 - 순서는 리드가 보고에서 이름을 부른 것, 나머지, 지운 것이다. 다른 태스크가 이어받아 결과를 만든 파일(조사한 메모 같은 것)은 `Working files`에 접어 둔다. 리드가 이름을 부른 파일은 접지 않는다.
 - 새로 만든 것, 고친 것, 지운 것은 결과에서는 작은 그림으로, 줄 수가 함께 있는 코드에서는 파일 이름의 색으로 나눈다. 뜻은 올려놓으면 글로 나온다. 결과가 모두 새것이면 그림도 없다.
@@ -194,13 +198,13 @@ works/<id>/
 
 글 쓰는 칸은 macOS의 다른 앱과 같은 키를 쓴다(Linux는 괄호 안).
 
-- 되돌리기 ⌘Z(Ctrl Z), 다시 하기 ⇧⌘Z(Ctrl Shift Z, Ctrl Y). 이어서 쓴 낱말 하나, 이어서 지운 것, 붙여 넣은 것이 각각 한 걸음이다(`src/undo.rs`). 조합 중인 한글은 조합이 바뀔 때마다가 아니라 다 쓴 글자로 되돌린다. 고른 답이 쓰던 글을 덮었을 때도 되돌릴 수 있다. 보내고 비운 칸은 되돌리지 않는다.
+- 되돌리기 ⌘Z(Ctrl Z), 다시 하기 ⇧⌘Z(Ctrl Shift Z, Ctrl Y). 이어서 쓴 낱말 하나, 이어서 지운 것, 붙여 넣은 것이 각각 한 걸음이다(`src/lib/undo.rs`). 조합 중인 한글은 조합이 바뀔 때마다가 아니라 다 쓴 글자로 되돌린다. 고른 답이 쓰던 글을 덮었을 때도 되돌릴 수 있다. 보내고 비운 칸은 되돌리지 않는다.
 - 낱말 단위로 옮기기 ⌥←→(Ctrl ←→), 글의 처음과 끝 ⌘↑↓(Ctrl Home, End). Shift와 함께 누르면 거기까지 고른다.
 - 낱말 지우기 ⌥⌫(Ctrl Backspace), 줄의 처음까지 지우기 ⌘⌫.
 
 대화, 끝난 일의 보고, 태스크 판, 전체 로그, 결과의 글, 바뀐 코드의 글은 끌어서 고르고 ⌘C(Ctrl C)로 복사한다. 두 번 누르면 낱말, 세 번 누르면 줄이나 문단을 고르고, Shift를 누른 채 누르면 거기까지 늘린다. 끝까지 끌면 스크롤된다. 고른 곳은 창에 하나뿐이다.
 
-- 글은 `src/pick.rs`의 `area` 안에 `text`를 놓으면 고를 수 있다. 지도의 카드는 끌면 지도가 움직이므로 고를 수 없다.
+- 글은 `src/lib/pick.rs`의 `area` 안에 `text`를 놓으면 고를 수 있다. 지도의 카드는 끌면 지도가 움직이므로 고를 수 없다.
 - 바뀐 코드는 한 파일 안에서, 나란히 볼 때는 한쪽에서만 고른다. 사이에 접힌 줄이 있으면 그 줄도 함께 복사한다. 줄 번호와 `+`, `-`는 복사하지 않는다.
 
 ## 스킬
@@ -222,7 +226,7 @@ works/<id>/
 
 - 새 작업의 기본값은 왼쪽 아래 Settings에서 고르고, 프로젝트마다 다르게 할 것은 프로젝트 설정에서 기본값 따르기, 켬, 끔 가운데 고른다. 요청 창은 그 값으로 시작하고, 거기서 바꾼 것은 그 일에만 쓴다.
 - 앱은 합친 값(`now`)과 그 자리에서 고른 것(`chosen`)을 함께 받고(`bridge/features/settings/settings.ts`), 스스로 합치지 않는다. 파일에는 다리만 쓴다. Rust에서는 `Desk::set`으로 부탁한다.
-- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/scene.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/settings.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/features/settings -u`로 `settings.fixture.json`을 고쳐 쓴다.
+- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/features/settings/wire.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/features/settings/page.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/features/settings -u`로 `settings.fixture.json`을 고쳐 쓴다.
 - 설정이 아닌 것: 쓰던 글과 마지막에 고른 것(`desktop/drafts.json`), 프로젝트의 폴더와 준비 명령(`project.json`), 고른 스킬(`skills.json`).
 - 0.1.2까지 두 파일(`desktop/settings.json`, `desktop/drafts.json`)에 나뉘어 있던 값은 앱을 처음 켤 때 한 번 옮긴다.
 
@@ -233,8 +237,8 @@ works/<id>/
 - 코드에는 영어 문장을 그대로 쓰고 감싼다: Rust는 `say!("Send")`, TypeScript는 `say("Send")`. 값은 `{이름}` 자리에 넣는다. 번역은 그 영어 문장을 열쇠로 해서 모든 언어 파일(`ko.json`, `ja.json` 등)에 적는다. 없으면 영어가 나온다. `packages/ui/app`에 있는 글은 Claude·Codex 안의 지도와 함께 쓰므로 `packages/ui/words/`에, 앱에만 있는 글은 이 폴더 `words/`의 `app`에 한 번만 적는다.
 - 값에 따라 달라지는 말은 피한다. 한국어는 값 뒤의 을/를이 달라지므로 "옮긴 프로젝트: {project}"처럼 적는다.
 - core가 영어로 던지는 오류는 `words/`에 있는 각 파일의 `core`에 적으면 다리(`bridge/lib/words.ts`)가 화면에 보이기 전에 옮긴다.
-- 언어는 Rust(`src/words.rs`)가 정해 다리에 알린다. 창을 띄우기 전에 알아야 해서 설정 가운데 이것만 파일에서 바로 읽는다. 에이전트에게 보내는 지시문은 옮기지 않는다. Claude·Codex 안의 지도와 `msh map`의 언어는 `packages/ui/app/languages.ts`가 정한다: 앱이 알려 준 언어, 없으면 브라우저의 언어.
-- 언어를 더하려면 두 `words/`에 파일을 만들고 `src/words.rs`의 `LANGUAGES`와 `packages/ui/app/languages.ts`, `bridge/lib/words.ts`의 `BOOKS`에 적는다. 긴 말은 앱의 창을 가장 좁게(980px) 하고, 지도는 390px에서도 확인한다.
+- 언어는 Rust(`src/lib/words.rs`)가 정해 다리에 알린다. 창을 띄우기 전에 알아야 해서 설정 가운데 이것만 파일에서 바로 읽는다. 에이전트에게 보내는 지시문은 옮기지 않는다. Claude·Codex 안의 지도와 `msh map`의 언어는 `packages/ui/app/languages.ts`가 정한다: 앱이 알려 준 언어, 없으면 브라우저의 언어.
+- 언어를 더하려면 두 `words/`에 파일을 만들고 `src/lib/words.rs`의 `LANGUAGES`와 `packages/ui/app/languages.ts`, `bridge/lib/words.ts`의 `BOOKS`에 적는다. 긴 말은 앱의 창을 가장 좁게(980px) 하고, 지도는 390px에서도 확인한다.
 - `bridge/lib/words.test.ts`와 `packages/ui/app/words.test.ts`가 언어마다 빠진 번역, 쓰이지 않는 번역, 값 자리가 다른 번역과, 감싸지 않은 글을 찾는다.
 
 ## 검사

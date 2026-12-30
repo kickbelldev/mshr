@@ -19,7 +19,7 @@ const old = (file: string, value: unknown) => {
   writeFileSync(join(base, "desktop", file), JSON.stringify(value));
 };
 
-/** 적은 것은 src/scene.rs의 시험이 읽는다. */
+/** 적은 것은 src/features/settings/wire.rs의 시험이 읽는다. */
 it("sends what each place chose and what to use there", async () => {
   const placed = [{ id: "shop", dir: join(base, "shop") }];
   setSetting(placed, { project: null, name: "language", value: "ko" });

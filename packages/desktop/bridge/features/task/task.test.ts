@@ -123,7 +123,7 @@ describe("what a subagent did", () => {
   });
 
   it("writes what the app reads", async () => {
-    // src/scene.rs의 테스트가 이 파일을 읽는다.
+    // src/features/task/wire.rs의 테스트가 이 파일을 읽는다.
     writeFileSync(log, written().join(""));
     await expect(JSON.stringify({ task: see() }, null, 1) + "\n").toMatchFileSnapshot("task.fixture.json");
   });
