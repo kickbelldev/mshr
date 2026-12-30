@@ -1,5 +1,5 @@
 //! 스킬 하나를 읽고, 쓰고, 고치고, 모으는 판. 전역 스킬은 설정 화면(settings.rs)에서, 프로젝트의 스킬은 프로젝트 화면(context.rs)에서 이 판을 쓴다.
-//! 원본은 공통 자리(.agents/skills)에 한 벌만 두고 모든 에이전트가 함께 쓴다. 찾고 옮기는 것은 다리(bridge/skills.ts)가 한다.
+//! 원본은 공통 자리(.agents/skills)에 한 벌만 두고 모든 에이전트가 함께 쓴다. 찾고 옮기는 것은 다리(bridge/features/skills/skills.ts)가 한다.
 
 use std::{collections::HashMap, path::Path, sync::Arc};
 
@@ -200,7 +200,7 @@ impl Desk {
         let at = self.benches.iter().find(|(_, bench)| bench.busy).map_or(spot, |(at, _)| at.clone());
         let bench = self.benches.entry(at).or_default();
         bench.busy = false;
-        // 저장한 것은 그 자리에서 이어서 읽는다. 열쇠는 둔 곳과 이름이다 (bridge/skills.ts의 keyOf).
+        // 저장한 것은 그 자리에서 이어서 읽는다. 열쇠는 둔 곳과 이름이다 (bridge/features/skills/skills.ts의 keyOf).
         let mut next = None;
         match (shelved.what, shelved.ok) {
             // 실패했으면 다시 봐야 한다. 그사이 파일이 바뀌었을 수 있다.

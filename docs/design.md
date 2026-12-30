@@ -225,7 +225,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 엔티티와 주인 모듈
 
-엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다. 실행할 때 두 모듈이 서로 부르지 않는다. 서로 물리면 함께 쓰는 것을 맡을 모듈로 옮긴다(`core/modules.test.ts`가 core, project, settings, 앱의 `bridge/`에서 확인한다).
+엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`, `bridge/`는 `packages/desktop/bridge/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다. 실행할 때 두 모듈이 서로 부르지 않는다. 서로 물리면 함께 쓰는 것을 맡을 모듈로 옮긴다(`core/modules.test.ts`가 core, project, settings, 앱의 `bridge/`에서 확인한다). 앱의 `bridge/`는 층의 순서와, 기능끼리 부르지 않는지도 확인한다.
 
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -234,7 +234,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
-| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
+| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(때는 `bridge/entities/lead/copies.ts`, 넣기는 `bridge/features/handover/`) |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/node-state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
@@ -266,10 +266,11 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
 | 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `project/projects.ts` | `saveProject` | `listProjects`, 일이 속한 프로젝트는 `projectFinder`(그래프로 물을 때는 `projectHere`), 폴더를 등록한 것 모두는 `projectsOf` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
-| 설정 (다음 일에도 이어지는 기본값) | 층(폴더) + 설정 이름 | `settings/settings.ts` (`ITEMS`: 무엇이 있고 처음 값이 무엇인지). 어느 폴더가 전역이고 어느 폴더가 프로젝트의 것인지는 `packages/desktop/bridge/settings.ts` | `choose` | `settingsOf`(뒤의 층이 이긴다), 그 층에서 고른 것만 `chosenIn` | `choose` | `choose(…, null)`, 프로젝트를 지울 때 `dropChoices` | 데스크톱 앱 |
+| 설정 (다음 일에도 이어지는 기본값) | 층(폴더) + 설정 이름 | `settings/settings.ts` (`ITEMS`: 무엇이 있고 처음 값이 무엇인지). 어느 폴더가 전역이고 어느 폴더가 프로젝트의 것인지는 `packages/desktop/bridge/features/settings/settings.ts` | `choose` | `settingsOf`(뒤의 층이 이긴다), 그 층에서 고른 것만 `chosenIn` | `choose` | `choose(…, null)`, 프로젝트를 지울 때 `dropChoices` | 데스크톱 앱 |
 | 컨텍스트 (프로젝트의 모든 작업이 함께 쓰는 폴더. 기억할 것도 그 안의 노트다) | 프로젝트 + 폴더 안의 경로. 노트는 `[[이름]]`으로 부른다 | 파일은 `project/context.ts`, 링크는 `project/links.ts` | `openContext`(프로젝트를 저장할 때), 파일은 누구나 그대로 쓴다 | `filesIn`, `searchContext`, 이어진 곳은 그때마다 읽어서 `backlinksOf`, 그래프로 `projectHere` | `writeText`(그새 바뀌었으면 쓰지 않는다), `renameFile`(링크까지) | `removeFile`. 프로젝트를 지워도 쓴 것이 있으면 남는다 | 에이전트에게 알리는 것은 코어가 `upper.shared`로 묻는다(`engine.ts`, `client.ts`), `msh context`, 데스크톱 앱 |
 | 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf`, 지도의 자리 `placeOfWork`, 폴더 없이 맡긴 일인지 `isLoose` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
-| 작업의 리드 | 작업 id | `packages/desktop/bridge/requests.ts` (`Requests`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
+| 작업의 리드 | 작업 id | `bridge/entities/lead/leads.ts` (`Leads`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
+| 앱에서 본 작업의 상태와 이름 (지도와 리드의 기록을 합쳐 판단한 것. 따로 적어 두지 않는다) | 화면의 열쇠 `keyOf`(폴더 + 그래프 + 지난 계획) | `bridge/entities/work/`: `state.ts`, `title.ts`, `place.ts` | | `stateOf`, `isOver`, `haltOf`, `brokenIn`, `whereIs`, `nameOf`, `workOf`·`leadOf`·`runOf`·`homeOf` | | | 앱의 목록, 지도, 알림, 바로 반영, 내보내기 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
 
@@ -583,8 +584,8 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   - 그때 "합치기"를 고르면 합친 결과를 충돌 표시와 함께 worktree에 쓰고 `synced`를 원래 폴더의 내용으로 옮긴 뒤, 리드에게 풀게 한다. 그 뒤로는 겹치지 않으므로 그대로 넣을 수 있다.
   - 브랜치로 넣으면 원래 폴더에는 없으므로 `synced`를 옮기지 않고 `branch`에 적는다.
   - 풀 리퀘스트로 올리면 `pull`에 주소와 거기까지 올린 내용을 적는다. 더 고친 것은 GitHub에 있는 브랜치의 끝 위에 커밋으로 쌓는다(`commitOnto`). 사용자가 꺼내 둔 브랜치는 옮기지 않는다.
-  - 다시 시작할 때 넣지 않은 것이 없으면 원래 폴더의 지금 내용과 커밋에서 시작한다. 한 작업의 worktree를 만지는 일은 `requests.ts`가 차례로 한다.
-  - 프로젝트에 적어 둔 준비 명령은 worktree를 새로 만들 때마다 리드보다 먼저 돈다(`setup.ts`). 저장소에 적힌 명령은 읽지 않는다: 받아 온 저장소가 사용자 몰래 명령을 돌리지 못하게, 사용자가 앱에 직접 적은 것만 돌린다. 준비 명령을 돌리고 리드를 띄우는 프로그램(`lead.ts`)이 앱과 따로 돌아, 앱을 닫아도 이어진다. 어디까지 했는지는 `lead.jsonl`에 남기고, 끝났다는 줄이 없으면 다음에 리드를 띄울 때 처음부터 다시 돌린다. 끝나면 그때의 내용을 `synced`로 삼아(`settleTrees`), 명령이 바꾼 것을 작업이 바꾼 것과 섞지 않는다.
+  - 다시 시작할 때 넣지 않은 것이 없으면 원래 폴더의 지금 내용과 커밋에서 시작한다. 한 작업의 worktree를 만지는 일은 `bridge/entities/lead/leads.ts`의 `Leads`가 차례로 한다.
+  - 프로젝트에 적어 둔 준비 명령은 worktree를 새로 만들 때마다 리드보다 먼저 돈다(`bridge/entities/lead/setup.ts`). 저장소에 적힌 명령은 읽지 않는다: 받아 온 저장소가 사용자 몰래 명령을 돌리지 못하게, 사용자가 앱에 직접 적은 것만 돌린다. 준비 명령을 돌리고 리드를 띄우는 프로그램(`launch.ts`)이 앱과 따로 돌아, 앱을 닫아도 이어진다. 어디까지 했는지는 `lead.jsonl`에 남기고, 끝났다는 줄이 없으면 다음에 리드를 띄울 때 처음부터 다시 돌린다. 끝나면 그때의 내용을 `synced`로 삼아(`settleTrees`), 명령이 바꾼 것을 작업이 바꾼 것과 섞지 않는다.
   - `refs/mshr/works/<id>/{base,synced}`가 두 내용을 붙잡아 `git gc`가 치우지 않는다. worktree를 치울 때 함께 지운다.
 
 ### 계획 교체와 워커 실행

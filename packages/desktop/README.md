@@ -19,20 +19,23 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 ## 구조
 
 - `src/` (Rust): 그리기, 스크롤과 배율, 글 입력만 한다. 무엇을 보일지는 정하지 않는다.
-- `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`lead.ts`)도 같은 파일이다.
-  - `scene.ts`: 지도 한 장. `src/scene.rs`의 모양과 짝이고, `scene.fixture.json`을 양쪽 테스트가 함께 읽는다.
-  - `works.ts`: 왼쪽 목록. `mshr_map_runs`의 실행에 앱에서 맡긴 작업을 합쳐 프로젝트마다 나눈다. 프로젝트와 작업을 읽고 쓰는 일은 `packages/project`의 `projects.ts`와 `works.ts`가 한다.
-  - `notices.ts`: 알림. 목록이 정한 까닭(물음, 볼 계획, 끝남, 실패)이 새로 생긴 일만 고른다. 지금 보고 있는 일이면 앱이 띄우지 않는다.
-  - `requests.ts`: 작업을 맡은 리드 에이전트. 따로 고치는 일의 worktree를 만들고 합치는 일은 `packages/project`의 `work-trees.ts`가 한다. 리드의 기록은 `lead-file.ts`, 준비 명령은 `setup.ts`에 있다.
-  - `pull-requests.ts`: 고친 것을 GitHub의 풀 리퀘스트로 올리고 더한다. `openers.ts`: 고친 폴더를 열 앱을 찾고 연다.
-  - `task.ts`: 고른 태스크가 하고 있는 일. `src/scene.rs`의 `TaskNow`와 짝이고, `task.fixture.json`을 양쪽 테스트가 함께 읽는다. 도는 카드의 한 줄(`doingNow`)도 여기서 나온다.
-  - `records.ts`: 태스크가 한 일을 어디서 읽을지 고른다. 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
-  - `changes.ts`: 맡긴 일이 바꾼 파일. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
-  - `results.ts`: 결과 탭에 보이는 것. 바뀐 파일을 볼 차례로 놓고, 고른 글과 표와 그림을 화면에 그릴 모양(`src/scene.rs`의 `Page`)으로 읽는다. `results.fixture.json`을 양쪽 테스트가 함께 읽는다. 무엇이 글이고 코드인지는 `kinds.ts`가 정한다. Git 저장소가 아닌 폴더의 내용을 담아 두는 일은 `folders.ts`가 한다. 폴더 없이 맡긴 일의 결과를 사용자가 고른 곳에 저장하는 일은 `save.ts`가 한다.
-  - `context.ts`: 일이 도는 동안 컨텍스트에서 바뀐 파일. 어느 일이 바꿨는지 가리고, 하나씩 되돌린다. `project-page.ts`: 프로젝트 화면. 컨텍스트의 파일과 노트의 링크를 읽고 고친다. `context.fixture.json`을 양쪽 테스트가 함께 읽는다.
-  - `auto-apply.ts`: 끝난 일을 사용자가 누르지 않아도 작업 폴더에 반영할지.
-  - `settings.ts`: 앱의 설정. 전역과 프로젝트의 폴더를 `packages/settings`에 넘겨 읽고 쓴다. `settings.fixture.json`을 양쪽 테스트가 함께 읽는다.
-  - `skills.ts`: 스킬. 설정 화면에 보일 것과 프로젝트마다 보일 것을 가린다. `skills.fixture.json`을 양쪽 테스트가 함께 읽는다. 스킬을 찾고 모으고 고치고 저장하는 일은 `packages/project`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
+- `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): `msh mcp`를 띄워 지도와 작업 목록을 읽고, 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 표준 출력에 한 줄씩 쓴다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`entities/lead/launch.ts`)도 같은 파일이다. 코드는 아래 층으로 나누고, 뒤의 층만 앞의 층을 부른다(`packages/core/src/modules.test.ts`가 확인한다).
+  - `lib/`: 무엇을 하는 앱인지 모르는 도구. 글의 언어(`words.ts`), 파일의 종류(`kinds.ts`), 전후 비교(`diff.ts`), 폴더를 열 앱(`openers.ts`), 같은 것을 다시 보내지 않기(`sent.ts`), `msh mcp`와 잇기(`msh.ts`) 등.
+  - `entities/`: 앱이 다루는 것과 그 규칙. 여러 기능이 같은 것을 물으면 답은 여기에 하나만 둔다.
+    - `work/`: 작업. 화면의 열쇠와 자리(`place.ts`), 지금 상태(`state.ts`), 부르는 이름(`title.ts`), Git 저장소가 아닌 폴더의 내용(`folders.ts`).
+    - `lead/`: 작업을 맡은 리드 에이전트. 시작하고 말을 걸고 멈추는 것은 `leads.ts`, 기록은 `lead-file.ts`와 `log.ts`, 시키는 말은 `prompts.ts`, 준비 명령은 `setup.ts`, 따로 고치는 자리를 맞추고 치우는 때는 `copies.ts`에 있다. worktree를 만들고 합치는 일은 `packages/project`의 `work-trees.ts`가 한다.
+    - `agent/`: Claude와 Codex. 깔린 것과 모델(`installed.ts`), 띄우는 법(`agents.ts`), 태스크가 한 일을 어디서 읽을지(`records.ts`). 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
+    - `context/`: 일이 도는 동안 컨텍스트에서 바뀐 파일(`span.ts`). 어느 일이 바꿨는지 가리고, 하나씩 되돌린다.
+  - `here.ts`, `app.ts`: 기능이 함께 쓰는 것. 지금 읽어 둔 일과 프로젝트, 보고 있는 자리, 창에 보내기와 다시 그리기.
+  - `features/<기능>/`: 화면의 기능 하나. `index.ts`에 그 기능이 기억하는 것, 받는 명령(`Commands`), 보내는 것(`Output`)이 모여 있다. 기능은 다른 기능을 부르지 않는다.
+    - `board/`: 왼쪽 목록(`groups.ts`)과 알림(`notices.ts`). 이미 보고 있는 일이면 앱이 알림을 띄우지 않는다.
+    - `map/`: 지도 한 장(`scene.ts`). `task/`: 고른 태스크가 하고 있는 일과 도는 카드의 한 줄. `talk/`: 맡기고, 말하고, 멈추고, 답하기.
+    - `results/`: 결과 탭. 바뀐 파일(`changes.ts`), 글과 표와 그림(`results.ts`), 폴더 없이 맡긴 일의 결과를 고른 곳에 저장하기(`save.ts`).
+    - `handover/`: 고친 것을 내보내기. 폴더와 브랜치에 넣기(`handover.ts`), 끝나는 대로 넣을지(`auto-apply.ts`), 풀 리퀘스트(`pull-requests.ts`).
+    - `projects/`, `context/`, `skills/`, `settings/`: 프로젝트 등록, 프로젝트 화면(`project-page.ts`), 스킬, 설정. 읽고 쓰는 일은 `packages/project`와 `packages/settings`를 부른다.
+  - `main.ts`: 창과 주고받는 통로. 온 명령을 맡은 기능에 넘기고, 두 기능이 만나는 곳만 잇는다.
+
+  창과 주고받는 모양은 `src/scene.rs`와 짝이다. 기능마다 있는 `*.fixture.json`을 양쪽 테스트가 함께 읽는다.
 
 - `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
 - `notices.mjs`: 앱에 싣는 남의 소프트웨어의 라이선스 고지. 앱의 Help 메뉴에서 열린다. 무엇이 묶이는지는 Cargo와 esbuild에 물어 배포할 때마다 새로 만든다. 받아들이는 Rust 라이선스는 `about.toml`에 있고, 거기 없는 라이선스의 크레이트가 들어오면 앱을 묶지 못한다. 의무를 지킬 수 있는지 본 뒤에 더한다.
@@ -127,7 +130,7 @@ works/<id>/
 
 일이 쉬고 있으면 오른쪽 위에서 반영한다. 지금 어디에 있는지는 제목 아래에 보인다.
 
-[설정](#설정)의 `confirm`을 끄면 누르지 않아도 일이 끝나는 대로 작업 폴더에 반영한다(`bridge/auto-apply.ts`).
+[설정](#설정)의 `confirm`을 끄면 누르지 않아도 일이 끝나는 대로 작업 폴더에 반영한다(`bridge/features/handover/auto-apply.ts`).
 
 - 계획의 태스크가 다 잘 끝난 일만 반영한다. 실패하거나 멈춘 일, 사용자의 답을 기다리는 일, 계획 없이 끝난 일, 브랜치나 풀 리퀘스트로 꺼낸 일은 그대로 두고 사용자가 누르게 한다.
 - 사용자도 같은 곳을 고쳤으면 아무것도 쓰지 않고, 목록과 알림에 그렇게 알린다.
@@ -218,8 +221,8 @@ works/<id>/
 설정이 무엇이고, 고르지 않으면 어떤 값이고, 어느 값이 이기는지는 `packages/settings` 한 곳이 정한다. 값은 두 곳에 있다: 모든 프로젝트의 기본값은 `<상태 폴더>/settings.json`, 한 프로젝트에서만 다르게 쓸 값은 `projects/<id>/settings.json`. 프로젝트에서 고르지 않은 것은 기본값을 따른다. 지금은 언어(`language`, 모든 프로젝트에 하나), 워크트리에서 고치기(`apart`), 계획 먼저 보기(`review`), 확인한 뒤 반영하기(`confirm`)가 있다.
 
 - 새 작업의 기본값은 왼쪽 아래 Settings에서 고르고, 프로젝트마다 다르게 할 것은 프로젝트 설정에서 기본값 따르기, 켬, 끔 가운데 고른다. 요청 창은 그 값으로 시작하고, 거기서 바꾼 것은 그 일에만 쓴다.
-- 앱은 합친 값(`now`)과 그 자리에서 고른 것(`chosen`)을 함께 받고(`bridge/settings.ts`), 스스로 합치지 않는다. 파일에는 다리만 쓴다. Rust에서는 `Desk::set`으로 부탁한다.
-- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/scene.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/settings.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/settings.test.ts -u`로 `settings.fixture.json`을 고쳐 쓴다.
+- 앱은 합친 값(`now`)과 그 자리에서 고른 것(`chosen`)을 함께 받고(`bridge/features/settings/settings.ts`), 스스로 합치지 않는다. 파일에는 다리만 쓴다. Rust에서는 `Desk::set`으로 부탁한다.
+- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/scene.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/settings.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/features/settings -u`로 `settings.fixture.json`을 고쳐 쓴다.
 - 설정이 아닌 것: 쓰던 글과 마지막에 고른 것(`desktop/drafts.json`), 프로젝트의 폴더와 준비 명령(`project.json`), 고른 스킬(`skills.json`).
 - 0.1.2까지 두 파일(`desktop/settings.json`, `desktop/drafts.json`)에 나뉘어 있던 값은 앱을 처음 켤 때 한 번 옮긴다.
 
@@ -229,10 +232,10 @@ works/<id>/
 
 - 코드에는 영어 문장을 그대로 쓰고 감싼다: Rust는 `say!("Send")`, TypeScript는 `say("Send")`. 값은 `{이름}` 자리에 넣는다. 번역은 그 영어 문장을 열쇠로 해서 모든 언어 파일(`ko.json`, `ja.json` 등)에 적는다. 없으면 영어가 나온다. `packages/ui/app`에 있는 글은 Claude·Codex 안의 지도와 함께 쓰므로 `packages/ui/words/`에, 앱에만 있는 글은 이 폴더 `words/`의 `app`에 한 번만 적는다.
 - 값에 따라 달라지는 말은 피한다. 한국어는 값 뒤의 을/를이 달라지므로 "옮긴 프로젝트: {project}"처럼 적는다.
-- core가 영어로 던지는 오류는 `words/`에 있는 각 파일의 `core`에 적으면 다리(`bridge/words.ts`)가 화면에 보이기 전에 옮긴다.
+- core가 영어로 던지는 오류는 `words/`에 있는 각 파일의 `core`에 적으면 다리(`bridge/lib/words.ts`)가 화면에 보이기 전에 옮긴다.
 - 언어는 Rust(`src/words.rs`)가 정해 다리에 알린다. 창을 띄우기 전에 알아야 해서 설정 가운데 이것만 파일에서 바로 읽는다. 에이전트에게 보내는 지시문은 옮기지 않는다. Claude·Codex 안의 지도와 `msh map`의 언어는 `packages/ui/app/languages.ts`가 정한다: 앱이 알려 준 언어, 없으면 브라우저의 언어.
-- 언어를 더하려면 두 `words/`에 파일을 만들고 `src/words.rs`의 `LANGUAGES`와 `packages/ui/app/languages.ts`, `bridge/words.ts`의 `BOOKS`에 적는다. 긴 말은 앱의 창을 가장 좁게(980px) 하고, 지도는 390px에서도 확인한다.
-- `bridge/words.test.ts`와 `packages/ui/app/words.test.ts`가 언어마다 빠진 번역, 쓰이지 않는 번역, 값 자리가 다른 번역과, 감싸지 않은 글을 찾는다.
+- 언어를 더하려면 두 `words/`에 파일을 만들고 `src/words.rs`의 `LANGUAGES`와 `packages/ui/app/languages.ts`, `bridge/lib/words.ts`의 `BOOKS`에 적는다. 긴 말은 앱의 창을 가장 좁게(980px) 하고, 지도는 390px에서도 확인한다.
+- `bridge/lib/words.test.ts`와 `packages/ui/app/words.test.ts`가 언어마다 빠진 번역, 쓰이지 않는 번역, 값 자리가 다른 번역과, 감싸지 않은 글을 찾는다.
 
 ## 검사
 
