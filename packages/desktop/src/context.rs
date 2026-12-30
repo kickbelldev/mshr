@@ -12,7 +12,7 @@ use crate::{
     code::sign_of,
     input::{Chosen, Input, Submitted},
     page::Seen,
-    parts::{CHEVRON, CLOSE, FOLDER, LINK, NEW_FILE, NEXT, OUT, PENCIL, PLUS, SEARCH, SLIDERS, TRASH, button, chip, icon, lifted, logo, menu, menu_item, menu_rule, over, plain, primary, rich, sheet},
+    parts::{CHEVRON, CLOSE, FOLDER, LINK, NEW_FILE, NEXT, OUT, PENCIL, PLUS, SEARCH, SLIDERS, TRASH, button, chip, icon, lifted, logo, menu, menu_item, menu_rule, over, pane_head, plain, primary, rich, sheet},
     pick::OpenNote,
     scene::{BlockKind, Command, Filed, Found, Jotted, Kind, Leaf, Papers, Project, Works},
     theme::Theme,
@@ -75,7 +75,7 @@ struct Search {
 #[derive(Default)]
 pub struct Binder {
     pub open: bool,
-    project: SharedString,
+    pub project: SharedString,
     papers: Option<Papers>,
     leaf: Option<Arc<Leaf>>,
     /// 고른 파일
@@ -157,19 +157,20 @@ fn counted(n: usize, one: &'static str, many: impl FnOnce(usize) -> String) -> S
 impl Desk {
     /// 다른 화면에 가리지 않은 프로젝트 화면을 보고 있는가.
     pub fn on_binder(&self) -> bool {
-        self.binder.open && self.editor.is_none() && !self.shelf.open && !self.composing()
+        self.binder.open && self.editor.is_none() && !self.settings.open && !self.composing()
     }
 
     /// 이 프로젝트의 컨텍스트를 본다. path: 처음 볼 파일.
     pub fn open_binder(&mut self, project: SharedString, path: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         self.editor = None;
-        self.leave_shelf(window, cx);
+        self.leave_settings(window, cx);
         self.leave_composer(window, cx);
         let same = self.binder.open && self.binder.project == project;
         if !same {
             let pens = std::mem::take(&mut self.binder.pens);
             self.binder = Binder { open: true, project: project.clone(), unfolded: [MEMORY.into()].into(), pens, ..Binder::default() };
+            self.bench_mut().close();
         }
         // 쓰던 글이 있으면 그 파일로 돌아온다.
         let path = self.binder.pen().and_then(|pen| pen.path.clone()).or(path);
@@ -234,7 +235,7 @@ impl Desk {
     }
 
     /// 고치던 글이 있으면 먼저 저장하거나 그만두게 한다. 고친 것이 없으면 그냥 그만둔다.
-    fn put_pen_down(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn put_pen_down(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(pen) = self.binder.pens.get_mut(&self.binder.project) else { return true };
         let same = pen.text.read(cx).text() == pen.was.as_deref().unwrap_or_default() && (pen.name.read(cx).text() == &*pen.named || pen.path.is_none());
         if same {
@@ -247,10 +248,11 @@ impl Desk {
     }
 
     fn choose_note(&mut self, path: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.binder.pen().is_some_and(|pen| pen.path.as_ref() == Some(&path)) || !self.put_pen_down(cx) {
+        if self.binder.pen().is_some_and(|pen| pen.path.as_ref() == Some(&path)) || !self.set_down(cx) {
             return;
         }
         self.unpick(cx);
+        self.bench_mut().close();
         self.show_note(path);
         self.focus.focus(window, cx);
         cx.notify();
@@ -274,10 +276,11 @@ impl Desk {
 
     /// path가 없으면 새 노트를 쓴다.
     fn write_note(&mut self, path: Option<SharedString>, name: &str, was: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.put_pen_down(cx) {
+        if !self.set_down(cx) {
             return;
         }
         self.unpick(cx);
+        self.bench_mut().close();
         let title = cx.new(|cx| Input::new(word!("Name"), cx).line());
         title.update(cx, |input, cx| input.set_text(name, window, cx));
         let text = cx.new(|cx| Input::new(word!("What should agents know next time? Type [[ to link to another file."), cx).fill());
@@ -334,6 +337,9 @@ impl Desk {
             return false;
         }
         cx.notify();
+        if self.dismiss_bench(window, cx) {
+            return true;
+        }
         let binder = &mut self.binder;
         if binder.menu.take().is_some() || binder.tossing.take().is_some() {
             return true;
@@ -379,7 +385,10 @@ impl Desk {
         place.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(over)).on_drop(cx.listener(move |this, dropped: &ExternalPaths, _, cx| {
             let files = dropped.paths().iter().map(|path| path.to_string_lossy().into_owned()).collect();
             // 쓰던 글이 있으면 넣기만 하고 보던 것을 그대로 둔다.
-            this.binder.follow = this.put_pen_down(cx);
+            this.binder.follow = this.set_down(cx);
+            if this.binder.follow {
+                this.bench_mut().close();
+            }
             if let Some(pen) = this.binder.pens.get_mut(&this.binder.project) {
                 pen.error = None;
             }
@@ -391,7 +400,7 @@ impl Desk {
         let binder = &self.binder;
         let Some(project) = works.projects.iter().find(|project| project.id == binder.project) else { return div().flex_1().into_any_element() };
         let page = div().id("binder").relative().flex().flex_col().flex_1().min_w_0().h_full().child(self.binder_head(project, works, theme, cx)).child(
-            div().flex().flex_1().min_h_0().child(self.paper_list(theme, cx)).child(
+            div().flex().flex_1().min_h_0().child(self.paper_list(project, works, theme, cx)).child(
                 div()
                     .flex()
                     .flex_col()
@@ -404,13 +413,13 @@ impl Desk {
                     .border_color(theme.line)
                     .bg(theme.panel)
                     .overflow_hidden()
-                    .children(self.paper(project, width - LIST - 14., theme, window, cx)),
+                    .children(self.skill_pane(works, width - LIST - 14., theme, cx).unwrap_or_else(|| self.bench_note(theme, cx).into_iter().chain(self.paper(project, width - LIST - 14., theme, window, cx)).collect())),
             ),
         );
         self.receive(page, "".into(), theme, cx)
             .children(self.notice(theme, cx))
             .children(binder.menu.as_ref().map(|(file, at)| self.paper_menu(file, *at, theme, cx)))
-            .children(binder.tossing.as_ref().map(|file| self.toss_sheet(file, theme, cx)))
+            .children(self.skill_menu_of(project, works, theme, cx))
             .into_any_element()
     }
 
@@ -439,7 +448,7 @@ impl Desk {
         titlebar::grip(bar, cx)
     }
 
-    fn paper_list(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn paper_list(&self, project: &Project, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let binder = &self.binder;
         let small = |id: &'static str, path: &str| plain(id, path, theme).size(px(26.));
         let head = div().flex().flex_none().items_center().gap(px(2.)).h(px(32.)).mb(px(4.)).pl(px(10.));
@@ -484,7 +493,7 @@ impl Desk {
             .pl(px(14.))
             .pr(px(12.))
             .child(head)
-            .child(div().id("papers").flex().flex_col().flex_1().min_h_0().gap(px(1.)).pb(px(16.)).overflow_y_scroll().children(rows))
+            .child(div().id("papers").flex().flex_col().flex_1().min_h_0().gap(px(1.)).pb(px(16.)).overflow_y_scroll().children(rows).when(binder.search.is_none(), |this| this.child(self.project_skills(project, works, theme, cx))))
     }
 
     /// 한 폴더의 것: 규칙, 폴더(메모리가 먼저), 파일.
@@ -536,7 +545,7 @@ impl Desk {
     }
 
     fn paper_row(&self, file: &Filed, depth: usize, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let here = self.binder.seen.path.as_ref() == Some(&file.path) && self.binder.pen().is_none_or(|pen| pen.path.is_some());
+        let here = !self.on_bench() && self.binder.seen.path.as_ref() == Some(&file.path) && self.binder.pen().is_none_or(|pen| pen.path.is_some());
         let (hover, path, of) = (theme.tint(0.04, theme.bg), file.path.clone(), file.clone());
         let line = file.line.clone().map(|line| div().truncate().text_size(px(12.)).line_height(px(17.)).text_color(theme.muted).child(line));
         div()
@@ -600,7 +609,9 @@ impl Desk {
         deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1)
     }
 
-    fn toss_sheet(&self, file: &Filed, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// 파일을 지울지 묻는 창.
+    pub fn toss_sheet(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let file = self.binder.tossing.as_ref().filter(|_| self.on_binder())?;
         let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.binder.tossing = None;
             cx.notify();
@@ -624,28 +635,14 @@ impl Desk {
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(say!("Delete the file “{name}”?", name = file.name)))
             .child(div().text_size(px(13.)).text_color(theme.muted).child(say!("Agents will not find it any more, and links to it lead nowhere. This cannot be undone.")))
             .child(buttons);
-        over(card)
+        Some(over(card))
     }
 
     /// 오른쪽 판: 고른 파일, 또는 고치는 글. width: 판의 폭.
     fn paper(&self, project: &Project, width: f32, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let head = |name: SharedString, about: SharedString| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(10.))
-                .h(px(46.))
-                .pl(px(20.))
-                .pr(px(10.))
-                .border_b_1()
-                .border_color(theme.line)
-                .child(div().min_w_0().truncate().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child(name))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.faint).child(about))
-        };
         if let Some(pen) = self.binder.pen() {
             let name = if pen.path.is_none() { say!("New note").into() } else { pen.named.clone() };
-            let head = head(name, if pen.path.is_none() { "".into() } else { say!("Editing").into() })
+            let head = pane_head(name, None, if pen.path.is_none() { "" } else { say!("Editing") }, theme)
                 .child(chip("cancel-note", theme).h(px(30.)).px(px(12.)).text_color(theme.muted).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| {
                     this.binder.pens.remove(&this.binder.project);
                     this.focus.focus(window, cx);
@@ -668,7 +665,7 @@ impl Desk {
         });
         let out = Command::Outside { path: Some(path.clone()) };
         let send = out.clone();
-        let head = head(leaf.name.clone(), about)
+        let head = pane_head(leaf.name.clone(), None, about, theme)
             .children(edit)
             .child(plain("note-outside", OUT, theme).tooltip(|_, cx| Hint::view(say!("Open in another app"), cx)).on_click(cx.listener(move |this, _, _, _| this.send(send.clone()))));
         let back = (!leaf.back.is_empty()).then(|| self.backlinks(leaf, theme, cx));

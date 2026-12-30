@@ -83,9 +83,13 @@ export function copySkill(from: string, to: string, digest: string): void {
   }
 }
 
+const HEAD = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+/** 머리를 뺀 안내. */
+export const bodyOf = (text: string): string => text.replace(HEAD, "").trim();
+
 /** SKILL.md 머리의 YAML. 설명에 콜론을 그대로 쓴 파일이 많아, YAML로 읽히지 않으면 한 줄씩 읽는다. */
 export function frontmatter(text: string): Record<string, unknown> {
-  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1];
+  const head = HEAD.exec(text)?.[1];
   if (head === undefined) return {};
   try {
     const data = parseYaml(head) as unknown;
@@ -100,6 +104,18 @@ export function frontmatter(text: string): Record<string, unknown> {
 export function aboutOf(text: string): string {
   const { description } = frontmatter(text);
   return typeof description === "string" ? description.replace(/\s+/g, " ").trim().slice(0, 1024) : "";
+}
+
+/** 언제 쓰는지와 안내만 바꾼 글. 머리의 다른 값(허락한 도구 등)과 주석은 그대로 둔다. */
+export function rewriteSkill(text: string, { description, body }: { description: string; body: string }): string {
+  let head = HEAD.exec(text)?.[1] ?? "";
+  if (aboutOf(text) !== description) {
+    // JSON 글자열은 YAML에서도 같은 글로 읽힌다. 여러 줄로 적은 설명은 들여 쓴 줄까지가 값이다.
+    const line = `description: ${JSON.stringify(description)}`;
+    const old = /^description:.*(?:\r?\n(?:[ \t]+.*|(?=\r?\n[ \t])))*$/m;
+    head = old.test(head) ? head.replace(old, () => line) : [head, line].filter(Boolean).join("\n");
+  }
+  return `---\n${head}\n---\n\n${body.trim()}\n`;
 }
 
 export function skillText(dir: string): string {

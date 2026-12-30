@@ -15,6 +15,7 @@
     "@mshr/codex": "workspace:*",
     "@mshr/core": "workspace:*",
     "@mshr/project": "workspace:*",
+    "@mshr/settings": "workspace:*",
     "@mshr/ui": "workspace:*"
   },
   "devDependencies": {

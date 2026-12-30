@@ -35,6 +35,7 @@ mod project;
 mod propose;
 mod said;
 mod scene;
+mod settings;
 mod skills;
 mod tabs;
 mod task;
@@ -46,7 +47,7 @@ mod works;
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Minimize, Zoom, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, NewRequest, FindWork, OpenFolder, ShowMap, ShowResults, ShowChat, NextChange, PreviousChange, ShowNotices]);
+actions!(mshr, [Quit, CloseWindow, Minimize, Zoom, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, OpenSettings, NewRequest, FindWork, OpenFolder, ShowMap, ShowResults, ShowChat, NextChange, PreviousChange, ShowNotices]);
 
 /// 이 말로 바꾼다. None이면 컴퓨터의 언어를 따른다.
 #[derive(Clone, PartialEq, Action)]
@@ -57,7 +58,7 @@ struct Speak(Option<Language>);
 fn menus() -> Vec<Menu> {
     let chosen = words::chosen();
     let mut menus = vec![
-        Menu::new("mshr").items([MenuItem::action(say!("Quit mshr"), Quit)]),
+        Menu::new("mshr").items([MenuItem::action(say!("Settings…"), OpenSettings), MenuItem::separator(), MenuItem::action(say!("Quit mshr"), Quit)]),
         Menu::new(say!("File")).items([MenuItem::action(say!("New Request"), NewRequest), MenuItem::action(say!("Find Work"), FindWork), MenuItem::separator(), MenuItem::action(say!("Open Folder in Editor"), OpenFolder)]),
         Menu::new(say!("Edit")).items([
             MenuItem::action(say!("Undo"), input::Undo),
@@ -98,7 +99,7 @@ fn menus() -> Vec<Menu> {
 }
 
 fn main() {
-    words::speak(words::chosen());
+    words::speak(words::written());
     let project = std::env::args_os().nth(1).map(Into::into);
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_app_identity("dev.mshr.desktop", "mshr");
@@ -107,6 +108,7 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new(chord!("q"), Quit, None),
             KeyBinding::new(chord!("w"), CloseWindow, None),
+            KeyBinding::new(chord!(","), OpenSettings, None),
             KeyBinding::new(chord!("n"), NewRequest, None),
             KeyBinding::new(chord!("f"), FindWork, None),
             KeyBinding::new(chord!("o"), OpenFolder, None),

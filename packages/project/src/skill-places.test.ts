@@ -2,8 +2,9 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { digestOf } from "@mshr/core";
 import { saveProject } from "./projects.js";
-import { checkDraft, discardDraft, gather, gatherPlan, listDrafts, saveDraft, writeSkill } from "./skill-moves.js";
+import { amendSkill, checkDraft, discardDraft, editable, gather, gatherPlan, listDrafts, removeSkill, saveDraft, writeSkill } from "./skill-moves.js";
 import { findSkill, listSkills, personalHome, pickSkill, projectHome, repoHome } from "./skill-places.js";
 
 let base: string;
@@ -198,6 +199,43 @@ describe("new skills", () => {
     expect(read(join(claude(), "paint"))).toContain("Use blue.");
     expect(() => writeSkill(personalHome(), { name: "paint", description: "x", body: "y" })).toThrow(/already is a skill/);
     expect(() => writeSkill(personalHome(), { name: "../x", description: "x", body: "y" })).toThrow(/lower-case/);
+  });
+
+  it("changes only what the user edits, and only what they read", () => {
+    const digest = () => digestOf(join(shared(), "pdf"))!;
+    put(join(shared(), "pdf", "SKILL.md"), "---\nname: pdf\n# 도구\nallowed-tools: Read, Bash(pdftotext *)\ndescription: >-\n  PDF: 읽고\n  쓰기\n\n  나누기\nversion: 2\n---\n옛 안내\n");
+    const was = digest();
+    amendSkill(personalHome(), "pdf", was, { description: "PDF: 읽고 쓰기 나누기", body: "새 안내" });
+    expect(read(join(shared(), "pdf"))).toBe("---\nname: pdf\n# 도구\nallowed-tools: Read, Bash(pdftotext *)\ndescription: >-\n  PDF: 읽고\n  쓰기\n\n  나누기\nversion: 2\n---\n\n새 안내\n");
+    expect(() => amendSkill(personalHome(), "pdf", was, { description: "a", body: "b" })).toThrow(/changed since it was shown/);
+    amendSkill(personalHome(), "pdf", digest(), { description: 'PDF에서 "표"를 꺼낼 때', body: "새 안내" });
+    expect(read(join(shared(), "pdf"))).toBe('---\nname: pdf\n# 도구\nallowed-tools: Read, Bash(pdftotext *)\ndescription: "PDF에서 \\"표\\"를 꺼낼 때"\nversion: 2\n---\n\n새 안내\n');
+    expect(() => amendSkill(personalHome(), "pdf", digest(), { description: " ", body: "b" })).toThrow("Say when to use it.");
+  });
+
+  it("removes a skill with its links, and keeps it in the backup folder", () => {
+    mkdirSync(claude(), { recursive: true });
+    writeSkill(personalHome(), { name: "pdf", description: "PDF", body: "안내" });
+    const digest = digestOf(join(shared(), "pdf"))!;
+    const kept = removeSkill(personalHome(), "pdf", digest);
+    expect([readdirSync(shared()), readdirSync(claude())]).toEqual([[], []]);
+    expect(read(join(kept, "pdf", "shared"))).toContain("안내");
+    // 폴더 전체가 이어져 있어도 원본 하나만 옮긴다.
+    rmSync(claude(), { recursive: true });
+    symlinkSync(shared(), claude(), "dir");
+    skill(shared(), "cut");
+    removeSkill(personalHome(), "cut", digestOf(join(shared(), "cut"))!);
+    expect([readdirSync(shared()), lstatSync(claude()).isSymbolicLink()]).toEqual([[], true]);
+  });
+
+  it("does not touch a skill with several copies, or a link to somewhere else", () => {
+    skill(claude(), "cut", "하나");
+    skill(codex(), "cut", "둘");
+    skill(join(base, "elsewhere"), "far");
+    mkdirSync(shared(), { recursive: true });
+    symlinkSync(join(base, "elsewhere", "far"), join(shared(), "far"), "dir");
+    skill(claude(), "one");
+    expect(["cut", "far", "one"].map((name) => editable(personalHome(), name)?.place)).toEqual([undefined, undefined, "claude-code"]);
   });
 
   it("keeps an agent's draft from every agent until the user saves exactly what they read", () => {

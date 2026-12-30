@@ -108,6 +108,9 @@ importers:
       '@mshr/project':
         specifier: workspace:*
         version: link:../project
+      '@mshr/settings':
+        specifier: workspace:*
+        version: link:../settings
       '@mshr/ui':
         specifier: workspace:*
         version: link:../ui
@@ -123,6 +126,12 @@ importers:
         version: 10.29.8
 
   packages/project:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/settings:
     dependencies:
       '@mshr/core':
         specifier: workspace:*

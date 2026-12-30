@@ -1,6 +1,6 @@
 # 배포
 
-npm `@mshr` 스코프에 `packages/*`의 패키지 12개를 같은 버전으로 낸다: `@mshr/core`, `@mshr/project`, `@mshr/ui`, `@mshr/cli`, `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `@mshr/term-cmux`, `@mshr/term-herdr`, `@mshr/term-orca`, `@mshr/term-t3code`.
+npm `@mshr` 스코프에 `packages/*`의 패키지 12개를 같은 버전으로 낸다: `@mshr/core`, `@mshr/project`, `@mshr/ui`, `@mshr/cli`, `@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`, `@mshr/term-cmux`, `@mshr/term-herdr`, `@mshr/term-orca`, `@mshr/term-t3code`. `@mshr/desktop`과 `@mshr/settings`는 `private`이라 npm에 내지 않고 버전도 올리지 않는다.
 
 `npm publish`가 아니라 **`pnpm publish`** 로 낸다. 패키지끼리의 `workspace:*` 의존은 pnpm이 배포할 때 실제 버전(`0.1.0` 등)으로 바꿔 준다. `npm publish`로 내면 `workspace:*`가 그대로 올라가 설치가 깨진다.
 

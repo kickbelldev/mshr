@@ -1,4 +1,5 @@
-//! 앱을 껐다 켜도 남는 것: 보내지 않은 말과 붙인 파일, 요청 창에서 고른 것. 상태 폴더의 desktop/drafts.json에 둔다.
+//! 앱을 껐다 켜도 남는 것: 보내지 않은 말과 붙인 파일, 마지막에 고른 프로젝트와 에이전트와 모델. 상태 폴더의 desktop/drafts.json에 둔다.
+//! 다음 일의 기본값이 되는 설정은 여기가 아니라 @mshr/settings에 있다.
 
 use std::{collections::BTreeMap, env, fs, path::PathBuf, time::Duration};
 
@@ -10,25 +11,20 @@ use crate::app::Desk;
 /// 요청 창에 쓰던 말의 이름. 나머지는 일의 key로 부른다.
 pub const REQUEST: SharedString = SharedString::new_static("request");
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Kept {
     pub project: Option<SharedString>,
     pub agent: Option<SharedString>,
     /// 에이전트마다 고른 모델. 없으면 에이전트의 설정을 따른다.
     pub models: BTreeMap<SharedString, SharedString>,
-    pub apart: bool,
-    pub review: bool,
     pub teaching: bool,
     /// 고친 폴더를 마지막으로 연 앱
     pub opener: Option<SharedString>,
     pub drafts: BTreeMap<SharedString, Unsent>,
-}
-
-impl Default for Kept {
-    fn default() -> Self {
-        Self { project: None, agent: None, models: BTreeMap::new(), apart: true, review: true, teaching: false, opener: None, drafts: BTreeMap::new() }
-    }
+    /// 0.1.2까지 여기 있던 설정. 다리가 옮기기 전에 먼저 적어도 없어지지 않게 그대로 둔다.
+    #[serde(flatten)]
+    pub old: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -38,11 +34,15 @@ pub struct Unsent {
     pub files: Vec<SharedString>,
 }
 
-/// 앱만 쓰는 폴더(desktop/)의 파일. 상태 폴더의 자리는 @mshr/project의 state-home.ts와 같다.
-pub fn place(name: &str) -> Option<PathBuf> {
+/// 상태 폴더. @mshr/project의 state-home.ts와 같다.
+pub fn state() -> Option<PathBuf> {
     let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let state = set("MSHR_STATE_DIR").or_else(|| Some(set("XDG_STATE_HOME").or_else(|| Some(env::home_dir()?.join(".local/state")))?.join("mshr")))?;
-    Some(state.join("desktop").join(name))
+    set("MSHR_STATE_DIR").or_else(|| Some(set("XDG_STATE_HOME").or_else(|| Some(env::home_dir()?.join(".local/state")))?.join("mshr")))
+}
+
+/// 앱만 쓰는 폴더(desktop/)의 파일.
+pub fn place(name: &str) -> Option<PathBuf> {
+    Some(state()?.join("desktop").join(name))
 }
 
 impl Kept {
@@ -105,7 +105,7 @@ impl Desk {
             drafts.entry(key.clone()).or_default().files = attached.files.clone();
         }
         drafts.retain(|_, unsent| !unsent.text.trim().is_empty() || !unsent.files.is_empty());
-        Kept { drafts, opener: self.opener.clone(), ..self.composer.kept() }
+        Kept { drafts, opener: self.opener.clone(), old: self.kept.old.clone(), ..self.composer.kept() }
     }
 
     /// 지운 일에 쓰던 말은 남기지 않는다.
@@ -124,10 +124,13 @@ mod tests {
 
     #[test]
     fn keeps_what_was_written() {
-        let kept = Kept { agent: Some("codex".into()), review: false, drafts: BTreeMap::from([(REQUEST, Unsent { text: "쓰던 글".into(), files: vec!["/a.png".into()] })]), ..Kept::default() };
+        let kept = Kept { agent: Some("codex".into()), drafts: BTreeMap::from([(REQUEST, Unsent { text: "쓰던 글".into(), files: vec!["/a.png".into()] })]), ..Kept::default() };
         let read: Kept = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
         assert_eq!(read, kept);
         // 앞 판에 없던 칸은 기본값이다.
         assert_eq!(serde_json::from_str::<Kept>("{}").unwrap(), Kept::default());
+        // 앞 판이 적은 설정은 다리가 옮길 때까지 남는다.
+        let old: Kept = serde_json::from_str(r#"{"agent":"codex","apart":false}"#).unwrap();
+        assert!(serde_json::to_string(&old).unwrap().contains(r#""apart":false"#));
     }
 }
