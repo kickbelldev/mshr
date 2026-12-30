@@ -22,13 +22,15 @@ const LARGE = 50 << 20;
 /** 결과로 볼 일이 없는 것. */
 const NEVER = [".DS_Store", "Thumbs.db", "~$*", ".~lock.*", "node_modules/", ".venv/", "venv/", "__pycache__/"];
 
-const placeOf = (id: string, folder: string) => join(workDir(id), "kept", `${createHash("sha256").update(folder).digest("hex").slice(0, 16)}.git`);
-const at = (dir: string, folder: string, env: Env): Env => ({ ...env, GIT_DIR: dir, GIT_WORK_TREE: folder });
+const keptAt = (id: string, folder: string) => join(workDir(id), "kept", `${createHash("sha256").update(folder).digest("hex").slice(0, 16)}.git`);
+/** dir: 그 폴더의 내용을 담는 저장소. */
+export const at = (dir: string, folder: string, env: Env): Env => ({ ...env, GIT_DIR: dir, GIT_WORK_TREE: folder });
+const isMade = (dir: string) => existsSync(join(dir, "HEAD"));
 
 /** 그 폴더의 트리를 읽을 환경. own: Git 저장소가 아니어서 따로 담아 둔 폴더다. */
 export function readerOf(id: string, folder: string, env: Env): { env: Env; own: boolean } {
-  const dir = placeOf(id, folder);
-  return existsSync(join(dir, "HEAD")) ? { env: at(dir, folder, env), own: true } : { env, own: false };
+  const dir = keptAt(id, folder);
+  return isMade(dir) ? { env: at(dir, folder, env), own: true } : { env, own: false };
 }
 
 /** 저장소가 있지만 읽지 못하는 것(권한, 망가진 저장소)과 저장소가 아닌 것을 가린다. */
@@ -41,8 +43,7 @@ async function isPlain(folder: string, env: Env): Promise<boolean> {
   }
 }
 
-async function make(id: string, folder: string, env: Env): Promise<void> {
-  const dir = placeOf(id, folder);
+async function make(dir: string, folder: string, env: Env): Promise<void> {
   await mkdir(join(dir, ".."), { recursive: true, mode: 0o700 });
   // 만들다 만 것을 다 만든 것으로 보지 않게, 다른 이름으로 만들어 옮긴다.
   const half = await mkdtemp(`${dir}-`);
@@ -70,18 +71,23 @@ async function tooMuch(folder: string, env: Env): Promise<string[]> {
   }).map(({ path }) => path);
 }
 
+/** 따로 담아 두는 폴더의 지금 내용. first면 담을 곳(dir)부터 만든다. 담아 둔 적이 없으면 undefined. */
+export async function keptTree(dir: string, folder: string, env: Env, first = false): Promise<string | undefined> {
+  if (first && !isMade(dir)) await make(dir, folder, env).catch(() => {});
+  if (!isMade(dir)) return undefined;
+  const skip = new Set(JSON.parse(readFileSync(join(dir, "skipped.json"), "utf8")) as string[]);
+  return treeOf(folder, at(dir, folder, env), { large: LARGE, skip, own: true });
+}
+
 /** first: 일을 맡기는 때다. 이때만 담을 곳을 새로 만든다: 나중에 만들면 무엇이 바뀌었는지 견줄 것이 없다. */
 export async function treesOf(id: string, folders: string[], env: Env, first = false): Promise<Trees | undefined> {
   const home = first ? physical(workDir(id)) : "";
   const trees = await Promise.all(folders.map(async (folder) => {
-    let reader = readerOf(id, folder, env);
+    const dir = keptAt(id, folder);
     // 앱이 만든 폴더를 감싸는 저장소가 있어도(홈을 통째로 Git에 넣은 사용자) 거기에 담지 않는다.
-    if (first && !reader.own && ((isInside(folder, home) && !isInside(folder, join(home, "trees"))) || await isPlain(folder, env))) {
-      await make(id, folder, env).catch(() => {});
-      reader = readerOf(id, folder, env);
-    }
-    const skip = reader.own ? new Set(JSON.parse(readFileSync(join(placeOf(id, folder), "skipped.json"), "utf8")) as string[]) : undefined;
-    return [folder, await treeOf(folder, reader.env, reader.own ? { large: LARGE, skip, own: true } : {})] as const;
+    const own = isMade(dir) || (first && ((isInside(folder, home) && !isInside(folder, join(home, "trees"))) || await isPlain(folder, env)));
+    // 담을 곳을 만들지 못했으면 읽지 못한 폴더다.
+    return [folder, own ? await keptTree(dir, folder, env, first) : await treeOf(folder, env)] as const;
   }));
   const read = trees.filter((one): one is [string, string] => one[1] !== undefined);
   return read.length ? Object.fromEntries(read) : undefined;

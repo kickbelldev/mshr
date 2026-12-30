@@ -9,7 +9,7 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, FocusHandle, Global, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton,
+    Action, AnyElement, App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, FocusHandle, Global, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, StyledText, Window, WrappedLineLayout, fill, point, prelude::*, px,
 };
 use unicode_segmentation::UnicodeSegmentation;
@@ -32,7 +32,7 @@ impl Laid {
         Self { lines, bounds, line_height }
     }
 
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         (self.lines.iter().map(|line| line.len() + 1).sum::<usize>()).saturating_sub(1)
     }
 
@@ -361,6 +361,19 @@ impl Element for Area {
     }
 }
 
+/// 글에 든 노트의 링크를 눌렀다. missing: 아직 없는 노트다.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = mshr, no_json)]
+pub struct OpenNote {
+    pub note: SharedString,
+    pub missing: bool,
+}
+
+const NOTE: [&str; 2] = ["mshr-note:", "mshr-new-note:"];
+pub fn note_link(note: &str, missing: bool) -> SharedString {
+    format!("{}{note}", NOTE[missing as usize]).into()
+}
+
 /// 고를 수 있는 글. 판 밖에 놓으면 그냥 글이고, 링크만 누를 수 있다. 글자 모양은 놓인 자리를 따른다.
 pub fn text(key: impl Into<Key>, text: impl Into<SharedString>) -> Text {
     let text = text.into();
@@ -483,7 +496,11 @@ impl Element for Text {
                 let mut state = state(cx);
                 if state.pressed.take_if(|(on, pressed)| *on == key && *pressed == link).is_some() && state.picked.is_none() {
                     drop(state);
-                    cx.open_url(&links[link].1);
+                    let to = &links[link].1;
+                    match NOTE.iter().position(|start| to.starts_with(start)) {
+                        Some(which) => window.dispatch_action(Box::new(OpenNote { note: to[NOTE[which].len()..].to_string().into(), missing: which == 1 }), cx),
+                        None => cx.open_url(to),
+                    }
                 }
             });
         }

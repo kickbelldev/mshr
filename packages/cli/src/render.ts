@@ -192,6 +192,7 @@ export function renderTask(task: AgentTask, status?: { status: NodeStatus; claim
   if (task.note) lines.push(`feedback on a previous attempt: ${task.note}`);
   if (task.messages) lines.push("messages about this step:", ...task.messages.flatMap((m) => m.split("\n").map((l) => `  ${l}`)));
   if (task.skills?.length) lines.push("skills for this step:", ...skillLines(task.skills).map((l) => `  ${l}`));
+  if (task.shared) lines.push(`what this project shares: ${task.shared} (${mshCommand("context")} says how to use it)`);
   if (task.upstream.length > 0) {
     lines.push("upstream:");
     for (const u of task.upstream) {

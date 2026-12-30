@@ -9,6 +9,7 @@ import { MODEL_TIERS, type ModelTier } from "./model.js";
 import { readNotes } from "./notes.js";
 import type { PluginSetup } from "./plugin-setup.js";
 import { buildPrompt, routeOf } from "./runners.js";
+import { upper } from "./upper.js";
 import type { TimedEvent } from "./events.js";
 import { eventsSincePlan } from "./plan.js";
 import { deriveState, type GraphState, type StrayWorker } from "./state.js";
@@ -288,6 +289,7 @@ function clientTask(store: Store, task: AgentTask, leadSleeps: boolean, more: nu
     note: task.note,
     messages: task.messages,
     skills: task.skills,
+    shared: upper.shared(store)?.brief,
     roleNotes: task.role ? { [task.role]: readNotes(store, task.role) } : undefined,
     cwd: resolve(store.root, task.cwd ?? "."),
     ...(task.result ? { result: { describe: task.result, path: resultPath } } : {}),

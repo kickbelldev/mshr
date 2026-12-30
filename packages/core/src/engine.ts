@@ -16,6 +16,7 @@ import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
 import { buildPrompt, DEFAULT_RUNNER_MAX, launchOf, resolveNodeRunner } from "./runners.js";
+import { upper } from "./upper.js";
 import { handedSkillsDir, handOutSkills, type TaskSkill } from "./skills.js";
 import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
@@ -210,6 +211,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         // 노드의 env가 다른 그래프를 가리키면 그것을 존중하고, 말하는 명령에만 이 그래프를 박는다.
         const elsewhere = node.env?.MSHR_ROOT !== undefined || node.env?.MSHR_GRAPH !== undefined;
         const promptFile = join(store.runDir(id), "prompt.md");
+        const shared = upper.shared(store);
         writeFileSync(promptFile, buildPrompt({
           id,
           instruction: node.agent!,
@@ -218,6 +220,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           note: state.nodes.get(id)?.note,
           messages,
           skills,
+          shared: shared?.brief,
           talk: { ...talkCommands({ id, claim: token }, elsewhere ? { root: store.root, graph: store.graph } : { inherited: true })!, leadSleeps: false },
           roleNotes: node.role ? { [node.role]: readNotes(store, node.role) } : undefined,
           cwd: resolve(wtPath ?? store.root, node.cwd ?? "."),
@@ -248,11 +251,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         }
         job = execCommand(store, id, node, key, {
           worktree,
-          ...launchOf(runner, store.isAway),
+          ...launchOf(runner, store.isAway, !!shared),
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main", MSHR_DIR: store.dir,
-            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
+            MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), ...(shared ? { MSHR_SHARED_DIR: shared.dir } : {}), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
           },
           agent: true,
           onFail: onFail(id, node),

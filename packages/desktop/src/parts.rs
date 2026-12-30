@@ -59,6 +59,11 @@ pub const PULL: &str = "M6 8.500v7M6 8.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0
 pub const OUT: &str = "M10 5H5v14h14v-5M13.500 4.500h6v6M19 5l-8.500 8.500";
 pub const PROMPT: &str = "m6 8 4 4-4 4M12.500 16.500h6";
 pub const CLIP: &str = "m19.5 11.5-7.600 7.600a4.700 4.700 0 0 1-6.650-6.650l7.800-7.800a3.150 3.150 0 0 1 4.450 4.450l-7.700 7.700a1.550 1.550 0 0 1-2.200-2.200l7-7";
+pub const NEW_FILE: &str = "M13.500 3.500H6.500v17h11v-13zM13.500 3.500v4h4M12 11v6M9 14h6";
+pub const LINK: &str = "M10 13.500a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10.500a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1";
+pub const SLIDERS: &str = "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4";
+pub const UNDO: &str = "M9 14 4.500 9.500 9 5M5 9.500h9a5 5 0 0 1 0 10h-3";
+pub const REDO: &str = "m15 14 4.500-4.500L15 5M19 9.500h-9a5 5 0 0 0 0 10h3";
 pub const FILE: &str = "M6.500 3.500h7l4 4v13h-11zM13.500 3.500v4h4";
 pub const TRASH: &str = "M5 7h14M9.500 7V4h5v3M7 7l1 13h8l1-13";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
@@ -369,7 +374,8 @@ pub fn runs(id: SharedString, block: &Block, theme: &Theme) -> Text {
     }
 }
 
-fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
+/// 서식만 입힌 한 줄의 글.
+pub fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
     let mut text = String::new();
     let mut highlights = vec![];
     let mut links = vec![];
@@ -387,6 +393,13 @@ fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
         if let Some(link) = run.link.as_ref().filter(|link| link.starts_with("https://") || link.starts_with("http://")) {
             style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.muted.into()), wavy: false });
             links.push((range.clone(), link.clone()));
+        }
+        if let Some(note) = &run.note {
+            style.color = Some(if run.missing { theme.faint } else { theme.work }.into());
+            if run.missing {
+                style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.line_strong.into()), wavy: false });
+            }
+            links.push((range.clone(), pick::note_link(note, run.missing)));
         }
         if style != HighlightStyle::default() && !range.is_empty() {
             highlights.push((range, style));

@@ -96,6 +96,9 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct Submitted;
 
+/// 펼친 목록(offer)에서 이것을 골랐다.
+pub struct Chosen(pub usize);
+
 /// 글이 아니라 그림이나 파일을 붙여 넣었다. files를 켠 칸만 알린다.
 pub struct Pasted(pub ClipboardItem);
 
@@ -121,6 +124,11 @@ pub struct Input {
     /// 줄바꿈 대신 Enter로 보낸다.
     line: bool,
     files: bool,
+    /// 놓인 칸을 채우고, 넘치면 그 안에서 스크롤한다.
+    fill: bool,
+    /// 커서 아래에 펼쳐 둔 목록의 줄 수와 고른 줄. 줄이 있으면 위아래와 Enter가 목록의 것이다.
+    choices: usize,
+    choice: usize,
 }
 
 /// 표처럼 글과 그림이 함께 오는 것은 글로 붙인다. 파일은 이름이 글로 함께 와도 파일이다.
@@ -130,6 +138,7 @@ fn has_files(item: &ClipboardItem) -> bool {
 }
 
 impl EventEmitter<Submitted> for Input {}
+impl EventEmitter<Chosen> for Input {}
 impl EventEmitter<Pasted> for Input {}
 
 impl Focusable for Input {
@@ -157,6 +166,9 @@ impl Input {
             bare: false,
             line: false,
             files: false,
+            fill: false,
+            choices: 0,
+            choice: 0,
         }
     }
 
@@ -178,6 +190,49 @@ impl Input {
     /// 한마디씩 주고받는 칸.
     pub fn line(self) -> Self {
         Self { min_height: 20., max_height: 140., bare: true, line: true, ..self }
+    }
+
+    /// 놓인 칸을 다 쓰는 칸.
+    pub fn fill(self) -> Self {
+        Self { fill: true, bare: true, ..self }
+    }
+
+    /// 커서 앞에서 열고 아직 닫지 않은 [[ 뒤에 쓴 이름의 자리.
+    pub fn linking(&self) -> Option<Range<usize>> {
+        let at = self.cursor();
+        if self.selection.len() > 0 {
+            return None;
+        }
+        let line = self.text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let start = line + self.text[line..at].rfind("[[")? + 2;
+        (!self.text[start..at].contains(['[', ']', '|', '#'])).then_some(start..at)
+    }
+
+    /// 이 글자 바로 아래. 창에서의 자리다.
+    pub fn below(&self, index: usize) -> Option<Point<Pixels>> {
+        let laid = self.laid.as_ref()?;
+        let at = laid.point_of(index.min(laid.len()));
+        Some(laid.bounds.origin + point(at.x, at.y + laid.line_height))
+    }
+
+    /// 목록을 펼치거나(count가 0이면) 접는다. fresh: 목록이 바뀌었으니 첫 줄부터 고른다.
+    pub fn offer(&mut self, count: usize, fresh: bool, cx: &mut Context<Self>) {
+        if self.choices != count || fresh {
+            (self.choices, self.choice) = (count, 0);
+            cx.notify();
+        }
+    }
+
+    pub fn choice(&self) -> usize {
+        self.choice
+    }
+
+    /// 쓰던 이름을 이 이름으로 바꾸고 링크를 닫는다.
+    pub fn link(&mut self, range: Range<usize>, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let closed = self.text[range.end..].starts_with("]]");
+        let end = range.end + if closed { 2 } else { 0 };
+        self.marked = None;
+        self.replace(Some(range.start..end), &format!("{name}]]"), Edit::Whole, window, cx);
     }
 
     /// 그림과 파일도 받는 칸.
@@ -564,7 +619,14 @@ impl Render for Input {
             .key_context(if self.line { "Reply line" } else { "Reply" })
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
-            .on_action(cx.listener(|this, Move(to), window, cx| this.go(*to, window, cx)))
+            .on_action(cx.listener(|this, Move(to), window, cx| match to {
+                To::Up | To::Down if this.choices > 0 => {
+                    let step = if *to == To::Down { 1 } else { this.choices - 1 };
+                    this.choice = (this.choice + step) % this.choices;
+                    cx.notify();
+                }
+                _ => this.go(*to, window, cx),
+            }))
             .on_action(cx.listener(|this, Select(to), window, cx| this.select_to(this.place(*to), window, cx)))
             .on_action(cx.listener(|this, Erase(to), window, cx| this.erase(*to, window, cx)))
             .on_action(cx.listener(|this, _: &Undo, window, cx| {
@@ -594,7 +656,10 @@ impl Render for Input {
                     this.replace(None, "", Edit::Whole, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &Newline, window, cx| this.replace(None, "\n", Edit::Typed, window, cx)))
+            .on_action(cx.listener(|this, _: &Newline, window, cx| match this.choices {
+                0 => this.replace(None, "\n", Edit::Typed, window, cx),
+                _ => cx.emit(Chosen(this.choice)),
+            }))
             .on_action(cx.listener(|_, _: &Submit, _, cx| cx.emit(Submitted)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -623,7 +688,8 @@ impl Render for Input {
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.dragging = false))
             .w_full()
             .min_h(u(self.min_height))
-            .max_h(u(self.max_height))
+            .when(self.fill, |this| this.h_full())
+            .when(!self.fill, |this| this.max_h(u(self.max_height)))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .when(!self.bare, |this| {
@@ -719,6 +785,23 @@ mod tests {
             input.set_text("", window, cx);
             undo(input, window, cx);
             assert_eq!(input.text(), "");
+        });
+    }
+
+    #[gpui::test]
+    fn finds_and_closes_the_link_being_written(cx: &mut TestAppContext) {
+        with_input(cx, |input, window, cx| {
+            input.set_text("[[가]] 뒤에 [[쿠", window, cx);
+            let range = input.linking().unwrap();
+            assert_eq!(&input.text()[range.clone()], "쿠");
+            input.link(range, "쿠폰 사용", window, cx);
+            assert_eq!((input.text(), input.linking()), ("[[가]] 뒤에 [[쿠폰 사용]]", None));
+            // 이미 닫힌 링크의 이름을 고치면 닫는 표시를 더하지 않는다.
+            input.move_to("[[가".len(), window, cx);
+            input.link(input.linking().unwrap(), "나", window, cx);
+            assert_eq!((input.text(), input.cursor()), ("[[나]] 뒤에 [[쿠폰 사용]]", "[[나]]".len()));
+            input.set_text("[[\n", window, cx);
+            assert_eq!(input.linking(), None);
         });
     }
 

@@ -114,6 +114,10 @@ Setup
                                Shows what it would move; --accept (printed there) then does exactly that. Replaced copies are backed up
   msh skills draft <name>      write a new skill: prints where, then checks it. Agents do not see it until the user saves it
   msh skills save <name> [--to personal|project|repo] [--accept <code>]   show a draft; --accept saves exactly what was shown
+  msh context                  the folder this project's agents share (made in the mshr app): its AGENTS.md, its files, and how to use it.
+                               Read and write the files in it as usual; notes link to each other as [[name]]
+  msh context links <name>     what a note links to, and which notes link to it
+  msh context rename <name> <new name>   rename a file there and change the links to it
   msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
                                hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead

@@ -76,6 +76,8 @@ export class ClaudeLead {
   private owner = new Map<string, string>();
   private tasks = new Map<string, Steps>();
   private open = new Map();
+  /** 리드가 태스크 밖에서 한 일. 고친 파일만 본다. */
+  private mine = new Steps(this.open);
   /** 서브에이전트의 명령은 언제나 리드가 시작한 폴더에서 시작한다. */
   private cwd?: string;
 
@@ -95,6 +97,12 @@ export class ClaudeLead {
     return new Map([...this.tasks].map(([task, { wrote }]) => [task, wrote]));
   }
 
+  /** 리드가 직접 고친 파일. */
+  own(): ReadonlySet<string> {
+    this.read();
+    return this.mine.wrote;
+  }
+
   private read(): void {
     for (const line of this.lines.read()) this.take(parsed(line));
   }
@@ -105,9 +113,14 @@ export class ClaudeLead {
     const steps = task === undefined ? undefined : this.tasks.get(task);
     for (const part of partsOf(event)) {
       if (part.type === "tool_use" && (part.name === "Agent" || part.name === "Task")) this.hand(part, task);
-      const did = steps?.add(event!, part, this.folders, this.cwd);
+      if (!event?.parent_tool_use_id) {
+        this.mine.add(event!, part, this.folders, this.cwd);
+        this.mine.list = [];
+        continue;
+      }
+      const did = steps?.add(event, part, this.folders, this.cwd);
       const next = did && takenBy(did);
-      if (next !== undefined) this.start(event!.parent_tool_use_id, next);
+      if (next !== undefined) this.start(event.parent_tool_use_id, next);
     }
   }
 
