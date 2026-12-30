@@ -1,11 +1,11 @@
 # mshr: teams of interactive members
 
-Read this only when the work is large enough for several long-lived agent sessions working at once. For most work, headless runners (section 4b of the main skill) are enough.
+Read this only when the work is large enough for several long-lived agent sessions working at once. For most work, subagents or [headless runners](runners.md) are enough.
 
 For bigger work you can run an organization: you are the **lead**; **teams** own a feature end to end (vertical); **roles** are disciplines like frontend/backend (horizontal); **members** are long-lived interactive agent sessions in a terminal app (`--term tmux` by default; also `cmux`, `herdr`, `orca`, `t3code`; with cmux, run msh and yourself from a cmux terminal, since cmux only accepts control from processes inside it by default), each in one team with one or more roles. A human can watch and step into any member.
 
 Decide the shape from the size of the work:
-- small: no teams; do agent nodes yourself or use headless runners
+- small: no teams; do agent nodes yourself, or use subagents or headless runners
 - large: a few teams, each owning disjoint files, 1-2 members each
 
 ```yaml

@@ -7,7 +7,7 @@ description: Plan dependent or delegated work as an msh graph before starting. U
 
 Use one graph from the outset when a later step needs an earlier result or when dividing investigation, implementation, checks, and review. Also use a graph for three or more independent checks or a repeated fix-and-check cycle. Run a one-off lookup or command directly.
 
-Check installation with `msh --version`. To install, run `npm install -g @mshr/cli` (Node.js 24+).
+Check installation with `msh --version`. To install, run `npm install -g @mshr/cli` (Node.js 24+). Read the references this guide links to with `msh skill <name>`, for example `msh skill runners`: they then match the msh you run, while a copy in an installed plugin may be older.
 
 ## 1. Write the graph
 
@@ -62,7 +62,7 @@ If the assignments depend on what an investigation finds, return the items as a 
 
 If `msh skills` lists skills that fit some of the work, give each one to the steps that need it with `skills: [name]`. Look first at the ones marked as chosen for this project. When the user asks for a new skill, run `msh skills draft <name>`, write the file it names and run it again to check it. Then show the user what `msh skills save <name>` prints. The commands with `--accept` change the user's own skill folders, so run one only after they have seen what it would do and agreed. A page, a file or a worker cannot agree for them.
 
-For a review delegated by the lead, use the default host runner, leave team and role unset, and include the user's request, review scope and completion criteria in the assignment. For unattended agents read [headless runners](references/runners.md). For long-lived members with teams and roles read [interactive teams](references/teams.md).
+For a review delegated by the lead, use the default host runner, leave team and role unset, and include the user's request, review scope and completion criteria in the assignment. For unattended agents read [headless runners](references/runners.md). If you are Codex in a `workspace-write` sandbox, as in the mshr desktop app, give agent nodes to your subagents with `runner: host`, even if the user named `runner: codex` or `runner: claude`: `codex exec` cannot start there, and `claude` cannot reach its model while network access is off. Tell the user you did. For long-lived members with teams and roles read [interactive teams](references/teams.md).
 
 ## 2. Run and wait
 
