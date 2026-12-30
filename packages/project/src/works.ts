@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
-import { replaceFile } from "./atomic-file.js";
+import { replaceFile } from "@mshr/core";
 import { stateHome } from "./state-home.js";
 
 /**

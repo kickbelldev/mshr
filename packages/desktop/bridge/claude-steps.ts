@@ -1,5 +1,6 @@
 /** Claude Code가 찍은 기록(stream-json)에서 한 일을 읽는다. */
-import { isInside, physical } from "@mshr/core";
+import { physical } from "@mshr/core";
+import { isInside } from "@mshr/project";
 import { Lines } from "./lines.js";
 import { writesIn } from "./shell-writes.js";
 import { kept, parsed, ranIn, short, takenBy, taskIn, wroteBy, type Did, type Folders, type How, type Step, type Wrote } from "./steps.js";

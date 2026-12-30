@@ -19,7 +19,6 @@ import { buildPrompt, DEFAULT_RUNNER_MAX, launchOf, resolveNodeRunner } from "./
 import { handedSkillsDir, handOutSkills, type TaskSkill } from "./skills.js";
 import { deriveState, isCurrentRun, launchable, upstreamOf, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
-import { workIdOf } from "./works.js";
 import { briefing } from "./talk.js";
 import type { NodeSpec } from "./types.js";
 import { ensureWorktree, isolationOf, retireWorktree, sharePaths, syncWorktree, worktreePath } from "./worktree.js";
@@ -249,7 +248,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         }
         job = execCommand(store, id, node, key, {
           worktree,
-          ...launchOf(runner, workIdOf(store.graph) !== undefined),
+          ...launchOf(runner, store.isAway),
           stdinFile: promptFile,
           env: {
             ...opts.agentEnv, MSHR_ROOT: node.env?.MSHR_ROOT ?? store.root, MSHR_GRAPH: node.env?.MSHR_GRAPH ?? store.graph ?? "main", MSHR_DIR: store.dir,

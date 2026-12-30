@@ -96,20 +96,16 @@ export {
   type TerminalAdapter,
 } from "./terminal.js";
 export { addNote, readNotes } from "./notes.js";
-export { stateHome } from "./state-home.js";
 export { missingSkills, skillLines, type SkillUser, type TaskSkill } from "./skills.js";
-export { NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, type SkillContents } from "./skill-files.js";
-export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
-export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, noteDraft, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
-export { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, setupOf, type Project } from "./projects.js";
-export { amendWork, isInside, listWorks, missingWork, newWorkId, placesOf, readWork, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
+export { setUpperLayer, type GraphPlace, type UpperLayer } from "./upper.js";
+export { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, skillFiles, skillText, type SkillContents } from "./skill-files.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 export { listed, outside, readFileIn, runGit, topOf, treeOf } from "./git-tree.js";
-export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";
-// worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (멤버 세션은 session.ts, 헤드리스 실행은 engine.ts, 앱의 작업은 work-trees.ts).
+// 멤버와 헤드리스 실행의 worktree를 만들고 맞추고 지우는 일은 core 안에서만 한다 (session.ts, engine.ts). 작업의 worktree는 @mshr/project가 맡는다.
 export {
   cleanRefPrefix,
+  IDENT,
   isGitRepo,
   isolationOf,
   keptRefPrefix,
@@ -117,6 +113,7 @@ export {
   parsePorcelainWorktrees,
   planRefPrefix,
   projectRefKey,
+  replaceTrees,
   retryKeptWorktrees,
   RETRY_KEPT_COMMAND,
   sharePaths,

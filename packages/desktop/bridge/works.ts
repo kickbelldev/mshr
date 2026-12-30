@@ -3,7 +3,7 @@
  * 상태와 문구는 지도 화면의 작업 목록(packages/ui/app/runs.tsx)과 같다.
  * 여기서 더하는 것은 세 가지다: 어느 프로젝트의 일인지, 아직 계획이 없는 요청, 그리고 리드가 사용자를 기다리거나 멈춘 일.
  */
-import { projectsOf, type Project, type Work } from "@mshr/core";
+import { projectsOf, type Project, type Work } from "@mshr/project";
 import { paths as icons } from "../../ui/app/icons.js";
 import { base, oneLine, projectLabels, runName } from "../../ui/app/format.js";
 import type { Phase } from "../../ui/app/phase.js";

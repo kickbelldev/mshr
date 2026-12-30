@@ -1,7 +1,8 @@
 /** 작업의 폴더에 있는 리드의 기록. 앱(requests.ts)과, 리드를 띄우는 프로그램(lead.ts)이 함께 읽고 쓴다. */
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { isInside, physical, placesOf, readWork, replaceFile, saveWork, workDir, type Work, type WorkTree } from "@mshr/core";
+import { physical, replaceFile } from "@mshr/core";
+import { isInside, placesOf, readWork, saveWork, workDir, type Work, type WorkTree } from "@mshr/project";
 import type { AgentName } from "./agents.js";
 import type { Trees } from "./folders.js";
 

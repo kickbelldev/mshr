@@ -4,7 +4,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { sha256, sha256File } from "./file-chunks.js";
 
-/** 스킬 폴더 하나를 읽는 일: 파일 목록, 내용의 해시, SKILL.md의 머리. 어디에 있는 스킬인지는 skill-places.ts가 안다. */
+/** 스킬 폴더 하나를 읽는 일: 파일 목록, 내용의 해시, SKILL.md의 머리. 어디에 있는 스킬인지는 위층이 안다 (upper.ts). */
 
 export const SKILL_FILE = "SKILL.md";
 /** 스킬 폴더의 이름. 이미 깔려 있는 것은 대문자도 있다. */

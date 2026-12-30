@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
-import { amendWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/core";
+import { amendWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/project";
 import { isLoose } from "./lead-file.js";
 import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
 

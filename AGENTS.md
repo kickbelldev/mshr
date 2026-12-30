@@ -3,12 +3,13 @@
 ## 변경할 위치
 
 - 그래프의 실행·배정·편집·대기 규칙은 `packages/core/src`에서 바꾼다. `packages/cli/src`는 인자와 파일을 읽고 Core의 결과에 따라 워커를 띄우거나 터미널에 알린다. MCP, 지도 UI, 플러그인에서 같은 규칙을 다시 구현하지 않는다.
+- 여러 일에 걸쳐 남는 것(프로젝트, 앱에서 맡긴 작업과 그 worktree, 스킬의 자리)은 `packages/project/src`에서 바꾼다. 의존은 `@mshr/project` → `@mshr/core` 한 방향이다. 그래프 코어가 위층에 물어야 하는 것은 `core/upper.ts`에만 더한다.
 - 지도 화면은 `packages/ui`가 맡는다. 브라우저 코드는 `app/`, HTML에 싣는 함수와 화면 주소는 `src/page.ts`, MCP 서버와 주고받는 도구 이름과 결과 모양은 `src/contract.ts` 한 곳에 둔다. `packages/cli/src/mcp.ts`는 이것을 가져다 쓰고 따로 정의하지 않는다.
 - 데스크톱 앱은 `packages/desktop`이 맡는다. Rust(`src/`)는 그리기와 입력만 하고, 무엇을 보일지는 Node 쪽 `bridge/`가 `packages/ui/app`의 함수로 정한다. 배치·문구·상태 규칙을 Rust에 다시 쓰지 않는다. `bridge/scene.ts`의 모양을 바꾸면 `src/scene.rs`도 함께 바꾼다. 화면에 새 글을 넣을 때는 영어 문장을 `say`(Rust는 `say!`)로 감싸고 언어 파일마다 번역을 넣는다. `packages/ui/app`의 글은 `packages/ui/words/`, 앱에만 있는 글은 `packages/desktop/words/`에 둔다.
 - 계획과 워커 소유권은 `lifecycle.ts`, 편집 후 재실행과 배정 해제 알림 대상은 `graph-edits.ts`, 대기 종료 사유는 `wait.ts`가 결정한다. CLI에서 그래프 잠금을 잡거나 `events.jsonl`에 직접 쓰지 않는다.
 - 사용자 승인의 물음과 답은 `approval.ts`가 맡고, 유효한 물음은 `deriveState`의 `asks`로만 판단한다. 승인을 노드 캐시에 저장하지 않는다.
 - 사용자가 화면에서 직접 한 답은 `user-reply.ts`의 `replyAsUser`로만 기록한다. `via`를 남기는 CLI 명령을 만들지 않는다: 에이전트가 사용자인 것처럼 기록하게 된다.
-- 스킬이 어디에 있고 누구에게 보이는지는 `core/skill-places.ts`, 사용자의 스킬 폴더를 바꾸는 일은 `core/skill-moves.ts`, 작업에 건네는 일은 `core/skills.ts`의 `handOutSkills`가 맡는다. 사용자의 폴더는 사용자가 본 그대로일 때만 바꾸고, 밀려난 것은 지우지 않고 백업 폴더로 옮긴다. 플러그인을 대신 등록하거나 그 안의 훅·명령·MCP 서버를 실행하지 않는다.
+- 스킬이 어디에 있고 누구에게 보이는지는 `project/skill-places.ts`, 사용자의 스킬 폴더를 바꾸는 일은 `project/skill-moves.ts`, 작업에 건네는 일은 `core/skills.ts`의 `handOutSkills`가 맡는다. 사용자의 폴더는 사용자가 본 그대로일 때만 바꾸고, 밀려난 것은 지우지 않고 백업 폴더로 옮긴다. 플러그인을 대신 등록하거나 그 안의 훅·명령·MCP 서버를 실행하지 않는다.
 - 배정 전이는 `assign.ts`, 멤버 세션은 `session.ts`가 관리한다. 완료·실패는 현재 배정 토큰 또는 검토한 작업의 `--takeover --plan <id>`로만 처리한다. 토큰을 상태·지도 출력에 노출하지 않는다.
 - 그래프 변경은 `events.jsonl`을 기준으로 확정한다. `graph.json` 갱신 실패 때문에 이미 기록한 연산을 다시 실행하지 않는다.
 - 계획 식별에는 `plan.ts`의 `currentPlan`이 반환한 ID를 쓴다. 질문은 `questionId`로 구분한다. 워커 파일과 OS 조회는 `worker-file.ts`와 `worker-owner.ts`가 맡는다.

@@ -50,6 +50,9 @@ importers:
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
+      '@mshr/project':
+        specifier: workspace:*
+        version: link:../project
       '@mshr/t3code':
         specifier: workspace:*
         version: link:../t3code
@@ -102,6 +105,9 @@ importers:
       '@mshr/core':
         specifier: workspace:*
         version: link:../core
+      '@mshr/project':
+        specifier: workspace:*
+        version: link:../project
       '@mshr/ui':
         specifier: workspace:*
         version: link:../ui
@@ -115,6 +121,12 @@ importers:
       preact:
         specifier: ^10.29.8
         version: 10.29.8
+
+  packages/project:
+    dependencies:
+      '@mshr/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/t3code:
     dependencies:

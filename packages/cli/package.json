@@ -31,6 +31,7 @@
     "@mshr/claude-code": "workspace:*",
     "@mshr/codex": "workspace:*",
     "@mshr/core": "workspace:*",
+    "@mshr/project": "workspace:*",
     "@mshr/t3code": "workspace:*",
     "@mshr/term-cmux": "workspace:*",
     "@mshr/term-herdr": "workspace:*",

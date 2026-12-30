@@ -1,10 +1,8 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { sha256 } from "./file-chunks.js";
-import { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, SKILL_FILE, skillContents, skillFiles, type SkillContents } from "./skill-files.js";
+import { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, physical, sha256, SKILL_FILE, type SkillContents, skillContents, skillFiles, STATE_DIR } from "@mshr/core";
 import { isThere, placesOf, stateOf, usesClaude, type PlaceName, type SkillHome, type SkillPlace } from "./skill-places.js";
 import { stateHome } from "./state-home.js";
-import { physical, STATE_DIR } from "./store.js";
 
 /**
  * 스킬 폴더를 바꾸는 일: 흩어진 것을 공통 자리로 모으고, 새 스킬을 저장한다.

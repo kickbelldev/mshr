@@ -1,7 +1,8 @@
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { isProject, physical, projectRoot, replaceFile, stateHome, Store } from "@mshr/core";
+import { isProject, physical, projectRoot, replaceFile, Store } from "@mshr/core";
+import { stateHome } from "@mshr/project";
 
 export { stateHome };
 

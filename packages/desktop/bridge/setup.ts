@@ -1,5 +1,5 @@
 /**
- * worktree를 새로 만들면 리드보다 먼저 돌리는 준비 명령 (의존성 설치 등). 사용자가 프로젝트의 폴더마다 적어 둔다 (core의 projects.ts).
+ * worktree를 새로 만들면 리드보다 먼저 돌리는 준비 명령 (의존성 설치 등). 사용자가 프로젝트의 폴더마다 적어 둔다 (@mshr/project의 projects.ts).
  *
  * 어디까지 했는지는 리드의 기록(lead.jsonl)에 한 줄씩 남긴다. 끝났다는 줄이 없으면 다음에 리드를 띄울 때 처음부터 다시 돌린다.
  * 그래서 도중에 멈추거나 컴퓨터가 꺼져도 준비가 덜 된 채로 일을 시작하지 않는다.
@@ -7,7 +7,8 @@
 import { spawn } from "node:child_process";
 import { closeSync, openSync, statSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
-import { readTailForAgent, settleTrees, setupOf, visibleLine, workDir, type Work } from "@mshr/core";
+import { readTailForAgent, visibleLine } from "@mshr/core";
+import { settleTrees, setupOf, workDir, type Work } from "@mshr/project";
 import { baseAfter, keepTrees, readLead, saveLead } from "./lead-file.js";
 import { say } from "./words.js";
 

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { workDir, type Project, type Work } from "@mshr/core";
+import { workDir, type Project, type Work } from "@mshr/project";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";

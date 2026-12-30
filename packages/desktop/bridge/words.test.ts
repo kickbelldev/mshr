@@ -43,7 +43,7 @@ describe.each(Object.entries(BOOKS) as [keyof typeof BOOKS, typeof BOOKS.ko][])(
 
   it("knows core's messages by the text core has now", () => {
     const plain = (text: string) => text.replace(/\$?\{[^{}]*\}/g, "{}");
-    const source = sources("../../core/src/", /^(skill-moves|work-trees)\.ts$/).map(([, text]) => plain(text)).join("\n");
+    const source = sources("../../project/src/", /^(skill-moves|work-trees)\.ts$/).map(([, text]) => plain(text)).join("\n");
     expect(Object.keys(core).filter((text) => !source.includes(plain(text)))).toEqual([]);
   });
 });

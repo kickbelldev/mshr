@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveProject } from "@mshr/core";
+import { saveProject } from "@mshr/project";
 import { Skills, type Shelf } from "./skills.js";
 
 let base: string, home: string, shop: string, web: string, skills: Skills;

@@ -21,6 +21,12 @@ mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 �
 
 같은 그래프 기록과 요청에는 어느 클라이언트에서든 같은 실행·배정 결과가 나와야 한다. 그래프 상태를 보고 무엇을 허용하거나 계속할지 정하는 규칙은 `@mshr/core`에 둔다. CLI는 인자·파일을 해석하고 Core가 반환한 결과를 터미널, JSON, MCP에 전달한다. 지도와 플러그인은 Core가 계산한 상태를 표시한다.
 
+코어는 둘이다. `@mshr/core`는 그래프 하나를 끝까지 돌리고, 그 그래프가 끝나면 할 일도 끝난다. 여러 일에 걸쳐 남는 것(프로젝트, 맡긴 작업과 그 worktree, 스킬의 자리)은 `@mshr/project`가 맡는다. 앱과 `msh`는 둘을 함께 쓴다.
+
+- 의존은 `@mshr/project` → `@mshr/core` 한 방향이다. 그래프 코어는 프로젝트가 있는지 모른다.
+- 그래프 코어가 스스로 답할 수 없는 것은 `core/upper.ts`의 `UpperLayer`로 묻는다: `.mshr/` 밖에 기록을 두는 그래프의 자리, 같은 폴더에서 일하는 그런 그래프의 목록, 이름으로 적은 스킬의 폴더. 물을 것이 늘면 여기에 더하고, 프로젝트의 개념을 코어로 가져오지 않는다.
+- 답은 `@mshr/project`를 불러오는 것만으로 등록된다. `@mshr/core`만 쓰면 저장소의 `.mshr/`에 있는 그래프는 그대로 돌고, `@<작업 id>`와 노드의 `skills`는 찾지 못한다.
+
 | 요청 | Core가 결정하는 것 | 호출자가 하는 일 |
 |---|---|---|
 | 계획 등록과 실행 | 계획 검증, 교체 허용 여부, 워커가 이어갈 계획과 소유권 | 파일 읽기, 워커 프로세스 시작 |
@@ -219,7 +225,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 
 ### 엔티티와 주인 모듈
 
-엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다.
+엔티티마다 만들기·찾기·바꾸기·끝내기를 한 모듈이 한다. `core/`는 `packages/core/src/`, `project/`는 `packages/project/src/`다. 표의 "쓰는 쪽"은 그 모듈의 API만 부른다.
 
 | 엔티티 | 식별 | 주인 모듈 | 만들기 | 찾기 | 바꾸기 | 끝내기 | 쓰는 쪽 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -228,7 +234,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 멤버 worktree | 세션 id (`members/<이름>/<세션>`) | `core/session.ts` (경로·수명, 세션의 `workspace`), `core/worktree.ts` (Git 조작) | 세션 예약 뒤 `startSessions`, 또는 claim 때 `claimNext` | `memberWorktree`, 배정의 `claimWorkspace` | `ensureWorktree`·`syncWorktree`는 본 트리 잠금 안에서 스냅숏 생성 | `retireWorktree` (세션 끝, 재등록, 띄우기 실패) | `agent.ts`(반영) |
 | 반영되지 않은 작업 | worktree id + 커밋 | `core/worktree.ts` (`preserveWork`) | 맞추기·지우기 전, 반영 충돌 때 | `refs/mshr/kept/<프로젝트>/`, `msh gc`의 `keptRefs` | | `msh gc --kept` (`core/gc.ts`), 또는 사람이 직접 (`git update-ref -d`). `--kept` 없는 `msh gc`는 지우지 않고 개수만 알린다 | 멤버, 헤드리스 실행 |
 | 쓰지 않는 상태 | 캐시 키, 노드 id, ref 이름 | `core/gc.ts` (`gcStore`가 살아 있는 것을 판단), `core/worktree.ts` (`listMshrRefs`, `deleteRef`, `listWorktreePaths`, `pruneWorktrees`) | | `gcStore({ dryRun: true })` (잠금·디스크 쓰기 없음) | | `gcStore`: 그래프 잠금 안에서 그 그래프의 참조 없는 오래된 캐시(`days`, 기본 7일), 지워진 노드의 `runs/<노드>/`, 지난 배정의 `upstream-<token>.json`·`result-<token>.json`. 그래프 잠금 → 본 트리 잠금 안에서 `tmp/index-<pid>-<uuid>`, 이 프로젝트(`projectRefKey`)의 주인 없는 `refs/mshr/clean/<프로젝트>/*`(살아 있는 worktree·멤버 세션·남긴 worktree는 기본과 `.mshr/graphs/<이름>`의 모든 그래프에서 엄격히 확인; `-z`가 없는 구버전 Git `--porcelain` fallback에서는 삭제 생략), 진행 중인 stage가 아닌 `refs/mshr/plans/<프로젝트>/*`, `git worktree prune`. 다른 프로젝트와 구형식 ref는 건드리지 않는다. 그래프 디렉터리나 소유권 파일을 읽지 못하면 아무것도 지우지 않고 멈춘다 | CLI `msh gc` |
-| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `core/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
+| 작업의 worktree | 작업 id + 저장소 (`works/<id>/trees/<저장소>`) | `project/work-trees.ts` | 앱이 맡길 때 `makeTrees` (`work.json`의 `trees`) | `placesOf` | 넣기 `applyTrees`·`branchTrees`, 맞추기 `freshen`·`catchUp`·`settleTrees` | `removeWork` (작업을 지울 때), `tidyTrees` (다 넣고 7일. 다시 시키면 다시 만든다) | 데스크톱 앱(`bridge/requests.ts`) |
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | 띄운 직후 `recordProcess` | `isCurrentRun`(`core/state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
@@ -242,7 +248,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 헤드리스 실행 결과 해석 | 실행 로그와 종료 코드 | `core/agent-output.ts` (`readAgentResult`) | `readAgentResult` | | | | `exec.ts` |
 | 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`. `claimForClient`가 노드마다 디스패치와 알림을 만들고 실패 시 이번 호출의 배정을 모두 돌려놓는다. 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 프로젝트·그래프·토큰을 고정한 `releaseCommand`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저). `leadClientOf`는 T3 안쪽 클라이언트를 찾고, 워커와 로컬 멤버 셸은 리드의 클라이언트 표시를 지운다 | | | `msh next --all`, `msh connect` |
 | 앱 플러그인 설치 | 커넥터 이름 | 계약은 `core/plugin-setup.ts`(`PluginSetup`). 앱의 명령 이름·목록 모양·설치 순서는 커넥터 패키지의 `plugin-setup.ts`, 명령을 부르고 결과를 확인하는 것은 CLI `setup.ts` | `PluginSetup.install` | `PluginSetup.installed` (앱의 목록 명령. msh가 따로 기록하지 않는다) | | | `msh setup` |
-| 스킬 | 자리(저장소, 프로젝트, 개인, 플러그인) + 이름. 내용은 해시(digest) | 어디에 있고 누구에게 보이는지는 `core/skill-places.ts`, 파일을 읽고 해시를 내는 것은 `core/skill-files.ts` | 에이전트는 초안까지(`draftDir`), 저장은 사용자가(`saveDraft`, `writeSkill`) | `listSkills`, `findSkill`, 노드가 쓰는 것은 `skillRefs` | 흩어진 것 모으기 `gatherPlan`, `gather`(`core/skill-moves.ts`). 프로젝트에 넣기 `pickSkill` | mshr는 지우지 않는다. 모으면서 밀려난 것은 `<상태 폴더>/skill-backups/` | `msh skills`, 데스크톱 앱의 Skills. 작업에게 건네는 것은 `handOutSkills`(`engine.ts`, `claimNext`) |
+| 스킬 | 자리(저장소, 프로젝트, 개인, 플러그인) + 이름. 내용은 해시(digest) | 어디에 있고 누구에게 보이는지는 `project/skill-places.ts`, 파일을 읽고 해시를 내는 것은 `core/skill-files.ts` | 에이전트는 초안까지(`draftDir`), 저장은 사용자가(`saveDraft`, `writeSkill`) | `listSkills`, `findSkill`, 노드가 쓰는 것은 `skillRefs` | 흩어진 것 모으기 `gatherPlan`, `gather`(`project/skill-moves.ts`). 프로젝트에 넣기 `pickSkill` | mshr는 지우지 않는다. 모으면서 밀려난 것은 `<상태 폴더>/skill-backups/` | `msh skills`, 데스크톱 앱의 Skills. 작업에게 건네는 것은 `handOutSkills`(`engine.ts`, `claimNext`) |
 | T3 프로바이더·모델 선택 | provider 인스턴스 id | `@mshr/t3code` `provider.ts` (`selectModel`: 인스턴스 id·기본 모델·추론 강도 옵션·T3 등급표 `TIERS`, 리드 프로바이더 감지). Core `CLIENT_TIERS`에는 넣지 않는다 (러너 이름으로도 찾는 표라 같은 이름의 사용자 러너에 번진다) | `selectModel` | | | | T3 커넥터(`delegate_task` target), `@mshr/term-t3code` |
 | 잠금 | 잠금 id | `core/dir-lock.ts` (Store를 통해 획득) | `withLock`, `withTreeLock` | owner.json | | 자기 것만 release, 죽은 것은 reclaim 잠금을 쥔 쪽만 | 모든 기록 |
 | 그래프와 판 | 그래프 이름, planId, rev | `core/lifecycle.ts`(계획·워커), `core/journal.ts`(기록), `core/patch.ts`·`core/graph-edits.ts`(수정) | plan | `deriveState` | `patchGraph`(`rev` 확인) | reset | 워커, CLI |
@@ -257,8 +263,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
-| 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `core/projects.ts` | `saveProject` | `listProjects`, 폴더로 `projectsOf`, 그래프로 `projectOfGraph` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
-| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `core/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
+| 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `project/projects.ts` | `saveProject` | `listProjects`, 폴더로 `projectsOf`, 그래프로 `projectOfGraph` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
+| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
 | 작업의 리드 | 작업 id | `packages/desktop/bridge/requests.ts` (`Requests`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
@@ -560,7 +566,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 ```
 
 - **소속은 `work.json`의 `project` 하나다.** 프로젝트는 자기 작업을 적지 않고, 도는 에이전트에게 프로젝트를 정해 넘기지도 않는다. 그래서 도는 중에도 이 값만 바꾸면 옮겨진다. 값이 없거나 그 프로젝트가 지워졌으면 일하는 폴더를 등록한 프로젝트로 본다. 연결된 worktree는 본 폴더를 등록한 프로젝트에 속한다.
-- **작업은 그래프 이름 `@<id>`로 부른다.** `Store`가 이 이름을 `works/<id>/`로 푼다. 어디서 부르든 그 작업의 첫 폴더(worktree가 있으면 그 안의 같은 자리)에서 일하므로 `msh -g @<id>`에는 `-C`가 필요 없다. 잠금은 둘로 나뉜다: 그래프 잠금은 작업의 폴더에, 본 트리 잠금은 저장소의 `.mshr/`에 있어 같은 저장소의 다른 그래프와 함께 쓴다.
+- **작업은 그래프 이름 `@<id>`로 부른다.** `Store`가 위층에 물어 이 이름을 `works/<id>/`로 푼다. 어디서 부르든 그 작업의 첫 폴더(worktree가 있으면 그 안의 같은 자리)에서 일하므로 `msh -g @<id>`에는 `-C`가 필요 없다. 잠금은 둘로 나뉜다: 그래프 잠금은 작업의 폴더에, 본 트리 잠금은 저장소의 `.mshr/`에 있어 같은 저장소의 다른 그래프와 함께 쓴다.
 - **일하는 폴더(`root`)와 기록의 폴더(`dir`)가 다르다.** 기록의 경로는 늘 `Store.dir`에서 만든다. 헤드리스 에이전트는 이 폴더를 `MSHR_DIR`로 받는다.
 - **폴더 없이 맡긴 일도 일하는 폴더가 하나 있다.** 앱이 `works/<id>/results/`를 만들어 `folders`에 적는다. 그래서 msh와 에이전트에게는 다른 작업과 같다. 앱만 이것을 알아보고(`lead-file.ts`의 `isLoose`) 폴더의 이름을 보이지 않으며, 결과를 사용자가 고른 곳에 복사하게 한다(`save.ts`).
 - **앱 밖에서 만든 지도는 옮기지 않고 가리킨다.** 다른 프로젝트로 옮기거나 앱에서 이어 할 때만 `graph: { root, name }`을 적은 작업을 만든다. 터미널에서 돌리던 에이전트는 같은 자리를 계속 쓴다.
@@ -606,6 +612,7 @@ pnpm 모노레포:
 | 패키지 | 역할 |
 |---|---|
 | `@mshr/core` | 그래프 모델, 검증, 수정 연산, 스케줄러, 캐시, 상태 저장 |
+| `@mshr/project` | 여러 일에 걸쳐 남는 것: 프로젝트와 등록한 폴더, 맡긴 작업과 worktree, 스킬의 자리와 모으기, 상태 폴더 |
 | `@mshr/cli` | `msh` 명령, MCP 서버 |
 | `@mshr/ui` | 실행 지도 화면 (`msh map` HTML `renderMapHtml`, MCP Apps 화면 `mapViewHtml`, 주소 `MAP_VIEW_URI`·`isMapViewUri`), 화면과 MCP 서버의 약속(`MAP_DATA_TOOL`, `MAP_IMAGE_TOOL`, `MapContent`, `MapResult`) |
 | `@mshr/desktop` | 데스크톱 앱 (시험판, npm에 올리지 않음). 창은 Rust와 gpui로 그리고, 보일 내용은 Node 프로그램이 `@mshr/ui`의 함수로 정한다. 구조는 `packages/desktop/README.md` |

@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
-import { replaceFile } from "./atomic-file.js";
+import { physical, projectRoot, replaceFile } from "@mshr/core";
 import { stateHome } from "./state-home.js";
-import { physical, projectRoot } from "./store.js";
 import { listWorks, placesOf, readWork, workIdOf, type Work } from "./works.js";
 
 /**

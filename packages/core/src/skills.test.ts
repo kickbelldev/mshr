@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ import { missingSkills } from "./skills.js";
 import { deriveState } from "./state.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
+import { setUpperLayer } from "./upper.js";
 
 let base: string;
 let store: Store;
@@ -36,6 +37,9 @@ const again = async () => {
   store.append({ type: "reset" });
   await runWorker(store, { pollMs: 5 });
 };
+
+// 스킬이 어디에 있는지는 위층이 답한다 (@mshr/project). 여기서는 개인 자리 하나만 둔다.
+setUpperLayer({ placeOf: () => undefined, graphsAt: () => [], skillDir: (_, name) => (existsSync(home(name)) ? home(name) : undefined) });
 
 beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), "mshr-skills-"));

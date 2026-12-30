@@ -9,10 +9,8 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { listed, outside, runGit, topOf, treeOf } from "./git-tree.js";
-import { Store } from "./store.js";
+import { IDENT, listed, outside, replaceTrees, runGit, Store, topOf, treeOf } from "@mshr/core";
 import { workDir, workGraph, type Work, type WorkTree } from "./works.js";
-import { IDENT, replaceTrees } from "./worktree.js";
 
 type Env = NodeJS.ProcessEnv;
 

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { workDir } from "@mshr/core";
+import { workDir } from "@mshr/project";
 import { changesOf, sheetOf, type Changes, type Shown } from "./changes.js";
 import { treesOf } from "./folders.js";
 import { kindOf } from "./kinds.js";

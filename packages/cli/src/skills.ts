@@ -1,9 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import {
-  checkDraft, draftDir, findSkill, gather, gatherPlan, graphName, graphRoot, listDrafts, listSkills, mshCommand, noteDraft, personalHome, projectOfGraph, repoHome, saveDraft, sha256, shellQuote, skillHomes, SKILL_FILE,
-  type GatherPlan, type PlaceName, type Skill, type SkillDraft, type SkillHome,
-} from "@mshr/core";
+import { graphName, graphRoot, mshCommand, sha256, shellQuote, SKILL_FILE } from "@mshr/core";
+import { checkDraft, draftDir, findSkill, gather, gatherPlan, listDrafts, listSkills, noteDraft, personalHome, projectOfGraph, repoHome, saveDraft, skillHomes, type GatherPlan, type PlaceName, type Skill, type SkillDraft, type SkillHome } from "@mshr/project";
 import { list, UsageError } from "./input.js";
 import { oneLine } from "./render.js";
 

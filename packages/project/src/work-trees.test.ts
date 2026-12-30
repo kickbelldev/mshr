@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { graphRoot, Store } from "./store.js";
+import { graphRoot, Store } from "@mshr/core";
+import "./index.js";
 import { applyTrees, branchTrees, catchUp, freshen, makeTrees, removeWork, tidyTrees } from "./work-trees.js";
 import { newWorkId, placesOf, readWork, saveWork, workDir, workGraph, type Work } from "./works.js";
 

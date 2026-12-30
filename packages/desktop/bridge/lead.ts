@@ -6,7 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import { text } from "node:stream/consumers";
-import { readWork } from "@mshr/core";
+import { readWork } from "@mshr/project";
 import { setUp } from "./setup.js";
 import { say, speakIn } from "./words.js";
 

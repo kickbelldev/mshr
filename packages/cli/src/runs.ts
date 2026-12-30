@@ -1,4 +1,5 @@
-import { listWorks, placesOf, type RunSummary, runsOf, Store, workGraph } from "@mshr/core";
+import { type RunSummary, runsOf, Store } from "@mshr/core";
+import { listWorks, placesOf, workGraph } from "@mshr/project";
 import type { RunItem } from "@mshr/ui";
 
 import { recentProjects } from "./recent.js";
