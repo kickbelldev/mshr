@@ -108,6 +108,8 @@ pub struct Desk {
     pub proposing: Option<Proposing>,
     /// 창을 옮기려고 제목 줄을 누른 자리
     pub gripped: Option<Point<Pixels>>,
+    /// 제목 줄을 한 번 누른 자리. 두 번 누르기는 두 번 다 제목 줄이어야 한다.
+    pub tapped: Option<Point<Pixels>>,
     width: f32,
     _listen: Task<()>,
 }
@@ -170,6 +172,7 @@ impl Desk {
             opener,
             proposing: None,
             gripped: None,
+            tapped: None,
             width: 0.,
             _listen: Task::ready(()),
         };

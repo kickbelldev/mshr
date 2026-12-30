@@ -12,6 +12,8 @@ const BARE: f32 = 28.;
 
 /// 두 번 누르다 손이 조금 흔들린 것은 끈 것으로 보지 않는다.
 const STILL: f64 = 3.;
+/// 두 번 누른 자리가 이보다 멀면 같은 곳을 누른 것이 아니다.
+const NEAR: f64 = 8.;
 
 /// 이 줄의 빈 곳을 끌면 창이 움직이고, 두 번 누르면 시스템 설정에서 고른 대로 커지거나 접힌다.
 /// 줄에 놓은 단추에는 block_mouse_except_scroll을 불러야 단추를 눌렀을 때 창이 함께 움직이지 않는다.
@@ -39,7 +41,14 @@ pub fn grip(bar: Div, cx: &mut Context<Desk>) -> Div {
     .on_mouse_up(
         MouseButton::Left,
         cx.listener(|this, event: &MouseUpEvent, window, _| {
-            if this.gripped.take().is_some() && event.click_count == 2 && !window.is_fullscreen() {
+            let first = this.tapped.take();
+            if this.gripped.take().is_none() {
+                return;
+            }
+            // 단추를 눌러 화면이 바뀌면 두 번째 누름만 새 화면의 제목 줄에 떨어진다. 그때는 창을 그대로 둔다.
+            if event.click_count == 1 {
+                this.tapped = Some(event.position);
+            } else if event.click_count == 2 && first.is_some_and(|at| (event.position - at).magnitude() <= NEAR) && !window.is_fullscreen() {
                 window.titlebar_double_click();
             }
         }),
