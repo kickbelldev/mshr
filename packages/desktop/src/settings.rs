@@ -21,12 +21,20 @@ const CARD: f32 = 680.;
 pub struct Flag {
     pub name: &'static str,
     pub text: &'static str,
+    /// 켜고 끄는 것만으로 알기 어려운 것
+    pub note: Option<&'static str>,
     pub now: fn(&Settings) -> bool,
 }
 
-pub const FLAGS: [Flag; 2] = [
-    Flag { name: "apart", text: word!("Keep my folder as it is until I apply the result"), now: |settings| settings.apart },
-    Flag { name: "review", text: word!("Show me the plan before starting"), now: |settings| settings.review },
+pub const FLAGS: [Flag; 3] = [
+    Flag { name: "apart", text: word!("Work in a worktree and leave my folder as it is"), note: None, now: |settings| settings.apart },
+    Flag {
+        name: "confirm",
+        text: word!("Let me check the result before it goes into my folder"),
+        note: Some(word!("When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.")),
+        now: |settings| settings.confirm,
+    },
+    Flag { name: "review", text: word!("Show me the plan before starting"), note: None, now: |settings| settings.review },
 ];
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -269,7 +277,7 @@ impl Desk {
     /// 새 작업의 기본값. 프로젝트마다 다르게 고를 수 있고, 요청할 때 바꾼 것은 그 일에만 쓴다.
     fn work_defaults(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let hover = theme.tint(0.025, theme.panel);
-        let rows = list(theme).children(FLAGS.iter().enumerate().map(|(index, Flag { name, text, now })| {
+        let rows = list(theme).children(FLAGS.iter().enumerate().map(|(index, Flag { name, text, note, now })| {
             let on = now(works.settings.of(None));
             div()
                 .id(*name)
@@ -284,7 +292,7 @@ impl Desk {
                 .when(index > 0, |this| this.border_t_1().border_color(theme.line))
                 .hover(move |style| style.bg(hover))
                 .child(check(on, theme))
-                .child(div().flex_1().min_w_0().child(words::say(text)))
+                .child(div().flex_1().min_w_0().child(words::say(text)).children(note.map(|note| small(theme).child(words::say(note)))))
                 .on_click(cx.listener(move |this, _, _, _| this.set(None, name, !on)))
         }));
         vec![

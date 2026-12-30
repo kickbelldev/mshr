@@ -144,7 +144,7 @@ describe("Requests", () => {
   });
 
   describe("in a separate copy", () => {
-    let place: string, id: string;
+    let place: string, id: string, ended: boolean;
     const git = (at: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd: at, encoding: "utf8" }).trim();
     const text = (at: string) => readFileSync(join(at, "a.txt"), "utf8");
     const prompt = (n: number) => (JSON.parse(readFileSync(join(place, `turn-${n}.json`), "utf8")) as { prompt: string }).prompt;
@@ -152,7 +152,7 @@ describe("Requests", () => {
       await vi.waitFor(() => prompt(n), 5000);
       writeFileSync(join(place, `go-${n}`), "");
       await settled("done");
-      await requests.settle(id);
+      ended = await requests.settle(id);
     };
     beforeEach(async () => {
       git(cwd, "init", "-q");
@@ -174,6 +174,8 @@ describe("Requests", () => {
       writeFileSync(join(place, "a.txt"), "1\n2\n3\n4\nwork\n");
       await ran(2);
       expect([whereIs(lead()), text(cwd)]).toEqual([{ at: "copy" }, "1\n2\n3\n4\n5\n"]);
+      // 끝난 것은 한 번만 알린다: 설정을 나중에 바꿔도 지난 일이 저절로 들어가지 않는다.
+      expect([ended, await requests.settle(id)]).toEqual([true, false]);
       expect(await requests.apply(id)).toMatchObject({ files: ["a.txt"], clashes: [] });
       expect([whereIs(lead()), text(cwd)]).toEqual([{ at: "folder" }, "1\n2\n3\n4\nwork\n"]);
 

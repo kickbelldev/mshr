@@ -61,6 +61,8 @@
     "{folders} have no Git commits, so files there change right away.": "{folders} n’ont aucun commit Git : leurs fichiers changent directement.",
     "Keep my folders as they are until I apply the result": "Garder mes dossiers tels quels jusqu’à ce que j’applique le résultat",
     "Keep my folder as it is until I apply the result": "Garder mon dossier tel quel jusqu’à ce que j’applique le résultat",
+    "Keep my folders as they are until the work is done, then apply the result": "Garder mes dossiers tels quels jusqu’à la fin du travail, puis appliquer le résultat",
+    "Keep my folder as it is until the work is done, then apply the result": "Garder mon dossier tel quel jusqu’à la fin du travail, puis appliquer le résultat",
     "Show me the plan before starting": "Me montrer le plan avant de commencer",
     "What should the new skill teach?": "Que doit apprendre la nouvelle compétence ?",
     "What should get done?": "Que faut-il faire ?",
@@ -326,6 +328,7 @@
     "Setting up: {command}": "Préparation : {command}",
     "The setup command failed. The lead was told to look into it.": "La commande de préparation a échoué. L’agent principal a été chargé de regarder pourquoi.",
     "Done, not in your folder yet": "Terminé, pas encore dans votre dossier",
+    "Not applied: you changed the same files": "Non appliqué : vous avez modifié les mêmes fichiers",
     "No project": "Sans projet",
     "Recent": "Récents",
     "Results": "Résultats",
@@ -441,6 +444,9 @@
     "On": "Oui",
     "Off": "Non",
     "New work defaults": "Nouveau travail",
+    "Work in a worktree and leave my folder as it is": "Travailler dans un worktree et laisser mon dossier tel quel",
+    "Let me check the result before it goes into my folder": "Me laisser vérifier le résultat avant de l’appliquer à mon dossier",
+    "When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.": "Si cette option est désactivée, le travail bien terminé est appliqué aussitôt. Si vous avez modifié les mêmes fichiers, rien n’est appliqué et vous êtes prévenu.",
     "Each project and each request can choose otherwise": "Chaque projet et chaque demande peuvent en choisir d’autres"
   },
   "core": {

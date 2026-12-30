@@ -205,7 +205,7 @@ impl Desk {
         });
         // 새 프로젝트는 기본값을 따르며 시작한다.
         let flags = editor.id.is_some().then(|| {
-            let rows = FLAGS.iter().enumerate().map(|(i, Flag { name, text, now })| {
+            let rows = FLAGS.iter().enumerate().map(|(i, Flag { name, text, note, now })| {
                 let follow = if now(works.settings.of(None)) { say!("Default (on)") } else { say!("Default (off)") };
                 let choices = [(None, follow), (Some(true), say!("On")), (Some(false), say!("Off"))].into_iter().enumerate().map(|(n, (value, label))| {
                     let here = editor.flags[i] == value;
@@ -236,7 +236,7 @@ impl Desk {
                     .pr(px(8.))
                     .py(px(8.))
                     .when(i > 0, |this| this.border_t_1().border_color(theme.line))
-                    .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.5)).child(words::say(text)))
+                    .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.5)).child(words::say(text)).children(note.map(|note| div().text_size(px(12.5)).text_color(theme.muted).child(words::say(note)))))
                     .child(div().flex().flex_none().p(px(2.)).rounded(px(9.)).bg(theme.tint(0.05, theme.panel)).children(choices))
             }).collect::<Vec<_>>();
             div().flex().flex_col().gap(px(8.)).child(label(say!("New work"))).child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(rows))

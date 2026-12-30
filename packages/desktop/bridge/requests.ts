@@ -383,14 +383,14 @@ export class Requests {
     }
   }
 
-  /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
-  async settle(id: string): Promise<void> {
+  /** 일이 쉬고 있으면 그때의 폴더 내용을 남긴다. 이번 차례가 끝난 뒤 처음이고 더 보낼 말이 없으면 true. 그 뒤에 사용자가 고친 것은 이 일이 바꾼 것으로 보이지 않는다. */
+  async settle(id: string): Promise<boolean> {
     const resting = () => {
       const record = readLead(id);
       return record && ((record.base && !record.end) || (record.context && !record.context.end)) && !this.running(record) ? record : undefined;
     };
     const work = resting();
-    if (!work) return;
+    if (!work) return false;
     const env = await this.env;
     const others = listWorks(WORKS_MAX).flatMap((other) => (other.id === id ? [] : readLead(other.id, other)?.context ?? []));
     const [end, context] = await Promise.all([
@@ -400,6 +400,7 @@ export class Requests {
     // 읽는 동안 다시 시작했을 수 있다.
     const record = (end || context) && resting();
     if (record) saveLead({ ...record, ...(end ? { end } : {}), ...(context ? { context } : {}) });
+    return !!record && !!end && !record.end && !record.later?.length;
   }
 
   /** 따로 고친 것을 사용자의 폴더에 넣는다. 겹치는 곳이 있으면 아무것도 쓰지 않고 그 파일들을 알린다. */

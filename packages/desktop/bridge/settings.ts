@@ -23,6 +23,9 @@ export function settingsDesk(projects: Placed[]): SettingsDesk {
   };
 }
 
+/** 이 프로젝트의 일에 쓸 값. 프로젝트가 없으면 모든 프로젝트의 기본값이다. */
+export const settingsHere = (project?: Placed): Settings => settingsOf(stateHome(), ...(project ? [project.dir] : []));
+
 /** project가 null이면 모든 프로젝트의 기본값을, value가 null이면 고른 것을 없앤다. 그새 지운 프로젝트의 것은 적지 않는다. */
 export function setSetting(projects: Placed[], { project, name, value }: { project: string | null; name: string; value: unknown }): void {
   const layer = project === null ? stateHome() : projects.find(({ id }) => id === project)?.dir;

@@ -61,6 +61,8 @@
     "{folders} have no Git commits, so files there change right away.": "{folders} no tienen commits de Git, así que sus archivos cambian directamente.",
     "Keep my folders as they are until I apply the result": "Dejar mis carpetas como están hasta que aplique el resultado",
     "Keep my folder as it is until I apply the result": "Dejar mi carpeta como está hasta que aplique el resultado",
+    "Keep my folders as they are until the work is done, then apply the result": "Dejar mis carpetas como están hasta que termine el trabajo y luego aplicar el resultado",
+    "Keep my folder as it is until the work is done, then apply the result": "Dejar mi carpeta como está hasta que termine el trabajo y luego aplicar el resultado",
     "Show me the plan before starting": "Mostrarme el plan antes de empezar",
     "What should the new skill teach?": "¿Qué debe enseñar la nueva habilidad?",
     "What should get done?": "¿Qué hay que hacer?",
@@ -326,6 +328,7 @@
     "Setting up: {command}": "Preparando: {command}",
     "The setup command failed. The lead was told to look into it.": "El comando de preparación falló. Se le pidió al líder que lo revise.",
     "Done, not in your folder yet": "Listo, aún no está en tu carpeta",
+    "Not applied: you changed the same files": "No se aplicó: cambiaste los mismos archivos",
     "No project": "Sin proyecto",
     "Recent": "Recientes",
     "Results": "Resultados",
@@ -441,6 +444,9 @@
     "On": "Sí",
     "Off": "No",
     "New work defaults": "Trabajo nuevo",
+    "Work in a worktree and leave my folder as it is": "Trabajar en un worktree y dejar mi carpeta como está",
+    "Let me check the result before it goes into my folder": "Revisar el resultado antes de aplicarlo a mi carpeta",
+    "When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.": "Si está desactivado, el trabajo que termina bien se aplica enseguida. Si cambiaste los mismos archivos, no se aplica nada y se te avisa.",
     "Each project and each request can choose otherwise": "Cada proyecto y cada petición pueden elegir otra cosa"
   },
   "core": {

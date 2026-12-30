@@ -664,6 +664,7 @@ struct SettingsLayer {
 pub struct Settings {
     pub apart: bool,
     pub review: bool,
+    pub confirm: bool,
 }
 
 impl AllSettings {
@@ -1290,8 +1291,8 @@ mod tests {
     #[test]
     fn reads_the_settings_the_bridge_merged() {
         let settings: AllSettings = serde_json::from_str(include_str!("../bridge/settings.fixture.json")).unwrap();
-        assert_eq!(settings.of(None), &Settings { apart: false, review: true });
-        assert_eq!(settings.of(Some(&"shop".into())), &Settings { apart: true, review: true });
+        assert_eq!(settings.of(None), &Settings { apart: false, review: true, confirm: true });
+        assert_eq!(settings.of(Some(&"shop".into())), &Settings { apart: true, review: true, confirm: false });
         assert_eq!(settings.of(Some(&"gone".into())), settings.of(None));
         assert_eq!((settings.chosen(&"shop".into(), "apart"), settings.chosen(&"shop".into(), "review")), (Some(true), None));
         let set = Command::Set { project: None, name: "apart", value: false.into() };

@@ -27,6 +27,8 @@ const ITEMS = {
   apart: flag(true),
   /** 계획을 먼저 보고 시작한다. */
   review: flag(true),
+  /** worktree에서 고친 것을 사용자가 확인한 뒤 반영한다. 끄면 잘 끝난 일은 바로 반영한다. */
+  confirm: flag(true),
 };
 
 export type Settings = { [K in keyof typeof ITEMS]: (typeof ITEMS)[K]["initial"] };
