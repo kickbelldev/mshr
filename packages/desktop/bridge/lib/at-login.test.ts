@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { atLogin } from "./at-login.js";
 
@@ -10,10 +10,11 @@ beforeEach(() => {
   file = join(home, "Library/LaunchAgents/dev.mshr.desktop.backbone.plist");
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
-const mac = (env = {}) => ({ platform: "darwin", env, home });
+const mac = () => ({ platform: "darwin", home });
+const usual = () => join(home, ".local/state/mshr");
 
 it("asks macOS to start the app without a window at login, only while that is wanted", () => {
-  const wake = atLogin("/Apps/R&D/mshr.app/Contents/MacOS/mshr-desktop", "/log", mac());
+  const wake = atLogin("/Apps/R&D/mshr.app/Contents/MacOS/mshr-desktop", usual(), mac());
   wake(false);
   expect(existsSync(file)).toBe(false);
   wake(true);
@@ -23,18 +24,29 @@ it("asks macOS to start the app without a window at login, only while that is wa
 });
 
 it("points to the app that is running now, and takes away what an earlier one left", () => {
-  atLogin("/old", "/log", mac())(true);
-  atLogin("/new", "/log", mac())(true);
+  atLogin("/old", usual(), mac())(true);
+  atLogin("/new", usual(), mac())(true);
   expect(readFileSync(file, "utf8")).toContain("<string>/new</string>");
-  atLogin("/new", "/log", mac())(false);
+  atLogin("/new", usual(), mac())(false);
   expect(existsSync(file)).toBe(false);
 });
 
-it("leaves the file alone when it would look at another state folder, and on other systems", () => {
-  atLogin("/app", "/log", mac())(true);
-  writeFileSync(file, "mine");
-  for (const how of [mac({ MSHR_STATE_DIR: "/tmp/trial" }), mac({ XDG_STATE_HOME: "/tmp/state" }), { ...mac(), platform: "linux" }]) {
-    for (const wanted of [true, false]) atLogin("/app", "/log", how)(wanted);
-  }
-  expect(readFileSync(file, "utf8")).toBe("mine");
+it("comes back to the state folder the app was using, each with a file of its own", () => {
+  atLogin("/app", usual(), mac())(true);
+  const before = readFileSync(file, "utf8");
+  expect(before).not.toContain("MSHR_STATE_DIR");
+  const trial = atLogin("/trial", "/tmp/my state", mac());
+  trial(true);
+  const other = readdirSync(dirname(file)).find((name) => name !== basename(file))!;
+  const text = readFileSync(join(dirname(file), other), "utf8");
+  expect(text).toContain(`<key>Label</key><string>${other.replace(".plist", "")}</string>`);
+  expect(text).toContain("<key>MSHR_STATE_DIR</key><string>/tmp/my state</string>");
+  trial(false);
+  expect(readdirSync(dirname(file))).toEqual([basename(file)]);
+  expect(readFileSync(file, "utf8")).toBe(before);
+});
+
+it("does nothing on other systems", () => {
+  atLogin("/app", usual(), { platform: "linux", home })(true);
+  expect(existsSync(file)).toBe(false);
 });

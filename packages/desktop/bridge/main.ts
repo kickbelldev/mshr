@@ -56,7 +56,7 @@ backbone.finished = async (id) => {
   if (told) for (const desk of desks) desk.told(id, told);
 };
 
-const wakeAtLogin = atLogin(app, join(dir, "backbone.log"));
+const wakeAtLogin = atLogin(app, stateHome());
 /** 기다릴 예약이 있는가. 있는 동안에는 로그인할 때도 뜨게 해 둔다. 앱을 지웠으면 에이전트에게 줄 msh가 없어 기다릴 것도 없다. */
 function expects(): boolean {
   const expected = isWaiting() && existsSync(msh!);

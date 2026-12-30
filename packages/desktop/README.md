@@ -54,7 +54,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 
 - 창이 없어도 하는 일: 때가 된 예약 맡기기, 리드가 도는 동안 쓴 말 전하기, 끝난 일 거두기와 바로 반영, 오래된 worktree 치우기.
 - 창이 하나도 없고, 도는 에이전트도 다음 예약도 없으면 저절로 끝난다. 예약만 기다릴 때는 `msh mcp`도 내려 둔다.
-- 기다리는 예약이 있는 동안에는 macOS에 로그인할 때도 뜬다. 백본이 `~/Library/LaunchAgents/dev.mshr.desktop.backbone.plist`를 써 두면, 로그인할 때 macOS가 앱을 `--backbone`으로 불러 창 없이 백본만 띄운다(`bridge/lib/at-login.ts`). 예약이 없어지면 그 파일도 지운다. 사용자는 시스템 설정의 로그인 항목에서 끌 수 있고, 끄면 앱을 열 때까지 기다린다. `MSHR_STATE_DIR`이나 `XDG_STATE_HOME`으로 다른 상태 폴더를 쓸 때와 Linux에서는 하지 않는다.
+- 기다리는 예약이 있는 동안에는 macOS에 로그인할 때도 뜬다. 백본이 `~/Library/LaunchAgents/dev.mshr.desktop.backbone.plist`를 써 두면, 로그인할 때 macOS가 앱을 `--backbone`으로 불러 창 없이 백본만 띄운다(`bridge/lib/at-login.ts`). 예약이 없어지면 그 파일도 지운다. 사용자는 시스템 설정의 로그인 항목에서 끌 수 있고, 끄면 앱을 열 때까지 기다린다. `MSHR_STATE_DIR`이나 `XDG_STATE_HOME`으로 다른 상태 폴더를 쓰면 그 폴더를 적은 파일을 따로 둔다. Linux에서는 하지 않는다.
 - 도는 에이전트는 백본과도 따로 도는 프로그램이다. 백본이 죽어도 에이전트는 계속 돌고, 다음에 뜬 백본이 디스크에서 읽어 이어 돌본다.
 - 백본의 기록은 `<상태 폴더>/desktop/backbone.log`에 있다.
 
