@@ -1,4 +1,5 @@
-import type { Project, Work } from "@mshr/project";
+import { join } from "node:path";
+import { workDir, type Project, type Work } from "@mshr/project";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
 import type { Lead } from "./requests.js";
@@ -50,6 +51,19 @@ describe("groupsOf", () => {
     const works = [work("p", { text: "", project: "도구", graph: { root: "/dev/shop", name: "" } })];
     expect(groups(board)).toMatchObject([{ title: "도구", works: [] }, { title: "No project", works: [{ title: "shop", place: "" }] }]);
     expect(groups({ ...board, works })).toMatchObject([{ title: "도구", works: [{ title: "shop", place: "" }] }]);
+  });
+
+  it("does not name the folder the app made for work without one", () => {
+    const id = "20261230091000-abcd";
+    const works = [work(id, { folders: [join(workDir(id), "results")] })];
+    const here = { cwd: works[0]!.folders[0]!, graph: `@${id}` };
+    const board = { runs: [run(here.graph, { cwd: here.cwd, state: "user" })], works, projects: [project("가게", ["/dev/shop"])] };
+    expect(groups(board)[0]!.works[0]).toMatchObject({ project: "", place: "", loose: true });
+    expect(shown({ ...board, find: "results" })).toEqual([]);
+    expect(homeOf(here, works, board.projects)).toBeUndefined();
+    const moved = [{ ...works[0]!, project: "가게" }];
+    expect(groups({ ...board, works: moved })[0]!.works[0]).toMatchObject({ project: "가게", place: "가게" });
+    expect(homeOf(here, moved, board.projects)?.id).toBe("가게");
   });
 
   it("keeps the last finished works in sight and the rest behind a click", () => {

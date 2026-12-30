@@ -9405,12 +9405,13 @@ var PRESET_RUNNERS = {
   }
 };
 var CLAUDE_WITH_SKILLS = PRESET_RUNNERS.claude.command.replace(TALK_RULES, `${TALK_RULES},Read(/$MSHR_SKILLS_DIR/**)`);
+var withWeb = (command) => command.replace(/--allowedTools "([^"]*)"/, '--allowedTools "$1${MSHR_WEB:+,WebSearch,WebFetch}"');
 function launchOf({ command }, away) {
   if (command === PRESET_RUNNERS.claude.command || command === CLAUDE_WITH_SKILLS) {
-    return { command: command.replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
+    return { command: withWeb(command).replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
   }
   if (command === PRESET_RUNNERS.codex.command) {
-    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ");
+    const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
     return { command: away ? safe.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
   }
   return { command, steps: false };

@@ -91,7 +91,7 @@ pub struct Desk {
     scene: Option<Scene>,
     bridge: Option<Bridge>,
     failure: Option<SharedString>,
-    note: Option<Replied>,
+    pub note: Option<Replied>,
     /// 따로 고친 것을 넣는 중이다. 그동안 단추에 적을 말(word!).
     pub applying: Option<&'static str>,
     /// 위쪽 단추에서 펼친 목록

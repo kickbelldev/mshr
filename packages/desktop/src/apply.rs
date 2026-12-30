@@ -1,12 +1,12 @@
 //! 사본(worktree)에서 고친 것을 내 폴더, 새 브랜치, 풀 리퀘스트에 넣는 단추. 어느 탭을 보든 위쪽의 같은 자리에 있다.
 
-use gpui::{Context, Div, SharedString, Stateful, deferred, div, prelude::*, px};
+use gpui::{Context, Div, PathPromptOptions, SharedString, Stateful, deferred, div, prelude::*, px};
 
 use crate::{
     app::Desk,
     open::Unfolded,
-    parts::{BRANCH, CHEVRON, FOLDER, PULL, button, icon, menu, menu_item, plain, primary},
-    scene::{Command, Pull, Request, TakeHow},
+    parts::{BOX, BRANCH, CHEVRON, FOLDER, PULL, button, icon, menu, menu_item, plain, primary},
+    scene::{Command, How, Pull, Replied, Request, TakeHow},
     theme::Theme,
 };
 
@@ -17,6 +17,9 @@ impl Desk {
         let push = |id: &'static str| if first { primary(id, true, theme) } else { button(id, theme) };
         if let Some(doing) = self.applying {
             return Some(div().flex_none().child(primary("apply", false, theme).child(crate::words::say(doing))));
+        }
+        if request.keep {
+            return self.save_buttons(first, theme, cx);
         }
         if request.waits {
             return Some(div().flex_none().child(button("propose", theme).child(say!("Make a pull request…")).on_click(cx.listener(|this, _, _, cx| this.propose(cx)))));
@@ -37,6 +40,59 @@ impl Desk {
                 .child(pull)
         });
         Some(div().relative().flex().flex_none().items_center().gap(px(2.)).child(apply).child(more).children(ways.map(deferred)))
+    }
+
+    /// 폴더 없이 맡긴 일의 결과를 꺼내는 단추. 꺼낼 것이 있을 때만 있다.
+    fn save_buttons(&self, first: bool, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let files = || self.changes.iter().flat_map(|changes| &changes.files).filter(|file| file.how != How::Deleted);
+        files().next()?;
+        let push = if first { primary("save", true, theme) } else { button("save", theme) };
+        let save = push.child(say!("Save…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(false, cx)));
+        // 중간 자료가 없으면 고를 것이 없다.
+        let several = files().any(|file| file.step);
+        let open = self.unfolded == Some(Unfolded::Apply);
+        let more = several.then(|| plain("more-ways", CHEVRON, theme).when(!open, |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold(Unfolded::Apply, cx)))));
+        let ways = (open && several).then(|| {
+            let way = |id: &'static str, path: &'static str, text: &'static str| menu_item(id, theme).child(icon(path, 15., 1.8, theme.ink)).child(text);
+            self.folding("ways", theme, cx)
+                .child(way("save-results", FOLDER, say!("Save the results…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(false, cx))))
+                .child(way("save-all", BOX, say!("Save with the working files…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(true, cx))))
+        });
+        Some(div().relative().flex().flex_none().items_center().gap(px(2.)).child(save).children(more).children(ways.map(deferred)))
+    }
+
+    /// 어디에 저장할지 묻고 저장한다.
+    fn choose_place(&mut self, all: bool, cx: &mut Context<Self>) {
+        self.unfolded = None;
+        let work = self.look.work.clone();
+        let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(say!("Save here").into()) });
+        cx.spawn(async move |this, cx| {
+            let to = match chosen.await {
+                Ok(Ok(Some(paths))) => Ok(paths.into_iter().next()),
+                Ok(Err(error)) => Err(error),
+                _ => return,
+            };
+            this.update(cx, |this, cx| {
+                let to = match to {
+                    Ok(Some(to)) => to,
+                    Ok(None) => return,
+                    Err(error) => {
+                        this.note = Some(Replied { key: "".into(), ok: false, closed: false, note: format!("{error:#}").into() });
+                        return cx.notify();
+                    }
+                };
+                // 고르는 사이에 다른 일을 열었으면 그 일의 결과를 저장하게 된다.
+                if this.look.work != work {
+                    return;
+                }
+                this.applying = Some(word!("Saving…"));
+                this.send(Command::Keep { to: to.to_string_lossy().into_owned(), all });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// 위쪽 단추 아래에 펼치는 목록. 밖을 누르면 접힌다.

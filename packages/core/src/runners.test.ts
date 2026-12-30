@@ -1,4 +1,5 @@
 import { currentPlan } from "./plan.js";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, fstatSync, mkdtempSync, readdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -587,5 +588,8 @@ it("opens a graph folder outside the repository to the built-in runners, and lea
   for (const away of [false, true]) expect(launch("codex", away).command).toMatch(/^codex exec -c allow_login_shell=false /);
   expect(PRESET_RUNNERS.codex!.command).not.toContain("allow_login_shell");
   expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
+  // 웹은 사용자가 허락한 일(MSHR_WEB)에서만 열린다.
+  const seen = (command: string, web: string) => execFileSync("sh", ["-c", `claude() { printf '%s\\n' "$@"; }; codex() { claude "$@"; }; ${command}`], { encoding: "utf8", env: { ...process.env, MSHR_WEB: web, MSHR_PROMPT_FILE: "/dev/null" } });
+  for (const [runner, open] of [["claude", ",WebSearch,WebFetch"], ["codex", "web_search=live"]] as const) expect([seen(launch(runner, true).command, "1").includes(open), seen(launch(runner, true).command, "").includes(open.slice(1))]).toEqual([true, false]);
   expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
 });

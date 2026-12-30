@@ -391,7 +391,23 @@
     "Nothing made yet": "Noch nichts erstellt",
     "See this in the results": "In den Ergebnissen ansehen",
     "This file is no longer there.": "Diese Datei gibt es nicht mehr.",
-    "This picture could not be shown here.": "Dieses Bild kann hier nicht angezeigt werden."
+    "This picture could not be shown here.": "Dieses Bild kann hier nicht angezeigt werden.",
+
+    "No folder": "Ohne Ordner",
+    "Choose where": "Ort wählen",
+    "For research, writing and making documents": "Für Recherche, Texte und Unterlagen",
+    "Choose the folders to work in": "Ordner für die Arbeit wählen",
+    "Let it look things up on the web": "Im Web nachsehen lassen",
+    "The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.": "Die App bewahrt die erstellten Dateien auf. Sieh sie dir am Ende an und sichere sie, wo du willst. Der Agent führt Befehle über msh ohne Rückfrage aus und arbeitet weiter, wenn du die App schließt.",
+    "Save…": "Sichern…",
+    "Save the results…": "Nur Ergebnisse sichern…",
+    "Save with the working files…": "Mit Arbeitsdateien sichern…",
+    "Save here": "Hier sichern",
+    "Saving…": "Wird gesichert…",
+    "Saved to {place}.": "Gesichert in {place}.",
+    "There is nothing to save yet.": "Es gibt noch nichts zu sichern.",
+    "This folder is no longer there.": "Diesen Ordner gibt es nicht mehr.",
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "Karte, Chat und erstellte Dateien verschwinden. Sichere zuerst, was du behalten willst. Das lässt sich nicht rückgängig machen."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} enthält Links oder ist zu groß, daher bewegt mshr den Ordner nicht. Bewege ihn selbst nach {home}",

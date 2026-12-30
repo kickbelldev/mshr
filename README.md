@@ -136,6 +136,7 @@ mshr also has a macOS app where you hand over work, watch it run and answer ques
 - **All your work in one list.** Work is grouped by project, and a project can hold several repositories. Anything that needs your answer moves to the top.
 - **See what each agent is doing.** Every running step shows its latest action on the map. Click a step for its full activity or log.
 - **Your folder stays as it is.** In a Git repository, the work happens in a separate copy (a worktree) by default, and goes into your folder when you apply it.
+- **Not only code.** Research or writing needs no folder: read the report, tables and pictures in the app, then save them where you want.
 - **Review the code before you apply it.** Compare before and after side by side, for all steps or just one, and click a line number to tell the agent what to change.
 
 <p align="center">

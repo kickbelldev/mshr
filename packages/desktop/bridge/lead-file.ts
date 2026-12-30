@@ -1,7 +1,7 @@
 /** 작업의 폴더에 있는 리드의 기록. 앱(requests.ts)과, 리드를 띄우는 프로그램(lead.ts)이 함께 읽고 쓴다. */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { replaceFile } from "@mshr/core";
+import { basename, dirname, join } from "node:path";
+import { physical, replaceFile } from "@mshr/core";
 import { isInside, placesOf, readWork, saveWork, workDir, type Work, type WorkTree } from "@mshr/project";
 import type { AgentName } from "./agents.js";
 import type { Trees } from "./folders.js";
@@ -24,12 +24,19 @@ export interface LeadFile {
   end?: Trees;
   /** 사용자가 이 일에 쓰라고 고른 스킬. 어느 작업에 줄지는 리드가 정한다. */
   skills?: string[];
+  /** 웹에서 찾아보아도 된다고 했다. */
+  web?: boolean;
   /** 새 스킬을 써 달라는 요청. 그래프를 만들지 않고 초안 하나를 쓴다. */
   makes?: "skill";
 }
 export type Record_ = Work & LeadFile;
 
 const fileOf = (id: string) => join(workDir(id), "lead.json");
+/** 폴더 없이 맡긴 일의 결과를 두는 곳. 작업의 폴더 안에 있어, 작업을 지우면 함께 사라진다. */
+const RESULTS = "results";
+export const resultsOf = (id: string): string => join(workDir(id), RESULTS);
+/** 폴더 없이 맡긴 일인가. */
+export const isLoose = ({ id, folders }: Pick<Work, "id" | "folders">): boolean => folders.length === 1 && basename(folders[0]!) === RESULTS && dirname(folders[0]!) === physical(workDir(id));
 /** 그 작업의 리드가 찍은 것 그대로인 파일. */
 export const eventsOf = (id: string): string => join(workDir(id), "lead.jsonl");
 
@@ -42,8 +49,8 @@ export function readLead(id: string, work = readWork(id)): Record_ | undefined {
 }
 
 /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
-export function saveLead({ id, agent, model, session, process, later, review, joined, base, end, skills, makes }: Record_): void {
-  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, review, joined, skills, makes, base, end } satisfies LeadFile, null, 1) + "\n");
+export function saveLead({ id, agent, model, session, process, later, review, joined, base, end, skills, web, makes }: Record_): void {
+  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, review, joined, skills, web, makes, base, end } satisfies LeadFile, null, 1) + "\n");
 }
 
 /** 그 사이 작업을 다른 프로젝트로 옮겼을 수 있어 다시 읽고 적는다. */

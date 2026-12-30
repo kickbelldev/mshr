@@ -26,7 +26,7 @@ interface Agent {
    * model: 사용자가 고른 모델. 없으면 에이전트의 설정을 따른다.
    * dirs: 시작하는 폴더 말고도 읽고 고칠 폴더 (지도의 기록이 있는 작업의 폴더, 함께 일할 다른 저장소).
    */
-  args(session: string, resume: boolean, dirs: string[], model?: string): string[];
+  args(session: string, resume: boolean, dirs: string[], model?: string, web?: boolean): string[];
   /** 지금 고를 수 있는 모델. 알 수 없으면 비어 있고, 그때는 고르지 않고 맡긴다. */
   models(env: NodeJS.ProcessEnv): Promise<Model[]>;
   read(event: Record<string, any>): Entry[];
@@ -45,8 +45,8 @@ export const AGENTS: Record<AgentName, Agent> = {
     // 서브에이전트가 한 말도 함께 찍는다 (activity.ts). 같은 일을 하는 옵션은 예전 버전이 모르는 옵션이라며 멈춘다.
     env: { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" },
     models: claudeModels,
-    args: (session, resume, dirs, model) => [
-      "-p", ...(model ? ["--model", model] : []), "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)",
+    args: (session, resume, dirs, model, web) => [
+      "-p", ...(model ? ["--model", model] : []), "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)", ...(web ? ["WebSearch", "WebFetch"] : []),
       resume ? "--resume" : "--session-id", session,
     ],
     read(event) {
@@ -75,7 +75,7 @@ export const AGENTS: Record<AgentName, Agent> = {
         return [];
       }
     },
-    args: (session, resume, dirs, model) => ["exec", "--json", ...(model ? ["-m", model] : []), "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
+    args: (session, resume, dirs, model, web) => ["exec", "--json", ...(model ? ["-m", model] : []), ...(web ? ["-c", `web_search="live"`] : []), "--skip-git-repo-check", "-c", "allow_login_shell=false", "--sandbox", "workspace-write", ...dirs.flatMap((dir) => ["--add-dir", dir]), ...(resume ? ["resume", session, "-"] : ["-"])],
     read(event) {
       if (event.type === "thread.started") return [{ kind: "session", id: event.thread_id }];
       if (event.type === "turn.completed") return [{ kind: "ended", ok: true }];

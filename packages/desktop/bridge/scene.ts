@@ -22,6 +22,7 @@ import { picksOf } from "../../ui/app/reply.js";
 import { sizeUnit, textWidth, type Cell } from "../../ui/app/size.js";
 import { tickLabel } from "../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "./blocks.js";
+import { isLoose } from "./lead-file.js";
 import type { Lead, Whereabouts } from "./requests.js";
 import { say } from "./words.js";
 import { pullsOf, waits } from "./pull-requests.js";
@@ -94,6 +95,8 @@ interface Request {
   report?: { text: Block[]; checks: { id: string; title: string }[] };
   /** 따로 고친 것을 사용자가 넣을 수 있다. clash: 사용자도 고쳐서 넣지 못한 파일을 알리는 말. */
   take?: { clash?: string; pull?: string };
+  /** 폴더 없이 맡긴 일이라, 결과를 사용자가 고른 곳에 저장한다. */
+  keep?: true;
   /** 만든 브랜치를 아직 올리지 않았다. */
   waits?: true;
   /** 올린 풀 리퀘스트 */
@@ -194,6 +197,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     ...(broken.length ? { broken: broken.map((n) => n.id) } : {}),
     ...(tasks && lead.said && lead.state === "done" && lead.run === "done" && !lead.halt ? { report: { text: blocksOf(lead.said), checks: nodes.filter((n) => n.kind === "run" && phaseIn(n) === "done").slice(-CHECKS_MAX).map((n) => ({ id: n.id, title: n.title ?? n.id })) } } : {}),
     ...(lead.ready && lead.where?.at === "copy" ? { take: { ...(lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {}), ...(pulls.length ? { pull: pulls.map(({ label }) => label).join(", ") } : {}) } } : {}),
+    ...(lead.ready && isLoose(lead) ? { keep: true } : {}),
     ...(lead.ready && lead.where?.at === "branch" && lead.trees?.some(waits) ? { waits: true } : {}),
     ...(pulls.length ? { pulls } : {}),
   };

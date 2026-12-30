@@ -9,6 +9,7 @@ import { base, oneLine, projectLabels, runName } from "../../ui/app/format.js";
 import type { Phase } from "../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../ui/app/runs.js";
 import type { MapTarget, RunItem } from "../../ui/src/contract.js";
+import { isLoose } from "./lead-file.js";
 import { placeOfWork, whereIs, type Lead } from "./requests.js";
 import { say } from "./words.js";
 
@@ -41,6 +42,8 @@ export interface Entry {
   own: boolean;
   /** 아직 사용자의 폴더에 넣지 않은 것이 있다. */
   unsaved: boolean;
+  /** 폴더 없이 맡긴 일이라, 지우면 만든 것도 사라진다. */
+  loose: boolean;
   /** 사용자를 불러야 하는 까닭. 새로 생기거나 바뀌면 알린다 (notices.ts). */
   call?: Call;
 }
@@ -119,6 +122,7 @@ export const runOf = (runs: RunItem[], at: Pick<Place, "cwd" | "graph">) => runs
  */
 export function homeOf(at: Place, works: Work[], projects: Project[]): Project | undefined {
   const work = workOf(works, at);
+  if (work && isLoose(work)) return projects.find((project) => project.id === work.project);
   return projects.find((project) => project.id === work?.project) ?? projectsOf(work?.folders[0] ?? at.cwd, projects)[0];
 }
 
@@ -164,13 +168,15 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
     const halt = lead && haltOf(lead, runOf(runs, place), draftOf?.(lead));
     const section = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
-    const home = projects.find((project) => project.id === work?.project) ?? byFolder.get(foldersOf(item)[0]!);
+    const loose = !!work && isLoose(work);
+    const home = projects.find((project) => project.id === work?.project) ?? (loose ? undefined : byFolder.get(foldersOf(item)[0]!));
     const waits = section === "Needs you";
     const folders = foldersOf(item);
-    const where = folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
+    // 앱이 만든 폴더의 이름은 사용자가 모른다.
+    const where = loose ? "" : folders.map((folder) => labels.get(folder) ?? base(folder)).join(", ");
     // 옮기기만 한 지도의 작업에는 맡긴 글이 없다.
     const title = oneLine((!item.past && work?.title) || item.title || titleOf(work?.text) || runName(item, item.cwd));
-    const spot = waits ? home?.name ?? where : !home || folders.length !== home.folders.length ? where : "";
+    const spot = waits ? home?.name ?? where : loose ? "" : !home || folders.length !== home.folders.length ? where : "";
     // 끝났어도 사용자가 넣어야 자기 폴더에서 볼 수 있다.
     const apart = item.state === "done" && lead && whereIs(lead)?.at === "copy";
     const entry: Entry = {
@@ -182,9 +188,9 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
       share: item.total ? item.done / item.total : undefined, when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
       // 리드가 죽었으면 맡아 둔 태스크도 함께 멈췄다.
       busy: !halt && (lead?.state === "working" || (lead?.state !== "stopped" && item.stages.flat().includes("working"))),
-      archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy",
+      archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy", loose,
     };
-    if (words.length && !words.every((word) => plainly([title, work?.text, entry.detail, ...folders].join("\n")).includes(word))) continue;
+    if (words.length && !words.every((word) => plainly([title, work?.text, entry.detail, ...(loose ? [] : folders)].join("\n")).includes(word))) continue;
     if (!entry.archived) entry.call = callOf(item, halt, entry, lead);
     if (waits && !entry.archived) you.push(entry);
     else homes.get(entry.project)!.push({ entry, ended: section !== "In progress" });

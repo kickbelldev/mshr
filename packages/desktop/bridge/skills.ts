@@ -50,7 +50,7 @@ export interface Gathering {
 }
 
 const MAX_TEXT = 40_000;
-const tilde = (text: string) => text.replaceAll(homedir(), "~");
+export const tilde = (text: string) => text.replaceAll(homedir(), "~");
 const many = (names: string[], max = 4) => (names.length > max ? say("{names} and {n} more", { names: names.slice(0, max).join(", "), n: names.length - max }) : names.join(", "));
 const files = (n: number) => n === 1 ? say("{n} file", { n }) : say("{n} files", { n });
 const both = (names: string[]) => names.join(say(" and "));

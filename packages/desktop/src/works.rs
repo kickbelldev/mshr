@@ -254,7 +254,9 @@ impl Desk {
             cx.notify();
         };
         let (gone, put) = (work.key.clone(), work.key.clone());
-        let warning = if work.unsaved {
+        let warning = if work.loose {
+            say!("The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.")
+        } else if work.unsaved {
             say!("The map, the chat and its copy of your code go away, with changes that are not in your folder yet. This cannot be undone.")
         } else {
             say!("The map and the chat go away. Your folder stays as it is. This cannot be undone.")

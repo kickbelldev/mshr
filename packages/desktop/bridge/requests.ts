@@ -16,7 +16,7 @@ import { physical, processStart, replaceFile } from "@mshr/core";
 import { amendWork, applyTrees, branchTrees, catchUp, findSkill, freshen, isInside, listWorks, makeTrees, newWorkId, placesOf, readWork, removeWork, saveWork, setupOf, stateHome, workDir, workGraph, tidyTrees, type Taken, type Work, type WorkTree } from "@mshr/project";
 import { AGENTS, type AgentName, type Entry, type Model } from "./agents.js";
 import { treesOf, type Trees } from "./folders.js";
-import { baseAfter, eventsOf, keepTrees, readLead, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
+import { baseAfter, eventsOf, isLoose, keepTrees, readLead, resultsOf, saveLead, type LeadFile, type Record_ } from "./lead-file.js";
 import { Lines } from "./lines.js";
 import { openersIn, openIn, type Opener } from "./openers.js";
 import { extend, propose, publish, type Proposal } from "./pull-requests.js";
@@ -91,7 +91,11 @@ ${text.trim()}
 Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
 - msh already points at this request's own graph. Do not pass -g or -C.
-${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language.`;
+${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+
+/** 폴더 없이 맡긴 일. */
+const LOOSE = `- The user gave no folder. You start in an empty folder that the app keeps for this request, and the user takes what they want from it. Put every file the user should get there, with names they will understand at a glance. Prefer Markdown for text, CSV for tables, PNG or SVG for pictures. Keep notes and other working files in a subfolder.
+`;
 
 /** 여러 저장소나 폴더에 걸친 일. */
 const spanning = ([first, ...rest]: string[]) => `- This work may span these folders:
@@ -344,18 +348,23 @@ export class Requests {
   }
 
   /** apart: 저장소마다 worktree를 만들어 거기서 고친다. */
-  async start({ project, folders, agent, model, text: asked, files, apart, review, skills = [], makes }: { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; makes?: "skill" }): Promise<Lead> {
+  async start({ project, folders, agent, model, text: asked, files, apart, review, skills = [], web, makes }: { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill" }): Promise<Lead> {
     const now = new Date();
-    const at = folders.map(physical);
-    const gone = skills.filter((name) => !findSkill(at[0]!, name, project));
-    if (gone.length) throw new Error(say("These skills are no longer here: {names}. Choose again.", { names: gone.join(", ") }));
     const id = newWorkId(now);
+    // 폴더 없이 맡겼으면 결과를 둘 곳을 작업의 폴더에 만든다.
+    if (!folders.length) mkdirSync(resultsOf(id), { recursive: true, mode: 0o700 });
+    const at = (folders.length ? folders : [resultsOf(id)]).map(physical);
+    const gone = skills.filter((name) => !findSkill(at[0]!, name, project));
+    if (gone.length) {
+      rmSync(workDir(id), { recursive: true, force: true });
+      throw new Error(say("These skills are no longer here: {names}. Choose again.", { names: gone.join(", ") }));
+    }
     const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
     const text = attach(id, asked, files);
     const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
     this.needSetup(work);
     const base = await treesOf(id, placesOf(work), await this.env, true);
-    const record: Record_ = { ...work, agent, model, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(makes ? { makes } : {}), base };
+    const record: Record_ = { ...work, agent, model, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(web ? { web } : {}), ...(makes ? { makes } : {}), base };
     await this.launch(record, begin(record), { said: text });
     return this.lead(record);
   }
@@ -578,13 +587,13 @@ export class Requests {
       // 그 사이 worktree가 바뀌었거나 사용자가 말을 더 했을 수 있다.
       record = readLead(record.id) ?? record;
       const { cwd, graph } = placeOfWork(record);
-      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)], record.model);
+      const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1)], record.model, record.web);
       const [program, given] = isPending(this.log(record).read().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {
         cwd,
         detached: true,
         stdio: ["pipe", log, log],
-        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", MSHR_LANGUAGE: locale ?? "en", ...AGENTS[record.agent].env },
+        env: { ...env, PATH: `${join(this.dir, "bin")}${delimiter}${env.PATH ?? ""}`, MSHR_GRAPH: graph, MSHR_STATE_DIR: stateHome(), MSHR_DESKTOP: "1", MSHR_WEB: record.web ? "1" : "", MSHR_LANGUAGE: locale ?? "en", ...AGENTS[record.agent].env },
       });
       await new Promise<void>((done, fail) => child.once("spawn", done).once("error", fail));
       child.on("error", () => {});
