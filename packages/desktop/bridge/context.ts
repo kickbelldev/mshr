@@ -9,9 +9,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { listed, readFileIn, runGit } from "@mshr/core";
-import { isShown, nameOf, openContext, placeIn, projectHere, isNote, linksIn, type Project, type Work } from "@mshr/project";
+import { isShown, nameOf, openContext, placeIn, projectFinder, isNote, linksIn, type Project, type Work } from "@mshr/project";
 import { at, keptTree } from "./folders.js";
-import { eventsOf, placeOfWork } from "./lead-file.js";
+import { eventsOf } from "./lead-file.js";
 import { say } from "./words.js";
 
 type Env = NodeJS.ProcessEnv;
@@ -29,11 +29,7 @@ export interface Span {
   shared?: true;
 }
 
-/** 작업에 정해 둔 프로젝트가 먼저이고, 없으면 일하는 폴더를 등록한 프로젝트다. 태스크가 받는 폴더(core의 upper.ts)와 같게 고른다. */
-export function projectOf(work: Work): Project | undefined {
-  const { cwd, graph } = placeOfWork(work);
-  return projectHere(cwd, graph);
-}
+export const projectOf = (work: Work): Project | undefined => projectFinder()(work);
 
 const historyOf = (dir: string) => join(dirname(dir), "history.git");
 const envOf = (dir: string, env: Env) => at(historyOf(dir), dir, env);

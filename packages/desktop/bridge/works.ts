@@ -3,7 +3,7 @@
  * 상태와 문구는 지도 화면의 작업 목록(packages/ui/app/runs.tsx)과 같다.
  * 여기서 더하는 것은 세 가지다: 어느 프로젝트의 일인지, 아직 계획이 없는 요청, 그리고 리드가 사용자를 기다리거나 멈춘 일.
  */
-import { projectsOf, type Project, type Work } from "@mshr/project";
+import { projectFinder, type Project, type Work } from "@mshr/project";
 import { paths as icons } from "../../ui/app/icons.js";
 import { base, oneLine, projectLabels, runName } from "../../ui/app/format.js";
 import type { Phase } from "../../ui/app/phase.js";
@@ -116,15 +116,8 @@ export const workOf = <W extends Work>(works: W[], at: Place): W | undefined => 
 export const leadOf = (leads: Lead[], at: Place) => at.plan ? undefined : workOf(leads, at);
 export const runOf = (runs: RunItem[], at: Pick<Place, "cwd" | "graph">) => runs.find((run) => run.cwd === at.cwd && run.graph === at.graph && !run.past);
 
-/**
- * 어느 프로젝트의 일인가. 작업에 적힌 프로젝트가 먼저다. 터미널에서 만든 지도처럼 적힌 것이 없거나 그 프로젝트가 지워졌으면
- * 일하는 폴더를 등록한 프로젝트로 보고, 그런 프로젝트도 없으면 어디에도 속하지 않는다.
- */
-export function homeOf(at: Place, works: Work[], projects: Project[]): Project | undefined {
-  const work = workOf(works, at);
-  if (work && isLoose(work)) return projects.find((project) => project.id === work.project);
-  return projects.find((project) => project.id === work?.project) ?? projectsOf(work?.folders[0] ?? at.cwd, projects)[0];
-}
+/** 어느 프로젝트의 일인가 (@mshr/project의 projectFinder). */
+export const homeOf = (at: Place, works: Work[], projects: Project[]): Project | undefined => projectFinder(projects)(workOf(works, at) ?? at.cwd);
 
 /** 프로젝트마다 늘 보이는 끝난 일의 수. 나머지는 펼쳐야 보인다. */
 const ENDED_SHOWN = 5;
@@ -152,8 +145,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
   const foldersOf = (item: RunItem) => workOf(works, item)?.folders ?? [item.cwd];
   const paths = [...new Set([...items.flatMap(foldersOf), ...works.flatMap((work) => work.folders)])];
   const labels = new Map(projectLabels(paths).map((label, i) => [paths[i]!, label]));
-  // 같은 폴더의 지도가 여럿이어도 폴더는 한 번만 찾는다.
-  const byFolder = new Map([...new Set(items.map((item) => foldersOf(item)[0]!))].map((folder) => [folder, projectsOf(folder, projects)[0]]));
+  const homeFor = projectFinder(projects);
 
   const words = plainly(find).split(/\s+/).filter(Boolean);
   const you: Entry[] = [];
@@ -169,7 +161,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
     const section = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
     const loose = !!work && isLoose(work);
-    const home = projects.find((project) => project.id === work?.project) ?? (loose ? undefined : byFolder.get(foldersOf(item)[0]!));
+    const home = homeFor(work ?? item.cwd);
     const waits = section === "Needs you";
     const folders = foldersOf(item);
     // 앱이 만든 폴더의 이름은 사용자가 모른다.

@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listProjects, projectOfGraph, projectsOf, removeProject, saveProject, setupOf } from "./projects.js";
-import { amendWork, newWorkId, saveWork, workGraph } from "./works.js";
+import { physical } from "@mshr/core";
+import { listProjects, projectFinder, projectHere, projectOfGraph, projectsOf, removeProject, saveProject, setupOf } from "./projects.js";
+import { amendWork, isLoose, newWorkId, placeOfWork, readWork, resultsOf, saveWork, workDir, workGraph } from "./works.js";
 
 let dir: string;
 const folder = (path: string) => (mkdirSync(join(dir, path), { recursive: true }), join(dir, path));
@@ -102,4 +103,34 @@ it("knows the project a graph was put in, for works of the app and for maps left
   expect(projectOfGraph(folder("web"), "docs")).toBeUndefined();
   amendWork(mine.id, { project: "b" });
   expect(of(workGraph(mine.id))).toBe("b");
+});
+
+it("gives the screen, the agents and msh the same project for a work, wherever it runs", () => {
+  const id = (project?: { id: string }) => project?.id;
+  const [repo, linked] = [folder("repo"), join(dir, "linked")];
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, stdio: "ignore" });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "a");
+  git("worktree", "add", "-q", "--detach", linked);
+  // 사용자는 연결된 worktree를 등록했고, 앱은 그 저장소에 worktree를 하나 더 두고 고친다.
+  const mine = saveProject({ name: "linked", folders: [linked] })!;
+  const work = saveWork({ id: newWorkId(), folders: [physical(linked)], text: "", at: 1 });
+  const path = join(workDir(work.id), "trees", "linked");
+  git("worktree", "add", "-q", "--detach", path);
+  saveWork({ ...work, trees: [{ repo: physical(linked), path, synced: "" }] });
+  const here = placeOfWork(readWork(work.id)!);
+  expect(here.cwd).toBe(path);
+  expect([id(projectFinder()(readWork(work.id)!)), id(projectHere(here.cwd, here.graph))]).toEqual([mine.id, mine.id]);
+
+  // 앱이 만든 폴더는, 그것을 품은 폴더를 등록했어도 사용자가 맡긴 폴더가 아니다.
+  const all = saveProject({ name: "home", folders: [dir] })!;
+  const next = newWorkId();
+  mkdirSync(resultsOf(next), { recursive: true });
+  const loose = saveWork({ id: next, folders: [physical(resultsOf(next))], text: "", at: 2 });
+  expect([isLoose(loose), projectHere(loose.folders[0]!, workGraph(next))]).toEqual([true, undefined]);
+  amendWork(next, { project: all.id });
+  expect(id(projectHere(loose.folders[0]!, workGraph(next)))).toBe(all.id);
+  // 적힌 프로젝트가 지워졌으면 맡긴 폴더로 찾는다.
+  amendWork(work.id, { project: "gone" });
+  expect(id(projectHere(here.cwd, here.graph))).toBe(mine.id);
 });

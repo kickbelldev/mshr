@@ -1,11 +1,13 @@
 /** 작업의 폴더에 있는 리드의 기록. 앱(requests.ts)과, 리드를 띄우는 프로그램(lead.ts)이 함께 읽고 쓴다. */
 import { readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { physical, replaceFile } from "@mshr/core";
-import { isInside, placesOf, readWork, saveWork, workDir, workGraph, type Work, type WorkTree } from "@mshr/project";
+import { join } from "node:path";
+import { replaceFile } from "@mshr/core";
+import { isInside, placesOf, readWork, saveWork, workDir, type Work, type WorkTree } from "@mshr/project";
 import type { AgentName } from "./agents.js";
 import type { Span } from "./context.js";
 import type { Trees } from "./folders.js";
+
+export { isLoose, placeOfWork, resultsOf } from "@mshr/project";
 
 export interface LeadFile {
   agent: AgentName;
@@ -35,13 +37,6 @@ export interface LeadFile {
 export type Record_ = Work & LeadFile;
 
 const fileOf = (id: string) => join(workDir(id), "lead.json");
-/** 폴더 없이 맡긴 일의 결과를 두는 곳. 작업의 폴더 안에 있어, 작업을 지우면 함께 사라진다. */
-const RESULTS = "results";
-export const resultsOf = (id: string): string => join(workDir(id), RESULTS);
-/** 폴더 없이 맡긴 일인가. */
-export const isLoose = ({ id, folders }: Pick<Work, "id" | "folders">): boolean => folders.length === 1 && basename(folders[0]!) === RESULTS && dirname(folders[0]!) === physical(workDir(id));
-/** 작업의 지도가 있는 자리. */
-export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work.graph ? { cwd: work.graph.root, graph: work.graph.name } : { cwd: placesOf(work)[0]!, graph: workGraph(work.id) });
 /** 그 작업의 리드가 찍은 것 그대로인 파일. */
 export const eventsOf = (id: string): string => join(workDir(id), "lead.jsonl");
 
