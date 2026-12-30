@@ -5,13 +5,14 @@ use gpui::{Context, Div, PathPromptOptions, SharedString, Stateful, deferred, di
 use crate::{
     app::Desk,
     open::Unfolded,
-    parts::{BOX, BRANCH, CHEVRON, FOLDER, PULL, button, icon, menu, menu_item, plain, primary},
+    parts::{BOX, BRANCH, CHEVRON, FOLDER, PROJECT, PULL, button, icon, menu, menu_item, menu_rule, plain, primary},
     scene::{Command, How, Pull, Replied, Request, TakeHow},
     theme::Theme,
 };
 
 impl Desk {
-    pub fn apply_buttons(&self, request: &Request, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    /// home: 이 일이 속한 프로젝트의 id. 그리는 동안에는 self.scene이 비어 있어 받아 쓴다.
+    pub fn apply_buttons(&self, request: &Request, home: Option<&SharedString>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         // 멈춘 일은 이어서 하는 것이 먼저다.
         let first = request.action.is_none();
         let push = |id: &'static str| if first { primary(id, true, theme) } else { button(id, theme) };
@@ -19,7 +20,7 @@ impl Desk {
             return Some(div().flex_none().child(primary("apply", false, theme).child(crate::words::say(doing))));
         }
         if request.keep {
-            return self.save_buttons(first, theme, cx);
+            return self.save_buttons(first, home, theme, cx);
         }
         if request.waits {
             return Some(div().flex_none().child(button("propose", theme).child(say!("Make a pull request…")).on_click(cx.listener(|this, _, _, cx| this.propose(cx)))));
@@ -43,20 +44,32 @@ impl Desk {
     }
 
     /// 폴더 없이 맡긴 일의 결과를 꺼내는 단추. 꺼낼 것이 있을 때만 있다.
-    fn save_buttons(&self, first: bool, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    fn save_buttons(&self, first: bool, home: Option<&SharedString>, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let files = || self.changes.iter().flat_map(|changes| &changes.files).filter(|file| file.how != How::Deleted);
         files().next()?;
         let push = if first { primary("save", true, theme) } else { button("save", theme) };
         let save = push.child(say!("Save…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(false, cx)));
-        // 중간 자료가 없으면 고를 것이 없다.
-        let several = files().any(|file| file.step);
+        let steps = files().any(|file| file.step);
+        // 프로젝트의 일이면 그 프로젝트에만 넣는다.
+        let projects = self.works.projects.iter().filter(|project| home.is_none_or(|home| project.id == *home)).map(|project| (project.id.clone(), project.name.clone())).collect::<Vec<_>>();
+        let several = steps || !projects.is_empty();
         let open = self.unfolded == Some(Unfolded::Apply);
         let more = several.then(|| plain("more-ways", CHEVRON, theme).when(!open, |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold(Unfolded::Apply, cx)))));
         let ways = (open && several).then(|| {
             let way = |id: &'static str, path: &'static str, text: &'static str| menu_item(id, theme).child(icon(path, 15., 1.8, theme.ink)).child(text);
             self.folding("ways", theme, cx)
                 .child(way("save-results", FOLDER, say!("Save the results…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(false, cx))))
-                .child(way("save-all", BOX, say!("Save with the working files…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(true, cx))))
+                .when(steps, |this| this.child(way("save-all", BOX, say!("Save with the working files…")).on_click(cx.listener(|this, _, _, cx| this.choose_place(true, cx)))))
+                .when(!projects.is_empty(), |this| {
+                    this.child(menu_rule(theme)).child(div().id("into").max_h(px(260.)).overflow_y_scroll().children(projects.into_iter().map(|(id, name)| {
+                        menu_item(SharedString::from(format!("into/{id}")), theme).child(icon(PROJECT, 15., 1.8, theme.ink)).child(div().min_w_0().truncate().child(say!("Add to {project}", project = name))).on_click(cx.listener(move |this, _, _, cx| {
+                            this.unfolded = None;
+                            this.applying = Some(word!("Saving…"));
+                            this.send(Command::Share { project: id.clone(), all: false });
+                            cx.notify();
+                        }))
+                    })))
+                })
         });
         Some(div().relative().flex().flex_none().items_center().gap(px(2.)).child(save).children(more).children(ways.map(deferred)))
     }

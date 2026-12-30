@@ -3,7 +3,7 @@
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, relative, rems, svg,
+    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
 };
 
 use crate::{
@@ -59,6 +59,11 @@ pub const PULL: &str = "M6 8.500v7M6 8.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0
 pub const OUT: &str = "M10 5H5v14h14v-5M13.500 4.500h6v6M19 5l-8.500 8.500";
 pub const PROMPT: &str = "m6 8 4 4-4 4M12.500 16.500h6";
 pub const CLIP: &str = "m19.5 11.5-7.600 7.600a4.700 4.700 0 0 1-6.650-6.650l7.800-7.800a3.150 3.150 0 0 1 4.450 4.450l-7.700 7.700a1.550 1.550 0 0 1-2.200-2.200l7-7";
+pub const NEW_FILE: &str = "M13.500 3.500H6.500v17h11v-13zM13.500 3.500v4h4M12 11v6M9 14h6";
+pub const LINK: &str = "M10 13.500a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10.500a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1";
+pub const SLIDERS: &str = "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4";
+pub const UNDO: &str = "M9 14 4.500 9.500 9 5M5 9.500h9a5 5 0 0 1 0 10h-3";
+pub const REDO: &str = "m15 14 4.500-4.500L15 5M19 9.500h-9a5 5 0 0 0 0 10h3";
 pub const FILE: &str = "M6.500 3.500h7l4 4v13h-11zM13.500 3.500v4h4";
 pub const TRASH: &str = "M5 7h14M9.500 7V4h5v3M7 7l1 13h8l1-13";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";
@@ -334,16 +339,31 @@ pub fn blocks(id: impl Into<SharedString>, blocks: &[Block], theme: &Theme) -> D
     column
 }
 
-/// 표. 칸의 폭은 글의 길이를 따라 나누고, 긴 글은 다음 줄로 넘긴다. size: 글자 크기의 배수.
+/// 표의 자리마다 [날짜나 버전 같은 낱말이 끊기지 않는 폭, 거기에 더하면 줄도 넘어가지 않을 폭]. 주소처럼 긴 낱말은 끊는다.
+fn columns(rows: &[Vec<Vec<Run>>]) -> Vec<[f32; 2]> {
+    // 글꼴을 재지 않고 넉넉히 어림한다.
+    let wide = |text: &str| text.chars().map(|c| if c as u32 >= 0x1100 { 13. } else if c.is_uppercase() || "mw@%".contains(c) { 10.5 } else { 7.8 }).sum::<f32>();
+    let widest = |texts: &mut dyn Iterator<Item = &str>| texts.map(wide).fold(0., f32::max);
+    let each = |column: usize| {
+        let texts: Vec<String> = rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.iter().map(|run| &*run.text).collect()).collect();
+        let word = widest(&mut texts.iter().flat_map(|text| text.split_whitespace())).clamp(20., 100.);
+        let line = widest(&mut texts.iter().flat_map(|text| text.lines())).clamp(word, 250.);
+        [word + 24., line - word]
+    };
+    (0..rows.iter().map(Vec::len).max().unwrap_or(0)).map(each).collect()
+}
+
+/// 표. 자리마다 낱말이 들어갈 폭을 먼저 주고 남는 폭은 글이 긴 자리에 더 준다. 그만한 폭도 없으면 함께 좁힌다. size: 글자 크기의 배수.
 pub fn table(id: &str, rows: &[Vec<Vec<Run>>], size: f32, theme: &Theme) -> Div {
-    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let long = |column: usize| rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.iter().map(|run| cells(&run.text)).sum::<usize>()).max().unwrap_or(0).clamp(5, 32) as f32;
-    let widths = (0..columns).map(long).collect::<Vec<_>>();
-    let all = widths.iter().sum::<f32>().max(1.);
+    let widths = columns(rows);
     let line = |(at, row): (usize, &Vec<Vec<Run>>)| {
-        let cell = |(column, width): (usize, &f32)| {
+        let cell = |(column, [word, more]): (usize, &[f32; 2])| {
             let text = row.get(column).map(|cell| rich(format!("{id}/{at}/{column}").into(), cell, theme).line(0));
-            div().flex_none().w(relative(width / all)).px(u(12. * size)).py(u(6. * size)).when(column == 0, |this| this.font_weight(FontWeight::MEDIUM)).children(text)
+            let mut cell = div().debug_selector(|| format!("{id}/{at}/{column}")).flex_basis(u(word * size)).min_w_0().px(u(12. * size)).py(u(6. * size)).when(column == 0, |this| this.font_weight(FontWeight::MEDIUM)).children(text);
+            // 줄마다 따로 나누지만 값이 같아 자리가 맞는다. 모두 짧으면 고루 넓힌다.
+            cell.style().flex_grow = Some(more + 1.);
+            cell.style().flex_shrink = Some(1.);
+            cell
         };
         div().flex().when(at > 0, |this| this.border_t_1().border_color(theme.line)).when(at == 0, |this| this.bg(theme.tint(0.03, theme.panel)).text_color(theme.muted).font_weight(FontWeight::MEDIUM)).children(widths.iter().enumerate().map(cell))
     };
@@ -369,7 +389,8 @@ pub fn runs(id: SharedString, block: &Block, theme: &Theme) -> Text {
     }
 }
 
-fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
+/// 서식만 입힌 한 줄의 글.
+pub fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
     let mut text = String::new();
     let mut highlights = vec![];
     let mut links = vec![];
@@ -388,9 +409,71 @@ fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
             style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.muted.into()), wavy: false });
             links.push((range.clone(), link.clone()));
         }
+        if let Some(note) = &run.note {
+            style.color = Some(if run.missing { theme.faint } else { theme.work }.into());
+            if run.missing {
+                style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.line_strong.into()), wavy: false });
+            }
+            links.push((range.clone(), pick::note_link(note, run.missing)));
+        }
         if style != HighlightStyle::default() && !range.is_empty() {
             highlights.push((range, style));
         }
     }
     pick::text(id, text).highlights(highlights).links(links)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(rows: &[&[&str]]) -> Vec<Vec<Vec<Run>>> {
+        rows.iter().map(|row| row.iter().map(|text| vec![Run { text: text.to_string().into(), bold: false, code: false, link: None }]).collect()).collect()
+    }
+
+    struct Sheet(f32, Vec<Vec<Vec<Run>>>);
+
+    impl gpui::Render for Sheet {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div().flex().flex_col().w(px(self.0)).child(table("t", &self.1, 1., &Theme::of(gpui::WindowAppearance::Light)))
+        }
+    }
+
+    /// 이 폭에 그린 표에서 줄마다의 칸.
+    fn drawn(cx: &mut gpui::TestAppContext, width: f32, words: &[&[&str]]) -> Vec<Vec<gpui::Bounds<gpui::Pixels>>> {
+        let sheet = Sheet(width, rows(words));
+        let (_, cx) = cx.add_window_view(|_, _| sheet);
+        let cell = |cx: &mut gpui::VisualTestContext, at: usize, column: usize| cx.debug_bounds(format!("t/{at}/{column}").leak()).unwrap();
+        (0..words.len()).map(|at| (0..words[at].len()).map(|column| cell(cx, at, column)).collect()).collect()
+    }
+
+    #[gpui::test]
+    fn keeps_short_words_whole_and_never_cuts_a_table(cx: &mut gpui::TestAppContext) {
+        cx.update(pick::init);
+        const URL: &str = "https://nodejs.org/en/blog/release/v26.15.1";
+        const LONG: &str = "가장 최근에 나온 안정 버전이고 내년 봄까지 고쳐 준다";
+        let four: &[&[&str]] = &[&["항목", "버전", "출시일", "주소"], &["Node.js 최신 LTS (Lithium)", "26.15.1", "2026-12-17", URL]];
+        let five: &[&[&str]] = &[&["이름", "버전", "출시일", "종료일", "주소"], &[LONG, "26.15.1", "2026-12-17", "2027-04-30", URL]];
+        let names: &[&[&str]] = &[&["이름", "앞", "뒤"], &["macOS", LONG, LONG]];
+        let flags: &[&[&str]] = &[&["a", "b"], &["1", "2"]];
+        // 글, 보고 칸, 옆 판, 질문 카드의 폭. whole: 끊기지 않아야 하는 [자리, 폭]. 폭은 macOS에서 잰 글자의 폭이다.
+        let cases: [(&[&[&str]], &[f32], &[(usize, f32)]); 4] = [
+            (four, &[705., 550., 396.], &[(1, 47.), (2, 73.)]),
+            (five, &[705., 550.], &[(1, 47.), (2, 73.), (3, 73.)]),
+            (names, &[705., 550., 396., 290.], &[(0, 44.)]),
+            (flags, &[705., 290.], &[]),
+        ];
+        for (words, widths, whole) in cases {
+            for width in widths.iter().chain(&[290., 200.]) {
+                let cells = drawn(cx, *width, words);
+                for row in &cells {
+                    assert!((row.last().unwrap().right() - px(width - 1.)).abs() < px(1.), "{width}: {row:?}");
+                    assert!(row.iter().zip(&cells[0]).all(|(a, b)| a.left() == b.left() && a.size.width == b.size.width), "{width}: {row:?}");
+                }
+                for (column, text) in whole.iter().filter(|_| widths.contains(width)) {
+                    assert!(cells[1][*column].size.width >= px(text + 24.), "{width}: {column} {:?}", cells[1]);
+                }
+            }
+        }
+    }
 }

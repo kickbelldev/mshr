@@ -16,6 +16,7 @@ import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type StrayWorker, type Upstream } from "./state.js";
 import { planOps } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
+import { upper } from "./upper.js";
 import { handOutSkills, taskSkills, type TaskSkill } from "./skills.js";
 import type { Store } from "./store.js";
 import type { NodeSpec, NodeStatus } from "./types.js";
@@ -55,6 +56,8 @@ export interface AgentTask {
   cwd?: string;
   /** 이 노드에게 준 스킬. */
   skills?: TaskSkill[];
+  /** 다른 일과 함께 쓰는 폴더 (upper.ts). */
+  shared?: string;
 }
 
 export interface ClaimOptions {
@@ -149,6 +152,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
   if (!node || node.agent === undefined) return null;
   const messages = briefing(state, id);
   const earlierWorker = state.strayWorkers.get(id);
+  const shared = store && upper.shared(store)?.dir;
   const skills = store ? taskSkills(store, skillsAt(store, id, node, state.nodes.get(id)?.key)) : [];
   {
     return {
@@ -164,6 +168,7 @@ export function describeTask(state: GraphState, id: string, store?: Store): Agen
       ...(node.model ? { model: node.model } : {}),
       ...(node.cwd ? { cwd: node.cwd } : {}),
       ...(skills.length ? { skills } : {}),
+      ...(shared ? { shared } : {}),
       ...(earlierWorker ? { earlierWorker } : {}),
       upstream: upstreamOf(state, id, store && ((dep) => store.outputLog(dep))),
     };

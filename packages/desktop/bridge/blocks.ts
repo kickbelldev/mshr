@@ -2,7 +2,19 @@
 import type { Token, Tokens } from "marked";
 import { childrenOf, parseMarkdown } from "../../ui/src/markdown.js";
 
-export interface Run { text: string; bold?: boolean; code?: boolean; link?: string }
+/** note: 컨텍스트의 이 파일로 이어진다. missing: 아직 없는 노트의 이름이다. */
+export interface Run { text: string; bold?: boolean; code?: boolean; link?: string; note?: string; missing?: true }
+/** 노트의 링크가 잠시 갖는 주소 (project-page.ts의 linked). */
+const NOTE = /^mshr-note:(\??)(.*)$/;
+function leadsTo(href: string): Partial<Run> {
+  const [, missing, path] = NOTE.exec(href) ?? [];
+  if (path === undefined) return { link: href };
+  try {
+    return { note: decodeURIComponent(path), ...(missing ? { missing: true } : {}) };
+  } catch {
+    return {};
+  }
+}
 /** 그림 파일과 그 크기. file: 앱이 읽을 절대 경로. */
 export interface Picture { file: string; width: number; height: number }
 /** depth: 목록에서 들어간 만큼, 제목이면 그 단계(1부터). rows: 표의 줄마다의 칸. 첫 줄은 제목이다. */
@@ -16,7 +28,11 @@ function runsOf(tokens: Token[], style: Omit<Run, "text"> = {}): Run[] {
       case "br": return [{ ...style, text: "\n" }];
       case "strong": return runsOf(childrenOf(t), { ...style, bold: true });
       case "codespan": return [{ ...style, code: true, text: (t as Tokens.Codespan).text }];
-      case "link": return runsOf(childrenOf(t), { ...style, link: (t as Tokens.Link).href });
+      case "link": {
+        const to = leadsTo((t as Tokens.Link).href);
+        const inner = runsOf(childrenOf(t), { ...style, ...to });
+        return to.note === undefined ? inner : [{ ...style, ...to, text: inner.map(({ text }) => text).join("") }];
+      }
       case "image": return [{ ...style, text: `[${(t as Tokens.Image).text || (t as Tokens.Image).href}]` }];
       case "checkbox": return [];
     }

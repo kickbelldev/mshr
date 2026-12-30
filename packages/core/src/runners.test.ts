@@ -595,3 +595,13 @@ it("opens a graph folder outside the repository to the built-in runners, and lea
   for (const [runner, open] of [["claude", ",WebSearch,WebFetch"], ["codex", "web_search=live"]] as const) expect([seen(launch(runner, true).command, "1").includes(open), seen(launch(runner, true).command, "").includes(open.slice(1))]).toEqual([true, false]);
   expect(launchOf({ command: "my-claude" }, true)).toEqual({ command: "my-claude", steps: false });
 });
+
+it("opens the folder the project shares, without changing what the cache key is made from", () => {
+  const graph = { version: 1 as const, nodes: {} };
+  const launch = (runner: string, away: boolean, skills?: string[]) => launchOf(resolveNodeRunner(graph, { agent: "x", runner, ...(skills ? { skills } : {}) })!, away, true).command;
+  expect(launch("claude", false)).toMatch(/^claude --add-dir "\$MSHR_SHARED_DIR" -p .*Bash\(msh context:\*\)/);
+  expect(launch("claude", true, ["review"])).toMatch(/^claude --add-dir "\$MSHR_DIR" "\$MSHR_SHARED_DIR" -p .*Bash\(msh context:\*\),Read\(\/\$MSHR_SKILLS_DIR/);
+  expect(launch("codex", true)).toContain('--add-dir "$MSHR_SHARED_DIR" --add-dir "$MSHR_DIR"');
+  expect(launch("codex", false)).toContain('--add-dir "$MSHR_SHARED_DIR" --add-dir "$MSHR_ROOT/.mshr"');
+  expect(PRESET_RUNNERS.claude!.command + PRESET_RUNNERS.codex!.command).not.toContain("SHARED");
+});

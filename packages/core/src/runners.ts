@@ -43,14 +43,18 @@ export interface Launch { command: string; steps: boolean }
  * - codex는 로그인 셸을 쓰지 않게 한다. 로그인 셸은 PATH의 순서를 바꿔, 지금 도는 msh 대신 사용자가 전에 깐 msh가 잡힌다.
  * - away: 그래프의 기록이 저장소 밖에 있다 (앱에서 맡긴 작업). 그 폴더를 열어 줘야 앞 작업의 결과를 읽고 제 결과를 쓴다.
  *   앱은 Git 저장소가 아닌 폴더에서도 일을 맡긴다. codex는 그런 곳에서 멈추므로, 앱이 리드를 띄울 때처럼 그 확인을 끈다.
+ * - shared: 다른 일과 함께 쓰는 폴더가 있다 (upper.ts). 그 폴더를 열어 주고, 거기 있는 노트를 다루는 msh context도 허락한다.
  */
-export function launchOf({ command }: Pick<ResolvedRunner, "command">, away: boolean): Launch {
+export function launchOf({ command }: Pick<ResolvedRunner, "command">, away: boolean, shared = false): Launch {
   if (command === PRESET_RUNNERS.claude!.command || command === CLAUDE_WITH_SKILLS) {
-    return { command: withWeb(command).replace("claude -p --output-format json", `claude${away ? ' --add-dir "$MSHR_DIR"' : ""} -p --output-format stream-json --verbose`), steps: true };
+    const dirs = [...(away ? ['"$MSHR_DIR"'] : []), ...(shared ? ['"$MSHR_SHARED_DIR"'] : [])].join(" ");
+    const allowed = shared ? command.replace(TALK_RULES, `${TALK_RULES},Bash(msh context:*)`) : command;
+    return { command: withWeb(allowed).replace("claude -p --output-format json", `claude${dirs && ` --add-dir ${dirs}`} -p --output-format stream-json --verbose`), steps: true };
   }
   if (command === PRESET_RUNNERS.codex!.command) {
     const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
-    return { command: away ? safe.replace("--sandbox", "--skip-git-repo-check --sandbox").replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : safe, steps: false };
+    const opened = shared ? safe.replace("--add-dir ", '--add-dir "$MSHR_SHARED_DIR" --add-dir ') : safe;
+    return { command: away ? opened.replace("--sandbox", "--skip-git-repo-check --sandbox").replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : opened, steps: false };
   }
   return { command, steps: false };
 }
@@ -148,6 +152,8 @@ export interface PromptInput {
   result?: { describe: string; path: string };
   /** 이 노드에게 준 스킬 (skills.ts). */
   skills?: TaskSkill[];
+  /** 다른 일과 함께 쓰는 폴더를 알리는 말 (upper.ts). */
+  shared?: string[];
   /** 역할 노트 (역할 이름 → 내용). */
   roleNotes?: Record<string, string>;
   /** 에이전트가 일하는 디렉터리 (절대 경로). 파일 도구가 절대 경로를 요구하는 러너가 있어 알려 준다. */
@@ -197,6 +203,7 @@ export function buildPrompt(input: PromptInput): string {
   if (input.note) lines.push("", "## Feedback on a previous attempt", input.note);
   if (input.messages?.length) lines.push("", "## Messages about this step", ...input.messages.flatMap((m, i) => (i ? ["", m] : [m])));
   if (input.skills?.length) lines.push("", "## Skills for this step", ...skillLines(input.skills));
+  if (input.shared) lines.push("", "## What this project shares", ...input.shared);
   for (const [role, text] of Object.entries(input.roleNotes ?? {})) {
     if (text) lines.push("", `## Shared notes for the ${role} role (conventions and decisions; follow them)`, text);
   }

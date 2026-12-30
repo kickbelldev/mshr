@@ -9,8 +9,8 @@ import { base, oneLine, projectLabels, runName } from "../../ui/app/format.js";
 import type { Phase } from "../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../ui/app/runs.js";
 import type { MapTarget, RunItem } from "../../ui/src/contract.js";
-import { isLoose } from "./lead-file.js";
-import { placeOfWork, whereIs, type Lead } from "./requests.js";
+import { isLoose, placeOfWork } from "./lead-file.js";
+import { whereIs, type Lead } from "./requests.js";
 import { say } from "./words.js";
 
 /** 보고 있는 일: 어느 프로젝트의 어느 그래프, 지난 실행이면 그 계획까지. */

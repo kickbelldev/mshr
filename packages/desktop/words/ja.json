@@ -6,16 +6,12 @@
     "Say what to change.": "何を変えるか書いてください。",
     "Go to the question": "質問へ移動",
     "Stop the lead agent": "リードエージェントを停止",
-
     "Applying…": "反映中…",
     "Apply to my folder": "自分のフォルダに反映",
     "Let the lead combine them": "リードに統合してもらう",
-
     "could not start Node.js": "Node.js を起動できませんでした",
     "Node.js 24 or newer was not found. Install it, or set MSHR_NODE to its path.": "Node.js 24 以降が見つかりません。インストールするか、MSHR_NODE にパスを設定してください。",
-
     "Between agents": "エージェント同士のやり取り",
-
     "{at} of {n} changes": "変更 {at} / {n}",
     "{n} change": "変更 {n} か所",
     "{n} changes": "変更 {n} か所",
@@ -27,7 +23,6 @@
     "also changed by {names}": "ほかに変更したタスク: {names}",
     "Previous change (Shift F7)": "前の変更 (Shift F7)",
     "Next change (F7)": "次の変更 (F7)",
-
     "Describe the work. Say what it should do and how you will know it is done.": "作業内容を書いてください。何ができればよいか、完了をどう確かめるかも書きます。",
     "Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.": "どんな作業のためのスキルか、エージェントが何を間違えやすいかを書いてください。例: リリースノートの書き方。",
     "This project has no folder to work in. Add one to it first.": "このプロジェクトには作業するフォルダがありません。先に追加してください。",
@@ -75,12 +70,10 @@
     "New project…": "新規プロジェクト…",
     "The lead agent gives each one only to the steps it helps.": "リードエージェントが、役に立つタスクにだけ渡します。",
     "See all skills…": "すべてのスキルを見る…",
-
     "Reading the file…": "ファイルを読み込み中…",
     "{n} unchanged lines": "変更のない {n} 行",
     "was {name}": "旧名: {name}",
     "Show in the folder": "フォルダで表示",
-
     "Ask for a change, or add something": "変更や追加したいことを書いてください",
     "Read the whole chat": "チャット全体を読む",
     "Take over": "引き継ぐ",
@@ -97,7 +90,6 @@
     "Say what to change in the plan": "計画で変えたいことを書いてください",
     "Talk about the whole work instead": "作業全体について話す",
     "Sent when this turn ends": "今の番が終わると送信されます",
-
     "Quit mshr": "mshr を終了",
     "File": "ファイル",
     "New Request": "新規作業",
@@ -125,15 +117,12 @@
     "Zoom": "拡大/縮小",
     "Help": "ヘルプ",
     "Third-Party Notices": "サードパーティのライセンス",
-
     "What should change here?": "ここをどう変えますか?",
     "{n} note": "メモ {n} 件",
     "{n} notes": "メモ {n} 件",
     "Remove the notes": "メモをすべて削除",
     "Remove this note": "このメモを削除",
-
     "Name": "名前",
-    "Add a repository or folder first.": "先にリポジトリかフォルダを追加してください。",
     "Add": "追加",
     "Work starts here": "ここから作業を始めます",
     "Take this folder out": "このフォルダを外す",
@@ -149,12 +138,9 @@
     "Only the project goes away. Its folders and work stay.": "なくなるのはプロジェクトだけです。フォルダと作業は残ります。",
     "The project goes away, and agents can no longer use its skill. Its folders and work stay.": "プロジェクトがなくなり、そのスキルをエージェントが使えなくなります。フォルダと作業は残ります。",
     "The project goes away, and agents can no longer use its {n} skills. Its folders and work stay.": "プロジェクトがなくなり、そのスキル {n} 件をエージェントが使えなくなります。フォルダと作業は残ります。",
-    "Edit project": "プロジェクトを編集",
     "Leave it empty to call it {name}.": "空欄にすると {name} という名前になります。",
     "Repositories and folders": "リポジトリとフォルダ",
-    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "1 つの作業でこれらすべてを変更できます。準備コマンドは、そのフォルダーのコピーを新しく作るたびに、エージェントが始める前に実行されます。",
     "Setup command, such as pnpm install": "準備コマンド (例: pnpm install)",
-
     "Find a skill": "スキルを探す",
     "Use when writing release notes for this app": "このアプリのリリースノートを書くときに使う",
     "What an agent should do, and what it would otherwise get wrong": "エージェントがすべきことと、教えないと間違えること",
@@ -180,9 +166,7 @@
     "Gather {n} skill": "スキル {n} 件をまとめる",
     "Gather {n} skills": "スキル {n} 件をまとめる",
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "まだ何も移動していません。削除はしません。置き換えられるコピーはバックアップフォルダに移します。",
-
     "No plan yet": "まだ計画がありません",
-
     "Copy the log": "ログをコピー",
     "You asked the lead about this.": "リードに伝えました。",
     "Ask the lead to fix it": "リードに直してもらう",
@@ -190,7 +174,6 @@
     "{n} file": "ファイル {n} 件",
     "{n} files": "ファイル {n} 件",
     "Changed files": "変更されたファイル",
-
     "New": "新規作業",
     "{n} to read": "未読 {n} 件",
     "New request in this project": "このプロジェクトで新規作業",
@@ -213,7 +196,6 @@
     "Moved to {project}. It works in {folders}, not in the project yet.": "{project} に移動しました。作業中のフォルダ {folders} はまだプロジェクトにありません。",
     "Add to {project}": "{project} に追加",
     "Not now": "今はしない",
-
     "This file could not be read.": "このファイルは読み込めませんでした。",
     "This is not a text file, so its changes cannot be shown.": "テキストファイルではないため、変更を表示できません。",
     "This file is very long. Only the beginning is shown.": "とても長いファイルのため、先頭だけを表示しています。",
@@ -221,7 +203,6 @@
     "Only the file's permissions changed.": "ファイルの権限だけが変わりました。",
     "The file is empty.": "空のファイルです。",
     "(before the change)": "(変更前)",
-
     "msh mcp stopped (exit {code})": "msh mcp が停止しました (終了コード {code})",
     "msh did not answer": "msh から応答がありません",
     "The lead will get this when its turn ends.": "リードの今の番が終わると届きます。",
@@ -237,13 +218,11 @@
     "The task {task} failed. Find out why, fix it, then run it again.": "タスク {task} が失敗しました。原因を調べて直し、もう一度実行してください。",
     "Run the task {task} again as it is.": "タスク {task} をそのままもう一度実行してください。",
     "Nothing was sent: this was already answered.": "送信しませんでした。すでに回答済みです。",
-
     "These skills are no longer here: {names}. Choose again.": "なくなったスキルがあります: {names}。選び直してください。",
     "Everything is already in your folder.": "すでにすべて自分のフォルダに入っています。",
     "The agents are working on this again. Try once they are done.": "エージェントがまた作業しています。終わってからもう一度お試しください。",
     "{folder} is no longer a Git repository.": "{folder} はもう Git リポジトリではありません。",
     "Could not start {agent}: {why}": "{agent} を開始できませんでした: {why}",
-
     "needs you": "対応が必要",
     "Running outside this app: {tasks}": "このアプリの外で実行中: {tasks}",
     "Terminal": "ターミナル",
@@ -291,7 +270,6 @@
     "Before this": "前のタスク",
     "After this": "次のタスク",
     "Added by edit {n}": "{n} 回目の編集で追加",
-
     "{names} and {n} more": "{names} ほか {n} 件",
     " and ": "、",
     "({n} more characters are not shown here)": "(ほかに {n} 文字がここには表示されていません)",
@@ -326,7 +304,6 @@
     "What was replaced is in {folder}": "置き換えられたものは {folder} にあります",
     "That place is no longer there. Choose again.": "その場所はもうありません。選び直してください。",
     "Read it first.": "先に読んでください。",
-
     "Output": "出力",
     "This agent only reports when it finishes.": "このエージェントは終わったときだけ報告します。",
     "Nothing printed yet.": "まだ出力はありません。",
@@ -362,7 +339,6 @@
     "Used": "使用",
     "Could not use": "使用失敗",
     "{verb} {what}": "{verb}: {what}",
-
     "Look over the plan, then start it": "計画を確認して開始してください",
     "Read the new skill, then save it": "新しいスキルを読んで保存してください",
     "The lead agent stopped before finishing": "リードエージェントが途中で停止しました",
@@ -374,7 +350,6 @@
     "Done, not in your folder yet": "完了、まだ自分のフォルダにありません",
     "No project": "プロジェクトなし",
     "Recent": "最近",
-
     "Results": "結果",
     "Newly made": "新規作成",
     "Changed": "変更",
@@ -394,7 +369,6 @@
     "See this in the results": "結果で見る",
     "This file is no longer there.": "このファイルはもうありません。",
     "This picture could not be shown here.": "この画像はここに表示できません。",
-
     "No folder": "フォルダなし",
     "Choose where": "場所を選ぶ",
     "For research, writing and making documents": "調査、文章作成、資料作りに",
@@ -409,7 +383,46 @@
     "Saved to {place}.": "{place} に保存しました。",
     "There is nothing to save yet.": "まだ保存するものがありません。",
     "This folder is no longer there.": "このフォルダはもうありません。",
-    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "マップ、会話、作ったファイルがなくなります。残したいものは先に保存してください。元に戻せません。"
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "マップ、会話、作ったファイルがなくなります。残したいものは先に保存してください。元に戻せません。",
+    "Look through this project and write AGENTS.md in its shared folder: what the project is, what every agent must keep to, and where to look things up. Keep it short, and leave out what you are not sure of.": "このプロジェクトを調べて、共有フォルダに AGENTS.md を書いてください。何をするプロジェクトか、すべてのエージェントが守ること、調べものをする場所を書いてください。短くまとめ、確かでないことは書かないでください。",
+    "Save or cancel what you wrote here first.": "先にここで書いた内容を保存するかキャンセルしてください。",
+    "What should agents know next time? Type [[ to link to another file.": "次にエージェントが知っておくべきことを書いてください。[[ と入力すると別のファイルにリンクできます。",
+    "No folders": "フォルダなし",
+    "1 folder": "フォルダ 1 個",
+    "{n} folders": "フォルダ {n} 個",
+    "1 piece of work": "作業 1 件",
+    "{n} pieces of work": "作業 {n} 件",
+    "Project settings": "プロジェクト設定",
+    "New work": "新しい作業",
+    "Context": "コンテキスト",
+    "Search in the files": "ファイル内を検索",
+    "New note": "新しいノート",
+    "No matching files": "一致するファイルはありません",
+    "Delete the file “{name}”?": "ファイル「{name}」を削除しますか？",
+    "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "エージェントはこのファイルを見つけられなくなり、ここへのリンクも切れます。元に戻せません。",
+    "Every agent reads this when it starts": "すべてのエージェントが開始時に読みます",
+    "Changed in {work}, {when}": "「{work}」で変更、{when}",
+    "Changed {when}": "{when}に変更",
+    "The link in 1 file changes to the new name too": "1 個のファイルにあるリンクも新しい名前に変わります",
+    "The links in {n} files change to the new name too": "{n} 個のファイルにあるリンクも新しい名前に変わります",
+    "New note “{name}”": "新しいノート「{name}」",
+    "1 file links here": "1 個のファイルがここにリンク",
+    "{n} files link here": "{n} 個のファイルがここにリンク",
+    "Ask for a draft": "下書きを頼む",
+    "Write down what this project is and what every agent must keep to.": "何をするプロジェクトか、すべてのエージェントが守ることを書いておきましょう。",
+    "Drop files here for the agents to read": "エージェントに読ませたいファイルはここにドロップしてください",
+    "Put this change back": "この変更を戻す",
+    "Undo this change": "この変更を取り消す",
+    "Changed in the context": "コンテキストで変わったファイル",
+    "Give it a name, or add a folder.": "名前を付けるか、フォルダを追加してください。",
+    "One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new copy of its folder, before the agent starts.": "1 つの作業でこれらすべてを変更できます。調査や文章の作成なら空のままでかまいません。準備コマンドは、そのフォルダーのコピーを新しく作るたびに、エージェントが始める前に実行されます。",
+    "{name} changed again after this work, so it was left as it is.": "{name} はこの作業のあとにまた変わったため、そのままにしました。",
+    "Added to {project}.": "{project} に追加しました。",
+    "A name cannot start with a dot or have any of these: {signs}": "名前をドットで始めることはできません。次の文字も使えません: {signs}",
+    "Give the note a name first.": "先にノートに名前を付けてください。",
+    "There is already a file named {name}.": "{name} という名前のファイルはすでにあります。",
+    "This file is no longer there. Copy what you need, then cancel.": "このファイルはもうありません。必要な内容をコピーしてからキャンセルしてください。",
+    "An agent changed this while you were editing. Save again to replace what it wrote, or cancel to read it first.": "編集中にエージェントがこのファイルを変更しました。もう一度保存すると、その内容を置き換えます。先に読むにはキャンセルしてください。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} はリンクを含むか大きすぎるため、mshr は移動しません。自分で {home} に移動してください",

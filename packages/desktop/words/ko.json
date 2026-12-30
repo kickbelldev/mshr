@@ -6,16 +6,12 @@
     "Say what to change.": "무엇을 바꿀지 쓰세요.",
     "Go to the question": "질문으로 가기",
     "Stop the lead agent": "리드 에이전트 멈추기",
-
     "Applying…": "넣는 중…",
     "Apply to my folder": "내 폴더에 넣기",
     "Let the lead combine them": "리드에게 합치게 하기",
-
     "could not start Node.js": "Node.js를 시작하지 못했어요",
     "Node.js 24 or newer was not found. Install it, or set MSHR_NODE to its path.": "Node.js 24 이상을 찾지 못했어요. 설치하거나 MSHR_NODE에 경로를 적으세요.",
-
     "Between agents": "에이전트끼리 나눈 말",
-
     "{at} of {n} changes": "바뀐 곳 {n}개 중 {at}번째",
     "{n} change": "바뀐 곳 {n}개",
     "{n} changes": "바뀐 곳 {n}개",
@@ -27,7 +23,6 @@
     "also changed by {names}": "함께 고친 태스크: {names}",
     "Previous change (Shift F7)": "이전 바뀐 곳 (Shift F7)",
     "Next change (F7)": "다음 바뀐 곳 (F7)",
-
     "Describe the work. Say what it should do and how you will know it is done.": "맡길 일을 쓰세요. 무엇이 되어야 하고, 다 됐는지 어떻게 알 수 있는지 적으면 좋아요.",
     "Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.": "어떤 일에 쓸 스킬인지, 에이전트가 자주 틀리는 것이 무엇인지 쓰세요. 예: 우리가 릴리스 노트를 쓰는 방법.",
     "This project has no folder to work in. Add one to it first.": "이 프로젝트에는 일할 폴더가 없어요. 폴더를 먼저 추가하세요.",
@@ -75,12 +70,10 @@
     "New project…": "새 프로젝트…",
     "The lead agent gives each one only to the steps it helps.": "리드 에이전트가 도움이 되는 태스크에만 나눠 줘요.",
     "See all skills…": "모든 스킬 보기…",
-
     "Reading the file…": "파일을 읽는 중…",
     "{n} unchanged lines": "그대로인 {n}줄",
     "was {name}": "이전 이름: {name}",
     "Show in the folder": "폴더에서 보기",
-
     "Ask for a change, or add something": "바꿀 것이나 더할 것을 쓰세요",
     "Read the whole chat": "대화 전체 보기",
     "Take over": "가져오기",
@@ -97,7 +90,6 @@
     "Say what to change in the plan": "계획에서 바꿀 것을 쓰세요",
     "Talk about the whole work instead": "작업 전체에 대해 말하기",
     "Sent when this turn ends": "이번 차례가 끝나면 보내요",
-
     "Quit mshr": "mshr 종료",
     "File": "파일",
     "New Request": "새 작업",
@@ -125,15 +117,12 @@
     "Zoom": "확대/축소",
     "Help": "도움말",
     "Third-Party Notices": "오픈소스 라이선스 고지",
-
     "What should change here?": "여기를 어떻게 바꿀까요?",
     "{n} note": "메모 {n}개",
     "{n} notes": "메모 {n}개",
     "Remove the notes": "메모 모두 지우기",
     "Remove this note": "이 메모 지우기",
-
     "Name": "이름",
-    "Add a repository or folder first.": "저장소나 폴더를 먼저 추가하세요.",
     "Add": "추가",
     "Work starts here": "여기서 시작해요",
     "Take this folder out": "이 폴더 빼기",
@@ -149,12 +138,9 @@
     "Only the project goes away. Its folders and work stay.": "프로젝트만 없어져요. 폴더와 작업은 그대로 남아요.",
     "The project goes away, and agents can no longer use its skill. Its folders and work stay.": "프로젝트가 없어지고, 여기에 둔 스킬을 에이전트가 더 쓸 수 없어요. 폴더와 작업은 그대로 남아요.",
     "The project goes away, and agents can no longer use its {n} skills. Its folders and work stay.": "프로젝트가 없어지고, 여기에 둔 스킬 {n}개를 에이전트가 더 쓸 수 없어요. 폴더와 작업은 그대로 남아요.",
-    "Edit project": "프로젝트 고치기",
     "Leave it empty to call it {name}.": "비워 두면 이렇게 불러요: {name}",
     "Repositories and folders": "저장소와 폴더",
-    "One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.": "작업 하나가 이 폴더들을 모두 고칠 수 있어요. 준비 명령은 그 폴더의 사본을 새로 만들 때마다 에이전트보다 먼저 실행돼요.",
     "Setup command, such as pnpm install": "준비 명령 (예: pnpm install)",
-
     "Find a skill": "스킬 찾기",
     "Use when writing release notes for this app": "이 앱의 릴리스 노트를 쓸 때 사용",
     "What an agent should do, and what it would otherwise get wrong": "에이전트가 할 일과, 알려 주지 않으면 틀릴 것",
@@ -180,9 +166,7 @@
     "Gather {n} skill": "스킬 {n}개 모으기",
     "Gather {n} skills": "스킬 {n}개 모으기",
     "Nothing has moved yet. Nothing is deleted: copies that are replaced go to a backup folder.": "아직 아무것도 옮기지 않았어요. 지우는 것은 없고, 밀려난 사본은 백업 폴더로 가요.",
-
     "No plan yet": "아직 계획이 없어요",
-
     "Copy the log": "로그 복사",
     "You asked the lead about this.": "리드에게 말했어요.",
     "Ask the lead to fix it": "리드에게 고치게 하기",
@@ -190,7 +174,6 @@
     "{n} file": "파일 {n}개",
     "{n} files": "파일 {n}개",
     "Changed files": "바뀐 파일",
-
     "New": "새 작업",
     "{n} to read": "읽을 것 {n}개",
     "New request in this project": "이 프로젝트에서 새 작업",
@@ -213,7 +196,6 @@
     "Moved to {project}. It works in {folders}, not in the project yet.": "옮긴 프로젝트: {project}. 이 작업이 쓰는 폴더가 아직 프로젝트에 없어요: {folders}",
     "Add to {project}": "{project}에 추가",
     "Not now": "나중에",
-
     "This file could not be read.": "이 파일은 읽지 못했어요.",
     "This is not a text file, so its changes cannot be shown.": "글로 된 파일이 아니라 바뀐 내용을 보여 줄 수 없어요.",
     "This file is very long. Only the beginning is shown.": "아주 긴 파일이라 앞부분만 보여요.",
@@ -221,7 +203,6 @@
     "Only the file's permissions changed.": "파일 권한만 바뀌었어요.",
     "The file is empty.": "빈 파일이에요.",
     "(before the change)": "(바뀌기 전)",
-
     "msh mcp stopped (exit {code})": "msh mcp가 멈춤, 종료 코드 {code}",
     "msh did not answer": "msh가 대답하지 않음",
     "The lead will get this when its turn ends.": "리드의 이번 차례가 끝나면 전해져요.",
@@ -237,13 +218,11 @@
     "The task {task} failed. Find out why, fix it, then run it again.": "태스크 {task} 실패. 까닭을 찾아 고친 뒤 다시 실행해 줘.",
     "Run the task {task} again as it is.": "태스크 {task} 그대로 다시 실행해 줘.",
     "Nothing was sent: this was already answered.": "보내지 않았어요. 이미 답한 질문이에요.",
-
     "These skills are no longer here: {names}. Choose again.": "없어진 스킬이 있어요: {names}. 다시 고르세요.",
     "Everything is already in your folder.": "이미 내 폴더에 모두 있어요.",
     "The agents are working on this again. Try once they are done.": "에이전트가 다시 일하는 중이에요. 끝나면 다시 해 보세요.",
     "{folder} is no longer a Git repository.": "더는 Git 저장소가 아니에요: {folder}",
     "Could not start {agent}: {why}": "시작하지 못했어요 ({agent}): {why}",
-
     "needs you": "답 필요",
     "Running outside this app: {tasks}": "이 앱 밖에서 실행 중: {tasks}",
     "Terminal": "터미널",
@@ -291,7 +270,6 @@
     "Before this": "앞 태스크",
     "After this": "뒤 태스크",
     "Added by edit {n}": "{n}번째 수정에서 추가됨",
-
     "{names} and {n} more": "{names} 외 {n}개",
     " and ": ", ",
     "({n} more characters are not shown here)": "(여기에 보이지 않는 글자가 {n}자 더 있어요)",
@@ -326,7 +304,6 @@
     "What was replaced is in {folder}": "밀려난 것은 여기 있어요: {folder}",
     "That place is no longer there. Choose again.": "그 자리가 없어졌어요. 다시 고르세요.",
     "Read it first.": "먼저 읽어 보세요.",
-
     "Output": "출력",
     "This agent only reports when it finishes.": "이 에이전트는 끝날 때만 결과를 알려요.",
     "Nothing printed yet.": "아직 출력이 없어요.",
@@ -362,7 +339,6 @@
     "Used": "사용함",
     "Could not use": "사용하지 못함",
     "{verb} {what}": "{verb}: {what}",
-
     "Look over the plan, then start it": "계획을 살펴보고 시작하세요",
     "Read the new skill, then save it": "새 스킬을 읽고 저장하세요",
     "The lead agent stopped before finishing": "리드 에이전트가 끝내기 전에 멈췄어요",
@@ -374,7 +350,6 @@
     "Done, not in your folder yet": "완료, 아직 내 폴더에 없음",
     "No project": "프로젝트 없음",
     "Recent": "최근 작업",
-
     "Results": "결과",
     "Newly made": "새로 만듦",
     "Changed": "고침",
@@ -394,7 +369,6 @@
     "See this in the results": "결과에서 보기",
     "This file is no longer there.": "이 파일은 이제 없어요.",
     "This picture could not be shown here.": "여기에 보일 수 없는 그림이에요.",
-
     "No folder": "폴더 없이",
     "Choose where": "어디서 할까요",
     "For research, writing and making documents": "조사, 글쓰기, 자료 만들기에 좋아요",
@@ -409,7 +383,46 @@
     "Saved to {place}.": "‘{place}’에 저장했어요.",
     "There is nothing to save yet.": "아직 저장할 것이 없어요.",
     "This folder is no longer there.": "이 폴더는 이제 없어요.",
-    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "지도와 대화, 만든 파일이 모두 사라져요. 남길 것은 먼저 저장하세요. 되돌릴 수 없어요."
+    "The map, the chat and the files it made go away. Save the ones you want to keep first. This cannot be undone.": "지도와 대화, 만든 파일이 모두 사라져요. 남길 것은 먼저 저장하세요. 되돌릴 수 없어요.",
+    "Look through this project and write AGENTS.md in its shared folder: what the project is, what every agent must keep to, and where to look things up. Keep it short, and leave out what you are not sure of.": "이 프로젝트를 살펴보고 함께 쓰는 폴더에 AGENTS.md를 써 줘. 무엇을 하는 프로젝트인지, 모든 에이전트가 지킬 것은 무엇인지, 무엇을 어디서 찾아보면 되는지 적어 줘. 짧게 쓰고, 확실하지 않은 것은 빼 줘.",
+    "Save or cancel what you wrote here first.": "여기 쓴 글을 먼저 저장하거나 취소하세요.",
+    "What should agents know next time? Type [[ to link to another file.": "다음에 에이전트가 알아야 할 것을 적어 두세요. [[를 쓰면 다른 파일로 이을 수 있어요.",
+    "No folders": "폴더 없음",
+    "1 folder": "폴더 1개",
+    "{n} folders": "폴더 {n}개",
+    "1 piece of work": "작업 1개",
+    "{n} pieces of work": "작업 {n}개",
+    "Project settings": "프로젝트 설정",
+    "New work": "새 작업",
+    "Context": "컨텍스트",
+    "Search in the files": "파일에서 찾기",
+    "New note": "새 노트",
+    "No matching files": "맞는 파일이 없어요",
+    "Delete the file “{name}”?": "‘{name}’ 파일을 지울까요?",
+    "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "에이전트가 더는 이 파일을 찾지 못하고, 이 파일로 가는 링크도 끊겨요. 되돌릴 수 없어요.",
+    "Every agent reads this when it starts": "모든 에이전트가 시작할 때 읽어요",
+    "Changed in {work}, {when}": "{work}에서 {when} 고침",
+    "Changed {when}": "{when} 고침",
+    "The link in 1 file changes to the new name too": "이 노트로 이어진 파일 1개의 링크도 새 이름으로 바뀌어요",
+    "The links in {n} files change to the new name too": "이 노트로 이어진 파일 {n}개의 링크도 새 이름으로 바뀌어요",
+    "New note “{name}”": "새 노트 ‘{name}’",
+    "1 file links here": "여기로 이어진 파일 1개",
+    "{n} files link here": "여기로 이어진 파일 {n}개",
+    "Ask for a draft": "초안 써 달라고 하기",
+    "Write down what this project is and what every agent must keep to.": "무엇을 하는 프로젝트인지, 꼭 지킬 것은 무엇인지 적어 두세요.",
+    "Drop files here for the agents to read": "에이전트가 볼 파일은 이 창에 끌어다 놓으세요",
+    "Put this change back": "다시 바꾸기",
+    "Undo this change": "되돌리기",
+    "Changed in the context": "컨텍스트에서 바뀐 파일",
+    "Give it a name, or add a folder.": "이름을 쓰거나 폴더를 추가하세요.",
+    "One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new copy of its folder, before the agent starts.": "작업 하나가 이 폴더들을 모두 고칠 수 있어요. 조사나 글쓰기라면 비워 두어도 돼요. 준비 명령은 그 폴더의 사본을 새로 만들 때마다 에이전트보다 먼저 실행돼요.",
+    "{name} changed again after this work, so it was left as it is.": "이 작업 뒤에 또 바뀐 파일이라 그대로 두었어요: {name}",
+    "Added to {project}.": "프로젝트에 넣었어요: {project}",
+    "A name cannot start with a dot or have any of these: {signs}": "이름은 점으로 시작할 수 없고, 다음 글자를 쓸 수 없어요: {signs}",
+    "Give the note a name first.": "노트의 이름을 먼저 쓰세요.",
+    "There is already a file named {name}.": "같은 이름의 파일이 이미 있어요: {name}",
+    "This file is no longer there. Copy what you need, then cancel.": "이 파일은 이제 없어요. 필요한 글을 복사한 뒤 취소하세요.",
+    "An agent changed this while you were editing. Save again to replace what it wrote, or cancel to read it first.": "고치는 동안 에이전트가 이 파일을 바꿨어요. 다시 저장하면 에이전트가 쓴 글을 덮어써요. 먼저 읽어 보려면 취소하세요."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "링크가 들었거나 너무 커서 mshr가 옮기지 않는 폴더예요: {dir}. 직접 옮기세요: {home}",

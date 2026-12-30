@@ -58,7 +58,7 @@ impl Desk {
             .hover(move |style| style.bg(hover))
             .child(icon(PLUS, 14., 2., theme.faint))
             .child(say!("New project"))
-            .on_click(cx.listener(|this, _, window, cx| this.new_project(vec![], Next::Compose, window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.new_project(vec![], Next::Open, window, cx)));
         let top = titlebar::grip(div().flex().flex_none().items_center().justify_end().gap(px(4.)).h(px(TOP)).px(px(10.)), cx);
         div()
             .flex()
@@ -130,24 +130,30 @@ impl Desk {
     fn group(&self, group: &Group, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let title = div().min_w_0().truncate().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(group.title.clone());
         let project = works.projects.iter().find(|project| group.kind == GroupKind::Project && project.id == group.id).cloned();
-        let head = div().flex().items_center().gap(px(6.)).h(px(28.)).pl(px(10.)).pr(px(4.)).text_color(theme.faint);
+        let head = div().flex().items_center().gap(px(6.)).h(px(30.)).pl(px(10.)).pr(px(4.)).text_color(theme.faint);
         let head = match project {
             Some(project) => {
                 let id = project.id.clone();
-                head.child(
-                    div().id(SharedString::from(format!("name/{id}"))).flex().min_w_0().cursor_pointer().hover(|style| style.underline()).child(title).tooltip(|_, cx| Hint::view(say!("Edit project"), cx)).on_click(
-                        cx.listener(move |this, _, window, cx| this.edit_project(&project, window, cx)),
-                    ),
-                )
-                .child(div().flex_1())
+                let here = self.binder.at(&id) && self.on_binder();
+                let (hover, open) = (mix(theme.ink, 0.04, theme.side), id.clone());
+                head.id(SharedString::from(format!("name/{id}")))
+                .rounded(px(9.))
+                .cursor_pointer()
+                .map(|this| if here { this.bg(theme.tint(0.075, theme.side)).text_color(theme.ink) } else { this.hover(move |style| style.bg(hover)) })
+                .on_click(cx.listener(move |this, _, window, cx| this.open_binder(open.clone(), None, window, cx)))
+                .child(title.flex_1())
                 .child(
                     sign(SharedString::from(format!("give/{id}")), PLUS, 15., theme.faint, theme)
                         .size(px(24.))
                         .tooltip(|_, cx| Hint::view(say!("New request in this project"), cx))
-                        .on_click(cx.listener(move |this, _, window, cx| this.compose_in(id.clone(), window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.compose_in(id.clone(), window, cx);
+                        })),
                 )
+                .into_any_element()
             }
-            None => head.child(title),
+            None => head.child(title).into_any_element(),
         };
         let more = (group.more > 0 || group.wide).then(|| {
             let id = group.id.clone();

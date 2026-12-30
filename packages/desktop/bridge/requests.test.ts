@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
-import { amendWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/project";
-import { isLoose } from "./lead-file.js";
-import { placeOfWork, Requests, whereIs, type Lead } from "./requests.js";
+import { amendWork, openContext, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/project";
+import { isLoose, placeOfWork } from "./lead-file.js";
+import { Requests, whereIs, type Lead } from "./requests.js";
 
 /** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
 const AGENT = `#!${process.execPath}
@@ -64,6 +64,32 @@ const start = async () => {
 };
 
 describe("Requests", () => {
+  it("opens the project's context folder to the lead, says how to use it once, and keeps what changed in it", async () => {
+    const project = saveProject({ name: "쇼핑몰", folders: [cwd] })!;
+    const dir = openContext(project);
+    writeFileSync(join(dir, "AGENTS.md"), "존댓말로 쓴다.");
+    const { id } = await requests.start({ project: project.id, folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘" });
+    await begun(1);
+    const { argv, prompt } = turn(1);
+    expect(argv.slice(argv.indexOf("--add-dir"), argv.indexOf("--output-format"))).toEqual(["--add-dir", workDir(id), dir]);
+    expect(prompt).toContain(dir);
+    expect(prompt).toContain("존댓말로 쓴다.");
+    writeFileSync(join(dir, "memory/쿠폰.md"), "하나만 쓴다.");
+    finish(1);
+    await settled("done");
+    await requests.settle(id);
+    const { context } = lead();
+    expect(context).toMatchObject({ project: project.id, dir, end: expect.any(String) });
+    expect(context!.end).not.toBe(context!.base);
+    await requests.say(id, "하나 더");
+    await begun(2);
+    expect(turn(2).prompt).not.toContain(dir);
+    expect(turn(2).argv).toContain(dir);
+    expect(lead().context).toMatchObject({ base: context!.base });
+    expect(lead().context!.end).toBeUndefined();
+    finish(2);
+  });
+
   it("runs the request as its own lead on its own graph, and reports how it ended", async () => {
     const id = await start();
     expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working", talk: [{ mine: true, text: "쿠폰을 붙여 줘" }] });

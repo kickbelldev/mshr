@@ -37,6 +37,11 @@ export class Records {
     return all;
   }
 
+  /** 이 일의 에이전트가 고친 모든 파일. 리드가 태스크 밖에서 고친 것까지. */
+  all(nodes: MapNode[], viewed: Viewed): ReadonlySet<string> {
+    return new Set([...[...this.wrote(nodes, viewed).values()].flatMap((paths) => [...paths]), ...(viewed.lead ? this.lead(viewed.lead, viewed.folders).own() : [])]);
+  }
+
   private run(id: string, attempt: string, store: Store, folders: Folders) {
     const path = store.stepsPath(id);
     if (!existsSync(path)) return undefined;

@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { readFileIn } from "@mshr/core";
-import { blocksOf, picturesIn, type Block, type Picture } from "./blocks.js";
+import { blocksOf, picturesIn, plain, type Block, type Picture } from "./blocks.js";
 import type { Changes, Compared, Shown, Source } from "./changes.js";
 import { endOf, kindOf, type Kind } from "./kinds.js";
 import { sizeOf } from "./pictures.js";
@@ -105,7 +105,9 @@ const shelf = new Shelf();
 
 /** 지운 파일은 지우기 전의 것을 본다. */
 const treeOf = ({ base, now, file }: Source) => (file.how === "deleted" ? base : now);
-const read = (source: Source, path = source.file.path) => readFileIn(source.top, `${treeOf(source)}:${path}`, source.env);
+const spotOf = (source: Source): Spot => ({ path: source.file.path, read: (path) => readFileIn(source.top, `${treeOf(source)}:${path}`, source.env) });
+/** 파일 하나를 읽을 자리. path: 거기서의 경로. 글에 넣은 그림도 거기서 읽는다. */
+export interface Spot { path: string; read: (path: string) => Promise<Buffer> }
 
 /** 한글 윈도의 표 프로그램은 UTF-8이 아닌 글자로 저장한다. */
 function textOf(data: Buffer): string {
@@ -116,24 +118,24 @@ function textOf(data: Buffer): string {
   }
 }
 
-async function pictureOf(source: Source, path = source.file.path): Promise<Picture | undefined> {
-  const data = await read(source, path).catch(() => undefined);
+export async function pictureOf({ path: own, read }: Spot, path = own): Promise<Picture | undefined> {
+  const data = await read(path).catch(() => undefined);
   const size = data && sizeOf(data);
   return size && { file: shelf.put(data, endOf(path)), width: size[0], height: size[1] };
 }
 
 /** 글에 적힌 그림 가운데 함께 있는 것만. 웹의 그림은 받아 오지 않는다. */
-async function picturesFor(text: string, source: Source): Promise<Map<string, Picture>> {
+async function picturesFor(text: string, spot: Spot): Promise<Map<string, Picture>> {
   const found = await Promise.all(picturesIn(text).map(async (href) => {
     if (/^[a-z][a-z\d+.-]*:|^\/|^#/i.test(href)) return [];
     let path: string;
     try {
-      path = posix.normalize(posix.join(posix.dirname(source.file.path), decodeURIComponent(href)));
+      path = posix.normalize(posix.join(posix.dirname(spot.path), decodeURIComponent(href)));
     } catch {
       return [];
     }
     if (path.startsWith("../") || kindOf(path, false) !== "image") return [];
-    const picture = await pictureOf(source, path);
+    const picture = await pictureOf(spot, path);
     return picture ? [[href, picture] as const] : [];
   }));
   return new Map(found.flat());
@@ -150,28 +152,35 @@ export async function pageOf(path: string, { changes, sources }: Pick<Compared, 
     if (file.kind === "image") {
       const near = changes.files.filter((other) => other === file || (other.kind === "image" && other.dir === file.dir && !!other.step === !!file.step && other.how !== "deleted")).slice(0, PICTURES);
       const pictures = await Promise.all((near.includes(file) ? near : [file]).map(async (one) => {
-        const picture = await pictureOf(sources.get(one.path)!);
+        const picture = await pictureOf(spotOf(sources.get(one.path)!));
         return picture ? [{ ...picture, path: one.path, name: one.name }] : [];
       }));
       return pictures.some((some) => some[0]?.path === path) ? { ...page, pictures: pictures.flat() } : { ...page, note: say("This picture could not be shown here.") };
     }
-    const data = await read(source);
-    if (file.kind === "file") return { ...page, bytes: data.length };
-    const whole = textOf(data).replace(/\r\n/g, "\n");
-    const long = whole.length > TEXT;
-    const text = long ? whole.slice(0, TEXT) : whole;
-    const cut = say("This file is very long. Only the beginning is shown.");
-    if (file.kind === "table") {
-      const rows = rowsOf(text, endOf(path) === "tsv");
-      return { ...page, rows: rows.slice(0, ROWS), ...(long || rows.length > ROWS ? { note: cut } : rows.length ? {} : { note: say("The file is empty.") }) };
-    }
-    const note = long ? { note: cut } : text.trim() ? {} : { note: say("The file is empty.") };
-    if (endOf(path) === "txt") return { ...page, blocks: plainly(text), ...note };
-    // 맨 앞의 설정(front matter)은 글이 아니다.
-    const written = text.replace(/^---\n[\s\S]*?\n---\n/, "");
-    return { ...page, blocks: blocksOf(written, await picturesFor(written, source)), ...note };
+    return await drawn(page, spotOf(source));
   } catch {
     return { ...page, note: say("This file could not be read.") };
   }
+}
+
+/** 그림 말고 파일 하나를 그릴 것. linked: 글을 읽기 전에 노트의 링크를 푼다. */
+export async function drawn(page: Page, spot: Spot, linked = (text: string) => text): Promise<Page> {
+  const { path, kind } = page;
+  const data = await spot.read(spot.path);
+  if (kind === "file") return { ...page, bytes: data.length };
+  const whole = textOf(data).replace(/\r\n/g, "\n");
+  const long = whole.length > TEXT;
+  const text = long ? whole.slice(0, TEXT) : whole;
+  const cut = say("This file is very long. Only the beginning is shown.");
+  if (kind === "table") {
+    const rows = rowsOf(text, endOf(path) === "tsv");
+    return { ...page, rows: rows.slice(0, ROWS), ...(long || rows.length > ROWS ? { note: cut } : rows.length ? {} : { note: say("The file is empty.") }) };
+  }
+  const note = long ? { note: cut } : text.trim() ? {} : { note: say("The file is empty.") };
+  if (kind === "code") return { ...page, blocks: plain(text), ...note };
+  if (endOf(path) === "txt") return { ...page, blocks: plainly(text), ...note };
+  // 맨 앞의 설정(front matter)은 글이 아니다.
+  const written = text.replace(/^---\n[\s\S]*?\n---\n/, "");
+  return { ...page, blocks: blocksOf(linked(written), await picturesFor(written, spot)), ...note };
 }
 

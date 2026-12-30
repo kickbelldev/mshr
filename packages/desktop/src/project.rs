@@ -15,6 +15,8 @@ use crate::{
 pub enum Next {
     /// 이 프로젝트에 일을 맡긴다.
     Compose,
+    /// 이 프로젝트를 본다.
+    Open,
     /// 이 작업을 여기로 옮긴다.
     Move(SharedString),
     Back,
@@ -85,9 +87,10 @@ impl Desk {
         let name = self.project_name(editor, cx);
         let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
         let command = Command::Project { id: editor.id.clone(), name, folders };
-        let empty = editor.folders.is_empty();
+        // 폴더가 없으면 부를 이름이라도 있어야 한다.
+        let empty = editor.folders.is_empty() && editor.name.read(cx).text().trim().is_empty();
         if let Some(editor) = &mut self.editor {
-            editor.error = empty.then_some(say!("Add a repository or folder first."));
+            editor.error = empty.then_some(say!("Give it a name, or add a folder."));
         }
         if !empty {
             self.send(command);
@@ -104,6 +107,7 @@ impl Desk {
                 self.compose_again(window, cx);
             }
             (Some(id), Next::Compose) => self.compose_in(id, window, cx),
+            (Some(id), Next::Open) => self.open_binder(id, None, window, cx),
             (Some(id), Next::Move(key)) => {
                 self.send(Command::Move { key, project: id });
                 self.leave_project(window, cx);
@@ -191,7 +195,7 @@ impl Desk {
             })))
         });
         let back = button("back", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
-        let save = primary("save", !editor.folders.is_empty(), theme)
+        let save = primary("save", !editor.folders.is_empty() || !editor.name.read(cx).text().trim().is_empty(), theme)
             .child(match (&editor.id, &editor.next) {
                 (Some(_), _) => say!("Save"),
                 (None, Next::Move(_)) => say!("Create and move"),
@@ -238,7 +242,7 @@ impl Desk {
                 .pt(px(120.))
                 .pb(px(32.))
                 .gap(px(20.))
-                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if editor.id.is_some() { say!("Edit project") } else { say!("New project") }))
+                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if editor.id.is_some() { say!("Project settings") } else { say!("New project") }))
                 .child(div().flex().flex_col().gap(px(8.)).child(label(say!("Name"))).child(editor.name.clone()).children(
                     first.filter(|_| editor.name.read(cx).text().trim().is_empty()).map(|first| muted(say!("Leave it empty to call it {name}.", name = first).into())),
                 ))
@@ -248,7 +252,7 @@ impl Desk {
                         .flex_col()
                         .gap(px(8.))
                         .child(label(say!("Repositories and folders")))
-                        .child(muted(say!("One request can work in all of them. A setup command runs in each new copy of its folder, before the agent starts.").into()))
+                        .child(muted(say!("One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new copy of its folder, before the agent starts.").into()))
                         .when(!editor.folders.is_empty(), |this| this.child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(folders)))
                         .child(div().flex().child(add)),
                 )

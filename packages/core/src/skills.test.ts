@@ -39,7 +39,7 @@ const again = async () => {
 };
 
 // 스킬이 어디에 있는지는 위층이 답한다 (@mshr/project). 여기서는 개인 자리 하나만 둔다.
-setUpperLayer({ placeOf: () => undefined, graphsAt: () => [], skillDir: (_, name) => (existsSync(home(name)) ? home(name) : undefined) });
+setUpperLayer({ skillDir: (_, name) => (existsSync(home(name)) ? home(name) : undefined) });
 
 beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), "mshr-skills-"));
