@@ -5,11 +5,11 @@ use std::{collections::{HashMap, HashSet}, path::PathBuf};
 use anyhow::Result;
 use futures::StreamExt as _;
 use gpui::{
-    ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
+    ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Pixels, Point, ScrollHandle, SharedString, SystemNotification, Task, Window, div, prelude::*, px,
 };
 
 use crate::{
-    CloseWindow, Dismiss, FindWork, FitGraph, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
+    CloseWindow, Dismiss, FindWork, FitGraph, Minimize, NewRequest, NextChange, OpenFolder, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
     attach::{self, Attached},
     bridge::Bridge,
     code::SPLIT_FROM,
@@ -29,6 +29,7 @@ use crate::{
     tabs::Tab,
     task::{self, Sight},
     theme::{SANS, Theme, mix},
+    titlebar,
     words::{self, Language},
     works::{self, Finding, Moving, Renaming},
 };
@@ -100,6 +101,8 @@ pub struct Desk {
     pub brief: bool,
     pub opener: Option<SharedString>,
     pub proposing: Option<Proposing>,
+    /// 창을 옮기려고 제목 줄을 누른 자리
+    pub gripped: Option<Point<Pixels>>,
     width: f32,
     _listen: Task<()>,
 }
@@ -159,6 +162,7 @@ impl Desk {
             brief: false,
             opener,
             proposing: None,
+            gripped: None,
             width: 0.,
             _listen: Task::ready(()),
         };
@@ -270,7 +274,7 @@ impl Desk {
     /// 다른 말로 바꾼다. 다리가 정한 글은 다리가 새로 보낸다.
     fn speak(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
         words::choose(language);
-        cx.set_menus(crate::menus());
+        titlebar::set_menus(crate::menus(), cx);
         self.send(Command::Language { language: words::language() });
         self.measured.clear();
         self.forget_shelf_words();
@@ -485,7 +489,7 @@ impl Desk {
             div().flex().flex_none().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
         });
         let working = scene.request.as_ref().is_some_and(|request| request.working);
-        div()
+        let bar = div()
             .flex()
             .flex_none()
             .items_center()
@@ -505,14 +509,15 @@ impl Desk {
                     .overflow_hidden()
                     .text_size(px(12.5))
                     .text_color(theme.faint)
-                    .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx)))
+                    .children(scene.home.as_ref().map(|home| self.belongs(home, theme, cx).block_mouse_except_scroll()))
                     .child(div().min_w_0().truncate().child(scene.caption.clone()))
                     .children(stats)
-                    .children(scene.request.iter().flat_map(|request| &request.pulls).map(|pull| self.pull_link(pull, theme))),
+                    .children(scene.request.iter().flat_map(|request| &request.pulls).map(|pull| self.pull_link(pull, theme).block_mouse_except_scroll())),
             )
-            .children(self.tabs(scene, theme, cx))
+            .children(self.tabs(scene, theme, cx).map(|tabs| tabs.block_mouse_except_scroll()))
             .children(hidden.map(|id| {
                 button("answer", theme)
+                    .block_mouse_except_scroll()
                     .border_color(theme.tone(Tone::User))
                     .text_color(theme.tone_text(Tone::User))
                     .child(say!("Go to the question"))
@@ -522,11 +527,12 @@ impl Desk {
                         cx.notify();
                     }))
             }))
-            .children(self.open_button(theme, cx))
-            .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)))
+            .children(self.open_button(theme, cx).map(|open| open.block_mouse_except_scroll()))
+            .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)).map(|apply| apply.block_mouse_except_scroll()))
             .when(working, |this| {
-                this.child(plain("stop", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
-            })
+                this.child(plain("stop", STOP, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
+            });
+        titlebar::grip(bar, cx)
     }
 
     /// 마지막 답의 결과. 아래쪽 칸 위에 잠깐 뜬다.
@@ -669,6 +675,8 @@ impl Render for Desk {
             }))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy_picked(cx)))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(|_: &Minimize, window, _| window.minimize_window())
+            .on_action(|_: &crate::Zoom, window, _| window.zoom_window())
             .size_full()
             .flex()
             .font_family(SANS)
@@ -679,12 +687,13 @@ impl Render for Desk {
             .text_color(theme.ink);
         let blank = |text: SharedString| div().flex_1().flex().items_center().justify_center().p(px(40.)).text_color(theme.muted).child(text);
         if let Some(failure) = self.failure.clone() {
-            return frame.child(blank(failure));
+            return frame.child(titlebar::bare(0., cx)).child(blank(failure));
         }
         // 그리는 동안 상태를 고쳐야 하므로 목록과 화면을 잠시 꺼내 둔다.
         let works = std::mem::take(&mut self.works);
         let scene = self.scene.take();
-        let frame = frame.child(self.sidebar(&works, &theme, cx));
+        let headed = scene.is_some() && self.editor.is_none() && !self.shelf.open && !self.composing();
+        let frame = frame.when(!headed, |this| this.child(titlebar::bare(works::WIDTH, cx))).child(self.sidebar(&works, &theme, cx));
         self.works = works.clone();
         let page = || div().flex().flex_col().flex_1().min_w_0().h_full();
         let frame = if let Some(editor) = self.editor.take() {
