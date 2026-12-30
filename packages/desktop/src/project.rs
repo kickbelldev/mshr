@@ -252,7 +252,7 @@ impl Desk {
                         .flex_col()
                         .gap(px(8.))
                         .child(label(say!("Repositories and folders")))
-                        .child(muted(say!("One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new copy of its folder, before the agent starts.").into()))
+                        .child(muted(say!("One request can work in all of them, and you can leave this empty for research or writing. A setup command runs in each new worktree of its folder, before the agent starts.").into()))
                         .when(!editor.folders.is_empty(), |this| this.child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(folders)))
                         .child(div().flex().child(add)),
                 )

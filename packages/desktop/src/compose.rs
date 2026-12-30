@@ -440,7 +440,7 @@ impl Desk {
                     } else if self.loose(works) {
                         say!("The app keeps the files this makes. Look at them when it is done, then save them where you want. The agent runs commands through msh without asking first, and keeps working when you close the app.")
                     } else if apart {
-                        say!("The agent edits a separate copy and runs commands through msh without asking first. It keeps working when you close the app.")
+                        say!("The agent works in a separate worktree and runs commands through msh without asking first. It keeps working when you close the app.")
                     } else {
                         say!("The agent edits files in these folders and runs commands through msh without asking first. It keeps working when you close the app.")
                     },
