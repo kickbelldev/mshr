@@ -10,6 +10,7 @@ use crate::{
     scene::{Archive, Command, Folder, Group, GroupKind, Home, Member, Moved, Tone, Work, Works},
     settings::waiting,
     theme::{Theme, mix},
+    titlebar,
 };
 
 /// 한 작업에서 연 목록: 그 작업에 할 일(work가 있을 때), 또는 옮길 프로젝트.
@@ -64,6 +65,7 @@ impl Desk {
             .child(icon(PLUS, 14., 2., theme.faint))
             .child(say!("New project"))
             .on_click(cx.listener(|this, _, window, cx| this.new_project(vec![], Next::Open, window, cx)));
+        let top = titlebar::grip(div().flex().flex_none().items_center().justify_end().gap(px(4.)).h(px(TOP)).px(px(10.)), cx);
         div()
             .flex()
             .flex_col()
@@ -73,9 +75,10 @@ impl Desk {
             .bg(theme.side)
             .child(
                 // 투명한 제목 줄 위에 그리므로 macOS의 창 단추 자리인 왼쪽을 비운다.
-                div().flex().flex_none().items_center().justify_end().gap(px(4.)).h(px(TOP)).px(px(10.)).map(|this| match &self.finding {
+                top.map(|this| match &self.finding {
                     Some(finding) => this.child(
                         div()
+                            .block_mouse_except_scroll()
                             .flex()
                             .flex_1()
                             .items_center()
@@ -94,9 +97,10 @@ impl Desk {
                             .child(plain("found", CLOSE, theme).size(px(24.)).on_click(cx.listener(|this, _, window, cx| this.leave_find(window, cx)))),
                     ),
                     None => this
-                        .when(self.listed, |this| this.child(plain("find", SEARCH, theme).tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
+                        .when(self.listed, |this| this.child(plain("find", SEARCH, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Find work"), cx)).on_click(cx.listener(|this, _, window, cx| this.find(window, cx)))))
                         .child(
                             sign("new", PLUS, 17., theme.ink, theme)
+                                .block_mouse_except_scroll()
                                 .when(self.composing() && !self.settings.open, |this| this.bg(theme.tint(0.09, theme.side)))
                                 .tooltip(|_, cx| Hint::view(say!("New"), cx))
                                 .on_click(cx.listener(|this, _, window, cx| this.compose(window, cx))),

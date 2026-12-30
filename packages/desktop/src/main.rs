@@ -40,13 +40,14 @@ mod skills;
 mod tabs;
 mod task;
 mod theme;
+mod titlebar;
 mod undo;
 mod works;
 
 use gpui::{Action, App, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size};
 use words::Language;
 
-actions!(mshr, [Quit, CloseWindow, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, OpenSettings, NewRequest, FindWork, OpenFolder, ShowMap, ShowResults, ShowChat, NextChange, PreviousChange, ShowNotices]);
+actions!(mshr, [Quit, CloseWindow, Minimize, Zoom, Refresh, ZoomIn, ZoomOut, ResetZoom, FitGraph, Dismiss, OpenSettings, NewRequest, FindWork, OpenFolder, ShowMap, ShowResults, ShowChat, NextChange, PreviousChange, ShowNotices]);
 
 /// 이 말로 바꾼다. None이면 컴퓨터의 언어를 따른다.
 #[derive(Clone, PartialEq, Action)]
@@ -89,7 +90,7 @@ fn menus() -> Vec<Menu> {
                     .chain(Language::all().map(|language| MenuItem::action(language.name(), Speak(Some(language))).checked(chosen == Some(language)))),
             )),
         ]),
-        Menu::new(say!("Window")).items([MenuItem::action(say!("Close"), CloseWindow)]),
+        Menu::new(say!("Window")).items([MenuItem::action(say!("Minimize"), Minimize), MenuItem::action(say!("Zoom"), Zoom), MenuItem::separator(), MenuItem::action(say!("Close"), CloseWindow)]),
     ];
     if bridge::notices().is_some() {
         menus.push(Menu::new(say!("Help")).items([MenuItem::action(say!("Third-Party Notices"), ShowNotices)]));
@@ -125,10 +126,13 @@ fn main() {
             KeyBinding::new(chord!("c"), input::Copy, Some("Desk")),
         ]);
         cx.on_action(|_: &Quit, cx| cx.quit());
+        if titlebar::OWNED {
+            cx.bind_keys([KeyBinding::new("cmd-m", Minimize, None)]);
+        }
         if let Some(path) = bridge::notices() {
             cx.on_action(move |_: &ShowNotices, cx| cx.open_with_system(&path));
         }
-        cx.set_menus(menus());
+        titlebar::set_menus(menus(), cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -142,6 +146,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions { title: Some("mshr".into()), appears_transparent: true, traffic_light_position: Some(point(px(18.), px(19.))) }),
                 window_min_size: Some(size(px(980.), px(560.))),
+                app_owns_titlebar_drag: titlebar::OWNED,
                 app_id: Some("dev.mshr.desktop".into()),
                 ..Default::default()
             },
