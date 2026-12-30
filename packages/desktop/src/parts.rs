@@ -3,7 +3,7 @@
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, relative, rems, svg,
+    AnyElement, BoxShadow, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, deferred, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
 };
 
 use crate::{
@@ -334,16 +334,37 @@ pub fn blocks(id: impl Into<SharedString>, blocks: &[Block], theme: &Theme) -> D
     column
 }
 
+/// 표의 자리마다 [좁아져도 지킬 폭, 넉넉한 폭]. 날짜나 버전 같은 낱말이 중간에서 끊기지 않게 하고, 주소처럼 긴 낱말은 끊는다.
+fn columns(rows: &[Vec<Vec<Run>>]) -> Vec<[f32; 2]> {
+    /// 글자 한 칸과 칸의 양옆 여백, 표가 놓이는 가장 좁은 곳(옆 판의 접힌 글)의 폭.
+    const LETTER: f32 = 7.6;
+    const SIDES: f32 = 24.;
+    const ROOM: f32 = 390.;
+    let count = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let wide = |cells: usize| cells as f32 * LETTER + SIDES;
+    let each = (0..count).map(|column| {
+        let texts: Vec<String> = rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.iter().map(|run| &*run.text).collect()).collect();
+        let line = texts.iter().flat_map(|text| text.lines()).map(cells).max().unwrap_or(0).clamp(5, 32);
+        let word = texts.iter().flat_map(|text| text.split_whitespace()).map(cells).max().unwrap_or(0).clamp(3, 12);
+        [wide(word.min(line)), wide(line)]
+    });
+    let each: Vec<_> = each.collect();
+    // 자리가 많으면 지킬 폭도 줄인다. 넘치면 오른쪽 자리가 잘려 안 보인다.
+    let less = (ROOM / each.iter().map(|[least, _]| least).sum::<f32>()).min(1.);
+    each.into_iter().map(|[least, enough]| [least * less, enough]).collect()
+}
+
 /// 표. 칸의 폭은 글의 길이를 따라 나누고, 긴 글은 다음 줄로 넘긴다. size: 글자 크기의 배수.
 pub fn table(id: &str, rows: &[Vec<Vec<Run>>], size: f32, theme: &Theme) -> Div {
-    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let long = |column: usize| rows.iter().filter_map(|row| row.get(column)).map(|cell| cell.iter().map(|run| cells(&run.text)).sum::<usize>()).max().unwrap_or(0).clamp(5, 32) as f32;
-    let widths = (0..columns).map(long).collect::<Vec<_>>();
-    let all = widths.iter().sum::<f32>().max(1.);
+    let widths = columns(rows);
     let line = |(at, row): (usize, &Vec<Vec<Run>>)| {
-        let cell = |(column, width): (usize, &f32)| {
+        let cell = |(column, [least, enough]): (usize, &[f32; 2])| {
             let text = row.get(column).map(|cell| rich(format!("{id}/{at}/{column}").into(), cell, theme).line(0));
-            div().flex_none().w(relative(width / all)).px(u(12. * size)).py(u(6. * size)).when(column == 0, |this| this.font_weight(FontWeight::MEDIUM)).children(text)
+            let mut cell = div().debug_selector(|| format!("{id}/{at}/{column}")).flex_basis(u(enough * size)).min_w(u(least * size)).px(u(12. * size)).py(u(6. * size)).when(column == 0, |this| this.font_weight(FontWeight::MEDIUM)).children(text);
+            // 줄마다 따로 나누지만 값이 같아 자리가 맞는다.
+            cell.style().flex_grow = Some(*enough);
+            cell.style().flex_shrink = Some(1.);
+            cell
         };
         div().flex().when(at > 0, |this| this.border_t_1().border_color(theme.line)).when(at == 0, |this| this.bg(theme.tint(0.03, theme.panel)).text_color(theme.muted).font_weight(FontWeight::MEDIUM)).children(widths.iter().enumerate().map(cell))
     };
@@ -393,4 +414,53 @@ fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
         }
     }
     pick::text(id, text).highlights(highlights).links(links)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(rows: &[&[&str]]) -> Vec<Vec<Vec<Run>>> {
+        rows.iter().map(|row| row.iter().map(|text| vec![Run { text: text.to_string().into(), bold: false, code: false, link: None }]).collect()).collect()
+    }
+
+    struct Sheet(f32, Vec<Vec<Vec<Run>>>);
+
+    impl gpui::Render for Sheet {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div().flex().flex_col().w(px(self.0)).child(table("t", &self.1, 1., &Theme::of(gpui::WindowAppearance::Light)))
+        }
+    }
+
+    #[gpui::test]
+    fn lines_up_table_columns_in_every_row(cx: &mut gpui::TestAppContext) {
+        cx.update(pick::init);
+        let words = rows(&[&["항목", "버전", "출시일", "주소"], &["Node.js 최신 LTS (Lithium)", "26.15.1", "2026-12-17", "https://nodejs.org/en/blog/release/v26.15.1"]]);
+        // 글, 보고 칸, 옆 판의 폭.
+        for width in [705., 550., 396.] {
+            let words = words.clone();
+            let (_, cx) = cx.add_window_view(|_, _| Sheet(width, words));
+            let [title, body] = [["t/0/0", "t/0/1", "t/0/2", "t/0/3"], ["t/1/0", "t/1/1", "t/1/2", "t/1/3"]].map(|row| row.map(|cell| cx.debug_bounds(cell).unwrap()));
+            for (a, b) in title.iter().zip(&body) {
+                assert_eq!((a.left(), a.size.width), (b.left(), b.size.width));
+            }
+            assert!(body[2].size.width >= px(99.), "{width}: {body:?}");
+            assert!((body[3].right() - px(width - 1.)).abs() < px(1.), "{width}: {body:?}");
+        }
+    }
+
+    #[test]
+    fn keeps_short_words_whole_in_tables() {
+        let long = "https://nodejs.org/en/blog/release/v26.15.1\nhttps://nodejs.org/en/download";
+        let widths = columns(&rows(&[&["항목", "버전", "출시일", "주소"], &["Node.js 최신 LTS (Lithium)", "26.15.1", "2026-12-17", long]]));
+        // 날짜 열 글자와 양옆 여백.
+        assert!(widths[2][0] >= 100. && widths[1][0] >= 77.);
+        // 긴 주소는 끊고, 줄을 나눈 칸은 가장 긴 줄만 센다.
+        assert!(widths[3][0] < 120. && widths[3][1] == columns(&rows(&[&[&"가".repeat(40)]]))[0][1]);
+        assert!(widths.iter().all(|[least, enough]| least <= enough));
+        // 자리가 많아도 좁은 판을 넘지 않는다.
+        let many = columns(&rows(&[&["2026-12-17"; 9]]));
+        assert!(many.iter().map(|[least, _]| least).sum::<f32>() < 391.);
+        assert!(columns(&[]).is_empty());
+    }
 }

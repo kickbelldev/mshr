@@ -7,11 +7,23 @@ import { Lexer, type Token, Tokenizer, type Tokens } from "marked";
  * 문법은 GFM이고 줄바꿈은 그대로 살린다. 보통 글을 서식으로 잘못 읽어 글자가 사라지지 않게 다음만 다르다.
  *  - `_`와 한 개짜리 `~`는 서식이 아니다: `src/__tests__`, `10~20개`.
  *  - `*`는 경로에 든 별표을 건드리지 않고, 뒤에 조사가 바로 붙어도 닫힌다: `**"값"**은`.
- *  - HTML, 참조 정의, 밑줄(---)로 만드는 제목은 쓰지 않고 글자 그대로 보인다.
+ *  - HTML, 참조 정의, 밑줄(---)로 만드는 제목은 쓰지 않고 글자 그대로 보인다. 표의 칸에 적은 `<br>`만 줄바꿈이다: 칸 안에서 줄을 바꿀 다른 방법이 없다.
  */
 class Written extends Tokenizer {
   override html() { return undefined; }
-  override tag() { return undefined; }
+  private inCell = false;
+  override tag(src: string): Tokens.Tag | undefined {
+    const raw = this.inCell ? /^<br\s*\/?>/i.exec(src)?.[0] : undefined;
+    // 형식에 없을 뿐, 줄바꿈 토큰을 그대로 넘겨도 된다.
+    return raw === undefined ? undefined : { type: "br", raw } as unknown as Tokens.Tag;
+  }
+  override table(src: string): Tokens.Table | undefined {
+    const table = super.table(src);
+    this.inCell = true;
+    for (const cell of [table?.header ?? [], ...(table?.rows ?? [])].flat()) if (/<br/i.test(cell.text)) cell.tokens = this.lexer.inlineTokens(cell.text);
+    this.inCell = false;
+    return table;
+  }
   override def() { return undefined; }
   override lheading() { return undefined; }
 
