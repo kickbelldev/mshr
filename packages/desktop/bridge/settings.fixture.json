@@ -7,18 +7,21 @@
   "now": {
    "language": "ko",
    "apart": false,
-   "review": true
+   "review": true,
+   "confirm": true
   }
  },
  "projects": {
   "shop": {
    "chosen": {
-    "apart": true
+    "apart": true,
+    "confirm": false
    },
    "now": {
     "language": "ko",
     "apart": true,
-    "review": true
+    "review": true,
+    "confirm": false
    }
   }
  }

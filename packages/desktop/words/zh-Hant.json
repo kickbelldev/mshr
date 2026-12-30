@@ -61,6 +61,8 @@
     "{folders} have no Git commits, so files there change right away.": "{folders} 沒有 Git 提交，所以其中的檔案會直接變更。",
     "Keep my folders as they are until I apply the result": "在我套用結果之前，保持我的資料夾不變",
     "Keep my folder as it is until I apply the result": "在我套用結果之前，保持我的資料夾不變",
+    "Keep my folders as they are until the work is done, then apply the result": "工作完成前保持我的資料夾不變，完成後直接套用結果",
+    "Keep my folder as it is until the work is done, then apply the result": "工作完成前保持我的資料夾不變，完成後直接套用結果",
     "Show me the plan before starting": "開始前先給我看計畫",
     "What should the new skill teach?": "新技能要教什麼？",
     "What should get done?": "要完成什麼？",
@@ -326,6 +328,7 @@
     "Setting up: {command}": "正在準備：{command}",
     "The setup command failed. The lead was told to look into it.": "準備指令失敗了。已告訴主導代理去查看。",
     "Done, not in your folder yet": "已完成，還不在你的資料夾中",
+    "Not applied: you changed the same files": "未套用：你變更了相同的檔案",
     "No project": "沒有專案",
     "Recent": "最近",
     "Results": "結果",
@@ -441,6 +444,9 @@
     "On": "開",
     "Off": "關",
     "New work defaults": "新工作預設",
+    "Work in a worktree and leave my folder as it is": "在工作樹中工作，保持我的資料夾不變",
+    "Let me check the result before it goes into my folder": "由我確認結果後再套用到我的資料夾",
+    "When this is off, work that ends well is applied right away. If you changed the same files, nothing is applied and you are told.": "關閉後，順利完成的工作會直接套用。如果你變更了相同的檔案，則不會套用，並會通知你。",
     "Each project and each request can choose otherwise": "每個專案和每次請求都可以另選"
   },
   "core": {
