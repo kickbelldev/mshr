@@ -76,7 +76,7 @@ impl Files {
     fn find() -> Result<Self> {
         let mut choices = vec![];
         if let Some(resources) = packed("Resources") {
-            choices.push(Self { bridge: resources.join("bridge.mjs"), msh: resources.join("msh.mjs") });
+            choices.push(Self { bridge: resources.join("bridge.mjs"), msh: resources.join("lib/msh.mjs") });
         }
         if let Some(source) = source() {
             choices.push(Self { bridge: source.join("dist/bridge.mjs"), msh: source.join("../cli/dist/index.js") });
