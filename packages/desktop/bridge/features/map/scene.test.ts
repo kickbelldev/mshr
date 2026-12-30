@@ -23,7 +23,7 @@ const map = (nodes: MapNode[], extra: Partial<MapData> = {}): MapData => ({
 const look = (extra: Partial<Look> = {}): Look => ({ width: 1100, picked: null, unfolded: {}, heights: {}, ...extra });
 const lead = (extra: Partial<LeadHere> = {}): LeadHere => ({
   id: "20261201000000-ab12", folders: ["/work/shop"], agent: "claude", text: "검색을 고쳐 줘", at: 0, state: "working",
-  talk: [{ mine: true, text: "검색을 고쳐 줘" }], ...extra,
+  talk: () => [{ mine: true, text: "검색을 고쳐 줘" }], ...extra,
 } as LeadHere);
 const at = { cwd: "/work/shop", live: true };
 const cards = (scene: Scene) => Object.fromEntries(scene.map!.cells.flatMap((c) => (c.item ? [[c.item.id, { ...c.item, ask: c.ask, big: c.big, width: c.width, height: c.height }]] : [])));

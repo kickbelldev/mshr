@@ -107,7 +107,7 @@ export function boardFeature<Projects, Shelf, Settings>({ here, leads, env, send
   /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
   async function list() {
     const had = here.run?.updatedAt;
-    const seen = () => JSON.stringify([here.lead, here.lead && here.draftOf(here.lead), here.home, here.work?.title]);
+    const seen = () => JSON.stringify([here.lead, here.lead?.talk(), here.lead && here.draftOf(here.lead), here.home, here.work?.title]);
     const before = seen();
     await read();
     // 치운 worktree를 다시 만들면 일하는 자리가 바뀐다.

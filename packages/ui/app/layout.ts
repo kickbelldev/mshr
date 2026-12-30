@@ -118,6 +118,16 @@ function inversions(list: number[]): number {
   return n;
 }
 
+/** 칸의 크기와 의존이 지난번과 같으면 지난번 배치를 그대로 준다. 태스크를 고르거나 걸린 시간만 바뀌어도 다시 그리는데, 큰 그래프의 배치는 오래 걸린다. */
+export function keptLayout(): typeof layout {
+  let last: { key: string; layout: Layout } | undefined;
+  return (nodes, options) => {
+    const key = JSON.stringify([options, nodes.map(({ id, needs, width, height }) => [id, needs, width, height])]);
+    if (last?.key !== key) last = { key, layout: layout(nodes, options) };
+    return last.layout;
+  };
+}
+
 export function layout(nodes: LayoutInput[], o: LayoutOptions): Layout {
   const right = (o.direction ?? "right") === "right";
   // (깊이, 옆) → 화면 좌표

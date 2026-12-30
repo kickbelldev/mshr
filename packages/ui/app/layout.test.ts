@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { layout, type LayoutInput, type LayoutOptions } from "./layout.js";
+import { keptLayout, layout, type LayoutInput, type LayoutOptions } from "./layout.js";
 
 const opts: LayoutOptions = { nodeWidth: 100, nodeHeight: 40, layerGap: 30, siblingGap: 10, pad: 5 };
 const fan = [
@@ -250,4 +250,14 @@ describe.each(["right", "down"] as const)("routing %s", (direction) => {
       }
     }
   });
+});
+
+it("keeps a layout until a size, a need, or the direction changes", () => {
+  const lay = keptLayout();
+  const o: LayoutOptions = { nodeWidth: 188, nodeHeight: 50, layerGap: 36, siblingGap: 14, pad: 20 };
+  const [a, b]: LayoutInput[] = [{ id: "a", needs: [] }, { id: "b", needs: ["a"], height: 80 }];
+  const first = lay([a!, b!], o);
+  expect(lay([a!, { ...b!, title: "새 제목" } as LayoutInput], { ...o })).toBe(first);
+  const changes: [LayoutInput[], LayoutOptions][] = [[[a!, { ...b!, height: 90 }], o], [[a!, { ...b!, needs: [] }], o], [[a!, b!], { ...o, direction: "down" }]];
+  for (const [nodes, options] of changes) expect(lay(nodes, options)).toEqual(layout(nodes, options));
 });

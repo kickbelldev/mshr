@@ -14,7 +14,7 @@ import { highlight, layoutFor, pickDirection } from "../../../../ui/app/graph.js
 import { unitsOf, type Unit } from "../../../../ui/app/groups.js";
 import { summaryOf } from "../../../../ui/app/header.js";
 import { columnProvider, paths as icons, statusIcon } from "../../../../ui/app/icons.js";
-import type { Direction } from "../../../../ui/app/layout.js";
+import { keptLayout, type Direction } from "../../../../ui/app/layout.js";
 import type { Phase } from "../../../../ui/app/phase.js";
 import { providerOf, type Provider } from "../../../../ui/app/providers.js";
 import { locale } from "../../../../ui/app/words.js";
@@ -188,7 +188,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
   return {
     key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
     // 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
-    talk: lead.talk.map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
+    talk: lead.talk().map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,
     line: (tasks && !lead.setup && lead.halt !== "stalled" && !broken.length && said) || (doing ?? say("Finished")),
     action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
@@ -248,6 +248,9 @@ function aboutOf(n: Task, now: number): string {
 }
 
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
+/** 앱은 지도를 하나씩만 보인다. */
+const layouts = { right: keptLayout(), down: keptLayout() };
+
 export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home, named?: string): Scene {
   const tasks = source?.nodes.filter((n) => n.status !== "removed") ?? [];
   const head = {
@@ -272,7 +275,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
   const asks = asksOf(data, byId, row);
   const askOf = (n: MapNode) => asks.find((ask) => ask.id === n.id)?.key;
   const cells = unitsOf(nodes).map((u) => cellOf(u, look, selected?.id ?? null, askOf, draft, now));
-  const [right, down] = [layoutFor(cells, "right", "flow"), layoutFor(cells, "down", "flow")];
+  const [right, down] = [layoutFor(cells, "right", "flow", layouts.right), layoutFor(cells, "down", "flow", layouts.down)];
   const direction = pickDirection(look.width, right, down, look.shown?.width === look.width ? look.shown.direction : undefined);
   const lay = direction === "right" ? right : down;
   const cellOfTask = new Map(cells.flatMap((c) => c.rows.flat().map((n) => [n.id, c] as const)));

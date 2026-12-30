@@ -15,8 +15,8 @@ const LAYER_GAP: Record<Direction, number> = { right: 36, down: 28 };
 const MAX_SCALE = 1.6;
 const MIN_AUTO_SCALE = 0.9; // 13px node titles remain at least 11.7px.
 
-export const layoutFor = (cells: Cell[], direction: Direction, line?: LayoutOptions["line"]) =>
-  layout(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction, line });
+export const layoutFor = (cells: Cell[], direction: Direction, line?: LayoutOptions["line"], lay = layout) =>
+  lay(cells, { nodeWidth: CARD_W, nodeHeight: 50, layerGap: LAYER_GAP[direction], siblingGap: 14, pad: 20, direction, line });
 
 /** 화면 폭에 가까운 그래프는 일부를 스크롤하더라도 좌우 방향을 유지한다. */
 const KEEP_RIGHT_SCALE = 0.8;

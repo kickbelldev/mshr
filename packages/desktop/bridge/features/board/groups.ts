@@ -10,7 +10,7 @@ import type { Phase } from "../../../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../../../ui/app/runs.js";
 import type { RunItem } from "../../../../ui/src/contract.js";
 import type { Lead } from "../../entities/lead/leads.js";
-import { keyOf, leadOf, runOf, workOf, type Place } from "../../entities/work/place.js";
+import { findersIn, keyOf, type Place } from "../../entities/work/place.js";
 import { haltOf, stateOf, whereIs, type Halt } from "../../entities/work/state.js";
 import { nameOf, titleOf } from "../../entities/work/title.js";
 import { say } from "../../lib/words.js";
@@ -97,11 +97,12 @@ export interface Board {
 const plainly = (text: string) => text.normalize("NFC").toLowerCase();
 
 export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf, clashed, find = "" }: Board): Group[] {
-  const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
+  const { workOf, leadOf, runOf } = findersIn({ works, leads, runs });
+  const items = [...runs, ...leads.filter((lead) => !runOf(placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   // 따로 고치는 일도 사용자가 맡긴 폴더의 이름으로 부른다.
-  const foldersOf = (item: RunItem) => workOf(works, item)?.folders ?? [item.cwd];
+  const foldersOf = (item: RunItem) => workOf(item)?.folders ?? [item.cwd];
   const paths = [...new Set([...items.flatMap(foldersOf), ...works.flatMap((work) => work.folders)])];
   const labels = new Map(projectLabels(paths).map((label, i) => [paths[i]!, label]));
   const homeFor = projectFinder(projects);
@@ -111,12 +112,12 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
   const homes = new Map<string, { entry: Entry; ended: boolean }[]>([...projects.map((project) => [project.id, []] as [string, []]), ["", []]]);
   for (const run of items) {
     const place: Place = { cwd: run.cwd, graph: run.graph, ...(run.past ? { plan: run.planId } : {}) };
-    const lead = leadOf(leads, place);
+    const lead = leadOf(place);
     const state = stateOf(run, lead);
     // 끝난 뒤에 다시 시킨 일의 결과는 아직 지난 것이다.
     const item: RunItem = state === run.state ? run : { ...run, state, detail: say("Working on it") };
-    const work = workOf(works, place);
-    const halt = lead && haltOf(lead, runOf(runs, place), draftOf?.(lead));
+    const work = workOf(place);
+    const halt = lead && haltOf(lead, runOf(place), draftOf?.(lead));
     const section = halt ? "Needs you" : GROUPS.find(([, belongs]) => belongs(item, now))![0];
     const [tone, icon] = LOOK[halt ? HALTED[halt].look : item.state];
     const loose = !!work && isLoose(work);
