@@ -13,7 +13,7 @@ import { follow, MapState } from "../../ui/app/bridge.js";
 import { base, type Controls, oneLine, phaseIn, projectLabels, selectionIn, targetOf } from "../../ui/app/format.js";
 import { MAP_RUNS_TOOL, type MapReply, type MapResult, type RunItem } from "../../ui/src/contract.js";
 import { physical, projectRoot, Store, type MapData } from "@mshr/core";
-import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, openContext, placeIn, placesOf, projectsOf, removeFile, removeProject, saveProject, saveWork, workDir, workGraph, workIdOf, type Project, type Taken, type Work } from "@mshr/project";
+import { amendWork, canPart, isInside, listProjects, listWorks, newWorkId, openContext, placeIn, placesOf, projectsOf, removeFile, saveProject, saveWork, workDir, workGraph, workIdOf, type Project, type Taken, type Work } from "@mshr/project";
 import { providerOf } from "../../ui/app/providers.js";
 import type { AgentName, Model } from "./agents.js";
 import { handedOf, leftBy, swapFile, type Handed } from "./context.js";
@@ -29,6 +29,7 @@ import { Records, type Viewed } from "./records.js";
 import { loginEnv, Requests, whereIs, WORKS_MAX, type Lead } from "./requests.js";
 import { pageOf, sortOut, type Page } from "./results.js";
 import { keepResults } from "./save.js";
+import { adoptOldSettings, forgetProject, setSetting, settingsDesk, type SettingsDesk } from "./settings.js";
 import { Skills, tilde, type Gathering, type Reading, type Shelf } from "./skills.js";
 import { sceneOf, type Look, type Scene } from "./scene.js";
 import { doingNow, taskOf, type TaskNow } from "./task.js";
@@ -111,13 +112,16 @@ type Command =
   /** 보고 있는 일의 결과를 이 프로젝트의 컨텍스트에 넣는다. */
   | { do: "share"; project: string; all: boolean }
   | { do: "refresh" }
+  /** 화면의 말. 고른 것을 적는 것은 set이다. */
   | { do: "language"; as: string }
+  /** 설정 하나를 고른다. project가 null이면 모든 프로젝트의 기본값이고, value가 null이면 고른 것을 없앤다. */
+  | { do: "set"; project: string | null; name: string; value: unknown }
   | { do: "reply"; key: string; kind: "answer" | "approve" | "reject"; text: string };
 interface Folder { path: string; label: string }
 /** apart: worktree를 만들 수 있다. setup: worktree를 만들면 먼저 돌릴 준비 명령. */
 interface Registered extends Folder { apart: boolean; setup: string }
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
-interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[]; openers: Opener[]; shelf: Shelf }
+interface Desk { groups: Group[]; at: string; projects: { id: string; name: string; folders: Registered[] }[]; first: string | null; folders: Folder[]; agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[]; openers: Opener[]; shelf: Shelf; settings: SettingsDesk }
 type Output =
   | { scene: Scene }
   | { desk: Desk }
@@ -574,6 +578,7 @@ async function list() {
     agents: (await requests.agents()).map(({ name, ready, models }) => ({ name, ready, models, ...providerOf(name)! })),
     openers: await requests.openers(),
     shelf,
+    settings: settingsDesk(projects),
   };
   post();
   await leaf();
@@ -602,7 +607,7 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     const saved = saveProject({ ...(id ? { id } : {}), name, folders: folders.map(({ path }) => path), setup });
     void list().then(() => send({ saved: saved?.id ?? null }));
   },
-  remove: ({ id }) => { removeProject(id); void list(); },
+  remove: ({ id }) => { forgetProject(projects, id); void list(); },
   move: ({ key, project }) => {
     const to = projects.find(({ id }) => id === project);
     if (!to) return;
@@ -724,6 +729,14 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
     refresh();
     void list().then(compare);
   },
+  set: ({ do: _, ...choice }) => {
+    try {
+      setSetting(projects, choice);
+    } catch (e) {
+      process.stderr.write(`mshr: could not save the setting ${choice.name}: ${(e as Error).message}\n`);
+    }
+    void list();
+  },
   reply: ({ key, kind, text }) => {
     const answer = (ok: boolean, closed: boolean, note: string) => send({ replied: { key, ok, closed, note } });
     const node = map?.nodes.find((n) => n.ask === key);
@@ -745,6 +758,11 @@ createInterface({ input: process.stdin })
 async function watch() {
   await list().then(compare).catch((e: Error) => process.stderr.write(`mshr: could not read the work list: ${e.message}\n`));
   setTimeout(watch, 3000);
+}
+try {
+  adoptOldSettings();
+} catch (e) {
+  process.stderr.write(`mshr: could not carry over the settings: ${(e as Error).message}\n`);
 }
 void watch();
 /** 다 넣고 오래된 worktree를 치운다. 앱을 며칠씩 켜 둘 수 있다. */

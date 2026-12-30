@@ -11,7 +11,7 @@ use crate::{
     keep::{Kept, REQUEST},
     parts::{BOOK, BOX, CHECK, CHEVRON, PLUS, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
     project::Next,
-    scene::{Command, Folder, Model, Project, Skill, Started, Works},
+    scene::{Command, Folder, Model, Project, Settings, Skill, Started, Works},
     theme::Theme,
 };
 
@@ -55,10 +55,10 @@ pub struct Composer {
     skills: Option<BTreeSet<SharedString>>,
     /// 일이 아니라 새 스킬을 써 달라는 요청이다.
     teaching: bool,
-    /// 내 폴더는 그대로 두고 사본에서 고친다.
-    apart: bool,
-    /// 계획을 먼저 보고 시작한다.
-    review: bool,
+    /// 내 폴더는 그대로 두고 사본에서 고친다. 손대지 않았으면 설정을 따른다.
+    apart: Option<bool>,
+    /// 계획을 먼저 보고 시작한다. 손대지 않았으면 설정을 따른다.
+    review: Option<bool>,
     /// 웹에서 찾아보아도 된다. 손대지 않았으면 폴더 없이 하는 일에만 허락한다.
     web: Option<bool>,
     sending: bool,
@@ -74,8 +74,8 @@ impl Composer {
         if let Some(unsent) = kept.drafts.get(&REQUEST) {
             input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
         }
-        let Kept { project, agent, models, apart, review, teaching, .. } = kept.clone();
-        Self { open: false, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart, review, web: None, sending: false, error: None }
+        let Kept { project, agent, models, teaching, .. } = kept.clone();
+        Self { open: false, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, sending: false, error: None }
     }
 
     pub fn input(&self) -> &Entity<Input> {
@@ -84,7 +84,7 @@ impl Composer {
 
     /// 껐다 켜도 남길, 고른 것. 폴더와 스킬은 일마다 다르게 고르는 것이라 남기지 않는다.
     pub fn kept(&self) -> Kept {
-        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), apart: self.apart, review: self.review, teaching: self.teaching, ..Kept::default() }
+        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), teaching: self.teaching, ..Kept::default() }
     }
 }
 
@@ -165,6 +165,19 @@ impl Desk {
         !self.composer.teaching && self.composer.web.unwrap_or(self.loose(&self.works))
     }
 
+    /// 이 프로젝트에 일을 맡길 때의 설정.
+    fn settings(&self) -> &Settings {
+        self.works.settings.of(self.project(&self.works).map(|project| &project.id))
+    }
+
+    fn apart(&self) -> bool {
+        self.composer.apart.unwrap_or(self.settings().apart)
+    }
+
+    fn review(&self) -> bool {
+        self.composer.review.unwrap_or(self.settings().review)
+    }
+
     /// 이번 일에 쓸 폴더.
     fn used<'a>(&self, project: &'a Project) -> Vec<&'a Folder> {
         project.folders.iter().filter(|folder| !self.composer.without.contains(&folder.path)).collect()
@@ -211,7 +224,7 @@ impl Desk {
         };
         self.composer.sending = true;
         self.composer.error = None;
-        self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.composer.apart && !teaching, review: self.composer.review && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, web: self.web(), makes: teaching.then_some("skill") });
+        self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.apart() && !teaching, review: self.review() && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, web: self.web(), makes: teaching.then_some("skill") });
         cx.notify();
     }
 
@@ -363,7 +376,7 @@ impl Desk {
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
         // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
         let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart);
-        let apart = self.composer.apart && !copied.is_empty() && !teaching;
+        let apart = self.apart() && !copied.is_empty() && !teaching;
         let option = |id: &'static str, on: bool, text: &'static str, flip: fn(&mut Self)| {
             let press = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
                 flip(this);
@@ -386,9 +399,17 @@ impl Desk {
             .text_color(theme.muted)
             .when(!teaching, |this| {
                 this.when(!copied.is_empty(), |this| {
-                    this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |this| this.composer.apart = !this.composer.apart))
+                    this.child(option("apart", apart, if copied.len() > 1 { say!("Keep my folders as they are until I apply the result") } else { say!("Keep my folder as it is until I apply the result") }, |this| {
+                        let on = !this.apart();
+                        this.composer.apart = Some(on);
+                        this.set(None, "apart", on);
+                    }))
                 })
-                .child(option("review", self.composer.review, say!("Show me the plan before starting"), |this| this.composer.review = !this.composer.review))
+                .child(option("review", self.review(), say!("Show me the plan before starting"), |this| {
+                    let on = !this.review();
+                    this.composer.review = Some(on);
+                    this.set(None, "review", on);
+                }))
                 .child(option("web", self.web(), say!("Let it look things up on the web"), |this| this.composer.web = Some(!this.web())))
             })
             .child(div().flex_1())

@@ -30,6 +30,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `changes.ts`: 맡긴 일이 바꾼 파일. `src/scene.rs`의 `Changes`, `Sheet`와 짝이고, `changes.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `results.ts`: 결과 탭에 보이는 것. 바뀐 파일을 볼 차례로 놓고, 고른 글과 표와 그림을 화면에 그릴 모양(`src/scene.rs`의 `Page`)으로 읽는다. `results.fixture.json`을 양쪽 테스트가 함께 읽는다. 무엇이 글이고 코드인지는 `kinds.ts`가 정한다. Git 저장소가 아닌 폴더의 내용을 담아 두는 일은 `folders.ts`가 한다. 폴더 없이 맡긴 일의 결과를 사용자가 고른 곳에 저장하는 일은 `save.ts`가 한다.
   - `context.ts`: 일이 도는 동안 컨텍스트에서 바뀐 파일. 어느 일이 바꿨는지 가리고, 하나씩 되돌린다. `project-page.ts`: 프로젝트 화면. 컨텍스트의 파일과 노트의 링크를 읽고 고친다. `context.fixture.json`을 양쪽 테스트가 함께 읽는다.
+  - `settings.ts`: 앱의 설정. 전역과 프로젝트의 폴더를 `packages/settings`에 넘겨 읽고 쓴다. `settings.fixture.json`을 양쪽 테스트가 함께 읽는다.
   - `skills.ts`: 스킬 화면. 스킬을 찾고 모으고 저장하는 일은 `packages/project`의 `skill-places.ts`와 `skill-moves.ts`를 부른다.
 
 - `node-runtime.mjs`: 묶은 앱에 싣는 Node.js의 판. nodejs.org의 서명된 실행 파일을 받아 체크섬을 확인하고 `Contents/Helpers/node`에 그대로 넣는다. 앱과 앱이 부르는 `msh`만 이것을 쓴다. PATH에는 넣지 않으므로, 그래프의 명령이 부르는 `node`는 사용자의 것이다.
@@ -91,7 +92,7 @@ works/<id>/
 
 에이전트의 모델은 요청할 때 고른다. 고르지 않으면 Claude Code나 Codex에 정해 둔 것을 따른다. 목록은 앱에 적어 두지 않는다. Claude는 Claude Code에 묻고(`bridge/claude-models.ts`, 모델을 부르지 않는다), Codex는 Codex가 마지막으로 받아 둔 목록(`$CODEX_HOME/models_cache.json`)을 읽는다. 알 수 없으면 고르는 줄이 없다. 고른 모델은 `lead.json`에 남아 이어서 할 때도 쓴다.
 
-그림과 파일은 클립 단추로 고르거나, 끌어다 놓거나, 붙여 넣는다. 보내면 작업의 `files/`로 복사하고 그 경로를 말 뒤에 적는다. 보내지 않은 말과 붙인 파일, 고른 프로젝트·에이전트·모델은 `<상태 폴더>/desktop/drafts.json`에 있어 앱을 껐다 켜도 남는다(`src/keep.rs`).
+그림과 파일은 클립 단추로 고르거나, 끌어다 놓거나, 붙여 넣는다. 보내면 작업의 `files/`로 복사하고 그 경로를 말 뒤에 적는다. 보내지 않은 말과 붙인 파일, 마지막에 고른 프로젝트·에이전트·모델은 `<상태 폴더>/desktop/drafts.json`에 있어 앱을 껐다 켜도 남는다(`src/keep.rs`). 다음 일의 기본값이 되는 것은 여기가 아니라 [설정](#설정)이다.
 
 리드가 묻거나, 볼 계획을 세웠거나, 일이 끝나거나 실패하면 어느 작업을 보고 있든 알림이 온다. 알림을 누르면 그 작업이 열린다. 앱 밖에서 하는 일은 물음만 알린다. 앱을 닫아 둔 동안에는 알리지 않는다.
 
@@ -200,14 +201,23 @@ works/<id>/
 
 요청 창에는 고른 프로젝트의 스킬이 미리 골라져 있다. 고른 스킬은 기록에 남고 리드의 첫 말에 들어간다. 어느 작업에 줄지는 리드가 정해 그래프의 `skills`에 적는다. 받은 스킬은 작업의 상세에 보인다. 리드에게는 `MSHR_DESKTOP`을 주어, 사용자가 보지 않는 사이에 `msh skills`로 스킬을 저장하거나 옮기지 못하게 한다.
 
+## 설정
+
+설정이 무엇이고, 고르지 않으면 어떤 값이고, 어느 값이 이기는지는 `packages/settings` 한 곳이 정한다. 값은 두 곳에 있다: 모든 프로젝트의 기본값은 `<상태 폴더>/settings.json`, 한 프로젝트에서만 다르게 쓸 값은 `projects/<id>/settings.json`. 프로젝트에서 고르지 않은 것은 기본값을 따른다. 지금은 언어(`language`, 모든 프로젝트에 하나), 사본에서 고치기(`apart`), 계획 먼저 보기(`review`)가 있다.
+
+- 앱은 합친 값(`now`)과 그 자리에서 고른 것(`chosen`)을 함께 받고(`bridge/settings.ts`), 스스로 합치지 않는다. 파일에는 다리만 쓴다. Rust에서는 `Desk::set`으로 부탁한다.
+- 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/scene.rs`의 `Settings`에 한 줄을 적고 `npx vitest run packages/desktop/bridge/settings.test.ts -u`로 `settings.fixture.json`을 고쳐 쓴다.
+- 설정이 아닌 것: 쓰던 글과 마지막에 고른 것(`desktop/drafts.json`), 프로젝트의 폴더와 준비 명령(`project.json`), 고른 스킬(`skills.json`).
+- 0.1.2까지 두 파일(`desktop/settings.json`, `desktop/drafts.json`)에 나뉘어 있던 값은 앱을 처음 켤 때 한 번 옮긴다.
+
 ## 언어
 
-화면은 영어, 한국어, 일본어, 중국어(간체와 번체), 스페인어, 프랑스어, 독일어, 브라질 포르투갈어로 나온다. 처음에는 컴퓨터의 언어를 따르고(이 가운데 없으면 영어), macOS 메뉴 막대의 View > Language(보기 > 언어)에서 바꾸면 열려 있는 창이 바로 바뀐다. Linux에는 메뉴가 없어 `LANG`을 따른다. 고른 언어는 `<상태 폴더>/desktop/settings.json`에 남는다.
+화면은 영어, 한국어, 일본어, 중국어(간체와 번체), 스페인어, 프랑스어, 독일어, 브라질 포르투갈어로 나온다. 처음에는 컴퓨터의 언어를 따르고(이 가운데 없으면 영어), macOS 메뉴 막대의 View > Language(보기 > 언어)에서 바꾸면 열려 있는 창이 바로 바뀐다. Linux에는 메뉴가 없어 `LANG`을 따른다. 고른 언어는 [설정](#설정)에 남는다.
 
 - 코드에는 영어 문장을 그대로 쓰고 감싼다: Rust는 `say!("Send")`, TypeScript는 `say("Send")`. 값은 `{이름}` 자리에 넣는다. 번역은 그 영어 문장을 열쇠로 해서 모든 언어 파일(`ko.json`, `ja.json` 등)에 적는다. 없으면 영어가 나온다. `packages/ui/app`에 있는 글은 Claude·Codex 안의 지도와 함께 쓰므로 `packages/ui/words/`에, 앱에만 있는 글은 이 폴더 `words/`의 `app`에 한 번만 적는다.
 - 값에 따라 달라지는 말은 피한다. 한국어는 값 뒤의 을/를이 달라지므로 "옮긴 프로젝트: {project}"처럼 적는다.
 - core가 영어로 던지는 오류는 `words/`에 있는 각 파일의 `core`에 적으면 다리(`bridge/words.ts`)가 화면에 보이기 전에 옮긴다.
-- 언어는 Rust(`src/words.rs`)가 정해 다리에 알린다. 에이전트에게 보내는 지시문은 옮기지 않는다. Claude·Codex 안의 지도와 `msh map`의 언어는 `packages/ui/app/languages.ts`가 정한다: 앱이 알려 준 언어, 없으면 브라우저의 언어.
+- 언어는 Rust(`src/words.rs`)가 정해 다리에 알린다. 창을 띄우기 전에 알아야 해서 설정 가운데 이것만 파일에서 바로 읽는다. 에이전트에게 보내는 지시문은 옮기지 않는다. Claude·Codex 안의 지도와 `msh map`의 언어는 `packages/ui/app/languages.ts`가 정한다: 앱이 알려 준 언어, 없으면 브라우저의 언어.
 - 언어를 더하려면 두 `words/`에 파일을 만들고 `src/words.rs`의 `LANGUAGES`와 `packages/ui/app/languages.ts`, `bridge/words.ts`의 `BOOKS`에 적는다. 긴 말은 앱의 창을 가장 좁게(980px) 하고, 지도는 390px에서도 확인한다.
 - `bridge/words.test.ts`와 `packages/ui/app/words.test.ts`가 언어마다 빠진 번역, 쓰이지 않는 번역, 값 자리가 다른 번역과, 감싸지 않은 글을 찾는다.
 
