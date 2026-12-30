@@ -7,6 +7,7 @@ pub mod handover;
 pub mod map;
 pub mod projects;
 pub mod results;
+pub mod schedules;
 pub mod settings;
 pub mod skills;
 pub mod talk;

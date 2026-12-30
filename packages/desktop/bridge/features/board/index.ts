@@ -11,18 +11,20 @@ import { WORKS_MAX, type Lead } from "../../entities/lead/leads.js";
 import { keyOf, placeOf, workOf } from "../../entities/work/place.js";
 import { labeled, type Labeled } from "../../here.js";
 import { openersIn, type Opener } from "../../lib/openers.js";
-import { groupsOf, type Group } from "./groups.js";
+import { archiveOf, groupsOf, type Entry, type Group } from "./groups.js";
 import { Notices, type News } from "./notices.js";
 
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
-export interface Desk<Projects, Shelf, Settings> {
+export interface Desk<Projects, Shelf, Settings, Booked> {
   groups: Group[]; at: string;
+  /** 예약과, 예약이 맡긴 일. 목록에서 접혀 있어도 여기에는 있다. */
+  booked: Booked; runs: Entry[];
   projects: Projects; first: string | null; folders: Labeled[];
   agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[];
   openers: Opener[]; shelf: Shelf; settings: Settings;
 }
-export type BoardOutput<Projects, Shelf, Settings> =
-  | { desk: Desk<Projects, Shelf, Settings> }
+export type BoardOutput<Projects, Shelf, Settings, Booked> =
+  | { desk: Desk<Projects, Shelf, Settings, Booked> }
   /** 사용자를 불러야 할 일이 새로 생겼거나, 더는 부를 일이 아니다. */
   | { news: News }
   /** 작업을 옮겼는데, 그 작업이 쓰는 폴더 가운데 옮긴 프로젝트에 없는 것이 있다. */
@@ -45,10 +47,11 @@ export interface BoardCommands {
 }
 
 /** 목록에 함께 싣는 것과, 목록을 읽다가 다른 기능에 시키는 것. */
-interface Parts<Projects, Shelf, Settings> {
+interface Parts<Projects, Shelf, Settings, Booked> {
   projects: () => Promise<Projects>;
   shelf: (folders: string[]) => Shelf;
   settings: () => Settings;
+  booked: () => Booked;
   /** 방금 끝난 일 */
   finished: (id: string) => Promise<void>;
   /** 보던 일의 지도가 바뀌었다. */
@@ -59,19 +62,36 @@ interface Parts<Projects, Shelf, Settings> {
   after: () => Promise<void>;
 }
 
+/** 예약 하나의 화면에 보일, 맡긴 일의 수 */
+const RUNS_SHOWN = 20;
+
 /** given: 앱을 열 때 받은 폴더. */
-export function boardFeature<Projects, Shelf, Settings>({ here, leads, env, send, sendNew, fail, open, compare, paint, list: reread }: App<BoardOutput<Projects, Shelf, Settings>>, call: (name: string, args: object) => Promise<unknown>, given: string | undefined, parts: Parts<Projects, Shelf, Settings>) {
+export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: { id: string; project: string; text: string }[] }>({ here, leads, env, send, sendNew, fail, open, compare, paint, list: reread }: App<BoardOutput<Projects, Shelf, Settings, Booked>>, call: (name: string, args: object) => Promise<unknown>, given: string | undefined, parts: Parts<Projects, Shelf, Settings, Booked>) {
   const agents = new Agents(env);
   const notices = new Notices();
   const wide = new Set<string>();
   let find = "";
-  let desk: Desk<Projects, Shelf, Settings> | undefined;
+  let desk: Desk<Projects, Shelf, Settings, Booked> | undefined;
 
   const board = () => ({ runs: here.runs, leads: here.leads, works: here.works, projects: here.projects, wide, at: keyOf(here.at), now: Date.now(), draftOf: here.draftOf, clashed: (lead: Lead) => !!here.clashes.of(lead) });
+  /** 접힌 것까지 모두 펼친 목록. */
+  const all = () => {
+    const ids = ["", ...here.projects.map(({ id }) => id)];
+    return groupsOf({ ...board(), wide: new Set([...ids, ...ids.map(archiveOf)]) });
+  };
+  /** 예약마다 그동안 맡긴 일. 최근 것부터. */
+  function runs(cards: { id: string }[]): Entry[] {
+    if (!cards.length) return [];
+    const entries = all().flatMap(({ works, archive }) => [...works, ...archive?.works ?? []]);
+    // 사용자를 기다리는 일도 제자리에 오게, 맡긴 차례(작업의 id)로 다시 놓는다.
+    const order = new Map(here.works.map((work, i) => [keyOf(placeOfWork(work)), i]));
+    return cards.flatMap(({ id }) => entries.filter((entry) => entry.schedule === id && order.has(entry.key)).sort((a, b) => order.get(a.key)! - order.get(b.key)!).slice(0, RUNS_SHOWN));
+  }
   /** 목록이 바뀌었으면 보낸다. */
   function post() {
     if (!desk) return;
-    desk = { ...desk, groups: groupsOf({ ...board(), find }), at: keyOf(here.at) };
+    const { cards } = desk.booked;
+    desk = { ...desk, groups: groupsOf({ ...board(), schedules: cards, find }), runs: runs(cards), at: keyOf(here.at) };
     sendNew({ desk });
   }
 
@@ -127,7 +147,7 @@ export function boardFeature<Projects, Shelf, Settings>({ here, leads, env, send
     const { projects } = here;
     const last = here.works.find((work) => projects.some(({ id }) => id === work.project))?.project;
     desk = {
-      groups: [], at: "",
+      groups: [], at: "", booked: parts.booked(), runs: [],
       projects: await parts.projects(),
       first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
       folders: labeled(folders),

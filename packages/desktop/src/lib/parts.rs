@@ -41,6 +41,7 @@ pub const FOLD_UP: &str = "m7 14 5-5 5 5";
 pub const GRAPH: &str = "M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3M15 6h-3v12h3";
 pub const BACK: &str = "m14 7-5 5 5 5";
 pub const NEXT: &str = "m10 7 5 5-5 5";
+pub const CLOCK: &str = "M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17zM12 7.500V12l3 2";
 pub const COPY: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
 pub const BOX: &str = "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8";
 pub const DOC: &str = "M13.500 3.500H6.500v17h11v-13zM13.500 3.500v4h4M9 12h6M9 15.500h6";

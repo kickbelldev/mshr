@@ -10,7 +10,7 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { physical, processStart } from "@mshr/core";
 import { amendWork, briefOf, findSkill, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, workDir, type Work } from "@mshr/project";
@@ -104,8 +104,11 @@ export class Leads {
     };
   }
 
-  /** apart: 저장소마다 worktree를 만들어 거기서 고친다. */
-  async start({ project, folders, agent, model, text: asked, files, apart, review, skills = [], web, makes }: { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill" }): Promise<Lead> {
+  /** apart: 저장소마다 worktree를 만들어 거기서 고친다. schedule: 이 일을 맡긴 예약. */
+  async start({ project, folders, agent, model, text: asked, files, apart, review, skills = [], web, makes, schedule }: { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill"; schedule?: string }): Promise<Lead> {
+    // 예약은 폴더를 고른 지 한참 뒤에 시작한다.
+    const lost = folders.filter((folder) => !existsSync(folder));
+    if (lost.length) throw new Error(say("Could not find these folders: {names}", { names: lost.join(", ") }));
     const now = new Date();
     const id = newWorkId(now);
     // 폴더 없이 맡겼으면 결과를 둘 곳을 작업의 폴더에 만든다.
@@ -118,7 +121,7 @@ export class Leads {
     }
     const trees = apart && !makes ? await makeTrees(id, at, await this.env) : [];
     const text = attach(id, asked, files);
-    const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime() });
+    const work = saveWork({ id, ...(project ? { project } : {}), folders: at, ...(trees.length ? { trees } : {}), text, at: now.getTime(), ...(schedule ? { schedule } : {}) });
     this.copies.needSetup(work);
     const base = await treesOf(id, placesOf(work), await this.env, true);
     const record: Record_ = { ...work, agent, model, session: randomUUID(), ...(review ? { review } : {}), ...(skills.length ? { skills } : {}), ...(web ? { web } : {}), ...(makes ? { makes } : {}), base };

@@ -11,7 +11,7 @@ import { ago, detailOf, GROUPS, LOOK } from "../../../../ui/app/runs.js";
 import type { RunItem } from "../../../../ui/src/contract.js";
 import type { Lead } from "../../entities/lead/leads.js";
 import { keyOf, leadOf, runOf, workOf, type Place } from "../../entities/work/place.js";
-import { haltOf, stateOf, whereIs, type Halt } from "../../entities/work/state.js";
+import { haltOf, isBusy, stateOf, whereIs, type Halt } from "../../entities/work/state.js";
 import { nameOf, titleOf } from "../../entities/work/title.js";
 import { say } from "../../lib/words.js";
 
@@ -38,6 +38,8 @@ export interface Entry {
   unsaved: boolean;
   /** 폴더 없이 맡긴 일이라, 지우면 만든 것도 사라진다. */
   loose: boolean;
+  /** 이 일을 맡긴 예약의 id */
+  schedule?: string;
   /** 사용자를 불러야 하는 까닭. 새로 생기거나 바뀌면 알린다 (notices.ts). */
   call?: Call;
 }
@@ -45,8 +47,8 @@ export interface Entry {
 /** id: 같은 까닭으로 두 번 알리지 않게 구별하는 글. what: 알림의 제목에 붙일 상태. says: 그 아래 적을 말. */
 export interface Call { id: string; what: string; says: string }
 
-/** kind: 프로젝트와 상관없이 사용자를 기다리는 일(you), 프로젝트 하나, 어느 프로젝트에도 속하지 않은 일(loose). */
-export interface Group { id: string; kind: "you" | "project" | "loose"; title: string; works: Entry[]; more: number; wide: boolean; archive: Archive | null }
+/** kind: 프로젝트와 상관없이 사용자를 기다리는 일(you), 프로젝트 하나, 어느 프로젝트에도 속하지 않은 일(loose). schedules: 거기 속한 예약의 id. */
+export interface Group { id: string; kind: "you" | "project" | "loose"; title: string; schedules: string[]; works: Entry[]; more: number; wide: boolean; archive: Archive | null }
 /** 치워 둔 일들. 접혀 있으면 works에는 보고 있는 것만 있다. */
 export interface Archive { count: number; works: Entry[]; open: boolean }
 /** 치워 둔 일을 펼친 묶음 (Board.wide) */
@@ -90,13 +92,15 @@ export interface Board {
   draftOf?: (lead: Lead) => string | undefined;
   /** 반영하려 했더니 사용자도 같은 파일을 고쳐서 하지 못한 일 */
   clashed?: (lead: Lead) => boolean;
+  /** 때를 기다리는 예약 */
+  schedules?: { id: string; project: string; text: string }[];
   /** 찾는 말. 있으면 치워 둔 것까지 맞는 일만 보인다. */
   find?: string;
 }
 
 const plainly = (text: string) => text.normalize("NFC").toLowerCase();
 
-export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf, clashed, find = "" }: Board): Group[] {
+export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf, clashed, schedules = [], find = "" }: Board): Group[] {
   const items = [...runs, ...leads.filter((lead) => !runOf(runs, placeOfWork(lead))).map(unplanned)]
     // 갱신될 때마다 자리가 바뀌지 않게 시작한 순서로 둔다.
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -107,6 +111,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
   const homeFor = projectFinder(projects);
 
   const words = plainly(find).split(/\s+/).filter(Boolean);
+  const fits = (...texts: (string | undefined)[]) => !words.length || words.every((word) => plainly(texts.join("\n")).includes(word));
   const you: Entry[] = [];
   const homes = new Map<string, { entry: Entry; ended: boolean }[]>([...projects.map((project) => [project.id, []] as [string, []]), ["", []]]);
   for (const run of items) {
@@ -137,11 +142,10 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot,
       share: item.total ? item.done / item.total : undefined, when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
-      // 리드가 죽었으면 맡아 둔 태스크도 함께 멈췄다.
-      busy: !halt && (lead?.state === "working" || (lead?.state !== "stopped" && item.stages.flat().includes("working"))),
-      archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy", loose,
+      busy: lead ? isBusy(lead, item) : item.stages.flat().includes("working"),
+      archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy", loose, ...(work?.schedule ? { schedule: work.schedule } : {}),
     };
-    if (words.length && !words.every((word) => plainly([title, work?.text, entry.detail, ...(loose ? [] : folders)].join("\n")).includes(word))) continue;
+    if (!fits(title, work?.text, entry.detail, ...(loose ? [] : folders))) continue;
     if (!entry.archived) entry.call = callOf(item, halt, entry, apart && clashed?.(lead) ? { ...lead, said: entry.detail } : lead);
     if (waits && !entry.archived) you.push(entry);
     else homes.get(entry.project)!.push({ entry, ended: section !== "In progress" });
@@ -154,12 +158,12 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
     const shown = all.filter((one) => !one.ended || ++ended <= ENDED_SHOWN || !!words.length || wide.has(id) || one.entry.key === at).map((one) => one.entry);
     const open = !!words.length || wide.has(archiveOf(id));
     const archive = put.length ? { count: put.length, open, works: put.map((one) => one.entry).filter((entry) => open || entry.key === at) } : null;
-    return { id, kind, title, works: shown, more: all.length - shown.length, wide: wide.has(id) && !words.length && ended > ENDED_SHOWN, archive };
+    return { id, kind, title, schedules: schedules.filter((one) => one.project === id && fits(one.text)).map((one) => one.id), works: shown, more: all.length - shown.length, wide: wide.has(id) && !words.length && ended > ENDED_SHOWN, archive };
   };
   const loose = group("", "loose", projects.length ? say("No project") : say("Recent"));
   return [
-    ...(you.length ? [{ id: "you", kind: "you" as const, title: say("Needs you"), works: you, more: 0, wide: false, archive: null }] : []),
+    ...(you.length ? [{ id: "you", kind: "you" as const, title: say("Needs you"), schedules: [], works: you, more: 0, wide: false, archive: null }] : []),
     ...projects.map((project) => group(project.id, "project", project.name)),
-    ...(loose.works.length || loose.archive ? [loose] : []),
-  ].filter((one) => !words.length || one.works.length || one.archive);
+    ...(loose.works.length || loose.schedules.length || loose.archive ? [loose] : []),
+  ].filter((one) => !words.length || one.works.length || one.schedules.length || one.archive);
 }

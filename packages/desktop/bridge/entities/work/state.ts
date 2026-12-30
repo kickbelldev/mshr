@@ -18,6 +18,9 @@ export const stateOf = (run: RunItem, lead: Lead | undefined): RunItem["state"] 
 /** 리드도 작업도 멈춰 폴더를 더 고치지 않는다. 사용자가 답하면 이어서 도는 일은 아직 끝나지 않았다. */
 export const isOver = (lead: Lead, run: RunItem | undefined): boolean => lead.state !== "working" && !["working", "user"].includes(run?.state ?? "");
 
+/** 에이전트나 명령이 아직 돌고 있다. 리드가 할 말을 마치지 못하고 죽었으면 맡아 둔 태스크도 함께 멈췄다. */
+export const isBusy = (lead: Lead, run: RunItem | undefined): boolean => lead.state === "working" || (lead.state === "done" && !!run?.stages.flat().includes("working"));
+
 /**
  * 리드가 쉬고 있어 사용자가 손을 써야 하는가.
  * review: 계획을 세우고 사용자가 시작하라고 하기를 기다린다. stalled: 할 일이 남았는데 리드가 멈췄다.

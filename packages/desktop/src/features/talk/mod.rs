@@ -17,12 +17,14 @@ use crate::{
     lib::input::Input,
 };
 use attach::Attached;
-use compose::Composer;
+use compose::{BOOKING, Composer};
 
 pub use dock::{GAP, tag};
 
 pub struct State {
     composer: Composer,
+    /// 예약을 고치는 동안 치워 둔, 쓰던 새 요청
+    aside: Option<Composer>,
     /// 일마다 리드에게 쓰던 말
     chats: HashMap<SharedString, Entity<Input>>,
     /// 할 말마다 붙인 파일. 열쇠는 일의 key, 요청 창은 keep::REQUEST.
@@ -42,6 +44,7 @@ impl State {
         attach::sweep(&kept.drafts.values().flat_map(|unsent| &unsent.files).collect::<Vec<_>>());
         Self {
             composer: Composer::new(kept, window, cx),
+            aside: None,
             chats: HashMap::new(),
             attached: kept.drafts.iter().map(|(key, unsent)| (key.clone(), Attached::from(unsent.files.clone()))).collect(),
             taking: None,
@@ -65,14 +68,16 @@ impl State {
 
     /// 다음에 켤 때 되살릴 것. drafts에는 아직 열지 않은 일에 쓰던 말이 들어 있다.
     pub fn kept(&self, mut drafts: BTreeMap<SharedString, Unsent>, cx: &App) -> Kept {
-        for (key, input) in self.chats.iter().chain([(&REQUEST, self.composer.input())]) {
+        // 고치던 예약은 남기지 않는다. 예약은 고치기 전 그대로 있다.
+        let request = self.aside.as_ref().unwrap_or(&self.composer);
+        for (key, input) in self.chats.iter().chain([(&REQUEST, request.input())]) {
             drafts.insert(key.clone(), Unsent { text: input.read(cx).text().to_string(), files: vec![] });
         }
-        for (key, attached) in &self.attached {
+        for (key, attached) in self.attached.iter().filter(|(key, _)| **key != BOOKING) {
             drafts.entry(key.clone()).or_default().files = attached.files().to_vec();
         }
         drafts.retain(|_, unsent| !unsent.text.trim().is_empty() || !unsent.files.is_empty());
-        Kept { drafts, ..self.composer.kept() }
+        Kept { drafts, ..request.kept() }
     }
 
     /// 지운 일에 쓰던 말은 남기지 않는다.

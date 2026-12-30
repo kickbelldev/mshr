@@ -45,6 +45,8 @@ export interface Work {
   text: string;
   /** 맡긴 시각 */
   at: number;
+  /** 예약이 맡긴 일이면 그 예약의 id. 예약은 그새 지워졌을 수 있다. */
+  schedule?: string;
   /** 지도가 이 폴더가 아니라 저장소의 .mshr/에 있으면 그 자리 (터미널에서 만든 지도를 프로젝트로 옮긴 것). name ""는 기본 그래프. */
   graph?: { root: string; name: string };
 }
@@ -94,7 +96,7 @@ export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work
 export function readWork(id: string): Work | undefined {
   if (!ID.test(id)) return undefined;
   try {
-    const { project, title, archived, folders, trees, text, at, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
+    const { project, title, archived, folders, trees, text, at, schedule, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
     if (typeof text !== "string" || typeof at !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string")) return undefined;
     return {
       id, folders, text, at,
@@ -102,6 +104,7 @@ export function readWork(id: string): Work | undefined {
       ...(typeof title === "string" && title ? { title } : {}),
       ...(archived === true ? { archived } : {}),
       ...(Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {}),
+      ...(typeof schedule === "string" ? { schedule } : {}),
       ...(typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}),
     };
   } catch {

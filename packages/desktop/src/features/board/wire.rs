@@ -50,6 +50,8 @@ pub struct Work {
     pub unsaved: bool,
     /// 폴더 없이 맡긴 일이라, 지우면 만든 것도 사라진다.
     pub loose: bool,
+    /// 이 일을 맡긴 예약
+    pub schedule: Option<SharedString>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -67,6 +69,9 @@ pub struct Group {
     pub id: SharedString,
     pub kind: GroupKind,
     pub title: SharedString,
+    /// 여기 속한 예약의 id
+    #[serde(default)]
+    pub schedules: Vec<SharedString>,
     pub works: Vec<Work>,
     /// 접혀서 보이지 않는 끝난 일의 수
     pub more: usize,

@@ -16,6 +16,7 @@ import { handoverFeature, type HandoverOutput } from "./features/handover/index.
 import { mapFeature, type MapOutput } from "./features/map/index.js";
 import { projectsFeature, type Listed, type ProjectsOutput } from "./features/projects/index.js";
 import { resultsFeature, type ResultsOutput } from "./features/results/index.js";
+import { schedulesFeature, type Booked, type SchedulesOutput } from "./features/schedules/index.js";
 import { settingsFeature } from "./features/settings/index.js";
 import { adoptOldSettings, forgetProject, settingsDesk, settingsHere, type SettingsDesk } from "./features/settings/settings.js";
 import { skillsFeature, type SkillsOutput } from "./features/skills/index.js";
@@ -28,7 +29,7 @@ import { connect } from "./lib/msh.js";
 import { Sent } from "./lib/sent.js";
 import { speakIn } from "./lib/words.js";
 
-type Output = BoardOutput<Listed[], Shelf, SettingsDesk> | MapOutput | TaskOutput | ResultsOutput | HandoverOutput | TalkOutput | ProjectsOutput | ContextOutput | SkillsOutput;
+type Output = BoardOutput<Listed[], Shelf, SettingsDesk, Booked> | MapOutput | TaskOutput | ResultsOutput | HandoverOutput | TalkOutput | ProjectsOutput | ContextOutput | SkillsOutput | SchedulesOutput;
 /** 어느 기능의 것도 아닌 명령. */
 interface AppCommands {
   refresh: object;
@@ -82,13 +83,14 @@ const talk = talkFeature(app, { remarked: results.remarked });
 const projects = projectsFeature(app, { forget: forgetProject });
 const skills = skillsFeature(app);
 const settings = settingsFeature(app);
-const board = boardFeature<Listed[], Shelf, SettingsDesk>(app, call, given, {
-  projects: projects.listed, shelf: skills.shelf, settings: () => settingsDesk(app.here.projects),
+const schedules = schedulesFeature(app);
+const board = boardFeature<Listed[], Shelf, SettingsDesk, Booked>(app, call, given, {
+  projects: projects.listed, shelf: skills.shelf, settings: () => settingsDesk(app.here.projects), booked: schedules.booked,
   finished: handover.finished, refresh: map.refresh, stop: map.stop, after: context.read,
 });
 
 const actions = {
-  ...board.actions, ...map.actions, ...results.actions, ...handover.actions, ...talk.actions, ...projects.actions, ...context.actions, ...skills.actions, ...settings.actions,
+  ...board.actions, ...map.actions, ...results.actions, ...handover.actions, ...talk.actions, ...projects.actions, ...context.actions, ...skills.actions, ...settings.actions, ...schedules.actions,
   refresh: () => { map.refresh(); void app.list().then(app.compare); },
   // 이미 보낸 것도 새 말로 다시 보낸다.
   language: ({ as }: AppCommands["language"]) => {
@@ -115,6 +117,8 @@ createInterface({ input: process.stdin })
 const complain = (what: string) => (e: unknown) => process.stderr.write(`mshr: ${what}: ${(e as Error).message}\n`);
 async function watch() {
   await app.list().then(app.compare).catch(complain("could not read the work list"));
+  // 지난번 일이 끝났는지 알아야 하므로 목록을 읽은 뒤에 본다.
+  await schedules.check().catch(complain("could not start scheduled work"));
   setTimeout(watch, 3000);
 }
 try {

@@ -8,11 +8,12 @@ use crate::{
     app::Desk,
     features::{
         projects::{Next, wire::{Folder, Project}},
+        schedules,
         settings::wire::Settings,
         skills::wire::Skill,
-        talk::{attach::accept_pastes, wire::{Command, Model, Started}},
+        talk::{attach::{Attached, accept_pastes}, wire::{Command, Model, Started}},
     },
-    keep::{REQUEST, Kept},
+    keep::{REQUEST, Kept, Unsent},
     lib::{
         input::{Input, Submitted},
         parts::{BOOK, BOX, CHECK, CHEVRON, PLUS, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
@@ -24,6 +25,9 @@ use crate::{
 
 const WORK_HINT: &str = word!("Describe the work. Say what it should do and how you will know it is done.");
 const SKILL_HINT: &str = word!("Say what kind of work it is for, and what agents tend to get wrong. For example: how we write release notes.");
+
+/// 고치는 예약에 붙인 파일의 이름. 쓰던 새 요청과 섞이지 않게 한다.
+pub(super) const BOOKING: SharedString = SharedString::new_static("booking");
 
 /// 폴더 없이 맡기겠다고 고른 것. 프로젝트의 id 자리에 둔다.
 const LOOSE: SharedString = SharedString::new_static("");
@@ -47,6 +51,8 @@ enum Choosing {
 }
 
 pub struct Composer {
+    /// 쓰던 글과 붙인 파일의 이름. 예약을 고칠 때는 BOOKING이다.
+    key: SharedString,
     input: Entity<Input>,
     /// 고른 프로젝트의 id나 LOOSE
     project: Option<SharedString>,
@@ -72,15 +78,19 @@ pub struct Composer {
 
 impl Composer {
     pub fn new(kept: &Kept, window: &mut Window, cx: &mut Context<Desk>) -> Self {
+        Self::of(REQUEST, kept, window, cx)
+    }
+
+    fn of(key: SharedString, kept: &Kept, window: &mut Window, cx: &mut Context<Desk>) -> Self {
         let input = cx.new(|cx| Input::new(WORK_HINT, cx).page().files());
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |this, _, _: &Submitted, window, cx| this.start(window, cx)).detach();
-        accept_pastes(REQUEST, &input, cx);
-        if let Some(unsent) = kept.drafts.get(&REQUEST) {
+        accept_pastes(key.clone(), &input, cx);
+        if let Some(unsent) = kept.drafts.get(&key) {
             input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
         }
         let Kept { project, agent, models, teaching, .. } = kept.clone();
-        Self { input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, sending: false, error: None }
+        Self { key, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, sending: false, error: None }
     }
 
     pub fn input(&self) -> &Entity<Input> {
@@ -99,8 +109,45 @@ impl Desk {
     }
 
     pub fn compose_in(&mut self, project: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_edit();
         self.pick_project(project, cx);
         self.compose(window, cx);
+    }
+
+    /// 예약을 요청 창에서 고친다. 쓰던 새 요청은 치워 두었다가 돌려놓는다.
+    pub fn edit_schedule(&mut self, schedule: &schedules::wire::Schedule, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_edit();
+        let files = schedule.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>();
+        let kept = Kept {
+            project: Some(if schedule.project.is_empty() { LOOSE } else { schedule.project.clone() }),
+            agent: Some(schedule.agent.clone()),
+            models: schedule.model.iter().map(|model| (schedule.agent.clone(), model.clone())).collect(),
+            drafts: BTreeMap::from([(BOOKING, Unsent { text: schedule.text.to_string(), files: files.clone() })]),
+            ..Kept::default()
+        };
+        let used = |path: &SharedString| schedule.folders.iter().any(|folder| folder.path == *path);
+        let without = self.works.projects.iter().find(|project| project.id == schedule.project).map(|project| project.folders.iter().map(|folder| folder.path.clone()).filter(|path| !used(path)).collect());
+        let composer = Composer {
+            without: without.unwrap_or_default(),
+            skills: Some(schedule.skills.iter().cloned().collect()),
+            apart: Some(schedule.apart),
+            review: Some(schedule.review),
+            web: Some(schedule.web),
+            ..Composer::of(BOOKING, &kept, window, cx)
+        };
+        self.talk.aside = Some(std::mem::replace(&mut self.talk.composer, composer));
+        self.talk.attached.insert(BOOKING, Attached::from(files));
+        self.edit_time(schedule.id.clone(), schedule.draft.clone(), window, cx);
+        self.ask_for(false, window, cx);
+    }
+
+    /// 고치던 예약을 버리고, 쓰던 새 요청으로 돌아온다.
+    fn end_edit(&mut self) {
+        if let Some(composer) = self.talk.aside.take() {
+            self.talk.composer = composer;
+            self.talk.attached.remove(&BOOKING);
+            self.schedules.end_edit();
+        }
     }
 
     /// 할 말을 대신 적어 둔다. 쓰던 글이 있으면 그 뒤에 붙인다.
@@ -114,6 +161,7 @@ impl Desk {
     }
 
     pub fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_edit();
         self.ask_for(false, window, cx);
     }
 
@@ -135,6 +183,7 @@ impl Desk {
     pub fn leave_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.screens.leave(Screen::Compose);
         self.talk.composer.choosing = None;
+        self.end_edit();
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -174,12 +223,18 @@ impl Desk {
         self.works.settings.of(self.project(&self.works).map(|project| &project.id))
     }
 
+    /// 지금이 아니라 고른 때에 맡긴다. 새 스킬을 써 달라는 요청은 바로 맡긴다.
+    fn timed(&self) -> bool {
+        self.schedules.timed() && !self.talk.composer.teaching
+    }
+
     fn apart(&self) -> bool {
         self.talk.composer.apart.unwrap_or(self.settings().apart)
     }
 
+    /// 때가 됐을 때는 사용자가 없을 수 있어, 예약하는 일은 따로 켜야 계획을 먼저 보인다.
     fn review(&self) -> bool {
-        self.talk.composer.review.unwrap_or(self.settings().review)
+        self.talk.composer.review.unwrap_or(self.settings().review && !self.timed())
     }
 
     /// 이번 일에 쓸 폴더.
@@ -207,7 +262,7 @@ impl Desk {
 
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.talk.composer.input.read(cx).text().trim().to_string();
-        if text.is_empty() || self.talk.composer.sending || self.lost_files(&REQUEST, cx) {
+        if text.is_empty() || self.talk.composer.sending || self.lost_files(&self.talk.composer.key.clone(), cx) {
             return;
         }
         // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
@@ -226,9 +281,20 @@ impl Desk {
         let Some(agent) = self.agent() else {
             return self.refuse(say!("No agent to give this to. Install Claude Code or Codex, then reopen the app."), cx);
         };
+        let when = match self.chosen_time().filter(|_| !teaching) {
+            Some(Err(why)) => return self.refuse(why, cx),
+            Some(Ok(when)) => Some(when),
+            None => None,
+        };
         self.talk.composer.sending = true;
         self.talk.composer.error = None;
-        self.send(Command::Start { project, folders, agent, model: self.model().map(|model| model.id.clone()), text, files: self.unsent_files(&REQUEST).to_vec(), apart: self.apart() && !teaching, review: self.review() && !teaching, skills: if teaching { vec![] } else { self.chosen_skills() }, web: self.web(), makes: teaching.then_some("skill") });
+        let (model, files) = (self.model().map(|model| model.id.clone()), self.unsent_files(&self.talk.composer.key).to_vec());
+        let (apart, review, web) = (self.apart() && !teaching, self.review() && !teaching, self.web());
+        let skills = if teaching { vec![] } else { self.chosen_skills() };
+        match when {
+            Some(when) => self.send(schedules::wire::Command::Book { id: self.schedules.editing().cloned(), when, project, folders, agent, model, text, files, apart, review, skills, web }),
+            None => self.send(Command::Start { project, folders, agent, model, text, files, apart, review, skills, web, makes: teaching.then_some("skill") }),
+        }
         cx.notify();
     }
 
@@ -262,7 +328,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn refuse(&mut self, why: &'static str, cx: &mut Context<Self>) {
+    fn refuse(&mut self, why: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.talk.composer.error = Some(why.into());
         cx.notify();
     }
@@ -279,22 +345,35 @@ impl Desk {
     }
 
     pub fn started(&mut self, started: Started, window: &mut Window, cx: &mut Context<Self>) {
-        self.talk.composer.sending = false;
-        if started.ok {
-            self.talk.composer.skills = None;
-            self.talk.composer.web = None;
-            (self.talk.composer.apart, self.talk.composer.review) = (None, None);
-            self.take_files(&REQUEST);
-            self.talk.composer.input.update(cx, |input, cx| input.set_text("", window, cx));
-            self.leave_binder();
-            self.leave_composer(window, cx);
-        } else {
-            self.talk.composer.error = Some(started.note);
+        if !started.ok {
+            return self.not_sent(started.note, cx);
         }
-        cx.notify();
+        self.sent_away(window, cx);
+        self.leave_schedule();
+        self.leave_binder();
+    }
+
+    /// 요청을 맡기거나 예약했다. 창을 비우고 닫는다.
+    pub fn sent_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = &mut self.talk.composer;
+        composer.sending = false;
+        composer.skills = None;
+        composer.web = None;
+        (composer.apart, composer.review) = (None, None);
+        let (key, input) = (composer.key.clone(), composer.input.clone());
+        self.take_files(&key);
+        input.update(cx, |input, cx| input.set_text("", window, cx));
+        self.schedules.restart();
+        self.leave_composer(window, cx);
+    }
+
+    pub fn not_sent(&mut self, why: SharedString, cx: &mut Context<Self>) {
+        self.talk.composer.sending = false;
+        self.refuse(why, cx);
     }
 
     pub fn composer(&self, works: &Works, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let key = &self.talk.composer.key;
         let (place, project, agent) = (self.place(works), self.project(works), self.agent());
         let used = project.map_or(vec![], |project| self.used(project));
         // 어디에서 할지 아직 고르지 않았으면 누를 때 고르게 한다.
@@ -385,7 +464,12 @@ impl Desk {
             .h(px(34.))
             .px(px(18.))
             .rounded(px(12.))
-            .child(if self.talk.composer.sending { say!("Starting…") } else { say!("Start") });
+            .child(match (self.talk.composer.sending, self.timed(), self.schedules.editing().is_some()) {
+                (true, false, _) => say!("Starting…"),
+                (false, false, _) => say!("Start"),
+                (_, true, true) => say!("Save"),
+                (_, true, false) => say!("Schedule"),
+            });
         let teaching = self.talk.composer.teaching;
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
         // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
@@ -440,17 +524,18 @@ impl Desk {
                 .my_auto()
                 .py(px(32.))
                 .gap(px(14.))
-                .child(div().px(px(4.)).text_size(px(26.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { say!("What should the new skill teach?") } else { say!("What should get done?") }))
+                .child(div().px(px(4.)).text_size(px(26.)).line_height(px(36.)).font_weight(FontWeight::SEMIBOLD).child(if teaching { say!("What should the new skill teach?") } else if self.schedules.editing().is_some() { say!("Edit schedule") } else { say!("What should get done?") }))
                 .child(
-                    self.catch(floating(theme), &REQUEST, theme, cx)
+                    self.catch(floating(theme), key, theme, cx)
                         .rounded(px(20.))
                         .child(div().px(px(22.)).pt(px(20.)).pb(px(6.)).text_size(px(15.5)).line_height(px(26.)).child(self.talk.composer.input.clone()))
-                        .children(self.attached(&REQUEST, theme, cx).map(|files| files.px(px(22.)).pt(px(8.)).pb(px(4.))))
-                        .child(div().flex().flex_wrap().items_center().gap(px(2.)).p(px(12.)).child(self.clip(&REQUEST, theme, cx).size(px(32.)).rounded(px(9.))).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).child(start)),
+                        .children(self.attached(key, theme, cx).map(|files| files.px(px(22.)).pt(px(8.)).pb(px(4.))))
+                        .child(div().flex().flex_wrap().items_center().gap(px(2.)).p(px(12.)).child(self.clip(key, theme, cx).size(px(32.)).rounded(px(9.))).child(picker).child(agents).when(!teaching, |this| this.child(skills)).child(div().flex_1()).when(!teaching, |this| this.child(self.time_chip(works, theme, cx))).child(start)),
                 )
                 .children(self.talk.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
                 .child(options)
                 .children(direct)
+                .when(self.timed(), |this| this.child(line().text_size(px(12.5)).text_color(theme.muted).child(div().flex_1().min_w_0().child(say!("Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.")))))
                 .child(line().text_size(px(12.5)).text_color(theme.faint).child(div().flex_1().min_w_0().child(
                     if teaching {
                         say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")

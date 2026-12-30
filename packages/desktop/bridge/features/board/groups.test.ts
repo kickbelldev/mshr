@@ -108,6 +108,14 @@ describe("groupsOf", () => {
     expect(found("없는 말")).toEqual([]);
   });
 
+  it("puts schedules with their project, and finds them by the request", () => {
+    const projects = [project("가게", ["/dev/shop"]), project("도구", ["/dev/tool"])];
+    const schedules = [{ id: "s1", project: "가게", text: "주문을 확인해 줘" }, { id: "s2", project: "", text: "뉴스를 모아 줘" }];
+    const booked = (find = "") => groups({ projects, schedules, find, runs: [run("@a")], works: [work("a", { schedule: "s1" })] }).map((group) => [group.title, group.schedules, group.works.map((w) => w.schedule)]);
+    expect(booked()).toEqual([["가게", ["s1"], ["s1"]], ["도구", [], []], ["No project", ["s2"], []]]);
+    expect(booked("뉴스")).toEqual([["No project", ["s2"], []]]);
+  });
+
   it("says what can be put away or deleted", () => {
     const entry = (board: Partial<Board>) => groups(board)[0]!.works[0]!;
     expect(entry({ runs: [run("@a")], leads: [lead("a")] })).toMatchObject({ busy: true, own: true });
