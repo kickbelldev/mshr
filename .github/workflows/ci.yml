@@ -26,3 +26,29 @@ jobs:
       - run: pnpm exec playwright-core install --with-deps --only-shell chromium
       - run: pnpm test
       - run: pnpm typecheck
+
+  # 데스크톱 앱의 창(Rust). Node 쪽(bridge/)은 위의 test가 본다.
+  desktop:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+    defaults:
+      run:
+        working-directory: packages/desktop
+    env:
+      # 디버그 정보를 빼면 빌드가 빨라지고 캐시가 작아진다. 실패한 줄 번호는 그대로 나온다.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/desktop
+          # PR은 main이 남긴 캐시를 읽기만 한다.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # 테스트 빌드에는 gpui의 시험용 기능이 켜지므로, 실제로 띄우는 앱은 따로 컴파일해 본다.
+      - run: cargo check --locked
+      - run: cargo test --locked
