@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFile } from "@mshr/core";
 import { isInside, placesOf, readWork, saveWork, workDir, type Work, type WorkTree } from "@mshr/project";
+import type { Running } from "../../lib/processes.js";
 import type { AgentName } from "../agent/agents.js";
 import type { Span } from "../context/span.js";
 import type { Trees } from "../work/folders.js";
@@ -13,7 +14,7 @@ export interface LeadFile {
   model?: string;
   session: string;
   /** 마지막으로 띄운 프로세스. PID가 재사용됐는지 시작 시각으로 가린다. */
-  process?: { pid: number; started: string };
+  process?: Running;
   /** 리드가 도는 동안 사용자가 더 쓴 말. 이번 차례가 끝나면 보낸다. */
   later?: string[];
   /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */

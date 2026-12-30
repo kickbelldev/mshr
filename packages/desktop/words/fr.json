@@ -1,5 +1,7 @@
 {
   "app": {
+    "The background part of mshr did not start. What went wrong is written in {file}.": "La partie de mshr qui tourne en arrière-plan n’a pas démarré. La raison est écrite dans {file}.",
+    "Another version of mshr took over in the background. Quit this one and open it again to go on here.": "Une autre version de mshr a pris le relais en arrière-plan. Pour continuer ici, quittez cette app et rouvrez-la.",
     "The part of the app that reads mshr stopped. Reopen the window.": "La partie de l’app qui lit mshr s’est arrêtée. Rouvrez la fenêtre.",
     "Or write your own answer": "Ou écrivez votre propre réponse",
     "Say what to change, if anything": "Dites ce qu’il faut changer, si besoin",
@@ -463,7 +465,7 @@
     "Looks things up on the web": "Cherche sur le web",
     "Skills: {names}": "Compétences : {names}",
     "Nothing has run yet.": "Rien n’a encore été lancé.",
-    "Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.": "Ne démarre que lorsque cette app est ouverte. Si l’heure passe alors qu’elle est fermée ou que l’ordinateur est en veille, le travail est lancé une fois dès que possible.",
+    "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "Démarre même si cette app est fermée. Si l’ordinateur est en veille à ce moment-là, l’exécution a lieu une fois au réveil. Après un redémarrage, elle attend que vous ouvriez cette app.",
     "It will not run again. The work it already started stays in the list.": "Il ne sera plus lancé. Le travail déjà démarré reste dans la liste.",
     "Now": "Maintenant",
     "Choose a time": "Choisir une heure",

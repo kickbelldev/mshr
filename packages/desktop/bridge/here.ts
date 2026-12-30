@@ -1,18 +1,18 @@
-/** 마지막으로 읽은 목록과, 그 가운데 지금 보고 있는 일. 기능들은 여기서 읽고, 목록은 board가, 지도는 map이, 폴더의 내용은 results가 새로 적는다. */
+/** 창 하나가 보고 있는 일. 목록은 백본의 것(backbone.ts)을 그대로 보이고, 지도는 map이, 폴더의 내용은 results가 새로 적는다. */
 import { Store, type MapData } from "@mshr/core";
 import { amendWork, isLoose, newWorkId, placeOfWork, placesOf, saveWork, workDir, type Project, type Work } from "@mshr/project";
 import { base, projectLabels } from "../../ui/app/format.js";
 import type { RunItem } from "../../ui/src/contract.js";
+import type { Backbone } from "./backbone.js";
 import { Records, type Viewed } from "./entities/agent/records.js";
 import type { Folders } from "./entities/agent/steps.js";
 import { eventsOf } from "./entities/lead/lead-file.js";
 import type { Lead } from "./entities/lead/leads.js";
-import { Clashes } from "./entities/work/clashes.js";
+import type { Clashes } from "./entities/work/clashes.js";
 import type { Trees } from "./entities/work/folders.js";
 import { homeOf, leadOf, runOf, workOf, type Place } from "./entities/work/place.js";
-import { isOver, whereIs, type Whereabouts } from "./entities/work/state.js";
+import { whereIs, type Whereabouts } from "./entities/work/state.js";
 import { nameOf } from "./entities/work/title.js";
-import type { Env } from "./lib/env.js";
 import { say } from "./lib/words.js";
 
 export interface Labeled { path: string; label: string }
@@ -21,10 +21,6 @@ export const labeled = (paths: string[]): Labeled[] => projectLabels(paths).map(
 const NOWHERE: Place = { cwd: "", graph: "" };
 
 export class Here {
-  runs: RunItem[] = [];
-  leads: Lead[] = [];
-  works: Work[] = [];
-  projects: Project[] = [];
   /** 에이전트가 써 두고 사용자가 아직 저장하지 않은 스킬 */
   drafts: { key: string; from: string | null; ready: boolean }[] = [];
 
@@ -33,11 +29,16 @@ export class Here {
   /** 보고 있는 일의 폴더의 지금 내용. 아직 읽지 않았으면 없다. */
   contents: Trees | undefined;
 
-  readonly clashes = new Clashes();
   readonly records: Records;
-  constructor(env: () => Env) {
-    this.records = new Records(env);
+  constructor(private backbone: Backbone) {
+    this.records = new Records(() => backbone.login.now);
   }
+
+  get runs(): RunItem[] { return this.backbone.runs; }
+  get leads(): Lead[] { return this.backbone.leads; }
+  get works(): Work[] { return this.backbone.works; }
+  get projects(): Project[] { return this.backbone.projects; }
+  get clashes(): Clashes { return this.backbone.clashes; }
 
   get lead(): Lead | undefined { return leadOf(this.leads, this.at); }
   get run(): RunItem | undefined { return runOf(this.runs, this.at); }
@@ -56,8 +57,8 @@ export class Here {
     [this.at, this.map] = [NOWHERE, null];
   }
 
-  runOf = (lead: Lead) => runOf(this.runs, placeOfWork(lead));
-  isOver = (lead: Lead) => isOver(lead, this.runOf(lead));
+  runOf = (lead: Lead) => this.backbone.runOf(lead);
+  isOver = (lead: Lead) => this.backbone.isOver(lead);
   isDraftOf = (lead: Lead, draft: Here["drafts"][number]) => draft.from === placeOfWork(lead).graph;
   /** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬. */
   draftOf = (lead: Lead) => this.drafts.find((draft) => draft.ready && this.isDraftOf(lead, draft))?.key;

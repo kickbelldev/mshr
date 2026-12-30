@@ -2,7 +2,7 @@
 //!
 //!     mshr-desktop [프로젝트 폴더]
 
-// lib/은 다리(bridge/lib)와 맞춘 이름이고, 크레이트의 lib.rs가 아니다.
+// lib/은 백본(bridge/lib)과 맞춘 이름이고, 크레이트의 lib.rs가 아니다.
 #![allow(special_module_name)]
 
 /// macOS에서는 ⌘, 다른 곳에서는 Ctrl과 함께 누르는 키.

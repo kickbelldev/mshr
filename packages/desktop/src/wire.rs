@@ -1,4 +1,4 @@
-//! 다리와 주고받는 것 가운데 여러 기능의 것을 모은 모양. 기능 하나의 것은 그 기능의 wire.rs에 있다.
+//! 백본과 주고받는 것 가운데 여러 기능의 것을 모은 모양. 기능 하나의 것은 그 기능의 wire.rs에 있다.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -75,7 +75,7 @@ pub struct Replied {
     pub note: SharedString,
 }
 
-/// 다리가 앱에 보내는 한 줄.
+/// 백본이 앱에 보내는 한 줄.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Output {
@@ -101,11 +101,13 @@ pub enum Output {
     Reading(Reading),
     Gathering(Gathering),
     Shelved(Shelved),
+    /// 다른 판의 앱이 자기 백본을 띄워, 여기 붙어 있던 백본이 물러난다.
+    Replaced(()),
     Timing(Timing),
     Booked(Booked),
 }
 
-/// 앱이 다리에 보내는 한 줄.
+/// 앱이 백본에 보내는 한 줄.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Command {

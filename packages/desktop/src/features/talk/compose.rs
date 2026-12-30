@@ -535,7 +535,7 @@ impl Desk {
                 .children(self.talk.composer.error.clone().map(|error| line().text_color(theme.fail).child(error)))
                 .child(options)
                 .children(direct)
-                .when(self.timed(), |this| this.child(line().text_size(px(12.5)).text_color(theme.muted).child(div().flex_1().min_w_0().child(say!("Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.")))))
+                .when(self.timed(), |this| this.child(line().text_size(px(12.5)).text_color(theme.muted).child(div().flex_1().min_w_0().child(say!("Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.")))))
                 .child(line().text_size(px(12.5)).text_color(theme.faint).child(div().flex_1().min_w_0().child(
                     if teaching {
                         say!("The agent reads these folders and writes a draft. No agent uses it until you read it and save it.")

@@ -1,4 +1,4 @@
-//! 할 말에 붙이는 그림과 파일. 고르거나, 끌어다 놓거나, 붙여 넣는다. 보내면 다리가 작업의 폴더로 옮겨 둔다 (bridge/entities/lead/attach.ts의 attach).
+//! 할 말에 붙이는 그림과 파일. 고르거나, 끌어다 놓거나, 붙여 넣는다. 보내면 백본이 작업의 폴더로 옮겨 둔다 (bridge/entities/lead/attach.ts의 attach).
 
 use std::{
     fs,

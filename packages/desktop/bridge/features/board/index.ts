@@ -1,13 +1,12 @@
-/** 왼쪽 목록과, 앱 어디서나 고르는 것(프로젝트, 폴더, 에이전트, 스킬, 설정). 목록을 읽을 때 끝난 일을 거두고 알릴 일을 찾는다. */
+/** 왼쪽 목록과, 앱 어디서나 고르는 것(프로젝트, 폴더, 에이전트, 스킬, 설정). 목록을 보낼 때 알릴 일을 찾는다. 목록을 읽는 것은 백본(backbone.ts)이다. */
 import { physical, projectRoot } from "@mshr/core";
-import { amendWork, isLoose, listProjects, listWorks, placeOfWork, projectsOf, workGraph, workIdOf } from "@mshr/project";
+import { amendWork, isLoose, placeOfWork, projectsOf, workGraph, workIdOf } from "@mshr/project";
 import { oneLine } from "../../../../ui/app/format.js";
 import { providerOf } from "../../../../ui/app/providers.js";
-import { MAP_RUNS_TOOL, type MapResult } from "../../../../ui/src/contract.js";
 import type { Actions, App, Replied } from "../../app.js";
 import type { AgentName, Model } from "../../entities/agent/agents.js";
 import { Agents } from "../../entities/agent/installed.js";
-import { WORKS_MAX, type Lead } from "../../entities/lead/leads.js";
+import type { Lead } from "../../entities/lead/leads.js";
 import { keyOf, placeOf, workOf } from "../../entities/work/place.js";
 import { labeled, type Labeled } from "../../here.js";
 import { openersIn, type Opener } from "../../lib/openers.js";
@@ -46,14 +45,12 @@ export interface BoardCommands {
   erase: { key: string };
 }
 
-/** 목록에 함께 싣는 것과, 목록을 읽다가 다른 기능에 시키는 것. */
+/** 목록에 함께 싣는 것과, 목록을 보내다가 다른 기능에 시키는 것. */
 interface Parts<Projects, Shelf, Settings, Booked> {
   projects: () => Promise<Projects>;
   shelf: (folders: string[]) => Shelf;
   settings: () => Settings;
   booked: () => Booked;
-  /** 방금 끝난 일 */
-  finished: (id: string) => Promise<void>;
   /** 보던 일의 지도가 바뀌었다. */
   refresh: () => void;
   /** 보던 일이 지워졌다. */
@@ -65,8 +62,8 @@ interface Parts<Projects, Shelf, Settings, Booked> {
 /** 예약 하나의 화면에 보일, 맡긴 일의 수 */
 const RUNS_SHOWN = 20;
 
-/** given: 앱을 열 때 받은 폴더. */
-export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: { id: string; project: string; text: string }[] }>({ here, leads, env, send, sendNew, fail, open, compare, paint, list: reread }: App<BoardOutput<Projects, Shelf, Settings, Booked>>, call: (name: string, args: object) => Promise<unknown>, given: string | undefined, parts: Parts<Projects, Shelf, Settings, Booked>) {
+/** given: 창을 열 때 받은 폴더. */
+export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: { id: string; project: string; text: string }[] }>({ backbone, here, leads, env, send, sendNew, fail, open, compare, paint, list: reread }: App<BoardOutput<Projects, Shelf, Settings, Booked>>, given: string | undefined, parts: Parts<Projects, Shelf, Settings, Booked>) {
   const agents = new Agents(env);
   const notices = new Notices();
   const wide = new Set<string>();
@@ -95,26 +92,6 @@ export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: 
     sendNew({ desk });
   }
 
-  /** 실행과 작업, 리드를 다시 읽고, 그 사이 끝난 일을 거둔다. */
-  async function read() {
-    await leads.deliver().catch(() => {});
-    const runs = ((await call(MAP_RUNS_TOOL, {})) as MapResult).structuredContent?.runs;
-    // 읽지 못했으면 지난 목록을 그대로 둔다.
-    here.runs = runs ?? here.runs;
-    here.projects = listProjects();
-    const load = () => {
-      here.works = listWorks(WORKS_MAX);
-      here.leads = leads.list(here.works);
-    };
-    load();
-    let ended = false;
-    for (const lead of here.leads) if (here.isOver(lead) && await leads.settle(lead.id)) {
-      ended = true;
-      await parts.finished(lead.id);
-    }
-    if (ended) load();
-  }
-
   /** 최근에 쓴 폴더. 앱을 열 때 받은 것이 맨 앞이다. */
   function recent(opened: string | undefined): string[] {
     return [...new Set([
@@ -124,12 +101,12 @@ export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: 
     ])];
   }
 
-  /** 목록을 다시 읽는다. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
-  async function list() {
+  /** 목록을 다시 읽어 보낸다. reading: 이미 읽고 있는 것. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
+  async function list(reading = backbone.read()) {
     const had = here.run?.updatedAt;
     const seen = () => JSON.stringify([here.lead, here.lead?.talk(), here.lead && here.draftOf(here.lead), here.home, here.work?.title]);
     const before = seen();
-    await read();
+    await reading;
     // 치운 worktree를 다시 만들면 일하는 자리가 바뀐다.
     const moved = here.works.find((work) => !work.graph && workGraph(work.id) === here.at.graph);
     if (moved && placeOfWork(moved).cwd !== here.at.cwd) open({ ...here.at, cwd: placeOfWork(moved).cwd });

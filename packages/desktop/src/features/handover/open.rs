@@ -1,4 +1,4 @@
-//! 고친 폴더를 쓰던 편집기나 터미널에서 연다. 어떤 앱이 깔렸고 어느 폴더를 열지는 다리(bridge/lib/openers.ts)가 정한다.
+//! 고친 폴더를 쓰던 편집기나 터미널에서 연다. 어떤 앱이 깔렸고 어느 폴더를 열지는 백본(bridge/lib/openers.ts)이 정한다.
 
 use gpui::{Context, Div, SharedString, deferred, div, prelude::*};
 

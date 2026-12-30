@@ -1,5 +1,7 @@
 {
   "app": {
+    "The background part of mshr did not start. What went wrong is written in {file}.": "mshr 的后台程序未能启动。原因已写入 {file}。",
+    "Another version of mshr took over in the background. Quit this one and open it again to go on here.": "另一个版本的 mshr 已在后台接管。要在这里继续，请退出此应用后重新打开。",
     "The part of the app that reads mshr stopped. Reopen the window.": "应用中读取 mshr 的部分已停止。请重新打开窗口。",
     "Or write your own answer": "或者自己写回答",
     "Say what to change, if anything": "如果有要改的，请写下来",
@@ -463,7 +465,7 @@
     "Looks things up on the web": "在网上查找",
     "Skills: {names}": "技能：{names}",
     "Nothing has run yet.": "还没有运行过。",
-    "Starts only while this app is open. If the time passes while it is closed or the computer is asleep, it runs once as soon as it can.": "只有在此应用打开时才会开始。如果到时间时应用已关闭或电脑处于睡眠状态，会在可以开始时立即运行一次。",
+    "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "即使关闭此应用也会开始。如果到时电脑处于睡眠状态，唤醒后会运行一次。重启电脑后，会等到你打开此应用。",
     "It will not run again. The work it already started stays in the list.": "不会再运行。已经开始的工作仍会留在列表中。",
     "Now": "现在",
     "Choose a time": "选择时间",

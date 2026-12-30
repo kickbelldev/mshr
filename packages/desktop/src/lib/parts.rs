@@ -16,7 +16,7 @@ pub fn u(value: f32) -> Rems {
 /// 목록과 작업의 맨 윗줄. 창 단추(main.rs의 traffic_light_position)가 그 가운데에 온다.
 pub const TOP: f32 = 52.;
 
-/// 지도 화면의 선 아이콘(packages/ui/app/icons.tsx). 다리가 경로를 그대로 보낸다.
+/// 지도 화면의 선 아이콘(packages/ui/app/icons.tsx). 백본이 경로를 그대로 보낸다.
 pub fn icon(path: &str, size: f32, stroke: f32, color: Rgba) -> gpui::Svg {
     drawing(&format!(r#"<path d="{path}"/>"#), size, stroke, color)
 }
@@ -28,7 +28,7 @@ fn drawing(shapes: &str, size: f32, stroke: f32, color: Rgba) -> gpui::Svg {
     svg().data(data.as_bytes()).size(u(size)).flex_none().text_color(color)
 }
 
-/// 앱이 직접 쓰는 아이콘. 나머지는 다리가 보낸다.
+/// 앱이 직접 쓰는 아이콘. 나머지는 백본이 보낸다.
 pub const CLOSE: &str = "M6 6l12 12M18 6 6 18";
 pub const PLUS: &str = "M12 5v14M5 12h14";
 pub const MINUS: &str = "M5 12h14";

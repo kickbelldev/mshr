@@ -22,7 +22,7 @@ pub struct Kept {
     /// 고친 폴더를 마지막으로 연 앱
     pub opener: Option<SharedString>,
     pub drafts: BTreeMap<SharedString, Unsent>,
-    /// 0.1.2까지 여기 있던 설정. 다리가 옮기기 전에 먼저 적어도 없어지지 않게 그대로 둔다.
+    /// 0.1.2까지 여기 있던 설정. 백본이 옮기기 전에 먼저 적어도 없어지지 않게 그대로 둔다.
     #[serde(flatten)]
     pub old: BTreeMap<String, serde_json::Value>,
 }
@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(read, kept);
         // 앞 판에 없던 칸은 기본값이다.
         assert_eq!(serde_json::from_str::<Kept>("{}").unwrap(), Kept::default());
-        // 앞 판이 적은 설정은 다리가 옮길 때까지 남는다.
+        // 앞 판이 적은 설정은 백본이 옮길 때까지 남는다.
         let old: Kept = serde_json::from_str(r#"{"agent":"codex","apart":false}"#).unwrap();
         assert!(serde_json::to_string(&old).unwrap().contains(r#""apart":false"#));
     }

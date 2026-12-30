@@ -1,4 +1,4 @@
-//! 설정 화면과, 고른 것을 다리에 알리기. 어느 값이 이기는지는 @mshr/settings가 정한다.
+//! 설정 화면과, 고른 것을 백본에 알리기. 어느 값이 이기는지는 @mshr/settings가 정한다.
 
 mod page;
 pub mod wire;
@@ -30,7 +30,7 @@ impl Desk {
         self.send(Command::Set { project, name, value });
     }
 
-    /// 다른 말로 바꾼다. 다리가 정한 글은 다리가 새로 보낸다.
+    /// 다른 말로 바꾼다. 백본이 정한 글은 백본이 새로 보낸다.
     pub fn speak(&mut self, language: Option<Language>, cx: &mut Context<Self>) {
         words::speak(language);
         self.set(None, "language", language);

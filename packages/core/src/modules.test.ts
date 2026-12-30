@@ -55,8 +55,8 @@ it("keeps the graph core unaware of projects, and the project and settings layer
 });
 
 it("keeps the app's bridge in layers, and its features apart from each other", () => {
-  // lib(공통 도구) → entities → here와 app(기능이 함께 쓰는 것) → features → main. 뒤의 것이 앞의 것만 안다.
-  const layers = ["lib", "entities", "here", "app", "features", "main", "index"];
+  // lib(공통 도구) → entities → backbone(창이 없어도 있는 것) → here와 app(창마다 기능이 함께 쓰는 것) → features → desk(창 하나) → main. 뒤의 것이 앞의 것만 안다.
+  const layers = ["lib", "entities", "backbone", "here", "app", "features", "desk", "main", "index"];
   const layerOf = (file: string) => layers.indexOf(file.split("/")[0]!);
   const featureOf = (file: string) => /^features\/([^/]+)/.exec(file)?.[1];
   const wrong = [...importsIn("desktop/bridge", true)].flatMap(([file, targets]) => targets

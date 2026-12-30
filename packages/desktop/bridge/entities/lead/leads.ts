@@ -12,9 +12,10 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { physical, processStart } from "@mshr/core";
+import { physical } from "@mshr/core";
 import { amendWork, briefOf, findSkill, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, workDir, type Work } from "@mshr/project";
 import type { Env } from "../../lib/env.js";
+import { isAlive, runningNow } from "../../lib/processes.js";
 import { locale, say } from "../../lib/words.js";
 import { AGENTS, type AgentName } from "../agent/agents.js";
 import { envFor } from "../agent/installed.js";
@@ -41,21 +42,17 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
   doing?: string;
 }
 
+/** 새로 맡기는 일. apart: 저장소마다 worktree를 만들어 거기서 고친다. schedule: 이 일을 맡긴 예약. */
+interface Ask { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill"; schedule?: string }
+
 /** 목록에 두는 작업 수. 오래된 것부터 뺀다. */
 export const WORKS_MAX = 200;
-
-const alive = (process: Record_["process"]) => {
-  try {
-    return !!process && processStart(process.pid) === process.started;
-  } catch {
-    return false;
-  }
-};
 
 export class Leads {
   private logs = new Map<string, LeadLog>();
   /** 띄우는 중인 요청. 프로세스가 생기기 전에 같은 대화를 한 번 더 띄우지 않게 한다. */
   private launching = new Set<string>();
+  private starting = 0;
   private dir = join(stateHome(), "desktop");
   /** 따로 고치는 일의 worktree. 넘기는 일(features/handover)도 이것의 차례를 지킨다. */
   readonly copies: Copies;
@@ -69,6 +66,11 @@ export class Leads {
     chmodSync(shim, 0o755);
     adoptFirst(this.dir);
     this.copies = new Copies(env, this.running);
+  }
+
+  /** 일을 맡기거나 worktree를 만지는 중이다. 지금 꺼지면 하다 만 것이 남는다. 도는 에이전트는 따로 도는 프로그램이라 여기에 들지 않는다. */
+  get busy(): boolean {
+    return this.starting > 0 || this.launching.size > 0 || this.copies.busy;
   }
 
   /** 최근 것부터. 터미널에서 만든 지도를 옮겨 온 작업에는 리드가 없다. */
@@ -85,7 +87,7 @@ export class Leads {
     return log;
   }
 
-  private running = (record: Record_) => this.launching.has(record.id) || alive(record.process);
+  private running = (record: Record_) => this.launching.has(record.id) || isAlive(record.process);
 
   private lead(record: Record_): Lead {
     // 살아 있는지 먼저 본다: 그 뒤에 읽어야 죽기 직전에 찍은 마지막 줄이 빠지지 않는다.
@@ -105,8 +107,16 @@ export class Leads {
     };
   }
 
-  /** apart: 저장소마다 worktree를 만들어 거기서 고친다. schedule: 이 일을 맡긴 예약. */
-  async start({ project, folders, agent, model, text: asked, files, apart, review, skills = [], web, makes, schedule }: { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill"; schedule?: string }): Promise<Lead> {
+  async start(ask: Ask): Promise<Lead> {
+    this.starting++;
+    try {
+      return await this.open(ask);
+    } finally {
+      this.starting--;
+    }
+  }
+
+  private async open({ project, folders, agent, model, text: asked, files, apart, review, skills = [], web, makes, schedule }: Ask): Promise<Lead> {
     // 예약은 폴더를 고른 지 한참 뒤에 시작한다.
     const lost = folders.filter((folder) => !existsSync(folder));
     if (lost.length) throw new Error(say("Could not find these folders: {names}", { names: lost.join(", ") }));
@@ -222,7 +232,7 @@ export class Leads {
 
   stop(id: string): void {
     const record = readLead(id);
-    if (!record?.process || !alive(record.process)) return;
+    if (!record?.process || !isAlive(record.process)) return;
     // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
     try {
       process.kill(-record.process.pid, "SIGTERM");
@@ -275,7 +285,7 @@ export class Leads {
       child.stdin!.on("error", () => {});
       child.stdin!.end(prompt);
       child.unref();
-      saveLead({ ...(readLead(record.id) ?? record), process: { pid: child.pid!, started: processStart(child.pid!) } });
+      saveLead({ ...(readLead(record.id) ?? record), process: runningNow(child.pid!) });
     } catch (error) {
       appendFileSync(path, `${say("Could not start {agent}: {why}", { agent: record.agent, why: (error as Error).message })}\n`);
       throw error;

@@ -1,4 +1,4 @@
-//! 예약: 요청을 맡길 때를 고르고, 예약 하나를 보고 멈추고 지운다. 때를 셈하고 지켜보다 맡기는 것은 다리(bridge/features/schedules)가 한다.
+//! 예약: 요청을 맡길 때를 고르고, 예약 하나를 보고 멈추고 지운다. 때를 셈하고 지켜보다 맡기는 것은 백본(bridge/features/schedules)이 한다.
 
 mod page;
 mod picker;

@@ -1,4 +1,4 @@
-//! 다리의 같은 기능(bridge/features/settings/)과 주고받는 모양. Command는 앱이 시키는 것이다.
+//! 백본의 같은 기능(bridge/features/settings/)과 주고받는 모양. Command는 앱이 시키는 것이다.
 
 use std::collections::HashMap;
 
@@ -42,7 +42,7 @@ impl AllSettings {
     }
 }
 
-/// 앱이 다리에 보내는 한 줄.
+/// 앱이 백본에 보내는 한 줄.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Command {
