@@ -428,7 +428,7 @@ mod tests {
     use super::*;
 
     fn rows(rows: &[&[&str]]) -> Vec<Vec<Vec<Run>>> {
-        rows.iter().map(|row| row.iter().map(|text| vec![Run { text: text.to_string().into(), bold: false, code: false, link: None }]).collect()).collect()
+        rows.iter().map(|row| row.iter().map(|text| vec![Run { text: text.to_string().into(), bold: false, code: false, link: None, note: None, missing: false }]).collect()).collect()
     }
 
     struct Sheet(f32, Vec<Vec<Vec<Run>>>);
