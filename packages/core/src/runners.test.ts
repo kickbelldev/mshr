@@ -588,6 +588,8 @@ it("opens a graph folder outside the repository to the built-in runners, and lea
   for (const away of [false, true]) expect(launch("codex", away).command).toMatch(/^codex exec -c allow_login_shell=false /);
   expect(PRESET_RUNNERS.codex!.command).not.toContain("allow_login_shell");
   expect(launch("codex", true).command).toContain('--add-dir "$MSHR_DIR"');
+  // 앱은 Git 저장소가 아닌 폴더에서도 일을 맡긴다. 터미널에서 돌릴 때는 codex의 확인을 그대로 둔다.
+  expect([false, true].map((away) => launch("codex", away).command.includes("--skip-git-repo-check"))).toEqual([false, true]);
   // 웹은 사용자가 허락한 일(MSHR_WEB)에서만 열린다.
   const seen = (command: string, web: string) => execFileSync("sh", ["-c", `claude() { printf '%s\\n' "$@"; }; codex() { claude "$@"; }; ${command}`], { encoding: "utf8", env: { ...process.env, MSHR_WEB: web, MSHR_PROMPT_FILE: "/dev/null" } });
   for (const [runner, open] of [["claude", ",WebSearch,WebFetch"], ["codex", "web_search=live"]] as const) expect([seen(launch(runner, true).command, "1").includes(open), seen(launch(runner, true).command, "").includes(open.slice(1))]).toEqual([true, false]);

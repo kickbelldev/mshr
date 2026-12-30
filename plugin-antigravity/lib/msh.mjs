@@ -9416,7 +9416,7 @@ function launchOf({ command }, away, shared = false) {
   if (command === PRESET_RUNNERS.codex.command) {
     const safe = command.replace("codex exec ", "codex exec -c allow_login_shell=false ${MSHR_WEB:+-c web_search=live} ");
     const opened2 = shared ? safe.replace("--add-dir ", '--add-dir "$MSHR_SHARED_DIR" --add-dir ') : safe;
-    return { command: away ? opened2.replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : opened2, steps: false };
+    return { command: away ? opened2.replace("--sandbox", "--skip-git-repo-check --sandbox").replace("$MSHR_ROOT/.mshr", "$MSHR_DIR") : opened2, steps: false };
   }
   return { command, steps: false };
 }

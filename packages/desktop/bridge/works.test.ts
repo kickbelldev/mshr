@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { physical } from "@mshr/core";
 import { workDir, type Project, type Work } from "@mshr/project";
 import { describe, expect, it } from "vitest";
 import type { RunItem } from "../../ui/src/contract.js";
@@ -55,7 +56,7 @@ describe("groupsOf", () => {
 
   it("does not name the folder the app made for work without one", () => {
     const id = "20261230091000-abcd";
-    const works = [work(id, { folders: [join(workDir(id), "results")] })];
+    const works = [work(id, { folders: [physical(join(workDir(id), "results"))] })];
     const here = { cwd: works[0]!.folders[0]!, graph: `@${id}` };
     const board = { runs: [run(here.graph, { cwd: here.cwd, state: "user" })], works, projects: [project("가게", ["/dev/shop"])] };
     expect(groups(board)[0]!.works[0]).toMatchObject({ project: "", place: "", loose: true });
