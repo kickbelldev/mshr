@@ -98,7 +98,7 @@ export {
 export { addNote, readNotes } from "./notes.js";
 export { missingSkills, skillLines, type SkillUser, type TaskSkill } from "./skills.js";
 export { setUpperLayer, type GraphPlace, type SharedFolder, type UpperLayer } from "./upper.js";
-export { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, skillFiles, skillText, type SkillContents } from "./skill-files.js";
+export { aboutOf, bodyOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, rewriteSkill, SKILL_FILE, SKILL_NAME, SKILL_REF, skillContents, skillFiles, skillText, type SkillContents } from "./skill-files.js";
 export { expandReviews, expandTemplates, preparePlan, fillVars, planWarnings } from "./graph.js";
 export { evalCondition, hasPendingReshape, hasPendingWork, listEntries, nextReshape, planOps, valueAt } from "./reshape.js";
 export { listed, outside, readFileIn, runGit, topOf, treeOf } from "./git-tree.js";

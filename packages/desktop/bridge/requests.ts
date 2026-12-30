@@ -113,7 +113,7 @@ ${files.map((file) => `- ${file}`).join("\n")}
 
 Work out what each side meant and keep both. If a file has no markers (it is binary, or one side deleted it), decide which side it should follow. Leave no conflict marker behind, then check the result the way this work was checked before. No new msh graph is needed. End with one or two sentences, in the user's language, on what you kept.`;
 
-const withSkills = (skills: string[]) => `- The user chose these skills for this work: ${skills.join(", ")}. msh skills list says what each is for. Give each one, with \`skills: [name]\` on the node, to the steps it helps and to no others. Do not use skills the user did not choose.
+const withSkills = (skills: string[]) => `- The user chose these skills for this work: ${skills.join(", ")}. msh skills list says what each is for. Give each one, with \`skills: [name]\` on the node, to the steps it helps and to no others. The other skills on that list may be used too, where a step needs one.
 `;
 
 /** 계획을 먼저 보기로 했을 때. */

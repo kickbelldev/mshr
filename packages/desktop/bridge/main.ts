@@ -66,6 +66,8 @@ type Command =
   | { do: "look"; items: Parameters<Skills["look"]>[0] }
   | { do: "gather" }
   | { do: "write"; home: string; name: string; about: string; text: string }
+  | { do: "amend"; key: string; about: string; text: string }
+  | { do: "scrap"; key: string }
   | { do: "save"; key: string; home: string }
   | { do: "discard"; key: string }
   /** 다른 자리의 스킬을 프로젝트에 넣거나 뺀다. */
@@ -153,7 +155,7 @@ type Output =
   | { reading: Reading }
   | { gathering: Gathering }
   /** 스킬 폴더를 바꾸는 일이 끝났다. what: 무엇을 하던 것인가. */
-  | { shelved: { what: "gather" | "write" | "save" | "read" | "discard"; ok: boolean; note: string } };
+  | { shelved: { what: "gather" | "write" | "amend" | "scrap" | "save" | "read" | "discard"; ok: boolean; note: string } };
 
 const [msh, project] = process.argv.slice(2);
 if (!msh) throw new Error("usage: bridge.mjs <msh.mjs> [project]");
@@ -715,6 +717,8 @@ const actions: { [K in Command["do"]]: (c: Extract<Command, { do: K }>) => void 
   look: ({ items }) => send({ gathering: skills.look(items) }),
   gather: () => shelve("gather", () => skills.gather()),
   write: ({ home, name, about, text }) => shelve("write", () => skills.write(home, { name, about, text })),
+  amend: ({ key, about, text }) => shelve("amend", () => skills.amend(key, { about, text })),
+  scrap: ({ key }) => shelve("scrap", () => skills.scrap(key)),
   save: ({ key, home }) => shelve("save", () => skills.save(key, home)),
   discard: ({ key }) => shelve("discard", () => skills.discard(key)),
   pick: ({ project, name, on }) => { skills.pick(project, name, on); void list(); },

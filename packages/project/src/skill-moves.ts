@@ -1,6 +1,6 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, physical, sha256, SKILL_FILE, type SkillContents, skillContents, skillFiles, STATE_DIR } from "@mshr/core";
+import { aboutOf, copySkill, digestOf, frontmatter, isSkill, NEW_SKILL_NAME, physical, replaceFile, rewriteSkill, sha256, SKILL_FILE, type SkillContents, skillContents, skillFiles, skillText, STATE_DIR } from "@mshr/core";
 import { isThere, placesOf, stateOf, usesClaude, type PlaceName, type SkillHome, type SkillPlace } from "./skill-places.js";
 import { stateHome } from "./state-home.js";
 
@@ -43,6 +43,12 @@ class Moves {
     mkdirSync(dirname(at), { recursive: true });
     symlinkSync(relative(physical(dirname(at)), physical(target)), at, "dir");
     this.undo.push(() => rmSync(at));
+  }
+
+  unlink(at: string): void {
+    const target = readlinkSync(at);
+    rmSync(at);
+    this.undo.push(() => symlinkSync(target, at, "dir"));
   }
 
   /** 다 되거나, 아무것도 바뀌지 않거나. */
@@ -221,12 +227,18 @@ export function saveDraft(root: string, name: string, digest: string, home: Skil
   return target;
 }
 
-/** 사용자가 직접 쓴 스킬을 저장한다. */
-export function writeSkill(home: SkillHome, { name, description, body }: { name: string; description: string; body: string }): string {
-  if (!NEW_SKILL_NAME.test(name) || name.length > 64) throw new Error("Use lower-case letters, digits and single hyphens in the name.");
+/** 다듬은 설명. 설명이나 안내가 비었으면 받지 않는다. */
+function saidOf({ description, body }: { description: string; body: string }): string {
   const about = description.replace(/\s+/g, " ").trim();
   if (!about) throw new Error("Say when to use it.");
   if (!body.trim()) throw new Error("Write the instructions.");
+  return about;
+}
+
+/** 사용자가 직접 쓴 스킬을 저장한다. */
+export function writeSkill(home: SkillHome, { name, description, body }: { name: string; description: string; body: string }): string {
+  if (!NEW_SKILL_NAME.test(name) || name.length > 64) throw new Error("Use lower-case letters, digits and single hyphens in the name.");
+  const about = saidOf({ description, body });
   refuseTaken(home, name);
   const target = join(home.dir, name);
   mkdirSync(target, { recursive: true });
@@ -234,4 +246,37 @@ export function writeSkill(home: SkillHome, { name, description, body }: { name:
   writeFileSync(join(target, SKILL_FILE), `---\nname: ${name}\ndescription: ${JSON.stringify(about)}\n---\n\n${body.trim()}\n`);
   Moves.all((moves) => showToClaude(moves, home, name));
   return target;
+}
+
+/**
+ * 고치거나 지울 수 있는 자리. 진짜 폴더가 하나뿐이어야 무엇을 바꾸는지 분명하다. 여러 벌이면 먼저 모으고,
+ * 다른 곳으로 가는 링크와 읽을 수 없는 폴더는 건드리지 않는다.
+ */
+export function editable(home: SkillHome, name: string): SkillPlace | undefined {
+  const [one, ...more] = placesOf(home, name).filter(({ kind }) => kind === "own");
+  return one && more.length === 0 && digestOf(one.dir) ? one : undefined;
+}
+
+/** digest: 사용자가 읽은 내용. 그새 바뀌었으면 아무것도 하지 않는다. */
+function asRead(home: SkillHome, name: string, digest: string): SkillPlace {
+  const place = editable(home, name);
+  if (!place || digestOf(place.dir) !== digest) throw new Error(`${name} changed since it was shown. Nothing was saved; read it again`);
+  return place;
+}
+
+export function amendSkill(home: SkillHome, name: string, digest: string, said: { description: string; body: string }): void {
+  const description = saidOf(said);
+  const { dir } = asRead(home, name, digest);
+  replaceFile(join(dir, SKILL_FILE), rewriteSkill(skillText(dir), { description, body: said.body }));
+}
+
+/** 백업 폴더로 치운다. 그 폴더를 돌려준다. */
+export function removeSkill(home: SkillHome, name: string, digest: string): string {
+  const place = asRead(home, name, digest);
+  // 스킬 폴더 전체가 공통 자리로 이어져 있으면 그 안의 것은 링크가 아니라 원본이다.
+  const links = placesOf(home, name).filter(({ dir }) => lstatSync(dir).isSymbolicLink());
+  return Moves.all((moves) => {
+    for (const link of links) moves.unlink(link.dir);
+    moves.stash(place.dir, place.place);
+  }).backup!;
 }

@@ -13,7 +13,7 @@ const write = (dir: string, name: string, text = "본문") => {
 const mine = (folder: string) => join(home, folder, "skills");
 const drafts = (root: string) => join(root, ".mshr", "skill-drafts");
 const look = () => skills.shelf([shop]);
-const names = (shelf: Shelf) => shelf.groups.map((group) => [group.title, group.rows.map((row) => row.name)]);
+const names = (shelf: Shelf) => shelf.skills.map((row) => `${row.group}: ${row.name}`);
 
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "mshr-shelf-")));
@@ -43,17 +43,18 @@ describe("the Skills page", () => {
     write(mine(".agents"), "pdf");
     write(mine(".claude"), "cut", "하나");
     write(mine(".codex"), "cut", "둘");
+    write(mine(".claude"), "note");
     write(drafts(shop), "deploy");
     look();
     skills.look([{ key: `${mine(".agents")}\0pdf`, keep: null }]);
     skills.gather();
     skills.pick(project.id, "pdf", true);
     const shelf = look();
-    expect(names(shelf)).toEqual([["가게", ["brand", "pdf"]], ["Personal", ["pdf"]]]);
-    expect(shelf.loose.map((row) => [row.name, row.note, row.choose])).toEqual([["weave", "web. Claude Code does not see it", false], ["cut", "Personal. Claude Code and Codex have different versions", true]]);
-    expect(shelf.homes.map((one) => one.label)).toEqual(["가게", "Personal", "shop", "web"]);
-    expect(shelf.groups[1]!.rows[0]).toMatchObject({ projects: [project.id], only: null });
-    const gathering = skills.look([{ key: shelf.loose[1]!.key, keep: "codex" }]);
+    expect(names(shelf)).toEqual(["가게: brand", "web: weave", "Every agent: pdf", "Only Claude Code: note", "Claude Code and Codex have different versions: cut"]);
+    expect(shelf.homes.map((one) => one.label)).toEqual(["가게", "Global", "shop", "web"]);
+    // 프로젝트의 것과 그 폴더의 것은 프로젝트 화면에, 나머지는 설정 화면에 보인다.
+    expect(shelf.skills.map((row) => [row.name, row.at.length, row.picked.length, row.mine, row.loose])).toEqual([["brand", 1, 0, true, null], ["weave", 1, 0, true, "gather"], ["pdf", 0, 1, true, null], ["note", 0, 0, true, "gather"], ["cut", 0, 0, false, "choose"]]);
+    const gathering = skills.look([{ key: shelf.skills[4]!.key, keep: "codex" }]);
     const reading = skills.open(shelf.drafts[0]!.key);
     await expect(steady({ shelf, gathering, reading }).replaceAll(project.id, "p1")).toMatchFileSnapshot("skills.fixture.json");
   });
@@ -62,14 +63,14 @@ describe("the Skills page", () => {
     write(mine(".claude"), "pdf");
     write(mine(".codex"), "cut", "하나");
     write(mine(".claude"), "cut", "둘");
-    const keys = look().loose.map((row) => ({ key: row.key, keep: null }));
-    expect(skills.look(keys)).toMatchObject({ ready: 1, items: [{ name: "cut", steps: [], versions: [{ keep: false }, { keep: false }] }, { name: "pdf", steps: ["Move ~/.claude/skills/pdf to ~/.agents/skills/pdf", "Link ~/.claude/skills/pdf to it, for Claude Code"] }] });
+    const keys = look().skills.map((row) => ({ key: row.key, keep: null }));
+    expect(skills.look(keys)).toMatchObject({ ready: 1, items: [{ name: "pdf", steps: ["Move ~/.claude/skills/pdf to ~/.agents/skills/pdf", "Link ~/.claude/skills/pdf to it, for Claude Code"] }, { name: "cut", steps: [], versions: [{ keep: false }, { keep: false }] }] });
     expect(skills.gather()).toBe("Gathered 1 skill.");
     expect(() => skills.gather()).toThrow(/Look at it again/);
-    skills.look([{ key: keys[0]!.key, keep: "codex" }]);
+    skills.look([{ key: keys[1]!.key, keep: "codex" }]);
     expect(skills.gather()).toMatch(/What was replaced is in/);
     expect(readFileSync(join(mine(".claude"), "cut", "SKILL.md"), "utf8")).toContain("하나");
-    expect(look().loose).toEqual([]);
+    expect(look().skills.map((row) => row.loose)).toEqual([null, null]);
   });
 
   it("saves a draft only after it was read, as it was read", () => {
@@ -82,7 +83,7 @@ describe("the Skills page", () => {
     expect(() => skills.save(draft!.key, to)).toThrow(/changed since/);
     skills.open(draft!.key);
     skills.save(draft!.key, to);
-    expect(look()).toMatchObject({ drafts: [], groups: [{ title: "Personal", rows: [{ name: "deploy" }] }] });
+    expect(look()).toMatchObject({ drafts: [], skills: [{ group: "Every agent", name: "deploy" }] });
     write(drafts(shop), "other");
     skills.discard(look().drafts[0]!.key);
     expect(look().drafts).toEqual([]);
@@ -92,8 +93,25 @@ describe("the Skills page", () => {
     const shopHome = look().homes.find((one) => one.label === "shop")!.key;
     skills.write(shopHome, { name: "deploy", about: "배포할 때", text: "이렇게 한다" });
     expect(existsSync(join(shop, ".claude/skills/deploy/SKILL.md"))).toBe(true);
-    expect(look().groups[0]).toMatchObject({ title: "shop", rows: [{ name: "deploy", about: "배포할 때", only: [shop] }] });
+    expect(look().skills).toMatchObject([{ group: "shop", name: "deploy", about: "배포할 때", only: [shop], at: [] }]);
     expect(() => skills.write(shopHome, { name: "deploy", about: "a", text: "b" })).toThrow(/already is a skill/);
     expect(() => skills.write("/nowhere", { name: "x", about: "a", text: "b" })).toThrow(/no longer there/);
+  });
+
+  it("edits and removes only what the user read, and stops choosing what is gone", () => {
+    const project = saveProject({ name: "가게", folders: [shop] })!;
+    write(mine(".agents"), "pdf");
+    const { key } = look().skills[0]!;
+    expect(() => skills.amend(key, { about: "표를 꺼낼 때", text: "새 글" })).toThrow("Read it first.");
+    expect(skills.open(key)).toMatchObject({ about: "pdf 다루기", body: "본문", page: [{ kind: "text", runs: [{ text: "본문" }] }] });
+    skills.amend(key, { about: "표를 꺼낼 때", text: "새 글" });
+    expect(readFileSync(join(mine(".agents"), "pdf", "SKILL.md"), "utf8")).toBe('---\nname: pdf\ndescription: "표를 꺼낼 때"\n---\n\n새 글\n');
+    expect(() => skills.scrap(key)).toThrow(/changed since/);
+    skills.pick(project.id, "pdf", true);
+    expect(look().skills[0]!.picked).toEqual([project.id]);
+    skills.open(key);
+    expect(skills.scrap(key)).toMatch(/^Moved to /);
+    write(mine(".agents"), "pdf");
+    expect(look().skills[0]!.picked).toEqual([]);
   });
 });
