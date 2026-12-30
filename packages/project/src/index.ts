@@ -31,7 +31,7 @@ export { addFiles, badName, briefOf, contextDir, filesIn, foldersIn, isNote, isS
 export { backlinksOf, finder, linksIn, renameFile, targetsOf, type Backlink, type Link } from "./links.js";
 export { stateHome } from "./state-home.js";
 export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
-export { checkDraft, discardDraft, draftDir, gather, gatherPlan, listDrafts, noteDraft, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
+export { amendSkill, checkDraft, discardDraft, draftDir, editable, gather, gatherPlan, listDrafts, noteDraft, removeSkill, saveDraft, writeSkill, type GatherPlan, type SkillDraft } from "./skill-moves.js";
 export { listProjects, projectFinder, projectHere, projectOfGraph, projectsOf, removeProject, saveProject, setupOf, type Project } from "./projects.js";
 export { amendWork, isInside, isLoose, listWorks, missingWork, newWorkId, placeOfWork, placesOf, readWork, resultsOf, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
 export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";
