@@ -1,0 +1,111 @@
+//! 다리와 주고받는 것 가운데 여러 기능의 것을 모은 모양. 기능 하나의 것은 그 기능의 wire.rs에 있다.
+
+use std::{collections::HashMap, sync::Arc};
+
+use gpui::SharedString;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    bridge::Sent,
+    features::{
+        board::wire::{Group, Moved, News},
+        context::wire::{Found, Handed, Jotted, Leaf, Papers},
+        handover::wire::{Opener, Proposal},
+        map::wire::Map,
+        projects::wire::{Folder, Project},
+        results::wire::{Changes, Sheet},
+        settings::wire::AllSettings,
+        skills::wire::{Gathering, Reading, Shelf, Shelved},
+        talk::wire::{Agent, Join, Request, Started},
+        task::wire::TaskNow,
+    },
+    lib::{
+        wire::Page,
+        words::Language,
+    },
+};
+
+/// 보고 있는 일이 속한 곳. 프로젝트가 없으면 폴더 이름이다.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Home {
+    pub id: Option<SharedString>,
+    pub name: SharedString,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Scene {
+    pub title: SharedString,
+    pub home: Option<Home>,
+    pub message: Option<SharedString>,
+    pub caption: SharedString,
+    pub request: Option<Request>,
+    pub join: Option<Join>,
+    pub plan: SharedString,
+    pub map: Option<Map>,
+}
+
+/// 왼쪽 목록과, 새 요청에서 고를 수 있는 것.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Works {
+    pub groups: Vec<Group>,
+    pub at: SharedString,
+    pub projects: Vec<Project>,
+    /// 고르지 않았을 때의 프로젝트
+    pub first: Option<SharedString>,
+    /// 최근에 쓴 폴더
+    pub folders: Vec<Folder>,
+    pub agents: Vec<Agent>,
+    pub openers: Vec<Opener>,
+    pub shelf: Shelf,
+    pub settings: AllSettings,
+}
+
+/// 보낸 답이 기록됐는지.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Replied {
+    pub key: SharedString,
+    pub ok: bool,
+    pub closed: bool,
+    pub note: SharedString,
+}
+
+/// 다리가 앱에 보내는 한 줄.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Output {
+    Scene(Box<Scene>),
+    Desk(Works),
+    News(News),
+    Replied(Replied),
+    Proposal(Proposal),
+    Started(Started),
+    Changes(Option<Changes>),
+    Saved(Option<SharedString>),
+    Moved(Moved),
+    Task(Option<TaskNow>),
+    /// 도는 태스크마다 지금 하는 일 한 줄
+    Doing(HashMap<SharedString, SharedString>),
+    Sheet(Arc<Sheet>),
+    Page(Arc<Page>),
+    Handed(Vec<Handed>),
+    Folder(Papers),
+    Note(Arc<Leaf>),
+    Found(Found),
+    Jotted(Jotted),
+    Reading(Reading),
+    Gathering(Gathering),
+    Shelved(Shelved),
+}
+
+/// 앱이 다리에 보내는 한 줄.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Command {
+    Language {
+        #[serde(rename = "as")]
+        language: Language,
+    },
+    Refresh,
+}
+
+impl Sent for Command {}

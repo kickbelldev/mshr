@@ -9,8 +9,12 @@ use std::{
 
 use anyhow::{Context as _, Result, bail};
 use futures::channel::mpsc;
+use serde::Serialize;
 
-use crate::scene::{Command, Output};
+use crate::wire::Output;
+
+/// 앱이 다리에 보내는 한 줄. 기능마다 하나씩 자기 wire.rs에 적는다.
+pub trait Sent: Serialize {}
 
 pub struct Bridge {
     child: Child,
@@ -22,7 +26,7 @@ impl Bridge {
     pub fn start(project: Option<PathBuf>) -> Result<(Self, mpsc::UnboundedReceiver<Output>)> {
         let files = Files::find()?;
         let mut process = Process::new(node()?);
-        process.arg(&files.bridge).arg(&files.msh).env("MSHR_LANGUAGE", crate::words::language().code());
+        process.arg(&files.bridge).arg(&files.msh).env("MSHR_LANGUAGE", crate::lib::words::language().code());
         if let Some(project) = project {
             process.arg(project);
         }
@@ -49,7 +53,7 @@ impl Bridge {
         Ok((Self { child, input }, receive))
     }
 
-    pub fn send(&mut self, command: &Command) {
+    pub fn send(&mut self, command: &impl Sent) {
         let written = serde_json::to_string(command)
             .map_err(anyhow::Error::from)
             .and_then(|line| Ok(writeln!(self.input, "{line}")?));

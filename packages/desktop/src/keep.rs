@@ -1,12 +1,12 @@
 //! 앱을 껐다 켜도 남는 것: 보내지 않은 말과 붙인 파일, 마지막에 고른 프로젝트와 에이전트와 모델. 상태 폴더의 desktop/drafts.json에 둔다.
 //! 다음 일의 기본값이 되는 설정은 여기가 아니라 @mshr/settings에 있다.
 
-use std::{collections::BTreeMap, env, fs, path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, fs, time::Duration};
 
 use gpui::{App, Context, SharedString};
 use serde::{Deserialize, Serialize};
 
-use crate::app::Desk;
+use crate::{app::Desk, lib::home::place};
 
 /// 요청 창에 쓰던 말의 이름. 나머지는 일의 key로 부른다.
 pub const REQUEST: SharedString = SharedString::new_static("request");
@@ -32,17 +32,6 @@ pub struct Kept {
 pub struct Unsent {
     pub text: String,
     pub files: Vec<SharedString>,
-}
-
-/// 상태 폴더. @mshr/project의 state-home.ts와 같다.
-pub fn state() -> Option<PathBuf> {
-    let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    set("MSHR_STATE_DIR").or_else(|| Some(set("XDG_STATE_HOME").or_else(|| Some(env::home_dir()?.join(".local/state")))?.join("mshr")))
-}
-
-/// 앱만 쓰는 폴더(desktop/)의 파일.
-pub fn place(name: &str) -> Option<PathBuf> {
-    Some(state()?.join("desktop").join(name))
 }
 
 impl Kept {

@@ -10,39 +10,33 @@ use gpui::{
 use serde::Serialize;
 
 use crate::{
-    CloseWindow, Dismiss, FindWork, FitGraph, Minimize, NewRequest, NextChange, OpenFolder, OpenSettings, PreviousChange, Refresh, ResetZoom, ShowChat, ShowResults, ShowMap, Speak, ZoomIn, ZoomOut,
-    attach::{self, Attached},
-    bridge::Bridge,
-    code::SPLIT_FROM,
-    compose::Composer,
-    context::Binder,
-    diff::Look,
-    dock,
-    graph::{Pan, Zoom},
-    input::{Copy, Input, Submitted},
+    CloseWindow, Dismiss, FindWork, FitGraph, Minimize, NewRequest, NextChange, OpenFolder, OpenSettings, PreviousChange, Refresh, ResetZoom, ShowChat, ShowMap, ShowResults, Speak, ZoomIn, ZoomOut,
+    bridge::{Bridge, Sent},
+    features::{
+        board::{self, list::{Finding, Moving, Renaming}, wire::{Moved, News, Notice, Work}},
+        context::{page::Binder, wire::Handed},
+        handover::{open::Unfolded, propose::{self, Proposing}},
+        map::{self, graph::{Pan, Zoom}, wire::{Ask, AskKind, Map, ReplyKind}, Draft},
+        projects::editor::Editor,
+        results::{code::SPLIT_FROM, diff::Look, wire::Changes},
+        settings::{self, page::SettingsPage},
+        skills::bench::Bench,
+        talk::{self, attach::{self, Attached}, compose::Composer, dock, wire::{Join, Request}},
+        task::{self, panel::Sight, wire::TaskNow},
+    },
     keep::Kept,
-    open::Unfolded,
-    parts::{STOP, button, plain},
-    pick,
-    project::Editor,
-    propose::{self, Proposing},
-    scene::{Ask, AskKind, Changes, Command, Handed, Join, Map, Moved, News, Notice, Output, Replied, ReplyKind, Request, Scene, TaskNow, Tone, Work, Works},
-    settings::SettingsPage,
-    skills::Bench,
-    tabs::Tab,
-    task::{self, Sight},
-    theme::{SANS, Theme, mix},
+    lib::{
+        input::{Copy, Input, Submitted},
+        parts::{button, plain, Hint, STOP, TOP},
+        pick,
+        theme::{mix, SANS, Theme},
+        wire::Tone,
+        words::{self, Language},
+    },
     titlebar,
-    words::{self, Language},
-    works::{self, Finding, Moving, Renaming},
+    wire::{Command, Output, Replied, Scene, Works},
+    work::Tab,
 };
-
-/// 물음마다 쓰던 답. 상세를 열거나 화면이 갱신돼도 남는다.
-pub struct Draft {
-    pub input: Entity<Input>,
-    pub error: Option<SharedString>,
-    pub sending: bool,
-}
 
 pub struct Desk {
     pub focus: FocusHandle,
@@ -277,7 +271,7 @@ impl Desk {
     /// key: 목록의 한 줄 (Work의 key).
     pub fn open_work(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.show_work(window, cx);
-        self.send(Command::Open { key: key.clone() });
+        self.send(board::wire::Command::Open { key: key.clone() });
         cx.dismiss_system_notification(key).detach();
         cx.notify();
     }
@@ -309,10 +303,10 @@ impl Desk {
     /// 설정을 고른다. project가 없으면 모든 프로젝트의 기본값이다. value가 None이면 고른 것을 없앤다.
     pub fn set(&mut self, project: Option<SharedString>, name: &'static str, value: impl Serialize) {
         let value = serde_json::to_value(value).expect("a plain value");
-        self.send(Command::Set { project, name, value });
+        self.send(settings::wire::Command::Set { project, name, value });
     }
 
-    pub fn send(&mut self, command: Command) {
+    pub fn send(&mut self, command: impl Sent) {
         if let Some(bridge) = &mut self.bridge {
             bridge.send(&command);
         }
@@ -430,7 +424,7 @@ impl Desk {
         }
         draft.sending = true;
         draft.error = None;
-        self.send(Command::Reply { key: key.clone(), kind, text });
+        self.send(map::wire::Command::Reply { key: key.clone(), kind, text });
         cx.notify();
     }
 
@@ -477,7 +471,7 @@ impl Desk {
     /// 그래프에서 누르면 고르고, 고른 것을 다시 누르면 닫는다.
     pub fn pick_task(&mut self, id: &SharedString, cx: &mut Context<Self>) {
         let id = (self.selected() != Some(id)).then(|| id.clone());
-        self.send(Command::Select { id });
+        self.send(map::wire::Command::Select { id });
         cx.notify();
     }
 
@@ -485,13 +479,13 @@ impl Desk {
     pub fn go_to(&mut self, id: &SharedString, cx: &mut Context<Self>) {
         self.tab = Tab::Map;
         self.reveal = Some(id.clone());
-        self.send(Command::Select { id: Some(id.clone()) });
+        self.send(map::wire::Command::Select { id: Some(id.clone()) });
         cx.notify();
     }
 
     /// 오른쪽 판을 닫는다.
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        self.send(Command::Select { id: None });
+        self.send(map::wire::Command::Select { id: None });
         cx.notify();
     }
 
@@ -535,7 +529,7 @@ impl Desk {
             .flex_none()
             .items_center()
             .gap(px(10.))
-            .h(px(works::TOP))
+            .h(px(TOP))
             .pl(px(24.))
             .pr(px(16.))
             .child(div().min_w(px(60.)).truncate().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child(scene.title.clone()))
@@ -571,7 +565,7 @@ impl Desk {
             .children(self.open_button(theme, cx).map(|open| open.block_mouse_except_scroll()))
             .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, scene.home.as_ref().and_then(|home| home.id.as_ref()), theme, cx)).map(|apply| apply.block_mouse_except_scroll()))
             .when(working, |this| {
-                this.child(plain("stop", STOP, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(Command::Stop))))
+                this.child(plain("stop", STOP, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(talk::wire::Command::Stop))))
             });
         titlebar::grip(bar, cx)
     }
@@ -629,7 +623,7 @@ impl Desk {
     /// 지도 탭: 지도와 그 위에 떠 있는 것들.
     fn map(&mut self, map: &Map, request: Option<&Request>, join: Option<&Join>, width: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let panel = map.detail.as_ref().map(|detail| self.task_panel(detail, theme, cx).into_any_element());
-        let covered = if panel.is_some() { task::WIDTH } else { 0. };
+        let covered = if panel.is_some() { task::panel::WIDTH } else { 0. };
         let dock = self.dock(Some(map), request, join, theme, cx);
         let below = if dock.is_some() { self.dock_height + dock::GAP } else { 0. };
         // 배율 조절이 이 배율을 보이므로 지도를 먼저 만든다.
@@ -640,29 +634,13 @@ impl Desk {
     }
 }
 
-/// 단추 위에 잠시 뜨는 설명.
-pub struct Hint(SharedString);
-
-impl Hint {
-    pub fn view(text: impl Into<SharedString>, cx: &mut gpui::App) -> gpui::AnyView {
-        cx.new(|_| Self(text.into())).into()
-    }
-}
-
-impl Render for Hint {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(window.appearance());
-        div().px(px(8.)).py(px(4.)).rounded(px(6.)).bg(theme.ink).text_color(theme.panel).font_family(SANS).text_size(px(12.)).child(self.0.clone())
-    }
-}
-
 impl Render for Desk {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window.appearance());
-        let width = f32::from(window.viewport_size().width) - works::WIDTH;
+        let width = f32::from(window.viewport_size().width) - board::list::WIDTH;
         if self.width != width {
             self.width = width;
-            self.send(Command::Width { width });
+            self.send(map::wire::Command::Width { width });
         }
         let frame = div()
             .key_context("Desk")
@@ -736,7 +714,7 @@ impl Render for Desk {
         let works = std::mem::take(&mut self.works);
         let scene = self.scene.take();
         let headed = self.editor.is_none() && self.settings.open || self.on_binder() || self.on_work() && scene.is_some();
-        let frame = frame.when(!headed, |this| this.child(titlebar::bare(works::WIDTH, cx))).child(self.sidebar(&works, &theme, cx));
+        let frame = frame.when(!headed, |this| this.child(titlebar::bare(board::list::WIDTH, cx))).child(self.sidebar(&works, &theme, cx));
         self.works = works.clone();
         let page = || div().flex().flex_col().flex_1().min_w_0().h_full();
         let frame = if let Some(editor) = self.editor.take() {
