@@ -130,7 +130,7 @@ describe("plugin folder", () => {
         description: "codex custom",
         interface: {
           displayName: "mshr",
-          brandColor: "#F25C1F",
+          brandColor: "#3FD6A0",
         },
       },
       "1.2.3",
@@ -138,7 +138,7 @@ describe("plugin folder", () => {
     );
     expect(codexPartialInterface.interface).toEqual({
       displayName: "mshr",
-      brandColor: "#F25C1F",
+      brandColor: "#3FD6A0",
       developerName: PLUGIN_META.author,
       websiteURL: PLUGIN_META.homepage,
       defaultPrompt: PLUGIN_META.prompts,
@@ -232,7 +232,7 @@ describe("plugin folder", () => {
           developerName: "old",
           websiteURL: "https://old.example",
           defaultPrompt: ["old"],
-          brandColor: "#F25C1F",
+          brandColor: "#3FD6A0",
         },
       },
       "1.2.3",
@@ -242,7 +242,7 @@ describe("plugin folder", () => {
       developerName: PLUGIN_META.author,
       websiteURL: PLUGIN_META.homepage,
       defaultPrompt: PLUGIN_META.prompts,
-      brandColor: "#F25C1F",
+      brandColor: "#3FD6A0",
     });
     expect(codex.skills).toBe("./skills/");
     expect(codex.mcpServers).toBe("./.mcp.json");
