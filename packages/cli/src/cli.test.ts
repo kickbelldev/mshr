@@ -985,6 +985,25 @@ describe("msh stop", () => {
     expect(lines().every(gone)).toBe(true);
   });
 
+  it.skipIf(process.platform === "win32")("does not run a command twice when the worker is killed before it recorded the process", async () => {
+    plan("echo ran >> ran");
+    // 명령을 띄운 워커가 그 프로세스를 적으려는 순간에 죽는다.
+    const die = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (path, ...rest) => {
+        if (!String(path).includes("/processes/")) return write(path, ...rest);
+        write("killed", "");
+        process.kill(process.pid, "SIGKILL");
+      };
+      syncBuiltinESMExports();`;
+    execFileSync(process.execPath, [CLI, "run"], { cwd: dir, env: { ...process.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(die)}` } });
+    await until(() => existsSync(join(dir, "killed")) && workerPids(dir).length === 0);
+    msh("run");
+    await until(() => json("status").nodes.a.status === "succeeded");
+    await new Promise((r) => setTimeout(r, 200));
+    expect(readFileSync(join(dir, "ran"), "utf8")).toBe("ran\n");
+  });
+
   it("ends the commands of a foreground run on Ctrl-C", async () => {
     plan();
     const child = execFile(process.execPath, [CLI, "run", "--foreground"], { cwd: dir });
