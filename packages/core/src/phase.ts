@@ -1,10 +1,9 @@
 /**
  * 노드가 지금 어느 단계로 보이나. 상태(status)와 담당(route, core의 routeOf)만 보고 한 곳에서 정한다.
- * msh map --json이 노드마다 phase로 싣고, 다시 읽을 속도(paceOf), 지도 화면(packages/ui/app/phase.ts),
- * Claude 패널(plugin/hooks)이 모두 이것을 읽는다 (같은 판단을 화면마다 따로 하지 않게).
+ * msh map --json이 노드마다 phase로 싣고, 다시 읽을 속도(paceOf), 지도 화면(packages/ui/app/phase.ts)이
+ * 모두 이것을 읽는다 (같은 판단을 화면마다 따로 하지 않게).
  *
- * 이 파일은 아무것도 import하지 않는다: 지도 화면은 브라우저 번들(@mshr/core/phase)로, 패널은 scripts/bundle.mjs가
- * 복사한 plugin/hooks/phase.ts로 같은 코드를 쓴다 (고치려면 이 파일을).
+ * 이 파일은 아무것도 import하지 않는다: 지도 화면이 브라우저 번들(@mshr/core/phase)로 같은 코드를 쓴다.
  */
 export type NodePhase =
   /** succeeded, cached, skipped */

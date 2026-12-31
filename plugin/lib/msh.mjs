@@ -25499,10 +25499,10 @@ function waitBudgetMs(argv) {
     return own(TALK_WAIT_SECONDS);
   return 6e4;
 }
-var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "context", "help", "projects", "last"]);
+var READ_ONLY = /* @__PURE__ */ new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "context", "help", "projects"]);
 
 // packages/cli/dist/index.js
-import { readFileSync as readFileSync31 } from "node:fs";
+import { readFileSync as readFileSync30 } from "node:fs";
 import { resolve as resolve16 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
@@ -29597,9 +29597,8 @@ var TOOLS = [
   }
 ];
 async function serveMcp(cli, version) {
-  const run = (args, cwd, timeoutMs, input, peek = false) => new Promise((done) => {
-    const env = peek ? { ...process.env, MSHR_NO_TRACE: "1" } : process.env;
-    const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+  const run = (args, cwd, timeoutMs, input) => new Promise((done) => {
+    const child = execFile(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? typeof err.code === "number" ? err.code : 1 : 0;
       done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
     });
@@ -29668,7 +29667,7 @@ var text2 = (r) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(Boolean).join
 function commandMapReader(run) {
   return async (cwd, graph, withMap) => {
     const args = ["-C", cwd, ...graph ? ["-g", graph] : [], ...withMap ? ["map", "--json"] : ["status"]];
-    const r = await run(args, cwd, 3e4, void 0, true);
+    const r = await run(args, cwd, 3e4);
     if (r.code === USAGE_EXIT)
       return { kind: "absent", message: text2(r).split("\n")[0].replace(/^msh: /, "") };
     if (!withMap)
@@ -29795,42 +29794,9 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, r
   };
 }
 
-// packages/cli/dist/trace.js
-import { mkdirSync as mkdirSync13, readdirSync as readdirSync11, readFileSync as readFileSync26, rmSync as rmSync15, statSync as statSync12 } from "node:fs";
-import { join as join36 } from "node:path";
-var DIR = () => join36(stateHome(), "sessions");
-var KEEP_MS = 7 * 24 * 3600 * 1e3;
-var sessionOf = (env = process.env) => {
-  const s = env.MSHR_SESSION || env.CLAUDE_CODE_SESSION_ID;
-  return s && /^[\w.-]{1,128}$/.test(s) ? s : void 0;
-};
-var recordPath2 = (session) => join36(DIR(), `${session}.json`);
-function recordCall(session, call2, at2 = Date.now()) {
-  try {
-    mkdirSync13(DIR(), { recursive: true });
-    const rec = { id: `${at2}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, at: at2, ...call2 };
-    const file5 = recordPath2(session);
-    replaceFile(file5, JSON.stringify(rec) + "\n");
-    for (const f of readdirSync11(DIR())) {
-      const p = join36(DIR(), f);
-      if (at2 - statSync12(p).mtimeMs > KEEP_MS)
-        rmSync15(p, { force: true });
-    }
-  } catch {
-  }
-}
-function lastCall(session) {
-  try {
-    const r = JSON.parse(readFileSync26(recordPath2(session), "utf8"));
-    return typeof r.id === "string" && typeof r.dir === "string" ? r : void 0;
-  } catch {
-    return void 0;
-  }
-}
-
 // packages/cli/dist/clients.js
-import { existsSync as existsSync17, mkdirSync as mkdirSync14, readFileSync as readFileSync27, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname13, join as join37 } from "node:path";
+import { existsSync as existsSync17, mkdirSync as mkdirSync13, readFileSync as readFileSync26, writeFileSync as writeFileSync12 } from "node:fs";
+import { dirname as dirname13, join as join36 } from "node:path";
 function dispatchContext(root, client, opts) {
   const ctx = { root, leadClient: leadClientOf() };
   if (opts.subagent !== void 0) {
@@ -29922,14 +29888,14 @@ function outputDispatch(connector5, tasks, data, out, notes = "", more = 0) {
 function writeSetupFiles(base, files, replace) {
   const states = [];
   for (const [rel, content] of Object.entries(files)) {
-    const path2 = join37(base, rel);
-    const now = existsSync17(path2) ? readFileSync27(path2, "utf8") : void 0;
+    const path2 = join36(base, rel);
+    const now = existsSync17(path2) ? readFileSync26(path2, "utf8") : void 0;
     if (now === content)
       states.push({ path: rel, state: "unchanged" });
     else if (now !== void 0 && !replace)
       states.push({ path: rel, state: "kept" });
     else {
-      mkdirSync14(dirname13(path2), { recursive: true });
+      mkdirSync13(dirname13(path2), { recursive: true });
       writeFileSync12(path2, content);
       states.push({ path: rel, state: "written" });
     }
@@ -29968,7 +29934,7 @@ function connectT3Workflow(root, replace, out) {
   const dir2 = workflowsDir();
   const msh = [process.execPath, process.argv[1]];
   const [file5] = writeSetupFiles(dir2, { [WORKFLOW_FILE]: workflowSource(msh) }, replace);
-  const path2 = join37(dir2, WORKFLOW_FILE);
+  const path2 = join36(dir2, WORKFLOW_FILE);
   const start = startCommand(root, process.env.MSHR_GRAPH?.trim() || "main");
   const lines = [
     "EXPERIMENTAL: T3 Code workflow driver for mshr graphs.",
@@ -29986,23 +29952,23 @@ function connectT3Workflow(root, replace, out) {
 
 // packages/cli/dist/setup.js
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { accessSync, constants as constants2, statSync as statSync13 } from "node:fs";
+import { accessSync, constants as constants2, statSync as statSync12 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { delimiter, join as join38 } from "node:path";
+import { delimiter, join as join37 } from "node:path";
 var COMMAND_TIMEOUT_MS = 18e4;
 var thisComputer = () => ({ path: process.env.PATH ?? "", home: homedir5(), root: "/" });
 var setups = () => Object.values(CONNECTORS).flatMap((c) => c.pluginSetup ? [[c.name, c.pluginSetup]] : []);
 function runnable(path2) {
   try {
     accessSync(path2, constants2.X_OK);
-    return statSync13(path2).isFile();
+    return statSync12(path2).isFile();
   } catch {
     return false;
   }
 }
 function findCommand(setup2, host) {
-  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join38(dir2, setup2.command));
-  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join38(host.home, p.slice(2)) : join38(host.root, p));
+  const onPath = host.path.split(delimiter).filter(Boolean).map((dir2) => join37(dir2, setup2.command));
+  const places = (setup2.places ?? []).map((p) => p.startsWith("~/") ? join37(host.home, p.slice(2)) : join37(host.root, p));
   return [...onPath, ...places].find(runnable);
 }
 function call(file5, shown, args) {
@@ -30165,8 +30131,8 @@ function contextCommand(rest, out) {
 }
 
 // packages/cli/dist/skills.js
-import { existsSync as existsSync18, mkdirSync as mkdirSync15 } from "node:fs";
-import { join as join39 } from "node:path";
+import { existsSync as existsSync18, mkdirSync as mkdirSync14 } from "node:fs";
+import { join as join38 } from "node:path";
 var plain = (text3) => text3.replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g, "");
 var PLACES = ["shared", "claude-code", "codex"];
 function onlyTheUser(accept) {
@@ -30257,11 +30223,11 @@ description: <what it helps with, and when to use it>
 <the instructions>`;
 function draftCommand(root, name, out) {
   const dir2 = draftDir(root, name);
-  mkdirSync15(dir2, { recursive: true });
+  mkdirSync14(dir2, { recursive: true });
   if (process.env.MSHR_DESKTOP && process.env.MSHR_GRAPH)
     noteDraft(root, name, process.env.MSHR_GRAPH);
   const draft = checkDraft(root, name);
-  if (!existsSync18(join39(dir2, SKILL_FILE))) {
+  if (!existsSync18(join38(dir2, SKILL_FILE))) {
     out(`Write the skill in ${dir2}/${SKILL_FILE} (scripts and longer notes can go next to it):
 
 ${EXAMPLE(name)}
@@ -30458,9 +30424,9 @@ var talkCommandHandlers = {
 };
 
 // packages/cli/dist/members.js
-import { chmodSync as chmodSync2, mkdirSync as mkdirSync16, writeFileSync as writeFileSync13 } from "node:fs";
+import { chmodSync as chmodSync2, mkdirSync as mkdirSync15, writeFileSync as writeFileSync13 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { basename as basename10, delimiter as delimiter2, dirname as dirname14, join as join40, resolve as resolve13 } from "node:path";
+import { basename as basename10, delimiter as delimiter2, dirname as dirname14, join as join39, resolve as resolve13 } from "node:path";
 
 // packages/term-cmux/dist/index.js
 import { execFileSync as execFileSync6 } from "node:child_process";
@@ -30710,7 +30676,7 @@ var dist_default7 = adapter3;
 
 // packages/term-t3code/dist/index.js
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { readFileSync as readFileSync28 } from "node:fs";
+import { readFileSync as readFileSync27 } from "node:fs";
 var addedProjects = /* @__PURE__ */ new Set();
 var lastStartOutput = "";
 var bin4 = () => process.env.MSHR_T3_BIN ?? "t3";
@@ -30748,7 +30714,7 @@ function bootMessage(env) {
   const file5 = env.MSHR_BOOT_FILE;
   if (!file5)
     throw new Error("t3code adapter needs env.MSHR_BOOT_FILE: the first message comes from that file");
-  const text3 = readFileSync28(file5, "utf8");
+  const text3 = readFileSync27(file5, "utf8");
   if (text3.trim().length === 0)
     throw new Error(`boot file ${file5} is empty`);
   const vars = ["MSHR_ROOT", "MSHR_GRAPH", "MSHR_MEMBER", "MSHR_SESSION"].filter((k) => env[k]).map((k) => `${k}=${shellQuote(env[k])}`);
@@ -30939,7 +30905,7 @@ async function membersUp(store, opts) {
   const term = opts.term.startsWith(".") ? resolve13(opts.term) : opts.term;
   const { started, warnings } = startSessions(store, { team: opts.team, roles: opts.roles, count: opts.count, term, group: opts.group }, {
     spawn: (who) => {
-      const bootFile = join40(store.runDir(`_member-${who.name}`), "boot.md");
+      const bootFile = join39(store.runDir(`_member-${who.name}`), "boot.md");
       writeFileSync13(bootFile, bootPrompt(who.name, opts.team, opts.roles, owns, who.worktree) + "\n");
       return adapter5.spawn({
         group: opts.group,
@@ -31016,11 +30982,11 @@ function orgView(store) {
 }
 var mshOnPath = (store) => ({ PATH: `${mshShimDir(store)}${delimiter2}${process.env.PATH ?? "/usr/bin:/bin"}` });
 function mshShimDir(store) {
-  const dir2 = join40(store.dir, "bin");
-  mkdirSync16(dir2, { recursive: true });
+  const dir2 = join39(store.dir, "bin");
+  mkdirSync15(dir2, { recursive: true });
   const self = fileURLToPath3(import.meta.url);
-  const cli = basename10(self) === "members.js" ? join40(dirname14(self), "index.js") : self;
-  const shim = join40(dir2, "msh");
+  const cli = basename10(self) === "members.js" ? join39(dirname14(self), "index.js") : self;
+  const shim = join39(dir2, "msh");
   writeFileSync13(shim, `#!/bin/sh
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} "$@"
 `);
@@ -31399,9 +31365,9 @@ var inspectionCommands = {
 
 // packages/cli/dist/commands-graph.js
 import { spawn as spawn3 } from "node:child_process";
-import { readFileSync as readFileSync30, writeFileSync as writeFileSync14 } from "node:fs";
+import { readFileSync as readFileSync29, writeFileSync as writeFileSync14 } from "node:fs";
 import { constants as constants3 } from "node:os";
-import { join as join41, relative as relative8, resolve as resolve15 } from "node:path";
+import { join as join40, relative as relative8, resolve as resolve15 } from "node:path";
 var import_yaml4 = __toESM(require_dist(), 1);
 
 // packages/cli/dist/edits.js
@@ -31544,9 +31510,9 @@ ${warnings.map((w2) => `  ${w2.node ? `[${w2.node}] ` : ""}${w2.message}`).join(
 }
 
 // packages/cli/dist/help.js
-import { existsSync as existsSync20, readFileSync as readFileSync29 } from "node:fs";
+import { existsSync as existsSync20, readFileSync as readFileSync28 } from "node:fs";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-var VERSION = true ? "0.1.3" : JSON.parse(readFileSync29(new URL("../package.json", import.meta.url), "utf8")).version;
+var VERSION = true ? "0.1.3" : JSON.parse(readFileSync28(new URL("../package.json", import.meta.url), "utf8")).version;
 function skillPath(part) {
   const missingSection = () => new UsageError(`no skill section "${part}" (see ${mshCommand("skill")} --help)`);
   if (part && !/^[a-z][a-z0-9-]*$/.test(part))
@@ -31657,7 +31623,6 @@ Setup
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead
   msh mcp                      serve msh as a local MCP server on stdio (desktop apps), with the run map as an app view
   msh projects                 projects where msh was used lately, with the graph last used there
-  msh last                     what a side pane follows: the graph msh last worked on in this agent session, and this project's recent graph
 
 Inspect
   msh resume                   read the current handoff and suggested next action
@@ -32048,7 +32013,7 @@ This address lets whoever opens it answer as the user, so give it only to the us
       process.stdout.write(html);
       return 0;
     }
-    const file5 = resolve15(values.out ?? join41(store.dir, "map.html"));
+    const file5 = resolve15(values.out ?? join40(store.dir, "map.html"));
     writeFileSync14(file5, html);
     if (values.open)
       openFile(file5);
@@ -32109,7 +32074,7 @@ reached: ${over}. new agent runs are on hold until you raise it (${mshCommand("b
       let log2 = "";
       try {
         if (hasCurrentLog(ns))
-          log2 = readFileSync30(store.logPath(id), "utf8");
+          log2 = readFileSync29(store.logPath(id), "utf8");
       } catch {
       }
       if (json)
@@ -32273,13 +32238,6 @@ async function main(argv) {
       out(list2.map((p) => `${p.path}${p.graph ? `  (-g ${p.graph})` : ""}`).join("\n") || "no projects yet", { projects: list2 });
       return 0;
     }
-    case "last": {
-      const session = sessionOf();
-      const call2 = session ? lastCall(session) ?? null : null;
-      const project = recentFor(process.cwd()) ?? null;
-      out([call2 ? `last call: msh ${call2.command} in ${call2.dir}${call2.graph ? ` (-g ${call2.graph})` : ""}` : "no msh call in this session", project ? `project: ${project.path}${project.graph ? ` (-g ${project.graph})` : ""}` : "no recent project here"].join("\n"), { call: call2, project, file: session ? recordPath2(session) : null });
-      return 0;
-    }
     case "connect":
       return connect(rest[0], { replace: values.replace === true, workflow: values.workflow === true }, out);
     case "setup":
@@ -32293,7 +32251,7 @@ async function main(argv) {
       if (values.path)
         console.log(path2);
       else
-        process.stdout.write(readFileSync31(path2, "utf8"));
+        process.stdout.write(readFileSync30(path2, "utf8"));
       return 0;
     }
   }
@@ -32302,17 +32260,8 @@ async function main(argv) {
   skipBookkeeping = values["dry-run"] === true || Object.hasOwn(inspectionCommands, command) || command === "impact";
   return commands[command](context);
 }
-var NOT_A_CALL = /* @__PURE__ */ new Set(["skill", "skills", "context", "help", "projects", "mcp", "__worker", "last"]);
-function traceCall() {
-  const command = commandOf(process.argv.slice(2));
-  const session = sessionOf();
-  if (skipBookkeeping || !session || !used || command === void 0 || NOT_A_CALL.has(command) || process.env.MSHR_NO_TRACE === "1")
-    return;
-  recordCall(session, { dir: used.root, ...used.graph ? { graph: used.graph } : {}, command });
-}
 main(process.argv.slice(2)).then((code) => {
   process.exitCode = code;
-  traceCall();
   const command = commandOf(process.argv.slice(2));
   if (!skipBookkeeping && code === 0 && used && command !== void 0 && command !== "__worker" && command !== "mcp" && !READ_ONLY.has(command)) {
     const work3 = readWork(workIdOf(used.graph) ?? "");
@@ -32322,5 +32271,4 @@ main(process.argv.slice(2)).then((code) => {
   console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
   const parseError = err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS_");
   process.exitCode = err instanceof UsageError || err instanceof UnfitResult || err instanceof InvalidGraphNameError || parseError ? USAGE_EXIT : 1;
-  traceCall();
 });

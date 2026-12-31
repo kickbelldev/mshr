@@ -1,10 +1,9 @@
 /**
- * 요약에서 한 줄로 보일 핵심. 노드 종류만 보고 한 곳에서 정한다: msh status와 Claude 패널이 모두 이것을 쓴다.
+ * 요약에서 한 줄로 보일 핵심. 노드 종류만 보고 한 곳에서 정한다: msh status, 지도 화면, 데스크톱 앱이 모두 이것을 쓴다.
  * 명령은 결과를 끝에 찍고(테스트 집계 등), 에이전트와 사용자는 핵심을 먼저 쓰고 세부를 뒤에 붙인다.
  * 실패한 명령(요약의 첫 줄이 0이 아닌 exit)은 끝이 스택이나 개수일 때가 많아 까닭을 적은 줄을 먼저 고른다.
  *
- * 이 파일은 아무것도 import하지 않는다: 패널은 scripts/bundle.mjs가 복사한 plugin/hooks/headline.ts로 같은 코드를 쓴다
- * (고치려면 이 파일을).
+ * 이 파일은 아무것도 import하지 않는다: 지도 화면이 브라우저 번들(@mshr/core/headline)로 같은 코드를 쓴다.
  */
 export function headlineOf(kind: "run" | "agent" | "approval", text: string | undefined): string | undefined {
   const lines = (text ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");

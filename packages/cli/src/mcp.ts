@@ -122,11 +122,9 @@ export const TOOLS = [
 ];
 
 export async function serveMcp(cli: string, version: string): Promise<void> {
-  const run = (args: string[], cwd: string, timeoutMs: number, input?: string, peek = false) =>
+  const run = (args: string[], cwd: string, timeoutMs: number, input?: string) =>
     new Promise<RunResult>((done) => {
-      // 화면이 스스로 읽는 조회(peek)는 에이전트 세션의 마지막 호출로 적지 않는다 (trace.ts).
-      const env = peek ? { ...process.env, MSHR_NO_TRACE: "1" } : process.env;
-      const child = execFile(process.execPath, [cli, ...args], { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const child = execFile(process.execPath, [cli, ...args], { cwd, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
         done({ code, stdout: String(stdout), stderr: String(stderr) || (err && typeof err.code !== "number" ? err.message : "") });
       });
@@ -199,8 +197,7 @@ type Deps = {
   /** 최근 프로젝트들의 작업 목록. */
   readRuns?: () => RunItem[];
   version: string;
-  /** peek: 화면이 스스로 읽는 조회 (에이전트의 호출로 적지 않는다) */
-  run: (args: string[], cwd: string, timeoutMs: number, input?: string, peek?: boolean) => Promise<RunResult>;
+  run: (args: string[], cwd: string, timeoutMs: number, input?: string) => Promise<RunResult>;
 };
 
 /** 긴 글은 끝부분만 남긴다 (오류는 대개 끝에 있다). */
@@ -219,7 +216,7 @@ const text = (r: RunResult) => [r.stdout.trimEnd(), r.stderr.trimEnd()].filter(B
 function commandMapReader(run: Deps["run"]): MapReader {
   return async (cwd, graph, withMap) => {
     const args = ["-C", cwd, ...(graph ? ["-g", graph] : []), ...(withMap ? ["map", "--json"] : ["status"])];
-    const r = await run(args, cwd, 30_000, undefined, true);
+    const r = await run(args, cwd, 30_000);
     if (r.code === USAGE_EXIT) return { kind: "absent", message: text(r).split("\n")[0]!.replace(/^msh: /, "") };
     if (!withMap) return r.code === 0 ? { kind: "status", text: text(r) } : { kind: "error", message: clip(text(r), 4000) };
     const map = parseJson(r.code === 0 ? r.stdout : "") as MapData | null;
@@ -275,7 +272,7 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), read
     if (r.kind === "error") return failed(r.message, true);
     if (r.kind === "status") return { content: [{ type: "text", text: r.text }], structuredContent: { ...base, status: r.text } };
     const { map } = r;
-    // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터가 정한다 (core의 paceOf: Claude 패널도 같은 값을 쓴다).
+    // 다시 읽을지는 화면에 그릴 바로 그 지도 데이터가 정한다 (core의 paceOf).
     return {
       content: [{ type: "text", text: `Map data for ${cwd}${graph ? ` (graph ${graph})` : ""}: ${map.nodes.length} node${map.nodes.length === 1 ? "" : "s"}.` }],
       structuredContent: { ...base, live: map.pace === "fast", open: map.pace !== "stop", map },

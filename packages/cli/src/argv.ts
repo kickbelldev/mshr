@@ -130,5 +130,5 @@ export function waitBudgetMs(argv: string[]): number {
   return 60_000;
 }
 
-/** 보기만 하는 명령. 화면(사이드바, 패널)이 자동 갱신으로 부르므로 최근 프로젝트 기록을 바꾸지 않는다. */
-export const READ_ONLY = new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "context", "help", "projects", "last"]);
+/** 보기만 하는 명령. 화면이 자동 갱신으로 부르므로 최근 프로젝트 기록을 바꾸지 않는다. */
+export const READ_ONLY = new Set(["resume", "doctor", "impact", "status", "map", "graph", "show", "why", "skill", "skills", "context", "help", "projects"]);

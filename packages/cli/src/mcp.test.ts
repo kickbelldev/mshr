@@ -226,7 +226,7 @@ describe("in-process map reads", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("reads appends from the selected project without inheriting the server graph or changing trace state", async () => {
+  it("reads appends from the selected project without inheriting the server graph or changing the recent projects", async () => {
     store.append({ type: "plan", graph: { version: 1, budget: { agentRuns: 0 }, nodes: { step: { run: "echo ok" } } } });
     recordProject(cwd, 42);
     const recent = join(stateHome(), "projects.json");
@@ -234,7 +234,6 @@ describe("in-process map reads", () => {
     const originalCwd = process.cwd();
     vi.stubEnv("MSHR_ROOT", join(cwd, "other"));
     vi.stubEnv("MSHR_GRAPH", "unrelated");
-    vi.stubEnv("MSHR_SESSION", "test-session");
     expect((await call("mshr_map")).content[0].text).toContain("raise it with msh budget");
     const first = await call(MAP_DATA_TOOL, { cwd, graph: "main" });
     expect(first.structuredContent.map.nodes).toMatchObject([{ id: "step", status: "pending" }]);
@@ -245,7 +244,6 @@ describe("in-process map reads", () => {
     expect(process.env.MSHR_ROOT).toBe(join(cwd, "other"));
     expect(process.env.MSHR_GRAPH).toBe("unrelated");
     expect(readFileSync(recent, "utf8")).toBe(before);
-    expect(() => readFileSync(join(stateHome(), "sessions", "test-session.json"))).toThrow(/ENOENT/);
   });
 
   it("distinguishes an empty journal, a missing project, and an invalid working directory", async () => {

@@ -49,7 +49,7 @@ export class MapState {
   runs: RunItem[] | null = null;
   runsMessage?: string;
   private lastSuccess?: number;
-  /** 마지막 조회만 화면과 타이머를 바꾼다 (패널과 같은 규칙, @mshr/core/latest). */
+  /** 마지막 조회만 화면과 타이머를 바꾼다 (@mshr/core/latest). */
   readonly reads = new Latest();
 
   /** 작업 목록으로. */

@@ -27,7 +27,7 @@ export function statusJson(state: GraphState) {
     nodes: Object.fromEntries(
       [...state.nodes].map(([id, ns]) => {
         const spec = state.graph?.nodes[id];
-        // 에이전트 노드는 누가 처리하는지도 싣는다: 패널이 "your turn"을 리드 노드에만 쓰게 (core의 routeOf 그대로).
+        // 에이전트 노드는 누가 처리하는지도 싣는다: core의 routeOf 그대로.
         const route = spec && nodeKind(spec) !== "run" ? routeOf(state.graph!, spec) : undefined;
         return [
           id,
@@ -77,7 +77,7 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     let detail = "";
     if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
     else if (ns.status === "ready" || ns.status === "claimed") {
-      // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도·패널과 같은 판정)
+      // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도와 같은 판정)
       let who = holderOf(ns) ? `${holderOf(ns)}${ns.claimStartedAs ? ` started for ${ns.claimStartedAs}` : ""}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
       // 지시문이나 물음은 title이 없을 때만 이름을 대신한다.
       if (asking(id)) who += `${who ? ", " : ""}${asking(id)}`;
