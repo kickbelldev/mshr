@@ -96,6 +96,8 @@ export type Event =
       ask?: string;
       /** 승인 노드: 사용자가 그 화면에서 직접 답했다 (user-reply.ts). 없으면 리드가 사용자의 답을 옮겨 적은 것. */
       via?: ReplyVia;
+      /** 실패한 까닭이 일이 아니라 내놓은 결과(JSON)다: 없거나, 읽을 수 없거나, 스키마에 맞지 않는다. */
+      unfitResult?: true;
       /** 답을 기다리려고 작업을 돌려놓은 실행의 끝. summary는 다음 시도에 넘길 말이다. */
       handedBack?: true;
       /** 워커가 낸 캐시·건너뛰기 결과: 그때의 그래프 판. */

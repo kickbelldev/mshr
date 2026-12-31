@@ -52,7 +52,7 @@ nodes:
 
 | 필드 | 값 | 설명 |
 |---|---|---|
-| `retries` | 숫자 | 실패하면 자동으로 다시 실행할 횟수 (기본 0, `fixes`가 있으면 2). agent 노드는 실패 요약을 피드백으로 받는다. |
+| `retries` | 숫자 | 실패하면 자동으로 다시 실행할 횟수 (기본 0, `fixes`가 있으면 2). 헤드리스 에이전트의 `result`가 없거나 맞지 않으면 `fixes`가 있어도 기본으로 한 번 더 하게 한다. `fixes` 없이 `retries: 0`을 적으면 하지 않는다. agent 노드는 실패 요약을 피드백으로 받는다. |
 | `fixes` | id 또는 id 목록 | 이 노드(보통 검사)가 실패하면 적은 위쪽 노드를 검사 출력을 노트로 붙여 다시 돌린다. 같은 출력으로 두 번 실패하면 일찍 멈춘다. |
 | `optional` | `true` | 실패해도 아래 노드를 막지 않는다 (참고용 린트, 실패가 예상되는 테스트). |
 
@@ -70,7 +70,7 @@ nodes:
 
 | 필드 | 값 | 설명 |
 |---|---|---|
-| `result` | 문자열 | 이 노드가 남길 구조화된 결과(JSON)의 모양 설명. run 노드는 `$MSHR_RESULT` 파일에 JSON을 쓰고, 헤드리스 에이전트는 그렇게 하라는 안내를 받고, 대화형 에이전트는 `msh done <id> --result '<json>'`. 아래 노드는 프롬프트에서, run 노드는 `$MSHR_UPSTREAM` JSON 파일에서 본다. |
+| `result` | JSON Schema 또는 문자열 | 이 노드가 남길 구조화된 결과(JSON). [JSON Schema](#결과-확인)로 적으면 노드가 끝날 때 결과가 맞는지 확인한다. 문자열은 설명일 뿐이고, 결과가 있는지만 확인한다. run 노드는 `$MSHR_RESULT` 파일에 JSON을 쓰고, 헤드리스 에이전트는 그렇게 하라는 안내를 받고, 대화형 에이전트는 `msh done <id> --result '<json>'`. 아래 노드는 프롬프트에서, run 노드는 `$MSHR_UPSTREAM` JSON 파일에서 본다. |
 | `when` | 조건 | 거짓이면 노드는 `skipped`. 예: `{ from: judge, path: verdict, equals: needs-work }`. 비교는 `equals`, `notEquals`, `in: [...]`, 또는 생략(값이 참인지). `from`은 `needs`에 있어야 한다. 기다리던 노드가 모두 skipped면 이 노드도 skipped. |
 | `planner` | `true` | 결과가 그래프 수정안 `{ "ops": [...] }`이다 (`msh patch`와 같은 연산). 끝나면 엔진이 적용한다. 자기와 자기 위쪽 노드는 못 바꾼다. |
 
@@ -86,6 +86,35 @@ nodes:
 | `review` | 역할 이름 | 끝나면 이 역할의 다른 팀 멤버가 리뷰하는 `<id>-review` 노드를 붙인다. 자동 리뷰는 Git 검토 범위가 일치할 때만 캐시를 재사용한다. 격리된 검토나 대상을 확인할 수 없는 경우 다시 검토한다. |
 
 동적 목록에는 영문 소문자와 숫자 위주의 고유 키를 권장한다. 예를 들어 `src/a.ts`와 `src-a.ts`는 같은 ID로 바뀐다. 충돌하면 두 항목의 순번과 ID를 표시하고 확장을 멈춘다. 순서가 고정된 목록은 `{index}`를 써도 된다.
+
+### 결과 확인
+
+아래 노드가 결과의 필드에 기대면 `result`를 [JSON Schema](https://json-schema.org/)(2020-12)로 적는다.
+
+```yaml
+research:
+  agent: 우리와 경쟁하는 도구를 찾아라.
+  result:
+    type: object
+    required: [tools]
+    properties:
+      tools:
+        type: array
+        items:
+          type: object
+          required: [name]
+          properties:
+            name: { type: string, description: npm 패키지 이름 }
+            stars: { type: number }
+compare-{name}:
+  agent: "{name}을 우리 것과 비교해라."
+  each: { from: research, path: tools }
+```
+
+- **필요한 필드는 `required`에 적는다.** JSON Schema에서는 여기 없는 필드가 빠져도 맞는 결과다. 필드만 있고 `required`가 없는 스키마는 `msh plan`이 경고한다.
+- **`msh plan`이 읽는 쪽도 확인한다.** 스키마에 없는 필드를 읽는 `each`나 `when`, 늘 목록이라고 할 수 없는 것을 펼치는 `each`, 나올 수 없는 값과 비교하는 `when`은 거절한다.
+- **맞지 않는 결과는 받지 않는다.** `msh done`은 무엇이 틀렸는지 알리고, 아무것도 기록하지 않고, 배정을 그대로 둔다. 에이전트는 JSON을 고쳐 다시 실행하면 된다. 헤드리스 에이전트는 같은 설명을 받아 한 번 더 시작한다. run 노드는 실패하고, 요약에 설명이 남는다.
+- 모르는 키워드는 오류다. 잘못 쓴 이름이 조용히 무시되지 않게 하기 위해서다. `format`은 확인하지 않는다.
 
 ## 그래프 필드
 

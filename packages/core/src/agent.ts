@@ -15,7 +15,7 @@ import { addNote } from "./notes.js";
 import { canTake, routeOf } from "./runners.js";
 import { deriveState, upstreamOf, type GraphState, type StrayWorker, type Upstream } from "./state.js";
 import { planOps } from "./planner.js";
-import { resultSpec } from "./result-spec.js";
+import { resultProblem, resultSpec } from "./result-spec.js";
 import { upper } from "./upper.js";
 import { handOutSkills, taskSkills, type TaskSkill } from "./skills.js";
 import type { Store } from "./store.js";
@@ -30,7 +30,7 @@ export interface AgentTask {
   instruction: string;
   /** 직접 의존 노드의 결과 요약. 원문은 msh show <id> --log. */
   upstream: Upstream[];
-  /** 이 노드가 남길 결과(JSON)의 설명. 있으면 msh done --result로 넘긴다. */
+  /** 이 노드가 남길 결과(JSON)를 글로 쓴 것 (result-spec.ts). 있으면 msh done --result로 넘긴다. */
   result?: string;
   /** msh rerun --note로 받은 피드백. */
   note?: string;
@@ -283,12 +283,18 @@ export function checkAssignment(state: GraphState, id: string, opts: Claim, verb
   return node;
 }
 
-export class MissingResult extends Error {}
+/** 노드가 내야 할 결과가 없거나 스키마에 맞지 않는다. 아무것도 기록하지 않았으므로 고쳐서 다시 끝내면 된다. */
+export class UnfitResult extends Error {}
 
 function checkCompletable(state: GraphState, id: string, opts: CompleteOptions): NodeSpec {
   const node = checkAssignment(state, id, opts, "done");
-  if (resultSpec(node) && opts.result === undefined) {
-    throw new MissingResult(`node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`);
+  const unfit = resultProblem(node, opts.result);
+  if (unfit) {
+    throw new UnfitResult(
+      opts.result === undefined
+        ? `node ${id} must hand over a result: ${resultSpec(node)}. Use ${mshCommand("done")} ${id} --result '<json>' (or --result-file f)`
+        : `${id} is not finished: ${unfit}\nIt must be: ${resultSpec(node)}\nNothing was recorded. Correct the JSON and run the same done command again.`,
+    );
   }
   if (node.planner) {
     const p = planOps(state.graph!, id, opts.result);

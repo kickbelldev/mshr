@@ -27,7 +27,19 @@
   Inside `[ ]` and `{ }`, quote anything that contains `{name}`; YAML otherwise reads the braces as a map.
   The loaded graph holds the expanded nodes (`research-clova`, ...); `msh export` writes them out expanded.
   In `run`, each value goes in as one quoted shell word.
-- `result: "<shape of the JSON>"`: the node hands structured data to later nodes. A run node writes JSON to `$MSHR_RESULT`; a headless agent is told to; an interactive one passes `msh done <id> --result '<json>'`. Later nodes see it in their prompt, run nodes in the JSON file `$MSHR_UPSTREAM`.
+- `result`: the node hands structured data (JSON) to later nodes. Write it as a JSON Schema, and msh checks the result when the node finishes:
+  ```yaml
+  judge:
+    agent: Review the draft.
+    result:
+      type: object
+      required: [verdict, problems]        # fields not listed here may be missing
+      properties:
+        verdict: { enum: [ok, needs-work] }
+        problems: { type: array, items: { type: string }, description: "one sentence each" }
+  ```
+  List every field a later node reads in `required`, and say what a field holds in `description`. `msh plan` also checks each `each.path` and `when` against the schema. A result that does not match is refused with the reasons: `msh done` records nothing, so correct the JSON and run it again; a headless agent gets one more try. `result: "<text>"` only describes the JSON and is not checked.
+  A run node writes JSON to `$MSHR_RESULT`; a headless agent is told to; an interactive one passes `msh done <id> --result '<json>'`. Later nodes see it in their prompt, run nodes in the JSON file `$MSHR_UPSTREAM`.
 - `each: { from: <node>, path: items }`: expand at run time, one node per item of that node's result list (object items give `{field}`, every item gives `{item}` and `{index}`). If the list changes on a later run, msh re-expands: new items get nodes, gone items are removed, unchanged items keep their cached result. `needs: ["fix-{file}"]` waits for whatever the list turned out to be.
 - `planner: true`: the node's result is `{ "ops": [...] }` (add, replace, remove, rewire, as in `msh patch`) for the graph after it. msh applies it when the node finishes. It cannot change itself or the nodes before it.
 - `when: { from: <node>, path: verdict, equals: needs-work }` (or `notEquals`, `in: [...]`, or just `from`/`path` for "is set"): run only if true, otherwise the node is `skipped`. A node whose needs were all skipped is skipped too; a node with at least one need that ran still runs.

@@ -3,7 +3,7 @@ import { commandOf, parseCli, READ_ONLY } from "./argv.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Store, assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, MissingResult, projectRoot } from "@mshr/core";
+import { Store, assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, UnfitResult, projectRoot } from "@mshr/core";
 import { readWork, workIdOf } from "@mshr/project";
 import { enterDir, missingGraphMessage, readInput, USAGE_EXIT, UsageError } from "./input.js";
 import { serveMcp } from "./mcp.js";
@@ -188,7 +188,7 @@ main(process.argv.slice(2)).then(
   (err: unknown) => {
     console.error(`msh: ${err instanceof Error ? err.message : String(err)}`);
     const parseError = err instanceof Error && "code" in err && typeof err.code === "string" && err.code.startsWith("ERR_PARSE_ARGS_");
-    process.exitCode = err instanceof UsageError || err instanceof MissingResult || err instanceof InvalidGraphNameError || parseError ? USAGE_EXIT : 1;
+    process.exitCode = err instanceof UsageError || err instanceof UnfitResult || err instanceof InvalidGraphNameError || parseError ? USAGE_EXIT : 1;
     traceCall();
   },
 );

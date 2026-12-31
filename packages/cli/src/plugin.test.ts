@@ -54,7 +54,7 @@ describe("plugin folder", () => {
   it("ships the licenses of everything bundled into msh, the map screen included", () => {
     const notices = read("plugin/lib/THIRD-PARTY-NOTICES.txt");
     const names = [...notices.matchAll(/^=+\n(.+?)(?: [\d.]+)? \((.+)\)$/gm)].map((m) => `${m[1]} ${m[2]}`);
-    expect(names).toEqual(["fdir MIT", "LobeHub Icons MIT", "marked MIT", "picomatch MIT", "preact MIT", "tinyglobby MIT", "yaml ISC"]);
+    expect(names).toEqual(["ajv MIT", "fast-deep-equal MIT", "fast-uri BSD-3-Clause", "fdir MIT", "json-schema-traverse MIT", "LobeHub Icons MIT", "marked MIT", "picomatch MIT", "preact MIT", "tinyglobby MIT", "yaml ISC"]);
   });
 
   it("carries the same version and shared metadata in every plugin manifest", async () => {

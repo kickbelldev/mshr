@@ -15,7 +15,15 @@ nodes:
       Group them by the one source file that has to change.
     model: fast
     needs: [tests]
-    result: '[{ "file": "src/x.js", "tests": "failing test names", "pattern": "regex matching exactly those test names" }]'
+    result:
+      type: array
+      items:
+        type: object
+        required: [file, tests, pattern]
+        properties:
+          file: { type: string, description: "source file to change, like src/x.js" }
+          tests: { type: string, description: failing test names }
+          pattern: { type: string, description: regex matching exactly those test names }
   fix-{file}:
     agent: "Make these tests pass by editing only {file}: {tests}"
     each: { from: triage }

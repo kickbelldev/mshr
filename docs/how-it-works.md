@@ -59,6 +59,7 @@ Before running a node, msh computes a key from its definition, the content of it
 
 Taking an agent node creates an **assignment** with its own token. Finishing the node takes that token.
 
+- **A result has to match its schema.** If a node declares its result as a JSON Schema, msh checks the JSON before recording it. An agent whose result doesn't match is told what is wrong and hands it over again.
 - **A late result can't overwrite a newer one.** If the node was handed to someone else or the graph changed in the meantime, the old token no longer works and nothing is recorded.
 - **`msh run` doesn't take work away.** Someone holding a node keeps it, unless running the nodes before it again gives a different result.
 - **Subagents have no time limit.** msh can't tell whether one is still alive, so it doesn't take the node back. It tells the lead when a subagent has held a node for 10 minutes, then 20, 40 and so on.

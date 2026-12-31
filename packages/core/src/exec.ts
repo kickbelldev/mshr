@@ -10,7 +10,7 @@ import { basename, join, resolve } from "node:path";
 import { hashOutputs, sha256, sha256File, workFingerprint } from "./hash.js";
 import { detectTouched } from "./boundary.js";
 import { planOps } from "./planner.js";
-import { resultSpec } from "./result-spec.js";
+import { resultProblem, resultSpec } from "./result-spec.js";
 import { readAgentResult, splitSteps } from "./agent-output.js";
 import { endGroup, startProcess } from "./run-process.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
@@ -63,6 +63,9 @@ export function readResult(path: string): { result?: unknown; error?: string } {
   }
 }
 
+/** 받지 못한 결과를 다시 낼 쪽에 보여 줄 길이. */
+const WROTE_SHOWN = 1500;
+
 const SAME_FAILURE = "failed exactly as on the previous try, so it was not sent back again; the check itself may be wrong (see its log)";
 
 /** 지난 계획 이후 이 노드의 바로 전 실패와 요약이 같은가. */
@@ -79,8 +82,8 @@ function failedSameWay(store: Store, id: string, summary: string): boolean {
 const cost = (c: number | undefined) => (c === undefined ? {} : { costUsd: c });
 
 export interface ExecSpec {
-  /** 실패로 끝났을 때 (자동 재시도 판단). */
-  onFail?: (summary: string) => void;
+  /** 실패로 끝났을 때 (자동 재시도 판단). unfitResult: 까닭이 일이 아니라 내놓은 결과(JSON)다. */
+  onFail?: (summary: string, unfitResult: boolean) => void;
   command: string;
   env: Record<string, string>;
   /** 이 파일을 stdin으로 넘긴다. */
@@ -125,7 +128,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         const left = exec.worktree ? retire(store, id, exec.worktree) : "";
         const summary = `spawn error: ${msg}${left}`;
         store.append({ type: "finish", id, status: "failed", key, exitCode: 127, summary });
-        if (!ns.stale) exec.onFail?.(summary);
+        if (!ns.stale) exec.onFail?.(summary, false);
       });
       done();
       return;
@@ -186,13 +189,16 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         if (note) summary = `${note}\n${summary}`;
         const read = readResult(resultFile(store, id));
         let result = read.result;
-        if (ok && read.error) {
+        let unfitResult = false;
+        const refuse = (why: string) => {
           ok = false;
-          summary = `${read.error}\n${summary}`;
-        } else if (ok && resultSpec(node) && result === undefined) {
-          ok = false;
-          summary = `this node must write its result as JSON to $MSHR_RESULT (${node.planner ? "planner ops" : node.result}), and did not\n${summary}`;
-        }
+          unfitResult = true;
+          summary = `${why}\n${summary}`;
+        };
+        const unfit = ok && !read.error ? resultProblem(node, result) : undefined;
+        if (ok && read.error) refuse(read.error);
+        else if (unfit && result === undefined) refuse(`this node must write its result as JSON to $MSHR_RESULT (${node.result ? resultSpec(node) : "planner ops"}), and did not`);
+        else if (unfit) refuse(`${unfit}\nIt must be: ${resultSpec(node)}\nIt wrote: ${limitSummary(JSON.stringify(result), WROTE_SHOWN)}`);
         if (!ok) result = undefined;
         // 결과를 기록하는 일(본 트리 반영, 캐시, finish)은 잠금 하나 안에서, 이 실행이 지금도 그 노드의 실행일 때만 한다.
         // 실행 중에 노드가 바뀌었으면 결과를 버린다. 다시 평가로 넘어간(stale) 실행은 캐시에 남기되,
@@ -224,9 +230,8 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
           if (ok && node.planner && result !== undefined) {
             const p = now.graph ? planOps(now.graph, id, result) : { error: "no graph" };
             if (p.error) {
-              ok = false;
+              refuse(p.error);
               result = undefined;
-              summary = `${p.error}\n${summary}`;
             }
           }
           if (exec.worktree) {
@@ -286,10 +291,10 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult });
           } else {
             // 고친 뒤에도 검사가 똑같이 실패하면 더 돌려보내지 않는다: 고칠 대상이 아니라 검사 자체가 문제일 때가 많다.
-            const same = node.fixes !== undefined && failedSameWay(store, id, summary);
+            const same = node.fixes !== undefined && !unfitResult && failedSameWay(store, id, summary);
             if (same) summary = `${SAME_FAILURE}\n${summary}`;
-            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...cost(costUsd) });
-            if (!same && !ns!.stale) exec.onFail?.(summary);
+            store.append({ type: "finish", id, status: "failed", key, outputHash, exitCode, summary, ...(unfitResult ? { unfitResult } : {}), ...cost(costUsd) });
+            if (!same && !ns!.stale) exec.onFail?.(summary, unfitResult);
           }
         });
         done();

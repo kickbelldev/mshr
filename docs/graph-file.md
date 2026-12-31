@@ -52,7 +52,7 @@ There are three kinds of node: `run` (the runtime runs it in a shell), `agent` (
 
 | Field | Value | Description |
 |---|---|---|
-| `retries` | number | How many times to run again automatically after a failure (default 0, or 2 with `fixes`). An agent node gets the failure summary as feedback. |
+| `retries` | number | How many times to run again automatically after a failure (default 0, or 2 with `fixes`). A headless agent whose `result` is missing or doesn't match gets one more try by default, even with `fixes`; `retries: 0` without `fixes` turns that off. An agent node gets the failure summary as feedback. |
 | `fixes` | id or list of ids | When this node (usually a check) fails, the listed upstream nodes run again with the check's output attached as a note. It stops early if the check fails twice with the same output. |
 | `optional` | `true` | A failure doesn't block later nodes. For advisory lints or tests you expect to fail. |
 
@@ -70,7 +70,7 @@ Inside `[ ]` or `{ }`, put quotes around any value that contains `{name}`; other
 
 | Field | Value | Description |
 |---|---|---|
-| `result` | string | Describes the shape of the structured result (JSON) this node leaves behind. A run node writes JSON to the file `$MSHR_RESULT`, a headless agent is told to do the same, and an interactive agent uses `msh done <id> --result '<json>'`. Later agent nodes see it in their prompt, and run nodes read it from the JSON file `$MSHR_UPSTREAM`. |
+| `result` | JSON Schema or string | The structured result (JSON) this node leaves behind. With a [JSON Schema](#checking-a-result), msh checks the result when the node finishes. A string only describes it, and msh checks just that there is a result. A run node writes JSON to the file `$MSHR_RESULT`, a headless agent is told to do the same, and an interactive agent uses `msh done <id> --result '<json>'`. Later agent nodes see it in their prompt, and run nodes read it from the JSON file `$MSHR_UPSTREAM`. |
 | `when` | condition | If false, the node is `skipped`. Example: `{ from: judge, path: verdict, equals: needs-work }`. Compare with `equals`, `notEquals` or `in: [...]`, or leave the comparison out to test whether the value is truthy. `from` must be in `needs`. If every node it waited for was skipped, this node is skipped too. |
 | `planner` | `true` | The result is a change to the graph, `{ "ops": [...] }`, with the same operations as `msh patch`. The engine applies it when the node finishes. It can't change itself or the nodes before it. |
 
@@ -86,6 +86,35 @@ Inside `[ ]` or `{ }`, put quotes around any value that contains `{name}`; other
 | `review` | role name | Adds a `<id>-review` node, where a member of another team with this role reviews the work once it is done. An automatic review reuses its cached result only when the Git changes under review are the same. It reviews again if the review runs in isolation or msh can't determine what is under review. |
 
 For lists that expand during a run, use unique keys made mostly of lowercase letters and digits. `src/a.ts` and `src-a.ts`, for example, turn into the same id. If two items collide, msh shows their positions and the id, and stops expanding. If the order of the list is fixed, `{index}` works too.
+
+### Checking a result
+
+Write `result` as a [JSON Schema](https://json-schema.org/) (2020-12) when later nodes rely on its fields:
+
+```yaml
+research:
+  agent: Find tools that compete with ours.
+  result:
+    type: object
+    required: [tools]
+    properties:
+      tools:
+        type: array
+        items:
+          type: object
+          required: [name]
+          properties:
+            name: { type: string, description: npm package name }
+            stars: { type: number }
+compare-{name}:
+  agent: "Compare {name} with ours."
+  each: { from: research, path: tools }
+```
+
+- **List the fields you need in `required`.** In JSON Schema, a field that isn't listed there may be missing. `msh plan` warns about a schema that has fields but no `required`.
+- **`msh plan` checks the readers too.** It refuses an `each` or `when` that reads a field the schema doesn't declare, an `each` on something that isn't always a list, and a `when` that compares with a value the field can never have.
+- **A result that doesn't match is not accepted.** `msh done` says what is wrong, records nothing and keeps the assignment, so the agent can correct the JSON and run it again. A headless agent is started once more with the same explanation. A run node fails, with the explanation in its summary.
+- Unknown keywords are errors, so a misspelled one isn't silently ignored. `format` is not checked.
 
 ## Graph fields
 

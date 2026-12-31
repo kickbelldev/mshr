@@ -1,4 +1,5 @@
 import { undeclaredVars } from "./run-env.js";
+import { looseFields, pathProblem, schemaError } from "./result-schema.js";
 import { HOST, resolveRunner } from "./runners.js";
 import { SKILL_REF } from "./skill-files.js";
 import { shellQuote } from "./terminal.js";
@@ -119,7 +120,11 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
       else if (new Set(node.skills).size !== node.skills.length) errors.push({ node: id, message: "`skills` names the same skill twice" });
       else if (node.agent === undefined) errors.push({ node: id, message: "`skills` only applies to agent nodes" });
     }
-    if (node.result !== undefined && typeof node.result !== "string") errors.push({ node: id, message: "`result` must be a description of the JSON this node hands over" });
+    if (node.result !== undefined && typeof node.result !== "string") {
+      const wrong = schemaError(node.result);
+      if (wrong) errors.push({ node: id, message: `\`result\` ${wrong}` });
+    }
+    errors.push(...misreadResults(graph, node).map((message) => ({ node: id, message })));
     if (node.report !== undefined) {
       if (typeof node.report !== "string") errors.push({ node: id, message: "`report` must be a regex string" });
       else {
@@ -150,6 +155,24 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
   const cycle = findCycle(graph);
   if (cycle) errors.push({ message: `cycle: ${cycle.join(" -> ")}` });
   return errors;
+}
+
+/** 앞 노드가 JSON Schema로 적은 결과에 없는 자리나 나올 수 없는 값을 보는 each와 when. */
+function misreadResults(graph: GraphSpec, node: NodeSpec): string[] {
+  const out: string[] = [];
+  const look = (field: string, from: string, path: unknown, want: Parameters<typeof pathProblem>[2]) => {
+    const schema = graph.nodes[from]?.result;
+    if (!schema || typeof schema === "string" || schemaError(schema) || (path !== undefined && typeof path !== "string")) return;
+    const wrong = pathProblem(schema, path, want);
+    if (wrong) out.push(`${field}: ${from}: ${wrong}`);
+  };
+  if (isDynamicEach(node.each)) look("each", node.each.from, node.each.path, { list: true });
+  const when = node.when;
+  if (when && typeof when === "object" && typeof when.from === "string") {
+    const values = "equals" in when ? [when.equals] : "notEquals" in when ? [when.notEquals] : Array.isArray(when.in) ? when.in : [];
+    look("when", when.from, when.path, { values });
+  }
+  return out;
 }
 
 /** 사이클이 있으면 그 경로를, 없으면 null. 알 수 없는 의존은 무시한다. */
@@ -472,6 +495,10 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     if (isDynamicEach(node.each)) continue;
     const missing = [...filesToRead(node.agent ?? "")].filter((f) => !(node.inputs ?? []).some((g) => globMatches(g, f)));
     if (missing.length > 0) out.push({ node: id, message: `the instruction reads ${missing.join(", ")}, which is not in inputs; editing ${missing.length > 1 ? "them" : "it"} will not rerun this node (its cached result is reused). Add ${missing.length > 1 ? "them" : "it"} to inputs` });
+  }
+  for (const [id, node] of Object.entries(nodes)) {
+    const loose = looseFields(node.result);
+    if (loose.length > 0) out.push({ node: id, message: `the \`result\` schema has fields but no \`required\` (${loose.join(", ")}), so a result without them is accepted. Add \`required\` with the fields later nodes rely on` });
   }
   // 캐시하는 명령이 읽는 바깥 변수가 envInputs에 없으면, 값이 바뀌어도 지난 성공을 다시 쓴다.
   for (const [id, node] of Object.entries(nodes)) {
