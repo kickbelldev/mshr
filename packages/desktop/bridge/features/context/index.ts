@@ -1,6 +1,6 @@
 /** 프로젝트의 컨텍스트 폴더: 그 화면을 보이고 고치며, 보고 있는 일이 거기서 바꾼 것을 알린다. */
 import { dirname } from "node:path";
-import { listProjects, openContext, placeIn, removeFile } from "@mshr/project";
+import { listProjects, openContext, placeIn, removeFile, unappliedIn } from "@mshr/project";
 import { failure, type Actions, type App, type Replied } from "../../app.js";
 import { handedOf, leftBy, swapFile, type Handed } from "../../entities/context/span.js";
 import { nameOf } from "../../entities/work/title.js";
@@ -13,7 +13,8 @@ export type ContextOutput =
   | { handed: Handed[] }
   /** 보고 있는 프로젝트의 컨텍스트 폴더. */
   | { folder: Folder }
-  | { note: Note }
+  /** ahead: 이 글을 고친 일의 코드가 아직 사용자의 폴더에 없다. */
+  | { note: Note & { ahead: boolean } }
   | { found: Found }
   | { jotted: Jotted }
   | Replied;
@@ -59,7 +60,7 @@ export function contextFeature({ here, env, envNow, send, sendNew, fail, forget 
       for (const lead of met) if (await leftBy(lead.context!, path, given)) return nameOf(lead, here.runOf(lead)?.title);
       return null;
     });
-    if (note && page === now && now.path === path) sendNew({ note });
+    if (note && page === now && now.path === path) sendNew({ note: { ...note, ahead: unappliedIn({ dir: dirname(now.dir) }, now.dir).some(({ files }) => files.some((file) => file.path === path)) } });
   }
   /** 폴더를 고치고, 안 되면 까닭을 알린다. */
   function change(work: (dir: string) => unknown) {

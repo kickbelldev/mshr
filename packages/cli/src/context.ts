@@ -1,5 +1,5 @@
 import { graphName, graphRoot, mshCommand } from "@mshr/core";
-import { backlinksOf, badName, briefOf, filesIn, finder, isNote, nameOf, openContext, projectHere, renameFile, targetsOf, textIn } from "@mshr/project";
+import { backlinksOf, badName, briefOf, filesIn, finder, isNote, nameOf, openContext, projectHere, renameFile, targetsOf, textIn, workIdOf } from "@mshr/project";
 import { extname, posix } from "node:path";
 import { UsageError } from "./input.js";
 
@@ -27,7 +27,7 @@ export function contextCommand(rest: string[], out: Out): number {
   };
   if (action === undefined) {
     const more = paths.length - LISTED;
-    out([...briefOf(project.name, dir), "", ...(paths.length ? ["Files in it:", ...paths.slice(0, LISTED).map((path) => `- ${path}`), ...(more > 0 ? [`(and ${more} more)`] : [])] : ["It is empty."])].join("\n"), { project: { id: project.id, name: project.name }, dir, files: paths });
+    out([...briefOf(project, workIdOf(graph)), "", ...(paths.length ? ["Files in it:", ...paths.slice(0, LISTED).map((path) => `- ${path}`), ...(more > 0 ? [`(and ${more} more)`] : [])] : ["It is empty."])].join("\n"), { project: { id: project.id, name: project.name }, dir, files: paths });
     return 0;
   }
   if (action === "links" && args.length === 1) {

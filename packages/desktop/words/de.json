@@ -387,6 +387,7 @@
     "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "Agenten finden sie dann nicht mehr, und Links dorthin führen ins Leere. Das lässt sich nicht rückgängig machen.",
     "Every agent reads this when it starts": "Jeder Agent liest das zu Beginn",
     "Changed in {work}, {when}": "Geändert in {work}, {when}",
+    "Its code is not applied yet": "Code noch nicht übernommen",
     "Changed {when}": "Geändert {when}",
     "The link in 1 file changes to the new name too": "Der Link in 1 Datei erhält ebenfalls den neuen Namen",
     "The links in {n} files change to the new name too": "Die Links in {n} Dateien erhalten ebenfalls den neuen Namen",

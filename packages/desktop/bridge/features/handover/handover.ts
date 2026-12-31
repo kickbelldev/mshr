@@ -49,6 +49,7 @@ export class Handover {
     return this.leads.copies.resting(id, async (work, env) => {
       const taken = await how(work, env);
       keepTrees(id, taken.trees);
+      await this.leads.track(id);
       return taken;
     });
   }

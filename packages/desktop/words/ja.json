@@ -387,6 +387,7 @@
     "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "エージェントはこのファイルを見つけられなくなり、ここへのリンクも切れます。元に戻せません。",
     "Every agent reads this when it starts": "すべてのエージェントが開始時に読みます",
     "Changed in {work}, {when}": "「{work}」で変更、{when}",
+    "Its code is not applied yet": "コードは未反映",
     "Changed {when}": "{when}に変更",
     "The link in 1 file changes to the new name too": "1 個のファイルにあるリンクも新しい名前に変わります",
     "The links in {n} files change to the new name too": "{n} 個のファイルにあるリンクも新しい名前に変わります",
