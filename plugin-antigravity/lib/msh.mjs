@@ -14135,7 +14135,6 @@ function watchInputs(root, node, keyed) {
 }
 
 // packages/core/dist/exec.js
-import { spawn } from "node:child_process";
 import { setTimeout as sleep2 } from "node:timers/promises";
 import { closeSync as closeSync3, createWriteStream as createWriteStream2, existsSync as existsSync6, openSync as openSync3, readFileSync as readFileSync10, rmSync as rmSync6, writeFileSync as writeFileSync7 } from "node:fs";
 import { basename as basename3, join as join13, resolve as resolve5 } from "node:path";
@@ -14370,6 +14369,7 @@ function agentSummary(log2, exitCode = 0, found = findResult(log2)) {
 }
 
 // packages/core/dist/run-process.js
+import { spawn } from "node:child_process";
 import { randomUUID as randomUUID11 } from "node:crypto";
 import { mkdirSync as mkdirSync5, readdirSync as readdirSync3, readFileSync as readFileSync9, rmSync as rmSync5 } from "node:fs";
 import { hostname as hostname3, uptime } from "node:os";
@@ -14618,14 +14618,34 @@ var POLL_MS = 25;
 var POSIX = process.platform !== "win32";
 var folder = (store) => join12(store.dir, "processes");
 var file3 = (store, id) => join12(folder(store), `${id}.json`);
-function recordProcess(store, node, key, pid) {
+var GATE = 'IFS= read -r MSHR_GATE <&3 || exit 125; unset MSHR_GATE; exec 3<&-; exec "$0" -c "$1"';
+function startProcess(store, node, key, command, { cwd, env, stdio }) {
   if (!POSIX)
-    return () => {
-    };
+    return { child: spawn(command, { shell: true, cwd, env, stdio }), forget: () => {
+    } };
+  const child = spawn("/bin/sh", ["-c", GATE, "/bin/sh", command], { cwd, env, stdio: [...stdio, "pipe"], detached: true });
+  if (child.pid === void 0)
+    return { child, forget: () => {
+    } };
+  const gate = child.stdio[3];
+  gate.on("error", () => {
+  });
+  try {
+    const forget = recordProcess(store, node, key, child.pid);
+    gate.end("\n", () => gate.destroy());
+    return { child, forget };
+  } catch (err) {
+    gate.destroy();
+    throw err;
+  }
+}
+function recordProcess(store, node, key, pid) {
   let started;
   try {
     started = readableStart(pid);
-  } catch {
+  } catch (err) {
+    if (pidAlive(pid))
+      throw err;
     return () => {
     };
   }
@@ -14795,18 +14815,16 @@ function execCommand(store, id, node, key, exec) {
   const changedInputs = exec.inputs ? watchInputs(store.root, node, exec.inputs) : () => [];
   return new Promise((done) => {
     let child;
+    let forget;
     try {
       let stdinFd;
       try {
         stdinFd = exec.stdinFile ? openSync3(exec.stdinFile, "r") : void 0;
-        child = spawn(exec.command, {
-          shell: true,
+        ({ child, forget } = startProcess(store, id, key, exec.command, {
           cwd: resolve5(exec.worktree?.path ?? store.root, node.cwd ?? "."),
           env: { ...nodeEnv(node), ...exec.env },
-          stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
-          // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
-          detached: process.platform !== "win32"
-        });
+          stdio: [stdinFd ?? "ignore", "pipe", "pipe"]
+        }));
       } finally {
         if (stdinFd !== void 0)
           closeSync3(stdinFd);
@@ -14827,7 +14845,6 @@ function execCommand(store, id, node, key, exec) {
       done();
       return;
     }
-    const forget = child.pid === void 0 ? void 0 : recordProcess(store, id, key, child.pid);
     const log2 = createWriteStream2(logPath);
     const steps = exec.steps ? splitSteps(child.stdout, log2, store.stepsPath(id)) : void 0;
     if (!steps)
@@ -14864,7 +14881,7 @@ function execCommand(store, id, node, key, exec) {
       if (timer)
         clearTimeout(timer);
       await ending;
-      forget?.();
+      forget();
       steps?.end();
       log2.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}
