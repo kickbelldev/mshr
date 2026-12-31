@@ -142,7 +142,7 @@ impl Desk {
     /// 에이전트가 쓴 초안을 그 프로젝트의 화면에서 읽는다. 프로젝트의 폴더에서 쓴 것이 아니면 설정 화면에서 읽는다.
     pub fn read_draft(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.works.shelf.drafts.iter().find(|draft| draft.key == *key).map(|draft| draft.at.clone()).unwrap_or_default();
-        let working = self.works.groups.iter().flat_map(|group| &group.works).find(|work| work.key == self.works.at).map(|work| &work.project);
+        let working = self.works.work(&self.works.at).map(|work| &work.project);
         match working.filter(|project| at.contains(project)).or(at.first()).cloned() {
             Some(project) => self.open_binder(project, None, window, cx),
             None => self.open_settings(window, cx),

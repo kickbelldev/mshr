@@ -25,6 +25,8 @@ export interface Entry {
   project: string;
   /** 묶음의 제목만으로 알 수 없을 때, 어느 프로젝트나 폴더의 일인지 */
   place: string;
+  /** 사용자가 맡긴 폴더의 경로. 따로 고치는 일이면 key의 자리와 다르다. 폴더 없이 맡겼으면 비어 있다. */
+  folders: string[];
   /** 태스크 가운데 끝난 것의 비율. 계획이 아직 없으면 없다. */
   share?: number;
   when: string;
@@ -141,12 +143,12 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
       // 끝났으면 리드의 보고가 마지막 작업의 결과보다 낫다.
       detail: halt ? HALTED[halt].detail() : apart ? (clashed?.(lead) ? say("Not applied: you changed the same files") : say("Done, not in your folder yet")) : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
-      place: spot === title ? "" : spot,
+      place: spot === title ? "" : spot, folders: loose ? [] : folders,
       share: item.total ? item.done / item.total : undefined, when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],
       busy: lead ? isBusy(lead, item) : item.stages.flat().includes("working"),
       archived: !!work?.archived, own: !!work && !work.graph, unsaved: !!lead && whereIs(lead)?.at === "copy", loose, ...(work?.schedule ? { schedule: work.schedule } : {}),
     };
-    if (!fits(title, work?.text, entry.detail, ...(loose ? [] : folders))) continue;
+    if (!fits(title, work?.text, entry.detail, ...entry.folders)) continue;
     if (!entry.archived) entry.call = callOf(item, halt, entry, apart && clashed?.(lead) ? { ...lead, said: entry.detail } : lead);
     if (waits && !entry.archived) you.push(entry);
     else homes.get(entry.project)!.push({ entry, ended: section !== "In progress" });
