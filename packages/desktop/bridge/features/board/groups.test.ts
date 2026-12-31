@@ -177,6 +177,9 @@ describe("haltOf", () => {
     expect(haltOf(lead("a", { state: "done" }), planned)).toBe("stalled");
     expect(haltOf(lead("a", { state: "failed" }), run("a"))).toBe("stalled");
     expect(haltOf(lead("a", { state: "stopped" }))).toBe("stalled");
+    // 사용자가 멈췄으면 msh의 그래프도 멈춰 있다.
+    expect(haltOf(lead("a", { state: "stopped" }), run("a", { state: "stopped" }))).toBe("stalled");
+    expect(haltOf(lead("a", { state: "done" }), run("a", { state: "stopped" }))).toBe("stalled");
   });
   it("waits for the user to read a new skill", () => {
     const made = lead("a", { state: "done", makes: "skill" });
