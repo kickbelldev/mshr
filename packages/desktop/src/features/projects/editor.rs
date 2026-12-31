@@ -1,11 +1,11 @@
-//! 프로젝트 화면: 이름과, 함께 다룰 저장소나 폴더, 폴더마다의 준비 명령. 폴더에는 아무것도 적지 않는다.
+//! 프로젝트 설정 화면: 이름과, 함께 다룰 저장소나 폴더, 폴더마다의 준비 명령, 이 프로젝트의 설정. 폴더에는 아무것도 적지 않는다.
 
 use gpui::{AnyElement, Context, Entity, Focusable, FontWeight, PathPromptOptions, SharedString, Window, div, prelude::*, px};
 
 use crate::{
     app::Desk,
     features::{
-        board,
+        projects::called,
         projects::wire::{Command, Folder, Member, Project},
         settings::{FLAGS, Flag},
     },
@@ -19,55 +19,34 @@ use crate::{
     wire::Works,
 };
 
-/// 만든 뒤에 할 일.
-#[derive(Clone)]
-pub enum Next {
-    /// 이 프로젝트에 일을 맡긴다.
-    Compose,
-    /// 이 프로젝트를 본다.
-    Open,
-    /// 이 작업을 여기로 옮긴다.
-    Move(SharedString),
-    Back,
-}
-
 struct Row {
     folder: Folder,
     setup: Entity<Input>,
 }
 
 pub struct Editor {
-    /// 없으면 새 프로젝트다.
-    id: Option<SharedString>,
+    id: SharedString,
     name: Entity<Input>,
     folders: Vec<Row>,
     /// FLAGS의 차례로, 이 프로젝트에서 따로 고른 것. None이면 기본값을 따른다.
     flags: [Option<bool>; FLAGS.len()],
-    next: Next,
     /// 지울지 한 번 더 묻는다.
     removing: bool,
     error: Option<&'static str>,
 }
 
 impl Desk {
-    pub fn new_project(&mut self, folders: Vec<Folder>, next: Next, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit(None, "", folders, next, window, cx);
-    }
-
     pub fn edit_project(&mut self, project: &Project, window: &mut Window, cx: &mut Context<Self>) {
-        self.edit(Some(project.id.clone()), &project.name, project.folders.clone(), Next::Back, window, cx);
-    }
-
-    fn edit(&mut self, id: Option<SharedString>, name: &str, folders: Vec<Folder>, next: Next, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| Input::new(word!("Name"), cx).short());
-        cx.observe(&input, |_, _, cx| cx.notify()).detach();
-        cx.subscribe_in(&input, window, |this, _, _: &Submitted, _, cx| this.save_project(cx)).detach();
-        input.update(cx, |input, cx| input.set_text(name, window, cx));
-        input.focus_handle(cx).focus(window, cx);
+        let name = cx.new(|cx| Input::new(word!("Name"), cx).short());
+        cx.observe(&name, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&name, window, |this, _, _: &Submitted, _, cx| this.save_project(cx)).detach();
+        name.update(cx, |input, cx| input.set_text(&project.name, window, cx));
+        name.focus_handle(cx).focus(window, cx);
         self.board.close_menu();
-        let folders = folders.into_iter().map(|folder| Self::folder_row(folder, window, cx)).collect();
-        let flags = FLAGS.each_ref().map(|flag| self.works.settings.chosen(id.as_ref()?, flag.name));
-        self.projects.editor = Some(Editor { id, name: input, folders, flags, next, removing: false, error: None });
+        let id = project.id.clone();
+        let folders = project.folders.iter().map(|folder| Self::folder_row(folder.clone(), window, cx)).collect();
+        let flags = FLAGS.each_ref().map(|flag| self.works.settings.chosen(&id, flag.name));
+        self.projects.editor = Some(Editor { id, name, folders, flags, removing: false, error: None });
         self.screens.show(Screen::Editor);
         cx.notify();
     }
@@ -83,6 +62,7 @@ impl Desk {
     pub fn close_editor(&mut self) {
         self.screens.leave(Screen::Editor);
         self.projects.editor = None;
+        self.projects.maker = None;
     }
 
     pub fn leave_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,20 +74,14 @@ impl Desk {
         cx.notify();
     }
 
-    /// 이름을 쓰지 않았으면 첫 폴더의 이름을 쓴다.
-    fn project_name(&self, editor: &Editor, cx: &Context<Self>) -> String {
-        let written = editor.name.read(cx).text().trim().to_string();
-        if written.is_empty() { editor.folders.first().map_or(String::new(), |row| row.folder.label.to_string()) } else { written }
-    }
-
     fn save_project(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = &self.projects.editor else { return };
-        let name = self.project_name(editor, cx);
-        let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
-        let command = Command::Project { id: editor.id.clone(), name, folders };
-        let flags = editor.id.iter().flat_map(|id| FLAGS.iter().zip(editor.flags).map(|(flag, on)| (id.clone(), flag.name, on))).filter(|(id, name, on)| self.works.settings.chosen(id, name) != *on).collect::<Vec<_>>();
+        let name = called(editor.name.read(cx).text(), editor.folders.first().map(|row| &row.folder.label));
         // 폴더가 없으면 부를 이름이라도 있어야 한다.
-        let empty = editor.folders.is_empty() && editor.name.read(cx).text().trim().is_empty();
+        let empty = name.is_empty();
+        let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
+        let command = Command::Project { id: Some(editor.id.clone()), name, folders };
+        let flags = FLAGS.iter().zip(editor.flags).map(|(flag, on)| (editor.id.clone(), flag.name, on)).filter(|(id, name, on)| self.works.settings.chosen(id, name) != *on).collect::<Vec<_>>();
         if let Some(editor) = &mut self.projects.editor {
             editor.error = empty.then_some(say!("Give it a name, or add a folder."));
         }
@@ -122,22 +96,8 @@ impl Desk {
 
     pub fn saved(&mut self, id: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
         // 옮긴 작업의 폴더를 더한 것처럼 이 화면 밖에서도 저장한다.
-        if !self.screens.leave(Screen::Editor) {
-            return;
-        }
-        let Some(editor) = self.projects.editor.take() else { return };
-        match (id, editor.next) {
-            (Some(id), Next::Compose) if self.composing() => {
-                self.pick_project(id, cx);
-                self.compose_again(window, cx);
-            }
-            (Some(id), Next::Compose) => self.compose_in(id, window, cx),
-            (Some(id), Next::Open) => self.open_binder(id, None, window, cx),
-            (Some(id), Next::Move(key)) => {
-                self.send(board::wire::Command::Move { key, project: id });
-                self.leave_project(window, cx);
-            }
-            _ => self.leave_project(window, cx),
+        if !self.project_made(id.as_ref(), window, cx) && self.screens.holds(Screen::Editor) {
+            self.leave_project(window, cx);
         }
     }
 
@@ -152,14 +112,15 @@ impl Desk {
         cx.notify();
     }
 
-    fn choose_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 고른 폴더를 하나씩 add에 넘긴다.
+    pub(super) fn choose_folders(&mut self, add: fn(&mut Self, Folder, &mut Window, &mut Context<Self>), window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some(say!("Add").into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
             this.update_in(cx, |this, window, cx| {
                 for path in paths {
                     let label = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
-                    this.add_folder(Folder { path: path.to_string_lossy().into_owned().into(), label, apart: false, setup: "".into() }, window, cx);
+                    add(this, Folder { path: path.to_string_lossy().into_owned().into(), label, apart: false, setup: "".into() }, window, cx);
                 }
             })
             .ok();
@@ -209,7 +170,7 @@ impl Desk {
             });
             div().flex().flex_col().when(i > 0, |this| this.border_t_1().border_color(theme.line)).child(line).children(setup)
         });
-        let add = button("add", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child(say!("Add folder")).on_click(cx.listener(|this, _, window, cx| this.choose_folders(window, cx)));
+        let add = button("add", theme).child(icon(PLUS, 15., 2.2, theme.ink)).child(say!("Add folder")).on_click(cx.listener(|this, _, window, cx| this.choose_folders(Self::add_folder, window, cx)));
         let suggested = (!fresh.is_empty()).then(|| {
             div().flex().flex_col().gap(px(8.)).child(muted(say!("Used recently").into())).child(div().flex().flex_wrap().gap(px(6.)).children(fresh.into_iter().map(|folder| {
                 let pick = folder.clone();
@@ -220,8 +181,7 @@ impl Desk {
                     .on_click(cx.listener(move |this, _, window, cx| this.add_folder(pick.clone(), window, cx)))
             })))
         });
-        // 새 프로젝트는 기본값을 따르며 시작한다.
-        let flags = editor.id.is_some().then(|| {
+        let flags = {
             let rows = FLAGS.iter().enumerate().map(|(i, Flag { name, text, note, now })| {
                 let follow = if now(works.settings.of(None)) { say!("Default (on)") } else { say!("Default (off)") };
                 let choices = [(None, follow), (Some(true), say!("On")), (Some(false), say!("Off"))].into_iter().enumerate().map(|(n, (value, label))| {
@@ -257,16 +217,13 @@ impl Desk {
                     .child(div().flex().flex_none().p(px(2.)).rounded(px(9.)).bg(theme.tint(0.05, theme.panel)).children(choices))
             }).collect::<Vec<_>>();
             div().flex().flex_col().gap(px(8.)).child(label(say!("New work"))).child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(rows))
-        });
+        };
         let back = button("back", theme).child(say!("Cancel")).on_click(cx.listener(|this, _, window, cx| this.leave_project(window, cx)));
         let save = primary("save", !editor.folders.is_empty() || !editor.name.read(cx).text().trim().is_empty(), theme)
-            .child(match (&editor.id, &editor.next) {
-                (Some(_), _) => say!("Save"),
-                (None, Next::Move(_)) => say!("Create and move"),
-                _ => say!("Create project"),
-            })
+            .child(say!("Save"))
             .on_click(cx.listener(|this, _, _, cx| this.save_project(cx)));
-        let remove = editor.id.clone().map(|id| {
+        let remove = {
+            let id = editor.id.clone();
             let ask = |removing: bool| {
                 cx.listener(move |this: &mut Self, _, _, cx| {
                     if let Some(editor) = &mut this.projects.editor {
@@ -275,22 +232,23 @@ impl Desk {
                     cx.notify();
                 })
             };
-            if !editor.removing {
-                return button("remove", theme).child(say!("Remove project")).on_click(ask(true)).into_any_element();
+            if editor.removing {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(button("really", theme).border_color(theme.fail).text_color(theme.fail).child(say!("Remove")).on_click(cx.listener(move |this, _, window, cx| {
+                        this.send(Command::Remove { id: id.clone() });
+                        this.leave_project(window, cx);
+                    })))
+                    .child(button("keep", theme).child(say!("Keep")).on_click(ask(false)))
+                    .into_any_element()
+            } else {
+                button("remove", theme).child(say!("Remove project")).on_click(ask(true)).into_any_element()
             }
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(button("really", theme).border_color(theme.fail).text_color(theme.fail).child(say!("Remove")).on_click(cx.listener(move |this, _, window, cx| {
-                    this.send(Command::Remove { id: id.clone() });
-                    this.leave_project(window, cx);
-                })))
-                .child(button("keep", theme).child(say!("Keep")).on_click(ask(false)))
-                .into_any_element()
-        });
+        };
         // 프로젝트의 폴더에 둔 스킬은 지우지 않지만 더는 찾을 길이 없다.
-        let skills = works.shelf.skills.iter().filter(|skill| skill.own && editor.id.as_ref().is_some_and(|id| skill.at.contains(id))).count();
+        let skills = works.shelf.skills.iter().filter(|skill| skill.own && skill.at.contains(&editor.id)).count();
         let leaving = match skills {
             0 => say!("Only the project goes away. Its folders and work stay.").to_string(),
             1 => say!("The project goes away, and agents can no longer use its skill. Its folders and work stay.").to_string(),
@@ -306,7 +264,7 @@ impl Desk {
                 .pt(px(120.))
                 .pb(px(32.))
                 .gap(px(20.))
-                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(if editor.id.is_some() { say!("Project settings") } else { say!("New project") }))
+                .child(div().text_size(px(24.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).child(say!("Project settings")))
                 .child(div().flex().flex_col().gap(px(8.)).child(label(say!("Name"))).child(editor.name.clone()).children(
                     first.filter(|_| editor.name.read(cx).text().trim().is_empty()).map(|first| muted(say!("Leave it empty to call it {name}.", name = first).into())),
                 ))
@@ -321,10 +279,10 @@ impl Desk {
                         .child(div().flex().child(add)),
                 )
                 .children(suggested)
-                .children(flags)
+                .child(flags)
                 .children(editor.error.map(|error| div().text_size(px(13.)).text_color(theme.fail).child(error)))
                 .when(editor.removing, |this| this.child(muted(leaving.into())))
-                .child(div().flex().items_center().gap(px(8.)).children(remove).child(div().flex_1()).child(back).child(save)),
+                .child(div().flex().items_center().gap(px(8.)).child(remove).child(div().flex_1()).child(back).child(save)),
         );
         Some(page.into_any_element())
     }
