@@ -391,6 +391,7 @@
     "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "에이전트가 더는 이 파일을 찾지 못하고, 이 파일로 가는 링크도 끊겨요. 되돌릴 수 없어요.",
     "Every agent reads this when it starts": "모든 에이전트가 시작할 때 읽어요",
     "Changed in {work}, {when}": "{work}에서 {when} 고침",
+    "Its code is not applied yet": "코드는 아직 반영 안 됨",
     "Changed {when}": "{when} 고침",
     "The link in 1 file changes to the new name too": "이 노트로 이어진 파일 1개의 링크도 새 이름으로 바뀌어요",
     "The links in {n} files change to the new name too": "이 노트로 이어진 파일 {n}개의 링크도 새 이름으로 바뀌어요",

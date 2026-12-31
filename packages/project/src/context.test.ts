@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { buildPrompt, Store } from "@mshr/core";
-import { addFiles, briefOf, contextDir, filesIn, openContext, searchContext, textIn, writeText } from "./context.js";
-import "./index.js";
+import { addFiles, contextDir, filesIn, openContext, searchContext, textIn, writeText } from "./context.js";
+import { briefOf } from "./index.js";
 import { backlinksOf, linksIn, renameFile, targetsOf } from "./links.js";
 import { projectHere, removeProject, saveProject } from "./projects.js";
 import { newWorkId, saveWork, workGraph } from "./works.js";
@@ -110,11 +110,11 @@ it("searches names first, then the text", () => {
 it("tells every agent of the project where the folder is and what AGENTS.md says, but not what the notes say", () => {
   put("AGENTS.md", "존댓말로 쓴다.");
   put("memory/쿠폰.md", "비밀 할인율");
-  const brief = briefOf("쇼핑몰", dir).join("\n");
+  const brief = briefOf({ name: "쇼핑몰", dir: join(home, "project") }).join("\n");
   expect(brief).toContain(dir);
   expect(brief).toContain("존댓말로 쓴다.");
   expect(brief).not.toContain("비밀 할인율");
-  expect(buildPrompt({ id: "a", instruction: "x", upstream: [], shared: briefOf("쇼핑몰", dir) })).toContain("## What this project shares");
+  expect(buildPrompt({ id: "a", instruction: "x", upstream: [], shared: briefOf({ name: "쇼핑몰", dir: join(home, "project") }) })).toContain("## What this project shares");
 });
 
 it("follows the project the work belongs to, and the folder when it belongs to none", () => {

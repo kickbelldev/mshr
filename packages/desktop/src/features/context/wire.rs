@@ -40,6 +40,8 @@ pub struct Leaf {
     pub name: SharedString,
     pub when: SharedString,
     pub work: Option<SharedString>,
+    /// 이 글을 고친 일의 코드가 아직 사용자의 폴더에 없다.
+    pub ahead: bool,
     pub rules: bool,
     pub back: Vec<Backlink>,
 }
@@ -123,7 +125,7 @@ mod tests {
         assert_eq!((papers.files[0].path.as_ref(), papers.folders.contains(&"memory".into())), ("AGENTS.md", true));
         let links = leaf.page.blocks.iter().flat_map(|block| &block.runs).filter_map(|run| Some((run.note.clone()?.to_string(), run.missing))).collect::<Vec<_>>();
         assert_eq!(links, [("memory/쿠폰 사용.md".to_string(), false), ("적립금".to_string(), true)]);
-        assert!(leaf.text.is_some() && leaf.back[0].line.iter().any(|run| run.note.is_some()));
+        assert!(leaf.ahead && leaf.text.is_some() && leaf.back[0].line.iter().any(|run| run.note.is_some()));
         assert!(found.hits.iter().any(|hit| hit.line.is_some()));
         assert!(!jotted.ok && jotted.now.is_some());
         assert_eq!((handed[0].how, handed[0].state), (How::Changed, HandedState::Given));

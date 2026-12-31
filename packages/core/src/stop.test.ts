@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -8,7 +7,7 @@ import { applyEdits } from "./graph-edits.js";
 import { acquireWorker, beginRun, installPlan, workerPid } from "./lifecycle.js";
 import { mapSnapshot } from "./map.js";
 import { resumeGraph } from "./resume.js";
-import { recordProcess } from "./run-process.js";
+import { startProcess } from "./run-process.js";
 import { deriveState, hasCurrentLog } from "./state.js";
 import { stopRun } from "./stop.js";
 import { Store } from "./store.js";
@@ -120,8 +119,7 @@ it("kills a command that ignores SIGTERM", async () => {
 /** 워커가 죽고 남은 상태를 만든다: start와 프로세스 기록은 있고 워커는 없다. */
 const orphan = async (node: string, command: string) => {
   store.append({ type: "start", id: node, key: "k" });
-  const child = spawn(command, { shell: true, detached: true, cwd: store.root, stdio: "ignore" });
-  recordProcess(store, node, "k", child.pid!);
+  const { child } = startProcess(store, node, "k", command, { cwd: store.root, stdio: ["ignore", "ignore", "ignore"] });
   return child.pid!;
 };
 
@@ -135,6 +133,15 @@ it("ends what a dead worker left before running the node again", async () => {
   expect(alive(old)).toBe(false);
   expect(read("a.txt")).toBe("ran");
   expect(records()).toEqual([]);
+});
+
+it("does not start a command it could not record", async () => {
+  symlinkSync(join(store.root, "nowhere", "processes"), join(store.dir, "processes")); // 읽으면 비어 있고 쓰면 실패한다
+  await start({ a: { run: "echo ran >> a.txt" } });
+  expect(status()).toEqual({ a: "failed" });
+  expect(deriveState(store.events()).nodes.get("a")!.summary).toContain("spawn error: ");
+  await new Promise((r) => setTimeout(r, 200));
+  expect(read("a.txt")).toBe("");
 });
 
 it("ends a leftover group whose leader already exited, without a worker", async () => {

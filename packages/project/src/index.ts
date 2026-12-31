@@ -1,5 +1,6 @@
 import { setUpperLayer } from "@mshr/core";
-import { briefOf, openContext } from "./context.js";
+import { briefOf } from "./brief.js";
+import { openContext } from "./context.js";
 import { projectHere, projectOfGraph } from "./projects.js";
 import { findSkill } from "./skill-places.js";
 import { listWorks, missingWork, placesOf, readWork, workDir, workGraph, workIdOf } from "./works.js";
@@ -23,11 +24,12 @@ setUpperLayer({
     const project = projectHere(root, graph);
     if (!project) return undefined;
     const dir = openContext(project);
-    return { dir, brief: briefOf(project.name, dir) };
+    return { dir, brief: briefOf(project, workIdOf(graph)) };
   },
 });
 
-export { addFiles, badName, briefOf, contextDir, filesIn, foldersIn, isNote, isShown, MEMORY, nameOf, openContext, placeIn, removeFile, RULES, searchContext, textIn, writeText, type ContextFile } from "./context.js";
+export { briefOf } from "./brief.js";
+export { addFiles, badName, contextDir, filesIn, foldersIn, isNote, isShown, MEMORY, nameOf, openContext, placeIn, removeFile, RULES, searchContext, textIn, writeText, type ContextFile } from "./context.js";
 export { backlinksOf, finder, linksIn, renameFile, targetsOf, type Backlink, type Link } from "./links.js";
 export { isUsualStateHome, stateHome } from "./state-home.js";
 export { findSkill, listSkills, managedSkills, personalHome, pickSkill, projectPicks, skillsIn, projectHome, repoHome, skillHomes, type PlaceName, type Skill, type SkillHome, type SkillPlace, type SkillScope, type SkillState } from "./skill-places.js";
@@ -35,4 +37,5 @@ export { amendSkill, checkDraft, discardDraft, draftDir, editable, gather, gathe
 export { listProjects, projectFinder, projectHere, projectOfGraph, projectsOf, removeProject, saveProject, setupOf, type Project } from "./projects.js";
 export { dueAt, endTurn, isWhen, listSchedules, nextTime, readSchedule, removeSchedule, saveSchedule, switchSchedule, takeTurn, type Schedule, type When } from "./schedules.js";
 export { amendWork, isInside, isLoose, listWorks, missingWork, newWorkId, placeOfWork, placesOf, readWork, resultsOf, saveWork, workDir, workGraph, workIdOf, type Work, type WorkTree } from "./works.js";
-export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";
+export { noteApplied, noteChanges, notedWorks, tidyUnapplied, unappliedBrief, unappliedIn, type Unapplied } from "./unapplied.js";
+export { applyTrees, branchTrees, canPart, catchUp, commitOnto, freshen, isApplied, makeTrees, removeWork, settleTrees, tidyTrees, toBranch, type Taken } from "./work-trees.js";

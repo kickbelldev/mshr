@@ -97,6 +97,13 @@ async function pairsOf(dir: string, base: string, now: string, env: Env): Promis
   return pairs;
 }
 
+/** 이 일이 도는 동안 폴더에서 바뀐 것의 전과 후 (Git blob의 이름). 아직 돌고 있으면 지금까지다. 누가 썼는지는 가리지 않는다. */
+export async function changesIn({ dir, base, end }: Span, env: Env): Promise<{ path: string; was: string | null; now: string | null }[]> {
+  const now = end ?? await keptTree(historyOf(dir), dir, env);
+  const name = (blob: string) => (blob === NONE ? null : blob);
+  return now ? (await pairsOf(dir, base, now, env)).map((pair) => ({ path: pair.path, was: name(pair.old), now: name(pair.now) })) : [];
+}
+
 /** 이 일이 폴더에서 바꾼 파일. wrote: 이 일의 에이전트가 썼다고 기록에 남은 파일의 절대 경로. */
 export async function handedOf(span: Span, wrote: () => ReadonlySet<string>, env: Env): Promise<Handed[]> {
   const { dir, base, end, shared } = span;

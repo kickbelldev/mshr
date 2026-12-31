@@ -391,6 +391,7 @@
     "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "Les agents ne le trouveront plus et les liens vers lui ne mèneront nulle part. Cette action est irréversible.",
     "Every agent reads this when it starts": "Chaque agent le lit en commençant",
     "Changed in {work}, {when}": "Modifié dans {work}, {when}",
+    "Its code is not applied yet": "Code pas encore appliqué",
     "Changed {when}": "Modifié {when}",
     "The link in 1 file changes to the new name too": "Le lien dans 1 fichier prendra aussi le nouveau nom",
     "The links in {n} files change to the new name too": "Les liens dans {n} fichiers prendront aussi le nouveau nom",

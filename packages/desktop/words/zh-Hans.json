@@ -391,6 +391,7 @@
     "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "智能体将再也找不到它，指向它的链接也会失效。此操作无法撤销。",
     "Every agent reads this when it starts": "每个智能体开始时都会读它",
     "Changed in {work}, {when}": "在“{work}”中更改，{when}",
+    "Its code is not applied yet": "代码尚未应用",
     "Changed {when}": "{when}更改",
     "The link in 1 file changes to the new name too": "1 个文件中的链接也会改成新名称",
     "The links in {n} files change to the new name too": "{n} 个文件中的链接也会改成新名称",

@@ -13,13 +13,14 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { physical } from "@mshr/core";
-import { amendWork, briefOf, findSkill, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, workDir, type Work } from "@mshr/project";
+import { amendWork, briefOf, findSkill, listProjects, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, unappliedBrief, workDir, type Work } from "@mshr/project";
 import type { Env } from "../../lib/env.js";
 import { isAlive, runningNow } from "../../lib/processes.js";
 import { locale, say } from "../../lib/words.js";
 import { AGENTS, type AgentName } from "../agent/agents.js";
 import { envFor } from "../agent/installed.js";
 import { closeSpan, openSpan, projectOf } from "../context/span.js";
+import { trackUnapplied } from "../context/unapplied.js";
 import { treesOf } from "../work/folders.js";
 import { adoptFirst } from "./adopt.js";
 import { attach, namesOnly } from "./attach.js";
@@ -173,7 +174,19 @@ export class Leads {
     // 읽는 동안 다시 시작했을 수 있다.
     const record = (end || context) && resting();
     if (record) saveLead({ ...record, ...(end ? { end } : {}), ...(context ? { context } : {}) });
+    if (record && context) await this.track(id);
     return !!record && !!end && !record.end && !record.later?.length;
+  }
+
+  private tracking: Promise<unknown> = Promise.resolve();
+  /** 이 일의 컨텍스트에서, 코드보다 앞서간 노트를 다시 가린다. 한 파일에 적으므로 차례로 한다. 못 해도 일은 그대로 간다. */
+  track(id: string): Promise<void> {
+    const turn = this.tracking.then(async () => {
+      const project = listProjects().find((project) => project.id === readLead(id)?.context?.project);
+      if (project) await trackUnapplied(project, listWorks().flatMap((work) => readLead(work.id, work) ?? []), await this.env);
+    }).catch(() => {});
+    this.tracking = turn;
+    return turn;
   }
 
   /** 멈춘 리드를 이어서 돌린다. 돌고 있으면 msh로 알게 되므로 그대로 둔다. 앱에서 맡긴 일이 아니면 false. */
@@ -225,6 +238,8 @@ export class Leads {
     return this.copies.inTurn(id, async () => {
       const [work, record] = [readWork(id), readLead(id)];
       if (record && this.running(record)) throw new Error(say("The agents are working on this again. Try once they are done."));
+      // 지우고 나면 그 코드가 들어갔는지 알 수 없다.
+      await this.track(id);
       if (work) await removeWork(work, await this.env);
       this.logs.delete(id);
     });
@@ -268,10 +283,15 @@ export class Leads {
       const { cwd, graph } = placeOfWork(record);
       const project = projectOf(record);
       const context = project && await openSpan(project, record.context, env);
-      // 처음 여는 대화이거나, 그새 다른 프로젝트로 옮긴 일이다.
-      if (project && context && (!resume || record.context?.project !== project.id)) prompt = `${prompt}\n\n## What this project shares\n\n${briefOf(project.name, context.dir).join("\n")}`;
+      const known = resume && record.context?.project === project?.id;
       record = { ...readLead(record.id) ?? record, context };
       saveLead(record);
+      if (project && context) {
+        await this.track(record.id);
+        // 처음 여는 대화이거나, 그새 다른 프로젝트로 옮긴 일이면 모두 알린다. 아니면 그새 달라지는 것만.
+        const brief = known ? unappliedBrief(project, context.dir, record.id) : briefOf(project, record.id);
+        if (brief.length) prompt = `${prompt}\n\n## What this project shares\n\n${brief.join("\n")}`;
+      }
       const args = AGENTS[record.agent].args(record.session, resume, [workDir(record.id), ...placesOf(record).slice(1), ...(context ? [context.dir] : [])], record.model, record.web);
       const [program, given] = isPending(this.log(record).whole().setup) ? [process.execPath, [this.starter, "--lead", record.id, record.agent, ...args]] : [record.agent, args];
       const child = spawn(program, given, {

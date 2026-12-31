@@ -391,6 +391,7 @@
     "Agents will not find it any more, and links to it lead nowhere. This cannot be undone.": "代理將再也找不到它，指向它的連結也會失效。此操作無法還原。",
     "Every agent reads this when it starts": "每個代理開始時都會讀它",
     "Changed in {work}, {when}": "在「{work}」中變更，{when}",
+    "Its code is not applied yet": "程式碼尚未套用",
     "Changed {when}": "{when}變更",
     "The link in 1 file changes to the new name too": "1 個檔案中的連結也會改成新名稱",
     "The links in {n} files change to the new name too": "{n} 個檔案中的連結也會改成新名稱",

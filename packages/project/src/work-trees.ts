@@ -139,6 +139,19 @@ export async function applyTrees(work: Work, env: Env): Promise<Taken> {
   return taken;
 }
 
+/** 고친 것이 원래 폴더에 다 있는가. 앱으로 넣었든, 브랜치나 풀 리퀘스트를 거쳐 들어왔든, 넣어 보아 바뀔 것이 없으면 다 있는 것이다. */
+export async function isApplied({ trees = [] }: Work, env: Env): Promise<boolean> {
+  for (const { repo, path, synced, gone } of trees) {
+    if (gone) continue;
+    const now = await contentOf(path, env);
+    if (now === synced) continue;
+    const ours = await contentOf(repo, env);
+    const { tree, clashes } = await merge(repo, synced, ours, now, env);
+    if (clashes.length || tree !== ours) return false;
+  }
+  return true;
+}
+
 /** 넣지 않은 것이 없는 worktree를 원래 폴더의 지금 내용과 커밋에서 다시 시작하게 한다. 새로 맡은 일을 옛 코드 위에서 하지 않게. */
 export async function freshen(work: Work, env: Env): Promise<WorkTree[]> {
   const trees: WorkTree[] = [];
