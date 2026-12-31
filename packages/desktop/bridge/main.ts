@@ -12,6 +12,7 @@ import { stateHome } from "@mshr/project";
 import { Backbone } from "./backbone.js";
 import { openDesk, type Desk } from "./desk.js";
 import { Leads } from "./entities/lead/leads.js";
+import { callsIn, Notices, type News } from "./features/board/notices.js";
 import { applyFinished } from "./features/handover/auto-apply.js";
 import { isDue, isWaiting, startDue } from "./features/schedules/due.js";
 import { adoptOldSettings, settingsHere } from "./features/settings/settings.js";
@@ -19,6 +20,7 @@ import { atLogin } from "./lib/at-login.js";
 import { Login } from "./lib/env.js";
 import { claim, openGate, type Line, type Listener } from "./lib/gate.js";
 import { connect } from "./lib/msh.js";
+import { notifier } from "./lib/notifier.js";
 import { speakIn } from "./lib/words.js";
 
 /** 창이 처음 하는 말. build: 창이 함께 실린 백본의 판. */
@@ -56,6 +58,16 @@ backbone.finished = async (id) => {
   if (told) for (const desk of desks) desk.told(id, told);
 };
 
+const notify = notifier(app, complain("could not show a notification"));
+/** 사용자를 부른다. 창이 있으면 창이 보고 있는 일인지 가려 알리고, 하나도 없으면 여기서 알린다. */
+function call(news: News): void {
+  if (!news.show.length && !news.gone.length) return;
+  if (!desks.size) return notify(news);
+  for (const desk of desks) desk.news(news);
+}
+const notices = new Notices();
+backbone.renewed = () => call(notices.read(callsIn(backbone)));
+
 const wakeAtLogin = atLogin(app, stateHome());
 /** 기다릴 예약이 있는가. 있는 동안에는 로그인할 때도 뜨게 해 둔다. 앱을 지웠으면 에이전트에게 줄 msh가 없어 기다릴 것도 없다. */
 function expects(): boolean {
@@ -75,7 +87,7 @@ async function tend(): Promise<void> {
   // 지난번 일이 끝났는지 알아야 하므로 목록을 읽은 뒤에 본다.
   const { began, missed } = await startDue(backbone);
   expects();
-  if (missed.length) for (const desk of desks) desk.news({ show: missed, gone: [] });
+  call({ show: missed, gone: [] });
   await (began ? backbone.read() : read);
 }
 

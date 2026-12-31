@@ -1,4 +1,4 @@
-/** 왼쪽 목록과, 앱 어디서나 고르는 것(프로젝트, 폴더, 에이전트, 스킬, 설정). 목록을 보낼 때 알릴 일을 찾는다. 목록을 읽는 것은 백본(backbone.ts)이다. */
+/** 왼쪽 목록과, 앱 어디서나 고르는 것(프로젝트, 폴더, 에이전트, 스킬, 설정). 목록을 읽는 것은 백본(backbone.ts)이고, 알릴 일은 창이 없어도 notices.ts가 찾는다. */
 import { physical, projectRoot } from "@mshr/core";
 import { amendWork, isLoose, placeOfWork, projectsOf, workGraph, workIdOf } from "@mshr/project";
 import { oneLine } from "../../../../ui/app/format.js";
@@ -11,7 +11,7 @@ import { keyOf, placeOf, workOf } from "../../entities/work/place.js";
 import { labeled, type Labeled } from "../../here.js";
 import { openersIn, type Opener } from "../../lib/openers.js";
 import { archiveOf, groupsOf, type Entry, type Group } from "./groups.js";
-import { Notices, type News } from "./notices.js";
+import type { News } from "./notices.js";
 
 /** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
 export interface Desk<Projects, Shelf, Settings, Booked> {
@@ -65,7 +65,6 @@ const RUNS_SHOWN = 20;
 /** given: 창을 열 때 받은 폴더. */
 export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: { id: string; project: string; text: string }[] }>({ backbone, here, leads, env, send, sendNew, fail, open, compare, paint, list: reread }: App<BoardOutput<Projects, Shelf, Settings, Booked>>, given: string | undefined, parts: Parts<Projects, Shelf, Settings, Booked>) {
   const agents = new Agents(env);
-  const notices = new Notices();
   const wide = new Set<string>();
   let find = "";
   let desk: Desk<Projects, Shelf, Settings, Booked> | undefined;
@@ -135,9 +134,6 @@ export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: 
     };
     post();
     await parts.after();
-    // 오래전에 시작한 일은 끝나면서 접힌다. 접힌 일도 알린다.
-    const news = notices.read(groupsOf({ ...board(), wide: new Set(["", ...here.projects.map(({ id }) => id)]) }));
-    if (news.show.length || news.gone.length) send({ news });
   }
 
   const actions: Actions<BoardCommands> = {

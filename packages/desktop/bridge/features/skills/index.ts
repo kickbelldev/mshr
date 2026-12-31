@@ -1,5 +1,6 @@
 /** 스킬: 이 컴퓨터에 있는 것을 보이고, 만들고, 모으고, 프로젝트에 넣는다. */
 import { failure, type Actions, type App } from "../../app.js";
+import { isDraftOf } from "../../entities/work/drafts.js";
 import { Skills, type Gathering, type Reading, type Shelf } from "./skills.js";
 
 export type SkillsOutput =
@@ -58,7 +59,7 @@ export function skillsFeature({ here, send, list }: App<SkillsOutput>) {
     /** 이 폴더들에서 쓸 수 있는 스킬. 아직 쓰는 중인 초안은 다 쓴 뒤에 보인다. */
     shelf(folders: string[]): Shelf {
       const shelf = skills.shelf(folders);
-      here.drafts = shelf.drafts = shelf.drafts.filter((draft) => !here.leads.some((lead) => here.isDraftOf(lead, draft) && lead.state === "working"));
+      here.drafts = shelf.drafts = shelf.drafts.filter((draft) => !here.leads.some((lead) => isDraftOf(lead, draft) && lead.state === "working"));
       return shelf;
     },
   };

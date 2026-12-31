@@ -71,7 +71,8 @@ impl Focusable for Desk {
 }
 
 impl Desk {
-    pub fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// notice: 이 창을 연 알림.
+    pub fn new(project: Option<PathBuf>, notice: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let kept = Kept::read();
         let mut this = Self {
             focus: cx.focus_handle(),
@@ -101,7 +102,10 @@ impl Desk {
         if let Err(error) = this.connect(project, window, cx) {
             this.failure = Some(format!("{error:#}").into());
         }
-        // 알림을 누르면 그 일을 연다.
+        if let Some(key) = notice {
+            this.open_notice(&key, window, cx);
+        }
+        // 알림을 누르면 그 일을 연다. macOS에서는 창이 없을 때 누른 것도 앱이 뜨자마자 여기로 온다.
         let (desk, handle) = (cx.weak_entity(), window.window_handle());
         cx.on_system_notification_response(move |response, cx| {
             cx.activate(true);

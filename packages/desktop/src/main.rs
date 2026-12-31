@@ -2,6 +2,7 @@
 //!
 //!     mshr-desktop [프로젝트 폴더]
 //!     mshr-desktop --backbone    창 없이 백본만 띄우고 끝난다. 로그인할 때 macOS가 부른다(bridge/lib/at-login.ts).
+//!     mshr-desktop --notify      창 없이 알림만 띄운다. 창이 없을 때 백본이 부른다(notify.rs).
 
 // lib/은 백본(bridge/lib)과 맞춘 이름이고, 크레이트의 lib.rs가 아니다.
 #![allow(special_module_name)]
@@ -20,6 +21,7 @@ mod app;
 mod bridge;
 mod features;
 mod keep;
+mod notify;
 mod reader;
 mod screen;
 mod titlebar;
@@ -83,10 +85,14 @@ fn menus() -> Vec<Menu> {
 fn main() -> anyhow::Result<()> {
     words::speak(words::written());
     let first = std::env::args_os().nth(1);
-    if first.as_ref().is_some_and(|first| first == "--backbone") {
-        return bridge::spawn();
-    }
-    let project = first.map(Into::into);
+    let (project, notice) = match first.as_ref().and_then(|first| first.to_str()) {
+        Some("--backbone") => return bridge::spawn(),
+        Some("--notify") => match notify::run()? {
+            None => return Ok(()),
+            pressed => (None, pressed),
+        },
+        _ => (first.map(Into::into), None),
+    };
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_app_identity("dev.mshr.desktop", "mshr");
         input::bind_keys(cx);
@@ -136,7 +142,7 @@ fn main() -> anyhow::Result<()> {
                 app_id: Some("dev.mshr.desktop".into()),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| app::Desk::new(project, window, cx)),
+            move |window, cx| cx.new(|cx| app::Desk::new(project, notice, window, cx)),
         )
         .detach();
         cx.activate(true);

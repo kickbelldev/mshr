@@ -19,6 +19,7 @@ use crate::{
         parts::{BOOK, BOX, CHECK, CHEVRON, PLUS, PROJECT, check, chip, choice, dropdown, floating, icon, logo, menu, menu_item, menu_rule, primary},
         theme::Theme,
     },
+    notify,
     screen::Screen,
     wire::Works,
 };
@@ -355,6 +356,7 @@ impl Desk {
 
     /// 요청을 맡기거나 예약했다. 창을 비우고 닫는다.
     pub fn sent_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        notify::ask();
         let composer = &mut self.talk.composer;
         composer.sending = false;
         composer.skills = None;

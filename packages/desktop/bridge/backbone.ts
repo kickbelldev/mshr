@@ -18,6 +18,8 @@ export class Backbone {
   readonly clashes = new Clashes();
   /** 방금 끝난 일에 할 것. main.ts가 잇는다. */
   finished: (id: string) => Promise<void> = async () => {};
+  /** 목록을 새로 읽었다. 사용자를 부를 일이 생겼는지 본다. main.ts가 잇는다. */
+  renewed: () => void = () => {};
 
   /** call: msh mcp의 도구 하나를 부른다. */
   constructor(readonly crew: Leads, readonly login: Login, readonly call: (name: string, args: object) => Promise<unknown>) {}
@@ -43,6 +45,8 @@ export class Backbone {
       await this.finished(lead.id);
     }
     if (ended) this.load();
+    // 실행을 읽지 못했으면 있던 일이 빠져 보인다.
+    if (runs) this.renewed();
   }
 
   private load(): void {
