@@ -31,6 +31,12 @@ setInterval(() => {
 }, 20);
 `);
   chmodSync(join(home, "bin", "claude"), 0o755);
+  // 앱의 실행 파일 대신, 띄우라고 받은 알림을 적는다.
+  writeFileSync(join(home, "bin", "app"), `#!${process.execPath}
+const { appendFileSync, readFileSync } = require("node:fs");
+appendFileSync(${JSON.stringify(join(home, "notified"))}, JSON.stringify([process.argv[2], JSON.parse(readFileSync(0, "utf8"))]) + "\\n");
+`);
+  chmodSync(join(home, "bin", "app"), 0o755);
   // 로그인 셸이 PATH를 바꾸지 않게 한다.
   writeFileSync(join(home, "bin", "shell"), `#!/bin/sh\nshift\nexec /bin/sh -c "$1"\n`);
   chmodSync(join(home, "bin", "shell"), 0o755);
@@ -44,10 +50,12 @@ afterEach(async () => {
 });
 
 function run(build = "one") {
-  const child = spawn(process.execPath, [BACKBONE, MSH, build], { env, stdio: ["ignore", "ignore", "inherit"] });
+  const child = spawn(process.execPath, [BACKBONE, MSH, build, join(home, "bin", "app"), "en"], { env, stdio: ["ignore", "ignore", "inherit"] });
   children.push(child);
   return { child, ended: new Promise<number | null>((done) => child.once("exit", done)) };
 }
+/** 창 없이 띄운 알림. */
+const notified = () => (existsSync(join(home, "notified")) ? readFileSync(join(home, "notified"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
 const place = (name: string) => join(home, "state", "desktop", name);
 /** 창 하나. heard: 받은 줄. */
 async function open(build = "one") {
@@ -94,6 +102,36 @@ it("starts scheduled work with no window open, and ends when nothing is left to 
   expect(await ended).toBe(0);
   expect([existsSync(place("backbone.sock")), existsSync(place("backbone.json"))]).toEqual([false, false]);
   expect(readFileSync(join(home, "shop", "began"), "utf8")).toBe("x");
+  // 볼 창이 없으니 끝난 것을 백본이 알린다. 시작한 것은 알리지 않는다.
+  await vi.waitFor(() => expect(notified()).toEqual([["--notify", { show: [{ key: expect.stringContaining(join(home, "shop")), title: "check the orders · Done", body: "done" }], gone: [] }]]), 5000);
+}, 30_000);
+
+it("tells once, through the window while there is one", async () => {
+  run();
+  const window = await open();
+  await window.hears("desk");
+  const start = (text: string) => window.say({ do: "start", project: null, folders: [join(home, "shop")], agent: "claude", model: null, text, files: [], apart: false, review: false, skills: [], web: false, makes: null });
+  start("check the orders");
+  await window.hears("started");
+  writeFileSync(join(home, "shop", "go"), "");
+  expect((await window.hears("news")).show.map(({ title }: { title: string }) => title)).toEqual(["check the orders · Done"]);
+  // 창에 알린 것은 창을 닫은 뒤에 또 알리지 않고, 그 뒤에 끝난 것만 알린다.
+  rmSync(join(home, "shop", "go"));
+  start("write the letter");
+  await vi.waitFor(() => expect(window.heard.filter((one) => one.started)).toHaveLength(2), 8000);
+  window.socket.destroy();
+  await new Promise((done) => setTimeout(done, 500));
+  writeFileSync(join(home, "shop", "go"), "");
+  await vi.waitFor(() => expect(notified().flatMap(([, { show }]) => show).map(({ title }) => title)).toEqual(["write the letter · Done"]), 10_000);
+  expect(window.heard.filter((one) => one.news)).toHaveLength(1);
+}, 30_000);
+
+it("tells of a scheduled work it could not start, and which schedule it was", async () => {
+  schedule("0a1b2c3f", { every: "once", day: "2026-12-29", time: "09:00" });
+  rmSync(join(home, "shop"), { recursive: true });
+  expect(await run().ended).toBe(0);
+  await vi.waitFor(() => expect(notified()).toEqual([["--notify", { show: [{ key: "schedule/0a1b2c3f", title: "check the orders · Could not start", body: expect.stringContaining(join(home, "shop")) }], gone: [] }]]), 5000);
+  mkdirSync(join(home, "shop"));
 }, 30_000);
 
 it("stays for the next time after the window closes", async () => {

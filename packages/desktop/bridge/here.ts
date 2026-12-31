@@ -9,6 +9,7 @@ import type { Folders } from "./entities/agent/steps.js";
 import { eventsOf } from "./entities/lead/lead-file.js";
 import type { Lead } from "./entities/lead/leads.js";
 import type { Clashes } from "./entities/work/clashes.js";
+import { isDraftOf } from "./entities/work/drafts.js";
 import type { Trees } from "./entities/work/folders.js";
 import { homeOf, leadOf, runOf, workOf, type Place } from "./entities/work/place.js";
 import { whereIs, type Whereabouts } from "./entities/work/state.js";
@@ -59,9 +60,8 @@ export class Here {
 
   runOf = (lead: Lead) => this.backbone.runOf(lead);
   isOver = (lead: Lead) => this.backbone.isOver(lead);
-  isDraftOf = (lead: Lead, draft: Here["drafts"][number]) => draft.from === placeOfWork(lead).graph;
   /** 이 일이 쓰고 사용자가 아직 읽지 않은 스킬. */
-  draftOf = (lead: Lead) => this.drafts.find((draft) => draft.ready && this.isDraftOf(lead, draft))?.key;
+  draftOf = (lead: Lead) => this.drafts.find((draft) => draft.ready && isDraftOf(lead, draft))?.key;
 
   /** 보고 있는 일의 이름. 브랜치와 커밋, 저장할 폴더의 이름이 된다. */
   title = (lead: Lead) => nameOf(lead, this.map?.title);

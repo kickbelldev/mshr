@@ -3,7 +3,7 @@
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use anyhow::Result;
-use futures::StreamExt as _;
+use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver};
 use gpui::{ClipboardItem, Context, FocusHandle, Focusable, SharedString, Task, Window, div, prelude::*, px};
 
 use crate::{
@@ -71,7 +71,8 @@ impl Focusable for Desk {
 }
 
 impl Desk {
-    pub fn new(project: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// notices: 누른 알림 (notify::pressed).
+    pub fn new(project: Option<PathBuf>, mut notices: UnboundedReceiver<Option<SharedString>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let kept = Kept::read();
         let mut this = Self {
             focus: cx.focus_handle(),
@@ -102,17 +103,21 @@ impl Desk {
             this.failure = Some(format!("{error:#}").into());
         }
         // 알림을 누르면 그 일을 연다.
-        let (desk, handle) = (cx.weak_entity(), window.window_handle());
-        cx.on_system_notification_response(move |response, cx| {
-            cx.activate(true);
-            let desk = desk.clone();
-            handle
-                .update(cx, |_, window, cx| {
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(key) = notices.next().await {
+                let opened = this.update_in(cx, |this, window, cx| {
+                    cx.activate(true);
                     window.activate_window();
-                    desk.update(cx, |this, cx| this.open_notice(&response.tag, window, cx)).ok();
-                })
-                .ok();
-        });
+                    if let Some(key) = key {
+                        this.open_notice(&key, window, cx);
+                    }
+                });
+                if opened.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         cx.observe_self(|this, cx| this.keep_soon(cx)).detach();
         cx.on_app_quit(|this, cx| {
             this.keep_now(cx);

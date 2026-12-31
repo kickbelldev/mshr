@@ -108,6 +108,7 @@ impl Desk {
 
     /// 알림이 예약의 것이면 그 예약을 연다.
     pub fn open_notice(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.board.lead();
         match key.strip_prefix(NOTICE) {
             Some(id) => self.open_schedule(id.to_string().into(), window, cx),
             None => self.open_work(key, window, cx),
