@@ -91,7 +91,7 @@ export function routeOf(graph: GraphSpec, node: NodeSpec): Route {
 }
 
 /**
- * 사람에게 보일 담당자 이름. 지도와 패널, status --json이 모두 이것을 쓴다 (화면마다 따로 판단하지 않게).
+ * 사람에게 보일 담당자 이름. 지도와 status --json이 모두 이것을 쓴다 (화면마다 따로 판단하지 않게).
  * lead agent: 리드(msh next로 받는 쪽). team/role: 그 팀·역할의 멤버. 그 밖: 러너 이름(헤드리스).
  */
 export function ownerLabel(route: Route): string {

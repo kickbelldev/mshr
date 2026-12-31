@@ -15,7 +15,6 @@
     "build",
     "mcp"
   ],
-  "types": "./types/index.d.ts",
   "mcpServers": {
     "mshr": {
       "command": "${CLAUDE_PLUGIN_ROOT}/bin/msh",

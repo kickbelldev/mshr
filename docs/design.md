@@ -47,7 +47,7 @@ mshr는 기존 AI 에이전트(Claude Code, Codex, Cursor, Gemini CLI 등)가 �
 - `core/resume.ts`는 `mapSnapshot`이 한 번 재생한 현재 계획의 상태와 구간을 읽는다. `runOutcome`으로 완료 여부를, `blockingPaths`로 필수 실패의 영향을 계산한다. `next`에 제시하는 명령은 프로젝트와 그래프를 고정하고 상태 변경 여부를 표시한다. 배정 토큰, 프롬프트, 결과 본문을 옮기지 않는다.
 - `core/doctor.ts`는 현재 그래프의 입력을 실제 캐시와 같은 `inputPaths`로 펼친다. Git이 보고한 스테이징·미스테이징·추적 전 파일을 대조한다. 삭제된 파일은 별도로 표시하고 Git 조회가 실패하면 입력·산출물 점검만 한다. 전체 입력에서 빠진 파일은 참고 정보다. 어떤 노드가 그 파일을 읽어야 하는지는 자동으로 알 수 없다.
 - `core/graph-edits.ts`의 `previewEdits`는 `patch.ts`의 `preparePatch`가 돌려준 이벤트를 메모리에서만 재생한다. `impact --rerun`과 `patch --dry-run`은 조회 당시의 판을 보여 준다. 실제 적용은 최신 상태에서 다시 검증한다. 강제 실행과 하위 재평가를 구분하고, 지도는 같은 `descendants`로 하위 범위를 표시한다.
-- 이 조회는 실행 기록, 대기 커서, 세션 추적, 최근 프로젝트를 갱신하지 않는다.
+- 이 조회는 실행 기록, 대기 커서, 최근 프로젝트를 갱신하지 않는다.
 
 ## 1. 그래프 파일
 
@@ -131,7 +131,7 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 
 상태를 읽는 규칙은 `core/node-state.ts`에 하나씩만 있다. 이벤트를 재생해 상태를 만드는 일은 `core/state.ts`가 한다. `isDepSatisfied`는 아래 노드가 그 상위를 다 기다린 것으로 보는지(`succeeded`·`cached`·`skipped`, 또는 `optional` 노드의 실패)를 정하고, 실행 판단(`launchable`)과 `msh why`의 기다리는 노드(`explainNode`)가 같이 쓴다. `isRequiredFailure`는 아래를 막는 실패(`optional`이 아닌 노드의 실패)를 정하고, 막힘 표시(`markBlocked`)와 `msh wait`의 실패·완료 판정이 같이 쓴다. 끝났는지는 `isTerminal`, 성공처럼 보는지는 `isOk`로 보며, `msh org`의 완료 수와 남은 일(건너뛴 노드는 끝난 것)도 이것을 쓴다.
 
-화면에 보일 단계(`NodePhase`: done, failed, blocked, working, queued, user, lead, member, pending, removed)는 `core/phase.ts`의 `phaseOf`가 상태와 담당(`routeOf`)만 보고 정한다. `buildMapData`가 노드마다 `MapNode.phase`로 싣고, 다시 읽을 속도(`paceOf`), 지도 화면(`packages/ui/app/phase.ts`는 표시 순서와 이름만 둔다), Claude 패널(`plugin/hooks/pane.tsx`의 상태 글과 머리말)이 모두 이 값을 읽는다. `phase.ts`는 아무것도 import하지 않아 지도 화면은 브라우저용 하위 경로 `@mshr/core/phase`로, 패널은 `scripts/bundle.mjs`가 복사한 `plugin/hooks/phase.ts`로 같은 코드를 쓴다 (phase가 없는 예전 응답만 직접 계산한다).
+화면에 보일 단계(`NodePhase`: done, failed, blocked, working, queued, user, lead, member, pending, removed)는 `core/phase.ts`의 `phaseOf`가 상태와 담당(`routeOf`)만 보고 정한다. `buildMapData`가 노드마다 `MapNode.phase`로 싣고, 다시 읽을 속도(`paceOf`), 지도 화면(`packages/ui/app/phase.ts`는 표시 순서와 이름만 둔다)이 모두 이 값을 읽는다. `phase.ts`는 아무것도 import하지 않아 지도 화면은 브라우저용 하위 경로 `@mshr/core/phase`로 같은 코드를 쓴다.
 
 ### 사용자 승인
 
@@ -245,7 +245,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
 | 모델 등급 | `fast`·`default`·`deep` 또는 모델 이름 | `core/model.ts` (`CLIENT_TIERS`, `modelChoice`, 러너 환경 `runnerModelEnv`) | 노드의 `model` | | | | 내장 러너(engine), 클라이언트 커넥터. 헤드리스 러너가 없는 Antigravity의 flash/pro 매핑은 해당 커넥터가 소유한다. |
 | 헤드리스 러너 해석 | 러너 이름 | `core/runners.ts` (`resolveNodeRunner`, `resolveRunner`, `routeOf`, `ownerLabel`) | `resolveNodeRunner` | `routeOf`, `runnerName` | | | `engine.ts`, `explain.ts`, `map.ts`, `render.ts` |
-| 요약에서 보일 한 줄 | 노드 종류 | `core/headline.ts` (`headlineOf`: 명령은 마지막 줄, 실패한 명령은 까닭을 적은 줄, 에이전트와 승인은 첫 줄. 까닭인지는 `reasonIn`이 정하고 앱의 옆 패널도 쓴다) | | `headlineOf` | | | `agent-output.ts`, `render.ts`, `plugin/hooks/pane.tsx`(사본) |
+| 요약에서 보일 한 줄 | 노드 종류 | `core/headline.ts` (`headlineOf`: 명령은 마지막 줄, 실패한 명령은 까닭을 적은 줄, 에이전트와 승인은 첫 줄. 까닭인지는 `reasonIn`이 정하고 앱의 옆 패널도 쓴다) | | `headlineOf` | | | `agent-output.ts`, `render.ts`, 지도 화면 |
 | 헤드리스 실행 결과 해석 | 실행 로그와 종료 코드 | `core/agent-output.ts` (`readAgentResult`) | `readAgentResult` | | | | `exec.ts` |
 | 클라이언트 커넥터 | 클라이언트 이름 | 인터페이스와 배정·프롬프트는 `core/client.ts`. `claimForClient`가 노드마다 디스패치와 알림을 만들고 실패 시 이번 호출의 배정을 모두 돌려놓는다. 띄우는 모양, 설치 파일, 알아보는 환경 변수(`envMarkers`)는 커넥터 패키지 (`@mshr/claude-code`, `@mshr/codex`, `@mshr/antigravity`, `@mshr/t3code`). 넘긴 뒤 기다리는 법은 공통 `clientWaitHint`, 다를 때만 커넥터의 `waitHint`(T3 Code: 거절된 위임은 프로젝트·그래프·토큰을 고정한 `releaseCommand`, 자식이 돌면 턴을 끝낸다) | | CLI `connectors.ts` (`connectorFor`, `detectClient`는 커넥터의 `envMarkers`만 CONNECTORS 순서로 본다: T3 Code 안의 에이전트는 Claude Code·Codex 표시도 남기므로 t3code가 먼저). `leadClientOf`는 T3 안쪽 클라이언트를 찾고, 워커와 로컬 멤버 셸은 리드의 클라이언트 표시를 지운다 | | | `msh next --all`, `msh connect` |
 | 앱 플러그인 설치 | 커넥터 이름 | 계약은 `core/plugin-setup.ts`(`PluginSetup`). 앱의 명령 이름·목록 모양·설치 순서는 커넥터 패키지의 `plugin-setup.ts`, 명령을 부르고 결과를 확인하는 것은 CLI `setup.ts` | `PluginSetup.install` | `PluginSetup.installed` (앱의 목록 명령. msh가 따로 기록하지 않는다) | | | `msh setup` |
@@ -263,8 +263,8 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 팀의 경계 (다른 팀의 영역을 고쳤는가) | 노드 id (`runs/<노드>/claim-files.json`) | `core/boundary.ts` | 배정할 때 `snapshotClaim` | `detectTouched` | | | `agent.ts`, `exec.ts`, 알리는 말은 `members.ts`의 `orgSignals` |
 | 노드가 낼 결과(JSON)와 그 확인 | 노드의 `result` | `core/result-spec.ts`, 스키마는 `core/result-schema.ts` | | `resultSpec`(낼 쪽에 보이는 글이자 캐시 키), `resultProblem`(받을 수 없는 이유), `schemaError`·`pathProblem`(계획할 때) | | | `agent.ts`, `exec.ts`, `cache-reuse.ts`, `hash.ts`, `graph.ts` |
 | 계획 노드의 결과 | 노드 id + 수정안 해시 | `core/planner.ts` | | `planOps`, `unappliedPlanHash` | | | `reshape.ts`(적용), `cache-reuse.ts`, `agent.ts`, `exec.ts` |
-| 노드 상태 해석 | 노드 id | `core/node-state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
-| 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |
+| 노드 상태 해석 | 노드 id | `core/node-state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면 |
+| 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`) |
 | 실행 목록 | 계획 ID, 그래프 이름 | `core/runs.ts` (`runsOf`, `pastMap`), `core/run-state.ts` (`judgeRun`: 상태와 설명 한 줄, `MapData.state`·`detail`에도 싣는다), `cli/runs.ts` (`createRunsReader`: 최근 프로젝트를 모은다), `ui/src/contract.ts` (`MAP_RUNS_TOOL`, `RunItem`) | `runsOf` | `MapData.state` | | | MCP (`mshr_map_runs`), 지도 화면, 데스크톱 앱 |
 | 단계 (의존으로 나눈 층) | 노드 id | `core/layers.ts` (`dependencies`, `layersOf`) | | `RunItem.stages` | | | 지도 화면의 배치, 데스크톱 앱의 목록 |
 | 프로젝트 (저장소와 폴더 여러 개) | 프로젝트 id | `project/projects.ts` | `saveProject` | `listProjects`, 일이 속한 프로젝트는 `projectFinder`(그래프로 물을 때는 `projectHere`), 폴더를 등록한 것 모두는 `projectsOf` | `saveProject` | `removeProject`(등록한 폴더와 작업은 남는다) | 데스크톱 앱, 스킬의 자리(`skill-places.ts`) |
@@ -320,7 +320,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | `msh skill [teams\|clients] [--path]` | 에이전트용 스킬(`SKILL.md`)이나 부록 또는 그 파일 경로 출력 |
 | `msh map --serve [--open]` | 이 컴퓨터에서만 열리는 실시간 지도. 사용자가 질문과 승인 물음에 바로 답한다. Ctrl-C로 끝낸다 |
 | `msh mcp` | stdio 기반 로컬 MCP 서버 실행 (데스크톱 앱 및 실행 지도 화면 제공) |
-| `msh projects` / `msh last` | 최근 사용한 프로젝트 목록 / 현재 세션·프로젝트의 마지막 대상 조회 |
+| `msh projects` | 최근 사용한 프로젝트와 거기서 마지막으로 쓴 그래프 목록 |
 | `msh unlock [--corrupt-worker]` | 죽은 잠금·워커 소유권 기록 정리 (`--corrupt-worker`는 손상된 `worker.pid`만 정리) |
 | `msh worktrees [clean]` | 보존에 실패해 남긴 worktree 목록 조회 및 `clean`으로 재정리 |
 | `msh gc [--dry-run] [--kept] [--days 7]` | 참조 없는 오래된 캐시 항목, 지워진 노드의 실행 폴더, 지난 배정 파일, 남은 임시 파일, 주인 없는 `refs/mshr/clean/*`·`refs/mshr/plans/*`를 정리하고 `git worktree prune` 실행 (`--dry-run`은 목록만, `--kept`는 `refs/mshr/kept/*`도 삭제) |
@@ -555,7 +555,7 @@ cache_key = hash(노드 정의, inputs 파일 내용 해시, 상위 노드 출�
   map.html                 msh map이 쓰는 실행 지도
 ```
 
-DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다. 사용자별 최근 프로젝트와 세션 추적 기록은 `$MSHR_STATE_DIR`(없으면 `$XDG_STATE_HOME/mshr`, 기본 `~/.local/state/mshr/`) 아래의 `projects.json`, `sessions/<session>.json`에 저장한다.
+DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복원하고 `msh run`으로 이어 간다. 사용자별 최근 프로젝트는 `$MSHR_STATE_DIR`(없으면 `$XDG_STATE_HOME/mshr`, 기본 `~/.local/state/mshr/`) 아래의 `projects.json`에 저장한다.
 
 ### 프로젝트와 작업
 
@@ -611,7 +611,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 - 예산은 잠금 안에서 최신 값과 요청 필드를 합친다. `wait`는 현재 계획의 실패와 파일 변경만 알린다. `wait.cursor`는 Core가 원자적으로 교체한다.
 - 그래프 변경이 확정되는 시점은 `events.jsonl`에 이벤트를 기록했을 때다. `graph.json`은 조회용 사본이다. 사본 갱신 실패는 경고로 알리고 다음 계획 등록이나 편집 때 다시 만든다. 계획 등록은 대기 커서를 쓰지 않는다. 대기할 때 최신 계획의 시작 위치를 적용한다.
 - `Store`는 그래프별 파일 경로를 관리한다. 잠금 획득과 회수는 `dir-lock.ts`, 이벤트 읽기와 추가는 `journal.ts`에 둔다. `Store`마다 `EventReader`가 개행까지 확정된 이벤트와 바이트 위치를 보관해 추가분만 파싱한다. 반환하는 이벤트 객체는 캐시와 공유되므로 호출부가 읽기 전용으로 다룬다. 개행 없는 마지막 줄은 조회 때마다 다시 읽고, 파일(`dev`·`ino`·`birthtimeMs`) 교체, 크기 축소, 같은 크기 재작성, 또는 이어 읽을 위치 앞뒤 경계가 달라진 재작성 시 처음부터 다시 읽는다. 마지막 줄의 쓰기가 끊기면 다음 이벤트를 새 줄에 쓴다. 불완전한 이벤트 자체는 복구할 수 없다.
-- MCP의 `mshr_map`과 `mshr_map_data`는 서버 안에서 프로젝트 루트와 그래프 이름별로 최대 64개의 `Store`를 재사용한다. 조회 대상은 CLI의 `-C` 규칙을 따르고, 최근 프로젝트와 세션 호출 기록을 갱신하는 명령은 Core의 `replaceFile`로 완성된 JSON을 교체한다.
+- MCP의 `mshr_map`과 `mshr_map_data`는 서버 안에서 프로젝트 루트와 그래프 이름별로 최대 64개의 `Store`를 재사용한다. 조회 대상은 CLI의 `-C` 규칙을 따르고, 최근 프로젝트를 갱신하는 명령은 Core의 `replaceFile`로 완성된 JSON을 교체한다.
 - 입력 파일과 실행 로그의 SHA-256은 64 KiB씩 읽어 계산한다. 로그 요약도 같은 크기로 읽으며 오류·보고 줄과 마지막 유효 줄만 보관한다. 개행 없는 긴 줄은 마지막 1 Mi 문자 단위(UTF-16 코드 단위), 헤드리스 러너 결과 해석은 로그의 마지막 4 MiB까지 읽는다.
 
 이벤트는 늘 그래프 잠금 안에서 기록한다. 잠금은 한 호스트 안의 msh 프로세스끼리를 위한 것이다: 살아 있는 소유자의 잠금은 오래 쥐고 있어도 빼앗지 않고, 같은 호스트에서 소유자 프로세스가 죽었을 때만 회수한다. 다른 호스트가 쥔 잠금은 살았는지 알 수 없어 회수하지 않으며, `.mshr/`를 공유 파일 시스템에 두고 여러 호스트가 함께 쓰는 것은 지원하지 않는다. 소유자가 사라진 것을 사람이 확인했으면 `msh unlock`으로 지운다. 잠금은 소유자를 먼저 적은 임시 디렉터리를 제자리로 rename해 잡으므로 소유자 없는 잠금이 생기지 않고, 지울 때도 다른 이름으로 rename한 뒤 지워 빈 디렉터리가 남지 않는다. 죽은 소유자의 잠금 X는 `X.reclaim-<id>` 잠금을 잡은 쪽만 지운다 (`msh unlock`도 같다). 그 회수자가 죽으면 같은 방식으로 한 단계 아래에서 치운다. 본 트리에 쓰는 일은 저장소에 하나인 `.mshr/tree.lock` 안에서 한다 (그래프 잠금 → 본 트리 잠금 순서).

@@ -66,7 +66,7 @@ export interface MapNode {
   outputs?: string[];
   /** 마지막 상태 (지워진 노드는 removed). */
   status: string;
-  /** 화면에 보일 단계 (phaseOf: status와 route에서). 지도 화면, 다시 읽을 속도, Claude 패널이 모두 이 값을 쓴다. */
+  /** 화면에 보일 단계 (phaseOf: status와 route에서). 지도 화면과 다시 읽을 속도가 모두 이 값을 쓴다. */
   phase: NodePhase;
   /** 승인 노드: 지금 열린 물음의 id. 화면의 답은 이 물음에만 붙는다. */
   ask?: string;
@@ -109,7 +109,7 @@ export interface MapData {
   duration: number;
   nodes: MapNode[];
   /**
-   * 화면이 얼마나 자주 다시 읽을지 (지도 화면, MCP, Claude 패널이 모두 이것을 쓴다).
+   * 화면이 얼마나 자주 다시 읽을지 (지도 화면과 MCP가 모두 이것을 쓴다).
    * fast: 도는 노드, 맡은 노드, 곧 시작할 노드(명령, 헤드리스 러너)가 있다.
    * slow: 아직 안 끝났지만 지금은 사람·에이전트·팀원을 기다린다 (다른 세션이 바꿀 수 있다).
    * stop: 다 끝났다.

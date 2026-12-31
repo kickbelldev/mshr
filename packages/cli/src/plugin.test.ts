@@ -248,12 +248,6 @@ describe("plugin folder", () => {
     expect(codex.mcpServers).toBe("./.mcp.json");
   });
 
-  // hooks가 없으면 Codex는 hooks/hooks.json을 읽고, Claude 패널의 modules를 몰라 시작할 때마다 경고한다. []로는 막지 못한다.
-  it("keeps Codex from reading the Claude panel's hooks file", () => {
-    expect(JSON.parse(read("plugin/hooks/hooks.json"))).toHaveProperty("modules");
-    expect(JSON.parse(read("plugin/.codex-plugin/plugin.json")).hooks).toEqual({});
-  });
-
   it("gives every other client's plugin folder the same msh, icon and skill as plugin/", async () => {
     const { MIRRORED } = await import(new URL("scripts/plugin-agents.mjs", root).href);
     const { MAIN_PLUGIN, pluginFolders } = await import("./connectors.js");
@@ -265,24 +259,6 @@ describe("plugin folder", () => {
     }
     // 설치된 폴더(PLUGIN_ROOT)의 msh를 Antigravity 내장 Node로 띄운다.
     expect(JSON.parse(read("plugin-antigravity/mcp_config.json")).mcpServers.mshr).toEqual({ command: "node", args: ["${PLUGIN_ROOT}/lib/msh.mjs", "mcp"] });
-  });
-
-  it("gives the pane the same latest-read rule as the map view", () => {
-    expect(read("plugin/hooks/latest.ts")).toBe(
-      `// 생성 파일: scripts/bundle.mjs가 packages/core/src/latest.ts를 복사한다. 고치지 말 것.\n${read("packages/core/src/latest.ts")}`,
-    );
-  });
-
-  it("gives the pane the same headline rule as msh status", () => {
-    expect(read("plugin/hooks/headline.ts")).toBe(
-      `// 생성 파일: scripts/bundle.mjs가 packages/core/src/headline.ts를 복사한다. 고치지 말 것.\n${read("packages/core/src/headline.ts")}`,
-    );
-  });
-
-  it("gives the pane the same node phase rule as core and the map view", () => {
-    expect(read("plugin/hooks/phase.ts")).toBe(
-      `// 생성 파일: scripts/bundle.mjs가 packages/core/src/phase.ts를 복사한다. 고치지 말 것.\n${read("packages/core/src/phase.ts")}`,
-    );
   });
 
   it("ships exactly the subagent definitions the client connectors declare, per plugin folder", async () => {

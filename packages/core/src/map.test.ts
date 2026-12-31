@@ -208,7 +208,7 @@ describe("buildMapData", () => {
     }
     const started = performance.now();
     const data = buildMapData(events as never[])!;
-    // 전체 비교였을 때는 이 크기에서 10초를 넘었다 (패널 조회 제한 10초)
+    // 전체 비교였을 때는 이 크기에서 10초를 넘었다
     expect(performance.now() - started).toBeLessThan(2000);
     expect(data.nodes.every((n) => n.segments.length === 1 && n.segments[0]!.status === "succeeded")).toBe(true);
   });

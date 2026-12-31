@@ -1,6 +1,5 @@
 /**
- * "마지막 조회만 화면을 바꾼다"는 규칙. 지도 화면(packages/ui/app/bridge.ts)과 Claude 패널(plugin/hooks)이 같이 쓴다.
- * 패널 쪽 plugin/hooks/latest.ts는 scripts/bundle.mjs가 이 파일을 그대로 복사한 것이다 (고치려면 이 파일을).
+ * "마지막 조회만 화면을 바꾼다"는 규칙. 지도 화면(packages/ui/app/bridge.ts)이 쓴다.
  *
  * 조회를 보낼 때 번호를 받고(ask), 응답이 오면 그 번호가 아직 마지막인지(current) 본다.
  * 조회 없이 보는 것이 바뀌면(대상 변경, 호스트가 결과를 직접 보냄) supersede로 그 전 조회를 모두 낡게 한다.

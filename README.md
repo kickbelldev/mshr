@@ -54,7 +54,7 @@ msh setup
 
 Or pick the one that matches your app. These don't need the npm install.
 
-**Claude Code**: type these in the chat. You also get a panel beside the conversation that shows the state of the graph.
+**Claude Code**: type these in the chat.
 
 ```
 /plugin marketplace add kickbelldev/mshr
@@ -198,7 +198,7 @@ The agent calls the commands that drive the graph. These are for when you want t
 
 ## What it stores
 
-Run history and the cache live in `.mshr/` in your project and stay out of git. A record of recently used projects, and the last graph used in each conversation, goes in `~/.local/state/mshr/`. Work started in the desktop app is kept there too. To clear old cache entries, preview with `msh gc --dry-run` and then run `msh gc`.
+Run history and the cache live in `.mshr/` in your project and stay out of git. A record of recently used projects, with the last graph used in each, goes in `~/.local/state/mshr/`. Work started in the desktop app is kept there too. To clear old cache entries, preview with `msh gc --dry-run` and then run `msh gc`.
 
 Commands in `run` nodes execute on your computer with your permissions. Read a graph file from someone else before you run it.
 

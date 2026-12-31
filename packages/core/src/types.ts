@@ -2,7 +2,7 @@ import type { ResultSchema } from "./result-schema.js";
 
 /** 그래프 파일(mshr.yaml / JSON)의 노드 정의. docs/design.md 1절 참고. */
 export interface NodeSpec {
-  /** 사람이 읽는 짧은 이름 (지도·패널에 id 대신 크게 보인다). 캐시 키에는 들어가지 않는다. */
+  /** 사람이 읽는 짧은 이름 (지도에 id 대신 크게 보인다). 캐시 키에는 들어가지 않는다. */
   title?: string;
   /** 셸 명령. 있으면 run 노드 (런타임이 실행). */
   run?: string;
