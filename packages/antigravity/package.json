@@ -1,6 +1,6 @@
 {
   "name": "@mshr/antigravity",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Google Antigravity connector for mshr: agent nodes run as Antigravity subagents you can see",
   "keywords": [
     "mshr",
