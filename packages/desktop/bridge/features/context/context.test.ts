@@ -143,6 +143,6 @@ it("writes what the app reads", async () => {
   const handed = (await handedOf(await end(span), none, env)).filter(({ how }) => how === "changed");
   const note = await noteOf("p", dir, "memory/할인 계산.md", async () => "쿠폰 기능");
   const jotted = jot(dir, { path: "memory/할인 계산.md", name: "할인 계산", text: "내 글", was: "옛 글" });
-  const text = JSON.stringify([{ folder: folderOf("p", dir) }, { note }, { found: foundIn(dir, "순서") }, { jotted }, { handed }], null, 2);
+  const text = JSON.stringify([{ folder: folderOf("p", dir) }, { note: { ...note, ahead: true } }, { found: foundIn(dir, "순서") }, { jotted }, { handed }], null, 2);
   await expect(text + "\n").toMatchFileSnapshot("context.fixture.json");
 });

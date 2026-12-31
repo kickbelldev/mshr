@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
-import { amendWork, isLoose, openContext, placeOfWork, readWork, saveProject, saveWork, workDir, workGraph } from "@mshr/project";
+import { amendWork, isLoose, openContext, placeOfWork, readWork, saveProject, saveWork, unappliedIn, workDir, workGraph } from "@mshr/project";
 import { Handover } from "../../features/handover/handover.js";
 import { Agents } from "../agent/installed.js";
 import { whereIs } from "../work/state.js";
@@ -218,6 +218,97 @@ describe("Leads", () => {
       await ran(3);
       expect(await new Handover(leads).apply(id)).toMatchObject({ files: ["a.txt"], clashes: [] });
       expect(text(cwd)).toBe("mine and work\n2\n3\n4\n5\n");
+    });
+
+    describe("with notes in the project's context", () => {
+      let project: ReturnType<typeof saveProject> & object, dir: string;
+      const note = (text: string) => writeFileSync(join(dir, "memory/쿠폰.md"), text);
+      const ahead = () => unappliedIn(project, dir).map(({ title, gone, files }) => [title, gone, files.map(({ path }) => path)]);
+      const waiting = [["쿠폰을 붙여 줘", false, ["memory/쿠폰.md"]]];
+      /** 한 차례 더 시킨다. work: 코드의 첫 줄, said: 노트의 글. */
+      const more = async (n: number, { work, said }: { work?: string; said?: string }) => {
+        await leads.say(id, "고쳐 줘");
+        await vi.waitFor(() => prompt(n), 5000);
+        if (said) note(said);
+        if (work) writeFileSync(join(place, "a.txt"), `${work}\n2\n3\n4\n5\n`);
+        await ran(n);
+      };
+      /** 그 프로젝트에 새로 맡긴 일이 처음에 듣는 말. */
+      const told = async () => {
+        const n = turns() + 1;
+        const other = await leads.start({ folders: [cwd], agent: "claude", text: "다른 일" });
+        await begun(n);
+        finish(n);
+        await vi.waitFor(() => expect(leads.list().find((one) => one.id === other.id)!.state).toBe("done"), 5000);
+        await leads.settle(other.id);
+        return turn(n).prompt;
+      };
+      beforeEach(() => {
+        project = saveProject({ name: "쇼핑몰", folders: [cwd] })!;
+        dir = openContext(project);
+        note("둘까지 쓴다.\n");
+      });
+
+      it("tells the next work which ones the code does not follow, until the code is in the user's folder", async () => {
+        await more(2, { work: "work", said: "하나만 쓴다.\n" });
+        writeFileSync(join(cwd, "a.txt"), "mine\n2\n3\n4\n5\n");
+        // 바로 반영하려 했지만 사용자도 같은 줄을 고쳤다.
+        expect(await new Handover(leads).apply(id)).toMatchObject({ files: [], clashes: ["a.txt"] });
+        expect(ahead()).toEqual(waiting);
+        expect(prompt(2)).not.toContain("ahead of the code");
+        const next = await told();
+        expect(next).toContain("ahead of the code");
+        expect(next).toContain(`- memory/쿠폰.md: changed by "쿠폰을 붙여 줘"`);
+
+        writeFileSync(join(cwd, "a.txt"), "1\n2\n3\n4\n5\n");
+        expect(await new Handover(leads).apply(id)).toMatchObject({ files: ["a.txt"], clashes: [] });
+        expect(ahead()).toEqual([]);
+        expect(await told()).not.toContain("ahead of the code");
+      });
+
+      it("counts only what changed after the last time the code went in", async () => {
+        await more(2, { work: "work", said: "하나만 쓴다.\n" });
+        await new Handover(leads).apply(id);
+        await more(3, { work: "again" });
+        expect(ahead()).toEqual([]);
+        await more(4, { said: "셋까지 쓴다.\n" });
+        expect(ahead()).toEqual(waiting);
+        // 사용자가 노트를 되돌렸다.
+        note("하나만 쓴다.\n");
+        expect(ahead()).toEqual([]);
+      });
+
+      it("leaves out notes of work that changed no code, and code that came in some other way", async () => {
+        await more(2, { said: "하나만 쓴다.\n" });
+        expect(ahead()).toEqual([]);
+        await more(3, { work: "work", said: "셋까지 쓴다.\n" });
+        expect(ahead()).toEqual(waiting);
+        // 풀 리퀘스트로 머지한 것을 사용자가 받아 왔다.
+        writeFileSync(join(cwd, "a.txt"), "work\n2\n3\n4\n5\n");
+        expect(await told()).not.toContain("ahead of the code");
+        expect(ahead()).toEqual([]);
+      });
+
+      it("counts what work that is still going on has written, even before it changes the code", async () => {
+        await leads.say(id, "고쳐 줘");
+        await vi.waitFor(() => prompt(2), 5000);
+        note("하나만 쓴다.\n");
+        expect(await told()).toContain(`- memory/쿠폰.md: changed by "쿠폰을 붙여 줘"`);
+        writeFileSync(join(place, "a.txt"), "work\n2\n3\n4\n5\n");
+        writeFileSync(join(place, "go-2"), "");
+        await vi.waitFor(() => expect(leads.list().find((one) => one.id === id)!.state).toBe("done"), 5000);
+        await leads.settle(id);
+        expect(ahead()).toEqual(waiting);
+      });
+
+      it("keeps telling after the work was removed, until someone corrects the note", async () => {
+        await more(2, { work: "work", said: "하나만 쓴다.\n" });
+        await leads.remove(id);
+        expect(ahead()).toEqual([["쿠폰을 붙여 줘", true, ["memory/쿠폰.md"]]]);
+        expect(await told()).toContain("its code is not coming");
+        note("지금은 둘까지 쓴다.\n");
+        expect(ahead()).toEqual([]);
+      });
     });
 
     it("makes the copy again when an old one was cleared", async () => {

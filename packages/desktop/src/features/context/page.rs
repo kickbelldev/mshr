@@ -665,6 +665,8 @@ impl Desk {
             Some(work) => say!("Changed in {work}, {when}", work = work, when = leaf.when).into(),
             None => say!("Changed {when}", when = leaf.when).into(),
         };
+        // 이름이 길어 줄이 잘려도 보이게 앞에 둔다.
+        let about = if leaf.ahead { format!("{} · {about}", say!("Its code is not applied yet")).into() } else { about };
         let (path, name) = (page.path.clone(), leaf.name.clone());
         let edit = leaf.text.clone().filter(|_| kind == Kind::Doc || kind == Kind::Code).map(|text| {
             let path = path.clone();
