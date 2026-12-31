@@ -435,6 +435,15 @@ describe("map view in a browser", () => {
       await page.close();
     });
 
+    it("opens the map when the app moves it to the panel by itself", async () => {
+      const { page, view } = await app({ width: 1200, height: 800 }, chat, { cwd: "/work/shop", picked: true, graph: "" });
+      await view.locator('.mm-chat [data-row="e"]').waitFor();
+      await page.evaluate(() => (window as unknown as { send: (m: object) => void }).send({ method: "ui/notifications/host-context-changed", params: { displayMode: "fullscreen" } }));
+      await view.locator('[data-node="e"]').waitFor();
+      expect(await view.locator(".mm-chat").count()).toBe(0);
+      await page.close();
+    });
+
     it("speaks the language of the app, and changes with it", async () => {
       // 브라우저의 언어보다 앱이 알려 준 언어가 먼저다.
       const { page, view } = await app({ width: 500, height: 800 }, { ...panel, locale: "ko-KR" }, { cwd: "/work/shop", picked: false, graph: "" }, true, "ja-JP");

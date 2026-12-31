@@ -28388,7 +28388,12 @@ mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById
 </html>
 `;
 }
-var MAP_VIEW_URI = `ui://mshr/map-${createHash5("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
+var MAP_VIEW_META = {
+  ui: { prefersBorder: false, preferredDisplayMode: "fullscreen" },
+  "openai/ui": { availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "fullscreen" },
+  "openai/widgetPrefersBorder": false
+};
+var MAP_VIEW_URI = `ui://mshr/map-${createHash5("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).update(JSON.stringify(MAP_VIEW_META)).digest("hex").slice(0, 12)}.html`;
 function isMapViewUri(uri) {
   return typeof uri === "string" && /^ui:\/\/mshr\/map(?:-[0-9a-f]{12})?\.html$/.test(uri);
 }
@@ -29552,7 +29557,7 @@ var TOOLS = [
   {
     name: "mshr_map",
     title: "Show the msh run map",
-    description: "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. Returns the node statuses as text too.",
+    description: "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. Apps with a side panel open it there. Call it once when you start a graph for the user, and again only if they ask to see it. Returns the node statuses as text too.",
     inputSchema: { type: "object", properties: { cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds .mshr/. Defaults to the project used last." }, graph: GRAPH_PROP } },
     annotations: { title: "mshr map", readOnlyHint: true },
     icons: ICONS,
@@ -29761,7 +29766,7 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, r
           protocolVersion: typeof params.protocolVersion === "string" ? params.protocolVersion : "2025-06-18",
           capabilities: { tools: {}, resources: {} },
           serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
-          instructions: 'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. Call mshr_map to show the user the run map.'
+          instructions: 'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. Call mshr_map once after you start a graph, so that the user can follow it on the run map.'
         });
       case "ping":
         return ok({});
@@ -29784,7 +29789,7 @@ function mcpHandler({ version, run, readMap = commandMapReader(run), readRuns, r
               uri: params.uri,
               mimeType: MAP_VIEW_MIME,
               text: mapViewHtml(version),
-              _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false }
+              _meta: MAP_VIEW_META
             }
           ]
         });

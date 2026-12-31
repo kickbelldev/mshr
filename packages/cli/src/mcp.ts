@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { buildMapData, deriveState, graphRoot, mshCommand, pastMap, Store, type MapData } from "@mshr/core";
-import { isMapViewUri, MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery, type RunItem } from "@mshr/ui";
+import { isMapViewUri, MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, MAP_VIEW_META, MAP_VIEW_MIME, MAP_VIEW_URI, type MapResult, mapViewHtml, nextMapQuery, type RunItem } from "@mshr/ui";
 
 import { commandOf, waitBudgetMs } from "./argv.js";
 import { renderStatus } from "./render.js";
@@ -74,6 +74,7 @@ export const TOOLS = [
     title: "Show the msh run map",
     description:
       "Show the task graph of a project as an interactive map (graph, timeline, node details) that keeps itself up to date while nodes run. " +
+      "Apps with a side panel open it there. Call it once when you start a graph for the user, and again only if they ask to see it. " +
       "Returns the node statuses as text too.",
     inputSchema: { type: "object", properties: { cwd: { ...CWD_PROP, description: "Absolute path of the project directory that holds .mshr/. Defaults to the project used last." }, graph: GRAPH_PROP } },
     annotations: { title: "mshr map", readOnlyHint: true },
@@ -324,7 +325,7 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), read
           serverInfo: { name: "mshr", title: "mshr", version, icons: ICONS, websiteUrl: "https://github.com/kickbelldev/mshr" },
           instructions:
             'mshr runs multi-step work as a task graph. Call msh with ["skill"] to plan and run work, or ["skill","inspect"] for handoff and diagnosis. ' +
-            "Call mshr_map to show the user the run map.",
+            "Call mshr_map once after you start a graph, so that the user can follow it on the run map.",
         });
       case "ping":
         return ok({});
@@ -346,7 +347,7 @@ export function mcpHandler({ version, run, readMap = commandMapReader(run), read
               uri: params.uri,
               mimeType: MAP_VIEW_MIME,
               text: mapViewHtml(version),
-              _meta: { ui: { prefersBorder: false }, "openai/widgetPrefersBorder": false },
+              _meta: MAP_VIEW_META,
             },
           ],
         });
