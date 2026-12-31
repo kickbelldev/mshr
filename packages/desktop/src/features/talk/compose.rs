@@ -266,12 +266,15 @@ impl Desk {
         if text.is_empty() || self.talk.composer.sending || self.lost_files(&self.talk.composer.key.clone(), cx) {
             return;
         }
+        // 모르는 채로 보내면 고른 모델이 빠지거나, 따로 고칠 폴더를 바로 고친다.
+        if !self.works.known {
+            return self.refuse(say!("Still opening. Try again in a moment."), cx);
+        }
         // 단추는 꺼져 있어도 키로는 보낼 수 있으므로, 못 보내는 까닭을 말한다.
         let teaching = self.talk.composer.teaching;
         let (project, folders) = match self.place(&self.works) {
             Where::Loose => (None, vec![]),
             Where::Project(project) => (Some(project.id.clone()), self.used(project).into_iter().map(|folder| folder.path.clone()).collect::<Vec<_>>()),
-            Where::Unset if !self.board.listed() => return self.refuse(say!("Still opening. Try again in a moment."), cx),
             // 처음이면 어디에서 할지부터 고른다. 쓰던 글은 그대로 남는다.
             Where::Unset if teaching => return self.new_project(vec![], Next::Compose, window, cx),
             Where::Unset => return self.unfold_menu(Choosing::Project, cx),
@@ -455,10 +458,10 @@ impl Desk {
                 chip("agent", theme)
                     .max_w(px(260.))
                     .children(doer.map(|one| logo(&one.logo, 16.)))
-                    .child(doer.map_or(say!("No agent").into(), |one| one.label.clone()))
+                    .child(doer.map_or_else(|| if works.known { say!("No agent").into() } else { "…".into() }, |one| one.label.clone()))
                     .children(self.model().map(|model| div().min_w_0().truncate().text_color(theme.muted).child(model.label.clone())))
                     .child(icon(CHEVRON, 14., 2., theme.muted))
-                    .when(!open(Choosing::Agent), |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Agent, cx)))),
+                    .when(works.known && !open(Choosing::Agent), |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Agent, cx)))),
             )
             .when(open(Choosing::Agent), |this| this.child(deferred(self.agent_menu(works, agent.as_ref(), theme, cx))));
         let start = primary("start", ready, theme)
@@ -474,8 +477,8 @@ impl Desk {
             });
         let teaching = self.talk.composer.teaching;
         let line = || div().flex().items_start().gap(px(9.)).pl(px(4.)).text_size(px(13.)).line_height(px(19.5));
-        // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다.
-        let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart);
+        // 사본을 만들 수 없는 폴더만 쓰면 고를 것이 없다. 아직 모르면 만들 수 있는 것으로 보인다. 그동안에는 보낼 수 없다.
+        let (copied, direct): (Vec<&Folder>, Vec<&Folder>) = used.iter().partition(|folder| folder.apart || !works.known);
         let apart = self.apart() && !copied.is_empty() && !teaching;
         let option = |id: &'static str, on: bool, text: &'static str, flip: fn(&mut Self)| {
             let press = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {

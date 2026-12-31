@@ -664,6 +664,11 @@ console.log(JSON.stringify({ type: "turn.completed" }));
 
     writeFileSync(join(home, "tools", "claude"), "#!/bin/sh\necho 'error: unknown option' >&2\nexit 1\n");
     expect((await claude()).models).toHaveLength(2);
+    // 오래되어 다시 묻는 동안에도 앞의 것을 바로 준다.
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    expect((await claude()).models).toHaveLength(2);
+    await vi.waitFor(async () => expect((await claude()).models).toEqual([]));
+    later.mockRestore();
     agents = new Agents(env());
     expect(await claude()).toEqual({ name: "claude", ready: true, models: [] });
   });

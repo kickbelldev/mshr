@@ -20,11 +20,8 @@ export interface ProjectsCommands {
 export function projectsFeature({ here, env, send, list }: App<ProjectsOutput>, { forget }: { forget: (projects: Project[], id: string) => void }) {
   /** worktree를 만들 수 있는 것으로 확인한 폴더. 아닌 폴더는 사용자가 저장소로 만들 수 있어 다시 본다. */
   const parting = new Set<string>();
-  async function registered({ folders: paths, setup }: Project): Promise<Registered[]> {
-    const given = await env;
-    await Promise.all(paths.map(async (path) => { if (!parting.has(path) && await canPart(path, given)) parting.add(path); }));
-    return labeled(paths).map((folder) => ({ ...folder, apart: parting.has(folder.path), setup: setup[folder.path] ?? "" }));
-  }
+  const registered = ({ folders: paths, setup }: Project): Registered[] =>
+    labeled(paths).map((folder) => ({ ...folder, apart: parting.has(folder.path), setup: setup[folder.path] ?? "" }));
 
   const actions: Actions<ProjectsCommands> = {
     project: ({ id, name, folders }) => {
@@ -34,5 +31,15 @@ export function projectsFeature({ here, env, send, list }: App<ProjectsOutput>, 
     },
     remove: ({ id }) => { forget(here.projects, id); void list(); },
   };
-  return { actions, listed: (): Promise<Listed[]> => Promise.all(here.projects.map(async (one) => ({ id: one.id, name: one.name, folders: await registered(one) }))) };
+  return {
+    actions,
+    /** 폴더마다 worktree를 만들 수 있는지 본다. 로그인 셸의 답을 기다린다. */
+    async look(): Promise<void> {
+      const given = await env;
+      const paths = new Set(here.projects.flatMap(({ folders }) => folders));
+      await Promise.all([...paths].map(async (path) => { if (!parting.has(path) && await canPart(path, given)) parting.add(path); }));
+    },
+    /** 마지막으로 본 대로의 프로젝트들. */
+    listed: (): Listed[] => here.projects.map((one) => ({ id: one.id, name: one.name, folders: registered(one) })),
+  };
 }
