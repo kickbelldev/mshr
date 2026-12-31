@@ -43,6 +43,8 @@ pub struct Request {
     pub line: SharedString,
     pub doing: Option<SharedString>,
     pub working: bool,
+    /// 리드나 태스크가 돌고 있어 멈출 수 있다.
+    pub stops: bool,
     pub failed: bool,
     pub action: Option<LeadAction>,
     /// 이 일이 쓴 스킬의 초안
