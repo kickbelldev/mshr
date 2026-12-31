@@ -26,6 +26,21 @@ nodes:
     needs: [test]
 ```
 
+## 편집기에서 자동완성
+
+파일 맨 위에 이 줄을 넣으면 쓰는 동안 필드 이름과 설명이 뜨고, 잘못 쓴 곳이 표시됩니다.
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kickbelldev/mshr/main/docs/graph.schema.json
+```
+
+- **VS Code:** Red Hat의 [YAML 확장](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml)을 설치합니다.
+- **Zed:** 따로 설치할 것이 없습니다.
+- **JetBrains IDE:** 대신 `# $schema: <같은 주소>`라고 씁니다.
+- **JSON으로 쓴 그래프:** 맨 위 단계에 `"$schema"` 필드로 같은 주소를 넣습니다. msh는 이 필드를 무시합니다.
+
+편집기는 `msh plan --strict`처럼 파일의 모양을 보고 모르는 필드를 표시합니다. 적은 노드, 팀, 러너가 정말 있는지, 순환이 있는지는 `msh plan`만 알 수 있습니다. 이 주소는 mshr의 최신 버전을 따라가므로, 예전 `msh`는 편집기가 권하는 필드를 모를 수 있습니다.
+
 ## 노드 필드
 
 노드는 `run`(런타임이 셸로 실행), `agent`(에이전트에게 넘김), `approve`(사용자의 승인을 기다림) 세 종류다. 셋 중 하나만 쓴다.

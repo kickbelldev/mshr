@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=docs/graph.schema.json
 # mshr 자신을 msh로 검증하는 그래프. 사용: msh plan && msh run && msh wait
 version: 1
 nodes:

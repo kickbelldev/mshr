@@ -26,6 +26,21 @@ nodes:
     needs: [test]
 ```
 
+## Completion in your editor
+
+Put this at the top of the file to get field names, descriptions and error marks while you write:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kickbelldev/mshr/main/docs/graph.schema.json
+```
+
+- **VS Code:** install the [YAML extension](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml) by Red Hat.
+- **Zed:** nothing to install.
+- **JetBrains IDEs:** write `# $schema: <the same address>` instead.
+- **A graph in JSON:** add a top-level `"$schema"` field with the same address. msh ignores it.
+
+The editor checks the shape of the file and marks unknown fields, like `msh plan --strict`. Whether the nodes, teams and runners you name exist, and whether the graph has a cycle, only `msh plan` can tell. The address follows the latest version of mshr, so an older `msh` may not know a field it suggests.
+
 ## Node fields
 
 There are three kinds of node: `run` (the runtime runs it in a shell), `agent` (handed to an agent) and `approve` (waits for the user's approval). Each node uses exactly one of them.

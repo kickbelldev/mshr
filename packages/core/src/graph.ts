@@ -1,3 +1,4 @@
+import { APPROVAL_FIELDS, FINGERPRINTS, ID_PATTERN, ISOLATIONS, isNodeField } from "./graph-schema.js";
 import { undeclaredVars } from "./run-env.js";
 import { looseFields, pathProblem, schemaError } from "./result-schema.js";
 import { HOST, resolveRunner } from "./runners.js";
@@ -7,7 +8,6 @@ import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
 
 export { descendants } from "./phase.js";
 
-const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 /** 실행 중에 펼칠 템플릿의 id: {이름}이 들어간다. */
 const TEMPLATE_ID = /^[a-z0-9{][a-z0-9_{}-]*$/;
 
@@ -68,10 +68,10 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     }
     if (hasApprove) {
       if (node.approve!.trim() === "") errors.push({ node: id, message: "`approve` must be the question for the user" });
-      const extra = Object.keys(node).filter((key) => Object.hasOwn(nodeFields, key) && !APPROVAL_FIELDS.has(key));
+      const extra = Object.keys(node).filter((key) => isNodeField(key) && !APPROVAL_FIELDS.has(key));
       if (extra.length) errors.push({ node: id, message: `an approval node does not take ${extra.map((key) => `\`${key}\``).join(", ")} (only ${[...APPROVAL_FIELDS].join(", ")})` });
     }
-    if (node.fingerprint !== undefined && node.fingerprint !== "log" && node.fingerprint !== "exit") {
+    if (node.fingerprint !== undefined && !FINGERPRINTS.includes(node.fingerprint)) {
       errors.push({ node: id, message: "fingerprint must be `log` or `exit`" });
     }
     if (node.timeout !== undefined && !(typeof node.timeout === "number" && node.timeout > 0)) {
@@ -215,8 +215,6 @@ export function globsOverlap(a: string, b: string): boolean {
   const pb = staticPrefix(b);
   return pa.startsWith(pb) || pb.startsWith(pa);
 }
-
-const ISOLATIONS = ["shared", "worktree"];
 
 function validateTeams(graph: GraphSpec): ValidationError[] {
   const errors: ValidationError[] = [];
@@ -453,22 +451,12 @@ function changesThings(text: string): boolean {
   return /\b(fix|implement|write|edit|add|create|change|update|refactor|build|make|rename|remove|delete|port|migrate)\b|고쳐|고치|구현|작성|추가|수정|만들|바꿔|바꾸|변경|삭제|옮겨/i.test(said);
 }
 
-const nodeFields = {
-  title: true, run: true, agent: true, approve: true, needs: true, inputs: true, outputs: true, cwd: true, env: true, envInputs: true,
-  timeout: true, fingerprint: true, runner: true, team: true, role: true, review: true, reviewOf: true,
-  askedBy: true, questionId: true, askedSession: true, askWaits: true, retries: true, report: true,
-  fixes: true, result: true, planner: true, when: true, optional: true, model: true, skills: true, vars: true, each: true,
-} satisfies Record<keyof NodeSpec, true>;
-
-/** 승인 노드가 받는 필드. optional은 거절해도 아래로 넘어가게 하므로 받지 않는다. */
-const APPROVAL_FIELDS: ReadonlySet<string> = new Set(["approve", "title", "needs", "inputs", "when", "fixes", "each"] satisfies (keyof NodeSpec)[]);
-
 function unknownFields(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];
   for (const [id, node] of Object.entries(graph.nodes)) {
     for (const key of Object.keys(node)) {
-      if (Object.hasOwn(nodeFields, key)) continue;
-      const suggestion = Object.hasOwn(nodeFields, key + "s") ? `; did you mean ${key}s?` : "";
+      if (isNodeField(key)) continue;
+      const suggestion = isNodeField(key + "s") ? `; did you mean ${key}s?` : "";
       out.push({ node: id, message: `unknown node field: ${key}${suggestion}` });
     }
   }

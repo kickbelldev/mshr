@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kickbelldev/mshr/main/docs/graph.schema.json
 # Expanding during a run: find the files in src/, hand out one review per file side by side, then collect them at the end.
 version: 1
 nodes:
