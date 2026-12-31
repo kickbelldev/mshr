@@ -8,7 +8,12 @@ nodes:
       const files = fs.readdirSync("src").filter((f) => /\.(js|mjs|ts)$/.test(f)).map((file) => ({ file }));
       fs.writeFileSync(process.env.MSHR_RESULT, JSON.stringify(files))'
     inputs: ["src/*"]
-    result: '[{ "file": "cart.mjs" }]'
+    result:
+      type: array
+      items:
+        type: object
+        required: [file]
+        properties: { file: { type: string } }
   review-{file}:
     title: Review a file
     agent: "Read src/{file} and list up to three things to fix, most serious first. Do not change the code."

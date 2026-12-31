@@ -1,6 +1,6 @@
 import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { planOps, unappliedPlanHash } from "./planner.js";
-import { resultSpec } from "./result-spec.js";
+import { resultProblem } from "./result-spec.js";
 import { resolveNodeRunner, type ResolvedRunner } from "./runners.js";
 import { depOutputs, type GraphState } from "./state.js";
 import type { CacheEntry, Store } from "./store.js";
@@ -13,7 +13,8 @@ export function cacheReuseIssue(root: string, graph: GraphSpec, id: string, entr
   if (node.outputs && entry.outputs !== hashOutputs(root, node.outputs)) {
     return "its declared outputs were changed or removed since the cached run";
   }
-  if (resultSpec(node) && entry.result === undefined) return "the cached run has no required JSON result";
+  const unfit = resultProblem(node, entry.result);
+  if (unfit) return `the cached run cannot be reused: ${unfit}`;
   if (node.planner && unappliedPlanHash(graph, id, entry.result)) return planOps(graph, id, entry.result).error;
 }
 

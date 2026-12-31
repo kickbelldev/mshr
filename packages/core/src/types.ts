@@ -1,3 +1,5 @@
+import type { ResultSchema } from "./result-schema.js";
+
 /** 그래프 파일(mshr.yaml / JSON)의 노드 정의. docs/design.md 1절 참고. */
 export interface NodeSpec {
   /** 사람이 읽는 짧은 이름 (지도·패널에 id 대신 크게 보인다). 캐시 키에는 들어가지 않는다. */
@@ -69,10 +71,11 @@ export interface NodeSpec {
    */
   fixes?: string | string[];
   /**
-   * 이 노드가 남길 구조화된 결과(JSON)의 설명. 있으면 노드는 $MSHR_RESULT 파일에 JSON을 써야 한다
+   * 이 노드가 남길 구조화된 결과(JSON). 있으면 노드는 $MSHR_RESULT 파일에 JSON을 써야 한다
    * (대화형 멤버는 msh done --result). 결과는 아래 노드의 프롬프트, $MSHR_UPSTREAM, each.from에 쓰인다.
+   * 맵이면 JSON Schema이고 결과를 받을 때 맞춰 본다 (result-schema.ts). 문자열이면 설명일 뿐이고 맞춰 보지 않는다.
    */
-  result?: string;
+  result?: string | ResultSchema;
   /** result가 그래프 수정안({ ops: [...] })이다. 끝나면 엔진이 적용한다 (자기와 자기 위쪽 노드는 못 바꾼다). */
   planner?: boolean;
   /** 조건: 거짓이면 이 노드는 skipped. 예: { from: judge, path: verdict, equals: "needs-work" } */

@@ -93,7 +93,7 @@ nodes:
 
 노드가 실패하면 하위 노드는 막힌 상태로 남고(`optional` 노드는 막지 않는다), `msh wait`가 에이전트를 깨운다. 에이전트는 수정 연산으로 그래프를 고친다(예: 수정 노드를 추가하고 재실행). `retries`는 이벤트 로그에서 해당 노드의 연속 실패를 세므로 워커를 다시 띄워도 한도가 유지된다. 실행 중 중단되거나 폐기된 시도는 세지 않으며, 새 계획, 전체 `reset`, 해당 노드를 초기화하는 `patch`에서 다시 센다. 검사 노드의 `fixes`는 실패를 위쪽 노드로 돌려보낸다. 수정 회차는 돌려보내기가 만든 `patch.reset`을 지나서도 누적되며, 새 계획이나 검사의 실패 외 종료에서 다시 센다.
 
-분기는 처음(v0)에는 없었고 지금은 데이터로 한다: 노드가 구조화된 결과(`result`)를 남기면, 아래 노드는 `when`으로 그 값에 따라 돌거나 건너뛰고(`skipped`), `each: { from }`은 결과 목록의 항목마다 노드를 펼치며, `planner` 노드는 결과로 그래프 수정안을 낸다. 자유로운 if/else 문법은 두지 않는다.
+분기는 처음(v0)에는 없었고 지금은 데이터로 한다: 노드가 구조화된 결과(`result`)를 남기면, 아래 노드는 `when`으로 그 값에 따라 돌거나 건너뛰고(`skipped`), `each: { from }`은 결과 목록의 항목마다 노드를 펼치며, `planner` 노드는 결과로 그래프 수정안을 낸다. 자유로운 if/else 문법은 두지 않는다. `result`를 JSON Schema로 적으면 결과를 받기 전에 맞춰 보고, 그 결과를 읽는 `each`와 `when`도 계획할 때 맞춰 본다. 맞지 않는 결과는 그 결과를 낸 쪽이 고친다: `msh done`은 배정을 둔 채 거절하고, 헤드리스 에이전트는 무엇이 틀렸는지 받아 한 번 더 한다(`retries`를 적었으면 그 횟수). 앞 노드의 탓이 아니므로 `fixes`가 있어도 돌려보내지 않고, 수정 회차로 세지 않는다(finish의 `unfitResult`).
 
 계획을 등록할 때 알 수 없는 노드 필드는 경고한다. `msh plan --strict`는 이를 오류로 처리하며 기존 계획을 보존한다. 커스텀 러너에는 비어 있지 않은 명령이 필요하고, 동시 실행 상한 `max`는 양의 정수만 허용한다.
 
@@ -261,6 +261,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
 | 이어서 일하는 서브에이전트 | 첫 배정의 token | `core/next-step.ts`, 상태는 `core/worker-log.ts` (`WorkerLog`) | 리드의 claim (`claimForClient`) | `GraphState.workers`, `readyForLead` | `takeNextStep` | 이어지지 않은 배정의 끝, `leave`, 새 계획 | `client.ts`, `wait.ts`, CLI `msh done --next` |
 | 팀의 경계 (다른 팀의 영역을 고쳤는가) | 노드 id (`runs/<노드>/claim-files.json`) | `core/boundary.ts` | 배정할 때 `snapshotClaim` | `detectTouched` | | | `agent.ts`, `exec.ts`, 알리는 말은 `members.ts`의 `orgSignals` |
+| 노드가 낼 결과(JSON)와 그 확인 | 노드의 `result` | `core/result-spec.ts`, 스키마는 `core/result-schema.ts` | | `resultSpec`(낼 쪽에 보이는 글이자 캐시 키), `resultProblem`(받을 수 없는 이유), `schemaError`·`pathProblem`(계획할 때) | | | `agent.ts`, `exec.ts`, `cache-reuse.ts`, `hash.ts`, `graph.ts` |
 | 계획 노드의 결과 | 노드 id + 수정안 해시 | `core/planner.ts` | | `planOps`, `unappliedPlanHash` | | | `reshape.ts`(적용), `cache-reuse.ts`, `agent.ts`, `exec.ts` |
 | 노드 상태 해석 | 노드 id | `core/node-state.ts` (`isOk`, `isTerminal`, `isDepSatisfied`, `isRequiredFailure`), `core/phase.ts` (`phaseOf`, `NodePhase`, `blockingPaths`) | `deriveState` | `launchable`, `explainNode`, `waitReason`, `phaseOf` | | | `engine.ts`, `explain.ts`, `wait.ts`, `map.ts`, CLI `msh org`, 지도 화면, `plugin/hooks/pane.tsx` |
 | 실행 지도 화면 | 그래프 이름, `MAP_VIEW_URI` | `core/map.ts` (`buildMapData`가 `MapNode.phase`를 싣는다, `paceOf`는 phase로), `packages/ui/src/page.ts` (`renderMapHtml`, `mapViewHtml`, `isMapViewUri`), `packages/ui/src/contract.ts` (`MAP_DATA_TOOL`, `MapResult`) | `buildMapData` | `paceOf` | | | CLI (`msh map`, `msh mcp`), `plugin/hooks/pane.tsx` |

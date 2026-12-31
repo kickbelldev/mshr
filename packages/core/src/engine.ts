@@ -48,7 +48,8 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
   const concurrency = opts.concurrency ?? availableParallelism();
   const pollMs = opts.pollMs ?? 200;
   const running = new Map<string, Promise<void>>();
-  const onFail = (id: string, node: NodeSpec) => (summary: string) => {
+  const onFail = (id: string, node: NodeSpec, isolated = false) => (summary: string, unfitResult: boolean) => {
+    if (unfitResult && node.agent !== undefined) return askAgain(store, id, node, summary, isolated);
     if (node.fixes !== undefined) return sendBack(store, id, node, summary);
     if (!node.retries) return;
     const failures = consecutiveFailures(store.events(), id, { resetOnPatch: true });
@@ -258,7 +259,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
             MSHR_PROMPT_FILE: promptFile, MSHR_SKILLS_DIR: handedSkillsDir(store), ...(shared ? { MSHR_SHARED_DIR: shared.dir } : {}), MSHR_NODE: id, ...runner.modelEnv, ...dataEnv(store, state, id),
           },
           agent: true,
-          onFail: onFail(id, node),
+          onFail: onFail(id, node, isolated),
           onStop: (stop) => stops.set(id, { key, agent: true, stop }),
         }).finally(() => {
           perRunner.set(runner.name, (perRunner.get(runner.name) ?? 1) - 1);
@@ -311,8 +312,11 @@ function failNow(store: Store, rev: number, id: string, reason: string): void {
 
 export const DEFAULT_FIX_ROUNDS = 2;
 
-/** 재시도는 노드를 초기화하면 다시 세고, 자동 수정 회차는 그 수정이 만든 초기화도 이어서 센다. */
-export function consecutiveFailures(events: TimedEvent[], id: string, opts: { resetOnPatch: boolean }): number {
+/**
+ * 재시도는 노드를 초기화하면 다시 세고, 자동 수정 회차는 그 수정이 만든 초기화도 이어서 센다.
+ * unfitResult를 주면 내놓은 결과(JSON)가 까닭인 실패만(true), 또는 그것을 빼고(false) 센다.
+ */
+export function consecutiveFailures(events: TimedEvent[], id: string, opts: { resetOnPatch: boolean; unfitResult?: boolean }): number {
   const from = currentPlan(events)?.index ?? 0;
   let failures = 0;
   deriveState(
@@ -333,7 +337,7 @@ export function consecutiveFailures(events: TimedEvent[], id: string, opts: { re
       if (e.type !== "finish" || e.id !== id) return;
       const change = changes.find((c) => c.id === id);
       if (!change) return;
-      if (change.to === "failed") failures++;
+      if (change.to === "failed") failures += opts.unfitResult === undefined || opts.unfitResult === !!e.unfitResult ? 1 : 0;
       else if (change.to === "succeeded" || change.to === "cached" || change.to === "skipped") failures = 0;
     },
     from,
@@ -346,7 +350,7 @@ export function consecutiveFailures(events: TimedEvent[], id: string, opts: { re
  * 횟수는 마지막 plan 이후 이 노드의 실패 수로 센다. 다 쓰면 그대로 실패로 두고 리드가 판단한다.
  */
 function sendBack(store: Store, id: string, node: NodeSpec, summary: string): void {
-  const failures = consecutiveFailures(store.events(), id, { resetOnPatch: false });
+  const failures = consecutiveFailures(store.events(), id, { resetOnPatch: false, unfitResult: false });
   const rounds = node.retries ?? DEFAULT_FIX_ROUNDS;
   if (failures > rounds) return;
   const targets = Array.isArray(node.fixes) ? node.fixes : [node.fixes!];
@@ -356,4 +360,18 @@ function sendBack(store: Store, id: string, node: NodeSpec, summary: string): vo
   } catch {
     // 그래프가 그 사이 바뀌어 대상이 없으면 그냥 실패로 둔다.
   }
+}
+
+/**
+ * 헤드리스 에이전트가 일은 마쳤는데 결과(JSON)가 없거나 스키마에 맞지 않았다: 무엇이 틀렸는지 알려 그 노드에게 다시 내게 한다.
+ * 앞 노드의 탓이 아니므로 fixes가 있어도 돌려보내지 않는다. retries를 적지 않았으면(또는 돌려보내는 횟수로 쓰였으면) 한 번만 한다.
+ */
+function askAgain(store: Store, id: string, node: NodeSpec, summary: string, isolated: boolean): void {
+  const times = node.fixes === undefined ? (node.retries ?? 1) : 1;
+  if (consecutiveFailures(store.events(), id, { resetOnPatch: true, unfitResult: true }) > times) return;
+  const work = isolated
+    ? "Its file changes were not kept in this directory."
+    : "Its file changes are still in place: check them and go on from there instead of starting over.";
+  const note = `Your previous attempt finished the work, but its result could not be used. ${work} Write the whole result again, corrected:\n${summary}`;
+  recordIf(store, (now) => now.nodes.get(id)?.status === "failed", { type: "requeue", ids: [id], notes: { [id]: note } });
 }
