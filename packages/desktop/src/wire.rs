@@ -66,6 +66,13 @@ pub struct Works {
     pub runs: Vec<Work>,
 }
 
+impl Works {
+    /// 목록에 보이는 일. 치워 둔 것도 찾는다.
+    pub fn work(&self, key: &str) -> Option<&Work> {
+        self.groups.iter().flat_map(|group| group.works.iter().chain(group.archive.iter().flat_map(|archive| &archive.works))).find(|work| work.key == key)
+    }
+}
+
 /// 보낸 답이 기록됐는지.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Replied {

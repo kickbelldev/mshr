@@ -35,6 +35,8 @@ pub struct Work {
     pub project: SharedString,
     /// 묶음의 제목만으로 알 수 없을 때, 어느 프로젝트나 폴더의 일인지
     pub place: SharedString,
+    /// 사용자가 맡긴 폴더의 경로
+    pub folders: Vec<SharedString>,
     /// 태스크 가운데 끝난 것의 비율
     pub share: Option<f32>,
     pub when: SharedString,

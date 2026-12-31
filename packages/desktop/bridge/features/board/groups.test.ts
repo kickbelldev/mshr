@@ -42,6 +42,12 @@ describe("groupsOf", () => {
     expect(homeOf({ cwd: "/dev/shop", graph: "" }, [work("p", { project: "도구", graph: { root: "/dev/shop", name: "" } })], projects)?.id).toBe("도구");
   });
 
+  it("says which folders the user gave, not where the work goes on", () => {
+    const runs = [run("@a", { cwd: "/state/a/api" }), run("", { cwd: "/dev/web" })];
+    const works = [work("a", { folders: ["/dev/api", "/dev/web"], trees: [{ repo: "/dev/api", path: "/state/a/api", synced: "0" }] })];
+    expect(groups({ runs, works })[0]!.works.map((w) => w.folders)).toEqual([["/dev/api", "/dev/web"], ["/dev/web"]]);
+  });
+
   it("names the folder only when the project has others", () => {
     const projects = [project("가게", ["/dev/api", "/dev/web"])];
     const runs = [run("", { cwd: "/dev/web" }), run("@a", { cwd: "/dev/api" })];
@@ -61,7 +67,7 @@ describe("groupsOf", () => {
     const works = [work(id, { folders: [physical(join(workDir(id), "results"))] })];
     const here = { cwd: works[0]!.folders[0]!, graph: `@${id}` };
     const board = { runs: [run(here.graph, { cwd: here.cwd, state: "user" })], works, projects: [project("가게", ["/dev/shop"])] };
-    expect(groups(board)[0]!.works[0]).toMatchObject({ project: "", place: "", loose: true });
+    expect(groups(board)[0]!.works[0]).toMatchObject({ project: "", place: "", folders: [], loose: true });
     expect(shown({ ...board, find: "results" })).toEqual([]);
     expect(homeOf(here, works, board.projects)).toBeUndefined();
     const moved = [{ ...works[0]!, project: "가게" }];

@@ -6,7 +6,7 @@ use crate::{
     app::Desk,
     features::{
         board::wire::{Archive, Command, Group, GroupKind, Work},
-        projects::{self, Next, wire::{Folder, Member}},
+        projects::{self, Next, wire::Member},
     },
     lib::{
         input::{Input, Submitted},
@@ -371,10 +371,9 @@ impl Desk {
             }))
             .when(!works.projects.is_empty(), |this| this.child(menu_rule(theme)))
             .child(choice("to/new", false, say!("New project…"), theme).on_click(cx.listener(move |this, _, window, cx| {
-                // 열쇠는 폴더로 시작한다 (bridge/entities/work/place.ts의 keyOf).
-                let path = key.split('\0').next().unwrap_or_default().to_string();
-                let folder = this.works.folders.iter().find(|folder| *folder.path == *path).cloned();
-                this.new_project(folder.into_iter().collect::<Vec<Folder>>(), Next::Move(key.clone()), window, cx);
+                let paths = this.works.work(&key).map(|work| work.folders.clone()).unwrap_or_default();
+                let folders = paths.iter().filter_map(|path| this.works.folders.iter().find(|folder| folder.path == *path).cloned()).collect();
+                this.new_project(folders, Next::Move(key.clone()), window, cx);
             })));
         place(list)
     }
