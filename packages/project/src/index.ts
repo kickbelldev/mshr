@@ -20,6 +20,11 @@ setUpperLayer({
   },
   graphsAt: (root) => listWorks().filter((work) => placesOf(work)[0] === root).map((work) => workGraph(work.id)),
   skillDir: ({ root, graph }, name) => findSkill(root, name, projectOfGraph(root, graph)),
+  /** 비용 상한은 리드와 그 서브에이전트가 쓴 것만 센다. msh가 따로 띄운 에이전트는 거기서 빠진다. */
+  hostOnly: ({ graph }) => {
+    const id = workIdOf(graph);
+    return id !== undefined && readWork(id)?.limit !== undefined ? "the user set a cost limit on this work, and it cannot count an agent that msh starts" : undefined;
+  },
   shared({ root, graph }) {
     const project = projectHere(root, graph);
     if (!project) return undefined;

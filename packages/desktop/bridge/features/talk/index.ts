@@ -8,17 +8,23 @@ import { say } from "../../lib/words.js";
 
 export type TalkOutput = { started: { ok: boolean; note: string } } | Replied;
 export interface TalkCommands<Remark> {
-  /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. */
-  start: { project: string | null; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; web: boolean; makes: "skill" | null };
+  /** apart: 내 폴더를 그대로 두고 worktree에서 고친다. limit: 비용 상한 (달러). */
+  start: { project: string | null; folders: string[]; agent: AgentName; model: string | null; text: string; files: string[]; apart: boolean; review: boolean; skills: string[]; web: boolean; limit: number | null; makes: "skill" | null };
   /** 계획대로 시작하라고 한다. */
   begin: object;
   /** 리드에게 하는 말. notes: 결과의 여러 곳에 단 말. id: 이 태스크에 대한 말이다. */
   say: { text: string; files: string[]; notes: Remark[]; id: string | null };
   /** 앱 밖에서 하던 일을 이어서 시킨다. taken: 먼저 하던 에이전트의 몫까지 가져온다. */
   join: { agent: AgentName; text: string; files: string[]; taken: boolean };
-  /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
-  mend: { ids: string[]; fix: boolean };
+  /** 실패한 태스크를 리드에게 고치라고 한다. */
+  mend: { ids: string[] };
+  /** 끝난 태스크를 그대로 다시 돌린다. */
+  again: { ids: string[] };
+  /** 이 태스크만 멈춘다. 나머지는 계속 돈다. */
+  halt: { id: string };
   resume: object;
+  /** 닿은 비용 상한을 올리고(null이면 없애고) 이어서 하게 한다. */
+  raise: { limit: number | null };
   /** 리드와, 이 일이 따로 돌리는 태스크를 모두 멈춘다. */
   stop: object;
 }
@@ -41,8 +47,8 @@ export function talkFeature<Remark>({ here, leads, send, reply, open, list }: Ap
   const then = (done: Promise<unknown>) => void done.catch(() => {}).then(list);
 
   const actions: Actions<TalkCommands<Remark>> = {
-    start: ({ project, makes, model, ...ask }) => {
-      leads.start({ ...ask, project: project ?? undefined, model: model ?? undefined, ...(makes ? { makes } : {}) }).then(
+    start: ({ project, makes, model, limit, ...ask }) => {
+      leads.start({ ...ask, project: project ?? undefined, model: model ?? undefined, limit: limit ?? undefined, ...(makes ? { makes } : {}) }).then(
         (lead) => { open(placeOfWork(lead)); send({ started: { ok: true, note: "" } }); return list(); },
         (e: Error) => send({ started: { ok: false, note: failure(e) } }),
       );
@@ -59,8 +65,21 @@ export function talkFeature<Remark>({ here, leads, send, reply, open, list }: Ap
       const done = leads.join(work, { agent, text, files, taken }).catch(() => {});
       void list().then(() => done).then(list);
     },
-    mend: ({ ids, fix }) => ask(ids.map((id) => (fix ? say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) }) : say("Run the task {task} again as it is.", { task: named(id) }))).join("\n")),
+    mend: ({ ids }) => ask(ids.map((id) => say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) })).join("\n")),
+    again: ({ ids }) => {
+      const { lead } = here;
+      if (lead) leads.rerun(lead.id, ids).catch((e: Error) => reply(false, say("Could not run this again: {why}", { why: e.message }))).then(list);
+    },
+    halt: ({ id }) => {
+      const { lead } = here;
+      if (!lead) return;
+      leads.stopTask(lead.id, id).then(({ ended, handed }) => {
+        if (!ended) reply(false, say("Could not stop these tasks, so they may still be running: {tasks}", { tasks: here.map?.nodes.find((n) => n.id === id)?.title ?? id }));
+        else if (handed) reply(true, say("Stopped. Its agent may go on for a moment, until the lead ends it."));
+      }, () => reply(false, say("This task had already ended."))).then(list);
+    },
     resume: () => { const { lead } = here; if (lead) then(leads.wake(lead.id, GO_ON)); },
+    raise: ({ limit }) => { const { lead } = here; if (lead) then(leads.raise(lead.id, limit ?? undefined)); },
     stop: () => {
       const { lead } = here;
       if (!lead) return;

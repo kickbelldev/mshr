@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stopRun, Store } from "@mshr/core";
 import { parse } from "yaml";
 import { CLIENT_ENV, detectClient, detectClients, leadClientOf, stripClientEnv } from "./connectors.js";
 import { tempDir } from "./testdir.js";
@@ -181,6 +182,18 @@ describe("client connectors", () => {
     expect(msh("rerun", "b")).toMatch(/claims released: b \[claude-code subagent\]\. Work on b may still be going on/);
     msh("run", "--foreground");
     expect(next("b").task.stopFirst).toContain("claude-code subagent");
+  });
+
+  it("tells the lead that the user stopped a step in the app, and to end its subagent", async () => {
+    writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nnodes:\n  a: { agent: "do a" }\n  b: { agent: "do b" }\n');
+    msh("plan");
+    msh("run", "--foreground");
+    msh("next", "--all", "--client", "claude-code");
+    expect(spawnSync(process.execPath, [CLI, "stop", "a"], { cwd: dir, encoding: "utf8", env: env() }).stderr).toContain("take it back with msh release a");
+    await stopRun(Store.open(dir), ["a"], "user");
+    expect(msh("wait")).toMatch(/^a node failed[^]*✗ a +failed[^]*The user stopped this step in the mshr app\. If its claude-code subagent[^]* is still running, stop it now\. msh run leaves it stopped\. Do not rerun, replace or redo this step unless the user asks; then msh rerun a\./);
+    expect(JSON.parse(msh("status", "--json")).nodes.a).toMatchObject({ status: "failed", stoppedBy: "user", note: expect.stringContaining("stop it now") });
+    expect(msh("status")).not.toMatch(/stopped this step[^]*stopped this step/);
   });
 
   it("installs subagent definitions without overwriting edited ones", () => {

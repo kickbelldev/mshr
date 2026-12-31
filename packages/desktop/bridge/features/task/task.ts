@@ -83,7 +83,8 @@ function excerptOf(lines: string[], at: number): string[] {
 }
 
 function printed(node: MapNode, path: string | undefined): View[] {
-  const failed = phaseIn(node) === "failed";
+  // 멈춘 명령의 로그에는 찾을 오류가 없다.
+  const failed = phaseIn(node) === "failed" && !node.stopped;
   const { lines, cut } = path ? linesOf(path) : { lines: [], cut: false };
   // 결과를 끝에 JSON 한 줄로만 찍는 러너도 있다. 그 안의 말은 요약에 있다.
   if (node.kind === "agent" && lines[0]?.startsWith("{")) return [{ label: say("Output"), note: say("This agent only reports when it finishes.") }];

@@ -173,6 +173,15 @@ describe("haltOf", () => {
     // 리드가 할 말을 마친 뒤에도 명령 작업은 계속 돈다.
     expect(haltOf(lead("a", { state: "done" }), run("a"))).toBeUndefined();
   });
+  it("waits for the user to raise the cost limit, unless there is something to answer or nothing left to do", () => {
+    const capped = (waits = false) => lead("a", { state: "stopped", limit: 5, spent: 5.1, capped: { waits } });
+    expect([haltOf(capped()), haltOf(capped(), planned), haltOf({ ...capped(), review: true }, planned)]).toEqual(["capped", "capped", "capped"]);
+    expect(haltOf(capped(), run("a", { state: "user" }))).toBeUndefined();
+    const over = (waits: boolean) => haltOf({ ...capped(waits), state: "done" }, run("a", { state: "done" }));
+    expect([over(false), over(true)]).toEqual([undefined, "capped"]);
+    expect(groups({ runs: [run("@a", { state: "waiting" })], leads: [capped()] })[0]).toMatchObject({ kind: "you", works: [{ detail: "Reached the cost limit of $5" }] });
+  });
+
   it("is stalled when only the lead could continue and it is gone", () => {
     expect(haltOf(lead("a", { state: "done" }), planned)).toBe("stalled");
     expect(haltOf(lead("a", { state: "failed" }), run("a"))).toBe("stalled");

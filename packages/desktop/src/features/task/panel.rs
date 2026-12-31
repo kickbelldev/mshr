@@ -15,7 +15,7 @@ use crate::{
     },
     lib::{
         files::counts,
-        parts::{CHEVRON, CLOSE, COPY, NEXT, Hint, blocks, button, floating, icon, mark, plain, primary, row, state},
+        parts::{AGAIN, CHEVRON, CLOSE, COPY, NEXT, STOP, Hint, blocks, button, floating, icon, mark, plain, primary, row, state},
         pick::{self, Key},
         theme::{MONO, Theme, mix},
         wire::{LogLine, LogLook, Tone},
@@ -37,13 +37,17 @@ pub struct Sight {
     opened: HashSet<SharedString>,
     scroll: ScrollHandle,
     log: UniformListScrollHandle,
-    /// 리드에게 이미 시켰는가.
-    asked: bool,
+    /// 리드에게 고치라고 했거나(fix) 다시 돌리라고 했는가. 그때의 상태와 함께 두어, 태스크가 움직이면 다시 시킬 수 있다.
+    asked: Option<(SharedString, bool)>,
     /// 리드에게 하는 말에서 이 태스크를 뗐는가.
     pub(super) apart: bool,
 }
 
 impl Sight {
+    pub fn failed(&mut self) {
+        self.asked = None;
+    }
+
     /// 맨 아래를 보고 있었는가. 다 들어가 스크롤이 없으면 그렇다고 본다.
     fn at_end(&self) -> [bool; 2] {
         let near = |offset: Point<gpui::Pixels>, max: Point<gpui::Pixels>| -offset.y >= max.y - px(4.);
@@ -72,7 +76,7 @@ impl Desk {
             if !pick::picking(cx) {
                 self.task.sight.follow(self.task.sight.at_end());
             }
-            self.task.sight.asked = false;
+            self.task.sight.asked = None;
         }
         self.task.now = task;
         cx.notify();
@@ -95,6 +99,14 @@ impl Desk {
         let task = self.task.now.as_ref().filter(|task| task.id == detail.row.id);
         let views = task.map_or(&[][..], |task| &task.views);
         let view = views.get(self.task.sight.view).or(views.first());
+        let (id, acts) = (detail.row.id.clone(), detail.acts);
+        let stop = acts.stop.then(|| {
+            let id = id.clone();
+            plain("stop-task", STOP, theme).tooltip(|_, cx| Hint::view(say!("Stop this task"), cx)).on_click(cx.listener(move |this, _, _, _| this.send(talk::wire::Command::Halt { id: id.clone() })))
+        });
+        // 실패한 태스크는 아래에 큰 단추로 둔다.
+        let again = (acts.again && detail.row.tone != Tone::Failed && self.asked(detail).is_none())
+            .then(|| plain("again", AGAIN, theme).tooltip(|_, cx| Hint::view(say!("Run again, and the tasks that use its result"), cx)).on_click(self.run_again(from_ref(&id), cx)));
         let head = div()
             .flex()
             .flex_none()
@@ -117,7 +129,7 @@ impl Desk {
                     .child(div().truncate().text_size(px(12.)).line_height(px(18.)).text_color(theme.tone_text(detail.row.tone)).child(detail.status.clone())),
             )
             .children(self.views(views, theme, cx))
-            .child(plain("close", CLOSE, theme).on_click(cx.listener(|this, _, _, cx| this.close(cx))));
+            .child(div().flex().flex_none().gap(px(2.)).children(stop).children(again).child(plain("close", CLOSE, theme).on_click(cx.listener(|this, _, _, cx| this.close(cx)))));
         let body = match view.and_then(|view| view.log.clone().map(|log| (view, log))) {
             Some((view, log)) => self.log(view, log, theme, cx).into_any_element(),
             None => self.overview(detail, task, view, theme, cx).into_any_element(),
@@ -192,7 +204,7 @@ impl Desk {
                     .py(px(16.))
                     .children(top)
                     .children(view.map(|view| self.seen(view, theme, cx).when(!detail.top.is_empty(), |this| this.pt(px(14.)).border_t_1().border_color(theme.line))))
-                    .when(detail.mend, |this| this.child(self.mend(detail, theme, cx))),
+                    .when(detail.row.tone == Tone::Failed, |this| this.children(self.mend(detail, theme, cx))),
             )
             // 내용이 짧으면 접힌 줄들은 판의 바닥에 붙는다.
             .child(div().flex_1())
@@ -262,23 +274,39 @@ impl Desk {
         div().flex().flex_col().child(line).when(open, |this| this.child(printed(&name, &doing.lines, theme).ml(px(24.)).mt(px(4.)).mb(px(8.))))
     }
 
-    fn mend(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let place = div().flex().items_center().gap(px(8.)).min_h(px(32.));
-        if self.task.sight.asked {
-            return place.text_color(theme.muted).child(say!("You asked the lead about this."));
-        }
-        let id = &detail.row.id;
-        place
-            .child(primary("fix", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_lead(from_ref(id), true, cx)))
-            .child(button("again", theme).child(say!("Run again")).on_click(self.ask_lead(from_ref(id), false, cx)))
+    /// 이 태스크를 두고 이미 시킨 것. 고치라고 했으면 true.
+    fn asked(&self, detail: &Detail) -> Option<bool> {
+        self.task.sight.asked.as_ref().filter(|(status, _)| *status == detail.status).map(|(_, fix)| *fix)
     }
 
-    /// 실패한 태스크들을 리드에게 고치라고 하거나(fix) 그대로 다시 돌리라고 한다.
-    pub fn ask_lead(&self, ids: &[SharedString], fix: bool, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let ids = ids.to_vec();
+    fn mend(&self, detail: &Detail, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let place = div().flex().items_center().gap(px(8.)).min_h(px(32.));
+        if let Some(fix) = self.asked(detail) {
+            return fix.then(|| place.text_color(theme.muted).child(say!("You asked the lead about this.")));
+        }
+        let (ids, acts) = (from_ref(&detail.row.id), detail.acts);
+        (acts.fix || acts.again).then(|| {
+            place
+                .when(acts.fix, |this| this.child(primary("fix", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_to_fix(ids, cx))))
+                .when(acts.again, |this| this.child(if acts.fix { button("again", theme) } else { primary("again", true, theme) }.child(say!("Run again")).on_click(self.run_again(ids, cx))))
+        })
+    }
+
+    /// 실패한 태스크들을 리드에게 고치라고 한다.
+    pub fn ask_to_fix(&self, ids: &[SharedString], cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        self.ask_once(true, talk::wire::Command::Mend { ids: ids.to_vec() }, cx)
+    }
+
+    /// 끝난 태스크들을 그대로 다시 돌린다.
+    pub fn run_again(&self, ids: &[SharedString], cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        self.ask_once(false, talk::wire::Command::Again { ids: ids.to_vec() }, cx)
+    }
+
+    fn ask_once(&self, fix: bool, command: talk::wire::Command, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         cx.listener(move |this, _, _, cx| {
-            this.task.sight.asked = true;
-            this.send(talk::wire::Command::Mend { ids: ids.clone(), fix });
+            let status = this.scene().and_then(|scene| Some(scene.map.as_ref()?.detail.as_ref()?.status.clone()));
+            this.task.sight.asked = status.map(|status| (status, fix));
+            this.send(command.clone());
             cx.notify();
         })
     }

@@ -153,11 +153,11 @@ export const resultOf = (n: MapNode) => oneLine(headlineOf(n.kind, n.summary) ??
 
 export const kindLabel = (n: MapNode) => n.kind === "agent" ? say("Agent") : n.kind === "approval" ? say("Approval") : say("Task");
 
-/** 지금 상태를 만든 작업 구간. 종료 상태와 일치하는 마지막 구간만 현재 수행자의 근거로 쓴다. */
+/** 지금 상태를 만든 작업 구간. 종료 상태와 일치하는(멈췄으면 멈춘) 마지막 구간만 현재 수행자의 근거로 쓴다. */
 function workOf(n: MapNode) {
   if (n.kind !== "agent") return undefined;
   const last = n.segments.at(-1);
-  const status = n.status === "claimed" ? "running" : n.status;
+  const status = n.status === "claimed" ? "running" : n.stopped ? "stopped" : n.status;
   return last?.kind === "work" && last.status === status ? last : undefined;
 }
 

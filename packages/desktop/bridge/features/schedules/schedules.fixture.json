@@ -9,6 +9,7 @@
    ],
    "agent": "claude",
    "model": "opus",
+   "limit": 20,
    "id": "id-0",
    "project": "shop",
    "title": "check the orders",

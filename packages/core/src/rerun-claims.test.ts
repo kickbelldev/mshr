@@ -11,9 +11,11 @@ import { beginRun, installPlan } from "./lifecycle.js";
 import { buildMapData } from "./map.js";
 import { deriveState } from "./state.js";
 import { publicNodeState } from "./node-state.js";
+import { resumeGraph } from "./resume.js";
 import { stopRun } from "./stop.js";
 import { Store } from "./store.js";
 import type { GraphSpec } from "./types.js";
+import { pollWait } from "./wait.js";
 
 let store: Store;
 beforeEach(() => {
@@ -202,4 +204,36 @@ it("keeps the notice for the next claim when the lead takes the node over", asyn
   applyEdits(store, [{ op: "rerun", id: "work" }]);
   await runWorker(store);
   expect(claimForClient(store, "claude-code")[0]!.stopFirst).toBeDefined();
+});
+
+it("ends a held node the user stopped in the app, and tells the lead to end its subagent and leave it", async () => {
+  await handOver({ version: 1, nodes: { ...graph.nodes, other: { agent: "do another" }, extra: { agent: "nice to have", optional: true } } });
+  const [claim, extra] = [node("work").claimToken!, node("extra").claimToken!];
+  await expect(stopRun(store, ["work"])).rejects.toThrow("msh release work");
+  pollWait(store, 0, 0);
+  expect(await stopRun(store, ["work"], "user")).toEqual({ stopped: ["work"], paused: false, left: [] });
+  expect(node("work")).toMatchObject({ status: "failed", stoppedBy: "user", summary: "stopped by the user" });
+  expect([node("check").status, node("other").status]).toEqual(["blocked", "claimed"]);
+  expect(buildMapData(store.events())!.nodes.map(({ id, stopped }) => [id, stopped])).toContainEqual(["work", "user"]);
+  // 늦게 온 결과는 받지 않는다.
+  expect(() => completeAgent(store, "work", { claim, summary: "did it" })).toThrow();
+  expect(pollWait(store, 0, 0)).toMatchObject({ reason: "failed" });
+  expect(resumeGraph(store)!.next.map(({ reason }) => reason)).toContain("work was stopped by the user, so leave it unless they ask");
+  // 막지 않는 작업이라도, 그 서브에이전트는 리드가 끝내야 한다.
+  await stopRun(store, ["extra"], "user");
+  expect(() => failAgent(store, "extra", { claim: extra, summary: "late" })).toThrow();
+  expect(pollWait(store, 0, 0)).toMatchObject({ reason: "failed" });
+
+  // 리드가 이어 가거나 앞의 작업을 다시 돌려도, 멈춘 작업은 그대로다.
+  beginRun(store);
+  await runWorker(store);
+  applyEdits(store, [{ op: "rerun", id: "read" }]);
+  await runWorker(store);
+  expect([node("read").status, node("work").stoppedBy, node("extra").stoppedBy, node("check").status]).toEqual(["succeeded", "user", "user", "blocked"]);
+
+  applyEdits(store, [{ op: "rerun", id: "work" }]);
+  beginRun(store);
+  await runWorker(store);
+  expect(node("work").stoppedBy).toBeUndefined();
+  expect(claimForClient(store, "claude-code")[0]!.stopFirst).toContain("claude-code subagent");
 });

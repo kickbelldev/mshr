@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { claudeCost } from "./claude-cost.js";
 import { claudeModels } from "./claude-models.js";
 
 export type AgentName = "claude" | "codex";
@@ -18,15 +19,21 @@ export type Entry =
   | { kind: "session"; id: string }
   | { kind: "said"; text: string }
   | { kind: "did"; text: string }
-  | { kind: "ended"; ok: boolean; text?: string };
+  /** capped: 사용자가 정한 비용 상한에 닿아 멈췄다. */
+  | { kind: "ended"; ok: boolean; text?: string; capped?: true }
+  /** 그 대화에 지금까지 든 비용 (달러) */
+  | { kind: "cost"; session: string; usd: number };
 
 interface Agent {
   /**
    * 처음이면 session은 앱이 정한 번호, 이어 갈 때는 에이전트가 알려 준 번호. 시킬 말은 표준 입력으로 준다.
    * model: 사용자가 고른 모델. 없으면 에이전트의 설정을 따른다.
    * dirs: 시작하는 폴더 말고도 읽고 고칠 폴더 (지도의 기록이 있는 작업의 폴더, 함께 일할 다른 저장소).
+   * left: 이번에 쓸 수 있는 비용 (달러). 넘으면 에이전트가 스스로 멈춘다.
    */
-  args(session: string, resume: boolean, dirs: string[], model?: string, web?: boolean): string[];
+  args(session: string, resume: boolean, dirs: string[], model?: string, web?: boolean, left?: number): string[];
+  /** 그 대화에 든 비용을 모델을 부르지 않고 묻는 법. 비용을 알려 주는 에이전트에만 있고, 그런 에이전트에게만 상한을 정할 수 있다. */
+  cost?: (session: string, cwd: string, env: NodeJS.ProcessEnv) => Promise<number | undefined>;
   /** 지금 고를 수 있는 모델. 알 수 없으면 비어 있고, 그때는 고르지 않고 맡긴다. */
   models(env: NodeJS.ProcessEnv): Promise<Model[]>;
   read(event: Record<string, any>): Entry[];
@@ -45,15 +52,22 @@ export const AGENTS: Record<AgentName, Agent> = {
     // 서브에이전트가 한 말도 함께 찍는다 (records.ts). 같은 일을 하는 옵션은 예전 버전이 모르는 옵션이라며 멈춘다.
     env: { CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1" },
     models: claudeModels,
-    args: (session, resume, dirs, model, web) => [
-      "-p", ...(model ? ["--model", model] : []), "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)", ...(web ? ["WebSearch", "WebFetch"] : []),
+    cost: claudeCost,
+    // 상한은 부를 때마다 처음부터 세고, 서브에이전트가 쓴 것도 든다.
+    args: (session, resume, dirs, model, web, left) => [
+      "-p", ...(model ? ["--model", model] : []), ...(left === undefined ? [] : ["--max-budget-usd", left.toFixed(2)]), "--add-dir", ...dirs, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash(msh *)", ...(web ? ["WebSearch", "WebFetch"] : []),
       resume ? "--resume" : "--session-id", session,
     ],
     read(event) {
       // 서브에이전트가 한 일은 태스크를 눌렀을 때 보인다 (records.ts).
       if (event.parent_tool_use_id) return [];
       if (event.type === "system" && event.subtype === "init") return [{ kind: "session", id: event.session_id }];
-      if (event.type === "result") return [{ kind: "ended", ok: !event.is_error, text: event.result ?? event.errors?.join("\n") }];
+      if (event.type === "result") {
+        const cost: Entry[] = typeof event.total_cost_usd === "number" ? [{ kind: "cost", session: event.session_id, usd: event.total_cost_usd }] : [];
+        // 닿았다는 말은 앱이 사용자의 말로 한다.
+        if (event.subtype === "error_max_budget_usd") return [...cost, { kind: "ended", ok: false, capped: true }];
+        return [...cost, { kind: "ended", ok: !event.is_error, text: event.result ?? event.errors?.join("\n") }];
+      }
       if (event.type !== "assistant") return [];
       return (event.message?.content ?? []).flatMap((part: Record<string, any>): Entry[] => {
         if (part.type === "text" && part.text.trim()) return [{ kind: "said", text: part.text }];

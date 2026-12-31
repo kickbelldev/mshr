@@ -141,7 +141,7 @@ export { pollWait, runOutcome, touchedSince } from "./wait.js";
 export { addQuestion, questionState, applyEdits, previewEdits, editTeam, updateBudget, type ReleasedClaim } from "./graph-edits.js";
 export { workerStatus } from "./worker-file.js";
 export { CLIENT_TIERS, MODEL_TIERS, modelChoice, runnerModelEnv, type ModelChoice, type ModelTier } from "./model.js";
-export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientMoreHint, clientWaitHint, clientWorking, parseSubagent, pickSubagent, startedFor, stopEarlierWorker, stopReleasedWork, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
+export { claimForClient, claimOneForClient, clientFinishHint, clientGuide, clientMoreHint, clientWaitHint, clientWorking, parseSubagent, pickSubagent, startedFor, stopEarlierWorker, stoppedByUser, stopReleasedWork, subagentTitle, type SubagentChoice, type SubagentMap, type ClaimedClientTask, type DispatchedClientTask, STEP_AGENT_INSTRUCTIONS, type ClaimForClientOptions, type ClientConnector, type ClientTask, type DispatchContext, type PluginFolder } from "./client.js";
 export { resumeGraph, type ResumeReport } from "./resume.js";
 export { diagnoseGraph, type DoctorReport } from "./doctor.js";
 export { MARKETPLACE_NAME, PLUGIN_ID, PLUGIN_NAME, PLUGIN_REPO, rowsOf, type AppCli, type InstalledPlugin, type PluginSetup } from "./plugin-setup.js";

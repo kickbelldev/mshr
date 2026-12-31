@@ -49,6 +49,7 @@ enum Choosing {
     Folders,
     Agent,
     Skills,
+    Limit,
 }
 
 pub struct Composer {
@@ -73,6 +74,8 @@ pub struct Composer {
     review: Option<bool>,
     /// 웹에서 찾아보아도 된다. 손대지 않았으면 폴더 없이 하는 일에만 허락한다.
     web: Option<bool>,
+    /// 비용이 이만큼(달러) 들면 멈춘다. 비용을 알려 주는 에이전트에게만 정한다.
+    limit: Option<u32>,
     sending: bool,
     error: Option<SharedString>,
 }
@@ -90,8 +93,8 @@ impl Composer {
         if let Some(unsent) = kept.drafts.get(&key) {
             input.update(cx, |input, cx| input.set_text(&unsent.text, window, cx));
         }
-        let Kept { project, agent, models, teaching, .. } = kept.clone();
-        Self { key, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, sending: false, error: None }
+        let Kept { project, agent, models, teaching, limit, .. } = kept.clone();
+        Self { key, input, project, without: HashSet::new(), agent, models, choosing: None, skills: None, teaching, apart: None, review: None, web: None, limit, sending: false, error: None }
     }
 
     pub fn input(&self) -> &Entity<Input> {
@@ -100,7 +103,7 @@ impl Composer {
 
     /// 껐다 켜도 남길, 고른 것. 폴더와 스킬은 일마다 다르게 고르는 것이라 남기지 않는다.
     pub fn kept(&self) -> Kept {
-        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), teaching: self.teaching, ..Kept::default() }
+        Kept { project: self.project.clone(), agent: self.agent.clone(), models: self.models.clone(), teaching: self.teaching, limit: self.limit, ..Kept::default() }
     }
 }
 
@@ -123,6 +126,7 @@ impl Desk {
             project: Some(if schedule.project.is_empty() { LOOSE } else { schedule.project.clone() }),
             agent: Some(schedule.agent.clone()),
             models: schedule.model.iter().map(|model| (schedule.agent.clone(), model.clone())).collect(),
+            limit: schedule.limit,
             drafts: BTreeMap::from([(BOOKING, Unsent { text: schedule.text.to_string(), files: files.clone() })]),
             ..Kept::default()
         };
@@ -261,6 +265,16 @@ impl Desk {
         self.works.agents.iter().find(|agent| agent.name == name)?.models.iter().find(|model| model.id == *id)
     }
 
+    /// 고른 에이전트에게 정할 수 있는 비용 상한. 비용을 알려 주지 않는 에이전트면 비어 있다.
+    fn limits(&self) -> &[u32] {
+        let name = self.agent();
+        self.works.agents.iter().find(|agent| Some(&agent.name) == name.as_ref()).map_or(&[], |agent| &agent.limits)
+    }
+
+    fn limit(&self) -> Option<u32> {
+        self.talk.composer.limit.filter(|_| !self.limits().is_empty())
+    }
+
     fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.talk.composer.input.read(cx).text().trim().to_string();
         if text.is_empty() || self.talk.composer.sending || self.lost_files(&self.talk.composer.key.clone(), cx) {
@@ -294,10 +308,11 @@ impl Desk {
         self.talk.composer.error = None;
         let (model, files) = (self.model().map(|model| model.id.clone()), self.unsent_files(&self.talk.composer.key).to_vec());
         let (apart, review, web) = (self.apart() && !teaching, self.review() && !teaching, self.web());
+        let limit = self.limit();
         let skills = if teaching { vec![] } else { self.chosen_skills() };
         match when {
-            Some(when) => self.send(schedules::wire::Command::Book { id: self.schedules.editing().cloned(), when, project, folders, agent, model, text, files, apart, review, skills, web }),
-            None => self.send(Command::Start { project, folders, agent, model, text, files, apart, review, skills, web, makes: teaching.then_some("skill") }),
+            Some(when) => self.send(schedules::wire::Command::Book { id: self.schedules.editing().cloned(), when, project, folders, agent, model, text, files, apart, review, skills, web, limit }),
+            None => self.send(Command::Start { project, folders, agent, model, text, files, apart, review, skills, web, limit, makes: teaching.then_some("skill") }),
         }
         cx.notify();
     }
@@ -518,6 +533,7 @@ impl Desk {
                 }))
                 .child(option("web", self.web(), say!("Let it look things up on the web"), |this| this.talk.composer.web = Some(!this.web())))
             })
+            .children((!self.limits().is_empty()).then(|| self.limit_chip(open(Choosing::Limit), theme, cx)))
             .child(div().flex_1())
             .children(folders);
         div().id("composer").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().items_center().px(px(32.)).child(
@@ -553,6 +569,34 @@ impl Desk {
                     },
                 ))),
         )
+    }
+
+    /// 얼마가 들면 멈출지 고르는 단추. 정하지 않은 것이 기본이라 눈에 띄지 않게 둔다.
+    fn limit_chip(&self, open: bool, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let label: SharedString = self.limit().map_or(say!("No cost limit").into(), |limit| say!("Stop at {limit}", limit = format!("${limit}")).into());
+        let pick = |limit: Option<u32>, text: SharedString, cx: &mut Context<Self>| {
+            choice(SharedString::from(format!("limit/{}", limit.unwrap_or_default())), self.limit() == limit, text, theme).on_click(cx.listener(move |this, _, _, cx| {
+                this.talk.composer.limit = limit;
+                this.talk.composer.choosing = None;
+                cx.notify();
+            }))
+        };
+        div()
+            .relative()
+            .child(
+                chip("limit", theme)
+                    .h(px(28.))
+                    .mx(px(-5.))
+                    .child(label)
+                    .child(icon(CHEVRON, 14., 2., theme.faint))
+                    .when(!open, |this| this.on_click(cx.listener(|this, _, _, cx| this.unfold_menu(Choosing::Limit, cx)))),
+            )
+            .when(open, |this| {
+                let first = pick(None, say!("No cost limit").into(), cx);
+                let rows: Vec<_> = self.limits().iter().map(|limit| pick(Some(*limit), format!("${limit}").into(), cx)).collect();
+                let about = div().px(px(10.)).pt(px(5.)).pb(px(6.)).text_size(px(12.)).line_height(px(17.)).whitespace_normal().text_color(theme.muted).child(say!("The agent stops when it has used this much, and you decide whether it goes on. Counted at API prices, also on a subscription."));
+                this.child(deferred(menu("limit-menu", theme).absolute().bottom(px(32.)).left(px(-5.)).w(px(270.)).on_mouse_down_out(Self::closing(cx)).child(about).child(first).children(rows)))
+            })
     }
 
     /// 목록 밖을 누르면 접는다.

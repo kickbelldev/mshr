@@ -1,6 +1,6 @@
 //! 아래쪽 칸: 리드가 마지막으로 한 말과 리드에게 할 말. 카드에 자리가 없는 물음도 여기서 답한다.
 
-use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Div, Entity, Focusable as _, FontWeight, SharedString, Stateful, Window, deferred, div, prelude::*, px};
 
 use crate::{
     app::Desk,
@@ -11,7 +11,7 @@ use crate::{
     },
     lib::{
         input::{Input, Submitted},
-        parts::{CHECK, CHEVRON, CLOSE, FOLD_UP, UP, Hint, blocks, button, floating, icon, line, logo, mark, plain, primary, state},
+        parts::{CHECK, CHEVRON, CLOSE, FOLD_UP, UP, Hint, blocks, button, choice, floating, icon, line, logo, mark, menu, plain, primary, state},
         pick,
         theme::Theme,
         wire::Tone,
@@ -230,14 +230,41 @@ impl Desk {
             LeadAction::Begin => (say!("Start as planned"), Command::Begin),
             LeadAction::Resume => (say!("Continue"), Command::Resume),
             LeadAction::Mend => {
-                let again = button("again-all", theme).child(say!("Run again")).on_click(self.ask_lead(&request.broken, false, cx));
-                let fix = primary("lead", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_lead(&request.broken, true, cx));
-                return Some(div().flex().flex_none().gap(px(8.)).child(again).child(fix).into_any_element());
+                let again = if request.fix { button("again-all", theme) } else { primary("again-all", true, theme) }.child(say!("Run again")).on_click(self.run_again(&request.broken, cx));
+                let fix = request.fix.then(|| primary("lead", true, theme).child(say!("Ask the lead to fix it")).on_click(self.ask_to_fix(&request.broken, cx)));
+                return Some(div().flex().flex_none().gap(px(8.)).child(again).children(fix).into_any_element());
             }
+            LeadAction::Raise => return Some(self.raise(&request.raises, theme, cx).into_any_element()),
             // 멈추기는 화면 위쪽에 있다.
             LeadAction::Stop => return None,
         };
         Some(primary("lead", true, theme).child(label).on_click(cx.listener(move |this, _, _, _| this.send(command.clone()))).into_any_element())
+    }
+
+    /// 비용 상한에 닿은 일을 이어서 하려면 얼마까지 더 쓸지 고른다.
+    fn raise(&self, limits: &[u32], theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let open = primary("lead", true, theme).child(say!("Raise the limit")).when(!self.talk.raising, |this| {
+            this.on_click(cx.listener(|this, _, _, cx| {
+                this.talk.raising = true;
+                cx.notify();
+            }))
+        });
+        let row = |limit: Option<u32>, text: SharedString, cx: &mut Context<Self>| {
+            choice(SharedString::from(format!("raise/{}", limit.unwrap_or_default())), false, text, theme).on_click(cx.listener(move |this, _, _, cx| {
+                this.talk.raising = false;
+                this.send(Command::Raise { limit });
+                cx.notify();
+            }))
+        };
+        let rows: Vec<_> = limits.iter().map(|limit| (Some(*limit), say!("Continue, up to {limit}", limit = format!("${limit}")).into())).chain([(None, say!("Continue without a limit").into())]).collect();
+        let rows: Vec<_> = rows.into_iter().map(|(limit, text)| row(limit, text, cx)).collect();
+        div().relative().flex_none().child(open).when(self.talk.raising, |this| {
+            let close = cx.listener(|this, _, _, cx| {
+                this.talk.raising = false;
+                cx.notify();
+            });
+            this.child(deferred(menu("raise-menu", theme).absolute().bottom(px(36.)).right(px(0.)).on_mouse_down_out(close).children(rows)))
+        })
     }
 
     /// about: 고른 태스크. 떼지 않으면 그 태스크에 대한 말로 보낸다.

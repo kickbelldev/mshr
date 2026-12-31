@@ -9,7 +9,7 @@ import { titleOf } from "../../entities/work/title.js";
 import { say } from "../../lib/words.js";
 
 /** 맡길 때 함께 정하는 것 (Schedule의 how). */
-export interface How { agent: AgentName; model?: string; apart: boolean; review: boolean; web: boolean; skills: string[] }
+export interface How { agent: AgentName; model?: string; apart: boolean; review: boolean; web: boolean; skills: string[]; limit?: number }
 
 /** 알림의 이름 앞에 붙여 작업의 열쇠와 가린다 (src/features/schedules/mod.rs의 NOTICE). */
 const NOTICE = "schedule/";

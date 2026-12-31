@@ -39,7 +39,7 @@ type News = (typeof NEWS)[number];
 function unreadNews(state: GraphState, events: TimedEvent[], start: number): { reason: News; index: number }[] {
   const first = (currentPlan(events)?.index ?? -1) + 1;
   start = Math.max(start, first);
-  // optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다. 자동 재시도 중인 노드도 알리지 않는다.
+  // 사용자가 멈춘 작업의 서브에이전트는 리드가 끝내야 하므로 optional이어도 알린다. 그 밖의 optional 노드의 실패는 아래를 막지 않으므로 깨우지 않고, 끝남 판정에서도 끝난 것으로 본다. 자동 재시도 중인 노드도 알리지 않는다.
   const required = (id: string) => isRequiredFailure(state.graph, state.nodes, id);
   const repeat = (i: number): boolean => {
     const e = events[i]!;
@@ -54,7 +54,7 @@ function unreadNews(state: GraphState, events: TimedEvent[], start: number): { r
   for (let index = start; index < events.length; index++) {
     const e = events[index]!;
     if (e.type === "finish" && e.status === "failed" && required(e.id) && !repeat(index)) news.push({ reason: "failed", index });
-    else if (e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && required(id))) news.push({ reason: "failed", index });
+    else if (e.type === "stop" && e.ids?.some((id) => state.nodes.get(id)?.stopped && (required(id) || state.strayWorkers.has(id)))) news.push({ reason: "failed", index });
     else if (e.type === "budget") news.push({ reason: "budget", index });
     // 새 물음은 한 번만 깨운다: 사용자가 답할 때까지 다른 노드는 계속 돈다. 달리 진행할 것이 없으면 waitReason이 다시 알린다.
     else if (e.type === "ready" && e.ask !== undefined && isAsking(state, e.id)) news.push({ reason: "approval", index });

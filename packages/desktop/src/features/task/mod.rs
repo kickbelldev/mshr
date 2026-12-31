@@ -21,6 +21,11 @@ impl State {
         self.sight.apart
     }
 
+    /// 시킨 것이 되지 않았으니 다시 시킬 수 있다.
+    pub fn failed(&mut self) {
+        self.sight.failed();
+    }
+
     pub fn set_apart(&mut self) {
         self.sight.apart = true;
     }

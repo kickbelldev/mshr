@@ -239,7 +239,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 남긴 worktree | 경로 (+주인) | `core/worktree.ts` (`retireWorktree`, `retryKeptWorktrees`) | 보존 실패 때 `retireWorktree` | `keptWorktrees`, `msh worktrees` | | `msh worktrees clean` | 멤버, 헤드리스 실행 |
 | 헤드리스 실행 시도 | 시도 id (`runs/<노드>/<시도>`) | `core/engine.ts` (시작), `core/exec.ts` (실행·결과 기록) | start 승인 뒤 worktree | 노드의 running·key | 결과 기록(한 잠금) | `retireWorktree` | 워커 |
 | 노드 프로세스 | 기록 id (`processes/<id>.json`: 노드, key, pid, 시작 시각) | `core/run-process.ts` | `startProcess` (명령이 시작하기 전) | `isCurrentRun`(`core/node-state.ts`)이 아닌 것 | | `endGroup`(돌리던 워커), `endStrayProcesses`(다음 워커, `msh stop`) | `exec.ts`, `worker.ts`, `stop.ts` |
-| 멈춤 | 그래프의 `stop` 이벤트 | `core/stop.ts` | `stopRun`, `pauseRun`(워커가 받은 종료 신호) | `GraphState.stopped` | | reset, plan | CLI (`msh stop`), 워커, `wait.ts` |
+| 멈춤 | 그래프의 `stop` 이벤트 | `core/stop.ts` | `stopRun`, `pauseRun`(워커가 받은 종료 신호) | `GraphState.stopped`, 노드 하나는 `NodeState.stopped`(사용자가 앱에서 멈췄으면 `stoppedBy`) | | reset, plan. `stoppedBy`는 그 노드의 rerun이나 수정만 | CLI (`msh stop`), 워커, `wait.ts`, 데스크톱 앱 |
 | 반영 계획 | 배정 token + 커밋 | `core/worktree.ts` | `planApply` | stage 이벤트의 plan | `installPlan` | `dropPlan` (applied 뒤) | `agent.ts`, `exec.ts` |
 | 팀 | 팀 이름 | `core/session.ts` (세션이 걸린 변경), `core/graph-edits.ts` (`editTeam`), `core/patch.ts` (그래프) | `msh team add` (`applyEdits` / `patchGraph`) | 그래프 | `mergeTeams` (검사·수정·세션 이동 한 잠금) | `removeTeam` (살아 있는 세션 검사와 한 잠금) | CLI |
 | 안내 명령 | 그래프 이름 (+프로젝트) | `core/commands.ts` (`mshCommand`, 마무리 명령 `finishCommands`) | | | | | 모든 출력·오류·멤버 알림, 서브에이전트 프롬프트 |
@@ -272,9 +272,9 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 설정 (다음 일에도 이어지는 기본값) | 층(폴더) + 설정 이름 | `settings/settings.ts` (`ITEMS`: 무엇이 있고 처음 값이 무엇인지). 어느 폴더가 전역이고 어느 폴더가 프로젝트의 것인지는 `packages/desktop/bridge/features/settings/settings.ts` | `choose` | `settingsOf`(뒤의 층이 이긴다), 그 층에서 고른 것만 `chosenIn` | `choose` | `choose(…, null)`, 프로젝트를 지울 때 `dropChoices` | 데스크톱 앱 |
 | 컨텍스트 (프로젝트의 모든 작업이 함께 쓰는 폴더. 기억할 것도 그 안의 노트다) | 프로젝트 + 폴더 안의 경로. 노트는 `[[이름]]`으로 부른다 | 파일은 `project/context.ts`, 링크는 `project/links.ts` | `openContext`(프로젝트를 저장할 때), 파일은 누구나 그대로 쓴다 | `filesIn`, `searchContext`, 이어진 곳은 그때마다 읽어서 `backlinksOf`, 그래프로 `projectHere` | `writeText`(그새 바뀌었으면 쓰지 않는다), `renameFile`(링크까지) | `removeFile`. 프로젝트를 지워도 쓴 것이 있으면 남는다 | 에이전트에게 알리는 것은 코어가 `upper.shared`로 묻는다(`engine.ts`, `client.ts`), `msh context`, 데스크톱 앱 |
 | 코드보다 앞서간 노트 (컨텍스트에는 적었지만 그 코드는 아직 사용자의 폴더에 없는 것) | 프로젝트 + 작업 id + 컨텍스트 안의 경로 | `project/unapplied.ts`, 코드가 들어갔는지는 `project/work-trees.ts`의 `isApplied` | `noteChanges` | `unappliedIn`, 에이전트에게 하는 말은 `unappliedBrief` | `noteApplied` | `tidyUnapplied`. 작업을 지워도 노트를 고칠 때까지 남는다 | 에이전트에게 알리는 말(`project/brief.ts`), 데스크톱 앱(언제 맞춰 적는지는 `bridge/entities/context/unapplied.ts`) |
-| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf`, 지도의 자리 `placeOfWork`, 폴더 없이 맡긴 일인지 `isLoose` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
+| 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf`, 지도의 자리 `placeOfWork`, 폴더 없이 맡긴 일인지 `isLoose` | `amendWork`(다른 프로젝트로, 이름, 보관, 비용 상한) | | `Store`(기록의 자리), 데스크톱 앱 |
 | 앱의 백본 (창이 없어도 도는 프로그램) | 상태 폴더. `desktop/backbone.json`의 PID와 시작한 때 | `bridge/main.ts`, 자리와 소켓은 `bridge/lib/gate.ts` | 창이나, 기다리는 예약이 있으면 로그인할 때 macOS가 띄우고(`src/bridge.rs`, `bridge/lib/at-login.ts`) `claim` | 소켓에 `hello` | | 할 일이 없거나 다른 판의 창이 오면 `leave` | 데스크톱 앱의 창 |
-| 작업의 리드 | 작업 id | `bridge/entities/lead/leads.ts` (`Leads`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop`(리드를 끝낸 뒤 그 그래프를 `stopRun`으로 멈춤) | 데스크톱 앱 |
+| 작업의 리드 | 작업 id | `bridge/entities/lead/leads.ts` (`Leads`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop`(리드를 끝낸 뒤 그 그래프를 `stopRun`으로 멈춤), 태스크 하나는 `stopTask`와 `rerun` | 데스크톱 앱 |
 | 앱에서 본 작업의 상태와 이름 (지도와 리드의 기록을 합쳐 판단한 것. 따로 적어 두지 않는다) | 화면의 열쇠 `keyOf`(폴더 + 그래프 + 지난 계획) | `bridge/entities/work/`: `state.ts`, `title.ts`, `place.ts` | | `stateOf`, `isOver`, `haltOf`, `brokenIn`, `whereIs`, `nameOf`, `workOf`·`leadOf`·`runOf`·`homeOf` | | | 앱의 목록, 지도, 알림, 바로 반영, 내보내기 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.
@@ -568,7 +568,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
   projects/<id>/settings.json  이 프로젝트에서 따로 고른 설정
   projects/<id>/project.json   이름, 등록한 폴더와 폴더마다의 준비 명령, 만든 시각
   projects/<id>/.agents/skills, skills.json   프로젝트의 스킬
-  works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree
+  works/<id>/work.json         속한 프로젝트, 사용자가 지은 이름, 보관 표시, 일하는 폴더, 맡긴 말과 시각, worktree, 비용 상한
   works/<id>/trees/<저장소>/    이 작업이 고치는 worktree
   works/<id>/files/            요청이나 말에 붙인 그림과 파일
   works/<id>/lead.json(l)      리드 에이전트와 그 기록
@@ -601,7 +601,7 @@ DB 없이 파일만 쓴다. 워커가 죽어도 `events.jsonl`로 상태를 복�
 - `worker-owner.ts`는 호스트·PID·OS 시작 시각으로 살아 있는 워커를 확인한다. 소유권을 얻을 때마다 별도 UUID를 발급하고, 같은 잠금 안에서 죽은 워커의 실행을 다시 대기열에 넣는다. Linux는 부팅 ID와 프로세스 시작 틱, macOS는 `ps`의 초 단위 시작 시각, Windows는 PowerShell에서 조회한 UTC 시작 틱을 쓴다. macOS sandbox(Codex, Antigravity) 안에서는 `ps`를 띄울 수 없어 `started` 대신 기록한 시각 `at`을 적는다. `ps`를 쓸 수 있는 쪽은 `at` 뒤에 시작한 프로세스를 재사용된 PID로 보고, 쓸 수 없는 쪽은 살아 있는 PID를 보호한다. 구버전은 `started`가 없는 기록을 손상으로 보고 워커를 새로 띄우지 않는다. 숫자만 남긴 구버전 파일은 살아 있는 PID를 보호한다. 구버전은 새 소유권 JSON을 읽지 못한다. 같은 그래프의 워커를 모두 종료한 뒤 CLI와 플러그인을 함께 갱신한다.
 - `worker-file.ts`는 소유권 파일과 OS 조회를 연결한다. 시작 시각은 잠금 밖에서 조회하고 잠금 안에서 파일의 소유자가 그대로인지 확인한다. 호스트 이름이 다르면 조회와 대기는 계속하되 워커를 새로 띄우지 않는다. 다른 호스트의 실행이 끝났는지 확인한 뒤 `msh unlock`으로 기록을 회수한다. 같은 PID와 시작 시각의 로컬 프로세스가 살아 있거나, 살아 있는 PID의 시작 시각을 확인할 수 없으면 회수를 거절한다.
 - 다른 호스트 또는 손상된 워커 기록을 만나면 `wait`와 후속 워커 시작 경로는 표준 오류에 복구 안내를 한 번 표시한다. 복구 명령에는 프로젝트 절대 경로와 그래프 이름을 명시한다. JSON에는 `workerWarnings`를 추가한다. 이미 기록한 완료·실패와 기존 대기 종료 사유는 유지한다.
-- 실행을 멈추는 판단은 기록에서만 나온다. `stop` 이벤트는 돌던 노드를 대기로 돌리고 그래프를 멈춘다(`stopped`). 판이 오르므로 고르던 워커도 시작하지 못하고, 늦게 뜬 워커는 `acquireWorker`가 거절한다. 멈춘 뒤의 편집과 완료는 다음 `msh run`(reset)까지 워커를 돌리지 않는다. `stop { ids }`는 그 실행만 실패로 끝내고 재시도하거나 돌려보내지 않는다. 배정(claimed)은 msh가 띄운 프로세스가 아니므로 건드리지 않는다.
+- 실행을 멈추는 판단은 기록에서만 나온다. `stop` 이벤트는 돌던 노드를 대기로 돌리고 그래프를 멈춘다(`stopped`). 판이 오르므로 고르던 워커도 시작하지 못하고, 늦게 뜬 워커는 `acquireWorker`가 거절한다. 멈춘 뒤의 편집과 완료는 다음 `msh run`(reset)까지 워커를 돌리지 않는다. `stop { ids }`는 그 실행만 실패로 끝내고 재시도하거나 돌려보내지 않는다. 배정(claimed)은 msh가 띄운 프로세스가 아니므로 건드리지 않는다. 사용자가 앱에서 태스크 하나를 멈추면 `stop { ids, by: "user" }`를 남긴다. 이때는 서브에이전트의 배정도 끝내고, `msh wait`와 `msh status`가 리드에게 그 서브에이전트를 멈추고 다시 돌리지 말라고 알린다(`stoppedByUser`). 이렇게 멈춘 노드는 `msh run`이나 앞 노드의 수정으로는 다시 돌지 않는다: 리드는 이어 가려고 `msh run`을 자주 부르기 때문이다. 멤버가 쥔 노드는 멈추지 않는다. CLI에는 `by`를 남기는 길을 두지 않는다. 에이전트가 사용자인 척할 수 있어서다.
 - 프로세스를 끝내는 규칙은 하나다: 기록된 상태가 그 실행을 더는 가리키지 않으면(`isCurrentRun`이 거짓) 끝낸다. `msh stop`, 돌던 노드의 삭제, 죽은 워커의 뒷정리가 모두 이 규칙을 쓴다. 살아 있는 워커가 자기 자식을 끝내고, 워커가 없거나 5초 안에 응답하지 않으면 `msh stop`이 직접 끝낸다. 새 워커는 노드를 시작하기 전에 남은 프로세스를 끝낸다. `startProcess`가 띄운 셸은 워커가 프로세스를 기록하고 알릴 때까지 명령을 시작하지 않고, 그 전에 워커가 죽으면 그대로 끝난다. 그래서 기록 없이 도는 명령이 남아 같은 명령이 두 번 도는 일이 없다. PID가 재사용됐을 수 있으므로 시작 시각이 기록과 맞을 때만 신호를 보낸다. 대표 프로세스가 끝나고 자식만 남은 그룹은 마지막 부팅 이후의 기록일 때만 끝낸다. 둘 다 조회할 수 없는 macOS sandbox 안에서는 신호를 보내지 않고, `msh stop`이 끝내지 못한 프로세스로 알린다.
 - 워커가 SIGINT, SIGTERM, SIGHUP을 받으면 `stop`을 기록하고 자식을 끝낸 뒤 128+신호 번호로 끝난다. 두 번째 신호는 바로 끝낸다.
 - 보장하지 않는 것: 스스로 새 세션을 만들어 그룹을 벗어난 자식, 정상으로 끝난 명령이 일부러 남긴 백그라운드 프로세스. Windows에서는 프로세스를 기록하지 않아 살아 있는 워커의 직접 자식만 끝낸다. macOS sandbox 안의 새 워커는 죽은 워커가 남긴 명령을 확인할 수 없어 끝내지 못하고 노드를 다시 시작한다.

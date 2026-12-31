@@ -36,7 +36,8 @@ export function resumeGraph(store: Store) {
     next.push({ reason, command: mshCommand(args, store.graph ?? "main", store.root), mutates });
   if (state.failedReshapes.size) suggest("graph edit failed", "status");
   for (const n of outstanding) {
-    if (n.phase === "failed" && !n.optional) suggest("inspect failure", `show ${n.id}`);
+    if (n.phase === "failed" && state.nodes.get(n.id)?.stoppedBy) suggest(`${n.id} was stopped by the user, so leave it unless they ask`, `show ${n.id}`);
+    else if (n.phase === "failed" && !n.optional) suggest("inspect failure", `show ${n.id}`);
   }
   if (reached && outcome !== "done") suggest("check headless agent budget", "budget");
   if (outstanding.some(n => n.phase === "member")) suggest("reconcile member availability", "org", true);

@@ -47,6 +47,8 @@ export interface Work {
   at: number;
   /** 예약이 맡긴 일이면 그 예약의 id. 예약은 그새 지워졌을 수 있다. */
   schedule?: string;
+  /** 사용자가 정한 비용 상한 (달러). 리드와 그 서브에이전트가 쓴 것을 앱이 센다. */
+  limit?: number;
   /** 지도가 이 폴더가 아니라 저장소의 .mshr/에 있으면 그 자리 (터미널에서 만든 지도를 프로젝트로 옮긴 것). name ""는 기본 그래프. */
   graph?: { root: string; name: string };
 }
@@ -96,7 +98,7 @@ export const placeOfWork = (work: Work): { cwd: string; graph: string } => (work
 export function readWork(id: string): Work | undefined {
   if (!ID.test(id)) return undefined;
   try {
-    const { project, title, archived, folders, trees, text, at, schedule, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
+    const { project, title, archived, folders, trees, text, at, schedule, limit, graph } = JSON.parse(readFileSync(join(home(), id, "work.json"), "utf8")) as Partial<Work>;
     if (typeof text !== "string" || typeof at !== "number" || !Array.isArray(folders) || !folders.length || !folders.every((f) => typeof f === "string")) return undefined;
     return {
       id, folders, text, at,
@@ -105,6 +107,7 @@ export function readWork(id: string): Work | undefined {
       ...(archived === true ? { archived } : {}),
       ...(Array.isArray(trees) && trees.every((tree) => [tree?.repo, tree?.path, tree?.synced].every((v) => typeof v === "string")) ? { trees } : {}),
       ...(typeof schedule === "string" ? { schedule } : {}),
+      ...(typeof limit === "number" && limit > 0 ? { limit } : {}),
       ...(typeof graph?.root === "string" && typeof graph.name === "string" ? { graph: { root: graph.root, name: graph.name } } : {}),
     };
   } catch {
@@ -131,8 +134,8 @@ export function saveWork(work: Work): Work {
   return work;
 }
 
-/** 사용자가 정하는 것만 바꾼다: 프로젝트(undefined면 어디에도 속하지 않게), 이름, 보관. 기록은 그 자리에 있고, 도는 일은 그대로 돈다. */
-export function amendWork(id: string, change: Partial<Pick<Work, "project" | "title" | "archived">>): Work | undefined {
+/** 사용자가 정하는 것만 바꾼다: 프로젝트(undefined면 어디에도 속하지 않게), 이름, 보관, 비용 상한(undefined면 없앤다). 기록은 그 자리에 있고, 도는 일은 그대로 돈다. */
+export function amendWork(id: string, change: Partial<Pick<Work, "project" | "title" | "archived" | "limit">>): Work | undefined {
   const work = readWork(id);
   return work && saveWork({ ...work, ...change });
 }

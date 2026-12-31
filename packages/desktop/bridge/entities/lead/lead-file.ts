@@ -19,6 +19,8 @@ export interface LeadFile {
   later?: string[];
   /** 사용자가 멈췄다. 다시 시킬 때까지 적어 둔 말도 보내지 않는다. */
   halted?: true;
+  /** 앱이 리드에게 전하려던 말(지도에서 한 답, 다시 돌리기). 리드가 도는 중이거나 비용 상한에 닿아 있어 아직 전하지 못했다. */
+  held?: string;
   /** 사용자가 계획을 먼저 보기로 했고, 아직 시작하라고 하지 않았다. */
   review?: boolean;
   /** 앱 밖에서 하던 일을 이어받았다. taken: 사용자가 먼저 하던 에이전트의 몫까지 가져오라고 했다. */
@@ -50,8 +52,8 @@ export function readLead(id: string, work = readWork(id)): Record_ | undefined {
 }
 
 /** 리드의 것만 적는다. 작업이 어느 프로젝트의 것인지는 그새 바뀌었을 수 있다. */
-export function saveLead({ id, agent, model, session, process, later, halted, review, joined, base, end, context, skills, web, makes }: Record_): void {
-  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, halted, review, joined, skills, web, makes, context, base, end } satisfies LeadFile, null, 1) + "\n");
+export function saveLead({ id, agent, model, session, process, later, halted, held, review, joined, base, end, context, skills, web, makes }: Record_): void {
+  replaceFile(fileOf(id), JSON.stringify({ agent, model, session, process, later, halted, held, review, joined, skills, web, makes, context, base, end } satisfies LeadFile, null, 1) + "\n");
 }
 
 /** 그 사이 작업을 다른 프로젝트로 옮겼을 수 있어 다시 읽고 적는다. */

@@ -24,11 +24,13 @@ export interface UpperLayer {
   graphsAt(root: string): string[];
   /** 그래프가 쓰는 스킬의 폴더. 폴더가 같아도 그래프에 따라 찾는 자리가 다를 수 있다. */
   skillDir(user: { root: string; graph: string | undefined }, name: string): string | undefined;
+  /** msh가 에이전트를 따로 띄우면 안 되는 그래프면 그 까닭. */
+  hostOnly(user: { root: string; graph: string | undefined }): string | undefined;
   /** 그래프의 에이전트들이 다른 일과 함께 쓰는 폴더. 내용이 바뀌어도 끝난 노드를 다시 돌리지 않는다(캐시 키에 넣지 않는다). */
   shared(user: { root: string; graph: string | undefined }): SharedFolder | undefined;
 }
 
-const none: UpperLayer = { placeOf: () => undefined, graphsAt: () => [], skillDir: () => undefined, shared: () => undefined };
+const none: UpperLayer = { placeOf: () => undefined, graphsAt: () => [], skillDir: () => undefined, hostOnly: () => undefined, shared: () => undefined };
 
 export let upper = none;
 

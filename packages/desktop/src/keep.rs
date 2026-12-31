@@ -19,6 +19,8 @@ pub struct Kept {
     /// 에이전트마다 고른 모델. 없으면 에이전트의 설정을 따른다.
     pub models: BTreeMap<SharedString, SharedString>,
     pub teaching: bool,
+    /// 마지막으로 고른 비용 상한 (달러)
+    pub limit: Option<u32>,
     /// 고친 폴더를 마지막으로 연 앱
     pub opener: Option<SharedString>,
     pub drafts: BTreeMap<SharedString, Unsent>,
@@ -119,7 +121,7 @@ mod tests {
 
     #[test]
     fn keeps_what_was_written() {
-        let kept = Kept { agent: Some("codex".into()), drafts: BTreeMap::from([(REQUEST, Unsent { text: "쓰던 글".into(), files: vec!["/a.png".into()] })]), ..Kept::default() };
+        let kept = Kept { agent: Some("codex".into()), limit: Some(5), drafts: BTreeMap::from([(REQUEST, Unsent { text: "쓰던 글".into(), files: vec!["/a.png".into()] })]), ..Kept::default() };
         let read: Kept = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
         assert_eq!(read, kept);
         // 앞 판에 없던 칸은 기본값이다.

@@ -84,6 +84,17 @@ it("stops one node without retrying it while the others keep running", async () 
   expect(pids("a")).toHaveLength(2);
 });
 
+it("remembers that the user stopped a node in the app", async () => {
+  const worker = start({ a: { run: long("a") }, b: { run: "echo b" } });
+  await until(() => pids("a").length === 2 && status().b === "succeeded");
+  await expect(stopRun(store, ["b"], "user")).rejects.toThrow("b is not running (succeeded)");
+  expect(await stopRun(store, ["a"], "user")).toEqual({ stopped: ["a"], paused: false, left: [] });
+  expect(pids("a").some(alive)).toBe(false);
+  await worker;
+  expect(deriveState(store.events()).nodes.get("a")).toMatchObject({ status: "failed", stoppedBy: "user" });
+  expect(mapSnapshot(store.events())!.map.nodes[0]).toMatchObject({ stopped: "user", summary: "stopped by the user" });
+});
+
 it("refuses to stop nodes msh is not running, and stops nothing", async () => {
   const worker = start({ a: { run: long("a") }, b: { run: "true", needs: ["a"] }, c: { agent: "review" } });
   await until(() => pids("a").length === 2 && status().c === "ready");

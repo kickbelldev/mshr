@@ -36,7 +36,7 @@ ${joined === "taken" ? `- The user says the earlier agent no longer works on thi
 ` : `- Leave a step alone if someone still holds it (claimed or running). If the graph changes in ways you did not cause, another agent is still leading it: stop and tell the user.
 `}${APP_ONLY}`;
 
-const planning = ({ id, text, folders, trees, review, skills, schedule, at }: Record_) => `The user made this request in the mshr desktop app:
+const planning = ({ id, text, folders, trees, review, skills, schedule, at, limit }: Record_) => `The user made this request in the mshr desktop app:
 
 <request>
 ${text.trim()}
@@ -45,7 +45,7 @@ ${text.trim()}
 Lead this work as an msh (mshr) task graph. Run \`msh skill\` first and follow it.
 - Always plan a graph, even for small work: the app shows the user your progress from it. Write the graph file to ${join(workDir(id), "graph.yaml")}.
 - msh already points at this request's own graph. Do not pass -g or -C.
-${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
+${isLoose({ id, folders }) ? LOOSE : ""}${folders.length > 1 ? spanning(placesOf({ folders, trees })) : ""}${trees?.length ? parted(trees.map((tree) => tree.repo)) : ""}${APP_ONLY}${schedule ? scheduled(schedule, at) : ""}${skills?.length ? withSkills(skills) : ""}${limit === undefined ? "" : LIMITED}${review ? PLAN_ONLY : ""}- When the graph is finished, end with a short report in the user's language. Name the files the user should open, if there are any.`;
 
 /** 예약한 때가 되어 앱이 맡긴 일. 되풀이하는 일이면 지난번 것을 찾아볼 수 있게 한다. */
 function scheduled(schedule: string, at: number): string {
@@ -81,6 +81,10 @@ Work out what each side meant and keep both. If a file has no markers (it is bin
 const withSkills = (skills: string[]) => `- The user chose these skills for this work: ${skills.join(", ")}. msh skills list says what each is for. Give each one, with \`skills: [name]\` on the node, to the steps it helps and to no others. The other skills on that list may be used too, where a step needs one.
 `;
 
+/** 비용 상한이 있을 때. 얼마가 남았는지는 말하지 않는다: 리드는 알 수 없고, 닿으면 앱이 사용자에게 묻는다. */
+const LIMITED = `- The user set a cost limit on this work. It counts what you and your own subagents use, so leave \`runner\` out of the graph and start no other agent program. Plan only the agent steps the work needs.
+`;
+
 /** 계획을 먼저 보기로 했을 때. */
 const PLAN_ONLY = `- The user wants to look over the plan before any work starts. Run msh plan, then end your turn: do not run msh run, claim a step or edit files. In one or two sentences, in the user's language, say how you split the work. The app starts you again when the user agrees or asks for changes.
 `;
@@ -101,3 +105,5 @@ ${PLAN_ONLY}` : ""}If this needs work, add it to this request's msh graph (msh p
 export const AGREED = "The user looked over the plan and agreed to it. Start the work now, and lead it to the end.";
 /** 멈춘 일을 이어서 하라고 했다. */
 export const GO_ON = "Continue this work from where it stopped. If it has an msh graph, check msh status first.";
+/** 사용자가 태스크를 다시 돌렸다. 그래프에는 앱이 이미 적었다. */
+export const rerunning = (ids: string[]) => `The user pressed "Run again" in the mshr desktop app for: ${ids.join(", ")}. msh has already put ${ids.length > 1 ? "these steps" : "this step"} back in the graph, so do not rerun ${ids.length > 1 ? "them" : "it"} again. Check msh status, then lead the graph to the end: hand out steps that become ready, wait for the rest (if the graph is on hold, msh run continues it), and end with a short report in the user's language on what changed.`;

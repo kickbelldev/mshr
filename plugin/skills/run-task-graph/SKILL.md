@@ -130,7 +130,7 @@ If a step that asked is on hold (its worker put it back), your answer makes it r
 | `agent node ready` | Dispatch ready nodes as above. |
 | `the user's approval is needed` | Ask the user and record the answer as above. |
 | `a worker has a message for you` | Answer the question or read the message as above. |
-| `a node failed` | Inspect `msh show <id> --log` and correct the responsible node in this graph. |
+| `a node failed` | Inspect `msh show <id> --log` and correct the responsible node in this graph. If the output says the user stopped the step in the mshr app, stop its subagent when it names one, and leave the step alone unless the user asks for it again. |
 | `still running (timeout)` | Call `msh wait` again. Set `--timeout <sec>` to fit the shell tool's limit. |
 | `a subagent has held its node for a long time` | Check that subagent in your client. If it is still working, call `msh wait` again. If it ended, complete its assignment with the original command, or put it back with its `releaseCommand`. |
 | `all nodes finished` | Check the recorded review, findings, and required checks against the user's completion criteria. |

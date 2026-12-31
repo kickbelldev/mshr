@@ -115,6 +115,7 @@ impl Desk {
             .children(doer.map(|agent| fact(logo(&agent.logo, 14.).into_any_element(), model.map_or(agent.label.clone(), |model| format!("{} {model}", agent.label).into()))))
             .children(schedule.files.iter().map(|file| fact(sign(FILE), file.name.clone())))
             .children(options.into_iter().filter(|(on, _)| *on).map(|(_, text)| div().child(text)))
+            .children(schedule.limit.map(|limit| div().child(say!("Cost limit {limit}", limit = format!("${limit}")))))
             .children((!schedule.skills.is_empty()).then(|| div().child(say!("Skills: {names}", names = schedule.skills.join(", ")))));
 
         let runs = works.runs.iter().filter(|work| work.schedule.as_ref() == Some(&schedule.id)).map(|work| self.work(work, works, false, theme, cx)).collect::<Vec<_>>();

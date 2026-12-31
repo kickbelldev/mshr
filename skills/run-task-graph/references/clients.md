@@ -76,7 +76,7 @@ Headless runners (`runner: claude` or `codex`) use the same commands while they 
 
 ### When a node is taken back from a running subagent
 
-`msh rerun`, `msh patch` and other edits, or a changed upstream result, can end an assignment while its subagent is still working. msh refuses that subagent's late `msh done`, but it cannot stop the subagent, which keeps changing files. The edit command names these nodes at once, and the next claim of the node returns `stopFirst`. Before you start the new subagent, stop the old one with your client's own control (in Claude Code, `TaskStop` with the ID the Agent call returned). If your client cannot stop it, wait for it to end. A node you put back with `releaseCommand` gets no such notice, so stop a live subagent before you release its node.
+`msh rerun`, `msh patch` and other edits, or a changed upstream result, can end an assignment while its subagent is still working. msh refuses that subagent's late `msh done`, but it cannot stop the subagent, which keeps changing files. The edit command names these nodes at once, and the next claim of the node returns `stopFirst`. Before you start the new subagent, stop the old one with your client's own control (in Claude Code, `TaskStop` with the ID the Agent call returned). If your client cannot stop it, wait for it to end. When the user stops a step in the mshr desktop app, `msh wait` returns and names the subagent to stop. A node you put back with `releaseCommand` gets no such notice, so stop a live subagent before you release its node.
 
 ## Claude Code
 

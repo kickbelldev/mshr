@@ -4,7 +4,8 @@ import { amendWork, isLoose, placeOfWork, projectsOf, workGraph, workIdOf } from
 import { oneLine } from "../../../../ui/app/format.js";
 import { providerOf } from "../../../../ui/app/providers.js";
 import type { Actions, App, Replied } from "../../app.js";
-import type { AgentName, Model } from "../../entities/agent/agents.js";
+import { AGENTS, type AgentName, type Model } from "../../entities/agent/agents.js";
+import { FIRST_LIMITS } from "../../entities/work/cost.js";
 import type { Lead } from "../../entities/lead/leads.js";
 import { keyOf, placeOf, workOf } from "../../entities/work/place.js";
 import { labeled, type Labeled } from "../../here.js";
@@ -22,7 +23,7 @@ export interface Desk<Projects, Shelf, Settings, Booked> {
   /** 예약과, 예약이 맡긴 일. 목록에서 접혀 있어도 여기에는 있다. */
   booked: Booked; runs: Entry[];
   projects: Projects; first: string | null; folders: Labeled[];
-  agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[] }[];
+  agents: { name: AgentName; label: string; logo: string; ready: boolean; models: Model[]; limits: number[] }[];
   openers: Opener[]; shelf: Shelf; settings: Settings;
 }
 export type BoardOutput<Projects, Shelf, Settings, Booked> =
@@ -108,7 +109,7 @@ export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: 
 
   async function look(): Promise<void> {
     const [agents, given] = await Promise.all([backbone.agents.list(), env, parts.look()]);
-    found = { agents: agents.map(({ name, ready, models }) => ({ name, ready, models, ...providerOf(name)! })), openers: openersIn(given) };
+    found = { agents: agents.map(({ name, ready, models }) => ({ name, ready, models, limits: AGENTS[name].cost ? FIRST_LIMITS : [], ...providerOf(name)! })), openers: openersIn(given) };
   }
   const known = () => ({ known: !!found, agents: [], openers: [], ...found, projects: parts.projects() });
 

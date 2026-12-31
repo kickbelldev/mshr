@@ -22,6 +22,8 @@ pub enum LeadAction {
     Read,
     /// 실패한 태스크를 고치거나 다시 돌린다.
     Mend,
+    /// 닿은 비용 상한을 올리고 이어서 하게 한다.
+    Raise,
 }
 
 /// 사용자와 리드가 나눈 말 하나.
@@ -52,6 +54,12 @@ pub struct Request {
     /// 실패한 태스크들. action이 Mend일 때만 있다.
     #[serde(default)]
     pub broken: Vec<SharedString>,
+    /// broken 가운데 리드가 고칠 것이 있다. 사용자가 멈춘 것뿐이면 없다.
+    #[serde(default)]
+    pub fix: bool,
+    /// 올릴 수 있는 비용 상한 (달러). action이 Raise일 때만 있다.
+    #[serde(default)]
+    pub raises: Vec<u32>,
     /// 일이 다 끝났을 때의 보고
     pub report: Option<Report>,
     /// 따로 고친 것을 사용자가 자기 폴더에 넣을 수 있다.
@@ -102,6 +110,8 @@ pub struct Agent {
     pub ready: bool,
     /// 고를 수 있는 모델. 없으면 에이전트의 설정을 따를 뿐이다.
     pub models: Vec<Model>,
+    /// 고를 수 있는 비용 상한 (달러). 비용을 알려 주지 않는 에이전트면 비어 있다.
+    pub limits: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -121,13 +131,19 @@ pub struct Started {
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Command {
     /// project와 folders가 비었으면 폴더 없이 맡긴다.
-    Start { project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, makes: Option<&'static str> },
+    Start { project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, limit: Option<u32>, makes: Option<&'static str> },
     Begin,
     Say { text: String, files: Vec<SharedString>, notes: Vec<Remark>, id: Option<SharedString> },
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.
     Join { agent: SharedString, text: String, files: Vec<SharedString>, taken: bool },
-    Mend { ids: Vec<SharedString>, fix: bool },
+    Mend { ids: Vec<SharedString> },
+    /// 끝난 태스크를 그대로 다시 돌린다.
+    Again { ids: Vec<SharedString> },
+    /// 이 태스크만 멈춘다.
+    Halt { id: SharedString },
     Resume,
+    /// limit이 없으면 상한을 없앤다.
+    Raise { limit: Option<u32> },
     Stop,
 }
 
