@@ -100,6 +100,8 @@ pub enum Output {
     Doing(HashMap<SharedString, SharedString>),
     Sheet(Arc<Sheet>),
     Page(Arc<Page>),
+    /// 누른 링크가 가리킨 결과
+    Turn(SharedString),
     Handed(Vec<Handed>),
     Folder(Papers),
     Note(Arc<Leaf>),

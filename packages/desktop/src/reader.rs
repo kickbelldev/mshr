@@ -2,7 +2,7 @@
 
 use std::{ops::Range, sync::Arc};
 
-use gpui::{Context, Div, FontWeight, MouseButton, ScrollHandle, SharedString, UniformListScrollHandle, div, prelude::*, px, uniform_list};
+use gpui::{App, ClickEvent, Context, Div, FontWeight, MouseButton, ScrollHandle, SharedString, UniformListScrollHandle, Window, div, prelude::*, px, uniform_list};
 
 use crate::{
     app::Desk,
@@ -175,7 +175,18 @@ impl Desk {
                         .when(row == 0, |this| this.bg(colors.tint(0.03, colors.panel)).text_color(colors.muted))
                         .when(row == 0 || column == 0, |this| this.font_weight(FontWeight::MEDIUM))
                         .when(on, |this| this.bg(colors.picked()).border_1().border_color(colors.work))
-                        .child(div().min_w_0().truncate().child(brief))
+                        .child(match page.links.binary_search_by_key(&(row, column), |link| (link.row, link.column)) {
+                            // 주소를 누르면 열고, 칸의 나머지를 누르면 고른다.
+                            Ok(at) => {
+                                let to = page.links[at].to.clone();
+                                let open = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                    cx.stop_propagation();
+                                    cx.open_url(&to);
+                                };
+                                div().id("link").min_w_0().truncate().underline().text_decoration_color(colors.muted).cursor_pointer().child(brief).on_click(open).into_any_element()
+                            }
+                            Err(_) => div().min_w_0().truncate().child(brief).into_any_element(),
+                        })
                         .when(cut, |this| this.tooltip(move |_, cx| Hint::view(text.clone(), cx)))
                         .on_click(move |_, _, cx| {
                             desk.update(cx, |this, cx| {

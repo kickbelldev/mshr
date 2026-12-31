@@ -9,7 +9,7 @@ import { bodyOf, physical, projectRoot, skillContents, type SkillContents } from
 import { amendSkill, checkDraft, discardDraft, editable, gather, gatherPlan, listDrafts, listProjects, managedSkills, personalHome, pickSkill, projectHome, projectPicks, removeSkill, repoHome, saveDraft, skillsIn, writeSkill, type PlaceName, type Project, type Skill, type SkillHome } from "@mshr/project";
 import { locale } from "../../../../ui/app/words.js";
 import type { AgentName } from "../../entities/agent/agents.js";
-import { blocksOf, type Block } from "../../lib/blocks.js";
+import { blocksOf, relinked, type Block } from "../../lib/blocks.js";
 import { tilde } from "../../lib/env.js";
 import { fromCore, say } from "../../lib/words.js";
 
@@ -166,7 +166,7 @@ export class Skills {
     if (!skill) throw new Error(say("This skill is no longer there."));
     const contents = skillContents(skill.dir);
     this.read.set(key, contents.digest);
-    return { key, facts: factsOf(contents), notes: notesOf(contents, skill.state === "managed"), path: skill.dir, text: shown(contents.text), home: null, about: skill.description, body: bodyOf(contents.text), page: blocksOf(bodyOf(contents.text)) };
+    return { key, facts: factsOf(contents), notes: notesOf(contents, skill.state === "managed"), path: skill.dir, text: shown(contents.text), home: null, about: skill.description, body: bodyOf(contents.text), page: relinked(blocksOf(bodyOf(contents.text)), () => ({})) };
   }
 
   /** 모으면 무엇이 어디로 가는지. 내용이 다른 것은 keep으로 남길 것을 정한다. */

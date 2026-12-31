@@ -110,17 +110,17 @@ describe("sortOut", () => {
 describe("pageOf", () => {
   it("writes what the app reads", async () => {
     const from = (await read(true))!;
-    write("report.md", "---\ntitle: x\n---\n# Tools\n\nPick **one**. ![chart](img/chart%201.png) ![web](https://example.com/a.png) ![up](../../secret.png)\n\n| Tool | Price |\n|---|---|\n| A | `$20` |\n\n---\n\n- done\n");
+    write("report.md", "---\ntitle: x\n---\n# Tools\n\nPick **one** from [the prices](prices.csv). ![chart](img/chart%201.png) ![web](https://example.com/a.png) ![up](../../secret.png)\n\n| Tool | Price |\n|---|---|\n| A | `$20` |\n\n---\n\n- done\n");
     write("img/chart 1.png", PNG);
     write("img/other.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"/>');
-    write("prices.csv", 'Tool,Price\n"A, B","says ""hi"""\n');
+    write("prices.csv", 'Tool,Price\n"A, B","says ""hi"""\nC,https://example.com/c\n');
     write("deck.pptx", "12345");
     const { changes, sources } = await compare(from);
     const pages = await Promise.all(["report.md", "prices.csv", "img/chart 1.png", "deck.pptx"].map((path) => pageOf(path, { changes, sources })));
     const files = pages[2]!.pictures!.map(({ file }) => file);
     expect(readFileSync(files[0]!).equals(PNG)).toBe(true);
     // src/features/results/wire.rs의 테스트가 이 파일을 읽는다.
-    const text = files.reduce((text, file, i) => text.replaceAll(file, `/tmp/results/${i}`), JSON.stringify(pages.map((page) => ({ page })), null, 1));
+    const text = files.reduce((text, file, i) => text.replaceAll(file, `/tmp/results/${i}`), JSON.stringify(pages.map((page) => ({ page })), null, 1)).replaceAll(top, "/work/notes");
     await expect(text + "\n").toMatchFileSnapshot("results.fixture.json");
     expect(await pageOf("none.md", { changes, sources })).toBeUndefined();
   });

@@ -1,8 +1,9 @@
 /** 고친 폴더를 여는, 이 컴퓨터에 깔린 앱들. */
 import { execFile, spawn } from "node:child_process";
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, extname, join } from "node:path";
+import { kindOf } from "./kinds.js";
 import { say } from "./words.js";
 
 export interface Opener { id: string; label: string; kind: "editor" | "terminal" | "folder" }
@@ -50,6 +51,12 @@ export async function openFile(path: string, env: NodeJS.ProcessEnv): Promise<vo
   const file = lstatSync(path, { throwIfNoEntry: false });
   if (!file?.isFile()) throw new Error(say("This file is no longer there."));
   await (mac ? opened([path]) : started("xdg-open", [path], env));
+}
+
+/** 폴더는 그 자리를, 파일은 늘 여는 앱에서 연다. 스크립트와 macOS의 .app 같은 폴더는 여는 것이 곧 실행일 수 있어, 들어 있는 폴더를 연다. */
+export function openPlace(path: string, env: NodeJS.ProcessEnv): Promise<void> {
+  if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) return openIn("folder", [extname(path) ? dirname(path) : path], env);
+  return kindOf(path, true) === "code" ? openIn("folder", [dirname(path)], env) : openFile(path, env);
 }
 
 export function openIn(id: string, folders: string[], env: NodeJS.ProcessEnv): Promise<void> {
