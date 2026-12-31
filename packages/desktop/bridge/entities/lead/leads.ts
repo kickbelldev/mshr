@@ -19,7 +19,6 @@ import type { Env } from "../../lib/env.js";
 import { isAlive, runningNow } from "../../lib/processes.js";
 import { locale, say } from "../../lib/words.js";
 import { AGENTS, type AgentName } from "../agent/agents.js";
-import { envFor } from "../agent/installed.js";
 import { closeSpan, openSpan, projectOf } from "../context/span.js";
 import { trackUnapplied } from "../context/unapplied.js";
 import { treesOf } from "../work/folders.js";
@@ -286,7 +285,7 @@ export class Leads {
   /** resume: 하던 대화를 잇는다. again: 처음 맡기는 것이 아니다. */
   private async spawn(record: Record_, prompt: string, { said, resume = false, again }: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {
     // 상태 폴더는 앱이 읽는 것과 같게 한다: Finder에서 연 앱은 셸 설정의 XDG_STATE_HOME을 모른다. 다르면 고른 스킬을 찾지 못한다.
-    const env = envFor(await this.env);
+    const env = await this.env;
     saveLead({ ...record, process: undefined });
     const path = eventsOf(record.id);
     appendFileSync(path, turnLine(said));
