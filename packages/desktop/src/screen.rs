@@ -11,7 +11,7 @@ pub enum Screen {
     /// 새 요청
     Compose,
     Settings,
-    /// 프로젝트 만들기와 고치기
+    /// 프로젝트 고치기
     Editor,
 }
 

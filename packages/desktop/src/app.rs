@@ -286,6 +286,9 @@ impl Desk {
 
     /// Esc: 위에 뜬 것부터 하나씩 닫는다.
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leave_maker(window, cx) {
+            return;
+        }
         if self.dismiss_board() || self.results.fold() || self.dismiss_handover(window, cx) {
             return cx.notify();
         }
@@ -401,6 +404,7 @@ impl Render for Desk {
             .child(self.sidebar(&works, &theme, cx))
             .child(page)
             .children(self.board_over(&theme, cx))
+            .children(self.maker_sheet(&theme, cx))
             .children(self.toss_sheet(&theme, cx))
             .children(self.toss_skill(&works, &theme, cx))
             .children(self.unbook_sheet(&works, &theme, cx))
