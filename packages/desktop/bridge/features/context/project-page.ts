@@ -1,11 +1,12 @@
 /** 프로젝트 화면: 컨텍스트 폴더의 파일들과, 고른 파일 하나, 그리고 그 파일로 이어진 곳. */
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { posix } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { addFiles, backlinksOf, badName, filesIn, finder, foldersIn, isNote, linksIn, MEMORY, nameOf, placeIn, renameFile, RULES, searchContext, textIn, writeText } from "@mshr/project";
 import { ago } from "../../../../ui/app/runs.js";
-import { blocksOf, type Run } from "../../lib/blocks.js";
+import { blocksOf, relinked, type Run } from "../../lib/blocks.js";
 import { kindOf, type Kind } from "../../lib/kinds.js";
+import { pathsOf, samePath } from "../../lib/links.js";
 import { drawn, pictureOf, type Page } from "../../lib/page.js";
 import { say } from "../../lib/words.js";
 
@@ -62,6 +63,12 @@ export async function noteOf(project: string, dir: string, path: string, work: (
   const [byName, folders] = [finder(all.map((one) => one.path)), foldersIn(dir)];
   // 폴더의 이름을 적었으면 그 폴더다.
   const find = (target: string) => byName(target) ?? folders.find((folder) => [folder, posix.basename(folder)].some((name) => name.normalize("NFC") === target.normalize("NFC")));
+  // 보통 링크도 이 폴더의 것을 가리키면 [[이름]]처럼 그리로 간다.
+  const here = (file: string) => {
+    const paths = pathsOf(file, dirname(join(dir, path)));
+    const to = [...all.map((one) => one.path), ...folders].find((one) => paths.some((at) => samePath(at, join(dir, one))));
+    return to ? { note: to } : {};
+  };
   const spot = { path, read: async (path: string) => {
     if ((all.find((one) => one.path === path)?.size ?? Infinity) > LARGE) throw new Error("too large");
     return readFile(placeIn(dir, path));
@@ -70,10 +77,11 @@ export async function noteOf(project: string, dir: string, path: string, work: (
   const page: Page = kind === "image"
     ? { path, kind, ...(picture ? { pictures: [{ ...picture, path, name: nameOf(path) }] } : { note: say("This picture could not be shown here.") }) }
     : await drawn({ path, kind }, spot, (text) => (isNote(path) ? linked(text, find) : text)).catch(() => ({ path, kind, note: say("This file could not be read.") }));
+  if (page.blocks) page.blocks = relinked(page.blocks, here);
   const text = kind === "image" || kind === "file" ? undefined : textIn(dir, path);
   return {
     project, page, kind, text: text ?? null, name: called(path), rules: path === RULES, when: ago(new Date(file.at).toISOString(), Date.now()), work: by,
-    back: backlinksOf(dir, path).map((back) => ({ ...filed(back.path), line: blocksOf(linked(back.line, find))[0]?.runs ?? [] })),
+    back: backlinksOf(dir, path).map((back) => ({ ...filed(back.path), line: relinked(blocksOf(linked(back.line, find)), () => ({}))[0]?.runs ?? [] })),
   };
 }
 

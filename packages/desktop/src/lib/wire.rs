@@ -67,6 +67,8 @@ pub struct Run {
     #[serde(default)]
     pub code: bool,
     pub link: Option<SharedString>,
+    /// 이 컴퓨터의 파일로 가는 주소. 어느 파일인지는 백본이 정한다.
+    pub file: Option<SharedString>,
     /// 컨텍스트의 이 파일로 이어진다. missing이면 아직 없는 노트의 이름이다.
     pub note: Option<SharedString>,
     #[serde(default)]
@@ -182,6 +184,13 @@ pub struct Shot {
     pub picture: Picture,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct CellLink {
+    pub row: usize,
+    pub column: usize,
+    pub to: SharedString,
+}
+
 /// 고른 결과를 그릴 것 (bridge/features/results/results.ts의 `Page`). 종류에 맞는 것 하나만 있다.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Page {
@@ -190,6 +199,9 @@ pub struct Page {
     pub blocks: Vec<Block>,
     #[serde(default)]
     pub rows: Vec<Vec<SharedString>>,
+    /// 웹 주소가 적힌 칸. 줄과 자리의 차례대로 있다.
+    #[serde(default)]
+    pub links: Vec<CellLink>,
     #[serde(default)]
     pub pictures: Vec<Shot>,
     pub bytes: Option<u64>,

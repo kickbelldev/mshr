@@ -4,8 +4,7 @@ import { listProjects, openContext, placeIn, removeFile, unappliedIn } from "@ms
 import { failure, type Actions, type App, type Replied } from "../../app.js";
 import { handedOf, leftBy, swapFile, type Handed } from "../../entities/context/span.js";
 import { nameOf } from "../../entities/work/title.js";
-import { kindOf } from "../../lib/kinds.js";
-import { openFile, openIn } from "../../lib/openers.js";
+import { openPlace } from "../../lib/openers.js";
 import { drop, folderOf, foundIn, jot, noteOf, type Folder, type Found, type Jot, type Jotted, type Note } from "./project-page.js";
 
 export type ContextOutput =
@@ -103,8 +102,7 @@ export function contextFeature({ here, env, envNow, send, sendNew, fail, forget 
       removeFile(dir, path);
       if (page?.path === path) page.path = null;
     }),
-    // 스크립트는 여는 것이 곧 실행일 수 있어, 들어 있는 폴더를 연다.
-    outside: ({ path }) => change(async (dir) => (path === null || kindOf(path, true) === "code" ? openIn("folder", [path === null ? dir : dirname(placeIn(dir, path))], await env) : openFile(placeIn(dir, path), envNow()))),
+    outside: ({ path }) => change((dir) => openPlace(path === null ? dir : placeIn(dir, path), envNow())),
     swap: ({ path }) => {
       const span = here.lead?.context;
       if (span) void env.then((given) => swapFile(span, path, given)).catch(fail).then(hand).then(read);

@@ -102,6 +102,8 @@ pub enum Command {
     Keep { to: String, all: bool },
     /// 결과 파일을 늘 여는 앱에서 연다.
     View { path: SharedString },
+    /// 글에서 누른, 파일로 가는 링크를 따라간다.
+    Follow { file: SharedString },
     /// 보고 있는 일의 결과를 이 프로젝트의 컨텍스트에 넣는다.
     Share { project: SharedString, all: bool },
 }
@@ -133,6 +135,8 @@ mod tests {
         assert_eq!((grid.rows.len(), grid.rows[1][1][0].text.as_ref(), grid.rows[1][1][0].code), (2, "$20", true));
         assert!(doc.blocks.iter().any(|block| block.picture.as_ref().is_some_and(|picture| picture.width == 3.)));
         assert_eq!(table.rows[1], ["A, B", r#"says "hi""#]);
+        assert_eq!(table.links.iter().map(|link| (link.row, link.column, link.to.as_ref())).collect::<Vec<_>>(), [(2, 1, "https://example.com/c")]);
+        assert!(doc.blocks.iter().flat_map(|block| &block.runs).any(|run| run.file.as_deref() == Some("file:///work/notes/prices.csv")));
         assert_eq!(images.pictures.iter().map(|shot| shot.picture.height).collect::<Vec<_>>(), [2., 20.]);
         assert_eq!(file.bytes, Some(5));
     }

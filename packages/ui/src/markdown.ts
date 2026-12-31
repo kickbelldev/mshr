@@ -45,13 +45,17 @@ class Written extends Tokenizer {
     return found ? { type: "del", raw: found[0], text: found[1]!, tokens: this.lexer.inlineTokens(found[1]!) } : undefined;
   }
 
-  /** 주소 바로 뒤에 붙은 한글(조사)과 문장 부호는 주소가 아니다. */
   override url(src: string): Tokens.Link | undefined {
-    let raw = /^https?:\/\/[^\s<>"'`|\u3131-\u318e\uac00-\ud7a3]+/i.exec(src)?.[0].replace(/[.,;:!?*~]+$/, "");
-    if (raw?.endsWith(")") && !raw.includes("(")) raw = raw.replace(/\)+[.,;:!?*~]*$/, "");
-    if (!raw || /^https?:\/\/$/i.test(raw)) return undefined;
-    return { type: "link", raw, text: raw, href: raw, tokens: [{ type: "text", raw, text: raw, escaped: false }] };
+    const raw = urlAt(src);
+    return raw === undefined ? undefined : { type: "link", raw, text: raw, href: raw, tokens: [{ type: "text", raw, text: raw, escaped: false }] };
   }
+}
+
+/** 글의 맨 앞에 그냥 적은 웹 주소. 바로 뒤에 붙은 한글(조사)과 문장 부호는 주소가 아니다. */
+export function urlAt(src: string): string | undefined {
+  let raw = /^https?:\/\/[^\s<>"'`|\u3131-\u318e\uac00-\ud7a3]+/i.exec(src)?.[0].replace(/[.,;:!?*~]+$/, "");
+  if (raw?.endsWith(")") && !raw.includes("(")) raw = raw.replace(/\)+[.,;:!?*~]*$/, "");
+  return !raw || /^https?:\/\/$/i.test(raw) ? undefined : raw;
 }
 
 export const parseMarkdown = (text: string): Token[] => new Lexer({ gfm: true, breaks: true, tokenizer: new Written() }).lex(text);

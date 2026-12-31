@@ -1,14 +1,18 @@
 /** 에이전트와 사용자가 쓴 글을 앱이 그릴 문단으로 옮긴다. 해석은 지도 화면과 같은 것을 쓴다 (packages/ui/src/markdown.ts). */
 import type { Token, Tokens } from "marked";
-import { childrenOf, parseMarkdown } from "../../../ui/src/markdown.js";
+import { childrenOf, isRemote, parseMarkdown, urlAt } from "../../../ui/src/markdown.js";
 
-/** note: 컨텍스트의 이 파일로 이어진다. missing: 아직 없는 노트의 이름이다. */
-export interface Run { text: string; bold?: boolean; code?: boolean; link?: string; note?: string; missing?: true }
+/** link: 웹 주소. file: 이 컴퓨터의 파일로 가는 주소를 적힌 그대로(links.ts). note: 컨텍스트의 이 파일로 이어진다. missing: 아직 없는 노트의 이름이다. */
+export interface Run { text: string; bold?: boolean; code?: boolean; link?: string; file?: string; note?: string; missing?: true }
 /** 노트의 링크가 잠시 갖는 주소 (project-page.ts의 linked). */
 const NOTE = /^mshr-note:(\??)(.*)$/;
+/** 한글이 든 주소를 그대로는 열지 못하는 곳이 있다. */
+const webAt = (href: string): Pick<Run, "link"> => (URL.canParse(href) ? { link: new URL(href).href } : {});
+/** 웹도 파일도 아닌 주소와, 같은 글 안의 자리. */
+const isElsewhere = (href: string) => !href || /^(?:#|\?|\/\/|(?!file:)[a-z][a-z\d+-]*:(?!\d))/i.test(href);
 function leadsTo(href: string): Partial<Run> {
   const [, missing, path] = NOTE.exec(href) ?? [];
-  if (path === undefined) return { link: href };
+  if (path === undefined) return isRemote(href) ? webAt(href) : isElsewhere(href) ? {} : { file: href };
   try {
     return { note: decodeURIComponent(path), ...(missing ? { missing: true } : {}) };
   } catch {
@@ -21,6 +25,31 @@ export interface Picture { file: string; width: number; height: number }
 export interface Block { kind: "text" | "heading" | "item" | "quote" | "code" | "table" | "image" | "rule"; runs: Run[]; depth?: number; mark?: string; rows?: Run[][][]; picture?: Picture }
 
 export const plain = (text: string): Block[] => [{ kind: "code", runs: [{ text }] }];
+
+/** 서식 없이 웹 주소만 누를 수 있는 글. */
+export function plainRuns(text: string): Run[] {
+  const runs: Run[] = [];
+  let done = 0;
+  for (const { index } of text.matchAll(/https?:\/\//gi)) {
+    const url = index < done ? undefined : urlAt(text.slice(index));
+    if (!url) continue;
+    if (index > done) runs.push({ text: text.slice(done, index) });
+    runs.push({ text: url, ...webAt(url) });
+    done = index + url.length;
+  }
+  return done < text.length || !runs.length ? [...runs, { text: text.slice(done) }] : runs;
+}
+/** 글 전체가 웹 주소 하나면 그 주소. */
+export function wholeLink(text: string): string | undefined {
+  const url = text.trim();
+  return url && !/\s/.test(url) && isRemote(url) ? webAt(url).link : undefined;
+}
+
+/** 파일로 가는 링크를 to가 정한 것으로 바꾼다. 빈 것을 돌려주면 그냥 글이 된다. */
+export function relinked(blocks: Block[], to: (file: string) => Partial<Run>): Block[] {
+  const one = ({ file, ...run }: Run): Run => (file === undefined ? run : { ...run, ...to(file) });
+  return blocks.map((block) => ({ ...block, runs: block.runs.map(one), ...(block.rows ? { rows: block.rows.map((row) => row.map((cell) => cell.map(one))) } : {}) }));
+}
 
 function runsOf(tokens: Token[], style: Omit<Run, "text"> = {}): Run[] {
   return tokens.flatMap((t): Run[] => {

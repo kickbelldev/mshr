@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, BoxShadow, Context, Deferred, Div, ElementId, FontWeight, HighlightStyle, Image, ImageFormat, Rems, Rgba, SharedString, Stateful, TimedTransformation, Transformation, UnderlineStyle, Window, deferred, div, hsla, img, percentage, point, prelude::*, px, rems, svg,
 };
 
-use super::{pick::{self, Text}, theme::{MONO, SANS, Theme, loud, mix}, wire::{Block, BlockKind, Mark, Picture, Row, Run, Tone}};
+use super::{pick::{self, FollowFile, Link, OpenNote, Text}, theme::{MONO, SANS, Theme, loud, mix}, wire::{Block, BlockKind, Mark, Picture, Row, Run, Tone}};
 
 /// 화면의 길이. 보통은 px와 같고, 배율을 바꾸는 지도 안에서는 그 배율만큼 커진다.
 pub fn u(value: f32) -> Rems {
@@ -434,17 +434,18 @@ pub fn rich(id: SharedString, runs: &[Run], theme: &Theme) -> Text {
         if run.code {
             style.background_color = Some(theme.sunken.into());
         }
-        // 브라우저로 여는 것은 웹 주소뿐이다. 글에 적힌 다른 주소(file: 등)는 글자로만 보인다.
-        if let Some(link) = run.link.as_ref().filter(|link| link.starts_with("https://") || link.starts_with("http://")) {
+        // 브라우저로 여는 것은 웹 주소뿐이다.
+        let web = run.link.clone().filter(|link| link.starts_with("https://") || link.starts_with("http://")).map(Link::Web);
+        if let Some(link) = web.or_else(|| run.file.clone().map(|file| Link::File(FollowFile(file)))) {
             style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.muted.into()), wavy: false });
-            links.push((range.clone(), link.clone()));
+            links.push((range.clone(), link));
         }
         if let Some(note) = &run.note {
             style.color = Some(if run.missing { theme.faint } else { theme.work }.into());
             if run.missing {
                 style.underline = Some(UnderlineStyle { thickness: px(1.), color: Some(theme.line_strong.into()), wavy: false });
             }
-            links.push((range.clone(), pick::note_link(note, run.missing)));
+            links.push((range.clone(), Link::Note(OpenNote { note: note.clone(), missing: run.missing })));
         }
         if style != HighlightStyle::default() && !range.is_empty() {
             highlights.push((range, style));
@@ -495,7 +496,7 @@ mod tests {
     use super::*;
 
     fn rows(rows: &[&[&str]]) -> Vec<Vec<Vec<Run>>> {
-        rows.iter().map(|row| row.iter().map(|text| vec![Run { text: text.to_string().into(), bold: false, code: false, link: None, note: None, missing: false }]).collect()).collect()
+        rows.iter().map(|row| row.iter().map(|text| vec![Run { text: text.to_string().into(), bold: false, code: false, link: None, file: None, note: None, missing: false }]).collect()).collect()
     }
 
     struct Sheet(f32, Vec<Vec<Vec<Run>>>);

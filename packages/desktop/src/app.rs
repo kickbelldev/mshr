@@ -155,6 +155,7 @@ impl Desk {
                     Output::Doing(doing) => this.doing_now(doing, cx),
                     Output::Sheet(sheet) => this.put_sheet(sheet, cx),
                     Output::Page(page) => this.put_page(page, cx),
+                    Output::Turn(path) => this.code_of(None, Some(&path), cx),
                     Output::Handed(handed) => this.handed(handed, cx),
                     Output::Folder(papers) => this.papers(papers, cx),
                     Output::Note(leaf) => this.leaf(leaf, cx),
@@ -362,6 +363,12 @@ impl Render for Desk {
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, Speak(language), _, cx| this.speak(*language, cx)))
             .on_action(cx.listener(|this, note: &pick::OpenNote, window, cx| this.open_note(note, window, cx)))
+            .on_action(cx.listener(|this, pick::FollowFile(file), _, cx| {
+                // 앞서 누른 링크가 안 열린 까닭을 남겨 두지 않는다.
+                this.note = None;
+                this.send(results::wire::Command::Follow { file: file.clone() });
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &NewRequest, window, cx| this.compose(window, cx)))
             .on_action(cx.listener(|this, _: &OpenFolder, _, cx| this.open_folder(cx)))

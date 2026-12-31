@@ -2,8 +2,11 @@
  * 결과 탭에 보이는 것. 코드는 전과 후를 나란히 보고(changes.ts), 글과 표와 그림은 다 된 모습 그대로 본다.
  * 여기서 정하는 것은 두 가지다: 무엇을 먼저 보일지(sortOut)와, 고른 파일을 어떻게 그릴지(pageOf).
  */
+import { dirname } from "node:path";
 import { readFileIn } from "@mshr/core";
+import { relinked } from "../../lib/blocks.js";
 import type { Kind } from "../../lib/kinds.js";
+import { fixed } from "../../lib/links.js";
 import { drawn, pictureOf, type Page, type Spot } from "../../lib/page.js";
 import { say } from "../../lib/words.js";
 import type { Changes, Compared, Shown, Source } from "./changes.js";
@@ -75,7 +78,8 @@ export async function pageOf(path: string, { changes, sources }: Pick<Compared, 
       }));
       return pictures.some((some) => some[0]?.path === path) ? { ...page, pictures: pictures.flat() } : { ...page, note: say("This picture could not be shown here.") };
     }
-    return await drawn(page, spotOf(source));
+    const { blocks, ...rest } = await drawn(page, spotOf(source));
+    return blocks ? { ...rest, blocks: relinked(blocks, (href) => ({ file: fixed(href, dirname(file.at)) })) } : rest;
   } catch {
     return { ...page, note: say("This file could not be read.") };
   }

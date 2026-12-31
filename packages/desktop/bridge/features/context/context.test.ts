@@ -115,6 +115,15 @@ it("draws a note with its links and the notes that lead to it", async () => {
   expect(foundIn(dir, "할인").hits.at(-1)!.line).toBe("…계산한다. 할인 계산");
 });
 
+it("follows ordinary links to files in the folder", async () => {
+  put("AGENTS.md", "규칙\n");
+  put("memory/할인 계산.md", "순서\n");
+  put("memory/차례.md", "[할인](할인%20계산.md) [규칙](../AGENTS.md#지킬-것) [밖](../../밖.md) [웹](https://example.com/)\n");
+  expect((await noteOf("p", dir, "memory/차례.md", async () => null))!.page.blocks![0]!.runs.filter(({ text }) => text.trim())).toEqual([
+    { text: "할인", note: "memory/할인 계산.md" }, { text: "규칙", note: "AGENTS.md" }, { text: "밖" }, { text: "웹", link: "https://example.com/" },
+  ]);
+});
+
 it("writes and renames a note, and does not write over what an agent wrote meanwhile", () => {
   put("AGENTS.md", "[[할인 계산]]");
   expect(jot(dir, { path: null, name: "새 노트", text: "글", was: null })).toEqual({ ok: true, path: "memory/새 노트.md" });

@@ -1,11 +1,14 @@
 /** 결과: 보고 있는 일이 바꾼 코드와 만든 파일. 바뀐 파일의 목록을 먼저 보내고, 내용은 파일마다 따로 보낸다. */
+import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
+import { physical } from "@mshr/core";
 import { isInside, openContext, placeOfWork, placesOf } from "@mshr/project";
 import type { Actions, App, Replied } from "../../app.js";
 import type { Lead } from "../../entities/lead/leads.js";
 import { treesOf } from "../../entities/work/folders.js";
 import { tilde } from "../../lib/env.js";
-import { openFile } from "../../lib/openers.js";
+import { pathsOf, samePath } from "../../lib/links.js";
+import { openFile, openPlace } from "../../lib/openers.js";
 import type { Page } from "../../lib/page.js";
 import { say } from "../../lib/words.js";
 import { byTask, changesOf, saidOf, sheetOf, type Changes, type Compared, type Remark, type Sheet, type Shown } from "./changes.js";
@@ -17,6 +20,8 @@ export type ResultsOutput =
   | { changes: Changes | null }
   | { sheet: Sheet }
   | { page: Page }
+  /** 링크가 가리킨 결과. 결과 탭에서 이것을 보인다. */
+  | { turn: string }
   | Replied;
 export interface ResultsCommands {
   /** 많이 바뀌어 접어 둔 파일을 펼친다. */
@@ -27,6 +32,8 @@ export interface ResultsCommands {
   keep: { to: string; all: boolean };
   /** 결과 파일을 늘 여는 앱에서 연다. */
   view: { path: string };
+  /** 글에서 누른, 파일로 가는 링크를 따라간다. */
+  follow: { file: string };
   /** 보고 있는 일의 결과를 이 프로젝트의 컨텍스트에 넣는다. */
   share: { project: string; all: boolean };
 }
@@ -124,6 +131,18 @@ export function resultsFeature({ here, env, envNow, send, sendNew, reply, fail, 
     const { lead } = here;
     return lead && given ? keepResults(here.title(lead), given.files, to, all).then((place) => reply(true, done(place)), fail) : undefined;
   };
+  /** 이 일의 결과면 여기서 보이고, 이 일의 폴더에 있는 다른 것이면 앱 밖에서 연다. 글은 에이전트가 쓴 것이라 그 밖의 파일은 열지 않는다. */
+  async function follow(href: string) {
+    const { lead, at } = here;
+    const own = (path: string) => (lead ? [path, ownPath(lead, path)] : [path]);
+    const paths = pathsOf(href, lead ? placeOfWork(lead).cwd : at.cwd).flatMap(own);
+    const found = lead && compared?.changes.files.find((file) => own(file.at).some((at) => paths.some((path) => samePath(path, at))));
+    if (found) return send({ turn: found.path });
+    const folders = [...here.folders, ...(lead ? placesOf(lead) : []), ...(lead?.context ? [lead.context.dir] : [])].map(physical);
+    const place = paths.find((path) => existsSync(path) && folders.some((folder) => isInside(physical(path), folder)));
+    if (!place) throw new Error(say("This link leads to nothing in this work's folders."));
+    await openPlace(place, envNow());
+  }
   const actions: Actions<ResultsCommands> = {
     unfold: ({ path }) => { opened.add(path); void compare(); },
     see: ({ path }) => { [seen, paged] = [path, ""]; void turnPage(); },
@@ -132,6 +151,7 @@ export function resultsFeature({ here, env, envNow, send, sendNew, reply, fail, 
       const file = given?.files.find((file) => file.path === path);
       if (file && file.kind !== "code") openFile(file.at, envNow()).catch(fail);
     },
+    follow: ({ file }) => { follow(file).catch(fail); },
     share: ({ project: id, all }) => {
       const to = here.projects.find((project) => project.id === id);
       if (to && here.lead && given) void keep(openContext(to), all, () => say("Added to {project}.", { project: to.name }))?.then(shared);

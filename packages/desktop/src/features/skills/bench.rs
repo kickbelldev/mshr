@@ -167,7 +167,7 @@ impl Desk {
         let of = |bench: &Bench| bench.key.as_ref() == Some(&reading.key);
         let Some(spot) = Some(&here).filter(|spot| self.skills.benches.get(*spot).is_some_and(of)).or_else(|| self.skills.benches.iter().find(|(_, bench)| of(bench)).map(|(spot, _)| spot)).cloned() else { return };
         let bench = self.skills.benches.entry(spot.clone()).or_default();
-        let page = Page { path: reading.key.clone(), blocks: reading.page.clone(), rows: vec![], pictures: vec![], bytes: None, note: None };
+        let page = Page { path: reading.key.clone(), blocks: reading.page.clone(), rows: vec![], links: vec![], pictures: vec![], bytes: None, note: None };
         bench.seen.put(Arc::new(page));
         let then = bench.then.take();
         bench.tossing = then == Some(Then::Toss);
@@ -465,7 +465,7 @@ impl Desk {
         // 글이 제목으로 시작하면 그 제목을, 아니면 이름을 크게 보인다.
         let first = page.blocks.first().filter(|block| block.kind == BlockKind::Heading && block.depth < 2);
         let title = first.map_or(skill.name.clone(), |block| block.runs.iter().map(|run| run.text.as_ref()).collect::<String>().into());
-        let body = Page { path: page.path.clone(), blocks: page.blocks.iter().skip(first.is_some() as usize).cloned().collect(), rows: vec![], pictures: vec![], bytes: None, note: None };
+        let body = Page { path: page.path.clone(), blocks: page.blocks.iter().skip(first.is_some() as usize).cloned().collect(), rows: vec![], links: vec![], pictures: vec![], bytes: None, note: None };
         let before = div()
             .flex()
             .flex_col()

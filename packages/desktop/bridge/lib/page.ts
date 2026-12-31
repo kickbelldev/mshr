@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { blocksOf, picturesIn, plain, type Block, type Picture } from "./blocks.js";
+import { blocksOf, picturesIn, plain, plainRuns, wholeLink, type Block, type Picture } from "./blocks.js";
 import { endOf, kindOf, type Kind } from "./kinds.js";
 import { sizeOf } from "./pictures.js";
 import { rowsOf } from "./tables.js";
@@ -17,6 +17,8 @@ export interface Page {
   blocks?: Block[];
   /** table: 첫 줄은 제목이다. */
   rows?: string[][];
+  /** 웹 주소가 적힌 칸. 줄과 자리의 차례대로 있다. */
+  links?: { row: number; column: number; to: string }[];
   /** image: 같은 자리에 있는 그림을 함께 보인다. */
   pictures?: (Picture & { path: string; name: string })[];
   /** file */
@@ -83,7 +85,7 @@ async function picturesFor(text: string, spot: Spot): Promise<Map<string, Pictur
 }
 
 /** 문단마다 나눈, 서식이 없는 글. */
-const plainly = (text: string): Block[] => text.split(/\n\s*\n/).filter((part) => part.trim()).map((part) => ({ kind: "text", runs: [{ text: part.replace(/^\n+|\s+$/g, "") }] }));
+const plainly = (text: string): Block[] => text.split(/\n\s*\n/).filter((part) => part.trim()).map((part) => ({ kind: "text", runs: plainRuns(part.replace(/^\n+|\s+$/g, "")) }));
 
 /** 그림 말고 파일 하나를 그릴 것. linked: 글을 읽기 전에 노트의 링크를 푼다. */
 export async function drawn(page: Page, spot: Spot, linked = (text: string) => text): Promise<Page> {
@@ -96,7 +98,11 @@ export async function drawn(page: Page, spot: Spot, linked = (text: string) => t
   const cut = say("This file is very long. Only the beginning is shown.");
   if (kind === "table") {
     const rows = rowsOf(text, endOf(path) === "tsv");
-    return { ...page, rows: rows.slice(0, ROWS), ...(long || rows.length > ROWS ? { note: cut } : rows.length ? {} : { note: say("The file is empty.") }) };
+    const links = rows.slice(0, ROWS).flatMap((cells, row) => cells.flatMap((cell, column) => {
+      const to = wholeLink(cell);
+      return to ? [{ row, column, to }] : [];
+    }));
+    return { ...page, rows: rows.slice(0, ROWS), ...(links.length ? { links } : {}), ...(long || rows.length > ROWS ? { note: cut } : rows.length ? {} : { note: say("The file is empty.") }) };
   }
   const note = long ? { note: cut } : text.trim() ? {} : { note: say("The file is empty.") };
   if (kind === "code") return { ...page, blocks: plain(text), ...note };

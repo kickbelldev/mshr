@@ -126,11 +126,27 @@ struct Picked {
     anchor: Spot,
     head: Spot,
     dragging: bool,
+    /// 누른 자리. 여기서 벗어나면 비운다.
+    still: Option<Point<Pixels>>,
 }
+
+/// 누르는 손이 이만큼 흔들린 것은 끈 것이 아니다. 링크를 누르다 글자 하나를 고르게 되면 링크가 열리지 않는다.
+const SHAKE: f64 = 4.;
 
 impl Picked {
     fn is_empty(&self) -> bool {
         self.anchor == self.head
+    }
+
+    /// 끌고 있는 마우스를 따라간다.
+    fn follow(&mut self, rows: &[Row], at: Point<Pixels>) {
+        if self.still.is_some_and(|from| (at - from).magnitude() < SHAKE) {
+            return;
+        }
+        self.still = None;
+        if let Some(head) = nearest(rows, at) {
+            self.head = head;
+        }
     }
 }
 
@@ -165,8 +181,14 @@ fn floor(text: &str, index: usize) -> usize {
     (0..=index.min(text.len())).rfind(|at| text.is_char_boundary(*at)).unwrap_or(0)
 }
 
+/// 가장 가까운 글. 표의 칸처럼 한 줄에 나란히 있으면 마우스에서 옆으로 가장 가까운 것이다.
 fn nearest(rows: &[Row], at: Point<Pixels>) -> Option<Spot> {
-    let row = rows.iter().find(|row| at.y < row.laid.bounds.bottom()).or(rows.last())?;
+    let away = |row: &Row| (row.laid.bounds.left() - at.x).max(at.x - row.laid.bounds.right()).max(px(0.));
+    let below = |row: &&Row| at.y < row.laid.bounds.bottom();
+    let row = match rows.iter().find(below) {
+        Some(first) => rows.iter().filter(below).filter(|row| row.laid.bounds.top() < first.laid.bounds.bottom()).min_by(|a, b| away(a).cmp(&away(b)))?,
+        None => rows.last()?,
+    };
     Some(Spot { key: row.key.clone(), at: row.index_at(at) })
 }
 
@@ -306,8 +328,8 @@ impl Element for Area {
         let rows = Rc::new(std::mem::take(&mut state.placed));
         if let Some(picked) = state.picked.as_mut().filter(|picked| picked.area == self.id) {
             // 스크롤해도 마우스 밑의 글자까지 고른다.
-            if let Some(head) = nearest(&rows, window.mouse_position()).filter(|_| picked.dragging) {
-                picked.head = head;
+            if picked.dragging {
+                picked.follow(&rows, window.mouse_position());
             }
             let lost = order(&rows, &picked.anchor.key).is_none() || order(&rows, &picked.head.key).is_none();
             state.rows = rows.clone();
@@ -331,7 +353,7 @@ impl Element for Area {
         let drag = Rc::new(move |at: Point<Pixels>, done: bool, window: &mut Window, cx: &mut App| {
             let mut state = state(cx);
             let Some(picked) = state.picked.as_mut().filter(|picked| picked.area == area && picked.dragging) else { return };
-            picked.head = nearest(&rows, at).unwrap_or(picked.head.clone());
+            picked.follow(&rows, at);
             picked.dragging = !done;
             if done && picked.is_empty() {
                 state.picked = None;
@@ -370,9 +392,17 @@ pub struct OpenNote {
     pub missing: bool,
 }
 
-const NOTE: [&str; 2] = ["mshr-note:", "mshr-new-note:"];
-pub fn note_link(note: &str, missing: bool) -> SharedString {
-    format!("{}{note}", NOTE[missing as usize]).into()
+/// 글에 든, 파일로 가는 링크를 눌렀다. 어느 파일인지는 백본이 정한다.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = mshr, no_json)]
+pub struct FollowFile(pub SharedString);
+
+/// 글에 든 링크가 가는 곳.
+#[derive(Clone)]
+pub enum Link {
+    Web(SharedString),
+    Note(OpenNote),
+    File(FollowFile),
 }
 
 /// 고를 수 있는 글. 판 밖에 놓으면 그냥 글이고, 링크만 누를 수 있다. 글자 모양은 놓인 자리를 따른다.
@@ -387,7 +417,7 @@ pub struct Text {
     key: Key,
     source: Source,
     styled: StyledText,
-    links: Rc<Vec<(Range<usize>, SharedString)>>,
+    links: Rc<Vec<(Range<usize>, Link)>>,
     area: Option<(SharedString, FocusHandle)>,
 }
 
@@ -396,7 +426,7 @@ impl Text {
         Self { styled: self.styled.with_highlights(highlights), ..self }
     }
 
-    pub fn links(self, links: Vec<(Range<usize>, SharedString)>) -> Self {
+    pub fn links(self, links: Vec<(Range<usize>, Link)>) -> Self {
         Self { links: links.into(), ..self }
     }
 
@@ -415,7 +445,7 @@ impl Text {
     }
 }
 
-fn link_at(links: &[(Range<usize>, SharedString)], styled: &gpui::TextLayout, at: Point<Pixels>) -> Option<usize> {
+fn link_at(links: &[(Range<usize>, Link)], styled: &gpui::TextLayout, at: Point<Pixels>) -> Option<usize> {
     let index = styled.index_for_position(at).ok()?;
     links.iter().position(|(range, _)| range.contains(&index))
 }
@@ -497,10 +527,10 @@ impl Element for Text {
                 let mut state = state(cx);
                 if state.pressed.take_if(|(on, pressed)| *on == key && *pressed == link).is_some() && state.picked.is_none() {
                     drop(state);
-                    let to = &links[link].1;
-                    match NOTE.iter().position(|start| to.starts_with(start)) {
-                        Some(which) => window.dispatch_action(Box::new(OpenNote { note: to[NOTE[which].len()..].to_string().into(), missing: which == 1 }), cx),
-                        None => cx.open_url(to),
+                    match &links[link].1 {
+                        Link::Web(to) => cx.open_url(to),
+                        Link::Note(note) => window.dispatch_action(Box::new(note.clone()), cx),
+                        Link::File(file) => window.dispatch_action(Box::new(file.clone()), cx),
                     }
                 }
             });
@@ -520,13 +550,14 @@ impl Element for Text {
             if let Some(picked) = state.picked.as_mut().filter(|picked| event.modifiers.shift && picked.area == area) {
                 picked.head = spot(at);
                 picked.dragging = true;
+                picked.still = Some(event.position);
             } else {
                 let range = match event.click_count {
                     0 | 1 => at..at,
                     2 => word_at(&row.source.text, at),
                     _ => 0..row.source.text.len(),
                 };
-                state.picked = Some(Picked { area: area.clone(), anchor: spot(range.start), head: spot(range.end), dragging: event.click_count < 2 });
+                state.picked = Some(Picked { area: area.clone(), anchor: spot(range.start), head: spot(range.end), dragging: event.click_count < 2, still: Some(event.position) });
             }
             window.refresh();
         });
@@ -545,7 +576,7 @@ mod tests {
 
     impl Render for Page {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let link = vec![(0..4, "https://example.com".into())];
+            let link = vec![(0..4, Link::Web("https://example.com".into()))];
             let column = div()
                 .id("page")
                 .track_scroll(&self.scroll)
@@ -558,7 +589,8 @@ mod tests {
                 .child(text("b", "first").item("- ".into()))
                 .child(text("c", "second").item("- ".into()))
                 .child(text("d", "+ code").line(2))
-                .child(text("e", "link here").links(link));
+                .child(text("e", "link here").links(link.clone()))
+                .child(div().flex().child(div().w(px(60.)).child(text("f", "left"))).child(div().w(px(60.)).child(text("g", "link right").links(link))));
             area("test", self.scroll.clone(), &self.focus, column)
         }
     }
@@ -589,7 +621,7 @@ mod tests {
         assert_eq!(drag(cx, at(0, 7), at(3, 6)).as_deref(), Some("two\n\n- first\n- second\ncode"));
         assert_eq!(drag(cx, at(1, 0), at(1, 5)).as_deref(), Some("first"));
         // 글 아래까지 끌면 끝까지 고른다.
-        assert_eq!(drag(cx, at(4, 5), at(9, 0)).as_deref(), Some("here"));
+        assert_eq!(drag(cx, at(5, 15), at(9, 0)).as_deref(), Some("right"));
         // 누르기만 하면 풀린다.
         assert_eq!(drag(cx, at(0, 1), at(0, 1)), None);
         assert!(!cx.update(|_, cx| picking(cx)));
@@ -604,6 +636,22 @@ mod tests {
         assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
     }
 
+    #[gpui::test]
+    fn opens_a_link_when_the_hand_shakes(cx: &mut TestAppContext) {
+        let cx = page(cx);
+        assert_eq!(drag(cx, at(4, 1), at(4, 1) + point(px(3.), px(1.))), None);
+        assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
+    }
+
+    #[gpui::test]
+    fn picks_and_opens_text_beside_other_text(cx: &mut TestAppContext) {
+        let cx = page(cx);
+        assert_eq!(drag(cx, at(5, 10), at(5, 14)).as_deref(), Some("link"));
+        assert_eq!(cx.opened_url(), None);
+        cx.simulate_click(at(5, 11), Modifiers::none());
+        assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
+    }
+
     #[test]
     fn finds_the_word_under_the_mouse() {
         assert_eq!([word_at("쿠폰을 고쳐", 3), word_at("쿠폰을 고쳐", 16), word_at("", 0)], [0..9, 10..16, 0..0]);
@@ -613,7 +661,7 @@ mod tests {
     fn copies_log_lines_that_are_not_on_screen() {
         let log = (0..100).map(|i| LogLine { text: format!("line {i}").into(), look: None }).collect::<Vec<_>>();
         let spot = |line, at| Spot { key: Key::Line(line), at };
-        let picked = Picked { area: "log".into(), anchor: spot(12, 4), head: spot(9, 5), dragging: false };
+        let picked = Picked { area: "log".into(), anchor: spot(12, 4), head: spot(9, 5), dragging: false, still: None };
         let state = State { picked: Some(picked), log: Some(Arc::new(log)), ..State::default() };
         assert_eq!(state.text().as_deref(), Some("9\nline 10\nline 11\nline"));
     }
