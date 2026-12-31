@@ -4,6 +4,7 @@
 use std::io;
 
 use anyhow::Result;
+use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{App, SharedString, SystemNotification};
 
 use crate::features::board::wire::{News, Notice};
@@ -27,13 +28,21 @@ pub fn dismiss(key: &str, cx: &App) {
     cx.dismiss_system_notification(&tag_of(key)).detach();
 }
 
-/// 알림을 누르면 부른다. macOS에서는 창이 없을 때 누른 것도 앱이 뜨자마자 여기로 온다.
-pub fn on_press(mut pressed: impl FnMut(Option<SharedString>, &mut App) + 'static, cx: &App) {
-    cx.on_system_notification_response(move |response, cx| pressed(key_of(&response.tag), cx));
+/// 누른 알림이 어느 일의 것인지 받는다. 앞 판이 띄운 것이라 알 수 없으면 None이 온다. first: 이 앱을 연 알림.
+/// 창을 열기 전에 불러야 한다. macOS는 앱이 뜨기를 마칠 때까지 받을 곳이 없으면 앱을 띄운 누름을 버리는데, gpui는 창을 그 뒤에 만든다.
+pub fn pressed(first: Option<SharedString>, cx: &App) -> UnboundedReceiver<Option<SharedString>> {
+    let (send, receive) = unbounded();
+    if first.is_some() {
+        send.unbounded_send(first).ok();
+    }
+    cx.on_system_notification_response(move |response, _| {
+        send.unbounded_send(key_of(&response.tag)).ok();
+    });
+    receive
 }
 
 /// 창 없이 알림을 띄우고 끝난다. 돌려주는 것은 여기서 기다리다 사용자가 누른 알림이고, 있으면 그것을 여는 창이 된다.
-/// macOS에서는 누를 때 앱이 새로 뜨며 어느 알림인지 받으므로(on_press) 언제나 없다.
+/// macOS에서는 누를 때 앱이 새로 뜨며 어느 알림인지 받으므로(pressed) 언제나 없다.
 pub fn run() -> Result<Option<SharedString>> {
     system::post(serde_json::from_reader::<_, News>(io::stdin())?)
 }
@@ -154,7 +163,9 @@ mod system {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_of, tag_of};
+    use gpui::{SystemNotificationResponse, TestAppContext};
+
+    use super::{key_of, pressed, tag_of};
 
     #[test]
     fn names_a_notice_without_nul() {
@@ -162,5 +173,12 @@ mod tests {
         assert!(!tag_of(key).contains('\0'));
         assert_eq!(key_of(&tag_of(key)).as_deref(), Some(key));
         assert_eq!(key_of("/tmp/shop"), None);
+    }
+
+    #[gpui::test]
+    fn keeps_what_was_pressed_until_a_window_asks(cx: &mut TestAppContext) {
+        let mut keys = cx.update(|cx| pressed(Some("first".into()), cx));
+        cx.simulate_system_notification_response(SystemNotificationResponse { tag: tag_of("a\0b").into(), action_id: None });
+        assert_eq!([keys.try_recv().unwrap(), keys.try_recv().unwrap()], [Some("first".into()), Some("a\0b".into())]);
     }
 }

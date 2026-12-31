@@ -23,11 +23,17 @@ pub struct State {
     moved: Option<Moved>,
     /// 목록을 한 번이라도 받았는가. 맡긴 일이 하나도 없으면 요청 화면부터 연다.
     listed: bool,
+    /// 알림을 눌러 열 것이 정해졌다. 첫 목록이 그것을 열기 전의 것이어도 요청 화면으로 덮지 않는다.
+    led: bool,
 }
 
 impl State {
     pub fn listed(&self) -> bool {
         self.listed
+    }
+
+    pub fn lead(&mut self) {
+        self.led = true;
     }
 
     pub fn close_menu(&mut self) {
@@ -39,8 +45,7 @@ impl Desk {
     pub fn list(&mut self, works: Works, window: &mut Window, cx: &mut Context<Self>) {
         // 보던 일을 지웠고 남은 일이 없을 때도 요청 화면을 연다.
         let nothing = |works: &Works| works.at.trim_matches('\0').is_empty();
-        // 알림을 눌러 예약부터 열었으면 그대로 둔다.
-        if nothing(&works) && (!self.board.listed && !self.on_schedule() || !nothing(&self.works)) {
+        if nothing(&works) && (!self.board.listed && !self.board.led || !nothing(&self.works)) {
             self.compose(window, cx);
         }
         // 보던 프로젝트를 지웠다.

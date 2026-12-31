@@ -132,6 +132,7 @@ fn main() -> anyhow::Result<()> {
         })
         .detach();
 
+        let notices = notify::pressed(notice, cx);
         let bounds = Bounds::centered(None, size(px(1440.), px(860.)), cx);
         cx.open_window(
             WindowOptions {
@@ -142,7 +143,7 @@ fn main() -> anyhow::Result<()> {
                 app_id: Some("dev.mshr.desktop".into()),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| app::Desk::new(project, notice, window, cx)),
+            move |window, cx| cx.new(|cx| app::Desk::new(project, notices, window, cx)),
         )
         .detach();
         cx.activate(true);
