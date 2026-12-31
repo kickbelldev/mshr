@@ -17,8 +17,12 @@ nodes:
       - packages/*/tsconfig.json
       - packages/*/src/**
       - "!packages/ui/src/app.generated.ts"
+      - "!packages/desktop/src/**" # Rust. 아래 desktop이 본다
+      - packages/*/words/**
       - packages/ui/app/**
       - packages/ui/build-app.mjs
+      - packages/desktop/bridge/**
+      - packages/desktop/build-bridge.mjs
       - scripts/**
       - skills/**
     outputs: [packages/*/dist/**, packages/cli/skill/**, packages/ui/src/app.generated.ts]
@@ -32,12 +36,23 @@ nodes:
     run: pnpm exec vitest run
     needs: [build]
     # 빌드 결과가 같아도 테스트 코드나 커밋할 플러그인이 바뀌면 다시 확인한다.
+    # 함께 도는 typecheck가 app.generated.ts를 다시 쓴다. 넣으면 도는 중에 입력이 바뀐 것이 되어 결과가 캐시되지 않는다. 바뀐 내용은 build의 outputs로 안다.
     inputs:
       - packages/*/src/**
+      - "!packages/ui/src/app.generated.ts"
+      - packages/*/words/**
       - packages/ui/app/**
+      - packages/desktop/bridge/**
+      - packages/desktop/notices.mjs
+      - packages/desktop/notices.test.ts
       - packages/*/package.json
+      - packages/*/tsconfig.json
+      - tsconfig.base.json
       - vitest.config.ts
+      - vitest.setup.ts
+      - package.json
       - pnpm-lock.yaml
+      - pnpm-workspace.yaml
       - scripts/**
       - skills/**
       - plugin/**
@@ -50,7 +65,37 @@ nodes:
       - assets/brand/app-icon.svg
       # 문서와 예시를 따라 해 보는 테스트가 읽는다
       - README.md
+      - README.ko.md
       - docs/**
       - examples/**
       - packages/cli/README.md
+    fingerprint: exit
+  # 데스크톱 앱의 창은 Rust로 만든다. Rust나 Linux의 화면 라이브러리가 없으면 desktop은 실패하지 않고 skipped로 남는다.
+  rust:
+    # 설치하면 바로 알아야 하므로 inputs 없이 매번 묻는다.
+    run: |
+      why=
+      if ! command -v cargo >/dev/null; then why="cargo is not on PATH"
+      elif [ "$(uname)" = Linux ] && ! pkg-config --exists fontconfig xkbcommon xkbcommon-x11; then why="fontconfig, xkbcommon or xkbcommon-x11 development files are missing"
+      fi
+      if [ -n "$why" ]; then echo "skipping desktop: $why"; echo '{"ready":false}' > "$MSHR_RESULT"
+      else cargo --version; echo '{"ready":true}' > "$MSHR_RESULT"
+      fi
+    result:
+      type: object
+      properties: { ready: { type: boolean } }
+      required: [ready]
+  desktop:
+    # CI의 desktop과 같다. 테스트 빌드에는 gpui의 시험용 기능이 켜지므로 실제 앱은 따로 컴파일해 본다.
+    run: cargo check --locked && cargo test --locked
+    cwd: packages/desktop
+    needs: [rust]
+    when: { from: rust, path: ready }
+    inputs:
+      - packages/desktop/Cargo.toml
+      - packages/desktop/Cargo.lock
+      - packages/desktop/src/**
+      # Rust가 컴파일할 때 싣는 번역과, bridge의 테스트가 적어 둔 보내는 모양
+      - packages/*/words/**
+      - packages/desktop/bridge/**/*.fixture.json
     fingerprint: exit

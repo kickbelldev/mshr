@@ -44,6 +44,7 @@ const graphs = DOCS.flatMap((path) => [...read(path).matchAll(/```yaml\n([\s\S]*
 
 describe("docs for newcomers", () => {
   it.each(examples)("examples/%s passes a strict plan", (path) => expectCleanPlan(read(`examples/${path}`)));
+  it("this repository's own mshr.yaml passes a strict plan", () => expectCleanPlan(read("mshr.yaml")));
 
   it("finds the graphs shown in the docs", () => expect(graphs.length).toBeGreaterThanOrEqual(3));
   it.each(graphs)("$name passes a strict plan", ({ yaml }) => expectCleanPlan(yaml));
