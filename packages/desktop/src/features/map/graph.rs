@@ -224,20 +224,26 @@ impl Desk {
             let asked = cell.ask.as_ref().and_then(|key| map.asks.iter().find(|ask| ask.key == *key));
             return match asked {
                 Some(ask) => self.asking(place, item, ask, cell.height, theme, cx),
-                None => place.child(self.card(item, cell.big, map.draft, theme, cx)),
+                None => place
+                    .when(item.dim, |this| this.opacity(DIM).hover(|style| style.opacity(1.)))
+                    .child(self.card(item, cell.big, map.draft, theme, cx))
+                    .children(item.fresh.then(|| fresh(theme))),
             }
             .into_any_element();
         }
         let Some(table) = &cell.table else { return div().into_any_element() };
         let dim = table.rows.iter().flat_map(|row| &row.items).all(|item| item.dim);
-        place
+        let sheet = div()
+            .size_full()
             .rounded(u(11.))
             .border_1()
             .border_color(theme.line)
             .bg(theme.panel)
             .when(!map.draft, |this| this.shadow(resting(false)))
+            .child(self.table(table, theme, cx));
+        place
             .when(dim, |this| this.opacity(DIM))
-            .child(self.table(table, theme, cx))
+            .child(sheet)
             .children(table.fresh.then(|| fresh(theme)))
             .into_any_element()
     }
@@ -278,7 +284,7 @@ impl Desk {
             .child(div().flex_none().when(todo, |this| this.opacity(0.6)).child(mark(&row.mark, if big { 18. } else { 16. }, theme)))
             .child(title)
             .child(status(row, if big { 16. } else { 15. }, theme));
-        let card = div()
+        div()
             .id(row.id.clone())
             .size_full()
             .flex()
@@ -292,14 +298,12 @@ impl Desk {
             .bg(bg)
             .when(!todo, |this| this.shadow(resting(big)))
             .when(item.selected, |this| this.shadow(ring(theme.ink.into())))
-            .when(item.dim, |this| this.opacity(DIM))
-            .hover(|style| if item.selected { style.opacity(1.) } else { style.opacity(1.).border_color(hover) })
+            .hover(|style| if item.selected { style } else { style.border_color(hover) })
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(self.pick(&row.id, cx))
             .child(head)
-            .when(big, |this| this.child(self.about(item, theme)));
-        card.children(item.fresh.then(|| fresh(theme)))
+            .when(big, |this| this.child(self.about(item, theme)))
     }
 
     /// 큰 카드의 둘째 줄. 도는 중이면 하는 일과 걸린 시간, 실패했으면 까닭을 두 줄까지 보인다.
@@ -475,11 +479,12 @@ fn ring(color: gpui::Hsla) -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow { color, offset: Point::default(), blur_radius: px(0.), spread_radius: px(1.), inset: false }]
 }
 
+/// 카드 위쪽 테두리에 걸치는 "새로 추가". gpui는 테두리를 자식보다 나중에 그리므로, 카드의 자식이 아니라 형제로 카드 뒤에 놓는다.
 fn fresh(theme: &Theme) -> Div {
     div()
         .absolute()
-        .top(u(-8.))
-        .right(u(10.))
+        .top(u(-7.))
+        .right(u(11.))
         .px(u(6.))
         .rounded(u(4.))
         .bg(theme.ink)
