@@ -22568,9 +22568,9 @@ async function groupGone(pgid, withinMs) {
     await sleep(POLL_MS);
   }
 }
-async function endGroup(pgid) {
+async function endGroup(pgid, graceMs = TERM_GRACE_MS) {
   signalGroup(pgid, "SIGTERM");
-  if (await groupGone(pgid, TERM_GRACE_MS))
+  if (await groupGone(pgid, graceMs))
     return true;
   signalGroup(pgid, "SIGKILL");
   return groupGone(pgid, KILL_GRACE_MS);

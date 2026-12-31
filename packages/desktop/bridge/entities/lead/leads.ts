@@ -12,7 +12,8 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { physical } from "@mshr/core";
+import { setTimeout as sleep } from "node:timers/promises";
+import { endGroup, physical, Store, stopRun, type StopResult } from "@mshr/core";
 import { amendWork, briefOf, findSkill, listProjects, listWorks, makeTrees, newWorkId, placeOfWork, placesOf, readWork, removeWork, resultsOf, saveWork, stateHome, unappliedBrief, workDir, type Work } from "@mshr/project";
 import type { Env } from "../../lib/env.js";
 import { isAlive, runningNow } from "../../lib/processes.js";
@@ -30,7 +31,7 @@ import { LeadLog, turnLine, type Talk } from "./log.js";
 import { AGREED, followUp, opening } from "./prompts.js";
 import { isPending } from "./setup.js";
 
-export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
+export interface Lead extends Omit<Record_, "process" | "session" | "later" | "halted"> {
   /** working: 돌고 있다. done, failed: 할 말을 마치고 끝났다. stopped: 중간에 멈췄다. */
   state: "working" | "done" | "failed" | "stopped";
   /** 가장 최근에 한 말. 끝났으면 마지막 보고나 실패 이유. */
@@ -45,6 +46,9 @@ export interface Lead extends Omit<Record_, "process" | "session" | "later"> {
 
 /** 새로 맡기는 일. apart: 저장소마다 worktree를 만들어 거기서 고친다. schedule: 이 일을 맡긴 예약. */
 interface Ask { project?: string; folders: string[]; agent: AgentName; model?: string; text: string; files?: string[]; apart?: boolean; review?: boolean; skills?: string[]; web?: boolean; makes?: "skill"; schedule?: string }
+
+/** 멈추라고 한 리드가 하던 대화를 적고 자기가 띄운 명령을 거둘 동안. 넘으면 바로 끝낸다. */
+const LEAD_GRACE_MS = 5000;
 
 /** 목록에 두는 작업 수. 오래된 것부터 뺀다. */
 export const WORKS_MAX = 200;
@@ -96,10 +100,10 @@ export class Leads {
     const log = this.log(record).latest(running);
     const ended = log.last("ended");
     const named = (text: string) => namesOnly(record.id, text);
-    const { process: _, session: __, later = [], ...rest } = record;
+    const { process: _, session: __, later = [], halted, ...rest } = record;
     return {
       ...rest,
-      state: running ? "working" : ended ? (ended.ok ? "done" : "failed") : "stopped",
+      state: running ? "working" : ended?.ok ? "done" : ended && !halted ? "failed" : "stopped",
       text: named(record.text),
       said: log.said(running),
       talk: () => [...this.log(record).whole().talk(running), ...later.map((text) => ({ mine: true, text }))].map((one) => ({ ...one, text: named(one.text) })),
@@ -217,7 +221,7 @@ export class Leads {
   async deliver(): Promise<void> {
     for (const work of listWorks(WORKS_MAX)) {
       const record = readLead(work.id, work);
-      if (record?.later?.length && !this.running(record) && this.lead(record).state !== "stopped") await this.tell(record, record.later);
+      if (record?.later?.length && !record.halted && !this.running(record) && this.lead(record).state !== "stopped") await this.tell(record, record.later);
     }
   }
 
@@ -245,16 +249,27 @@ export class Leads {
     });
   }
 
-  stop(id: string): void {
-    const record = readLead(id);
-    if (!record?.process || !isAlive(record.process)) return;
-    // 리드가 띄운 명령까지 함께 멈춘다 (launch의 detached가 프로세스 그룹을 만든다).
-    try {
-      process.kill(-record.process.pid, "SIGTERM");
-    } catch (error) {
-      // 그사이 끝났다. macOS는 끝났지만 아직 거두지 않은 그룹에 EPERM을 낸다.
-      if (!["ESRCH", "EPERM"].includes((error as NodeJS.ErrnoException).code!)) throw error;
-    }
+  /**
+   * 사용자가 이 일을 멈췄다: 리드와, 리드가 시작해 따로 도는 태스크까지 모두 끝낸다. 리드가 먼저다: 살아 있으면 멈춘 태스크를 다시 돌릴 수 있다.
+   * 끝내지 못한 것이 있으면 ended가 false이고, 알 수 있는 태스크는 left에 있다. 이어서 하라고 하면 리드가 msh run으로 이어 간다.
+   */
+  async stop(id: string): Promise<{ ended: boolean; left: StopResult["left"] }> {
+    // 띄우는 중이면 멈출 프로세스가 아직 없다.
+    while (this.launching.has(id)) await sleep(50);
+    // 다시 시작하는 것(renew)과 지우는 것은 다 멈출 때까지 기다린다.
+    return this.copies.inTurn(id, async () => {
+      const record = readLead(id);
+      if (!record) return { ended: true, left: [] };
+      const lead = isAlive(record.process) ? record.process : undefined;
+      if (lead || record.later?.length) saveLead({ ...record, halted: true });
+      // 리드가 띄운 명령까지 함께 끝낸다 (launch의 detached가 프로세스 그룹을 만든다).
+      const gone = !lead || await endGroup(lead.pid, LEAD_GRACE_MS);
+      // 끝난 프로세스를 거둘 때까지는 아직 도는 것으로 보인다.
+      for (const until = Date.now() + 1000; gone && isAlive(lead) && Date.now() < until; ) await sleep(25);
+      const { cwd, graph } = placeOfWork(record);
+      const { left, worker, warning } = await stopRun(new Store(cwd, graph || null));
+      return { ended: gone && !left.length && worker === undefined && warning === undefined, left };
+    });
   }
 
   private async launch(record: Record_, prompt: string, how: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {
@@ -262,7 +277,7 @@ export class Leads {
     // 치워 둔 일이라도 다시 시켰으면 목록에 나온다.
     if (record.archived) amendWork(record.id, { archived: undefined });
     try {
-      await this.spawn({ ...record, end: undefined }, prompt, how);
+      await this.spawn({ ...record, end: undefined, halted: undefined }, prompt, how);
     } finally {
       this.launching.delete(record.id);
     }
