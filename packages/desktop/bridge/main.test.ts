@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CLIENT_ENV } from "../../cli/src/connectors.js";
 
 /** 빌드한 백본을 진짜로 띄우고, 창(src/bridge.rs) 대신 소켓에 붙어 본다. */
 const BACKBONE = fileURLToPath(new URL("../dist/bridge.mjs", import.meta.url));
@@ -74,6 +75,27 @@ const schedule = (id: string, when: object) => {
   mkdirSync(join(home, "state", "schedules", id), { recursive: true });
   writeFileSync(join(home, "state", "schedules", id, "schedule.json"), JSON.stringify({ id, folders: [join(home, "shop")], text: "check the orders", files: [], how: { agent: "claude", apart: false, review: false, web: false, skills: [] }, when, on: true, from: Date.parse("2020-01-01"), at: 0 }));
 };
+
+it("hands on nothing of the agent or msh member it was opened from", async () => {
+  const left = [...CLIENT_ENV, "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "MSHR_ROOT", "MSHR_MEMBER", "MSHR_SESSION", "MSHR_PROMPT_FILE"];
+  for (const name of [...left, "MSHR_GRAPH"]) env[name] = "outer";
+  // 받은 환경을 그대로 적는 가짜 claude
+  writeFileSync(join(home, "bin", "claude"), `#!${process.execPath}
+const { renameSync, writeFileSync } = require("node:fs");
+if (process.argv.includes("--input-format")) process.exit(0);
+writeFileSync("half", JSON.stringify(process.env));
+renameSync("half", "env.json");
+`);
+  run();
+  const window = await open();
+  window.say({ do: "start", project: null, folders: [join(home, "shop")], agent: "claude", model: null, text: "check the orders", files: [], apart: false, review: false, skills: [], web: false, makes: null });
+  const file = join(home, "shop", "env.json");
+  await vi.waitFor(() => { if (!existsSync(file)) throw new Error("not started yet"); }, 8000);
+  const given = JSON.parse(readFileSync(file, "utf8")) as NodeJS.ProcessEnv;
+  expect(left.filter((name) => name in given)).toEqual([]);
+  expect(given.MSHR_GRAPH).not.toBe("outer");
+  expect(given.HOME).toBe(home);
+});
 
 it("runs once for every window, each looking at its own work, and keeps others out", async () => {
   const { child } = run();

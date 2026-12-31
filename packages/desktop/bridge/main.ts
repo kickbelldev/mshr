@@ -17,7 +17,7 @@ import { applyFinished } from "./features/handover/auto-apply.js";
 import { isDue, isWaiting, startDue } from "./features/schedules/due.js";
 import { adoptOldSettings, settingsHere } from "./features/settings/settings.js";
 import { atLogin } from "./lib/at-login.js";
-import { Login } from "./lib/env.js";
+import { forgetOpener, Login } from "./lib/env.js";
 import { claim, openGate, type Line, type Listener } from "./lib/gate.js";
 import { connect } from "./lib/msh.js";
 import { notifier } from "./lib/notifier.js";
@@ -45,6 +45,8 @@ const complain = (what: string) => (e: unknown) => void process.stderr.write(`${
 process.on("uncaughtException", complain("something went wrong"));
 process.on("unhandledRejection", complain("something went wrong"));
 
+// 로그인 셸을 거치지 않고 띄우는 것(msh mcp, core가 부르는 Git)도 이 프로그램의 환경을 물려받는다.
+forgetOpener(process.env);
 // 창이 붙으면 창의 말을 따른다. 그 전에 맡기지 못한 예약의 까닭도 사용자의 말로 적는다.
 speakIn(language);
 const login = new Login();

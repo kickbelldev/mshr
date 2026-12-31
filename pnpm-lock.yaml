@@ -102,6 +102,9 @@ importers:
 
   packages/desktop:
     dependencies:
+      '@mshr/cli':
+        specifier: workspace:*
+        version: link:../cli
       '@mshr/codex':
         specifier: workspace:*
         version: link:../codex
