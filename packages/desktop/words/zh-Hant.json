@@ -466,6 +466,7 @@
     "Skills: {names}": "技能：{names}",
     "Nothing has run yet.": "還沒有執行過。",
     "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "即使關閉此 App 也會開始。如果到時電腦處於睡眠狀態，喚醒後會執行一次。重新開機後，會等到你開啟此 App。",
+    "Starts even when this app is closed. If the computer is asleep or off at that time, it runs once when it wakes or you log in.": "即使關閉此 App 也會開始。如果到時電腦處於睡眠或關機狀態，喚醒或登入後會執行一次。",
     "It will not run again. The work it already started stays in the list.": "不會再執行。已經開始的工作仍會留在清單中。",
     "Now": "現在",
     "Choose a time": "選擇時間",

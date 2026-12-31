@@ -17,7 +17,7 @@ use anyhow::{Context as _, Result, bail};
 use futures::channel::mpsc;
 use serde::Serialize;
 
-use crate::{lib::home::place, wire::Output};
+use crate::{lib::{home::place, words}, wire::Output};
 
 /// 백본이 뜨거나, 앞 판의 백본이 하던 일을 마치고 물러나기를 기다리는 동안.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -111,6 +111,11 @@ fn open(link: &Mutex<Link>, mut stream: UnixStream) -> Result<()> {
     Ok(())
 }
 
+/// 창 없이 백본만 띄운다. 먼저 도는 것이 있으면 새로 띄운 것은 그냥 끝난다.
+pub fn spawn() -> Result<()> {
+    Home::find()?.spawn().map(drop)
+}
+
 /// 백본을 만나고 띄우는 데 필요한 것.
 struct Home {
     files: Files,
@@ -138,7 +143,7 @@ impl Home {
 
     /// 도는 백본에 붙는다. 없으면 띄우고, 판이 다르면 물러나기를 기다렸다가 띄운다.
     fn reach(&self, project: Option<PathBuf>) -> Result<(UnixStream, BufReader<UnixStream>)> {
-        let hello = serde_json::json!({ "hello": Hello { build: &self.build, language: crate::lib::words::language().code(), project } });
+        let hello = serde_json::json!({ "hello": Hello { build: &self.build, language: words::language().code(), project } });
         let until = Instant::now() + PATIENCE;
         let mut started: Option<Child> = None;
         loop {
@@ -180,6 +185,8 @@ impl Home {
             .arg(&self.files.bridge)
             .arg(&self.files.msh)
             .arg(&self.build)
+            .arg(env::current_exe()?)
+            .arg(words::language().code())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)

@@ -1,6 +1,7 @@
 //! mshr 데스크톱 앱 (시험판). 창은 gpui로 그리고, 지도를 읽고 계산하는 일은 bridge/의 Node 프로그램이 한다.
 //!
 //!     mshr-desktop [프로젝트 폴더]
+//!     mshr-desktop --backbone    창 없이 백본만 띄우고 끝난다. 로그인할 때 macOS가 부른다(bridge/lib/at-login.ts).
 
 // lib/은 백본(bridge/lib)과 맞춘 이름이고, 크레이트의 lib.rs가 아니다.
 #![allow(special_module_name)]
@@ -79,9 +80,13 @@ fn menus() -> Vec<Menu> {
     menus
 }
 
-fn main() {
+fn main() -> anyhow::Result<()> {
     words::speak(words::written());
-    let project = std::env::args_os().nth(1).map(Into::into);
+    let first = std::env::args_os().nth(1);
+    if first.as_ref().is_some_and(|first| first == "--backbone") {
+        return bridge::spawn();
+    }
+    let project = first.map(Into::into);
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_app_identity("dev.mshr.desktop", "mshr");
         input::bind_keys(cx);
@@ -136,4 +141,5 @@ fn main() {
         .detach();
         cx.activate(true);
     });
+    Ok(())
 }

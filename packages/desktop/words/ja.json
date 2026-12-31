@@ -466,6 +466,7 @@
     "Skills: {names}": "スキル: {names}",
     "Nothing has run yet.": "まだ一度も実行していません。",
     "Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.": "このアプリを閉じていても開始します。その時刻にコンピューターがスリープ中なら、復帰したときに 1 回実行します。再起動したあとは、このアプリを開くまで待ちます。",
+    "Starts even when this app is closed. If the computer is asleep or off at that time, it runs once when it wakes or you log in.": "このアプリを閉じていても開始します。その時刻にコンピューターがスリープ中か電源が切れていた場合は、復帰したときかログインしたときに 1 回実行します。",
     "It will not run again. The work it already started stays in the list.": "今後は実行されません。すでに始めた作業は一覧に残ります。",
     "Now": "今すぐ",
     "Choose a time": "時刻を選ぶ",

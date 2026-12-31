@@ -13,6 +13,15 @@ use wire::{Booked, Schedule, Timing};
 /// 알림의 이름 앞에 붙여 작업의 열쇠와 가린다 (bridge/features/schedules/index.ts의 NOTICE).
 const NOTICE: &str = "schedule/";
 
+/// 앱을 닫거나 컴퓨터를 끄면 어떻게 되는지. 로그인할 때 백본이 뜨는 것은 macOS뿐이다(bridge/lib/at-login.ts).
+pub fn promise() -> &'static str {
+    if cfg!(target_os = "macos") {
+        say!("Starts even when this app is closed. If the computer is asleep or off at that time, it runs once when it wakes or you log in.")
+    } else {
+        say!("Starts even when this app is closed. If the computer is asleep at that time, it runs once when it wakes. After a restart, it waits until you open this app.")
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     /// 요청 창에서 고르는 때. 없으면 바로 맡긴다.
