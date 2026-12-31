@@ -81,8 +81,8 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
   model: { ...suggest(MODEL_TIERS), description: "Model for an agent node: `fast`, `default`, `deep` or a model name." },
   skills: { type: "array", items: { type: "string", pattern: SKILL_REF.source }, uniqueItems: true, description: "Skills to give this agent node, by the names `msh skills` lists." },
   team: { ...said, description: "The team responsible for this node, from `teams`." },
-  role: { ...said, description: "The role this agent node needs, such as `frontend`." },
-  review: { ...said, description: "Adds a node where a member of another team with this role reviews the work." },
+  role: { ...text, description: "The role this agent node needs, such as `frontend`." },
+  review: { ...text, description: "Adds a node where a member of another team with this role reviews the work." },
 };
 
 /** 그래프 파일의 노드에 쓸 수 있는 필드인가. */

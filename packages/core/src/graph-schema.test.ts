@@ -47,7 +47,7 @@ const PLACES: Record<string, (value: unknown) => unknown> = {
 };
 
 /** msh plan이 값을 보지 않는 자리. 편집기는 문서에 적힌 모양이 아니면 알려 준다. */
-const UNCHECKED = /: (title|cwd|env|planner|role|review|teams|org|typo)$|^each\.path$|^when\.(path|in|truthy|typo)$|^budget\.typo$|^runners\.r\.typo$|^teams\.t\.(owns|description|typo)$|^org\.(maxMembers|maxPerTeam|share|typo)$/;
+const UNCHECKED = /: (planner|teams|org|typo)$|^each\.path$|^when\.(path|in|truthy|typo)$|^budget\.typo$|^runners\.r\.typo$|^teams\.t\.(owns|description|typo)$|^org\.(maxMembers|maxPerTeam|share|typo)$/;
 // 그래프 규칙을 바꾸고 graph-schema.ts를 그대로 두면 여기서 걸린다.
 describe("graph file schema", () => {
   it.each(Object.keys(PLACES))("marks what msh plan refuses, and nothing it takes: %s", (place) => {

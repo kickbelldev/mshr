@@ -17114,8 +17114,8 @@ var nodeFields = {
   model: { ...suggest(MODEL_TIERS), description: "Model for an agent node: `fast`, `default`, `deep` or a model name." },
   skills: { type: "array", items: { type: "string", pattern: SKILL_REF.source }, uniqueItems: true, description: "Skills to give this agent node, by the names `msh skills` lists." },
   team: { ...said, description: "The team responsible for this node, from `teams`." },
-  role: { ...said, description: "The role this agent node needs, such as `frontend`." },
-  review: { ...said, description: "Adds a node where a member of another team with this role reviews the work." }
+  role: { ...text, description: "The role this agent node needs, such as `frontend`." },
+  review: { ...text, description: "Adds a node where a member of another team with this role reviews the work." }
 };
 var isNodeField = (key) => Object.hasOwn(nodeFields, key) || ENGINE_FIELDS.includes(key);
 var APPROVAL_FIELDS = /* @__PURE__ */ new Set(["approve", "title", "needs", "inputs", "when", "fixes", "each", "vars"]);
@@ -17892,11 +17892,12 @@ function expandTemplates(graph) {
   if (!graph?.nodes || typeof graph.nodes !== "object" || Array.isArray(graph.nodes)) {
     return { graph: { ...graph, nodes }, errors: [{ message: "graph must have a nodes map" }] };
   }
-  for (const [id, node2] of Object.entries(graph.nodes)) {
-    if (!node2 || typeof node2 !== "object" || Array.isArray(node2)) {
+  for (const [id, written] of Object.entries(graph.nodes)) {
+    if (!written || typeof written !== "object" || Array.isArray(written)) {
       errors.push({ node: id, message: "node must be a map" });
       continue;
     }
+    let node2 = written;
     const invalidList = ["inputs", "envInputs", "needs", "outputs"].find((key) => {
       const value = node2[key];
       return value !== void 0 && (!Array.isArray(value) || value.some((item) => typeof item !== "string"));
@@ -17904,6 +17905,18 @@ function expandTemplates(graph) {
     if (invalidList) {
       errors.push({ node: id, message: `${invalidList} must be a list of strings` });
       continue;
+    }
+    const notText = ["title", "cwd", "role", "review"].find((key) => node2[key] !== void 0 && typeof node2[key] !== "string");
+    if (notText) {
+      errors.push({ node: id, message: `\`${notText}\` must be text; put quotes around a number` });
+      continue;
+    }
+    if (node2.env !== void 0) {
+      if (!node2.env || typeof node2.env !== "object" || Array.isArray(node2.env) || Object.values(node2.env).some((v) => !["string", "number", "boolean"].includes(typeof v))) {
+        errors.push({ node: id, message: '`env` must be a map of names to values; write "" for an empty value' });
+        continue;
+      }
+      node2 = { ...node2, env: Object.fromEntries(Object.entries(node2.env).map(([k, v]) => [k, String(v)])) };
     }
     const base = node2.vars ?? {};
     if (node2.vars !== void 0 && (!node2.vars || typeof node2.vars !== "object" || Array.isArray(node2.vars) || Object.values(node2.vars).some((v) => typeof v !== "string"))) {
