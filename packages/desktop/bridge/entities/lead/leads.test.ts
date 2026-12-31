@@ -29,7 +29,7 @@ const turn = readdirSync(".").filter((f) => f.startsWith("turn-")).length + 1;
 if (existsSync("broken")) { console.error("error: unknown option"); process.exit(1); }
 out({ type: "system", subtype: "init" });
 out({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "msh status" } }] } });
-writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: given, graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE, desktop: process.env.MSHR_DESKTOP, web: process.env.MSHR_WEB, state: process.env.MSHR_STATE_DIR }));
+writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: given, graph: process.env.MSHR_GRAPH, path: process.env.PATH, desktop: process.env.MSHR_DESKTOP, web: process.env.MSHR_WEB, state: process.env.MSHR_STATE_DIR }));
 if (existsSync("wails")) process.on("SIGTERM", () => { out({ type: "result", is_error: true, result: "interrupted" }); process.exit(143); });
 if (existsSync("stubborn")) process.on("SIGTERM", () => {});
 setInterval(() => {
@@ -41,7 +41,7 @@ setInterval(() => {
 `;
 
 let home: string, cwd: string, leads: Leads;
-const env = () => Promise.resolve({ PATH: [join(home, "tools"), process.env.PATH].join(delimiter), CLAUDECODE: "1" });
+const env = () => Promise.resolve({ PATH: [join(home, "tools"), process.env.PATH].join(delimiter) });
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), "mshr-desktop-")));
   cwd = join(home, "shop");
@@ -59,7 +59,7 @@ afterEach(async () => {
 });
 
 const turns = () => readdirSync(cwd).filter((f) => f.startsWith("turn-")).length;
-const turn = (n: number) => JSON.parse(readFileSync(join(cwd, `turn-${n}.json`), "utf8")) as { argv: string[]; prompt: string; graph: string; path: string; nested?: string; desktop?: string; state?: string };
+const turn = (n: number) => JSON.parse(readFileSync(join(cwd, `turn-${n}.json`), "utf8")) as { argv: string[]; prompt: string; graph: string; path: string; desktop?: string; state?: string };
 const begun = (n: number) => vi.waitFor(() => { if (!existsSync(join(cwd, `turn-${n}.json`))) throw new Error(`turn ${n} has not begun`); turn(n); }, 5000);
 const finish = (n: number) => writeFileSync(join(cwd, `go-${n}`), "");
 const lead = () => leads.list()[0]!;
@@ -111,16 +111,15 @@ describe("Leads", () => {
     expect(lead()).toMatchObject({ id, project: "shop", folders: [cwd], agent: "claude", state: "working" });
     expect(lead().talk()).toEqual([{ mine: true, text: "쿠폰을 붙여 줘" }]);
     await vi.waitFor(() => expect(lead().doing).toBe("msh status"));
-    const { argv, prompt, path, nested, ...given } = turn(1);
+    const { argv, prompt, path, ...given } = turn(1);
     expect(given.graph).toBe(workGraph(id));
     expect(prompt).toContain("쿠폰을 붙여 줘");
     expect(prompt).toContain(join(workDir(id), "graph.yaml"));
     expect(prompt).not.toContain("may span");
     expect(argv).toContain("--session-id");
     expect(argv.slice(argv.indexOf("--add-dir"), argv.indexOf("--output-format"))).toEqual(["--add-dir", workDir(id)]);
-    // 앱의 msh가 먼저 잡히고, 앱을 띄운 Claude Code의 흔적은 넘기지 않는다.
+    // 앱의 msh가 먼저 잡힌다.
     expect(readFileSync(join(path.split(delimiter)[0]!, "msh"), "utf8")).toContain("/app/msh.mjs");
-    expect(nested).toBeUndefined();
 
     finish(1);
     await settled("done");

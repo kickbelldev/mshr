@@ -12,6 +12,7 @@
     "dmg": "pnpm -w build && node ../../scripts/bundle.mjs --check && node bundle-app.mjs --dmg"
   },
   "dependencies": {
+    "@mshr/cli": "workspace:*",
     "@mshr/codex": "workspace:*",
     "@mshr/core": "workspace:*",
     "@mshr/project": "workspace:*",

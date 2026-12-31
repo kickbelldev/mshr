@@ -469,12 +469,10 @@
         },
         "role": {
           "type": "string",
-          "pattern": "\\S",
           "description": "The role this agent node needs, such as `frontend`."
         },
         "review": {
           "type": "string",
-          "pattern": "\\S",
           "description": "Adds a node where a member of another team with this role reviews the work."
         }
       },

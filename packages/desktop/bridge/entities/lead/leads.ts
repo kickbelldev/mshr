@@ -19,7 +19,6 @@ import type { Env } from "../../lib/env.js";
 import { isAlive, runningNow } from "../../lib/processes.js";
 import { locale, say } from "../../lib/words.js";
 import { AGENTS, type AgentName } from "../agent/agents.js";
-import { envFor } from "../agent/installed.js";
 import { closeSpan, openSpan, projectOf } from "../context/span.js";
 import { trackUnapplied } from "../context/unapplied.js";
 import { isReached } from "../work/cost.js";
@@ -224,7 +223,7 @@ export class Leads {
   async rerun(id: string, nodes: string[]): Promise<void> {
     const record = readLead(id);
     if (!record) return;
-    const env = this.envOf(record, envFor(await this.env));
+    const env = this.envOf(record, await this.env);
     await new Promise<void>((done, fail) => execFile(process.execPath, [this.msh, "rerun", ...nodes], { cwd: placeOfWork(record).cwd, env, timeout: 30_000 }, (error, _, why) => (error ? fail(new Error(why.trim() || error.message)) : done())));
     const now = readLead(id);
     if (now && this.running(now)) this.hold(id, rerunning(nodes));
@@ -257,7 +256,7 @@ export class Leads {
     const asked = this.counting.get(id);
     if (asked) return asked;
     const ask = async () => {
-      const usd = await AGENTS[record.agent].cost?.(session, placeOfWork(record).cwd, envFor(await this.env));
+      const usd = await AGENTS[record.agent].cost?.(session, placeOfWork(record).cwd, await this.env);
       const now = readLead(id);
       if (now && !this.running(now)) appendFileSync(eventsOf(id), costLine(session, usd));
     };
@@ -384,7 +383,7 @@ export class Leads {
   /** resume: 하던 대화를 잇는다. again: 처음 맡기는 것이 아니다. */
   private async spawn(record: Record_, prompt: string, { said, resume = false, again }: { said?: string; resume?: boolean; again?: boolean }): Promise<void> {
     // 상태 폴더는 앱이 읽는 것과 같게 한다: Finder에서 연 앱은 셸 설정의 XDG_STATE_HOME을 모른다. 다르면 고른 스킬을 찾지 못한다.
-    const env = envFor(await this.env);
+    const env = await this.env;
     saveLead({ ...record, process: undefined });
     const path = eventsOf(record.id);
     appendFileSync(path, turnLine(said));
