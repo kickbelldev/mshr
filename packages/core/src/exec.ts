@@ -3,7 +3,7 @@ import { listFiles } from "./explain.js";
 import { watchInputs } from "./input-watch.js";
 import { nodeEnv } from "./run-env.js";
 import { limitSummary } from "./summary-limit.js";
-import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -12,7 +12,7 @@ import { detectTouched } from "./boundary.js";
 import { planOps } from "./planner.js";
 import { resultSpec } from "./result-spec.js";
 import { readAgentResult, splitSteps } from "./agent-output.js";
-import { endGroup, recordProcess } from "./run-process.js";
+import { endGroup, startProcess } from "./run-process.js";
 import { deriveState, upstreamOf, type GraphState, type Upstream } from "./state.js";
 import { isCurrentRun } from "./node-state.js";
 import type { Store } from "./store.js";
@@ -102,19 +102,17 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
   rmSync(store.stepsPath(id), { force: true });
   const changedInputs = exec.inputs ? watchInputs(store.root, node, exec.inputs) : () => [];
   return new Promise((done) => {
-    let child: ReturnType<typeof spawn>;
+    let child: ChildProcess;
+    let forget: () => void;
     try {
       let stdinFd: number | undefined;
       try {
         stdinFd = exec.stdinFile ? openSync(exec.stdinFile, "r") : undefined;
-        child = spawn(exec.command, {
-          shell: true,
+        ({ child, forget } = startProcess(store, id, key, exec.command, {
           cwd: resolve(exec.worktree?.path ?? store.root, node.cwd ?? "."),
           env: { ...nodeEnv(node), ...exec.env },
           stdio: [stdinFd ?? "ignore", "pipe", "pipe"],
-          // 자체 프로세스 그룹으로 띄워서 타임아웃 때 셸의 자식까지 함께 종료한다.
-          detached: process.platform !== "win32",
-        });
+        }));
       } finally {
         if (stdinFd !== undefined) closeSync(stdinFd);
       }
@@ -132,7 +130,6 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       done();
       return;
     }
-    const forget = child.pid === undefined ? undefined : recordProcess(store, id, key, child.pid);
     const log = createWriteStream(logPath);
     const steps = exec.steps ? splitSteps(child.stdout!, log, store.stepsPath(id)) : undefined;
     if (!steps) child.stdout!.pipe(log, { end: false });
@@ -169,7 +166,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
       if (timer) clearTimeout(timer);
       // 끝내는 중이면 셸이 먼저 끝났어도 그룹의 나머지까지 끝난 뒤에 기록한다.
       await ending;
-      forget?.();
+      forget();
       steps?.end();
       log.end(() => {
         let outputHash = node.fingerprint === "exit" ? sha256(`${exitCode}`) : sha256File(logPath, `${exitCode}\n`);

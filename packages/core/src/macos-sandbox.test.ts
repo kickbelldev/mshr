@@ -1,12 +1,12 @@
 // macOS sandbox(Codex, Antigravity) 안: setuid인 /bin/ps를 띄우지 못하고 os.uptime()도 실패한다. 어느 OS에서든 같은 조건을 만든다.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pidAlive } from "./dir-lock.js";
 import { beginRun, installPlan } from "./lifecycle.js";
-import { recordProcess } from "./run-process.js";
+import { startProcess } from "./run-process.js";
 import { deriveState } from "./state.js";
 import { stopRun } from "./stop.js";
 import { Store } from "./store.js";
@@ -46,9 +46,8 @@ const orphan = (command: string) => {
   installPlan(store, { version: 1, nodes: { a: { run: "echo ran > a.txt" } } }, "a.yaml");
   beginRun(store);
   store.append({ type: "start", id: "a", key: "k" });
-  const child = spawn(command, { shell: true, detached: true, cwd: store.root, stdio: "ignore" });
+  const { child } = startProcess(store, "a", "k", command, { cwd: store.root, stdio: ["ignore", "ignore", "ignore"] });
   groups.push(child.pid!);
-  recordProcess(store, "a", "k", child.pid!);
   return child.pid!;
 };
 
