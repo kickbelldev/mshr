@@ -1,6 +1,6 @@
 {
   "name": "@mshr/codex",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Codex connector for mshr: agent nodes run as Codex subagent threads you can see",
   "keywords": [
     "mshr",
