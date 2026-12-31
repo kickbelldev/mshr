@@ -23,7 +23,7 @@ describe("node phase", () => {
     expect(phaseOf({ status: "ready", kind: "agent", route: { kind: "team", team: "a" } })).toBe("member");
   });
 
-  it("is core's phaseOf, so the map view, pace and the Claude pane read the same phase", () => {
+  it("is core's phaseOf, so the map view and pace read the same phase", () => {
     expect(phaseOf).toBe(corePhaseOf);
     expect(phaseOf({ status: "ready", kind: "agent" })).toBe("member");
   });
