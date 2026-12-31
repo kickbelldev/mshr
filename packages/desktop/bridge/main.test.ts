@@ -92,6 +92,24 @@ it("runs once for every window, each looking at its own work, and keeps others o
   expect(child.exitCode).toBeNull();
 });
 
+it("lists the work before the login shell and the agents have answered, and asks the agents once for every window", async () => {
+  // answer 파일이 생겨야 답하는 셸과, 물을 때마다 적는 claude
+  writeFileSync(join(home, "bin", "shell"), `#!/bin/sh\nwhile [ ! -e "${home}/answer" ]; do sleep 0.05; done\nshift\nexec /bin/sh -c "$1"\n`);
+  writeFileSync(join(home, "bin", "claude"), `#!/bin/sh\necho x >> "${home}/asked"\necho '{"type":"control_response","response":{"response":{"models":[{"value":"opus","displayName":"Opus"}]}}}'\n`);
+  mkdirSync(join(home, "state", "projects", "0a1b2c3d"), { recursive: true });
+  writeFileSync(join(home, "state", "projects", "0a1b2c3d", "project.json"), JSON.stringify({ id: "0a1b2c3d", name: "Shop", folders: [join(home, "shop")], at: 1 }));
+  run();
+  const first = await open();
+  expect(await first.hears("desk")).toMatchObject({ known: false, agents: [], openers: [], projects: [{ name: "Shop" }], groups: [{ title: "Shop" }] });
+  writeFileSync(join(home, "answer"), "");
+  const knows = (window: typeof first) => vi.waitFor(() => expect(window.heard.findLast((one) => one.desk)!.desk).toMatchObject({ known: true, projects: [{ name: "Shop" }], agents: [{ name: "claude", ready: true, models: [{ id: "opus" }] }, { name: "codex" }] }), 8000);
+  await knows(first);
+  const second = await open();
+  await second.hears("desk");
+  await knows(second);
+  expect(readFileSync(join(home, "asked"), "utf8")).toBe("x\n");
+});
+
 it("starts scheduled work with no window open, and ends when nothing is left to do", async () => {
   schedule("0a1b2c3d", { every: "once", day: "2020-01-02", time: "09:00" });
   const { child, ended } = run();

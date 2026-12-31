@@ -5,7 +5,6 @@ import { oneLine } from "../../../../ui/app/format.js";
 import { providerOf } from "../../../../ui/app/providers.js";
 import type { Actions, App, Replied } from "../../app.js";
 import type { AgentName, Model } from "../../entities/agent/agents.js";
-import { Agents } from "../../entities/agent/installed.js";
 import type { Lead } from "../../entities/lead/leads.js";
 import { keyOf, placeOf, workOf } from "../../entities/work/place.js";
 import { labeled, type Labeled } from "../../here.js";
@@ -13,8 +12,12 @@ import { openersIn, type Opener } from "../../lib/openers.js";
 import { archiveOf, groupsOf, type Entry, type Group } from "./groups.js";
 import type { News } from "./notices.js";
 
-/** 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더. */
+/**
+ * 왼쪽 목록과, 새 요청이나 프로젝트 화면에서 고를 것. known: 로그인 셸과 에이전트에게 물어야 아는 것(agents, openers, 폴더의 apart)까지 다 알았는가.
+ * 거기에는 몇 초가 들 수 있어, 그 전에는 모르는 채로 목록부터 보낸다. first: 고르지 않았을 때의 프로젝트. folders: 최근에 쓴 폴더.
+ */
 export interface Desk<Projects, Shelf, Settings, Booked> {
+  known: boolean;
   groups: Group[]; at: string;
   /** 예약과, 예약이 맡긴 일. 목록에서 접혀 있어도 여기에는 있다. */
   booked: Booked; runs: Entry[];
@@ -47,7 +50,9 @@ export interface BoardCommands {
 
 /** 목록에 함께 싣는 것과, 목록을 보내다가 다른 기능에 시키는 것. */
 interface Parts<Projects, Shelf, Settings, Booked> {
-  projects: () => Promise<Projects>;
+  /** projects에 들 것 가운데 시간이 걸리는 것을 알아본다. */
+  look: () => Promise<void>;
+  projects: () => Projects;
   shelf: (folders: string[]) => Shelf;
   settings: () => Settings;
   booked: () => Booked;
@@ -64,7 +69,8 @@ const RUNS_SHOWN = 20;
 
 /** given: 창을 열 때 받은 폴더. */
 export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: { id: string; project: string; text: string }[] }>({ backbone, here, leads, env, send, sendNew, fail, open, compare, paint, list: reread }: App<BoardOutput<Projects, Shelf, Settings, Booked>>, given: string | undefined, parts: Parts<Projects, Shelf, Settings, Booked>) {
-  const agents = new Agents(env);
+  /** 셸과 에이전트에게 물어 안 것. 처음 답을 받기 전에는 없다. */
+  let found: Pick<Desk<Projects, Shelf, Settings, Booked>, "agents" | "openers"> | undefined;
   const wide = new Set<string>();
   let find = "";
   let desk: Desk<Projects, Shelf, Settings, Booked> | undefined;
@@ -100,6 +106,12 @@ export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: 
     ])];
   }
 
+  async function look(): Promise<void> {
+    const [agents, given] = await Promise.all([backbone.agents.list(), env, parts.look()]);
+    found = { agents: agents.map(({ name, ready, models }) => ({ name, ready, models, ...providerOf(name)! })), openers: openersIn(given) };
+  }
+  const known = () => ({ known: !!found, agents: [], openers: [], ...found, projects: parts.projects() });
+
   /** 목록을 다시 읽어 보낸다. reading: 이미 읽고 있는 것. 보던 일이 바뀌었으면 지도도 바로 읽어 목록과 지도가 다른 말을 하지 않게 한다. */
   async function list(reading = backbone.read()) {
     const had = here.run?.updatedAt;
@@ -120,15 +132,17 @@ export function boardFeature<Projects, Shelf, Settings, Booked extends { cards: 
       if (here.run?.updatedAt !== had) parts.refresh();
       if (seen() !== before) paint();
     }
+    // 처음에는 몇 초가 걸릴 수 있어 목록부터 보내고, 알게 되면 채운다. 그 뒤로는 금방이라 함께 보낸다.
+    const looking = look();
+    if (found) await looking;
+    else void looking.then(() => { if (desk) { desk = { ...desk, ...known() }; post(); } });
     const { projects } = here;
     const last = here.works.find((work) => projects.some(({ id }) => id === work.project))?.project;
     desk = {
+      ...known(),
       groups: [], at: "", booked: parts.booked(), runs: [],
-      projects: await parts.projects(),
       first: (opened && projectsOf(opened, projects)[0]?.id) || last || projects.at(-1)?.id || null,
       folders: labeled(folders),
-      agents: (await agents.list()).map(({ name, ready, models }) => ({ name, ready, models, ...providerOf(name)! })),
-      openers: openersIn(await env),
       shelf,
       settings: parts.settings(),
     };

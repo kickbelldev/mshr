@@ -80,6 +80,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 - 판이 다르면: 백본은 답하지 않고 끊은 뒤, 먼저 붙어 있던 창에 `{"replaced": null}`을 보내고, 하던 일을 마치고 끝난다. 창은 그 자리에 자기 판을 띄운다.
 - 그 뒤 창이 보내는 것은 `{"do": "<이름>", …}`이다. 이름과 함께 오는 것은 기능마다 `bridge/features/<기능>/index.ts`의 `…Commands`와 `src/features/<기능>/wire.rs`의 `Command`에 짝으로 있다. 어느 기능의 것도 아닌 `refresh`와 `language`는 `desk.ts`와 `src/wire.rs`에 있다.
 - 백본이 보내는 것은 `{"<종류>": 내용}` 하나다. 종류는 `src/wire.rs`의 `Output`에 모두 있고, 내용의 본보기는 기능마다 있는 `*.fixture.json`이다.
+- 처음 붙은 창에는 왼쪽 목록(`desk`)을 두 번 보낼 수 있다. 쓸 수 있는 에이전트와 모델, 폴더를 여는 앱, worktree를 만들 수 있는 폴더는 로그인 셸과 에이전트에게 물어야 해서 몇 초가 걸린다. 그 전에는 `known: false`로 목록부터 보내고, 알게 되면 `known: true`로 다시 보낸다. 창은 그 사이에 새 요청을 보내지 않는다.
 - 끊는 것이 곧 창을 닫는 것이다. 이미 시킨 일은 끝까지 한다.
 
 ## 프로젝트, 작업, 태스크

@@ -72,7 +72,7 @@ export function openDesk(backbone: Backbone, { project, write }: { project?: str
   const settings = settingsFeature(app);
   const schedules = schedulesFeature(app);
   const board = boardFeature<Listed[], Shelf, SettingsDesk, Booked>(app, project, {
-    projects: projects.listed, shelf: skills.shelf, settings: () => settingsDesk(app.here.projects), booked: schedules.booked,
+    look: projects.look, projects: projects.listed, shelf: skills.shelf, settings: () => settingsDesk(app.here.projects), booked: schedules.booked,
     refresh: map.refresh, stop: map.stop, after: context.read,
   });
 

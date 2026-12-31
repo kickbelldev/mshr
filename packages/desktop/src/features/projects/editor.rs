@@ -136,7 +136,7 @@ impl Desk {
         let fresh: Vec<_> = works.folders.iter().filter(|folder| editor.folders.iter().all(|one| one.folder.path != folder.path)).take(6).collect();
         let several = editor.folders.len() > 1;
         // 준비 명령은 사본에서만 돌리므로, 사본을 만들 수 없는 폴더에는 적을 칸이 없다. 아직 저장하지 않은 폴더는 어느 쪽인지 모른다.
-        let direct = |folder: &Folder| works.projects.iter().flat_map(|project| &project.folders).any(|one| one.path == folder.path && !one.apart);
+        let direct = |folder: &Folder| works.known && works.projects.iter().flat_map(|project| &project.folders).any(|one| one.path == folder.path && !one.apart);
         let folders = editor.folders.iter().enumerate().map(|(i, Row { folder, setup })| {
             let line = div()
                 .flex()

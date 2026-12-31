@@ -196,6 +196,9 @@ impl Desk {
         }
         let ready: Vec<_> = self.works.agents.iter().filter(|agent| agent.ready).collect();
         let (Some(agent), Some(input)) = (self.agent(), self.talk.chats.get(&join.key)) else {
+            if !self.works.known {
+                return vec![row().child(say!("Still opening. Try again in a moment."))];
+            }
             return vec![row().child(div().flex_1().child(say!("Install Claude Code or Codex to continue this work here.")))];
         };
         let agents = div().flex().flex_none().gap(px(4.)).children(ready.iter().map(|one| {

@@ -48,6 +48,8 @@ pub struct Scene {
 /// 왼쪽 목록과, 새 요청에서 고를 수 있는 것.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Works {
+    /// 로그인 셸과 에이전트에게 물어야 아는 것(agents, openers, 폴더의 apart)까지 다 알았는가. 앱을 켜고 몇 초는 아닐 수 있다.
+    pub known: bool,
     pub groups: Vec<Group>,
     pub at: SharedString,
     pub projects: Vec<Project>,

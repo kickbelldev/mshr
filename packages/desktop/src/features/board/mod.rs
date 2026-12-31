@@ -28,10 +28,6 @@ pub struct State {
 }
 
 impl State {
-    pub fn listed(&self) -> bool {
-        self.listed
-    }
-
     pub fn lead(&mut self) {
         self.led = true;
     }

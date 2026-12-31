@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import type { Env } from "../../lib/env.js";
 import { AGENTS, type AgentName, type Model } from "./agents.js";
 
-/** 모델 목록을 다시 묻지 않는 동안. */
+/** 모델 목록을 다시 묻지 않는 동안. 지나면 묻는 동안에도 앞의 것을 그대로 쓴다. */
 const MODELS_FOR = 10 * 60_000;
 
 /** 에이전트에게 주는 환경. 앱을 다른 에이전트 안에서 열었어도 그 대화에 딸리지 않게 한다. */
@@ -13,7 +13,7 @@ export function envFor({ MSHR_ROOT: _, MSHR_SESSION: __, CLAUDECODE: ___, CLAUDE
 }
 
 export class Agents {
-  /** 에이전트마다 물어 둔 모델. 묻는 데 시간이 들어 잠시 그대로 쓴다. */
+  /** 에이전트마다 물어 둔 모델. 묻는 데 몇 초가 들 수 있다. */
   private models = new Map<AgentName, { at: number; list: Promise<Model[]> }>();
   constructor(private env: Promise<Env>) {}
 
@@ -36,9 +36,13 @@ export class Agents {
     const env = envFor(await this.env);
     const known = this.models.get(name);
     if (known && Date.now() - known.at < MODELS_FOR) return known.list;
-    const list = AGENTS[name].models(env);
-    this.models.set(name, { at: Date.now(), list });
-    return list;
+    const asked = { at: Date.now(), list: AGENTS[name].models(env) };
+    if (!known) {
+      this.models.set(name, asked);
+      return asked.list;
+    }
+    known.at = asked.at;
+    void asked.list.then(() => this.models.set(name, asked));
+    return known.list;
   }
-
 }
