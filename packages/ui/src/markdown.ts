@@ -51,11 +51,30 @@ class Written extends Tokenizer {
   }
 }
 
-/** 글의 맨 앞에 그냥 적은 웹 주소. 바로 뒤에 붙은 한글(조사)과 문장 부호는 주소가 아니다. */
+const HANGUL = "\\u3131-\\u318e\\uac00-\\ud7a3";
+/** 주소에 붙여 쓴 말. 영어나 숫자 뒤의 한글은 뒤에 주소가 더 이어지지 않으면 조사다: `/a에서`. `/2024년_보고서`는 주소다. */
+const TAIL = new RegExp(`(?<=[a-z\\d])[${HANGUL}]+(?:[(),;!].*)?$`, "i");
+/** 괄호로 붙인 설명: `/a(공식)`. `/서울_(동음이의)`는 주소다. */
+const ASIDE = new RegExp(`(?<=[a-z\\d/])\\((?=[${HANGUL}]).*$`, "i");
+/** 한글로 끝나는 주소 뒤의 조사. 이름의 끝일 수도 있는 한 글자(제주도, 마을)는 `/` 바로 뒤에서만 조사로 본다. */
+const PARTICLE = /(?:(?<=\/)[은이가을의에로와과도만]|[는를]|에서[는도]?|에는|으로[는도]?|까지|부터|입니다|이?에요|예요|이며|이고|이?라[는고])$/;
+
+/** 글의 맨 앞에 그냥 적은 웹 주소. 주소에는 한글도 든다. 바로 뒤에 붙은 조사와 문장 부호는 주소가 아니다. */
 export function urlAt(src: string): string | undefined {
-  let raw = /^https?:\/\/[^\s<>"'`|\u3131-\u318e\uac00-\ud7a3]+/i.exec(src)?.[0].replace(/[.,;:!?*~]+$/, "");
-  if (raw?.endsWith(")") && !raw.includes("(")) raw = raw.replace(/\)+[.,;:!?*~]*$/, "");
-  return !raw || /^https?:\/\/$/i.test(raw) ? undefined : raw;
+  const found = /^https?:\/\/(?:[^\s<>"'`|()/?#]+)(?:[/?#][^\s<>"'`|]*)?/i.exec(src)?.[0];
+  if (!found) return undefined;
+  const bare = (url: string) => url.replace(/[.,;:!?*~]+$/, "");
+  const url = bare(bare(closed(found.replace(TAIL, "").replace(ASIDE, ""))).replace(TAIL, "").replace(PARTICLE, ""));
+  return /^https?:(?:\/\/)?$/i.test(url) ? undefined : url;
+}
+/** 짝이 없는 괄호부터는 주소를 감싼 글의 것이다. */
+function closed(url: string): string {
+  const open: number[] = [];
+  for (let i = 0; i < url.length; i++) {
+    if (url[i] === "(") open.push(i);
+    else if (url[i] === ")" && open.pop() === undefined) return url.slice(0, i);
+  }
+  return open.length ? url.slice(0, open[0]) : url;
 }
 
 export const parseMarkdown = (text: string): Token[] => new Lexer({ gfm: true, breaks: true, tokenizer: new Written() }).lex(text);
