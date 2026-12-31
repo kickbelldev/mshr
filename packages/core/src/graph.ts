@@ -308,11 +308,12 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
   if (!graph?.nodes || typeof graph.nodes !== "object" || Array.isArray(graph.nodes)) {
     return { graph: { ...graph, nodes }, errors: [{ message: "graph must have a nodes map" }] };
   }
-  for (const [id, node] of Object.entries(graph.nodes)) {
-    if (!node || typeof node !== "object" || Array.isArray(node)) {
+  for (const [id, written] of Object.entries(graph.nodes)) {
+    if (!written || typeof written !== "object" || Array.isArray(written)) {
       errors.push({ node: id, message: "node must be a map" });
       continue;
     }
+    let node = written;
     const invalidList = (["inputs", "envInputs", "needs", "outputs"] as const).find((key) => {
       const value = node[key];
       return value !== undefined && (!Array.isArray(value) || value.some((item) => typeof item !== "string"));
@@ -320,6 +321,19 @@ export function expandTemplates(graph: GraphSpec): { graph: GraphSpec; errors: V
     if (invalidList) {
       errors.push({ node: id, message: `${invalidList} must be a list of strings` });
       continue;
+    }
+    const notText = (["title", "cwd", "role", "review"] as const).find((key) => node[key] !== undefined && typeof node[key] !== "string");
+    if (notText) {
+      errors.push({ node: id, message: `\`${notText}\` must be text; put quotes around a number` });
+      continue;
+    }
+    if (node.env !== undefined) {
+      if (!node.env || typeof node.env !== "object" || Array.isArray(node.env) || Object.values(node.env).some((v) => !["string", "number", "boolean"].includes(typeof v))) {
+        errors.push({ node: id, message: "`env` must be a map of names to values; write \"\" for an empty value" });
+        continue;
+      }
+      // YAML은 PORT: 3000을 숫자로 읽는다. 환경 변수는 글자이므로 여기서 바꿔 두고, 뒤에서는 글자로만 다룬다.
+      node = { ...node, env: Object.fromEntries(Object.entries(node.env).map(([k, v]) => [k, String(v)])) };
     }
     const base = node.vars ?? {};
     if (node.vars !== undefined && (!node.vars || typeof node.vars !== "object" || Array.isArray(node.vars) || Object.values(node.vars).some((v) => typeof v !== "string"))) {

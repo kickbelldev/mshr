@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findCycle, validateGraph, expandTemplates, planWarnings } from "./graph.js";
-import type { GraphSpec } from "./types.js";
+import type { GraphSpec, NodeSpec } from "./types.js";
 
 describe("validateGraph", () => {
   it("accepts a valid graph", () => {
@@ -58,6 +58,18 @@ describe("expandTemplates", () => {
   it("rejects each without a placeholder in the id, and bad entries", () => {
     expect(expandTemplates({ version: 1, nodes: { a: { run: "x", each: [{ t: "1" }] } } }).errors[0]!.message).toMatch(/needs a \{name\}/);
     expect(expandTemplates({ version: 1, nodes: { "a-{t}": { run: "x", each: [] } } }).errors[0]!.message).toMatch(/non-empty list/);
+  });
+
+  it("hands numbers and booleans in env over as text, also next to vars", () => {
+    const written = { run: "serve", env: { PORT: 3000, DEBUG: true, URL: "http://{host}" }, vars: { host: "localhost" } } as unknown as NodeSpec;
+    const { graph, errors } = expandTemplates({ version: 1, nodes: { a: written } });
+    expect(errors).toEqual([]);
+    expect(graph.nodes.a).toEqual({ run: "serve", env: { PORT: "3000", DEBUG: "true", URL: "http://localhost" } });
+  });
+
+  it.each([["cwd", 5, /`cwd` must be text/], ["title", 2026, /`title` must be text/], ["env", 5, /`env` must be a map/], ["env", { A: null }, /`env` must be a map/]])("refuses %s: %j when planning, not while it runs", (field, value, message) => {
+    const { errors } = expandTemplates({ version: 1, nodes: { a: { run: "true", [field]: value } as NodeSpec } });
+    expect(errors).toEqual([{ node: "a", message: expect.stringMatching(message) }]);
   });
 
   it("only accepts fixes that point upstream", () => {
