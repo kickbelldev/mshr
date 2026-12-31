@@ -32,7 +32,17 @@ pub struct Detail {
     pub status: SharedString,
     pub top: Vec<Top>,
     pub folds: Vec<Drawer>,
-    pub mend: bool,
+    pub acts: Acts,
+}
+
+/// 여기서 이 태스크만 할 수 있는 것
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Acts {
+    pub stop: bool,
+    /// 그대로 다시 돌리기
+    pub again: bool,
+    /// 실패한 것을 리드에게 고치게 하기
+    pub fix: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]

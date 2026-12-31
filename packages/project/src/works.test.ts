@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { gcStore, Store } from "@mshr/core";
+import { beginRun, deriveState, gcStore, installPlan, runWorker, Store } from "@mshr/core";
 import "./index.js";
 import { amendWork, listWorks, newWorkId, readWork, saveWork, workDir, workGraph, workIdOf } from "./works.js";
 
@@ -60,6 +60,25 @@ it("keeps the graph of a work in its own folder, wherever it is called from", ()
   // 저장소에는 Git이 무시하는 잠금 자리만 생긴다.
   expect(readdirSync(join(api, ".mshr"))).toEqual([".gitignore"]);
   expect(Store.has(api)).toBe(false);
+});
+
+it("starts no agent whose cost it cannot count in a work with a cost limit", async () => {
+  const { id } = work([folder("shop")]);
+  amendWork(id, { limit: 5 });
+  expect(readWork(id)).toMatchObject({ limit: 5 });
+  vi.stubEnv("MSHR_GRAPH", workGraph(id));
+  const store = Store.init(folder("shop"));
+  const run = async () => {
+    installPlan(store, { version: 1, runners: { other: { command: "cat > ran.txt" } }, nodes: { test: { run: "echo ok" }, write: { agent: "write it", runner: "other" } } }, "a.yaml");
+    beginRun(store);
+    await runWorker(store);
+    return Object.fromEntries([...deriveState(store.events()).nodes].map(([node, { status, summary }]) => [node, `${status}: ${summary}`]));
+  };
+  expect(await run()).toMatchObject({ test: expect.stringMatching(/^succeeded/), write: expect.stringMatching(/^failed: not started: the user set a cost limit.*runner: host$/) });
+  expect(existsSync(join(dir, "shop/ran.txt"))).toBe(false);
+  amendWork(id, { limit: undefined });
+  await run();
+  expect(existsSync(join(dir, "shop/ran.txt"))).toBe(true);
 });
 
 it("refuses a work that is gone instead of starting a graph elsewhere", () => {

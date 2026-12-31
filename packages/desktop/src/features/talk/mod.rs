@@ -33,6 +33,8 @@ pub struct State {
     taking: Option<SharedString>,
     /// 끝난 일의 보고를 한 줄로 접어 두었다.
     brief: bool,
+    /// 닿은 비용 상한을 얼마로 올릴지 고르는 목록을 펼쳤다.
+    raising: bool,
     chat_scroll: ScrollHandle,
     report_scroll: ScrollHandle,
     /// 아래쪽 칸의 높이. 처음 그리기 전에는 0이다.
@@ -49,6 +51,7 @@ impl State {
             attached: kept.drafts.iter().map(|(key, unsent)| (key.clone(), Attached::from(unsent.files.clone()))).collect(),
             taking: None,
             brief: false,
+            raising: false,
             chat_scroll: ScrollHandle::new(),
             report_scroll: ScrollHandle::new(),
             dock_height: 0.,
@@ -58,6 +61,7 @@ impl State {
     /// 다른 일의 말을 처음부터 본다.
     pub fn restart(&mut self) {
         self.brief = false;
+        self.raising = false;
         self.report_scroll.set_offset(Point::default());
         self.taking = None;
     }

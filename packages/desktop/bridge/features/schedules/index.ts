@@ -36,7 +36,7 @@ export interface SchedulesCommands {
   /** 고르는 중인 때를 글로 읽어 달라고 한다. */
   timing: { when: Draft };
   /** 예약하거나(id가 null) 고친다. */
-  book: { id: string | null; when: Draft; project: string | null; folders: string[]; model: string | null; text: string; files: string[] } & Omit<How, "model">;
+  book: { id: string | null; when: Draft; project: string | null; folders: string[]; model: string | null; text: string; files: string[]; limit: number | null } & Omit<How, "model" | "limit">;
   pause: { id: string; on: boolean };
   /** 때를 기다리지 않고 지금 한 번 맡긴다. 예약은 그대로 있다. */
   run: { id: string };
@@ -64,9 +64,9 @@ export function schedulesFeature({ backbone, here, send, fail, open, list }: App
 
   const actions: Actions<SchedulesCommands> = {
     timing: ({ when }) => send({ timing: timingOf(when, Date.now()) }),
-    book: ({ id, when, project, folders, text, files, model, ...how }) => {
+    book: ({ id, when, project, folders, text, files, model, limit, ...how }) => {
       try {
-        const saved = saveSchedule({ ...(id === null ? {} : { id }), when: whenIn(when, Date.now()), ...(project === null ? {} : { project }), folders, text, files, how: { ...how, ...(model === null ? {} : { model }) } });
+        const saved = saveSchedule({ ...(id === null ? {} : { id }), when: whenIn(when, Date.now()), ...(project === null ? {} : { project }), folders, text, files, how: { ...how, ...(model === null ? {} : { model }), ...(limit === null ? {} : { limit }) } });
         if (!saved) throw new Error(say("This schedule is no longer there."));
         // 만든 예약이 목록에 있어야 앱이 그 화면을 열 수 있다.
         void list().then(() => send({ booked: { ok: true, note: "", id: saved.id } }));

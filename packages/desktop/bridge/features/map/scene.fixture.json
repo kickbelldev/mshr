@@ -615,7 +615,11 @@
      ]
     }
    ],
-   "mend": false
+   "acts": {
+    "stop": false,
+    "again": true,
+    "fix": false
+   }
   }
  }
 }

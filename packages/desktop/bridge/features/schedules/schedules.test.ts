@@ -79,7 +79,7 @@ function app(start: (ask: Record<string, unknown>) => Promise<unknown>) {
   return { backbone, sent, opened, check: () => startDue(backbone), ...feature };
 }
 const lead = (id: string, schedule: string, state: Lead["state"]) => ({ id, schedule, state, folders: [dir], text: "", at: 0 }) as unknown as Lead;
-const book = (when = draft({})) => ({ id: null, when, project: null, folders: [dir], agent: "claude" as const, model: null, text: "sum up the news\nin three lines", files: [], apart: false, review: false, web: true, skills: [] });
+const book = (when = draft({})) => ({ id: null, when, project: null, folders: [dir], agent: "claude" as const, model: null, text: "sum up the news\nin three lines", files: [], apart: false, review: false, web: true, limit: 5, skills: [] });
 
 it("starts what is due, and holds it while the last run is still going", async () => {
   const asked: Record<string, unknown>[] = [];
@@ -92,7 +92,7 @@ it("starts what is due, and holds it while the last run is still going", async (
   vi.setSystemTime(at("2026-12-31T09:00+09:00"));
   await check();
   await check();
-  expect(asked).toEqual([{ agent: "claude", apart: false, review: false, web: true, skills: [], project: undefined, folders: [dir], text: "sum up the news\nin three lines", files: [], schedule: id }]);
+  expect(asked).toEqual([{ agent: "claude", apart: false, review: false, web: true, limit: 5, skills: [], project: undefined, folders: [dir], text: "sum up the news\nin three lines", files: [], schedule: id }]);
   backbone.leads = [lead("20261231000001-aaaa", id, "working")];
   vi.setSystemTime(at("2027-01-01T09:00+09:00"));
   await check();
@@ -130,7 +130,7 @@ it("sends each schedule with what the page and the editor need", async () => {
   const project = saveProject({ name: "shop", folders: [join(dir, "shop")] })!;
   const { backbone, booked } = app(async () => ({}));
   backbone.projects = [project];
-  const how = { agent: "claude", model: "opus", apart: true, review: false, web: false, skills: ["notes"] };
+  const how = { agent: "claude", model: "opus", apart: true, review: false, web: false, limit: 20, skills: ["notes"] };
   saveSchedule({ project: project.id, folders: project.folders, text: "check the orders", files: [], how, when: { every: "week", days: [1, 2, 3, 4, 5], time: "09:00" } });
   vi.setSystemTime(NOON + 1000);
   const once = saveSchedule({ folders: [], text: "write the letter", files: [join(dir, "tone.md")], how: { agent: "codex", apart: false, review: false, web: true, skills: [] }, when: { every: "once", day: "2026-12-30", time: "13:00" } })!;

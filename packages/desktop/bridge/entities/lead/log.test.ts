@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { LeadLog, turnLine } from "./log.js";
+import { costLine, LeadLog, turnLine } from "./log.js";
 
 let dir: string, path: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "lead-log-")); path = join(dir, "lead.jsonl"); });
@@ -45,4 +45,19 @@ it("notices what is added later, and reads the whole talk when asked", () => {
   appendFileSync(path, turnLine("하나 더"));
   expect(log.latest(true).said(true)).toBeUndefined();
   expect(log.whole().talk().at(-1)).toEqual({ mine: true, text: "하나 더" });
+});
+
+it("adds up what the lead has cost, and knows when it cannot tell yet", () => {
+  const bill = (total_cost_usd: number, session_id = "s") => line({ type: "result", is_error: false, result: "", total_cost_usd, session_id });
+  const log = () => { const { spent, counted } = open().whole(); return [Number(spent.toFixed(2)), counted]; };
+  // 대화를 이으면 처음부터의 합을 알려 준다.
+  writeFileSync(path, turnLine("해 줘") + bill(1.2) + turnLine("더") + bill(2));
+  expect(log()).toEqual([2, true]);
+  appendFileSync(path, turnLine("또"));
+  expect(log()).toEqual([2, false]);
+  appendFileSync(path, costLine("s", 2.5));
+  expect(log()).toEqual([2.5, true]);
+  // 0부터 다시 세거나 새 대화를 열어도, 앞서 쓴 것은 남는다.
+  appendFileSync(path, turnLine("또") + bill(0.5) + turnLine("새로") + bill(1, "s2") + turnLine("멈춤") + costLine("s2", undefined));
+  expect(log()).toEqual([4, true]);
 });

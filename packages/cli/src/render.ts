@@ -1,5 +1,5 @@
 import { inHeadlessRun } from "./input.js";
-import { budgetUse, describeBudget, finishCommands, headlineOf, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, skillLines, stopEarlierWorker, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
+import { budgetUse, describeBudget, finishCommands, headlineOf, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, skillLines, stopEarlierWorker, stoppedByUser, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -36,6 +36,7 @@ export function statusJson(state: GraphState) {
             status: ns.status,
             exitCode: ns.exitCode,
             summary: ns.summary,
+            ...(ns.stoppedBy ? { stoppedBy: ns.stoppedBy, note: stoppedByUser(id, state.strayWorkers.get(id)) } : {}),
             ...(route ? { route, owner: ownerLabel(route) } : {}),
             ...(ns.status === "claimed" && ns.claimedBy ? { claimedBy: ns.claimedBy } : {}),
             ...(ns.status === "claimed" && ns.claimClient ? { client: ns.claimClient } : {}),
@@ -88,7 +89,8 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     else if (ns.status === "failed" && ns.summary) {
       const [first = "", ...more] = ns.summary.split("\n");
       const extra = more.slice(0, 6).map((l) => `      ${oneLine(l, FAILURE_WIDTH)}`);
-      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first, FAILURE_WIDTH))}`, ...extra].join("\n");
+      const told = ns.stoppedBy ? [`      ${stoppedByUser(id, state.strayWorkers.get(id))}`] : [];
+      return [`${MARK[ns.status]} ${id.padEnd(width)}  ${ns.status.padEnd(9)} ${label(oneLine(first, FAILURE_WIDTH))}`, ...extra, ...told].join("\n");
     }
     else if (ns.summary) detail = oneLine(headlineOf(nodeKind(node), ns.summary) ?? ns.summary);
     const spent = (ns.attempts ?? 0) > 1 || ns.totalCostUsd ? ` (${ns.attempts ?? 1} tries${ns.totalCostUsd ? `, $${ns.totalCostUsd.toFixed(2)}` : ""})` : "";

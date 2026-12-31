@@ -15,7 +15,7 @@ import { patchGraph, StaleGraph } from "./patch.js";
 import { currentPlan } from "./plan.js";
 import { budgetRecorded, heldForList, nextReshape, skipReason } from "./reshape.js";
 import { resultSpec } from "./result-spec.js";
-import { buildPrompt, DEFAULT_RUNNER_MAX, launchOf, resolveNodeRunner } from "./runners.js";
+import { buildPrompt, DEFAULT_RUNNER_MAX, HOST, launchOf, resolveNodeRunner } from "./runners.js";
 import { upper } from "./upper.js";
 import { handedSkillsDir, handOutSkills, type TaskSkill } from "./skills.js";
 import { deriveState, launchable, upstreamOf, type GraphState } from "./state.js";
@@ -180,6 +180,12 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       if (runner) {
         const used = perRunner.get(runner.name) ?? 0;
         if (used >= (runner.max ?? DEFAULT_RUNNER_MAX)) continue;
+        const barred = upper.hostOnly(store);
+        if (barred) {
+          failNow(store, state.rev, id, `not started: ${barred}. Do this step with your own subagent: msh patch it to runner: ${HOST}`);
+          progressed = true;
+          continue;
+        }
         // 상한에 닿았으면 새 agent 실행을 시작하지 않는다 (한 번만 알리고, 리드가 budget을 올리면 이어 간다).
         if (graph.budget) {
           const spent = budgetUse(store.events());

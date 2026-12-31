@@ -52,6 +52,8 @@ export interface NodeState {
   restart?: boolean;
   /** msh stop <id>로 끝낸 실행. 실패지만 그때까지의 로그가 남아 있다. */
   stopped?: boolean;
+  /** 사용자가 앱에서 이 작업만 멈췄다. 리드가 스스로 다시 돌리지 않게 알린다. */
+  stoppedBy?: "user";
   startedAt?: string;
   finishedAt?: string;
   /** 승인 노드: 사용자가 그 화면에서 직접 답했다. */

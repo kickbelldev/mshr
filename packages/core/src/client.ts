@@ -82,6 +82,11 @@ export function stopReleasedWork(released: readonly { id: string; startedAs?: st
   return `Work on ${released.map(({ id, startedAs }) => `${id}${startedAs ? ` (by the subagent${startedFor(startedAs)})` : ""}`).join(", ")} may still be going on: msh cannot stop a subagent of your client. Stop it now, or wait for it to end if your client cannot stop it, before anyone else starts on the same files.`;
 }
 
+/** 사용자가 앱에서 멈춘 작업을 리드에게 알리는 말. worker: 그 작업을 하던 서브에이전트. */
+export function stoppedByUser(id: string, worker?: StrayWorker): string {
+  return `The user stopped this step in the mshr app.${worker ? ` If its ${worker.client} subagent${startedFor(worker.startedAs)} is still running, stop it now.` : ""} msh run leaves it stopped. Do not rerun, replace or redo this step unless the user asks; then ${mshCommand(`rerun ${id}`)}. Go on with the steps that do not need it.`;
+}
+
 /** 넘긴 서브에이전트가 스스로 다음 작업을 가져갈 때 리드가 알아야 할 것 (msh next --all --more). */
 export const clientMoreHint = "These subagents may take more ready steps on their own, so each keeps its slot until it ends. msh status shows which subagent has a step it took (started for ...). If one ends while it holds such a step, msh task <id> prints that step's done and fail commands.";
 

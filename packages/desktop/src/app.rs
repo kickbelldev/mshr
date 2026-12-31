@@ -243,6 +243,9 @@ impl Desk {
             return;
         }
         let passing = replied.ok;
+        if !passing {
+            self.task.failed();
+        }
         self.note = Some(replied);
         // 잘 보냈다는 말은 잠깐만 보인다. 실패는 누를 때까지 남는다.
         if passing {

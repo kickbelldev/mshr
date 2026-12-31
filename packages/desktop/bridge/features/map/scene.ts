@@ -24,6 +24,7 @@ import { tickLabel } from "../../../../ui/app/timeline.js";
 import { blocksOf, plain, type Block } from "../../lib/blocks.js";
 import { isLoose } from "@mshr/project";
 import type { Lead } from "../../entities/lead/leads.js";
+import { dollars, raisesOf } from "../../entities/work/cost.js";
 import { pullsOf, waits } from "../../entities/work/pulls.js";
 import { brokenIn, isStoppable, type Halt, type Whereabouts } from "../../entities/work/state.js";
 import { nameOf } from "../../entities/work/title.js";
@@ -74,8 +75,8 @@ interface Detail {
   row: Row; status: string;
   top: { blocks: Block[]; error: boolean }[];
   folds: Fold[];
-  /** 앱에서 맡긴 일이 실패했을 때 리드에게 시킬 수 있다. */
-  mend: boolean;
+  /** 앱에서 맡긴 일이면 여기서 이 태스크만 할 수 있는 것. stop: 멈추기. again: 그대로 다시 돌리기. fix: 실패한 것을 리드에게 고치게 하기 */
+  acts: { stop: boolean; again: boolean; fix: boolean };
 }
 interface Fold { title: string; hint: string; mono?: boolean; blocks?: Block[]; rows?: Row[]; said?: Said[] }
 
@@ -90,9 +91,12 @@ interface Request {
   working: boolean; failed: boolean;
   /** 리드나 태스크가 돌고 있어 멈출 수 있다. */
   stops: boolean;
-  /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기. mend: 실패한 태스크(broken)를 고치거나 다시 돌리기 */
-  action?: "stop" | "resume" | "begin" | "read" | "mend";
+  /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기. mend: 실패한 태스크(broken)를 고치거나 다시 돌리기. raise: 닿은 비용 상한을 raises 가운데 하나로 올리기 */
+  action?: "stop" | "resume" | "begin" | "read" | "mend" | "raise";
+  raises?: number[];
   broken?: string[];
+  /** broken 가운데 리드가 고칠 것이 있다. 사용자가 멈춘 것뿐이면 없다. */
+  fix?: true;
   draft?: string;
   /** 일이 다 끝났으면, 마지막 보고와 통과한 명령(테스트 등) 가운데 마지막 몇 개 */
   report?: { text: Block[]; checks: { id: string; title: string }[] };
@@ -180,6 +184,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
   const pulls = pullsOf(lead.trees);
   const said = lead.said && oneLine(lead.said);
   const doing = lead.setup ? say("Setting up: {command}", { command: lead.setup })
+    : lead.halt === "capped" ? say("Reached the cost limit of {limit}", { limit: dollars(lead.limit!) })
     : lead.halt === "stalled" ? say("Stopped before finishing")
     : lead.makes && !tasks ? (working ? say("Writing the skill") : lead.halt === "draft" ? say("The skill is ready to read. No agent uses it until you save it.") : lead.state === "failed" ? say("Stopped with an error") : say("Finished"))
     : !tasks ? (working ? say("Planning the work") : lead.state === "failed" ? say("Stopped with an error") : say("Finished without a plan"))
@@ -192,9 +197,10 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     // 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
     talk: lead.talk().map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,
-    line: (tasks && !lead.setup && lead.halt !== "stalled" && !broken.length && said) || (doing ?? say("Finished")),
-    action: working ? "stop" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
-    ...(broken.length ? { broken: broken.map((n) => n.id) } : {}),
+    line: (tasks && !lead.setup && lead.halt !== "stalled" && lead.halt !== "capped" && !broken.length && said) || (doing ?? say("Finished")),
+    action: working ? "stop" : lead.halt === "capped" ? "raise" : lead.halt === "draft" ? "read" : lead.halt === "review" ? "begin" : lead.halt || lead.state === "failed" ? "resume" : broken.length ? "mend" : undefined, draft: lead.draft,
+    ...(lead.halt === "capped" ? { raises: raisesOf(lead.limit!, lead.spent!) } : {}),
+    ...(broken.length ? { broken: broken.map((n) => n.id), ...(broken.some((n) => !n.stopped) ? { fix: true as const } : {}) } : {}),
     ...(tasks && lead.said && lead.state === "done" && lead.run === "done" && !lead.halt ? { report: { text: blocksOf(lead.said), checks: nodes.filter((n) => n.kind === "run" && phaseIn(n) === "done").slice(-CHECKS_MAX).map((n) => ({ id: n.id, title: n.title ?? n.id })) } } : {}),
     ...(lead.ready && lead.where?.at === "copy" ? { take: { ...(lead.clashes?.length ? { clash: clashOf(lead.clashes) } : {}), ...(pulls.length ? { pull: pulls.map(({ label }) => label).join(", ") } : {}) } } : {}),
     ...(lead.ready && isLoose(lead) ? { keep: true } : {}),
@@ -206,6 +212,11 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
 const clashOf = ([first, ...rest]: string[]) => rest.length
   ? say("You also changed {file} and {n} more in your folder, so nothing was applied.", { file: first!, n: rest.length })
   : say("You also changed {file} in your folder, so nothing was applied.", { file: first! });
+
+/** 비용 상한을 정한 일이면, 그 가운데 얼마를 썼는지. 도는 차례의 비용은 끝나야 안다. */
+const costOf = ({ limit, spent, state }: LeadHere) => limit === undefined ? undefined
+  : state === "working" ? say("Cost limit {limit}", { limit: dollars(limit) })
+  : say("{spent} of {limit} used", { spent: dollars(spent!), limit: dollars(limit) });
 
 /** 따로 고치는 일이면, 고친 것이 어디에 있는지. */
 function whereabouts({ trees, where, ready }: LeadHere): string | undefined {
@@ -232,8 +243,14 @@ function cellOf(unit: Unit, look: Look, keep: string | null, askOf: (n: MapNode)
 /** 앱은 지도를 하나씩만 보인다. */
 const layouts = { right: keptLayout(), down: keptLayout() };
 
+/** 멈춘 태스크에는 할 말을 남긴 에이전트가 없어, msh가 리드에게 하는 말이 요약에 있다. 사용자에게는 사용자의 말로 한다. */
+const inUserWords = (data: MapData): MapData => ({
+  ...data, nodes: data.nodes.map((n) => (n.stopped ? { ...n, summary: n.stopped === "user" ? say("You stopped this task.") : say("The lead stopped this task.") } : n)),
+});
+
 /** 지도 화면의 App과 같은 순서로 고른다: 이름 정리 → 보일 작업 → 막힌 까닭 → 강조. */
-export function sceneOf(source: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home, named?: string): Scene {
+export function sceneOf(read: MapData | null, controls: Controls, look: Look, lead?: LeadHere, home?: Home, named?: string): Scene {
+  const source = read && inUserWords(read);
   const tasks = source?.nodes.filter((n) => n.status !== "removed") ?? [];
   const head = {
     title: oneLine(nameOf({ title: named, text: lead?.text ?? "" }, source?.title) || runName(source ?? {}, controls.cwd)),
@@ -241,7 +258,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
     join: lead || !source ? undefined : joinOf(source, `${controls.cwd ?? ""}\0${source.graph ?? ""}`),
     plan: `${controls.cwd ?? ""}\0${source?.graph ?? ""}\0${source?.planId ?? source?.startedAt ?? ""}`,
   };
-  if (!source) return { ...head, caption: (lead && whereabouts(lead)) ?? "" };
+  if (!source) return { ...head, caption: lead ? [whereabouts(lead), costOf(lead)].filter(Boolean).join(" · ") : "" };
 
   const data = withQuestions(withTaskLabels(source));
   const now = data.duration;
@@ -281,7 +298,7 @@ export function sceneOf(source: MapData | null, controls: Controls, look: Look, 
     caption: [
       data.past && say("Planned {time}", { time: new Date(data.startedAt).toLocaleString(locale) }),
       draft ? say("{n} tasks, not started", { n: summary.total }) : `${lead?.state === "working" ? "" : summary.outcome}${say("{done} / {total} completed", { done: summary.done, total: summary.total })}`,
-      lead && whereabouts(lead),
+      lead && whereabouts(lead), lead && costOf(lead),
     ].filter(Boolean).join(" · "),
     map: {
       stats: draft ? [] : summary.stats.map(([value, name, tone]) => ({ value, name, failed: tone === "fail" })),
@@ -360,6 +377,7 @@ function statusOf(n: Task, now: number): string {
   const running = () => time ? (who ? say("{name} working for {time}", { name: who, time }) : say("Running for {time}", { time })) : who ? say("{name} just started", { name: who }) : say("Just started");
   const text = n.asking || !["working", "done", "failed"].includes(phase) ? statusLabel(n)
     : phase === "working" ? running()
+    : n.stopped ? (time ? say("Stopped after {time}", { time }) : say("Stopped"))
     : phase === "failed" ? (time ? say("Failed after {time}", { time }) : say("Failed"))
     : n.status === "succeeded" ? (time ? say("Done in {time}", { time }) : say("Done"))
     : n.status === "cached" ? say("Used an earlier result") : shortStatus(n);
@@ -401,7 +419,18 @@ function detailOf(n: Task, data: MapData, nodes: Task[], blocked: Map<string, Se
     n.optional && say("Optional"), n.origin > 0 && say("Added by edit {n}", { n: n.origin }),
   ].filter((text) => typeof text === "string" && text !== "") as string[];
   folds.push({ title: say("Details"), hint: about.join(", "), blocks: about.map((text) => ({ kind: "text", runs: [{ text }] })) });
-  return { row: row(n), status: statusOf(n, data.duration), top, folds, mend: phase === "failed" && !!lead && !data.past };
+  return { row: row(n), status: statusOf(n, data.duration), top, folds, acts: actsOf(n, lead, data) };
+}
+
+/** 리드가 쉬는 동안 맡아 둔 것으로 적힌 태스크는 리드와 함께 멈췄으므로, 이 태스크만 멈출 것이 없다. */
+function actsOf(n: Task, lead: LeadHere | undefined, data: MapData): Detail["acts"] {
+  const phase = phaseIn(n);
+  const live = !!lead && !data.past;
+  return {
+    stop: live && (n.status === "running" || (n.status === "claimed" && lead.state === "working")),
+    again: live && !lead.capped && n.kind !== "approval" && (phase === "failed" || n.status === "succeeded" || n.status === "cached"),
+    fix: live && phase === "failed" && !n.stopped,
+  };
 }
 
 /** 지난 시도 한 줄: 어떻게 됐나, 얼마나 걸렸나, 왜 실패했나. */

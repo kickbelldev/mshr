@@ -27,13 +27,15 @@ export const isStoppable = (lead: Pick<Lead, "state">, nodes: Pick<MapNode, "sta
 /**
  * 리드가 쉬고 있어 사용자가 손을 써야 하는가.
  * review: 계획을 세우고 사용자가 시작하라고 하기를 기다린다. stalled: 할 일이 남았는데 리드가 멈췄다.
- * draft: 새 스킬을 써 두고 사용자가 읽기를 기다린다.
+ * draft: 새 스킬을 써 두고 사용자가 읽기를 기다린다. capped: 비용 상한에 닿아, 올려야 더 할 수 있다.
  * 사용자의 답을 기다리거나, 리드가 할 말을 마친 뒤 명령 작업이 도는 동안 쉬는 것은 정상이다.
  * 리드가 중간에 죽었으면 맡아 둔 작업도 함께 멈췄으므로 도는 것으로 적혀 있어도 멈춘 것이다. 사용자가 멈춘 일(stopped)도 이어서 하라고 할 때까지 멈춰 있다.
  */
-export type Halt = "review" | "draft" | "stalled";
+export type Halt = "review" | "draft" | "capped" | "stalled";
 export function haltOf(lead: Lead, run?: RunItem, draft?: string): Halt | undefined {
   if (lead.state === "working") return undefined;
+  // 할 일을 다 했으면 상한에 닿았어도 끝난 것이다. 사용자가 더 시키면 그때 알린다. 물음의 답도 먼저 받는다.
+  if (lead.capped && run?.state !== "user" && (lead.capped.waits || lead.state !== "done" || (run && run.state !== "done"))) return "capped";
   if (draft) return "draft";
   if (!run) return lead.state === "stopped" ? "stalled" : undefined;
   if (lead.review && lead.state === "done" && untouched(run)) return "review";

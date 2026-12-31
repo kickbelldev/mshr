@@ -84,7 +84,7 @@ describe("sceneOf", () => {
   it("offers to mend what failed once the lead rests, before anything else", () => {
     const failed = map([node("검사", "failed", { kind: "run", summary: "exit 1\nError: 3 != 4\nat a.js:1" }), node("린트", "failed", { optional: true })], { pace: "stop" });
     const request = (extra: Partial<LeadHere>) => sceneOf(failed, at, look(), lead({ run: "failed", said: "멈췄습니다.", ...extra })).request!;
-    expect(request({ state: "done" })).toMatchObject({ action: "mend", broken: ["검사"], line: "검사: Error: 3 != 4", doing: "검사: Error: 3 != 4" });
+    expect(request({ state: "done" })).toMatchObject({ action: "mend", broken: ["검사"], fix: true, line: "검사: Error: 3 != 4", doing: "검사: Error: 3 != 4" });
     expect(request({ state: "stopped" })).toMatchObject({ action: "mend", broken: ["검사"] });
     expect(request({ state: "working" })).toMatchObject({ action: "stop", line: "멈췄습니다." });
     expect(request({ state: "failed" }).action).toBe("resume");
@@ -98,6 +98,34 @@ describe("sceneOf", () => {
     expect([stops([], {}), stops(working, { state: "done" }), stops(working, { state: "failed" })]).toEqual([true, true, true]);
     // 맡아 둔 태스크는 리드와 함께 멈췄다.
     expect(stops([node("색인", "working", { status: "claimed" }), node("화면", "done")], { state: "stopped" })).toBe(false);
+  });
+
+  it("lets the user stop what runs and run again what ended, one task at a time", () => {
+    const acts = (n: MapNode, extra: Partial<LeadHere> = {}, data: Partial<MapData> = {}) =>
+      Object.entries(sceneOf(map([n], data), at, look({ picked: { id: n.id, origin: 0 } as Look["picked"] }), lead(extra)).map!.detail!.acts).flatMap(([act, can]) => (can ? [act] : []));
+    const claimed = node("가", "working", { status: "claimed" });
+    expect([acts(node("가", "working"), { state: "done" }), acts(claimed), acts(claimed, { state: "stopped" })]).toEqual([["stop"], ["stop"], []]);
+    expect([acts(node("가", "done")), acts(node("가", "done", { status: "cached" })), acts(node("가", "pending"))]).toEqual([["again"], ["again"], []]);
+    expect(acts(node("가", "done", { kind: "approval" }))).toEqual([]);
+    expect(acts(node("가", "done"), {}, { past: true })).toEqual([]);
+    expect([acts(node("가", "failed")), acts(node("가", "failed"), { limit: 5, spent: 5, capped: { waits: false } }), acts(node("가", "failed", { stopped: "user" }))]).toEqual([["again", "fix"], ["fix"], ["again"]]);
+  });
+
+  it("says who stopped a task instead of what msh told the lead, and offers only to run it again", () => {
+    const task = node("검사", "failed", { stopped: "user", summary: "stopped by the user" });
+    // 멈춘 구간은 실패가 아니라 중단으로 닫힌다.
+    const stopped = map([{ ...task, segments: task.segments.map((s) => ({ ...s, status: "stopped" })) }], { pace: "stop" });
+    const scene = sceneOf(stopped, at, look({ picked: { id: "검사", origin: 0 } as Look["picked"] }), lead({ state: "done", run: "failed" }));
+    expect(scene.map!.detail).toMatchObject({ row: { mark: { label: "Agent · Claude Code" } }, status: "Stopped after 4.0s", top: [{ blocks: [{ runs: [{ text: "You stopped this task." }] }] }] });
+    expect(scene.request).toMatchObject({ action: "mend", broken: ["검사"], line: "검사: You stopped this task." });
+    expect(scene.request!.fix).toBeUndefined();
+  });
+
+  it("shows what the work may cost, and asks to raise the limit once it is reached", () => {
+    const scene = (extra: Partial<LeadHere>) => sceneOf(map(working), at, look(), lead({ limit: 5, spent: 3.2, ...extra }));
+    expect(scene({}).caption).toBe("1 / 4 completed · Cost limit $5");
+    expect(scene({ state: "done" }).caption).toBe("1 / 4 completed · $3.20 of $5 used");
+    expect(scene({ state: "stopped", halt: "capped", spent: 5.1, capped: { waits: false } })).toMatchObject({ request: { action: "raise", raises: [10, 20, 50], line: "Reached the cost limit of $5" } });
   });
 
   it("shows a plan the user has not agreed to as untouched", () => {
@@ -129,10 +157,10 @@ describe("sceneOf", () => {
     ]);
     const detail = (id: string, by?: LeadHere) => sceneOf(failed, at, look({ picked: { id, origin: 0 } as Look["picked"] }), by).map!.detail!;
     const folds = (id: string) => Object.fromEntries(detail(id).folds.map((fold) => [fold.title, fold.hint]));
-    expect(detail("검사", lead())).toMatchObject({ status: "Failed after 4.0s", top: [], mend: true });
+    expect(detail("검사", lead())).toMatchObject({ status: "Failed after 4.0s", top: [], acts: { stop: false, again: true, fix: true } });
     expect(folds("검사")).toMatchObject({ Command: "pnpm test", "Waiting on this": "출시", "Before this": "살피기" });
     // 이 앱에서 맡긴 일이 아니면 시킬 리드가 없다.
-    expect(detail("검사").mend).toBe(false);
+    expect(detail("검사").acts).toEqual({ stop: false, again: false, fix: false });
     expect(detail("문구")).toMatchObject({ status: "Claude Code working for 8.0s", top: [] });
     // 아직 시작하지 않은 태스크는 할 일이 곧 내용이다.
     expect(detail("출시").top).toMatchObject([{ blocks: [{ runs: [{ text: "출시 하기" }] }] }]);

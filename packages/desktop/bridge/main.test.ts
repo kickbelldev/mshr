@@ -181,15 +181,15 @@ describe("stop", () => {
   /** 비용이 나가는 태스크 대신, 도는 동안 줄을 더하는 명령. */
   const spent = () => (existsSync(join(home, "shop", "spent")) ? readFileSync(join(home, "shop", "spent"), "utf8").length : 0);
   /** 계획을 세워 돌린 뒤, stays면 남아서 지켜보고 아니면 할 말을 마친다. 다시 시키면 이어서 돌린다. */
-  async function lead(stays: boolean) {
+  async function lead(stays: boolean, more = "") {
     writeFileSync(join(home, "bin", "claude"), `#!${process.execPath}
 if (process.argv.includes("--input-format")) process.exit(0);
-const { execFileSync } = require("node:child_process"), { readFileSync, writeFileSync } = require("node:fs");
-readFileSync(0);
+const { execFileSync } = require("node:child_process"), { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+appendFileSync("told", readFileSync(0, "utf8") + "\\n");
 const msh = (...args) => execFileSync("msh", args);
 console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "s" }));
 if (!process.argv.includes("--resume")) {
-  writeFileSync("plan.yaml", "version: 1\\nnodes:\\n  spend:\\n    title: Spend\\n    run: while :; do printf x >> spent; sleep 0.05; done\\n");
+  writeFileSync("plan.yaml", "version: 1\\nnodes:\\n  spend:\\n    title: Spend\\n    run: while :; do printf x >> spent; sleep 0.05; done\\n" + ${JSON.stringify(more)});
   msh("plan", "plan.yaml");
 }
 msh("run");
@@ -231,5 +231,26 @@ else console.log(JSON.stringify({ type: "result", is_error: false, result: "watc
     window.say({ do: "stop" });
     await vi.waitFor(() => expect(request()).toMatchObject({ working: false, stops: false, action: "resume" }), 12_000);
     expect(await still()).toBe(true);
+  }, 60_000);
+
+  it("stops only the picked task, runs it again as it is, and tells the lead that rests", async () => {
+    const { window, request } = await lead(false, "  greet: { title: Greet, run: echo hi >> greeted }\n  other:\n    title: Other\n    needs: [greet]\n    run: while [ ! -f go ]; do sleep 0.05; done\n");
+    const task = (id: string) => window.heard.findLast((one) => one.scene?.map)?.scene.map.cells.map((cell: any) => cell.item).find((item: any) => item?.id === id);
+    const greeted = () => readFileSync(join(home, "shop", "greeted"), "utf8");
+    await vi.waitFor(() => expect([request().working, task("greet")?.tone, task("other")?.tone]).toEqual([false, "done", "working"]), 12_000);
+
+    window.say({ do: "halt", id: "spend" });
+    await vi.waitFor(() => expect([task("spend").tone, task("other").tone]).toEqual(["failed", "working"]), 12_000);
+    expect(await still()).toBe(true);
+    window.say({ do: "halt", id: "greet" });
+    await vi.waitFor(() => expect(window.heard.findLast((one) => one.replied)?.replied).toMatchObject({ ok: false, note: "This task had already ended." }));
+
+    window.say({ do: "again", ids: ["greet"] });
+    await vi.waitFor(() => expect(greeted()).toBe("hi\nhi\n"), 12_000);
+    window.say({ do: "again", ids: ["spend"] });
+    await vi.waitFor(async () => expect(await still()).toBe(false), 12_000);
+    await vi.waitFor(() => expect(readFileSync(join(home, "shop", "told"), "utf8")).toMatch(/greet[^]*spend/), 12_000);
+    window.say({ do: "stop" });
+    await vi.waitFor(async () => expect([request().stops, await still()]).toEqual([false, true]), 12_000);
   }, 60_000);
 });

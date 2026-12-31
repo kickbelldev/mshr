@@ -65,6 +65,7 @@ pub const LINK: &str = "M10 13.500a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-
 pub const SLIDERS: &str = "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4";
 pub const UNDO: &str = "M9 14 4.500 9.500 9 5M5 9.500h9a5 5 0 0 1 0 10h-3";
 pub const REDO: &str = "m15 14 4.500-4.500L15 5M19 9.500h-9a5 5 0 0 0 0 10h3";
+pub const AGAIN: &str = "M19 5v5h-5M18.500 10A7.500 7.500 0 1 0 19.500 13.500";
 pub const FILE: &str = "M6.500 3.500h7l4 4v13h-11zM13.500 3.500v4h4";
 pub const TRASH: &str = "M5 7h14M9.500 7V4h5v3M7 7l1 13h8l1-13";
 pub const CHECK: &str = "m5 12 4.5 4.5L19 7";

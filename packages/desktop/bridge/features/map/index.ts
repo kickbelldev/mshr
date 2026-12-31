@@ -72,7 +72,7 @@ export function mapFeature({ here, leads, send, paint }: App<MapOutput>, call: (
       const halt = lead && haltOf(lead, run, draft);
       const scene = sceneOf(map, controls, look, lead && {
         ...lead, halt, run: run?.state, draft,
-        where: here.where(lead), ready: here.isOver(lead) || halt === "stalled", clashes: here.clashes.of(lead),
+        where: here.where(lead), ready: here.isOver(lead) || halt === "stalled" || halt === "capped", clashes: here.clashes.of(lead),
       }, here.home, here.at.plan ? undefined : here.work?.title);
       if (scene.map && look.width > 0) look.shown = { width: look.width, direction: scene.map.direction };
       send({ scene });

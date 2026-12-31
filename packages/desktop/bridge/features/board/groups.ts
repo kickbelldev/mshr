@@ -10,6 +10,7 @@ import type { Phase } from "../../../../ui/app/phase.js";
 import { ago, detailOf, GROUPS, LOOK } from "../../../../ui/app/runs.js";
 import type { RunItem } from "../../../../ui/src/contract.js";
 import type { Lead } from "../../entities/lead/leads.js";
+import { dollars } from "../../entities/work/cost.js";
 import { findersIn, keyOf, type Place } from "../../entities/work/place.js";
 import { haltOf, isBusy, stateOf, whereIs, type Halt } from "../../entities/work/state.js";
 import { nameOf, titleOf } from "../../entities/work/title.js";
@@ -56,9 +57,10 @@ export interface Archive { count: number; works: Entry[]; open: boolean }
 /** 치워 둔 일을 펼친 묶음 (Board.wide) */
 export const archiveOf = (id: string) => `archive/${id}`;
 
-const HALTED: Record<Halt, { detail: () => string; look: keyof typeof LOOK }> = {
+const HALTED: Record<Halt, { detail: (lead: Lead) => string; look: keyof typeof LOOK }> = {
   review: { detail: () => say("Look over the plan, then start it"), look: "user" },
   draft: { detail: () => say("Read the new skill, then save it"), look: "user" },
+  capped: { detail: (lead) => say("Reached the cost limit of {limit}", { limit: dollars(lead.limit!) }), look: "user" },
   stalled: { detail: () => say("The lead agent stopped before finishing"), look: "stopped" },
 };
 
@@ -141,7 +143,7 @@ export function groupsOf({ runs, leads, works, projects, wide, at, now, draftOf,
     const entry: Entry = {
       key: keyOf(place), project: home?.id ?? "", title,
       // 끝났으면 리드의 보고가 마지막 작업의 결과보다 낫다.
-      detail: halt ? HALTED[halt].detail() : apart ? (clashed?.(lead) ? say("Not applied: you changed the same files") : say("Done, not in your folder yet")) : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
+      detail: halt ? HALTED[halt].detail(lead) : apart ? (clashed?.(lead) ? say("Not applied: you changed the same files") : say("Done, not in your folder yet")) : (item.state === "done" && lead?.said && oneLine(lead.said)) || detailOf(item),
       // 이름 없는 지도는 폴더 이름이 제목이라 같은 말을 두 번 적지 않는다.
       place: spot === title ? "" : spot, folders: loose ? [] : folders,
       share: item.total ? item.done / item.total : undefined, when: ago(item.updatedAt, now), tone: tone as Phase, look: icon, icon: icons[icon],

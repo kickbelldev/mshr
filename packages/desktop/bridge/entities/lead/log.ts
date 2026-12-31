@@ -7,6 +7,10 @@ import { failureText, SETUP, type Setup } from "./setup.js";
 const TURN = "mshr.turn";
 export const turnLine = (text?: string): string => JSON.stringify({ type: TURN, at: Date.now(), text }) + "\n";
 
+/** 앱이 로그에 직접 남기는 줄: 끝맺지 못한 차례 뒤에 따로 물어 안 비용. 묻지 못했으면 usd가 없다. */
+const COST = "mshr.cost";
+export const costLine = (session: string, usd: number | undefined): string => JSON.stringify({ type: COST, session, usd }) + "\n";
+
 /** 사용자가 한 말과, 차례마다 리드가 마지막으로 한 말. failed: 준비 명령이 실패했다고 앱이 알리는 말. */
 export type Talk = { mine: boolean; text: string; failed?: true }[];
 
@@ -19,6 +23,10 @@ class Log {
   /** JSON이 아닌 줄. 에이전트가 시작하지 못하거나 죽으면 이유를 글로만 찍는다 (모르는 옵션, 오류 자취). */
   noise = "";
   setup?: Setup;
+  /** 대화마다, 지금까지 든 비용. before: 에이전트가 처음부터 다시 세기 전의 것. */
+  private costs = new Map<string, { before: number; now: number }>();
+  /** 이번 차례에 든 비용까지 안다. */
+  counted = true;
   private lines: Lines;
   /** 이번 차례가 시작한 줄을 읽었다. */
   private turned = false;
@@ -33,7 +41,7 @@ class Log {
 
   private take(line: string): void {
     if (!line.trim()) return;
-    let event: { type?: string; text?: string } & Partial<Setup>;
+    let event: { type?: string; text?: string; session?: string; usd?: number } & Partial<Setup>;
     try {
       event = JSON.parse(line) as typeof event;
     } catch {
@@ -44,6 +52,7 @@ class Log {
       this.before = [...this.talk(), ...(event.text ? [{ mine: true, text: event.text }] : [])];
       this.entries = [];
       this.turned = true;
+      this.counted = false;
       this.noise = "";
       return;
     }
@@ -52,9 +61,26 @@ class Log {
       if (this.setup.state === "failed") this.before = [...this.before, { mine: false, text: failureText(this.setup.failures), failed: true }];
       return;
     }
+    if (event.type === COST) return this.count(event.session!, event.usd);
     const read = AGENTS[this.agent].read(event);
     this.entries.push(...read);
-    for (const entry of read) if (entry.kind === "session") this.session = entry.id;
+    for (const entry of read) {
+      if (entry.kind === "session") this.session = entry.id;
+      if (entry.kind === "cost") this.count(entry.session, entry.usd);
+    }
+  }
+
+  /** 에이전트는 대화를 이어도 처음부터의 합을 알려 준다. 줄었으면 새로 세기 시작한 것이다. */
+  private count(session: string, usd?: number): void {
+    this.counted = true;
+    if (usd === undefined) return;
+    const { before, now } = this.costs.get(session) ?? { before: 0, now: 0 };
+    this.costs.set(session, { before: usd < now ? before + now : before, now: usd });
+  }
+
+  /** 지금까지 든 비용 (달러). 도는 차례의 것은 끝나야 안다. */
+  get spent(): number {
+    return [...this.costs.values()].reduce((sum, { before, now }) => sum + before + now, 0);
   }
 
   /** 마지막 차례가 어떻게 됐는지 알 만큼 읽었는가. */

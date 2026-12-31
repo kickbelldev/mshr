@@ -72,6 +72,8 @@ pub struct Schedule {
     pub review: bool,
     pub web: bool,
     pub skills: Vec<SharedString>,
+    /// 비용 상한 (달러)
+    pub limit: Option<u32>,
     pub when: SharedString,
     pub draft: Draft,
     /// 다음 때. 꺼 두었거나 지나갔으면 비어 있다.
@@ -105,7 +107,7 @@ pub struct Booked {
 pub enum Command {
     Timing { when: Draft },
     /// id가 없으면 새 예약이다. project와 folders가 비었으면 폴더 없이 맡긴다.
-    Book { id: Option<SharedString>, when: Draft, project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool },
+    Book { id: Option<SharedString>, when: Draft, project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, limit: Option<u32> },
     Pause { id: SharedString, on: bool },
     Run { id: SharedString },
     Unbook { id: SharedString },

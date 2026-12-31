@@ -177,11 +177,11 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       if (e.ids) {
         for (const id of e.ids) {
           const ns = nodes.get(id);
-          if (ns?.status !== "running") continue;
+          if (ns?.status !== "running" && ns?.status !== "claimed") continue;
           countAttempt(id);
           nodes.set(id, {
             status: "failed", stopped: true, key: ns.key, note: ns.note, startedAt: ns.startedAt, finishedAt: e.ts,
-            summary: e.reason ?? "stopped with msh stop",
+            summary: e.reason ?? (e.by ? "stopped by the user" : "stopped with msh stop"), ...(e.by ? { stoppedBy: e.by } : {}),
           });
         }
         return;
@@ -210,6 +210,8 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
           nodes.set(id, { ...ns, stale: true, claimDeps: ns.claimDeps ?? depOutputs({ graph, nodes: prev }, id) });
           unconfirmed.add(id);
         }
+        // 사용자가 멈춘 작업은 그 작업을 다시 돌리라고(msh rerun) 하기 전에는 돌지 않는다. 리드는 이어 가려고 msh run을 다시 부른다.
+        else if (ns.stoppedBy) nodes.set(id, ns);
         // 아직 시작하지 않은 rerun(force, note)은 msh run의 재평가로 잃지 않는다.
         else if (unfinishedRerun(ns)) nodes.set(id, requeue(undefined, true, ns.note));
       }
@@ -223,10 +225,13 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       const next = new Map<string, NodeState>();
       const reset = new Set(e.reset);
       const force = new Set(e.force ?? []);
+      const edited = new Set(e.ops.flatMap((op) => ("id" in op ? [op.id] : [])));
       for (const id of Object.keys(graph.nodes)) {
         const prev = nodes.get(id);
         const keep = unfinishedRerun(prev);
-        next.set(id, prev && !reset.has(id) ? prev : requeue(prev, force.has(id) || keep, e.notes?.[id] ?? (keep ? prev?.note : undefined)));
+        // 앞의 작업만 고치거나 다시 돌렸으면, 사용자가 멈춘 작업은 그대로 둔다.
+        const stay = !!prev?.stoppedBy && !edited.has(id) && !force.has(id);
+        next.set(id, prev && (stay || !reset.has(id)) ? prev : requeue(prev, force.has(id) || keep, e.notes?.[id] ?? (keep ? prev?.note : undefined)));
       }
       nodes = next;
       for (const id of asks.keys()) if (force.has(id) || graph.nodes[id]?.approve === undefined) asks.delete(id);

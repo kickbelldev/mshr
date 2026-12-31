@@ -10,7 +10,7 @@ import { Agents } from "../agent/installed.js";
 import { whereIs } from "../work/state.js";
 import { Leads, type Lead } from "./leads.js";
 
-/** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. */
+/** 진짜와 같은 줄을 찍는 가짜 claude. 받은 것을 turn-N.json에 남기고, go-N 파일이 생길 때까지 차례를 끝내지 않는다. bill은 이 대화에 지금까지 든 비용. */
 const AGENT = `#!${process.execPath}
 const { existsSync, readFileSync, readdirSync, writeFileSync } = require("node:fs");
 const argv = process.argv.slice(2), at = (n) => argv[argv.indexOf(n) + 1];
@@ -23,16 +23,19 @@ if (argv.includes("--input-format")) {
   if (type === "control_request" && request.subtype === "initialize" && at("--settings").includes("disableAllHooks")) out({ type: "control_response", response: { response: { models } } });
   process.exit(0);
 }
+const given = readFileSync(0, "utf8"), bill = () => (existsSync("bill") ? { total_cost_usd: Number(readFileSync("bill", "utf8")) } : {});
+if (given === "/cost") { out({ type: "result", is_error: false, result: "Total cost", ...bill() }); process.exit(0); }
 const turn = readdirSync(".").filter((f) => f.startsWith("turn-")).length + 1;
 if (existsSync("broken")) { console.error("error: unknown option"); process.exit(1); }
 out({ type: "system", subtype: "init" });
 out({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "msh status" } }] } });
-writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: readFileSync(0, "utf8"), graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE, desktop: process.env.MSHR_DESKTOP, web: process.env.MSHR_WEB, state: process.env.MSHR_STATE_DIR }));
+writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: given, graph: process.env.MSHR_GRAPH, path: process.env.PATH, nested: process.env.CLAUDECODE, desktop: process.env.MSHR_DESKTOP, web: process.env.MSHR_WEB, state: process.env.MSHR_STATE_DIR }));
 if (existsSync("wails")) process.on("SIGTERM", () => { out({ type: "result", is_error: true, result: "interrupted" }); process.exit(143); });
 if (existsSync("stubborn")) process.on("SIGTERM", () => {});
 setInterval(() => {
   if (!existsSync("go-" + turn)) return;
-  out({ type: "result", is_error: false, result: "보고 " + turn });
+  if (readFileSync("go-" + turn, "utf8") === "capped") { out({ type: "result", subtype: "error_max_budget_usd", is_error: true, ...bill() }); process.exit(1); }
+  out({ type: "result", is_error: false, result: "보고 " + turn, ...bill() });
   process.exit(0);
 }, 10);
 `;
@@ -535,6 +538,83 @@ describe("Leads", () => {
     await leads.wake(id, "계속");
     await begun(2);
     expect(lead().state).toBe("working");
+  });
+
+  describe("with a cost limit", () => {
+    const bill = (usd: number) => writeFileSync(join(cwd, "bill"), String(usd));
+    const budget = (n: number) => { const { argv } = turn(n), at = argv.indexOf("--max-budget-usd"); return at < 0 ? undefined : argv[at + 1]; };
+    const capped = (n: number) => writeFileSync(join(cwd, `go-${n}`), "capped");
+    const limited = async (limit = 5) => {
+      const { id } = await leads.start({ folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘", limit });
+      await begun(1);
+      return id;
+    };
+
+    it("gives each turn only what is left, and holds what is said once nothing is", async () => {
+      const id = await limited();
+      expect([budget(1), turn(1).prompt]).toEqual(["5.00", expect.stringContaining("The user set a cost limit on this work.")]);
+      expect(lead()).toMatchObject({ limit: 5, spent: 0 });
+      bill(3.2);
+      finish(1);
+      await settled("done");
+      expect(lead()).toMatchObject({ spent: 3.2 });
+      expect(lead().capped).toBeUndefined();
+
+      await leads.say(id, "더 해 줘");
+      await begun(2);
+      expect(budget(2)).toBe("1.80");
+      await leads.say(id, "문구도");
+      bill(5.4);
+      capped(2);
+      await settled("stopped");
+      expect(lead()).toMatchObject({ spent: 5.4, capped: { waits: true } });
+      await leads.deliver();
+      await leads.say(id, "색도");
+      await leads.wake(id, "지도에서 답했다");
+      expect(turns()).toBe(2);
+      expect(lead().talk().map((t) => t.text).slice(-2)).toEqual(["문구도", "색도"]);
+
+      await leads.raise(id, 10);
+      await begun(3);
+      expect(budget(3)).toBe("4.60");
+      expect(turn(3).prompt).toMatch(/지도에서 답했다[^]*문구도\n\n색도/);
+      expect(lead()).toMatchObject({ state: "working", limit: 10 });
+      expect(lead().capped).toBeUndefined();
+    });
+
+    it("counts a turn the user stopped by asking for its cost, once however many ask", async () => {
+      const id = await limited();
+      bill(5);
+      await leads.stop(id);
+      await Promise.all([leads.wake(id, "계속"), leads.say(id, "더"), leads.deliver()]);
+      expect(turns()).toBe(1);
+      expect(lead()).toMatchObject({ state: "stopped", spent: 5, capped: { waits: true } });
+      expect(readFileSync(join(workDir(id), "lead.jsonl"), "utf8").match(/mshr\.cost/g)).toHaveLength(1);
+
+      await leads.raise(id, undefined);
+      await begun(2);
+      expect([budget(2), lead().spent]).toEqual([undefined, undefined]);
+    });
+
+    it("just goes on when nothing waited, but not before the user agrees to the plan", async () => {
+      const { id } = await leads.start({ folders: [cwd], agent: "claude", text: "쿠폰", limit: 1, review: true });
+      await begun(1);
+      bill(1);
+      finish(1);
+      await settled("done");
+      await leads.begin(id);
+      await leads.raise(id, 2);
+      expect(turns()).toBe(1);
+      await leads.begin(id);
+      await begun(2);
+      expect(budget(2)).toBe("1.00");
+      bill(2);
+      capped(2);
+      await settled("stopped");
+      await leads.raise(id, 5);
+      await begun(3);
+      expect(budget(3)).toBe("3.00");
+    });
   });
 
   it("stops a lead that is still being started, and one that does not listen", async () => {
