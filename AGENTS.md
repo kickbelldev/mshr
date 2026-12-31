@@ -3,6 +3,7 @@
 ## 변경할 위치
 
 - 그래프의 실행·배정·편집·대기 규칙은 `packages/core/src`에서 바꾼다. `packages/cli/src`는 인자와 파일을 읽고 Core의 결과에 따라 워커를 띄우거나 터미널에 알린다. MCP, 지도 UI, 플러그인에서 같은 규칙을 다시 구현하지 않는다.
+- 그래프 파일에 쓸 수 있는 필드와 값의 모양은 `core/graph-schema.ts`의 표에만 더한다. `msh plan`이 아는 필드와 편집기 자동완성(`docs/graph.schema.json`)이 여기서 나온다. 값을 검사하는 규칙(`graph.ts`)을 바꾸면 이 표도 맞추고(`graph-schema.test.ts`가 둘을 견준다) `pnpm bundle`로 파일을 갱신한다.
 - 여러 일에 걸쳐 남는 것(프로젝트, 앱에서 맡긴 작업과 그 worktree, 예약, 스킬의 자리)은 `packages/project/src`에서 바꾼다. 의존은 `@mshr/project` → `@mshr/core` 한 방향이다. 그래프 코어가 위층에 물어야 하는 것은 `core/upper.ts`에만 더한다. 일이 어느 프로젝트의 것인지는 `projects.ts`의 `projectFinder`로만 묻는다. 예약의 다음 때와, 지금 맡겨도 되는지는 `schedules.ts`의 `dueAt`과 `takeTurn`으로만 정한다. 컨텍스트의 노트가 아직 반영하지 않은 코드의 것인지는 `unapplied.ts`의 `unappliedIn`으로만 판단한다.
 - 사용자가 고르는 설정은 `packages/settings/src/settings.ts`의 표에만 더한다. 기본값, 파일, 전역과 프로젝트 가운데 이기는 값도 여기서만 정하고, 다른 곳에서 설정을 파일에 쓰거나 두 값을 합치지 않는다. 이 패키지는 프로젝트를 모르고 폴더만 받는다. 쓰던 글이나 마지막에 고른 것은 설정이 아니다.
 - 지도 화면은 `packages/ui`가 맡는다. 브라우저 코드는 `app/`, HTML에 싣는 함수와 화면 주소는 `src/page.ts`, MCP 서버와 주고받는 도구 이름과 결과 모양은 `src/contract.ts` 한 곳에 둔다. `packages/cli/src/mcp.ts`는 이것을 가져다 쓰고 따로 정의하지 않는다.

@@ -4,6 +4,7 @@
 //  - <폴더>/skills/: 저장소의 skills/ 사본
 //  - <폴더>/agents/: 클라이언트 커넥터가 싣는 서브에이전트 정의 (ClientConnector.plugin). 폴더 전체가 생성물이다
 //  - 다른 클라이언트용 플러그인 폴더(plugin-antigravity/): plugin/의 MIRRORED(msh, 고지, 아이콘) 사본
+//  - docs/graph.schema.json: 편집기가 mshr.yaml을 쓰는 동안 읽는 JSON Schema (core/graph-schema.ts). 플러그인에는 들어가지 않는다
 //  - 플러그인 매니페스트(MANIFESTS)의 version과 공통 메타데이터(PLUGIN_META)를 맞춘다
 // CLI나 스킬을 바꾼 뒤 플러그인에 반영하려면: pnpm build && pnpm bundle
 import { build } from "esbuild";
@@ -41,17 +42,21 @@ const out = await build({
 // 지도 화면은 msh에 문자열로 실려 있어, 화면에 묶인 것(preact, 로고)은 화면의 metafile에만 나온다.
 const { metafile: appMetafile } = await bundleApp();
 const notices = noticesText(noticesOf(out.metafile, appMetafile));
+const { graphSchema } = await import(new URL("packages/core/dist/index.js", root).href);
+const schema = JSON.stringify(graphSchema, null, 2) + "\n";
+const schemaFile = new URL("docs/graph.schema.json", root);
 const noticesFile = new URL("plugin/lib/THIRD-PARTY-NOTICES.txt", root);
 if (check) {
-  for (const [file, fresh] of [[new URL("plugin/lib/msh.mjs", root), out.outputFiles[0].text], [noticesFile, notices]]) {
+  for (const [file, fresh] of [[new URL("plugin/lib/msh.mjs", root), out.outputFiles[0].text], [noticesFile, notices], [schemaFile, schema]]) {
     if (existsSync(file) && readFileSync(file, "utf8") === fresh) continue;
     console.error(`${fileURLToPath(file).slice(fileURLToPath(root).length)} is stale: run pnpm build && pnpm bundle`);
     process.exit(1);
   }
-  console.log("plugin/lib is current");
+  console.log("plugin/lib and docs/graph.schema.json are current");
   process.exit(0);
 }
 writeFileSync(noticesFile, notices);
+writeFileSync(schemaFile, schema);
 const { MAIN_PLUGIN, pluginFolders } = await import(new URL("packages/cli/dist/connectors.js", root).href);
 const folders = pluginFolders();
 for (const [dir, agents] of Object.entries(folders)) {

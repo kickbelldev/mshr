@@ -59,8 +59,11 @@ const notified = () => (existsSync(join(home, "notified")) ? readFileSync(join(h
 const place = (name: string) => join(home, "state", "desktop", name);
 /** 창 하나. heard: 받은 줄. */
 async function open(build = "one") {
-  await vi.waitFor(() => { if (!existsSync(place("backbone.sock"))) throw new Error("not open yet"); }, 5000);
-  const socket = createConnection(place("backbone.sock"));
+  // 소켓 파일이 생긴 직후에는 아직 받지 않을 수 있다. 진짜 창처럼 붙을 때까지 다시 해 본다.
+  const socket = await vi.waitFor(() => new Promise<Socket>((done, fail) => {
+    const trying = createConnection(place("backbone.sock"));
+    trying.once("connect", () => done(trying)).once("error", fail);
+  }), 5000);
   sockets.push(socket);
   socket.on("error", () => {});
   const heard: Record<string, any>[] = [];
