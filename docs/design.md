@@ -273,7 +273,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 코드보다 앞서간 노트 (컨텍스트에는 적었지만 그 코드는 아직 사용자의 폴더에 없는 것) | 프로젝트 + 작업 id + 컨텍스트 안의 경로 | `project/unapplied.ts`, 코드가 들어갔는지는 `project/work-trees.ts`의 `isApplied` | `noteChanges` | `unappliedIn`, 에이전트에게 하는 말은 `unappliedBrief` | `noteApplied` | `tidyUnapplied`. 작업을 지워도 노트를 고칠 때까지 남는다 | 에이전트에게 알리는 말(`project/brief.ts`), 데스크톱 앱(언제 맞춰 적는지는 `bridge/entities/context/unapplied.ts`) |
 | 작업 (앱에서 맡긴 일, 지도 하나) | 작업 id. 그래프 이름은 `@<id>` | `project/works.ts` | `saveWork` | `listWorks`, `readWork`, `workIdOf`, 지도의 자리 `placeOfWork`, 폴더 없이 맡긴 일인지 `isLoose` | `amendWork`(다른 프로젝트로, 이름, 보관) | | `Store`(기록의 자리), 데스크톱 앱 |
 | 앱의 백본 (창이 없어도 도는 프로그램) | 상태 폴더. `desktop/backbone.json`의 PID와 시작한 때 | `bridge/main.ts`, 자리와 소켓은 `bridge/lib/gate.ts` | 창이나, 기다리는 예약이 있으면 로그인할 때 macOS가 띄우고(`src/bridge.rs`, `bridge/lib/at-login.ts`) `claim` | 소켓에 `hello` | | 할 일이 없거나 다른 판의 창이 오면 `leave` | 데스크톱 앱의 창 |
-| 작업의 리드 | 작업 id | `bridge/entities/lead/leads.ts` (`Leads`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop` | 데스크톱 앱 |
+| 작업의 리드 | 작업 id | `bridge/entities/lead/leads.ts` (`Leads`) | `start`, 앱 밖에서 하던 일은 `join` | `list` | `say`, `wake`, `begin`, `settle`(끝난 때의 폴더 내용) | `stop`(리드를 끝낸 뒤 그 그래프를 `stopRun`으로 멈춤) | 데스크톱 앱 |
 | 앱에서 본 작업의 상태와 이름 (지도와 리드의 기록을 합쳐 판단한 것. 따로 적어 두지 않는다) | 화면의 열쇠 `keyOf`(폴더 + 그래프 + 지난 계획) | `bridge/entities/work/`: `state.ts`, `title.ts`, `place.ts` | | `stateOf`, `isOver`, `haltOf`, `brokenIn`, `whereIs`, `nameOf`, `workOf`·`leadOf`·`runOf`·`homeOf` | | | 앱의 목록, 지도, 알림, 바로 반영, 내보내기 |
 
 멤버의 배정·대기·유휴 판정은 `canTake`에 멤버 이름을 전달해 자기 질문을 제외한다. `imbalance`는 `session.ts`의 `canMove`로 이동 후보를 거른다. 실제 팀 이동과 같은 기준으로 세션 작업 공간이 대상 팀의 격리 방식과 일치하고 인원 제한(`org.maxPerTeam` 포함)을 충족하는지 확인한다.

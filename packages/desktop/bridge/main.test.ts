@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_ENV } from "../../cli/src/connectors.js";
 
 /** 빌드한 백본을 진짜로 띄우고, 창(src/bridge.rs) 대신 소켓에 붙어 본다. */
@@ -197,4 +197,61 @@ it("makes way for the backbone of another version of the app", async () => {
   expect(await old.ended).toBe(0);
   run("two");
   expect(await (await open("two")).hears("welcome")).toBe(true);
+});
+
+describe("stop", () => {
+  /** 비용이 나가는 태스크 대신, 도는 동안 줄을 더하는 명령. */
+  const spent = () => (existsSync(join(home, "shop", "spent")) ? readFileSync(join(home, "shop", "spent"), "utf8").length : 0);
+  /** 계획을 세워 돌린 뒤, stays면 남아서 지켜보고 아니면 할 말을 마친다. 다시 시키면 이어서 돌린다. */
+  async function lead(stays: boolean) {
+    writeFileSync(join(home, "bin", "claude"), `#!${process.execPath}
+if (process.argv.includes("--input-format")) process.exit(0);
+const { execFileSync } = require("node:child_process"), { readFileSync, writeFileSync } = require("node:fs");
+readFileSync(0);
+const msh = (...args) => execFileSync("msh", args);
+console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "s" }));
+if (!process.argv.includes("--resume")) {
+  writeFileSync("plan.yaml", "version: 1\\nnodes:\\n  spend:\\n    title: Spend\\n    run: while :; do printf x >> spent; sleep 0.05; done\\n");
+  msh("plan", "plan.yaml");
+}
+msh("run");
+if (${stays}) setInterval(() => {}, 1000);
+else console.log(JSON.stringify({ type: "result", is_error: false, result: "watching", session_id: "s" }));
+`);
+    run();
+    const window = await open();
+    await window.hears("desk");
+    window.say({ do: "start", project: null, folders: [join(home, "shop")], agent: "claude", model: null, text: "spend", files: [], apart: false, review: false, skills: [], web: false, makes: null });
+    await window.hears("started");
+    await vi.waitFor(() => expect(spent()).toBeGreaterThan(0), 10_000);
+    const request = () => window.heard.findLast((one) => one.scene)?.scene.request;
+    return { window, request };
+  }
+  const still = async () => {
+    const before = spent();
+    await new Promise((done) => setTimeout(done, 400));
+    return spent() === before;
+  };
+
+  it("ends the tasks the lead started along with the lead, and goes on from there when asked", async () => {
+    const { window, request } = await lead(true);
+    await vi.waitFor(() => expect(request()).toMatchObject({ working: true, stops: true }), 8000);
+    window.say({ do: "stop" });
+    await vi.waitFor(() => expect(request()).toMatchObject({ working: false, stops: false, action: "resume" }), 12_000);
+    expect(await still()).toBe(true);
+    expect(window.heard.some((one) => one.replied)).toBe(false);
+
+    window.say({ do: "resume" });
+    await vi.waitFor(async () => expect(await still()).toBe(false), 10_000);
+    window.say({ do: "stop" });
+    await vi.waitFor(async () => expect([request().stops, await still()]).toEqual([false, true]), 12_000);
+  }, 60_000);
+
+  it("ends tasks that go on after the lead has said its last word", async () => {
+    const { window, request } = await lead(false);
+    await vi.waitFor(() => expect(request()).toMatchObject({ working: false, stops: true }), 12_000);
+    window.say({ do: "stop" });
+    await vi.waitFor(() => expect(request()).toMatchObject({ working: false, stops: false, action: "resume" }), 12_000);
+    expect(await still()).toBe(true);
+  }, 60_000);
 });

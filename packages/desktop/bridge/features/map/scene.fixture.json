@@ -12,6 +12,7 @@
   },
   "working": true,
   "failed": false,
+  "stops": true,
   "talk": [
    {
     "mine": true,

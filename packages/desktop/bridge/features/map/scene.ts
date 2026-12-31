@@ -25,7 +25,7 @@ import { blocksOf, plain, type Block } from "../../lib/blocks.js";
 import { isLoose } from "@mshr/project";
 import type { Lead } from "../../entities/lead/leads.js";
 import { pullsOf, waits } from "../../entities/work/pulls.js";
-import { brokenIn, type Halt, type Whereabouts } from "../../entities/work/state.js";
+import { brokenIn, isStoppable, type Halt, type Whereabouts } from "../../entities/work/state.js";
 import { nameOf } from "../../entities/work/title.js";
 import { say } from "../../lib/words.js";
 
@@ -88,6 +88,8 @@ interface Request {
   /** 나눈 말이 다 보이는 대화 탭에서 그 끝에 적을, 지금 하는 일 */
   doing?: string;
   working: boolean; failed: boolean;
+  /** 리드나 태스크가 돌고 있어 멈출 수 있다. */
+  stops: boolean;
   /** 사용자가 누를 것. begin: 계획대로 시작. read: 새로 쓴 스킬(draft) 읽기. mend: 실패한 태스크(broken)를 고치거나 다시 돌리기 */
   action?: "stop" | "resume" | "begin" | "read" | "mend";
   broken?: string[];
@@ -186,7 +188,7 @@ function requestOf(lead: LeadHere, nodes: MapNode[]): Request {
     : lead.state === "failed" ? say("Stopped with an error")
     : broken[0] ? [broken[0].title ?? broken[0].id, resultOf(broken[0])].filter(Boolean).join(": ") : undefined;
   return {
-    key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed",
+    key: lead.id, agent: { logo, label }, working, failed: lead.state === "failed", stops: isStoppable(lead, nodes),
     // 리드가 오류로 멈췄으면 마지막 말이 그 오류다.
     talk: lead.talk().map(({ mine, text, failed }, i, { length }) => ({ mine, text: blocksOf(text), failed: failed || (lead.state === "failed" && !mine && i === length - 1) })),
     doing,

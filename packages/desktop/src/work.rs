@@ -100,7 +100,7 @@ impl Desk {
         let stats = scene.map.iter().flat_map(|map| &map.stats).filter(|stat| stat.failed || !crowded).map(|stat| {
             div().flex().flex_none().gap(px(4.)).when(stat.failed, |this| this.text_color(theme.fail)).child(stat.value.clone()).child(stat.name.clone())
         });
-        let working = scene.request.as_ref().is_some_and(|request| request.working);
+        let stops = scene.request.as_ref().is_some_and(|request| request.stops);
         let bar = div()
             .flex()
             .flex_none()
@@ -141,8 +141,8 @@ impl Desk {
             }))
             .children(self.open_button(theme, cx).map(|open| open.block_mouse_except_scroll()))
             .children(scene.request.as_ref().and_then(|request| self.apply_buttons(request, theme, cx)).map(|apply| apply.block_mouse_except_scroll()))
-            .when(working, |this| {
-                this.child(plain("stop", STOP, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Stop the lead agent"), cx)).on_click(cx.listener(|this, _, _, _| this.send(talk::wire::Command::Stop))))
+            .when(stops, |this| {
+                this.child(plain("stop", STOP, theme).block_mouse_except_scroll().tooltip(|_, cx| Hint::view(say!("Stop this work"), cx)).on_click(cx.listener(|this, _, _, _| this.send(talk::wire::Command::Stop))))
             });
         titlebar::grip(bar, cx)
     }

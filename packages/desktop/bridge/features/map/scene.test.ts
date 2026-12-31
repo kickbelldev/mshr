@@ -93,6 +93,13 @@ describe("sceneOf", () => {
     expect([caption("done"), caption("working")]).toEqual(["Finished with failures · 0 / 2 completed", "0 / 2 completed"]);
   });
 
+  it("can be stopped while anything runs, even after the lead has ended", () => {
+    const stops = (nodes: MapNode[], extra: Partial<LeadHere>) => sceneOf(map(nodes), at, look(), lead(extra)).request!.stops;
+    expect([stops([], {}), stops(working, { state: "done" }), stops(working, { state: "failed" })]).toEqual([true, true, true]);
+    // 맡아 둔 태스크는 리드와 함께 멈췄다.
+    expect(stops([node("색인", "working", { status: "claimed" }), node("화면", "done")], { state: "stopped" })).toBe(false);
+  });
+
   it("shows a plan the user has not agreed to as untouched", () => {
     const plan = map([node("살피기", "lead"), node("색인", "pending", { needs: ["살피기"] })]);
     const scene = sceneOf(plan, at, look(), lead({ state: "done", review: true, halt: "review" }));

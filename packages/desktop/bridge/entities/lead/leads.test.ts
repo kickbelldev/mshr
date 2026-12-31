@@ -28,6 +28,8 @@ if (existsSync("broken")) { console.error("error: unknown option"); process.exit
 out({ type: "system", subtype: "init" });
 out({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: "msh status" } }] } });
 writeFileSync("turn-" + turn + ".json", JSON.stringify({ argv, prompt: readFileSync(0, "utf8"), graph: process.env.MSHR_GRAPH, path: process.env.PATH, desktop: process.env.MSHR_DESKTOP, web: process.env.MSHR_WEB, state: process.env.MSHR_STATE_DIR }));
+if (existsSync("wails")) process.on("SIGTERM", () => { out({ type: "result", is_error: true, result: "interrupted" }); process.exit(143); });
+if (existsSync("stubborn")) process.on("SIGTERM", () => {});
 setInterval(() => {
   if (!existsSync("go-" + turn)) return;
   out({ type: "result", is_error: false, result: "보고 " + turn });
@@ -47,8 +49,8 @@ beforeEach(() => {
   vi.stubEnv("MSHR_STATE_DIR", join(home, "state"));
   leads = new Leads("/app/msh.mjs", env());
 });
-afterEach(() => {
-  for (const { id } of leads.list()) leads.stop(id);
+afterEach(async () => {
+  await Promise.all(leads.list().map(({ id }) => leads.stop(id)));
   vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -97,7 +99,7 @@ describe("Leads", () => {
     finish(1);
     // 이벤트 루프를 막아, 리드가 끝났지만 앱이 아직 거두지 않은 때를 만든다.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
-    expect(() => leads.stop(id)).not.toThrow();
+    expect(await leads.stop(id)).toEqual({ ended: true, left: [] });
     await settled("done");
   });
 
@@ -395,7 +397,7 @@ describe("Leads", () => {
     it("starts over if it was stopped halfway, and does not run in the user's own folder", async () => {
       const { id } = await given({ [api]: "echo run >> deps; [ -e go ] || sleep 60" });
       await vi.waitFor(() => expect(readFileSync(join(place("api"), "deps"), "utf8")).toBe("run\n"), 5000);
-      leads.stop(id);
+      await leads.stop(id);
       await settled("stopped");
       writeFileSync(join(place("api"), "go"), "");
       await leads.wake(id, "이어서 해");
@@ -511,8 +513,8 @@ describe("Leads", () => {
   it("does not wake a lead the user stopped until the user speaks again", async () => {
     const id = await start();
     await leads.say(id, "잠깐");
-    leads.stop(id);
-    await settled("stopped");
+    expect(await leads.stop(id)).toEqual({ ended: true, left: [] });
+    expect(lead().state).toBe("stopped");
     await leads.deliver();
     expect(turns()).toBe(1);
 
@@ -520,6 +522,34 @@ describe("Leads", () => {
     await begun(2);
     expect(turn(2).prompt).toContain("잠깐\n\n다시 해 줘");
   });
+
+  it("does not take the error a stopped lead leaves as its end, and keeps what the user said for later", async () => {
+    writeFileSync(join(cwd, "wails"), "");
+    const id = await start();
+    await leads.say(id, "잠깐");
+    await leads.stop(id);
+    expect(lead().state).toBe("stopped");
+    await leads.deliver();
+    expect(turns()).toBe(1);
+    await leads.wake(id, "계속");
+    await begun(2);
+    expect(lead().state).toBe("working");
+  });
+
+  it("stops a lead that is still being started, and one that does not listen", async () => {
+    writeFileSync(join(cwd, "stubborn"), "");
+    const id = await start();
+    finish(1);
+    await settled("done");
+    const again = leads.wake(id, "계속");
+    expect(lead().state).toBe("working");
+    const stopping = leads.stop(id);
+    expect(leads.busy).toBe(true);
+    await Promise.all([again, stopping]);
+    expect(await stopping).toEqual({ ended: true, left: [] });
+    expect(lead().state).not.toBe("working");
+    expect(leads.busy).toBe(false);
+  }, 15_000);
 
   it("waits for the user to agree when the user asked to see the plan first", async () => {
     const { id } = await leads.start({ folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘", review: true });

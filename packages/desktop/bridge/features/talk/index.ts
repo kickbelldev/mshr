@@ -19,6 +19,7 @@ export interface TalkCommands<Remark> {
   /** 실패한 태스크를 리드에게 고치라고 하거나, 그대로 다시 돌리라고 한다. */
   mend: { ids: string[]; fix: boolean };
   resume: object;
+  /** 리드와, 이 일이 따로 돌리는 태스크를 모두 멈춘다. */
   stop: object;
 }
 
@@ -60,7 +61,15 @@ export function talkFeature<Remark>({ here, leads, send, reply, open, list }: Ap
     },
     mend: ({ ids, fix }) => ask(ids.map((id) => (fix ? say("The task {task} failed. Find out why, fix it, then run it again.", { task: named(id) }) : say("Run the task {task} again as it is.", { task: named(id) }))).join("\n")),
     resume: () => { const { lead } = here; if (lead) then(leads.wake(lead.id, GO_ON)); },
-    stop: () => { const { lead } = here; if (lead) leads.stop(lead.id); setTimeout(list, 500); },
+    stop: () => {
+      const { lead } = here;
+      if (!lead) return;
+      const titles = (ids: string[]) => ids.map((id) => here.map?.nodes.find((n) => n.id === id)?.title ?? id).join(", ");
+      leads.stop(lead.id).then(({ ended, left }) => {
+        if (left.length) reply(false, say("Could not stop these tasks, so they may still be running: {tasks}", { tasks: titles(left.map(({ node }) => node)) }));
+        else if (!ended) reply(false, say("Some of this work may still be running. Try stopping it again."));
+      }, (e: Error) => reply(false, failure(e))).then(list);
+    },
   };
   return { actions };
 }
