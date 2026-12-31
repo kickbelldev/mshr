@@ -132,10 +132,10 @@ async function groupGone(pgid: number, withinMs: number): Promise<boolean> {
   }
 }
 
-/** 프로세스 그룹을 끝낸다: SIGTERM, 500ms 뒤에도 남아 있으면 SIGKILL. 모두 끝났으면 true. */
-export async function endGroup(pgid: number): Promise<boolean> {
+/** 프로세스 그룹을 끝낸다: SIGTERM, graceMs 뒤에도 남아 있으면 SIGKILL. 모두 끝났으면 true. */
+export async function endGroup(pgid: number, graceMs = TERM_GRACE_MS): Promise<boolean> {
   signalGroup(pgid, "SIGTERM");
-  if (await groupGone(pgid, TERM_GRACE_MS)) return true;
+  if (await groupGone(pgid, graceMs)) return true;
   signalGroup(pgid, "SIGKILL");
   return groupGone(pgid, KILL_GRACE_MS);
 }

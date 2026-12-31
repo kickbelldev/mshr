@@ -21,12 +21,15 @@ export const isOver = (lead: Lead, run: RunItem | undefined): boolean => lead.st
 /** 에이전트나 명령이 아직 돌고 있다. 리드가 할 말을 마치지 못하고 죽었으면 맡아 둔 태스크도 함께 멈췄다. */
 export const isBusy = (lead: Lead, run: RunItem | undefined): boolean => lead.state === "working" || (lead.state === "done" && !!run?.stages.flat().includes("working"));
 
+/** 멈출 것이 있는가. 리드가 쉬거나 죽었어도 msh가 띄운 태스크(running)는 따로 돈다. 맡아 둔 태스크(claimed)는 리드와 함께 멈췄다. */
+export const isStoppable = (lead: Pick<Lead, "state">, nodes: Pick<MapNode, "status">[]): boolean => lead.state === "working" || nodes.some(({ status }) => status === "running");
+
 /**
  * 리드가 쉬고 있어 사용자가 손을 써야 하는가.
  * review: 계획을 세우고 사용자가 시작하라고 하기를 기다린다. stalled: 할 일이 남았는데 리드가 멈췄다.
  * draft: 새 스킬을 써 두고 사용자가 읽기를 기다린다.
  * 사용자의 답을 기다리거나, 리드가 할 말을 마친 뒤 명령 작업이 도는 동안 쉬는 것은 정상이다.
- * 리드가 중간에 죽었으면 맡아 둔 작업도 함께 멈췄으므로 도는 것으로 적혀 있어도 멈춘 것이다.
+ * 리드가 중간에 죽었으면 맡아 둔 작업도 함께 멈췄으므로 도는 것으로 적혀 있어도 멈춘 것이다. 사용자가 멈춘 일(stopped)도 이어서 하라고 할 때까지 멈춰 있다.
  */
 export type Halt = "review" | "draft" | "stalled";
 export function haltOf(lead: Lead, run?: RunItem, draft?: string): Halt | undefined {
@@ -34,7 +37,7 @@ export function haltOf(lead: Lead, run?: RunItem, draft?: string): Halt | undefi
   if (draft) return "draft";
   if (!run) return lead.state === "stopped" ? "stalled" : undefined;
   if (lead.review && lead.state === "done" && untouched(run)) return "review";
-  return run.state === "waiting" || (run.state === "working" && lead.state !== "done") ? "stalled" : undefined;
+  return run.state === "waiting" || run.state === "stopped" || (run.state === "working" && lead.state !== "done") ? "stalled" : undefined;
 }
 const untouched = (run: RunItem) => run.stages.flat().every((phase) => phase !== "working" && phase !== "done" && phase !== "failed");
 
