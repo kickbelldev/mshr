@@ -5,6 +5,7 @@ export { NEXT_WAIT_MS, type ClientWorker } from "./worker-log.js";
 export { finishCommands, mshCommand, talkCommands, type TalkCommands, type FinishTarget } from "./commands.js";
 export type { Budget, GraphSpec, NodeKind, NodeSpec, NodeStatus, PatchOp } from "./types.js";
 export { findCycle, nodeKind, validateGraph, type ValidationError } from "./graph.js";
+export { GRAPH_SCHEMA_URL, graphSchema } from "./graph-schema.js";
 export type { Event, FinishStatus, QuestionDetail, TimedEvent } from "./events.js";
 export { assertValidGraphName, graphName, graphRoot, InvalidGraphNameError, isProject, physical, projectRoot, Store, STATE_DIR, type CacheEntry } from "./store.js";
 export { deriveState, depOutputs, hasCurrentLog, hasStarted, launchable, type GraphState, type StateObserver, type StrayWorker, type Transition } from "./state.js";
