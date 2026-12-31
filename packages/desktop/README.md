@@ -23,7 +23,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `features/<기능>/`: `bridge/`와 이름이 같은 기능 하나. `mod.rs`의 `State`가 그 기능이 기억하는 것이고, 칸이 비공개라 다른 기능은 메서드로만 묻거나 시킨다. `wire.rs`는 백본의 같은 기능과 주고받는 모양과 명령(`Command`)이다. 나머지 파일이 그 화면을 그린다.
   - `app.rs`: 창 하나(`Desk`). 기능의 `State`를 하나씩 쥐고, 백본이 보낸 것을 맡은 기능에 넘기고, 단축키를 잇는다.
   - `bridge.rs`: 도는 백본에 붙고, 없으면 띄운다.
-  - `notify.rs`: 창이 없을 때 백본이 `--notify`로 불러 띄우는 알림.
+  - `notify.rs`: 컴퓨터의 알림. 창이 띄우고 받는 것과, 창이 없을 때 백본이 `--notify`로 불러 띄우는 것.
   - `screen.rs`: 지금 뜬 화면(고른 일, 예약, 프로젝트, 새 요청, 설정, 프로젝트 고치기). `work.rs`: 고른 일의 머리말과 탭. `reader.rs`: 결과, 컨텍스트, 스킬이 함께 쓰는 글·표·그림 판. `keep.rs`: 앱을 껐다 켜도 남는 것.
 - `bridge/` (Node, `dist/bridge.mjs` 하나로 묶는다): 앱의 백본. 창과 따로 도는 프로그램이다([창과 백본](#창과-백본)). `msh mcp`를 띄워 지도와 작업 목록을 읽고, 창마다 화면 한 장(`Scene`)과 왼쪽 목록(`Desk`)을 계산해 보낸다. 배치, 문구, 상태는 `packages/ui/app`의 함수를 그대로 쓴다. 시작하는 곳은 `index.ts`이고, 준비 명령이 있을 때 리드를 대신 띄우는 프로그램(`entities/lead/launch.ts`)도 같은 파일이다. 코드는 아래 층으로 나누고, 뒤의 층만 앞의 층을 부른다(`packages/core/src/modules.test.ts`가 확인한다).
   - `lib/`: 무엇을 하는 앱인지 모르는 도구. 글의 언어(`words.ts`), 파일의 종류(`kinds.ts`), 전후 비교(`diff.ts`), 폴더를 열 앱(`openers.ts`), 같은 것을 다시 보내지 않기(`sent.ts`), 창이 붙는 소켓(`gate.ts`), 로그인할 때 백본이 뜨게 하기(`at-login.ts`), 창 없이 알림 띄우기(`notifier.ts`), `msh mcp`와 잇기(`msh.ts`) 등.

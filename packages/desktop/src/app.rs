@@ -28,6 +28,7 @@ use crate::{
         pick,
         theme::{SANS, Theme, mix},
     },
+    notify,
     screen::{Screen, Screens},
     titlebar::{self, Grip},
     wire::{Command, Output, Replied, Scene, Works},
@@ -105,18 +106,21 @@ impl Desk {
         if let Some(key) = notice {
             this.open_notice(&key, window, cx);
         }
-        // 알림을 누르면 그 일을 연다. macOS에서는 창이 없을 때 누른 것도 앱이 뜨자마자 여기로 온다.
+        // 알림을 누르면 그 일을 연다.
         let (desk, handle) = (cx.weak_entity(), window.window_handle());
-        cx.on_system_notification_response(move |response, cx| {
+        let pressed = move |key: Option<SharedString>, cx: &mut gpui::App| {
             cx.activate(true);
             let desk = desk.clone();
             handle
                 .update(cx, |_, window, cx| {
                     window.activate_window();
-                    desk.update(cx, |this, cx| this.open_notice(&response.tag, window, cx)).ok();
+                    if let Some(key) = key {
+                        desk.update(cx, |this, cx| this.open_notice(&key, window, cx)).ok();
+                    }
                 })
                 .ok();
-        });
+        };
+        notify::on_press(pressed, cx);
         cx.observe_self(|this, cx| this.keep_soon(cx)).detach();
         cx.on_app_quit(|this, cx| {
             this.keep_now(cx);

@@ -1,15 +1,39 @@
-//! 창이 없을 때 백본이 띄우는 알림. 백본이 이 앱을 --notify로 부르고 표준 입력으로 News를 준다(bridge/lib/notifier.ts).
-//! 창이 있으면 창이 띄운다(features/board/mod.rs의 tell). 같은 앱의 알림이라, 어느 쪽이 띄운 것이든 창이 거둘 수 있다.
+//! 컴퓨터의 알림. 창이 있으면 창이 띄우고(show), 없으면 백본이 이 앱을 --notify로 불러 띄운다(run).
+//! 같은 앱의 알림이라, 어느 쪽이 띄운 것이든 창이 거두고 누른 것을 받는다. 그래서 알림의 이름도 여기서만 짓는다.
 
 use std::io;
 
 use anyhow::Result;
-use gpui::SharedString;
+use gpui::{App, SharedString, SystemNotification};
 
-use crate::features::board::wire::News;
+use crate::features::board::wire::{News, Notice};
 
-/// 알림을 띄우고 끝난다. 돌려주는 것은 여기서 기다리다 사용자가 누른 알림이고, 있으면 그것을 여는 창이 된다.
-/// macOS에서는 누를 때 앱이 새로 뜨며 어느 알림인지 받으므로(app.rs) 언제나 없다.
+/// 알림의 이름. 일의 열쇠에는 NUL이 들어 있는데 macOS가 거기서 자르므로 JSON 글로 적는다. 잘리면 한 폴더의 다른 일과 섞이고, 눌러도 그 일을 찾지 못한다.
+fn tag_of(key: &str) -> String {
+    serde_json::Value::from(key).to_string()
+}
+
+/// 앞 판이 띄워 둔 알림이면 어느 일인지 알 수 없어 None이다.
+fn key_of(tag: &str) -> Option<SharedString> {
+    serde_json::from_str::<String>(tag).ok().map(Into::into)
+}
+
+/// 창이 알림을 띄운다. 같은 일의 앞 알림을 대신한다.
+pub fn show(Notice { key, title, body }: Notice, cx: &App) {
+    cx.show_system_notification(SystemNotification { tag: tag_of(&key).into(), title, body, actions: vec![] });
+}
+
+pub fn dismiss(key: &str, cx: &App) {
+    cx.dismiss_system_notification(&tag_of(key)).detach();
+}
+
+/// 알림을 누르면 부른다. macOS에서는 창이 없을 때 누른 것도 앱이 뜨자마자 여기로 온다.
+pub fn on_press(mut pressed: impl FnMut(Option<SharedString>, &mut App) + 'static, cx: &App) {
+    cx.on_system_notification_response(move |response, cx| pressed(key_of(&response.tag), cx));
+}
+
+/// 창 없이 알림을 띄우고 끝난다. 돌려주는 것은 여기서 기다리다 사용자가 누른 알림이고, 있으면 그것을 여는 창이 된다.
+/// macOS에서는 누를 때 앱이 새로 뜨며 어느 알림인지 받으므로(on_press) 언제나 없다.
 pub fn run() -> Result<Option<SharedString>> {
     system::post(serde_json::from_reader::<_, News>(io::stdin())?)
 }
@@ -70,7 +94,7 @@ mod system {
     pub fn post(news: News) -> Result<Option<SharedString>> {
         let Some(center) = center() else { return Ok(None) };
         if !news.gone.is_empty() {
-            let keys: Vec<_> = news.gone.iter().map(|key| NSString::from_str(key)).collect();
+            let keys: Vec<_> = news.gone.iter().map(|key| NSString::from_str(&super::tag_of(key))).collect();
             center.removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&keys));
         }
         // 거두는 것은 끝났다고 알려 주지 않는다. 뒤에 물은 것의 답이 오면 앞의 것도 끝났다.
@@ -82,8 +106,7 @@ mod system {
             let content = UNMutableNotificationContent::new();
             content.setTitle(&NSString::from_str(&notice.title));
             content.setBody(&NSString::from_str(&notice.body));
-            // 창이 띄울 때와 같은 이름(key)이어야 창이 거둘 수 있고, 같은 일의 앞 알림을 새것이 대신한다.
-            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&notice.key), &content, None);
+            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&super::tag_of(&notice.key)), &content, None);
             let (send, done) = mpsc::channel();
             let block = RcBlock::new(move |error: *mut NSError| {
                 send.send(failure(error)).ok();
@@ -126,5 +149,18 @@ mod system {
         }
         drop(send);
         Ok(pressed.recv().ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{key_of, tag_of};
+
+    #[test]
+    fn names_a_notice_without_nul() {
+        let key = "/tmp/shop\0@20261231-a\0";
+        assert!(!tag_of(key).contains('\0'));
+        assert_eq!(key_of(&tag_of(key)).as_deref(), Some(key));
+        assert_eq!(key_of("/tmp/shop"), None);
     }
 }

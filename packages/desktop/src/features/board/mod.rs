@@ -3,11 +3,11 @@
 mod list;
 pub mod wire;
 
-use gpui::{Context, SharedString, SystemNotification, Window, prelude::*};
+use gpui::{Context, SharedString, Window, prelude::*};
 
-use crate::{app::Desk, lib::theme::Theme, wire::Works};
+use crate::{app::Desk, lib::theme::Theme, notify, wire::Works};
 use list::{Finding, Moving, Renaming};
-use wire::{Command, Moved, News, Notice, Work};
+use wire::{Command, Moved, News, Work};
 
 pub use list::WIDTH;
 
@@ -57,20 +57,20 @@ impl Desk {
     pub fn open_work(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.show_work(window, cx);
         self.send(Command::Open { key: key.clone() });
-        cx.dismiss_system_notification(key).detach();
+        notify::dismiss(key, cx);
         cx.notify();
     }
 
     /// 사용자를 부를 일을 알린다. 지금 보고 있는 일은 화면이 말한다.
     pub fn tell(&mut self, news: News, window: &Window, cx: &mut Context<Self>) {
         let watched = (window.is_window_active() && self.on_work()).then(|| self.works.at.clone());
-        for Notice { key, title, body } in news.show {
-            if watched.as_ref() != Some(&key) {
-                cx.show_system_notification(SystemNotification { tag: key, title, body, actions: vec![] });
+        for notice in news.show {
+            if watched.as_ref() != Some(&notice.key) {
+                notify::show(notice, cx);
             }
         }
         for key in news.gone {
-            cx.dismiss_system_notification(&key).detach();
+            notify::dismiss(&key, cx);
         }
     }
 
