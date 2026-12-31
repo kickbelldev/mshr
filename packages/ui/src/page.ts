@@ -32,10 +32,21 @@ mshrMap.mount(document.getElementById("app"), JSON.parse(document.getElementById
 }
 
 /**
- * MCP Apps 화면의 주소. 화면 코드가 바뀌면 주소도 바뀐다: ChatGPT·Codex는 화면 HTML을 주소로 캐시해서,
+ * 화면과 함께 내려 앱에 알리는 것: 에이전트가 mshr_map을 부르면 누르지 않아도 옆 패널에 연다.
+ * ui.preferredDisplayMode는 Claude, openai/ui는 ChatGPT·Codex가 읽는다. 두 곳 모두 옆 패널을 fullscreen이라고 부른다.
+ * 화면이 스스로 옮겨 달라고 하는 것(ui/request-display-mode)은 방금 누른 것이 없으면 거절되므로 여기서만 정할 수 있다.
+ */
+export const MAP_VIEW_META = {
+  ui: { prefersBorder: false, preferredDisplayMode: "fullscreen" },
+  "openai/ui": { availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "fullscreen" },
+  "openai/widgetPrefersBorder": false,
+};
+
+/**
+ * MCP Apps 화면의 주소. 화면 코드나 함께 내리는 설정이 바뀌면 주소도 바뀐다: ChatGPT·Codex는 화면을 주소로 캐시해서,
  * 같은 주소면 플러그인을 다시 설치해도 옛 화면을 그대로 띄운다.
  */
-export const MAP_VIEW_URI = `ui://mshr/map-${createHash("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).digest("hex").slice(0, 12)}.html`;
+export const MAP_VIEW_URI = `ui://mshr/map-${createHash("sha256").update(MAP_UI_JS).update(MAP_UI_CSS).update(JSON.stringify(MAP_VIEW_META)).digest("hex").slice(0, 12)}.html`;
 /**
  * 지도 화면의 주소인지. 주소는 화면 코드마다 바뀌지만 가리키는 화면은 하나다:
  * 호스트가 예전 대화에 저장해 둔 옛 주소(이전 버전의 해시, 해시 없는 ui://mshr/map.html)로 다시 읽어도 지금 화면을 준다.

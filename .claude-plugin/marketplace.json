@@ -7,10 +7,10 @@
     {
       "name": "mshr",
       "source": "./plugin",
-      "description": "Task graph runtime for coding agents: the msh CLI (bundled), its skill, and a side pane showing the graph"
+      "description": "Task graph runtime for coding agents: the msh CLI (bundled), its skills, and a live run map"
     }
   ],
   "metadata": {
-    "description": "mshr: task graph runtime for coding agents (msh CLI, skill, side pane)"
+    "description": "mshr: task graph runtime for coding agents (msh CLI, skills, run map)"
   }
 }

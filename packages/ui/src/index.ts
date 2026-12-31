@@ -3,4 +3,4 @@
 export { MAP_DATA_TOOL, MAP_IMAGE_TOOL, MAP_REPLY_TOOL, MAP_RUNS_TOOL, nextMapQuery } from "./contract.js";
 export type { MapContent, MapImageArgs, MapReplyArgs, MapReplyStatus, MapResult, MapTarget, RunItem } from "./contract.js";
 export { mapImages } from "./markdown.js";
-export { isMapViewUri, MAP_VIEW_MIME, MAP_VIEW_URI, mapServedHtml, mapViewHtml, renderMapHtml } from "./page.js";
+export { isMapViewUri, MAP_VIEW_META, MAP_VIEW_MIME, MAP_VIEW_URI, mapServedHtml, mapViewHtml, renderMapHtml } from "./page.js";

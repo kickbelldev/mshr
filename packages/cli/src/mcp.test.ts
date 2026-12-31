@@ -44,6 +44,11 @@ describe("mshr_map", () => {
     for (const uri of [MAP_URI, "ui://mshr/map-799d414d0585.html", "ui://mshr/map.html"]) {
       const res = (await handle({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri } })) as any;
       expect(res.result.contents[0]).toMatchObject({ uri, mimeType: "text/html;profile=mcp-app" });
+      // 누르지 않아도 옆 패널에 열린다: 앞은 Claude, 뒤는 ChatGPT·Codex가 읽는다.
+      expect(res.result.contents[0]._meta).toMatchObject({
+        ui: { preferredDisplayMode: "fullscreen" },
+        "openai/ui": { availableDisplayModes: ["inline", "fullscreen"], preferredDisplayMode: "fullscreen" },
+      });
     }
     const other = (await handle({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://mshr/other.html" } })) as any;
     expect(other.error.code).toBe(-32002);

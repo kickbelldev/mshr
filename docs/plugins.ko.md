@@ -35,14 +35,14 @@ Claude Code·Codex·Antigravity에서는 `--subagent <type>`으로 전체 작업
 ## 화면은 어디에 뜨나
 
 - **터미널의 Claude Code**: 화면이 없다. `msh status`로 보거나, `msh map --serve`로 실행 지도를 브라우저에 띄운다.
-- **Claude 데스크톱·웹 채팅**: `mshr_map`의 MCP Apps 화면이 대화 안에 뜨고, "Side panel" 버튼으로 사이드 패널(전체 화면 모드)로 옮긴다.
-- **ChatGPT**: 같은 화면에 `entrypoints: [{ type: "global" }]`를 달아 사이드바 앱으로 뜨게 했다 (Plugin Extensions). 로컬 stdio 서버로 뜨는지는 아직 확인하지 못했다.
+- **Claude 데스크톱·웹 채팅**: `mshr_map`의 MCP Apps 화면이 누르지 않아도 사이드 패널(전체 화면 모드)에 열린다. 화면이 `_meta.ui.preferredDisplayMode`로 그렇게 요청하기 때문이다. 사이드 패널에 이미 다른 것이 떠 있거나, 그 대화에서 사용자가 지도를 닫은 적이 있거나, 창이 좁으면 대화 안에 남는다. 그때는 "Side panel" 버튼으로 옮긴다.
+- **ChatGPT**: 같은 화면에 `entrypoints: [{ type: "global" }]`를 달아 사이드바 앱으로 뜨게 했다 (Plugin Extensions). 에이전트가 `mshr_map`을 부르면 화면의 `_meta["openai/ui"].preferredDisplayMode`가 대화 안이 아니라 옆에 열어 달라고 요청한다. 로컬 stdio 서버로 뜨는지는 아직 확인하지 못했다.
 - **Antigravity 앱 (v2.34+)**: `mshr_map`에 `_meta["com.google.antigravity/ui"].entrypoints`로 `aux_pane`(대화 옆 패널, 에이전트가 다시 부르면 열린 탭을 갱신)과 `global`(왼쪽 Plugins의 전체 화면)을 단다. Antigravity CLI·IDE는 화면 없이 상태 글만 쓴다.
 - **Codex 앱**: MCP Apps 렌더링이 버전에 따라 안 된다는 보고가 있다 (openai/codex#21019). 화면이 안 떠도 `mshr_map`은 상태를 텍스트로 돌려준다.
 - **지도 데이터 전달**: ChatGPT·Codex의 MCP Apps 브리지는 화면에 넘기는 도구 결과에서 `_meta`를 버린다. 그래서 `mshr_map`은 상태 글과 볼 대상(프로젝트·그래프)만 돌려주고, 화면이 앱 전용 도구 `mshr_map_data`(`_meta.ui.visibility: ["app"]`, `openai/visibility: private`)를 직접 불러 `structuredContent.map`으로 지도 데이터를 받는다. 호스트마다 길이 다르지 않게 Claude에서도 같은 길을 쓴다. 볼 그래프가 없는지(msh 종료 코드 2)는 두 도구가 같은 기준으로 가리고, 화면이 도구를 부르지 못하면 그 이유와 `mshr_map`의 상태 글을 대신 보인다.
 - **화면 주소**: ChatGPT·Codex는 화면 HTML을 주소(`ui://…`)로 캐시해 플러그인을 다시 설치해도 옛 화면을 띄운다. 그래서 주소에 화면 코드의 해시를 넣는다(`ui://mshr/map-<해시>.html`). 이전 버전의 해시 주소와 해시 없는 옛 주소 `ui://mshr/map.html`도 `isMapViewUri`로 받아 지금 화면을 돌려준다.
 
-채팅 안에서는 짧은 요약만 보인다: 진행 상황, 그 자리에서 답할 수 있는 질문과 승인, 도는 단계와 실패한 단계, 마지막 결과. 단계나 펼치기 버튼을 누르면 사이드 패널로 옮겨 지도를 연다. 사이드 패널과 전체 화면에는 화면이 둘 있다: 최근에 msh를 쓴 프로젝트의 작업 목록과 각각의 결과, 그리고 실행 하나의 지도. 사이드바처럼 직접 열면 목록부터, 에이전트가 프로젝트를 정해 열면 그 지도부터 보인다. 두 자리는 앱이 알려 주는 `displayMode`(`inline`, `fullscreen`)로 구분한다. Claude와 ChatGPT의 문서에서 확인했다. Antigravity 문서에는 어떤 값을 주는지 없고, 앱에서 확인하지 못했다.
+화면은 에이전트가 `mshr_map`을 부를 때 열리고, 스킬은 리드에게 그래프를 시작할 때 한 번 부르라고 안내한다. msh를 돌리는 것만으로는 열리지 않는다. 채팅 안에서는 짧은 요약만 보인다: 진행 상황, 그 자리에서 답할 수 있는 질문과 승인, 도는 단계와 실패한 단계, 마지막 결과. 단계나 펼치기 버튼을 누르면 사이드 패널로 옮겨 지도를 연다. 사이드 패널과 전체 화면에는 화면이 둘 있다: 최근에 msh를 쓴 프로젝트의 작업 목록과 각각의 결과, 그리고 실행 하나의 지도. 사이드바처럼 직접 열면 목록부터, 에이전트가 프로젝트를 정해 열면 그 지도부터 보인다. 두 자리는 앱이 알려 주는 `displayMode`(`inline`, `fullscreen`)로 구분한다. Claude와 ChatGPT의 문서에서 확인했다. Antigravity 문서에는 어떤 값을 주는지 없고, 앱에서 확인하지 못했다.
 
 이 화면은 영어, 한국어, 일본어, 중국어(간체와 번체), 스페인어, 프랑스어, 독일어, 브라질 포르투갈어로 나온다. 앱이 알려 주는 언어(MCP Apps 호스트 컨텍스트의 `locale`, ChatGPT는 `window.openai.locale`도)를 따르고, 알려 주지 않으면 브라우저의 언어를 따른다. 그 밖의 언어면 영어로 나온다. 에이전트가 쓴 글은 쓴 그대로 보이고, 터미널 출력은 영어다.
 

@@ -77,6 +77,8 @@ msh run             # start; returns immediately
 msh wait            # blocks until you are needed (default timeout 60s)
 ```
 
+If you have the `mshr_map` tool, call it once right after the first `msh run`, with the project directory and graph name. It opens the live run map beside the conversation, where the user can follow the work and answer. The map keeps itself up to date, so do not call it again on every step. Only the lead calls it, not the workers.
+
 ### Dispatch ready host nodes
 
 When `msh wait` reports `agent node ready`, claim only as many tasks as the client can start. Leave `runner` unset or set it to `host`. For example, with two free Codex slots:
@@ -150,4 +152,4 @@ Keep the dependencies true to the work as you add steps:
 - If a step in progress turns out to need something first (an install, another repository), do not change its `needs`: that releases its claim and the work starts over. Let it finish the part it can do, and put the rest in a new step that needs both it and the preparation. See [splitting a step in progress](references/dynamic-work.md#splitting-a-step-in-progress).
 - Changing a folder that other steps read, or reverting it, is also a step. Make it need the steps that read the folder as it is now, and make the steps that read the new state need it.
 
-For a handoff, failure investigation, or edit preview, read `msh skill inspect`. When the user needs a visual progress update, call `mshr_map` with the project directory and graph name.
+For a handoff, failure investigation, or edit preview, read `msh skill inspect`. When the user asks to see the map again, call `mshr_map` with the project directory and graph name.
