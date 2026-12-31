@@ -43,11 +43,13 @@ copyFileSync(node.license, join(resources, "NODE-LICENSE.txt"));
 await writeNotices(resources);
 
 // sips는 1024px 그림을 icns로 바로 바꾸지 못하므로 크기별 그림을 만들어 묶는다.
+// 1x용 16px과 32px 그림은 넣지 않는다. 넣으면 macOS 27이 1x 화면에서 작은 아이콘을 줄여 회색 판 위에 얹는다(27.2.1에서 확인). 없으면 다른 그림을 줄여 쓴다.
 const icons = join(here, "dist/mshr.iconset");
 rmSync(icons, { recursive: true, force: true });
 mkdirSync(icons);
 for (const size of [16, 32, 128, 256, 512]) {
   for (const [scale, suffix] of [[1, ""], [2, "@2x"]]) {
+    if (scale === 1 && size < 128) continue;
     const pixels = String(size * scale);
     run("sips", ["-z", pixels, pixels, join(here, "icon.png"), "--out", join(icons, `icon_${size}x${size}${suffix}.png`)]);
   }
