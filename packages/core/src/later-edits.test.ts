@@ -159,6 +159,16 @@ describe("changes that are not the step's own", () => {
     expect(read("a.md")).toBe("one|edited");
   });
 
+  it("starts from the command's own files when the step's result is too old to use", async () => {
+    put("brief.md", "one");
+    await plan(graph(byCommand, { maxAge: "1d" }));
+    const entry = join(store.dir, "cache", `${state().nodes.get("edit")!.key}.json`);
+    writeFileSync(entry, JSON.stringify({ ...JSON.parse(readFileSync(entry, "utf8")), made: new Date(Date.now() - 2 * 86_400_000).toISOString() }));
+    await again();
+    expect(read("a.md")).toBe("one|edited");
+    expect([runs("write"), runs("edit")]).toEqual([2, 2]);
+  });
+
   it("still passes on what the user changed in a file the step did not declare", async () => {
     put("brief.md", "one");
     const translate = { version: 1 as const, runners: { ...runners, slow: "cat > /dev/null; cp a.md b.md; if [ ! -f once ]; then touch once; echo mine >> a.md; fi; echo DONE" } };

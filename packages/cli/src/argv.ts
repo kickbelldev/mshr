@@ -77,6 +77,7 @@ export const CLI_OPTIONS = {
   subagent: { type: "string" },
   model: { type: "string" },
   web: { type: "boolean" },
+  "max-age": { type: "string" },
   skills: { type: "string", multiple: true },
   keep: { type: "string" },
   to: { type: "string" },

@@ -43,7 +43,8 @@ const PLACES: Record<string, (value: unknown) => unknown> = {
   "each": (value) => withNode({ run: "true", each: value }, "n-{t}"),
   "each.path": (value) => withNode({ run: "true", each: { from: "a", path: value } }, "n-{t}"),
   ...Object.fromEntries(["from", "path", "equals", "in", "truthy", "typo"].map((field) => [`when.${field}`, (value: unknown) => withNode({ run: "true", when: { from: "a", [field]: value } })])),
-  ...Object.fromEntries(["version", "title", "runner", "budget", "runners", "teams", "org", "nodes", "typo"].map((field) => [`graph: ${field}`, (value: unknown) => withGraph({ [field]: value })])),
+  ...Object.fromEntries(["from", "path", "typo"].map((field) => [`each.from: ${field}`, (value: unknown) => withNode({ run: "true", each: { from: "a", [field]: value } }, "n-{t}")])),
+  ...Object.fromEntries(["version", "title", "runner", "budget", "runners", "teams", "org", "nodes", "templates", "planned", "vars", "typo"].map((field) => [`graph: ${field}`, (value: unknown) => withGraph({ [field]: value })])),
   ...Object.fromEntries(["usd", "agentRuns", "typo"].map((field) => [`budget.${field}`, (value: unknown) => withGraph({ budget: { usd: 1, [field]: value } })])),
   ...Object.fromEntries(["command", "max", "typo"].map((field) => [`runners.r.${field}`, (value: unknown) => withGraph({ runners: { x: "run", r: { command: "run", [field]: value } } })])),
   ...Object.fromEntries(["owns", "runner", "isolation", "description", "typo"].map((field) => [`teams.t.${field}`, (value: unknown) => withGraph({ teams: { t: { [field]: value } } })])),
@@ -51,7 +52,7 @@ const PLACES: Record<string, (value: unknown) => unknown> = {
 };
 
 /** msh plan이 값을 보지 않는 자리. 편집기는 문서에 적힌 모양이 아니면 알려 준다. */
-const UNCHECKED = /: (planner|teams|org|typo)$|^each\.path$|^when\.(path|in|truthy|typo)$|^budget\.typo$|^runners\.r\.typo$|^teams\.t\.(owns|description|typo)$|^org\.(maxMembers|maxPerTeam|share|typo)$/;
+const UNCHECKED = /: (planner|teams|org)$|^each\.path$|^when\.(path|in|truthy)$|^teams\.t\.(owns|description)$|^org\.(maxMembers|maxPerTeam|share)$/;
 // 그래프 규칙을 바꾸고 graph-schema.ts를 그대로 두면 여기서 걸린다.
 describe("graph file schema", () => {
   it.each(Object.keys(PLACES))("marks what msh plan refuses, and nothing it takes: %s", (place) => {
@@ -84,6 +85,13 @@ describe("graph file schema", () => {
   it.each([["a"], [..."abcdef"], [..."abcdefg"], ["a", "x".repeat(300)], ["a", "x".repeat(301)], { a: "b" }, { a: "x".repeat(301), b: "c" }, Object.fromEntries([..."abcdefg"].map((name) => [name, name]))])("limits the options of an approval like msh plan: %j", (options) => {
     const graph = withNode({ approve: "ok?", options });
     expect(draws(graph)).toBe(refuses(graph));
+  });
+
+  it.each(["30m", "12h", "7d", "0d", "1w", "1.5h", "12", 12])("reads maxAge like msh plan: %j", (maxAge) => {
+    for (const node of [{ agent: "do" }, { run: "true" }, { approve: "ok?" }]) {
+      const graph = withNode({ ...node, maxAge });
+      expect([node, draws(graph)]).toEqual([node, refuses(graph)]);
+    }
   });
 
   it("knows the same keywords in a result schema as msh plan", () => {

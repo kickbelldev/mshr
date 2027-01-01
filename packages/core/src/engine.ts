@@ -138,7 +138,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       const runner = resolveNodeRunner(graph, node);
-      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue, aged } = cacheLookup(store, state, id, runner);
       // 시작을 기록하면 지난번에 끝낸 뒤의 수정인지 더는 알 수 없으므로 여기서 본다.
       const edited = hit ? [] : editsToTell(store, graph, id);
       const reviewed = node.reviewOf === undefined ? undefined : filesToReview(store.root, state, id);
@@ -147,6 +147,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           decision === "cached"
             ? [
                 approved ? "it already succeeded under the current approval" : node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
+                ...(aged ? [`${aged}, but the run that uses it has not finished yet`] : []),
                 ...(edits ? [keptEdits(id, node, edits.files)] : []),
               ]
             : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
@@ -162,7 +163,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           // 고친 산출물을 받아들일 때는 그 사이 또 고쳤을 수 있으므로 다시 읽는다.
           const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node, key, stored, outputsLeft(store, state, id)));
           if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
-          const { outputs: _outputs, files: _files, ...entry } = liveHit;
+          const { outputs: _outputs, files: _files, made: _made, ...entry } = liveHit;
           store.restoreLog(key, id);
           store.append({ type: "finish", id, status: "cached", key, ...entry, rev: state.rev });
           return "cached";

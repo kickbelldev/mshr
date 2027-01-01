@@ -741,10 +741,10 @@ it("requires the reviewed plan ID for takeover even when the command starts afte
   expect(json("status").nodes.x.summary).toBe("current");
 });
 
-it("opens the web to an agent node with msh add --web", () => {
-  msh("add", "look", "--agent", "look it up", "--web");
+it("opens the web to an agent node with msh add --web, and limits how long its result is used", () => {
+  msh("add", "look", "--agent", "look it up", "--web", "--max-age", "1d");
   msh("add", "think", "--agent", "think");
-  expect(JSON.parse(readFileSync(join(dir, ".mshr", "graph.json"), "utf8")).nodes).toEqual({ look: { agent: "look it up", web: true }, think: { agent: "think" } });
+  expect(JSON.parse(readFileSync(join(dir, ".mshr", "graph.json"), "utf8")).nodes).toEqual({ look: { agent: "look it up", web: true, maxAge: "1d" }, think: { agent: "think" } });
 });
 
 it("merges concurrent budget edits across a run and refreshes graph.json", async () => {
@@ -947,6 +947,9 @@ it("warns on misspelled fields and refuses to install them in strict mode", () =
   expect(existsSync(join(dir, ".mshr", "events.jsonl"))).toBe(false);
   const warnings = json("plan").warnings;
   expect(warnings.map((w: {message: string}) => w.message).join(" ")).toMatch(/needs.*inputs/);
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nvars: {a: b}\nnodes:\n  a: {run: "echo a", inputs: []}\n');
+  expect(() => msh("plan", "--strict")).toThrow(/error: unknown graph field: vars/);
+  expect(msh("plan")).toContain("hints (not errors):\n  unknown graph field: vars");
 });
 
 it("offers CI exit codes without changing the default foreground behavior", () => {
