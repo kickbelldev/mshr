@@ -162,3 +162,24 @@ it("leaves a task the user stopped out of what a rerun starts", () => {
   store.append({ type: "stop", ids: ["b"], by: "user" });
   expect(rerunImpact(store.events(), ["a"])).toEqual({ asks: [], again: [], maybe: ["c"], kept: [] });
 });
+
+it("runs an approved command again only when its approval is asked again", async () => {
+  installPlan(store, {
+    version: 1,
+    nodes: {
+      build: { run: "echo build" }, confirm: { approve: "Deploy?", needs: ["build"] },
+      notes: { run: "echo notes" }, deploy: { run: "echo deploy", needs: ["confirm", "notes"] },
+    },
+  }, "plan.yaml");
+  beginRun(store);
+  await runWorker(store);
+  answerApproval(store, "confirm", { ask: deriveState(store.events()).asks.get("confirm")!.id, approved: true, text: "yes" });
+  await runWorker(store);
+  expect(rerunImpact(store.events(), ["build"])).toEqual({ asks: ["confirm"], again: ["deploy"], maybe: [], kept: ["notes"] });
+  expect(rerunImpact(store.events(), ["notes"])).toEqual({ asks: [], again: [], maybe: ["deploy"], kept: ["build", "confirm"] });
+
+  const from = store.events().length;
+  applyEdits(store, [{ op: "rerun", id: "notes" }]);
+  await runWorker(store);
+  expect(store.events().slice(from).flatMap((e) => (e.type === "start" ? [e.id] : []))).toEqual(["notes"]);
+});

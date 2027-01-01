@@ -85,7 +85,7 @@ export function rerunImpact(events: TimedEvent[], ids: string[]): RerunImpact {
     } else if (status === "skipped") impact.maybe.push(id);
     else if (nodeKind(state.graph!.nodes[id]!) === "approval") impact.asks.push(id);
     // 맡긴 배정은 거두고, 실패는 캐시에 없다.
-    else if (status === "claimed" || status === "failed" || alwaysRuns(state.graph!, id)) impact.again.push(id);
+    else if (status === "claimed" || status === "failed" || alwaysRuns(state, id, reset)) impact.again.push(id);
     else impact.maybe.push(id);
   }
   return impact;

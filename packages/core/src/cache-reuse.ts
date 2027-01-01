@@ -1,3 +1,4 @@
+import { approvalsFor } from "./approval-scope.js";
 import { hashOutputs, keyMaterial, keyOf, type KeyMaterial } from "./hash.js";
 import { handEdits, withEdits, type HandEdits } from "./hand-edits.js";
 import { planOps, unappliedPlanHash } from "./planner.js";
@@ -24,6 +25,8 @@ export interface CacheLookup {
   material: KeyMaterial;
   forced: boolean;
   cacheable: boolean;
+  /** inputs가 없는데도 결과를 다시 쓰는 것은 승인받은 일이기 때문이다. */
+  approved: boolean;
   /** 그대로 쓸 결과. 산출물을 고쳤으면(edits) 고친 내용을 넣은 결과다. */
   hit: CacheEntry | null;
   edits?: HandEdits;
@@ -45,37 +48,45 @@ function currentKey(store: Store, state: GraphState, id: string, runner: Resolve
   const node = graph.nodes[id]!;
   const isolated = isolatedReviewPossible(graph, node, runner);
   const scope = node.reviewOf === undefined ? undefined : { isolated, outputs: graph.nodes[node.reviewOf]?.outputs };
-  const material = keyMaterial(store.root, node, depOutputs(state, id), runner, id, scope, store.graph);
-  return { isolated, material, key: keyOf(material) };
+  const base = keyMaterial(store.root, node, depOutputs(state, id), runner, id, scope, store.graph);
+  // inputs를 선언한 노드는 선언한 것만 본다.
+  const given = node.inputs === undefined ? approvalsFor(state, id) : { direct: [], through: [] };
+  const material: KeyMaterial = given.through.length > 0 ? { ...base, approvals: given.through } : base;
+  return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
 }
 
 /**
  * 끝난 결과를 남겨 두었다가 다시 쓰는 노드인가.
  * run 노드는 inputs를 선언해야(빈 목록 포함) 캐시한다. 선언이 없으면 무엇이 바뀌었는지 알 수 없으니 항상 실행한다.
+ * 승인받은 일(배포, 머지)은 다르다: 승인 한 번은 성공 한 번까지만 허락한 것이라, 그 승인이 그대로면 다시 실행하지 않는다.
  */
-const keepsResult = (node: NodeSpec): boolean => node.agent !== undefined || node.inputs !== undefined;
+const keepsResult = (node: NodeSpec, approved: boolean): boolean => node.agent !== undefined || node.inputs !== undefined || approved;
 
-/** 앞의 결과가 그대로여도 차례가 오면 언제나 다시 도는 노드인가. */
-export const alwaysRuns = (graph: GraphSpec, id: string): boolean => {
+/** reset의 노드들을 다시 평가할 때, 앞의 결과가 그대로여도 다시 도는 노드인가. 다시 물을 승인으로 하던 일은 새 승인으로 다시 한다. */
+export function alwaysRuns(state: GraphState, id: string, reset: ReadonlySet<string>): boolean {
+  const graph = state.graph!;
   const node = graph.nodes[id]!;
-  return !keepsResult(node) || isolatedReviewPossible(graph, node, resolveNodeRunner(graph, node));
-};
+  const { direct, through } = approvalsFor(state, id);
+  const approvals = [...direct, ...through];
+  const approved = approvals.length > 0 && !approvals.some(([approval]) => reset.has(approval));
+  return !keepsResult(node, approved) || isolatedReviewPossible(graph, node, resolveNodeRunner(graph, node));
+}
 
 /** 노드의 실행 캐시 적중 여부와 재사용 불가 이유를 계산한다 (엔진과 남은 일 판정이 같이 쓴다). */
 export function cacheLookup(store: Store, state: GraphState, id: string, runner: ResolvedRunner | null): CacheLookup {
   const graph = state.graph!;
   const node = graph.nodes[id]!;
-  const { isolated, material, key } = currentKey(store, state, id, runner);
+  const { isolated, material, key, approved } = currentKey(store, state, id, runner);
   const forced = state.nodes.get(id)?.force === true;
-  const cacheable = material.reviewTarget !== null && keepsResult(node);
+  const cacheable = material.reviewTarget !== null && keepsResult(node, approved);
   const hit = cacheable && !forced ? store.cacheGet(key) : null;
   let reuseIssue: string | undefined;
   if (isolated) reuseIssue = "the reviewer may receive an isolated worktree with a different Git baseline";
   else if (material.reviewTarget === null) reuseIssue = "the Git review target could not be fingerprinted";
   const edits = hit && !reuseIssue ? handEdits(store, id, node, key, hit) : undefined;
   if (hit && !reuseIssue) reuseIssue = cacheReuseIssue(store.root, graph, id, hit, edits);
-  if (reuseIssue || !hit) return { key, material, forced, cacheable, hit: null, reuseIssue };
-  return { key, material, forced, cacheable, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), reuseIssue };
+  if (reuseIssue || !hit) return { key, material, forced, cacheable, approved, hit: null, reuseIssue };
+  return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), reuseIssue };
 }
 
 // A review may be handed out long after the worker made it ready. Only publish its verdict
