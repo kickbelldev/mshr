@@ -288,15 +288,15 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
             const moved = changedInputs();
-            const again = moved.length > 0 ? approvedKey(store, now, id) : undefined;
-            if (again) {
-              // 승인받은 명령이 자기 입력을 바꿨다(버전 올리기). 승인 한 번은 성공 한 번까지라 바꾼 뒤의 내용으로 적어 두고 되풀이하지 않는다.
-              store.cachePut(again, { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}) }, logPath);
-            } else if (moved.length > 0) {
+            const entry = { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}) };
+            // 승인받은 명령이 자기 입력을 바꿨으면(버전 올리기) 승인 한 번은 성공 한 번까지라 바꾼 뒤의 내용으로도 적어 두고 되풀이하지 않는다.
+            const again = approvedKey(store, now, id);
+            if (again && (moved.length > 0 || again !== key)) store.cachePut(again, entry, logPath);
+            if (moved.length > 0 && !again) {
               // 출력 해시에는 넣지 않는다: 하위 노드가 읽는 출력은 그대로다.
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again\n${summary}`);
-            } else if (reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
-              store.cachePut(key, { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}), ...(outputs && exec.agent ? { files: made } : {}) }, logPath);
+            } else if (moved.length === 0 && reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
+              store.cachePut(key, { ...entry, ...(outputs && exec.agent ? { files: made } : {}) }, logPath);
             }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult, ...rewroteField(store, id, applies) });
           } else {
@@ -309,9 +309,9 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         };
         store.withLock(() => {
           const now = deriveState(store.events());
-          // 실패하거나 멈춘 명령도 파일을 바꿨을 수 있다.
-          if (now.graph?.nodes[id]) settleApproved(store, now, id);
           record(now);
+          // 실패하거나 멈춘 명령도 파일을 바꿨을 수 있다. worktree의 변경은 기록하면서 본 트리에 들어온다.
+          if (now.graph?.nodes[id]) settleApproved(store, now, id, applies);
         });
         done();
       });
