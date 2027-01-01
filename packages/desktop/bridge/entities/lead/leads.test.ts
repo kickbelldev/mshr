@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileURLToPath } from "node:url";
-import { amendWork, isLoose, openContext, placeOfWork, readWork, saveProject, saveWork, unappliedIn, workDir, workGraph } from "@mshr/project";
+import { amendWork, askWorktree, isLoose, openContext, placeOfWork, readWork, saveProject, saveWork, unappliedIn, workDir, workGraph } from "@mshr/project";
 import { Handover } from "../../features/handover/handover.js";
 import { Agents } from "../agent/installed.js";
 import { whereIs } from "../work/state.js";
@@ -333,6 +333,108 @@ describe("Leads", () => {
       await vi.waitFor(() => expect(readdirSync(place)).toContain("turn-1.json"), 5000);
       expect(text(place)).toBe("work\n");
       expect(Object.keys(lead().base!)).toEqual([place]);
+    });
+  });
+
+  describe("when the lead decides where to work", () => {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8" }).trim();
+    const given = (more = {}) => leads.start({ folders: [cwd], agent: "claude", text: "쿠폰을 붙여 줘", apart: "auto", ...more });
+    /** 리드가 msh worktree로 부탁하고 차례를 마쳤다. */
+    const asked = async (id: string, n = 1) => {
+      await begun(n);
+      askWorktree(id, "여러 파일을 크게 고쳐요.");
+      finish(n);
+    };
+    const place = (id: string) => join(workDir(id), "trees/shop");
+    const first = (id: string) => vi.waitFor(() => (JSON.parse(readFileSync(join(place(id), "turn-1.json"), "utf8")) as { argv: string[]; prompt: string }), 5000);
+    beforeEach(() => {
+      git("init", "-q");
+      writeFileSync(join(cwd, ".gitignore"), "turn-*\ngo-*\n");
+      writeFileSync(join(cwd, "a.txt"), "1\n");
+      git("add", "-A");
+      git("commit", "-qm", "first");
+      writeFileSync(join(cwd, "a.txt"), "mine\n");
+    });
+
+    it("starts in the user's folder, and stays there unless the lead asks for a worktree", async () => {
+      const { id } = await given();
+      await begun(1);
+      expect(turn(1).prompt).toContain("uncommitted changes in a.txt. No other work");
+      finish(1);
+      await settled("done");
+      expect(await leads.settle(id)).toBe(true);
+      await leads.deliver();
+      expect([turns(), lead().trees, existsSync(place(id))]).toEqual([1, undefined, false]);
+      // 더 시킬 때는 그때의 사정을 다시 알린다.
+      git("commit", "-qam", "mine");
+      await leads.say(id, "하나 더");
+      await begun(2);
+      expect(turn(2).prompt).toContain("the user has no uncommitted changes");
+      finish(2);
+    });
+
+    it("moves the same conversation to a worktree once the lead asked and ended its turn", async () => {
+      const { id } = await given();
+      await asked(id);
+      await vi.waitFor(() => expect(readFileSync(join(workDir(id), "lead.jsonl"), "utf8")).toContain("보고 1"), 5000);
+      // 옮기는 사이에 끝난 일로 보이지 않는다.
+      expect([lead().state, await leads.settle(id), lead().trees]).toEqual(["working", false, undefined]);
+      await leads.deliver();
+      const { argv, prompt } = await first(id);
+      expect(argv[argv.indexOf("--resume") + 1]).toBe(turn(1).argv[turn(1).argv.indexOf("--session-id") + 1]);
+      expect(prompt).toContain(`you are in it: ${place(id)}.`);
+      expect(prompt).toContain(`Do not edit the user's own folder: ${cwd}.`);
+      expect(prompt).not.toContain("msh worktree");
+      expect(readFileSync(join(place(id), "a.txt"), "utf8")).toBe("mine\n");
+      writeFileSync(join(place(id), "a.txt"), "work\n");
+      writeFileSync(join(place(id), "go-1"), "");
+      await settled("done");
+      expect(await leads.settle(id)).toBe(true);
+      expect([whereIs(lead()), readFileSync(join(cwd, "a.txt"), "utf8"), turns()]).toEqual([{ at: "copy" }, "mine\n", 1]);
+      expect(lead().talk().map(({ text }) => text)).toEqual(["쿠폰을 붙여 줘", "보고 1", "The work goes on in a worktree: 여러 파일을 크게 고쳐요.", "보고 1"]);
+    });
+
+    it("waits for the user to agree to the plan before it moves", async () => {
+      const { id } = await given({ review: true });
+      await asked(id);
+      await settled("done");
+      await leads.deliver();
+      expect([lead().state, existsSync(place(id))]).toEqual(["done", false]);
+      await leads.begin(id);
+      expect((await first(id)).prompt).toMatch(/agreed to it[^]*you are in it/);
+      writeFileSync(join(place(id), "go-1"), "");
+    });
+
+    it("does not move work the user stopped until they let it go on", async () => {
+      const { id } = await given();
+      await asked(id);
+      await vi.waitFor(() => expect(readFileSync(join(workDir(id), "lead.jsonl"), "utf8")).toContain("보고 1"), 5000);
+      await leads.stop(id);
+      await leads.deliver();
+      expect([lead().state, existsSync(place(id))]).toEqual(["done", false]);
+      await leads.wake(id, "이어서 해");
+      expect((await first(id)).prompt).toMatch(/이어서 해[^]*you are in it/);
+      writeFileSync(join(place(id), "go-1"), "");
+    });
+
+    it("tells the lead about other work running in the same folder, but not about work in a worktree", async () => {
+      const apart = await leads.start({ folders: [cwd], agent: "claude", text: "환불을 고쳐 줘", apart: true });
+      const { id } = await given();
+      await begun(1);
+      expect(turn(1).prompt).toContain("No other work from the app is running");
+      const other = await leads.start({ folders: [cwd], agent: "claude", text: "검색을 고쳐 줘", apart: "auto" });
+      await begun(2);
+      expect(turn(2).prompt).toContain(`running in this same folder: "쿠폰을 붙여 줘". If you will change any file, use a worktree.`);
+      for (const one of [apart.id, id, other.id]) await leads.stop(one);
+    });
+
+    it("leaves nothing to decide when the user chose, or when there is no repository", async () => {
+      await given({ apart: false });
+      await begun(1);
+      rmSync(join(cwd, ".git"), { recursive: true });
+      await given();
+      await begun(2);
+      expect([turn(1), turn(2)].map(({ prompt }) => prompt.includes("Where to work"))).toEqual([false, false]);
     });
   });
 

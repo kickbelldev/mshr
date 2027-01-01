@@ -9,6 +9,7 @@ use crate::{
         handover::wire::{Pull, Take},
         map::wire::Ask,
         results::wire::Remark,
+        settings::wire::Way,
     },
     lib::wire::{Block, Mark, Row},
 };
@@ -152,7 +153,7 @@ pub struct Affected {
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Command {
     /// project와 folders가 비었으면 폴더 없이 맡긴다.
-    Start { project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, limit: Option<u32>, makes: Option<&'static str> },
+    Start { project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: Way, review: bool, skills: Vec<SharedString>, web: bool, limit: Option<u32>, makes: Option<&'static str> },
     Begin,
     Say { text: String, files: Vec<SharedString>, notes: Vec<Remark>, id: Option<SharedString> },
     /// taken: 먼저 하던 에이전트의 몫까지 가져온다.

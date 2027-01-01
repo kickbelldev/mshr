@@ -14,7 +14,7 @@ use crate::{
 use page::Section;
 use wire::Command;
 
-pub use page::{FLAGS, Flag};
+pub use page::{ITEMS, Item};
 
 #[derive(Default)]
 pub struct State {

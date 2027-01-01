@@ -12,6 +12,7 @@ import { connect } from "./clients.js";
 import { setup } from "./setup.js";
 import { contextCommand } from "./context.js";
 import { skillsCommand } from "./skills.js";
+import { worktreeCommand } from "./worktree.js";
 import { spawnWorker } from "./spawn-worker.js";
 import { agentCommands } from "./commands-agent.js";
 import { inspectionCommands } from "./commands-inspect.js";
@@ -131,6 +132,9 @@ async function main(argv: string[]): Promise<number> {
 
     case "context":
       return contextCommand(rest, out);
+
+    case "worktree":
+      return worktreeCommand(context.text(), out);
 
     case "skill": {
       const path = skillPath(rest[0]);

@@ -12,6 +12,18 @@ import type { NodeSpec } from "./types.js";
 
 export { sha256, sha256File } from "./file-chunks.js";
 
+/** [프로젝트 기준 경로, 내용 해시] 목록. */
+export type FileHashes = [string, string][];
+
+/** 다른 갈래의 작업이 그 사이 지운 파일일 수 있다. 없어진 것도 하나의 상태로 본다. */
+export function hashNow(path: string): string {
+  try {
+    return sha256File(path);
+  } catch {
+    return "unreadable";
+  }
+}
+
 /** inputs glob에 걸리는 파일들의 [경로, 내용 해시] 목록 (정렬됨). */
 export function hashInputs(root: string, patterns: string[]): [string, string][] {
   return inputPaths(root, patterns).map((f) => [f, sha256File(join(root, f))]);

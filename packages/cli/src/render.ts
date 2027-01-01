@@ -1,5 +1,5 @@
 import { inHeadlessRun } from "./input.js";
-import { budgetUse, describeBudget, editedNote, finishCommands, headlineOf, holderOf, LEAD, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, skillLines, stopEarlierWorker, stoppedByUser, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
+import { ancestors, budgetUse, describeBudget, editedNote, finishCommands, headlineOf, holderOf, isDepSatisfied, isRequiredFailure, LEAD, listFiles, USER, leadMessages, mshCommand, waitsOn, type Inbox, type InboxItem, type LeadMessage, nodeKind, overBudget, ownerLabel, pendingApprovals, routeOf, skillLines, stopEarlierWorker, stoppedByUser, type AgentTask, type GraphState, type NodeState, type NodeStatus, type PendingApproval, type Store, type TimedEvent, type UserReplyNews } from "@mshr/core";
 
 const MARK: Record<NodeStatus, string> = {
   pending: " ",
@@ -76,7 +76,12 @@ export function renderStatus(state: GraphState, events?: TimedEvent[], graph?: s
     const title = node.title ? oneLine(node.title) : "";
     const label = (text: string) => [title, text].filter(Boolean).join(" · ");
     let detail = "";
-    if (ns.status === "blocked") detail = `needs ${(node.needs ?? []).join(", ")}`;
+    if (ns.status === "blocked") {
+      // 승인을 묻기 전에 앞의 검사만 다시 해서 실패하면, 바로 앞 노드는 끝난 채로 막힌다.
+      const needs = node.needs ?? [];
+      const failed = needs.every((dep) => isDepSatisfied(state.graph!, state.nodes, dep)) ? [...ancestors(state.graph!, id)].filter((dep) => isRequiredFailure(state.graph, state.nodes, dep)) : [];
+      detail = failed.length ? `${failed.join(", ")} failed` : `needs ${needs.join(", ")}`;
+    }
     else if (ns.status === "ready" || ns.status === "claimed") {
       // 맡은 쪽이 있으면 그 이름, 아니면 누구 몫인지 (core의 routeOf: 지도와 같은 판정)
       let who = holderOf(ns) ? `${holderOf(ns)}${ns.claimStartedAs ? ` started for ${ns.claimStartedAs}` : ""}${heldFor(ns)}` : nodeKind(node) !== "run" ? ownerLabel(routeOf(state.graph!, node)) : "";
@@ -175,6 +180,8 @@ export function renderApproval(a: PendingApproval): string[] {
   return [
     `waiting for the user (${a.id}): ${a.question}`,
     ...(a.options ?? []).map((o) => `  option ${JSON.stringify(o.value)}${o.value === a.recommend ? " (recommended)" : ""}${o.text === o.value ? "" : `: ${o.text}`}`),
+    ...(a.changed ? [`  changed since the user was last asked: ${listFiles(a.changed)}`] : []),
+    ...(a.unchecked ? [`  not checked as they are now, because they kept changing during the checks: ${listFiles(a.unchecked)}`] : []),
     `  ask the user${a.options ? " to pick one" : ""}, then record what they answered. approved: ${a.approve}`,
     `  not approved: ${a.reject}`,
   ];

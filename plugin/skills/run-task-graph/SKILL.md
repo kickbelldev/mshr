@@ -77,7 +77,7 @@ For a review delegated by the lead, use the default host runner, leave team and 
 
 ## 2. Run and wait
 
-Use `msh plan --strict` to reject unknown node fields. For unattended checks, `msh run --foreground --strict --json` exits with 0 on completion, 1 on failure, or 3 for unfinished work such as an agent waiting for a claim. Use `msh show <id> --log` to read full command output if a summary was shortened.
+Use `msh plan --strict` to reject unknown fields. For unattended checks, `msh run --foreground --strict --json` exits with 0 on completion, 1 on failure, or 3 for unfinished work such as an agent waiting for a claim. Use `msh show <id> --log` to read full command output if a summary was shortened.
 
 ```sh
 msh plan            # validate and load mshr.yaml
@@ -125,6 +125,8 @@ When the user should pick one of several drafts or plans, add `options` (a list,
 ```
 
 Show the user every option. Record the one they picked with `--option`, and never pick for them, even the recommended one. If they want none of them, reject with their reason.
+
+List the files each check reads in `inputs`. Before asking, msh repeats the checks and `review:` steps whose files changed since they passed, so a finished check may run again or a review may be handed out again. An approval also covers the `inputs` of the commands that follow it: when one of those files changes, msh asks again instead of running the command. Tell the user which files `changed since the user was last asked` or were `not checked as they are now`.
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 

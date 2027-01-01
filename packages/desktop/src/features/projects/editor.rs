@@ -7,11 +7,11 @@ use crate::{
     features::{
         projects::called,
         projects::wire::{Command, Folder, Member, Project, Tool},
-        settings::{FLAGS, Flag},
+        settings::{ITEMS, Item, wire::Way},
     },
     lib::{
         input::{Input, Submitted},
-        parts::{CLOSE, FOLDER, PLUG, PLUS, Hint, button, icon, plain, primary},
+        parts::{CLOSE, FOLDER, PLUG, PLUS, Hint, button, icon, plain, primary, segment, segments},
         theme::{MONO, Theme},
         words,
     },
@@ -28,8 +28,8 @@ pub struct Editor {
     id: SharedString,
     name: Entity<Input>,
     folders: Vec<Row>,
-    /// FLAGS의 차례로, 이 프로젝트에서 따로 고른 것. None이면 기본값을 따른다.
-    flags: [Option<bool>; FLAGS.len()],
+    /// ITEMS의 차례로, 이 프로젝트에서 따로 고른 것. None이면 기본값을 따른다.
+    picks: [Option<Way>; ITEMS.len()],
     /// 묻지 않고 쓰는 도구 가운데 남길 것과, 뺀 것.
     tools: Vec<Tool>,
     revoked: Vec<SharedString>,
@@ -48,8 +48,8 @@ impl Desk {
         self.board.close_menu();
         let id = project.id.clone();
         let folders = project.folders.iter().map(|folder| Self::folder_row(folder.clone(), window, cx)).collect();
-        let flags = FLAGS.each_ref().map(|flag| self.works.settings.chosen(&id, flag.name));
-        self.projects.editor = Some(Editor { id, name, folders, flags, tools: project.tools.clone(), revoked: vec![], removing: false, error: None });
+        let picks = ITEMS.each_ref().map(|item| self.works.settings.chosen(&id, item.name));
+        self.projects.editor = Some(Editor { id, name, folders, picks, tools: project.tools.clone(), revoked: vec![], removing: false, error: None });
         self.screens.show(Screen::Editor);
         cx.notify();
     }
@@ -84,7 +84,7 @@ impl Desk {
         let empty = name.is_empty();
         let folders = editor.folders.iter().map(|row| Member { path: row.folder.path.clone(), setup: row.setup.read(cx).text().trim().to_string().into() }).collect();
         let command = Command::Project { id: Some(editor.id.clone()), name, folders };
-        let flags = FLAGS.iter().zip(editor.flags).map(|(flag, on)| (editor.id.clone(), flag.name, on)).filter(|(id, name, on)| self.works.settings.chosen(id, name) != *on).collect::<Vec<_>>();
+        let picks = ITEMS.iter().zip(editor.picks).map(|(item, way)| (editor.id.clone(), item.name, way)).filter(|(id, name, way)| self.works.settings.chosen(id, name) != *way).collect::<Vec<_>>();
         let revoke = (!editor.revoked.is_empty()).then(|| Command::Revoke { id: editor.id.clone(), tools: editor.revoked.clone() });
         if let Some(editor) = &mut self.projects.editor {
             editor.error = empty.then_some(say!("Give it a name, or add a folder."));
@@ -94,8 +94,8 @@ impl Desk {
             if let Some(revoke) = revoke {
                 self.send(revoke);
             }
-            for (id, name, on) in flags {
-                self.set(Some(id), name, on);
+            for (id, name, way) in picks {
+                self.set(Some(id), name, way);
             }
         }
         cx.notify();
@@ -188,40 +188,29 @@ impl Desk {
                     .on_click(cx.listener(move |this, _, window, cx| this.add_folder(pick.clone(), window, cx)))
             })))
         });
-        let flags = {
-            let rows = FLAGS.iter().enumerate().map(|(i, Flag { name, text, note, now })| {
-                let follow = if now(works.settings.of(None)) { say!("Default (on)") } else { say!("Default (off)") };
-                let choices = [(None, follow), (Some(true), say!("On")), (Some(false), say!("Off"))].into_iter().enumerate().map(|(n, (value, label))| {
-                    let here = editor.flags[i] == value;
-                    div()
-                        .id((*name, n))
-                        .flex()
-                        .items_center()
-                        .h(px(26.))
-                        .px(px(9.))
-                        .rounded(px(7.))
-                        .text_size(px(12.5))
-                        .whitespace_nowrap()
-                        .cursor_pointer()
-                        .map(|this| if here { this.bg(theme.panel).shadow_sm().font_weight(FontWeight::MEDIUM) } else { this.text_color(theme.muted) })
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(editor) = &mut this.projects.editor {
-                                editor.flags[i] = value;
-                            }
-                            cx.notify();
-                        }))
+        let picks = {
+            let rows = ITEMS.iter().enumerate().map(|(i, Item { name, text, note, ways, now })| {
+                let usual = now(works.settings.of(None));
+                let follow = ways.iter().find(|one| one.way == usual).map(|one| (None, one.usual));
+                let choices = follow.into_iter().chain(ways.iter().map(|one| (Some(one.way), one.name))).enumerate().map(|(n, (value, label))| {
+                    segment((*name, n), editor.picks[i] == value, words::say(label), theme).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(editor) = &mut this.projects.editor {
+                            editor.picks[i] = value;
+                        }
+                        cx.notify();
+                    }))
                 }).collect::<Vec<_>>();
+                // 고를 것이 많으면 글 옆에 들어가지 않는다.
+                let tall = choices.len() > 3;
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(12.))
+                    .map(|this| if tall { this.flex_col().items_start().gap(px(7.)) } else { this.items_center().gap(px(12.)) })
                     .pl(px(12.))
                     .pr(px(8.))
                     .py(px(8.))
                     .when(i > 0, |this| this.border_t_1().border_color(theme.line))
-                    .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(19.5)).child(words::say(text)).children(note.map(|note| div().text_size(px(12.5)).text_color(theme.muted).child(words::say(note)))))
-                    .child(div().flex().flex_none().p(px(2.)).rounded(px(9.)).bg(theme.tint(0.05, theme.panel)).children(choices))
+                    .child(div().when(!tall, |this| this.flex_1()).min_w_0().text_size(px(13.)).line_height(px(19.5)).child(words::say(text)).children(note.map(|note| div().text_size(px(12.5)).text_color(theme.muted).child(words::say(note)))))
+                    .child(segments(theme).children(choices))
             }).collect::<Vec<_>>();
             div().flex().flex_col().gap(px(8.)).child(label(say!("New work"))).child(div().rounded(px(10.)).border_1().border_color(theme.line_strong).bg(theme.panel).children(rows))
         };
@@ -315,7 +304,7 @@ impl Desk {
                         .child(div().flex().child(add)),
                 )
                 .children(suggested)
-                .child(flags)
+                .child(picks)
                 .children(tools)
                 .children(editor.error.map(|error| div().text_size(px(13.)).text_color(theme.fail).child(error)))
                 .when(editor.removing, |this| this.child(muted(leaving.into())))

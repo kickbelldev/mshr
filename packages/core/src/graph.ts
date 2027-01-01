@@ -1,4 +1,4 @@
-import { APPROVAL_FIELDS, FINGERPRINTS, ID_PATTERN, ISOLATIONS, isNodeField } from "./graph-schema.js";
+import { APPROVAL_FIELDS, ENGINE_GRAPH_FIELDS, FINGERPRINTS, ID_PATTERN, ISOLATIONS, isField, type FieldPlace } from "./graph-schema.js";
 import { optionsProblem, readableResult } from "./options.js";
 import { undeclaredVars } from "./run-env.js";
 import { looseFields, pathProblem, schemaError } from "./result-schema.js";
@@ -69,7 +69,7 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     }
     if (hasApprove) {
       if (node.approve!.trim() === "") errors.push({ node: id, message: "`approve` must be the question for the user" });
-      const extra = Object.keys(node).filter((key) => isNodeField(key) && !APPROVAL_FIELDS.has(key));
+      const extra = Object.keys(node).filter((key) => isField("node", key) && !APPROVAL_FIELDS.has(key));
       if (extra.length) errors.push({ node: id, message: `an approval node does not take ${extra.map((key) => `\`${key}\``).join(", ")} (only ${[...APPROVAL_FIELDS].join(", ")})` });
     }
     const wrongOptions = optionsProblem(node);
@@ -553,14 +553,30 @@ function sharedCommands(graph: GraphSpec): string[][] {
   return out;
 }
 
+/** 이 자리에서 msh가 읽지 않는 필드를 어떻게 고칠지. */
+function fieldHint(place: FieldPlace, key: string): string {
+  if (isField(place, key + "s")) return `; did you mean ${key}s?`;
+  return place === "graph" && isField("node", key) ? "; it only works inside a node" : "";
+}
+
+/** msh가 읽지 않는 필드. 그래프 맨 위부터 노드 안의 when과 each까지, 이름이 정해진 맵을 모두 본다. */
 function unknownFields(graph: GraphSpec): PlanWarning[] {
   const out: PlanWarning[] = [];
-  for (const [id, node] of Object.entries(graph.nodes)) {
-    for (const key of Object.keys(node)) {
-      if (isNodeField(key)) continue;
-      const suggestion = isNodeField(key + "s") ? `; did you mean ${key}s?` : "";
-      out.push({ node: id, message: `unknown node field: ${key}${suggestion}` });
+  const look = (place: FieldPlace, value: unknown, name: string = place, node?: string) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    for (const key of Object.keys(value)) {
+      if (!isField(place, key)) out.push({ ...(node === undefined ? {} : { node }), message: `unknown ${name} field: ${key}${fieldHint(place, key)}` });
     }
+  };
+  look("graph", graph);
+  look("budget", graph.budget);
+  look("org", graph.org);
+  for (const [name, team] of Object.entries(graph.teams ?? {})) look("team", team, `teams.${name}`);
+  for (const [name, runner] of Object.entries(graph.runners ?? {})) look("runner", runner, `runners.${name}`);
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    look("node", node, "node", id);
+    look("when", node.when, "when", id);
+    look("each", node.each, "each", id);
   }
   return out;
 }
@@ -601,6 +617,13 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     if (loose.length > 0) out.push({ node: id, message: `the \`result\` schema has fields but no \`required\` (${loose.join(", ")}), so a result without them is accepted. Add \`required\` with the fields later nodes rely on` });
   }
   for (const [id, node] of Object.entries(nodes)) if (node.web && webRefused()) out.push({ node: id, message: "`web: true` has no effect: the user did not allow looking things up on the web for this work" });
+  // 승인을 묻기 전에는 본 뒤에 파일이 바뀐 검사를 다시 한다. 무엇을 읽는지 적지 않은 검사는 낡았는지 알 수 없다.
+  const held = (id: string) => [...ancestors(graph, id)].some((dep) => nodes[dep]?.approve !== undefined);
+  for (const [id, node] of Object.entries(nodes)) {
+    if (node.approve === undefined) continue;
+    const blind = [...ancestors(graph, id)].filter((dep) => nodes[dep]?.run !== undefined && nodes[dep].inputs === undefined && !held(dep));
+    if (blind.length > 0) out.push({ node: id, message: `${fewOf(blind)} ${blind.length > 1 ? "have" : "has"} no inputs, so if files change after ${blind.length > 1 ? "they pass" : "it passes"}, msh cannot tell and asks for this approval anyway. List the files ${blind.length > 1 ? "they read" : "it reads"} in inputs` });
+  }
   // 캐시하는 명령이 읽는 바깥 변수가 envInputs에 없으면, 값이 바뀌어도 지난 성공을 다시 쓴다.
   for (const [id, node] of Object.entries(nodes)) {
     if (node.run === undefined || node.inputs === undefined) continue;
@@ -627,6 +650,7 @@ export function preparePlan(spec: GraphSpec, strict = false) {
   const expanded = expandTemplates(spec);
   const graph = expandReviews(expanded.graph);
   const errors = expanded.errors.length > 0 ? expanded.errors : validateGraph(graph);
+  for (const key of ENGINE_GRAPH_FIELDS) if (graph[key] !== undefined) errors.push({ message: `\`${key}\` is where msh keeps its own records; take it out of the graph file` });
   if (strict && !errors.length) errors.push(...unknownFields(graph));
   return { graph, errors };
 }

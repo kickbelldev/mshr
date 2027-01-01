@@ -31,7 +31,7 @@ function buildHelp(version: string): string {
 Plan
   msh init                     create .mshr/ state directory
   msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
-                               --strict rejects unknown node fields
+                               --strict rejects fields msh does not know
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
   msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 
@@ -121,6 +121,8 @@ Setup
                                Read and write the files in it as usual; notes link to each other as [[name]]
   msh context links <name>     what a note links to, and which notes link to it
   msh context rename <name> <new name>   rename a file there and change the links to it
+  msh worktree "<why>"         (the lead of work started in the mshr app, when the app leaves the choice to you) do this work in its own
+                               Git worktree, not in the user's folder. Then end your turn: the app starts you again there
   msh connect [${CLIENT_NAMES}] [--replace]   once per project: write the client's subagent definitions there and print how to
                                hand nodes to them (the Claude Code and Antigravity plugins already include them)
   msh connect t3code --workflow [--replace]   EXPERIMENTAL: install a T3 Code workflow that drives the graph without a lead

@@ -89,6 +89,12 @@ export function cacheLookup(store: Store, state: GraphState, id: string, runner:
   return { key, material, forced, cacheable, approved, hit: withEdits(hit, edits), ...(edits ? { edits } : {}), reuseIssue };
 }
 
+/** 승인받은 명령이면 지금 파일로 만든 캐시 키. 아니면 undefined. */
+export function approvedKey(store: Store, state: GraphState, id: string): string | undefined {
+  const { direct, through } = approvalsFor(state, id);
+  return state.graph!.nodes[id]!.run !== undefined && direct.length + through.length > 0 ? currentKey(store, state, id, null).key : undefined;
+}
+
 // A review may be handed out long after the worker made it ready. Only publish its verdict
 // under the original key if the same target still exists. An isolated reviewer sees a
 // synthetic commit with a different HEAD and index, so cannot attest to the shared Git state.

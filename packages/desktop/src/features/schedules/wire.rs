@@ -3,7 +3,7 @@
 use gpui::SharedString;
 use serde::{Deserialize, Serialize};
 
-use crate::{bridge::Sent, features::projects::wire::Folder};
+use crate::{bridge::Sent, features::{projects::wire::Folder, settings::wire::Way}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -68,7 +68,7 @@ pub struct Schedule {
     pub folders: Vec<Folder>,
     pub agent: SharedString,
     pub model: Option<SharedString>,
-    pub apart: bool,
+    pub apart: Way,
     pub review: bool,
     pub web: bool,
     pub skills: Vec<SharedString>,
@@ -107,7 +107,7 @@ pub struct Booked {
 pub enum Command {
     Timing { when: Draft },
     /// id가 없으면 새 예약이다. project와 folders가 비었으면 폴더 없이 맡긴다.
-    Book { id: Option<SharedString>, when: Draft, project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: bool, review: bool, skills: Vec<SharedString>, web: bool, limit: Option<u32> },
+    Book { id: Option<SharedString>, when: Draft, project: Option<SharedString>, folders: Vec<SharedString>, agent: SharedString, model: Option<SharedString>, text: String, files: Vec<SharedString>, apart: Way, review: bool, skills: Vec<SharedString>, web: bool, limit: Option<u32> },
     Pause { id: SharedString, on: bool },
     Run { id: SharedString },
     Unbook { id: SharedString },

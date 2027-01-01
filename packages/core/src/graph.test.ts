@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCycle, validateGraph, expandTemplates, planWarnings } from "./graph.js";
+import { findCycle, validateGraph, expandTemplates, planWarnings, preparePlan } from "./graph.js";
 import type { GraphSpec, NodeSpec } from "./types.js";
 
 describe("validateGraph", () => {
@@ -79,6 +79,29 @@ describe("expandTemplates", () => {
 });
 
 
+describe("fields msh does not know", () => {
+  const nodes = { a: { run: "true", inputs: [], result: "a list" } };
+  it.each<[string, object, string[]]>([
+    ["at the top", { vars: { a: "b" }, team: {}, typo: 1 }, ["unknown graph field: vars; it only works inside a node", "unknown graph field: team; did you mean teams?", "unknown graph field: typo"]],
+    ["in the maps of the graph", { budget: { usd: 1, agentRun: 3 }, org: { maxMember: 2 }, teams: { web: { own: ["a"] } }, runners: { mine: { command: "x", limit: 3 }, short: "x" } },
+      ["unknown budget field: agentRun; did you mean agentRuns?", "unknown org field: maxMember; did you mean maxMembers?", "unknown teams.web field: own; did you mean owns?", "unknown runners.mine field: limit"]],
+    ["inside a node", { nodes: { ...nodes, b: { run: "true", inputs: [], need: ["a"] }, c: { run: "true", inputs: [], needs: ["a"], when: { from: "a", equal: "x" } }, "d-{t}": { run: "true", inputs: [], each: { from: "a", paht: "x" } } } },
+      ["b: unknown node field: need; did you mean needs?", "c: unknown when field: equal; did you mean equals?", "d-{t}: unknown each field: paht"]],
+    ["but not the ones only editors or YAML anchors use", { $schema: "./graph.schema.json", "x-sources": ["src/**"] }, []],
+  ])("%s", (_where, fields, expected) => {
+    const spec = { version: 1, nodes, ...fields } as GraphSpec;
+    const said = (list: { node?: string; message: string }[]) => list.map((w) => (w.node ? `${w.node}: ` : "") + w.message);
+    expect(said(preparePlan(spec).errors)).toEqual([]);
+    expect(said(preparePlan(spec, true).errors)).toEqual(expected);
+    expect(said(planWarnings(preparePlan(spec).graph))).toEqual(expect.arrayContaining(expected));
+  });
+
+  // 그대로 받으면 msh run이 죽는다.
+  it.each(["templates", "planned"])("refuses what msh keeps for itself even without --strict: %s", (field) => {
+    expect(preparePlan({ version: 1, nodes, [field]: { x: { run: "true" } } } as GraphSpec).errors).toEqual([{ message: expect.stringContaining(`\`${field}\``) }]);
+  });
+});
+
 describe("planWarnings", () => {
   const warn = (nodes: GraphSpec["nodes"]) => planWarnings({ version: 1, nodes }).map((w) => `${w.node ?? "-"}: ${w.message}`);
 
@@ -114,7 +137,7 @@ describe("planWarnings", () => {
     expect(warn(graph)).toEqual([expect.stringMatching(/^-: if build, test fail, .*on build, fixes: fix/)]);
     // 되돌리는 검사 뒤의 명령, 승인 뒤의 명령, 실패해도 되는 명령, 보고만 하는 노드 뒤의 명령은 묻지 않는다
     expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: "fix" }, merge: { run: "merge", needs: ["test"] } })).toEqual([]);
-    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: ["fix"] }, ok: { approve: "ok?", needs: ["test"] }, ship: { run: "ship", needs: ["ok"] } })).toEqual([]);
+    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: ["fix"], inputs: ["src/**"] }, ok: { approve: "ok?", needs: ["test"] }, ship: { run: "ship", needs: ["ok"] } })).toEqual([]);
     expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: "fix" }, bench: { run: "bench", needs: ["fix"], optional: true } })).toEqual([]);
     expect(warn({ look: { agent: "Summarize the failures" }, post: { run: "post", needs: ["look"] } })).toEqual([]);
   });
