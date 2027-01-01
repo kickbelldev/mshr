@@ -305,6 +305,6 @@ const few = (files: string[]) => files.slice(0, 5).join(", ") + (files.length > 
 
 /** 승인 물음과 함께 알릴 것. */
 export const askNews = (n: MapNode): string[] => [
-  ...(n.changed ? [say("Changed since you were last asked: {files}", { files: few(n.changed) })] : []),
+  ...(n.changed ? [n.during ? say("Changed while {steps} ran: {files}. Finished steps are not repeated.", { steps: few(n.during), files: few(n.changed) }) : say("Changed since you were last asked: {files}", { files: few(n.changed) })] : []),
   ...(n.unchecked ? [say("Not checked as they are now: {files}", { files: few(n.unchecked) })] : []),
 ];

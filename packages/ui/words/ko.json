@@ -154,6 +154,7 @@
   "Results it builds on": "바탕이 된 결과",
   "Suggested answers": "고를 수 있는 답",
   "Changed since you were last asked: {files}": "지난번에 물은 뒤 바뀐 파일: {files}",
+  "Changed while {steps} ran: {files}. Finished steps are not repeated.": "{steps} 실행 중에 바뀐 파일: {files}. 승인해도 이미 끝난 태스크는 다시 하지 않아요.",
   "Not checked as they are now: {files}": "지금 내용으로는 확인하지 못한 파일: {files}",
   "Choose one": "고를 안",
   "Recommended": "추천",

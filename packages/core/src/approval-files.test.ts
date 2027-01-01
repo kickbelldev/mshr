@@ -297,7 +297,7 @@ describe("files that only the approved commands list", () => {
     write("src", "a");
     plan({
       ok: { approve: "Release?" },
-      bump: { run: "echo x >> version", needs: ["ok"], inputs: ["version"] },
+      bump: { run: "echo x >> version", needs: ["ok"], inputs: ["version"], outputs: ["version"] },
       build: { run: "cat src version > dist", needs: ["bump"], inputs: ["src", "version"], outputs: ["dist"] },
       publish: { run: "test -e up && echo x >> published", needs: ["build"], inputs: ["dist", "version"] },
     });
@@ -348,5 +348,162 @@ describe("files that only the approved commands list", () => {
     await finish("work", () => write("doc", "2"));
     await again();
     expect(statuses()).toMatchObject({ ok: "cached", work: "cached", side: "cached", put: "cached" });
+  });
+});
+
+describe("files that change while an approved step runs", () => {
+  /** 명령이 도는 동안 밖에서 고친다: running이 생기면 고치고 go를 만들어 끝나게 한다. */
+  const slow = "touch running; while [ ! -e go ]; do sleep 0.02; done";
+  const during = async (edit: () => void) => {
+    const worker = run();
+    while (!existsSync(join(root, "running"))) await new Promise((r) => setTimeout(r, 10));
+    edit();
+    write("go", "");
+    await worker;
+    rmSync(join(root, "running"));
+    rmSync(join(root, "go"));
+  };
+  const draft = (prepare: Partial<NodeSpec> = {}) => ({
+    ok: { approve: "Save it?", inputs: ["draft"] },
+    prepare: { run: `echo x >> prepared; ${slow}`, needs: ["ok"], ...prepare },
+    save: { run: "cat draft >> saved", needs: ["prepare"] },
+  }) satisfies Record<string, NodeSpec>;
+
+  it("are not used until the user approves them, and then the finished step is not repeated", async () => {
+    write("draft", "v1\n");
+    plan(draft({ title: "Prepare the folder" }));
+    await run();
+    approve();
+    await during(() => write("draft", "v2\n"));
+    expect([statuses(), lines("saved")]).toEqual([{ ok: "ready", prepare: "pending", save: "pending" }, []]);
+    expect(asked()).toMatchObject({ changed: ["draft"], during: ["prepare"] });
+    expect(buildMapData(store.events())!.nodes.find((n) => n.id === "ok")!.during).toEqual(["Prepare the folder"]);
+    await again();
+    expect(approve().reasked).toBe(false);
+    await run();
+    expect([lines("saved"), lines("prepared").length]).toEqual([["v2"], 1]);
+    await again();
+    expect([statuses().ok, lines("saved")]).toEqual(["cached", ["v2"]]);
+  });
+
+  it("start everything under the approval over when the step says it changes other files only", async () => {
+    write("draft", "v1\n");
+    plan(draft({ run: `cat draft >> prepared; ${slow}`, outputs: ["prepared"] }));
+    await run();
+    approve();
+    await during(() => write("draft", "v2\n"));
+    expect(asked()).toMatchObject({ changed: ["draft"] });
+    expect(asked().during).toBeUndefined();
+    approve();
+    write("go", "");
+    await run();
+    expect([lines("prepared"), lines("saved")]).toEqual([["v1", "v2"], ["v2"]]);
+  });
+
+  it("are the step's own work when it lists them in outputs, even if other files changed too", async () => {
+    write("version", "1\n");
+    write("draft", "v1\n");
+    const nodes = {
+      ok: { approve: "Release?", inputs: ["draft"] },
+      bump: { run: `echo x >> version; ${slow}`, needs: ["ok"], outputs: ["version"] },
+      publish: { run: "cat version draft >> published", needs: ["bump"], inputs: ["version"] },
+    } satisfies Record<string, NodeSpec>;
+    plan(nodes);
+    await run();
+    approve();
+    await during(() => {});
+    expect(lines("published")).toEqual(["1", "x", "v1"]);
+
+    plan({ ...nodes, bump: { ...nodes.bump, run: `${nodes.bump.run}; true` } });
+    await run();
+    approve();
+    await during(() => write("draft", "v2\n"));
+    expect(asked().changed).toEqual(["draft"]);
+    expect(lines("published")).toHaveLength(3);
+  });
+
+  it("ask once about a step that changes its own input without saying so, and never repeat it", async () => {
+    write("version", "1\n");
+    plan({
+      test: { run: "cat version", inputs: ["version"] },
+      ok: { approve: "Release?", needs: ["test"] },
+      bump: { run: "echo x >> version", needs: ["ok"], inputs: ["version"] },
+      publish: { run: "echo x >> published", needs: ["bump"], inputs: ["version"] },
+    });
+    await run();
+    approve();
+    await run();
+    expect(asked()).toMatchObject({ changed: ["version"], during: ["bump"] });
+    approve();
+    await run();
+    await again();
+    expect(Object.values(statuses())).toEqual(["cached", "cached", "cached", "cached"]);
+    expect([lines("version").length, lines("published").length]).toEqual([2, 1]);
+  });
+
+  it("do not ask again when no command is left to run", async () => {
+    write("version", "1\n");
+    plan({ ok: { approve: "Release?" }, bump: { run: "echo x >> version", needs: ["ok"], inputs: ["version"] } });
+    await run();
+    approve();
+    await run();
+    await again();
+    expect([statuses(), lines("version").length]).toEqual([{ ok: "cached", bump: "cached" }, 2]);
+    write("version", "3\n");
+    await again();
+    expect(statuses().ok).toBe("ready");
+  });
+
+  it("start over when they change once more, when the user picks another option, or when earlier work was sent back", async () => {
+    write("draft", "v1\n");
+    const go = async (more: () => void | Promise<void>, choice = "a") => {
+      plan({ ...draft(), ok: { approve: "Save it?", inputs: ["draft"], needs: ["write"], options: ["a", "b"] }, write: { run: "true", inputs: [] } });
+      rmSync(join(root, "prepared"), { force: true });
+      await run();
+      answerApproval(store, "ok", { ask: asked().ask, approved: true, text: "", choice: "a" });
+      await during(() => write("draft", `${Math.random()}\n`));
+      await more();
+      const first = answerApproval(store, "ok", { ask: asked().ask, approved: true, text: "", choice });
+      if (first.reasked) {
+        await run();
+        answerApproval(store, "ok", { ask: asked().ask, approved: true, text: "", choice });
+      }
+      write("go", "");
+      await run();
+      rmSync(join(root, "go"));
+      rmSync(join(root, "running"), { force: true });
+      return lines("prepared").length;
+    };
+    expect(await go(() => {})).toBe(1);
+    expect(await go(() => write("draft", "by hand"))).toBe(2);
+    expect(await go(() => {}, "b")).toBe(2);
+    expect(await go(async () => {
+      patchGraph(store, [{ op: "rerun", id: "write" }]);
+      await run();
+    })).toBe(2);
+  });
+
+  it("hold back the other commands of the approval until the running step is done", async () => {
+    write("draft", "v1\n");
+    plan({ ...draft(), side: { agent: "check the server" }, save: { run: "cat draft >> saved", needs: ["ok", "side"] } });
+    await run();
+    approve();
+    await during(() => {
+      write("draft", "v2\n");
+      const { claim } = claimNext(store, { only: "side" })!;
+      completeAgent(store, "side", { claim: claim!, summary: "done" });
+    });
+    expect([statuses().ok, lines("saved")]).toEqual(["ready", []]);
+  });
+
+  it("are an agent's own work when it has no outputs, because it was approved to edit", async () => {
+    write("draft", "v1\n");
+    plan({ ok: { approve: "Edit it?", inputs: ["draft"] }, edit: { agent: "edit the draft", needs: ["ok"] }, side: { agent: "check the server" }, save: { run: "cat draft >> saved", needs: ["ok", "side"] } });
+    await run();
+    approve();
+    await run();
+    await finish("edit", () => write("draft", "v2\n"));
+    await finish("side");
+    expect(lines("saved")).toEqual(["v2"]);
   });
 });

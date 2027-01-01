@@ -19,3 +19,8 @@ it("tells the lead which files to mention with the question", () => {
   expect(text).toContain("changed since the user was last asked: a.js");
   expect(text).toContain("not checked as they are now, because they kept changing during the checks: b.js");
 });
+
+it("tells the lead that files changed while an approved step ran", () => {
+  const text = renderApproval({ id: "ok", question: "Ship it?", ask: "a", approve: "", reject: "", changed: ["a.js"], during: ["prepare"] }).join("\n");
+  expect(text).toMatch(/changed while prepare ran.*finished steps are not repeated/);
+});

@@ -5,7 +5,7 @@ import { sha256 } from "./hash.js";
 import { awaitsAnswer, MessageLog, type Message } from "./message-log.js";
 import { activeToken, isDepSatisfied, isOk, isRequiredFailure, type NodeState } from "./node-state.js";
 import { currentPlan } from "./plan.js";
-import type { AskNews, FinishStatus, TimedEvent } from "./events.js";
+import type { AskNews, FinishStatus, GivenAnswer, TimedEvent } from "./events.js";
 import type { GraphSpec, NodeStatus } from "./types.js";
 import { WorkerLog, type ClientWorker } from "./worker-log.js";
 
@@ -24,6 +24,8 @@ export interface StrayWorker {
 export interface Ask extends AskNews {
   id: string;
   key: string;
+  /** 승인하면 이어 갈 앞의 답. */
+  continues?: GivenAnswer;
   answer?: { outputHash: string; summary: string; /** 고른 안의 값 (options.ts). */ result?: unknown };
 }
 
@@ -206,6 +208,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
     if (e.type === "reset") {
       rev++;
       if (!e.ids) stopped = false;
+      for (const id of e.lapsed ?? []) asks.delete(id);
       failedReshapes.clear();
       failedReshapeIndex.clear();
       const prev = nodes;
@@ -301,7 +304,7 @@ export function deriveState(events: TimedEvent[], observe?: StateObserver, obser
       case "ready":
         if (ns.status !== "pending") break;
         Object.assign(ns, { status: "ready", key: e.key, readyAt: e.ts });
-        if (e.ask !== undefined) asks.set(e.id, { id: e.ask, key: e.key, ...(e.changed ? { changed: e.changed } : {}), ...(e.unchecked ? { unchecked: e.unchecked } : {}) });
+        if (e.ask !== undefined) asks.set(e.id, { id: e.ask, key: e.key, ...(e.changed ? { changed: e.changed } : {}), ...(e.unchecked ? { unchecked: e.unchecked } : {}), ...(e.during ? { during: e.during } : {}), ...(e.continues ? { continues: e.continues } : {}) });
         break;
       case "claim": {
         // 리드의 takeover는 실패했거나 누가 쥐고 있던 노드도 가져온다 (이전 배정은 끝난다).

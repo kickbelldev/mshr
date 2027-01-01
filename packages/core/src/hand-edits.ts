@@ -8,6 +8,7 @@ import type { GraphSpec, NodeSpec } from "./types.js";
  * agent 노드가 낸 산출물(outputs)을 그 뒤에 사람이나 다른 작업이 고친 것.
  *
  * 명령은 같은 입력이면 같은 파일을 다시 만들지만 에이전트는 그렇지 않다. 다시 돌리면 고친 내용이 사라지고 되찾을 수 없다.
+ * 명령이 만든 파일도 뒤의 에이전트가 고쳤으면 마찬가지다.
  * 그래서 고친 파일을 그 노드의 지금 결과로 받아들이고, 다른 이유로 다시 돌 때는 고친 파일을 에이전트에게 알린다.
  */
 export interface HandEdits {
@@ -47,9 +48,13 @@ export function withEdits(entry: CacheEntry, edits: HandEdits | undefined): Cach
   return { ...entry, outputHash, summary, outputs };
 }
 
-/** 캐시된 결과 entry를 낸 뒤 고친 산출물. now: 아래 노드가 고친 것을 뺀 지금 산출물 (cache-reuse.ts의 outputsLeft). 고친 것이 없거나, 만든 파일이 없어졌거나, 이 결과의 파일인지 알 수 없으면 undefined. */
-export function handEdits(store: Store, id: string, node: NodeSpec, key: string, entry: CacheEntry, now: FileHashes): HandEdits | undefined {
-  if (node.agent === undefined || !node.outputs || !entry.outputs) return undefined;
+/**
+ * 캐시된 결과 entry를 낸 뒤 고친 산출물. 고친 것이 없거나, 만든 파일이 없어졌거나, 이 결과의 파일인지 알 수 없으면 undefined.
+ * now: 아래 노드가 고친 것을 뺀 지금 산출물. byAgents: 아래 agent 노드가 일하는 동안 바뀐 파일(later-edits.ts).
+ * 명령이 만든 파일은 에이전트의 손을 거쳤을 때만 받아들인다: 그 뒤로는 명령으로 다시 만들 수 있는 파일이 아니다.
+ */
+export function handEdits(store: Store, id: string, node: NodeSpec, key: string, entry: CacheEntry, now: FileHashes, byAgents: ReadonlySet<string>): HandEdits | undefined {
+  if (!node.outputs || !entry.outputs || (node.agent === undefined && byAgents.size === 0)) return undefined;
   const outputs = outputsHash(now);
   if (outputs === null || outputs === entry.outputs) return undefined;
   if (entry.files) {
@@ -58,6 +63,7 @@ export function handEdits(store: Store, id: string, node: NodeSpec, key: string,
   }
   if (madeBy(store, id) !== key) return undefined;
   const files = entry.files ? differing(entry.files, now) : [];
+  if (node.agent === undefined && files.some((file) => !byAgents.has(file))) return undefined;
   return {
     files,
     outputs,

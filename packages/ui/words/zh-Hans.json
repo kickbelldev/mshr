@@ -154,6 +154,7 @@
   "Results it builds on": "所依据的结果",
   "Suggested answers": "建议的回答",
   "Changed since you were last asked: {files}": "上次询问后更改的文件：{files}",
+  "Changed while {steps} ran: {files}. Finished steps are not repeated.": "在 {steps} 运行期间更改的文件：{files}。已完成的步骤不会重复执行。",
   "Not checked as they are now: {files}": "当前内容未经检查的文件：{files}",
   "Choose one": "选择一项",
   "Recommended": "推荐",

@@ -145,7 +145,7 @@ When the user should pick one of several drafts or plans, add `options` (a list,
 
 Show the user every option. Record the one they picked with `--option`, and never pick for them, even the recommended one. If they want none of them, reject with their reason.
 
-List the files each check reads in `inputs`. Before asking, msh repeats the checks and `review:` steps whose files changed since they passed, so a finished check may run again or a review may be handed out again. An approval also covers the `inputs` of the commands that follow it: when one of those files changes, msh asks again instead of running the command. Tell the user which files `changed since the user was last asked` or were `not checked as they are now`.
+List the files each check reads in `inputs`. Before asking, msh repeats the checks and `review:` steps whose files changed since they passed, so a finished check may run again or a review may be handed out again. An approval also covers the `inputs` of the commands that follow it: when one of those files changes, msh asks again instead of running the command. List the files an approved command changes (a version bump, a build) in its `outputs`; otherwise msh can't tell its changes from someone else's and asks again before the next command. Tell the user which files `changed since the user was last asked` or were `not checked as they are now`.
 
 If anything before the node runs again, the approval no longer counts and msh asks again, even when the summaries are the same. An answer to an old question is refused.
 

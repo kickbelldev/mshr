@@ -28,7 +28,7 @@ export interface CacheEntry {
   result?: unknown;
   /** 선언한 산출물(outputs) 파일 전체의 해시. 캐시를 쓸 때 지금 파일과 비교한다. */
   outputs?: string;
-  /** agent 노드: 그 산출물의 [경로, 내용 해시]. 끝낸 뒤 어느 파일을 고쳤는지 알아본다 (hand-edits.ts). */
+  /** agent 노드와, 뒤에 agent 노드가 있는 명령: 그 산출물의 [경로, 내용 해시]. 끝낸 뒤 어느 파일을 고쳤는지 알아본다 (hand-edits.ts). */
   files?: [string, string][];
   /** 결과를 낸 때 (cachePut이 적는다). */
   made?: string;

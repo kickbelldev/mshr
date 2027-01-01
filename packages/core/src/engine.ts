@@ -5,13 +5,13 @@ import { join, resolve } from "node:path";
 import { askOrReuse } from "./approval.js";
 import { lapsedApprovals } from "./approval-files.js";
 import { budgetUse, overBudget } from "./budget.js";
-import { cacheLookup, outputsLeft, reviewKeyMatches } from "./cache-reuse.js";
+import { cacheLookup, outputsNow, reviewKeyMatches } from "./cache-reuse.js";
 import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
 import { APPROVAL_KEPT, editsToTell, keptEdits, missReasons } from "./explain.js";
 import { descendants, isDynamicEach, nodeKind } from "./graph.js";
-import { handEdits, withEdits } from "./hand-edits.js";
+import { withEdits } from "./hand-edits.js";
 import { readKeyRecord, writeKeyRecord } from "./key-record.js";
 import { noteBefore } from "./later-edits.js";
 import { readNotes } from "./notes.js";
@@ -161,7 +161,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           if (!reviewKeyMatches(store, now, id, key)) return "evicted";
           const stored = store.cacheGet(key);
           // 고친 산출물을 받아들일 때는 그 사이 또 고쳤을 수 있으므로 다시 읽는다.
-          const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node, key, stored, outputsLeft(store, state, id)));
+          const liveHit = stored && withEdits(stored, edits && outputsNow(store, now, id, key, stored).edits);
           if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
           const { outputs: _outputs, files: _files, made: _made, ...entry } = liveHit;
           store.restoreLog(key, id);
@@ -200,9 +200,11 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
       }
       if (running.size >= concurrency) continue;
       // 승인한 뒤 바뀐 파일로는 시작하지 않는다: 그 승인부터 다시 평가해 새로 묻는다.
-      const lapsed = lapsedApprovals(store, state, id);
+      const { lapsed, unsettled } = lapsedApprovals(store, state, id);
+      // 함께 도는 작업이 바꾸는 중일 수 있으면 그 작업이 끝난 뒤에 정한다.
+      if (unsettled) continue;
       if (lapsed.length > 0) {
-        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)] });
+        recordIfCurrent(store, state.rev, id, { type: "reset", ids: [...descendants(graph, lapsed)], lapsed });
         progressed = true;
         break;
       }

@@ -22,6 +22,14 @@ export interface AskNews {
   changed?: string[];
   /** 확인하는 동안 계속 바뀌어, 지금 내용으로는 확인하지 못한 파일. */
   unchecked?: string[];
+  /** 바뀐 파일이 모두 승인받은 이 작업들이 도는 동안 바뀌었다. 그 작업이 바꿨는지 밖에서 바꿨는지는 모른다. */
+  during?: string[];
+}
+
+/** 이어 가는 승인의 답: 출력 해시와 고른 안. */
+export interface GivenAnswer {
+  outputHash: string;
+  result?: unknown;
 }
 
 /** .mshr/events.jsonl 한 줄. 모든 상태는 이 로그를 재생해서 얻는다. */
@@ -30,8 +38,9 @@ export type Event =
   /** 실패/막힘/완료 상태를 지우고 그래프를 처음부터 다시 평가한다 (캐시가 성공한 노드를 건너뛴다).
    * 도는 노드와 맡긴 노드는 그대로 두고, 맡긴 노드는 상위 노드의 결과가 달라졌을 때만 거둔다.
    * ids가 있으면 그 노드만 다시 평가하고, 멈춘 그래프(msh stop)를 다시 움직이지는 않는다 (approval.ts).
-   * before: 이 승인을 묻기 전에, 본 뒤에 파일이 바뀐 확인을 다시 하는 것이다. */
-  | { type: "reset"; ids?: string[]; before?: string }
+   * before: 이 승인을 묻기 전에, 본 뒤에 파일이 바뀐 확인을 다시 하는 것이다.
+   * lapsed: 승인한 뒤 파일이 바뀌어 다시 물어야 하는 승인. 그 물음과 답을 버린다. */
+  | { type: "reset"; ids?: string[]; before?: string; lapsed?: string[] }
   /** 수정 연산 적용. graph는 적용 결과, reset은 다시 평가할 노드(바뀐 노드와 그 하위). */
   | { type: "patch"; ops: PatchOp[]; graph: GraphSpec; reset: string[]; force?: string[]; notes?: Record<string, string> }
   /**
@@ -48,7 +57,7 @@ export type Event =
   /** token: 헤드리스 agent 실행의 신원. 도는 동안 이 token으로 말하고 듣는다 (talk.ts). 결과는 여전히 워커가 기록한다. */
   | { type: "start"; id: string; key: string; rev?: number; token?: string }
   /** agent 노드가 캐시에 없어 에이전트가 처리해야 함. */
-  | { type: "ready"; id: string; key: string; rev?: number; /** 승인 노드: 이 물음의 id (approval.ts). 답에 같은 id가 있어야 한다. */ ask?: string } & AskNews
+  | { type: "ready"; id: string; key: string; rev?: number; /** 승인 노드: 이 물음의 id (approval.ts). 답에 같은 id가 있어야 한다. */ ask?: string; /** 승인하면 이 답을 이어 간다: 이미 끝낸 명령을 되풀이하지 않는다 (approval-files.ts). */ continues?: GivenAnswer } & AskNews
   /**
    * 배정. token은 이 배정의 신원이고, 이 배정을 끝내거나 푸는 모든 기록에 같은 token이 있어야 한다.
    * by: 쥔 쪽 (멤버 이름, 리드면 없음). workspace, base: 이 배정의 작업 공간(멤버 worktree)과 맞춘 커밋 (반영의 시작점).
