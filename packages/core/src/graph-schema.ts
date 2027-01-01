@@ -86,6 +86,7 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
   planner: { ...flag, description: "The result is a change to the graph, `{ \"ops\": [...] }`, that msh applies when the node finishes." },
   runner: { ...runnerName, description: "Who handles an agent node: `claude`, `codex` or a name from `runners` starts a headless agent, `host` hands it to the host agent." },
   model: { ...suggest(MODEL_TIERS), description: "Model for an agent node: `fast`, `default`, `deep` or a model name." },
+  web: { ...flag, description: "Let this agent node look things up on the web when `claude` or `codex` runs it. Your own runner gets `$MSHR_WEB`." },
   skills: { type: "array", items: { type: "string", pattern: SKILL_REF.source }, uniqueItems: true, description: "Skills to give this agent node, by the names `msh skills` lists." },
   team: { ...said, description: "The team responsible for this node, from `teams`." },
   role: { ...text, description: "The role this agent node needs, such as `frontend`." },
@@ -98,7 +99,7 @@ export const isNodeField = (key: string): boolean => Object.hasOwn(nodeFields, k
 /** 승인 노드가 받는 필드. optional은 거절해도 아래로 넘어가게 하므로 받지 않는다. */
 export const APPROVAL_FIELDS: ReadonlySet<string> = new Set(["approve", "options", "recommend", "title", "needs", "inputs", "when", "fixes", "each", "vars"] satisfies (keyof NodeSpec)[]);
 /** 명령을 실행하는 노드가 받지 않는 필드. */
-const NOT_FOR_RUN = ["agent", "approve", "options", "recommend", "runner", "team", "role", "review", "model", "skills"] satisfies (keyof NodeSpec)[];
+const NOT_FOR_RUN = ["agent", "approve", "options", "recommend", "runner", "team", "role", "review", "model", "web", "skills"] satisfies (keyof NodeSpec)[];
 
 const forbid = (fields: string[]) => ({ properties: Object.fromEntries(fields.map((field) => [field, false])) });
 

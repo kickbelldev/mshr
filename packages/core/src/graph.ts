@@ -2,7 +2,7 @@ import { APPROVAL_FIELDS, FINGERPRINTS, ID_PATTERN, ISOLATIONS, isNodeField } fr
 import { optionsProblem, readableResult } from "./options.js";
 import { undeclaredVars } from "./run-env.js";
 import { looseFields, pathProblem, schemaError } from "./result-schema.js";
-import { HOST, resolveRunner } from "./runners.js";
+import { HOST, resolveRunner, webRefused } from "./runners.js";
 import { SKILL_REF } from "./skill-files.js";
 import { shellQuote } from "./terminal.js";
 import type { DynamicEach, GraphSpec, NodeKind, NodeSpec } from "./types.js";
@@ -118,6 +118,8 @@ export function validateGraph(graph: GraphSpec): ValidationError[] {
     if (node.model !== undefined && (typeof node.model !== "string" || node.model.trim() === "")) {
       errors.push({ node: id, message: "`model` must be fast, default, deep or a model name" });
     } else if (node.model !== undefined && node.agent === undefined) errors.push({ node: id, message: "`model` only applies to agent nodes" });
+    if (node.web !== undefined && typeof node.web !== "boolean") errors.push({ node: id, message: "`web` must be true or false" });
+    else if (node.web !== undefined && node.agent === undefined) errors.push({ node: id, message: "`web` only applies to agent nodes" });
     if (node.skills !== undefined) {
       if (!Array.isArray(node.skills) || !node.skills.every((s) => typeof s === "string" && SKILL_REF.test(s))) errors.push({ node: id, message: "`skills` must be a list of skill names (see msh skills list)" });
       else if (new Set(node.skills).size !== node.skills.length) errors.push({ node: id, message: "`skills` names the same skill twice" });
@@ -512,6 +514,7 @@ export function planWarnings(graph: GraphSpec): PlanWarning[] {
     const loose = looseFields(node.result);
     if (loose.length > 0) out.push({ node: id, message: `the \`result\` schema has fields but no \`required\` (${loose.join(", ")}), so a result without them is accepted. Add \`required\` with the fields later nodes rely on` });
   }
+  for (const [id, node] of Object.entries(nodes)) if (node.web && webRefused()) out.push({ node: id, message: "`web: true` has no effect: the user did not allow looking things up on the web for this work" });
   // 캐시하는 명령이 읽는 바깥 변수가 envInputs에 없으면, 값이 바뀌어도 지난 성공을 다시 쓴다.
   for (const [id, node] of Object.entries(nodes)) {
     if (node.run === undefined || node.inputs === undefined) continue;

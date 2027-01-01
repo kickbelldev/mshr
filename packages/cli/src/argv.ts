@@ -76,6 +76,7 @@ export const CLI_OPTIONS = {
   provider: { type: "string" },
   subagent: { type: "string" },
   model: { type: "string" },
+  web: { type: "boolean" },
   skills: { type: "string", multiple: true },
   keep: { type: "string" },
   to: { type: "string" },

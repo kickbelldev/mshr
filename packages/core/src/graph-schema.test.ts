@@ -29,9 +29,9 @@ const withGraph = (fields: object) => ({ version: 1, runners: { x: "run" }, node
 
 /** 자리마다 VALUES를 하나씩 넣은 그래프. */
 const PLACES: Record<string, (value: unknown) => unknown> = {
-  ...Object.fromEntries(["title", "run", "needs", "inputs", "outputs", "cwd", "env", "envInputs", "timeout", "fingerprint", "report", "retries", "fixes", "optional", "vars", "result", "when", "planner", "runner", "model", "skills", "team", "role", "review", "options", "recommend", "typo"]
+  ...Object.fromEntries(["title", "run", "needs", "inputs", "outputs", "cwd", "env", "envInputs", "timeout", "fingerprint", "report", "retries", "fixes", "optional", "vars", "result", "when", "planner", "runner", "model", "web", "skills", "team", "role", "review", "options", "recommend", "typo"]
     .map((field) => [`run node: ${field}`, (value: unknown) => withNode({ run: "true", [field]: value })])),
-  ...Object.fromEntries(["agent", "outputs", "timeout", "retries", "optional", "result", "planner", "runner", "model", "skills", "team", "role", "review", "options", "recommend"]
+  ...Object.fromEntries(["agent", "outputs", "timeout", "retries", "optional", "result", "planner", "runner", "model", "web", "skills", "team", "role", "review", "options", "recommend"]
     .map((field) => [`agent node: ${field}`, (value: unknown) => withNode({ agent: "do", [field]: value })])),
   ...Object.fromEntries(["approve", "options", "title", "needs", "inputs", "fixes", "optional", "run", "agent", "result", "retries", "cwd", "env", "vars", "planner", "timeout"]
     .map((field) => [`approval node: ${field}`, (value: unknown) => withNode({ approve: "ok?", [field]: value })])),
