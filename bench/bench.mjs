@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+/**
+ * 같은 일을 에이전트에게 그냥 맡긴 것과 mshr로 맡긴 것을 견준다. 방법과 읽는 법은 README.md.
+ *   node bench/bench.mjs run --agent codex --model <모델> --task one-bug --reps 1 --out ~/mshr-bench
+ *   node bench/bench.mjs report --out ~/mshr-bench
+ *   node bench/bench.mjs regrade --out ~/mshr-bench   채점을 고친 뒤 남겨 둔 폴더를 다시 채점한다
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { AGENTS, ARMS, layTools } from "./lib/arms.mjs";
+import { here } from "./lib/files.mjs";
+import { report, resultsIn } from "./lib/report.mjs";
+import { nameOf, runOnce } from "./lib/run.mjs";
+import { TASKS } from "./tasks/index.mjs";
+
+const { positionals: [command = "help"], values: o } = parseArgs({
+  allowPositionals: true,
+  options: {
+    agent: { type: "string" }, model: { type: "string" }, effort: { type: "string" },
+    task: { type: "string", default: Object.keys(TASKS).join(",") }, arm: { type: "string", default: Object.keys(ARMS).join(",") },
+    reps: { type: "string", default: "1" }, usd: { type: "string" }, out: { type: "string", default: join(homedir(), "mshr-bench") },
+  },
+});
+const results = resolve(o.out.replace(/^~(?=\/)/, homedir()));
+const die = (text) => { console.error(text); process.exit(1); };
+const which = (name) => { try { return execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(); } catch { return die(`${name} is not on PATH`); } };
+
+/** 두 방식의 순서를 차례마다 바꾼다: 그날의 느림이 한쪽에만 쌓이지 않게. */
+function cells() {
+  const tasks = o.task.split(",");
+  const arms = o.arm.split(",");
+  for (const t of tasks) if (!TASKS[t]) die(`no such task: ${t} (${Object.keys(TASKS).join(", ")})`);
+  for (const a of arms) if (!ARMS[a]) die(`no such arm: ${a} (${Object.keys(ARMS).join(", ")})`);
+  return Array.from({ length: Number(o.reps) }, (_, i) => i + 1).flatMap((rep) => tasks.flatMap((task, t) => ((rep + t) % 2 ? arms : [...arms].reverse()).map((arm) => ({ agent: o.agent, task, arm, rep }))));
+}
+
+async function run() {
+  if (!AGENTS[o.agent]) die(`--agent must be one of ${Object.keys(AGENTS).join(", ")}`);
+  if (!o.model) die("--model is needed, so that both ways use the same one");
+  const base = mkdtempSync(join(tmpdir(), "jobs-"));
+  const place = { results, work: join(base, "work"), tools: join(base, "tools"), state: join(base, "state"), programs: { node: process.execPath, [o.agent]: which(o.agent) } };
+  mkdirSync(results, { recursive: true });
+  layTools(place, join(here(import.meta.url), ".."));
+  let spent = 0;
+  try {
+    for (const cell of cells()) {
+      const done = join(results, nameOf(cell), "result.json");
+      if (existsSync(done) && !JSON.parse(readFileSync(done, "utf8")).broken) { console.log(`${nameOf(cell)}: already done`); continue; }
+      if (o.usd && spent >= Number(o.usd)) { console.log(`stopped: spent $${spent.toFixed(2)} of $${o.usd}`); break; }
+      console.log(`${nameOf(cell)}: started ${new Date().toLocaleTimeString("en-GB")}`);
+      const r = await runOnce(cell, TASKS[cell.task], { place, model: o.model, effort: o.effort });
+      spent += r.usd ?? 0;
+      console.log(`${nameOf(cell)}: ${Math.round(r.seconds)}s, ${r.passed}/${r.checks} checks${r.usd === undefined ? "" : `, $${r.usd.toFixed(2)}`}, tokens ${JSON.stringify(r.tokens)}${r.refused.length ? `, ${r.refused.length} refused` : ""}${r.graph ? `, ${r.graph.nodes} nodes` : cell.arm === "mshr" ? ", no graph" : ""}`);
+      if (r.broken) { console.log(`stopped: ${r.broken}`); process.exitCode = 1; break; }
+    }
+  } finally { rmSync(base, { recursive: true, force: true }); }
+}
+
+async function regrade() {
+  for (const r of resultsIn(results)) {
+    const at = join(results, nameOf(r));
+    const checks = await TASKS[r.task].grade(join(at, "folder"), r.rep);
+    const passed = checks.filter((c) => c.ok).length;
+    writeFileSync(join(at, "result.json"), `${JSON.stringify({ ...r, score: passed / checks.length, passed, checks: checks.length, perfect: passed === checks.length, missed: checks.filter((c) => !c.ok) }, null, 2)}\n`);
+    console.log(`${nameOf(r)}: ${r.passed}/${r.checks} → ${passed}/${checks.length}`);
+  }
+}
+
+if (command === "run") await run();
+else if (command === "regrade") await regrade();
+else if (command === "report") console.log(report(resultsIn(results), TASKS, ARMS));
+else console.log(readFileSync(new URL(import.meta.url), "utf8").match(/\/\*\*([^]*?)\*\//)[1].replace(/^ \* ?/gm, "").trim());
