@@ -139,6 +139,11 @@ when이 거짓이거나 모든 상위가 skipped면: skipped (아래에는 성�
 
 - 승인은 노드 캐시를 쓰지 않는다. `state.ts`가 유효한 물음과 답(`asks`)을 이벤트에서 계산한다. 위쪽 노드가 하나라도 다시 실행되면 출력이 같아도 버리고 새로 묻는다. 직접 `rerun`하거나 계획을 바꿔도 버린다.
 - `msh run`을 다시 불러도 위쪽이 모두 캐시로 넘어가고 근거(위쪽 노드의 키, 이 노드의 `inputs`)가 같으면 물음과 답을 유지한다.
+- 물은 뒤 파일이 바뀌면 승인을 기록하지 않는다. 근거(`approvalBasis`)에는 이 노드와 위쪽 노드가 `inputs`와 `outputs`에 적은 파일의 내용이 들어가고, 승인할 때 잠금 안에서 다시 견준다. 바뀐 파일을 적은 위쪽 run 노드와 그 아래만 다시 평가하고(`ids`가 든 `reset`: 돌고 있거나 맡긴 작업은 그대로 둔다) 새로 묻는다. 그 검사가 실패하면 승인은 막힌다.
+  - agent 노드가 적은 파일만 바뀌었으면 작업을 다시 맡기지 않고, 바뀐 파일을 알리며 다시 묻는다. 다시 맡기면 사용자가 방금 고친 것을 덮을 수 있다.
+  - 견주는 기준은 앞 노드가 돌기 시작한 때가 아니라 물은 때다. 앞 노드의 입력은 그 뒤의 작업이 바꾸는 것이 보통이라, 시작한 때와 견주면 끝난 작업까지 다시 돌게 된다.
+  - 그래서 보지 못하는 것이 있다: 아무 노드도 `inputs`나 `outputs`에 적지 않은 파일, 검사가 끝난 뒤 묻기 전에 바뀐 파일, 그리고 파일을 적지 않은 리뷰(`reviewOf`)가 본 코드.
+  - 거절은 파일이 바뀌었어도 그대로 기록한다. 아래로 나아가는 것이 없고, 사용자가 적은 이유를 잃지 않아야 한다.
 - 승인 한 번은 명령을 한 번 성공시키는 것까지만 허락한다. `inputs`를 선언하지 않은 run 노드도 승인 노드를 바로 기다리거나 run 노드만 거쳐 이어지면(승인 → 배포 → 태그), 그 승인이 유지되는 동안은 `msh run`을 다시 부르거나 다른 노드를 더해도 지난 성공을 쓴다. 실패했거나 멈췄으면 같은 승인으로 다시 시도하고, 직접 `rerun`하거나 명령이나 위쪽 출력이 바뀌면 다시 돈다. 승인과의 사이에 agent 노드가 있으면 에이전트가 고친 파일을 보는 검사일 수 있어 평소처럼 늘 돈다. 조건(`when`)이 맞지 않아 묻지 않고 건너뛴 승인은 세지 않는다. 어떤 승인을 따르는지는 `core/approval-scope.ts`의 `approvalsFor`만 정한다. 바로 기다리는 승인의 답은 상위 출력으로, run 노드를 거친 승인의 답은 `approvals`로 캐시 키에 들어가서, 중간 명령의 출력이 같아도 다시 승인하면 다시 돈다.
 - 답의 출력 해시에는 물음 id가 들어간다. 같은 말로 다시 승인해도 아래 노드는 새로 돈다.
 - 거절은 실패다. `fixes`가 있으면 이유를 노트로 붙여 그 노드를 다시 돌리며, 사람이 매번 판단하므로 횟수 제한이 없다. 거절을 무시하게 되는 `optional`은 받지 않는다.
@@ -257,7 +262,7 @@ PR #2와 PR #3의 리뷰 지적은 대부분 여섯 가지 모양이었다. 같�
 | 적용할 모양 변경과 남은 일 | `Reshape.key` (`expand:<템플릿>:<목록 해시>`, `plan:<노드>:<수정안 해시>`) | `core/reshape.ts` (`nextReshape`, `hasPendingReshape`, `hasPendingWork`), 실패 기록은 `core/state.ts` (`failedReshapes` 맵) | 끝난 계획 노드의 결과, 바뀐 `each.from` 목록 | `nextReshape`, `hasPendingReshape`, `hasPendingWork` | 워커가 `patchGraph`로 적용, 실패는 `reshape-failed` 기록 (처음 펼치기는 템플릿 실패) | 적용됨, 또는 `plan`·`reset`·`patch`가 실패 기록을 지움 | `engine.ts`, `worker.ts`, `wait.ts`, `map.ts`, `render.ts` |
 | 워커 소유권 | `worker.pid` (`host`, `pid`, `started`, `id`) | `core/lifecycle.ts` (`requestWorker`, `acquireWorker`, `beginRun`), `core/worker-file.ts` (`claimWorker`, `withWorkerStatus`, `unlockWorker`), `core/worker-owner.ts` (`newWorkerOwner`, `localWorker`) | `acquireWorker` | `workerStatus`, `workerPid` | | `releaseWorker`, `unlockWorker` | CLI (`run`, `plan`, `unlock`), `wait.ts`, 워커 |
 | 대기와 신호 | 그래프 이름, `wait.cursor` | `core/wait.ts` (`pollWait`, `waitReason`), `core/cursor.ts`, `core/members.ts` (`orgSignals`) | `pollWait` | `readCursor`, `waitReason` | `writeCursor`, `signals.json` | | CLI (`msh wait`) |
-| 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
+| 사용자 승인 | 물음 id (`ask`) | `core/approval.ts` (`askOrReuse`, `answerApproval`, `pendingApprovals`), 유효 여부는 `core/state.ts` (`asks`) | `askOrReuse` | `pendingApprovals` | `answerApproval` | 위쪽 재실행, 물은 뒤 바뀐 파일, rerun, 새 계획 | `engine.ts`, `explain.ts`, `wait.ts`, CLI |
 | 승인이 미치는 명령 | 승인 노드 id + 답의 출력 해시 | `core/approval-scope.ts` | | `approvalsFor` | | 다시 승인 | `cache-reuse.ts` |
 | 화면에서 한 사용자의 답 | 질문 번호 또는 물음 id | `core/user-reply.ts` (`replyAsUser`, `userReplies`) | `replyAsUser` | `userReplies` | | 새 계획 | `wait.ts`, `cli/map-reply.ts` (`msh mcp`, `msh map --serve`) |
 | 에이전트끼리의 말 | 말 번호 (`m1`) | `core/talk.ts`, 상태는 `core/message-log.ts` (`MessageLog`) | `sendMessage` | `GraphState.messages`, `readInbox`, `leadMessages`, `briefing` | `answerMessage`, `handBack`, `readInbox`(읽음) | 답, 물어본 배정의 끝, rerun, 새 계획 | `agent.ts`, `client.ts`, `wait.ts`, `resume.ts`, CLI |
