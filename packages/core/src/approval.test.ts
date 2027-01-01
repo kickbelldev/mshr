@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { answerApproval, pendingApprovals } from "./approval.js";
 import { runWorker } from "./engine.js";
 import { explainNode } from "./explain.js";
 import { validateGraph } from "./graph.js";
+import { readKeyRecord } from "./key-record.js";
 import { buildMapData } from "./map.js";
 import { patchGraph } from "./patch.js";
 import { resumeGraph } from "./resume.js";
@@ -128,6 +129,82 @@ describe("approval nodes", () => {
     store.append({ type: "reset" });
     await run();
     expect(statuses()).toEqual({ work: "cached", ok: "cached", merge: "succeeded" });
+  });
+
+  describe("commands without inputs after an approval", () => {
+    const ran = (file: string) => existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8").trim().split("\n").length : 0;
+    const again = async () => {
+      store.append({ type: "reset" });
+      await run();
+    };
+    const ship = {
+      build: { run: "echo built", inputs: [] },
+      ok: { approve: "Deploy?", needs: ["build"] },
+      deploy: { run: "echo x >> deploy", needs: ["ok"] },
+      // deploy와 tag는 출력이 늘 같다: 다시 승인한 것을 출력만으로는 알 수 없다.
+      tag: { run: "echo x >> tag", needs: ["deploy"] },
+    } satisfies Record<string, NodeSpec>;
+
+    it("run once per approval, however often msh run is called or other nodes are added", async () => {
+      plan(ship);
+      await run();
+      answer();
+      await run();
+      await again();
+      expect(statuses()).toEqual({ build: "cached", ok: "cached", deploy: "cached", tag: "cached" });
+      expect(readKeyRecord(store, "tag")!.reasons).toEqual(["it already succeeded under the current approval"]);
+      expect(explainNode(store, state(), "deploy").now.upToDate).toBe(true);
+      patchGraph(store, [{ op: "add", id: "side", node: { run: "true" } }]);
+      await again();
+      expect([ran("deploy"), ran("tag")]).toEqual([1, 1]);
+
+      patchGraph(store, [{ op: "rerun", id: "build" }]);
+      await run();
+      expect([ran("deploy"), ran("tag")]).toEqual([1, 1]);
+      answer();
+      await run();
+      expect([ran("deploy"), ran("tag")]).toEqual([2, 2]);
+      expect(readKeyRecord(store, "tag")!.reasons).toEqual(["ok was approved again"]);
+    });
+
+    it("still run again after a failure or msh rerun", async () => {
+      plan({ ...ship, deploy: { run: "echo x >> deploy; test -e ready", needs: ["ok"] } });
+      await run();
+      answer();
+      await run();
+      expect(statuses()).toMatchObject({ deploy: "failed", tag: "blocked" });
+      writeFileSync(join(root, "ready"), "");
+      await again();
+      expect(statuses()).toMatchObject({ ok: "cached", deploy: "succeeded", tag: "succeeded" });
+      patchGraph(store, [{ op: "rerun", id: "deploy" }]);
+      await run();
+      expect(ran("deploy")).toBe(3);
+    });
+
+    it("keep running every time when an agent works in between, or the approval was skipped", async () => {
+      plan({
+        ok: { approve: "Follow this plan?" },
+        work: { agent: "change the code", needs: ["ok"] },
+        check: { run: "echo x >> check", needs: ["work"] },
+      });
+      await run();
+      answer();
+      await run();
+      finish("work");
+      await run();
+      await again();
+      expect(ran("check")).toBe(2);
+
+      plan({
+        risk: { run: `echo '{"high":false}' > "$MSHR_RESULT"`, result: '{"high": true if risky}', inputs: [] },
+        ok: { approve: "Deploy?", needs: ["risk"], when: { from: "risk", path: "high" } },
+        report: { run: "echo x >> report", needs: ["risk", "ok"] },
+      });
+      await run();
+      await again();
+      expect(statuses().ok).toBe("skipped");
+      expect(ran("report")).toBe(2);
+    });
   });
 
   it("does not carry an approval into a new plan or through msh rerun", async () => {

@@ -55,7 +55,7 @@ const nodeFields: Record<Exclude<keyof NodeSpec, EngineField>, Schema> = {
   approve: { ...said, description: "What to ask the user. Later nodes wait until the user approves." },
   title: { ...text, description: "A short name shown in the map in place of the id." },
   needs: { ...texts, description: "Nodes that must finish first. List only real dependencies." },
-  inputs: { ...texts, description: "Globs of the files that affect the result. A run node is cached only if it has `inputs`; use `[]` if it depends only on its `needs`." },
+  inputs: { ...texts, description: "Globs of the files that affect the result. A run node is cached only if it has `inputs` or follows an approval; use `[]` if it depends only on its `needs`." },
   outputs: { ...texts, minItems: 1, description: "Globs of the files this node produces, for example `dist/**`. The node fails if none of them appear." },
   cwd: { ...text, description: "Folder to run in, relative to the project root." },
   env: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] }, description: "Extra environment variables." },

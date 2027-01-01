@@ -127,14 +127,14 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
         continue;
       }
       const runner = resolveNodeRunner(graph, node);
-      const { key, material, forced, cacheable, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
+      const { key, material, forced, cacheable, approved, hit, edits, reuseIssue } = cacheLookup(store, state, id, runner);
       // 시작을 기록하면 지난번에 끝낸 뒤의 수정인지 더는 알 수 없으므로 여기서 본다.
       const edited = hit ? [] : editsToTell(store, id, node);
       const decide = (decision: "ran" | "cached" | "handed-over") => {
         const reasons =
           decision === "cached"
             ? [
-                node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
+                approved ? "it already succeeded under the current approval" : node.reviewOf ? "the Git review target and node inputs match an earlier successful review" : "its command, inputs and upstream outputs match an earlier successful run",
                 ...(edits ? [keptEdits(id, node, edits.files)] : []),
               ]
             : missReasons({ previous: readKeyRecord(store, id), material, key, forced, cacheable, reuseIssue });
