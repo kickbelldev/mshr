@@ -25,7 +25,8 @@ Start with the user's request and completion criteria. For each step, name the e
 - Parts that do not use each other's results run side by side. If one uses the other's result, connect them with `needs`; they are still worth splitting when each has its own check.
 - Parts that change the same file do not run side by side. Connect them, or make them one node.
 - A step that only reads something for the one step after it belongs in that step. Do not make nodes for "look into it", "fix it" and "look at it again" when one worker can do them in one go.
-- Many small alike items are not one node each. Make as many nodes as can run at once, each with an even share, and one node that puts the shares together.
+- Many small alike items are not one node each. If one worker can read them all with a few commands, such as thirty one-page files, keep them in one node. Otherwise make as many nodes as can run at once, each with an even share, and one node that puts the shares together.
+- The whole takes as long as its longest chain of steps. If most of the work is in one chain, such as a change that runs through the data, the rules and the command line, splitting off the rest saves little: make it one node.
 
 Give judgment calls to host `agent` nodes, put project commands in `run` nodes, and put decisions that belong to the user (merge, publish, deploy) in `approve` nodes. The lead plans, hands the steps out, and collects the results in this graph.
 
@@ -75,7 +76,7 @@ nodes:
     fixes: command
 ```
 
-Add a separate review step when a mistake would be costly and no check would catch it, or when the user asks for one. Use one review of the finished whole, not one per part, and give it to a worker that did not write the work. Work that its checks already cover does not need one. Adapt commands and file inputs to the project's scripts, CI, and actual dependencies.
+Add a separate review step when a mistake would be costly and no check would catch it, or when the user asks for one. Use one review of the finished whole, not one per part, and give it to a worker that did not write the work. Work that its checks already cover does not need one. Let the reviewer correct what it finds: "Compare the change with REQUEST.md. Correct in place only what breaks something REQUEST.md says, and run the tests. List anything else in your summary." Follow it with the check that runs every test. Sending findings back to the authors instead repeats their steps and then the review, which often takes longer than the work did. Do that only when the user wants reviewers not to edit. Adapt commands and file inputs to the project's scripts, CI, and actual dependencies.
 
 Put `fixes: <agent node>` on a check whose output tells that agent what to correct. Without it the run stops at the failed check until you send the work back yourself. `msh plan` prints hints about the split; read them before `msh run`, and ignore the ones that do not fit the work.
 
@@ -109,7 +110,7 @@ When `msh wait` reports `agent node ready`, claim every ready task and start all
 msh next --all --client codex --json
 ```
 
-If your client starts only a few workers at a time, add `--limit <free slots>`. If more steps are ready than you have slots, do one of the rest yourself once the workers have started. Hand out first, then work: doing ready steps one after another yourself gives up what the graph was for.
+If your client starts only a few workers at a time, add `--limit <free slots>`. If more steps are ready than you have slots, add `--more 3` so that a worker that finishes takes the next one. Stay free to answer the workers while they run: doing ready steps one after another yourself gives up what the graph was for.
 
 While workers run, do not do their steps a second time or write extra tests of their results. Their checks and the review in the graph do that. If you think a check is missing, add it to the graph.
 
@@ -177,7 +178,7 @@ If a step that asked is on hold (its worker put it back), your answer makes it r
 
 ## Revise and finish
 
-Send a finding back to the worker that owns the change only if the work does not meet the user's request without it. Mention optional suggestions in your final reply instead: a rerun also repeats every step after it. Preview the affected nodes with `msh impact --rerun <id>`, then use `msh rerun <id> --note "..."` when the scope matches. A check with `fixes` can send its own failure output back automatically. Collect the affected checks and independent review in this graph.
+Send a finding back to the worker that owns the change only if you can quote the sentence of the request or specification that the work breaks. Put everything else in your final reply: rare inputs the request does not mention, extra tests, and what a reviewer calls optional. A rerun also repeats every step after it, the review included. If the correction is small, make it yourself in a step added after the review, with the check after that. Preview the affected nodes with `msh impact --rerun <id>`, then use `msh rerun <id> --note "..."` when the scope matches. A check with `fixes` can send its own failure output back automatically. Collect the affected checks and independent review in this graph.
 
 If a rerun or edit releases a node a subagent was working on, the output says so (`stopFirst` in JSON). Stop that subagent before you dispatch the node again, because msh cannot stop it and both would change the same files. If the client cannot stop it, wait for it to end.
 
