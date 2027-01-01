@@ -177,4 +177,4 @@ build-tabs:
 
 ## 엄격한 검사와 CI
 
-`msh plan --strict`는 알 수 없는 노드 필드를 오류로 처리한다. 기본 모드에서는 경고만 표시한다. CI에서 `msh run --foreground --strict --json`을 쓰면 `outcome`에 따라 완료는 0, 필수 작업 또는 그래프 확장 실패는 1, 배정 대기 등 미완료는 3으로 종료한다. `--strict`가 없는 `run --foreground`는 노드가 실패해도 0으로 끝난다.
+`msh plan`은 모르는 필드가 있으면 경고한다. 노드뿐 아니라 그래프 맨 위, 팀, 러너, `budget`, `org`, `when`, `each`도 본다. `--strict`를 쓰면 오류로 처리한다. 맨 위에서 `x-`로 시작하는 필드는 알리지 않으므로 YAML 앵커에 쓸 값을 둘 수 있다. CI에서 `msh run --foreground --strict --json`을 쓰면 `outcome`에 따라 완료는 0, 필수 작업 또는 그래프 확장 실패는 1, 배정 대기 등 미완료는 3으로 종료한다. `--strict`가 없는 `run --foreground`는 노드가 실패해도 0으로 끝난다.

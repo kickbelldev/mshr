@@ -947,6 +947,9 @@ it("warns on misspelled fields and refuses to install them in strict mode", () =
   expect(existsSync(join(dir, ".mshr", "events.jsonl"))).toBe(false);
   const warnings = json("plan").warnings;
   expect(warnings.map((w: {message: string}) => w.message).join(" ")).toMatch(/needs.*inputs/);
+  writeFileSync(join(dir, "mshr.yaml"), 'version: 1\nvars: {a: b}\nnodes:\n  a: {run: "echo a", inputs: []}\n');
+  expect(() => msh("plan", "--strict")).toThrow(/error: unknown graph field: vars/);
+  expect(msh("plan")).toContain("hints (not errors):\n  unknown graph field: vars");
 });
 
 it("offers CI exit codes without changing the default foreground behavior", () => {

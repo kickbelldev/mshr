@@ -42,7 +42,7 @@ const age = (id: string, days: number) => {
 const research: NodeSpec = { agent: "find the news", runner: "fake", outputs: ["report.md"], maxAge: "1d" };
 const graph = (more: Partial<NodeSpec> = {}, nodes: GraphSpec["nodes"] = {}): GraphSpec => ({
   version: 1,
-  runners: { fake: "cat > prompt; cat news > report.md; echo found" },
+  runners: { fake: "cat > prompt; cat news > report.md; echo found", other: "echo found" },
   nodes: { research: { ...research, ...more }, send: { run: "test ! -f fail", needs: ["research"], inputs: [] }, ...nodes },
 });
 const start = async (g = graph()) => {
@@ -71,9 +71,9 @@ describe("maxAge", () => {
   });
 
   it("looks again when the same graph is planned again, and keeps the result without maxAge", async () => {
-    await start(graph({}, { lasting: { agent: "find the rules", runner: "fake" } }));
+    await start(graph({}, { lasting: { agent: "find the rules", runner: "other" } }));
     for (const id of ["research", "lasting"]) age(id, 30);
-    store.append({ type: "plan", graph: graph({}, { lasting: { agent: "find the rules", runner: "fake" } }) });
+    store.append({ type: "plan", graph: graph({}, { lasting: { agent: "find the rules", runner: "other" } }) });
     await again();
     expect(statuses()).toEqual({ research: "succeeded", send: "cached", lasting: "cached" });
   });

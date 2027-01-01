@@ -31,7 +31,7 @@ function buildHelp(version: string): string {
 Plan
   msh init                     create .mshr/ state directory
   msh plan [file|-] [--replace] [--strict]   validate and load a graph (YAML or JSON, default mshr.yaml)
-                               --strict rejects unknown node fields
+                               --strict rejects fields msh does not know
   msh -g <name> <command>      work on a named graph (several graphs side by side; or export MSHR_GRAPH=<name>)
   msh -C <dir> <command>       work on the project at <dir>, ignoring MSHR_ROOT/MSHR_GRAPH from the environment
 

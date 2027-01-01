@@ -177,4 +177,4 @@ build-tabs:
 
 ## Strict checking and CI
 
-`msh plan --strict` treats unknown node fields as errors. Without it, they are only warnings. In CI, `msh run --foreground --strict --json` exits according to `outcome`: 0 when everything finished, 1 when a required node or a graph expansion failed, and 3 when the graph is incomplete, for example because a node is waiting to be taken. Without `--strict`, `run --foreground` exits 0 even if a node failed.
+`msh plan` warns about a field it doesn't know, in the graph itself as well as in a node, a team, a runner, `budget`, `org`, `when` and `each`. With `--strict`, these are errors. Top-level fields that start with `x-` are never reported, so you can keep values for YAML anchors there. In CI, `msh run --foreground --strict --json` exits according to `outcome`: 0 when everything finished, 1 when a required node or a graph expansion failed, and 3 when the graph is incomplete, for example because a node is waiting to be taken. Without `--strict`, `run --foreground` exits 0 even if a node failed.
