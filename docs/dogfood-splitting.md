@@ -60,3 +60,21 @@ Rerun after the work was done (4a): with `src/csv.js` broken again, `msh run` re
 - Send-back rounds were counted since the plan, so a check that had passed earlier and failed again got no rounds. They are now counted from its last pass.
 
 Also fixed along the way: template instances whose value is a path (`src/a.js`) got broken `needs`/`fixes` ids; agent prompts now give the path of an upstream run node's full output, because the summary keeps only a few error lines; `msh wait` no longer wakes for an `optional` node's failure.
+
+## Checking the plan hints against recorded runs (2027-01-01)
+
+The event logs in [runs](runs) were replayed to see what splitting cost and what the plan hints said about those graphs.
+
+| run | length | nothing running while a failure was open | `fixes` |
+|---|---|---|---|
+| cloud-research | 484 s | 184 s (38%) | no |
+| mshr-cmux-adapter | 799 s | 270 s (34%) | no |
+| mshr-adapters-adapters | 1236 s | 326 s (26%) | no |
+| cloud-content | 203 s | 39 s (19%) | no |
+| cloud-research2 | 195 s | 0 s | yes |
+
+- The largest loss was not a bad split. It was a failed check waiting for someone to send the work back. The four runs without `fixes` are older than the field, and part of their waiting was a person deciding or a missing permission, so `fixes` would not remove all of it.
+- Splitting work that runs in sequence paid off when each part had its own check: in cloud-research2 the report was written again alone (39 s) and the comparison before it was kept.
+- The old hint to split a node that names three files or has a long instruction fired on five nodes in these graphs. All five made one result; the other files were ones to read, or a test that only passes together with the code. The hint now looks for parts that can be checked separately.
+- For cloud-research the hints now say to give each research node its own check with `fixes`. cloud-research2, written by hand after that run, has that shape and gets no hint about its split.
+- Not measured: whether one agent would do small pieces faster than several. No run did the same work both ways.

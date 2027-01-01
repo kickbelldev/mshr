@@ -82,9 +82,54 @@ describe("expandTemplates", () => {
 describe("planWarnings", () => {
   const warn = (nodes: GraphSpec["nodes"]) => planWarnings({ version: 1, nodes }).map((w) => `${w.node ?? "-"}: ${w.message}`);
 
-  it("flags an agent node with no check after it, and one asked to change many files", () => {
-    const w = warn({ big: { agent: "Fix src/a.ts, src/b.ts and src/c.ts." } });
-    expect(w).toEqual([expect.stringMatching(/^big: no check/), expect.stringMatching(/^big: .*3 files/)]);
+  it("flags an agent node with no check after it", () => {
+    expect(warn({ big: { agent: "Fix src/a.ts, src/b.ts and src/c.ts." } })).toEqual([expect.stringMatching(/^big: no check/)]);
+  });
+
+  it("asks to split an agent node only when its parts can be checked separately", () => {
+    const check = { run: "npm test", needs: ["a"], fixes: "a" };
+    const split = (agent: string, checks: GraphSpec["nodes"] = { check }) => warn({ a: { agent }, ...checks }).filter((w) => /^a: .*checked separately/.test(w));
+    // 파일이 여럿이고 길어도 한 결과물이면 나누라고 하지 않는다: 읽을 파일, 코드와 그 테스트, 요구 사항 목록
+    expect(split("Write report.md from brief.md, compare.md and research/a.md.")).toEqual([]);
+    expect(split(`Rewrite src/term.ts.\n- bin: from the environment\n- send: paste, then Enter\n- close: kill, then remove\nAdd src/term.test.ts and scripts/smoke.mjs. ${"Details. ".repeat(100)}`)).toEqual([]);
+    expect(split("Do these:\n1. Fix src/a.ts\n2. Fix src/b.ts\n3. Write docs/c.md")).toEqual([expect.stringMatching(/3 listed items/)]);
+    const on = (...inputs: string[]) => ({ ...check, run: `check ${inputs[0]}`, inputs });
+    expect(split("Write the post and the slides.", { post: on("out/post.md"), slides: on("out/slides.md") })).toEqual([expect.stringMatching(/post, slides check different files/)]);
+    expect(split("Fix the parser.", { unit: on("src/**", "test/unit.js"), cli: on("src/parser.js", "test/cli.js") })).toEqual([]);
+  });
+
+  it("says when one check is all that covers several agent nodes", () => {
+    const write = (n: string) => ({ agent: `Write out/${n}.md` });
+    const all = { run: "check all", needs: ["a", "b"] };
+    expect(warn({ a: write("a"), b: write("b"), all })).toEqual([expect.stringMatching(/^all: this is the only check for a, b;/)]);
+    const own = (n: string) => ({ run: `check ${n}`, needs: [n], fixes: n });
+    expect(warn({ a: write("a"), b: write("b"), "check-a": own("a"), "check-b": own("b"), all: { run: "check all", needs: ["check-a", "check-b"] } })).toEqual([]);
+    const item = { find: { agent: "list", result: "list" }, "fix-{f}": { agent: "fix {f}", each: { from: "find" } } };
+    expect(warn({ ...item, all: { run: "npm test", needs: ["fix-{f}"] } })).toEqual([expect.stringMatching(/^all: this is the only check for fix-\{f\};/)]);
+  });
+
+  it("says where a failed check would stop the run", () => {
+    const fix = { agent: "fix src/a.js" };
+    const graph = { fix, build: { run: "build", needs: ["fix"] }, test: { run: "npm test", needs: ["build"] } };
+    expect(warn(graph)).toEqual([expect.stringMatching(/^-: if build, test fail, .*on build, fixes: fix/)]);
+    // 되돌리는 검사 뒤의 명령, 승인 뒤의 명령, 실패해도 되는 명령, 보고만 하는 노드 뒤의 명령은 묻지 않는다
+    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: "fix" }, merge: { run: "merge", needs: ["test"] } })).toEqual([]);
+    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: ["fix"] }, ok: { approve: "ok?", needs: ["test"] }, ship: { run: "ship", needs: ["ok"] } })).toEqual([]);
+    expect(warn({ fix, test: { run: "npm test", needs: ["fix"], fixes: "fix" }, bench: { run: "bench", needs: ["fix"], optional: true } })).toEqual([]);
+    expect(warn({ look: { agent: "Summarize the failures" }, post: { run: "post", needs: ["look"] } })).toEqual([]);
+  });
+
+  it("warns when checks of different items run the same command", () => {
+    const item = (n: string) => ({ [n]: { agent: `fix src/${n}.js` }, [`check-${n}`]: { run: "npm test", needs: [n], fixes: n } });
+    expect(warn({ ...item("a"), ...item("b") })).toEqual([expect.stringMatching(/^check-a: check-a, check-b run the same command/)]);
+    // 차례로 하는 일이면 앞의 일이 끝난 뒤라 괜찮다
+    expect(warn({ ...item("a"), ...item("b"), b: { agent: "fix src/b.js", needs: ["check-a"] } })).toEqual([]);
+    const other = { ...item("a"), ...item("b") };
+    other["check-b"] = { ...other["check-b"]!, cwd: "packages/b" };
+    expect(warn(other)).toEqual([]);
+    const each = (run: string) => warn({ find: { agent: "list", result: "list" }, "fix-{f}": { agent: "fix {f}", each: { from: "find" } }, "check-{f}": { run, needs: ["fix-{f}"], fixes: "fix-{f}", each: { from: "find" } } });
+    expect(each("npm test")).toEqual([expect.stringMatching(/^check-\{f\}: every item runs the same command/)]);
+    expect(each("npm test {f}")).toEqual([]);
   });
 
   it("does not ask for a check after an agent node that only reads and reports", () => {
@@ -96,7 +141,7 @@ describe("planWarnings", () => {
   it("does not count test files or files it is told only to read", () => {
     const w = warn({
       fix: { agent: "Make test/ledger.test.js pass by editing ONLY src/ledger.js (src/money.js is already fixed; do not edit it). Do not touch src/report.js." },
-      check: { run: "npm test", needs: ["fix"] },
+      check: { run: "npm test", needs: ["fix"], fixes: "fix" },
     });
     expect(w).toEqual([]);
   });

@@ -18048,7 +18048,6 @@ Look at the files it changed (git diff). If it is acceptable, finish with a shor
   }
   return { ...graph, nodes };
 }
-var AGENT_TEXT_LONG = 700;
 var FILE_RE = /[\w.-]+\/[\w./-]*\.\w+|\b[\w-]+\.(?:ts|js|mjs|py|md|json|yaml|go|rs)\b/g;
 function filesToChange(text4) {
   const out = /* @__PURE__ */ new Set();
@@ -18083,6 +18082,75 @@ function changesThings(text4) {
   const said2 = text4.split(/[.;:()\n]\s|[;()\n]/).filter((c) => !/\b(do not|don't|never|without)\b|지 ?마|지 ?말|금지/i.test(c)).join(" ");
   return /\b(fix|implement|write|edit|add|create|change|update|refactor|build|make|rename|remove|delete|port|migrate)\b|고쳐|고치|구현|작성|추가|수정|만들|바꿔|바꾸|변경|삭제|옮겨/i.test(said2);
 }
+function agentsBefore(graph, id) {
+  const out = /* @__PURE__ */ new Set();
+  const seen2 = /* @__PURE__ */ new Set();
+  const walk2 = (at2) => {
+    for (const dep of graph.nodes[at2]?.needs ?? []) {
+      if (seen2.has(dep))
+        continue;
+      seen2.add(dep);
+      if (graph.nodes[dep]?.agent !== void 0)
+        out.add(dep);
+      else if (graph.nodes[dep]?.run !== void 0)
+        walk2(dep);
+    }
+  };
+  walk2(id);
+  for (const a4 of [...out])
+    for (const earlier of ancestors(graph, a4))
+      out.delete(earlier);
+  return out;
+}
+var fewOf = (names2) => names2.slice(0, 5).join(", ") + (names2.length > 5 ? ` and ${names2.length - 5} more` : "");
+function separateParts(graph, id) {
+  const seen2 = /* @__PURE__ */ new Set();
+  const items = (graph.nodes[id].agent ?? "").split(/^\s*(?:\d+[.)]|[-*])\s+/m).slice(1).filter((item) => {
+    const read3 = filesToRead(item);
+    const own = [...filesToChange(item)].filter((f) => !read3.has(f) && !seen2.has(f));
+    for (const f of own)
+      seen2.add(f);
+    return own.length > 0;
+  });
+  if (items.length >= 3)
+    return `${items.length} listed items that each change their own file`;
+  const checks = Object.entries(graph.nodes).filter(([, n]) => n.run !== void 0 && n.inputs?.length && (n.needs ?? []).includes(id));
+  const apart = (a4, b) => !a4.some((x) => b.some((y) => globMatches(x, y) || globMatches(y, x)));
+  if (checks.length >= 2 && checks.every(([, a4], i) => checks.slice(i + 1).every(([, b]) => apart(a4.inputs, b.inputs))))
+    return `${fewOf(checks.map(([c]) => c))} check different files`;
+  return void 0;
+}
+var checksOf = (graph) => Object.entries(graph.nodes).filter(([, n]) => n.run !== void 0 && !n.optional).map(([id, node2]) => {
+  const after = [...agentsBefore(graph, id)].filter((a4) => changesThings(graph.nodes[a4].agent ?? ""));
+  const many = after.length > 1 || !isDynamicEach(node2.each) && after.some((a4) => isDynamicEach(graph.nodes[a4].each));
+  return { id, node: node2, after, many };
+}).filter(({ after }) => after.length > 0);
+function sharedCommands(graph) {
+  const same2 = /* @__PURE__ */ new Map();
+  for (const [id, n] of Object.entries(graph.nodes)) {
+    if (n.run === void 0 || agentsBefore(graph, id).size === 0)
+      continue;
+    const command = JSON.stringify([n.run, n.cwd ?? "", Object.entries(n.env ?? {}).sort()]);
+    same2.set(command, [...same2.get(command) ?? [], id]);
+  }
+  const out = [];
+  for (const [command, ids] of same2) {
+    const beside = ids.filter((a4) => ids.some((b) => {
+      if (a4 === b || ancestors(graph, a4).has(b) || ancestors(graph, b).has(a4))
+        return false;
+      const [before, other] = [agentsBefore(graph, a4), agentsBefore(graph, b)];
+      return [...before].some((x) => !other.has(x)) && [...other].some((x) => !before.has(x));
+    }));
+    if (beside.length > 1)
+      out.push(beside);
+    else if (!/\{\w+\}/.test(command)) {
+      const each2 = ids.filter((id) => isDynamicEach(graph.nodes[id].each) && [...agentsBefore(graph, id)].some((a4) => isDynamicEach(graph.nodes[a4].each)));
+      if (each2.length > 0)
+        out.push(each2);
+    }
+  }
+  return out;
+}
 function unknownFields(graph) {
   const out = [];
   for (const [id, node2] of Object.entries(graph.nodes)) {
@@ -18103,13 +18171,25 @@ function planWarnings(graph) {
     const checked = Object.values(nodes).some((m) => m.run !== void 0 && (m.needs ?? []).includes(id));
     if (!checked && !isDynamicEach(node2.each) && changesThings(node2.agent ?? ""))
       out.push({ node: id, message: "no check runs right after this agent node; add a run node (test, lint, format check) that needs it, ideally with fixes: " + id });
-    const text4 = node2.agent ?? "";
-    const files = filesToChange(text4);
-    const numbered = (text4.match(/^\s*(?:\d+[.)]|[-*])\s+/gm) ?? []).length;
-    if (files.size >= 3 || numbered >= 3 || text4.length > AGENT_TEXT_LONG) {
-      const why = files.size >= 3 ? `${files.size} files` : numbered >= 3 ? `${numbered} listed items` : `${text4.length} characters`;
-      out.push({ node: id, message: `this agent node asks for several things (${why}); one agent node per deliverable runs in parallel and reruns less. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
-    }
+    const parts = separateParts(graph, id);
+    if (parts)
+      out.push({ node: id, message: `this agent node has parts that can be checked separately (${parts}); give each part its own agent node and check, so they run in parallel and only the one that fails is redone. Keep together what only passes together. If the parts are only known later, add a node that lists them and use each: { from: ... }` });
+  }
+  const checks = checksOf(graph);
+  const alone = new Set(checks.flatMap(({ after, many }) => many ? [] : after));
+  for (const { id, after, many } of checks) {
+    const together = after.filter((a4) => !alone.has(a4));
+    if (many && (together.length > 1 || together.some((a4) => isDynamicEach(nodes[a4].each))))
+      out.push({ node: id, message: `this is the only check for ${fewOf(together)}; give each its own check with \`fixes\`, so only the one that fails is redone. If they only pass together, they are one piece of work: use one agent node` });
+    for (const a4 of together)
+      alone.add(a4);
+  }
+  const sendsBack = (id, agent) => [nodes[id]?.fixes ?? []].flat().includes(agent);
+  const stuck = checks.filter(({ id, after, many }) => !many && ![id, ...ancestors(graph, id)].some((c) => sendsBack(c, after[0])));
+  if (stuck.length > 0)
+    out.push({ message: `if ${fewOf(stuck.map((c) => c.id))} fail${stuck.length > 1 ? "" : "s"}, the run stops there until you send the work back; where the agent node before it can act on the output, add \`fixes\` to send it back right away (on ${stuck[0].id}, fixes: ${stuck[0].after[0]})` });
+  for (const ids of sharedCommands(graph)) {
+    out.push({ node: ids[0], message: `${ids.length > 1 ? `${fewOf(ids)} run the same command after different agent nodes` : "every item runs the same command"}, so a check can fail on another item's unfinished work; make each one check only its own item, and run the whole suite once after them` });
   }
   for (const [id, node2] of agents) {
     if (isDynamicEach(node2.each))
