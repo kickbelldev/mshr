@@ -31,7 +31,7 @@ export async function runOnce(cell, task, { place, model, effort, log = () => {}
   const env = envOf(place, arm);
   const started = Date.now();
   const ended = await new Promise((done) => {
-    const child = spawn(agent, AGENTS[agent].args({ arm, model, effort, place }), { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const child = spawn(agent, AGENTS[agent].args({ arm, model, effort, place, dir }), { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     child.stdout.pipe(createWriteStream(join(out, "steps.jsonl")));
     child.stderr.pipe(createWriteStream(join(out, "stderr.log")));
     const stop = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* 이미 끝났다 */ } };

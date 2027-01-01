@@ -47,21 +47,25 @@ export function setUp(place, dir, arm, agent) {
   spawnSync("msh", ["connect", "codex"], { cwd: dir, env: envOf(place, arm), stdio: "ignore" });
 }
 
+/** Codex의 workspace-write와 같은 울타리: 일할 폴더에만 쓰고 네트워크는 없다. 그 안의 명령은 묻지 않고 돈다. */
+const sandbox = (place) => ({ enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [place.state] } });
+
 export const AGENTS = {
   claude: {
     /** 사용자 설정(플러그인, 스킬, CLAUDE.md, 훅)과 연결된 도구를 읽지 않는다. 그래서 두 방식의 차이가 mshr 하나다. */
     args: ({ arm, model, effort, place }) => [
       // 비용 상한(--max-budget-usd)은 쓰지 않는다: 남은 돈을 차례마다 모델에게 알려 일하는 방식이 달라진다.
       "-p", "--model", model, ...(effort ? ["--effort", effort] : []),
-      "--setting-sources", "project", "--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true }),
+      "--setting-sources", "project", "--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true, sandbox: sandbox(place) }),
       ...(arm === "mshr" ? ["--plugin-dir", join(place.tools, "plugin")] : []),
-      "--permission-mode", "acceptEdits", "--allowedTools", "Bash(node *)", "Bash(npm test*)", "Bash(msh *)",
+      "--permission-mode", "acceptEdits",
       "--output-format", "stream-json", "--verbose",
     ],
   },
   codex: {
-    args: ({ model, effort }) => [
-      "exec", "--json", "--ignore-user-config", "-m", model, ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
+    // 믿는 프로젝트로 둔다: 아니면 msh connect codex가 둔 에이전트 정의(.codex/agents)를 읽지 않는다.
+    args: ({ model, effort, dir }) => [
+      "exec", "--json", "--ignore-user-config", "-c", `projects={${JSON.stringify(dir)}={trust_level="trusted"}}`, "-m", model, ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
       "--sandbox", "workspace-write", "-c", "allow_login_shell=false", "--skip-git-repo-check", "-",
     ],
   },
