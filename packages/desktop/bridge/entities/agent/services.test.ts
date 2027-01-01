@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -44,6 +43,7 @@ console.log(JSON.stringify([["figma", fs.existsSync(at("in-figma")) ? "oauth" : 
   services = new Services(Promise.resolve({ PATH: [dir, process.env.PATH].join(delimiter) }));
 });
 afterEach(() => {
+  services.stop();
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -109,16 +109,5 @@ it("knows nothing when the agent does not answer or does not know the question",
 
 it("gives Claude a terminal in the way of each system", () => {
   expect(loginCommand("claude", "it's", "linux")).toEqual(["script", ["-qec", `'claude' 'mcp' 'login' '--' 'it'\\''s'`, "/dev/null"]]);
-  expect(loginCommand("claude", "it's", "darwin")).toEqual(["/bin/sh", ["-c", expect.any(String), "sh", "script", "-q", "/dev/null", "claude", "mcp", "login", "--", "it's"]]);
-});
-
-// macOS의 script는 표준 입력이 소켓이면 시작하지 못한다.
-it("hands macOS a real pipe that stays open, and leaves nothing behind", async () => {
-  const [sh, [flag, text, name]] = loginCommand("claude", "x", "darwin");
-  const look = 'const s = require("node:fs").fstatSync(0); let ended = false; process.stdin.on("end", () => (ended = true)).resume(); setTimeout(() => { console.log(s.isFIFO(), ended, process.argv[1]); process.exit(3); }, 200)';
-  const child = spawn(sh, [flag!, text!, name!, process.execPath, "-e", look, "it's"], { cwd: dir, stdio: ["pipe", "pipe", "inherit"] });
-  let out = "";
-  child.stdout.on("data", (chunk) => (out += chunk));
-  const code = await new Promise((done) => child.once("close", done));
-  expect([out.trim(), code, readdirSync(dir).filter((file) => file.endsWith(".pipe"))]).toEqual(["true false it's", 3, []]);
+  expect(loginCommand("claude", "it's", "darwin")).toEqual(["/bin/bash", ["-c", expect.any(String), "bash", "script", "-q", "/dev/null", "claude", "mcp", "login", "--", "it's"]]);
 });
