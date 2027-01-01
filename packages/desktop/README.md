@@ -30,7 +30,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
   - `entities/`: 앱이 다루는 것과 그 규칙. 여러 기능이 같은 것을 물으면 답은 여기에 하나만 둔다.
     - `work/`: 작업. 화면의 열쇠와 자리(`place.ts`), 지금 상태(`state.ts`), 부르는 이름(`title.ts`), 써 둔 새 스킬(`drafts.ts`), Git 저장소가 아닌 폴더의 내용(`folders.ts`).
     - `lead/`: 작업을 맡은 리드 에이전트. 시작하고 말을 걸고 멈추는 것은 `leads.ts`, 기록은 `lead-file.ts`와 `log.ts`, 시키는 말은 `prompts.ts`, 에이전트의 훅이 불러 사용자의 답을 기다리는 프로그램은 `ask-tool.ts`, 준비 명령은 `setup.ts`, 따로 고치는 자리를 맞추고 치우는 때는 `copies.ts`에 있다. worktree를 만들고 합치는 일은 `packages/project`의 `work-trees.ts`가 한다.
-    - `agent/`: Claude와 Codex. 깔린 것과 모델(`installed.ts`), 띄우는 법(`agents.ts`), 연결된 도구를 쓰기 전에 묻게 하는 훅(`tool-hook.ts`)과 그 도구를 부르는 이름(`tool-name.ts`), 태스크가 한 일을 어디서 읽을지(`records.ts`). 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
+    - `agent/`: Claude와 Codex. 깔린 것과 모델(`installed.ts`), 띄우는 법(`agents.ts`), 연결된 도구를 쓰기 전에 묻게 하는 훅(`tool-hook.ts`)과 그 도구를 부르는 이름(`tool-name.ts`), 이어 둔 서비스와 로그인(`services.ts`), 태스크가 한 일을 어디서 읽을지(`records.ts`). 명령은 `runs/<태스크>/log`, Claude 서브에이전트는 리드의 기록, msh가 띄운 `claude`는 `runs/<태스크>/steps.jsonl`(`claude-steps.ts`), Codex 서브에이전트는 Codex가 `$CODEX_HOME/sessions`에 적는 대화 기록(`codex-steps.ts`)이다. 어느 것이든 `steps.ts`의 모양으로 바꾼다.
     - `context/`: 일이 도는 동안 컨텍스트에서 바뀐 파일(`span.ts`). 어느 일이 바꿨는지 가리고, 하나씩 되돌린다. 코드보다 앞서간 것은 `unapplied.ts`가 가린다.
   - `backbone.ts`: 창이 없어도 있는 것. 마지막으로 읽은 작업과 프로젝트, 에이전트를 부리는 `Leads`. 하나뿐이고 창들이 함께 본다.
   - `here.ts`, `app.ts`: 창마다 기능이 함께 쓰는 것. 보고 있는 자리, 창에 보내기와 다시 그리기.
@@ -40,6 +40,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
     - `results/`: 결과 탭. 바뀐 파일(`changes.ts`), 글과 표와 그림(`results.ts`), 폴더 없이 맡긴 일의 결과를 고른 곳에 저장하기(`save.ts`).
     - `handover/`: 고친 것을 내보내기. 폴더와 브랜치에 넣기(`handover.ts`), 끝나는 대로 넣을지(`auto-apply.ts`), 풀 리퀘스트(`pull-requests.ts`).
     - `schedules/`: 때가 되면 맡길 예약. 고른 때를 읽고 보이는 말로 바꾸기(`times.ts`), 창이 없어도 때가 된 것을 맡기기(`due.ts`). 때를 셈하고 적는 일은 `packages/project`의 `schedules.ts`가 한다.
+    - `services/`: 설정의 연결된 서비스. 에이전트마다 이어 둔 서비스를 보이고 로그인을 시킨다.
     - `projects/`, `context/`, `skills/`, `settings/`: 프로젝트 등록, 프로젝트 화면(`project-page.ts`), 스킬, 설정. 읽고 쓰는 일은 `packages/project`와 `packages/settings`를 부른다.
   - `desk.ts`: 붙어 있는 창 하나. 온 명령을 맡은 기능에 넘기고, 두 기능이 만나는 곳만 잇는다.
   - `main.ts`: 백본의 시작과 끝. 창을 받고, 창이 있든 없든 할 일을 한 바퀴씩 돈다.
@@ -53,7 +54,7 @@ pnpm build && pnpm --filter @mshr/desktop app  # macOS: packages/desktop/dist/ms
 
 창(Rust)은 그리기만 하고, 나머지는 백본(Node)이 한다. 백본은 상태 폴더마다 하나만 돌고, 창은 거기에 붙었다 떨어진다. 창을 닫아도 백본은 할 일이 있으면 남는다.
 
-- 창이 없어도 하는 일: 때가 된 예약 맡기기, 리드가 도는 동안 쓴 말 전하기, 끝난 일 거두기와 바로 반영, [알림](#알림), 오래된 worktree 치우기.
+- 창이 없어도 하는 일: 때가 된 예약 맡기기, 리드가 도는 동안 쓴 말 전하기, 끝난 일 거두기와 바로 반영, [알림](#알림), 오래된 worktree 치우기, 브라우저에서 하는 [로그인](#연결된-서비스) 기다리기.
 - 창이 하나도 없고, 도는 에이전트도 다음 예약도 없으면 저절로 끝난다. 예약만 기다릴 때는 `msh mcp`도 내려 둔다.
 - 기다리는 예약이 있는 동안에는 macOS에 로그인할 때도 뜬다. 백본이 `~/Library/LaunchAgents/dev.mshr.desktop.backbone.plist`를 써 두면, 로그인할 때 macOS가 앱을 `--backbone`으로 불러 창 없이 백본만 띄운다(`bridge/lib/at-login.ts`). 예약이 없어지면 그 파일도 지운다. 사용자는 시스템 설정의 로그인 항목에서 끌 수 있고, 끄면 앱을 열 때까지 기다린다. `MSHR_STATE_DIR`이나 `XDG_STATE_HOME`으로 다른 상태 폴더를 쓰면 그 폴더를 적은 파일을 따로 둔다. Linux에서는 하지 않는다.
 - 도는 에이전트는 백본과도 따로 도는 프로그램이다. 백본이 죽어도 에이전트는 계속 돌고, 다음에 뜬 백본이 디스크에서 읽어 이어 돌본다.
@@ -327,6 +328,16 @@ worktree에서 고치는 일도 노트는 여기에 바로 쓴다. 그래서 확
 - 설정을 더하려면 `packages/settings/src/settings.ts`의 `ITEMS`에 한 줄, `src/features/settings/wire.rs`의 `Settings`에 한 줄, 켜고 끄는 것이면 `src/features/settings/page.rs`의 `FLAGS`에 한 줄(두 화면에 함께 보인다)을 적고 `npx vitest run packages/desktop/bridge/features/settings -u`로 `settings.fixture.json`을 고쳐 쓴다.
 - 설정이 아닌 것: 쓰던 글과 마지막에 고른 것(`desktop/drafts.json`), 프로젝트의 폴더와 준비 명령(`project.json`), 고른 스킬(`skills.json`).
 - 0.1.2까지 두 파일(`desktop/settings.json`, `desktop/drafts.json`)에 나뉘어 있던 값은 앱을 처음 켤 때 한 번 옮긴다.
+
+### 연결된 서비스
+
+설정의 "Connected services"는 Claude Code와 Codex에 이미 이어 둔 서비스(MCP 서버)와 그 상태를 보여 주고, 로그인이 필요한 것에 로그인하게 한다. 더하고 빼는 것은 에이전트에서 한다. 앱은 에이전트의 설정을 읽거나 고치지 않고, 에이전트의 CLI에 묻고 시킨다(`services.ts`).
+
+- 목록은 이 화면을 열거나 "Refresh"를 누를 때만 묻는다. Claude Code는 `claude -p`에 `mcp_status`를 묻고(모델은 부르지 않는다), Codex는 `codex mcp list --json`이다. 창에는 이름과 상태만 보낸다. 서버의 설정에는 열쇠가 들어 있을 수 있다.
+- Claude Code는 서버를 실제로 띄워 이어 보고 답하므로 "Connected"라고 한다. Codex는 이어 보지 않아, 로그인이 필요 없는 서버는 "Added"라고만 한다.
+- 저장소에 든 서버를 켜지 않도록 앱의 상태 폴더에서 묻는다. 그래서 폴더 하나에만 더한 서비스는 나오지 않는다.
+- 로그인은 `claude mcp login`과 `codex mcp login`이 한다. 브라우저를 여는 것도, 받은 열쇠를 두는 것도 그 CLI다. `claude mcp login`은 터미널에서만 돌아 `script`로 터미널을 만들어 준다.
+- 로그인은 10분까지 기다린다. 그 사이 창을 닫아도 백본이 기다린다.
 
 ## 언어
 

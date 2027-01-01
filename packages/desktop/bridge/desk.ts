@@ -15,6 +15,7 @@ import type { Row } from "./features/map/scene.js";
 import { projectsFeature, type Listed, type ProjectsOutput } from "./features/projects/index.js";
 import { resultsFeature, type ResultsOutput } from "./features/results/index.js";
 import { schedulesFeature, type Booked, type SchedulesOutput } from "./features/schedules/index.js";
+import { servicesFeature, type ServicesOutput } from "./features/services/index.js";
 import { settingsFeature } from "./features/settings/index.js";
 import { forgetProject, settingsDesk, type SettingsDesk } from "./features/settings/settings.js";
 import { skillsFeature, type SkillsOutput } from "./features/skills/index.js";
@@ -26,7 +27,7 @@ import { Sent } from "./lib/sent.js";
 import { speakIn } from "./lib/words.js";
 
 /** 창에 보내는 것 (src/wire.rs의 Output). */
-export type Output = BoardOutput<Listed[], Shelf, SettingsDesk, Booked> | MapOutput | TaskOutput | ResultsOutput | HandoverOutput | TalkOutput<Row> | ProjectsOutput | ContextOutput | SkillsOutput | SchedulesOutput;
+export type Output = BoardOutput<Listed[], Shelf, SettingsDesk, Booked> | MapOutput | TaskOutput | ResultsOutput | HandoverOutput | TalkOutput<Row> | ProjectsOutput | ContextOutput | SkillsOutput | SchedulesOutput | ServicesOutput;
 /** 어느 기능의 것도 아닌 명령. */
 interface AppCommands {
   refresh: object;
@@ -72,19 +73,21 @@ export function openDesk(backbone: Backbone, { project, write }: { project?: str
   const skills = skillsFeature(app);
   const settings = settingsFeature(app);
   const schedules = schedulesFeature(app);
+  const services = servicesFeature({ ...app, forget: (kind) => sent.forget(kind) });
   const board = boardFeature<Listed[], Shelf, SettingsDesk, Booked>(app, project, {
     look: projects.look, projects: projects.listed, shelf: skills.shelf, settings: () => settingsDesk(app.here.projects), booked: schedules.booked,
     refresh: map.refresh, stop: map.stop, after: context.read,
   });
 
   const actions = {
-    ...board.actions, ...map.actions, ...results.actions, ...handover.actions, ...talk.actions, ...projects.actions, ...context.actions, ...skills.actions, ...settings.actions, ...schedules.actions,
+    ...board.actions, ...map.actions, ...results.actions, ...handover.actions, ...talk.actions, ...projects.actions, ...context.actions, ...skills.actions, ...settings.actions, ...schedules.actions, ...services.actions,
     refresh: () => { map.refresh(); void app.list().then(app.compare); },
     // 이미 보낸 것도 새 말로 다시 보낸다.
     language: ({ as }: AppCommands["language"]) => {
       speakIn(as);
       sent.forget("task", "doing", "desk", "handed", "note");
       results.forget();
+      services.again();
       app.paint();
       map.refresh();
       void app.list().then(app.compare);
@@ -107,6 +110,7 @@ export function openDesk(backbone: Backbone, { project, write }: { project?: str
     close() {
       closed = true;
       clearInterval(ticking);
+      services.stop();
       map.stop();
     },
   };

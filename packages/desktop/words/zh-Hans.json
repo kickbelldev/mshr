@@ -534,7 +534,22 @@
     "Refuse": "拒绝",
     "Ask me again": "以后再次询问",
     "Tools it may always use": "始终允许的工具",
-    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "这个项目中的工作使用这些已连接的工具时不再询问。移除后会再次询问。"
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "这个项目中的工作使用这些已连接的工具时不再询问。移除后会再次询问。",
+    "Connected services": "已连接的服务",
+    "What your agents are already connected to": "你的智能体已经连接的服务",
+    "Add a service in Claude Code or Codex and it shows up here. One that you added to a single folder does not.": "在 Claude Code 或 Codex 中添加服务后，它也会出现在这里。只添加到单个文件夹的服务不会显示。",
+    "Connected": "已连接",
+    "Added": "已添加",
+    "Log in": "登录",
+    "Could not log in: {why}": "无法登录：{why}",
+    "Could not log in": "无法登录",
+    "Log in to use it": "登录后才能使用",
+    "Waiting for you to log in in the browser": "正在等待你在浏览器中登录",
+    "Could not connect": "无法连接",
+    "Turned off": "已关闭",
+    "Asking which services are connected…": "正在查询已连接的服务…",
+    "No services are connected.": "没有已连接的服务。",
+    "Could not read the connected services.": "无法读取已连接的服务。"
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} 含有链接或过大，所以 mshr 不会移动它。请自行移动到 {home}",

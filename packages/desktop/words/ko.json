@@ -534,7 +534,22 @@
     "Refuse": "거절",
     "Ask me again": "다음부터 다시 묻기",
     "Tools it may always use": "계속 허락한 도구",
-    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "이 프로젝트의 작업은 이 도구를 묻지 않고 써요. 빼면 다음부터 다시 물어요."
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "이 프로젝트의 작업은 이 도구를 묻지 않고 써요. 빼면 다음부터 다시 물어요.",
+    "Connected services": "연결된 서비스",
+    "What your agents are already connected to": "에이전트가 이미 쓰고 있는 연결을 그대로 보여 줘요",
+    "Add a service in Claude Code or Codex and it shows up here. One that you added to a single folder does not.": "새 서비스는 Claude Code나 Codex에서 더하면 여기에도 나타나요. 폴더 하나에만 더한 것은 나오지 않아요.",
+    "Connected": "연결됨",
+    "Added": "추가됨",
+    "Log in": "로그인",
+    "Could not log in: {why}": "로그인하지 못했어요: {why}",
+    "Could not log in": "로그인하지 못했어요",
+    "Log in to use it": "로그인해야 쓸 수 있어요",
+    "Waiting for you to log in in the browser": "브라우저에서 로그인하기를 기다리고 있어요",
+    "Could not connect": "연결하지 못했어요",
+    "Turned off": "꺼 두었어요",
+    "Asking which services are connected…": "어떤 서비스가 연결돼 있는지 물어보고 있어요…",
+    "No services are connected.": "연결된 서비스가 없어요.",
+    "Could not read the connected services.": "연결된 서비스를 읽지 못했어요."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "링크가 들었거나 너무 커서 mshr가 옮기지 않는 폴더예요: {dir}. 직접 옮기세요: {home}",

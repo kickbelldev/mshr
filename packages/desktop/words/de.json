@@ -534,7 +534,22 @@
     "Refuse": "Ablehnen",
     "Ask me again": "Künftig wieder fragen",
     "Tools it may always use": "Immer erlaubte Tools",
-    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Arbeiten in diesem Projekt verwenden diese verbundenen Tools ohne Nachfrage. Entferne eines, um wieder gefragt zu werden."
+    "Work in this project uses these connected tools without asking. Take one out to be asked again.": "Arbeiten in diesem Projekt verwenden diese verbundenen Tools ohne Nachfrage. Entferne eines, um wieder gefragt zu werden.",
+    "Connected services": "Verbundene Dienste",
+    "What your agents are already connected to": "Womit deine Agenten bereits verbunden sind",
+    "Add a service in Claude Code or Codex and it shows up here. One that you added to a single folder does not.": "Füge einen Dienst in Claude Code oder Codex hinzu, dann erscheint er hier. Dienste, die nur für einen Ordner gelten, erscheinen nicht.",
+    "Connected": "Verbunden",
+    "Added": "Hinzugefügt",
+    "Log in": "Anmelden",
+    "Could not log in: {why}": "Anmeldung fehlgeschlagen: {why}",
+    "Could not log in": "Anmeldung fehlgeschlagen",
+    "Log in to use it": "Zum Verwenden anmelden",
+    "Waiting for you to log in in the browser": "Wartet auf deine Anmeldung im Browser",
+    "Could not connect": "Verbindung fehlgeschlagen",
+    "Turned off": "Ausgeschaltet",
+    "Asking which services are connected…": "Verbundene Dienste werden abgefragt…",
+    "No services are connected.": "Keine Dienste verbunden.",
+    "Could not read the connected services.": "Verbundene Dienste konnten nicht gelesen werden."
   },
   "core": {
     "{dir} holds links or is too large, so mshr does not move it. Move it to {home} yourself": "{dir} enthält Links oder ist zu groß, daher bewegt mshr den Ordner nicht. Bewege ihn selbst nach {home}",
