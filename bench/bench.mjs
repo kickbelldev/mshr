@@ -6,8 +6,8 @@
  *   node bench/bench.mjs regrade --out ~/mshr-bench   채점을 고친 뒤 남겨 둔 폴더를 다시 채점한다
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AGENTS, ARMS, layTools } from "./lib/arms.mjs";
@@ -40,8 +40,9 @@ function cells() {
 async function run() {
   if (!AGENTS[o.agent]) die(`--agent must be one of ${Object.keys(AGENTS).join(", ")}`);
   if (!o.model) die("--model is needed, so that both ways use the same one");
-  const base = mkdtempSync(join(tmpdir(), "jobs-"));
-  const place = { results, work: join(base, "work"), tools: join(base, "tools"), state: join(base, "state"), programs: { node: process.execPath, [o.agent]: which(o.agent) } };
+  // macOS의 $TMPDIR은 주소가 길어 그 안에 소켓을 못 만들 수 있고 /tmp는 이어 놓은 주소다. 짧은 진짜 주소를 쓴다. Codex도 /tmp에는 쓸 수 있다.
+  const base = mkdtempSync(join(realpathSync("/tmp"), "jobs-"));
+  const place = { results, work: join(base, "work"), tools: join(base, "tools"), state: join(base, "state"), temp: join(base, "temp"), programs: { node: process.execPath, [o.agent]: which(o.agent) } };
   mkdirSync(results, { recursive: true });
   layTools(place, join(here(import.meta.url), ".."));
   let spent = 0;

@@ -16,13 +16,13 @@ export const ARMS = {
 export const promptOf = (task, arm, agent) => [task.request, ARMS[arm].add?.[agent]].filter(Boolean).join("\n\n") + "\n";
 
 /** 사용자의 설정이 어느 방식에도 섞이지 않게 물려주지 않는 환경 변수. */
-const DROP = /^(MSHR_|CLAUDECODE$|CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_(EFFORT|PROJECT_DIR|PLUGIN)|CODEX_(?!HOME$)|ANTHROPIC_MODEL$)/;
+const DROP = /^(MSHR_|CLAUDECODE$|CLAUDE_CODE_(?!OAUTH_TOKEN$)|CLAUDE_(EFFORT|PROJECT_DIR|PLUGIN)|CODEX_(?!HOME$)|ANTHROPIC_MODEL$|NODE_(?!EXTRA_CA_CERTS$))/;
 
 export function envOf(place, arm) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !DROP.test(k)));
   // 깔려 있는 msh는 빼고, mshr 방식에만 지금 재는 msh를 넣는다.
   const path = [join(place.tools, "node"), ...(arm === "mshr" ? [join(place.tools, "plugin", "bin")] : []), ...(env.PATH ?? "").split(delimiter).filter((dir) => dir && !hasMsh(dir))];
-  return { ...env, PATH: path.join(delimiter), MSHR_STATE_DIR: place.state, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
+  return { ...env, PATH: path.join(delimiter), MSHR_STATE_DIR: place.state, CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_TMPDIR: place.temp };
 }
 
 const known = new Map();
@@ -35,6 +35,7 @@ function hasMsh(dir) {
 export function layTools(place, repo) {
   mkdirSync(join(place.tools, "node"), { recursive: true });
   mkdirSync(place.state, { recursive: true });
+  mkdirSync(place.temp, { recursive: true });
   cpSync(join(repo, "plugin"), join(place.tools, "plugin"), { recursive: true });
   // msh가 있는 폴더를 PATH에서 빼면 같은 폴더의 다른 것도 빠지므로, 쓰는 것은 여기 따로 잇는다.
   for (const [name, path] of Object.entries(place.programs)) writeFileSync(join(place.tools, "node", name), `#!/bin/sh\nexec '${path}' "$@"\n`, { mode: 0o755 });
@@ -47,7 +48,10 @@ export function setUp(place, dir, arm, agent) {
   spawnSync("msh", ["connect", "codex"], { cwd: dir, env: envOf(place, arm), stdio: "ignore" });
 }
 
-/** Codex의 workspace-write와 같은 울타리: 일할 폴더에만 쓰고 네트워크는 없다. 그 안의 명령은 묻지 않고 돈다. */
+/**
+ * Codex의 workspace-write와 같은 울타리: 일할 폴더와 임시 폴더에만 쓰고 네트워크는 없다. 그 안의 명령은 묻지 않고 돈다.
+ * autoAllowBashIfSandboxed만으로는 heredoc 뒤에 이은 명령이나 반복문이 거절되어, Bash를 통째로 허락한다(울타리는 그대로다).
+ */
 const sandbox = (place) => ({ enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [place.state] } });
 
 export const AGENTS = {
@@ -58,7 +62,7 @@ export const AGENTS = {
       "-p", "--model", model, ...(effort ? ["--effort", effort] : []),
       "--setting-sources", "project", "--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true, sandbox: sandbox(place) }),
       ...(arm === "mshr" ? ["--plugin-dir", join(place.tools, "plugin")] : []),
-      "--permission-mode", "acceptEdits",
+      "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "--add-dir", place.temp,
       "--output-format", "stream-json", "--verbose",
     ],
   },
