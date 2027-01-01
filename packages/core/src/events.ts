@@ -11,6 +11,9 @@ export interface QuestionDetail {
   recommended?: number;
 }
 
+/** [파일, 고치기 전 해시, 고친 뒤 해시]. 없던 파일이나 지운 파일이면 null. */
+export type FileEdit = [file: string, before: string | null, after: string | null];
+
 export type FinishStatus = "succeeded" | "failed" | "cached" | "skipped";
 
 /** 승인 물음과 함께 사용자에게 알릴 것. */
@@ -110,6 +113,8 @@ export type Event =
       unfitResult?: true;
       /** 답을 기다리려고 작업을 돌려놓은 실행의 끝. summary는 다음 시도에 넘길 말이다. */
       handedBack?: true;
+      /** 이 실행이 바꾼, 앞 노드의 파일 (later-edits.ts). */
+      rewrote?: FileEdit[];
       /** 워커가 낸 캐시·건너뛰기 결과: 그때의 그래프 판. */
       rev?: number;
     };
