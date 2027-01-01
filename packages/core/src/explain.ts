@@ -1,9 +1,8 @@
 import { mshCommand } from "./commands.js";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { approvalBasis } from "./approval.js";
 import { cacheLookup } from "./cache-reuse.js";
 import type { KeyMaterial } from "./hash.js";
+import { changedInputs, listFiles, readKeyRecord, type KeyRecord } from "./key-record.js";
 import { nodeKind } from "./graph.js";
 import { resolveNodeRunner } from "./runners.js";
 import { skipReason, whenSkipReason } from "./reshape.js";
@@ -13,50 +12,13 @@ import { skillRefs, type SkillRef } from "./skills.js";
 import type { Store } from "./store.js";
 import type { NodeSpec } from "./types.js";
 
-/**
- * 노드가 왜 돌았는지(또는 왜 캐시로 넘어갔는지)를 남겨 두고 msh why로 보여 준다.
- * 판단하는 순간에 이유를 적어 두는 것이 나중에 되짚는 것보다 정확하다 (그 사이 파일이 또 바뀔 수 있다).
- */
-export type KeyDecision = "ran" | "cached" | "handed-over" | "asked";
-
 export const APPROVAL_KEPT = "the user already approved it, and nothing before it has run again since";
-
-export interface KeyRecord {
-  key: string;
-  material: KeyMaterial;
-  decision: KeyDecision;
-  reasons: string[];
-  at: string;
-}
-
-const recordPath = (store: Store, id: string) => join(store.runDir(id), "key.json");
-
-export function readKeyRecord(store: Store, id: string): KeyRecord | null {
-  const p = recordPath(store, id);
-  if (!existsSync(p)) return null;
-  try {
-    return JSON.parse(readFileSync(p, "utf8")) as KeyRecord;
-  } catch {
-    return null;
-  }
-}
 
 /** key로 내놓은 노드가 쓰는 스킬: 내놓을 때 적은 내용 그대로다. 그 기록이 아직 없으면 지금 있는 것. */
 export function skillsAt(store: Store, id: string, node: NodeSpec, key: string | undefined): SkillRef[] {
   if (!node.skills?.length) return [];
   const record = readKeyRecord(store, id);
   return (record && record.key === key && record.material.skills) || skillRefs(store, node);
-}
-
-export function writeKeyRecord(store: Store, id: string, rec: Omit<KeyRecord, "at">): void {
-  writeFileSync(recordPath(store, id), JSON.stringify({ ...rec, at: new Date().toISOString() }) + "\n");
-}
-
-const MAX_FILES = 8;
-
-/** 파일 목록을 앞의 몇 개만 보여 준다. */
-export function listFiles(files: string[]): string {
-  return `${files.slice(0, MAX_FILES).join(", ")}${files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : ""}`;
 }
 
 /** 두 키 재료의 차이를 사람이 읽을 문장으로. */
@@ -94,14 +56,7 @@ export function diffMaterial(before: KeyMaterial, after: KeyMaterial): string[] 
     else if (b.get(dep) !== h) out.push(h === "" ? `${dep} has not finished` : `${dep}'s output changed`);
   }
   for (const dep of b.keys()) if (!a.has(dep)) out.push(`no longer waits for ${dep}`);
-  const bi = new Map(before.inputs);
-  const ai = new Map(after.inputs);
-  const files: string[] = [];
-  for (const [f, h] of ai) {
-    if (!bi.has(f)) files.push(`${f} (added)`);
-    else if (bi.get(f) !== h) files.push(`${f} (modified)`);
-  }
-  for (const f of bi.keys()) if (!ai.has(f)) files.push(`${f} (removed)`);
+  const files = changedInputs(before, after);
   if (files.length > 0) {
     out.push(`inputs changed: ${listFiles(files)}`);
   }

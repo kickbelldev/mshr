@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Refusal } from "./assign.js";
 import { mshCommand } from "./commands.js";
 import type { Event, ReplyVia } from "./events.js";
-import { ancestors, nodeKind } from "./graph.js";
-import { keyMaterial, sha256, type KeyMaterial } from "./hash.js";
+import { ancestors, descendants, nodeKind } from "./graph.js";
+import { inputPaths, keyMaterial, sha256, sha256File, type KeyMaterial } from "./hash.js";
+import { changedInputs, readKeyRecord } from "./key-record.js";
 import { patchGraph } from "./patch.js";
 import { depOutputs, deriveState, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
@@ -18,16 +20,40 @@ import { limitSummary } from "./summary-limit.js";
  * - 위쪽 노드 중 하나라도 다시 실행됐다. 요약이나 출력이 같아도 사용자가 본 것과 같다는 보장이 없다.
  * - 이 노드를 다시 돌리거나(rerun) 지우거나, 계획을 바꿨다.
  * 위쪽이 모두 캐시로 넘어갔고 근거(key)도 같으면 msh run을 다시 불러도 물음과 답을 그대로 쓴다.
+ *
+ * 근거에는 위쪽 노드가 inputs와 outputs에 적은 파일의 지금 내용도 들어간다. 통과한 검사는 그때의 파일에 대한 것이라,
+ * 물은 뒤 파일이 바뀌면 사용자가 보고 답하는 결과가 지금 코드의 것이 아니다.
+ * 앞의 노드가 돌기 시작할 때가 아니라 물을 때의 내용과 견준다: 앞 노드의 입력은 그 뒤의 작업이 바꾸는 것이 보통이다.
  */
 export function approvalBasis(root: string, state: GraphState, id: string): { key: string; material: KeyMaterial } {
   const graph = state.graph!;
-  const material = keyMaterial(root, graph.nodes[id]!, depOutputs(state, id), null, id);
+  const own = keyMaterial(root, graph.nodes[id]!, depOutputs(state, id), null, id);
+  const files = new Map(own.inputs);
+  const upstreamFiles = [...ancestors(graph, id)].sort().flatMap((dep): [string, string][] => {
+    const { inputs = [], outputs = [] } = graph.nodes[dep]!;
+    if (state.nodes.get(dep)?.status === "skipped" || inputs.length + outputs.length === 0) return [];
+    const seen = inputPaths(root, [...inputs, ...outputs]).map((f): [string, string] => {
+      if (!files.has(f)) files.set(f, hashNow(join(root, f)));
+      return [f, files.get(f)!];
+    });
+    return [[dep, sha256(JSON.stringify(seen))]];
+  });
+  const material: KeyMaterial = { ...own, inputs: [...files].sort(([a], [b]) => (a < b ? -1 : 1)), ...(upstreamFiles.length ? { upstreamFiles } : {}) };
   // 위쪽이 이전 입력으로 되돌아가 옛 캐시를 쓴 경우: 실행은 없었지만 사용자가 본 것과 다르다.
   const upstream = [...ancestors(graph, id)].sort().map((dep) => {
     const ns = state.nodes.get(dep);
     return [dep, ns?.status === "skipped" ? "skipped" : ns?.key, ns?.outputHash];
   });
   return { key: sha256(JSON.stringify([material, upstream])), material };
+}
+
+/** 다른 갈래의 작업이 그 사이 지운 파일일 수 있다. 없어진 것도 하나의 상태로 본다. */
+function hashNow(path: string): string {
+  try {
+    return sha256File(path);
+  } catch {
+    return "unreadable";
+  }
 }
 
 /** 준비된 승인 노드에 기록할 것: 아직 유효한 답이 있으면 그 답, 없으면 물음. */
@@ -65,10 +91,32 @@ export function pendingApprovals(state: GraphState, graph?: string): PendingAppr
 }
 
 /**
- * 사용자의 답을 기록한다. 답하는 사이 근거가 바뀌었으면(선언한 inputs) 기록하지 않고 다시 묻는다: reasked.
+ * 물은 뒤 파일이 바뀐 위쪽 명령. 바뀐 파일로 다시 확인해야 한다.
+ * agent 노드는 넣지 않는다: 끝난 작업을 다시 맡기면 사용자가 방금 고친 것을 덮을 수 있다. 바뀐 파일을 알리고 다시 묻는 것으로 한다.
+ * asked가 없으면(기록하기 전에 워커가 죽었거나 예전 버전이 물었으면) 모두 다시 평가한다. 바뀌지 않은 것은 캐시로 넘어간다.
+ */
+function outdatedChecks(state: GraphState, asked: KeyMaterial | undefined, now: KeyMaterial): string[] {
+  const before = new Map(asked?.upstreamFiles);
+  return (now.upstreamFiles ?? []).filter(([dep, files]) => state.graph!.nodes[dep]!.run !== undefined && before.get(dep) !== files).map(([dep]) => dep);
+}
+
+export interface ApprovalAnswer {
+  /** 물은 뒤 근거가 바뀌어 승인을 기록하지 않았다. 바뀐 것을 다시 확인한 뒤 새로 묻는다. */
+  reasked: boolean;
+  /** reasked일 때: 바뀐 파일과, 다시 확인하는 노드. */
+  changed: string[];
+  rechecks: string[];
+  /** 거절 이유를 붙여 다시 돌리는 노드. */
+  sentBack: string[];
+}
+
+/**
+ * 사용자의 답을 기록한다. 답하는 사이 근거가 바뀌었으면(이 노드와 위쪽이 선언한 파일) 승인을 기록하지 않고,
+ * 그 파일을 읽는 위쪽 명령부터 다시 평가한 뒤 다시 묻는다: reasked.
+ * 거절은 근거가 바뀌었어도 받는다. 아래로 나아가는 것이 없고, 사용자가 적은 이유를 잃지 않아야 한다.
  * 거절은 실패로 남아 아래를 막는다. fixes가 있으면 거절 이유를 노트로 붙여 그 노드를 다시 돌린다.
  */
-export function answerApproval(store: Store, id: string, opts: { ask: string; approved: boolean; text: string; via?: ReplyVia }): { reasked: boolean; sentBack: string[] } {
+export function answerApproval(store: Store, id: string, opts: { ask: string; approved: boolean; text: string; via?: ReplyVia }): ApprovalAnswer {
   return store.withLock(() => {
     const state = deriveState(store.events());
     const node = state.graph?.nodes[id];
@@ -78,10 +126,17 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
       const now = ns.status === "ready" ? "it was asked again because something before it ran again" : `it is now ${ns.status}`;
       throw new Refusal("old-ask", `that question for ${id} is no longer open (${now}). Nothing was recorded; check ${mshCommand("status")} and ask the user again if it is open.`);
     }
-    const { key } = approvalBasis(store.root, state, id);
-    if (key !== ns.key) {
-      store.append({ type: "requeue", ids: [id] });
-      return { reasked: true, sentBack: [] };
+    const key = ns.key!;
+    if (opts.approved) {
+      const now = approvalBasis(store.root, state, id);
+      if (now.key !== key) {
+        const record = readKeyRecord(store, id);
+        // 위쪽 파일을 적지 않던 버전(0.1.4까지)의 기록과는 견줄 수 없다.
+        const asked = record?.key === key && !record.material.upstreamFiles === !now.material.upstreamFiles ? record.material : undefined;
+        const rechecks = outdatedChecks(state, asked, now.material);
+        store.append({ type: "reset", ids: [...descendants(state.graph!, [...rechecks, id])] });
+        return { reasked: true, changed: asked ? changedInputs(asked, now.material) : [], rechecks, sentBack: [] };
+      }
     }
     writeFileSync(store.logPath(id), opts.text);
     // 물음마다 출력이 다르다: 같은 말로 다시 승인해도 아래 노드는 새로 승인받은 것에 대해 다시 돈다.
@@ -92,6 +147,6 @@ export function answerApproval(store: Store, id: string, opts: { ask: string; ap
       const note = `The user did not approve this (${id}: ${node.approve}). Their answer:\n${opts.text}`;
       patchGraph(store, targets.map((t) => ({ op: "rerun" as const, id: t, note })));
     }
-    return { reasked: false, sentBack: targets };
+    return { reasked: false, changed: [], rechecks: [], sentBack: targets };
   });
 }

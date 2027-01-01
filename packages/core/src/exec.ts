@@ -1,5 +1,5 @@
 import { reviewKeyMatches } from "./cache-reuse.js";
-import { listFiles } from "./explain.js";
+import { listFiles } from "./key-record.js";
 import { watchInputs } from "./input-watch.js";
 import { nodeEnv } from "./run-env.js";
 import { limitSummary } from "./summary-limit.js";
