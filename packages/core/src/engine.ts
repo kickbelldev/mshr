@@ -5,13 +5,13 @@ import { join, resolve } from "node:path";
 import { askOrReuse } from "./approval.js";
 import { lapsedApprovals } from "./approval-files.js";
 import { budgetUse, overBudget } from "./budget.js";
-import { cacheLookup, outputsLeft, reviewKeyMatches } from "./cache-reuse.js";
+import { cacheLookup, outputsNow, reviewKeyMatches } from "./cache-reuse.js";
 import { talkCommands } from "./commands.js";
 import type { Event, TimedEvent } from "./events.js";
 import { dataEnv, execCommand, resultFile, type ExecSpec } from "./exec.js";
 import { APPROVAL_KEPT, editsToTell, keptEdits, missReasons } from "./explain.js";
 import { descendants, isDynamicEach, nodeKind } from "./graph.js";
-import { handEdits, withEdits } from "./hand-edits.js";
+import { withEdits } from "./hand-edits.js";
 import { readKeyRecord, writeKeyRecord } from "./key-record.js";
 import { noteBefore } from "./later-edits.js";
 import { readNotes } from "./notes.js";
@@ -161,7 +161,7 @@ export async function runWorker(store: Store, opts: WorkerOptions = {}): Promise
           if (!reviewKeyMatches(store, now, id, key)) return "evicted";
           const stored = store.cacheGet(key);
           // 고친 산출물을 받아들일 때는 그 사이 또 고쳤을 수 있으므로 다시 읽는다.
-          const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node, key, stored, outputsLeft(store, state, id)));
+          const liveHit = stored && withEdits(stored, edits && outputsNow(store, now, id, key, stored).edits);
           if (!liveHit || (node.outputs && liveHit.outputs !== hit.outputs)) return "evicted";
           const { outputs: _outputs, files: _files, made: _made, ...entry } = liveHit;
           store.restoreLog(key, id);

@@ -1,6 +1,7 @@
 import { settleApproved } from "./approval-files.js";
 import { approvedKey, reviewKeyMatches } from "./cache-reuse.js";
 import { listFiles } from "./key-record.js";
+import { descendants } from "./graph.js";
 import { rewroteField } from "./later-edits.js";
 import { watchInputs } from "./input-watch.js";
 import { nodeEnv } from "./run-env.js";
@@ -207,6 +208,8 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
         // worktree 실행이면 본 트리에 반영하지 않고 버린다 (반영 없이 캐시만 남으면 다음 평가가 변경 없이 넘어간다).
         /** 본 트리에 반영한 파일. 본 트리에서 바로 일했으면 undefined. */
         let applies: string[] | undefined = exec.worktree ? [] : undefined;
+        /** 산출물을 파일마다 적어 둘까. 명령의 것은 뒤에 고칠 에이전트가 있을 때만 쓰인다. */
+        const listsFiles = (now: GraphState) => exec.agent || [...descendants(now.graph!, [id])].some((x) => now.graph!.nodes[x]?.agent !== undefined);
         const record = (now: GraphState) => {
           const ns = now.nodes.get(id);
           if (!stopped && isCurrentRun(now, id, key) && ns!.handedBack) {
@@ -288,7 +291,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
             if (result !== undefined) outputHash = sha256(`${outputHash}\n${JSON.stringify(result)}`);
             const withResult = result !== undefined ? { result } : {};
             const moved = changedInputs();
-            const entry = { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}) };
+            const entry = { outputHash, summary, exitCode, ...withResult, ...(outputs ? { outputs } : {}), ...(outputs && listsFiles(now) ? { files: made } : {}) };
             // 승인받은 명령이 자기 입력을 바꿨으면(버전 올리기) 승인 한 번은 성공 한 번까지라 바꾼 뒤의 내용으로도 적어 두고 되풀이하지 않는다.
             const again = approvedKey(store, now, id);
             if (again && (moved.length > 0 || again !== key)) store.cachePut(again, entry, logPath);
@@ -296,7 +299,7 @@ export function execCommand(store: Store, id: string, node: NodeSpec, key: strin
               // 출력 해시에는 넣지 않는다: 하위 노드가 읽는 출력은 그대로다.
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again\n${summary}`);
             } else if (moved.length === 0 && reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
-              store.cachePut(key, { ...entry, ...(outputs && exec.agent ? { files: made } : {}) }, logPath);
+              store.cachePut(key, entry, logPath);
             }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult, ...rewroteField(store, id, applies) });
           } else {

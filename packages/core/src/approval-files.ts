@@ -7,7 +7,7 @@ import { ancestors, descendants, nodeKind } from "./graph.js";
 import { hashNow, inputPaths, keyMaterial, sha256, type FileHashes, type KeyMaterial } from "./hash.js";
 import { differing } from "./input-watch.js";
 import { changedFiles } from "./key-record.js";
-import { beforeApproved, matcher } from "./later-edits.js";
+import { atWork, beforeApproved, matcher } from "./later-edits.js";
 import { reviewedContents } from "./outdated.js";
 import { depOutputs, type Ask, type GraphState } from "./state.js";
 import type { Store } from "./store.js";
@@ -56,7 +56,7 @@ export function approvalBasis(store: Store, state: GraphState, id: string): Appr
     return [{ dep, globs, files }];
   });
   // 사용자가 본 것은 승인받은 작업이 고치기 전의 내용이다. 그 작업이 고쳤다고 다시 묻지 않는다.
-  const seen = beforeApproved(store, graph, id, [...known], [...(graph.nodes[id]!.inputs ?? []), ...listed.flatMap(({ globs }) => globs)]);
+  const seen = beforeApproved(store, graph, id, [...known], [...(graph.nodes[id]!.inputs ?? []), ...listed.flatMap(({ globs }) => globs)], atWork(state));
   const removed = [...seen.keys()].filter((f) => !known.has(f));
   const upstreamFiles = listed.map(({ dep, globs, files }): [string, string] => {
     const gone = removed.length && globs.length ? removed.filter(matcher(globs)) : [];

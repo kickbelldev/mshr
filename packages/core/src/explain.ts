@@ -35,7 +35,7 @@ export function editsAt(store: Store, graph: GraphSpec, id: string, key: string 
 
 /** 고친 산출물을 그대로 두고 결과를 쓰는 이유. */
 export function keptEdits(id: string, node: NodeSpec, files: string[]): string {
-  return `its files were edited after it finished (${listFiles(files.length ? files : node.outputs ?? [])}), and the edits are kept (to have the agent write them again: ${mshCommand("rerun")} ${id})`;
+  return `its files were edited after it finished (${listFiles(files.length ? files : node.outputs ?? [])}), and the edits are kept (to have ${node.agent === undefined ? "the command make" : "the agent write"} them again: ${mshCommand("rerun")} ${id})`;
 }
 
 /** 두 키 재료의 차이를 사람이 읽을 문장으로. */

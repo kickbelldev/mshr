@@ -20390,8 +20390,8 @@ import { rmSync as rmSync8 } from "node:fs";
 import { join as join17, resolve as resolve6 } from "node:path";
 
 // packages/core/dist/approval-files.js
-import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join9 } from "node:path";
+import { readFileSync as readFileSync5 } from "node:fs";
+import { join as join10 } from "node:path";
 
 // packages/core/dist/approval-scope.js
 function approvalsFor(state, id) {
@@ -20512,35 +20512,416 @@ function changedFiles(before, after) {
 
 // packages/core/dist/later-edits.js
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import { existsSync as existsSync2, readFileSync as readFileSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join7 } from "node:path";
-var beforePath = (store, id) => join7(store.dir, "runs", id, "before.json");
-var filesIn = (root, { of, within }) => {
-  if (!within)
-    return hashInputs(root, of);
-  const own = new Set(inputPaths(root, within));
-  return inputPaths(root, of).filter((f) => own.has(f)).map((f) => [f, hashNow(join7(root, f))]);
+import { existsSync as existsSync3, readFileSync as readFileSync4, rmSync as rmSync4, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join8 } from "node:path";
+
+// packages/core/dist/worktree.js
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { existsSync as existsSync2, lstatSync as lstatSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, rmSync as rmSync3, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename as basename2, dirname as dirname4, join as join7 } from "node:path";
+function git(cwd, args, env, input) {
+  return execFileSync3("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+    input,
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 256 * 1024 * 1024
+  }).trim();
+}
+var IDENT = { GIT_AUTHOR_NAME: "mshr", GIT_AUTHOR_EMAIL: "mshr@localhost", GIT_COMMITTER_NAME: "mshr", GIT_COMMITTER_EMAIL: "mshr@localhost" };
+function excludes(cwd, share) {
+  return share.filter((p) => {
+    try {
+      git(cwd, ["check-ignore", "-q", p]);
+      return false;
+    } catch {
+      return true;
+    }
+  }).map((p) => `:(exclude)${p}`);
+}
+function isGitRepo(root) {
+  try {
+    return git(root, ["rev-parse", "--is-inside-work-tree"]) === "true";
+  } catch {
+    return false;
+  }
+}
+function worktreePath(root, graph, owner) {
+  const base = process.env.MSHR_WORKTREES ?? join7(process.env.XDG_CACHE_HOME ?? join7(homedir(), ".cache"), "mshr", "worktrees");
+  const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
+  return join7(base, `${basename2(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
+}
+function snapshotCommit(store) {
+  const root = store.root;
+  return withTempIndex(store, (env) => {
+    let head2 = null;
+    try {
+      head2 = git(root, ["rev-parse", "--verify", "HEAD"]);
+      git(root, ["read-tree", head2], env);
+    } catch {
+      head2 = null;
+    }
+    git(root, ["add", "-A", "--", ".", ...excludes(root, [".mshr"])], env);
+    const tree = git(root, ["write-tree"], env);
+    return git(root, ["commit-tree", tree, ...head2 ? ["-p", head2] : [], "-m", "mshr snapshot"], IDENT);
+  });
+}
+function ensureWorktree(store, owner, share) {
+  const path3 = worktreePath(store.root, store.graph, owner);
+  if (!existsSync2(join7(path3, ".git"))) {
+    rmSync3(path3, { recursive: true, force: true });
+    mkdirSync2(dirname4(path3), { recursive: true });
+    const snap = store.withTreeLock(() => snapshotCommit(store));
+    git(store.root, ["worktree", "add", "--detach", path3, snap]);
+    markClean(store, path3, snap, false);
+  }
+  for (const rel of share) {
+    const src = join7(store.root, rel);
+    const dst = join7(path3, rel);
+    if (existsSync2(src) && !existsSync2(dst)) {
+      mkdirSync2(dirname4(dst), { recursive: true });
+      symlinkSync(src, dst);
+    }
+  }
+  return path3;
+}
+var worktreeId = (path3) => basename2(path3);
+var projectRefKey = (root) => sha256(root).slice(0, 12);
+var cleanRefPrefix = (root) => `refs/mshr/clean/${projectRefKey(root)}`;
+var planRefPrefix = (root) => `refs/mshr/plans/${projectRefKey(root)}`;
+var keptRefPrefix = (root) => `refs/mshr/kept/${projectRefKey(root)}`;
+var cleanRef = (root, path3) => `${cleanRefPrefix(root)}/${worktreeId(path3)}`;
+var legacyCleanRef = (path3) => `refs/mshr/clean/${worktreeId(path3)}`;
+function readCleanRef(root, path3) {
+  for (const ref of [cleanRef(root, path3), legacyCleanRef(path3)]) {
+    try {
+      return { ref, commit: git(root, ["rev-parse", "--verify", "--quiet", ref]) };
+    } catch {
+    }
+  }
+  return void 0;
+}
+function matchedLegacyCleanRef(root, path3) {
+  const found = readCleanRef(root, path3);
+  return found?.ref === legacyCleanRef(path3) ? found : void 0;
+}
+function dropLegacyCleanRef(root, legacy) {
+  if (!legacy)
+    return;
+  try {
+    git(root, ["update-ref", "-d", legacy.ref, legacy.commit]);
+  } catch {
+  }
+}
+function markClean(store, path3, commit, migrateLegacy = true) {
+  const legacy = migrateLegacy ? matchedLegacyCleanRef(store.root, path3) : void 0;
+  git(store.root, ["update-ref", cleanRef(store.root, path3), commit]);
+  dropLegacyCleanRef(store.root, legacy);
+}
+var keptRef = (root, path3, commit) => `${keptRefPrefix(root)}/${worktreeId(path3)}/${commit}`;
+function preserveWork(store, path3, share) {
+  const excl = excludes(path3, share);
+  if (git(path3, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
+    git(path3, ["add", "-A", "--", ".", ...excl]);
+    git(path3, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
+  }
+  const head2 = git(path3, ["rev-parse", "HEAD"]);
+  const clean = readCleanRef(store.root, path3)?.commit;
+  if (head2 === clean)
+    return void 0;
+  git(store.root, ["update-ref", keptRef(store.root, path3, head2), head2]);
+  return head2;
+}
+function syncWorktree(store, path3, share) {
+  const snap = store.withTreeLock(() => snapshotCommit(store));
+  const leftover = preserveWork(store, path3, share);
+  git(path3, ["checkout", "--quiet", "--force", "--detach", snap]);
+  markClean(store, path3, snap);
+  return { base: snap, ...leftover ? { leftover } : {} };
+}
+function commitWorkspace(path3, message, share) {
+  git(path3, ["add", "-A", "--", ".", ...excludes(path3, share)]);
+  if (git(path3, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
+    git(path3, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
+  }
+  return git(path3, ["rev-parse", "HEAD"]);
+}
+function changedBetween(path3, from, to) {
+  return gitRaw(path3, ["diff", "--name-only", "-z", "--no-renames", from, to]).toString("utf8").split("\0").filter(Boolean);
+}
+function gitRaw(cwd, args, env, input) {
+  return execFileSync3("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+}
+var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
+function withTempIndex(store, fn2) {
+  const index = join7(store.dir, "tmp", `index-${process.pid}-${randomUUID4()}`);
+  mkdirSync2(dirname4(index), { recursive: true });
+  try {
+    return fn2({ GIT_INDEX_FILE: index });
+  } finally {
+    rmSync3(index, { force: true });
+  }
+}
+function loadMain(store, env, paths) {
+  gitRaw(store.root, ["read-tree", "--empty"], env);
+  const files = paths.filter((p) => {
+    try {
+      return !lstatSync3(join7(store.root, p)).isDirectory();
+    } catch {
+      return true;
+    }
+  });
+  if (files.length > 0)
+    gitRaw(store.root, ["update-index", "--add", "--remove", "-z", "--stdin"], env, files.join("\0") + "\0");
+}
+function entries(store, tree) {
+  const out = /* @__PURE__ */ new Map();
+  for (const rec of gitRaw(store.root, ["ls-tree", "-r", "-z", tree]).toString("utf8").split("\0").filter(Boolean)) {
+    const tab = rec.indexOf("	");
+    const [mode, , sha] = rec.slice(0, tab).split(" ");
+    out.set(rec.slice(tab + 1), `${mode} ${sha}`);
+  }
+  return out;
+}
+function planApply(store, path3, from, to, key) {
+  const files = changedBetween(path3, from, to);
+  return store.withTreeLock(() => withTempIndex(store, (env) => {
+    try {
+      loadMain(store, env, files);
+      const before = gitRaw(store.root, ["write-tree"], env).toString().trim();
+      const patch = gitRaw(path3, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
+      if (patch.length > 0)
+        gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
+      const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
+      const plan = { paths: files, before, after, ref: `${planRefPrefix(store.root)}/${key}` };
+      keepPlan(store, plan);
+      return { ok: true, files, plan };
+    } catch (e) {
+      return { ok: false, files, error: gitError(e) };
+    }
+  }));
+}
+var planRef = (plan, which) => `${plan.ref}/${which}`;
+function keepPlan(store, plan) {
+  if (plan.paths.length === 0)
+    return;
+  gitRaw(store.root, ["update-ref", planRef(plan, "before"), plan.before]);
+  gitRaw(store.root, ["update-ref", planRef(plan, "after"), plan.after]);
+}
+function dropPlan(store, plan) {
+  if (plan.paths.length === 0)
+    return;
+  for (const which of ["before", "after"]) {
+    try {
+      gitRaw(store.root, ["update-ref", "-d", planRef(plan, which)]);
+    } catch {
+    }
+  }
+}
+function installPlan(store, plan) {
+  if (plan.paths.length === 0)
+    return { ok: true };
+  return store.withTreeLock(() => withTempIndex(store, (env) => {
+    try {
+      loadMain(store, env, plan.paths);
+      const cur = gitRaw(store.root, ["write-tree"], env).toString().trim();
+      if (cur === plan.after)
+        return { ok: true };
+      const [now, before, after] = [entries(store, cur), entries(store, plan.before), entries(store, plan.after)];
+      const moved = plan.paths.filter((p) => now.get(p) !== before.get(p) && now.get(p) !== after.get(p));
+      if (moved.length > 0) {
+        return {
+          ok: false,
+          error: `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.map(shellQuote).join(" ")}`
+        };
+      }
+      gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: gitError(e) };
+    }
+  }));
+}
+function applyWorktree(store, path3, base, message, share) {
+  const commit = commitWorkspace(path3, message, share);
+  return store.withTreeLock(() => {
+    const p = planApply(store, path3, base, commit, `run/${randomUUID4()}`);
+    if (!p.ok)
+      return { ok: false, files: p.files, commit, error: p.error };
+    const r = installPlan(store, p.plan);
+    if (!r.ok) {
+      dropPlan(store, p.plan);
+      return { ok: false, files: p.files, commit, error: r.error };
+    }
+    try {
+      dropPlan(store, p.plan);
+      markClean(store, path3, commit);
+    } catch (error) {
+      const warning = `changes applied, but could not update worktree refs: ${error instanceof Error ? error.message : String(error)}`;
+      return { ok: true, files: p.files, commit, warning };
+    }
+    return { ok: true, files: p.files, commit };
+  });
+}
+function isolationOf(graph, team) {
+  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
+}
+function sharePaths(graph) {
+  return graph.org?.share ?? ["node_modules"];
+}
+function removeWorktree(store, path3) {
+  if (!existsSync2(path3))
+    return;
+  try {
+    git(store.root, ["worktree", "remove", "--force", path3]);
+  } catch {
+    rmSync3(path3, { recursive: true, force: true });
+    pruneWorktrees(store.root);
+  }
+}
+var keptFile = (store) => join7(store.dir, "kept-worktrees.json");
+function keptWorktrees(store) {
+  try {
+    return readKeptWorktreesStrict(store);
+  } catch {
+    return [];
+  }
+}
+function readKeptWorktreesStrict(store) {
+  const path3 = keptFile(store);
+  let text4;
+  try {
+    text4 = readFileSync3(path3, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT")
+      return [];
+    throw new Error(`could not read ${path3}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  let raw;
+  try {
+    raw = JSON.parse(text4);
+  } catch (error) {
+    throw new Error(`corrupted ${path3}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!Array.isArray(raw) || raw.some((x) => !x || typeof x !== "object" || typeof x.path !== "string")) {
+    throw new Error(`corrupted ${path3}: expected an array of kept worktree records`);
+  }
+  return raw;
+}
+function editKept(store, fn2) {
+  store.withLock(() => {
+    replaceFile(keptFile(store), JSON.stringify(fn2(keptWorktrees(store)), null, 2) + "\n");
+  });
+}
+function retireWorktree(store, path3, share = [], owner = path3) {
+  let kept;
+  let legacy;
+  if (existsSync2(join7(path3, ".git"))) {
+    try {
+      const found = matchedLegacyCleanRef(store.root, path3);
+      kept = preserveWork(store, path3, share);
+      legacy = found;
+    } catch (e) {
+      const k = { owner, path: path3, error: gitError(e) };
+      editKept(store, (list2) => [...list2.filter((x) => x.path !== path3), k]);
+      throw new Error(keptHint(k, store.graph));
+    }
+  }
+  removeWorktree(store, path3);
+  try {
+    git(store.root, ["update-ref", "-d", cleanRef(store.root, path3)]);
+  } catch {
+  }
+  dropLegacyCleanRef(store.root, legacy);
+  if (keptWorktrees(store).some((x) => x.path === path3))
+    editKept(store, (list2) => list2.filter((x) => x.path !== path3));
+  return kept;
+}
+var keptHint = (k, graph) => `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${mshCommand("worktrees clean", graph)}.`;
+function retryKeptWorktrees(store, share = []) {
+  const cleaned = [];
+  const still = [];
+  for (const k of keptWorktrees(store)) {
+    try {
+      retireWorktree(store, k.path, share, k.owner);
+      cleaned.push(k);
+    } catch (e) {
+      still.push(e.message);
+    }
+  }
+  return { cleaned, still };
+}
+function listMshrRefs(root, prefix) {
+  const out = git(root, ["for-each-ref", "--format=%(refname)", prefix.replace(/\/+$/, "")]);
+  return out === "" ? [] : out.split("\n").filter(Boolean).sort();
+}
+function deleteRef(root, ref) {
+  try {
+    git(root, ["update-ref", "-d", ref]);
+  } catch (e) {
+    try {
+      git(root, ["rev-parse", "--verify", "--quiet", ref]);
+    } catch {
+      return;
+    }
+    throw new Error(`could not delete ${ref}: ${gitError(e)}`);
+  }
+}
+function parsePorcelainWorktrees(output, nul = false) {
+  const paths = output.split(nul ? "\0" : "\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice("worktree ".length));
+  return { paths, exact: nul };
+}
+function listWorktreePaths(root) {
+  try {
+    return parsePorcelainWorktrees(gitRaw(root, ["worktree", "list", "--porcelain", "-z"]).toString("utf8"), true);
+  } catch {
+    return parsePorcelainWorktrees(git(root, ["worktree", "list", "--porcelain"]), false);
+  }
+}
+function pruneWorktrees(root) {
+  try {
+    git(root, ["worktree", "prune"]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// packages/core/dist/later-edits.js
+var beforePath = (store, id) => join8(store.dir, "runs", id, "before.json");
+var common = (root, a4, b) => {
+  const files = new Set(inputPaths(root, b));
+  return inputPaths(root, a4).filter((f) => files.has(f));
 };
+function filesIn(root, { of, within, both }) {
+  const files = /* @__PURE__ */ new Set([...within ? common(root, of, within) : inputPaths(root, of), ...both ? common(root, ...both) : []]);
+  return [...files].map((f) => [f, hashNow(join8(root, f))]);
+}
 function scopeOf(graph, id) {
   const node2 = graph.nodes[id];
-  if (!node2.outputs && (node2.agent === void 0 || node2.reviewOf !== void 0 || node2.askedBy !== void 0))
+  const agent = node2.agent !== void 0 && node2.reviewOf === void 0 && node2.askedBy === void 0;
+  if (!node2.outputs && !agent)
     return void 0;
-  const of = [...ancestors(graph, id)].flatMap((dep) => graph.nodes[dep].outputs ?? []);
-  if (node2.agent !== void 0 && node2.outputs)
-    of.push(...node2.inputs ?? []);
-  return of.length ? { of: [...new Set(of)], ...node2.outputs ? { within: node2.outputs } : {} } : void 0;
+  const of = [...new Set([...ancestors(graph, id)].flatMap((dep) => graph.nodes[dep].outputs ?? []))];
+  const both = agent && node2.outputs && node2.inputs?.length ? [node2.inputs, node2.outputs] : void 0;
+  if (of.length === 0 && !both)
+    return void 0;
+  return { of, ...agent ? {} : { within: node2.outputs }, ...both ? { both } : {} };
 }
 function noteBefore(store, graph, id) {
   const scope2 = scopeOf(graph, id);
   if (!scope2)
-    return rmSync3(beforePath(store, id), { force: true });
+    return rmSync4(beforePath(store, id), { force: true });
   store.runDir(id);
   writeFileSync3(beforePath(store, id), JSON.stringify({ ...scope2, files: filesIn(store.root, scope2) }));
 }
 function rewroteField(store, id, known) {
   let before;
   try {
-    before = JSON.parse(readFileSync3(beforePath(store, id), "utf8"));
+    before = JSON.parse(readFileSync4(beforePath(store, id), "utf8"));
   } catch {
     return {};
   }
@@ -20565,23 +20946,50 @@ function lastSucceeded(events, id) {
   const last2 = events[lastIndex(events, (e) => (began(e) || e.type === "finish") && e.id === id)];
   return last2?.type === "finish" && (last2.status === "succeeded" || last2.status === "cached");
 }
-function undo(store, graph, id, now, mine, view) {
+function atWork(state) {
+  const graph = state.graph;
+  return [...state.nodes].flatMap(([id, ns]) => {
+    if (ns.status === "claimed")
+      return ns.claimWorkspace ? [] : [id];
+    const node2 = graph.nodes[id];
+    const apart = node2?.agent !== void 0 && (node2.team ? isolationOf(graph, node2.team) : graph.org?.isolation) === "worktree";
+    return ns.status === "running" && !apart ? [id] : [];
+  });
+}
+function rewritesSince(store, graph, id, { inputs, working: working2 = [] }) {
   const events = store.events();
   const asks = graph.nodes[id].approve !== void 0;
-  const from = lastIndex(events, (e) => (began(e) || asks && e.type === "ready") && e.id === id);
+  const from = inputs ? -1 : lastIndex(events, (e) => (began(e) || asks && e.type === "ready") && e.id === id);
+  const ended = events.flatMap((e, at2) => at2 > from && e.type === "finish" && e.rewrote ? [{ at: at2, by: e.id, rewrote: e.rewrote }] : []);
+  const going = working2.flatMap((by) => {
+    const at2 = lastIndex(events, (e) => began(e) && e.id === by);
+    const { rewrote } = by !== id && at2 > from ? rewroteField(store, by) : {};
+    return rewrote ? [{ at: at2, by, rewrote }] : [];
+  });
+  return [...ended, ...going].reverse();
+}
+function undo(store, graph, id, now, mine, view) {
   const family = descendants(graph, [id]);
-  const later = events.slice(from + 1).flatMap((e) => e.type === "finish" && e.rewrote ? [{ by: e.id, rewrote: e.rewrote }] : []);
+  const later = rewritesSince(store, graph, id, view);
   const unsure = new Set(later.filter(({ by }) => !family.has(by)).flatMap(({ rewrote }) => rewrote.map(([f, , after]) => `${f}
 ${after}`)));
-  for (const { by, rewrote } of later.reverse()) {
-    if (!family.has(by) || by === id && !view.self || view.counts?.(by) === false)
+  const events = view.inputs ? store.events() : [];
+  const makers = view.inputs ? makersOf(graph, id).map(({ id: dep, makes }) => ({ makes, at: lastIndex(events, (e) => began(e) && e.id === dep) })) : [];
+  const declares = /* @__PURE__ */ new Map();
+  for (const { at: at2, by, rewrote } of later) {
+    if (!family.has(by) || by === id && !view.inputs || view.counts?.(by) === false)
       continue;
-    const declared = graph.nodes[by].outputs !== void 0;
+    if (!declares.has(by))
+      declares.set(by, graph.nodes[by].outputs && matcher(graph.nodes[by].outputs));
+    const listed2 = declares.get(by);
     for (const [f, before, after] of rewrote) {
+      if (!mine(f) || listed2?.(f) === false || makers.some((m) => m.at > at2 && m.makes(f)))
+        continue;
       const cur = now.get(f) ?? null;
-      const same2 = cur === after && (declared || !unsure.has(`${f}
+      const same2 = cur === after && (listed2 || !unsure.has(`${f}
 ${after}`));
-      if (!mine(f) || !(same2 || by !== id && cur !== null && view.answersFor?.(by)))
+      const answers = cur !== null && listed2 && (by === id ? makers.some((m) => m.makes(f)) : view.answersFor?.(by));
+      if (!same2 && !answers)
         continue;
       if (before === null)
         now.delete(f);
@@ -20590,26 +20998,29 @@ ${after}`));
     }
   }
 }
+function changedByAgents(store, graph, id, working2) {
+  const family = descendants(graph, [id]);
+  return new Set(rewritesSince(store, graph, id, { working: working2 }).flatMap(({ by, rewrote }) => by !== id && family.has(by) && graph.nodes[by].agent !== void 0 ? rewrote.map(([f]) => f) : []));
+}
 function withoutLater(store, graph, id, patterns, view = {}) {
   const now = new Map(hashInputs(store.root, patterns));
   undo(store, graph, id, now, matcher(patterns), view);
   return [...now].sort(([a4], [b]) => a4 < b ? -1 : a4 > b ? 1 : 0);
 }
-function beforeApproved(store, graph, id, files, patterns) {
+function beforeApproved(store, graph, id, files, patterns, working2) {
   const now = new Map(files);
   const listed2 = new Set(now.keys());
   const made = matcher(patterns);
-  undo(store, graph, id, now, (f) => listed2.has(f) || made(f), {});
+  undo(store, graph, id, now, (f) => listed2.has(f) || made(f), { working: working2 });
   return now;
 }
-function makersSince(graph, id, events, i) {
-  const before = ancestors(graph, id);
-  const again = new Set(events.slice(i + 1).flatMap((e) => began(e) && before.has(e.id) ? [e.id] : []));
-  return [...again].flatMap((dep) => {
+function makersOf(graph, id) {
+  return [...ancestors(graph, id)].flatMap((dep) => {
     const outputs = graph.nodes[dep].outputs;
     return outputs ? [{ id: dep, makes: matcher(outputs) }] : [];
   });
 }
+var makersSince = (graph, id, events, i) => makersOf(graph, id).filter((maker) => lastIndex(events, (e) => began(e) && e.id === maker.id) > i);
 function remadeSince(store, graph, id) {
   const events = store.events();
   const makers = makersSince(graph, id, events, lastIndex(events, (e) => e.type === "finish" && e.id === id && e.status === "succeeded"));
@@ -20625,7 +21036,7 @@ function overwritten(store, graph, id, key) {
   if (makers.length === 0)
     return void 0;
   const left = new Map(made.rewrote.map(([f, , after]) => [f, after]));
-  const now = new Map([...left.keys()].filter((f) => existsSync2(join7(store.root, f))).map((f) => [f, hashNow(join7(store.root, f))]));
+  const now = new Map([...left.keys()].filter((f) => existsSync3(join8(store.root, f))).map((f) => [f, hashNow(join8(store.root, f))]));
   undo(store, graph, id, now, (f) => left.has(f), {});
   for (const { id: by, makes } of makers) {
     const files = [...left].filter(([f, after]) => makes(f) && (now.get(f) ?? null) !== after).map(([f]) => f);
@@ -20638,7 +21049,7 @@ var acceptsEdits = (node2) => node2.agent !== void 0 && node2.outputs !== void 0
 
 // packages/core/dist/outdated.js
 var import_picomatch3 = __toESM(require_picomatch2(), 1);
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 var passed = (state, id) => ["succeeded", "cached"].includes(state.nodes.get(id)?.status ?? "");
 var isWork = (node2) => node2.agent !== void 0 && node2.reviewOf === void 0 && node2.askedBy === void 0;
 function isApprovedWork(state, id) {
@@ -20694,7 +21105,7 @@ function outdatedBefore(store, state, gate) {
   const known = /* @__PURE__ */ new Map();
   const hash = (file5) => {
     if (!known.has(file5))
-      known.set(file5, hashNow(join8(store.root, file5)));
+      known.set(file5, hashNow(join9(store.root, file5)));
     return known.get(file5);
   };
   return [...before].sort().flatMap((id) => {
@@ -20709,7 +21120,7 @@ function reviewedFiles(store, state, id) {
   const record = readKeyRecord(store, id);
   return record && record.key === state.nodes.get(id)?.key ? record.reviewed : void 0;
 }
-var contents = (root, files) => files.map((f) => [f, hashNow(join8(root, f))]);
+var contents = (root, files) => files.map((f) => [f, hashNow(join9(root, f))]);
 function reviewedNow(root, graph, id, reviewed) {
   const outputs = graph.nodes[graph.nodes[id].reviewOf]?.outputs;
   return contents(root, outputs ? inputPaths(root, outputs) : reviewed.map(([f]) => f));
@@ -20741,7 +21152,7 @@ function approvalBasis(store, state, id) {
   const known = new Map(own.inputs);
   const read3 = (paths) => paths.map((f) => {
     if (!known.has(f))
-      known.set(f, hashNow(join9(root, f)));
+      known.set(f, hashNow(join10(root, f)));
     return [f, known.get(f)];
   });
   const listed2 = before.flatMap((dep) => {
@@ -20754,7 +21165,7 @@ function approvalBasis(store, state, id) {
     read3(files);
     return [{ dep, globs, files }];
   });
-  const seen2 = beforeApproved(store, graph, id, [...known], [...graph.nodes[id].inputs ?? [], ...listed2.flatMap(({ globs }) => globs)]);
+  const seen2 = beforeApproved(store, graph, id, [...known], [...graph.nodes[id].inputs ?? [], ...listed2.flatMap(({ globs }) => globs)], atWork(state));
   const removed = [...seen2.keys()].filter((f) => !known.has(f));
   const upstreamFiles = listed2.map(({ dep, globs, files }) => {
     const gone = removed.length && globs.length ? removed.filter(matcher(globs)) : [];
@@ -20781,10 +21192,10 @@ function commandFiles(root, graph, id) {
   const beside = new Set(Object.entries(graph.nodes).flatMap(([x, node2]) => node2.outputs && !before.has(x) && !after.has(x) ? inputPaths(root, node2.outputs) : []));
   return [...new Set(inputs.flatMap((globs) => inputPaths(root, globs)))].filter((f) => !beside.has(f));
 }
-var path = (store, id) => join9(store.runDir(id), "approved.json");
+var path = (store, id) => join10(store.runDir(id), "approved.json");
 function readApproved(store, id) {
   try {
-    return JSON.parse(readFileSync4(path(store, id), "utf8"));
+    return JSON.parse(readFileSync5(path(store, id), "utf8"));
   } catch {
     return void 0;
   }
@@ -20911,8 +21322,8 @@ function withEdits(entry, edits) {
   const { outputHash, summary, outputs } = edits;
   return { ...entry, outputHash, summary, outputs };
 }
-function handEdits(store, id, node2, key, entry, now) {
-  if (node2.agent === void 0 || !node2.outputs || !entry.outputs)
+function handEdits(store, id, node2, key, entry, now, byAgents) {
+  if (!node2.outputs || !entry.outputs || node2.agent === void 0 && byAgents.size === 0)
     return void 0;
   const outputs = outputsHash(now);
   if (outputs === null || outputs === entry.outputs)
@@ -20925,6 +21336,8 @@ function handEdits(store, id, node2, key, entry, now) {
   if (madeBy(store, id) !== key)
     return void 0;
   const files = entry.files ? differing2(entry.files, now) : [];
+  if (node2.agent === void 0 && files.some((file5) => !byAgents.has(file5)))
+    return void 0;
   return {
     files,
     outputs,
@@ -20949,7 +21362,7 @@ function editedSince(store, graph, id) {
 }
 
 // packages/core/dist/patch.js
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 var PatchError = class extends Error {
   errors;
   constructor(errors) {
@@ -21157,7 +21570,7 @@ function patchGraph(store, ops, opts = {}) {
   });
 }
 function preparePatch(state, ops) {
-  ops = ops.map((op) => (op.op === "add" || op.op === "replace") && (op.node?.askedBy || op.node?.questionId) ? { ...op, node: { ...op.node, questionId: randomUUID4() } } : op);
+  ops = ops.map((op) => (op.op === "add" || op.op === "replace") && (op.node?.askedBy || op.node?.questionId) ? { ...op, node: { ...op.node, questionId: randomUUID5() } } : op);
   if (!state.graph) {
     const result2 = applyPatch({ version: 1, nodes: {} }, ops);
     return { result: result2, events: [{ type: "plan", graph: result2.graph }] };
@@ -21214,381 +21627,6 @@ function unappliedPlanHash(graph, id, result) {
   return graph.planned?.[id] === hash ? null : hash;
 }
 
-// packages/core/dist/worktree.js
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { randomUUID as randomUUID5 } from "node:crypto";
-import { existsSync as existsSync3, lstatSync as lstatSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync5, rmSync as rmSync4, symlinkSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename as basename2, dirname as dirname4, join as join10 } from "node:path";
-function git(cwd, args, env, input) {
-  return execFileSync3("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-    input,
-    stdio: ["pipe", "pipe", "pipe"],
-    maxBuffer: 256 * 1024 * 1024
-  }).trim();
-}
-var IDENT = { GIT_AUTHOR_NAME: "mshr", GIT_AUTHOR_EMAIL: "mshr@localhost", GIT_COMMITTER_NAME: "mshr", GIT_COMMITTER_EMAIL: "mshr@localhost" };
-function excludes(cwd, share) {
-  return share.filter((p) => {
-    try {
-      git(cwd, ["check-ignore", "-q", p]);
-      return false;
-    } catch {
-      return true;
-    }
-  }).map((p) => `:(exclude)${p}`);
-}
-function isGitRepo(root) {
-  try {
-    return git(root, ["rev-parse", "--is-inside-work-tree"]) === "true";
-  } catch {
-    return false;
-  }
-}
-function worktreePath(root, graph, owner) {
-  const base = process.env.MSHR_WORKTREES ?? join10(process.env.XDG_CACHE_HOME ?? join10(homedir(), ".cache"), "mshr", "worktrees");
-  const who = "member" in owner ? ["members", owner.member, owner.session] : ["runs", owner.run, owner.attempt];
-  return join10(base, `${basename2(root)}-${sha256(root).slice(0, 8)}`, ...graph ? ["graphs", graph] : ["default"], ...who);
-}
-function snapshotCommit(store) {
-  const root = store.root;
-  return withTempIndex(store, (env) => {
-    let head2 = null;
-    try {
-      head2 = git(root, ["rev-parse", "--verify", "HEAD"]);
-      git(root, ["read-tree", head2], env);
-    } catch {
-      head2 = null;
-    }
-    git(root, ["add", "-A", "--", ".", ...excludes(root, [".mshr"])], env);
-    const tree = git(root, ["write-tree"], env);
-    return git(root, ["commit-tree", tree, ...head2 ? ["-p", head2] : [], "-m", "mshr snapshot"], IDENT);
-  });
-}
-function ensureWorktree(store, owner, share) {
-  const path3 = worktreePath(store.root, store.graph, owner);
-  if (!existsSync3(join10(path3, ".git"))) {
-    rmSync4(path3, { recursive: true, force: true });
-    mkdirSync2(dirname4(path3), { recursive: true });
-    const snap = store.withTreeLock(() => snapshotCommit(store));
-    git(store.root, ["worktree", "add", "--detach", path3, snap]);
-    markClean(store, path3, snap, false);
-  }
-  for (const rel of share) {
-    const src = join10(store.root, rel);
-    const dst = join10(path3, rel);
-    if (existsSync3(src) && !existsSync3(dst)) {
-      mkdirSync2(dirname4(dst), { recursive: true });
-      symlinkSync(src, dst);
-    }
-  }
-  return path3;
-}
-var worktreeId = (path3) => basename2(path3);
-var projectRefKey = (root) => sha256(root).slice(0, 12);
-var cleanRefPrefix = (root) => `refs/mshr/clean/${projectRefKey(root)}`;
-var planRefPrefix = (root) => `refs/mshr/plans/${projectRefKey(root)}`;
-var keptRefPrefix = (root) => `refs/mshr/kept/${projectRefKey(root)}`;
-var cleanRef = (root, path3) => `${cleanRefPrefix(root)}/${worktreeId(path3)}`;
-var legacyCleanRef = (path3) => `refs/mshr/clean/${worktreeId(path3)}`;
-function readCleanRef(root, path3) {
-  for (const ref of [cleanRef(root, path3), legacyCleanRef(path3)]) {
-    try {
-      return { ref, commit: git(root, ["rev-parse", "--verify", "--quiet", ref]) };
-    } catch {
-    }
-  }
-  return void 0;
-}
-function matchedLegacyCleanRef(root, path3) {
-  const found = readCleanRef(root, path3);
-  return found?.ref === legacyCleanRef(path3) ? found : void 0;
-}
-function dropLegacyCleanRef(root, legacy) {
-  if (!legacy)
-    return;
-  try {
-    git(root, ["update-ref", "-d", legacy.ref, legacy.commit]);
-  } catch {
-  }
-}
-function markClean(store, path3, commit, migrateLegacy = true) {
-  const legacy = migrateLegacy ? matchedLegacyCleanRef(store.root, path3) : void 0;
-  git(store.root, ["update-ref", cleanRef(store.root, path3), commit]);
-  dropLegacyCleanRef(store.root, legacy);
-}
-var keptRef = (root, path3, commit) => `${keptRefPrefix(root)}/${worktreeId(path3)}/${commit}`;
-function preserveWork(store, path3, share) {
-  const excl = excludes(path3, share);
-  if (git(path3, ["status", "--porcelain", "--", ".", ...excl]) !== "") {
-    git(path3, ["add", "-A", "--", ".", ...excl]);
-    git(path3, ["commit", "--quiet", "--no-verify", "-m", "mshr: unapplied changes"], IDENT);
-  }
-  const head2 = git(path3, ["rev-parse", "HEAD"]);
-  const clean = readCleanRef(store.root, path3)?.commit;
-  if (head2 === clean)
-    return void 0;
-  git(store.root, ["update-ref", keptRef(store.root, path3, head2), head2]);
-  return head2;
-}
-function syncWorktree(store, path3, share) {
-  const snap = store.withTreeLock(() => snapshotCommit(store));
-  const leftover = preserveWork(store, path3, share);
-  git(path3, ["checkout", "--quiet", "--force", "--detach", snap]);
-  markClean(store, path3, snap);
-  return { base: snap, ...leftover ? { leftover } : {} };
-}
-function commitWorkspace(path3, message, share) {
-  git(path3, ["add", "-A", "--", ".", ...excludes(path3, share)]);
-  if (git(path3, ["status", "--porcelain", "--untracked-files=no"]) !== "") {
-    git(path3, ["commit", "--quiet", "--no-verify", "-m", message], IDENT);
-  }
-  return git(path3, ["rev-parse", "HEAD"]);
-}
-function changedBetween(path3, from, to) {
-  return gitRaw(path3, ["diff", "--name-only", "-z", "--no-renames", from, to]).toString("utf8").split("\0").filter(Boolean);
-}
-function gitRaw(cwd, args, env, input) {
-  return execFileSync3("git", args, { cwd, env: { ...process.env, ...env }, input, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
-}
-var gitError = (e) => (e.stderr?.toString().trim() || String(e)).split("\n").slice(0, 6).join("\n");
-function withTempIndex(store, fn2) {
-  const index = join10(store.dir, "tmp", `index-${process.pid}-${randomUUID5()}`);
-  mkdirSync2(dirname4(index), { recursive: true });
-  try {
-    return fn2({ GIT_INDEX_FILE: index });
-  } finally {
-    rmSync4(index, { force: true });
-  }
-}
-function loadMain(store, env, paths) {
-  gitRaw(store.root, ["read-tree", "--empty"], env);
-  const files = paths.filter((p) => {
-    try {
-      return !lstatSync3(join10(store.root, p)).isDirectory();
-    } catch {
-      return true;
-    }
-  });
-  if (files.length > 0)
-    gitRaw(store.root, ["update-index", "--add", "--remove", "-z", "--stdin"], env, files.join("\0") + "\0");
-}
-function entries(store, tree) {
-  const out = /* @__PURE__ */ new Map();
-  for (const rec of gitRaw(store.root, ["ls-tree", "-r", "-z", tree]).toString("utf8").split("\0").filter(Boolean)) {
-    const tab = rec.indexOf("	");
-    const [mode, , sha] = rec.slice(0, tab).split(" ");
-    out.set(rec.slice(tab + 1), `${mode} ${sha}`);
-  }
-  return out;
-}
-function planApply(store, path3, from, to, key) {
-  const files = changedBetween(path3, from, to);
-  return store.withTreeLock(() => withTempIndex(store, (env) => {
-    try {
-      loadMain(store, env, files);
-      const before = gitRaw(store.root, ["write-tree"], env).toString().trim();
-      const patch = gitRaw(path3, ["diff", "--binary", "--full-index", "--no-renames", from, to]);
-      if (patch.length > 0)
-        gitRaw(store.root, ["apply", "--cached", "--whitespace=nowarn", "-"], env, patch);
-      const after = gitRaw(store.root, ["write-tree"], env).toString().trim();
-      const plan = { paths: files, before, after, ref: `${planRefPrefix(store.root)}/${key}` };
-      keepPlan(store, plan);
-      return { ok: true, files, plan };
-    } catch (e) {
-      return { ok: false, files, error: gitError(e) };
-    }
-  }));
-}
-var planRef = (plan, which) => `${plan.ref}/${which}`;
-function keepPlan(store, plan) {
-  if (plan.paths.length === 0)
-    return;
-  gitRaw(store.root, ["update-ref", planRef(plan, "before"), plan.before]);
-  gitRaw(store.root, ["update-ref", planRef(plan, "after"), plan.after]);
-}
-function dropPlan(store, plan) {
-  if (plan.paths.length === 0)
-    return;
-  for (const which of ["before", "after"]) {
-    try {
-      gitRaw(store.root, ["update-ref", "-d", planRef(plan, which)]);
-    } catch {
-    }
-  }
-}
-function installPlan(store, plan) {
-  if (plan.paths.length === 0)
-    return { ok: true };
-  return store.withTreeLock(() => withTempIndex(store, (env) => {
-    try {
-      loadMain(store, env, plan.paths);
-      const cur = gitRaw(store.root, ["write-tree"], env).toString().trim();
-      if (cur === plan.after)
-        return { ok: true };
-      const [now, before, after] = [entries(store, cur), entries(store, plan.before), entries(store, plan.after)];
-      const moved = plan.paths.filter((p) => now.get(p) !== before.get(p) && now.get(p) !== after.get(p));
-      if (moved.length > 0) {
-        return {
-          ok: false,
-          error: `changed in the main tree meanwhile: ${moved.join(", ")}. If msh itself stopped while writing them, restore the planned files with: git restore --source=${planRef(plan, "after")} --worktree -- ${moved.map(shellQuote).join(" ")}`
-        };
-      }
-      gitRaw(store.root, ["read-tree", "-m", "-u", cur, plan.after], env);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: gitError(e) };
-    }
-  }));
-}
-function applyWorktree(store, path3, base, message, share) {
-  const commit = commitWorkspace(path3, message, share);
-  return store.withTreeLock(() => {
-    const p = planApply(store, path3, base, commit, `run/${randomUUID5()}`);
-    if (!p.ok)
-      return { ok: false, files: p.files, commit, error: p.error };
-    const r = installPlan(store, p.plan);
-    if (!r.ok) {
-      dropPlan(store, p.plan);
-      return { ok: false, files: p.files, commit, error: r.error };
-    }
-    try {
-      dropPlan(store, p.plan);
-      markClean(store, path3, commit);
-    } catch (error) {
-      const warning = `changes applied, but could not update worktree refs: ${error instanceof Error ? error.message : String(error)}`;
-      return { ok: true, files: p.files, commit, warning };
-    }
-    return { ok: true, files: p.files, commit };
-  });
-}
-function isolationOf(graph, team) {
-  return graph.teams?.[team]?.isolation ?? graph.org?.isolation ?? "shared";
-}
-function sharePaths(graph) {
-  return graph.org?.share ?? ["node_modules"];
-}
-function removeWorktree(store, path3) {
-  if (!existsSync3(path3))
-    return;
-  try {
-    git(store.root, ["worktree", "remove", "--force", path3]);
-  } catch {
-    rmSync4(path3, { recursive: true, force: true });
-    pruneWorktrees(store.root);
-  }
-}
-var keptFile = (store) => join10(store.dir, "kept-worktrees.json");
-function keptWorktrees(store) {
-  try {
-    return readKeptWorktreesStrict(store);
-  } catch {
-    return [];
-  }
-}
-function readKeptWorktreesStrict(store) {
-  const path3 = keptFile(store);
-  let text4;
-  try {
-    text4 = readFileSync5(path3, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT")
-      return [];
-    throw new Error(`could not read ${path3}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  let raw;
-  try {
-    raw = JSON.parse(text4);
-  } catch (error) {
-    throw new Error(`corrupted ${path3}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (!Array.isArray(raw) || raw.some((x) => !x || typeof x !== "object" || typeof x.path !== "string")) {
-    throw new Error(`corrupted ${path3}: expected an array of kept worktree records`);
-  }
-  return raw;
-}
-function editKept(store, fn2) {
-  store.withLock(() => {
-    replaceFile(keptFile(store), JSON.stringify(fn2(keptWorktrees(store)), null, 2) + "\n");
-  });
-}
-function retireWorktree(store, path3, share = [], owner = path3) {
-  let kept;
-  let legacy;
-  if (existsSync3(join10(path3, ".git"))) {
-    try {
-      const found = matchedLegacyCleanRef(store.root, path3);
-      kept = preserveWork(store, path3, share);
-      legacy = found;
-    } catch (e) {
-      const k = { owner, path: path3, error: gitError(e) };
-      editKept(store, (list2) => [...list2.filter((x) => x.path !== path3), k]);
-      throw new Error(keptHint(k, store.graph));
-    }
-  }
-  removeWorktree(store, path3);
-  try {
-    git(store.root, ["update-ref", "-d", cleanRef(store.root, path3)]);
-  } catch {
-  }
-  dropLegacyCleanRef(store.root, legacy);
-  if (keptWorktrees(store).some((x) => x.path === path3))
-    editKept(store, (list2) => list2.filter((x) => x.path !== path3));
-  return kept;
-}
-var keptHint = (k, graph) => `${k.owner}: kept the worktree ${k.path}: could not save its unapplied work (${k.error}). Fix that (for example a stale index.lock), then run ${mshCommand("worktrees clean", graph)}.`;
-function retryKeptWorktrees(store, share = []) {
-  const cleaned = [];
-  const still = [];
-  for (const k of keptWorktrees(store)) {
-    try {
-      retireWorktree(store, k.path, share, k.owner);
-      cleaned.push(k);
-    } catch (e) {
-      still.push(e.message);
-    }
-  }
-  return { cleaned, still };
-}
-function listMshrRefs(root, prefix) {
-  const out = git(root, ["for-each-ref", "--format=%(refname)", prefix.replace(/\/+$/, "")]);
-  return out === "" ? [] : out.split("\n").filter(Boolean).sort();
-}
-function deleteRef(root, ref) {
-  try {
-    git(root, ["update-ref", "-d", ref]);
-  } catch (e) {
-    try {
-      git(root, ["rev-parse", "--verify", "--quiet", ref]);
-    } catch {
-      return;
-    }
-    throw new Error(`could not delete ${ref}: ${gitError(e)}`);
-  }
-}
-function parsePorcelainWorktrees(output, nul = false) {
-  const paths = output.split(nul ? "\0" : "\n").filter((line) => line.startsWith("worktree ")).map((line) => line.slice("worktree ".length));
-  return { paths, exact: nul };
-}
-function listWorktreePaths(root) {
-  try {
-    return parsePorcelainWorktrees(gitRaw(root, ["worktree", "list", "--porcelain", "-z"]).toString("utf8"), true);
-  } catch {
-    return parsePorcelainWorktrees(git(root, ["worktree", "list", "--porcelain"]), false);
-  }
-}
-function pruneWorktrees(root) {
-  try {
-    git(root, ["worktree", "prune"]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // packages/core/dist/cache-reuse.js
 function cacheReuseIssue(graph, id, entry, left, edits) {
   const node2 = graph.nodes[id];
@@ -21620,7 +21658,7 @@ function currentKey(store, state, id, runner) {
   const given = node2.inputs === void 0 ? approvalsFor(state, id) : { direct: [], through: [] };
   const material = given.through.length > 0 ? { ...base, approvals: given.through } : base;
   if (node2.agent !== void 0 && node2.reviewOf === void 0 && node2.inputs?.length)
-    material.inputs = withoutLater(store, graph, id, node2.inputs, { self: true });
+    material.inputs = withoutLater(store, graph, id, node2.inputs, { inputs: true, working: atWork(state) });
   return { isolated, material, key: keyOf(material), approved: given.direct.length + given.through.length > 0 };
 }
 function expired(store, state, id, key) {
@@ -21633,21 +21671,30 @@ function stands(store, state, id) {
   const now = currentKey(store, state, id, resolveNodeRunner(state.graph, state.graph.nodes[id])).material;
   return keyOf({ ...record.material, deps: [] }) === keyOf({ ...now, deps: [] }) && expired(store, state, id, record.key) === void 0;
 }
-function outputsLeft(store, state, id) {
+function outputsNow(store, state, id, key, entry) {
   const graph = state.graph;
   const node2 = graph.nodes[id];
   if (!node2.outputs)
-    return [];
+    return { left: [] };
   const standing = /* @__PURE__ */ new Map();
   const isStanding = (by) => {
     if (!standing.has(by))
       standing.set(by, stands(store, state, by));
     return standing.get(by);
   };
-  return withoutLater(store, graph, id, node2.outputs, {
-    ...node2.run !== void 0 ? { counts: isStanding } : {},
-    answersFor: (by) => acceptsEdits(graph.nodes[by]) && isStanding(by)
-  });
+  const working2 = atWork(state);
+  const left = withoutLater(store, graph, id, node2.outputs, { working: working2, answersFor: (by) => acceptsEdits(graph.nodes[by]) && isStanding(by) });
+  if (!entry)
+    return { left };
+  if (outputsHash(left) !== entry.outputs) {
+    const edits = handEdits(store, id, node2, key, entry, left, changedByAgents(store, graph, id, working2));
+    return { left, ...edits ? { edits } : {} };
+  }
+  const family = descendants(graph, [id]);
+  const recorded = () => outputsHash(withoutLater(store, graph, id, node2.outputs)) === entry.outputs;
+  if (node2.run === void 0 || working2.some((by) => family.has(by)) || !recorded())
+    return { left };
+  return { left: withoutLater(store, graph, id, node2.outputs, { counts: isStanding }) };
 }
 var keepsResult = (node2, approved) => node2.agent !== void 0 || node2.inputs !== void 0 || approved;
 function cacheLookup(store, state, id, runner) {
@@ -21668,8 +21715,7 @@ function cacheLookup(store, state, id, runner) {
   const lost = hit && !reuseIssue ? overwritten(store, graph, id, key) : void 0;
   if (lost)
     reuseIssue = `${lost.by} made ${listFiles(lost.files)} again, so what this step had changed in it is gone`;
-  const left = hit && !reuseIssue ? outputsLeft(store, state, id) : [];
-  const edits = hit && !reuseIssue ? handEdits(store, id, node2, key, hit, left) : void 0;
+  const { left, edits } = hit && !reuseIssue ? outputsNow(store, state, id, key, hit) : { left: [] };
   if (hit && !reuseIssue)
     reuseIssue = cacheReuseIssue(graph, id, hit, left, edits);
   if (reuseIssue || !hit)
@@ -21915,7 +21961,7 @@ function editsAt(store, graph, id, key) {
   return record && record.key === key ? record.edited ?? [] : editedSince(store, graph, id) ?? [];
 }
 function keptEdits(id, node2, files) {
-  return `its files were edited after it finished (${listFiles(files.length ? files : node2.outputs ?? [])}), and the edits are kept (to have the agent write them again: ${mshCommand("rerun")} ${id})`;
+  return `its files were edited after it finished (${listFiles(files.length ? files : node2.outputs ?? [])}), and the edits are kept (to have ${node2.agent === void 0 ? "the command make" : "the agent write"} them again: ${mshCommand("rerun")} ${id})`;
 }
 function diffMaterial(before, after) {
   const out = [];
@@ -23548,6 +23594,7 @@ It wrote: ${limitSummary(JSON.stringify(result), WROTE_SHOWN)}`);
         if (!ok)
           result = void 0;
         let applies = exec.worktree ? [] : void 0;
+        const listsFiles = (now) => exec.agent || [...descendants(now.graph, [id])].some((x) => now.graph.nodes[x]?.agent !== void 0);
         const record = (now) => {
           const ns = now.nodes.get(id);
           if (!stopped && isCurrentRun(now, id, key) && ns.handedBack) {
@@ -23637,7 +23684,7 @@ work ${work3}`);
 ${JSON.stringify(result)}`);
             const withResult = result !== void 0 ? { result } : {};
             const moved = changedInputs2();
-            const entry = { outputHash, summary, exitCode, ...withResult, ...outputs ? { outputs } : {} };
+            const entry = { outputHash, summary, exitCode, ...withResult, ...outputs ? { outputs } : {}, ...outputs && listsFiles(now) ? { files: made } : {} };
             const again = approvedKey(store, now, id);
             if (again && (moved.length > 0 || again !== key))
               store.cachePut(again, entry, logPath);
@@ -23645,7 +23692,7 @@ ${JSON.stringify(result)}`);
               summary = limitSummary(`inputs changed while it ran (${listFiles(moved)}), so this result is not cached; the next run checks again
 ${summary}`);
             } else if (moved.length === 0 && reviewKeyMatches(store, now, id, key, !!exec.worktree)) {
-              store.cachePut(key, { ...entry, ...outputs && exec.agent ? { files: made } : {} }, logPath);
+              store.cachePut(key, entry, logPath);
             }
             store.append({ type: "finish", id, status: "succeeded", key, outputHash, exitCode, summary, ...cost(costUsd), ...withResult, ...rewroteField(store, id, applies) });
           } else {
@@ -24686,7 +24733,7 @@ ${summary}`;
           if (!reviewKeyMatches(store, now, id, key))
             return "evicted";
           const stored = store.cacheGet(key);
-          const liveHit = stored && withEdits(stored, edits && handEdits(store, id, node2, key, stored, outputsLeft(store, state, id)));
+          const liveHit = stored && withEdits(stored, edits && outputsNow(store, now, id, key, stored).edits);
           if (!liveHit || node2.outputs && liveHit.outputs !== hit.outputs)
             return "evicted";
           const { outputs: _outputs, files: _files, made: _made, ...entry } = liveHit;
@@ -26491,10 +26538,9 @@ function diagnoseGraph(store) {
     }
     const ns = state.nodes.get(id);
     if (node2.outputs && ns && (ns.status === "succeeded" || ns.status === "cached")) {
-      const left = outputsLeft(store, state, id);
-      const actual = outputsHash(left);
       const made = ns.key ? store.cacheGet(ns.key) : null;
-      const edits = made && handEdits(store, id, node2, ns.key, made, left);
+      const { left, edits } = outputsNow(store, state, id, ns.key ?? "", made);
+      const actual = outputsHash(left);
       const drifted = made?.outputs !== void 0 && made.outputs !== actual && edits?.outputHash !== ns.outputHash;
       if (!actual || drifted) {
         const message = !actual ? "declared outputs are missing" : edits ? "declared outputs were edited since success; the next run keeps the edits" : "declared outputs changed since success";
